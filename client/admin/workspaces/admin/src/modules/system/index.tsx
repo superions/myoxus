@@ -300,7 +300,10 @@ function SystemOverviewSnapshot({
     },
     {
       label: i18n.t("admin.system.overview.app-build"),
-      value: `${BUILD_CONFIG.appVersion} (${BUILD_CONFIG.appBuildType})`,
+      value:
+        BUILD_CONFIG.appBuildType === "internal"
+          ? `${BUILD_CONFIG.appVersion} (${BUILD_CONFIG.appBuildType})`
+          : BUILD_CONFIG.appVersion,
     },
     {
       label: i18n.t("admin.system.overview.editor-version"),

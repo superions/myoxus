@@ -33,21 +33,40 @@ vi.mock("@myoxus/ui-facade/charts", async (importOriginal) => {
       data,
       series,
       connectNulls,
+      withYAxis,
+      yAxisProps,
     }: {
       data: unknown;
       series: unknown;
       connectNulls?: boolean;
+      withYAxis?: boolean;
+      yAxisProps?: {
+        width?: number;
+        allowDecimals?: boolean;
+        tickFormatter?: (value: number) => string;
+      };
     }) => (
       <div
         data-testid="mantine-area-chart"
         data-points={JSON.stringify(data)}
         data-series={JSON.stringify(series)}
         data-connect-nulls={String(connectNulls)}
+        data-with-y-axis={String(Boolean(withYAxis))}
+        data-y-axis-width={String(yAxisProps?.width ?? "")}
+        data-y-axis-allow-decimals={String(yAxisProps?.allowDecimals ?? "")}
+        data-y-axis-sample={
+          yAxisProps?.tickFormatter ? yAxisProps.tickFormatter(2048) : ""
+        }
       />
     ),
   };
 });
 
+import {
+  formatAdminBytes,
+  formatAdminDuration,
+  formatAdminPercent,
+} from "../../utils/locale-format";
 import { DashboardPage } from "./index";
 
 function renderDashboard() {
@@ -235,6 +254,12 @@ describe("DashboardPage", () => {
     const charts = screen.getAllByTestId("mantine-area-chart");
     expect(charts).toHaveLength(2);
     expect(charts[0].getAttribute("data-connect-nulls")).toBe("false");
+    expect(charts[0].getAttribute("data-with-y-axis")).toBe("true");
+    expect(charts[0].getAttribute("data-y-axis-width")).toBe("72");
+    expect(charts[0].getAttribute("data-y-axis-allow-decimals")).toBe("false");
+    expect(charts[1].getAttribute("data-with-y-axis")).toBe("true");
+    expect(charts[1].getAttribute("data-y-axis-width")).toBe("72");
+    expect(charts[1].getAttribute("data-y-axis-sample")).toBe("2.0\u00a0KB");
     expect(JSON.parse(charts[0].getAttribute("data-series")!)).toHaveLength(1);
     expect(JSON.parse(charts[1].getAttribute("data-series")!)).toHaveLength(2);
 
@@ -245,12 +270,12 @@ describe("DashboardPage", () => {
     ).toBe("1");
     expect(
       screen
-        .getByRole("progressbar", { name: "Avg latency: 18.5 ms" })
+        .getByRole("progressbar", { name: "Avg latency: 18.5\u00a0ms" })
         .getAttribute("aria-valuemax"),
     ).toBe("1000");
     expect(
       screen
-        .getByRole("progressbar", { name: "Max latency: 250 ms" })
+        .getByRole("progressbar", { name: "Max latency: 250\u00a0ms" })
         .getAttribute("aria-valuemax"),
     ).toBe("1000");
     expect(
@@ -320,5 +345,92 @@ describe("DashboardPage", () => {
     renderDashboard();
 
     expect(screen.queryByTestId("db-pool-ring")).toBeNull();
+  });
+});
+
+describe("Admin locale-format helpers", () => {
+  test("formats byte sizes with active locale decimal separator, NBSP spacing, and unit-boundary promotion", () => {
+    expect(formatAdminBytes("de", 0)).toBe("0\u00a0B");
+    expect(formatAdminBytes("de", 512)).toBe("512\u00a0B");
+    expect(
+      formatAdminBytes("de", 2048, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }),
+    ).toBe("2,0\u00a0KB");
+    expect(
+      formatAdminBytes("en", 2048, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }),
+    ).toBe("2.0\u00a0KB");
+    expect(
+      formatAdminBytes("de", 188.77 * 1024 ** 3, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    ).toBe("188,77\u00a0GB");
+    expect(formatAdminBytes("en", 1023.9)).toBe("1.0\u00a0KB");
+    expect(formatAdminBytes("de", 1024 * 1024 - 1)).toBe("1,0\u00a0MB");
+    expect(
+      formatAdminBytes("en", 1024 * 1024 - 1, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }),
+    ).toBe("1.0\u00a0MB");
+    expect(
+      formatAdminBytes("de", 1024 ** 3 - 1, {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }),
+    ).toBe("1,00\u00a0GB");
+    expect(formatAdminBytes("en", 2048, { maximumFractionDigits: 2 })).toBe(
+      "2\u00a0KB",
+    );
+    expect(formatAdminBytes("en", 2048, { minimumFractionDigits: 2 })).toBe(
+      "2.00\u00a0KB",
+    );
+    expect(formatAdminBytes("de", null)).toBe("--");
+    expect(formatAdminBytes("de", -10, { fallback: "—" })).toBe("—");
+  });
+
+  test("formats percentages with symmetric fraction-digit options and backward-compatible string fallback", () => {
+    expect(
+      formatAdminPercent("en", 0.75, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }),
+    ).toBe("75.0%");
+    expect(formatAdminPercent("en", 0.75, { minimumFractionDigits: 2 })).toBe(
+      "75.00%",
+    );
+    expect(
+      formatAdminPercent("de", 0, {
+        minimumFractionDigits: 1,
+        maximumFractionDigits: 1,
+      }),
+    ).toBe("0,0\u00a0%");
+    expect(formatAdminPercent("de", 0.5, { maximumFractionDigits: 0 })).toBe(
+      "50\u00a0%",
+    );
+    expect(formatAdminPercent("en", null, "—")).toBe("—");
+    expect(formatAdminPercent("en", undefined, { fallback: "—" })).toBe("—");
+  });
+
+  test("formats durations in auto and explicit seconds modes with NBSP unit spacing", () => {
+    expect(formatAdminDuration("de", 120, { mode: "seconds" })).toBe(
+      "120\u00a0s",
+    );
+    expect(formatAdminDuration("de", 3600, { mode: "seconds" })).toBe(
+      "3.600\u00a0s",
+    );
+    expect(formatAdminDuration("en", 3600, { mode: "seconds" })).toBe(
+      "3,600\u00a0s",
+    );
+    expect(formatAdminDuration("de", 45)).toBe("45\u00a0s");
+    expect(formatAdminDuration("de", 120)).toBe("2\u00a0m");
+    expect(formatAdminDuration("de", 90_060)).toBe("25\u00a0h 1\u00a0m");
+    expect(formatAdminDuration("de", 180_000)).toBe("2\u00a0d 2\u00a0h");
+    expect(formatAdminDuration("de", null)).toBe("—");
   });
 });

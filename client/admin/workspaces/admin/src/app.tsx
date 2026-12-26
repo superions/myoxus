@@ -29,7 +29,7 @@ import { ThemeProvider } from "./components/theme-provider";
 import { NoAdminAccess } from "./modules/auth/no-admin-access";
 import { buildAdminSignInUrl } from "./modules/auth/redirect";
 import { SharedSignInRedirect } from "./modules/auth/shared-sign-in-redirect";
-import { BrandingAccentThemeSync } from "./modules/branding/accent-theme";
+import { AdminColorModeSync } from "./modules/branding/accent-theme";
 import {
   AdminBootstrapLocaleSync,
   AdminLocaleSync,
@@ -144,7 +144,7 @@ function AuthenticatedAdmin({ fullscreen = false }: { fullscreen?: boolean }) {
 
   return (
     <>
-      <BrandingAccentThemeSync />
+      <AdminColorModeSync />
       <AdminLocaleSync />
       {fullscreen ? page : <Layout>{page}</Layout>}
     </>

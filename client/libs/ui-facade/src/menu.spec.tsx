@@ -359,6 +359,7 @@ describe("facade menu primitives", () => {
     const item = screen.getByRole("menuitem", { name: /delete document/i });
     const style = item.getAttribute("style") ?? "";
     expect(style).toContain("--mantine-font-family-nav");
+    expect(style).toContain("--myoxus-error-color");
     expect(style).not.toContain("--myoxus-typography-nav-family");
   });
 
@@ -765,6 +766,11 @@ describe("facade menu primitives", () => {
     expect(root?.getAttribute("style")).toContain("width: 100%");
     const action = screen.getByTestId("copy-link-action");
     expect(action.dataset.myoxusUiRole).toBe("split-menu-button-action");
+    expect(action.style.getPropertyValue("--button-hover-color")).toContain(
+      "--myoxus-btn-primary-hover-fg",
+    );
+    expect(action.style.background).toBe("");
+    expect(action.style.color).toBe("");
 
     fireEvent.click(action);
     expect(onClick).toHaveBeenCalledTimes(1);
@@ -772,6 +778,8 @@ describe("facade menu primitives", () => {
     const trigger = screen.getByTestId("copy-link-menu-trigger");
     expect(trigger.dataset.myoxusUiRole).toBe("split-menu-button-trigger");
     expect(trigger.getAttribute("style")).toContain("--button-bg");
+    expect(trigger.style.background).toBe("");
+    expect(trigger.style.color).toBe("");
 
     fireEvent.click(trigger);
     expect(

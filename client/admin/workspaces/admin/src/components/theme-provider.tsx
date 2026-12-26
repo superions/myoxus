@@ -18,8 +18,10 @@ import type { PropsWithChildren } from "react";
 const themes = ["dark", "light"];
 
 /**
- * Admin-only device bootstrap key. Browser Web resolves color mode from the
- * authenticated account preference and does not consume this key.
+ * Pre-authentication Admin device bootstrap key. Once an administrator is
+ * authenticated, `AdminColorModeSync` synchronizes color mode with the
+ * account's server-owned `currentUser.preferences.effectiveValues.colorMode`
+ * so Browser Web and Admin stay aligned.
  */
 export const ADMIN_THEME_STORAGE_KEY = "myoxus-theme";
 

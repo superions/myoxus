@@ -38,6 +38,7 @@ import {
 } from "@myoxus/ui-facade";
 import { type ReactNode, useCallback, useMemo, useRef, useState } from "react";
 
+import { formatAdminBytes } from "../../utils/locale-format";
 import { importTemplateBundle, useTemplateRegistryRevalidate } from "./api";
 import {
   diagramCategoryLabel,
@@ -271,7 +272,10 @@ export function ImportTab() {
               label={i18n.t("admin.templates.import.size-label")}
               mono
             >
-              {`${(selectedFile.size / 1024).toFixed(1)} KB`}
+              {formatAdminBytes(i18n.language, selectedFile.size, {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1,
+              })}
             </SettingsDefinitionItem>
           </SettingsDefinitionList>
         )}

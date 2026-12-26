@@ -37,16 +37,22 @@ const LIGHT_TOKENS = {
   "surface-card": "#FFFFFF",
   "text-primary": "#2B2B2B",
   "status-error": "#B83224",
+  "button-error-fg": "#FFFFFF",
+  "status-success": "#2A805A",
+  "button-success-fg": "#FFFFFF",
 };
 
 const DARK_TOKENS = {
   "button-primary-bg": "#72A2FF",
-  "button-primary-fg": "#FFFFFF",
+  "button-primary-fg": "#000000",
   "button-secondary-bg": "#2B2B2B",
   "button-secondary-fg": "#FFFFFF",
   "surface-card": "#1E1E1E",
   "text-primary": "#FFFFFF",
-  "status-error": "#FF8A7A",
+  "status-error": "#E8A0A8",
+  "button-error-fg": "#000000",
+  "status-success": "#88D0A8",
+  "button-success-fg": "#000000",
 };
 
 const FULL_CSS = makeCss(LIGHT_TOKENS, DARK_TOKENS);
@@ -68,11 +74,22 @@ describe("appendHoverVariables", () => {
       "--myoxus-overlay-hover-fg",
       "--myoxus-btn-destructive-hover-bg",
       "--myoxus-btn-destructive-hover-fg",
+      "--myoxus-btn-success-hover-bg",
+      "--myoxus-btn-success-hover-fg",
     ];
 
     for (const v of hoverVarNames) {
       expect(result).toContain(v);
     }
+
+    const darkHoverBlock = findBlockContent(
+      result.split("\n\n/* Hover")[1] ?? "",
+      "[data-theme='dark']",
+    );
+    expect(darkHoverBlock).toContain(
+      "--myoxus-btn-destructive-hover-fg: #000000;",
+    );
+    expect(darkHoverBlock).toContain("--myoxus-btn-success-hover-fg: #000000;");
   });
 
   test("inv_hover_32_web_mode_switch_atomic", () => {
@@ -98,6 +115,15 @@ describe("appendHoverVariables", () => {
     ).length;
     expect(countDestructiveBg).toBe(countDestructiveFg);
 
+    const countSuccessBg = (
+      result.match(/--myoxus-btn-success-hover-bg/g) ?? []
+    ).length;
+    const countSuccessFg = (
+      result.match(/--myoxus-btn-success-hover-fg/g) ?? []
+    ).length;
+    expect(countSuccessBg).toBe(countSuccessFg);
+    expect(countSuccessBg).toBeGreaterThan(0);
+
     // Both light (:root) and dark ([data-theme='dark']) contexts must have hover vars
     const rootBlock = findBlockContent(
       result.split("\n\n/* Hover")[1] ?? "",
@@ -115,23 +141,28 @@ describe("appendHoverVariables", () => {
   });
 
   test("inv_hover_33_web_pair_never_orphan", () => {
-    // Missing button-secondary-fg → neither secondary hover bg nor fg should appear
+    // Missing button-secondary-fg or button-error-fg → neither hover bg nor fg should appear
     const tokens = { ...LIGHT_TOKENS } as Record<string, string>;
     delete tokens["button-secondary-fg"];
+    delete tokens["button-error-fg"];
     const css = makeCss(tokens, DARK_TOKENS);
     const result = appendHoverVariables(css);
 
-    // Secondary hover vars must not appear in light context
+    // Secondary & destructive hover vars must not appear in light context
     const lightSection = result.split("\n\n/* Hover")[1] ?? "";
     const lightRootBlock = findBlockContent(lightSection, ":root");
     expect(lightRootBlock).not.toContain("--myoxus-btn-secondary-hover-bg");
     expect(lightRootBlock).not.toContain("--myoxus-btn-secondary-hover-fg");
+    expect(lightRootBlock).not.toContain("--myoxus-btn-destructive-hover-bg");
+    expect(lightRootBlock).not.toContain("--myoxus-btn-destructive-hover-fg");
 
-    // Other pairs must still appear (primary and overlay unaffected)
+    // Other pairs must still appear (primary, overlay, and success unaffected)
     expect(lightRootBlock).toContain("--myoxus-btn-primary-hover-bg");
     expect(lightRootBlock).toContain("--myoxus-btn-primary-hover-fg");
     expect(lightRootBlock).toContain("--myoxus-overlay-hover-bg");
     expect(lightRootBlock).toContain("--myoxus-overlay-hover-fg");
+    expect(lightRootBlock).toContain("--myoxus-btn-success-hover-bg");
+    expect(lightRootBlock).toContain("--myoxus-btn-success-hover-fg");
   });
 
   test("inv_hover_35_web_cleanup_removes_all_six", () => {
@@ -142,6 +173,7 @@ describe("appendHoverVariables", () => {
     expect(result).not.toContain("--myoxus-btn-secondary-hover-bg");
     expect(result).not.toContain("--myoxus-overlay-hover-bg");
     expect(result).not.toContain("--myoxus-btn-destructive-hover-bg");
+    expect(result).not.toContain("--myoxus-btn-success-hover-bg");
     // CSS is returned unchanged
     expect(result).toBe(emptyCss);
   });
@@ -151,7 +183,7 @@ describe("appendHoverVariables", () => {
     const hexValuesRe =
       /--myoxus-(?:btn-\w+-|overlay-)hover-(?:bg|fg):\s*(#[0-9a-fA-F]{3,8})/g;
     const matches = [...result.matchAll(hexValuesRe)];
-    expect(matches.length).toBeGreaterThanOrEqual(8 * 4); // 8 vars × 4 contexts
+    expect(matches.length).toBeGreaterThanOrEqual(10 * 4); // 10 vars × 4 contexts
     for (const [, hex] of matches) {
       expect(hex).toMatch(/^#[0-9a-fA-F]{6}$/);
     }

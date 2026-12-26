@@ -6,6 +6,11 @@
  * and revalidates the current-user query.
  * Supports collapsed (icon-only) and expanded layouts.
  */
+import {
+  getUserPreferencesQuery,
+  type GetUserPreferencesQuery,
+  updateUserPreferencesMutation,
+} from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { MoonIcon, MoreVerticalIcon, SunIcon } from "@myoxus/icons/react";
 import {
@@ -15,6 +20,7 @@ import {
   Menu,
   MenuItem,
   MenuSeparator,
+  MenuSub,
   notify,
   SidebarIdentitySummary,
   SidebarIdentityText,
@@ -23,11 +29,41 @@ import {
   SidebarUserRow,
 } from "@myoxus/ui-facade";
 import { useMyoxusTheme } from "@myoxus/ui-facade/provider";
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { type Key, useSWRConfig } from "swr";
 
 import { signOutAdminSession } from "../../api/auth-session-api";
+import { useMutation } from "../../use-mutation";
+import { ADMIN_GRAPHQL_CACHE_NAMESPACE } from "../../use-query";
 import { buildAdminSignInUrl } from "../auth/redirect";
+import {
+  beginColorModeWrite,
+  endColorModeWrite,
+  getLatestServerColorMode,
+  recordServerColorMode,
+} from "../branding/accent-theme";
 import { useCurrentUser, useRevalidateCurrentUser } from "../common";
+import { isThemeMode, type ThemeMode } from "../theme/theme-contract";
+
+const COLOR_MODE_OPTIONS: readonly {
+  mode: ThemeMode;
+  labelKey:
+    | "admin.design.mode.system"
+    | "admin.design.mode.light"
+    | "admin.design.mode.dark";
+}[] = [
+  { mode: "system", labelKey: "admin.design.mode.system" },
+  { mode: "light", labelKey: "admin.design.mode.light" },
+  { mode: "dark", labelKey: "admin.design.mode.dark" },
+];
+
+function isUserPreferencesCacheKey(key: Key): boolean {
+  return (
+    Array.isArray(key) &&
+    key[0] === ADMIN_GRAPHQL_CACHE_NAMESPACE &&
+    key[1] === getUserPreferencesQuery.id
+  );
+}
 
 interface UserDropdownProps {
   isCollapsed: boolean;
@@ -87,11 +123,86 @@ export function UserDropdown({ isCollapsed }: UserDropdownProps) {
   const i18n = useI18n();
   const currentUser = useCurrentUser();
   const relative = useRevalidateCurrentUser();
-  const { theme, setTheme } = useMyoxusTheme();
+  const { theme, resolvedTheme, setTheme } = useMyoxusTheme();
+  const currentMode: ThemeMode = isThemeMode(theme) ? theme : "system";
+  const { trigger: updateUserPreferences } = useMutation({
+    mutation: updateUserPreferencesMutation,
+  });
+  const { mutate } = useSWRConfig();
+  const modeRequestIdRef = useRef(0);
+  const inFlightBaselineModeRef = useRef<ThemeMode | null>(null);
 
-  const toggleTheme = useCallback(() => {
-    setTheme(theme === "dark" ? "light" : "dark");
-  }, [theme, setTheme]);
+  useEffect(() => {
+    return () => {
+      modeRequestIdRef.current += 1;
+      inFlightBaselineModeRef.current = null;
+    };
+  }, []);
+
+  const handleSelectColorMode = useCallback(
+    async (nextMode: ThemeMode) => {
+      if (nextMode === currentMode) return;
+      if (inFlightBaselineModeRef.current === null) {
+        inFlightBaselineModeRef.current = currentMode;
+      }
+      const requestId = ++modeRequestIdRef.current;
+      let writeEnded = false;
+      const releaseWrite = () => {
+        if (!writeEnded) {
+          writeEnded = true;
+          endColorModeWrite();
+        }
+      };
+      beginColorModeWrite();
+      setTheme(nextMode);
+      try {
+        const result = await updateUserPreferences({
+          input: { colorMode: nextMode },
+        });
+        releaseWrite();
+        if (requestId !== modeRequestIdRef.current) return;
+        inFlightBaselineModeRef.current = null;
+        const updatedPreferences = result?.updatePreferences;
+        const updatedMode = updatedPreferences?.effectiveValues?.colorMode;
+        if (isThemeMode(updatedMode)) {
+          recordServerColorMode(updatedMode);
+        }
+        await mutate(
+          isUserPreferencesCacheKey,
+          (current: GetUserPreferencesQuery | undefined) =>
+            updatedPreferences
+              ? {
+                  ...current,
+                  currentUser: {
+                    ...current?.currentUser,
+                    preferences: updatedPreferences,
+                  },
+                }
+              : current,
+          { revalidate: true },
+        );
+      } catch (err) {
+        releaseWrite();
+        if (requestId !== modeRequestIdRef.current) return;
+        const fallbackMode =
+          getLatestServerColorMode() ??
+          inFlightBaselineModeRef.current ??
+          "system";
+        inFlightBaselineModeRef.current = null;
+        setTheme(fallbackMode);
+        void mutate(isUserPreferencesCacheKey);
+        notify.error({
+          title:
+            err instanceof Error && err.message
+              ? err.message
+              : i18n.t("admin.design.failed-save"),
+        });
+      } finally {
+        releaseWrite();
+      }
+    },
+    [currentMode, i18n, mutate, setTheme, updateUserPreferences],
+  );
 
   const handleLogout = useCallback(() => {
     signOutAdminSession("nav-user-dropdown")
@@ -123,14 +234,26 @@ export function UserDropdown({ isCollapsed }: UserDropdownProps) {
         />
       ) : null}
       <MenuSeparator />
-      <MenuItem
-        onSelect={toggleTheme}
-        prefixIcon={theme === "dark" ? <SunIcon /> : <MoonIcon />}
+      <MenuSub
+        triggerOptions={{
+          prefixIcon: resolvedTheme === "dark" ? <MoonIcon /> : <SunIcon />,
+          "data-testid": "admin-user-color-mode-trigger",
+        }}
+        items={COLOR_MODE_OPTIONS.map(({ mode, labelKey }) => (
+          <MenuItem
+            key={mode}
+            checked={currentMode === mode}
+            data-testid={`admin-user-color-mode-${mode}`}
+            onSelect={() => {
+              void handleSelectColorMode(mode);
+            }}
+          >
+            {i18n.t(labelKey)}
+          </MenuItem>
+        ))}
       >
-        {theme === "dark"
-          ? i18n.t("admin.nav.light-mode")
-          : i18n.t("admin.nav.dark-mode")}
-      </MenuItem>
+        {i18n.t("admin.design.mode.label")}
+      </MenuSub>
       <MenuItem onSelect={handleLogout}>{i18n.t("admin.auth.logout")}</MenuItem>
     </>
   );

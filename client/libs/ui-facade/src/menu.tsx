@@ -1082,7 +1082,7 @@ function menuItemToneColor({
     return undefined;
   }
   if (type === "danger") {
-    return "var(--mantine-color-myoxus-text-danger-text)";
+    return cssVar("errorColor");
   }
   if (type === "warning") {
     return "var(--mantine-color-myoxus-text-warning-text)";
@@ -2200,8 +2200,13 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
         styles={{
           label: splitMenuButtonLabelStyle,
           root: {
-            ...toneStyles,
-            borderColor: toneStyles.borderColor,
+            ...(disabled
+              ? {
+                  background: toneStyles.background,
+                  borderColor: toneStyles.borderColor,
+                  color: toneStyles.color,
+                }
+              : undefined),
             borderRadius: splitMenuButtonRadius,
             ...splitMenuButtonActionRootStyle,
             fontFamily:
@@ -2249,8 +2254,13 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
               justifyContent: "center",
             },
             root: {
-              ...toneStyles,
-              borderColor: toneStyles.borderColor,
+              ...(disabled
+                ? {
+                    background: toneStyles.background,
+                    borderColor: toneStyles.borderColor,
+                    color: toneStyles.color,
+                  }
+                : undefined),
               borderLeft: `1px solid ${borderLeftColor}`,
               borderRadius: splitMenuButtonRadius,
               ...splitMenuButtonTriggerRootStyle,

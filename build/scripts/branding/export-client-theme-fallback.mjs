@@ -221,7 +221,24 @@ function quotedFontFamily(family) {
 function emitThemeColorTokens(lines, indent, tokens) {
   const primary = tokens["accent-primary"] ?? "#1e96eb";
   const secondary = tokens["accent-secondary"] ?? "#44b931";
-  emitDerivedButtonForegrounds(lines, indent, primary, secondary);
+  const error =
+    typeof tokens["status-error-deep"] === "string" &&
+    tokens["status-error-deep"].trim()
+      ? tokens["status-error-deep"].trim()
+      : undefined;
+  const success =
+    typeof tokens["status-success-deep"] === "string" &&
+    tokens["status-success-deep"].trim()
+      ? tokens["status-success-deep"].trim()
+      : undefined;
+  emitDerivedButtonForegrounds(
+    lines,
+    indent,
+    primary,
+    secondary,
+    error,
+    success,
+  );
   for (const [token, value] of Object.entries(tokens).sort(([a], [b]) =>
     a.localeCompare(b),
   )) {
@@ -249,15 +266,33 @@ function emitThemeColorToken(lines, indent, token, value) {
   }
 }
 
-function emitDerivedButtonForegrounds(lines, indent, primary, secondary) {
-  // Persisted schemas keep P-AR accent tokens only. The offline CSS fallback
-  // mirrors the server endpoint and materializes atomic button bg/fg pairs for
-  // hover derivation without adding duplicate fields to the data model.
+function emitDerivedButtonForegrounds(
+  lines,
+  indent,
+  primary,
+  secondary,
+  error,
+  success,
+) {
+  // Persisted schemas keep P-AR accent and status tokens only. The offline CSS
+  // fallback mirrors the server endpoint and materializes atomic button bg/fg
+  // pairs for hover derivation without adding duplicate fields to the data
+  // model.
   const primaryFg = adaptiveForeground(primary);
   const secondaryFg = adaptiveForeground(secondary);
   lines.push(`${indent}--myoxus-sem-button-primary-fg: ${primaryFg};`);
   lines.push(`${indent}--myoxus-sem-button-secondary-fg: ${secondaryFg};`);
   lines.push(`${indent}--myoxus-branding-button-primary-fg: ${primaryFg};`);
+  if (error) {
+    lines.push(
+      `${indent}--myoxus-sem-button-error-fg: ${adaptiveForeground(error)};`,
+    );
+  }
+  if (success) {
+    lines.push(
+      `${indent}--myoxus-sem-button-success-fg: ${adaptiveForeground(success)};`,
+    );
+  }
 }
 
 function typographySlotName(styleKey) {

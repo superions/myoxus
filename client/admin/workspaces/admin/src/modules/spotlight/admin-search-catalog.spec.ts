@@ -77,6 +77,8 @@ describe("admin-search-catalog", () => {
     expect(matchTo("SMTP")).toContain("/adminfrontend/system?tab=mail");
     expect(matchTo("OIDC")).toContain("/adminfrontend/security?tab=oauth");
     expect(matchTo("SSO")).toContain("/adminfrontend/security?tab=oauth");
+    expect(matchTo("SAML")).toContain("/adminfrontend/security?tab=saml");
+    expect(matchTo("SCIM")).toContain("/adminfrontend/security?tab=scim");
     expect(matchTo("TLS")).toContain("/adminfrontend/security?tab=auth");
     expect(matchTo("CAPTCHA")).toContain("/adminfrontend/security?tab=captcha");
     expect(matchTo("CORS")).toContain("/adminfrontend/security?tab=cors");
@@ -121,5 +123,39 @@ describe("admin-search-catalog", () => {
     expect(matchTo("huérfanos", esGroups)).toContain(
       "/adminfrontend/storage?tab=orphaned",
     );
+  });
+
+  test("uses non-redundant route descriptions for top-level tabs and route · parent-tab descriptions for nested subtabs", () => {
+    const deGroups = buildAdminSearchGroups(createTranslator("de"));
+    const byId = new Map(
+      deGroups
+        .flatMap((group) => group.entries)
+        .map((entry) => [entry.id, entry]),
+    );
+
+    expect(byId.get("security:saml")?.description).toBe(
+      LOCALES.de["admin.nav.security"],
+    );
+    expect(byId.get("security:scim")?.description).toBe(
+      LOCALES.de["admin.nav.security"],
+    );
+    expect(byId.get("security:auth")?.description).toBe(
+      LOCALES.de["admin.nav.security"],
+    );
+    expect(byId.get("performance:queue-settings:settings")?.description).toBe(
+      `${LOCALES.de["admin.nav.performance"]} · ${LOCALES.de["admin.queue.tab.queues"]}`,
+    );
+    expect(byId.get("design:typography:hierarchy")?.description).toBe(
+      `${LOCALES.de["admin.nav.design"]} · ${LOCALES.de["admin.typography.title"]}`,
+    );
+    expect(byId.get("design:fonts:font-library")?.description).toBe(
+      `${LOCALES.de["admin.nav.design"]} · ${LOCALES.de["admin.design.tab.fonts"]}`,
+    );
+
+    for (const entry of byId.values()) {
+      if (!entry.id.startsWith("route:")) {
+        expect(entry.description).not.toContain(` · ${entry.label}`);
+      }
+    }
   });
 });

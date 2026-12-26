@@ -36,6 +36,30 @@ const SYSTEM_METADATA_FIELD_I18N_KEYS: Record<string, string> = {
   templateState: "com.myoxus.document-metadata.field.template-state",
 };
 
+const DOCUMENT_REQUIRED_MODE_I18N_KEYS: Record<string, string> = {
+  never: "admin.documents.required-mode.never",
+  always: "admin.documents.required-mode.always",
+  by_status: "admin.documents.required-mode.by_status",
+  by_type: "admin.documents.required-mode.by_type",
+  by_status_and_type: "admin.documents.required-mode.by_status_and_type",
+};
+
+/**
+ * Resolves the localized label for a document metadata field's `requiredMode`
+ * enum while preserving unknown future server values cleanly.
+ */
+export function documentRequiredModeLabel(
+  i18n: { t: (key: string) => string },
+  mode: string,
+): string {
+  if (!Object.hasOwn(DOCUMENT_REQUIRED_MODE_I18N_KEYS, mode)) {
+    return mode;
+  }
+  const i18nKey = DOCUMENT_REQUIRED_MODE_I18N_KEYS[mode]!;
+  const translated = i18n.t(i18nKey);
+  return translated === i18nKey ? mode : translated;
+}
+
 /**
  * Resolves a human-readable display label for built-in system metadata fields
  * whose persisted label still equals their raw camelCase key. Editor drafts
@@ -48,10 +72,10 @@ export function metadataFieldDisplayLabel(
   if (definition.label !== definition.key) {
     return definition.label;
   }
-  const i18nKey = SYSTEM_METADATA_FIELD_I18N_KEYS[definition.key];
-  if (!i18nKey) {
+  if (!Object.hasOwn(SYSTEM_METADATA_FIELD_I18N_KEYS, definition.key)) {
     return definition.label;
   }
+  const i18nKey = SYSTEM_METADATA_FIELD_I18N_KEYS[definition.key]!;
   const translated = i18n.t(i18nKey);
   return translated === i18nKey ? definition.label : translated;
 }

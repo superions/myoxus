@@ -37,13 +37,16 @@ vi.mock("../branding/brand-identity-api", () => ({
 vi.mock("../admin-shell", () => ({
   AdminPageFrame: ({
     title,
+    actions,
     children,
   }: {
     title: string;
+    actions?: React.ReactNode;
     children: React.ReactNode;
   }) => (
     <div data-testid="admin-page-frame">
       <h1>{title}</h1>
+      <div data-testid="admin-page-actions">{actions}</div>
       {children}
     </div>
   ),
@@ -112,42 +115,46 @@ vi.mock("./tabs/colors-tab", () => ({
   ),
 }));
 
-vi.mock("./theme-gallery", () => ({
-  ThemeGallery: ({
-    activePreset,
-    activeMode,
-    onSelectPreset,
-    onSelectMode,
-  }: {
-    activePreset?: string | null;
-    activeMode?: string | null;
-    onSelectPreset: (slug: string) => void;
-    onSelectMode: (mode: "light" | "dark" | "system") => void;
-  }) => (
-    <div
-      data-testid="theme-gallery"
-      data-active={activePreset ?? ""}
-      data-mode={activeMode ?? ""}
-    >
-      <button
-        type="button"
-        onClick={() => onSelectPreset("harbor")}
-        data-testid="select-harbor"
+vi.mock("./theme-gallery", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./theme-gallery")>();
+  return {
+    ...actual,
+    ThemeGallery: ({
+      activePreset,
+      activeMode,
+      onSelectPreset,
+      onSelectMode,
+    }: {
+      activePreset?: string | null;
+      activeMode?: string | null;
+      onSelectPreset: (slug: string) => void;
+      onSelectMode: (mode: "light" | "dark" | "system") => void;
+    }) => (
+      <div
+        data-testid="theme-gallery"
+        data-active={activePreset ?? ""}
+        data-mode={activeMode ?? ""}
       >
-        Harbor
-      </button>
-      <button
-        type="button"
-        onClick={() => onSelectMode("dark")}
-        data-testid="select-dark"
-      >
-        Dark
-      </button>
-    </div>
-  ),
-}));
+        <button
+          type="button"
+          onClick={() => onSelectPreset("harbor")}
+          data-testid="select-harbor"
+        >
+          Harbor
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectMode("dark")}
+          data-testid="select-dark"
+        >
+          Dark
+        </button>
+      </div>
+    ),
+  };
+});
 
-const en: Record<string, string> = enJson;
+const en: Record<string, string> = { ...enJson };
 const tMock = vi.fn((key: string): string => en[key] ?? key);
 
 vi.mock("@myoxus/i18n", () => ({
@@ -380,5 +387,36 @@ describe("DesignPage", () => {
         .getAttribute("data-subtab"),
     ).toBe("styles");
     window.history.replaceState({}, "", "/adminfrontend/design");
+  });
+
+  test("resolves active theme header label via localized theme title key with theme.name fallback", () => {
+    const reykjavik: ThemeDefinition = {
+      ...atlas,
+      slug: "reykjavik",
+      name: "Raw Reykjavik Name",
+    };
+    const originalTitle = en["admin.design.theme.reykjavik.title"];
+    en["admin.design.theme.reykjavik.title"] = "Reykjavík";
+    try {
+      setup({ profileTheme: reykjavik });
+      renderWithFacade(<DesignPage />);
+      expect(screen.getByTestId("admin-page-actions").textContent).toContain(
+        "Reykjavík",
+      );
+      expect(
+        screen.getByTestId("admin-page-actions").textContent,
+      ).not.toContain("Raw Reykjavik Name");
+    } finally {
+      en["admin.design.theme.reykjavik.title"] = originalTitle;
+    }
+
+    cleanup();
+    setup({
+      profileTheme: { ...atlas, slug: "custom-untranslated", name: "Custom" },
+    });
+    renderWithFacade(<DesignPage />);
+    expect(screen.getByTestId("admin-page-actions").textContent).toContain(
+      "Custom",
+    );
   });
 });

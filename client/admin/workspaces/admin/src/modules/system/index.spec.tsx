@@ -243,4 +243,43 @@ describe("SystemPage", () => {
     expect(screen.queryByText("1d 1h 1m")).toBeNull();
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
+
+  test("appends build-channel suffix only for internal builds and omits contradictory stable/beta suffixes", () => {
+    const originalBuildConfig = (globalThis as any).BUILD_CONFIG;
+    try {
+      (globalThis as any).BUILD_CONFIG = {
+        ...originalBuildConfig,
+        appVersion: "1.0.0-rc.1",
+        appBuildType: "stable",
+      };
+      renderPage();
+      const snapshot = screen.getByTestId("system-overview-snapshot");
+      expect(snapshot.textContent).toContain("1.0.0-rc.1");
+      expect(snapshot.textContent).not.toContain("(stable)");
+
+      cleanup();
+      (globalThis as any).BUILD_CONFIG = {
+        ...originalBuildConfig,
+        appVersion: "1.0.0-beta.2",
+        appBuildType: "beta",
+      };
+      renderPage();
+      expect(
+        screen.getByTestId("system-overview-snapshot").textContent,
+      ).not.toContain("(beta)");
+
+      cleanup();
+      (globalThis as any).BUILD_CONFIG = {
+        ...originalBuildConfig,
+        appVersion: "0.42.23",
+        appBuildType: "internal",
+      };
+      renderPage();
+      expect(
+        screen.getByTestId("system-overview-snapshot").textContent,
+      ).toContain("0.42.23 (internal)");
+    } finally {
+      (globalThis as any).BUILD_CONFIG = originalBuildConfig;
+    }
+  });
 });

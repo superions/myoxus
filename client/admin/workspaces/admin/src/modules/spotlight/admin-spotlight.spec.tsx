@@ -137,7 +137,7 @@ describe("AdminSpotlight", () => {
 
     // Same-route jump: Security auth -> oauth via "OIDC" keyword
     fireEvent.change(searchInput, { target: { value: "OIDC" } });
-    const oauthOption = await screen.findByText("Security · OAuth");
+    const oauthOption = await screen.findByText(en["admin.security.tab.oauth"]);
     fireEvent.click(oauthOption);
 
     await waitFor(() => {
@@ -153,7 +153,7 @@ describe("AdminSpotlight", () => {
       en["admin.spotlight.placeholder"],
     );
     fireEvent.change(searchInput, { target: { value: "SMTP" } });
-    const mailOption = await screen.findByText("System · Mail");
+    const mailOption = await screen.findByText(en["admin.system.tab.mail"]);
     fireEvent.click(mailOption);
 
     await waitFor(() => {
@@ -163,14 +163,15 @@ describe("AdminSpotlight", () => {
     });
 
     // Cross-route jump via trigger + "ICC" keyword -> /adminfrontend/pdf-export?tab=icc
+    // Spotlight highlights matching query text ("ICC") inside <mark>, so match by accessible button name.
     fireEvent.click(screen.getByTestId("admin-spotlight-trigger"));
     searchInput = await screen.findByPlaceholderText(
       en["admin.spotlight.placeholder"],
     );
     fireEvent.change(searchInput, { target: { value: "ICC" } });
-    const iccOption = await screen.findByText(
-      `${en["admin.nav.pdf-export"]} · ${en["admin.pdf-export.tab.icc"]}`,
-    );
+    const iccOption = await screen.findByRole("button", {
+      name: /ICC profiles.*PDF Export/i,
+    });
     fireEvent.click(iccOption);
 
     await waitFor(() => {

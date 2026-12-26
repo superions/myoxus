@@ -3,7 +3,13 @@
 
 import { describe, expect, test } from "vitest";
 
-import { layoutDocumentGraph } from "./graph-layout";
+import {
+  computeGraphFramingTarget,
+  findConnectedComponents,
+  GRAPH_MIN_ZOOM,
+  GRAPH_PRIMARY_CLUSTER_MIN_ZOOM,
+  layoutDocumentGraph,
+} from "./graph-layout";
 
 describe("layoutDocumentGraph", () => {
   test("positions a single node at the origin", () => {
@@ -134,5 +140,179 @@ describe("layoutDocumentGraph", () => {
       ...[...dotLayout.values()].map((p) => Math.hypot(p.x, p.y)),
     );
     expect(maxDotRadius).toBeLessThan(maxCardRadius * 0.8);
+  });
+
+  test("arranges 30+-node ego graphs on balanced concentric radial arcs with overflow rings", () => {
+    const incoming = Array.from({ length: 16 }, (_, idx) => ({
+      id: `doc:in-${String(idx).padStart(2, "0")}`,
+      kind: "document" as const,
+    }));
+    const outgoing = Array.from({ length: 16 }, (_, idx) => ({
+      id: `doc:out-${String(idx).padStart(2, "0")}`,
+      kind: "document" as const,
+    }));
+    const twoHop = Array.from({ length: 4 }, (_, idx) => ({
+      id: `doc:hop2-${idx}`,
+      kind: "document" as const,
+    }));
+    const nodes = [
+      { id: "doc:hub", kind: "document" as const },
+      ...incoming,
+      ...outgoing,
+      ...twoHop,
+    ];
+    const edges = [
+      ...incoming.map((node) => ({ source: node.id, target: "doc:hub" })),
+      ...outgoing.map((node) => ({ source: "doc:hub", target: node.id })),
+      { source: "doc:hop2-0", target: "doc:in-00" },
+      { source: "doc:hop2-1", target: "doc:in-01" },
+      { source: "doc:out-00", target: "doc:hop2-2" },
+      { source: "doc:out-01", target: "doc:hop2-3" },
+    ];
+
+    const dotPositions = layoutDocumentGraph(nodes, edges, "doc:hub", {
+      mode: "focus",
+      compactNodes: true,
+    });
+    expect(dotPositions.get("doc:hub")).toEqual({ x: 0, y: 0 });
+
+    const inRadii = incoming.map((node) => {
+      const pos = dotPositions.get(node.id)!;
+      expect(pos.x).toBeLessThan(0);
+      return Math.round(Math.hypot(pos.x, pos.y));
+    });
+    const outRadii = outgoing.map((node) => {
+      const pos = dotPositions.get(node.id)!;
+      expect(pos.x).toBeGreaterThan(0);
+      return Math.round(Math.hypot(pos.x, pos.y));
+    });
+    // 16 > 12 overflows onto both ring 1 (180px) and ring 2 (280px).
+    expect(inRadii.some((r) => Math.abs(r - 180) <= 2)).toBe(true);
+    expect(inRadii.some((r) => Math.abs(r - 280) <= 2)).toBe(true);
+    expect(outRadii.some((r) => Math.abs(r - 180) <= 2)).toBe(true);
+    expect(outRadii.some((r) => Math.abs(r - 280) <= 2)).toBe(true);
+
+    // 2-hop nodes sit strictly outside 1-hop rings.
+    for (const node of twoHop) {
+      const pos = dotPositions.get(node.id)!;
+      expect(Math.hypot(pos.x, pos.y)).toBeGreaterThan(320);
+    }
+
+    // Balanced 1-hop bounding box instead of a 4800px vertical column.
+    const oneHopPositions = [...incoming, ...outgoing].map((node) =>
+      dotPositions.get(node.id)!,
+    );
+    const width =
+      Math.max(...oneHopPositions.map((p) => p.x)) -
+      Math.min(...oneHopPositions.map((p) => p.x));
+    const height =
+      Math.max(...oneHopPositions.map((p) => p.y)) -
+      Math.min(...oneHopPositions.map((p) => p.y));
+    expect(height).toBeLessThan(700);
+    expect(height / Math.max(1, width)).toBeLessThan(1.3);
+
+    // Non-compact card mode uses 280px / 440px rings.
+    const cardPositions = layoutDocumentGraph(nodes, edges, "doc:hub", {
+      mode: "focus",
+      compactNodes: false,
+    });
+    const cardInRadii = incoming.map((node) => {
+      const pos = cardPositions.get(node.id)!;
+      return Math.round(Math.hypot(pos.x, pos.y));
+    });
+    expect(cardInRadii.some((r) => Math.abs(r - 280) <= 2)).toBe(true);
+    expect(cardInRadii.some((r) => Math.abs(r - 440) <= 2)).toBe(true);
+  });
+
+  test("packs disconnected satellite islands tightly around the primary component without outlier voids", () => {
+    const primaryNodes = Array.from({ length: 40 }, (_, idx) => ({
+      id: `doc:p${String(idx).padStart(2, "0")}`,
+      kind: "document" as const,
+    }));
+    const islandNodes = [
+      { id: "doc:island-a", kind: "document" as const },
+      { id: "doc:island-b", kind: "document" as const },
+    ];
+    const edges = [
+      ...primaryNodes.slice(1).map((node, idx) => ({
+        source: primaryNodes[Math.floor(idx / 3)]!.id,
+        target: node.id,
+      })),
+      { source: "doc:island-a", target: "doc:island-b" },
+    ];
+    const allNodes = [...primaryNodes, ...islandNodes];
+
+    const components = findConnectedComponents(allNodes, edges);
+    expect(components).toHaveLength(2);
+    expect(components[0]).toHaveLength(40);
+    expect(components[1]).toHaveLength(2);
+
+    const positions = layoutDocumentGraph(allNodes, edges, undefined, {
+      mode: "force",
+      compactNodes: true,
+    });
+    const primaryMaxRadius = Math.max(
+      ...primaryNodes.map((node) => {
+        const p = positions.get(node.id)!;
+        return Math.hypot(p.x, p.y);
+      }),
+    );
+    const islandRadii = islandNodes.map((node) => {
+      const p = positions.get(node.id)!;
+      return Math.hypot(p.x, p.y);
+    });
+    // Island sits strictly outside primary cluster yet tightly packed (no drift).
+    expect(Math.min(...islandRadii)).toBeGreaterThan(primaryMaxRadius);
+    expect(Math.max(...islandRadii)).toBeLessThan(primaryMaxRadius + 320);
+  });
+
+  test("frames primary connected cluster at >= 0.45 when primary holds >= 50% and full fit would drop below 0.45", () => {
+    const primaryNodes = Array.from({ length: 24 }, (_, idx) => ({
+      id: `doc:p${idx}`,
+      kind: "document" as const,
+    }));
+    const satelliteNodes = Array.from({ length: 6 }, (_, idx) => ({
+      id: `doc:s${idx}`,
+      kind: "document" as const,
+    }));
+    const allNodes = [...primaryNodes, ...satelliteNodes];
+    const edges = [
+      ...primaryNodes.slice(1).map((node) => ({
+        source: primaryNodes[0]!.id,
+        target: node.id,
+      })),
+      { source: "doc:s0", target: "doc:s1" },
+      { source: "doc:s2", target: "doc:s3" },
+      { source: "doc:s4", target: "doc:s5" },
+    ];
+
+    // Simulate a wide layout where satellites push full fit below 0.45.
+    const positions = new Map<string, { x: number; y: number }>();
+    primaryNodes.forEach((node, idx) => {
+      const angle = (idx / primaryNodes.length) * Math.PI * 2;
+      positions.set(node.id, {
+        x: Math.round(Math.cos(angle) * 320),
+        y: Math.round(Math.sin(angle) * 320),
+      });
+    });
+    satelliteNodes.forEach((node, idx) => {
+      positions.set(node.id, { x: 2600 + idx * 80, y: 0 });
+    });
+
+    const framing = computeGraphFramingTarget(
+      allNodes,
+      edges,
+      positions,
+      { width: 1000, height: 700 },
+      { compactNodes: true, minZoom: GRAPH_MIN_ZOOM },
+    );
+    expect(framing.mode).toBe("primary-cluster");
+    expect(framing.estimatedFullZoom).toBeLessThan(
+      GRAPH_PRIMARY_CLUSTER_MIN_ZOOM,
+    );
+    expect(framing.estimatedTargetZoom).toBeGreaterThanOrEqual(
+      GRAPH_PRIMARY_CLUSTER_MIN_ZOOM,
+    );
+    expect(framing.nodeIds).toHaveLength(24);
   });
 });

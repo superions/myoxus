@@ -38,7 +38,7 @@ vi.mock("./modules/layout", () => ({
 }));
 
 vi.mock("./modules/branding/accent-theme", () => ({
-  BrandingAccentThemeSync: () => null,
+  AdminColorModeSync: () => null,
 }));
 
 vi.mock("./modules/branding/admin-locale-sync", () => ({

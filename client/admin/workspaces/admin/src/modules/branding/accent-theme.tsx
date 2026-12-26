@@ -1,53 +1,86 @@
 /**
- * Keeps Admin's local color-scheme switch aligned with explicit server-owned
- * theme-mode decisions.
+ * Keeps Admin's color mode aligned with the authenticated account's
+ * server-owned user preference (`currentUser.preferences.effectiveValues.colorMode`),
+ * matching Browser Web's `ThemeObserver`.
  *
  * The actual theme, typography and color tokens are delivered through
  * `/api/branding/theme.css`. Do not project those values as inline styles here:
  * inline `documentElement.style` variables outrank the stylesheet's
  * `[data-theme='dark']` blocks and can make dark-mode form controls unreadable.
  */
-import { adminEffectiveThemeProfileQuery } from "@myoxus/graphql";
+import { getUserPreferencesQuery } from "@myoxus/graphql";
 import { useMyoxusTheme } from "@myoxus/ui-facade/provider";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 
 import { useQuery } from "../../use-query";
-import { isThemeMode, type ThemeProfile } from "../theme/theme-contract";
+import { isThemeMode, type ThemeMode } from "../theme/theme-contract";
 
-function profileFromResponse(data: unknown): ThemeProfile | undefined {
-  const admin = (
-    data as
-      | {
-          admin?: { effectiveThemeProfile?: ThemeProfile | null };
-        }
-      | null
-      | undefined
-  )?.admin;
-  return admin?.effectiveThemeProfile ?? undefined;
+let activeColorModeSyncMounts = 0;
+let pendingColorModeWrites = 0;
+let latestServerColorMode: ThemeMode | undefined;
+
+/**
+ * Tracks an in-flight `updateUserPreferencesMutation` color-mode write from
+ * Admin UI so stale/initial `getUserPreferencesQuery` responses record the
+ * server mode without flickering or reverting the user's optimistic selection.
+ */
+export function beginColorModeWrite(): void {
+  pendingColorModeWrites += 1;
 }
 
-export function BrandingAccentThemeSync() {
-  const { data } = useQuery({
-    query: adminEffectiveThemeProfileQuery,
-    variables: { workspaceId: null },
-  });
+export function endColorModeWrite(): void {
+  pendingColorModeWrites = Math.max(0, pendingColorModeWrites - 1);
+}
+
+export function recordServerColorMode(mode: ThemeMode): void {
+  if (activeColorModeSyncMounts > 0) {
+    latestServerColorMode = mode;
+  }
+}
+
+export function getLatestServerColorMode(): ThemeMode | undefined {
+  return latestServerColorMode;
+}
+
+export function AdminColorModeSync() {
+  const { data } = useQuery(
+    { query: getUserPreferencesQuery },
+    { revalidateOnFocus: true },
+  );
   const { theme, setTheme } = useMyoxusTheme();
-  const profile = profileFromResponse(data);
-  const themeMode = isThemeMode(profile?.themeMode)
-    ? profile.themeMode
-    : undefined;
+  const lastSyncedServerModeRef = useRef<ThemeMode | undefined>(undefined);
+  const rawMode = data?.currentUser?.preferences?.effectiveValues?.colorMode;
+  const serverMode = isThemeMode(rawMode) ? rawMode : undefined;
 
   useEffect(() => {
-    // Explicit server modes are product state and must drive Admin's local
-    // `data-theme`. `system` remains a user/OS-resolved mode and should not
-    // rewrite a user's current local light/dark preference on every render.
-    if (
-      (themeMode === "light" || themeMode === "dark") &&
-      theme !== themeMode
-    ) {
-      setTheme(themeMode);
+    activeColorModeSyncMounts += 1;
+    return () => {
+      activeColorModeSyncMounts = Math.max(0, activeColorModeSyncMounts - 1);
+      if (activeColorModeSyncMounts === 0) {
+        latestServerColorMode = undefined;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!serverMode) {
+      return;
     }
-  }, [setTheme, theme, themeMode]);
+    if (latestServerColorMode === undefined) {
+      latestServerColorMode = serverMode;
+    }
+    if (serverMode === lastSyncedServerModeRef.current) {
+      return;
+    }
+    lastSyncedServerModeRef.current = serverMode;
+    latestServerColorMode = serverMode;
+    if (pendingColorModeWrites > 0) {
+      return;
+    }
+    if (theme !== serverMode) {
+      setTheme(serverMode);
+    }
+  }, [serverMode, setTheme, theme]);
 
   return null;
 }

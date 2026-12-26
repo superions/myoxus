@@ -20,10 +20,9 @@ import {
   useDocumentMetadataFieldDefinitionsQuery,
   useDocumentRuntimeOverviewQuery,
   useDocumentStatusSchemasQuery,
-  useDocumentTypesQuery,
   useDocumentVersionPoliciesQuery,
 } from "../api";
-import { metadataFieldDisplayLabel } from "./shared";
+import { documentRequiredModeLabel, metadataFieldDisplayLabel } from "./shared";
 
 type RuntimeBucket = {
   key?: string | null;
@@ -43,7 +42,6 @@ export function OverviewTab() {
   const i18n = useI18n();
   const metadataFieldsQuery = useDocumentMetadataFieldDefinitionsQuery();
   const schemasQuery = useDocumentStatusSchemasQuery();
-  const typesQuery = useDocumentTypesQuery();
   const policiesQuery = useDocumentVersionPoliciesQuery();
   const runtimeQuery = useDocumentRuntimeOverviewQuery();
   const overview = runtimeQuery.overview;
@@ -67,24 +65,10 @@ export function OverviewTab() {
 
   return (
     <Stack data-testid="documents-overview-tab">
-      <SimpleGrid cols={5}>
-        <MetricCard
-          label={i18n.t("admin.documents.overview.metric.documents")}
-          value={
-            overview ? numberFormatter.format(overview.totalDocuments) : "—"
-          }
-        />
-        <MetricCard
-          label={i18n.t("admin.documents.overview.metric.metadata-fields")}
-          value={numberFormatter.format(metadataFieldsQuery.definitions.length)}
-        />
+      <SimpleGrid cols={2}>
         <MetricCard
           label={i18n.t("admin.documents.overview.metric.schemas")}
           value={numberFormatter.format(schemasQuery.schemas.length)}
-        />
-        <MetricCard
-          label={i18n.t("admin.documents.overview.metric.types")}
-          value={numberFormatter.format(typesQuery.types.length)}
         />
         <MetricCard
           label={i18n.t("admin.documents.overview.metric.policies")}
@@ -164,7 +148,9 @@ export function OverviewTab() {
                 >
                   <SettingsToolbar>
                     <Badge>{definition.key}</Badge>
-                    <Badge>{definition.requiredMode}</Badge>
+                    <Badge>
+                      {documentRequiredModeLabel(i18n, definition.requiredMode)}
+                    </Badge>
                   </SettingsToolbar>
                 </SettingsDefinitionItem>
               ))}

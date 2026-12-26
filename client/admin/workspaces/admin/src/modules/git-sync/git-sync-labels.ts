@@ -16,6 +16,8 @@ import {
 } from "@myoxus/graphql";
 import type { useI18n } from "@myoxus/i18n";
 
+import { formatAdminBytes } from "../../utils/locale-format";
+
 /** Sentinel select option representing server-default inheritance. */
 export const INHERIT_MODE_VALUE = "inherit";
 
@@ -127,13 +129,14 @@ export function diagnosticTone(
 }
 
 /**
- * Formats a non-negative byte size into human-readable B / KB / MB text.
+ * Formats a non-negative byte size into locale-aware B / KB / MB / GB / TB text.
  */
-export function formatFileSize(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes < 0) return "--";
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+export function formatFileSize(bytes: number, language?: string): string {
+  return formatAdminBytes(language, bytes, {
+    fallback: "--",
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
 /**

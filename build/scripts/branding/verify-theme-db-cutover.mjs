@@ -100,6 +100,10 @@ const forbiddenPatterns = [
         "server/crates/application/src/docx/export.rs",
         /^\s*body_font_family: "Inter"\.into\(\),$/,
       ],
+      [
+        "server/crates/application/src/docx/vector_media.rs",
+        /^\s*body_font_family: "Inter"\.into\(\),$/,
+      ],
     ]),
   },
   {

@@ -12,6 +12,10 @@ import type {
   QuickSearchSession,
 } from "../contracts";
 import type { RecentWorkspaceItemsService } from "../services/recent-workspace-items";
+import {
+  buildLinkedDocFolderPaths,
+  formatFolderPathSubtitle,
+} from "../sources";
 import { databaseRoute, findDatabases } from "./database-discovery";
 
 const RECENT_RESULT_LIMIT = 6;
@@ -91,6 +95,12 @@ export class RecentTargetsQuickSearchSession
       : null;
     const databases = get(this.databases$);
     const organize = this.organizeService;
+    const folderPathsByDocId = organize
+      ? buildLinkedDocFolderPaths(
+          get(organize.folderTree.allFolderRows$),
+          this.workspaceService.workspace.id,
+        )
+      : null;
     const items: QuickSearchItem<
       "recent-target",
       RecentTargetQuickSearchPayload
@@ -118,18 +128,16 @@ export class RecentTargetsQuickSearchSession
         if (!isAllowedContent) continue;
         const { title, icon, updatedDate } =
           this.docDisplayMetaService.getDocDisplayMeta(doc);
-        const folderPath = organize
-          ? get(organize.folderTree.folderPathNamesForLinkedDoc$(doc.id))
-          : [];
+        const subTitle = formatFolderPathSubtitle(
+          folderPathsByDocId?.get(doc.id),
+        );
         items.push({
           id: `recent-target:doc:${doc.id}`,
           source: "recent-target",
           group,
           label: {
             title,
-            ...(folderPath.length > 0
-              ? { subTitle: folderPath.join(" / ") }
-              : {}),
+            ...(subTitle ? { subTitle } : {}),
           },
           icon,
           timestamp: updatedDate,

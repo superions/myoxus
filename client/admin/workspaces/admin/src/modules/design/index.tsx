@@ -41,7 +41,7 @@ import {
 } from "../typography/scoped-typography-editor";
 import { BrandingTab } from "./tabs/branding-tab";
 import { ColorsTab } from "./tabs/colors-tab";
-import { ThemeGallery } from "./theme-gallery";
+import { resolveThemeDisplayName, ThemeGallery } from "./theme-gallery";
 
 const TABS = [
   { value: "overview", labelKey: "admin.design.tab.overview" },
@@ -136,7 +136,9 @@ export function DesignPage() {
             },
             {
               label: i18n.t("admin.design.hero.active-theme"),
-              value: activeTheme?.name ?? "-",
+              value: activeTheme
+                ? resolveThemeDisplayName(i18n, activeTheme)
+                : "-",
             },
             {
               label: i18n.t("admin.design.tab.fonts"),

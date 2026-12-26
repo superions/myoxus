@@ -96,6 +96,7 @@ export function DocumentSidecards({
           <ViewContextSurface
             surfaceId="local-graph"
             order={18}
+            boundedBody
             label={t["com.myoxus.documentGraph.local.title"]()}
             tooltip={t["com.myoxus.documentGraph.local.title"]()}
             icon={<NetworkIcon />}
@@ -134,6 +135,7 @@ export function DocumentSidecards({
           <ViewContextSurface
             surfaceId="local-graph"
             order={18}
+            boundedBody
             label={t["com.myoxus.documentGraph.local.title"]()}
             tooltip={t["com.myoxus.documentGraph.local.title"]()}
             icon={<NetworkIcon />}

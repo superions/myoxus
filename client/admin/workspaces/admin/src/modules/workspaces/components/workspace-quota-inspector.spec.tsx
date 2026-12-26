@@ -95,7 +95,7 @@ describe("WorkspaceQuotaInspector", () => {
     );
 
     const progressBar = screen.getByRole("progressbar", {
-      name: /5(\.0)? GiB.*10(\.0)? GiB|5(\.0)? GB.*10(\.0)? GB/i,
+      name: /5(\.0)?\sGiB.*10(\.0)?\sGiB|5(\.0)?\sGB.*10(\.0)?\sGB/i,
     });
     expect(progressBar.getAttribute("aria-valuenow")).toBe("50");
   });

@@ -43,7 +43,10 @@ import { useCallback, useState } from "react";
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
 import { useMutation } from "../../use-mutation";
 import { useQuery } from "../../use-query";
-import { formatAdminDateTime } from "../../utils/locale-format";
+import {
+  formatAdminBytes,
+  formatAdminDateTime,
+} from "../../utils/locale-format";
 import { ALL_CONFIG_DESCRIPTORS, type AppConfig } from "../settings/config";
 import {
   ConfigBooleanField,
@@ -77,15 +80,12 @@ type BlobGcTabProps = {
 
 type GcReportView = AdminBlobGcReportFieldsFragment;
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const idx = Math.min(
-    Math.floor(Math.log(bytes) / Math.log(1024)),
-    units.length - 1,
-  );
-  const value = bytes / Math.pow(1024, idx);
-  return `${value.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
+function formatGcBytes(bytes: number, language?: string): string {
+  const normalized = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  return formatAdminBytes(language, normalized, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
 export function BlobGcContent(props: BlobGcTabProps) {
@@ -155,7 +155,7 @@ export function BlobGcContent(props: BlobGcTabProps) {
         title: i18n.t("admin.storage.gc.badge-dry-run"),
         message: i18n.t("admin.storage.gc.dry-run-success", {
           count: report.orphanObjects,
-          size: formatBytes(report.orphanBytes),
+          size: formatGcBytes(report.orphanBytes, i18n.language),
         }),
       });
       await statusQuery.mutate(undefined, { throwOnError: false });
@@ -181,7 +181,7 @@ export function BlobGcContent(props: BlobGcTabProps) {
         title: i18n.t("admin.storage.gc.badge-executed"),
         message: i18n.t("admin.storage.gc.run-success", {
           count: report.reclaimedObjects,
-          size: formatBytes(report.reclaimedBytes),
+          size: formatGcBytes(report.reclaimedBytes, i18n.language),
           rows: report.reclaimedDbRows,
         }),
       });
@@ -368,17 +368,17 @@ export function BlobGcContent(props: BlobGcTabProps) {
               <MetricCard
                 label={i18n.t("admin.storage.gc.metric.scanned")}
                 value={String(activeReport.scannedObjects)}
-                hint={formatBytes(activeReport.scannedBytes)}
+                hint={formatGcBytes(activeReport.scannedBytes, i18n.language)}
               />
               <MetricCard
                 label={i18n.t("admin.storage.gc.metric.orphans")}
                 value={String(activeReport.orphanObjects)}
-                hint={formatBytes(activeReport.orphanBytes)}
+                hint={formatGcBytes(activeReport.orphanBytes, i18n.language)}
               />
               <MetricCard
                 label={i18n.t("admin.storage.gc.metric.reclaimed")}
                 value={String(activeReport.reclaimedObjects)}
-                hint={formatBytes(activeReport.reclaimedBytes)}
+                hint={formatGcBytes(activeReport.reclaimedBytes, i18n.language)}
                 status={
                   <Badge
                     tone={
@@ -449,7 +449,7 @@ export function BlobGcContent(props: BlobGcTabProps) {
                           {ns.orphanObjects}
                         </TableCell>
                         <TableCell tabular ta="right">
-                          {formatBytes(ns.orphanBytes)}
+                          {formatGcBytes(ns.orphanBytes, i18n.language)}
                         </TableCell>
                         <TableCell tabular ta="right">
                           {ns.reclaimedObjects}
@@ -511,7 +511,7 @@ export function BlobGcContent(props: BlobGcTabProps) {
               label={i18n.t("admin.storage.gc.last-run-reclaimed")}
             >
               {status.lastRun.report
-                ? `${status.lastRun.report.reclaimedObjects} (${formatBytes(status.lastRun.report.reclaimedBytes)})`
+                ? `${status.lastRun.report.reclaimedObjects} (${formatGcBytes(status.lastRun.report.reclaimedBytes, i18n.language)})`
                 : "—"}
             </SettingsDefinitionItem>
           </SettingsDefinitionList>
@@ -528,7 +528,7 @@ export function BlobGcContent(props: BlobGcTabProps) {
         title={i18n.t("admin.storage.gc.confirm-title")}
         description={i18n.t("admin.storage.gc.confirm-description", {
           count: activeReport?.orphanObjects ?? 0,
-          size: formatBytes(activeReport?.orphanBytes ?? 0),
+          size: formatGcBytes(activeReport?.orphanBytes ?? 0, i18n.language),
           hours: status?.gracePeriodHours ?? graceValue,
         })}
         confirmText={i18n.t("admin.storage.gc.action-run")}

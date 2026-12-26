@@ -148,7 +148,9 @@ export function BindingsSection({
                 >
                   <TableCell mono>{binding.repoPath}</TableCell>
                   <TableCell mono>{binding.mimeType}</TableCell>
-                  <TableCell>{formatFileSize(binding.fileSize)}</TableCell>
+                  <TableCell>
+                    {formatFileSize(binding.fileSize, i18n.language)}
+                  </TableCell>
                   <TableCell>
                     <Badge tone={binding.tombstoned ? "warning" : "success"}>
                       {binding.tombstoned

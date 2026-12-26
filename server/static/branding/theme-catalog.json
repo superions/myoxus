@@ -1,5 +1,5 @@
 {
-  "catalogHash": "16efe86a1466d2063de568ddc3c91bae20d35bbce375fef7d04696b42defc0b2",
+  "catalogHash": "8f7b71d9945ac814f4ecd9ea73eb9f8a1f98df86f0f8ea0ea506fce44825e163",
   "schemaVersion": 1,
   "contentColors": {
     "light": {
@@ -8815,7 +8815,7 @@
           "ink": "#1a2733",
           "ink-soft": "#445566",
           "ink-mute": "#8090a0",
-          "accent-primary": "#2c7fb8",
+          "accent-primary": "#266ea0",
           "accent-secondary": "#9fc4dc",
           "status-success-paper": "#c5e5d6",
           "status-success-deep": "#2a805a",

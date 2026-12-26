@@ -42,6 +42,7 @@ import { useCallback, useState } from "react";
 
 import { SizeUnitInput } from "../../components/shared/size-unit-input";
 import { useQuery } from "../../use-query";
+import { formatAdminBytes } from "../../utils/locale-format";
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
 import { useRevalidateServerConfig } from "../common";
@@ -84,12 +85,32 @@ type ConfigTabProps = {
 // Provider Tab — the server's canonical storage backend
 // ---------------------------------------------------------------------------
 
+const STORAGE_BACKEND_LABEL_KEYS: Record<string, string> = {
+  local: "admin.storage.backend.local",
+  s3: "admin.storage.backend.s3",
+  r2: "admin.storage.backend.r2",
+};
+
+function resolveStorageBackendLabel(
+  i18n: { t: (key: string) => string },
+  rawBackend: string,
+): string {
+  const normalized = rawBackend.trim().toLowerCase();
+  if (!Object.hasOwn(STORAGE_BACKEND_LABEL_KEYS, normalized)) {
+    return rawBackend.trim();
+  }
+  const key = STORAGE_BACKEND_LABEL_KEYS[normalized]!;
+  const translated = i18n.t(key);
+  return translated === key ? rawBackend.trim() : translated;
+}
+
 type ProviderFieldDef = {
   key: string;
   type?: "String" | "Number" | "Enum";
   label?: string;
   desc?: string;
   options?: string[];
+  labels?: Record<string, string>;
   placeholder?: string;
   /** Field only applies to S3-compatible providers. */
   s3Only?: boolean;
@@ -102,6 +123,7 @@ const PROVIDER_FIELDS: ProviderFieldDef[] = [
     desc: "admin.storage.field.blob-provider.desc",
     type: "Enum",
     options: ["local", "s3", "r2"],
+    labels: STORAGE_BACKEND_LABEL_KEYS,
   },
   {
     key: "endpoint",
@@ -210,6 +232,7 @@ function ProvidersTab(props: ConfigTabProps) {
                   defaultValue={defaultValue}
                   onChange={props.onUpdate}
                   options={field.options ?? []}
+                  labels={field.labels}
                   databaseWritable={schemaField?.databaseWritable}
                   restartRequired={Boolean(schemaField?.restart_required)}
                   error={fieldErrorsByPath[fieldPath]?.message}
@@ -431,14 +454,15 @@ function LimitsTab(props: ConfigTabProps) {
 // ---------------------------------------------------------------------------
 
 /**
- * Format a byte count as a human-readable string with 2 decimal places.
- * Examples: 1073741824 → "1.00 GB", 1048576 → "1.00 MB", 1024 → "1.00 KB", 512 → "512 B"
+ * Format a byte count as a locale-aware string with 2 decimal places for
+ * kilobytes and above (`1073741824` → `"1.00\u00a0GB"` / `"1,00\u00a0GB"`).
  */
-export function formatBytes(bytes: number): string {
-  if (bytes >= 1073741824) return `${(bytes / 1073741824).toFixed(2)} GB`;
-  if (bytes >= 1048576) return `${(bytes / 1048576).toFixed(2)} MB`;
-  if (bytes >= 1024) return `${(bytes / 1024).toFixed(2)} KB`;
-  return `${bytes} B`;
+export function formatBytes(bytes: number, language?: string): string {
+  const normalized = Number.isFinite(bytes) ? Math.max(0, bytes) : 0;
+  return formatAdminBytes(language, normalized, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
 }
 
 export function DirectoriesTab() {
@@ -522,13 +546,13 @@ export function DirectoriesTab() {
                     )}
                   </TableCell>
                   <TableCell tabular ta="right">
-                    {formatBytes(dir.totalBytes)}
+                    {formatBytes(dir.totalBytes, i18n.language)}
                   </TableCell>
                   <TableCell tabular ta="right">
-                    {formatBytes(dir.freeBytes)}
+                    {formatBytes(dir.freeBytes, i18n.language)}
                   </TableCell>
                   <TableCell tabular ta="right">
-                    {formatBytes(dir.capacityBytes)}
+                    {formatBytes(dir.capacityBytes, i18n.language)}
                   </TableCell>
                   <TableCell tabular ta="right">
                     {dir.entryCount}
@@ -554,12 +578,36 @@ const TAB_IDS = [
   "orphaned",
 ] as const;
 
+function resolveReportedFreeBytes(
+  directories: readonly {
+    name: string;
+    exists: boolean;
+    freeBytes: number;
+  }[],
+): number | null {
+  const existing = directories.filter(
+    (dir) =>
+      dir.exists &&
+      typeof dir.freeBytes === "number" &&
+      Number.isFinite(dir.freeBytes),
+  );
+  if (existing.length === 0) return null;
+  const blobDir = existing.find((dir) => dir.name === "Blob Storage");
+  if (blobDir) return blobDir.freeBytes;
+  return Math.min(...existing.map((dir) => dir.freeBytes));
+}
+
 export function StoragePage() {
   const i18n = useI18n();
   const [activeTab, setActiveTab] = useUrlSyncedAdminTab(
     TAB_IDS,
     "workspace-storage",
   );
+  const {
+    data: directoriesData,
+    error: directoriesError,
+    isLoading: directoriesLoading,
+  } = useQuery({ query: serverDirectoriesQuery }, { revalidateOnFocus: false });
   const {
     schema,
     appConfig,
@@ -627,12 +675,16 @@ export function StoragePage() {
   const backendRaw =
     typeof storageCfg?.backend === "string" &&
     storageCfg.backend.trim().length > 0
-      ? storageCfg.backend.trim().toUpperCase()
+      ? storageCfg.backend.trim()
       : null;
-  const minFreeSpaceMb =
-    typeof storageCfg?.min_free_space_mb === "number" &&
-    Number.isFinite(storageCfg.min_free_space_mb)
-      ? storageCfg.min_free_space_mb
+  const backendLabel = backendRaw
+    ? resolveStorageBackendLabel(i18n, backendRaw)
+    : null;
+  const reportedFreeBytes =
+    !directoriesLoading && !directoriesError
+      ? resolveReportedFreeBytes(
+          directoriesData?.admin?.serverDirectories ?? [],
+        )
       : null;
   const defaultQuotaMb =
     typeof storageCfg?.default_workspace_quota_mb === "number" &&
@@ -640,7 +692,7 @@ export function StoragePage() {
       ? storageCfg.default_workspace_quota_mb
       : null;
   const formatMb = (value: number) =>
-    `${new Intl.NumberFormat(i18n.language).format(value)} MB`;
+    `${new Intl.NumberFormat(i18n.language).format(value)}\u00a0MB`;
 
   return (
     <AdminPageFrame
@@ -653,8 +705,8 @@ export function StoragePage() {
             {
               label: i18n.t("admin.storage.tab.blob-storage"),
               value:
-                hasLoadedSummary && backendRaw ? (
-                  <Badge tone="info">{backendRaw}</Badge>
+                hasLoadedSummary && backendLabel ? (
+                  <Badge tone="info">{backendLabel}</Badge>
                 ) : (
                   "—"
                 ),
@@ -662,11 +714,9 @@ export function StoragePage() {
             {
               label: i18n.t("admin.storage.dir.free-space"),
               value:
-                hasLoadedSummary && minFreeSpaceMb !== null ? (
+                reportedFreeBytes !== null ? (
                   <Badge tone="neutral">
-                    {minFreeSpaceMb > 0
-                      ? formatMb(minFreeSpaceMb)
-                      : i18n.t("admin.common.disabled")}
+                    {formatBytes(reportedFreeBytes, i18n.language)}
                   </Badge>
                 ) : (
                   "—"

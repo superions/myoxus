@@ -109,7 +109,7 @@ function WorkspaceInventoryItem({
         : "admin.workspaces.list.members_other",
       { count: workspace.memberCount },
     ),
-    `${formatBytes(storageBytes)} ${i18n.t("admin.workspaces.list.storage-used")}`,
+    `${formatBytes(storageBytes, i18n.language)} ${i18n.t("admin.workspaces.list.storage-used")}`,
     workspace.public ? i18n.t("admin.workspaces.flags.public") : null,
     syncLabel,
   ]

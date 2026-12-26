@@ -28,6 +28,7 @@ import {
 } from "@myoxus/ui-facade";
 import { useCallback, useMemo, useState } from "react";
 
+import { formatAdminBytes } from "../../../utils/locale-format";
 import {
   useReplacePdfTemplateBundleMutation,
   useUploadPdfTemplateMutation,
@@ -309,7 +310,10 @@ export function UploadTemplateDialog({
               {" · "}
               {files.length} {i18n.t("admin.pdf-export.upload.files-suffix")}
               {" · "}
-              {(totalBytes / 1024).toFixed(1)} KB
+              {formatAdminBytes(i18n.language, totalBytes, {
+                minimumFractionDigits: 1,
+                maximumFractionDigits: 1,
+              })}
             </>
           </SettingsNotice>
         ) : null}

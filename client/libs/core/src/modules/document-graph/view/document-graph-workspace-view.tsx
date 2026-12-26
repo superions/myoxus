@@ -6,6 +6,7 @@ import { useQuery } from "@myoxus/core/components/hooks/use-query";
 import { DocsService } from "@myoxus/core/modules/doc";
 import {
   documentGraphTargetKey,
+  type DocumentGraphNodeModel,
   type DocumentGraphSelection,
   type DocumentGraphViewModel,
   normalizeDocumentGraphResponse,
@@ -37,7 +38,7 @@ import {
   documentGraphQuery,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { NetworkIcon } from "@myoxus/icons/react";
+import { InfoIcon, NetworkIcon } from "@myoxus/icons/react";
 import {
   LiveData,
   useLiveData,
@@ -47,14 +48,20 @@ import {
 import {
   EmptyState,
   EmptyStateTitle,
+  Group,
   Loading,
+  MyoxusText,
   PageContentRail,
   Stack,
 } from "@myoxus/ui-facade";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { DocumentGraphDetails } from "./document-graph-details";
-import { DocumentGraphToolbar } from "./document-graph-toolbar";
+import {
+  DocumentGraphToolbar,
+  type GraphFocusDepth,
+  type GraphScopeMode,
+} from "./document-graph-toolbar";
 import { useDocumentGraphFilterOptions } from "./filter-options";
 
 const GRAPH_QUERY_CONFIG = {
@@ -62,6 +69,77 @@ const GRAPH_QUERY_CONFIG = {
   suppressErrorNotification: true,
 } as const;
 const GRAPH_VIEW_FAMILY = ["graph"] as const;
+
+// Matches server DocumentGraphLimits::default() (first = 250).
+export const GRAPH_QUERY_FIRST = 250;
+export const GRAPH_EDGE_LIMIT = 250;
+export const GRAPH_NODE_LIMIT = 250;
+
+function isReadableLocalDocumentNode(
+  node: DocumentGraphNodeModel,
+  workspaceId: string,
+): boolean {
+  return Boolean(
+    node.docId &&
+    !node.deleted &&
+    !node.redacted &&
+    (!workspaceId || !node.workspaceId || node.workspaceId === workspaceId),
+  );
+}
+
+/**
+ * Picks a deterministic readable focus target within the active workspace when
+ * entering Focused Ego Mode from Workspace Overview: prefers the currently
+ * selected readable local document, otherwise selects the highest-degree
+ * readable local document in the active graph.
+ */
+export function resolveReadableFocusCandidate(
+  graph: DocumentGraphViewModel | null,
+  selection: DocumentGraphSelection | null,
+): string | undefined {
+  if (!graph) return undefined;
+  if (selection?.kind === "document") {
+    const selectedNode = graph.nodes.find((node) => node.key === selection.id);
+    if (
+      selectedNode &&
+      isReadableLocalDocumentNode(selectedNode, graph.workspaceId)
+    ) {
+      return selectedNode.docId!;
+    }
+  }
+
+  const readableNodes = graph.nodes.filter((node) =>
+    isReadableLocalDocumentNode(node, graph.workspaceId),
+  );
+  if (readableNodes.length === 0) return undefined;
+
+  const degreeByKey = new Map<string, number>();
+  for (const edge of graph.edges) {
+    degreeByKey.set(edge.sourceKey, (degreeByKey.get(edge.sourceKey) ?? 0) + 1);
+    if (edge.targetKey !== edge.sourceKey) {
+      degreeByKey.set(
+        edge.targetKey,
+        (degreeByKey.get(edge.targetKey) ?? 0) + 1,
+      );
+    }
+  }
+  for (const ref of graph.databaseReferences) {
+    const targetKey = documentGraphTargetKey(
+      ref.targetWorkspaceId,
+      ref.targetDocId,
+      ref.rawTargetDocId,
+    );
+    degreeByKey.set(targetKey, (degreeByKey.get(targetKey) ?? 0) + 1);
+  }
+
+  const sorted = [...readableNodes].sort(
+    (left, right) =>
+      (degreeByKey.get(right.key) ?? 0) - (degreeByKey.get(left.key) ?? 0) ||
+      left.label.localeCompare(right.label) ||
+      left.key.localeCompare(right.key),
+  );
+  return sorted[0]?.docId ?? undefined;
+}
 
 export function DocumentGraphWorkspaceView() {
   const t = useI18n();
@@ -81,6 +159,8 @@ export function DocumentGraphWorkspaceView() {
   );
   const appliedFocusParamRef = useRef<string | undefined>(undefined);
 
+  const scope: GraphScopeMode = focusDocIdParam ? "focus" : "overview";
+  const [focusDepth, setFocusDepth] = useState<GraphFocusDepth>(1);
   const [direction, setDirection] = useState<DocumentGraphDirection>(
     DocumentGraphDirection.Both,
   );
@@ -110,10 +190,12 @@ export function DocumentGraphWorkspaceView() {
       variables: {
         workspaceId,
         input: {
+          focusDocId: focusDocIdParam,
+          depth: scope === "focus" ? focusDepth : undefined,
           direction,
-          first: 250,
+          first: GRAPH_QUERY_FIRST,
           includeOccurrences: false,
-          includeOrphans: showOrphans,
+          includeOrphans: scope === "overview" ? showOrphans : false,
           metadataFilter: metadataFilter
             ? {
                 statuses: metadataFilter.statuses,
@@ -232,10 +314,74 @@ export function DocumentGraphWorkspaceView() {
     };
   }, [nodeTagState.idsByDocId, rawGraph, selectedTagIds]);
 
+  const focusCandidateDocId = useMemo(
+    () => resolveReadableFocusCandidate(graph, selection),
+    [graph, selection],
+  );
+
+  const isTruncated = Boolean(
+    rawGraph &&
+    (rawGraph.edges.length >= GRAPH_EDGE_LIMIT ||
+      rawGraph.nodes.length >= GRAPH_NODE_LIMIT),
+  );
+
+  const replaceFocusDocId = useCallback(
+    (nextFocusDocId: string | undefined) => {
+      const params = new URLSearchParams(location.search);
+      if (nextFocusDocId) {
+        params.set("focusDocId", nextFocusDocId);
+        setFocusDepth(1);
+      } else {
+        params.delete("focusDocId");
+        appliedFocusParamRef.current = undefined;
+        setSelection(null);
+      }
+      const nextSearch = params.toString();
+      view.replace({
+        pathname: location.pathname,
+        search: nextSearch ? `?${nextSearch}` : "",
+        hash: location.hash,
+      });
+    },
+    [location.hash, location.pathname, location.search, view],
+  );
+
+  const handleScopeChange = useCallback(
+    (nextScope: GraphScopeMode) => {
+      if (nextScope === "overview") {
+        replaceFocusDocId(undefined);
+        return;
+      }
+      if (focusDocIdParam) return;
+      if (focusCandidateDocId) {
+        replaceFocusDocId(focusCandidateDocId);
+      }
+    },
+    [focusCandidateDocId, focusDocIdParam, replaceFocusDocId],
+  );
+
+  const handleFocusDocument = useCallback(
+    (docId: string) => {
+      replaceFocusDocId(docId);
+    },
+    [replaceFocusDocId],
+  );
+
   useEffect(() => {
-    if (!graph || !focusDocIdParam) return;
+    if (!focusDocIdParam) {
+      appliedFocusParamRef.current = undefined;
+      return;
+    }
+    if (!graph) return;
     if (appliedFocusParamRef.current === focusDocIdParam) return;
-    const match = graph.nodes.find((node) => node.docId === focusDocIdParam);
+    const match =
+      graph.nodes.find(
+        (node) =>
+          node.docId === focusDocIdParam &&
+          (!graph.workspaceId ||
+            !node.workspaceId ||
+            node.workspaceId === graph.workspaceId),
+      ) ?? graph.nodes.find((node) => node.docId === focusDocIdParam);
     if (match) {
       appliedFocusParamRef.current = focusDocIdParam;
       setSelection({ kind: "document", id: match.key });
@@ -294,7 +440,8 @@ export function DocumentGraphWorkspaceView() {
     graph &&
     (graph.edges.length > 0 ||
       graph.databaseReferences.length > 0 ||
-      (showOrphans && graph.nodes.length > 0)),
+      (scope === "focus" && graph.nodes.length > 0) ||
+      (scope === "overview" && showOrphans && graph.nodes.length > 0)),
   );
 
   return (
@@ -305,102 +452,113 @@ export function DocumentGraphWorkspaceView() {
         width="full"
         data-myoxus-ui-role="document-graph-content-rail"
       >
-        {isLoading ? (
-          <Stack
-            align="center"
-            data-testid="document-graph-loading"
-            flex="1 1 auto"
-            justify="center"
-            mih={0}
-            w="100%"
-          >
-            <Loading />
-          </Stack>
-        ) : error ? (
-          <EmptyState
-            title={
-              <EmptyStateTitle icon={<NetworkIcon />}>
-                {t["com.myoxus.documentGraph.error.title"]()}
-              </EmptyStateTitle>
-            }
-            description={t["com.myoxus.documentGraph.error.description"]()}
-            data-testid="document-graph-error"
+        <Stack
+          flex="1 1 auto"
+          mih={0}
+          data-myoxus-ui-role="document-graph-workspace"
+        >
+          <DocumentGraphToolbar
+            canFocus={Boolean(focusCandidateDocId)}
+            colorBy={colorBy}
+            direction={direction}
+            filterOptions={filterOptions.options}
+            filterOptionsLoading={filterOptions.loading}
+            focusDepth={focusDepth}
+            graph={graph}
+            metadataFilter={metadataFilter}
+            nodeDisplayMode={nodeDisplayMode}
+            scope={scope}
+            selectedTagIds={selectedTagIds}
+            selection={isLoading || error || !graph ? null : selection}
+            showOrphans={showOrphans}
+            tagOptions={tagOptions}
+            onColorByChange={setColorBy}
+            onDirectionChange={setDirection}
+            onFocusDepthChange={setFocusDepth}
+            onMetadataFilterChange={setMetadataFilter}
+            onNodeDisplayModeChange={setNodeDisplayMode}
+            onScopeChange={handleScopeChange}
+            onSelect={select}
+            onSelectedTagIdsChange={setSelectedTagIds}
+            onShowDetails={showDetails}
+            onShowOrphansChange={setShowOrphans}
           />
-        ) : !graph ? (
-          <EmptyState
-            title={
-              <EmptyStateTitle icon={<NetworkIcon />}>
-                {t["com.myoxus.documentGraph.empty.title"]()}
-              </EmptyStateTitle>
-            }
-            description={t["com.myoxus.documentGraph.empty.description"]()}
-            data-testid="document-graph-empty"
-          />
-        ) : (
-          <Stack
-            flex="1 1 auto"
-            mih={0}
-            data-myoxus-ui-role="document-graph-workspace"
-          >
-            <DocumentGraphToolbar
-              colorBy={colorBy}
-              direction={direction}
-              filterOptions={filterOptions.options}
-              filterOptionsLoading={filterOptions.loading}
-              graph={graph}
-              metadataFilter={metadataFilter}
-              nodeDisplayMode={nodeDisplayMode}
-              selectedTagIds={selectedTagIds}
-              selection={selection}
-              showOrphans={showOrphans}
-              tagOptions={tagOptions}
-              onColorByChange={setColorBy}
-              onDirectionChange={setDirection}
-              onMetadataFilterChange={setMetadataFilter}
-              onNodeDisplayModeChange={setNodeDisplayMode}
-              onSelect={select}
-              onSelectedTagIdsChange={setSelectedTagIds}
-              onShowDetails={showDetails}
-              onShowOrphansChange={setShowOrphans}
+          {!isLoading && !error && isTruncated && graph ? (
+            <Group
+              gap="xs"
+              wrap="nowrap"
+              data-testid="document-graph-truncation-notice"
+            >
+              <InfoIcon />
+              <MyoxusText typographySlot="caption" tone="secondary">
+                {t["com.myoxus.documentGraph.status.truncated"]({
+                  shown: String(graph.nodes.length),
+                })}
+              </MyoxusText>
+            </Group>
+          ) : null}
+          {isLoading ? (
+            <Stack
+              align="center"
+              data-testid="document-graph-loading"
+              flex="1 1 auto"
+              justify="center"
+              mih={0}
+              w="100%"
+            >
+              <Loading />
+            </Stack>
+          ) : error ? (
+            <EmptyState
+              title={
+                <EmptyStateTitle icon={<NetworkIcon />}>
+                  {t["com.myoxus.documentGraph.error.title"]()}
+                </EmptyStateTitle>
+              }
+              description={t["com.myoxus.documentGraph.error.description"]()}
+              data-testid="document-graph-error"
             />
-            {hasRenderableGraph ? (
-              <DocumentGraphFlow
-                colorBy={colorBy}
-                focusDocId={focusDocIdParam}
-                graph={graph}
-                nodeDisplayMode={nodeDisplayMode}
-                nodeTagsByDocId={nodeTagState.byDocId}
-                selection={selection}
-                onSelect={select}
-                onOpenDocument={openDocument}
-                onOpenDatabase={openDatabase}
-                labels={{
-                  redacted: t["com.myoxus.documentGraph.state.redacted"](),
-                  deleted: t["com.myoxus.documentGraph.state.deleted"](),
-                  document: t["Page"](),
-                  database: t["com.myoxus.common.kind.database"](),
-                  edgeCount: (count) =>
-                    t["com.myoxus.documentGraph.status.edges"]({
-                      count: String(count),
-                    }),
-                  zoomIn: t["com.myoxus.documentGraph.visual.zoom-in"](),
-                  zoomOut: t["com.myoxus.documentGraph.visual.zoom-out"](),
-                  fitView: t["com.myoxus.documentGraph.visual.fit"](),
-                }}
-              />
-            ) : (
-              <EmptyState
-                title={
-                  <EmptyStateTitle icon={<NetworkIcon />}>
-                    {t["com.myoxus.documentGraph.empty.title"]()}
-                  </EmptyStateTitle>
-                }
-                description={t["com.myoxus.documentGraph.empty.description"]()}
-                data-testid="document-graph-empty"
-              />
-            )}
-          </Stack>
-        )}
+          ) : !graph || !hasRenderableGraph ? (
+            <EmptyState
+              title={
+                <EmptyStateTitle icon={<NetworkIcon />}>
+                  {t["com.myoxus.documentGraph.empty.title"]()}
+                </EmptyStateTitle>
+              }
+              description={t["com.myoxus.documentGraph.empty.description"]()}
+              data-testid="document-graph-empty"
+            />
+          ) : (
+            <DocumentGraphFlow
+              colorBy={colorBy}
+              focusDocId={focusDocIdParam}
+              graph={graph}
+              layoutMode={scope === "focus" ? "focus" : "force"}
+              nodeDisplayMode={nodeDisplayMode}
+              nodeTagsByDocId={nodeTagState.byDocId}
+              selection={selection}
+              onSelect={select}
+              onOpenDocument={openDocument}
+              onOpenDatabase={openDatabase}
+              labels={{
+                redacted: t["com.myoxus.documentGraph.state.redacted"](),
+                deleted: t["com.myoxus.documentGraph.state.deleted"](),
+                document: t["Page"](),
+                database: t["com.myoxus.common.kind.database"](),
+                edgeCount: (count) =>
+                  t["com.myoxus.documentGraph.status.edges"]({
+                    count: String(count),
+                  }),
+                zoomIn: t["com.myoxus.documentGraph.visual.zoom-in"](),
+                zoomOut: t["com.myoxus.documentGraph.visual.zoom-out"](),
+                fitView: t["com.myoxus.documentGraph.visual.fit"](),
+                centerFocus:
+                  t["com.myoxus.documentGraph.visual.center-focus"](),
+                minimap: t["com.myoxus.documentGraph.visual.minimap"](),
+              }}
+            />
+          )}
+        </Stack>
       </PageContentRail>
       {graph && selection ? (
         <ViewContextSurface
@@ -412,8 +570,10 @@ export function DocumentGraphWorkspaceView() {
           viewFamilies={GRAPH_VIEW_FAMILY}
         >
           <DocumentGraphDetails
+            focusDocId={focusDocIdParam}
             graph={graph}
             selection={selection}
+            onFocusDocument={handleFocusDocument}
             onOpenDocument={openDocument}
             onOpenDatabase={openDatabase}
           />

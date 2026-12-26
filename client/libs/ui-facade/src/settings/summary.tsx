@@ -113,7 +113,7 @@ export function SettingsDefinitionItem({
       <MantineDataList.ItemValue
         miw={0}
         style={{
-          alignItems: "center",
+          alignItems: "flex-start",
           display: "flex",
           flexWrap: "wrap",
           gap: "var(--mantine-spacing-xs)",

@@ -88,6 +88,7 @@ import {
 } from "../../components/domain-pickers";
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
 import { AdminTypeConfirmModal } from "../../components/shared/admin-type-confirm-modal";
+import { formatAdminBytes } from "../../utils/locale-format";
 import { eventLabel } from "../audit-log/audit-labels";
 import {
   useAssignOrganizationManagerMutation,
@@ -245,21 +246,15 @@ function deletionBlockerLabel(i18n: ReturnType<typeof useI18n>, code: string) {
   }
 }
 
-function formatBytes(
+function formatQuotaBytes(
+  language: string | undefined,
   value: number | null | undefined,
   fallback: string,
   unlimited: string,
 ) {
   if (value === null || value === undefined) return fallback;
   if (value === 0) return unlimited;
-  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
-  let size = Math.max(0, value);
-  let unit = 0;
-  while (size >= 1024 && unit < units.length - 1) {
-    size /= 1024;
-    unit += 1;
-  }
-  return `${size >= 10 || unit === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[unit]}`;
+  return formatAdminBytes(language, Math.max(0, value), { fallback });
 }
 
 function auditEntryJson(entry: AuditEntry) {
@@ -1178,7 +1173,8 @@ export function UnitDetail({
               label={i18n.t(
                 "admin.organization.unit-detail.workspaces.summary.used",
               )}
-              value={formatBytes(
+              value={formatQuotaBytes(
+                i18n.language,
                 workspaceQuotaSummary.usedBytes,
                 i18n.t("admin.state.unknown"),
                 i18n.t("admin.organization.unit-detail.workspaces.unlimited"),
@@ -1304,7 +1300,8 @@ export function UnitDetail({
                       </TableCell>
                       <TableCell>
                         <SettingsListItemTitle>
-                          {formatBytes(
+                          {formatQuotaBytes(
+                            i18n.language,
                             link.storageUsedBytes,
                             i18n.t("admin.state.unknown"),
                             i18n.t(
@@ -1312,7 +1309,8 @@ export function UnitDetail({
                             ),
                           )}{" "}
                           /{" "}
-                          {formatBytes(
+                          {formatQuotaBytes(
+                            i18n.language,
                             link.effectiveQuotaBytes,
                             i18n.t("admin.state.unknown"),
                             i18n.t(
@@ -1374,11 +1372,13 @@ export function UnitDetail({
           <FactList testId="unit-detail-quota-summary">
             <Fact
               label={i18n.t("admin.organization.unit-detail.quota.used")}
-              value={`${formatBytes(
+              value={`${formatQuotaBytes(
+                i18n.language,
                 unitQuotaSummary.usedBytes,
                 i18n.t("admin.state.unknown"),
                 i18n.t("admin.organization.unit-detail.workspaces.unlimited"),
-              )} / ${formatBytes(
+              )} / ${formatQuotaBytes(
+                i18n.language,
                 unitQuotaSummary.effectiveQuotaBytes,
                 i18n.t("admin.state.unknown"),
                 i18n.t("admin.organization.unit-detail.workspaces.unlimited"),

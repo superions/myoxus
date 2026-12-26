@@ -51,9 +51,12 @@ function sourceToLevelKey(source: WorkspaceQuotaSource): string {
   }
 }
 
-function bytesOrNull(n: number | null | undefined): string | null {
+function bytesOrNull(
+  n: number | null | undefined,
+  language?: string,
+): string | null {
   if (n == null || n === 0) return null;
-  return formatBytes(n);
+  return formatBytes(n, language);
 }
 
 export function WorkspaceQuotaInspector({
@@ -147,7 +150,7 @@ export function WorkspaceQuotaInspector({
                 </TableCell>
                 <TableCell>
                   {row.valueBytes != null
-                    ? (bytesOrNull(row.valueBytes) ??
+                    ? (bytesOrNull(row.valueBytes, i18n.language) ??
                       i18n.t("admin.workspaces.quota-inspector.unlimited"))
                     : isUnlimited && row.levelKey === "config-default"
                       ? i18n.t("admin.workspaces.quota-inspector.unlimited")
@@ -178,16 +181,16 @@ export function WorkspaceQuotaInspector({
         <>
           <SettingsStatusText>
             {i18n.t("admin.workspaces.quota-inspector.usage", {
-              used: formatBytes(usedBytes),
-              total: formatBytes(totalBytes),
+              used: formatBytes(usedBytes, i18n.language),
+              total: formatBytes(totalBytes, i18n.language),
             })}
           </SettingsStatusText>
           <Progress
             value={percent}
             showValueLabel={false}
             ariaLabel={i18n.t("admin.workspaces.quota-inspector.usage", {
-              used: formatBytes(usedBytes),
-              total: formatBytes(totalBytes),
+              used: formatBytes(usedBytes, i18n.language),
+              total: formatBytes(totalBytes, i18n.language),
             })}
           />
         </>

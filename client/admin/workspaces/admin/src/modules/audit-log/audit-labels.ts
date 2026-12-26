@@ -29,14 +29,9 @@ export function eventLabel(eventKey: string, t: (key: string) => string) {
   return label === key ? humanizeEventKey(eventKey) : label;
 }
 
-function shortCredentialId(value: string) {
-  return value.length > 18
-    ? `${value.slice(0, 8)}...${value.slice(-6)}`
-    : value;
-}
-
 const UUID_LIKE_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const CREDENTIAL_ACTOR_PREFIX_RE = /^(mcp-api-key|scim-token):/i;
 
 function shortAuditId(value: string) {
   return value.length > 18 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value;
@@ -84,17 +79,56 @@ export function auditActorLabel(
 ) {
   if (!actor) return t("admin.audit-log.systemChange");
 
-  const base =
-    actor.label?.trim() ||
-    (actor.kind === "system"
-      ? t("admin.audit-log.systemChange")
-      : t(`admin.audit-log.actor.kind.${actor.kind || "user"}`));
+  const trimmedLabel = actor.label?.trim() ?? "";
+  const trimmedCredentialId = actor.credentialId?.trim() ?? "";
+  const prefixMatch = CREDENTIAL_ACTOR_PREFIX_RE.exec(trimmedLabel);
 
-  if (actor.kind !== "api_key" || !actor.credentialId) {
-    return base;
+  const resolveCredentialTypeLabel = (rawType: string) => {
+    const credentialTypeKey = `admin.audit-log.filter.targetType.${rawType}`;
+    const translated = t(credentialTypeKey);
+    if (translated !== credentialTypeKey) {
+      return translated;
+    }
+    const fallbackKey = "admin.audit-log.actor.kind.api_key";
+    const fallbackLabel = t(fallbackKey);
+    return fallbackLabel === fallbackKey ? "API key" : fallbackLabel;
+  };
+
+  if (actor.kind === "api_key" && trimmedCredentialId) {
+    const resolvedType =
+      actor.credentialType ||
+      (prefixMatch?.[1]?.toLowerCase() === "scim-token"
+        ? "scim_token"
+        : "mcp_api_key");
+    const localizedCredentialType = resolveCredentialTypeLabel(resolvedType);
+    const shortId = shortAuditId(trimmedCredentialId);
+
+    // Avoid duplicating the credential ID when actor.label is absent or already
+    // carries the raw prefixed server identifier (e.g. "mcp-api-key:<uuid>").
+    if (!trimmedLabel || prefixMatch) {
+      return `${localizedCredentialType} · ${shortId}`;
+    }
+    return `${trimmedLabel} · ${localizedCredentialType} ${shortId}`;
   }
 
-  const credentialTypeKey = `admin.audit-log.filter.targetType.${actor.credentialType || "mcp_api_key"}`;
-  const credentialType = t(credentialTypeKey);
-  return `${base} · ${credentialType === credentialTypeKey ? "API key" : credentialType} ${shortCredentialId(actor.credentialId)}`;
+  if (prefixMatch) {
+    const inferredType =
+      actor.credentialType ||
+      (prefixMatch[1]?.toLowerCase() === "scim-token"
+        ? "scim_token"
+        : "mcp_api_key");
+    const rawId =
+      trimmedCredentialId || trimmedLabel.slice(prefixMatch[0].length).trim();
+    const localizedCredentialType = resolveCredentialTypeLabel(inferredType);
+    return rawId
+      ? `${localizedCredentialType} · ${shortAuditId(rawId)}`
+      : localizedCredentialType;
+  }
+
+  return (
+    trimmedLabel ||
+    (actor.kind === "system"
+      ? t("admin.audit-log.systemChange")
+      : t(`admin.audit-log.actor.kind.${actor.kind || "user"}`))
+  );
 }

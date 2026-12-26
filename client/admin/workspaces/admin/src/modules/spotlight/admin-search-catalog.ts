@@ -125,6 +125,14 @@ export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
         keywordsKey: "admin.spotlight.keywords.security-oauth",
       },
       {
+        id: "saml",
+        labelKey: "admin.security.tab.saml",
+      },
+      {
+        id: "scim",
+        labelKey: "admin.security.tab.scim",
+      },
+      {
         id: "cors",
         labelKey: "admin.security.tab.cors",
         keywordsKey: "admin.spotlight.keywords.security-cors",
@@ -456,12 +464,28 @@ export function buildAdminSearchGroups(
       const targetUrl = tab.subtab
         ? `${route.to}?tab=${queryTab}&subtab=${tab.subtab}`
         : `${route.to}?tab=${queryTab}`;
+      const parentTab = tab.subtab
+        ? ((route.tabs ?? []).find(
+            (candidate) =>
+              !candidate.subtab &&
+              !candidate.targetTab &&
+              candidate.id === queryTab,
+          ) ??
+          (route.tabs ?? []).find(
+            (candidate) =>
+              !candidate.subtab &&
+              (candidate.targetTab ?? candidate.id) === queryTab,
+          ))
+        : undefined;
+      const description = parentTab
+        ? `${routeLabel} · ${translate(parentTab.labelKey)}`
+        : routeLabel;
       bucket.push({
         id: entryId,
         section: route.section,
         group: groupLabel,
         label: tabLabel,
-        description: `${routeLabel} · ${tabLabel}`,
+        description,
         to: targetUrl,
         icon: route.icon,
         keywords: [

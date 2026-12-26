@@ -249,6 +249,13 @@ describe("Myoxus Mantine provider theme bridge", () => {
     expect(buttonRootStyle.fontWeight).toContain("--mantine-font-weight-link");
 
     const menuStyles = mergedTheme.components.Menu.styles;
+    expect(menuStyles.dropdown.background).toContain(
+      "--myoxus-background-primary-color",
+    );
+    expect(menuStyles.dropdown.borderColor).toContain("--myoxus-border-color");
+    expect(menuStyles.dropdown["--menu-item-hover"]).toContain(
+      "--myoxus-hover-color",
+    );
     expect(menuStyles.dropdown.maxHeight).toBeUndefined();
     expect(menuStyles.dropdown.overflowY).toBeUndefined();
     expect(menuStyles.dropdown.overscrollBehavior).toBeUndefined();
@@ -256,6 +263,98 @@ describe("Myoxus Mantine provider theme bridge", () => {
     expect(menuStyles.item.fontSize).toContain("--mantine-font-size-nav");
     expect(menuStyles.itemLabel.textOverflow).toBe("ellipsis");
     expect(menuStyles.itemSection.color).toBe("currentColor");
+
+    expect(
+      mergedTheme.components.Button.vars(mergedTheme, {
+        color: "myoxus",
+        variant: "filled",
+      }).root,
+    ).toMatchObject({
+      "--button-color": expect.stringContaining(
+        "--myoxus-branding-button-primary-fg",
+      ),
+      "--button-hover-color": expect.stringContaining(
+        "--myoxus-btn-primary-hover-fg",
+      ),
+    });
+    expect(
+      mergedTheme.components.Button.vars(mergedTheme, {}).root[
+        "--button-color"
+      ],
+    ).toContain("--myoxus-branding-button-primary-fg");
+    expect(
+      mergedTheme.components.Button.vars(mergedTheme, {
+        color: "myoxusError",
+        variant: "filled",
+      }).root["--button-color"],
+    ).toBeUndefined();
+    expect(
+      mergedTheme.components.Button.vars(mergedTheme, {
+        color: "myoxus",
+        variant: "subtle",
+      }).root["--button-color"],
+    ).toBeUndefined();
+    expect(
+      mergedTheme.components.ActionIcon.vars(mergedTheme, {
+        color: "myoxus",
+        variant: "filled",
+      }).root,
+    ).toMatchObject({
+      "--ai-color": expect.stringContaining(
+        "--myoxus-branding-button-primary-fg",
+      ),
+      "--ai-hover-color": expect.stringContaining(
+        "--myoxus-btn-primary-hover-fg",
+      ),
+    });
+    expect(
+      mergedTheme.components.ActionIcon.vars(mergedTheme, {}).root[
+        "--ai-color"
+      ],
+    ).toContain("--myoxus-branding-button-primary-fg");
+    expect(
+      mergedTheme.components.ActionIcon.vars(mergedTheme, {
+        color: "myoxusError",
+        variant: "filled",
+      }).root["--ai-color"],
+    ).toBeUndefined();
+    expect(
+      mergedTheme.components.Badge.vars(mergedTheme, {
+        color: "myoxus",
+        variant: "filled",
+      }).root["--badge-color"],
+    ).toContain("--myoxus-branding-button-primary-fg");
+    expect(
+      mergedTheme.components.Badge.vars(mergedTheme, {
+        color: "myoxusError",
+        variant: "filled",
+      }).root["--badge-color"],
+    ).toBeUndefined();
+    expect(
+      mergedTheme.components.Badge.vars(mergedTheme, {
+        color: "myoxus",
+        variant: "light",
+      }).root["--badge-color"],
+    ).toBeUndefined();
+
+    expect(
+      mergedTheme.components.SegmentedControl.styles.root.background,
+    ).toContain("--myoxus-background-secondary-color");
+    expect(
+      mergedTheme.components.SegmentedControl.styles.indicator.background,
+    ).toContain("--myoxus-background-primary-color");
+    expect(
+      mergedTheme.components.SegmentedControl.styles.label.color,
+    ).toBeUndefined();
+    expect(mergedTheme.components.Kbd.styles.root.background).toContain(
+      "--myoxus-background-secondary-color",
+    );
+    expect(mergedTheme.components.Kbd.styles.root.color).toContain(
+      "--myoxus-text-primary-color",
+    );
+    expect(mergedTheme.components.Table.defaultProps).toMatchObject({
+      horizontalSpacing: "md",
+    });
 
     const avatarStyles = mergedTheme.components.Avatar.styles(
       mergedTheme,

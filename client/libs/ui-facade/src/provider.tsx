@@ -34,6 +34,7 @@ import {
   Divider,
   Drawer,
   Highlight,
+  Kbd,
   List,
   MantineProvider,
   Mark,
@@ -154,6 +155,10 @@ const MYOXUS_BUTTON_PRIMARY_FG = cssVar("--myoxus-branding-button-primary-fg");
 const MYOXUS_BUTTON_PRIMARY_HOVER_BG = cssVar(
   "--myoxus-btn-primary-hover-bg",
   cssVar("primaryColor"),
+);
+const MYOXUS_BUTTON_PRIMARY_HOVER_FG = cssVar(
+  "--myoxus-btn-primary-hover-fg",
+  MYOXUS_BUTTON_PRIMARY_FG,
 );
 const MYOXUS_ERROR = cssVar("errorColor");
 const MYOXUS_SUCCESS = cssVar("successColor");
@@ -435,9 +440,12 @@ const controlDropdownStyle = {
 } as const;
 
 const menuDropdownStyle = {
+  background: cssVar("backgroundPrimaryColor"),
+  borderColor: cssVar("borderColor"),
   display: "flex",
   flexDirection: "column",
   zIndex: cssVar("zIndexPopover"),
+  "--menu-item-hover": cssVar("hoverColor"),
 } as const;
 
 const controlOptionStyle = {
@@ -722,6 +730,18 @@ export const myoxusMantineTheme = createTheme({
       classNames: {
         root: "myoxus-mantine-action-icon",
       },
+      // Pair server-derived primary foreground with filled primary icons:
+      // Mantine's defaultVariantColorsResolver cannot parse var() scales.
+      vars: (_theme, props) =>
+        (!props.color || props.color === "myoxus") &&
+        (!props.variant || props.variant === "filled")
+          ? {
+              root: {
+                "--ai-color": MYOXUS_BUTTON_PRIMARY_FG,
+                "--ai-hover-color": MYOXUS_BUTTON_PRIMARY_HOVER_FG,
+              },
+            }
+          : { root: {} },
     }),
     Alert: Alert.extend({
       defaultProps: {
@@ -785,6 +805,15 @@ export const myoxusMantineTheme = createTheme({
       classNames: {
         root: "myoxus-mantine-badge",
       },
+      vars: (_theme, props) =>
+        (!props.color || props.color === "myoxus") &&
+        (!props.variant || props.variant === "filled")
+          ? {
+              root: {
+                "--badge-color": MYOXUS_BUTTON_PRIMARY_FG,
+              },
+            }
+          : { root: {} },
       styles: {
         root: {
           fontFamily: labelCompactTypography.fontFamily,
@@ -804,6 +833,18 @@ export const myoxusMantineTheme = createTheme({
         label: "myoxus-mantine-button-label",
         root: "myoxus-mantine-button",
       },
+      // Mantine's defaultVariantColorsResolver falls back to white text when
+      // color scales hold CSS var() strings; pair server-derived foreground.
+      vars: (_theme, props) =>
+        (!props.color || props.color === "myoxus") &&
+        (!props.variant || props.variant === "filled")
+          ? {
+              root: {
+                "--button-color": MYOXUS_BUTTON_PRIMARY_FG,
+                "--button-hover-color": MYOXUS_BUTTON_PRIMARY_HOVER_FG,
+              },
+            }
+          : { root: {} },
       styles: {
         root: buttonTextStyle,
       },
@@ -935,6 +976,15 @@ export const myoxusMantineTheme = createTheme({
       defaultProps: {
         c: "inherit",
         color: "myoxus",
+      },
+    }),
+    Kbd: Kbd.extend({
+      styles: {
+        root: {
+          background: cssVar("backgroundSecondaryColor"),
+          borderColor: cssVar("borderColor"),
+          color: cssVar("textPrimaryColor"),
+        },
       },
     }),
     Mark: Mark.extend({
@@ -1142,7 +1192,27 @@ export const myoxusMantineTheme = createTheme({
         root: "myoxus-mantine-segmented-control",
       },
       styles: {
-        label: buttonTextStyle,
+        indicator: {
+          background: cssVar("backgroundPrimaryColor"),
+          borderColor: cssVar("borderColor"),
+          borderStyle: "solid",
+          borderWidth: 1,
+          boxShadow: "var(--mantine-shadow-xs)",
+        },
+        // Keep label color & active weight in page-shell.css so `[data-active]`
+        // rules are not overridden by inline styles.
+        label: {
+          fontFamily: bodySmallTypography.fontFamily,
+          fontSize: bodySmallTypography.fontSize,
+          lineHeight: bodySmallTypography.lineHeight,
+        },
+        root: {
+          background: cssVar("backgroundSecondaryColor"),
+          borderColor: cssVar("borderColor"),
+          borderStyle: "solid",
+          borderWidth: 1,
+          "--sc-label-color": cssVar("textPrimaryColor"),
+        },
       },
     }),
     Select: Select.extend({
@@ -1253,6 +1323,9 @@ export const myoxusMantineTheme = createTheme({
       },
     }),
     Table: Table.extend({
+      defaultProps: {
+        horizontalSpacing: "md",
+      },
       styles: {
         th: {
           background: MYOXUS_SURFACE_PRIMARY,

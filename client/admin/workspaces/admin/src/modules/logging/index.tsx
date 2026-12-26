@@ -54,7 +54,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
 import { useMutateQueryResource, useMutation } from "../../use-mutation";
 import { useQuery } from "../../use-query";
-import { formatAdminDateTime } from "../../utils/locale-format";
+import {
+  formatAdminBytes,
+  formatAdminDateTime,
+} from "../../utils/locale-format";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -130,12 +133,12 @@ const AUTO_REVERT_OPTIONS = [
   { label: "60 min", value: 60 },
 ];
 
-function formatBytes(bytes: number): string {
-  if (bytes === 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB", "TB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(1024));
-  const value = bytes / Math.pow(1024, i);
-  return `${value.toFixed(i === 0 ? 0 : 1)} ${units[i]}`;
+function formatLogBytes(bytes: number, language?: string): string {
+  const normalized = Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  return formatAdminBytes(language, normalized, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
 }
 
 function formatTimestamp(language: string | undefined, iso: string): string {
@@ -592,9 +595,15 @@ export function LoggingContent() {
 
           <SettingsStatusText data-testid="logging-disk-usage">
             {i18n.t("admin.logging.disk-usage", {
-              totalBytes: formatBytes(config.diskUsage.totalBytes),
+              totalBytes: formatLogBytes(
+                config.diskUsage.totalBytes,
+                i18n.language,
+              ),
               fileCount: config.diskUsage.fileCount,
-              freeBytes: formatBytes(config.diskUsage.freeBytes),
+              freeBytes: formatLogBytes(
+                config.diskUsage.freeBytes,
+                i18n.language,
+              ),
             })}
           </SettingsStatusText>
         </Stack>

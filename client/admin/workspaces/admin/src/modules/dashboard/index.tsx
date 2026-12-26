@@ -54,7 +54,10 @@ import { Link } from "react-router";
 import { useMutateQueryResource } from "../../use-mutation";
 import { AdminPageFrame, AdminPageScroll } from "../admin-shell";
 import { OperationalReadinessNotice } from "../operational-readiness-notice";
-import { formatBytes } from "../workspaces/utils";
+import {
+  formatAdminBytes,
+  formatAdminDuration,
+} from "../../utils/locale-format";
 import {
   dashboardOverviewSchema,
   dashboardSharedLinksSchema,
@@ -181,7 +184,7 @@ const adminDashboardTopSharedLinksQuery: typeof adminDashboardQuery = {
 
 function createDashboardFormatters(language: string) {
   return {
-    int: new Intl.NumberFormat(language),
+    int: new Intl.NumberFormat(language, { maximumFractionDigits: 0 }),
     compact: new Intl.NumberFormat(language, {
       notation: "compact",
       maximumFractionDigits: 1,
@@ -240,15 +243,6 @@ function formatDate(formatters: DashboardFormatters, value: string) {
   return formatters.utcDate.format(new Date(value));
 }
 
-function formatDuration(seconds: number) {
-  if (seconds < 60) return `${Math.max(0, seconds)}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}h ${minutes % 60}m`;
-  return `${Math.floor(hours / 24)}d ${hours % 24}h`;
-}
-
 function formatMetricNumber(
   formatters: DashboardFormatters,
   value: number | null | undefined,
@@ -258,7 +252,7 @@ function formatMetricNumber(
 }
 
 function formatMs(formatters: DashboardFormatters, value: number) {
-  return `${formatters.decimal.format(value)} ms`;
+  return `${formatters.decimal.format(value)}\u00a0ms`;
 }
 
 function downsample<T>(items: T[], maxPoints: number) {
@@ -373,7 +367,7 @@ function TrendChart({
           series={series}
           curveType="monotone"
           withXAxis={false}
-          withYAxis={false}
+          withYAxis
           gridAxis="x"
           strokeDasharray="3 4"
           strokeWidth={2}
@@ -384,6 +378,9 @@ function TrendChart({
           connectNulls={false}
           valueFormatter={primaryFormatter}
           yAxisProps={{
+            width: 72,
+            allowDecimals: false,
+            tickFormatter: primaryFormatter,
             domain: [0, (max: number) => (max <= 0 ? 1 : Math.ceil(max * 1.1))],
           }}
           areaProps={{
@@ -963,7 +960,10 @@ function DashboardOverview({
       items: [
         {
           label: i18n.t("admin.dashboard.metric.uptime"),
-          value: formatDuration(dashboard.runtime.processUptimeSeconds),
+          value: formatAdminDuration(
+            i18n.language,
+            dashboard.runtime.processUptimeSeconds,
+          ),
           hint: i18n.t("admin.dashboard.metric.uptime-hint"),
           tone: runtimeTone,
         },
@@ -1163,8 +1163,8 @@ function DashboardOverview({
       items: [
         {
           label: i18n.t("admin.dashboard.managed-storage"),
-          value: formatBytes(totalStorageBytes),
-          hint: `${i18n.t("admin.dashboard.workspace-storage")} ${formatBytes(dashboard.workspaceStorageBytes)} · ${i18n.t("admin.dashboard.blob-storage")} ${formatBytes(dashboard.blobStorageBytes)}`,
+          value: formatAdminBytes(i18n.language, totalStorageBytes),
+          hint: `${i18n.t("admin.dashboard.workspace-storage")} ${formatAdminBytes(i18n.language, dashboard.workspaceStorageBytes)} · ${i18n.t("admin.dashboard.blob-storage")} ${formatAdminBytes(i18n.language, dashboard.blobStorageBytes)}`,
           tone: "success",
         },
         {
@@ -1270,7 +1270,10 @@ function DashboardOverview({
               {
                 id: "uptime",
                 label: i18n.t("admin.dashboard.metric.uptime"),
-                value: formatDuration(dashboard.runtime.processUptimeSeconds),
+                value: formatAdminDuration(
+                  i18n.language,
+                  dashboard.runtime.processUptimeSeconds,
+                ),
                 hint: i18n.t("admin.dashboard.metric.uptime-hint"),
                 tone: runtimeTone,
               },
@@ -1376,7 +1379,9 @@ function DashboardOverview({
                     })}
                   </SettingsSectionDescription>
                 </SettingsHeadingGroup>
-                <MetricValue>{formatBytes(totalStorageBytes)}</MetricValue>
+                <MetricValue>
+                  {formatAdminBytes(i18n.language, totalStorageBytes)}
+                </MetricValue>
               </Group>
               <Group justify="flex-end" wrap="wrap">
                 <MyoxusSegmentedControl
@@ -1400,7 +1405,9 @@ function DashboardOverview({
                 start={formatDate(formatters, dashboard.storageWindow.from)}
                 end={formatDate(formatters, dashboard.storageWindow.to)}
                 primaryLabel={i18n.t("admin.dashboard.workspace-storage")}
-                primaryFormatter={(value) => formatBytes(value)}
+                primaryFormatter={(value) =>
+                  formatAdminBytes(i18n.language, value)
+                }
                 secondaryLabel={i18n.t("admin.dashboard.blob-storage")}
               />
             </Stack>

@@ -51,8 +51,14 @@ const plainButtonTextColor = () =>
 const errorButtonBackgroundColor = () =>
   "var(--myoxus-sem-button-error-bg, var(--myoxus-error-color))";
 
+const errorButtonTextColor = () =>
+  "var(--myoxus-sem-button-error-fg, var(--myoxus-pure-white))";
+
 const successButtonBackgroundColor = () =>
   "var(--myoxus-sem-button-success-bg, var(--myoxus-success-color, var(--myoxus-accent-secondary)))";
+
+const successButtonTextColor = () =>
+  "var(--myoxus-sem-button-success-fg, var(--myoxus-pure-white))";
 
 const disabledButtonBackgroundColor = () =>
   "var(--myoxus-sem-button-disabled-bg, var(--myoxus-background-secondary-color))";
@@ -92,17 +98,21 @@ export function buttonToneStyles(
       return {
         background: errorButtonBackgroundColor(),
         borderColor: errorButtonBackgroundColor(),
-        color: primaryButtonTextColor(),
+        color: errorButtonTextColor(),
         hoverBackground:
-          "var(--myoxus-btn-destructive-hover-bg, var(--myoxus-error-color))",
+          "var(--myoxus-btn-destructive-hover-bg, var(--myoxus-sem-button-error-bg, var(--myoxus-error-color)))",
         hoverColor:
-          "var(--myoxus-btn-destructive-hover-fg, var(--myoxus-pure-white))",
+          "var(--myoxus-btn-destructive-hover-fg, var(--myoxus-sem-button-error-fg, var(--myoxus-pure-white)))",
       };
     case "success":
       return {
         background: successButtonBackgroundColor(),
         borderColor: successButtonBackgroundColor(),
-        color: primaryButtonTextColor(),
+        color: successButtonTextColor(),
+        hoverBackground:
+          "var(--myoxus-btn-success-hover-bg, var(--myoxus-sem-button-success-bg, var(--myoxus-success-color, var(--myoxus-accent-secondary))))",
+        hoverColor:
+          "var(--myoxus-btn-success-hover-fg, var(--myoxus-sem-button-success-fg, var(--myoxus-pure-white)))",
       };
     case "plain":
       return {
@@ -149,6 +159,26 @@ export function buttonMantineCssVariables(
     "--button-bd": borderColor
       ? `${borderWidth} solid ${borderColor}`
       : undefined,
+  };
+}
+
+function actionIconMantineCssVariables(
+  toneStyles: ButtonToneStyles,
+): CSSProperties & Record<`--${string}`, string | undefined> {
+  const color = toneStyles.color?.toString();
+  const background = toneStyles.background?.toString();
+  const borderColor = toneStyles.borderColor?.toString();
+  const hoverBackground = toneStyles.hoverBackground?.toString() ?? background;
+  const hoverColor = toneStyles.hoverColor?.toString() ?? color;
+  const borderWidth =
+    toneStyles.borderWidth ?? "calc(var(--mantine-scale) * 1px)";
+
+  return {
+    "--ai-bg": background,
+    "--ai-hover": hoverBackground,
+    "--ai-color": color,
+    "--ai-hover-color": hoverColor,
+    "--ai-bd": borderColor ? `${borderWidth} solid ${borderColor}` : undefined,
   };
 }
 
@@ -347,14 +377,24 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
       variant={mantineVariant}
       data-myoxus-ui-role={uiRole ?? roleBySize[semanticSize]}
       style={{
-        ...(buttonStyle as CSSProperties | undefined),
         ...buttonMantineCssVariables(effectiveToneStyles),
+        ...(buttonStyle as CSSProperties | undefined),
       }}
       styles={{
         root: {
           height: controlHeight,
           minHeight: controlHeight,
-          ...effectiveToneStyles,
+          // Enabled buttons delegate background/color/hover to Mantine CSS
+          // variables so `:hover` can swap to `--button-hover` and
+          // `--button-hover-color`; disabled buttons need explicit overrides
+          // because Mantine's disabled selector bypasses `--button-*`.
+          ...(buttonRestProps.disabled
+            ? {
+                background: effectiveToneStyles.background,
+                borderColor: effectiveToneStyles.borderColor,
+                color: effectiveToneStyles.color,
+              }
+            : undefined),
           opacity:
             buttonRestProps.disabled && semanticVariant === "plain"
               ? 0.42
@@ -520,6 +560,10 @@ export const IconButton = forwardRef(function IconButton(
     variant !== "default";
   // Native disabled appearance must win over the enabled semantic tone; plain
   // icon buttons keep a transparent surface instead of an active-looking pill.
+  const filledIconVariables =
+    !disabled && isFilledIconButton
+      ? actionIconMantineCssVariables(buttonToneStyles(iconSemanticVariant))
+      : undefined;
   const iconToneStyles = disabled
     ? isPlainIconButton
       ? {
@@ -530,7 +574,7 @@ export const IconButton = forwardRef(function IconButton(
         }
       : undefined
     : isFilledIconButton
-      ? buttonToneStyles(iconSemanticVariant)
+      ? undefined
       : isSoftIconButton
         ? undefined
         : { color: cssVar("iconColor") };
@@ -557,7 +601,7 @@ export const IconButton = forwardRef(function IconButton(
       variant={
         withoutHover && !isFilledIconButton && !isSoftIconButton
           ? "transparent"
-          : variant === "solid" || variant === "primary"
+          : isFilledIconButton
             ? "filled"
             : isSoftIconButton
               ? "light"
@@ -570,6 +614,7 @@ export const IconButton = forwardRef(function IconButton(
       size={pxSize}
       data-myoxus-ui-role={uiRole ?? defaultUiRole}
       style={{
+        ...filledIconVariables,
         ...(style as CSSProperties | undefined),
         ...iconToneStyles,
         fontWeight: cssTypographyVar("body-small", "weight", "400"),

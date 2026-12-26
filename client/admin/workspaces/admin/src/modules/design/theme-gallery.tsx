@@ -171,6 +171,16 @@ function isSectionId(value: string | null | undefined): value is SectionId {
   return SECTION_ORDER.includes(value as SectionId);
 }
 
+export function resolveThemeDisplayName(
+  i18n: ReturnType<typeof useI18n>,
+  theme: Pick<ThemeDefinition, "slug" | "name">,
+): string {
+  return (
+    translateIfPresent(i18n, `admin.design.theme.${theme.slug}.title`) ??
+    theme.name
+  );
+}
+
 function translateIfPresent(
   i18n: ReturnType<typeof useI18n>,
   key: string | null | undefined,
@@ -375,9 +385,7 @@ function ThemeCard({
   onSelect: () => void;
 }) {
   const i18n = useI18n();
-  const title =
-    translateIfPresent(i18n, `admin.design.theme.${theme.slug}.title`) ??
-    theme.name;
+  const title = resolveThemeDisplayName(i18n, theme);
   const tagline =
     translateIfPresent(i18n, theme.taglineKey) ??
     translateIfPresent(i18n, `admin.design.theme.${theme.slug}.tagline`) ??

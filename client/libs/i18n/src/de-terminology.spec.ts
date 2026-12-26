@@ -1,10 +1,9 @@
 /**
- * INV-DE-TERM-1: The binding German terminology rules from
- *                `docs/dev/clients/i18n-glossary.md` hold in de.json.
+ * INV-DE-TERM-1 & INV-DE-TERM-2: The binding German terminology rules from
+ * `docs/dev/clients/i18n-glossary.md` hold in de.json.
  *
- * This test encodes the choices made in P123-A-03 so that a future
- * translation cannot silently drift: if somebody reintroduces
- * "Kollektion" or switches "Besitzer" back to "Inhaber", CI fails.
+ * This test encodes the binding German glossary choices so a future translation
+ * cannot silently drift back to "Kollektion", "Inhaber", "Workspace", or "OU".
  */
 import { describe, expect, test } from "vitest";
 
@@ -12,8 +11,20 @@ import de from "./resources/de.json";
 
 const values = Object.entries(de as Record<string, string>);
 
+const stripInterpolation = (value: string): string =>
+  value.replace(/\{\{[^}]+\}\}/g, "").replace(/\$t\([^)]+\)/g, "");
+
 const countMatches = (pattern: RegExp): Array<[string, string]> =>
   values.filter(([, v]) => pattern.test(v));
+
+// Exact technical allowlist for literal non-prose "workspace" tokens in de.json
+// (telemetry categories, Prometheus label name, literal archive directory token,
+// TypeScript code preview snippet, and invisible Spotlight search synonyms).
+const WORKSPACE_TECHNICAL_ALLOWLIST = new Set([
+  "admin.config.metrics.categories.desc",
+  "admin.config.metrics.labelWorkspaceIdEnabled.desc",
+  "admin.typography.preview.body.code-block",
+]);
 
 describe("INV-DE-TERM-1: de.json respects binding glossary terminology", () => {
   test('"Kollektion" is never used — always "Sammlung"', () => {
@@ -45,5 +56,41 @@ describe("INV-DE-TERM-1: de.json respects binding glossary terminology", () => {
       /(?<!-)Synchronisation\b/.test(v),
     ).length;
     expect(sierung).toBeGreaterThanOrEqual(sation * 3);
+  });
+
+  test('"Workspace" is never used in visible German prose — always "Arbeitsbereich"', () => {
+    const hits = values.filter(([key, value]) => {
+      if (
+        key.startsWith("admin.spotlight.keywords.") ||
+        WORKSPACE_TECHNICAL_ALLOWLIST.has(key)
+      ) {
+        return false;
+      }
+      const stripped = stripInterpolation(value);
+      const normalized =
+        key === "admin.templates.import.bundle.upstream-hint"
+          ? stripped.replace(/\bworkspace\//g, "")
+          : stripped;
+      return /workspace/i.test(normalized);
+    });
+    expect(
+      hits,
+      `Found ${hits.length} visible German Workspace-hit(s): ${hits.map(([k]) => k).join(", ")}`,
+    ).toHaveLength(0);
+  });
+});
+
+describe("INV-DE-TERM-2: de.json uses Organisationseinheit instead of OU/OUs", () => {
+  test('"OU" / "OUs" never appear in visible German prose', () => {
+    const hits = values.filter(([key, value]) => {
+      if (key.startsWith("admin.spotlight.keywords.")) {
+        return false;
+      }
+      return /\bOUs?\b/.test(stripInterpolation(value));
+    });
+    expect(
+      hits,
+      `Found ${hits.length} visible German OU-hit(s): ${hits.map(([k]) => k).join(", ")}`,
+    ).toHaveLength(0);
   });
 });

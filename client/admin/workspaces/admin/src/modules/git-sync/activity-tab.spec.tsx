@@ -432,7 +432,7 @@ describe("ActivityTab", () => {
     );
     expect(tombstonedRow.textContent).toContain("assets/archive.zip");
     expect(tombstonedRow.textContent).toContain("application/zip");
-    expect(tombstonedRow.textContent).toContain("84 B");
+    expect(tombstonedRow.textContent).toContain("84\u00a0B");
     expect(tombstonedRow.textContent).toContain("Tombstoned");
     expect(screen.getByText("DOCX").textContent).toBe("DOCX");
   });

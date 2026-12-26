@@ -11,6 +11,7 @@
  */
 import { useI18n } from "@myoxus/i18n";
 import {
+  Box,
   DiffColumn,
   DiffGrid,
   DiffLineNumber,
@@ -123,8 +124,14 @@ export function buildAuditJsonDiffRows(
   oldValue: unknown,
   newValue: unknown,
 ): JsonDiffRow[] {
-  const oldMap = flattenJson(redactAuditValue(oldValue));
-  const newMap = flattenJson(redactAuditValue(newValue));
+  const oldMap =
+    oldValue == null
+      ? new Map<string, unknown>()
+      : flattenJson(redactAuditValue(oldValue));
+  const newMap =
+    newValue == null
+      ? new Map<string, unknown>()
+      : flattenJson(redactAuditValue(newValue));
   const paths = Array.from(
     new Set([...oldMap.keys(), ...newMap.keys()]),
   ).sort();
@@ -221,7 +228,18 @@ export function AuditJsonDiff({
   oldValue: unknown;
   newValue: unknown;
 }) {
+  const i18n = useI18n();
   const rows = buildAuditJsonDiffRows(oldValue, newValue);
+
+  if (rows.length === 0) {
+    return (
+      <Box data-myoxus-ui-role="audit-json-diff-grid">
+        <SettingsStatusText data-testid="audit-json-diff-empty">
+          {i18n.t("admin.audit-log.diff.empty")}
+        </SettingsStatusText>
+      </Box>
+    );
+  }
 
   return (
     <DiffGrid data-myoxus-ui-role="audit-json-diff-grid">

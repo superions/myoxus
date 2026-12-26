@@ -16,6 +16,7 @@ import {
   MenuItem,
   MenuPanel,
   MultiSelect,
+  MyoxusSegmentedControl,
   Popover,
   PopoverContent,
   PopoverTarget,
@@ -29,44 +30,57 @@ import type { DocumentGraphSelection, DocumentGraphViewModel } from "../model";
 import type { GraphColorBy, GraphNodeDisplayMode } from "../visual/graph-flow";
 import type { GraphFilterOptions } from "./filter-options";
 
+export type GraphScopeMode = "overview" | "focus";
+export type GraphFocusDepth = 1 | 2 | 3;
+
 export function DocumentGraphToolbar({
+  canFocus,
   colorBy,
   direction,
   filterOptions,
   filterOptionsLoading,
+  focusDepth,
   graph,
   metadataFilter,
   nodeDisplayMode,
   onColorByChange,
   onDirectionChange,
+  onFocusDepthChange,
   onMetadataFilterChange,
   onNodeDisplayModeChange,
+  onScopeChange,
   onSelect,
   onSelectedTagIdsChange,
   onShowDetails,
   onShowOrphansChange,
+  scope,
   selectedTagIds,
   selection,
   showOrphans,
   tagOptions,
 }: {
+  canFocus: boolean;
   colorBy: GraphColorBy;
   direction: DocumentGraphDirection;
   filterOptions: GraphFilterOptions;
   filterOptionsLoading: boolean;
+  focusDepth: GraphFocusDepth;
   graph: DocumentGraphViewModel | null;
   metadataFilter: DocumentGraphMetadataFilterInput | undefined;
   nodeDisplayMode: GraphNodeDisplayMode;
+  scope: GraphScopeMode;
   selectedTagIds: string[];
   selection: DocumentGraphSelection | null;
   showOrphans: boolean;
   tagOptions: Array<{ value: string; label: string }>;
   onColorByChange: (colorBy: GraphColorBy) => void;
   onDirectionChange: (direction: DocumentGraphDirection) => void;
+  onFocusDepthChange: (depth: GraphFocusDepth) => void;
   onMetadataFilterChange: (
     filter: DocumentGraphMetadataFilterInput | undefined,
   ) => void;
   onNodeDisplayModeChange: (mode: GraphNodeDisplayMode) => void;
+  onScopeChange: (scope: GraphScopeMode) => void;
   onSelect: (selection: DocumentGraphSelection | null) => void;
   onSelectedTagIdsChange: (tagIds: string[]) => void;
   onShowDetails: () => void;
@@ -79,7 +93,7 @@ export function DocumentGraphToolbar({
     (metadataFilter?.documentTypes?.length ?? 0) +
     (metadataFilter?.classifications?.length ?? 0) +
     selectedTagIds.length +
-    (showOrphans ? 1 : 0) +
+    (scope === "overview" && showOrphans ? 1 : 0) +
     (colorBy !== "none" ? 1 : 0) +
     (nodeDisplayMode !== "auto" ? 1 : 0);
 
@@ -95,6 +109,43 @@ export function DocumentGraphToolbar({
       })) ?? []),
     ],
     [graph],
+  );
+
+  const scopeData = useMemo(
+    () => [
+      {
+        value: "overview",
+        label: t["com.myoxus.documentGraph.scope.overview"](),
+        testId: "document-graph-scope-overview",
+      },
+      {
+        value: "focus",
+        label: t["com.myoxus.documentGraph.scope.focus"](),
+        testId: "document-graph-scope-focus",
+      },
+    ],
+    [t],
+  );
+
+  const depthData = useMemo(
+    () => [
+      {
+        value: "1",
+        label: t["com.myoxus.documentGraph.local.depth-one"](),
+        testId: "document-graph-depth-1",
+      },
+      {
+        value: "2",
+        label: t["com.myoxus.documentGraph.local.depth-two"](),
+        testId: "document-graph-depth-2",
+      },
+      {
+        value: "3",
+        label: t["com.myoxus.documentGraph.local.depth-three"](),
+        testId: "document-graph-depth-3",
+      },
+    ],
+    [t],
   );
 
   const colorByOptions = useMemo(
@@ -140,6 +191,7 @@ export function DocumentGraphToolbar({
   return (
     <Group
       justify="space-between"
+      gap="sm"
       wrap="wrap"
       data-myoxus-ui-role="document-graph-toolbar"
     >
@@ -154,17 +206,36 @@ export function DocumentGraphToolbar({
         value={selection ? selectionValue(selection) : null}
         onChange={(value) => onSelect(value ? parseSelection(value) : null)}
       />
-      <Group wrap="nowrap">
-        {selection ? (
-          <Button
-            data-testid="document-graph-show-details"
-            prefix={<RightSidebarIcon />}
-            variant="secondary"
-            onClick={onShowDetails}
-          >
-            {t["com.myoxus.documentGraph.title"]()}
-          </Button>
+
+      <Group gap="xs" wrap="wrap">
+        <MyoxusSegmentedControl
+          layout="inline"
+          disabled={scope === "overview" && !canFocus}
+          data={scopeData}
+          value={scope}
+          onChange={(next) => {
+            if (next === "overview" || next === "focus") {
+              onScopeChange(next);
+            }
+          }}
+          testId="document-graph-scope-control"
+        />
+        {scope === "focus" ? (
+          <MyoxusSegmentedControl
+            layout="inline"
+            data={depthData}
+            value={String(focusDepth)}
+            onChange={(next) => {
+              if (next === "1" || next === "2" || next === "3") {
+                onFocusDepthChange(Number(next) as GraphFocusDepth);
+              }
+            }}
+            testId="document-graph-depth-control"
+          />
         ) : null}
+      </Group>
+
+      <Group gap="xs" wrap="nowrap">
         <Menu
           items={
             <MenuPanel>
@@ -209,7 +280,8 @@ export function DocumentGraphToolbar({
           <PopoverContent>
             <Stack>
               <Switch
-                checked={showOrphans}
+                checked={scope === "overview" && showOrphans}
+                disabled={scope === "focus"}
                 onChange={onShowOrphansChange}
                 data-testid="document-graph-show-orphans-switch"
               >
@@ -299,6 +371,16 @@ export function DocumentGraphToolbar({
             </Stack>
           </PopoverContent>
         </Popover>
+        {selection ? (
+          <Button
+            data-testid="document-graph-show-details"
+            prefix={<RightSidebarIcon />}
+            variant="secondary"
+            onClick={onShowDetails}
+          >
+            {t["com.myoxus.documentGraph.title"]()}
+          </Button>
+        ) : null}
       </Group>
     </Group>
   );

@@ -37,6 +37,7 @@ import {
 } from "../api";
 import {
   asJson,
+  documentRequiredModeLabel,
   fieldError,
   metadataFieldDisplayLabel,
   parseJsonField,
@@ -92,15 +93,6 @@ function MetadataFieldEditor({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [jsonError, setJsonError] = useState<string | null>(null);
   const mutation = useUpdateDocumentMetadataFieldDefinitionMutation();
-  const requiredModeLabels = {
-    never: i18n.t("admin.documents.required-mode.never"),
-    always: i18n.t("admin.documents.required-mode.always"),
-    by_status: i18n.t("admin.documents.required-mode.by_status"),
-    by_type: i18n.t("admin.documents.required-mode.by_type"),
-    by_status_and_type: i18n.t(
-      "admin.documents.required-mode.by_status_and_type",
-    ),
-  };
   const editableByLabels = {
     editor: i18n.t("admin.documents.editable-by.editor"),
     responsible: i18n.t("admin.documents.editable-by.responsible"),
@@ -215,9 +207,7 @@ function MetadataFieldEditor({
             block
             data={REQUIRED_MODES.map((item) => ({
               value: item,
-              label:
-                requiredModeLabels[item as keyof typeof requiredModeLabels] ??
-                item,
+              label: documentRequiredModeLabel(i18n, item),
             }))}
             onChange={(requiredMode) =>
               setDraft((old) => ({ ...old, requiredMode }))

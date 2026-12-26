@@ -179,49 +179,95 @@ export class LiveData<T = unknown>
           const subscriptions: Subscription[] = [];
           const getfn = <L>(data$: LiveData<L>) => {
             let value = null as L;
-            let first = true;
-            subscriptions.push(
-              data$.subscribe({
-                error(err) {
-                  subscribe.error(err);
-                },
-                next(v) {
-                  value = v;
-                  if (!first) {
-                    next();
-                  }
-                  first = false;
-                },
-              }),
-            );
+            let subscribing = true;
+            try {
+              subscriptions.push(
+                data$.subscribe({
+                  error(err) {
+                    subscribe.error(err);
+                  },
+                  next(v) {
+                    value = v;
+                    if (!subscribing && !subscribe.closed) {
+                      next();
+                    }
+                  },
+                }),
+              );
+            } finally {
+              subscribing = false;
+            }
             return value;
           };
 
-          LiveData.GLOBAL_COMPUTED_RECURSIVE_COUNT++;
-
+          let result: T | undefined;
+          let hasResult = false;
           try {
-            if (LiveData.GLOBAL_COMPUTED_RECURSIVE_COUNT > 10) {
-              subscribe.error(new Error("computed recursive limit exceeded"));
-            } else {
-              subscribe.next(compute(getfn));
-            }
+            result = compute(getfn);
+            hasResult = !subscribe.closed;
           } catch (err) {
             subscribe.error(err);
-          } finally {
-            LiveData.GLOBAL_COMPUTED_RECURSIVE_COUNT--;
           }
 
-          return () => {
-            subscriptions.forEach((s) => s.unsubscribe());
+          return {
+            dispose: () => {
+              subscriptions.forEach((s) => s.unsubscribe());
+            },
+            hasResult,
+            result: result as T,
           };
         };
 
         let prev = () => {};
+        let running = false;
+        let dirty = false;
 
         const looper = () => {
-          const dispose = execute(looper);
-          prev();
-          prev = dispose;
+          if (subscribe.closed) {
+            return;
+          }
+          if (running) {
+            dirty = true;
+            return;
+          }
+
+          running = true;
+          let iterations = 0;
+          LiveData.GLOBAL_COMPUTED_RECURSIVE_COUNT++;
+          try {
+            do {
+              dirty = false;
+              iterations++;
+              if (
+                LiveData.GLOBAL_COMPUTED_RECURSIVE_COUNT + iterations - 1 >
+                10
+              ) {
+                subscribe.error(new Error("computed recursive limit exceeded"));
+                return;
+              }
+              const { dispose, hasResult, result } = execute(looper);
+              if (subscribe.closed) {
+                dispose();
+                return;
+              }
+              const oldPrev = prev;
+              prev = dispose;
+              oldPrev();
+              if (hasResult && !dirty) {
+                // Release `running` while emitting downstream so cyclic
+                // computed graphs re-enter and trip GLOBAL_COMPUTED_RECURSIVE_COUNT.
+                running = false;
+                try {
+                  subscribe.next(result);
+                } finally {
+                  running = true;
+                }
+              }
+            } while (dirty && !subscribe.closed);
+          } finally {
+            LiveData.GLOBAL_COMPUTED_RECURSIVE_COUNT--;
+            running = false;
+          }
         };
 
         looper();

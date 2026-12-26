@@ -1,4 +1,10 @@
-import { combineLatest, Observable, of, type Subscriber } from "rxjs";
+import {
+  BehaviorSubject,
+  combineLatest,
+  Observable,
+  of,
+  type Subscriber,
+} from "rxjs";
 import { describe, expect, test, vitest } from "vitest";
 
 import { LiveData, PoisonedError } from "..";
@@ -331,6 +337,159 @@ describe("livedata", () => {
       c$ = LiveData.computed((get) => get(b$) + 1);
 
       expect(() => b$.value).toThrowError(PoisonedError);
+    }
+
+    {
+      // Regression (GVQ-A03): reading 20 freshly constructed synchronous
+      // LiveData.from(...) instances AND 20 multi-emitting synchronous
+      // dependencies (which emit initial + real value inside .subscribe())
+      // must evaluate once without recursion or poisoning.
+      const subjects = Array.from(
+        { length: 20 },
+        (_, index) => new BehaviorSubject(index + 1),
+      );
+      let evalCount = 0;
+      const sum$ = LiveData.computed((get) => {
+        evalCount++;
+        return subjects.reduce(
+          (acc, subject) => acc + get(LiveData.from(subject, -1)),
+          0,
+        );
+      });
+
+      const observed: number[] = [];
+      const subscription = sum$.subscribe((value) => {
+        observed.push(value);
+      });
+
+      expect(evalCount).toBe(1);
+      expect(sum$.value).toBe(210);
+      expect(observed).toEqual([210]);
+
+      subjects[0]!.next(101);
+      expect(evalCount).toBe(2);
+      expect(sum$.value).toBe(310);
+      expect(observed).toEqual([210, 310]);
+
+      subscription.unsubscribe();
+
+      // Genuine multi-emission inside subscribe() (fails under `let first = true`)
+      const multiValues = Array.from({ length: 20 }, (_, index) => index + 1);
+      const multiSubscribers: Array<Subscriber<number>> = [];
+      const multiDeps = Array.from({ length: 20 }, (_, index) => {
+        const obs$ = new Observable<number>((subscriber) => {
+          multiSubscribers[index] = subscriber;
+          subscriber.next(-1);
+          subscriber.next(multiValues[index]!);
+        });
+        return obs$ as unknown as LiveData<number>;
+      });
+      let multiEvalCount = 0;
+      const multiSum$ = LiveData.computed((get) => {
+        multiEvalCount++;
+        return multiDeps.reduce((acc, dep) => acc + get(dep), 0);
+      });
+      const multiObserved: number[] = [];
+      const multiSub = multiSum$.subscribe((value) => {
+        multiObserved.push(value);
+      });
+      expect(multiEvalCount).toBe(1);
+      expect(multiSum$.value).toBe(210);
+      expect(multiObserved).toEqual([210]);
+
+      multiValues[0] = 101;
+      multiSubscribers[0]!.next(101);
+      expect(multiEvalCount).toBe(2);
+      expect(multiSum$.value).toBe(310);
+      expect(multiObserved).toEqual([210, 310]);
+      multiSub.unsubscribe();
+    }
+
+    {
+      // Edge case (GVQ-A03): synchronous error during re-run must dispose
+      // subscriptions acquired in the failing run instead of leaking them.
+      let activeASubscriptions = 0;
+      const aSubject = new BehaviorSubject(1);
+      const a$ = LiveData.from(
+        new Observable<number>((subscriber) => {
+          activeASubscriptions++;
+          const sub = aSubject.subscribe(subscriber);
+          return () => {
+            activeASubscriptions--;
+            sub.unsubscribe();
+          };
+        }),
+        0,
+      );
+      const computed$ = LiveData.computed((get) => {
+        const a = get(a$);
+        if (a === 2) {
+          throw new Error("boom on re-run");
+        }
+        return a * 10;
+      });
+
+      let receivedError: unknown = null;
+      const values: number[] = [];
+      const sub = computed$.subscribe({
+        next: (v) => values.push(v),
+        error: (err) => {
+          receivedError = err;
+        },
+      });
+      expect(values).toEqual([10]);
+      expect(activeASubscriptions).toBe(1);
+
+      aSubject.next(2);
+      expect(receivedError).toBeInstanceOf(PoisonedError);
+      expect(activeASubscriptions).toBe(0);
+      sub.unsubscribe();
+    }
+
+    {
+      // Edge case (GVQ-A03): re-entrant emission on an already-subscribed dep
+      // `a$` while `compute(getfn)` is still evaluating `get(b$)` must not
+      // overwrite the fresh result with a stale outer value or dispose live subs.
+      const a$ = new LiveData(1);
+      let triggerOnce = true;
+      const b$ = LiveData.from(
+        new Observable<number>((subscriber) => {
+          subscriber.next(10);
+          if (triggerOnce) {
+            triggerOnce = false;
+            a$.next(2);
+          }
+        }),
+        0,
+      );
+      const combined$ = LiveData.computed((get) => {
+        const a = get(a$);
+        const b = get(b$);
+        return `${a}:${b}`;
+      });
+
+      const observed: string[] = [];
+      const sub = combined$.subscribe((v) => observed.push(v));
+      expect(combined$.value).toBe("2:10");
+      expect(observed).toEqual(["2:10"]);
+
+      // Subscriptions from the fresh run must remain live.
+      a$.next(3);
+      expect(combined$.value).toBe("3:10");
+      expect(observed).toEqual(["2:10", "3:10"]);
+      sub.unsubscribe();
+    }
+
+    {
+      // Edge case (GVQ-A03): self-mutating computed loop trips the recursion
+      // guard cleanly without hanging or leaking subscriptions.
+      const counter$ = new LiveData(0);
+      const runaway$ = LiveData.computed((get) => {
+        const current = get(counter$);
+        counter$.next(current + 1);
+        return current;
+      });
+      expect(() => runaway$.value).toThrowError(PoisonedError);
     }
   });
 });

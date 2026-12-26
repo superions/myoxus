@@ -92,12 +92,34 @@ describe("document overview", () => {
     ).toEqual(["No version5", "Changed2"]);
     expect(screen.getAllByText("Owner")).toHaveLength(2);
     expect(screen.queryByText("Note")).toBeNull();
+    expect(
+      screen.getByText(en["admin.documents.required-mode.always"]).textContent,
+    ).toBe(en["admin.documents.required-mode.always"]);
+    expect(screen.queryByText("always")).toBeNull();
+    // Keeps only the 2 non-header-duplicated KPI MetricCards (Status schemas, Version policies).
+    expect(
+      screen.getByText(en["admin.documents.overview.metric.schemas"])
+        .textContent,
+    ).toBe(en["admin.documents.overview.metric.schemas"]);
+    expect(
+      screen.getByText(en["admin.documents.overview.metric.policies"])
+        .textContent,
+    ).toBe(en["admin.documents.overview.metric.policies"]);
+    expect(
+      screen.queryByText(en["admin.documents.overview.metric.documents"]),
+    ).toBeNull();
+    expect(
+      screen.queryByText(en["admin.documents.overview.metric.metadata-fields"]),
+    ).toBeNull();
+    expect(
+      screen.queryByText(en["admin.documents.overview.metric.types"]),
+    ).toBeNull();
     expect(screen.getByText(en["admin.common.none"]).textContent).toBe(
       en["admin.common.none"],
     );
   });
 
-  test("does not present a failed or unavailable aggregate as zero documents", () => {
+  test("renders runtime error without inventing distribution tables when aggregate fails", () => {
     overview = null;
     runtimeError = new Error("Aggregate unavailable");
     render(
@@ -108,12 +130,10 @@ describe("document overview", () => {
     expect(screen.getByText("Aggregate unavailable").textContent).toBe(
       "Aggregate unavailable",
     );
-    expect(screen.getByText("—").textContent).toBe("—");
-    expect(screen.queryByText("0")).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  test("retains an authoritative zero total rather than treating it as missing", () => {
+  test("renders empty bucket copy cleanly when the workspace has zero documents", () => {
     overview = {
       ...populatedOverview,
       totalDocuments: 0,
@@ -127,7 +147,7 @@ describe("document overview", () => {
         <OverviewTab />
       </MyoxusUIProvider>,
     );
-    expect(screen.getByText("0").textContent).toBe("0");
-    expect(screen.queryByText("—")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(screen.getAllByText(en["admin.common.none"])).toHaveLength(5);
   });
 });

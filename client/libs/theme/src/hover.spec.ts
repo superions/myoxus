@@ -4,6 +4,7 @@
 // Every test asserts against INV-THEME-HOVER-01
 // (see docs/dev/branding/theme/hover-state-architecture.md).
 
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -185,5 +186,64 @@ describe("adaptiveForeground", () => {
     expect(adaptiveForeground("#000000" as HexColor)).toBe("#ffffff");
     expect(adaptiveForeground("#f5f5f5" as HexColor)).toBe("#000000");
     expect(adaptiveForeground("#121212" as HexColor)).toBe("#ffffff");
+  });
+});
+
+describe("theme-catalog WCAG 2.1 AA resting & hover button pairs", () => {
+  it("keeps all 16 built-in themes >= 4.5:1 across light and dark for primary, secondary, error, and success", () => {
+    const catalog = JSON.parse(
+      readFileSync(
+        new URL(
+          "../../../../server/static/branding/theme-catalog.json",
+          import.meta.url,
+        ),
+        "utf8",
+      ),
+    ) as {
+      themes: Array<{
+        slug: string;
+        colors: Record<"light" | "dark", Record<string, string>>;
+      }>;
+    };
+
+    expect(catalog.themes).toHaveLength(16);
+
+    let checkedPairs = 0;
+    for (const theme of catalog.themes) {
+      for (const mode of ["light", "dark"] as const) {
+        const colors = theme.colors[mode];
+        for (const [role, bgKey] of [
+          ["primary", "accent-primary"],
+          ["secondary", "accent-secondary"],
+          ["error", "status-error-deep"],
+          ["success", "status-success-deep"],
+        ] as const) {
+          const bg = colors[bgKey] as HexColor;
+          const fg = adaptiveForeground(bg);
+          const restingRatio = contrastRatio(bg, fg);
+          expect(
+            restingRatio,
+            `${theme.slug}/${mode} ${role} resting (${bg} vs ${fg})`,
+          ).toBeGreaterThanOrEqual(4.5);
+
+          const hover = deriveHoverPair(bg, fg);
+          const hoverRatio = contrastRatio(hover.hoverBg, hover.hoverFg);
+          expect(
+            hoverRatio,
+            `${theme.slug}/${mode} ${role} hover (${hover.hoverBg} vs ${hover.hoverFg})`,
+          ).toBeGreaterThanOrEqual(4.5);
+          checkedPairs++;
+        }
+
+        if (theme.slug === "reykjavik" && mode === "light") {
+          expect(colors["accent-primary"]).toBe("#266ea0");
+          expect(adaptiveForeground(colors["accent-primary"] as HexColor)).toBe(
+            "#ffffff",
+          );
+        }
+      }
+    }
+
+    expect(checkedPairs).toBe(16 * 2 * 4);
   });
 });

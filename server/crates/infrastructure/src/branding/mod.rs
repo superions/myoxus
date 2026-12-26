@@ -498,8 +498,16 @@ pub(crate) fn native_table_color_values<'a>(
 fn emit_theme_color_tokens(css: &mut String, indent: &str, tokens: &BTreeMap<String, String>, mode: &str) {
   let primary = tokens.get("accent-primary").map(String::as_str).unwrap_or("#1e96eb");
   let secondary = tokens.get("accent-secondary").map(String::as_str).unwrap_or("#44b931");
+  let error = tokens
+    .get("status-error-deep")
+    .map(|value| value.trim())
+    .filter(|value| !value.is_empty());
+  let success = tokens
+    .get("status-success-deep")
+    .map(|value| value.trim())
+    .filter(|value| !value.is_empty());
   let mut emitted = BTreeSet::new();
-  emit_derived_button_foregrounds(css, indent, primary, secondary, &mut emitted);
+  emit_derived_button_foregrounds(css, indent, primary, secondary, error, success, &mut emitted);
 
   for (token, value) in tokens {
     if value.trim().is_empty() {
@@ -553,16 +561,37 @@ fn emit_derived_button_foregrounds(
   indent: &str,
   primary: &str,
   secondary: &str,
+  error: Option<&str>,
+  success: Option<&str>,
   emitted: &mut BTreeSet<String>,
 ) {
-  // The persisted color schema stores P-AR accent tokens, not duplicated
-  // button foreground fields. Runtime CSS still has to expose atomic bg/fg
-  // pairs because hover derivation and button components consume them together.
+  // The persisted color schema stores P-AR accent and status tokens, not
+  // duplicated button foreground fields. Runtime CSS still has to expose atomic
+  // bg/fg pairs because hover derivation and button components consume them
+  // together.
   let primary_fg = adaptive_foreground(primary);
   let secondary_fg = adaptive_foreground(secondary);
   emit_projection_variable(css, indent, "--myoxus-sem-button-primary-fg", primary_fg, emitted);
   emit_projection_variable(css, indent, "--myoxus-sem-button-secondary-fg", secondary_fg, emitted);
   emit_projection_variable(css, indent, "--myoxus-branding-button-primary-fg", primary_fg, emitted);
+  if let Some(error_bg) = error {
+    emit_projection_variable(
+      css,
+      indent,
+      "--myoxus-sem-button-error-fg",
+      adaptive_foreground(error_bg),
+      emitted,
+    );
+  }
+  if let Some(success_bg) = success {
+    emit_projection_variable(
+      css,
+      indent,
+      "--myoxus-sem-button-success-fg",
+      adaptive_foreground(success_bg),
+      emitted,
+    );
+  }
 }
 
 pub(crate) use myoxus_domain::color::adaptive_foreground;
@@ -3218,7 +3247,64 @@ mod color_projection_tests {
       assert!(css.contains("--myoxus-link-color: #123456;"));
       assert!(css.contains(&format!("--myoxus-text-emphasis-color: {accent};")));
       assert!(css.contains(&format!("--myoxus-sem-button-primary-fg: {};", foreground)));
+      assert!(css.contains(&format!(
+        "--myoxus-sem-button-error-fg: {};",
+        adaptive_foreground(&tokens["status-error-deep"])
+      )));
+      assert!(css.contains(&format!(
+        "--myoxus-sem-button-success-fg: {};",
+        adaptive_foreground(&tokens["status-success-deep"])
+      )));
       assert_eq!(css.matches("--myoxus-sem-link-default:").count(), 1);
     }
+  }
+
+  #[test]
+  fn built_in_themes_project_wcag_aa_button_foregrounds() {
+    let catalog: serde_json::Value = serde_json::from_str(THEME_CATALOG_JSON).expect("catalog");
+    let themes = catalog["themes"].as_array().expect("themes");
+    assert_eq!(themes.len(), 16);
+
+    for theme in themes {
+      let slug = theme["slug"].as_str().expect("slug");
+      for mode in ["light", "dark"] {
+        let tokens: BTreeMap<String, String> = serde_json::from_value(theme["colors"][mode].clone()).expect("colors");
+        let mut css = String::new();
+        emit_theme_color_tokens(&mut css, "", &tokens, mode);
+
+        for (bg_key, fg_var) in [
+          ("accent-primary", "--myoxus-sem-button-primary-fg"),
+          ("accent-secondary", "--myoxus-sem-button-secondary-fg"),
+          ("status-error-deep", "--myoxus-sem-button-error-fg"),
+          ("status-success-deep", "--myoxus-sem-button-success-fg"),
+        ] {
+          let bg = &tokens[bg_key];
+          let fg = adaptive_foreground(bg);
+          assert!(
+            css.contains(&format!("{fg_var}: {fg};")),
+            "{slug}/{mode} missing {fg_var}: {fg}"
+          );
+          let ratio = contrast_ratio(bg, fg).expect("contrast");
+          assert!(
+            ratio >= 4.5,
+            "{slug}/{mode} {bg_key} ({bg}) vs {fg} contrast {ratio:.2} < 4.5"
+          );
+        }
+
+        if slug == "reykjavik" && mode == "light" {
+          assert_eq!(tokens["accent-primary"], "#266ea0");
+          assert_eq!(adaptive_foreground(&tokens["accent-primary"]), "#ffffff");
+        }
+      }
+    }
+
+    // Pairwise atomicity: omitting or blanking status tokens omits derived fg tokens.
+    let mut minimal = BTreeMap::new();
+    minimal.insert("accent-primary".into(), "#1f3a52".into());
+    minimal.insert("status-error-deep".into(), "   ".into());
+    let mut minimal_css = String::new();
+    emit_theme_color_tokens(&mut minimal_css, "", &minimal, "light");
+    assert!(!minimal_css.contains("--myoxus-sem-button-error-fg:"));
+    assert!(!minimal_css.contains("--myoxus-sem-button-success-fg:"));
   }
 }

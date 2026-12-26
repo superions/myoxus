@@ -102,7 +102,7 @@ export function OverviewTab() {
           {formatAdminDate(i18n.language, organization.createdAt)}
         </SettingsDefinitionItem>
         <SettingsDefinitionItem
-          label={i18n.t("admin.organization.overview.key-short")}
+          label={i18n.t("admin.organization.overview.key-label")}
         >
           {organization.key}
         </SettingsDefinitionItem>

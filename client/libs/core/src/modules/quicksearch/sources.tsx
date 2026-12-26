@@ -216,7 +216,69 @@ export function parseQuickSearchPrefix(rawQuery: string): {
   return { mode: "all", term: trimmed.trim() };
 }
 
-function formatFolderPathSubtitle(segments: readonly string[] | undefined) {
+export interface QuickSearchFolderRow {
+  readonly id: string;
+  readonly parentId: string | null;
+  readonly type: string;
+  readonly data: string;
+  readonly targetWorkspaceId?: string | null;
+}
+
+/**
+ * Derive a docId -> folder-name path map from one shared `allFolderRows$`
+ * snapshot, matching `FolderStore.watchFolderPathNamesForLinkedDoc` ordering
+ * (first local-workspace link wins) without per-hit `LiveData.from` churn.
+ */
+export function buildLinkedDocFolderPaths(
+  rows: readonly QuickSearchFolderRow[],
+  currentWorkspaceId?: string,
+): ReadonlyMap<string, readonly string[]> {
+  const foldersById = new Map<string, QuickSearchFolderRow>();
+  for (const row of rows) {
+    if (row.type === "folder") {
+      foldersById.set(row.id, row);
+    }
+  }
+
+  const pathCache = new Map<string, readonly string[]>();
+  const resolveFolderPath = (folderId: string): readonly string[] => {
+    const cached = pathCache.get(folderId);
+    if (cached) return cached;
+    const segments: string[] = [];
+    const visited = new Set<string>();
+    let currentId: string | null = folderId;
+    while (currentId) {
+      if (visited.has(currentId)) break;
+      visited.add(currentId);
+      const folder = foldersById.get(currentId);
+      if (!folder) break;
+      segments.push(folder.data);
+      currentId = folder.parentId;
+    }
+    segments.reverse();
+    pathCache.set(folderId, segments);
+    return segments;
+  };
+
+  const docPaths = new Map<string, readonly string[]>();
+  for (const row of rows) {
+    if (row.type !== "doc" || !row.parentId || !row.data) continue;
+    const trimmedTarget = row.targetWorkspaceId?.trim();
+    if (
+      trimmedTarget &&
+      (!currentWorkspaceId || trimmedTarget !== currentWorkspaceId)
+    ) {
+      continue;
+    }
+    if (docPaths.has(row.data)) continue;
+    docPaths.set(row.data, resolveFolderPath(row.parentId));
+  }
+  return docPaths;
+}
+
+export function formatFolderPathSubtitle(
+  segments: readonly string[] | undefined,
+) {
   if (!segments || segments.length === 0) return undefined;
   return segments.join(" / ");
 }
@@ -457,12 +519,14 @@ export class DocsQuickSearchSession
       if (!effectiveQuery) return [];
 
       const organize = this.organizeService;
-      const folderSubtitleFor = (docId: string) => {
-        if (!organize) return undefined;
-        return formatFolderPathSubtitle(
-          get(organize.folderTree.folderPathNamesForLinkedDoc$(docId)),
-        );
-      };
+      const folderPathsByDocId = organize
+        ? buildLinkedDocFolderPaths(
+            get(organize.folderTree.allFolderRows$),
+            this.workspaceService.workspace.id,
+          )
+        : null;
+      const folderSubtitleFor = (docId: string) =>
+        formatFolderPathSubtitle(folderPathsByDocId?.get(docId));
 
       const useLocalLabel = this.workspaceService.workspace.flavour === "local";
       const truncatedQuery =

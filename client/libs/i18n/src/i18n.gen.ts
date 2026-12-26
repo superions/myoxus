@@ -515,6 +515,8 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.provider.kind.openai"](): string;
   /** OpenAI-compatible cloud */
   ["admin.ai.provider.kind.openai.long"](): string;
+  /** Local (Ollama/OpenAI-compatible) */
+  ["admin.ai.provider.local"](): string;
   /** Type model ID, press Enter */
   ["admin.ai.provider.model-input-placeholder"](): string;
   /** Remove {{model}} */
@@ -691,6 +693,8 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.detail.target"](): string;
   /** Entry Details */
   ["admin.audit-log.detail.title"](): string;
+  /** No field changes recorded */
+  ["admin.audit-log.diff.empty"](): string;
   /** new: */
   ["admin.audit-log.diff.new"](): string;
   /** old: */
@@ -905,6 +909,8 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.filter.targetType.pdf_export_config"](): string;
   /** PDF export job */
   ["admin.audit-log.filter.targetType.pdf_export_job"](): string;
+  /** SCIM token */
+  ["admin.audit-log.filter.targetType.scim_token"](): string;
   /** Template */
   ["admin.audit-log.filter.targetType.template"](): string;
   /** User */
@@ -1523,7 +1529,7 @@ export interface MyoxusI18nFunctions {
   ["admin.config.server.deploymentType.desc"](): string;
   /** Base URL of the server, used for generating external URLs. Derived from server protocol, host, and port when left empty. */
   ["admin.config.server.externalUrl.desc"](): string;
-  /** Public hostname for this server (FQDN). */
+  /** Bind address */
   ["admin.config.server.host.desc"](): string;
   /** Additional hostnames accepted by this server. */
   ["admin.config.server.hosts.desc"](): string;
@@ -2587,7 +2593,7 @@ export interface MyoxusI18nFunctions {
   ["admin.design.theme.reykjavik.description"](): string;
   /** Arctic Clear Sans */
   ["admin.design.theme.reykjavik.tagline"](): string;
-  /** Reykjavik */
+  /** Reykjavík */
   ["admin.design.theme.reykjavik.title"](): string;
   /** Rounded warm south — Nunito Black hugging Open Sans. */
   ["admin.design.theme.sevilla.description"](): string;
@@ -2595,7 +2601,7 @@ export interface MyoxusI18nFunctions {
   ["admin.design.theme.sevilla.tagline"](): string;
   /** Sevilla */
   ["admin.design.theme.sevilla.title"](): string;
-  /** Standard theme — neutral, professional, highest polish stage. */
+  /** Standard theme — neutral, professional, refined to the last detail. */
   ["admin.design.theme.stuttgart.description"](): string;
   /** Default Sans */
   ["admin.design.theme.stuttgart.tagline"](): string;
@@ -2885,7 +2891,7 @@ export interface MyoxusI18nFunctions {
   ["admin.documents.overview.metric.schemas"](): string;
   /** Document types */
   ["admin.documents.overview.metric.types"](): string;
-  /** Attributes with a non-never required mode. */
+  /** Attributes with an active requirement rule. */
   ["admin.documents.overview.required.description"](): string;
   /** Required attributes */
   ["admin.documents.overview.required.title"](): string;
@@ -6683,6 +6689,12 @@ export interface MyoxusI18nFunctions {
   ["admin.state.unknown"](): string;
   /** Unsaved changes */
   ["admin.state.unsaved-changes"](): string;
+  /** Local */
+  ["admin.storage.backend.local"](): string;
+  /** Cloudflare R2 */
+  ["admin.storage.backend.r2"](): string;
+  /** Amazon S3 / S3-compatible */
+  ["admin.storage.backend.s3"](): string;
   /** Capacity */
   ["admin.storage.dir.capacity"](): string;
   /** Entries */
@@ -7473,6 +7485,8 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.category.presentations"](): string;
   /** Project management */
   ["admin.templates.category.project-management"](): string;
+  /** Reports */
+  ["admin.templates.category.reports"](): string;
   /** Research */
   ["admin.templates.category.research"](): string;
   /** Sprint Review */
@@ -9417,6 +9431,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.all-docs.quick-action.delete-permanently"](): string;
   /** Favorite */
   ["com.myoxus.all-docs.quick-action.favorite"](): string;
+  /** Public status */
+  ["com.myoxus.all-docs.quick-action.public-status"](): string;
   /** Restore */
   ["com.myoxus.all-docs.quick-action.restore"](): string;
   /** Select checkbox */
@@ -10051,6 +10067,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.cmdk.left-sidebar.expand"](): string;
   /** Open workspace search */
   ["com.myoxus.cmdk.navigation.global-search"](): string;
+  /** Go back */
+  ["com.myoxus.cmdk.navigation.go-back"](): string;
+  /** Go forward */
+  ["com.myoxus.cmdk.navigation.go-forward"](): string;
   /** Go to All content */
   ["com.myoxus.cmdk.navigation.goto-all-content"](): string;
   /** Go to collections */
@@ -12941,6 +12961,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.document-metadata.summary.loading"](): string;
   /** Information */
   ["com.myoxus.document-metadata.tab.information"](): string;
+  /** Detached */
+  ["com.myoxus.document-metadata.template-state.detached"](): string;
+  /** Managed */
+  ["com.myoxus.document-metadata.template-state.managed"](): string;
+  /** None */
+  ["com.myoxus.document-metadata.template-state.none"](): string;
+  /** Retired */
+  ["com.myoxus.document-metadata.template-state.retired"](): string;
+  /** Seeded */
+  ["com.myoxus.document-metadata.template-state.seeded"](): string;
   /** Document attributes */
   ["com.myoxus.document-metadata.title"](): string;
   /** Blocks */
@@ -13105,14 +13135,24 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.documentGraph.linkKind.surface-ref"](): string;
   /** 1 hop */
   ["com.myoxus.documentGraph.local.depth-one"](): string;
+  /** 3 hops */
+  ["com.myoxus.documentGraph.local.depth-three"](): string;
   /** 2 hops */
   ["com.myoxus.documentGraph.local.depth-two"](): string;
+  /** +{{count}} more in full graph */
+  ["com.myoxus.documentGraph.local.more-in-full"](options: { readonly ["count"]: string; }): string;
   /** Open in full graph */
   ["com.myoxus.documentGraph.local.open-full"](): string;
   /** Local graph */
   ["com.myoxus.documentGraph.local.title"](): string;
   /** {{count}} occurrences */
   ["com.myoxus.documentGraph.occurrences"](options: { readonly ["count"]: string; }): string;
+  /** Focused neighborhood */
+  ["com.myoxus.documentGraph.scope.focus"](): string;
+  /** Focus graph here */
+  ["com.myoxus.documentGraph.scope.focus-action"](): string;
+  /** Workspace overview */
+  ["com.myoxus.documentGraph.scope.overview"](): string;
   /** Available */
   ["com.myoxus.documentGraph.state.available"](): string;
   /** Current */
@@ -13141,14 +13181,20 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.documentGraph.status.nodes"](options: { readonly ["count"]: string; }): string;
   /** Index is current */
   ["com.myoxus.documentGraph.status.ready"](): string;
+  /** Showing {{shown}} linked documents — narrow by focus, tag, or metadata */
+  ["com.myoxus.documentGraph.status.truncated"](options: { readonly ["shown"]: string; }): string;
   /** Document Graph */
   ["com.myoxus.documentGraph.title"](): string;
   /** Lens */
   ["com.myoxus.documentGraph.view.lens"](): string;
   /** Visual graph */
   ["com.myoxus.documentGraph.view.visual"](): string;
+  /** Center on focus */
+  ["com.myoxus.documentGraph.visual.center-focus"](): string;
   /** Fit graph */
   ["com.myoxus.documentGraph.visual.fit"](): string;
+  /** Mini-map */
+  ["com.myoxus.documentGraph.visual.minimap"](): string;
   /** Zoom in */
   ["com.myoxus.documentGraph.visual.zoom-in"](): string;
   /** Zoom out */
@@ -13999,7 +14045,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.edgeless-note-header.fold-page-block"](): string;
   /** Open in Page */
   ["com.myoxus.editor.edgeless-note-header.open-in-page"](): string;
-  /** Editing */
+  /** Editing mode */
   ["com.myoxus.editor.editing-mode.label"](): string;
   /** Assignees */
   ["com.myoxus.editor.embed.assignees"](): string;
@@ -16929,7 +16975,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.presentation.present"](): string;
   /** Previous */
   ["com.myoxus.editor.presentation.previous"](): string;
-  /** Reading */
+  /** Reading mode */
   ["com.myoxus.editor.reading-mode.label"](): string;
   /** Switch to editing view */
   ["com.myoxus.editor.reading-mode.toggle-to-editing"](): string;
@@ -18729,7 +18775,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.git-sync.direction.pull"](): string;
   /** Push (Myoxus to Git) */
   ["com.myoxus.integration.git-sync.direction.push"](): string;
-  /** Git Sync is disabled by the server administrator. Enable it in Admin Settings → GIT-Sync. */
+  /** Git Sync is disabled by the server administrator. Enable it in Admin Settings → Git Sync. */
   ["com.myoxus.integration.git-sync.disabled-by-admin"](): string;
   /** Invalid branch name */
   ["com.myoxus.integration.git-sync.error.invalid-branch"](): string;

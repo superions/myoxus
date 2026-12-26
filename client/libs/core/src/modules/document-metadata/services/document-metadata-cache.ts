@@ -1022,23 +1022,28 @@ export class DocumentMetadataCacheService extends Service {
     const indexGeneration = this.indexGeneration;
     const workspaceId = this.workspaceService.workspace.id;
     const retainedRows = this.getIndexRows();
+    // Register the in-flight promise BEFORE writeIndexState() notifies LiveData
+    // observers; otherwise re-entrant observers calling hydrateIndex() see
+    // `indexHydration === null` and recurse until LiveData.computed poisons.
+    // Scheduling hydrateIndexOnce() via a microtask also ensures any synchronous
+    // GraphQL mock throw records phase="error" after "loading"/"refreshing" and
+    // cannot deadlock `indexHydration` if writeIndexState() throws.
+    const hydration = Promise.resolve()
+      .then(() => this.hydrateIndexOnce(lifecycleGeneration, indexGeneration))
+      .finally(() => {
+        if (this.indexHydration === hydration) {
+          this.indexHydration = null;
+          this.indexHydrationGeneration = null;
+        }
+      });
+    this.indexHydration = hydration;
+    this.indexHydrationGeneration = indexGeneration;
     this.store.writeIndexState(workspaceId, {
       phase: retainedRows.length > 0 ? "refreshing" : "loading",
       rows: retainedRows,
       error: null,
       generation: indexGeneration,
     });
-    const hydration = this.hydrateIndexOnce(
-      lifecycleGeneration,
-      indexGeneration,
-    ).finally(() => {
-      if (this.indexHydration === hydration) {
-        this.indexHydration = null;
-        this.indexHydrationGeneration = null;
-      }
-    });
-    this.indexHydration = hydration;
-    this.indexHydrationGeneration = indexGeneration;
     return hydration;
   }
 

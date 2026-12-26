@@ -13,13 +13,38 @@ export type GraphLayoutEdge = {
 
 export type GraphPosition = { x: number; y: number };
 
+export type GraphBounds = {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+};
+
+export type GraphFramingTarget = {
+  mode: "full" | "primary-cluster";
+  nodeIds: string[];
+  bounds: GraphBounds;
+  estimatedFullZoom: number;
+  estimatedTargetZoom: number;
+};
+
+export const GRAPH_MIN_ZOOM = 0.15;
+export const GRAPH_PRIMARY_CLUSTER_MIN_ZOOM = 0.45;
+export const GRAPH_PRIMARY_CLUSTER_MIN_SHARE = 0.5;
+
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
+const DEG_TO_RAD = Math.PI / 180;
+const FOCUS_MAX_NODES_PER_RING = 12;
+const FOCUS_INCOMING_ARC_DEG: readonly [number, number] = [115, 245];
+const FOCUS_OUTGOING_ARC_DEG: readonly [number, number] = [-65, 65];
+const FOCUS_OUTER_INCOMING_ARC_DEG: readonly [number, number] = [105, 255];
+const FOCUS_OUTER_OUTGOING_ARC_DEG: readonly [number, number] = [-75, 75];
 
 /**
- * Deterministic graph layout supporting both compact focused local graphs
- * (radial/column rings around the focus document) and larger workspace graphs
- * (bounded Fruchterman-Reingold force-directed simulation with an outer orphan
- * ring so unlinked documents never obscure connected clusters).
+ * Deterministic graph layout supporting both compact focused ego graphs
+ * (concentric radial arcs around the focus document) and larger workspace
+ * graphs (connected-component-aware Fruchterman-Reingold force simulation with
+ * compact satellite packing and outer orphan rings).
  */
 export function layoutDocumentGraph(
   nodes: GraphLayoutNode[],
@@ -34,13 +59,7 @@ export function layoutDocumentGraph(
     return positions;
   }
 
-  const degree = new Map(nodes.map((node) => [node.id, 0]));
-  for (const edge of edges) {
-    if (degree.has(edge.source) && degree.has(edge.target)) {
-      degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
-      degree.set(edge.target, (degree.get(edge.target) ?? 0) + 1);
-    }
-  }
+  const degree = computeNodeDegrees(nodes, edges);
 
   const center =
     nodes.find((node) => node.id === preferredCenterId) ??
@@ -55,7 +74,12 @@ export function layoutDocumentGraph(
     (options?.mode !== "force" && nodes.length <= 7);
 
   if (useFocusLayout) {
-    return layoutFocusedRings(nodes, edges, center);
+    return layoutFocusedRings(
+      nodes,
+      edges,
+      center,
+      Boolean(options?.compactNodes),
+    );
   }
 
   return layoutForceDirected(
@@ -67,10 +91,186 @@ export function layoutDocumentGraph(
   );
 }
 
+/**
+ * Partition connected nodes (degree > 0) into deterministic undirected
+ * connected components sorted by descending size, optional preferred-center
+ * membership, and ascending smallest node ID.
+ */
+export function findConnectedComponents(
+  nodes: GraphLayoutNode[],
+  edges: GraphLayoutEdge[],
+  preferredCenterId?: string,
+): string[][] {
+  const nodeIds = new Set(nodes.map((node) => node.id));
+  const adjacency = new Map<string, Set<string>>();
+  for (const edge of edges) {
+    if (
+      edge.source === edge.target ||
+      !nodeIds.has(edge.source) ||
+      !nodeIds.has(edge.target)
+    ) {
+      continue;
+    }
+    let sourceSet = adjacency.get(edge.source);
+    if (!sourceSet) {
+      sourceSet = new Set();
+      adjacency.set(edge.source, sourceSet);
+    }
+    let targetSet = adjacency.get(edge.target);
+    if (!targetSet) {
+      targetSet = new Set();
+      adjacency.set(edge.target, targetSet);
+    }
+    sourceSet.add(edge.target);
+    targetSet.add(edge.source);
+  }
+
+  const visited = new Set<string>();
+  const components: string[][] = [];
+  const sortedConnectedIds = [...adjacency.keys()].sort((a, b) =>
+    a.localeCompare(b),
+  );
+
+  for (const startId of sortedConnectedIds) {
+    if (visited.has(startId)) continue;
+    const queue = [startId];
+    visited.add(startId);
+    const component: string[] = [];
+    let head = 0;
+    while (head < queue.length) {
+      const current = queue[head]!;
+      head += 1;
+      component.push(current);
+      const neighbors = [...(adjacency.get(current) ?? [])].sort((a, b) =>
+        a.localeCompare(b),
+      );
+      for (const next of neighbors) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
+        }
+      }
+    }
+    component.sort((a, b) => a.localeCompare(b));
+    components.push(component);
+  }
+
+  components.sort((left, right) => {
+    if (right.length !== left.length) return right.length - left.length;
+    if (preferredCenterId) {
+      const leftHasCenter = left.includes(preferredCenterId) ? 0 : 1;
+      const rightHasCenter = right.includes(preferredCenterId) ? 0 : 1;
+      if (leftHasCenter !== rightHasCenter) {
+        return leftHasCenter - rightHasCenter;
+      }
+    }
+    return (left[0] ?? "").localeCompare(right[0] ?? "");
+  });
+
+  return components;
+}
+
+/**
+ * Deterministic initial-camera framing helper for workspace overview graphs.
+ * Whenever the primary connected component holds >= 50% of connected nodes and
+ * fitting the full graph would drop below zoom 0.45, frames the primary
+ * component at >= 0.45 (clamped to [minZoom, maxZoom]).
+ */
+export function computeGraphFramingTarget(
+  nodes: GraphLayoutNode[],
+  edges: GraphLayoutEdge[],
+  positions: ReadonlyMap<string, GraphPosition>,
+  viewport: { width: number; height: number },
+  options?: {
+    compactNodes?: boolean;
+    padding?: number;
+    maxZoom?: number;
+    minZoom?: number;
+    preferredCenterId?: string;
+  },
+): GraphFramingTarget {
+  const padding = options?.padding ?? 0.12;
+  const minZoom = options?.minZoom ?? GRAPH_MIN_ZOOM;
+  const maxZoom = options?.maxZoom ?? 1.05;
+  const nodeSize = options?.compactNodes
+    ? { width: 32, height: 32 }
+    : { width: 184, height: 104 };
+
+  const positionedIds = nodes
+    .map((node) => node.id)
+    .filter((id) => positions.has(id));
+  const fullBounds = computeNodeBounds(positionedIds, positions, nodeSize);
+
+  if (
+    positionedIds.length === 0 ||
+    viewport.width <= 0 ||
+    viewport.height <= 0
+  ) {
+    return {
+      mode: "full",
+      nodeIds: positionedIds,
+      bounds: fullBounds,
+      estimatedFullZoom: 1,
+      estimatedTargetZoom: 1,
+    };
+  }
+
+  const rawFullZoom = computeRawFitZoom(fullBounds, viewport, padding);
+  const estimatedFullZoom = clampZoom(rawFullZoom, minZoom, maxZoom);
+
+  const components = findConnectedComponents(
+    nodes,
+    edges,
+    options?.preferredCenterId,
+  );
+  const totalConnected = components.reduce(
+    (sum, component) => sum + component.length,
+    0,
+  );
+  const primary = components[0] ?? [];
+
+  if (
+    totalConnected > 0 &&
+    primary.length / totalConnected >= GRAPH_PRIMARY_CLUSTER_MIN_SHARE &&
+    estimatedFullZoom < GRAPH_PRIMARY_CLUSTER_MIN_ZOOM
+  ) {
+    const primaryIds = primary.filter((id) => positions.has(id));
+    if (primaryIds.length > 0) {
+      const primaryBounds = computeNodeBounds(primaryIds, positions, nodeSize);
+      const rawPrimaryZoom = computeRawFitZoom(
+        primaryBounds,
+        viewport,
+        padding,
+      );
+      const estimatedTargetZoom = clampZoom(
+        Math.max(rawPrimaryZoom, GRAPH_PRIMARY_CLUSTER_MIN_ZOOM),
+        minZoom,
+        maxZoom,
+      );
+      return {
+        mode: "primary-cluster",
+        nodeIds: primaryIds,
+        bounds: primaryBounds,
+        estimatedFullZoom,
+        estimatedTargetZoom,
+      };
+    }
+  }
+
+  return {
+    mode: "full",
+    nodeIds: positionedIds,
+    bounds: fullBounds,
+    estimatedFullZoom,
+    estimatedTargetZoom: estimatedFullZoom,
+  };
+}
+
 function layoutFocusedRings(
   nodes: GraphLayoutNode[],
   edges: GraphLayoutEdge[],
   center: GraphLayoutNode,
+  compactNodes: boolean,
 ): Map<string, GraphPosition> {
   const positions = new Map<string, GraphPosition>();
   positions.set(center.id, { x: 0, y: 0 });
@@ -87,32 +287,308 @@ function layoutFocusedRings(
       .map((edge) => edge.target),
   );
 
-  const directIncoming = remaining.filter((node) => incomingIds.has(node.id));
-  const directOutgoing = remaining.filter(
-    (node) => !incomingIds.has(node.id) && outgoingIds.has(node.id),
-  );
-  const directIds = new Set([
-    ...directIncoming.map((n) => n.id),
-    ...directOutgoing.map((n) => n.id),
-  ]);
-  const outer = remaining.filter((node) => !directIds.has(node.id));
+  // Bidirectional 1-hop neighbors preserve incoming precedence on the left arc.
+  const directIncoming = remaining
+    .filter((node) => incomingIds.has(node.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const directOutgoing = remaining
+    .filter((node) => !incomingIds.has(node.id) && outgoingIds.has(node.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
+  const directIncomingSet = new Set(directIncoming.map((node) => node.id));
+  const directOutgoingSet = new Set(directOutgoing.map((node) => node.id));
+  const directIds = new Set([...directIncomingSet, ...directOutgoingSet]);
+  const outer = remaining
+    .filter((node) => !directIds.has(node.id))
+    .sort((a, b) => a.id.localeCompare(b.id));
 
-  placeColumn(positions, directIncoming, -260, 160);
-  placeColumn(positions, directOutgoing, 260, 160);
+  const ring1Radius = compactNodes ? 180 : 280;
+  const ring2Radius = compactNodes ? 280 : 440;
+
+  const maxIncomingRadius = placeConcentricArcs(
+    positions,
+    directIncoming,
+    FOCUS_INCOMING_ARC_DEG,
+    ring1Radius,
+    ring2Radius,
+    FOCUS_MAX_NODES_PER_RING,
+  );
+  const maxOutgoingRadius = placeConcentricArcs(
+    positions,
+    directOutgoing,
+    FOCUS_OUTGOING_ARC_DEG,
+    ring1Radius,
+    ring2Radius,
+    FOCUS_MAX_NODES_PER_RING,
+  );
 
   if (outer.length > 0) {
-    const outerRadius = 480;
-    const sortedOuter = [...outer].sort((a, b) => a.id.localeCompare(b.id));
-    sortedOuter.forEach((node, index) => {
-      const angle = (index / sortedOuter.length) * Math.PI * 2 - Math.PI / 2;
-      positions.set(node.id, {
-        x: Math.round(Math.cos(angle) * outerRadius),
-        y: Math.round(Math.sin(angle) * outerRadius),
-      });
-    });
+    placeOuterFocusHops(
+      positions,
+      outer,
+      edges,
+      center.id,
+      directIncomingSet,
+      directOutgoingSet,
+      Math.max(ring1Radius, maxIncomingRadius, maxOutgoingRadius),
+      compactNodes,
+    );
   }
 
   return positions;
+}
+
+function placeConcentricArcs(
+  positions: Map<string, GraphPosition>,
+  sideNodes: GraphLayoutNode[],
+  arcDeg: readonly [number, number],
+  ring1Radius: number,
+  ring2Radius: number,
+  maxPerRing: number,
+): number {
+  if (sideNodes.length === 0) return 0;
+
+  const ringCount = Math.ceil(sideNodes.length / maxPerRing);
+  const basePerRing = Math.floor(sideNodes.length / ringCount);
+  const extraCount = sideNodes.length % ringCount;
+  const ringStep = ring2Radius - ring1Radius;
+
+  let offset = 0;
+  let maxUsedRadius = ring1Radius;
+
+  for (let ringIndex = 0; ringIndex < ringCount; ringIndex += 1) {
+    const count = basePerRing + (ringIndex < extraCount ? 1 : 0);
+    const slice = sideNodes.slice(offset, offset + count);
+    offset += count;
+
+    const radius =
+      ringIndex === 0
+        ? ring1Radius
+        : ringIndex === 1
+          ? ring2Radius
+          : ring2Radius + (ringIndex - 1) * ringStep;
+    maxUsedRadius = Math.max(maxUsedRadius, radius);
+
+    placeNodesOnArc(positions, slice, arcDeg, radius, ringIndex % 2 === 1);
+  }
+
+  return maxUsedRadius;
+}
+
+function placeNodesOnArc(
+  positions: Map<string, GraphPosition>,
+  ringNodes: GraphLayoutNode[],
+  arcDeg: readonly [number, number],
+  radius: number,
+  interleave: boolean,
+) {
+  const count = ringNodes.length;
+  if (count === 0) return;
+
+  const [startDeg, endDeg] = arcDeg;
+  const midDeg = (startDeg + endDeg) / 2;
+
+  if (count === 1) {
+    const rad = midDeg * DEG_TO_RAD;
+    positions.set(ringNodes[0]!.id, {
+      x: Math.round(Math.cos(rad) * radius),
+      y: Math.round(Math.sin(rad) * radius),
+    });
+    return;
+  }
+
+  // Keep 2-4 neighbor arcs compact while expanding to the full arc for 5+ nodes.
+  const fullSpan = endDeg - startDeg;
+  const effectiveSpan = fullSpan * Math.min(1, count / 5);
+  const arcStart = midDeg - effectiveSpan / 2;
+
+  ringNodes.forEach((node, index) => {
+    const angleDeg = interleave
+      ? arcStart + ((index + 0.5) / count) * effectiveSpan
+      : arcStart + (index / (count - 1)) * effectiveSpan;
+    const rad = angleDeg * DEG_TO_RAD;
+    positions.set(node.id, {
+      x: Math.round(Math.cos(rad) * radius),
+      y: Math.round(Math.sin(rad) * radius),
+    });
+  });
+}
+
+function placeOuterFocusHops(
+  positions: Map<string, GraphPosition>,
+  outerNodes: GraphLayoutNode[],
+  edges: GraphLayoutEdge[],
+  centerId: string,
+  directIncomingSet: ReadonlySet<string>,
+  directOutgoingSet: ReadonlySet<string>,
+  maxDirectRadius: number,
+  compactNodes: boolean,
+) {
+  const adjacency = new Map<string, Set<string>>();
+  for (const edge of edges) {
+    if (edge.source === edge.target) continue;
+    let sSet = adjacency.get(edge.source);
+    if (!sSet) {
+      sSet = new Set();
+      adjacency.set(edge.source, sSet);
+    }
+    let tSet = adjacency.get(edge.target);
+    if (!tSet) {
+      tSet = new Set();
+      adjacency.set(edge.target, tSet);
+    }
+    sSet.add(edge.target);
+    tSet.add(edge.source);
+  }
+
+  const hopDistance = new Map<string, number>([[centerId, 0]]);
+  const sideBias = new Map<string, "left" | "right" | "neutral">();
+  const queue = [centerId];
+
+  let head = 0;
+  while (head < queue.length) {
+    const current = queue[head]!;
+    head += 1;
+    const currentHop = hopDistance.get(current) ?? 0;
+    const neighbors = [...(adjacency.get(current) ?? [])].sort((a, b) =>
+      a.localeCompare(b),
+    );
+    for (const next of neighbors) {
+      if (!hopDistance.has(next)) {
+        hopDistance.set(next, currentHop + 1);
+        if (current === centerId) {
+          sideBias.set(
+            next,
+            directIncomingSet.has(next)
+              ? "left"
+              : directOutgoingSet.has(next)
+                ? "right"
+                : "neutral",
+          );
+        } else {
+          sideBias.set(next, sideBias.get(current) ?? "neutral");
+        }
+        queue.push(next);
+      }
+    }
+  }
+
+  const buckets = new Map<number, GraphLayoutNode[]>();
+  const fallbackHop =
+    Math.max(2, ...[...hopDistance.values()].filter(Number.isFinite)) + 1;
+  for (const node of outerNodes) {
+    const hop = hopDistance.get(node.id) ?? fallbackHop;
+    const list = buckets.get(hop) ?? [];
+    list.push(node);
+    buckets.set(hop, list);
+  }
+
+  const sortedHops = [...buckets.keys()].sort((a, b) => a - b);
+  const hopStep = compactNodes ? 115 : 190;
+  const minArcSpacing = compactNodes ? 76 : 185;
+  let currentRadius = maxDirectRadius + hopStep;
+
+  for (const hop of sortedHops) {
+    const hopNodes = (buckets.get(hop) ?? []).sort((a, b) =>
+      a.id.localeCompare(b.id),
+    );
+    const leftNodes = hopNodes.filter(
+      (node) => sideBias.get(node.id) === "left",
+    );
+    const rightNodes = hopNodes.filter(
+      (node) => sideBias.get(node.id) === "right",
+    );
+    const neutralNodes = hopNodes.filter(
+      (node) =>
+        sideBias.get(node.id) !== "left" && sideBias.get(node.id) !== "right",
+    );
+
+    let maxHopRadius = currentRadius;
+    const sideArcRadians =
+      (FOCUS_OUTER_INCOMING_ARC_DEG[1] - FOCUS_OUTER_INCOMING_ARC_DEG[0]) *
+      DEG_TO_RAD;
+    const sideCapacity = Math.max(
+      6,
+      Math.floor((currentRadius * sideArcRadians) / minArcSpacing),
+    );
+
+    if (leftNodes.length > 0) {
+      maxHopRadius = Math.max(
+        maxHopRadius,
+        placeConcentricArcs(
+          positions,
+          leftNodes,
+          FOCUS_OUTER_INCOMING_ARC_DEG,
+          currentRadius,
+          currentRadius + hopStep,
+          sideCapacity,
+        ),
+      );
+    }
+    if (rightNodes.length > 0) {
+      maxHopRadius = Math.max(
+        maxHopRadius,
+        placeConcentricArcs(
+          positions,
+          rightNodes,
+          FOCUS_OUTER_OUTGOING_ARC_DEG,
+          currentRadius,
+          currentRadius + hopStep,
+          sideCapacity,
+        ),
+      );
+    }
+    if (neutralNodes.length > 0) {
+      const neutralRadius =
+        leftNodes.length > 0 || rightNodes.length > 0
+          ? maxHopRadius + hopStep
+          : currentRadius;
+      maxHopRadius = Math.max(
+        maxHopRadius,
+        placeFullCircleRings(
+          positions,
+          neutralNodes,
+          neutralRadius,
+          hopStep,
+          minArcSpacing,
+        ),
+      );
+    }
+
+    currentRadius = maxHopRadius + hopStep;
+  }
+}
+
+function placeFullCircleRings(
+  positions: Map<string, GraphPosition>,
+  nodes: GraphLayoutNode[],
+  startRadius: number,
+  ringStep: number,
+  arcSpacing: number,
+): number {
+  let placed = 0;
+  let ring = 0;
+  let maxRadius = startRadius;
+  while (placed < nodes.length) {
+    const r = startRadius + ring * ringStep;
+    maxRadius = r;
+    const capacity = Math.max(8, Math.floor((2 * Math.PI * r) / arcSpacing));
+    const countInRing = Math.min(capacity, nodes.length - placed);
+    const angleOffset = (ring % 2) * (Math.PI / Math.max(1, countInRing));
+    for (let i = 0; i < countInRing; i += 1) {
+      const node = nodes[placed + i]!;
+      const angle =
+        (i / Math.max(1, countInRing)) * Math.PI * 2 -
+        Math.PI / 2 +
+        angleOffset;
+      positions.set(node.id, {
+        x: Math.round(Math.cos(angle) * r),
+        y: Math.round(Math.sin(angle) * r),
+      });
+    }
+    placed += countInRing;
+    ring += 1;
+  }
+  return maxRadius;
 }
 
 function layoutForceDirected(
@@ -123,24 +599,20 @@ function layoutForceDirected(
   compactNodes: boolean,
 ): Map<string, GraphPosition> {
   const positions = new Map<string, GraphPosition>();
-  const connected = nodes
-    .filter((node) => (degree.get(node.id) ?? 0) > 0 || node.id === centerId)
-    .sort((a, b) => a.id.localeCompare(b.id));
+  const connectedComponents = findConnectedComponents(nodes, edges, centerId);
+  const connectedIdSet = new Set(connectedComponents.flat());
   const orphans = nodes
-    .filter((node) => (degree.get(node.id) ?? 0) === 0 && node.id !== centerId)
+    .filter((node) => !connectedIdSet.has(node.id))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  // When almost the entire workspace consists of unlinked documents, pack all
-  // nodes into a tight centered grid instead of a giant hollow donut ring.
-  if (edges.length === 0 && orphans.length > 0) {
-    const allSorted = [...connected, ...orphans].sort((a, b) =>
-      a.id.localeCompare(b.id),
-    );
-    const cols = Math.max(3, Math.ceil(Math.sqrt(allSorted.length * 1.45)));
-    const rows = Math.ceil(allSorted.length / cols);
-    const stepX = compactNodes ? 140 : 240;
-    const stepY = compactNodes ? 64 : 115;
-    allSorted.forEach((node, idx) => {
+  // When the entire workspace consists of unlinked documents, pack all nodes
+  // into a tight centered grid instead of a giant hollow donut ring.
+  if (connectedComponents.length === 0 && orphans.length > 0) {
+    const cols = Math.max(3, Math.ceil(Math.sqrt(orphans.length * 1.45)));
+    const rows = Math.ceil(orphans.length / cols);
+    const stepX = compactNodes ? 110 : 240;
+    const stepY = compactNodes ? 56 : 115;
+    orphans.forEach((node, idx) => {
       const col = idx % cols;
       const row = Math.floor(idx / cols);
       positions.set(node.id, {
@@ -151,7 +623,143 @@ function layoutForceDirected(
     return positions;
   }
 
-  const n = connected.length;
+  const componentLayouts = connectedComponents.map((componentIds) =>
+    layoutConnectedComponent(
+      componentIds,
+      edges,
+      degree,
+      centerId,
+      compactNodes,
+    ),
+  );
+
+  const primary = componentLayouts[0]!;
+  for (const [id, pos] of primary.positions) {
+    positions.set(id, {
+      x: Math.round(pos.x),
+      y: Math.round(pos.y),
+    });
+  }
+
+  // Pack satellite components tightly around the primary component's bounding
+  // radius so small disconnected islands never double the bounding box.
+  const satellites = componentLayouts.slice(1);
+  if (satellites.length > 0) {
+    const satelliteGap = compactNodes ? 68 : 130;
+    let ringInnerRadius = primary.packRadius + satelliteGap;
+    let ringCenterRadius = ringInnerRadius + satellites[0]!.packRadius;
+    let ringOuterRadius = ringCenterRadius + satellites[0]!.packRadius;
+    let usedAngle = 0;
+    let ringAnchorOffset = 0;
+
+    for (const satellite of satellites) {
+      const effectiveCenterRadius = Math.max(
+        ringCenterRadius,
+        ringInnerRadius + satellite.packRadius,
+      );
+      const halfSpan = Math.asin(
+        Math.min(
+          0.95,
+          (satellite.packRadius + satelliteGap * 0.45) /
+            Math.max(effectiveCenterRadius, satellite.packRadius + 1),
+        ),
+      );
+      const wedge = Math.max(halfSpan * 2, 0.08);
+
+      if (usedAngle > 0 && usedAngle + wedge > Math.PI * 2) {
+        ringInnerRadius = ringOuterRadius + satelliteGap;
+        ringCenterRadius = ringInnerRadius + satellite.packRadius;
+        ringOuterRadius = ringCenterRadius + satellite.packRadius;
+        usedAngle = 0;
+        ringAnchorOffset = 0;
+      }
+
+      const placementRadius = Math.max(
+        ringCenterRadius,
+        ringInnerRadius + satellite.packRadius,
+      );
+      ringOuterRadius = Math.max(
+        ringOuterRadius,
+        placementRadius + satellite.packRadius,
+      );
+
+      if (usedAngle === 0) {
+        // Center the first satellite cleanly along the horizontal axis.
+        ringAnchorOffset = -wedge / 2;
+      }
+
+      const angle = usedAngle + wedge / 2 + ringAnchorOffset;
+      const offsetX = Math.cos(angle) * placementRadius;
+      const offsetY = Math.sin(angle) * placementRadius;
+
+      for (const [id, pos] of satellite.positions) {
+        positions.set(id, {
+          x: Math.round(pos.x + offsetX),
+          y: Math.round(pos.y + offsetY),
+        });
+      }
+
+      usedAngle += wedge;
+    }
+  }
+
+  let maxConnectedRadius = compactNodes ? 110 : 220;
+  for (const pos of positions.values()) {
+    const radius = Math.hypot(pos.x, pos.y);
+    if (radius > maxConnectedRadius) maxConnectedRadius = radius;
+  }
+
+  // Pack unlinked documents onto adaptive-capacity concentric rings around the
+  // connected clusters so large workspaces stay compact and legible.
+  if (orphans.length > 0) {
+    placeFullCircleRings(
+      positions,
+      orphans,
+      maxConnectedRadius + (compactNodes ? 95 : 190),
+      compactNodes ? 85 : 155,
+      compactNodes ? 110 : 225,
+    );
+  }
+
+  return positions;
+}
+
+type ComponentLayoutResult = {
+  positions: Map<string, GraphPosition>;
+  packRadius: number;
+};
+
+function layoutConnectedComponent(
+  componentIds: string[],
+  edges: GraphLayoutEdge[],
+  degree: Map<string, number>,
+  preferredCenterId: string,
+  compactNodes: boolean,
+): ComponentLayoutResult {
+  const n = componentIds.length;
+  const nodePad = compactNodes ? 36 : 96;
+  const positions = new Map<string, GraphPosition>();
+
+  if (n === 1) {
+    positions.set(componentIds[0]!, { x: 0, y: 0 });
+    return { positions, packRadius: nodePad };
+  }
+
+  if (n === 2) {
+    const halfSpan = compactNodes ? 52 : 108;
+    positions.set(componentIds[0]!, { x: -halfSpan, y: 0 });
+    positions.set(componentIds[1]!, { x: halfSpan, y: 0 });
+    return { positions, packRadius: halfSpan + nodePad };
+  }
+
+  const compCenterId = componentIds.includes(preferredCenterId)
+    ? preferredCenterId
+    : [...componentIds].sort(
+        (left, right) =>
+          (degree.get(right) ?? 0) - (degree.get(left) ?? 0) ||
+          left.localeCompare(right),
+      )[0]!;
+
   const idToIndex = new Map<string, number>();
   const xs = new Float64Array(n);
   const ys = new Float64Array(n);
@@ -159,16 +767,17 @@ function layoutForceDirected(
   const dys = new Float64Array(n);
 
   const baseSpread = Math.max(
-    compactNodes ? 180 : 240,
-    Math.sqrt(Math.max(1, n)) * (compactNodes ? 130 : 200),
+    compactNodes ? 150 : 220,
+    Math.sqrt(n) * (compactNodes ? 85 : 185),
   );
-  connected.forEach((node, idx) => {
-    idToIndex.set(node.id, idx);
-    if (node.id === centerId) {
+
+  componentIds.forEach((id, idx) => {
+    idToIndex.set(id, idx);
+    if (id === compCenterId) {
       xs[idx] = 0;
       ys[idx] = 0;
     } else {
-      const r = baseSpread * 0.45 * Math.sqrt((idx + 1) / Math.max(1, n));
+      const r = baseSpread * 0.45 * Math.sqrt((idx + 1) / n);
       const angle = idx * GOLDEN_ANGLE;
       xs[idx] = Math.cos(angle) * r;
       ys[idx] = Math.sin(angle) * r;
@@ -184,21 +793,21 @@ function layoutForceDirected(
     }
   }
 
-  const idealDistance = compactNodes ? 145 : 240;
-  const iterations = Math.min(120, Math.max(40, n * 2));
+  const idealDistance = compactNodes ? 95 : 210;
+  const gravity = compactNodes ? 0.22 : 0.16;
+  const iterations = Math.min(120, Math.max(45, n * 2));
   let temperature = baseSpread * 0.35;
 
   for (let iter = 0; iter < iterations; iter += 1) {
     dxs.fill(0);
     dys.fill(0);
 
-    // Pairwise repulsion keeping card nodes non-overlapping.
+    // Pairwise repulsion keeping nodes legible and non-overlapping.
     for (let i = 0; i < n; i += 1) {
       for (let j = i + 1; j < n; j += 1) {
         const dx = xs[i]! - xs[j]!;
         const dy = ys[i]! - ys[j]!;
-        const distSq = dx * dx + dy * dy + 1;
-        const dist = Math.sqrt(distSq);
+        const dist = Math.sqrt(dx * dx + dy * dy + 1);
         const force = (idealDistance * idealDistance) / dist;
         const fx = (dx / dist) * force;
         const fy = (dy / dist) * force;
@@ -223,10 +832,10 @@ function layoutForceDirected(
       dys[t]! += fy;
     }
 
-    // Center gravity keeping disconnected components compact.
+    // Centroid gravity keeping each connected component tight.
     for (let i = 0; i < n; i += 1) {
-      dxs[i]! -= xs[i]! * 0.14;
-      dys[i]! -= ys[i]! * 0.14;
+      dxs[i]! -= xs[i]! * gravity;
+      dys[i]! -= ys[i]! * gravity;
     }
 
     for (let i = 0; i < n; i += 1) {
@@ -241,57 +850,92 @@ function layoutForceDirected(
     temperature *= 0.96;
   }
 
-  let maxRadius = compactNodes ? 150 : 220;
-  connected.forEach((node, idx) => {
-    const x = Math.round(xs[idx]!);
-    const y = Math.round(ys[idx]!);
-    positions.set(node.id, { x, y });
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (let i = 0; i < n; i += 1) {
+    if (xs[i]! < minX) minX = xs[i]!;
+    if (xs[i]! > maxX) maxX = xs[i]!;
+    if (ys[i]! < minY) minY = ys[i]!;
+    if (ys[i]! > maxY) maxY = ys[i]!;
+  }
+  const midX = (minX + maxX) / 2;
+  const midY = (minY + maxY) / 2;
+
+  let maxContentRadius = 0;
+  componentIds.forEach((id, idx) => {
+    const x = xs[idx]! - midX;
+    const y = ys[idx]! - midY;
+    positions.set(id, { x, y });
     const radius = Math.hypot(x, y);
-    if (radius > maxRadius) maxRadius = radius;
+    if (radius > maxContentRadius) maxContentRadius = radius;
   });
 
-  // Pack unlinked documents onto adaptive-capacity concentric rings around the
-  // connected cluster so large workspaces stay compact and legible.
-  if (orphans.length > 0) {
-    let placed = 0;
-    let ring = 0;
-    const baseRingRadius = maxRadius + (compactNodes ? 130 : 200);
-    const ringStep = compactNodes ? 105 : 155;
-    const arcSpacing = compactNodes ? 135 : 225;
-    while (placed < orphans.length) {
-      const r = baseRingRadius + ring * ringStep;
-      const capacity = Math.max(8, Math.floor((2 * Math.PI * r) / arcSpacing));
-      const countInRing = Math.min(capacity, orphans.length - placed);
-      const angleOffset = (ring % 2) * (Math.PI / Math.max(1, countInRing));
-      for (let i = 0; i < countInRing; i += 1) {
-        const node = orphans[placed + i]!;
-        const angle =
-          (i / Math.max(1, countInRing)) * Math.PI * 2 + angleOffset;
-        positions.set(node.id, {
-          x: Math.round(Math.cos(angle) * r),
-          y: Math.round(Math.sin(angle) * r),
-        });
-      }
-      placed += countInRing;
-      ring += 1;
-    }
-  }
-
-  return positions;
+  return {
+    positions,
+    packRadius: maxContentRadius + nodePad,
+  };
 }
 
-function placeColumn(
-  positions: Map<string, GraphPosition>,
+function computeNodeDegrees(
   nodes: GraphLayoutNode[],
-  x: number,
-  spacingY: number,
-) {
-  [...nodes]
-    .sort((left, right) => left.id.localeCompare(right.id))
-    .forEach((node, index) => {
-      positions.set(node.id, {
-        x,
-        y: Math.round((index - (nodes.length - 1) / 2) * spacingY),
-      });
-    });
+  edges: GraphLayoutEdge[],
+): Map<string, number> {
+  const degree = new Map(nodes.map((node) => [node.id, 0]));
+  for (const edge of edges) {
+    if (degree.has(edge.source) && degree.has(edge.target)) {
+      degree.set(edge.source, (degree.get(edge.source) ?? 0) + 1);
+      if (edge.source !== edge.target) {
+        degree.set(edge.target, (degree.get(edge.target) ?? 0) + 1);
+      }
+    }
+  }
+  return degree;
+}
+
+function computeNodeBounds(
+  nodeIds: string[],
+  positions: ReadonlyMap<string, GraphPosition>,
+  nodeSize: { width: number; height: number },
+): GraphBounds {
+  if (nodeIds.length === 0) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const id of nodeIds) {
+    const pos = positions.get(id);
+    if (!pos) continue;
+    if (pos.x < minX) minX = pos.x;
+    if (pos.y < minY) minY = pos.y;
+    if (pos.x + nodeSize.width > maxX) maxX = pos.x + nodeSize.width;
+    if (pos.y + nodeSize.height > maxY) maxY = pos.y + nodeSize.height;
+  }
+  if (!Number.isFinite(minX)) {
+    return { x: 0, y: 0, width: 0, height: 0 };
+  }
+  return {
+    x: minX,
+    y: minY,
+    width: Math.max(1, maxX - minX),
+    height: Math.max(1, maxY - minY),
+  };
+}
+
+function computeRawFitZoom(
+  bounds: GraphBounds,
+  viewport: { width: number; height: number },
+  padding: number,
+): number {
+  const paddedWidth = Math.max(1, bounds.width) * (1 + 2 * padding);
+  const paddedHeight = Math.max(1, bounds.height) * (1 + 2 * padding);
+  return Math.min(viewport.width / paddedWidth, viewport.height / paddedHeight);
+}
+
+function clampZoom(zoom: number, minZoom: number, maxZoom: number): number {
+  if (!Number.isFinite(zoom)) return minZoom;
+  return Math.min(maxZoom, Math.max(minZoom, zoom));
 }

@@ -372,3 +372,31 @@ html[data-theme="dark"] .myoxus-app-container-root {
   background: color-mix(in srgb, var(--myoxus-primary-color) 24%, transparent);
   color: inherit;
 }
+
+/* Mantine slot adapter: source SegmentedControl label colors from server-owned
+   theme tokens while preserving Mantine's active/disabled state semantics. */
+.myoxus-mantine-segmented-control
+  .myoxus-mantine-segmented-control-label:not([data-disabled]) {
+  color: var(--myoxus-text-secondary-color);
+}
+
+.myoxus-mantine-segmented-control
+  .myoxus-mantine-segmented-control-label:not(
+    [data-disabled],
+    [data-active],
+    [data-read-only]
+  ):hover {
+  color: var(--myoxus-text-primary-color);
+}
+
+.myoxus-mantine-segmented-control
+  .myoxus-mantine-segmented-control-label[data-active] {
+  color: var(--myoxus-text-primary-color);
+  font-weight: var(--mantine-font-weight-medium);
+}
+
+fieldset:disabled
+  .myoxus-mantine-segmented-control
+  .myoxus-mantine-segmented-control-label {
+  color: var(--mantine-color-disabled-color);
+}

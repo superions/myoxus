@@ -164,6 +164,16 @@ describe("facade Progress", () => {
     expect(document.activeElement).toBe(frame);
     expect(frame.dataset.myoxusUiRole).toBe("media-preview-frame");
     expect(frame.dataset.selected).toBe("true");
+    expect(frame.style.background).toContain(
+      "--myoxus-background-primary-color",
+    );
+    expect(frame.style.borderColor).toContain("--myoxus-primary-color");
+    const unselectedFrame = screen
+      .getByLabelText("Fallback icon")
+      .closest<HTMLElement>('[data-myoxus-ui-role="media-preview-frame"]');
+    expect(unselectedFrame?.style.borderColor).toContain(
+      "--myoxus-border-color",
+    );
     expect(screen.getByRole("img", { name: "Preview image" })).not.toBeNull();
     const icon = screen.getByLabelText("Fallback icon");
     expect(icon.dataset.myoxusUiRole).toBe("media-preview-icon");

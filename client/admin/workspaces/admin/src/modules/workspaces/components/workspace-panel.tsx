@@ -990,8 +990,8 @@ function StorageQuotaSection({
       <SettingsListItemMeta>
         {quotaMb != null
           ? i18n.t("admin.workspaces.panel.storage-quota-used", {
-              used: formatBytes(usedBytes),
-              total: formatBytes(quotaMb * 1024 * 1024),
+              used: formatBytes(usedBytes, i18n.language),
+              total: formatBytes(quotaMb * 1024 * 1024, i18n.language),
             })
           : i18n.t("admin.workspaces.panel.storage-quota-no-limit")}
       </SettingsListItemMeta>

@@ -90,6 +90,7 @@ import { TranscriptionTab } from "./transcription-tab";
 type PredefinedProvider = {
   id: string;
   name: string;
+  nameKey?: string;
 };
 
 const COPILOT_PROVIDERS: PredefinedProvider[] = [
@@ -99,7 +100,11 @@ const COPILOT_PROVIDERS: PredefinedProvider[] = [
   { id: "perplexity", name: "Perplexity" },
   { id: "fal", name: "fal.ai" },
   { id: "morph", name: "Morph" },
-  { id: "local", name: "Local (Ollama/OpenAI-compatible)" },
+  {
+    id: "local",
+    name: "Local",
+    nameKey: "admin.ai.provider.local",
+  },
 ];
 
 const AI_TAB_IDS = ["copilot", "transcription", "indexer", "mcp"] as const;
@@ -1234,7 +1239,11 @@ export function AiPage() {
                           <CopilotProviderCard
                             key={provider.id}
                             providerId={provider.id}
-                            providerName={provider.name}
+                            providerName={
+                              provider.nameKey
+                                ? i18n.t(provider.nameKey)
+                                : provider.name
+                            }
                             isCustom={false}
                             module="copilot"
                             patchedAppConfig={patchedAppConfig}
@@ -1266,7 +1275,11 @@ export function AiPage() {
                           <CopilotProviderCard
                             key={provider.id}
                             providerId={provider.id}
-                            providerName={provider.name}
+                            providerName={
+                              provider.nameKey
+                                ? i18n.t(provider.nameKey)
+                                : provider.name
+                            }
                             isCustom={false}
                             module="copilot"
                             patchedAppConfig={patchedAppConfig}

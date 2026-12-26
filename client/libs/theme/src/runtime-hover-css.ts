@@ -15,17 +15,14 @@ import { deriveHoverPair, type HexColor, HoverDerivationError } from "./hover";
 
 type HoverPairSpec = {
   bg: string;
-  fg?: string;
-  fallbackFg?: HexColor;
+  fg: string;
   outBg: string;
   outFg: string;
 };
 
 // Maps kebab-cased --myoxus-sem-* keys to runtime hover output variables.
-// Destructive buttons derive from the semantic error color. Server themes do
-// not need a separate destructive foreground token; white is the existing
-// product contract for destructive call-to-action text and deriveHoverPair
-// still verifies the resulting hover pair.
+// Every interactive surface consumes an explicit server-derived {bg, fg} pair
+// (INV-THEME-HOVER-01): missing either token skips both hover outputs.
 const HOVER_PAIRS: readonly HoverPairSpec[] = [
   {
     bg: "button-primary-bg",
@@ -47,9 +44,15 @@ const HOVER_PAIRS: readonly HoverPairSpec[] = [
   },
   {
     bg: "status-error",
-    fallbackFg: "#ffffff" as HexColor,
+    fg: "button-error-fg",
     outBg: "--myoxus-btn-destructive-hover-bg",
     outFg: "--myoxus-btn-destructive-hover-fg",
+  },
+  {
+    bg: "status-success",
+    fg: "button-success-fg",
+    outBg: "--myoxus-btn-success-hover-bg",
+    outFg: "--myoxus-btn-success-hover-fg",
   },
 ] as const satisfies readonly HoverPairSpec[];
 
@@ -73,9 +76,9 @@ function buildHoverCssLines(
   indent: string,
 ): string {
   let out = "";
-  for (const { bg, fg, fallbackFg, outBg, outFg } of HOVER_PAIRS) {
+  for (const { bg, fg, outBg, outFg } of HOVER_PAIRS) {
     const bgVal = vars.get(bg);
-    const fgVal = fg ? vars.get(fg) : fallbackFg;
+    const fgVal = vars.get(fg);
     if (!bgVal || !fgVal) continue; // pairwise: skip both if either is absent
     try {
       const pair = deriveHoverPair(bgVal, fgVal);

@@ -991,4 +991,66 @@ describe("DocumentMetadataCacheService hydration", () => {
       service.hydrateModels(["doc-1", "unavailable-doc"]),
     ).rejects.toThrow("Document metadata hydration failed");
   });
+
+  test("re-entrant LiveData.computed observer calling hydrateIndex during writeIndexState/invalidateIndex does not recurse or poison (GVQ-A03)", async () => {
+    let releaseSecond!: () => void;
+    let indexCalls = 0;
+    const { calls, service } = createService((op, variables) => {
+      if (op !== "documentMetadataIndex") return responseFor(op, variables);
+      indexCalls += 1;
+      if (indexCalls === 1) {
+        return { documentMetadataIndex: [{ docId: "doc-1" }] };
+      }
+      return new Promise((resolve) => {
+        releaseSecond = () =>
+          resolve({
+            documentMetadataIndex: [{ docId: "doc-2" }, { docId: "doc-3" }],
+          });
+      });
+    });
+
+    const state$ = LiveData.from(service.watchIndexState(), {
+      phase: "unloaded",
+      rows: [],
+      error: null,
+      generation: 0,
+    });
+
+    let computeError: unknown = null;
+    const derived$ = LiveData.computed((get) => {
+      const state = get(state$);
+      // Mirrors Quick Search -> getDocDisplayMeta -> watchDocJournalDate -> hydrateIndex()
+      void service.hydrateIndex().catch(() => {});
+      return `${state.phase}:${state.rows.length}`;
+    });
+
+    const seen: string[] = [];
+    const sub = derived$.subscribe({
+      next: (value) => seen.push(value),
+      error: (err) => {
+        computeError = err;
+      },
+    });
+
+    await vi.waitFor(() => {
+      expect(seen.at(-1)).toBe("ready:1");
+    });
+    expect(computeError).toBeNull();
+    expect(count(calls, "documentMetadataIndex")).toBe(1);
+
+    // Trigger invalidateIndex() while the re-entrant computed observer is active
+    service.invalidateIndex("focus");
+    await vi.waitFor(() => {
+      expect(count(calls, "documentMetadataIndex")).toBe(2);
+    });
+    expect(seen).toContain("refreshing:1");
+    expect(computeError).toBeNull();
+
+    releaseSecond();
+    await vi.waitFor(() => {
+      expect(seen.at(-1)).toBe("ready:2");
+    });
+    expect(computeError).toBeNull();
+    sub.unsubscribe();
+  });
 });

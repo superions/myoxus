@@ -58,8 +58,12 @@ export const MediaPreviewFrame = forwardRef<
       data-testid={dataTestId}
       style={{
         aspectRatio: fill ? undefined : aspectRatio,
+        // Bind explicitly to the active Myoxus primary surface and border so
+        // nested `data-theme="dark"` preview frames do not inherit Mantine's
+        // root `--mantine-color-body` or `--mantine-color-dark-4`.
+        background: cssVar("backgroundPrimaryColor"),
+        borderColor: selected ? cssVar("primaryColor") : cssVar("borderColor"),
         height: fill ? "100%" : undefined,
-        ...(selected ? { borderColor: cssVar("primaryColor") } : {}),
         overflow: "hidden",
         padding:
           fit === "cover"

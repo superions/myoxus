@@ -51,5 +51,8 @@ describe("Settings summary & definition numeric zero preservation", () => {
     expect(definitionValues).toHaveLength(2);
     expect(definitionValues[0]?.textContent).toBe("0");
     expect(definitionValues[1]?.textContent).toBe("0");
+    expect((definitionValues[0] as HTMLElement).style.alignItems).toBe(
+      "flex-start",
+    );
   });
 });

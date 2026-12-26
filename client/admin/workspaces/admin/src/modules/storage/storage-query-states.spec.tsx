@@ -297,7 +297,7 @@ describe("Storage query state and mutation ownership", () => {
     expect(mocks.queries.orphanedWorkspacesQuery.mutate).not.toHaveBeenCalled();
   });
 
-  test("renders honest StoragePage status summary across loaded, loading and error states", () => {
+  test("renders honest StoragePage status summary with real disk free space across loaded, fallback, loading and error states", () => {
     appConfigMock.value = {
       ...appConfigMock.value,
       isLoading: false,
@@ -318,16 +318,169 @@ describe("Storage query state and mutation ownership", () => {
         },
       },
     };
+    mocks.queries.serverDirectoriesQuery.data = {
+      admin: {
+        serverDirectories: [
+          {
+            name: "Logs",
+            path: "/var/log/myoxus",
+            exists: true,
+            totalBytes: 1024,
+            freeBytes: 10 * 1073741824,
+            capacityBytes: 100 * 1073741824,
+            entryCount: 4,
+          },
+          {
+            name: "Blob Storage",
+            path: "/var/lib/myoxus/blobs",
+            exists: true,
+            totalBytes: 4096,
+            freeBytes: 42 * 1073741824,
+            capacityBytes: 200 * 1073741824,
+            entryCount: 12,
+          },
+        ],
+      },
+    };
     const { rerender } = render(
       <MyoxusUIProvider>
         <StoragePage />
       </MyoxusUIProvider>,
     );
     const summary = screen.getByTestId("storage-status-summary");
-    expect(summary.textContent).toContain("S3");
-    expect(summary.textContent).toContain("2,048 MB");
-    expect(summary.textContent).toContain("5,120 MB");
+    expect(summary.textContent).toContain("Amazon S3 / S3-compatible");
+    // Prefers existing "Blob Storage" freeBytes over min_free_space_mb threshold
+    expect(summary.textContent).toContain("42.00\u00a0GB");
+    expect(summary.textContent).not.toContain("2,048\u00a0MB");
+    expect(summary.textContent).toContain("5,120\u00a0MB");
 
+    // Local and unknown future backends localize known slugs and fall back cleanly to raw backendRaw
+    appConfigMock.value = {
+      ...appConfigMock.value,
+      appConfig: {
+        storage: {
+          backend: "local",
+          min_free_space_mb: 2048,
+          default_workspace_quota_mb: 5120,
+        },
+      },
+      patchedAppConfig: {
+        storage: {
+          backend: "local",
+          min_free_space_mb: 2048,
+          default_workspace_quota_mb: 5120,
+        },
+      },
+    };
+    rerender(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByTestId("storage-status-summary").textContent).toContain(
+      "Local",
+    );
+
+    appConfigMock.value = {
+      ...appConfigMock.value,
+      appConfig: {
+        storage: {
+          backend: "r2",
+          min_free_space_mb: 2048,
+          default_workspace_quota_mb: 5120,
+        },
+      },
+      patchedAppConfig: {
+        storage: {
+          backend: "r2",
+          min_free_space_mb: 2048,
+          default_workspace_quota_mb: 5120,
+        },
+      },
+    };
+    rerender(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByTestId("storage-status-summary").textContent).toContain(
+      "Cloudflare R2",
+    );
+
+    appConfigMock.value = {
+      ...appConfigMock.value,
+      appConfig: {
+        storage: {
+          backend: "gcs-next",
+          min_free_space_mb: 2048,
+          default_workspace_quota_mb: 5120,
+        },
+      },
+      patchedAppConfig: {
+        storage: {
+          backend: "gcs-next",
+          min_free_space_mb: 2048,
+          default_workspace_quota_mb: 5120,
+        },
+      },
+    };
+    rerender(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByTestId("storage-status-summary").textContent).toContain(
+      "gcs-next",
+    );
+    expect(
+      screen.getByTestId("storage-status-summary").textContent,
+    ).not.toContain("admin.storage.backend.");
+
+    // Falls back to minimum freeBytes among existing directories when Blob Storage is absent/missing
+    mocks.queries.serverDirectoriesQuery.data = {
+      admin: {
+        serverDirectories: [
+          {
+            name: "Blob Storage",
+            path: "/var/lib/myoxus/blobs",
+            exists: false,
+            totalBytes: 0,
+            freeBytes: 99 * 1073741824,
+            capacityBytes: 200 * 1073741824,
+            entryCount: 0,
+          },
+          {
+            name: "Logs",
+            path: "/var/log/myoxus",
+            exists: true,
+            totalBytes: 1024,
+            freeBytes: 12 * 1073741824,
+            capacityBytes: 100 * 1073741824,
+            entryCount: 4,
+          },
+          {
+            name: "Git Sync",
+            path: "/var/lib/myoxus/git-sync",
+            exists: true,
+            totalBytes: 2048,
+            freeBytes: 8 * 1073741824,
+            capacityBytes: 100 * 1073741824,
+            entryCount: 2,
+          },
+        ],
+      },
+    };
+    rerender(
+      <MyoxusUIProvider>
+        <StoragePage />
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByTestId("storage-status-summary").textContent).toContain(
+      "8.00\u00a0GB",
+    );
+
+    // Loading/error states show honest em-dash instead of stale or threshold values
+    mocks.queries.serverDirectoriesQuery.isLoading = true;
     appConfigMock.value = {
       ...appConfigMock.value,
       isLoading: true,
@@ -339,8 +492,13 @@ describe("Storage query state and mutation ownership", () => {
     );
     expect(
       screen.getByTestId("storage-status-summary").textContent,
-    ).not.toContain("S3");
+    ).not.toContain("gcs-next");
+    expect(
+      screen.getByTestId("storage-status-summary").textContent,
+    ).not.toContain("8.00\u00a0GB");
 
+    mocks.queries.serverDirectoriesQuery.isLoading = false;
+    mocks.queries.serverDirectoriesQuery.error = new Error("disk probe failed");
     appConfigMock.value = {
       ...appConfigMock.value,
       isLoading: false,
@@ -353,7 +511,10 @@ describe("Storage query state and mutation ownership", () => {
     );
     expect(
       screen.getByTestId("storage-status-summary").textContent,
-    ).not.toContain("S3");
+    ).not.toContain("gcs-next");
+    expect(
+      screen.getByTestId("storage-status-summary").textContent,
+    ).not.toContain("8.00\u00a0GB");
   });
 
   test("isolates dirty sticky bar and tab badge per field set across shared storage module", () => {
@@ -442,7 +603,7 @@ describe("Storage query state and mutation ownership", () => {
       "copilot",
     );
     expect(screen.getByTestId("blob-gc-summary-metrics").textContent).toContain(
-      "2.0 KB",
+      "2.0\u00a0KB",
     );
     expect(
       screen.getByTestId("blob-gc-last-run-details").textContent,

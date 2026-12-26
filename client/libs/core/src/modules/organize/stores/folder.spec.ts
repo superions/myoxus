@@ -475,4 +475,31 @@ describe("FolderStore MCP index", () => {
         .filter((row) => row.targetWorkspaceId === foreignWorkspaceId),
     ).toHaveLength(1);
   });
+
+  test("FolderNode.sortedChildren$ resolves 15+ children without LiveData recursion poisoning (GVQ-A03)", () => {
+    const { foldersDoc, framework, store } = createFolderStoreHarness();
+    if (!store) {
+      throw new Error("FolderStore was not resolved");
+    }
+    const folderId = store.createFolder(null, "Dense Folder", "a0");
+    for (let i = 15; i >= 1; i -= 1) {
+      const index = `a${String(i).padStart(2, "0")}`;
+      store.createLink(folderId, "doc", `doc-${i}`, index);
+    }
+
+    const folderNode = framework.provider().createEntity(FolderNode, {
+      id: folderId,
+    });
+    try {
+      const sorted = folderNode.sortedChildren$.value;
+      expect(sorted).toHaveLength(15);
+      expect(sorted.map((child) => child.data$.value)).toEqual(
+        Array.from({ length: 15 }, (_, i) => `doc-${i + 1}`),
+      );
+    } finally {
+      folderNode.dispose();
+      store.dispose();
+      foldersDoc.destroy();
+    }
+  });
 });

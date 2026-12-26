@@ -147,7 +147,7 @@ export function WorkspaceBasicsTab({
             <SettingsDefinitionItem
               label={i18n.t("admin.workspaces.metrics.snapshot-size")}
             >
-              {formatBytes(workspace.snapshotSize)}
+              {formatBytes(workspace.snapshotSize, i18n.language)}
             </SettingsDefinitionItem>
             <SettingsDefinitionItem
               label={i18n.t("admin.workspaces.metrics.snapshot-count")}
@@ -157,7 +157,7 @@ export function WorkspaceBasicsTab({
             <SettingsDefinitionItem
               label={i18n.t("admin.workspaces.metrics.blob-size")}
             >
-              {formatBytes(workspace.blobSize)}
+              {formatBytes(workspace.blobSize, i18n.language)}
             </SettingsDefinitionItem>
             <SettingsDefinitionItem
               label={i18n.t("admin.workspaces.metrics.blob-count")}

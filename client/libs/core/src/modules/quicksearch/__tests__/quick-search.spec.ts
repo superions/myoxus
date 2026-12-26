@@ -28,6 +28,8 @@ import { DocDisplayMetaService } from "../../doc-display-meta";
 import { DocsSearchService } from "../../docs-search";
 import { GlobalContextService } from "../../global-context";
 import { JournalService } from "../../journal";
+import { OrganizeService } from "../../organize";
+import { WorkspaceServerService } from "../../server";
 import { WorkbenchService } from "../../workbench";
 import { WorkspaceLocalState, WorkspaceService } from "../../workspace";
 import type {
@@ -46,6 +48,7 @@ import { FavoritesQuickSearchSession } from "../impls/favorites";
 import { RecentTargetsQuickSearchSession } from "../impls/recent-targets";
 import { RecentWorkspaceItemsService } from "../services/recent-workspace-items";
 import {
+  buildLinkedDocFolderPaths,
   CollectionsQuickSearchSession,
   CommandsQuickSearchSession,
   CreationQuickSearchSession,
@@ -1243,5 +1246,282 @@ describe("JournalsQuickSearchSession & LinksQuickSearchSession", () => {
       .createEntity(LinksQuickSearchSession);
     linksSession.query(`${window.location.origin}/workspace/ws-1/trashed-doc`);
     expect(linksSession.items$.value).toEqual([]);
+  });
+});
+
+describe("buildLinkedDocFolderPaths & Quick Search allFolderRows$ resolution (GVQ-A03)", () => {
+  test("resolves nested paths, skips workspace-root and remote links, handles cycles/rho-branches, and keeps first-link precedence", () => {
+    const rows = [
+      { id: "ws-root", parentId: null, type: "workspace-root", data: "" },
+      { id: "f-root", parentId: "ws-root", type: "folder", data: "Projects" },
+      { id: "f-child", parentId: "f-root", type: "folder", data: "Q4" },
+      { id: "f-cycle-a", parentId: "f-cycle-b", type: "folder", data: "A" },
+      { id: "f-cycle-b", parentId: "f-cycle-a", type: "folder", data: "B" },
+      { id: "f-branch", parentId: "f-cycle-a", type: "folder", data: "Leaf" },
+      {
+        id: "link-remote",
+        parentId: "f-root",
+        type: "doc",
+        data: "doc-1",
+        targetWorkspaceId: "ws-other",
+      },
+      {
+        id: "link-local-1",
+        parentId: "f-child",
+        type: "doc",
+        data: "doc-1",
+        targetWorkspaceId: "ws-1",
+      },
+      {
+        id: "link-local-2",
+        parentId: "f-root",
+        type: "doc",
+        data: "doc-1",
+      },
+      { id: "link-cycle-a", parentId: "f-cycle-a", type: "doc", data: "doc-a" },
+      { id: "link-cycle-b", parentId: "f-cycle-b", type: "doc", data: "doc-b" },
+      { id: "link-rho", parentId: "f-branch", type: "doc", data: "doc-rho" },
+      // First local link points to a missing folder -> [] (matches FolderStore.find)
+      {
+        id: "link-dangling",
+        parentId: "f-missing",
+        type: "doc",
+        data: "doc-d",
+      },
+      {
+        id: "link-after-dangling",
+        parentId: "f-root",
+        type: "doc",
+        data: "doc-d",
+      },
+    ];
+
+    const paths = buildLinkedDocFolderPaths(rows, "ws-1");
+    expect(paths.get("doc-1")).toEqual(["Projects", "Q4"]);
+    expect(paths.get("doc-a")).toEqual(["B", "A"]);
+    expect(paths.get("doc-b")).toEqual(["A", "B"]);
+    expect(paths.get("doc-rho")).toEqual(["B", "A", "Leaf"]);
+    expect(paths.get("doc-d")).toEqual([]);
+    expect(paths.get("doc-missing")).toBeUndefined();
+
+    // Omitting currentWorkspaceId skips any link carrying a non-empty targetWorkspaceId
+    const withoutWsId = buildLinkedDocFolderPaths(rows);
+    expect(withoutWsId.get("doc-1")).toEqual(["Projects"]);
+  });
+
+  test("DocsQuickSearchSession resolves 15+ local and debounced remote body hits via shared allFolderRows$ without per-hit LiveData.from calls", async () => {
+    const localDocs = Array.from({ length: 12 }, (_, index) => ({
+      docId: `doc-${index + 1}`,
+      title: `Callout Note ${index + 1}`,
+    }));
+    const remoteBodyOnlyDocs = Array.from({ length: 4 }, (_, index) => ({
+      docId: `body-doc-${index + 1}`,
+      title: `Architecture Reference ${index + 1}`,
+    }));
+    const allDocs = [...localDocs, ...remoteBodyOnlyDocs];
+    const remoteHits = [
+      ...localDocs.map((doc, index) => ({
+        docId: doc.docId,
+        title: doc.title,
+        score: 100 - index,
+      })),
+      ...remoteBodyOnlyDocs.map((doc, index) => ({
+        docId: doc.docId,
+        title: doc.title,
+        ...(index < 2
+          ? {
+              blockId: `blk-${index + 1}`,
+              blockContent: `Contains callout block ${index + 1}`,
+            }
+          : {}),
+        score: 80 - index,
+      })),
+    ];
+    const folderRows = [
+      { id: "f-1", parentId: null, type: "folder", data: "Notes" },
+      ...allDocs.map((doc, index) => ({
+        id: `link-${index + 1}`,
+        parentId: "f-1",
+        type: "doc",
+        data: doc.docId,
+      })),
+    ];
+    const search$ = vi.fn(() => of(remoteHits));
+    const folderPathNamesForLinkedDoc$ = vi.fn(() => {
+      throw new Error("must not subscribe per hit");
+    });
+
+    const docsById = new Map(
+      allDocs.map((doc) => [
+        doc.docId,
+        {
+          id: doc.docId,
+          title$: new LiveData(doc.title),
+          trash$: new LiveData(false),
+          primaryMode$: new LiveData("page"),
+          meta$: new LiveData({}),
+        },
+      ]),
+    );
+
+    const framework = new Framework();
+    framework
+      .service(WorkspaceService, {
+        workspace: { id: "ws-1", flavour: "cloud" },
+      } as any)
+      .service(DocsSearchService, { search$ } as any)
+      .service(DocsService, {
+        list: {
+          docs$: new LiveData([...docsById.values()]),
+          doc$: (id: string) => new LiveData(docsById.get(id) ?? null),
+        },
+        docKinds$: () =>
+          of(new Map(allDocs.map((doc) => [doc.docId, "content" as const]))),
+      } as any)
+      .service(DocDisplayMetaService, {
+        icon$: () => new LiveData(undefined),
+        title$: (id: string) =>
+          new LiveData(docsById.get(id)?.title$.value ?? id),
+        getDocDisplayMeta: (doc: { id: string; title$: LiveData<string> }) => ({
+          title: doc.title$.value,
+          icon: undefined,
+          updatedDate: 1_700_000_000_000,
+        }),
+      } as any)
+      .service(OrganizeService, {
+        folderTree: {
+          allFolderRows$: new LiveData(folderRows),
+          folderPathNamesForLinkedDoc$,
+        },
+      } as any)
+      .entity(DocsQuickSearchSession, [
+        WorkspaceService,
+        DocsSearchService,
+        DocsService,
+        DocDisplayMetaService,
+      ]);
+
+    const session = framework.provider().createEntity(DocsQuickSearchSession);
+    session.query("callout");
+
+    await waitFor(
+      () => {
+        expect(search$).toHaveBeenCalledWith("callout", "remote");
+        expect(session.items$.value).toHaveLength(16);
+      },
+      { timeout: 2000 },
+    );
+    expect(folderPathNamesForLinkedDoc$).not.toHaveBeenCalled();
+    expect(
+      session.items$.value.every((item) => !Number.isNaN(item.score ?? 0)),
+    ).toBe(true);
+    const bodySnippetHit = session.items$.value.find(
+      (item) => item.payload.docId === "body-doc-1",
+    );
+    const remoteFolderHit = session.items$.value.find(
+      (item) => item.payload.docId === "body-doc-3",
+    );
+    const localTitleHit = session.items$.value.find(
+      (item) => item.payload.docId === "doc-1",
+    );
+    expect(bodySnippetHit?.label).toMatchObject({
+      subTitle: "Contains callout block 1",
+    });
+    expect(remoteFolderHit?.label).toMatchObject({
+      subTitle: "Notes",
+    });
+    expect(localTitleHit?.label).toMatchObject({
+      subTitle: "Notes",
+    });
+    session.dispose();
+  });
+
+  test("RecentTargetsQuickSearchSession resolves folder subtitles from shared allFolderRows$ and omits subtitles for unfiled/remote links", () => {
+    const folderPathNamesForLinkedDoc$ = vi.fn(() => {
+      throw new Error("must not subscribe per hit");
+    });
+    const docs = [
+      {
+        id: "recent-nested",
+        title$: new LiveData("Nested Doc"),
+        trash$: new LiveData(false),
+        meta$: new LiveData({ updatedDate: 100 }),
+      },
+      {
+        id: "recent-unfiled",
+        title$: new LiveData("Unfiled Doc"),
+        trash$: new LiveData(false),
+        meta$: new LiveData({ updatedDate: 90 }),
+      },
+      {
+        id: "recent-remote-only",
+        title$: new LiveData("Remote Linked Doc"),
+        trash$: new LiveData(false),
+        meta$: new LiveData({ updatedDate: 80 }),
+      },
+    ];
+    const folderRows = [
+      { id: "f-top", parentId: null, type: "folder", data: "Handbook" },
+      { id: "f-sub", parentId: "f-top", type: "folder", data: "Guides" },
+      { id: "l-1", parentId: "f-sub", type: "doc", data: "recent-nested" },
+      {
+        id: "l-remote",
+        parentId: "f-top",
+        type: "doc",
+        data: "recent-remote-only",
+        targetWorkspaceId: "ws-other",
+      },
+    ];
+
+    const framework = new Framework();
+    framework
+      .service(RecentWorkspaceItemsService, {
+        getRecentItems: () =>
+          docs.map((doc) => ({ type: "doc" as const, id: doc.id })),
+      } as any)
+      .service(DocsService, {
+        list: { docs$: new LiveData(docs) },
+        docKinds$: () =>
+          of(new Map(docs.map((doc) => [doc.id, "content" as const]))),
+      } as any)
+      .service(DocDisplayMetaService, {
+        getDocDisplayMeta: (doc: { title$: LiveData<string> }) => ({
+          title: doc.title$.value,
+          icon: undefined,
+          updatedDate: 100,
+        }),
+      } as any)
+      .service(WorkspaceService, {
+        workspace: { id: "ws-1", flavour: "cloud" },
+      } as any)
+      .service(WorkspaceServerService, { server: null } as any)
+      .service(OrganizeService, {
+        folderTree: {
+          allFolderRows$: new LiveData(folderRows),
+          folderPathNamesForLinkedDoc$,
+        },
+      } as any)
+      .entity(RecentTargetsQuickSearchSession, [
+        RecentWorkspaceItemsService,
+        DocsService,
+        DocDisplayMetaService,
+        WorkspaceService,
+        WorkspaceServerService,
+      ]);
+
+    const session = framework
+      .provider()
+      .createEntity(RecentTargetsQuickSearchSession);
+    const items = session.items$.value;
+
+    expect(folderPathNamesForLinkedDoc$).not.toHaveBeenCalled();
+    expect(items).toHaveLength(3);
+    expect(items[0]?.label).toEqual({
+      title: "Nested Doc",
+      subTitle: "Handbook / Guides",
+    });
+    expect(items[1]?.label).toEqual({ title: "Unfiled Doc" });
+    expect(items[2]?.label).toEqual({ title: "Remote Linked Doc" });
+    session.dispose();
   });
 });

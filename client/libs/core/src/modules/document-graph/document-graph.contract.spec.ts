@@ -333,7 +333,11 @@ describe("Document Graph client contract", () => {
 
     expect(page).not.toContain("@xyflow/react");
     expect(visual).toContain("@xyflow/react");
-    expect(visual).not.toContain("MiniMap");
-    expect(visual).not.toContain("Controls");
+    expect(visual).toContain("@xyflow/react/dist/base.css");
+    expect(visual).not.toContain("@xyflow/react/dist/style.css");
+    expect(visual).toContain("MiniMap");
+    expect(visual).toContain("bgColor=");
+    expect(visual).toContain("maskColor=");
+    expect(visual).not.toMatch(/\bControls\b/);
   });
 });

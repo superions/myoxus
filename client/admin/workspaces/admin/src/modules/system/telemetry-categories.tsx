@@ -37,6 +37,7 @@ import {
   TableScrollContainer,
 } from "@myoxus/ui-facade";
 
+import { formatAdminPercent } from "../../utils/locale-format";
 import type { AppConfig } from "../settings/config";
 import { getByPath } from "../settings/utils";
 
@@ -142,7 +143,9 @@ export function TelemetryCategoriesGrid({ patchedAppConfig, update }: Props) {
                         )}
                       />
                       <SettingsStatusText>
-                        {(rate * 100).toFixed(0)}%
+                        {formatAdminPercent(i18n.language, rate, {
+                          maximumFractionDigits: 0,
+                        })}
                       </SettingsStatusText>
                     </Group>
                   </TableCell>

@@ -7,10 +7,12 @@ import {
   AllDocsIcon,
   ArrowRightSmallIcon,
   DatabaseIcon,
+  LocateIcon,
 } from "@myoxus/icons/react";
 import {
   Badge,
   Box,
+  Button,
   Card,
   Divider,
   Group,
@@ -27,13 +29,17 @@ import { documentGraphTargetKey } from "../model";
 import type { DocumentGraphSelection, DocumentGraphViewModel } from "../model";
 
 export function DocumentGraphDetails({
+  focusDocId,
   graph,
+  onFocusDocument,
   onOpenDatabase,
   onOpenDocument,
   selection,
 }: {
+  focusDocId?: string;
   graph: DocumentGraphViewModel;
   selection: DocumentGraphSelection;
+  onFocusDocument?: (docId: string) => void;
   onOpenDocument: (docId: string, workspaceId: string) => void;
   onOpenDatabase: (databaseId: string) => void;
 }) {
@@ -47,15 +53,29 @@ export function DocumentGraphDetails({
   return (
     <Card padding="md" withBorder={false} fullHeight>
       <Stack gap="sm">
-        <Stack gap={0}>
-          <MyoxusTitle order={2} typographySlot="body">
-            {details.title}
-          </MyoxusTitle>
-          <MyoxusText tone="secondary" typographySlot="caption">
-            {t["com.myoxus.documentGraph.status.edges"]({
-              count: String(details.relationships.length),
-            })}
-          </MyoxusText>
+        <Stack gap="xs">
+          <Stack gap={0}>
+            <MyoxusTitle order={2} typographySlot="body">
+              {details.title}
+            </MyoxusTitle>
+            <MyoxusText tone="secondary" typographySlot="caption">
+              {t["com.myoxus.documentGraph.status.edges"]({
+                count: String(details.relationships.length),
+              })}
+            </MyoxusText>
+          </Stack>
+          {onFocusDocument && details.focusableDocId ? (
+            <Button
+              size="compact"
+              variant="secondary"
+              prefix={<LocateIcon />}
+              disabled={details.focusableDocId === focusDocId}
+              onClick={() => onFocusDocument(details.focusableDocId!)}
+              data-testid="document-graph-focus-here"
+            >
+              {t["com.myoxus.documentGraph.scope.focus-action"]()}
+            </Button>
+          ) : null}
         </Stack>
         <Divider space="xs" />
         <SurfaceList label={t["com.myoxus.documentGraph.title"]()} gap="xs">
@@ -144,6 +164,7 @@ function resolveSelectionDetails(
       title: database.title,
       typeLabel: t["com.myoxus.database.template.profile.database"](),
       available: true,
+      focusableDocId: null,
       relationships: database.references.map(
         (reference, index): Relationship => ({
           key: `${reference.rowId}:${reference.fieldId ?? "content"}:${index}`,
@@ -214,9 +235,17 @@ function resolveSelectionDetails(
           ]
         : [],
   );
+  const isLocalWorkspaceDocument =
+    !graph.workspaceId ||
+    !node.workspaceId ||
+    node.workspaceId === graph.workspaceId;
   return {
     title: node.label,
     typeLabel: node.documentType || node.status || t["Page"](),
+    focusableDocId:
+      node.docId && !node.deleted && !node.redacted && isLocalWorkspaceDocument
+        ? node.docId
+        : null,
     available:
       !node.redacted &&
       !node.deleted &&

@@ -55,6 +55,10 @@ import { PageConfigErrorBoundary } from "../../components/page-config-error-boun
 import { AdminConfirmModal } from "../../components/shared/admin-confirm-modal";
 import { useMutation } from "../../use-mutation";
 import { useQuery } from "../../use-query";
+import {
+  formatAdminDuration,
+  formatAdminPercent,
+} from "../../utils/locale-format";
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
 import { useAdminCapabilities, useRevalidateServerConfig } from "../common";
@@ -905,17 +909,23 @@ function CacheTuningStatusSection() {
                 <TableRow key={row.name}>
                   <TableCell mono>{row.name}</TableCell>
                   <TableCell tabular ta="right">
-                    {row.currentTtlSeconds}s
+                    {formatAdminDuration(i18n.language, row.currentTtlSeconds, {
+                      mode: "seconds",
+                    })}
                   </TableCell>
                   <TableCell tabular ta="right">
-                    {row.hitRate1H != null
-                      ? `${(row.hitRate1H * 100).toFixed(1)}%`
-                      : "—"}
+                    {formatAdminPercent(i18n.language, row.hitRate1H, {
+                      fallback: "—",
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 1,
+                    })}
                   </TableCell>
                   <TableCell tabular ta="right">
-                    {row.hitRate24H != null
-                      ? `${(row.hitRate24H * 100).toFixed(1)}%`
-                      : "—"}
+                    {formatAdminPercent(i18n.language, row.hitRate24H, {
+                      fallback: "—",
+                      minimumFractionDigits: 1,
+                      maximumFractionDigits: 1,
+                    })}
                   </TableCell>
                   <TableCell muted>
                     {formatCacheAction(row.lastAction, i18n.t)}
@@ -1218,8 +1228,10 @@ export function PerformancePage() {
     }, 0);
     const showGroupYamlBanner = sectionYamlOnlyCount >= 2;
 
+    const sectionKey = `${section.titleKey}:${section.modules.map((mod) => `${mod.module}/${mod.fields[0]?.key ?? ""}`).join(",")}`;
+
     return (
-      <Stack key={section.titleKey} component="section">
+      <Stack key={sectionKey} component="section">
         <SettingsHeadingGroup>
           <SettingsSectionHeading level={3}>
             {i18n.t(section.titleKey)}

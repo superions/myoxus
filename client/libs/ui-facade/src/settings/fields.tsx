@@ -340,7 +340,7 @@ export function SettingsControlList({
   return (
     <Stack
       {...props}
-      gap={0}
+      gap="xs"
       className={className}
       style={style}
       data-testid={dataTestId}
