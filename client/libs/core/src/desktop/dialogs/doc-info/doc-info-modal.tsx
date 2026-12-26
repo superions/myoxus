@@ -26,7 +26,7 @@ import {
   useService,
   useServiceOptional,
 } from "@myoxus/infra";
-import { Modal, Stack } from "@myoxus/ui-facade";
+import { Modal } from "@myoxus/ui-facade";
 import { useCallback, useEffect, useState } from "react";
 
 interface DialogState {
@@ -140,26 +140,26 @@ export function DocInfoDialog(
         title={<DocumentTitleHeader />}
         width="xl"
       >
-        <Stack>
-          <DocumentMetadataEditorView
-            canConfigureWorkspaceDefaults={
-              allowEditingPolicy && allowWorkspaceDefaults
-            }
-            canOpenGlobalPolicy={allowEditingPolicy && isServerAdmin}
-            detailsLayout="dialog"
-            docId={props.docId}
-            graphqlService={graphql}
-            metadataCache={metadataCacheService}
-            onConfigureWorkspaceDefaults={openWorkspaceDefaults}
-            onOpenGlobalPolicy={openAdminPolicy}
-            readonly={readOnlyMode}
-            showSummary={false}
-          />
-          <DocumentPropertiesPanel
-            docId={props.docId}
-            readonly={readOnlyMode}
-          />
-        </Stack>
+        <DocumentMetadataEditorView
+          canConfigureWorkspaceDefaults={
+            allowEditingPolicy && allowWorkspaceDefaults
+          }
+          canOpenGlobalPolicy={allowEditingPolicy && isServerAdmin}
+          detailsLayout="dialog"
+          docId={props.docId}
+          editTabFooter={
+            <DocumentPropertiesPanel
+              docId={props.docId}
+              readonly={readOnlyMode}
+            />
+          }
+          graphqlService={graphql}
+          metadataCache={metadataCacheService}
+          onConfigureWorkspaceDefaults={openWorkspaceDefaults}
+          onOpenGlobalPolicy={openAdminPolicy}
+          readonly={readOnlyMode}
+          showSummary={false}
+        />
       </Modal>
     </FrameworkScope>
   );

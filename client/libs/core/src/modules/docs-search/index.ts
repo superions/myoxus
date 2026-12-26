@@ -1,5 +1,6 @@
 export {
   DocsSearchService,
+  isSearchableDocKind,
   type SearchDocDatabaseContext,
 } from "./services/docs-search";
 

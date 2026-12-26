@@ -83,6 +83,7 @@ export const ViewToggle = ({
   ];
   return (
     <UI.ViewSwitcher
+      aria-label={t.switchView()}
       items={items}
       value={view}
       onChange={(next) => {

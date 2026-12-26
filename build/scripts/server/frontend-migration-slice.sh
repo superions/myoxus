@@ -224,9 +224,10 @@ set_slice() {
       VISUAL_ARGS=(
         --url=/workspace/2c0a876c-9965-486c-87f5-6ab791aed14c/all
         --name=import-dialogs-facade
-        '--wait-selector=[data-testid="new-page-button-menu-trigger"]'
-        '--click-selector=[data-testid="new-page-button-menu-trigger"]'
-        '--click-selector=[data-testid="import-button-in-all-page"]'
+        '--wait-selector=[data-testid="all-docs-header-menu-trigger"]'
+        '--click-selector=[data-testid="all-docs-header-menu-trigger"]'
+        '--click-selector=[data-testid="editor-option-menu-import"]'
+        '--click-selector=[data-testid="editor-option-menu-import-dialog"]'
         '--post-interaction-wait-selector=[data-testid="import-dialog"]'
         '--probe=importDialog=[data-testid="import-dialog"]'
         '--probe=importRows=[data-testid^="editor-option-menu-import-"]'

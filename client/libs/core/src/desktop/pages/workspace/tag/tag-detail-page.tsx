@@ -3,7 +3,7 @@
 
 import * as EXP from "@myoxus/core/components/explorer/pages-view";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
-import { PageListNewPageButton } from "@myoxus/core/components/page-list";
+import { PageListNewPageMenuItems } from "@myoxus/core/components/page-list";
 import { useWorkspaceTagCommands } from "@myoxus/core/components/tags";
 import { usePageHelper } from "@myoxus/core/editor/virgultum/page-list/utils";
 import { CollectionRulesService } from "@myoxus/core/modules/collection-rules";
@@ -15,7 +15,6 @@ import { TagDatabaseRowList } from "@myoxus/core/modules/tag/view/tag-database-r
 import { TagDetailHeader } from "@myoxus/core/modules/tag/view/tag-detail-header";
 import {
   type TemplateCategoryFilter,
-  TemplateDocService,
   TemplateSuggestionSurface,
 } from "@myoxus/core/modules/template-doc";
 import { useTemplateApplicationAction } from "@myoxus/core/modules/template-doc/view/use-template-application";
@@ -113,7 +112,6 @@ function TagDetailInventory({
     CollectionRulesService,
     DocsService,
     TagService,
-    TemplateDocService,
     WorkbenchService,
     WorkspaceService,
   });
@@ -222,8 +220,6 @@ function TagDetailInventory({
 
   const tplApp = useTemplateApplicationAction("all-pages");
   const tagCommands = useWorkspaceTagCommands();
-  const tplOn = useLiveData(s.templateDocService.setting.enablePageTemplate$);
-  const tplId = useLiveData(s.templateDocService.setting.pageTemplateDocId$);
   const assignAndOpen = (
     docId: string,
     mode?: "edgeless" | "page",
@@ -252,29 +248,21 @@ function TagDetailInventory({
     assignAndOpen(res.docId, undefined, ev);
     return true;
   };
-  const createBtn =
+  const createMenuItems =
     tag && !archived ? (
-      <PageListNewPageButton
-        aria-busy={tplApp.pending}
-        data-myoxus-ui-role="tag-detail-create-document"
+      <PageListNewPageMenuItems
         disabled={tplApp.pending}
-        onCreateDoc={(ev) =>
-          tplOn && tplId ? openTpl(tplId, ev) : (openBlank(undefined, ev), true)
-        }
-        workbookContext={tag?.id}
+        workbookContext={tag.id}
         onWorkbookCreated={(id) =>
-          void tag?.tag(id).catch((error) => tagCommands.reportError(error))
+          void tag.tag(id).catch((error) => tagCommands.reportError(error))
         }
         onCreateEdgeless={(ev) => openBlank("edgeless", ev)}
         onCreateFromTemplate={openTpl}
         onCreatePage={(ev) => openBlank("page", ev)}
-        size="small"
         templateCategoryFilter={SKIP_ONBOARDING}
         templateSuggestionSurface={TemplateSuggestionSurface.AllPagesNewPage}
-      >
-        {t["New Page"]()}
-      </PageListNewPageButton>
-    ) : null;
+      />
+    ) : undefined;
 
   const loading =
     !error &&
@@ -335,19 +323,17 @@ function TagDetailInventory({
       <ViewHeader>
         <TagDetailHeader
           actions={
-            <>
-              {createBtn}
-              <UI.HeaderMenuButton
-                ariaLabel={t["com.myoxus.common.open-menu"]()}
-                data-testid="tag-detail-display-menu-trigger"
-                items={
-                  <EXP.ExplorerDisplayMenu
-                    displayPreference={pref}
-                    onDisplayPreferenceChange={opts.setDisplayPreference}
-                  />
-                }
-              />
-            </>
+            <UI.HeaderMenuButton
+              ariaLabel={t["com.myoxus.common.open-menu"]()}
+              data-testid="tag-detail-display-menu-trigger"
+              items={
+                <EXP.ExplorerDisplayMenu
+                  leadingItems={createMenuItems}
+                  displayPreference={pref}
+                  onDisplayPreferenceChange={opts.setDisplayPreference}
+                />
+              }
+            />
           }
           left={
             <EXP.ViewToggle

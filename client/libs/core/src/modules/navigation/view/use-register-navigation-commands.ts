@@ -2,6 +2,7 @@ import {
   PreconditionStrategy,
   registerMyoxusCommand,
 } from "@myoxus/core/commands";
+import { useI18n } from "@myoxus/i18n";
 import { useService } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import { useEffect } from "react";
@@ -10,6 +11,7 @@ import { NavigatorService } from "../services/navigator";
 
 export function useRegisterNavigationCommands() {
   const navigator = useService(NavigatorService).navigator;
+  const t = useI18n();
   useEffect(() => {
     const unsubs: Array<() => void> = [];
 
@@ -19,7 +21,7 @@ export function useRegisterNavigationCommands() {
         category: "myoxus:general",
         preconditionStrategy: PreconditionStrategy.Never,
         icon: "none",
-        label: "go back",
+        label: () => t["com.myoxus.cmdk.navigation.go-back"](),
         keyBinding: {
           binding: "$mod+[",
         },
@@ -36,7 +38,7 @@ export function useRegisterNavigationCommands() {
         category: "myoxus:general",
         preconditionStrategy: PreconditionStrategy.Never,
         icon: "none",
-        label: "go forward",
+        label: () => t["com.myoxus.cmdk.navigation.go-forward"](),
         keyBinding: {
           binding: "$mod+]",
         },
@@ -51,5 +53,5 @@ export function useRegisterNavigationCommands() {
     return () => {
       unsubs.forEach((unsub) => unsub());
     };
-  }, [navigator]);
+  }, [navigator, t]);
 }

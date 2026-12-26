@@ -16,6 +16,12 @@ export const ZOOM_STEP = 0.25;
 export const ZOOM_INITIAL = 1.0;
 
 export const FIT_TO_SCREEN_PADDING = 100;
+/**
+ * Default Edgeless viewport fit clearance `[top, right, bottom, left]` so
+ * fitted content clears the `~76px` bottom Edgeless toolbar cleanly.
+ */
+export const EDGELESS_FIT_TO_SCREEN_PADDING: [number, number, number, number] =
+  [40, 40, 108, 40];
 
 export interface ViewportRecord {
   left: number;

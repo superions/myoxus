@@ -111,6 +111,19 @@ vi.mock("@myoxus/core/modules/workbench", () => ({
   ),
   ViewIcon: () => null,
   ViewTitle: () => null,
+  WorkbenchLink: ({
+    children,
+    to,
+    ...props
+  }: {
+    children?: ReactNode;
+    to: string;
+    [key: string]: unknown;
+  }) => (
+    <a href={to} {...props}>
+      {children}
+    </a>
+  ),
   WorkbenchService: mocks.tokens.workbench,
 }));
 
@@ -208,6 +221,11 @@ describe("workspace navigation surfaces", () => {
     expect(
       document.querySelector('[data-myoxus-ui-role="trash-title-cluster"]'),
     ).not.toBeNull();
+    const allContentLink = screen.getByTestId(
+      "trash-breadcrumb-all",
+    ) as HTMLAnchorElement;
+    expect(allContentLink.tagName).toBe("A");
+    expect(allContentLink.getAttribute("href")).toBe("/all");
     expect(
       document.querySelector('[data-myoxus-ui-role="trash-toolbar-surface"]'),
     ).toBeNull();

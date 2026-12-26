@@ -151,12 +151,14 @@ impl SqlxSearchRepository {
     .bind(serde_json::to_value(&doc.workspace_tags).map_err(|error| RepositoryError::Validation(error.to_string()))?)
     .bind(doc.updated_at).bind(native.map(|value| value.0)).bind(native.map(|value| value.1))
     .execute(&mut *tx).await.map_err(Self::map_db_err)?;
-    let updated = sqlx::query(
-      "UPDATE docs SET meta=COALESCE(meta,'{}'::jsonb)||jsonb_build_object('plain_text',$3::text)
-       WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL
-         AND NOT blocked AND NOT is_workspace_root
-         AND doc_kind IN ('content', 'database_row')",
-    )
+    let scope_predicate =
+      crate::doc::inventory::doc_scope_predicate(myoxus_domain::entities::DocumentInventoryScope::SearchableContent);
+    let updated = sqlx::query(sqlx::AssertSqlSafe(format!(
+      "UPDATE docs SET meta=COALESCE(meta,'{{}}'::jsonb)||jsonb_build_object('plain_text',$3::text)
+       WHERE workspace_id=$1 AND id=$2
+         AND NOT is_workspace_root
+         AND {scope_predicate}"
+    )))
     .bind(doc.workspace_id)
     .bind(doc.doc_id)
     .bind(&doc.plain_text)
@@ -784,7 +786,10 @@ impl ApplicationSearchStore for SqlxSearchRepository {
   /// removing a freshly restored document's index entry.
   #[instrument(skip(self))]
   async fn delete_search_doc_if_inactive(&self, workspace_id: Uuid, doc_id: Uuid) -> AuthResult<bool> {
-    let result = sqlx::query(
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
+    let result = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
       DELETE FROM search_content sc
       WHERE sc.workspace_id = $1
@@ -794,12 +799,10 @@ impl ApplicationSearchStore for SqlxSearchRepository {
           FROM docs d
           WHERE d.id = sc.doc_id
             AND d.workspace_id = sc.workspace_id
-            AND d.deleted_at IS NULL
-            AND NOT d.blocked
-            AND d.doc_kind IN ('content', 'database_row')
+            AND {scope_predicate}
         )
-      "#,
-    )
+      "#
+    )))
     .bind(workspace_id)
     .bind(doc_id)
     .execute(&self.pool)
@@ -818,15 +821,17 @@ impl ApplicationSearchStore for SqlxSearchRepository {
   #[instrument(skip(self), fields(limit))]
   async fn reconcile_stale_search_content_batch(&self, limit: i64) -> AuthResult<SearchReconciliationBatch> {
     let bounded = limit.clamp(1, 1000);
+    let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
+      myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
+    );
+    let ineligible_predicate = crate::doc::inventory::SEARCH_INELIGIBLE_PREDICATE_ALIASED;
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err_auth)?;
-    let stale: Vec<(Uuid, Uuid)> = sqlx::query_as(
+    let stale: Vec<(Uuid, Uuid)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
       r#"
       WITH stale_doc_ids AS (
         SELECT d.id AS doc_id
         FROM docs d
-        WHERE d.deleted_at IS NOT NULL
-           OR d.blocked
-           OR d.doc_kind NOT IN ('content', 'database_row')
+        WHERE {ineligible_predicate}
         UNION
         SELECT e.doc_id
         FROM page_registration_evidence e
@@ -838,14 +843,12 @@ impl ApplicationSearchStore for SqlxSearchRepository {
       LEFT JOIN docs d ON d.id = sc.doc_id
       WHERE d.id IS NULL
          OR d.workspace_id IS DISTINCT FROM sc.workspace_id
-         OR d.deleted_at IS NOT NULL
-         OR d.blocked
-         OR d.doc_kind NOT IN ('content', 'database_row')
+         OR {ineligible_predicate}
       ORDER BY sc.workspace_id, sc.doc_id
       LIMIT $1
       FOR UPDATE OF sc SKIP LOCKED
-      "#,
-    )
+      "#
+    )))
     .bind(bounded)
     .fetch_all(&mut *tx)
     .await
@@ -863,7 +866,7 @@ impl ApplicationSearchStore for SqlxSearchRepository {
 
     let workspaces: Vec<Uuid> = stale.iter().map(|(ws, _)| *ws).collect();
     let docs: Vec<Uuid> = stale.iter().map(|(_, doc)| *doc).collect();
-    let deleted = sqlx::query(
+    let deleted = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
       DELETE FROM search_content sc
       USING unnest($1::uuid[], $2::uuid[]) AS candidate(workspace_id, doc_id)
@@ -874,12 +877,10 @@ impl ApplicationSearchStore for SqlxSearchRepository {
           FROM docs d
           WHERE d.id = sc.doc_id
             AND d.workspace_id = sc.workspace_id
-            AND d.deleted_at IS NULL
-            AND NOT d.blocked
-            AND d.doc_kind IN ('content', 'database_row')
+            AND {scope_predicate}
         )
-      "#,
-    )
+      "#
+    )))
     .bind(&workspaces)
     .bind(&docs)
     .execute(&mut *tx)

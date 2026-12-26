@@ -3,6 +3,7 @@ import { Entity, LiveData } from "@myoxus/infra";
 
 import type { DocsService, ResolvedDocKind } from "../../doc";
 import type { DocDisplayMetaService } from "../../doc-display-meta";
+import { isSearchableDocKind } from "../../docs-search";
 import { OrganizeService } from "../../organize";
 import type { WorkspaceServerService } from "../../server";
 import type { WorkspaceService } from "../../workspace";
@@ -112,13 +113,17 @@ export class RecentTargetsQuickSearchSession
         if (this.templateStates$ && templateStates === undefined) continue;
         const doc = docsById.get(recent.id);
         if (!doc || get(doc.trash$)) continue;
-        const isAllowedContent = this.docKinds$
+        const resolvedKind = this.docKinds$
           ? (docKinds?.get(recent.id) ??
-              (typeof this.docsService.resolveDocKind === "function"
-                ? this.docsService.resolveDocKind(recent.id)
-                : undefined)) === "content"
+            (typeof this.docsService.resolveDocKind === "function"
+              ? this.docsService.resolveDocKind(recent.id)
+              : undefined))
           : doc.docKind$
-            ? get(doc.docKind$) === "content"
+            ? get(doc.docKind$)
+            : undefined;
+        const isAllowedContent =
+          this.docKinds$ || doc.docKind$
+            ? isSearchableDocKind(resolvedKind)
             : templateStates
               ? !(
                   templateStates.get(recent.id) === "true" ||

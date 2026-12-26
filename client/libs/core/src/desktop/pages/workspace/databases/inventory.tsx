@@ -91,6 +91,7 @@ export function DatabaseInventory({
               aria-label={t[
                 "com.myoxus.database.selector.search-placeholder"
               ]()}
+              miw="15rem"
               placeholder={t[
                 "com.myoxus.database.selector.search-placeholder"
               ]()}

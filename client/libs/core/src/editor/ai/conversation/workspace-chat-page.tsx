@@ -30,9 +30,9 @@ import {
   DialogFooterActions,
   Group,
   IconButton,
-  MyoxusTitle,
   Stack,
   WorkbenchHeaderFrame,
+  WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
 import { BlockStdScope } from "@virgultum/editor/std";
 import type { Workspace } from "@virgultum/editor/store";
@@ -160,9 +160,9 @@ export function WorkspaceChatPage() {
             ) : undefined
           }
           title={
-            <MyoxusTitle order={4}>
+            <WorkbenchHeaderTitle>
               {i18n["com.myoxus.sidebar.tab.chat"]()}
-            </MyoxusTitle>
+            </WorkbenchHeaderTitle>
           }
           right={
             <Group gap="xs" align="center" wrap="nowrap">

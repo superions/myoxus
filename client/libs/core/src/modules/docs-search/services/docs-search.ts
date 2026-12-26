@@ -9,7 +9,7 @@ import { z } from "zod";
 
 import { normalizeSearchText } from "../../../utils/normalize-search-text";
 import type { DocsService } from "../../doc/services/docs";
-import type { ResolvedDocKind } from "../../doc/stores/docs";
+import { normalizeDocKind, type ResolvedDocKind } from "../../doc/stores/docs";
 import type { WorkspaceServerService } from "../../server";
 import type { WorkspaceService } from "../../workspace";
 
@@ -21,22 +21,14 @@ export interface SearchDocDatabaseContext {
   readonly referenceKind: string;
 }
 
+export function isSearchableDocKind(kind?: ResolvedDocKind): boolean {
+  return kind === "content" || kind === "guide";
+}
+
 function normalizeSearchDocKind(
   value?: string | null,
 ): ResolvedDocKind | undefined {
-  if (!value) return undefined;
-  const lowered = value.toLowerCase();
-  if (
-    lowered === "content" ||
-    lowered === "overview" ||
-    lowered === "template" ||
-    lowered === "guide" ||
-    lowered === "database_row" ||
-    lowered === "system"
-  ) {
-    return lowered;
-  }
-  return undefined;
+  return normalizeDocKind(value) ?? undefined;
 }
 
 export class DocsSearchService extends Service {
@@ -87,11 +79,11 @@ export class DocsSearchService extends Service {
         (typeof this.docsService.resolveDocKind === "function"
           ? this.docsService.resolveDocKind(docId)
           : undefined);
-      return kind === "content";
+      return isSearchableDocKind(kind);
     }
     const record = this.docsService.list?.doc$(docId)?.value;
     if (record?.docKind$) {
-      return record.docKind$.value === "content";
+      return isSearchableDocKind(record.docKind$.value);
     }
     if (templateStates) {
       return templateStates.get(docId) !== "true";

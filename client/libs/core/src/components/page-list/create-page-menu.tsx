@@ -18,13 +18,7 @@ import {
 import { useServiceOptional } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
-import {
-  type ComponentProps,
-  type HTMLAttributes,
-  type MouseEvent,
-  type PropsWithChildren,
-  useState,
-} from "react";
+import type { ComponentProps, MouseEvent } from "react";
 
 type TemplateMenuProps = ComponentProps<
   typeof TemplateListMenuContentScrollable
@@ -36,40 +30,34 @@ type TemplateCallback = (
   id: string,
 ) => boolean | void | Promise<boolean | void>;
 
-type DivBase = Omit<HTMLAttributes<HTMLDivElement>, "children" | "onClick">;
-export type PageListNewPageButtonProps = DivBase & {
+export type PageListNewPageMenuItemsProps = {
   disabled?: boolean;
-  onCreateDoc: CreateCallback;
   onCreateEdgeless: CreateCallback;
   onCreateFromTemplate?: TemplateCallback;
   onCreatePage: CreateCallback;
   workbookContext?: string;
   onWorkbookCreated?: (id: string) => void;
-  size?: "default" | "small";
   templateCategoryFilter?: TemplateMenuProps["categoryFilter"];
   templateSuggestionInput?: TemplateMenuProps["suggestionInput"];
   templateSuggestionSurface?: TemplateMenuProps["suggestionSurface"];
 };
 
-/** Split button for creating blank pages, whiteboards, workbooks or template-based documents. */
-export function PageListNewPageButton(
-  props: PropsWithChildren<PageListNewPageButtonProps>,
-) {
-  const {
-    children,
-    onCreateDoc,
-    onCreateEdgeless,
-    onCreateFromTemplate,
-    onCreatePage,
-    workbookContext,
-    onWorkbookCreated,
-    disabled,
-    size: _ignoredSize,
-    templateCategoryFilter: categoryFilter,
-    templateSuggestionInput: suggestionInput,
-    templateSuggestionSurface: suggestionSurface,
-    ...wrapperProps
-  } = props;
+/**
+ * Context-scoped document creation submenu mounted inside `/all`, `/collection`,
+ * and `/tag` header overflow menus (`ExplorerDisplayMenu` `leadingItems`),
+ * preserving collection/tag scoping without cluttering view headers.
+ */
+export function PageListNewPageMenuItems({
+  disabled,
+  onCreateEdgeless,
+  onCreateFromTemplate,
+  onCreatePage,
+  workbookContext,
+  onWorkbookCreated,
+  templateCategoryFilter: categoryFilter,
+  templateSuggestionInput: suggestionInput,
+  templateSuggestionSurface: suggestionSurface,
+}: PageListNewPageMenuItemsProps) {
   const i18n = useI18n();
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const workbook = useCreateWorkbook(
@@ -80,8 +68,7 @@ export function PageListNewPageButton(
   const presentation = useCreatePresentation({
     onCreated: onWorkbookCreated,
   });
-  const busy = workbook.pending || presentation.pending;
-  const [opened, setOpened] = useState(false);
+  const busy = Boolean(disabled || workbook.pending || presentation.pending);
   const invoke =
     <P extends unknown[]>(
       fn: (...args: P) => boolean | void | Promise<boolean | void>,
@@ -89,7 +76,6 @@ export function PageListNewPageButton(
     ) =>
     async (...args: P) => {
       if ((await fn(...args)) === false) return;
-      setOpened(false);
       track.allDocs.header.actions.createDoc(mode ? { mode } : undefined);
     };
   const onPage = invoke(onCreatePage, "page");
@@ -150,29 +136,24 @@ export function PageListNewPageButton(
       "new-edgeless-button-in-all-page",
     ],
   ] as const;
+
   return (
-    <UI.SplitMenuButton
-      {...wrapperProps}
-      disabled={disabled || busy}
-      aria-busy={busy || wrapperProps["aria-busy"]}
-      actionIcon={<PlusIcon />}
-      actionTestId="new-page-button-trigger"
-      fluid={false}
-      label={children}
-      menuContentOptions={{
-        align: "end",
-        hideWhenDetached: true,
-        onInteractOutside: () => setOpened(false),
-        panelPadding: "comfortable",
+    <UI.MenuSub
+      narrowBehavior="inline"
+      subContentOptions={{ panelPadding: "comfortable", panelWidth: "wide" }}
+      triggerOptions={{
+        "aria-busy": busy || undefined,
+        "data-testid": "explorer-new-page-menu-trigger",
+        disabled: busy,
+        prefixIcon: <PlusIcon />,
       }}
-      menuItems={
+      items={
         <UI.MenuPanel data-testid="new-page-menu">
           {modes.map(([mode, title, desc, Icon, run, testId]) => (
             <UI.MenuItem
               key={mode}
               data-testid={testId}
               disabled={busy}
-              closeMenuOnClick={false}
               onAuxClick={run}
               onClick={run}
               suffixIcon={<Icon />}
@@ -190,6 +171,7 @@ export function PageListNewPageButton(
               <UI.MenuSeparator />
               <TemplateListMenuContentScrollable
                 categoryFilter={categoryFilter}
+                disabled={busy}
                 onSelect={invoke(onCreateFromTemplate)}
                 suggestionInput={suggestionInput}
                 suggestionSurface={suggestionSurface}
@@ -198,11 +180,8 @@ export function PageListNewPageButton(
           ) : null}
         </UI.MenuPanel>
       }
-      menuRootOptions={{ onOpenChange: setOpened, open: opened }}
-      menuTestId="new-page-button-menu-trigger"
-      onActionAuxClick={onPage}
-      onClick={invoke(onCreateDoc)}
-      variant="secondary"
-    />
+    >
+      {i18n["New Page"]()}
+    </UI.MenuSub>
   );
 }

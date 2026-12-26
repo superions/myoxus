@@ -463,7 +463,7 @@ export abstract class DiagramStudioBaseController<
     if (typeof owner.xywh === "string" && owner.xywh) {
       gfx.fitToScreen({
         bounds: [Bound.deserialize(owner.xywh)],
-        padding: [48, 48, 64, 48],
+        padding: [48, 48, 108, 48],
       });
     } else {
       gfx.fitToScreen();

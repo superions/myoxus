@@ -296,34 +296,58 @@ test("missing catalog source never becomes guessed blank BPMN or default Mermaid
     stage: "content",
   });
   page.deleteBlock(page.getBlocksByFlavour("myoxus:bpmn")[0].model);
-  const initial = fixture.service.getInitialDiagramForEditor(
-    result.docId,
-    page,
-  )!;
-  expect(initial.format).toBe("bpmn");
-  expect(fixture.service.initializeBpmnForEditor(result.docId, page)).toEqual({
-    status: "retryable",
-  });
-  fixture.service.releaseInitialDiagramForEditor(result.docId, initial.claim);
-  const remounted = fixture.service.getInitialDiagramForEditor(
-    result.docId,
-    page,
-  )!;
-  fixture.service.releaseInitialDiagramForEditor(result.docId, initial.claim);
-  fixture.service.completeInitialDiagramForEditor(result.docId, initial.claim);
-  expect(
-    fixture.service.isInitialDiagramClaimCurrent(result.docId, remounted.claim),
-  ).toBe(true);
+  // Once no pending creation source exists, mounting the persisted BPMN doc
+  // must return null rather than surfacing an unrecoverable Retry toast.
   expect(
     fixture.service.getInitialDiagramForEditor(result.docId, page),
   ).toBeNull();
-  fixture.service.releaseInitialDiagramForEditor(result.docId, remounted.claim);
+  expect(fixture.service.initializeBpmnForEditor(result.docId, page)).toEqual({
+    status: "retryable",
+  });
   fixture.records.get(result.docId)!.meta$.next({ title: "Unknown format" });
   expect(
     fixture.service.getInitialDiagramForEditor(result.docId, page),
   ).toBeNull();
   expect(page.getBlocksByFlavour("myoxus:bpmn")).toHaveLength(0);
   expect(page.getBlocksByFlavour("myoxus:mermaid")).toHaveLength(0);
+});
+
+test("pending initial diagram claims fence stale mounts from releasing or completing a newer lease", async () => {
+  const fixture = catalogFixture();
+  const result = await fixture.service.createDiagram({
+    format: "mermaid",
+    type: "flowchart",
+    title: "Pending claim test",
+    source: "flowchart TD\n  A --> B",
+  });
+  const page = fixture.pages.get(result.docId)!;
+  const first = fixture.service.getInitialDiagramForEditor(result.docId, page)!;
+  expect(first).not.toBeNull();
+  expect(
+    fixture.service.getInitialDiagramForEditor(result.docId, page),
+  ).toBeNull();
+  fixture.service.releaseInitialDiagramForEditor(result.docId, first.claim);
+  const remounted = fixture.service.getInitialDiagramForEditor(
+    result.docId,
+    page,
+  )!;
+  expect(remounted).not.toBeNull();
+  // Stale first claim must not release or complete the newer remounted lease.
+  fixture.service.releaseInitialDiagramForEditor(result.docId, first.claim);
+  fixture.service.completeInitialDiagramForEditor(result.docId, first.claim);
+  expect(
+    fixture.service.isInitialDiagramClaimCurrent(result.docId, remounted.claim),
+  ).toBe(true);
+  expect(
+    fixture.service.getInitialDiagramForEditor(result.docId, page),
+  ).toBeNull();
+  fixture.service.completeInitialDiagramForEditor(
+    result.docId,
+    remounted.claim,
+  );
+  expect(
+    fixture.service.isInitialDiagramClaimCurrent(result.docId, remounted.claim),
+  ).toBe(false);
 });
 
 test("delayed BPMN initialization replays the same CRDT identities and never deletes an edited skeleton", () => {

@@ -386,7 +386,7 @@ impl DocKind {
   pub const fn matches_inventory_scope(self, scope: DocumentInventoryScope) -> bool {
     match scope {
       DocumentInventoryScope::OrdinaryContent => matches!(self, Self::Content),
-      DocumentInventoryScope::SearchableContent => matches!(self, Self::Content | Self::DatabaseRow),
+      DocumentInventoryScope::SearchableContent => matches!(self, Self::Content | Self::DatabaseRow | Self::Guide),
       DocumentInventoryScope::OverviewIntro => matches!(self, Self::Overview),
       DocumentInventoryScope::TemplateCatalog => matches!(self, Self::Template),
       DocumentInventoryScope::GuideCatalog => matches!(self, Self::Guide),
@@ -432,7 +432,7 @@ impl std::str::FromStr for DocKind {
 pub enum DocumentInventoryScope {
   /// Live, unblocked ordinary user documents (`doc_kind = 'content'`).
   OrdinaryContent,
-  /// Live, unblocked searchable documents (`doc_kind IN ('content', 'database_row')`).
+  /// Live, unblocked searchable documents (`doc_kind IN ('content', 'database_row', 'guide')`).
   SearchableContent,
   /// Live, unblocked workspace or folder overview documents (`doc_kind = 'overview'`).
   OverviewIntro,
@@ -3090,5 +3090,19 @@ mod doc_kind_tests {
     assert_eq!(DocKind::Template.root_projection_kind(), Some("template"));
     assert_eq!(DocKind::Guide.root_projection_kind(), Some("guide"));
     assert_eq!(DocKind::Internal.root_projection_kind(), Some("internal"));
+
+    // SearchableContent admits content, database_row, and guide while keeping
+    // template, overview, system, and internal out of workspace search.
+    assert!(DocKind::Content.matches_inventory_scope(super::DocumentInventoryScope::SearchableContent));
+    assert!(DocKind::DatabaseRow.matches_inventory_scope(super::DocumentInventoryScope::SearchableContent));
+    assert!(DocKind::Guide.matches_inventory_scope(super::DocumentInventoryScope::SearchableContent));
+    assert!(!DocKind::Template.matches_inventory_scope(super::DocumentInventoryScope::SearchableContent));
+    assert!(!DocKind::Overview.matches_inventory_scope(super::DocumentInventoryScope::SearchableContent));
+    assert!(!DocKind::System.matches_inventory_scope(super::DocumentInventoryScope::SearchableContent));
+    assert!(!DocKind::Internal.matches_inventory_scope(super::DocumentInventoryScope::SearchableContent));
+
+    // OrdinaryContent remains strictly content-only.
+    assert!(DocKind::Content.matches_inventory_scope(super::DocumentInventoryScope::OrdinaryContent));
+    assert!(!DocKind::Guide.matches_inventory_scope(super::DocumentInventoryScope::OrdinaryContent));
   }
 }

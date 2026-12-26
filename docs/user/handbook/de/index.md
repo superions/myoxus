@@ -260,7 +260,7 @@ Verwende für die Installation eine tatsächlich veröffentlichte Version für d
 
 Die Browser-Anwendung wird vom Betreiber bereitgestellt. Folge einer angezeigten Aufforderung zum Aktualisieren, nachdem laufende Bearbeitungen synchronisiert sind. Die Desktop-App verwendet ihre mitgelieferte Updatequelle und die Funktionen der jeweiligen Version. Bei Fragen zu einem angebotenen Update wende dich an den Betreiber deiner Instanz.
 
-[Downloads und Versionshinweise](../../downloads.md)
+[Downloads und Versionshinweise](../../de/downloads.md)
 
 ### Wenn Inhalte oder Funktionen fehlen
 

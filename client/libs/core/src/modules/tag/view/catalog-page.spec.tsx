@@ -4,6 +4,7 @@
 import { describe, expect, test, vi } from "vitest";
 
 import {
+  resolveTagCatalogHeaderButtonVariant,
   resolveTagCatalogViewState,
   selectTagCatalogRows,
   stopTagCatalogRowAction,
@@ -109,5 +110,44 @@ describe("TagCatalogPage contract", () => {
     stopTagCatalogRowAction(event as never);
     expect(event.preventDefault).toHaveBeenCalledOnce();
     expect(event.stopPropagation).toHaveBeenCalledOnce();
+  });
+
+  test("demotes the header CTA to secondary only in empty state and keeps primary for loading, rows, and filtered no-results", () => {
+    const emptyState = resolveTagCatalogViewState({
+      error: null,
+      isLoading: false,
+      totalCount: 0,
+      visibleCount: 0,
+    });
+    const noResultsState = resolveTagCatalogViewState({
+      error: null,
+      isLoading: false,
+      totalCount: 3,
+      visibleCount: 0,
+    });
+    const loadingState = resolveTagCatalogViewState({
+      error: null,
+      isLoading: true,
+      totalCount: 0,
+      visibleCount: 0,
+    });
+    const rowsState = resolveTagCatalogViewState({
+      error: null,
+      isLoading: false,
+      totalCount: 3,
+      visibleCount: 2,
+    });
+    expect(
+      resolveTagCatalogHeaderButtonVariant(emptyState.body === "empty"),
+    ).toBe("secondary");
+    expect(
+      resolveTagCatalogHeaderButtonVariant(noResultsState.body === "empty"),
+    ).toBe("primary");
+    expect(
+      resolveTagCatalogHeaderButtonVariant(loadingState.body === "empty"),
+    ).toBe("primary");
+    expect(
+      resolveTagCatalogHeaderButtonVariant(rowsState.body === "empty"),
+    ).toBe("primary");
   });
 });

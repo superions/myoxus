@@ -115,9 +115,10 @@ export function NotificationButton(props: { compact?: boolean }) {
       contentOptions={{
         align: "start",
         panelPadding: "none",
+        panelWidth: "wide",
         side: isCompact ? "bottom" : "right",
       }}
-      items={<NotificationList onOpenInbox={goToInbox} />}
+      items={<NotificationList showWorkspaceContext onOpenInbox={goToInbox} />}
       rootOptions={{ onOpenChange: togglePopover, open: popoverOpen }}
     >
       {anchor}

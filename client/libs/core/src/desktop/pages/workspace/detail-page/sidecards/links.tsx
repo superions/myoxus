@@ -18,6 +18,7 @@ import {
   DetailPageContextScrollRoot,
   Group,
   IconButton,
+  MyoxusText,
   Scrollable,
   SearchInput,
   Stack,
@@ -25,6 +26,7 @@ import {
   TabsContent,
   TabsList,
   TabsTrigger,
+  Tooltip,
 } from "@myoxus/ui-facade";
 import { useCallback, useState } from "react";
 
@@ -72,40 +74,65 @@ export function DocumentLinksSidecard() {
           }}
           layout="embedded"
         >
-          <TabsList variant="panel">
-            <TabsTrigger
-              grow
-              value={TAB_BACKLINKS}
-              variant="panel"
-              data-testid="document-links-sidecard-tab-backlinks"
-            >
-              {tabLabel(
-                t["com.myoxus.page-properties.backlinks"](),
-                backlinkCount,
-              )}
-            </TabsTrigger>
-            <TabsTrigger
-              grow
-              value={TAB_OUTGOING}
-              variant="panel"
-              data-testid="document-links-sidecard-tab-outgoing"
-            >
-              {tabLabel(
-                t["com.myoxus.page-properties.outgoing-links"](),
-                outgoingCount,
-              )}
-            </TabsTrigger>
-            <TabsTrigger
-              grow
-              value={TAB_UNLINKED}
-              variant="panel"
-              data-testid="document-links-sidecard-tab-unlinked"
-            >
-              {tabLabel(
-                t["com.myoxus.document-links.unlinked"](),
-                unlinked.count,
-              )}
-            </TabsTrigger>
+          <TabsList variant="panel" style={{ flexWrap: "nowrap" }}>
+            {(
+              [
+                [
+                  TAB_BACKLINKS,
+                  "document-links-sidecard-tab-backlinks",
+                  tabLabel(
+                    t["com.myoxus.page-properties.backlinks"](),
+                    backlinkCount,
+                  ),
+                ],
+                [
+                  TAB_OUTGOING,
+                  "document-links-sidecard-tab-outgoing",
+                  tabLabel(
+                    t["com.myoxus.page-properties.outgoing-links"](),
+                    outgoingCount,
+                  ),
+                ],
+                [
+                  TAB_UNLINKED,
+                  "document-links-sidecard-tab-unlinked",
+                  tabLabel(
+                    t["com.myoxus.document-links.unlinked"](),
+                    unlinked.count,
+                  ),
+                ],
+              ] as const
+            ).map(([tabValue, testId, label]) => (
+              <Tooltip
+                key={tabValue}
+                content={label}
+                events={{ hover: true, focus: true, touch: false }}
+              >
+                <TabsTrigger
+                  grow
+                  truncate
+                  value={tabValue}
+                  variant="panel"
+                  data-testid={testId}
+                  style={{
+                    justifyContent: "center",
+                    minWidth: 0,
+                    paddingInline: "var(--mantine-spacing-2xs)",
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  <MyoxusText
+                    component="span"
+                    tone="inherit"
+                    typographySlot="label-compact"
+                    truncate
+                    style={{ display: "block" }}
+                  >
+                    {label}
+                  </MyoxusText>
+                </TabsTrigger>
+              </Tooltip>
+            ))}
           </TabsList>
 
           <Group wrap="nowrap" mt="xs">

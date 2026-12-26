@@ -208,8 +208,9 @@ export async function createDisposableDoc(
     timeout: 20_000,
   });
   const newPageButton = page
-    .getByTestId("new-page-button-trigger")
+    .getByTestId("sidebar-new-page-button")
     .or(page.getByRole("button", { name: /^New doc$/ }))
+    .or(page.getByRole("button", { name: /^Neues Dokument$/ }))
     .or(page.getByRole("button", { name: /^Neue Seite$/ }))
     .first();
   await expect(newPageButton).toBeVisible({ timeout: 20_000 });

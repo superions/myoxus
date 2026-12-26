@@ -2,7 +2,7 @@
 
 # Why you should replace your wiki
 
-[Documentation](../README.md) / [User guides](./README.md)
+[Documentation](../README.md) / [User guides](./README.md) · [Deutsch](./de/why-you-should-replace-your-wiki.md)
 
 **Turn your knowledge base into a workspace people use every day.** Myoxus is a
 modern, open-source wiki replacement that brings shared knowledge, collaborative

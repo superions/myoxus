@@ -23,6 +23,8 @@ import {
   deletePageBlock,
   downloadBlobUrl,
   duplicatePageBlock,
+  getImagePlaceholderStyle,
+  hasPositiveImageDimensions,
   leaveAtomicPageBlock,
   notifyCopied,
   pasteAfterPageBlock,
@@ -78,7 +80,10 @@ export default function PageImage({
   const [floating, setFloating] = useState<HTMLElement | null>(null);
   const [selected, select] = useState(false),
     [natural, setNatural] = useState(0),
+    [loaded, setLoaded] = useState(false),
     [draft, setDraft] = useState<number>();
+  const hasStoredDimensions = hasPositiveImageDimensions(width, height);
+  const placeholderStyle = getImagePlaceholderStyle(width, height);
   const drag = useRef<{
     pointer: number;
     center: number;
@@ -95,7 +100,20 @@ export default function PageImage({
     drag.current = null;
     setDraft(undefined);
     setNatural(0);
+    setLoaded(false);
   }, [sourceId]);
+  useLayoutEffect(() => {
+    if (!state.url) {
+      setLoaded(false);
+      return;
+    }
+    if (img.current?.complete && img.current.naturalWidth > 0) {
+      setNatural(img.current.naturalWidth);
+      setLoaded(true);
+    } else {
+      setLoaded(false);
+    }
+  }, [sourceId, state.url]);
   useLayoutEffect(() => {
     if (readonly) select(false);
   }, [readonly]);
@@ -309,23 +327,46 @@ export default function PageImage({
         <div
           data-image-pixels=""
           data-selected={selected || undefined}
-          style={{
-            width: draft ?? (width && height ? width : natural || undefined),
-          }}
+          data-loading={!loaded ? "true" : undefined}
+          style={
+            loaded
+              ? {
+                  width:
+                    draft ??
+                    (hasStoredDimensions ? width : natural || undefined),
+                }
+              : draft !== undefined
+                ? { width: draft }
+                : placeholderStyle
+          }
         >
           <img
             key={sourceId}
             ref={img}
             loading="lazy"
             draggable={false}
+            width={
+              hasStoredDimensions && width !== undefined
+                ? Math.round(width)
+                : undefined
+            }
+            height={
+              hasStoredDimensions && height !== undefined
+                ? Math.round(height)
+                : undefined
+            }
             src={state.url}
             alt={caption || t.Image()}
-            onLoad={(e) => setNatural(e.currentTarget.naturalWidth)}
-            onError={() =>
+            onLoad={(e) => {
+              setNatural(e.currentTarget.naturalWidth);
+              setLoaded(true);
+            }}
+            onError={() => {
+              setLoaded(false);
               resource.updateState({
                 errorMessage: t["com.myoxus.editor.resource.download-failed"](),
-              })
-            }
+              });
+            }}
           />
           {selected &&
             !readonly &&
@@ -423,17 +464,24 @@ export default function PageImage({
           }}
         />
       ) : (
-        <EditorImageFallback
-          controls={{
-            inSurface: false,
-            loading: state.loading,
-            error: state.error,
-            description:
-              resource.state$.peek().errorMessage ||
-              formatSize(size ?? 0) ||
-              "",
-          }}
-        />
+        <div
+          data-image-placeholder="fallback"
+          data-loading={state.loading ? "true" : undefined}
+          aria-busy={state.loading}
+          style={placeholderStyle}
+        >
+          <EditorImageFallback
+            controls={{
+              inSurface: true,
+              loading: state.loading,
+              error: state.error,
+              description:
+                resource.state$.peek().errorMessage ||
+                formatSize(size ?? 0) ||
+                "",
+            }}
+          />
+        </div>
       )}
       {captionEditor.field}
       {selected && !readonly && (

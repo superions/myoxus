@@ -664,11 +664,43 @@ describe("sidebar navigation facade primitives", () => {
     expect(expandedBody.dataset.expanded).toBe("true");
     expect(expandedBody.dataset.scrollable).toBe("true");
     expect(expandedBody.style.overflowY).toBe("auto");
+    expect(expandedBody.style.paddingBlock).toBe("var(--mantine-spacing-2xs)");
     expect(expandedBody.hasAttribute("hidden")).toBe(false);
 
     const collapsedBody = screen.getByTestId("collapsed-body");
     expect(collapsedBody.dataset.expanded).toBe("false");
     expect(collapsedBody.hasAttribute("hidden")).toBe(true);
     expect(collapsedBody.style.display).toBe("none");
+  });
+
+  test("aligns section disclosure chevrons to the leading rail by default and supports explicit end placement", () => {
+    renderWithProvider(
+      <>
+        <SidebarNavSectionHeading expanded onToggle={() => {}}>
+          Ordner
+        </SidebarNavSectionHeading>
+        <SidebarNavSectionHeading
+          disclosurePlacement="end"
+          expanded={false}
+          onToggle={() => {}}
+        >
+          Legacy End
+        </SidebarNavSectionHeading>
+      </>,
+    );
+
+    const startButton = screen.getByRole("button", { name: "Ordner" });
+    const startChildren = Array.from(startButton.firstElementChild!.children);
+    expect(startChildren[0]?.getAttribute("data-myoxus-ui-role")).toBe(
+      "sidebar-nav-section-disclosure",
+    );
+    expect(startChildren[1]?.textContent).toBe("Ordner");
+
+    const endButton = screen.getByRole("button", { name: "Legacy End" });
+    const endChildren = Array.from(endButton.firstElementChild!.children);
+    expect(endChildren[0]?.textContent).toBe("Legacy End");
+    expect(endChildren[1]?.getAttribute("data-myoxus-ui-role")).toBe(
+      "sidebar-nav-section-disclosure",
+    );
   });
 });

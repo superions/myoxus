@@ -1020,10 +1020,9 @@ impl SearchIndexerService {
             if meta.workspace_id != Some(workspace_id)
               || meta.blocked
               || meta.is_workspace_root
-              || !matches!(
-                meta.doc_kind,
-                myoxus_domain::entities::DocKind::Content | myoxus_domain::entities::DocKind::DatabaseRow
-              )
+              || !meta
+                .doc_kind
+                .matches_inventory_scope(myoxus_domain::entities::DocumentInventoryScope::SearchableContent)
             {
               let removed = self.store.delete_search_doc_if_inactive(workspace_id, doc_id).await?;
               debug!(

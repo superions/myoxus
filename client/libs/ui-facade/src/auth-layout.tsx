@@ -279,6 +279,7 @@ export function AuthInput({
   const isPassword = inputProps.type === "password";
   const sharedInputProps = {
     ...inputProps,
+    block: inputProps.block ?? true,
     id: inputId,
     className,
     size: inputProps.size ?? "extraLarge",
@@ -532,6 +533,7 @@ export function SignInPageContainer({ children }: PropsWithChildren) {
       component={insideMain ? "div" : "main"}
       my="xl"
       size={420}
+      w="100%"
       style={{ zIndex: 1 }}
       data-myoxus-ui-role="sign-in-page-container"
     >

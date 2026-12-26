@@ -10,6 +10,7 @@ import {
   type CSSProperties,
 } from "react";
 import {
+  Box,
   Card as MantineCard,
   Stack,
   Center,
@@ -299,6 +300,21 @@ export function PdfPreviewNotice({
   "data-myoxus-ui-role": uiRole = "pdf-preview-notice",
   ...props
 }: PdfPreviewRoleProps) {
+  if (variant === "thumbnail") {
+    return (
+      <Box
+        {...props}
+        component="div"
+        className={joinClassName("myoxus-pdf-preview-notice", className)}
+        data-variant={variant}
+        data-myoxus-ui-role={uiRole}
+        style={style}
+      >
+        {children}
+      </Box>
+    );
+  }
+
   return (
     <Text
       {...props}

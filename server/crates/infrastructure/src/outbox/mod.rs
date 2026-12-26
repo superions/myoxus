@@ -126,10 +126,10 @@ impl SqlxOutboxRepository {
         .map_err(|error| AuthError::Storage(error.to_string()))?;
         claimed.extend(siblings);
       }
-      // Snapshot events also cover technical roots, templates, guides, and
-      // Organizer state. Only searchable workspace content may enter document
-      // search; historical source-workspace events after a move must not index
-      // the new owner's data.
+      // Snapshot events also cover technical roots, templates, overviews, and
+      // Organizer state. Only searchable workspace content (`SearchableContent`)
+      // may enter document search; historical source-workspace events after a
+      // move must not index the new owner's data.
       let scope_predicate = crate::doc::inventory::doc_scope_predicate_aliased(
         myoxus_domain::entities::DocumentInventoryScope::SearchableContent,
       );
@@ -151,7 +151,8 @@ impl SqlxOutboxRepository {
         // workspace, or transitioned to a non-searchable `doc_kind` while a
         // `search_content` entry still exists, enqueue removal while retaining
         // the outbox lock so queue outages retry cleanly.
-        let needs_delete: bool = sqlx::query_scalar(
+        let ineligible_predicate = crate::doc::inventory::SEARCH_INELIGIBLE_PREDICATE_ALIASED;
+        let needs_delete: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
           "SELECT EXISTS(
              SELECT 1
              FROM search_content sc
@@ -161,12 +162,10 @@ impl SqlxOutboxRepository {
                AND (
                  d.id IS NULL
                  OR d.workspace_id IS DISTINCT FROM sc.workspace_id
-                 OR d.deleted_at IS NOT NULL
-                 OR d.blocked
-                 OR d.doc_kind NOT IN ('content', 'database_row')
+                 OR {ineligible_predicate}
                )
-           )",
-        )
+           )"
+        )))
         .bind(workspace_id)
         .bind(doc_id)
         .fetch_one(&mut *transaction)

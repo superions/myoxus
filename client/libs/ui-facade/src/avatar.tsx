@@ -181,11 +181,10 @@ function getAvatarFallbackLabel(
       ? [codepoints(firstPart)[0], codepoints(lastPart)[0]]
       : codepoints(firstPart).slice(0, 2);
 
-  // Compact Mantine avatar slots use one clear glyph, while normal user avatars
-  // keep the familiar two-letter mark. Numeric legacy sizes keep the previous
-  // threshold for existing call sites.
-  const compactSize =
-    typeof size === "number" ? size < 24 : size === "xs" || size === "sm";
+  // Extra-small Mantine avatar slots use one clear glyph, while small (`sm`)
+  // and normal user avatars keep the familiar two-letter mark. Numeric legacy
+  // sizes keep the previous threshold for existing call sites.
+  const compactSize = typeof size === "number" ? size < 24 : size === "xs";
   const maxGlyphs = compactSize ? 1 : 2;
   return initials.filter(Boolean).slice(0, maxGlyphs).join("").toUpperCase();
 }

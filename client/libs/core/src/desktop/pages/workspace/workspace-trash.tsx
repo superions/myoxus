@@ -85,7 +85,17 @@ export function TrashHeader(p: {
           <UI.WorkbenchHeaderContextPath
             current={t["com.myoxus.workspaceSubPath.trash"]()}
             data-myoxus-ui-role="trash-header-title"
-            parents={[t["All content"]()]}
+            parents={[
+              <UI.Text
+                key="all-content"
+                component={WB.WorkbenchLink}
+                inherit
+                to="/all"
+                data-testid="trash-breadcrumb-all"
+              >
+                {t["All content"]()}
+              </UI.Text>,
+            ]}
           />
           <UI.Badge
             aria-label={label}

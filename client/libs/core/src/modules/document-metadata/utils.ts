@@ -132,11 +132,39 @@ function findType(
   return types.find((type) => type.id === id) ?? null;
 }
 
+const BCP47_LANGUAGE_KEY_RE = /^[a-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/i;
+
+/** Resolves a localized language name from a BCP-47 value definition key with safe fallback. */
+export function formatLocalizedLanguageLabel(
+  definition: Pick<DocumentMetadataValueDefinition, "key" | "label"> | null,
+  fallbackLabel: string | null | undefined,
+  locale?: string,
+  emptyLabel = "Not set",
+): string {
+  const key = definition?.key?.trim();
+  if (key && BCP47_LANGUAGE_KEY_RE.test(key) && locale?.trim()) {
+    try {
+      const displayNames = new Intl.DisplayNames([locale], {
+        type: "language",
+        fallback: "none",
+      });
+      const localized = displayNames.of(key)?.trim();
+      if (localized && localized.toLowerCase() !== key.toLowerCase()) {
+        return localized;
+      }
+    } catch {
+      // Ignore malformed locale/language codes and fall back to server labels.
+    }
+  }
+  return definition?.label || fallbackLabel || emptyLabel;
+}
+
 export function displayValueForMetadataField(
   model: DocumentMetadataModel,
   key: CanonicalMetadataKey,
   messages: Partial<DocumentMetadataDisplayMessages> = {},
   regionalPreferences?: RegionalFormatPreferences,
+  locale?: string,
 ): string {
   const m = { ...DEFAULT_DISPLAY_MESSAGES, ...messages };
   const { state, lookup } = model;
@@ -184,7 +212,15 @@ export function displayValueForMetadataField(
     case "documentNumber":
       return state.documentNumber || m.notSet;
     case "language":
-      return state.languageLabel || m.notSet;
+      return formatLocalizedLanguageLabel(
+        findValue(lookup.valueDefinitions.language, state.languageId) ??
+          model.metadata.fields.find((field) => field.key === "language")
+            ?.reference ??
+          null,
+        state.languageLabel,
+        locale ?? regionalPreferences?.locale,
+        m.notSet,
+      );
     case "responsible": {
       const member = lookup.workspaceMembers.find(
         (member) => member.id === state.responsibleUserId,

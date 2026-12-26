@@ -98,7 +98,10 @@ import {
   type PageLine,
 } from "./plain-page-model";
 import { PageInteraction, type PickerStart } from "./page-interaction";
-import { insertFilesAfterPageBlock } from "./page-block-actions";
+import {
+  getImagePlaceholderStyle,
+  insertFilesAfterPageBlock,
+} from "./page-block-actions";
 import {
   insertOfficeBlocksIntoPage,
   isSupportedSmartDropOfficeFile,
@@ -1657,7 +1660,26 @@ function PageView({
             </Suspense>
           ) : line.kind === "image" ? (
             withBlockComment(
-              <Suspense key={line.model.id} fallback={null}>
+              <Suspense
+                key={line.model.id}
+                fallback={
+                  <div
+                    contentEditable={false}
+                    data-page-image={line.model.id}
+                    data-block-id={line.model.id}
+                    data-align={line.model.props.textAlign ?? "center"}
+                  >
+                    <div
+                      data-image-placeholder="suspense"
+                      aria-busy="true"
+                      style={getImagePlaceholderStyle(
+                        line.model.props.width,
+                        line.model.props.height,
+                      )}
+                    />
+                  </div>
+                }
+              >
                 <PageImage
                   model={line.model}
                   readonly={readonly || page.readonly}

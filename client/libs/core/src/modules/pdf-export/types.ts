@@ -98,6 +98,23 @@ export interface PdfTemplateOption {
   isDefault: boolean;
 }
 
+/** Localizes the built-in default PDF template label while preserving custom admin-authored names. */
+export function resolvePdfTemplateDisplayName(
+  template: Pick<PdfTemplateOption, "id" | "slug" | "name">,
+  defaultLabel: string,
+): string {
+  const normalizedName = template.name.trim();
+  const isBuiltinDefault =
+    template.slug === "default" || template.id === "default";
+  if (
+    isBuiltinDefault &&
+    (!normalizedName || normalizedName.toLowerCase() === "default")
+  ) {
+    return defaultLabel;
+  }
+  return normalizedName || defaultLabel;
+}
+
 export interface PdfExportSettings {
   workspaceId: string;
   defaultTemplateId: string | null;

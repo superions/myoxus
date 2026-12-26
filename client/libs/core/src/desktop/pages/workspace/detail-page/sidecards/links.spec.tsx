@@ -174,9 +174,15 @@ describe("DocumentLinksSidecard", () => {
       </MyoxusUIProvider>,
     );
 
-    expect(
-      rendered.getByTestId("document-links-sidecard-tab-backlinks").textContent,
-    ).toContain("2");
+    const backlinksTab = rendered.getByTestId(
+      "document-links-sidecard-tab-backlinks",
+    );
+    expect(backlinksTab.textContent).toContain("2");
+    const tabLabelNode = backlinksTab.querySelector(
+      '[data-myoxus-ui-role="typography:text:label-compact"]',
+    ) as HTMLElement | null;
+    expect(tabLabelNode).not.toBeNull();
+    expect(tabLabelNode?.style.color).toBe("inherit");
     expect(
       rendered.getByTestId("document-links-sidecard-tab-outgoing").textContent,
     ).toContain("1");
@@ -225,7 +231,10 @@ describe("DocumentLinksSidecard", () => {
 
   test("findWordBoundaryMentionRange and linkFirstUnlinkedMentionInStore replace plain-text mentions safely", () => {
     expect(
-      findWordBoundaryMentionRange("See MyoxusGraph and Myoxus Graph!", "Myoxus Graph"),
+      findWordBoundaryMentionRange(
+        "See MyoxusGraph and Myoxus Graph!",
+        "Myoxus Graph",
+      ),
     ).toEqual({ start: 20, length: 12 });
     expect(findWordBoundaryMentionRange("NoGraphHere", "Graph")).toBeNull();
 

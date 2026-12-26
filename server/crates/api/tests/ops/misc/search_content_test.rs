@@ -1070,3 +1070,296 @@ async fn search_index_lifecycle_outbox_reconciliation_and_race_guards() {
     std::panic::resume_unwind(panic);
   }
 }
+
+/// Workspace `guide` documents belong to `SearchableContent`: snapshot indexing
+/// admits them alongside `content`, FTS queries return them, `DeleteDocIfInactive`
+/// and periodic reconciliation preserve them, while `template`, `overview`,
+/// `system`, and `internal` remain excluded and purged if stale.
+#[tokio::test]
+async fn inv_search_content_admits_guide_and_excludes_non_searchable_kinds() {
+  use futures_util::FutureExt;
+  use myoxus_domain::entities::SearchDocument;
+  use myoxus_domain::repositories::{PageRequest, SearchPageRequest, SearchRepository, SearchSortBy, SortDirection};
+
+  let pool = helpers::setup_pool().await;
+  let (user, workspace, content_doc) = seed_document(&pool, "guide-search-scope").await;
+  let guide_doc = Uuid::new_v4();
+  let template_doc = Uuid::new_v4();
+  let overview_doc = Uuid::new_v4();
+  let system_doc = Uuid::new_v4();
+  let internal_doc = Uuid::new_v4();
+  let token = format!("guidetoken{}", Uuid::new_v4().simple());
+
+  let outcome = std::panic::AssertUnwindSafe(async {
+    for (doc_id, kind) in [
+      (guide_doc, "guide"),
+      (template_doc, "template"),
+      (overview_doc, "overview"),
+      (system_doc, "system"),
+      (internal_doc, "internal"),
+    ] {
+      let mut tx = pool.begin().await.expect("begin doc_kind seed tx");
+      if kind == "template" {
+        sqlx::query(
+          "INSERT INTO docs
+             (id, workspace_id, external_id, title, is_workspace_root, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, false, $5, $5)",
+        )
+        .bind(doc_id)
+        .bind(workspace)
+        .bind(format!("ext-{kind}-{doc_id}"))
+        .bind(format!("Doc {kind}"))
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .expect("insert template doc");
+        sqlx::query("INSERT INTO document_template_state (doc_id, state, source) VALUES ($1, 'managed', 'document')")
+          .bind(doc_id)
+          .execute(&mut *tx)
+          .await
+          .expect("insert template state");
+        sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+          .bind(doc_id)
+          .execute(&mut *tx)
+          .await
+          .expect("classify template doc_kind");
+      } else {
+        if kind == "guide" {
+          sqlx::query("SET LOCAL myoxus.guide_classification_write = 'on'")
+            .execute(&mut *tx)
+            .await
+            .expect("enable guide classification context");
+        }
+        let external_id = if kind == "system" {
+          format!("db$system-{doc_id}")
+        } else {
+          format!("ext-{kind}-{doc_id}")
+        };
+        sqlx::query(
+          "INSERT INTO docs
+             (id, workspace_id, external_id, title, is_workspace_root, doc_kind, created_by, updated_by)
+           VALUES ($1, $2, $3, $4, false, $5, $6, $6)",
+        )
+        .bind(doc_id)
+        .bind(workspace)
+        .bind(external_id)
+        .bind(format!("Doc {kind}"))
+        .bind(kind)
+        .bind(user)
+        .execute(&mut *tx)
+        .await
+        .expect("insert classified doc");
+      }
+      tx.commit().await.expect("commit doc_kind seed tx");
+    }
+
+    let indexer = indexer(&pool);
+    for (doc_id, label) in [
+      (content_doc, "content"),
+      (guide_doc, "guide"),
+      (template_doc, "template"),
+      (overview_doc, "overview"),
+      (system_doc, "system"),
+      (internal_doc, "internal"),
+    ] {
+      indexer
+        .process_payload(SearchIndexJobPayload::Snapshot {
+          workspace_id: workspace,
+          doc_id,
+          title: format!("{label} handbook"),
+          plain_text: format!("{token} {label} body"),
+        })
+        .await
+        .expect("snapshot indexing must complete");
+    }
+
+    let indexed_ids: Vec<Uuid> =
+      sqlx::query_scalar("SELECT doc_id FROM search_content WHERE workspace_id = $1 ORDER BY doc_id")
+        .bind(workspace)
+        .fetch_all(&pool)
+        .await
+        .expect("read indexed search_content ids");
+    let mut expected = vec![content_doc, guide_doc];
+    expected.sort();
+    assert_eq!(
+      indexed_ids, expected,
+      "only content and guide docs may be indexed into search_content"
+    );
+
+    let repo = SqlxSearchRepository::new(pool.clone());
+    let hits = repo
+      .search_docs(SearchPageRequest {
+        query: token.clone(),
+        language: None,
+        sort_by: SearchSortBy::Relevance,
+        sort_direction: SortDirection::Desc,
+        workspace_id: workspace,
+        page: PageRequest { limit: 20, offset: 0 },
+      })
+      .await
+      .expect("search_docs query must succeed");
+    let mut hit_ids: Vec<Uuid> = hits.into_iter().map(|doc| doc.doc_id).collect();
+    hit_ids.sort();
+    assert_eq!(
+      hit_ids, expected,
+      "FTS search must return both content and guide documents"
+    );
+
+    // Delayed DeleteDocIfInactive must preserve live guide search_content.
+    indexer
+      .process_payload(SearchIndexJobPayload::DeleteDocIfInactive {
+        workspace_id: workspace,
+        doc_id: guide_doc,
+      })
+      .await
+      .expect("deleteDocIfInactive on live guide doc must succeed");
+
+    // Seed stale search_content rows for non-searchable kinds and verify periodic
+    // reconciliation removes only those while preserving content and guide.
+    for (doc_id, kind) in [
+      (template_doc, "template"),
+      (overview_doc, "overview"),
+      (system_doc, "system"),
+      (internal_doc, "internal"),
+    ] {
+      sqlx::query(
+        "INSERT INTO search_content
+           (workspace_id, doc_id, title, plain_text, workspace_tags, search_vector, updated_at)
+         VALUES ($1, $2, $3, $4, '[]'::jsonb, to_tsvector('simple', $4), now())",
+      )
+      .bind(workspace)
+      .bind(doc_id)
+      .bind(format!("stale {kind}"))
+      .bind(format!("{token} stale {kind}"))
+      .execute(&pool)
+      .await
+      .expect("seed stale non-searchable row");
+    }
+
+    let batch = indexer
+      .reconcile_stale_search_content(50)
+      .await
+      .expect("reconcile stale search content");
+    assert!(
+      batch.removed >= 4,
+      "reconciliation must remove stale template/overview/system/internal rows: {batch:?}"
+    );
+
+    let remaining_ids: Vec<Uuid> =
+      sqlx::query_scalar("SELECT doc_id FROM search_content WHERE workspace_id = $1 ORDER BY doc_id")
+        .bind(workspace)
+        .fetch_all(&pool)
+        .await
+        .expect("read remaining search_content ids after reconciliation");
+    assert_eq!(
+      remaining_ids, expected,
+      "reconciliation must preserve live content and guide rows while purging excluded kinds"
+    );
+
+    // Verify DeferredSnapshot (used by outbox live edits and workspace reindex)
+    // indexes live `guide` docs while rejecting & purging non-searchable kinds.
+    sqlx::query("DELETE FROM search_content WHERE workspace_id = $1 AND doc_id = $2")
+      .bind(workspace)
+      .bind(guide_doc)
+      .execute(&pool)
+      .await
+      .expect("clear guide search_content before DeferredSnapshot test");
+    let mut guide_builder = yjs::YjsDocumentBuilder::new("Deferred Guide Handbook");
+    guide_builder.push_paragraph(&[yjs::YjsTextSegment::plain(&format!("{token} deferred guide paragraph"))]);
+    let guide_payload = guide_builder.encode();
+    sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+      .bind(guide_doc)
+      .bind(workspace)
+      .bind(&guide_payload)
+      .execute(&pool)
+      .await
+      .expect("seed guide Yjs update");
+    indexer
+      .process_payload(SearchIndexJobPayload::DeferredSnapshot {
+        workspace_id: workspace,
+        doc_id: guide_doc,
+      })
+      .await
+      .expect("DeferredSnapshot must index live guide document");
+    let deferred_guide = repo
+      .list_search_docs_by_ids(workspace, &[guide_doc])
+      .await
+      .expect("list deferred guide search doc");
+    assert_eq!(
+      deferred_guide.len(),
+      1,
+      "DeferredSnapshot must insert guide search_content"
+    );
+    assert!(
+      deferred_guide[0].plain_text.contains("deferred guide paragraph"),
+      "DeferredSnapshot must extract live guide body: {:?}",
+      deferred_guide[0].plain_text
+    );
+
+    // DeferredSnapshot for excluded kinds must not insert and must clean stale rows.
+    for (doc_id, kind) in [
+      (template_doc, "template"),
+      (overview_doc, "overview"),
+      (system_doc, "system"),
+      (internal_doc, "internal"),
+    ] {
+      sqlx::query(
+        "INSERT INTO search_content
+           (workspace_id, doc_id, title, plain_text, workspace_tags, search_vector, updated_at)
+         VALUES ($1, $2, $3, $4, '[]'::jsonb, to_tsvector('simple', $4), now())",
+      )
+      .bind(workspace)
+      .bind(doc_id)
+      .bind(format!("deferred stale {kind}"))
+      .bind(format!("{token} deferred stale {kind}"))
+      .execute(&pool)
+      .await
+      .expect("seed stale row before DeferredSnapshot");
+      indexer
+        .process_payload(SearchIndexJobPayload::DeferredSnapshot {
+          workspace_id: workspace,
+          doc_id,
+        })
+        .await
+        .expect("DeferredSnapshot on excluded kind must succeed and purge stale row");
+    }
+    let after_deferred_ids: Vec<Uuid> =
+      sqlx::query_scalar("SELECT doc_id FROM search_content WHERE workspace_id = $1 ORDER BY doc_id")
+        .bind(workspace)
+        .fetch_all(&pool)
+        .await
+        .expect("read search_content ids after DeferredSnapshot");
+    assert_eq!(
+      after_deferred_ids, expected,
+      "DeferredSnapshot must keep only content and guide rows"
+    );
+
+    // Verify upsert_search_doc keeps guide indexable directly as well.
+    let guide_update = SearchDocument {
+      workspace_id: workspace,
+      doc_id: guide_doc,
+      title: "Updated Guide".to_string(),
+      plain_text: format!("{token} updated guide text"),
+      workspace_tags: Vec::new(),
+      search_vector: None,
+      updated_at: Utc::now(),
+    };
+    repo
+      .upsert_search_doc(&guide_update)
+      .await
+      .expect("upsert guide search doc");
+    let fetched = repo
+      .list_search_docs_by_ids(workspace, &[guide_doc])
+      .await
+      .expect("list guide search doc by id");
+    assert_eq!(fetched.len(), 1);
+    assert_eq!(fetched[0].title, guide_update.title);
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup_document(&pool, user, workspace).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}

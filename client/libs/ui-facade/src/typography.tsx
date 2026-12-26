@@ -56,6 +56,7 @@ export type MyoxusTextTone =
   | "annotation"
   | "accent"
   | "emphasis"
+  | "inherit"
   | "primary"
   | "secondary"
   | "tertiary"
@@ -106,7 +107,10 @@ const MYOXUS_MANTINE_TYPOGRAPHY_SLOTS = new Set<string>([
   "section-title",
 ]);
 
-export const MYOXUS_TEXT_TONE_COLOR: Record<MyoxusTextTone, string> = {
+export const MYOXUS_TEXT_TONE_COLOR: Record<
+  Exclude<MyoxusTextTone, "inherit">,
+  string
+> = {
   annotation: "myoxus-text-annotation",
   accent: "myoxus-text-accent",
   danger: "myoxus-text-danger",
@@ -228,7 +232,7 @@ export function MyoxusText({
     <Text
       {...props}
       component={component}
-      c={MYOXUS_TEXT_TONE_COLOR[tone]}
+      c={tone === "inherit" ? "inherit" : MYOXUS_TEXT_TONE_COLOR[tone]}
       data-myoxus-ui-role={uiRole}
       data-myoxus-text-pending={pending || undefined}
       // A documented authoring preview may provide its own font family; all
@@ -290,7 +294,7 @@ export function MyoxusTitle({
     <Title
       {...props}
       order={order}
-      c={MYOXUS_TEXT_TONE_COLOR[tone]}
+      c={tone === "inherit" ? "inherit" : MYOXUS_TEXT_TONE_COLOR[tone]}
       data-myoxus-ui-role={uiRole ?? `typography:title:${resolvedSlot}`}
       ff={typographyFontFamilyVar(resolvedSlot)}
       lts={typographyLetterSpacingVar(resolvedSlot)}

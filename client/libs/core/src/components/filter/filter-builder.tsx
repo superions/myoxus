@@ -164,7 +164,11 @@ export function AddFilterMenu({
           {i18n[preset.labelKey]()}
         </MenuItem>
       ))}
-      <MenuScrollableSection data-myoxus-ui-role="filter-menu-options">
+      <MenuScrollableSection
+        data-myoxus-ui-role="filter-menu-options"
+        maxHeight="22rem"
+        style={{ paddingBottom: "var(--mantine-spacing-xs)" }}
+      >
         {dynamicOptions.map((option) => (
           <MenuItem
             key={option.id}

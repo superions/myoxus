@@ -42,6 +42,17 @@ const secondaryButtonTextColor = () => "var(--mantine-color-default-color)";
 export const secondaryButtonBorderColor = () =>
   "var(--mantine-color-default-border)";
 
+/** Shared Variant A sidebar creation geometry & typography (Button + SplitMenuButton). */
+export const SIDEBAR_BUTTON_HEIGHT = "2rem";
+export const SIDEBAR_BUTTON_ICON_SIZE =
+  "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-2xs))";
+export const SIDEBAR_BUTTON_TYPOGRAPHY: CSSProperties = {
+  fontFamily: cssTypographyVar("nav", "family", "var(--mantine-font-family)"),
+  fontSize: cssTypographyVar("nav", "size", "var(--mantine-font-size-sm)"),
+  fontWeight: 500,
+  lineHeight: cssTypographyVar("nav", "line-height", "1.35"),
+};
+
 const secondaryButtonHoverBackgroundColor = () =>
   "var(--mantine-color-default-hover)";
 
@@ -81,7 +92,13 @@ export type ButtonToneStyles = Pick<
  */
 export function buttonToneStyles(
   semanticVariant:
-    "primary" | "secondary" | "plain" | "error" | "success" | "custom",
+    | "primary"
+    | "secondary"
+    | "sidebar"
+    | "plain"
+    | "error"
+    | "success"
+    | "custom",
 ): ButtonToneStyles {
   switch (semanticVariant) {
     case "primary":
@@ -126,6 +143,17 @@ export function buttonToneStyles(
         borderColor: secondaryButtonBorderColor(),
         color: secondaryButtonTextColor(),
         hoverBackground: secondaryButtonHoverBackgroundColor(),
+      };
+    case "sidebar":
+      return {
+        background:
+          "color-mix(in srgb, var(--myoxus-primary-color) 10%, transparent)",
+        borderColor:
+          "color-mix(in srgb, var(--myoxus-primary-color) 18%, transparent)",
+        color: "var(--myoxus-text-primary-color)",
+        hoverBackground:
+          "color-mix(in srgb, var(--myoxus-primary-color) 16%, transparent)",
+        hoverColor: "var(--myoxus-text-primary-color)",
       };
     case "custom":
       return {};
@@ -257,6 +285,7 @@ export type MyoxusButtonProps = Omit<
   variant?:
     | "primary"
     | "secondary"
+    | "sidebar"
     | "plain"
     | "error"
     | "success"
@@ -344,8 +373,10 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
         }
       : disabledButtonToneStyles()
     : toneStyles;
-  const controlHeight =
-    semanticSize === "extraLarge"
+  const isSidebarVariant = semanticVariant === "sidebar";
+  const controlHeight = isSidebarVariant
+    ? SIDEBAR_BUTTON_HEIGHT
+    : semanticSize === "extraLarge"
       ? "calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm))"
       : semanticSize === "large"
         ? "calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-2xs))"
@@ -358,6 +389,14 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
       : (accessibleTooltipLabel(tooltip) ??
         humanizeAccessibleToken(buttonProps.title) ??
         humanizeAccessibleToken(buttonProps["data-testid"])));
+  const resolvedPrefixStyle: CSSProperties | undefined = isSidebarVariant
+    ? {
+        color: buttonRestProps.disabled
+          ? undefined
+          : "var(--myoxus-primary-color)",
+        ...prefixStyle,
+      }
+    : prefixStyle;
   const button = (
     <MantineButton
       {...buttonRestProps}
@@ -365,10 +404,12 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
       ref={ref}
       loading={loading}
       fullWidth={block}
-      justify={justifyContent}
+      justify={justifyContent ?? (isSidebarVariant ? "flex-start" : undefined)}
       leftSection={renderSizedIconElement(prefix, {
         className: prefixClassName,
-        style: prefixStyle,
+        forceSize: isSidebarVariant,
+        size: isSidebarVariant ? SIDEBAR_BUTTON_ICON_SIZE : undefined,
+        style: resolvedPrefixStyle,
       })}
       rightSection={renderSizedIconElement(suffix, {
         className: suffixClassName,
@@ -376,11 +417,36 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
       })}
       variant={mantineVariant}
       data-myoxus-ui-role={uiRole ?? roleBySize[semanticSize]}
+      data-myoxus-variant={isSidebarVariant ? "sidebar" : undefined}
       style={{
         ...buttonMantineCssVariables(effectiveToneStyles),
         ...(buttonStyle as CSSProperties | undefined),
       }}
       styles={{
+        ...(isSidebarVariant
+          ? {
+              inner: {
+                justifyContent: "flex-start",
+                width: "100%",
+                gap: "var(--mantine-spacing-sm)",
+              },
+              label: {
+                flex: "1 1 auto",
+                minWidth: 0,
+                display: "block",
+                height: "auto",
+                textAlign: "left",
+                overflow: "hidden",
+                textOverflow: "ellipsis",
+                whiteSpace: "nowrap",
+              },
+              section: {
+                flexShrink: 0,
+                marginInlineStart: 0,
+                marginInlineEnd: 0,
+              },
+            }
+          : undefined),
         root: {
           height: controlHeight,
           minHeight: controlHeight,
@@ -401,17 +467,22 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
               : undefined,
           cursor: buttonRestProps.disabled ? "not-allowed" : undefined,
           borderRadius:
-            semanticSize === "default" ? "var(--mantine-radius-sm)" : undefined,
+            isSidebarVariant || semanticSize === "default"
+              ? "var(--mantine-radius-sm)"
+              : undefined,
           gap:
-            semanticSize === "default"
+            !isSidebarVariant && semanticSize === "default"
               ? "var(--mantine-spacing-xs)"
               : undefined,
           flexShrink: block ? undefined : 0,
-          justifyContent,
-          paddingInline:
-            semanticSize === "extraLarge"
+          justifyContent:
+            justifyContent ?? (isSidebarVariant ? "flex-start" : undefined),
+          paddingInline: isSidebarVariant
+            ? "var(--mantine-spacing-sm)"
+            : semanticSize === "extraLarge"
               ? "var(--mantine-spacing-lg)"
               : "var(--mantine-spacing-md)",
+          ...(isSidebarVariant ? SIDEBAR_BUTTON_TYPOGRAPHY : undefined),
           textTransform,
           minWidth: block ? undefined : "max-content",
         },

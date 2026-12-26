@@ -144,9 +144,10 @@ function CustomizableHotkeysSection() {
         <SettingRow
           name={t["com.myoxus.keyboardShortcuts.preset.title"]()}
           desc={t["com.myoxus.keyboardShortcuts.preset.description"]()}
+          spreadCol={false}
         >
           <MyoxusSegmentedControl
-            layout="settings"
+            layout="inline"
             data={presetData}
             value={preset}
             onChange={(next) => {

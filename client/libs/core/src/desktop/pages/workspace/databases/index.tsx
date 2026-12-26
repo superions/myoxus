@@ -296,6 +296,9 @@ export const DatabasesPage = () => {
   }, [routeStatus, searchParams, workbench]);
   const databases =
     routeStatus === "ready" ? (data?.workspace?.databases ?? []) : [];
+  const isPristine = !deferredSearch && inventoryScope === "all" && page === 0;
+  const isTrulyEmpty =
+    routeStatus === "ready" && isPristine && databases.length === 0;
   const starterTemplates =
     starterTemplatesData?.workspace?.databaseStarterTemplates ?? [];
   const organizerFolders = useMemo(() => {
@@ -442,7 +445,7 @@ export const DatabasesPage = () => {
             routeStatus === "ready" ? (
               <Group gap="xs" wrap="nowrap">
                 <SplitMenuButton
-                  variant="primary"
+                  variant={isTrulyEmpty ? "secondary" : "primary"}
                   fluid={false}
                   actionIcon={<PlusIcon />}
                   label={t["com.myoxus.database.create.database"]()}
@@ -502,6 +505,7 @@ export const DatabasesPage = () => {
               <Group gap="xs" justify="center" wrap="wrap">
                 <Button
                   prefix={<PlusIcon />}
+                  variant="primary"
                   onClick={() => openTemplateCreation("database")}
                   loading={createDatabaseFromTemplate.isMutating}
                 >
@@ -509,6 +513,7 @@ export const DatabasesPage = () => {
                 </Button>
                 <Button
                   prefix={<DatabaseIcon />}
+                  variant="secondary"
                   onClick={openProjectCreation}
                   loading={createDatabaseFromTemplate.isMutating}
                 >
@@ -541,9 +546,7 @@ export const DatabasesPage = () => {
               </Group>
             }
             favoriteIds={favoriteDatabaseIdSet}
-            isPristine={
-              !deferredSearch && inventoryScope === "all" && page === 0
-            }
+            isPristine={isPristine}
             onOpen={openDatabase}
             onPageChange={setPage}
             onPrefetch={workspaceId ? handlePrefetchDatabase : undefined}

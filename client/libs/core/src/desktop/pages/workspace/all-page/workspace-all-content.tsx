@@ -7,7 +7,7 @@ import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use
 import { EmptyCollectionDetail } from "@myoxus/core/components/myoxus/empty";
 import {
   Import,
-  PageListNewPageButton,
+  PageListNewPageMenuItems,
 } from "@myoxus/core/components/page-list";
 import { PageRegistrationRecovery } from "@myoxus/core/components/page-registration-recovery";
 import { SelectionExportDialog } from "./selection-export-dialog";
@@ -25,7 +25,6 @@ import { FavoriteService } from "@myoxus/core/modules/favorite";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
 import {
   type TemplateCategoryFilter,
-  TemplateDocService,
   TemplateSuggestionSurface,
 } from "@myoxus/core/modules/template-doc";
 import { useTemplateApplicationAction } from "@myoxus/core/modules/template-doc/view/use-template-application";
@@ -90,7 +89,6 @@ type DraftState = {
 };
 
 type HeaderProps = {
-  createAction?: ReactNode;
   fileActions?: ReactNode;
   menuRef?: RefObject<HTMLButtonElement | null>;
   displayPreference: EXP.ExplorerDisplayPreference;
@@ -151,7 +149,6 @@ export function AllDocsHeader(cfg: HeaderProps) {
               {rulesText}
             </UI.Button>
           ) : null}
-          {cfg.createAction}
           {cfg.view !== "graph" ? (
             <UI.HeaderMenuButton
               ref={cfg.menuRef}
@@ -182,7 +179,6 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     DocumentMetadataCacheService,
     FavoriteService,
     GlobalContextService,
-    TemplateDocService,
     ViewService: WB.ViewService,
     WorkbenchService: WB.WorkbenchService,
     WorkspaceDialogService,
@@ -385,8 +381,6 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     void s.documentMetadataCacheService.hydrateIndex().catch(() => undefined);
   }, [isCloud, s.documentMetadataCacheService]);
   const tplApp = useTemplateApplicationAction(col ? "collection" : "all-pages");
-  const tplOn = useLiveData(s.templateDocService.setting.enablePageTemplate$);
-  const tplId = useLiveData(s.templateDocService.setting.pageTemplateDocId$);
 
   const openBlank = (
     mode?: "edgeless" | "page",
@@ -479,29 +473,21 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
       : selected.length !== documentIds.length
         ? t["com.myoxus.export.selection.documents"]()
         : undefined;
-  const createBtn = (
-    <PageListNewPageButton
-      aria-busy={tplApp.pending}
-      data-myoxus-ui-role="all-docs-create-document"
+  const createMenuItems = (
+    <PageListNewPageMenuItems
       disabled={tplApp.pending}
-      onCreateDoc={(ev) =>
-        tplOn && tplId ? openTpl(tplId, ev) : (openBlank(undefined, ev), true)
-      }
       workbookContext={colId ?? undefined}
       onWorkbookCreated={(id) => col?.addDoc(id)}
       onCreateEdgeless={(ev) => openBlank("edgeless", ev)}
       onCreateFromTemplate={openTpl}
       onCreatePage={(ev) => openBlank("page", ev)}
-      size="small"
       templateCategoryFilter={SKIP_ONBOARDING}
       templateSuggestionSurface={
         col
           ? TemplateSuggestionSurface.CollectionNewPage
           : TemplateSuggestionSurface.AllPagesNewPage
       }
-    >
-      {t["New Page"]()}
-    </PageListNewPageButton>
+    />
   );
 
   const searchEmptyState = needle ? (
@@ -659,38 +645,40 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
       <WB.ViewIcon icon="allDocs" />
       <WB.ViewHeader>
         <AllDocsHeader
-          createAction={createBtn}
           menuRef={menuRef}
           fileActions={
-            nav.kind === "all" ? (
-              <>
-                <Import
-                  returnFocusRef={menuRef}
-                  onComplete={(result) => {
-                    if (result.entryId) wb.openDoc(result.entryId);
-                    else if (result.docIds.length === 1)
-                      wb.openDoc(
-                        result.pptx
-                          ? { docId: result.docIds[0], mode: "edgeless" }
-                          : result.docIds[0],
-                      );
-                  }}
-                />
-                {isCloud && (
-                  <UI.MenuItem
-                    prefixIcon={<ExportIcon />}
-                    disabled={!!exportHint}
-                    data-testid="export-selection"
-                    onSelect={() => setExportIds(documentIds)}
-                  >
-                    {exportHint ??
-                      t["com.myoxus.export.selection.title"]({
-                        count: String(documentIds.length),
-                      })}
-                  </UI.MenuItem>
-                )}
-              </>
-            ) : undefined
+            <>
+              {createMenuItems}
+              {nav.kind === "all" ? (
+                <>
+                  <Import
+                    returnFocusRef={menuRef}
+                    onComplete={(result) => {
+                      if (result.entryId) wb.openDoc(result.entryId);
+                      else if (result.docIds.length === 1)
+                        wb.openDoc(
+                          result.pptx
+                            ? { docId: result.docIds[0], mode: "edgeless" }
+                            : result.docIds[0],
+                        );
+                    }}
+                  />
+                  {isCloud && (
+                    <UI.MenuItem
+                      prefixIcon={<ExportIcon />}
+                      disabled={!!exportHint}
+                      data-testid="export-selection"
+                      onSelect={() => setExportIds(documentIds)}
+                    >
+                      {exportHint ??
+                        t["com.myoxus.export.selection.title"]({
+                          count: String(documentIds.length),
+                        })}
+                    </UI.MenuItem>
+                  )}
+                </>
+              ) : null}
+            </>
           }
           displayPreference={activePref}
           includeGraph={nav.kind === "all" || nav.kind === "tags"}

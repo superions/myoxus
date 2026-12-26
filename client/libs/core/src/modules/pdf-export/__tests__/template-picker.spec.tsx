@@ -30,7 +30,11 @@ const pdfjsMock = vi.hoisted(() => ({
 vi.mock("pdfjs-dist", () => pdfjsMock);
 
 import { PdfTemplatePicker } from "../template-picker";
-import type { PdfTemplateOption } from "../types";
+import { PdfTemplatePreviewThumbnail } from "../template-preview-thumbnail";
+import {
+  resolvePdfTemplateDisplayName,
+  type PdfTemplateOption,
+} from "../types";
 
 const templates: PdfTemplateOption[] = [
   {
@@ -116,5 +120,66 @@ describe("PDF template picker", () => {
 
     expect(loadPreviewPdf).toHaveBeenCalledWith(templates[0]);
     await waitFor(() => expect(pdfjsMock.getDocument).toHaveBeenCalledOnce());
+  });
+
+  test("localizes the built-in default template name while preserving custom admin names", () => {
+    expect(
+      resolvePdfTemplateDisplayName(
+        { id: "tpl-default", slug: "default", name: "Default" },
+        "Standard",
+      ),
+    ).toBe("Standard");
+    expect(
+      resolvePdfTemplateDisplayName(
+        { id: "tpl-default", slug: "default", name: "ACME Corporate" },
+        "Standard",
+      ),
+    ).toBe("ACME Corporate");
+    expect(
+      resolvePdfTemplateDisplayName(
+        { id: "tpl-report", slug: "report", name: "Report" },
+        "Standard",
+      ),
+    ).toBe("Report");
+  });
+
+  test("renders a thumbnail placeholder with icon and caption in idle and failed states", async () => {
+    const { rerender } = render(
+      <MyoxusUIProvider>
+        <PdfTemplatePreviewThumbnail
+          templateId="tpl-default"
+          templateName="Standard"
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const thumbnail = screen.getByTestId("pdf-template-thumbnail-tpl-default");
+    const idleNotice = thumbnail.querySelector(
+      '[data-myoxus-ui-role="pdf-preview-notice"]',
+    );
+    expect(idleNotice).not.toBeNull();
+    expect(idleNotice?.getAttribute("data-variant")).toBe("thumbnail");
+    expect(idleNotice?.querySelector("svg")).not.toBeNull();
+    expect(idleNotice?.textContent).toBe("Standard");
+
+    rerender(
+      <MyoxusUIProvider>
+        <PdfTemplatePreviewThumbnail
+          key="failed"
+          templateId="tpl-failed"
+          templateName="Report"
+          loadPreviewPdf={() => Promise.resolve(null)}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const failedThumb = screen.getByTestId("pdf-template-thumbnail-tpl-failed");
+    await waitFor(() => {
+      const notice = failedThumb.querySelector(
+        '[data-myoxus-ui-role="pdf-preview-notice"]',
+      );
+      expect(notice?.querySelector("svg")).not.toBeNull();
+      expect(notice?.textContent).toBe("Report");
+    });
   });
 });

@@ -91,6 +91,20 @@ vi.mock("@myoxus/i18n", async (importOriginal) => ({
         "Edgeless color theme",
       "com.myoxus.document-metadata.field.template-state": () =>
         "Template state",
+      "com.myoxus.document-metadata.template-state.none": () => "None",
+      "com.myoxus.document-metadata.template-state.seeded": () => "Seeded",
+      "com.myoxus.document-metadata.template-state.managed": () => "Managed",
+      "com.myoxus.document-metadata.template-state.detached": () => "Detached",
+      "com.myoxus.document-metadata.template-state.retired": () => "Retired",
+      "com.myoxus.integration.git-sync.name": () => "Git Sync",
+      "com.myoxus.settings.editorSettings.page.default-page-width.standard":
+        () => "Standard",
+      "com.myoxus.settings.editorSettings.page.default-page-width.full-width":
+        () => "Full width",
+      "com.myoxus.themeSettings.light": () => "Light",
+      "com.myoxus.themeSettings.dark": () => "Dark",
+      "com.myoxus.themeSettings.system": () => "System",
+      "com.myoxus.themeSettings.auto": () => "Auto",
       "com.myoxus.document-metadata.field.journal-date": () => "Journal date",
       "com.myoxus.document-metadata.field.integration-type": () =>
         "Integration type",
@@ -146,6 +160,7 @@ import {
 import { PublicUserStore } from "@myoxus/core/modules/server/stores/public-user";
 import { loadDocumentMetadataModel } from "./api";
 import { DocumentMetadataEditorView } from "./index";
+import { formatLocalizedLanguageLabel } from "./utils";
 
 const definitions = [
   {
@@ -1314,7 +1329,7 @@ describe("DocumentMetadataEditor", () => {
     const pageWidth = await screen.findByTestId(
       "document-info-presentation-page-width",
     );
-    expect(pageWidth.textContent).toContain("standard");
+    expect(pageWidth.textContent).toContain("Standard");
 
     model$.next({
       ...initialModel,
@@ -1325,16 +1340,100 @@ describe("DocumentMetadataEditor", () => {
           primaryMode:
             initialModel.metadata.presentation?.primaryMode ?? "page",
           pageWidth: "fullWidth",
-          edgelessColorTheme:
-            initialModel.metadata.presentation?.edgelessColorTheme ?? null,
+          edgelessColorTheme: "dark",
         },
+        template: {
+          state: "managed",
+          origin: null,
+          category: null,
+          tags: null,
+          templateId: null,
+          revisionId: null,
+          instanceId: null,
+        },
+        integration: { integrationType: "git_sync" },
       },
     });
 
     await waitFor(() => {
-      expect(pageWidth.textContent).toContain("fullWidth");
+      expect(pageWidth.textContent).toContain("Full width");
     });
+    expect(
+      screen.getByTestId("document-info-presentation-edgeless-color-theme")
+        .textContent,
+    ).toContain("Dark");
+    expect(
+      screen.getByTestId("document-info-presentation-template-state")
+        .textContent,
+    ).toContain("Managed");
+    expect(
+      screen.getByTestId("document-info-presentation-integration-type")
+        .textContent,
+    ).toContain("Git Sync");
     expect(metadataCache.hydrateModel).toHaveBeenCalledTimes(1);
+  });
+
+  test("renders editTabFooter strictly inside the dialog Edit tab with uniform 14rem fixed fact tables", async () => {
+    renderEditor(undefined, {
+      detailsLayout: "dialog",
+      showSummary: false,
+      editTabFooter: (
+        <div data-testid="custom-edit-tab-footer">Document aliases editor</div>
+      ),
+    });
+
+    const editTab = await screen.findByTestId("document-info-tab-edit");
+    const infoTab = screen.getByTestId("document-info-tab-information");
+    const editPanelId = editTab.getAttribute("aria-controls")!;
+    const infoPanelId = infoTab.getAttribute("aria-controls")!;
+    const editPanel = document.getElementById(editPanelId)!;
+    const infoPanel = document.getElementById(infoPanelId)!;
+
+    expect(
+      within(infoPanel).queryByTestId("custom-edit-tab-footer"),
+    ).toBeNull();
+    fireEvent.click(editTab);
+    expect(
+      within(editPanel).getByTestId("custom-edit-tab-footer").textContent,
+    ).toContain("Document aliases editor");
+
+    for (const rowTestId of [
+      "document-info-information-created-by",
+      "document-info-presentation-page-width",
+      "document-info-system-document-id",
+    ]) {
+      const row = screen.getByTestId(rowTestId);
+      const rowHeader = row.querySelector("th");
+      const table = row.closest("table");
+      expect(rowHeader?.getAttribute("style")).toContain("14rem");
+      expect(table?.getAttribute("style")).toContain("--table-layout: fixed");
+    }
+  });
+
+  test("localizes BCP-47 language keys via Intl.DisplayNames while falling back cleanly for custom or undetermined keys", () => {
+    expect(
+      formatLocalizedLanguageLabel({ key: "de", label: "German" }, null, "de"),
+    ).toBe("Deutsch");
+    expect(
+      formatLocalizedLanguageLabel({ key: "en", label: "English" }, null, "de"),
+    ).toBe("Englisch");
+    expect(
+      formatLocalizedLanguageLabel(
+        { key: "und", label: "Undetermined" },
+        null,
+        "de",
+      ),
+    ).toBe("Undetermined");
+    expect(
+      formatLocalizedLanguageLabel(
+        { key: "en-legal", label: "Legal English" },
+        null,
+        "de",
+      ),
+    ).toBe("Legal English");
+    expect(formatLocalizedLanguageLabel(null, "Fallback Language", "de")).toBe(
+      "Fallback Language",
+    );
   });
 
   test("renders responsible as a workspace member select instead of raw UUID input", async () => {

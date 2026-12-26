@@ -2,7 +2,7 @@
 
 # Web and rich clients
 
-[Documentation](../README.md) / [User guides](./README.md)
+[Documentation](../README.md) / [User guides](./README.md) · [Deutsch](./de/web-and-rich-clients.md)
 
 **Choose Browser Web for direct access to your server workspace; choose the
 Electron rich client when desktop integration and limited offline work matter.**

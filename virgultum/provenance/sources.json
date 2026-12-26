@@ -3787,7 +3787,7 @@
         },
         {
           "path": "virgultum/core/src/runtime/gfx/controller.ts",
-          "sha256": "7fcb54b74b1d1198f05478c439d0ffbc489612864d773c43a794a9844f313abe",
+          "sha256": "bbb5c3bfa1e5084761606d0987b605270bae9f81a4dd2e926e8c39ffd537189e",
           "originalPath": "blocksuite/framework/std/src/gfx/controller.ts",
           "originalGitBlob": "d95899d19d0c204a3b5e47419728f5e4ed01015e"
         },
@@ -4027,7 +4027,7 @@
         },
         {
           "path": "virgultum/core/src/runtime/gfx/viewport.ts",
-          "sha256": "887c2ed8ac806b673f6b64201f6303ac36ce20ae9688636e62e2fa310bc49f9c",
+          "sha256": "01c5d40425371af7f7fdbc71b78d2ee8cd8bb1f209e2024d7fb6137c0aa4c8cd",
           "originalPath": "blocksuite/framework/std/src/gfx/viewport.ts",
           "originalGitBlob": "e4ab5acbd187fa3d78b24d23f7d25294cb83f9a5"
         },

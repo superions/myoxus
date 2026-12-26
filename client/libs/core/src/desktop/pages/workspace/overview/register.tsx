@@ -38,6 +38,31 @@ type Page = NonNullable<
 >;
 type Document = Page["documents"][number];
 
+const NOWRAP_REGISTER_COLUMNS = new Set([
+  "status",
+  "documentType",
+  "classification",
+  "version",
+  "createdAt",
+  "updatedAt",
+  "reviewDueAt",
+  "validFrom",
+  "validUntil",
+  "documentNumber",
+  "language",
+  "retentionPolicy",
+]);
+
+const TABULAR_REGISTER_COLUMNS = new Set([
+  "version",
+  "createdAt",
+  "updatedAt",
+  "reviewDueAt",
+  "validFrom",
+  "validUntil",
+  "documentNumber",
+]);
+
 /** Read-only cells over the native admitted page. Sorting, membership, labels
  * and pagination stay with its server owner; cells never hydrate editor models.
  */
@@ -169,7 +194,15 @@ export function WorkspaceOverviewRegister({
         <TableHeader>
           <TableRow>
             {columns.map((column) => (
-              <TableHead key={column}>
+              <TableHead
+                key={column}
+                miw={column === "title" ? "14rem" : undefined}
+                style={
+                  NOWRAP_REGISTER_COLUMNS.has(column)
+                    ? { whiteSpace: "nowrap" }
+                    : undefined
+                }
+              >
                 {<OrderByName orderBy={{ type: "system", key: column }} />}
               </TableHead>
             ))}
@@ -181,7 +214,18 @@ export function WorkspaceOverviewRegister({
               key={`${document.resource.workspaceId}:${document.resource.id}`}
             >
               {columns.map((column) => (
-                <TableCell key={column}>{value(document, column)}</TableCell>
+                <TableCell
+                  key={column}
+                  miw={column === "title" ? "14rem" : undefined}
+                  tabular={TABULAR_REGISTER_COLUMNS.has(column)}
+                  style={
+                    NOWRAP_REGISTER_COLUMNS.has(column)
+                      ? { whiteSpace: "nowrap" }
+                      : undefined
+                  }
+                >
+                  {value(document, column)}
+                </TableCell>
               ))}
             </TableRow>
           ))}

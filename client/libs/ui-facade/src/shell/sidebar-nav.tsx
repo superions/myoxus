@@ -455,6 +455,10 @@ export function SidebarNavSectionBody({
         display: expanded ? "flex" : "none",
         overflowX: scrollable ? "hidden" : undefined,
         overflowY: scrollable ? "auto" : undefined,
+        paddingBlock: scrollable ? "var(--mantine-spacing-2xs)" : undefined,
+        scrollPaddingBlock: scrollable
+          ? "var(--mantine-spacing-2xs)"
+          : undefined,
         width: "100%",
         ...style,
       }}
@@ -502,10 +506,12 @@ export function SidebarNavSectionLabel({ children }: PropsWithChildren) {
 export function SidebarNavSectionHeading({
   action,
   children,
+  disclosurePlacement = "start",
   expanded,
   onToggle,
 }: PropsWithChildren<{
   action?: ReactNode;
+  disclosurePlacement?: "start" | "end";
   expanded?: boolean;
   onToggle?: () => void;
 }>) {
@@ -517,6 +523,16 @@ export function SidebarNavSectionHeading({
 
   if (onToggle) {
     const isExpanded = expanded ?? true;
+    const disclosure = (
+      <MyoxusText
+        component="span"
+        display="inline-flex"
+        tone="secondary"
+        data-myoxus-ui-role="sidebar-nav-section-disclosure"
+      >
+        <SidebarDisclosureIcon collapsed={!isExpanded} />
+      </MyoxusText>
+    );
     return (
       <Group
         align="center"
@@ -524,6 +540,7 @@ export function SidebarNavSectionHeading({
         justify="space-between"
         wrap="nowrap"
         data-myoxus-ui-role="sidebar-nav-section-heading"
+        data-disclosure-placement={disclosurePlacement}
       >
         <UnstyledButton
           aria-expanded={isExpanded}
@@ -531,11 +548,25 @@ export function SidebarNavSectionHeading({
           type="button"
           w="100%"
         >
-          <Group align="center" justify="space-between" wrap="nowrap">
-            {label}
-            <MyoxusText component="span" display="inline-flex" tone="secondary">
-              <SidebarDisclosureIcon collapsed={!isExpanded} />
-            </MyoxusText>
+          <Group
+            align="center"
+            gap={disclosurePlacement === "start" ? "2xs" : undefined}
+            justify={
+              disclosurePlacement === "start" ? "flex-start" : "space-between"
+            }
+            wrap="nowrap"
+          >
+            {disclosurePlacement === "start" ? (
+              <>
+                {disclosure}
+                {label}
+              </>
+            ) : (
+              <>
+                {label}
+                {disclosure}
+              </>
+            )}
           </Group>
         </UnstyledButton>
         {action}

@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import type { CSSProperties } from "react";
 
 import type { FrameworkProvider } from "@myoxus/infra";
 import {
@@ -448,4 +449,40 @@ export function isPairedSpreadsheetPreviewPaste(
   const html = data.getData("text/html");
   const plain = data.getData("text/plain");
   return /<table[\s>]/i.test(html) || plain.includes("\t");
+}
+
+/** Returns true when stored image dimensions are finite and positive. */
+export function hasPositiveImageDimensions(
+  width?: number,
+  height?: number,
+): boolean {
+  return (
+    typeof width === "number" &&
+    Number.isFinite(width) &&
+    width > 0 &&
+    typeof height === "number" &&
+    Number.isFinite(height) &&
+    height > 0
+  );
+}
+
+/**
+ * Reserves a stable themed frame for image blocks across lazy chunk loading,
+ * blob retrieval, and browser decoding so async image mounts cause zero CLS.
+ */
+export function getImagePlaceholderStyle(
+  width?: number,
+  height?: number,
+): CSSProperties {
+  if (hasPositiveImageDimensions(width, height)) {
+    return {
+      width: `min(100%, ${width}px)`,
+      aspectRatio: `${width} / ${height}`,
+    };
+  }
+  return {
+    width: "100%",
+    minHeight: "12rem",
+    aspectRatio: "16 / 9",
+  };
 }

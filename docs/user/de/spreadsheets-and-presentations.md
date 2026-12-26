@@ -218,6 +218,6 @@ Vollbild:
 
 ## Weiterführende Anleitungen
 
-- Diagramme auf Seiten & Folien (Englisch): [Diagrams and visual studios](../diagrams.md)
+- Diagramme auf Seiten & Folien: [Diagramme und visuelle Studios](./diagrams.md)
 - Import von Office, Notion, Confluence & Obsidian: [Umstieg & Import](./migrating-and-importing.md)
 - Typst-PDF- & Auswahl-Export: [Zusammenarbeit, Freigabe & Export](./collaboration-and-publishing.md)

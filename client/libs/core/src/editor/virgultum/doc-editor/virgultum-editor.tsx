@@ -183,7 +183,7 @@ async function activateCatalogMermaidNote(
     // height now without taking over that model update or future resizing.
     if (view?.offsetHeight)
       bounds.h = view.offsetHeight * (note.props.edgeless.scale ?? 1);
-    gfx.fitToScreen({ bounds: [bounds] });
+    gfx.fitToScreen({ bounds: [bounds], padding: [40, 40, 108, 40] });
   }
 }
 
@@ -416,8 +416,6 @@ const VirgultumEditorImpl = ({
                     {
                       id: initializationNoticeId,
                       duration: 0,
-                      // Persistent feedback must not cover native canvas tools.
-                      position: mode === "edgeless" ? "top-center" : undefined,
                     },
                   );
                   // Controlled initialization failure is a typed result, not a
@@ -475,6 +473,7 @@ const VirgultumEditorImpl = ({
                     )
                       gfx.fitToScreen({
                         bounds: [Bound.deserialize(owner.xywh)],
+                        padding: [40, 40, 108, 40],
                       });
                   } else {
                     let firstParagraph =

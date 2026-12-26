@@ -69,7 +69,6 @@ import {
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { map } from "rxjs";
 
-import { PersonalWorkspaceThemeSettings } from "../general-setting/appearance/personal-workspace-theme";
 import { SchemaSettingsSection } from "./schema-renderer";
 
 const GENERIC_SERVER_NAMES = new Set([
@@ -809,8 +808,6 @@ export function WorkspaceSettingDetail({
             ],
           }}
         />
-
-        {server ? <PersonalWorkspaceThemeSettings /> : null}
 
         {server && workspace.flavour !== "local" ? (
           <SettingsSection>

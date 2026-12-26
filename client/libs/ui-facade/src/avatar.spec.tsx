@@ -67,6 +67,17 @@ describe("facade avatar primitive", () => {
     expect(avatar.style.getPropertyValue("--avatar-color")).toContain(
       "--myoxus-text-highlight-foreground-green",
     );
+
+    cleanup();
+    renderWithProvider(
+      <Avatar
+        data-testid="small-avatar"
+        kind="user"
+        name="Alice Beta"
+        size="sm"
+      />,
+    );
+    expect(screen.getByText("AB")).not.toBeNull();
   });
 
   test("uses image sources instead of falling back to generated initials", () => {

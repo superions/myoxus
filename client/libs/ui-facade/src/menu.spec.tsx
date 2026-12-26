@@ -777,6 +777,9 @@ describe("facade menu primitives", () => {
 
     const trigger = screen.getByTestId("copy-link-menu-trigger");
     expect(trigger.dataset.myoxusUiRole).toBe("split-menu-button-trigger");
+    expect(trigger.getAttribute("aria-label")).toMatch(
+      /^(Open menu|com\.myoxus\.common\.open-menu)$/,
+    );
     expect(trigger.getAttribute("style")).toContain("--button-bg");
     expect(trigger.style.background).toBe("");
     expect(trigger.style.color).toBe("");
@@ -807,6 +810,36 @@ describe("facade menu primitives", () => {
     expect(root.style.flexGrow).toBe("0");
     expect(root.style.flexShrink).toBe("0");
     expect(root.style.flexBasis).toBe("auto");
+  });
+
+  test("renders sidebar Variant A split button with soft primary wash, 2rem height, and 1.75rem trigger", () => {
+    renderWithProvider(
+      <SplitMenuButton
+        actionTestId="sidebar-new-page-button"
+        label="Neues Dokument"
+        menuAriaLabel="Menü öffnen"
+        menuItems={<MenuItem>Seite</MenuItem>}
+        menuTestId="sidebar-new-page-menu-trigger"
+        onClick={vi.fn()}
+        variant="sidebar"
+      />,
+    );
+
+    const action = screen.getByTestId("sidebar-new-page-button");
+    const trigger = screen.getByTestId("sidebar-new-page-menu-trigger");
+    expect(action.style.getPropertyValue("--button-bg")).toContain(
+      "var(--myoxus-primary-color) 10%",
+    );
+    expect(action.style.getPropertyValue("--button-hover")).toContain(
+      "var(--myoxus-primary-color) 16%",
+    );
+    expect(action.style.getPropertyValue("--button-bd")).toContain(
+      "var(--myoxus-primary-color) 18%",
+    );
+    expect(action.style.height).toBe("2rem");
+    expect(trigger.style.width).toBe("1.75rem");
+    expect(trigger.style.height).toBe("2rem");
+    expect(trigger.getAttribute("aria-label")).toBe("Menü öffnen");
   });
 
   test("confirm modal closes after a successful async confirm action", async () => {

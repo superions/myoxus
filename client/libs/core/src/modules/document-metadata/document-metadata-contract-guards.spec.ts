@@ -55,6 +55,17 @@ describe("document metadata contract guards", () => {
                 "client/libs/core/src/modules/pdf-export/capability-form.tsx" &&
               match[0] === '"standard"'
             ) &&
+            // Presentation page width enum ("standard" vs "fullWidth") is a
+            // layout token, not a configurable workflow/type metadata preset.
+            !(
+              relativePath ===
+                "client/libs/core/src/modules/document-metadata/index.tsx" &&
+              match[0] === '"standard"' &&
+              /\bcase\s+$/.test(source.slice(0, match.index)) &&
+              /^:\s*return t\[\s*"com\.myoxus\.settings\.editorSettings\.page\.default-page-width\.standard"\s*\]\(\);/.test(
+                source.slice(match.index + match[0].length),
+              )
+            ) &&
             // OKF's fixed format vocabulary is independent of configurable
             // workflow keys. Keep the exception on mapping fields/options so
             // a hardcoded workflow key in this same file still fails.
@@ -505,7 +516,7 @@ describe("document metadata contract guards", () => {
     expect(editor).toContain('data-testid="document-info-tab-information"');
     expect(editor).toContain('data-testid="document-info-tab-system"');
     expect(editor).toContain("function DocumentInfoFactTable");
-    expect(editor).toContain('<TableHead scope="row">');
+    expect(editor).toMatch(/<TableHead\s+scope="row"/);
     expect(editor).toContain('data-myoxus-ui-role="editor-card"');
     expect(editor).not.toContain("classNames(");
     expect(editor).not.toContain("className={styles.");

@@ -605,11 +605,16 @@ export const WorkspaceOverview = () => {
         ? t["com.myoxus.workspace-overview.public-status.public"]()
         : t["com.myoxus.workspace-overview.public-status.private"]();
 
-  const hasIntroductionSection = Boolean(
+  const hasIntroductionContent = Boolean(
     page &&
     (page.introduction ||
-      (page.introductionUnavailable && canEditRootSettings) ||
-      canEditOverview),
+      (page.introductionUnavailable && canEditRootSettings)),
+  );
+  const canCreateInlineIntroduction = Boolean(
+    page &&
+    !page.introduction &&
+    !page.introductionUnavailable &&
+    canEditOverview,
   );
 
   const hasHeaderMenuItems =
@@ -890,9 +895,25 @@ export const WorkspaceOverview = () => {
                     {t["com.myoxus.workspace-overview.incomplete-warning"]()}
                   </SettingsNotice>
                 ) : null}
-                {hasIntroductionSection || page.children.length ? (
+                {canCreateInlineIntroduction ? (
+                  <Group align="center">
+                    <Button
+                      data-testid="workspace-overview-create-button"
+                      variant="secondary"
+                      prefix={<PlusIcon aria-hidden="true" />}
+                      disabled={mutatingOverview || isCloudOffline}
+                      loading={mutatingOverview}
+                      onClick={() => {
+                        void handleCreateOverview();
+                      }}
+                    >
+                      {t["com.myoxus.workspace-overview.introduction.create"]()}
+                    </Button>
+                  </Group>
+                ) : null}
+                {hasIntroductionContent || page.children.length ? (
                   <Grid>
-                    {hasIntroductionSection ? (
+                    {hasIntroductionContent ? (
                       <Grid.Col span={page.children.length ? 8 : 12}>
                         <Stack>
                           {page.introduction ? (
@@ -1000,29 +1021,12 @@ export const WorkspaceOverview = () => {
                                 ]()}
                               </SettingsNotice>
                             </>
-                          ) : canEditOverview ? (
-                            <Group align="center">
-                              <Button
-                                data-testid="workspace-overview-create-button"
-                                variant="secondary"
-                                prefix={<PlusIcon aria-hidden="true" />}
-                                disabled={mutatingOverview || isCloudOffline}
-                                loading={mutatingOverview}
-                                onClick={() => {
-                                  void handleCreateOverview();
-                                }}
-                              >
-                                {t[
-                                  "com.myoxus.workspace-overview.introduction.create"
-                                ]()}
-                              </Button>
-                            </Group>
                           ) : null}
                         </Stack>
                       </Grid.Col>
                     ) : null}
                     {page.children.length ? (
-                      <Grid.Col span={hasIntroductionSection ? 4 : 12}>
+                      <Grid.Col span={hasIntroductionContent ? 4 : 12}>
                         <Stack
                           component="nav"
                           aria-label={t[

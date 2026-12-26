@@ -184,7 +184,7 @@ Myoxus exportiert und importiert **OKF-v0.3-Bundles** (`.okf.zip`, `.zip`,
 
 - **Mermaid (`.mmd`) & BPMN 2.0 (`.bpmn`):** Import über **Alle Inhalte →
   Importieren** (Mehrfachauswahl). Exakter Quelltext bzw. XML bleibt erhalten;
-  siehe [Diagrams and visual studios (Englisch)](../diagrams.md).
+  siehe [Diagramme und visuelle Studios](./diagrams.md).
 - **CSV, Datenbank-JSON v4 & Notion-Einzeldatenbank:** Über **Datenbanken** →
   Kopfmenü → **Importieren**; Details siehe
   [Datenbanken, Projekte & Aufgaben](./databases-and-tasks.md#datenbanken-importieren-und-exportieren).

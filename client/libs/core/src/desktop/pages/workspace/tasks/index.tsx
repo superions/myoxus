@@ -865,6 +865,19 @@ function TasksPage() {
       next.append("display", item);
     setParams(next);
   };
+  const canCreateTask = Boolean(
+    assistanceOwner.server &&
+    assistanceOwner.account &&
+    canCreate &&
+    allowsCreate,
+  );
+  const isTrulyEmpty =
+    !presentation.isLoading &&
+    Boolean(descriptor) &&
+    status === "ready" &&
+    Boolean(page && page.rows.length === 0 && page.totalCount === 0) &&
+    !hasActiveFilterParam &&
+    !params.has("after");
   const renderInventory = (columns: readonly AssistantTaskSummaryValue[]) =>
     presentation.isLoading ? (
       <Loading />
@@ -910,6 +923,17 @@ function TasksPage() {
                   hasActiveFilterParam ? (
                     <Button variant="secondary" onClick={resetFilters}>
                       {t["com.myoxus.database.view.clear-filters"]()}
+                    </Button>
+                  ) : canCreateTask ? (
+                    <Button
+                      prefix={<PlusIcon />}
+                      variant="primary"
+                      onClick={() => {
+                        setCreationOrigin("tasks");
+                        setCreationOpen(true);
+                      }}
+                    >
+                      {t["com.myoxus.database.tasks.new"]()}
                     </Button>
                   ) : undefined
                 }
@@ -971,10 +995,7 @@ function TasksPage() {
                 <Button variant="secondary" onClick={resetFilters}>
                   {t["com.myoxus.database.view.clear-filters"]()}
                 </Button>
-              ) : assistanceOwner.server &&
-                assistanceOwner.account &&
-                canCreate &&
-                allowsCreate ? (
+              ) : canCreateTask ? (
                 <Button
                   prefix={<PlusIcon />}
                   variant="primary"
@@ -1406,7 +1427,7 @@ function TasksPage() {
                       <Button
                         ref={creationTrigger}
                         prefix={<PlusIcon />}
-                        variant="primary"
+                        variant={isTrulyEmpty ? "secondary" : "primary"}
                         onClick={() => {
                           setCreationOrigin("tasks");
                           setCreationOpen(true);

@@ -91,9 +91,34 @@
 [data-page-image][data-align="right"] {
   align-items: flex-end;
 }
+[data-image-placeholder] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  overflow: hidden;
+  box-sizing: border-box;
+  border-radius: var(--mantine-radius-md);
+}
+[data-image-placeholder="suspense"] {
+  border: 1px solid var(--myoxus-border-color);
+  background: var(--myoxus-background-secondary-color);
+}
+[data-image-placeholder="fallback"] > * {
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+}
 [data-image-pixels] {
   max-width: 100%;
   position: relative;
+}
+[data-image-pixels][data-loading="true"] {
+  overflow: hidden;
+  box-sizing: border-box;
+  border-radius: var(--mantine-radius-md);
+  border: 1px solid var(--myoxus-border-color);
+  background: var(--myoxus-background-secondary-color);
 }
 [data-image-pixels] > img {
   display: block;
@@ -365,11 +390,30 @@
   position: relative;
   z-index: 2;
 }
+[data-code-source-shell]:not([hidden]) {
+  position: relative;
+}
+[data-code-source-shell][data-overflow-right="true"]::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  width: calc(2rem + var(--mantine-spacing-lg));
+  pointer-events: none;
+  border-bottom-right-radius: var(--mantine-radius-lg);
+  background: linear-gradient(
+    to left,
+    var(--myoxus-background-code-block) var(--mantine-spacing-lg),
+    transparent
+  );
+}
 [data-code-source]:not([hidden]) {
   display: flex;
   gap: var(--mantine-spacing-md);
   padding: var(--mantine-spacing-md) var(--mantine-spacing-lg);
   overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--myoxus-border-color) transparent;
   font-family: var(--myoxus-typography-code-block-family);
   font-size: calc(
     var(--myoxus-typography-code-block-size) *
@@ -440,6 +484,8 @@
   background: transparent;
   color: transparent;
   caret-color: var(--myoxus-text-primary-color);
+  scrollbar-width: thin;
+  scrollbar-color: var(--myoxus-border-color) transparent;
 }
 [data-page-code][data-readonly="true"] [data-code-lines] textarea {
   caret-color: transparent;

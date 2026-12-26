@@ -26,7 +26,12 @@ import { GfxBlockElementModel } from "./model/gfx-block-model.js";
 import type { GfxModel } from "./model/model.js";
 import { GfxPrimitiveElementModel } from "./model/surface/element-model.js";
 import type { SurfaceBlockModel } from "./model/surface/surface-model.js";
-import { FIT_TO_SCREEN_PADDING, Viewport, ZOOM_INITIAL } from "./viewport.js";
+import {
+  EDGELESS_FIT_TO_SCREEN_PADDING,
+  FIT_TO_SCREEN_PADDING,
+  Viewport,
+  ZOOM_INITIAL,
+} from "./viewport.js";
 
 export class GfxController extends LifeCycleWatcher {
   static override key = gfxControllerKey;
@@ -316,20 +321,33 @@ export class GfxController extends LifeCycleWatcher {
       bounds?: Bound[];
       smooth?: boolean;
       padding?: [number, number, number, number];
-    } = {
-      smooth: false,
-      padding: [0, 0, 0, 0],
-    },
+    } = {},
   ) {
     const elemBounds =
       options.bounds ??
       this.gfxElements.map((element) => Bound.deserialize(element.xywh));
     const commonBound = getCommonBound(elemBounds);
+    const hasExplicitPadding = options.padding !== undefined;
+    const requestedPadding: [number, number, number, number] =
+      options.padding ??
+      (this.viewport.height >= 360
+        ? EDGELESS_FIT_TO_SCREEN_PADDING
+        : [0, 0, 0, 0]);
+    const [pt, pr, pb, pl] = requestedPadding;
+    const paddingFitsViewport =
+      this.viewport.height > pt + pb && this.viewport.width > pr + pl;
+    const useCustomPadding =
+      paddingFitsViewport &&
+      (hasExplicitPadding || this.viewport.height >= 360);
+    const padding: [number, number, number, number] = useCustomPadding
+      ? requestedPadding
+      : [0, 0, 0, 0];
+    const extraPadding = useCustomPadding ? 0 : FIT_TO_SCREEN_PADDING;
     const { zoom, centerX, centerY } = this.viewport.getFitToScreenData(
       commonBound,
-      options.padding,
+      padding,
       ZOOM_INITIAL,
-      FIT_TO_SCREEN_PADDING,
+      extraPadding,
     );
 
     this.viewport.setViewport(zoom, [centerX, centerY], options.smooth);

@@ -25,8 +25,8 @@ Nein. **Browser-Web** arbeitet strikt servergestützt gegen deinen Myoxus-Server
 (inkl. serverseitiger Theme-Auslieferung). Wenn du getrennte lokale
 Arbeitsbereiche auf deinem Gerät oder begrenztes Offline-Lesen/-Bearbeiten
 synchronisierter Dokumente benötigst, nutze die **Electron-Desktop-App** —
-siehe [Web and rich clients (Englisch)](../web-and-rich-clients.md) und
-[Downloads (Englisch)](../downloads.md).
+siehe [Web- und Rich-Clients](./web-and-rich-clients.md) und
+[Downloads und Release-Kanäle](./downloads.md).
 
 ### Was funktioniert offline in der Electron-Desktop-App?
 
@@ -150,7 +150,7 @@ zuerst an den **Betreiber deiner Instanz**. Für Produktfehler gilt:
 
 ## Weiterführende Anleitungen
 
-- Einstieg & Clients: [Schnelleinstieg](./getting-started.md) · [Web and rich clients (Englisch)](../web-and-rich-clients.md)
+- Einstieg & Clients: [Schnelleinstieg](./getting-started.md) · [Web- und Rich-Clients](./web-and-rich-clients.md) · [Downloads und Release-Kanäle](./downloads.md)
 - Umstieg & Import-Checklisten: [Umstieg & Import](./migrating-and-importing.md)
 - Veröffentlichen, Verlauf & Typst-PDF: [Zusammenarbeit, Freigabe & Export](./collaboration-and-publishing.md)
 - Sicherheit, Sitzungen & MCP: [Konto, Sicherheit & Integrationen](./account-and-integrations.md)

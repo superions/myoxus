@@ -1,6 +1,6 @@
 # Downloads and release channels
 
-[Documentation](../README.md) / [User guides](./README.md)
+[Documentation](../README.md) / [User guides](./README.md) · [Deutsch](./de/downloads.md)
 
 **[Myoxus releases on GitHub →](https://github.com/superions/myoxus/releases)**
 

@@ -54,10 +54,11 @@ import {
 } from "./run-server-export";
 import { PdfTemplatePreviewThumbnail } from "./template-preview-thumbnail";
 import { PdfTemplatePicker } from "./template-picker";
-import type {
-  PdfExportDialogBootstrap,
-  PdfExportDialogFormValue,
-  PdfTemplateOption,
+import {
+  resolvePdfTemplateDisplayName,
+  type PdfExportDialogBootstrap,
+  type PdfExportDialogFormValue,
+  type PdfTemplateOption,
 } from "./types";
 import {
   LATEST_DOCUMENT_VERSION,
@@ -391,6 +392,13 @@ export function PdfExportDialog({
   };
 
   const title = t["com.myoxus.export.pdf.menu-label"]();
+  const defaultTemplateLabel = t.t(
+    "com.myoxus.sidebar.pdf-exports.template.default",
+  );
+  const selectedTemplateName = resolvePdfTemplateDisplayName(
+    selectedTemplate,
+    defaultTemplateLabel,
+  );
 
   return (
     <Modal
@@ -411,22 +419,20 @@ export function PdfExportDialog({
               <PdfTemplatePreviewThumbnail
                 key={selectedTemplate.id}
                 templateId={selectedTemplate.id}
-                templateName={selectedTemplate.name}
+                templateName={selectedTemplateName}
                 loadPreviewPdf={() => loadTemplatePreviewPdf(selectedTemplate)}
               />
               <Stack flex={1} gap="xs">
                 <MyoxusText typographySlot="section">
                   {options.docTitle}
                 </MyoxusText>
-                <MyoxusText tone="secondary">
-                  {selectedTemplate.name}
-                </MyoxusText>
+                <MyoxusText tone="secondary">{selectedTemplateName}</MyoxusText>
               </Stack>
             </Group>
             {hasTemplateChoice ? (
               <Accordion variant="default">
                 <AccordionItem value="template">
-                  <AccordionControl>{selectedTemplate.name}</AccordionControl>
+                  <AccordionControl>{selectedTemplateName}</AccordionControl>
                   <AccordionPanel>
                     <PdfTemplatePicker
                       templates={options.bootstrap.availablePdfTemplates}

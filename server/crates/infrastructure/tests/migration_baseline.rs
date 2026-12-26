@@ -1101,6 +1101,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "audit siem watermark",
       sha384(include_bytes!("../migrations/1146_audit_siem_watermark.sql")),
     ),
+    (
+      1147,
+      "searchable guide search index",
+      sha384(include_bytes!("../migrations/1147_searchable_guide_search_index.sql")),
+    ),
   ]
 }
 
@@ -1427,6 +1432,23 @@ async fn assert_forward_schema(pool: &PgPool) {
   .await
   .expect("verify migration 1146 audit_siem_watermark singleton and composite cursor index");
   assert_eq!(audit_siem_watermark_row, (1, true));
+  let guide_search_migration: (String, String) = sqlx::query_as(
+    "SELECT pg_get_indexdef('public.idx_docs_search_ineligible_id'::regclass),
+            pg_get_functiondef('public.enqueue_document_field_search_refresh(uuid, uuid, uuid)'::regprocedure)",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1147 searchable guide index and refresh function");
+  assert!(
+    guide_search_migration.0.contains("'guide'"),
+    "idx_docs_search_ineligible_id must exempt guide docs: {}",
+    guide_search_migration.0
+  );
+  assert!(
+    guide_search_migration.1.contains("'guide'"),
+    "enqueue_document_field_search_refresh must include guide docs: {}",
+    guide_search_migration.1
+  );
   let import_selected_format_def: String = sqlx::query_scalar(
     "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'workspace_imports_selected_format_check' AND convalidated",
   )

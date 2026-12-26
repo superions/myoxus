@@ -167,7 +167,19 @@ function useTagCatalog() {
   };
 }
 
-function TagCatalogHeader({ onCreate }: { onCreate: () => void }) {
+export function resolveTagCatalogHeaderButtonVariant(
+  isEmpty: boolean,
+): "primary" | "secondary" {
+  return isEmpty ? "secondary" : "primary";
+}
+
+function TagCatalogHeader({
+  isEmpty,
+  onCreate,
+}: {
+  isEmpty: boolean;
+  onCreate: () => void;
+}) {
   const t = useI18n();
   // The server authorizes tag lifecycle as workspace-visible document
   // metadata through Workspace_CreateDoc. Mirroring that capability here
@@ -180,7 +192,11 @@ function TagCatalogHeader({ onCreate }: { onCreate: () => void }) {
       title={<WorkbenchHeaderTitle>{t["Tags"]()}</WorkbenchHeaderTitle>}
       right={
         canCreateTag && state.status === "ready" ? (
-          <Button onClick={onCreate} prefix={<PlusIcon />} variant="primary">
+          <Button
+            onClick={onCreate}
+            prefix={<PlusIcon />}
+            variant={resolveTagCatalogHeaderButtonVariant(isEmpty)}
+          >
             {t["com.myoxus.rootAppSidebar.tags.new-tag"]()}
           </Button>
         ) : null
@@ -307,7 +323,7 @@ function DesktopCatalogRows({
             <TableHead>{t["com.myoxus.tags.name"]()}</TableHead>
             <TableHead>{t["com.myoxus.tags.catalog.column.usage"]()}</TableHead>
             <TableHead>{t["Updated"]()}</TableHead>
-            <TableHead>{t["Status"]()}</TableHead>
+            <TableHead miw="7rem">{t["Status"]()}</TableHead>
             <TableHead
               aria-label={t["com.myoxus.tags.catalog.column.actions"]()}
             />
@@ -327,10 +343,10 @@ function DesktopCatalogRows({
               <TableCell>
                 <TagCatalogUsage row={row} />
               </TableCell>
-              <TableCell>
+              <TableCell tabular style={{ whiteSpace: "nowrap" }}>
                 {dateFormatter.format(new Date(row.updatedAt))}
               </TableCell>
-              <TableCell>
+              <TableCell miw="7rem">
                 <Badge tone={row.archived ? "neutral" : "success"}>
                   {row.archived
                     ? t["com.myoxus.tags.status.archived"]()
@@ -401,14 +417,16 @@ function CompactCatalogRows({
 }
 
 function TagCatalogContent({
+  catalog,
   compact,
   onCreate,
 }: {
+  catalog: ReturnType<typeof useTagCatalog>;
   compact: boolean;
   onCreate?: () => void;
 }) {
   const t = useI18n();
-  const { error, isLoading, mutate, rows } = useTagCatalog();
+  const { error, isLoading, mutate, rows } = catalog;
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<TagCatalogStatus>("active");
   const [sort, setSort] = useState<TagCatalogSort>("name-asc");
@@ -567,12 +585,19 @@ export function TagCatalogPage({
   children: (parts: { header: ReactNode; content: ReactNode }) => ReactNode;
 }) {
   const tagService = useService(TagService);
+  const catalog = useTagCatalog();
   const commands = useWorkspaceTagCommands();
   const colors = useWorkspaceTagColorOptions();
   const canCreateTag = useGuard("Workspace_CreateDoc");
   const catalogState = useLiveData(tagService.tagList.catalogState$);
   const [createOpen, setCreateOpen] = useState(false);
   const [createColor, setCreateColor] = useState<TagColorRole>("tag.grey");
+  const baseViewState = resolveTagCatalogViewState({
+    error: catalog.error,
+    isLoading: catalog.isLoading,
+    totalCount: catalog.rows.length,
+    visibleCount: catalog.rows.length,
+  });
   const createTagDraft = useMemo(
     () => ({
       id: "",
@@ -590,7 +615,10 @@ export function TagCatalogPage({
   return children({
     header: (
       <>
-        <TagCatalogHeader onCreate={handleCreate} />
+        <TagCatalogHeader
+          isEmpty={baseViewState.body === "empty"}
+          onCreate={handleCreate}
+        />
         <TagMetadataModal
           colors={colors}
           mode="create"
@@ -610,6 +638,7 @@ export function TagCatalogPage({
     ),
     content: (
       <TagCatalogContent
+        catalog={catalog}
         compact={compact}
         onCreate={
           canCreateTag && catalogState.status === "ready"

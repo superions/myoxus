@@ -739,11 +739,21 @@ pub(crate) async fn search_docs_with_operators(
     } else {
       HashSet::new()
     };
-    let all_docs = state
+    let mut all_docs = state
       .doc()
       .list_workspace_docs(workspace_id, 250, 0)
       .await
       .map_err(map_gql_error)?;
+    let guide_filter = myoxus_domain::entities::DocListFilter {
+      doc_kind: Some(myoxus_domain::entities::DocKind::Guide),
+      ..Default::default()
+    };
+    let guide_docs = state
+      .doc()
+      .list_workspace_docs_filtered(workspace_id, &guide_filter, 250, 0)
+      .await
+      .map_err(map_gql_error)?;
+    all_docs.extend(guide_docs);
     let live_docs: Vec<DomainDoc> = all_docs
       .into_iter()
       .filter(|doc| {

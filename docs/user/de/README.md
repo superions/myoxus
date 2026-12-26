@@ -25,14 +25,15 @@ Ausgabe vollständig wider und verwenden durchgehend die verbindlichen Begriffe
 
 ## Kompaktes Handbuch & vertiefende Leitfäden
 
-| Leitfaden                                                                                                                  | Beschreibung                                                                              |
-| -------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| [**Deutsches Handbuch (Online)**](../handbook/de/index.md) · [**PDF herunterladen**](../handbook/de/myoxus-user-guide.pdf) | Kompakter Rundgang durch die Benutzeroberfläche mit beschrifteten Abbildungen             |
-| [**Datenschutz & Datenhoheit (Deutsch)**](../privacy/de.md)                                                                | Datenschutzhinweise und lokale Datenhoheit beim Selbstbetrieb                             |
-| [**Diagramme & visuelle Studios (Englisch)**](../diagrams.md)                                                              | Vollständige Referenz für BPMN 2.0 und alle 22 produktiven Mermaid-Studios                |
-| [**Funktionen im Detail (Englisch)**](../features-in-depth.md)                                                             | Gesamtüberblick über Arbeitsbereiche, Standards, Publishing, Integrationen und Skalierung |
-| [**Wiki-Vergleich (Englisch)**](../why-you-should-replace-your-wiki.md)                                                    | Vergleich mit MediaWiki, DokuWiki und Confluence                                          |
-| [**Web- & Desktop-Clients (Englisch)**](../web-and-rich-clients.md) · [**Downloads (Englisch)**](../downloads.md)          | Client-Auswahl, eingeschränkter Offline-Betrieb und Installationswege                     |
+| Leitfaden                                                                                                                  | Beschreibung                                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [**Deutsches Handbuch (Online)**](../handbook/de/index.md) · [**PDF herunterladen**](../handbook/de/myoxus-user-guide.pdf) | Kompakter Rundgang durch die Benutzeroberfläche mit beschrifteten Abbildungen                     |
+| [**Diagramme und visuelle Studios**](./diagrams.md)                                                                        | Vollständige Referenz für BPMN 2.0 und alle 22 produktiven Mermaid-Studios                        |
+| [**Myoxus-Funktionen im Detail**](./features-in-depth.md)                                                                  | Gesamtüberblick über Arbeitsbereiche, Standards, Publishing, Integrationen und Skalierung         |
+| [**Warum du dein Wiki ablösen solltest**](./why-you-should-replace-your-wiki.md)                                           | Vergleich mit MediaWiki, DokuWiki und Confluence sowie praxisnaher Umstiegsplan                   |
+| [**Web- und Rich-Clients**](./web-and-rich-clients.md)                                                                     | Auswahl zwischen Browser-Web und Electron-Desktop-App sowie Grenzen des Offline-Betriebs          |
+| [**Downloads und Release-Kanäle**](./downloads.md)                                                                         | Container-Images, native Pakete, Desktop-Installer (macOS/Windows/Linux), KI-Plugins & Prüfsummen |
+| [**Datenschutz & Datenkontrolle**](../privacy/de.md)                                                                       | Datenschutzhinweise und lokale Datenhoheit beim Selbstbetrieb                                     |
 
 Du betreibst oder administrierst eine Myoxus-Instanz? Weiter geht es im
 [Betriebshandbuch (Operations, Englisch)](../../ops/README.md) und in der

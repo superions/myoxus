@@ -979,11 +979,11 @@ function TemplateCatalogSourceName({
   row: TemplateCatalogRow & { docId: string };
 }) {
   const content = (
-    <Group gap="sm">
+    <Group gap="sm" wrap="nowrap" align="flex-start">
       <SurfaceListItemIcon>
         <TemplateIcon />
       </SurfaceListItemIcon>
-      <Stack gap={0}>
+      <Stack gap={0} miw={0}>
         <SurfaceListText kind="title" truncate={false}>
           {row.title}
         </SurfaceListText>
@@ -1672,11 +1672,11 @@ function TemplateCatalogTable({
                     row={{ ...row, docId: row.docId }}
                   />
                 ) : (
-                  <Group gap="sm">
+                  <Group gap="sm" wrap="nowrap" align="flex-start">
                     <SurfaceListItemIcon>
                       <TemplateIcon />
                     </SurfaceListItemIcon>
-                    <Stack gap={0}>
+                    <Stack gap={0} miw={0}>
                       <SurfaceListText kind="title" truncate={false}>
                         {row.readiness === "access-denied"
                           ? t[

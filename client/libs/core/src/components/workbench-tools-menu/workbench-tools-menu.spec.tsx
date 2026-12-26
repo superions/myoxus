@@ -180,7 +180,7 @@ describe("Workbench tools menu", () => {
       screen
         .getByTestId("workbench-tool-menu-activity")
         .getAttribute("data-close-menu-on-click"),
-    ).toBe("false");
+    ).toBe("true");
 
     fireEvent.click(screen.getByTestId("workbench-tool-menu-calendar"));
     fireEvent.click(screen.getByTestId("workbench-tool-menu-activity"));

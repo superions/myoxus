@@ -672,7 +672,7 @@ export const DiagramsPage = () => {
                 onChange={(value) => setSelectedId(value as DiagramCatalogId)}
                 aria-label={t["com.myoxus.diagrams.catalog.selection-label"]()}
               >
-                <SimpleGrid cols={{ base: 2, sm: 3, lg: 4, xl: 5 }}>
+                <SimpleGrid cols={{ base: 2, sm: 3, lg: 4 }}>
                   {visibleCatalog.map((entry) => {
                     const maturity = getDiagramCatalogMaturity(entry.id);
                     return (
@@ -721,7 +721,7 @@ export const DiagramsPage = () => {
                           <MyoxusText
                             typographySlot="caption"
                             tone="secondary"
-                            lineClamp={2}
+                            lineClamp={3}
                           >
                             {t[DESCRIPTION_KEYS[entry.id]]()}
                           </MyoxusText>

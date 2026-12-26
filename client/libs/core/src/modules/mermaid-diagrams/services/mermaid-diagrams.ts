@@ -386,11 +386,10 @@ export class MermaidDiagramsService extends Service {
   getInitialDiagramForEditor(docId: string, doc: Store) {
     const pending = this.pendingInitialDiagrams.get(docId);
     // Pending intent is a creation cache, never authority to replace persisted
-    // content. Fully loaded existing blocks own their source after reload.
-    if (!pending && !this.isDiagramDoc(docId)) return null;
-    const metadata = this.docsService.list.doc$(docId).value?.meta$.value;
-    const bpmnIntent =
-      pending?.format === "bpmn" || metadata?.diagramFormat === "bpmn";
+    // content. Opening a diagram without an active pending initialization claim
+    // must never trigger a retryable initialization error toast.
+    if (!pending) return null;
+    const bpmnIntent = pending.format === "bpmn";
     if (
       doc.getBlocksByFlavour("myoxus:bpmn").length > 0 ||
       (!bpmnIntent && hasInitializedDiagramContent(doc))
@@ -400,19 +399,9 @@ export class MermaidDiagramsService extends Service {
       return null;
     }
     if (this.claimedInitialDiagramIds.has(docId)) return null;
-    const initialDiagram =
-      pending ??
-      (metadata?.diagramFormat === "bpmn"
-        ? {
-            format: "bpmn" as const,
-            title: metadata.title || "BPMN",
-            type: "bpmn" as const,
-          }
-        : null);
-    if (!initialDiagram) return null;
     const claim = Symbol(docId);
     this.claimedInitialDiagramIds.set(docId, claim);
-    return { ...initialDiagram, claim };
+    return { ...pending, claim };
   }
 
   completeInitialDiagramForEditor(docId: string, claim?: symbol) {

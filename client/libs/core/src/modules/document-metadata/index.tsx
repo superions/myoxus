@@ -77,6 +77,7 @@ import {
   CANONICAL_METADATA_LABELS,
   definitionMap,
   displayValueForMetadataField,
+  formatLocalizedLanguageLabel,
   fromDateTimeLocal,
   hasDisplayValueForMetadataField,
   HEADER_METADATA_KEYS,
@@ -93,6 +94,8 @@ export interface DocumentMetadataEditorProps {
   readonly?: boolean;
   showSummary?: boolean;
   detailsLayout?: DocumentMetadataDetailsLayout;
+  /** Optional footer slot rendered inside the Edit tab (e.g. Aliases & imported properties). */
+  editTabFooter?: ReactNode;
   canConfigureWorkspaceDefaults?: boolean;
   onConfigureWorkspaceDefaults?: () => void;
   canOpenGlobalPolicy?: boolean;
@@ -125,6 +128,8 @@ export interface DocumentMetadataDetailsProps {
    * spacing. `dialog` keeps the content open and lets the modal own the width.
    */
   layout?: DocumentMetadataDetailsLayout;
+  /** Optional footer slot rendered inside the tabbed dialog's Edit tab. */
+  editTabFooter?: ReactNode;
 }
 
 type I18nApi = ReturnType<typeof useI18n>;
@@ -347,6 +352,7 @@ function HeaderChips({ model }: { model: DocumentMetadataModel }) {
                 key,
                 displayMessages(t),
                 regionalPreferences,
+                t.language,
               );
         const editable =
           SELECTABLE_METADATA_KEYS.includes(key) &&
@@ -613,15 +619,21 @@ function MetadataValueControl({
             }))
           : metadataKey === "responsible"
             ? memberOptions(model)
-            : selectOptions(
-                model.lookup.valueDefinitions[
-                  metadataKey as
-                    | "classification"
-                    | "language"
-                    | "audience"
-                    | "retentionPolicy"
-                ],
-              );
+            : metadataKey === "language"
+              ? model.lookup.valueDefinitions.language.map((entry) => ({
+                  value: entry.id,
+                  label: formatLocalizedLanguageLabel(
+                    entry,
+                    entry.label,
+                    t.language,
+                  ),
+                }))
+              : selectOptions(
+                  model.lookup.valueDefinitions[
+                    metadataKey as
+                      "classification" | "audience" | "retentionPolicy"
+                  ],
+                );
     const value = selectionValue(model, metadataKey);
     // Persisted references can outlive their active catalog entries. Preserve
     // the acknowledged selection without inventing a replacement value.
@@ -637,6 +649,7 @@ function MetadataValueControl({
           metadataKey,
           displayMessages(t),
           regionalPreferences,
+          t.language,
         ),
       });
     if (metadataKey === "audience") {
@@ -861,9 +874,11 @@ type DocumentInfoFact = {
 };
 
 function DocumentInfoFactTable({
+  compact = false,
   facts,
   testIdPrefix,
 }: {
+  compact?: boolean;
   facts: DocumentInfoFact[];
   testIdPrefix: string;
 }) {
@@ -871,11 +886,11 @@ function DocumentInfoFactTable({
   const empty = t["com.myoxus.document-metadata.value.not-set"]();
 
   return (
-    <Table withRowBorders>
+    <Table layout={compact ? undefined : "fixed"} withRowBorders>
       <TableBody>
         {facts.map((fact) => (
           <TableRow data-testid={`${testIdPrefix}-${fact.key}`} key={fact.key}>
-            <TableHead scope="row">
+            <TableHead scope="row" w={compact ? undefined : "14rem"}>
               <MyoxusText tone="secondary" typographySlot="label-compact">
                 {fact.label}
               </MyoxusText>
@@ -913,7 +928,13 @@ function memberDisplayName(
   return member?.name || historicalName || member?.email || memberId;
 }
 
-function InformationSection({ model }: { model: DocumentMetadataModel }) {
+function InformationSection({
+  compact = false,
+  model,
+}: {
+  compact?: boolean;
+  model: DocumentMetadataModel;
+}) {
   const t = useI18n();
   const regionalPreferences = useRegionalPreferences();
   const empty = t["com.myoxus.document-metadata.value.not-set"]();
@@ -1002,6 +1023,7 @@ function InformationSection({ model }: { model: DocumentMetadataModel }) {
         key,
         messages,
         regionalPreferences,
+        t.language,
       ),
     })),
   ];
@@ -1012,6 +1034,7 @@ function InformationSection({ model }: { model: DocumentMetadataModel }) {
       title={t["com.myoxus.document-metadata.section.information"]()}
     >
       <DocumentInfoFactTable
+        compact={compact}
         facts={facts}
         testIdPrefix="document-info-information"
       />
@@ -1019,7 +1042,13 @@ function InformationSection({ model }: { model: DocumentMetadataModel }) {
   );
 }
 
-function SystemFactsSection({ model }: { model: DocumentMetadataModel }) {
+function SystemFactsSection({
+  compact = false,
+  model,
+}: {
+  compact?: boolean;
+  model: DocumentMetadataModel;
+}) {
   const t = useI18n();
   const regionalPreferences = useRegionalPreferences();
   const empty = t["com.myoxus.document-metadata.value.not-set"]();
@@ -1061,6 +1090,7 @@ function SystemFactsSection({ model }: { model: DocumentMetadataModel }) {
       title={t["com.myoxus.document-metadata.section.system"]()}
     >
       <DocumentInfoFactTable
+        compact={compact}
         facts={facts}
         testIdPrefix="document-info-system"
       />
@@ -1068,7 +1098,104 @@ function SystemFactsSection({ model }: { model: DocumentMetadataModel }) {
   );
 }
 
-function PresentationSection({ model }: { model: DocumentMetadataModel }) {
+function formatPresentationPageWidth(
+  value: string | null | undefined,
+  t: I18nApi,
+  empty: string,
+): string {
+  const normalized = value?.trim();
+  if (!normalized) return empty;
+  switch (normalized.toLowerCase()) {
+    case "standard":
+      return t[
+        "com.myoxus.settings.editorSettings.page.default-page-width.standard"
+      ]();
+    case "fullwidth":
+    case "full-width":
+    case "full_width":
+      return t[
+        "com.myoxus.settings.editorSettings.page.default-page-width.full-width"
+      ]();
+    default:
+      return normalized;
+  }
+}
+
+function formatPresentationColorTheme(
+  value: string | null | undefined,
+  t: I18nApi,
+  empty: string,
+): string {
+  const normalized = value?.trim();
+  if (!normalized) return empty;
+  switch (normalized.toLowerCase()) {
+    case "light":
+      return t["com.myoxus.themeSettings.light"]();
+    case "dark":
+      return t["com.myoxus.themeSettings.dark"]();
+    case "system":
+      return t["com.myoxus.themeSettings.system"]();
+    case "auto":
+      return t["com.myoxus.themeSettings.auto"]();
+    default:
+      return normalized;
+  }
+}
+
+function formatTemplateState(
+  value: string | null | undefined,
+  t: I18nApi,
+  empty: string,
+): string {
+  const normalized = value?.trim();
+  if (!normalized) return empty;
+  switch (normalized.toLowerCase()) {
+    case "none":
+      return t["com.myoxus.document-metadata.template-state.none"]();
+    case "seeded":
+      return t["com.myoxus.document-metadata.template-state.seeded"]();
+    case "managed":
+      return t["com.myoxus.document-metadata.template-state.managed"]();
+    case "detached":
+      return t["com.myoxus.document-metadata.template-state.detached"]();
+    case "retired":
+      return t["com.myoxus.document-metadata.template-state.retired"]();
+    default:
+      return normalized;
+  }
+}
+
+function formatIntegrationType(
+  value: string | null | undefined,
+  t: I18nApi,
+  empty: string,
+): string {
+  const normalized = value?.trim();
+  if (!normalized) return empty;
+  switch (normalized.toLowerCase()) {
+    case "git_sync":
+    case "git-sync":
+      return t["com.myoxus.integration.git-sync.name"]();
+    case "caldav":
+      return "CalDAV";
+    case "readwise":
+      return "Readwise";
+    default:
+      return normalized
+        .split(/[_-]+/)
+        .filter(Boolean)
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join(" ");
+  }
+}
+
+function PresentationSection({
+  compact = false,
+  model,
+}: {
+  compact?: boolean;
+  model: DocumentMetadataModel;
+}) {
   const t = useI18n();
   const empty = t["com.myoxus.document-metadata.value.not-set"]();
   const presentation = model.metadata.presentation;
@@ -1086,17 +1213,21 @@ function PresentationSection({ model }: { model: DocumentMetadataModel }) {
     {
       key: "page-width",
       label: t["com.myoxus.document-metadata.field.page-width"](),
-      value: nonEmptyValue(presentation?.pageWidth, empty),
+      value: formatPresentationPageWidth(presentation?.pageWidth, t, empty),
     },
     {
       key: "edgeless-color-theme",
       label: t["com.myoxus.document-metadata.field.edgeless-color-theme"](),
-      value: nonEmptyValue(presentation?.edgelessColorTheme, empty),
+      value: formatPresentationColorTheme(
+        presentation?.edgelessColorTheme,
+        t,
+        empty,
+      ),
     },
     {
       key: "template-state",
       label: t["com.myoxus.document-metadata.field.template-state"](),
-      value: nonEmptyValue(model.metadata.template?.state, empty),
+      value: formatTemplateState(model.metadata.template?.state, t, empty),
     },
     {
       key: "journal-date",
@@ -1106,7 +1237,11 @@ function PresentationSection({ model }: { model: DocumentMetadataModel }) {
     {
       key: "integration-type",
       label: t["com.myoxus.document-metadata.field.integration-type"](),
-      value: nonEmptyValue(model.metadata.integration?.integrationType, empty),
+      value: formatIntegrationType(
+        model.metadata.integration?.integrationType,
+        t,
+        empty,
+      ),
     },
   ];
 
@@ -1116,6 +1251,7 @@ function PresentationSection({ model }: { model: DocumentMetadataModel }) {
       title={t["com.myoxus.document-metadata.section.presentation"]()}
     >
       <DocumentInfoFactTable
+        compact={compact}
         facts={facts}
         testIdPrefix="document-info-presentation"
       />
@@ -1128,6 +1264,7 @@ export function DocumentMetadataEditorView({
   canConfigureWorkspaceDefaults,
   detailsLayout,
   docId,
+  editTabFooter,
   metadataCache,
   headerVisibilityOverrides,
   onOpenGlobalPolicy,
@@ -1154,7 +1291,10 @@ export function DocumentMetadataEditorView({
       tagService={tagService}
     >
       {showSummary ? <DocumentMetadataSummary /> : null}
-      <DocumentMetadataDetails layout={detailsLayout} />
+      <DocumentMetadataDetails
+        editTabFooter={editTabFooter}
+        layout={detailsLayout}
+      />
     </DocumentMetadataProviderView>
   );
 }
@@ -1484,6 +1624,7 @@ export function DocumentMetadataSummary({
 }
 
 export function DocumentMetadataDetails({
+  editTabFooter,
   layout = "editor",
 }: DocumentMetadataDetailsProps = {}) {
   const t = useI18n();
@@ -1625,14 +1766,24 @@ export function DocumentMetadataDetails({
               <Grid align="center">{renderFields(PROPERTY_METADATA_KEYS)}</Grid>
             </DocumentInfoSection>
           ) : null}
+          {editTabFooter}
           {actions}
         </TabsContent>
         <TabsContent layout="stack" value="information">
-          {model ? <InformationSection model={model} /> : null}
+          {model ? (
+            <InformationSection compact={layout === "embedded"} model={model} />
+          ) : null}
         </TabsContent>
         <TabsContent layout="stack" value="system">
-          {model ? <PresentationSection model={model} /> : null}
-          {model ? <SystemFactsSection model={model} /> : null}
+          {model ? (
+            <PresentationSection
+              compact={layout === "embedded"}
+              model={model}
+            />
+          ) : null}
+          {model ? (
+            <SystemFactsSection compact={layout === "embedded"} model={model} />
+          ) : null}
         </TabsContent>
       </Tabs>
     </Stack>
@@ -1694,8 +1845,8 @@ export function DocumentMetadataDetails({
       >
         <Stack>
           {loadState}
-          {model ? <InformationSection model={model} /> : null}
-          {model ? <SystemFactsSection model={model} /> : null}
+          {model ? <InformationSection compact model={model} /> : null}
+          {model ? <SystemFactsSection compact model={model} /> : null}
         </Stack>
       </Box>
     );

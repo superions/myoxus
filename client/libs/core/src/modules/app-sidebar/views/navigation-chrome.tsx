@@ -533,6 +533,7 @@ export function AddPageButton(props: AddPageButtonProps) {
         disabled={busy}
         fluid
         label={copy["New Page"]()}
+        menuAriaLabel={copy["com.myoxus.common.open-menu"]()}
         menuContentOptions={{
           align: "start",
           panelWidth: "display",
@@ -543,7 +544,7 @@ export function AddPageButton(props: AddPageButtonProps) {
         onActionAuxClick={onDirectCreate}
         onClick={onDirectCreate}
         style={props.style}
-        variant="secondary"
+        variant="sidebar"
       />
     );
   }
@@ -566,7 +567,7 @@ export function AddPageButton(props: AddPageButtonProps) {
         prefix={<PlusIcon />}
         style={props.style}
         suffix={<ChevronDownIcon aria-hidden />}
-        variant="secondary"
+        variant="sidebar"
       >
         {copy["New Page"]()}
       </UI.Button>

@@ -51,7 +51,7 @@ function WorkbenchToolsMenuSubContent({
               <MenuItem
                 key={surface.id}
                 checked={surface.id === "chat" ? undefined : visible}
-                closeMenuOnClick={surface.id === "chat"}
+                closeMenuOnClick={true}
                 data-testid={`workbench-tool-menu-${surface.id}`}
                 onSelect={() => {
                   // Chat is a destination command: reopening must not remove a

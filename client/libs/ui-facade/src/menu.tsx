@@ -27,7 +27,7 @@ import {
   useRef,
   useId,
 } from "react";
-import { reactNodeText } from "./helpers/accessibility";
+import { useI18n } from "@myoxus/i18n";
 import { accessibleTooltipLabel } from "./helpers/tooltip";
 import {
   type MenuProps as MantineCoreMenuProps,
@@ -59,6 +59,9 @@ import {
   IconButton,
   Button,
   type MyoxusButtonProps,
+  SIDEBAR_BUTTON_HEIGHT,
+  SIDEBAR_BUTTON_ICON_SIZE,
+  SIDEBAR_BUTTON_TYPOGRAPHY,
   disabledButtonToneStyles,
   buttonToneStyles,
   buttonMantineCssVariables,
@@ -222,7 +225,7 @@ export interface SplitMenuButtonProps
    */
   fluid?: boolean;
   spacing?: "none" | "section";
-  variant?: "primary" | "secondary";
+  variant?: "primary" | "secondary" | "sidebar";
 }
 
 export interface MenuItemProps extends Omit<
@@ -868,6 +871,11 @@ export const MenuScrollableSection = forwardRef<
   { maxHeight = "compact", style, children, ...props },
   ref,
 ) {
+  const { paddingBottom, ...rootStyle } = style ?? {};
+  const contentStyle =
+    paddingBottom !== undefined
+      ? { ...menuScrollableSectionContentStyle, paddingBottom }
+      : menuScrollableSectionContentStyle;
   // Bounded option lists belong to the facade so product menus do not grow
   // route-local scroll wrappers and scrollbar CSS.
   return (
@@ -880,12 +888,12 @@ export const MenuScrollableSection = forwardRef<
       data-myoxus-ui-role={
         props["data-myoxus-ui-role"] ?? "menu-scrollable-section"
       }
-      style={style}
+      style={Object.keys(rootStyle).length > 0 ? rootStyle : undefined}
     >
       <Box
         ref={ref}
         data-myoxus-ui-role="menu-scrollable-section-content"
-        style={menuScrollableSectionContentStyle}
+        style={contentStyle}
       >
         {children}
       </Box>
@@ -2155,18 +2163,25 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
   }: SplitMenuButtonProps,
   ref: Ref<HTMLDivElement>,
 ) {
+  const i18n = useI18n();
+  const isSidebarVariant = variant === "sidebar";
   const toneStyles = disabled
     ? disabledButtonToneStyles()
     : buttonToneStyles(variant);
   const mantineVariant = variant === "primary" ? "filled" : "default";
   const buttonVariables = buttonMantineCssVariables(toneStyles);
   const menuLabel =
-    menuAriaLabel ??
-    `${reactNodeText(label) ?? "Action"} menu`.replace(/\s+/g, " ").trim();
-  const borderLeftColor =
-    variant === "primary"
+    menuAriaLabel?.trim() ||
+    (typeof i18n?.["com.myoxus.common.open-menu"] === "function"
+      ? i18n["com.myoxus.common.open-menu"]()
+      : "Open menu");
+  const borderLeftColor = disabled
+    ? (toneStyles.borderColor ?? secondaryButtonBorderColor())
+    : variant === "primary"
       ? cssVar("black10")
-      : (toneStyles.borderColor ?? secondaryButtonBorderColor());
+      : isSidebarVariant
+        ? "color-mix(in srgb, var(--myoxus-primary-color) 12%, transparent)"
+        : (toneStyles.borderColor ?? secondaryButtonBorderColor());
 
   return (
     <div
@@ -2174,6 +2189,7 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
       ref={ref}
       className={className}
       data-myoxus-ui-role={props["data-myoxus-ui-role"] ?? "split-menu-button"}
+      data-myoxus-variant={isSidebarVariant ? "sidebar" : undefined}
       // Nested split-menu triggers must not bubble into an enclosing Mantine menu.
       onClick={(event) => {
         event.stopPropagation();
@@ -2198,7 +2214,13 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
         data-myoxus-ui-role="split-menu-button-action"
         style={buttonVariables}
         styles={{
-          label: splitMenuButtonLabelStyle,
+          label: isSidebarVariant
+            ? {
+                ...splitMenuButtonLabelStyle,
+                justifyContent: "flex-start",
+                gap: "var(--mantine-spacing-sm)",
+              }
+            : splitMenuButtonLabelStyle,
           root: {
             ...(disabled
               ? {
@@ -2209,21 +2231,59 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
               : undefined),
             borderRadius: splitMenuButtonRadius,
             ...splitMenuButtonActionRootStyle,
-            fontFamily:
-              "var(--mantine-font-family-body-small, var(--mantine-font-family))",
-            fontSize:
-              "var(--mantine-font-size-body-small, var(--mantine-font-size-md))",
-            fontWeight:
-              "var(--mantine-font-weight-body-small, var(--mantine-font-weight-regular))",
-            lineHeight:
-              "var(--mantine-line-height-body-small, var(--mantine-line-height-md))",
+            ...(isSidebarVariant
+              ? {
+                  height: SIDEBAR_BUTTON_HEIGHT,
+                  minHeight: SIDEBAR_BUTTON_HEIGHT,
+                  paddingInline: "var(--mantine-spacing-sm)",
+                  ...SIDEBAR_BUTTON_TYPOGRAPHY,
+                }
+              : {
+                  fontFamily:
+                    "var(--mantine-font-family-body-small, var(--mantine-font-family))",
+                  fontSize:
+                    "var(--mantine-font-size-body-small, var(--mantine-font-size-md))",
+                  fontWeight:
+                    "var(--mantine-font-weight-body-small, var(--mantine-font-weight-regular))",
+                  lineHeight:
+                    "var(--mantine-line-height-body-small, var(--mantine-line-height-md))",
+                }),
           },
         }}
       >
-        <span style={splitMenuButtonLabelStyle}>
+        <span
+          style={
+            isSidebarVariant
+              ? {
+                  ...splitMenuButtonLabelStyle,
+                  justifyContent: "flex-start",
+                  gap: "var(--mantine-spacing-sm)",
+                }
+              : splitMenuButtonLabelStyle
+          }
+        >
           {actionIcon ? (
-            <span style={splitMenuButtonActionIconStyle}>
-              {renderSizedIconElement(actionIcon)}
+            <span
+              style={
+                isSidebarVariant
+                  ? {
+                      ...splitMenuButtonActionIconStyle,
+                      color: disabled
+                        ? undefined
+                        : "var(--myoxus-primary-color)",
+                    }
+                  : splitMenuButtonActionIconStyle
+              }
+            >
+              {renderSizedIconElement(
+                actionIcon,
+                isSidebarVariant
+                  ? {
+                      forceSize: true,
+                      size: SIDEBAR_BUTTON_ICON_SIZE,
+                    }
+                  : undefined,
+              )}
             </span>
           ) : null}
           <span style={splitMenuButtonTextStyle}>{label}</span>
@@ -2264,6 +2324,15 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
               borderLeft: `1px solid ${borderLeftColor}`,
               borderRadius: splitMenuButtonRadius,
               ...splitMenuButtonTriggerRootStyle,
+              ...(isSidebarVariant
+                ? {
+                    width: "1.75rem",
+                    minWidth: "1.75rem",
+                    height: SIDEBAR_BUTTON_HEIGHT,
+                    minHeight: SIDEBAR_BUTTON_HEIGHT,
+                    paddingInline: 0,
+                  }
+                : undefined),
             },
           }}
         >

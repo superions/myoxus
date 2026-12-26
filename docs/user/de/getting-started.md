@@ -35,7 +35,7 @@ Instanz). Welche Anmeldeverfahren verfügbar sind, legt der Betreiber fest:
 > servergestützt und legt keine rein lokalen Offline-Arbeitsbereiche an. Die
 > Electron-Desktop-App verbindet sich mit denselben Servern und kann zusätzlich
 > getrennte lokale Arbeitsbereiche auf deinem Gerät verwalten. Siehe
-> [Web- und Desktop-Clients (Englisch)](../web-and-rich-clients.md).
+> [Web- und Rich-Clients](./web-and-rich-clients.md).
 
 ## Persönliche und gemeinsame Arbeitsbereiche
 

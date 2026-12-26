@@ -728,12 +728,15 @@ impl McpPhase4Services for ApiMcpPhase4Services {
       }) else {
         continue;
       };
-      // Respect explicit doc_kinds filter, otherwise default to SearchableContent (content + database_row).
+      // Respect explicit doc_kinds filter, otherwise default to SearchableContent (content, database_row, guide).
       if !req.doc_kinds.is_empty() {
         if !req.doc_kinds.contains(&meta.doc_kind) {
           continue;
         }
-      } else if !matches!(meta.doc_kind, DocKind::Content | DocKind::DatabaseRow) {
+      } else if !meta
+        .doc_kind
+        .matches_inventory_scope(myoxus_domain::entities::DocumentInventoryScope::SearchableContent)
+      {
         continue;
       }
       if let Some(editor_kind) = req.editor_kind

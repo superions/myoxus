@@ -26,6 +26,7 @@ import {
   deletePageBlock,
   duplicatePageBlock,
   embedFlavourForUrl,
+  getImagePlaceholderStyle,
   insertFilesAfterPageBlock,
   pasteAfterPageBlock,
 } from "./page-block-actions";
@@ -220,5 +221,27 @@ describe("page-block-actions (SPE-02)", () => {
     expect(attachments).toHaveLength(2);
     expect(attachments[0]?.props.name).toBe("brief.docx");
     expect(attachments[0]?.props.sourceId).toBe("blob-office-1");
+  });
+
+  test("reserves explicit aspect-ratio frames for stored image dimensions and 16:9 fallback for legacy blocks", () => {
+    expect(getImagePlaceholderStyle(640, 480)).toEqual({
+      width: "min(100%, 640px)",
+      aspectRatio: "640 / 480",
+    });
+    expect(getImagePlaceholderStyle(undefined, undefined)).toEqual({
+      width: "100%",
+      minHeight: "12rem",
+      aspectRatio: "16 / 9",
+    });
+    expect(getImagePlaceholderStyle(0, 480)).toEqual({
+      width: "100%",
+      minHeight: "12rem",
+      aspectRatio: "16 / 9",
+    });
+    expect(getImagePlaceholderStyle(Number.NaN, 200)).toEqual({
+      width: "100%",
+      minHeight: "12rem",
+      aspectRatio: "16 / 9",
+    });
   });
 });

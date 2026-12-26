@@ -6,6 +6,7 @@ import {
   type CSSProperties,
   type FocusEventHandler,
   type MouseEventHandler,
+  type PointerEventHandler,
   type ReactNode,
   forwardRef,
   useState,
@@ -127,8 +128,16 @@ export type TabsTriggerProps = RoleBoxProps & {
   leftSection?: ReactNode;
   rightSection?: ReactNode;
   title?: string;
-  onMouseEnter?: MouseEventHandler<HTMLButtonElement>;
+  onBlur?: FocusEventHandler<HTMLButtonElement>;
+  onClick?: MouseEventHandler<HTMLButtonElement>;
   onFocus?: FocusEventHandler<HTMLButtonElement>;
+  onMouseDown?: MouseEventHandler<HTMLButtonElement>;
+  onMouseEnter?: MouseEventHandler<HTMLButtonElement>;
+  onMouseLeave?: MouseEventHandler<HTMLButtonElement>;
+  onMouseMove?: MouseEventHandler<HTMLButtonElement>;
+  onPointerDown?: PointerEventHandler<HTMLButtonElement>;
+  onPointerEnter?: PointerEventHandler<HTMLButtonElement>;
+  onPointerLeave?: PointerEventHandler<HTMLButtonElement>;
   /**
    * Keeps user-authored labels from monopolizing a wrapping tab list. The
    * ratio remains container-relative so product routes need no width rules or
@@ -151,9 +160,17 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
       rightSection,
       title,
       truncate = false,
-      onKeyDown,
-      onMouseEnter,
+      onBlur,
+      onClick,
       onFocus,
+      onKeyDown,
+      onMouseDown,
+      onMouseEnter,
+      onMouseLeave,
+      onMouseMove,
+      onPointerDown,
+      onPointerEnter,
+      onPointerLeave,
       "aria-describedby": ariaDescribedBy,
       "data-myoxus-ui-role": uiRole,
       "data-testid": dataTestId,
@@ -192,9 +209,17 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
         data-myoxus-ui-role={uiRole ?? "tabs-trigger"}
         data-myoxus-ui-variant={variant === "default" ? undefined : variant}
         title={title}
-        onKeyDown={onKeyDown}
-        onMouseEnter={onMouseEnter}
+        onBlur={onBlur}
+        onClick={onClick}
         onFocus={onFocus}
+        onKeyDown={onKeyDown}
+        onMouseDown={onMouseDown}
+        onMouseEnter={onMouseEnter}
+        onMouseLeave={onMouseLeave}
+        onMouseMove={onMouseMove}
+        onPointerDown={onPointerDown}
+        onPointerEnter={onPointerEnter}
+        onPointerLeave={onPointerLeave}
         aria-describedby={ariaDescribedBy}
       >
         {children}

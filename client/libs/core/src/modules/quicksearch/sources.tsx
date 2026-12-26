@@ -33,9 +33,10 @@ import type { WorkspaceDialogService } from "../dialogs";
 import type { DocsService, ResolvedDocKind } from "../doc";
 import type { DocDisplayMetaService } from "../doc-display-meta";
 import { DocumentCustomPropertiesService } from "../document-custom-properties";
-import type {
-  DocsSearchService,
-  SearchDocDatabaseContext,
+import {
+  type DocsSearchService,
+  isSearchableDocKind,
+  type SearchDocDatabaseContext,
 } from "../docs-search";
 import type { GlobalContextService } from "../global-context";
 import { type JournalService, suggestJournalDate } from "../journal";
@@ -568,7 +569,7 @@ export class DocsQuickSearchSession
             (typeof this.docsService.resolveDocKind === "function"
               ? this.docsService.resolveDocKind(docId)
               : undefined);
-          if (kind === "content") return true;
+          if (isSearchableDocKind(kind)) return true;
           if (
             allowRemoteUnindexedHit &&
             !doc &&
@@ -580,7 +581,7 @@ export class DocsQuickSearchSession
           return false;
         }
         if (doc?.docKind$) {
-          return get(doc.docKind$) === "content";
+          return isSearchableDocKind(get(doc.docKind$));
         }
         if (templateStates) {
           return !(
@@ -592,8 +593,8 @@ export class DocsQuickSearchSession
       };
 
       // Instant local fuzzy title & alias matching over workspace docs (0ms latency).
-      // Enforce the fail-closed `docKind === "content"` allowlist so templates,
-      // guides, overviews, database rows, and system docs never flash into search.
+      // Enforce the fail-closed searchable docKind allowlist ("content" | "guide")
+      // so templates, overviews, database rows, system, and internal docs never flash into search.
       const customProperties = this.customPropertiesService;
       const aliasesMap = customProperties
         ? get(customProperties.workspaceAliases$)
@@ -678,7 +679,9 @@ export class DocsQuickSearchSession
           effectiveDocKind === "database_row" && Boolean(rowContentContext);
         if (
           !isDatabaseRowHit &&
-          (effectiveDocKind === "database_row" ||
+          ((effectiveDocKind !== undefined &&
+            effectiveDocKind !== "unknown" &&
+            !isSearchableDocKind(effectiveDocKind)) ||
             !isAllowedContentDoc(hit.docId, localDoc, true))
         ) {
           continue;
@@ -798,7 +801,7 @@ export class RecentDocsQuickSearchSession extends QueryBackedQuickSearchSession<
         .getRecentDocs()
         .filter((doc) => {
           if (get(doc.trash$)) return false;
-          if (doc.docKind$) return get(doc.docKind$) === "content";
+          if (doc.docKind$) return isSearchableDocKind(get(doc.docKind$));
           return !(doc.isTemplate$ && get(doc.isTemplate$));
         })
         .map((doc) => {
@@ -921,7 +924,7 @@ export class LinksQuickSearchSession extends QueryBackedQuickSearchSession<
           : doc.isTemplate$ && get(doc.isTemplate$)
             ? "template"
             : "content";
-      if (docKind !== "content") return [];
+      if (!isSearchableDocKind(docKind)) return [];
       const meta = this.docDisplayMetaService.getDocDisplayMeta(doc);
       return [
         {

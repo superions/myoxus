@@ -1524,4 +1524,148 @@ describe("buildLinkedDocFolderPaths & Quick Search allFolderRows$ resolution (GV
     expect(items[2]?.label).toEqual({ title: "Remote Linked Doc" });
     session.dispose();
   });
+
+  test("DocsQuickSearchSession and RecentTargetsQuickSearchSession admit guide docs while excluding template, overview, system, and internal kinds", async () => {
+    const entries: { id: string; title: string; kind: string }[] = [
+      { id: "doc-content", title: "Handbook Content", kind: "content" },
+      { id: "doc-guide", title: "Handbook Guide", kind: "guide" },
+      { id: "doc-template", title: "Handbook Template", kind: "template" },
+      { id: "doc-overview", title: "Handbook Overview", kind: "overview" },
+      { id: "doc-system", title: "Handbook System", kind: "system" },
+      { id: "doc-internal", title: "Handbook Internal", kind: "internal" },
+    ];
+    const docsById = new Map(
+      entries.map((entry) => [
+        entry.id,
+        {
+          id: entry.id,
+          title$: new LiveData(entry.title),
+          trash$: new LiveData(false),
+          primaryMode$: new LiveData("page"),
+          meta$: new LiveData({ updatedDate: 100 }),
+        },
+      ]),
+    );
+    const kindMap = new Map<string, any>(
+      entries.map((entry) => [entry.id, entry.kind]),
+    );
+    const search$ = vi.fn(() =>
+      of([
+        ...entries.map((entry, idx) => ({
+          docId: entry.id,
+          docKind: entry.kind,
+          title: entry.title,
+          score: 10 - idx,
+          blockContent: `Match in ${entry.kind}`,
+        })),
+        // Remote unindexed hits (`localDoc === null`, `resolveDocKind === "unknown"`)
+        // carrying explicit non-searchable kinds must still be rejected.
+        {
+          docId: "remote-unindexed-template",
+          docKind: "template",
+          title: "Handbook Remote Template",
+          score: 9,
+          blockContent: "Match in remote template",
+        },
+        {
+          docId: "remote-unindexed-internal",
+          docKind: "internal",
+          title: "Handbook Remote Internal",
+          score: 9,
+          blockContent: "Match in remote internal",
+        },
+        // `database_row` without RowContentDocument context stays excluded,
+        // while one with RowContentDocument context remains admitted.
+        {
+          docId: "remote-row-no-ctx",
+          docKind: "database_row",
+          title: "Handbook Orphan Row",
+          score: 8,
+          blockContent: "Match in orphan row",
+        },
+        {
+          docId: "remote-row-with-ctx",
+          docKind: "database_row",
+          title: "Handbook Linked Row",
+          score: 8,
+          blockContent: "Match in linked row",
+          databaseContexts: [
+            {
+              databaseId: "db-1",
+              databaseTitle: "Handbook DB",
+              rowId: "row-1",
+              rowTitle: "Handbook Linked Row",
+              referenceKind: "RowContentDocument",
+            },
+          ],
+        },
+      ]),
+    );
+
+    const framework = new Framework();
+    framework
+      .service(WorkspaceService, {
+        workspace: { id: "ws-1", flavour: "cloud" },
+      } as any)
+      .service(WorkspaceServerService, { server: null } as any)
+      .service(DocsSearchService, { search$ } as any)
+      .service(RecentWorkspaceItemsService, {
+        getRecentItems: () =>
+          entries.map((entry) => ({ type: "doc" as const, id: entry.id })),
+      } as any)
+      .service(DocsService, {
+        list: {
+          docs$: new LiveData([...docsById.values()]),
+          doc$: (id: string) => new LiveData(docsById.get(id) ?? null),
+        },
+        docKinds$: () => of(kindMap),
+        resolveDocKind: (id: string) => kindMap.get(id) ?? "unknown",
+      } as any)
+      .service(DocDisplayMetaService, {
+        getDocDisplayMeta: (doc: { title$: LiveData<string> }) => ({
+          title: doc.title$.value,
+          icon: undefined,
+          updatedDate: 100,
+        }),
+      } as any)
+      .entity(DocsQuickSearchSession, [
+        WorkspaceService,
+        DocsSearchService,
+        DocsService,
+        DocDisplayMetaService,
+      ])
+      .entity(RecentTargetsQuickSearchSession, [
+        RecentWorkspaceItemsService,
+        DocsService,
+        DocDisplayMetaService,
+        WorkspaceService,
+        WorkspaceServerService,
+      ]);
+
+    const docsSession = framework
+      .provider()
+      .createEntity(DocsQuickSearchSession);
+    docsSession.query("Handbook");
+    await waitFor(
+      () => {
+        expect(search$).toHaveBeenCalledWith("Handbook", "remote");
+        expect(
+          docsSession.items$.value.map((i) => i.payload.docId).sort(),
+        ).toEqual(["doc-content", "doc-guide", "remote-row-with-ctx"]);
+      },
+      { timeout: 2000 },
+    );
+
+    const recentSession = framework
+      .provider()
+      .createEntity(RecentTargetsQuickSearchSession);
+    expect(
+      recentSession.items$.value.map((i) =>
+        i.payload.type === "doc" ? i.payload.docId : i.payload.databaseId,
+      ),
+    ).toEqual(["doc-content", "doc-guide"]);
+
+    docsSession.dispose();
+    recentSession.dispose();
+  });
 });

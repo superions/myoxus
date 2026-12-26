@@ -2,7 +2,7 @@
 
 # Myoxus features in depth
 
-[Documentation](../README.md) / [User guides](./README.md)
+[Documentation](../README.md) / [User guides](./README.md) · [Deutsch](./de/features-in-depth.md)
 
 Myoxus connects personal knowledge, shared work and professional publication.
 This guide explains how its features fit together and gives you concrete ways

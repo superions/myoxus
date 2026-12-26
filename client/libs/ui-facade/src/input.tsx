@@ -337,6 +337,7 @@ export type MyoxusPasswordInputProps = Omit<
   size?: "default" | "large" | "extraLarge";
   noBorder?: boolean;
   autoSelect?: boolean;
+  block?: boolean;
 };
 
 export const PasswordInput = forwardRef(function PasswordInput(
@@ -351,7 +352,9 @@ export const PasswordInput = forwardRef(function PasswordInput(
     size = "default",
     noBorder = false,
     autoSelect,
+    block = false,
     onFocus,
+    style,
     type: _type,
     visible,
     defaultVisible,
@@ -399,8 +402,13 @@ export const PasswordInput = forwardRef(function PasswordInput(
         if (autoSelect) event.currentTarget.select();
         onFocus?.(event);
       }}
+      style={{
+        width: block ? "100%" : undefined,
+        ...style,
+      }}
       styles={{
         input: {
+          width: block ? "100%" : undefined,
           ...(noBorder
             ? {
                 background: "transparent",

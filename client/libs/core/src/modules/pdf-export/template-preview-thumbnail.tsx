@@ -1,4 +1,6 @@
+import { TemplateIcon } from "@myoxus/icons/react";
 import {
+  MyoxusText,
   PdfPreviewCanvas,
   PdfPreviewNotice,
   PdfPreviewShell,
@@ -128,8 +130,23 @@ export function PdfTemplatePreviewThumbnail({
           variant="thumbnail"
         />
       </PdfPreviewViewport>
-      {state === "failed" ? (
-        <PdfPreviewNotice variant="thumbnail">{templateName}</PdfPreviewNotice>
+      {state === "idle" || state === "failed" ? (
+        <PdfPreviewNotice variant="thumbnail">
+          <TemplateIcon
+            aria-hidden="true"
+            size="1.5rem"
+            style={{ color: "var(--myoxus-icon-secondary)", flexShrink: 0 }}
+          />
+          <MyoxusText
+            component="span"
+            tone="secondary"
+            typographySlot="caption"
+            truncate
+            maxWidth="100%"
+          >
+            {templateName}
+          </MyoxusText>
+        </PdfPreviewNotice>
       ) : null}
     </PdfPreviewShell>
   );

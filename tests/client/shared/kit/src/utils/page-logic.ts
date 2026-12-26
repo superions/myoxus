@@ -3,20 +3,19 @@ import { expect, type Locator, type Page } from "@playwright/test";
 import { openEditorInfoPanel } from "./setting";
 
 export function getAllPage(page: Page) {
-  const newPageButton = page.getByTestId("new-page-button-trigger");
-  const newPageDropdown = newPageButton.locator("svg");
-  const edgelessBlockCard = page.getByTestId("new-edgeless-button-in-all-page");
+  const newPageButton = page.getByTestId("sidebar-new-page-button");
+  const newPageDropdown = page.getByTestId("sidebar-new-page-menu-trigger");
+  const edgelessMenuItem = page.getByTestId("sidebar-new-menu-edgeless");
 
   async function clickNewPageButton() {
-    const newPageButton = page.getByTestId("new-page-button-trigger");
     return await newPageButton.click({
       timeout: 20000,
     });
   }
 
   async function clickNewEdgelessDropdown() {
-    await newPageDropdown.click();
-    await edgelessBlockCard.click();
+    await newPageDropdown.click({ timeout: 20000 });
+    await edgelessMenuItem.click({ timeout: 20000 });
   }
 
   return { clickNewPageButton, clickNewEdgelessDropdown };

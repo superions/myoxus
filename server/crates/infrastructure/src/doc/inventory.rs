@@ -21,12 +21,21 @@ pub const MATERIALIZED_PAYLOAD_PREDICATE: &str = "(EXISTS (SELECT 1 FROM doc_sna
 /// Aliased variant of [`MATERIALIZED_PAYLOAD_PREDICATE`] for queries using `FROM docs d`.
 pub const MATERIALIZED_PAYLOAD_PREDICATE_ALIASED: &str = "(EXISTS (SELECT 1 FROM doc_snapshots ds WHERE ds.workspace_id = d.workspace_id AND ds.doc_id = d.id) OR EXISTS (SELECT 1 FROM doc_updates du WHERE du.workspace_id = d.workspace_id AND du.doc_id = d.id))";
 
+/// Negated search-eligibility predicate for `docs d` matching the partial index
+/// `idx_docs_search_ineligible_id`.
+///
+/// Keeping the explicit disjunction instead of `NOT (...)` ensures PostgreSQL's
+/// partial-index matcher recognizes `idx_docs_search_ineligible_id` during
+/// steady-state idle reconciliation sweeps.
+pub const SEARCH_INELIGIBLE_PREDICATE_ALIASED: &str =
+  "d.deleted_at IS NOT NULL OR d.blocked OR d.doc_kind NOT IN ('content', 'database_row', 'guide')";
+
 /// SQL predicate for unqualified `docs` queries matching `scope`.
 pub const fn doc_scope_predicate(scope: DocumentInventoryScope) -> &'static str {
   match scope {
     DocumentInventoryScope::OrdinaryContent => "deleted_at IS NULL AND NOT blocked AND doc_kind = 'content'",
     DocumentInventoryScope::SearchableContent => {
-      "deleted_at IS NULL AND NOT blocked AND doc_kind IN ('content', 'database_row')"
+      "deleted_at IS NULL AND NOT blocked AND doc_kind IN ('content', 'database_row', 'guide')"
     }
     DocumentInventoryScope::OverviewIntro => "deleted_at IS NULL AND NOT blocked AND doc_kind = 'overview'",
     DocumentInventoryScope::TemplateCatalog => "deleted_at IS NULL AND NOT blocked AND doc_kind = 'template'",
@@ -42,7 +51,7 @@ pub const fn doc_scope_predicate_aliased(scope: DocumentInventoryScope) -> &'sta
   match scope {
     DocumentInventoryScope::OrdinaryContent => "d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind = 'content'",
     DocumentInventoryScope::SearchableContent => {
-      "d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind IN ('content', 'database_row')"
+      "d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind IN ('content', 'database_row', 'guide')"
     }
     DocumentInventoryScope::OverviewIntro => "d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind = 'overview'",
     DocumentInventoryScope::TemplateCatalog => "d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind = 'template'",
@@ -58,7 +67,7 @@ pub const fn doc_scope_predicate_aliased(scope: DocumentInventoryScope) -> &'sta
 pub const fn doc_kind_predicate(scope: DocumentInventoryScope) -> &'static str {
   match scope {
     DocumentInventoryScope::OrdinaryContent => "doc_kind = 'content'",
-    DocumentInventoryScope::SearchableContent => "doc_kind IN ('content', 'database_row')",
+    DocumentInventoryScope::SearchableContent => "doc_kind IN ('content', 'database_row', 'guide')",
     DocumentInventoryScope::OverviewIntro => "doc_kind = 'overview'",
     DocumentInventoryScope::TemplateCatalog => "doc_kind = 'template'",
     DocumentInventoryScope::GuideCatalog => "doc_kind = 'guide'",
@@ -113,5 +122,24 @@ mod tests {
         assert!(plain.contains("deleted_at IS NULL"));
       }
     }
+  }
+
+  #[test]
+  fn searchable_content_predicate_admits_guide_and_excludes_non_searchable_kinds() {
+    for predicate in [
+      doc_scope_predicate(DocumentInventoryScope::SearchableContent),
+      doc_scope_predicate_aliased(DocumentInventoryScope::SearchableContent),
+      doc_kind_predicate(DocumentInventoryScope::SearchableContent),
+    ] {
+      assert!(predicate.contains("'content'"), "{predicate}");
+      assert!(predicate.contains("'database_row'"), "{predicate}");
+      assert!(predicate.contains("'guide'"), "{predicate}");
+      for forbidden in ["'template'", "'overview'", "'system'", "'internal'"] {
+        assert!(!predicate.contains(forbidden), "{predicate} must not admit {forbidden}");
+      }
+    }
+    assert!(SEARCH_INELIGIBLE_PREDICATE_ALIASED.contains("'content'"));
+    assert!(SEARCH_INELIGIBLE_PREDICATE_ALIASED.contains("'database_row'"));
+    assert!(SEARCH_INELIGIBLE_PREDICATE_ALIASED.contains("'guide'"));
   }
 }

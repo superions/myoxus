@@ -139,7 +139,7 @@ describe("DocsSearchService remote workspace search", () => {
     expect(requests[1].signal.aborted).toBe(true);
   });
 
-  test("local indexer search and title search exclude template and building-block documents", async () => {
+  test("local indexer search and title search admit content and guide documents while excluding non-searchable kinds", async () => {
     const aggregate$ = vi.fn(() =>
       of({
         buckets: [
@@ -156,25 +156,61 @@ describe("DocsSearchService remote workspace search", () => {
             },
           },
           {
-            key: "doc-template",
+            key: "doc-guide",
             score: 2,
             hits: {
               nodes: [
                 {
                   fields: { flavour: "myoxus:page", blockId: "b2" },
+                  highlights: { content: ["<b>Meeting</b> Guide"] },
+                },
+              ],
+            },
+          },
+          {
+            key: "doc-template",
+            score: 3,
+            hits: {
+              nodes: [
+                {
+                  fields: { flavour: "myoxus:page", blockId: "b3" },
                   highlights: { content: ["<b>Meeting</b> Vorlage"] },
                 },
               ],
             },
           },
           {
-            key: "doc-block",
-            score: 3,
+            key: "doc-overview",
+            score: 4,
             hits: {
               nodes: [
                 {
-                  fields: { flavour: "myoxus:page", blockId: "b3" },
-                  highlights: { content: ["<b>Meeting</b> Baustein"] },
+                  fields: { flavour: "myoxus:page", blockId: "b4" },
+                  highlights: { content: ["<b>Meeting</b> Overview"] },
+                },
+              ],
+            },
+          },
+          {
+            key: "doc-system",
+            score: 5,
+            hits: {
+              nodes: [
+                {
+                  fields: { flavour: "myoxus:page", blockId: "b5" },
+                  highlights: { content: ["<b>Meeting</b> System"] },
+                },
+              ],
+            },
+          },
+          {
+            key: "doc-internal",
+            score: 6,
+            hits: {
+              nodes: [
+                {
+                  fields: { flavour: "myoxus:page", blockId: "b6" },
+                  highlights: { content: ["<b>Meeting</b> Internal"] },
                 },
               ],
             },
@@ -186,8 +222,11 @@ describe("DocsSearchService remote workspace search", () => {
       of({
         nodes: [
           { id: "doc-ordinary" },
+          { id: "doc-guide" },
           { id: "doc-template" },
-          { id: "doc-block" },
+          { id: "doc-overview" },
+          { id: "doc-system" },
+          { id: "doc-internal" },
         ],
       }),
     );
@@ -211,12 +250,19 @@ describe("DocsSearchService remote workspace search", () => {
           of(
             new Map<string, any>([
               ["doc-ordinary", "content"],
+              ["doc-guide", "guide"],
               ["doc-template", "template"],
-              ["doc-block", "guide"],
+              ["doc-overview", "overview"],
+              ["doc-system", "system"],
+              ["doc-internal", "internal"],
             ]),
           ),
         resolveDocKind: (id: string) =>
-          id === "doc-ordinary" ? "content" : "unknown",
+          id === "doc-ordinary"
+            ? "content"
+            : id === "doc-guide"
+              ? "guide"
+              : "unknown",
       } as any)
       .service(DocsSearchService, [
         WorkspaceService,
@@ -226,10 +272,13 @@ describe("DocsSearchService remote workspace search", () => {
     const service = framework.provider().get(DocsSearchService);
 
     const localHits = await firstValueFrom(service.search$("Meeting", "local"));
-    expect(localHits.map((hit) => hit.docId)).toEqual(["doc-ordinary"]);
+    expect(localHits.map((hit) => hit.docId)).toEqual([
+      "doc-ordinary",
+      "doc-guide",
+    ]);
 
     const titleHits = await firstValueFrom(service.searchTitle$("Meeting"));
-    expect(titleHits).toEqual(["doc-ordinary"]);
+    expect(titleHits).toEqual(["doc-ordinary", "doc-guide"]);
   });
 
   test("preserves server docKind and databaseContexts on remote search hits", async () => {
