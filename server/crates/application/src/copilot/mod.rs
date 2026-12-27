@@ -1320,21 +1320,21 @@ impl CopilotRepository for InMemoryCopilotRepository {
       .ok_or(RepositoryError::NotFound("copilot_session"))?;
     let mut all = self.messages.write().await;
     let messages = all.entry(session.id).or_default();
-    if let Some(key) = message.token_usage.as_ref().and_then(|v| v.get("inputRequestId")) {
-      if let Some(existing) = messages.iter().find(|m| {
+    if let Some(key) = message.token_usage.as_ref().and_then(|v| v.get("inputRequestId"))
+      && let Some(existing) = messages.iter().find(|m| {
         m.role == CopilotMessageRole::User
           && m
             .token_usage
             .as_ref()
             .is_some_and(|v| v.get("inputRequestId") == Some(key))
-      }) {
-        if !myoxus_domain::copilot_turn::same_submission(existing, message) {
-          return Err(RepositoryError::Conflict(
-            "copilot request id reused for different input",
-          ));
-        }
-        return Ok(existing.clone());
+      })
+    {
+      if !myoxus_domain::copilot_turn::same_submission(existing, message) {
+        return Err(RepositoryError::Conflict(
+          "copilot request id reused for different input",
+        ));
       }
+      return Ok(existing.clone());
     }
     let mut message = message.clone();
     if let Some(Value::Object(usage)) = message.token_usage.as_mut() {

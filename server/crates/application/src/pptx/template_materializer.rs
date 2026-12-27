@@ -1455,8 +1455,8 @@ fn strip_user_deck_role(mut input: EdgelessSlideElementInput) -> EdgelessSlideEl
   input
 }
 
-fn find_slot<'a>(
-  slots: &'a [LayoutPlaceholderSlot],
+fn find_slot(
+  slots: &[LayoutPlaceholderSlot],
   kind: LayoutSlotKind,
   fallback_zone: LayoutSafeZone,
   theme: &PresentationThemeDescriptor,

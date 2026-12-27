@@ -118,21 +118,21 @@ pub fn validate_inputs_against_manifest(
   // Deployed manifests without `paperSize` retain the renderer's historical
   // choices. A manifest that declares the capability narrows those choices,
   // so an unsupported explicit or effective value never reaches dispatch.
-  if let Some(paper) = input.paper_size.as_deref() {
-    if let Some(capability) = manifest.capabilities.paper_size.as_ref() {
-      let allowed = capability
-        .values
-        .iter()
-        .map(PdfPaperSize::as_str)
-        .map(str::to_owned)
-        .collect::<Vec<_>>();
-      if !allowed.iter().any(|value| value == paper) {
-        violations.push(CapabilityViolation::ValueNotAllowed {
-          field: "paper_size",
-          value: paper.to_owned(),
-          allowed,
-        });
-      }
+  if let Some(paper) = input.paper_size.as_deref()
+    && let Some(capability) = manifest.capabilities.paper_size.as_ref()
+  {
+    let allowed = capability
+      .values
+      .iter()
+      .map(PdfPaperSize::as_str)
+      .map(str::to_owned)
+      .collect::<Vec<_>>();
+    if !allowed.iter().any(|value| value == paper) {
+      violations.push(CapabilityViolation::ValueNotAllowed {
+        field: "paper_size",
+        value: paper.to_owned(),
+        allowed,
+      });
     }
   }
 
@@ -204,14 +204,14 @@ pub fn validate_inputs_against_manifest(
         .collect::<Vec<_>>(),
     ),
   ] {
-    if let Some(value) = value {
-      if !allowed.iter().any(|v| v == value) {
-        violations.push(CapabilityViolation::ValueNotAllowed {
-          field,
-          value: value.to_owned(),
-          allowed,
-        });
-      }
+    if let Some(value) = value
+      && !allowed.iter().any(|v| v == value)
+    {
+      violations.push(CapabilityViolation::ValueNotAllowed {
+        field,
+        value: value.to_owned(),
+        allowed,
+      });
     }
   }
 

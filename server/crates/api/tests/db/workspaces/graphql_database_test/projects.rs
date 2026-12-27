@@ -3700,8 +3700,10 @@ fn task_parent_templates_import_and_lifecycle_preserve_canonical_graph() {
       let workspace = helpers::create_workspace(&pool, owner).await;
       let repo = Arc::new(PgDatabaseRepository::new(pool.clone(), crate::helpers::database_starter_catalog()));
       let permissions: Arc<dyn AuthStore> = auth.clone();
-      let mut limits = DatabaseLimits::default();
-      limits.max_rows_per_page = 2;
+      let limits = DatabaseLimits {
+        max_rows_per_page: 2,
+        ..DatabaseLimits::default()
+      };
       let services = DatabaseServices::new(
         repo.clone(),
         DocService::new(Arc::new(SqlxDocStore::new(pool.clone()))),

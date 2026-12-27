@@ -41,6 +41,8 @@ use crate::{
 const CALLOUT_FRAME_STYLE: &str = "MyoxusCalloutFrame";
 const CONTENT_INDENT: f32 = 18.0;
 
+type ParagraphSegments = (Vec<YjsTextSegment>, Vec<(usize, String, String)>);
+
 mod math;
 mod media;
 pub use media::{NativeFallback, ReadableFallback, block_fallback_inventory, safe_external_reference};
@@ -178,28 +180,36 @@ fn is_odf_text_mime(mime: &str) -> bool {
 fn decode_xml_bytes_lossy(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
   if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
     let units: Vec<u16> = rest
-      .chunks_exact(2)
+      .as_chunks::<2>()
+      .0
+      .iter()
       .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
       .collect();
     return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
   }
   if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
     let units: Vec<u16> = rest
-      .chunks_exact(2)
+      .as_chunks::<2>()
+      .0
+      .iter()
       .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
       .collect();
     return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
   }
   if bytes.len() >= 4 && bytes[0] == 0 && bytes[1] != 0 && bytes[2] == 0 {
     let units: Vec<u16> = bytes
-      .chunks_exact(2)
+      .as_chunks::<2>()
+      .0
+      .iter()
       .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
       .collect();
     return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
   }
   if bytes.len() >= 4 && bytes[0] != 0 && bytes[1] == 0 && bytes[3] == 0 {
     let units: Vec<u16> = bytes
-      .chunks_exact(2)
+      .as_chunks::<2>()
+      .0
+      .iter()
       .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
       .collect();
     return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
@@ -899,10 +909,10 @@ fn collect_visible_wordcraft_textboxes(object: &InlineObject, out: &mut Vec<u32>
     return;
   }
   match object {
-    InlineObject::Shape { float, story, .. } if !float.hidden => {
-      if let Some(id) = story {
-        out.push(*id);
-      }
+    InlineObject::Shape {
+      float, story: Some(id), ..
+    } if !float.hidden => {
+      out.push(*id);
     }
     InlineObject::Group { float, children, .. } if !float.hidden => {
       for child in children {
@@ -972,7 +982,7 @@ fn paragraph_has_visible_content(doc: &Document, para: &Paragraph) -> bool {
         | InlineObject::CommentStart { .. }
         | InlineObject::FieldStart { .. }
         | InlineObject::FieldEnd
-        | InlineObject::ControlEnd { .. }
+        | InlineObject::ControlEnd
     ) || matches!(
       object,
       InlineObject::Field { instr, .. } if is_non_displaying_word_field(instr)
@@ -2071,15 +2081,11 @@ impl<'a> Mapper<'a> {
     }
   }
 
-  fn segments(&mut self, para: &Paragraph) -> Result<(Vec<YjsTextSegment>, Vec<(usize, String, String)>), ImportError> {
+  fn segments(&mut self, para: &Paragraph) -> Result<ParagraphSegments, ImportError> {
     self.segments_with_task(para, false)
   }
 
-  fn segments_with_task(
-    &mut self,
-    para: &Paragraph,
-    task: bool,
-  ) -> Result<(Vec<YjsTextSegment>, Vec<(usize, String, String)>), ImportError> {
+  fn segments_with_task(&mut self, para: &Paragraph, task: bool) -> Result<ParagraphSegments, ImportError> {
     let mut result = Vec::new();
     let mut pictures = Vec::new();
     let mut checkbox_depth = 0usize;

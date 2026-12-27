@@ -120,7 +120,7 @@ impl DocumentVersionRestoreService {
   ) -> Result<HistoryRestoreCommit, DocumentVersionRestoreError> {
     let actor_id = actor
       .user_id
-      .ok_or_else(|| HistoryCaptureError::Document(crate::auth::AuthError::ActionForbidden))?;
+      .ok_or(HistoryCaptureError::Document(crate::auth::AuthError::ActionForbidden))?;
     let requested_label = requested_label.or_else(|| {
       let suffix = Uuid::new_v4().simple().to_string();
       Some(format!("restore-from-{}-{}", source.label, &suffix[..8]))

@@ -76,10 +76,10 @@ fn user_notification_local_event(
   {
     return None;
   }
-  if let Some(recipient) = envelope.payload.get("userId") {
-    if recipient.as_str().and_then(|id| uuid::Uuid::parse_str(id).ok()) != Some(user_id) {
-      return None;
-    }
+  if let Some(recipient) = envelope.payload.get("userId")
+    && recipient.as_str().and_then(|id| uuid::Uuid::parse_str(id).ok()) != Some(user_id)
+  {
+    return None;
   }
   Some(types::NotificationFanoutMessage {
     user_id,
@@ -285,14 +285,13 @@ pub async fn publish_workspace_doc_deletions(
       continue;
     }
     let payload = serde_json::json!({ "spaceType": "workspace", "spaceId": space_id, "docId": doc.client_doc_id });
-    if let Some(io) = &io {
-      if let Err(error) = io
+    if let Some(io) = &io
+      && let Err(error) = io
         .to(format!("workspace:{}:sync", space_id))
         .emit("space:doc-delete", &payload)
         .await
-      {
-        tracing::warn!(%workspace_id, %error, "document deletion broadcast failed");
-      }
+    {
+      tracing::warn!(%workspace_id, %error, "document deletion broadcast failed");
     }
     if let Some(adapter) = state.redis_ws_adapter() {
       adapter
@@ -457,10 +456,10 @@ pub fn init_with_options(state: Arc<ApiState>, options: RuntimeOptions) -> (Sock
                 broadcast.event.as_str(),
                 "space:broadcast-awareness-update" | "space:collect-awareness"
               ) {
-                if let Some(room) = awareness_broadcast_room(&broadcast) {
-                  if let Err(error) = io_for_sub.to(room).emit(&broadcast.event, &broadcast.payload).await {
-                    warn!(event = %broadcast.event, error = %error, "cross-instance awareness delivery failed");
-                  }
+                if let Some(room) = awareness_broadcast_room(&broadcast)
+                  && let Err(error) = io_for_sub.to(room).emit(&broadcast.event, &broadcast.payload).await
+                {
+                  warn!(event = %broadcast.event, error = %error, "cross-instance awareness delivery failed");
                 }
                 // Reception is terminal: origin suppression belongs to the adapter,
                 // and this branch must neither republish nor use the generic fallback.

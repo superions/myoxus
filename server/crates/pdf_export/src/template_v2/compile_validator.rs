@@ -231,7 +231,7 @@ async fn render_with_limits_and_permit<L: Send + 'static>(
   match crate::execution::execute(
     crate::execution::CompilerRequest::Validate {
       files: crate::execution::binary_files(template_files.clone()),
-      manifest: manifest.clone(),
+      manifest: Box::new(manifest.clone()),
       preview_locale,
     },
     limits,

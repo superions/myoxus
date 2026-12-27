@@ -35,7 +35,7 @@ cmp vendor/cargo/syntect/NOTICE "$work_dir/first/licenses/syntect/NOTICE"
 cmp vendor/cargo/hayagriva/NOTICE "$work_dir/first/licenses/hayagriva/NOTICE"
 cmp build/dependencies/safer-bytes-license.txt "$work_dir/first/licenses/safer-bytes/DECLARED-MIT.txt"
 cmp build/dependencies/paste-consumers-source.json "$work_dir/first/provenance/paste-consumers-source.json"
-grep -Fq '| myoxus-yrs | 0.28.2-myoxus.1 | MIT |' "$work_dir/first/THIRD_PARTY_NOTICES.md"
+grep -Fq '| myoxus-yrs | 0.28.4 | MIT |' "$work_dir/first/THIRD_PARTY_NOTICES.md"
 for package in biblatex hayagriva safer-bytes; do
   grep -Fq "| $package |" "$work_dir/first/THIRD_PARTY_NOTICES.md"
 done

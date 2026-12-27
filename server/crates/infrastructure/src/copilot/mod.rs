@@ -381,8 +381,8 @@ impl CopilotRepository for SqlxCopilotRepository {
     if exists.is_none() {
       return Err(RepositoryError::NotFound("copilot_session"));
     }
-    if let Some(key) = message.token_usage.as_ref().and_then(|v| v["inputRequestId"].as_str()) {
-      if let Some(row) = sqlx::query(
+    if let Some(key) = message.token_usage.as_ref().and_then(|v| v["inputRequestId"].as_str())
+      && let Some(row) = sqlx::query(
         "SELECT * FROM copilot_messages WHERE session_id=$1 AND role='user' AND token_usage->>'inputRequestId'=$2",
       )
       .bind(message.session_id)
@@ -390,16 +390,15 @@ impl CopilotRepository for SqlxCopilotRepository {
       .fetch_optional(&mut *tx)
       .await
       .map_err(Self::map_db_err)?
-      {
-        let existing = Self::map_message(row);
-        if !myoxus_domain::copilot_turn::same_submission(&existing, message) {
-          return Err(RepositoryError::Conflict(
-            "copilot request id reused for different input",
-          ));
-        }
-        tx.commit().await.map_err(Self::map_db_err)?;
-        return Ok(existing);
+    {
+      let existing = Self::map_message(row);
+      if !myoxus_domain::copilot_turn::same_submission(&existing, message) {
+        return Err(RepositoryError::Conflict(
+          "copilot request id reused for different input",
+        ));
       }
+      tx.commit().await.map_err(Self::map_db_err)?;
+      return Ok(existing);
     }
     let sequence: i64 = sqlx::query_scalar("SELECT count(*)+1 FROM copilot_messages WHERE session_id=$1")
       .bind(message.session_id)

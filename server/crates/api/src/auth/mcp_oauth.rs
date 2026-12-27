@@ -881,10 +881,9 @@ pub async fn authorize_handler(
 
   let locale = detect_request_locale(&headers);
   let captcha_enabled = state.captcha().is_enabled();
-  let active_session = match resolve_active_cookie_session(&state, &headers).await {
-    Ok(session) => session,
-    Err(_) => None,
-  };
+  let active_session = resolve_active_cookie_session(&state, &headers)
+    .await
+    .unwrap_or_default();
   let sso_descriptors = list_enabled_sso_providers(&state).await;
   let sso_providers: Vec<String> = sso_descriptors.iter().map(|provider| provider.id.clone()).collect();
   let sso_views = build_sso_provider_views(&sso_descriptors);
@@ -1973,11 +1972,11 @@ pub async fn consent_handler(
   // server-validated request record so `AuthorizationFlow` owns code issuance
   // and callback redirect formatting.
   let mut query_parts = vec![
-    format!("response_type=code"),
+    "response_type=code".to_string(),
     format!("client_id={}", urlencoding::encode(&record.client_id)),
     format!("redirect_uri={}", urlencoding::encode(&record.redirect_uri)),
     format!("code_challenge={}", urlencoding::encode(&record.code_challenge)),
-    format!("code_challenge_method=S256"),
+    "code_challenge_method=S256".to_string(),
     format!("resource={}", urlencoding::encode(&record.resource)),
     format!("scope={}", urlencoding::encode(&admitted.granted_scopes.join(" "))),
   ];
@@ -2102,10 +2101,9 @@ pub async fn connections_get_handler(
   let captcha_enabled = state.captcha().is_enabled();
   let csrf_token = get_or_create_connections_csrf(&headers);
 
-  let active_session = match resolve_active_cookie_session(&state, &headers).await {
-    Ok(session) => session,
-    Err(_) => None,
-  };
+  let active_session = resolve_active_cookie_session(&state, &headers)
+    .await
+    .unwrap_or_default();
 
   let mut resp = match active_session {
     None => {

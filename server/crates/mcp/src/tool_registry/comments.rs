@@ -104,11 +104,11 @@ pub(super) fn comment_output_schema(name: &str) -> Value {
     ("next_offset".into(), json!({"type":["integer","null"],"minimum":0})),
   ]);
   let list;
-  let item;
-  if name == "comment_history_list" {
+
+  let item = if name == "comment_history_list" {
     list = "history";
     properties.insert("commentId".into(), json!({"type":"string","format":"uuid"}));
-    item = json!({"type":"object","additionalProperties":false,"required":["id","body","editor","editedAt"],"properties":{"id":{"type":"integer"},"body":body,"editor":author,"editedAt":{"type":"string","format":"date-time"}}});
+    json!({"type":"object","additionalProperties":false,"required":["id","body","editor","editedAt"],"properties":{"id":{"type":"integer"},"body":body,"editor":author,"editedAt":{"type":"string","format":"date-time"}}})
   } else {
     let mut fields = Map::from_iter([
       ("id".into(), json!({"type":"string","format":"uuid"})),
@@ -135,8 +135,8 @@ pub(super) fn comment_output_schema(name: &str) -> Value {
       properties.insert("parentCommentId".into(), json!({"type":"string","format":"uuid"}));
     }
     let required = fields.keys().cloned().collect::<Vec<_>>();
-    item = json!({"type":"object","additionalProperties":false,"required":required,"properties":fields});
-  }
+    json!({"type":"object","additionalProperties":false,"required":required,"properties":fields})
+  };
   properties.insert(list.into(), json!({"type":"array","maxItems":200,"items":item}));
   let required = properties.keys().cloned().collect::<Vec<_>>();
   json!({"type":"object","additionalProperties":false,"required":required,"properties":properties})

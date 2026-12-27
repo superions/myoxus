@@ -502,10 +502,10 @@ pub(crate) async fn workspace_doc_preview_handler(
       response
         .headers_mut()
         .insert(header::X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-      if let Some(seconds) = retry_after_seconds {
-        if let Ok(value) = HeaderValue::from_str(&seconds.to_string()) {
-          response.headers_mut().insert(header::RETRY_AFTER, value);
-        }
+      if let Some(seconds) = retry_after_seconds
+        && let Ok(value) = HeaderValue::from_str(&seconds.to_string())
+      {
+        response.headers_mut().insert(header::RETRY_AFTER, value);
       }
       response
     }

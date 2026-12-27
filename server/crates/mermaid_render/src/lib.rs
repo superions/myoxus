@@ -87,20 +87,18 @@ impl MermanSvgRenderer {
     // omit `theme` and match the site theme. Propagate admitted source
     // `themeVariables` into site config before initialization so source colors
     // still recalculate derived colors like `mainBkg`.
-    if source.contains("themeVariables") {
-      if let Ok(merman::RenderOutput::Semantic(Some(semantic))) = merman::Renderer::new().render(
+    if source.contains("themeVariables")
+      && let Ok(merman::RenderOutput::Semantic(Some(semantic))) = merman::Renderer::new().render(
         merman::RenderRequest::semantic(source, merman::OperationControl::default()),
-      ) {
-        if let Some(vars) = semantic
-          .metadata()
-          .semantic_config
-          .get("themeVariables")
-          .and_then(serde_json::Value::as_object)
-        {
-          for (key, value) in vars {
-            config.set_value(&format!("themeVariables.{key}"), value.clone());
-          }
-        }
+      )
+      && let Some(vars) = semantic
+        .metadata()
+        .semantic_config
+        .get("themeVariables")
+        .and_then(serde_json::Value::as_object)
+    {
+      for (key, value) in vars {
+        config.set_value(&format!("themeVariables.{key}"), value.clone());
       }
     }
     self.render_svg_with_site_config(source, diagram_id, config)

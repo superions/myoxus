@@ -3588,6 +3588,26 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
   }
 }
 
+/// A receipt is immutable acceptance evidence, not a Registry lifecycle owner.
+/// Caller holds catalog then revision locks; this fresh read takes no receipt lock.
+async fn accepted_document_revision_pin(tx: &mut sqlx::PgConnection, revision: Uuid) -> AuthResult<bool> {
+  sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workspace_starter_applications WHERE operation IN ('create_project','create_workspace','prepare_documents') AND (project_plan->'documents' @> jsonb_build_array(jsonb_build_object('sourceRevisionId',$1::text)) OR workspace_plan->'project'->'documentMetadata' @> jsonb_build_array(jsonb_build_object('sourceRevisionId',$1::text)) OR workspace_plan->'setup'->'documentMetadata' @> jsonb_build_array(jsonb_build_object('sourceRevisionId',$1::text)) OR setup_plan->'documents' @> jsonb_build_array(jsonb_build_object('sourceRevisionId',$1::text)))) OR EXISTS(SELECT 1 FROM workspace_automations a CROSS JOIN LATERAL jsonb_array_elements(a.actions_json) effect WHERE effect->'config'->'source'->>'sourceRevisionId'=$1::text) OR EXISTS(SELECT 1 FROM workspace_automation_runs r CROSS JOIN LATERAL jsonb_array_elements(r.accepted_json->'definition'->'actions') effect WHERE effect->'config'->'source'->>'sourceRevisionId'=$1::text)")
+    .bind(revision).fetch_one(tx).await.map_err(SqlxTemplateRegistryStore::map_db_err)
+}
+
+/// Caller already holds the native catalog and exact revision locks.
+pub(crate) async fn locked_project_source_digest(tx: &mut sqlx::PgConnection, revision: Uuid) -> AuthResult<String> {
+  let row = sqlx::query("SELECT * FROM template_revisions WHERE id=$1")
+    .bind(revision)
+    .fetch_one(tx)
+    .await
+    .map_err(|error| AuthError::Storage(error.to_string()))?;
+  let revision = SqlxTemplateRegistryStore::map_revision_row(row)?;
+  Ok(myoxus_application::template_registry::template_revision_source_digest(
+    &revision,
+  ))
+}
+
 // ─── Unit Tests ──────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -3744,24 +3764,4 @@ mod tests {
     let back: sqlx::types::Json<Vec<NormalizationWarning>> = serde_json::from_value(json).unwrap();
     assert_eq!(back.0, warnings);
   }
-}
-
-/// A receipt is immutable acceptance evidence, not a Registry lifecycle owner.
-/// Caller holds catalog then revision locks; this fresh read takes no receipt lock.
-async fn accepted_document_revision_pin(tx: &mut sqlx::PgConnection, revision: Uuid) -> AuthResult<bool> {
-  sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM workspace_starter_applications WHERE operation IN ('create_project','create_workspace','prepare_documents') AND (project_plan->'documents' @> jsonb_build_array(jsonb_build_object('sourceRevisionId',$1::text)) OR workspace_plan->'project'->'documentMetadata' @> jsonb_build_array(jsonb_build_object('sourceRevisionId',$1::text)) OR workspace_plan->'setup'->'documentMetadata' @> jsonb_build_array(jsonb_build_object('sourceRevisionId',$1::text)) OR setup_plan->'documents' @> jsonb_build_array(jsonb_build_object('sourceRevisionId',$1::text)))) OR EXISTS(SELECT 1 FROM workspace_automations a CROSS JOIN LATERAL jsonb_array_elements(a.actions_json) effect WHERE effect->'config'->'source'->>'sourceRevisionId'=$1::text) OR EXISTS(SELECT 1 FROM workspace_automation_runs r CROSS JOIN LATERAL jsonb_array_elements(r.accepted_json->'definition'->'actions') effect WHERE effect->'config'->'source'->>'sourceRevisionId'=$1::text)")
-    .bind(revision).fetch_one(tx).await.map_err(SqlxTemplateRegistryStore::map_db_err)
-}
-
-/// Caller already holds the native catalog and exact revision locks.
-pub(crate) async fn locked_project_source_digest(tx: &mut sqlx::PgConnection, revision: Uuid) -> AuthResult<String> {
-  let row = sqlx::query("SELECT * FROM template_revisions WHERE id=$1")
-    .bind(revision)
-    .fetch_one(tx)
-    .await
-    .map_err(|error| AuthError::Storage(error.to_string()))?;
-  let revision = SqlxTemplateRegistryStore::map_revision_row(row)?;
-  Ok(myoxus_application::template_registry::template_revision_source_digest(
-    &revision,
-  ))
 }

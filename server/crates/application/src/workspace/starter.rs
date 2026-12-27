@@ -358,26 +358,25 @@ impl WorkspaceService {
         && allocation.root_ready
         && allocation.tasks_ready
         && accepted.state == ProjectStarterState::Accepted
+        && let Some(packages) = packages
       {
-        if let Some(packages) = packages {
-          match packages.bind_workspace_setup(&accepted).await {
-            Ok(plan) if plan.execution_available => {
-              accepted = self.store.bind_workspace_setup(&accepted, plan).await?;
-              if let Some(automation) = &self.automation {
-                automation
-                  .start_context_run(accepted.run_id)
-                  .await
-                  .map_err(workspace_workflow_error)?;
-              }
+        match packages.bind_workspace_setup(&accepted).await {
+          Ok(plan) if plan.execution_available => {
+            accepted = self.store.bind_workspace_setup(&accepted, plan).await?;
+            if let Some(automation) = &self.automation {
+              automation
+                .start_context_run(accepted.run_id)
+                .await
+                .map_err(workspace_workflow_error)?;
             }
-            Ok(_) => {}
-            Err(error)
-              if matches!(
-                error.code,
-                "MIX_ASSISTANT_PACKAGE_INVALID" | crate::database::ERR_FORBIDDEN | crate::database::ERR_NOT_FOUND
-              ) => {}
-            Err(error) => return Err(ProjectStarterError::Database(error).into()),
           }
+          Ok(_) => {}
+          Err(error)
+            if matches!(
+              error.code,
+              "MIX_ASSISTANT_PACKAGE_INVALID" | crate::database::ERR_FORBIDDEN | crate::database::ERR_NOT_FOUND
+            ) => {}
+          Err(error) => return Err(ProjectStarterError::Database(error).into()),
         }
       }
       Some(self.workspace_setup_outcome(accepted, packages).await?)

@@ -10,7 +10,7 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 YJS_TARGET="${YJS_TARGET:-13.6.33}"
 Y_PROTOCOLS_TARGET="${Y_PROTOCOLS_TARGET:-1.0.7}"
-YRS_TARGET="${YRS_TARGET:-0.28.2-myoxus.1}"
+YRS_TARGET="${YRS_TARGET:-0.28.4}"
 DIAGNOSTIC="$REPO_ROOT/build/scripts/test/cargo-diagnostic.sh"
 
 cd "$REPO_ROOT"

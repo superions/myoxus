@@ -129,12 +129,10 @@ impl SqlxWorkspaceStore {
       .await
       .map_err(Self::map_db_err)?
       .ok_or(AuthError::ActionForbidden)?;
-    if let Some(expected) = fingerprint {
-      if let Some((stored,scope))=sqlx::query_as::<_,(String,Uuid)>("SELECT fingerprint,workspace_id FROM workspace_starter_applications WHERE actor_id=$1 AND operation='prepare_documents' AND request_id=$2")
-        .bind(actor).bind(request).fetch_optional(&mut *tx).await.map_err(Self::map_db_err)? {
-        if stored!=expected||scope!=workspace{return Err(ProjectStarterError::Conflict)}
-      }
-    }
+    if let Some(expected) = fingerprint
+      && let Some((stored,scope))=sqlx::query_as::<_,(String,Uuid)>("SELECT fingerprint,workspace_id FROM workspace_starter_applications WHERE actor_id=$1 AND operation='prepare_documents' AND request_id=$2")
+        .bind(actor).bind(request).fetch_optional(&mut *tx).await.map_err(Self::map_db_err)?
+        && (stored!=expected||scope!=workspace){return Err(ProjectStarterError::Conflict)}
     Self::project_authority(
       &mut tx,
       actor,
@@ -146,6 +144,7 @@ impl SqlxWorkspaceStore {
     tx.commit().await.map_err(Self::map_db_err)?;
     Ok(result)
   }
+  #[allow(clippy::too_many_arguments)]
   pub(super) async fn insert_context_documents(
     &self,
     actor: Uuid,
@@ -312,16 +311,15 @@ impl SqlxWorkspaceStore {
     request: Uuid,
     fingerprint: Option<&str>,
   ) -> ContextDocumentStarterResult<Option<StarterDocumentReceipt>> {
-    if operation == StarterOperation::CreateWorkspace {
-      if let Some(setup) = Self::setup_receipt(tx, actor, workspace, request, fingerprint)
+    if operation == StarterOperation::CreateWorkspace
+      && let Some(setup) = Self::setup_receipt(tx, actor, workspace, request, fingerprint)
         .await
         .map_err(|error| match error {
           WorkspaceStarterError::Auth(error) => ProjectStarterError::Auth(error),
           _ => ProjectStarterError::Conflict,
         })?
-      {
-        return Ok(Some(setup.document_receipt()));
-      }
+    {
+      return Ok(Some(setup.document_receipt()));
     }
     match operation {
       StarterOperation::PrepareDocuments => Ok(

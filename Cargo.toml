@@ -18,7 +18,7 @@ resolver = "3"
   anyhow = "=1.0.105"
   base64-simd = "0.8"
   block2 = "0.6"
-  chrono = { version = "=0.5.0", git = "https://github.com/superions/chrono.git", rev = "a027435fec4481dfa6642d32dff5556056fae6ba" }
+  chrono = { version = "=0.5.1", git = "https://github.com/superions/chrono.git", rev = "271bc23583ff257a2e314d6a955e072ec79da924" }
   client_storage = { path = "./client/libs/local-store/storage" }
   core-foundation = "0.10"
   coreaudio-rs = "0.12"
@@ -81,14 +81,14 @@ resolver = "3"
   ] }
   windows-core = { version = "0.61" }
   # y-octo REMOVED — replaced by server/crates/yjs/src/codec/ (P85)
-  yrs = { package = "myoxus-yrs", version = "=0.28.2-myoxus.1" }
+  yrs = { package = "myoxus-yrs", version = "=0.28.4", features = ["sync"] }
 
 # Standard Myoxus builds intentionally omit debug information. Debug-symbol
 # builds are explicit diagnostics and must opt in with a Cargo profile override;
 # ordinary local, matrix and CI work must share this cache-compatible baseline.
 [patch.crates-io]
 # Legacy dependencies re-export the same 0.5 types via the fork’s 0.4 bridge.
-chrono = { version = "=0.4.47", git = "https://github.com/superions/chrono.git", rev = "a027435fec4481dfa6642d32dff5556056fae6ba" }
+chrono = { version = "=0.4.47", git = "https://github.com/superions/chrono.git", rev = "271bc23583ff257a2e314d6a955e072ec79da924" }
 
 [profile.dev]
 debug = 0

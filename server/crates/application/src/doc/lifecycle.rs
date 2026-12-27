@@ -361,6 +361,7 @@ impl PageLifecycleService {
   /// The same command timestamp is persisted as docs.created_at. Native template
   /// creation facts are expanded against it before this atomic publication.
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn create_project_from_snapshot(
     &self,
     workspace_id: Uuid,

@@ -686,7 +686,7 @@ pub(crate) async fn update(ctx: &Context<'_>, input: UpdateTaskRecurrenceInput) 
     TaskRecurrenceChange::Update {
       rule,
       zone,
-      recipe: input.recipe.parse()?,
+      recipe: Box::new(input.recipe.parse()?),
     },
   )
   .await

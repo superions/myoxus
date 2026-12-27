@@ -192,6 +192,7 @@ impl WorkbookService<'_> {
 
   /// Execute 1..=64 ordered mutations scoped to a live embedded Calc Table on a Page.
   #[tracing::instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn execute_batch_in_calc_table(
     &self,
     page: &DocResource,

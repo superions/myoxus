@@ -40,11 +40,7 @@ impl Drop for PgGitSyncRepositoryGuard {
 
 impl PgGitSyncRepositoryGuard {
   fn connection(&mut self) -> Result<&mut sqlx::PgConnection, GitSyncCoordinationError> {
-    self
-      .connection
-      .as_mut()
-      .map(|connection| &mut **connection)
-      .ok_or(GitSyncCoordinationError::Lost)
+    self.connection.as_deref_mut().ok_or(GitSyncCoordinationError::Lost)
   }
 
   fn discard(&mut self) {

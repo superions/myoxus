@@ -278,7 +278,7 @@ fn midpoint(lower: &str, upper: Option<&str>) -> Result<String, OrderKeyError> {
     .transpose()?
     .unwrap_or(BASE_62_DIGITS.len());
   if upper_digit.saturating_sub(lower_digit) > 1 {
-    let midpoint = (lower_digit + upper_digit + 1) / 2;
+    let midpoint = (lower_digit + upper_digit).div_ceil(2);
     return Ok(char::from(BASE_62_DIGITS[midpoint]).to_string());
   }
   if let Some(upper) = upper.filter(|upper| upper.len() > 1) {

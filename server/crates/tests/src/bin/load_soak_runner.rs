@@ -303,10 +303,7 @@ fn read_proc_status_kib(pid: Option<u32>, field: &str) -> Option<u64> {
   };
   let raw = status.lines().find_map(|line| line.strip_prefix(field))?.trim();
   let kib = raw.strip_suffix(" kB")?.trim();
-  match kib.parse() {
-    Ok(val) => Some(val),
-    Err(_) => None,
-  }
+  kib.parse().ok()
 }
 
 fn docker_container_pid(container: &str) -> Option<u32> {
@@ -341,10 +338,9 @@ fn parse_size_mib(raw: &str) -> Option<f64> {
     (v, 1000.0 / 1024.0)
   } else if let Some(v) = trimmed.strip_suffix("kB") {
     (v, 1.0 / 1024.0)
-  } else if let Some(v) = trimmed.strip_suffix('B') {
-    (v, 1.0 / (1024.0 * 1024.0))
   } else {
-    return None;
+    let v = trimmed.strip_suffix('B')?;
+    (v, 1.0 / (1024.0 * 1024.0))
   };
   match num_str.trim().parse::<f64>() {
     Ok(n) => Some(n * factor),
@@ -380,10 +376,7 @@ fn docker_stats_snapshot(containers: &[String]) -> BTreeMap<String, (Option<f64>
     }
     let name = parts[0].trim().to_string();
     let mem_used = parts[1].split('/').next().and_then(parse_size_mib);
-    let cpu = match parts[2].trim().trim_end_matches('%').parse::<f64>() {
-      Ok(val) => Some(val),
-      Err(_) => None,
-    };
+    let cpu = parts[2].trim().trim_end_matches('%').parse::<f64>().ok();
     out.insert(name, (mem_used, cpu));
   }
   out
@@ -475,10 +468,7 @@ async fn sign_in(client: &reqwest::Client, base_url: &str, email: &str, password
     .headers()
     .get_all(reqwest::header::SET_COOKIE)
     .iter()
-    .filter_map(|v| match v.to_str() {
-      Ok(text) => Some(text),
-      Err(_) => None,
-    })
+    .filter_map(|v| v.to_str().ok())
     .filter_map(|raw| raw.split(';').next())
     .map(str::to_string)
     .collect();
@@ -1311,7 +1301,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
               "ws": workspace_id_str,
               "db": db_id,
               "view": view_id,
-              "search": if iter % 2 == 0 { Value::Null } else { Value::String(topic.to_string()) },
+              "search": if iter.is_multiple_of(2) { Value::Null } else { Value::String(topic.to_string()) },
             }),
           )
           .await;

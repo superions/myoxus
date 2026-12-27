@@ -174,13 +174,14 @@ impl StorageObjectNamespace {
     if key.starts_with("template-registry/") {
       return Self::TemplateRegistry;
     }
-    if let Some((first, rest)) = key.split_once('/') {
-      if !rest.is_empty() && Uuid::parse_str(first).is_ok() {
-        if rest.starts_with("multipart/") {
-          return Self::MultipartStaging;
-        }
-        return Self::WorkspaceBlob;
+    if let Some((first, rest)) = key.split_once('/')
+      && !rest.is_empty()
+      && Uuid::parse_str(first).is_ok()
+    {
+      if rest.starts_with("multipart/") {
+        return Self::MultipartStaging;
       }
+      return Self::WorkspaceBlob;
     }
     Self::Unknown
   }

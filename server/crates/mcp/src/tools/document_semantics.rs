@@ -450,18 +450,17 @@ fn visit_spans(value: &mut Value, visit: &mut impl FnMut(&mut serde_json::Map<St
       }
     }
     Value::Object(object) => {
-      if object.get("blockId").is_some_and(Value::is_string) {
-        if let Some(fields) = object
+      if object.get("blockId").is_some_and(Value::is_string)
+        && let Some(fields) = object
           .get_mut("native")
           .and_then(|v| v.get_mut("fields"))
           .and_then(Value::as_array_mut)
-        {
-          for field in fields {
-            if let Some(spans) = field.get_mut("spans").and_then(Value::as_array_mut) {
-              for span in spans {
-                if let Some(span) = span.as_object_mut() {
-                  visit(span);
-                }
+      {
+        for field in fields {
+          if let Some(spans) = field.get_mut("spans").and_then(Value::as_array_mut) {
+            for span in spans {
+              if let Some(span) = span.as_object_mut() {
+                visit(span);
               }
             }
           }

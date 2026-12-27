@@ -33,10 +33,12 @@ pub fn validate_native_rule(
 /// Match PostgreSQL event/occurrence precision before comparing a civil DTSTART
 /// with its persisted event. Sub-microsecond transport bits cannot retime it.
 pub fn canonical_rule(mut rule: RecurrenceRule) -> RecurrenceRule {
-  let civil = |value| match value {
-    super::ScheduleValue::Date(date) => super::ScheduleValue::Date(date),
-    super::ScheduleValue::LocalDateTime(local) => super::ScheduleValue::LocalDateTime(local.trunc_subsecs(6)),
-  };
+  fn civil(value: super::ScheduleValue) -> super::ScheduleValue {
+    match value {
+      super::ScheduleValue::Date(date) => super::ScheduleValue::Date(date),
+      super::ScheduleValue::LocalDateTime(local) => super::ScheduleValue::LocalDateTime(local.trunc_subsecs(6)),
+    }
+  }
   rule.start = civil(rule.start);
   rule.end = rule.end.map(civil);
   rule

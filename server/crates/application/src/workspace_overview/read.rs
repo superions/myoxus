@@ -822,6 +822,7 @@ async fn read_authorized_overviews(
 /// Narrow one already-authorized inventory; every consumer shares these rules.
 /// Both routed overviews and embeddings project the same captured inventory.
 /// Overrides are operation-local; rendering never writes workspace settings.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn select_overview_page(
   snapshot: &OrganizerSnapshot,
   settings: &myoxus_domain::workspace_overview::WorkspaceOverviewSettings,

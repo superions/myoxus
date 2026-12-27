@@ -10,14 +10,16 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use glirulus_core::{
   TaskIndex,
+  context::{current_attempt, current_cancellation_token, current_fencing_token},
   continuation_builder::FlowBuilder,
-  snapshot::{SignalKind, SignalRequest},
+  snapshot::{SignalKind, SignalRequest, SnapshotStatus},
   task::TaskMetadata,
 };
-use glirulus_persistence::{BackendError, SignalStore, SnapshotStore};
+use glirulus_persistence::{BackendError, CreateOutcome, SignalStore, SnapshotStore};
 use glirulus_postgres::PostgresBackend;
 use glirulus_runtime::{
-  ExternalTaskExecutor, ExternalWorkflow, LiveWorkflowIndex, PooledWorker, WorkerHandle, serialization::JsonCodec,
+  ExternalTaskExecutor, ExternalWorkflow, LiveWorkflowIndex, PooledWorker, WorkerHandle, WorkerObserver,
+  serialization::JsonCodec,
 };
 use myoxus_application::workspace_automation::runtime::*;
 use myoxus_domain::workspace_automation::{
@@ -109,15 +111,67 @@ pub struct GlirulusWorkspaceAutomationRuntime {
   index: LiveWorkflowIndex,
   worker_id: uuid::Uuid,
   worker: Mutex<Option<WorkerHandle<Backend>>>,
-  supervisor: Mutex<Option<tokio::task::JoinHandle<()>>>,
+  reconciler: Mutex<Option<tokio::task::JoinHandle<()>>>,
   stopped: AtomicBool,
   recovery_cursor: Mutex<Option<uuid::Uuid>>,
   optional_automations_enabled: bool,
 }
 
+struct RuntimeWorkerObserver {
+  runtime: std::sync::Weak<GlirulusWorkspaceAutomationRuntime>,
+}
+
+impl WorkerObserver for RuntimeWorkerObserver {
+  fn on_task_failed(
+    &self,
+    worker_id: &str,
+    instance_id: &str,
+    task_id: glirulus_core::TaskId,
+    _error: &str,
+    will_retry: bool,
+  ) {
+    tracing::warn!(
+      worker_id,
+      instance_id,
+      task_id = %task_id,
+      will_retry,
+      "automation task execution failed"
+    );
+  }
+
+  fn on_workflow_terminal(&self, _worker_id: &str, instance_id: &str, status: SnapshotStatus) {
+    let Ok(run_id) = uuid::Uuid::parse_str(instance_id) else {
+      return;
+    };
+    let Some(runtime) = self.runtime.upgrade() else {
+      return;
+    };
+    tokio::spawn(async move {
+      if runtime.status(run_id).await.is_err() {
+        tracing::warn!(%run_id, ?status, "automation terminal status synchronization unavailable");
+      }
+    });
+  }
+
+  fn on_lease_lost(&self, worker_id: &str, instance_id: &str, task_id: glirulus_core::TaskId) {
+    tracing::warn!(
+      worker_id,
+      instance_id,
+      task_id = %task_id,
+      "automation task lease lost"
+    );
+  }
+
+  fn on_poll_error(&self, worker_id: &str, _error: &str) {
+    tracing::warn!(worker_id, "automation worker transient poll error");
+  }
+}
+
 impl GlirulusWorkspaceAutomationRuntime {
   /// Construction is synchronous; CLI callers admit real work without starting
-  /// another worker. The server explicitly calls readiness and start.
+  /// another worker or opening a Postgres LISTEN connection (Glirulus 2.1.0's
+  /// WakeupListener attaches lazily only when a worker waits for wakeups).
+  /// The server explicitly calls readiness and start.
   pub fn new(pool: PgPool, executor: Arc<dyn WorkspaceAutomationNativeExecutor>) -> Self {
     Self {
       pool,
@@ -128,7 +182,7 @@ impl GlirulusWorkspaceAutomationRuntime {
       index: LiveWorkflowIndex::default(),
       worker_id: uuid::Uuid::new_v4(),
       worker: Mutex::new(None),
-      supervisor: Mutex::new(None),
+      reconciler: Mutex::new(None),
       stopped: AtomicBool::new(false),
       recovery_cursor: Mutex::new(None),
       optional_automations_enabled: true,
@@ -161,11 +215,15 @@ impl GlirulusWorkspaceAutomationRuntime {
     let mut snapshot =
       glirulus_core::snapshot::WorkflowSnapshot::with_initial_input(&run.run_id.to_string(), hash, input);
     Self::initialize_position(&mut snapshot, run)?;
-    backend
-      .create_snapshot_if_absent_in(&mut snapshot, tx)
+    match backend
+      .create_snapshot_if_absent_outcome_in(&mut snapshot, tx)
       .await
-      .map_err(|_| unavailable())?;
-    Ok(hash)
+      .map_err(|_| unavailable())?
+    {
+      CreateOutcome::Created => Ok(hash),
+      CreateOutcome::Existing { definition_hash, .. } if definition_hash == hash => Ok(hash),
+      CreateOutcome::Existing { .. } => Err(unavailable()),
+    }
   }
 
   /// Shared with scheduled Review admission; register/initialize the definition
@@ -195,18 +253,9 @@ impl GlirulusWorkspaceAutomationRuntime {
       run.status,
       WorkspaceAutomationRunStatus::Queued | WorkspaceAutomationRunStatus::Running
     ) {
-      let hash = self
+      self
         .create_initial_snapshot_in(tx, run.accepted.as_ref().ok_or_else(unavailable)?)
         .await?;
-      let stored: Vec<u8> =
-        sqlx::query_scalar("SELECT definition_hash FROM sayiir_workflow_snapshots WHERE instance_id=$1")
-          .bind(run.id.to_string())
-          .fetch_one(&mut **tx)
-          .await
-          .map_err(|_| unavailable())?;
-      if stored.as_slice() != hash.as_bytes().as_slice() {
-        return Err(unavailable());
-      }
     }
     Ok(run)
   }
@@ -234,16 +283,17 @@ impl GlirulusWorkspaceAutomationRuntime {
       .await
   }
   pub async fn readiness(&self) -> RuntimeResult<()> {
-    self.backend().await?;
+    let backend = self.backend().await?;
+    backend.verify_schema().await.map_err(|_| unavailable())?;
     let marker: Option<String> =
       sqlx::query_scalar("SELECT obj_description('sayiir_workflow_snapshots'::regclass,'pg_class')")
         .fetch_one(&self.pool)
         .await
         .map_err(|_| unavailable())?;
-    if marker.as_deref() != Some("myoxus-runtime-schema:1;sayiir:1.0.0") {
+    if marker.as_deref() != Some("myoxus-runtime-schema:2;glirulus:2.1.0") {
       return Err(unavailable());
     }
-    sqlx::query("SELECT r.accepted_json,r.execution_generation,r.claim_owner,r.origin_kind,r.confirmed_actor_id,r.confirmed_request_id,r.review_wait_id,r.review_deadline_at,r.review_outcome_json,r.review_invalid_reason,r.review_expired_at,r.task_handover_state,r.task_correction_outcome_json,r.task_maintenance_invalid_reason,u.personal_config,u.execution_revision,p.automation_run_id,a.node_key,a.effect_key,a.input_fingerprint,a.reserved_id,a.expected_edit_revision,a.webhook_delivery_json,c.task_id,c.worker_id,c.expires_at,h.data,t.output,s.kind,e.signal_name,e.event_id,e.accepted_at,e.consumed_at,w.signal_name FROM workspace_automations u,workspace_automation_runs r,workspace_starter_applications p,workspace_automation_actions a,sayiir_workflow_claims c,sayiir_workflow_snapshot_history h,sayiir_workflow_tasks t,sayiir_workflow_signals s,sayiir_workflow_events e,sayiir_workflow_snapshots w LIMIT 0")
+    sqlx::query("SELECT r.accepted_json,r.execution_generation,r.claim_owner,r.origin_kind,r.confirmed_actor_id,r.confirmed_request_id,r.review_wait_id,r.review_deadline_at,r.review_outcome_json,r.review_invalid_reason,r.review_expired_at,r.task_handover_state,r.task_correction_outcome_json,r.task_maintenance_invalid_reason,u.personal_config,u.execution_revision,p.automation_run_id,a.node_key,a.effect_key,a.input_fingerprint,a.reserved_id,a.expected_edit_revision,a.webhook_delivery_json FROM workspace_automations u,workspace_automation_runs r,workspace_starter_applications p,workspace_automation_actions a LIMIT 0")
       .execute(&self.pool).await.map_err(|_| unavailable())?;
     let rows = sqlx::query("SELECT id,accepted_json FROM workspace_automation_runs WHERE accepted_json IS NOT NULL AND status IN ('queued','running') AND ($1 OR origin_kind='recurring_task') AND (origin_kind<>'workspace_setup' OR EXISTS(SELECT 1 FROM workspace_starter_applications root WHERE root.automation_run_id=workspace_automation_runs.id AND root.assistance_saved_at IS NOT NULL))")
       .bind(self.optional_automations_enabled)
@@ -377,18 +427,25 @@ impl GlirulusWorkspaceAutomationRuntime {
       },
     ))
   }
-  fn spawn_worker(&self, backend: Backend) -> WorkerHandle<Backend> {
+  fn spawn_worker(self: &Arc<Self>, backend: Backend) -> WorkerHandle<Backend> {
     let pool = self.pool.clone();
     let owner = self.worker_id;
     let native = self.executor.clone();
-    let engine = backend.clone();
+    let observer = Arc::new(RuntimeWorkerObserver {
+      runtime: Arc::downgrade(self),
+    });
     let executor: ExternalTaskExecutor = Arc::new(move |task, input| {
       let task = task.to_string();
       let pool = pool.clone();
       let native = native.clone();
-      let engine = engine.clone();
       Box::pin(async move {
         let execute = async {
+          if current_cancellation_token().is_some_and(|token| token.is_cancelled()) {
+            return Err(unavailable());
+          }
+          if current_fencing_token().is_none() {
+            return Err(unavailable());
+          }
           let mut envelope: RuntimeInput = serde_json::from_slice(&input).map_err(|_| unavailable())?;
           if envelope.format_version != 1 {
             return Err(unavailable());
@@ -411,18 +468,15 @@ impl GlirulusWorkspaceAutomationRuntime {
           {
             return Err(unavailable());
           }
-          let checkpoint = engine
-            .load_snapshot(&run.run_id.to_string())
-            .await
-            .map_err(|_| unavailable())?;
-          let attempts = checkpoint
-            .get_retry_state(&glirulus_core::TaskId::from(task.as_str()))
-            .map_or(1, |retry| retry.attempts.saturating_add(1));
-          // Successful checkpoints clear retry state; retain the observed count
-          // before invoking the native effect so later status reads cannot lose it.
+          let attempts = current_attempt().unwrap_or(1);
+          // Retain the observed attempt count before invoking the native effect
+          // so status projection stays monotonic across retries and completions.
           sqlx::query("UPDATE workspace_automation_runs SET attempt_count=GREATEST(attempt_count,$4) WHERE id=$1 AND claim_owner=$2 AND execution_generation=$3")
             .bind(run.run_id).bind(owner).bind(generation).bind(i32::try_from(attempts).unwrap_or(i32::MAX))
             .execute(&pool).await.map_err(|_| unavailable())?;
+          if current_cancellation_token().is_some_and(|token| token.is_cancelled()) {
+            return Err(unavailable());
+          }
           if let Some(index) = task
             .strip_prefix("branch_")
             .and_then(|index| index.parse::<usize>().ok())
@@ -490,6 +544,7 @@ impl GlirulusWorkspaceAutomationRuntime {
     });
     PooledWorker::new(owner.to_string(), backend, glirulus_core::registry::TaskRegistry::new())
       .with_claim_ttl(Some(Duration::from_secs(60)))
+      .with_observer(observer)
       .spawn_with_live_executor(Duration::from_secs(1), self.index.clone(), executor)
   }
   fn compile_source_workflow(
@@ -597,46 +652,61 @@ impl GlirulusWorkspaceAutomationRuntime {
   }
   pub async fn start(self: &Arc<Self>) -> RuntimeResult<()> {
     self.readiness().await?;
-    let mut supervisor = self.supervisor.lock().await;
-    if supervisor.is_some() {
+    let mut reconciler = self.reconciler.lock().await;
+    if reconciler.is_some() {
       return Ok(());
     }
+    self.stopped.store(false, Ordering::Release);
     *self.worker.lock().await = Some(self.spawn_worker(self.backend().await?.clone()));
+    if self.reconcile_deltas().await.is_err() {
+      tracing::warn!("automation initial delta reconciliation unavailable");
+    }
     let weak = Arc::downgrade(self);
-    *supervisor = Some(tokio::spawn(async move {
+    *reconciler = Some(tokio::spawn(async move {
       loop {
         tokio::time::sleep(Duration::from_secs(1)).await;
         let Some(runtime) = weak.upgrade() else { break };
         if runtime.stopped.load(Ordering::Acquire) {
           break;
         }
-        if runtime.recover().await.is_err() {
-          tracing::warn!("automation runtime recovery unavailable");
-        }
-        let mut worker = runtime.worker.lock().await;
-        if worker.as_ref().is_some_and(WorkerHandle::is_finished) {
-          if let Some(previous) = worker.take() {
-            let _ = previous.join().await;
-          }
-          tracing::warn!("automation pooled worker restarted after termination");
-          if let Ok(backend) = runtime.backend().await {
-            *worker = Some(runtime.spawn_worker(backend.clone()));
-          }
+        if runtime.reconcile_deltas().await.is_err() {
+          tracing::warn!("automation delta reconciliation unavailable");
         }
       }
     }));
     Ok(())
   }
-  async fn recover(&self) -> RuntimeResult<()> {
+  /// Reconcile only missing initial snapshots (crash between native admission
+  /// and snapshot creation) and terminal engine snapshots not yet projected to
+  /// `workspace_automation_runs` (e.g., `NativeWaitArbitrator` wait expiry or
+  /// stop). Active `InProgress` workflows are never polled here; worker-driven
+  /// completions/failures/cancellations project immediately via `WorkerObserver`.
+  async fn reconcile_deltas(&self) -> RuntimeResult<()> {
     let mut cursor = self.recovery_cursor.lock().await;
-    let rows = sqlx::query("SELECT id,accepted_json FROM workspace_automation_runs WHERE status IN ('queued','running') AND ($2 OR origin_kind='recurring_task') AND (origin_kind<>'workspace_setup' OR EXISTS(SELECT 1 FROM workspace_starter_applications root WHERE root.automation_run_id=workspace_automation_runs.id AND root.assistance_saved_at IS NOT NULL)) AND ($1::uuid IS NULL OR id>$1) ORDER BY id LIMIT 100")
-      .bind(*cursor).bind(self.optional_automations_enabled).fetch_all(&self.pool).await.map_err(|_| unavailable())?;
+    let rows = sqlx::query(
+      "SELECT r.id,r.accepted_json,s.status AS engine_status
+         FROM workspace_automation_runs r
+         LEFT JOIN sayiir_workflow_snapshots s ON s.instance_id=r.runtime_instance_id
+        WHERE r.status IN ('queued','running')
+          AND ($2 OR r.origin_kind='recurring_task')
+          AND (r.origin_kind<>'workspace_setup' OR EXISTS(SELECT 1 FROM workspace_starter_applications root WHERE root.automation_run_id=r.id AND root.assistance_saved_at IS NOT NULL))
+          AND (s.instance_id IS NULL OR s.status IN ('Completed','Failed','Cancelled'))
+          AND ($1::uuid IS NULL OR r.id>$1)
+        ORDER BY r.id
+        LIMIT 100",
+    )
+    .bind(*cursor)
+    .bind(self.optional_automations_enabled)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(|_| unavailable())?;
     if rows.is_empty() {
       *cursor = None;
     }
     for row in rows {
       let id: uuid::Uuid = row.try_get("id").map_err(|_| unavailable())?;
       *cursor = Some(id);
+      let engine_status: Option<String> = row.try_get("engine_status").map_err(|_| unavailable())?;
       let accepted: Option<serde_json::Value> = row.try_get("accepted_json").map_err(|_| unavailable())?;
       let Some(value) = accepted else {
         self.inputs_unavailable(id).await?;
@@ -650,18 +720,10 @@ impl GlirulusWorkspaceAutomationRuntime {
         self.inputs_unavailable(id).await?;
         continue;
       }
-      if self
-        .backend()
-        .await?
-        .check_and_cancel(&run.run_id.to_string(), None)
-        .await
-        .map_err(|_| unavailable())?
-      {
-        self.status(run.run_id).await?;
-        continue;
-      }
-      if self.ensure_started(run.clone()).await.is_err() {
-        tracing::warn!(run_id=%run.run_id,"accepted automation recovery unavailable");
+      if engine_status.is_none() {
+        if self.ensure_started(run.clone()).await.is_err() {
+          tracing::warn!(run_id=%run.run_id,"accepted automation recovery unavailable");
+        }
         continue;
       }
       if self.status(run.run_id).await.is_err() {
@@ -682,15 +744,12 @@ impl GlirulusWorkspaceAutomationRuntime {
   }
   pub async fn shutdown(&self, deadline: Duration) -> RuntimeResult<()> {
     self.stopped.store(true, Ordering::Release);
-    if let Some(task) = self.supervisor.lock().await.take() {
+    if let Some(task) = self.reconciler.lock().await.take() {
       task.abort();
       let _ = task.await;
     }
     if let Some(worker) = self.worker.lock().await.take() {
-      worker
-        .shutdown_with_timeout(deadline)
-        .await
-        .map_err(|_| unavailable())?;
+      worker.shutdown_graceful(deadline).await.map_err(|_| unavailable())?;
     }
     Ok(())
   }
@@ -813,35 +872,22 @@ impl WorkspaceAutomationRuntime for GlirulusWorkspaceAutomationRuntime {
     if stored != Some(serde_json::to_value(&run).map_err(|_| unavailable())?) {
       return Err(unavailable());
     }
-    match backend.load_snapshot(&run.run_id.to_string()).await {
-      Ok(snapshot) => {
-        let definitions = self.definitions.lock().await;
-        if definitions.get(&run.definition.hash).map(|(_, hash)| *hash) != Some(snapshot.definition_hash) {
-          return Err(unavailable());
-        }
-      }
-      Err(BackendError::NotFound(_)) => {
-        let definitions = self.definitions.lock().await;
-        let hash = definitions.get(&run.definition.hash).ok_or_else(unavailable)?.1;
-        let input = Bytes::from(serde_json::to_vec(&RuntimeInput::for_run(&run)).map_err(|_| unavailable())?);
-        let mut snapshot =
-          glirulus_core::snapshot::WorkflowSnapshot::with_initial_input(&run.run_id.to_string(), hash, input);
-        Self::initialize_position(&mut snapshot, &run)?;
-        backend
-          .create_snapshot_if_absent(&mut snapshot)
-          .await
-          .map_err(|_| unavailable())?;
-        if backend
-          .load_snapshot(&run.run_id.to_string())
-          .await
-          .map_err(|_| unavailable())?
-          .definition_hash
-          != hash
-        {
-          return Err(unavailable());
-        }
-      }
-      Err(_) => return Err(unavailable()),
+    let hash = {
+      let definitions = self.definitions.lock().await;
+      definitions.get(&run.definition.hash).ok_or_else(unavailable)?.1
+    };
+    let input = Bytes::from(serde_json::to_vec(&RuntimeInput::for_run(&run)).map_err(|_| unavailable())?);
+    let mut snapshot =
+      glirulus_core::snapshot::WorkflowSnapshot::with_initial_input(&run.run_id.to_string(), hash, input);
+    Self::initialize_position(&mut snapshot, &run)?;
+    match backend
+      .create_snapshot_if_absent_outcome(&mut snapshot)
+      .await
+      .map_err(|_| unavailable())?
+    {
+      CreateOutcome::Created => {}
+      CreateOutcome::Existing { definition_hash, .. } if definition_hash == hash => {}
+      CreateOutcome::Existing { .. } => return Err(unavailable()),
     }
     if run.task_handover.is_some() {
       backend

@@ -416,7 +416,7 @@ pub struct DatabaseServiceError {
   /// without a follow-up query. `None` for non-conflict errors.
   pub latest_state: Option<serde_json::Value>,
   pub task_relation_reason: Option<DatabaseTaskRelationReason>,
-  pub select_update: Option<DatabaseSelectUpdateError>,
+  pub select_update: Option<Box<DatabaseSelectUpdateError>>,
   // Internal snapshot diagnostic context; public mutation errors keep the
   // existing Task relation code/reason regardless of the role owner.
   task_relation_role: Option<&'static str>,
@@ -535,7 +535,7 @@ impl From<RepositoryError> for DatabaseServiceError {
         let diagnostic =
           DatabaseSelectUpdateError::from_validation_message(&message).expect("closed Select diagnostic");
         let mut error = Self::new("MIX_DATABASE_MANAGED_UPDATE_VALUE_INVALID", diagnostic.to_string());
-        error.select_update = Some(diagnostic);
+        error.select_update = Some(Box::new(diagnostic));
         error
       }
       RepositoryError::Validation(message)
@@ -996,6 +996,10 @@ impl DatabaseServices {
       effects: dependencies.effects,
     }
   }
+}
+
+fn workspace_lookup_error(error: crate::auth::AuthError) -> DatabaseServiceError {
+  DatabaseServiceError::repository_storage(ERR_STORAGE, error.to_string())
 }
 
 #[cfg(test)]
@@ -3838,8 +3842,4 @@ mod tests {
         .expect_err("number rollup must reject non-number data");
     assert_eq!(err.code, ERR_ROLLUP_RECOMPUTE_FAILED);
   }
-}
-
-fn workspace_lookup_error(error: crate::auth::AuthError) -> DatabaseServiceError {
-  DatabaseServiceError::repository_storage(ERR_STORAGE, error.to_string())
 }

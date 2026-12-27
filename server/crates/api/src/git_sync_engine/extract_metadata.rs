@@ -280,16 +280,16 @@ impl ExtractGitMetadata {
       })?;
     let observed = super::extract_capture::observed_files(&repo_dir).ok_or_else(conflict)?;
     let prefix = format!("{}/", work.plan.target_root);
-    if let Some(inverse) = &work.plan.undo {
-      if observed.iter().any(|path| {
+    if let Some(inverse) = &work.plan.undo
+      && observed.iter().any(|path| {
         path.starts_with(&prefix)
           && !inverse.expected_hashes.contains_key(path)
           && !work.plan.delegated_descendants.iter().any(|fence| {
             *path == fence.repo_path || (fence.is_directory && path.starts_with(&format!("{}/", fence.repo_path)))
           })
-      }) {
-        return Err(conflict());
-      }
+      })
+    {
+      return Err(conflict());
     }
     if !disconnect
       && !undo
@@ -319,15 +319,15 @@ impl ExtractGitMetadata {
     if disconnect {
       self.verify_disconnect_membership(&work, &current)?;
     }
-    if let Some(prepared) = &work.prepared_oid {
-      if repo.commit_is_ancestor(prepared, &head).await.map_err(git_failure)? {
-        let bodies = self.verify_applied(repo.as_ref(), &work, &current).await?;
-        owner.ensure_owned().await?;
-        return self
-          .repository
-          .complete_extract_git_work(work.operation_id, prepared, &bodies)
-          .await;
-      }
+    if let Some(prepared) = &work.prepared_oid
+      && repo.commit_is_ancestor(prepared, &head).await.map_err(git_failure)?
+    {
+      let bodies = self.verify_applied(repo.as_ref(), &work, &current).await?;
+      owner.ensure_owned().await?;
+      return self
+        .repository
+        .complete_extract_git_work(work.operation_id, prepared, &bodies)
+        .await;
     }
     let original = work.plan.remote_oid.as_deref().ok_or_else(conflict)?;
     if !repo.commit_is_ancestor(original, &head).await.map_err(git_failure)? {

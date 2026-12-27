@@ -88,7 +88,7 @@ impl CopilotFileRenderer for Renderer {
       return service
         .prepare_snapshot_render(workspace_id, source.message.id, source.locale.clone(), &source.title)
         .await
-        .map(CopilotFileRenderContext::Pdf)
+        .map(|req| CopilotFileRenderContext::Pdf(Box::new(req)))
         .map_err(|e| unavailable(&e.message));
     }
     let pool = self
@@ -165,7 +165,7 @@ impl CopilotFileRenderer for Renderer {
         let service = crate::pdf_export_adapter::create_get_service(self.state.clone());
         let result = service
           .backend
-          .render_snapshot(request, source.yjs.clone(), source.message.created_at)
+          .render_snapshot(*request, source.yjs.clone(), source.message.created_at)
           .await
           .map_err(|e| unavailable(&e.message))?;
         if !result.unmapped_font_families.is_empty()

@@ -520,7 +520,7 @@ impl<'a> Styles<'a> {
     Ok(id)
   }
 
-  fn ensure_alignment<'b>(xf: &'b mut El) -> Result<&'b mut El> {
+  fn ensure_alignment(xf: &mut El) -> Result<&mut El> {
     if xf.child(Local("alignment")).is_none() {
       let name = format!("{}alignment", prefix(&xf.name));
       xf.children.insert(0, Node::El(El::new(name)));
@@ -769,13 +769,15 @@ pub(in crate::xlsx::adapter) fn prepare(
   }))
 }
 
+pub(super) type InPlacePartPatch = (HashMap<String, Vec<u8>>, Option<&'static str>);
+
 pub(super) fn apply_in_place(
   rev: &mut Revision<'_>,
   zip: &mut PackageArchive<'_>,
   sheets: &[SheetIdentity],
   target: CellRange,
   change: Change,
-) -> Result<Option<(HashMap<String, Vec<u8>>, Option<&'static str>)>> {
+) -> Result<Option<InPlacePartPatch>> {
   let area = cells::rectangle(target)?;
   let book = &rev.opened.book;
   validate_sheets(book, sheets)?;

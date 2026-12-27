@@ -451,13 +451,10 @@ impl DatabaseImportExportService {
           },
         )
       })?;
-      match value {
-        DatabaseCellValueData::Relation(rows) => {
-          for row in rows {
-            *row = required_uuid("rows", *row)?;
-          }
+      if let DatabaseCellValueData::Relation(rows) = value {
+        for row in rows {
+          *row = required_uuid("rows", *row)?;
         }
-        _ => {}
       }
       Ok(())
     };

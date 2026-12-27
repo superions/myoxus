@@ -12,6 +12,8 @@ use myoxus_domain::timezone::IanaZone;
 
 use super::ScanBudget;
 
+pub type TimeSlot = (DateTime<Utc>, DateTime<Utc>);
+
 /// Expand a preserved RRULE value (with optional `RRULE:` prefix) in `[from, to)`.
 /// The result is complete and sorted, or fails without returning a partial window.
 /// Duration is elapsed UTC time; this legacy import entry point does not infer a zone.
@@ -23,7 +25,7 @@ pub fn expand_rrule(
   to: DateTime<Utc>,
   exdates: &[DateTime<Utc>],
   budget: CalculationBudget,
-) -> Result<Vec<(DateTime<Utc>, DateTime<Utc>)>, CalculationError> {
+) -> Result<Vec<TimeSlot>, CalculationError> {
   expand_zoned_rrule(rrule, dtstart, duration, from, to, exdates, IanaZone::UTC, budget)
 }
 
@@ -39,7 +41,7 @@ pub fn expand_zoned_rrule(
   exdates: &[DateTime<Utc>],
   zone: IanaZone,
   budget: CalculationBudget,
-) -> Result<Vec<(DateTime<Utc>, DateTime<Utc>)>, CalculationError> {
+) -> Result<Vec<TimeSlot>, CalculationError> {
   Ok(scan_rrule(rrule, dtstart, duration, from, to, exdates, zone, budget, None)?.results)
 }
 

@@ -107,13 +107,12 @@ async fn join_authorized_space(
   {
     WORKSPACE_SESSIONS.entry(ws_id).or_default().insert(socket_id.clone());
     // SC-M-01: Mirror auto-join to Redis.
-    if let Some(adapter) = state.redis_ws_adapter() {
-      if let Err(error) = adapter
+    if let Some(adapter) = state.redis_ws_adapter()
+      && let Err(error) = adapter
         .join_workspace(ws_id, &socket_id, user_id, state.config.websocket.ping_interval_seconds)
         .await
-      {
-        warn!(%ws_id, %error, "workspace membership registration unavailable; analytics will retry");
-      }
+    {
+      warn!(%ws_id, %error, "workspace membership registration unavailable; analytics will retry");
     }
   }
   info!(%user_id, %space_id, "auto-joined space on doc operation");

@@ -133,6 +133,7 @@ pub struct DocumentGraphService {
 }
 
 impl DocumentGraphService {
+  #[allow(clippy::too_many_arguments)]
   pub fn new(
     repo: Arc<dyn DocumentGraphRepository>,
     doc_service: Arc<DocService>,

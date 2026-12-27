@@ -413,21 +413,21 @@ dependencies = [
 [[package]]
 name = "chrono"
 version = "0.4.47+bridge.2"
-source = "git+https://github.com/superions/chrono.git?rev=a027435fec4481dfa6642d32dff5556056fae6ba#a027435fec4481dfa6642d32dff5556056fae6ba"
+source = "git+https://github.com/superions/chrono.git?rev=271bc23583ff257a2e314d6a955e072ec79da924#271bc23583ff257a2e314d6a955e072ec79da924"
 dependencies = [
- "chrono 0.5.0",
+ "chrono 0.5.1",
 ]
 
 [[package]]
 name = "chrono"
-version = "0.5.0"
-source = "git+https://github.com/superions/chrono.git?rev=a027435fec4481dfa6642d32dff5556056fae6ba#a027435fec4481dfa6642d32dff5556056fae6ba"
+version = "0.5.1"
+source = "git+https://github.com/superions/chrono.git?rev=271bc23583ff257a2e314d6a955e072ec79da924#271bc23583ff257a2e314d6a955e072ec79da924"
 dependencies = [
  "iana-time-zone",
  "js-sys",
  "num-traits",
  "wasm-bindgen",
- "windows-link 0.2.1",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -519,7 +519,7 @@ name = "client_storage"
 version = "0.0.0"
 dependencies = [
  "anyhow",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "client_schema",
  "dotenvy",
  "memory-indexer",
@@ -1902,9 +1902,9 @@ dependencies = [
 
 [[package]]
 name = "myoxus-yrs"
-version = "0.28.2-myoxus.1"
+version = "0.28.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "042bcb247b8ec72c1050ddec7f5610949a3214c148d4f8e43b9f5d7f21b4980f"
+checksum = "5eb15d53b08cd2b7fccf163b101682abf530c34dd7a6f232d91b66c19c164ffc"
 dependencies = [
  "arc-swap",
  "async-lock",
@@ -1952,7 +1952,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "base64-simd",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "client_storage",
  "lru",
  "myoxus-crypto",
@@ -3934,6 +3934,12 @@ name = "windows-link"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
+
+[[package]]
+name = "windows-link"
+version = "0.101.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4e57b2aae53a240c62b65069a63eaf8d5fa747f5d0d8e670c5210a98847bce4"
 
 [[package]]
 name = "windows-numerics"

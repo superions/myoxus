@@ -794,10 +794,6 @@ pub fn clean_title(title: Option<String>) -> String {
     .unwrap_or_else(|| "Untitled".to_string())
 }
 
-#[expect(
-  clippy::too_many_arguments,
-  reason = "validation needs the canonical Row image and explicit creation/kind intent"
-)]
 pub fn validate_timeline_row_ranges(
   record: &DatabaseRecord,
   cells: &[DatabaseCellValue],

@@ -84,10 +84,9 @@ fn collect_template_parents<'a>(
     if node.row.row_type == "doc"
       && node.row.data == target
       && node.row.effective_target_workspace_id(workspace_id) == workspace_id
+      && let Some(parent) = node.row.parent_id.as_deref()
     {
-      if let Some(parent) = node.row.parent_id.as_deref() {
-        parents.push(parent);
-      }
+      parents.push(parent);
     }
     collect_template_parents(&node.children, workspace_id, target, parents);
   }
@@ -696,6 +695,7 @@ impl DocumentTemplateService {
   /// timestamps, not formatted dates: native clients retain regional rendering.
   /// This read never creates a target or changes its placement.
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn resolve_requested_values(
     &self,
     actor_id: Uuid,
@@ -1243,6 +1243,7 @@ impl DocumentTemplateService {
     fields(%actor_id, %workspace_id, source_external_id),
     err
   )]
+  #[allow(clippy::too_many_arguments)]
   pub async fn preflight_instantiate(
     &self,
     actor_id: Uuid,
@@ -1389,6 +1390,7 @@ impl DocumentTemplateService {
   /// Authorization precedes Registry identity discovery. This readonly path
   /// captures immutable revision content without materializing a Library source.
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn preflight_registry_component(
     &self,
     registry: &crate::template_registry::TemplateRegistryService,
@@ -1989,6 +1991,7 @@ impl DocumentTemplateService {
 
   /// Both local Library and pinned Registry sources enter the same native
   /// asset, variable, destination-context and complete-snapshot preflight.
+  #[allow(clippy::too_many_arguments)]
   async fn preflight_instantiation_content(
     &self,
     actor_id: Uuid,
@@ -2028,6 +2031,7 @@ impl DocumentTemplateService {
   /// Shared native preparation. Row bodies exclude the authored page title;
   /// their literal title belongs to the Database Row, not template expansion.
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   async fn prepare_native_content(
     &self,
     actor_id: Uuid,
@@ -2279,6 +2283,7 @@ impl DocumentTemplateService {
   /// Capture the admitted component and validate its declared literal inputs without
   /// creating content or inventing an Organizer destination for a Row body.
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn prepare_automation_row_body_source(
     &self,
     registry: &crate::template_registry::TemplateRegistryService,
@@ -2324,6 +2329,7 @@ impl DocumentTemplateService {
   /// One native create/associate/ACK transaction publishes this accepted source.
   /// Replays never replace existing Row content or create a second document.
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn create_automation_row_body(
     &self,
     registry: &crate::template_registry::TemplateRegistryService,
@@ -2561,6 +2567,7 @@ impl DocumentTemplateService {
     Ok(completed_snapshot)
   }
 
+  #[allow(clippy::too_many_arguments)]
   async fn compensate_instantiation(
     &self,
     actor_id: Uuid,

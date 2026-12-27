@@ -607,19 +607,18 @@ impl Services {
   pub fn label_migration(
     &self,
   ) -> anyhow::Result<myoxus_application::workspace_tags::migration::LabelMigrationService> {
-    let cache = if let Some(redis) = redis_role_adapter(
+    let cache = redis_role_adapter(
       &self.runtime.redis,
       myoxus_api::config::RedisRole::Cache,
       self.additional_ca.as_ref(),
-    )? {
-      Some(Arc::new(myoxus_infrastructure::doc_cache::DocCache::new(
+    )?
+    .map(|redis| {
+      Arc::new(myoxus_infrastructure::doc_cache::DocCache::new(
         redis,
         "myoxus",
         &myoxus_infrastructure::doc_cache::RedisDocCacheConfig::default(),
-      )) as Arc<dyn myoxus_application::doc::DocCachePort>)
-    } else {
-      None
-    };
+      )) as Arc<dyn myoxus_application::doc::DocCachePort>
+    });
     Ok(
       myoxus_application::workspace_tags::migration::LabelMigrationService::new(
         self.workspace_tag_repository.clone(),

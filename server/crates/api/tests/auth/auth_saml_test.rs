@@ -810,9 +810,9 @@ async fn saml_acs_rejects_unsigned_unsolicited_expired_tampered_xsw_xxe_comment_
 }
 
 /// 3. Account lifecycle (allow_signup=false, verified-email linking, unverified
-/// rejection, suspended rejection) + provider-agnostic SAML OU group sync,
-/// removal, conflict preservation (Manual/OIDC preserved), and Admin GraphQL
-/// metadata import & diagnostics.
+///    rejection, suspended rejection) + provider-agnostic SAML OU group sync,
+///    removal, conflict preservation (Manual/OIDC preserved), and Admin GraphQL
+///    metadata import & diagnostics.
 #[test]
 fn saml_account_lifecycle_ou_group_sync_and_admin_graphql_tools() {
   helpers::block_on_large_stack("saml-lifecycle-ou-admin", || async {

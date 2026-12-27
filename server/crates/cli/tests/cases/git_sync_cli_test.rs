@@ -1564,8 +1564,17 @@ async fn git_sync_cli_repair_bindings_reassigns_aligns_and_detaches_while_preser
   assert_eq!(reassigned["report"]["excludedSourcePaths"].as_array().unwrap().len(), 2);
   assert_eq!(reassigned["report"]["preservedSyncIdentitiesAndBaselines"], true);
 
+  type ReassignedBindingRow = (
+    Uuid,
+    Uuid,
+    Uuid,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+  );
   for (bid, expected_sync, expected_hash) in [(binding_a, sync_a, "sha-a"), (binding_b, sync_b, "sha-b")] {
-    let row: (Uuid, Uuid, Uuid, Option<String>, Option<String>, Option<String>, Option<String>) = sqlx::query_as(
+    let row: ReassignedBindingRow = sqlx::query_as(
       "SELECT profile_id, workspace_id, sync_id, content_hash, structure_hash, baseline_content_hash, baseline_commit_oid
        FROM git_sync_document_bindings WHERE id = $1",
     )

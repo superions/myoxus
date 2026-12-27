@@ -794,7 +794,7 @@ pub(super) async fn create_workspace_event(
     imported_recurrence: None,
     recurrence: input
       .recurrence
-      .map(|rule| super::super::recurrence::parse_calendar_rule(rule))
+      .map(super::super::recurrence::parse_calendar_rule)
       .transpose()?,
     title: input.title,
     description_delta: input.description_delta.map(|j| j.0),

@@ -370,6 +370,37 @@ fn document_resource_response(uri: &str, projection: Value) -> Result<ReadResour
   ]))
 }
 
+/// Resolve the same external document URI used by `resources/read` for
+/// internal subscription cleanup. Workspace membership is checked before the
+/// external key is resolved.
+pub(crate) async fn resolve_document_resource_uri(
+  uri: &str,
+  workspace_service: &WorkspaceService,
+  doc_service: &DocService,
+  auth: &McpAuthContext,
+) -> Result<Option<Uuid>, (i32, String)> {
+  if !auth.has_scope("read:workspaces") {
+    return Err((-32600, "Missing scope: read:workspaces".to_string()));
+  }
+  let (workspace_id, document_key) = resource_target(uri)?;
+  let workspaces = workspace_service
+    .list_workspaces(auth.user_id)
+    .await
+    .map_err(|error| (-32002, format!("Failed to check workspace access: {error}")))?;
+  if !workspaces.iter().any(|workspace| workspace.id == workspace_id) {
+    return Err((-32003, "Permission denied: not a member of this workspace".to_string()));
+  }
+  let Some(document_key) = document_key else {
+    return Ok(None);
+  };
+  doc_service
+    .resolve_document_key(workspace_id, DocSpaceKind::Workspace, &document_key)
+    .await
+    .map_err(|error| (-32002, format!("Failed to resolve document resource: {error}")))?
+    .map(Some)
+    .ok_or_else(|| (-32004, "Document not found".to_string()))
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -421,35 +452,4 @@ mod tests {
       );
     }
   }
-}
-
-/// Resolve the same external document URI used by `resources/read` for
-/// internal subscription cleanup. Workspace membership is checked before the
-/// external key is resolved.
-pub(crate) async fn resolve_document_resource_uri(
-  uri: &str,
-  workspace_service: &WorkspaceService,
-  doc_service: &DocService,
-  auth: &McpAuthContext,
-) -> Result<Option<Uuid>, (i32, String)> {
-  if !auth.has_scope("read:workspaces") {
-    return Err((-32600, "Missing scope: read:workspaces".to_string()));
-  }
-  let (workspace_id, document_key) = resource_target(uri)?;
-  let workspaces = workspace_service
-    .list_workspaces(auth.user_id)
-    .await
-    .map_err(|error| (-32002, format!("Failed to check workspace access: {error}")))?;
-  if !workspaces.iter().any(|workspace| workspace.id == workspace_id) {
-    return Err((-32003, "Permission denied: not a member of this workspace".to_string()));
-  }
-  let Some(document_key) = document_key else {
-    return Ok(None);
-  };
-  doc_service
-    .resolve_document_key(workspace_id, DocSpaceKind::Workspace, &document_key)
-    .await
-    .map_err(|error| (-32002, format!("Failed to resolve document resource: {error}")))?
-    .map(Some)
-    .ok_or_else(|| (-32004, "Document not found".to_string()))
 }

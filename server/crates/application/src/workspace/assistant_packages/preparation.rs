@@ -78,6 +78,7 @@ impl AssistantPackageService {
     Ok(prepared)
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub(super) async fn prepare_document_metadata(
     &self,
     identity: &AssistantPackageIdentity,
@@ -456,6 +457,7 @@ impl AssistantPackageService {
       folder,
     })
   }
+  #[allow(clippy::too_many_arguments)]
   pub(super) async fn prepare_document_components(
     &self,
     actor: UserId,

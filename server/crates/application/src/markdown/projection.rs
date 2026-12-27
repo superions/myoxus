@@ -203,13 +203,15 @@ pub fn project_document_in_batch_with_assets(
   )
 }
 
+type AttachmentResolver<'a> = &'a dyn Fn(&str) -> Option<String>;
+
 fn project_document_in_batch_with_optional_attachments(
   yjs_binary: &[u8],
   database_title: impl Into<String>,
   policy: MarkdownProjectionPolicy,
   references: &MarkdownBatchReferenceLookup,
   resolve_image: &dyn Fn(&str) -> Option<String>,
-  resolve_attachment: Option<&dyn Fn(&str) -> Option<String>>,
+  resolve_attachment: Option<AttachmentResolver<'_>>,
 ) -> Result<MarkdownDocumentProjection, ConversionError> {
   let database_title = database_title.into();
   if yjs_binary.is_empty() || yjs_binary == [0, 0] {

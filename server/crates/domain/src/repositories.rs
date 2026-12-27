@@ -1244,9 +1244,7 @@ pub trait CopilotRepository: Send + Sync {
     _source: &CopilotMessage,
     _file: &CopilotAttachmentRef,
   ) -> RepoResult<CopilotAttachmentRef> {
-    Err(RepositoryError::Conflict(
-      "generated output publication unavailable".into(),
-    ))
+    Err(RepositoryError::Conflict("generated output publication unavailable"))
   }
   /// Create a reusable context bundle (set of documents / pages pinned to the
   /// AI for a given user/workspace).

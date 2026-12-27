@@ -157,7 +157,7 @@ fn escape_xml(input: &str) -> String {
   escaped
 }
 
-fn extract_svg_id<'a>(open_tag: &'a str) -> Option<&'a str> {
+fn extract_svg_id(open_tag: &str) -> Option<&str> {
   let bytes = open_tag.as_bytes();
   let mut idx = 0;
   while idx + 4 < bytes.len() {

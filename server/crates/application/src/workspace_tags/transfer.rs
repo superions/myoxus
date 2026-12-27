@@ -234,6 +234,7 @@ impl WorkspaceTagService {
   /// Preflight validates before client document creation; apply revalidates the
   /// same immutable source and authorizes every target before the atomic write.
   #[tracing::instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn import_document_tags(
     &self,
     actor: Uuid,

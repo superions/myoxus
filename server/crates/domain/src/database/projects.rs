@@ -1108,6 +1108,7 @@ pub fn validate_task_blocked_by_rows(
   )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_task_relation_rows(
   database_id: DatabaseId,
   profile_kind: DatabaseProfileKind,
@@ -1163,10 +1164,10 @@ fn validate_task_relation_rows(
         row.row.id,
         (row.row.database_id, row.row.row_kind, row.row.deleted_at.is_none()),
       );
-      if let Some(cell) = row.cells.iter().find(|cell| cell.field_id == parent) {
-        if let DatabaseCellValueData::Relation(targets) = &cell.value {
-          graph.edges.insert(row.row.id, targets.clone());
-        }
+      if let Some(cell) = row.cells.iter().find(|cell| cell.field_id == parent)
+        && let DatabaseCellValueData::Relation(targets) = &cell.value
+      {
+        graph.edges.insert(row.row.id, targets.clone());
       }
     }
   };
@@ -1288,9 +1289,7 @@ pub fn validate_task_relation_graph(
     } else {
       !policy.parent_config_compatible
     } {
-      return Err(String::from(
-        DatabaseTaskRelationReason::IncompatibleRoleConfiguration.validation_message(),
-      ));
+      return Err(DatabaseTaskRelationReason::IncompatibleRoleConfiguration.validation_message());
     }
     let diagnostics = if blocked {
       after.blocking_diagnostics(database_id, *row_id)
@@ -1298,7 +1297,7 @@ pub fn validate_task_relation_graph(
       after.diagnostics(database_id, *row_id)
     };
     if let Some(reason) = diagnostics.first() {
-      return Err(String::from(reason.validation_message()));
+      return Err(reason.validation_message());
     }
     if blocked
       && let Some(config) = &policy.blocker_config
@@ -1427,13 +1426,13 @@ pub fn validate_project_hierarchy(
           .map(Vec::as_slice)
           .unwrap_or_default();
         if phase_targets.len() != 1 || row_kinds.get(&phase_targets[0]) != Some(&DatabaseRowKind::Phase) {
-          return Err(String::from(format!(
+          return Err(format!(
             "database project hierarchy invalid: milestone {row_id} must belong to exactly one phase; targets={phase_targets:?}; targetKinds={:?}",
             phase_targets
               .iter()
               .map(|target| row_kinds.get(target))
               .collect::<Vec<_>>()
-          )));
+          ));
         }
       }
       DatabaseRowKind::Task => {
@@ -1449,17 +1448,13 @@ pub fn validate_project_hierarchy(
           .iter()
           .any(|target| row_kinds.get(target) != Some(&DatabaseRowKind::Phase))
         {
-          return Err(String::from(format!(
-            "database project hierarchy invalid: task.phase must target Phase rows"
-          )));
+          return Err("database project hierarchy invalid: task.phase must target Phase rows".to_string());
         }
         if milestone_targets
           .iter()
           .any(|target| row_kinds.get(target) != Some(&DatabaseRowKind::Milestone))
         {
-          return Err(String::from(format!(
-            "database project hierarchy invalid: task.milestone must target Milestone rows"
-          )));
+          return Err("database project hierarchy invalid: task.milestone must target Milestone rows".to_string());
         }
         if let (Some(task_phase), Some(task_milestone)) = (phase_targets.first(), milestone_targets.first()) {
           let milestone_phases = relations
@@ -1467,9 +1462,7 @@ pub fn validate_project_hierarchy(
             .map(Vec::as_slice)
             .unwrap_or_default();
           if milestone_phases != [*task_phase] {
-            return Err(String::from(format!(
-              "database project hierarchy invalid: task milestone must belong to the task phase"
-            )));
+            return Err("database project hierarchy invalid: task milestone must belong to the task phase".to_string());
           }
         }
       }

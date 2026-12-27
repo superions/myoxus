@@ -167,15 +167,16 @@ pub fn detect_office_sync_format(
   // that `OfficeImportFormat::detect` could sniff as `.docx`/`.odt`) before
   // container format sniffing so ZIP bombs / forged central directories are
   // quarantined explicitly instead of falling through as `BinaryDocument`.
-  if bytes.starts_with(b"PK\x03\x04") && matches!(ext_lower.as_deref(), None | Some("docx" | "odt" | "pptx")) {
-    if let Err(error) = pptx::preflight_ooxml_zip(bytes) {
-      let message = error.to_string();
-      let size_limit_exceeded = matches!(error, myoxus_workspace_import::ArchiveError::Limit(_));
-      return Err(OfficePreflightRejection {
-        message,
-        size_limit_exceeded,
-      });
-    }
+  if bytes.starts_with(b"PK\x03\x04")
+    && matches!(ext_lower.as_deref(), None | Some("docx" | "odt" | "pptx"))
+    && let Err(error) = pptx::preflight_ooxml_zip(bytes)
+  {
+    let message = error.to_string();
+    let size_limit_exceeded = matches!(error, myoxus_workspace_import::ArchiveError::Limit(_));
+    return Err(OfficePreflightRejection {
+      message,
+      size_limit_exceeded,
+    });
   }
 
   // Encrypted OOXML containers (OLE CFB with valid `EncryptionInfo` +
@@ -303,8 +304,8 @@ fn route_standalone_non_markdown(
 ///    `source_format` across policy changes.
 /// 2. Files under `<root_path>/assets/**` or referenced by any `.md` document
 ///    always route to `FilePipeline` (`git_sync_file_bindings`).
-/// 2b. Unbound path matching a unique SHA-256 of a missing active non-Markdown
-///     document binding preserves that binding's `source_format` across moves.
+///    2b. Unbound path matching a unique SHA-256 of a missing active non-Markdown
+///    document binding preserves that binding's `source_format` across moves.
 /// 3. Remaining standalone files route by effective `office_sync_mode`
 ///    (`.docx`/`.odt`/`.pptx`) and `standalone_file_mode` (`AttachmentPages`,
 ///    `DocumentsOnly`, `RawFiles`).
@@ -314,6 +315,7 @@ fn route_standalone_non_markdown(
 ///
 /// Fails closed if active document bindings and active file bindings already
 /// double-own any identical repository path.
+#[allow(clippy::too_many_arguments)]
 pub fn classify_working_tree(
   root_path: &str,
   markdown_paths: &[String],

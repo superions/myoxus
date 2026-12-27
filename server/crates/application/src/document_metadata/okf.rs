@@ -162,11 +162,11 @@ pub fn project(context: &OkfReadContext, description: Option<String>, citations:
     }
     output.diagnostic("invalid_stale_after_declaration");
   }
-  if nonempty(output.frontmatter.get("description")).is_none() {
-    if let Some(description) = description {
-      output.canonical("description", json!(description));
-      output.diagnostic("description_derived_from_content");
-    }
+  if nonempty(output.frontmatter.get("description")).is_none()
+    && let Some(description) = description
+  {
+    output.canonical("description", json!(description));
+    output.diagnostic("description_derived_from_content");
   }
   if nonempty(output.frontmatter.get("resource")).is_none() {
     output.diagnostic("underlying_resource_unknown");
@@ -621,17 +621,18 @@ pub fn synthesize_okf_footnote_definitions(body: &str, frontmatter: &Map<String,
   // preserving trailing newlines (pulldown-cmark absorbs separating blank
   // lines into the footnote definition's byte range).
   for (range, raw_label, key) in upgradeable_defs.into_iter().rev() {
-    if let Some(&(resource, title)) = declared.get(&key) {
-      if range.start <= range.end && range.end <= out.len() {
-        let slice = &out[range.start..range.end];
-        let trimmed_len = slice.trim_end_matches([' ', '\t', '\r', '\n']).len();
-        let trailing_start = slice[trimmed_len..]
-          .find(['\r', '\n'])
-          .map_or(slice.len(), |offset| trimmed_len + offset);
-        let content_end = range.start + trailing_start;
-        let replacement = format_synthesized_footnote_definition(&raw_label, resource, title);
-        out.replace_range(range.start..content_end, &replacement);
-      }
+    if let Some(&(resource, title)) = declared.get(&key)
+      && range.start <= range.end
+      && range.end <= out.len()
+    {
+      let slice = &out[range.start..range.end];
+      let trimmed_len = slice.trim_end_matches([' ', '\t', '\r', '\n']).len();
+      let trailing_start = slice[trimmed_len..]
+        .find(['\r', '\n'])
+        .map_or(slice.len(), |offset| trimmed_len + offset);
+      let content_end = range.start + trailing_start;
+      let replacement = format_synthesized_footnote_definition(&raw_label, resource, title);
+      out.replace_range(range.start..content_end, &replacement);
     }
   }
 

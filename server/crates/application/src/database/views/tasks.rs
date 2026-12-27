@@ -435,6 +435,23 @@ fn task_day_boundary(zone: IanaZone, date: NaiveDate) -> DatabaseResult<DateTime
   ))
 }
 
+impl DatabaseViewService {
+  pub async fn task_destinations(
+    &self,
+    actor: UserId,
+    workspace_id: WorkspaceId,
+    first: i64,
+    after: Option<DatabaseId>,
+  ) -> DatabaseResult<DatabaseTaskDestinations> {
+    access::assert_workspace(&self.permission, actor, workspace_id, WorkspaceAction::Read).await?;
+    self
+      .view_query_repo
+      .task_destinations(workspace_id, first.clamp(1, 100), after)
+      .await
+      .map_err(Into::into)
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -462,22 +479,5 @@ mod tests {
         .date_naive(),
       midnight_gap
     );
-  }
-}
-
-impl DatabaseViewService {
-  pub async fn task_destinations(
-    &self,
-    actor: UserId,
-    workspace_id: WorkspaceId,
-    first: i64,
-    after: Option<DatabaseId>,
-  ) -> DatabaseResult<DatabaseTaskDestinations> {
-    access::assert_workspace(&self.permission, actor, workspace_id, WorkspaceAction::Read).await?;
-    self
-      .view_query_repo
-      .task_destinations(workspace_id, first.clamp(1, 100), after)
-      .await
-      .map_err(Into::into)
   }
 }

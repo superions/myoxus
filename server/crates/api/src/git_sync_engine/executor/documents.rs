@@ -692,12 +692,11 @@ pub async fn prepare_overview_publication(
     .await
     .map_err(|error| error.to_string())?;
   for action in actions {
-    if matches!(action.action, ReconcileAction::DeleteInGit)
-      || (matches!(action.action, ReconcileAction::PushToGit) && action.myoxus_moved)
+    if (matches!(action.action, ReconcileAction::DeleteInGit)
+      || (matches!(action.action, ReconcileAction::PushToGit) && action.myoxus_moved))
+      && let Some(binding) = bindings.iter().find(|binding| binding.id == action.binding_id)
     {
-      if let Some(binding) = bindings.iter().find(|binding| binding.id == action.binding_id) {
-        observed.remove(&binding.repo_path);
-      }
+      observed.remove(&binding.repo_path);
     }
   }
   let mut file_owners = file_bindings

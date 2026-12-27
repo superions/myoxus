@@ -878,10 +878,12 @@ fn generate_recovery_codes(user_id: Uuid) -> (Vec<String>, Vec<String>) {
 
 // ─── In-memory store for unit & test harnesses ───────────────────────────────
 
+type RecoveryCodeEntry = (String, Option<DateTime<Utc>>);
+
 #[derive(Default)]
 struct InMemoryMfaState {
   totp: HashMap<Uuid, MfaTotpRecord>,
-  recovery_codes: HashMap<Uuid, Vec<(String, Option<DateTime<Utc>>)>>,
+  recovery_codes: HashMap<Uuid, Vec<RecoveryCodeEntry>>,
 }
 
 /// In-memory [`MfaStore`] implementation for unit tests and in-memory API harnesses.

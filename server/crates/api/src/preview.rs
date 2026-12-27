@@ -303,6 +303,7 @@ impl PreviewRuntime {
     Ok((context, policy))
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub async fn render(
     &self,
     actor_id: Uuid,
@@ -628,21 +629,20 @@ impl PreviewRuntime {
       && record.excerpt_version == PREVIEW_EXCERPT_VERSION
       && record.policy_revision == policy_revision
       && let Ok(excerpt) = serde_json::from_value::<PreviewExcerptDocument>(record.payload)
+      && validate_asset_revisions_current(&state, workspace_id, &record.asset_revisions).await?
     {
-      if validate_asset_revisions_current(&state, workspace_id, &record.asset_revisions).await? {
-        let weight_bytes = serde_json::to_vec(&excerpt).map_or(256, |b| b.len() as u64);
-        let cached = Arc::new(CachedExcerpt {
-          excerpt,
-          fields: Vec::new(),
-          field_freshness: None,
-          asset_revisions: record.asset_revisions,
-          empty: record.empty,
-          weight_bytes,
-          has_private_embeds: false,
-        });
-        self.excerpt_output.insert(neutral_key, Arc::clone(&cached)).await;
-        return Ok((cached, "db"));
-      }
+      let weight_bytes = serde_json::to_vec(&excerpt).map_or(256, |b| b.len() as u64);
+      let cached = Arc::new(CachedExcerpt {
+        excerpt,
+        fields: Vec::new(),
+        field_freshness: None,
+        asset_revisions: record.asset_revisions,
+        empty: record.empty,
+        weight_bytes,
+        has_private_embeds: false,
+      });
+      self.excerpt_output.insert(neutral_key, Arc::clone(&cached)).await;
+      return Ok((cached, "db"));
     }
 
     // Cold miss: coalesce concurrent requests for the same actor-neutral key.

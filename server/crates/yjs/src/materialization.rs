@@ -3,11 +3,15 @@
 
 use thiserror::Error;
 use tracing::{debug, instrument, trace, warn};
-use yrs::updates::decoder::Decode;
+use yrs::updates::decoder::{Decode, DecodeLimits};
 use yrs::updates::encoder::Encode;
 use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
 
 use super::page_registration;
+
+fn strict_ingress_decode_limits() -> DecodeLimits {
+  DecodeLimits::default().with_reject_trailing_bytes(true)
+}
 
 /// Redacted structural validation failure for an externally supplied Yjs v1
 /// update. The decoder's internal detail can contain parser state and is not
@@ -75,44 +79,36 @@ impl DecodedYjsUpdate {
 }
 
 /// Decode and retain a Yjs-v1 update for validation and persistence
-/// classification.
+/// classification, rejecting unconsumed trailing bytes at the ingress edge.
 pub fn decode_update_v1(update: &[u8]) -> Result<DecodedYjsUpdate, YjsUpdateValidationError> {
-  Update::decode_v1(update)
+  Update::decode_v1_with_limits(update, &strict_ingress_decode_limits())
     .map(DecodedYjsUpdate)
     .map_err(|_| YjsUpdateValidationError)
 }
 
-/// Send-safe handle to one decoded update retained by a bounded blocking
-/// worker. Yrs updates are intentionally not `Send`; this handle preserves the
-/// decode-once invariant without unsafe trait implementations.
+/// Send-safe handle to one decoded Yjs-v1 update retained across the
+/// persistence classification boundary without decoding untrusted bytes twice.
 ///
-/// The initial decoder semaphore permit is released as soon as wire decoding
-/// completes so database lock waits inside the caller's write transaction never
-/// hold a global decoder slot. Only a slow-path full materialization acquires a
-/// fresh permit from `semaphore` while applying persisted updates.
+/// Decoded `myoxus-yrs` updates are unconditionally `Send + Sync`, so no
+/// parked blocking thread or command channel is held across database lock
+/// waits. The initial decoder semaphore permit is released as soon as wire
+/// decoding completes; only a slow-path full materialization acquires a fresh
+/// permit from `semaphore` while applying persisted updates.
 pub struct ValidatedYjsUpdate {
-  command: std::sync::mpsc::SyncSender<ValidatedYjsUpdateCommand>,
+  decoded: DecodedYjsUpdate,
   semaphore: std::sync::Arc<tokio::sync::Semaphore>,
 }
 
 impl std::fmt::Debug for ValidatedYjsUpdate {
   fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-    formatter.debug_struct("ValidatedYjsUpdate").finish_non_exhaustive()
+    formatter
+      .debug_struct("ValidatedYjsUpdate")
+      .field("decoded", &self.decoded)
+      .finish_non_exhaustive()
   }
 }
 
-enum ValidatedYjsUpdateCommand {
-  Classify {
-    current_state_vector: Option<Vec<u8>>,
-    registration: page_registration::PageRegistrationRequest,
-    max_input_bytes: usize,
-    updates: tokio::sync::mpsc::Receiver<Vec<u8>>,
-    plan: tokio::sync::oneshot::Sender<Result<YjsCandidatePlan, YjsDiffMaterializationError>>,
-    materialized: tokio::sync::oneshot::Sender<Result<ClassifiedYjsCandidate, YjsDiffMaterializationError>>,
-  },
-}
-
-/// Final persistence facts produced by the single decoder worker.
+/// Final persistence facts produced by candidate classification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClassifiedYjsCandidate {
   pub state_vector: Option<Vec<u8>>,
@@ -128,63 +124,123 @@ pub enum YjsCandidatePlan {
   Materialize,
 }
 
-/// One-use bridge between the async repository cursor and the decoder worker.
+enum YjsCandidateSessionState {
+  Complete(Option<ClassifiedYjsCandidate>),
+  PendingMaterialize {
+    decoded: DecodedYjsUpdate,
+    max_input_bytes: usize,
+    registration: page_registration::PageRegistrationRequest,
+    semaphore: std::sync::Arc<tokio::sync::Semaphore>,
+  },
+  Materializing {
+    sender: tokio::sync::mpsc::Sender<Vec<u8>>,
+    materialized: tokio::sync::oneshot::Receiver<Result<ClassifiedYjsCandidate, YjsDiffMaterializationError>>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
+  },
+  Finished,
+}
+
+/// One-use classification session between the async repository cursor and
+/// bounded slow-path materialization. Ordinary fast-path updates resolve
+/// inline without spawning a blocking worker or allocating stream channels.
 pub struct YjsCandidateSession {
-  sender: tokio::sync::mpsc::Sender<Vec<u8>>,
-  plan: tokio::sync::oneshot::Receiver<Result<YjsCandidatePlan, YjsDiffMaterializationError>>,
-  materialized: tokio::sync::oneshot::Receiver<Result<ClassifiedYjsCandidate, YjsDiffMaterializationError>>,
-  semaphore: std::sync::Arc<tokio::sync::Semaphore>,
-  materialize_permit: Option<tokio::sync::OwnedSemaphorePermit>,
+  state: YjsCandidateSessionState,
 }
 
 impl YjsCandidateSession {
   pub async fn send_update(&self, update: Vec<u8>) -> Result<(), YjsDiffMaterializationError> {
-    self
-      .sender
+    let YjsCandidateSessionState::Materializing { sender, .. } = &self.state else {
+      return Err(YjsDiffMaterializationError::WorkerUnavailable);
+    };
+    sender
       .send(update)
       .await
       .map_err(|_| YjsDiffMaterializationError::WorkerUnavailable)
   }
 
   pub async fn plan(&mut self) -> Result<YjsCandidatePlan, YjsDiffMaterializationError> {
-    let plan = (&mut self.plan)
-      .await
-      .unwrap_or(Err(YjsDiffMaterializationError::WorkerUnavailable))?;
-    if matches!(plan, YjsCandidatePlan::Materialize) && self.materialize_permit.is_none() {
-      // Re-acquire a bounded decoder slot only for the slow full-materialization
-      // path, after all transaction locks are already held, so DB lock waits
-      // cannot occupy global decoder permits.
-      let permit = self
-        .semaphore
-        .clone()
-        .acquire_owned()
-        .await
-        .map_err(|_| YjsDiffMaterializationError::WorkerUnavailable)?;
-      self.materialize_permit = Some(permit);
+    match &mut self.state {
+      YjsCandidateSessionState::Complete(result) => {
+        let result = result.take().ok_or(YjsDiffMaterializationError::WorkerUnavailable)?;
+        self.state = YjsCandidateSessionState::Finished;
+        Ok(YjsCandidatePlan::Complete(result))
+      }
+      YjsCandidateSessionState::Materializing { .. } => Ok(YjsCandidatePlan::Materialize),
+      YjsCandidateSessionState::Finished => Err(YjsDiffMaterializationError::WorkerUnavailable),
+      YjsCandidateSessionState::PendingMaterialize { semaphore, .. } => {
+        // Re-acquire a bounded decoder slot only for the slow full-materialization
+        // path, after all transaction locks are already held, so DB lock waits
+        // cannot occupy global decoder permits.
+        let permit = semaphore
+          .clone()
+          .acquire_owned()
+          .await
+          .map_err(|_| YjsDiffMaterializationError::WorkerUnavailable)?;
+        let YjsCandidateSessionState::PendingMaterialize {
+          decoded,
+          max_input_bytes,
+          registration,
+          ..
+        } = std::mem::replace(&mut self.state, YjsCandidateSessionState::Finished)
+        else {
+          unreachable!("session state verified as PendingMaterialize");
+        };
+        let (sender, mut receiver) = tokio::sync::mpsc::channel(1);
+        let (materialized_sender, materialized) = tokio::sync::oneshot::channel();
+        tokio::task::spawn_blocking(move || {
+          let result = materialize_candidate_with_registration(
+            std::iter::from_fn(move || receiver.blocking_recv()),
+            decoded,
+            max_input_bytes,
+            || false,
+            &registration,
+          )
+          .map(|result| {
+            let is_crdt_noop = result.is_crdt_noop();
+            ClassifiedYjsCandidate {
+              state_vector: result.state_vector,
+              is_crdt_noop,
+              registration: result.registration,
+            }
+          });
+          let _ = materialized_sender.send(result);
+        });
+        self.state = YjsCandidateSessionState::Materializing {
+          sender,
+          materialized,
+          _permit: permit,
+        };
+        Ok(YjsCandidatePlan::Materialize)
+      }
     }
-    Ok(plan)
   }
 
   pub async fn finish(self) -> Result<ClassifiedYjsCandidate, YjsDiffMaterializationError> {
-    let Self {
-      sender,
-      materialized,
-      materialize_permit,
-      ..
-    } = self;
-    drop(sender);
-    let result = materialized
-      .await
-      .unwrap_or(Err(YjsDiffMaterializationError::WorkerUnavailable));
-    drop(materialize_permit);
-    result
+    match self.state {
+      YjsCandidateSessionState::Materializing {
+        sender,
+        materialized,
+        _permit,
+      } => {
+        drop(sender);
+        let result = materialized
+          .await
+          .unwrap_or(Err(YjsDiffMaterializationError::WorkerUnavailable));
+        drop(_permit);
+        result
+      }
+      YjsCandidateSessionState::Complete(Some(result)) => Ok(result),
+      YjsCandidateSessionState::Complete(None)
+      | YjsCandidateSessionState::PendingMaterialize { .. }
+      | YjsCandidateSessionState::Finished => Err(YjsDiffMaterializationError::WorkerUnavailable),
+    }
   }
 }
 
 impl ValidatedYjsUpdate {
-  /// Begin one semantic classification. The returned session owns a
-  /// capacity-one input channel but requests rows only when [`YjsCandidatePlan::Materialize`]
-  /// is returned.
+  /// Begin one semantic classification. Fast-path updates resolve inline;
+  /// slow-path updates allocate a capacity-one input channel only when
+  /// [`YjsCandidatePlan::Materialize`] is entered.
   pub fn classify(
     self,
     current_state_vector: Option<Vec<u8>>,
@@ -193,82 +249,19 @@ impl ValidatedYjsUpdate {
     self.classify_with_registration(current_state_vector, max_input_bytes, Default::default())
   }
 
-  /// Derive unfinished page-registration facts on the same bounded worker and
-  /// materialization as persistence classification; ordinary edits keep the fast path.
+  /// Derive unfinished page-registration facts during slow-path
+  /// materialization while keeping ordinary edits on the inline fast path.
   pub fn classify_with_registration(
     self,
     current_state_vector: Option<Vec<u8>>,
     max_input_bytes: usize,
     registration: page_registration::PageRegistrationRequest,
   ) -> Result<YjsCandidateSession, YjsDiffMaterializationError> {
-    let (sender, receiver) = tokio::sync::mpsc::channel(1);
-    let (plan_sender, plan) = tokio::sync::oneshot::channel();
-    let (materialized_sender, materialized) = tokio::sync::oneshot::channel();
-    self
-      .command
-      .send(ValidatedYjsUpdateCommand::Classify {
-        current_state_vector,
-        registration,
-        max_input_bytes,
-        updates: receiver,
-        plan: plan_sender,
-        materialized: materialized_sender,
-      })
-      .map_err(|_| YjsDiffMaterializationError::WorkerUnavailable)?;
-    Ok(YjsCandidateSession {
-      sender,
-      plan,
-      materialized,
-      semaphore: self.semaphore,
-      materialize_permit: None,
-    })
-  }
-}
-
-/// Decode one external update on a bounded blocking worker and retain the Yrs
-/// value on that same thread until persistence classification completes.
-///
-/// The supplied decoder permit bounds the wire decode and is dropped before
-/// returning so callers do not hold a global decoder permit across database
-/// advisory or row lock waits.
-pub async fn decode_update_v1_guarded(
-  payload: Vec<u8>,
-  permit: tokio::sync::OwnedSemaphorePermit,
-) -> Result<(Vec<u8>, ValidatedYjsUpdate), YjsGuardedDecodeError> {
-  let semaphore = tokio::sync::OwnedSemaphorePermit::semaphore(&permit).clone();
-  let (command, commands) = std::sync::mpsc::sync_channel(1);
-  let (validation_sender, validation) = tokio::sync::oneshot::channel();
-  tokio::task::spawn_blocking(move || {
-    let decoded = match decode_update_v1(&payload) {
-      Ok(decoded) => decoded,
-      Err(_error) => {
-        drop(permit);
-        let _ = validation_sender.send(Err(YjsGuardedDecodeError::InvalidUpdate));
-        return;
-      }
-    };
-    drop(permit);
-    if validation_sender.send(Ok(payload)).is_err() {
-      return;
-    }
-
-    let Ok(ValidatedYjsUpdateCommand::Classify {
-      current_state_vector,
-      registration,
-      max_input_bytes,
-      mut updates,
-      plan,
-      materialized,
-    }) = commands.recv()
-    else {
-      return;
-    };
-
     let novelty = current_state_vector
       .as_deref()
-      .map(|state| decoded.classify_struct_clocks(state));
+      .map(|state| self.decoded.classify_struct_clocks(state));
     let fast = match novelty {
-      Some(Ok(YjsStructClockNovelty::None)) if !decoded.has_delete_set() => Some(ClassifiedYjsCandidate {
+      Some(Ok(YjsStructClockNovelty::None)) if !self.decoded.has_delete_set() => Some(ClassifiedYjsCandidate {
         state_vector: current_state_vector,
         is_crdt_noop: true,
         registration: Default::default(),
@@ -284,43 +277,46 @@ pub async fn decode_update_v1_guarded(
         registration: Default::default(),
       }),
       Some(Ok(YjsStructClockNovelty::None) | Err(YjsDiffMaterializationError::InvalidStateVector)) | None => None,
-      Some(Err(error)) => {
-        let _ = plan.send(Err(error));
-        return;
-      }
+      Some(Err(error)) => return Err(error),
     };
     if let Some(result) = fast
       && matches!(registration, page_registration::PageRegistrationRequest::None)
     {
-      let _ = plan.send(Ok(YjsCandidatePlan::Complete(result)));
-      return;
+      return Ok(YjsCandidateSession {
+        state: YjsCandidateSessionState::Complete(Some(result)),
+      });
     }
+    Ok(YjsCandidateSession {
+      state: YjsCandidateSessionState::PendingMaterialize {
+        decoded: self.decoded,
+        max_input_bytes,
+        registration,
+        semaphore: self.semaphore,
+      },
+    })
+  }
+}
 
-    if plan.send(Ok(YjsCandidatePlan::Materialize)).is_err() {
-      return;
-    }
-    let result = materialize_candidate_with_registration(
-      std::iter::from_fn(move || updates.blocking_recv()),
-      decoded,
-      max_input_bytes,
-      || false,
-      &registration,
-    )
-    .map(|result| {
-      let is_crdt_noop = result.is_crdt_noop();
-      ClassifiedYjsCandidate {
-        state_vector: result.state_vector,
-        is_crdt_noop,
-        registration: result.registration,
-      }
-    });
-    let _ = materialized.send(result);
-  });
-
-  let payload = validation
-    .await
-    .map_err(|_| YjsGuardedDecodeError::WorkerUnavailable)??;
-  Ok((payload, ValidatedYjsUpdate { command, semaphore }))
+/// Decode one external update on a bounded blocking task and return the
+/// `Send + Sync` decoded update immediately once wire decoding finishes.
+///
+/// The supplied decoder permit bounds the wire decode and is dropped before
+/// returning so callers do not hold a global decoder permit across database
+/// advisory or row lock waits.
+pub async fn decode_update_v1_guarded(
+  payload: Vec<u8>,
+  permit: tokio::sync::OwnedSemaphorePermit,
+) -> Result<(Vec<u8>, ValidatedYjsUpdate), YjsGuardedDecodeError> {
+  let semaphore = tokio::sync::OwnedSemaphorePermit::semaphore(&permit).clone();
+  let (payload, decoded) = tokio::task::spawn_blocking(move || {
+    let decoded = decode_update_v1(&payload);
+    drop(permit);
+    decoded.map(|decoded| (payload, decoded))
+  })
+  .await
+  .map_err(|_| YjsGuardedDecodeError::WorkerUnavailable)?
+  .map_err(|_| YjsGuardedDecodeError::InvalidUpdate)?;
+  Ok((payload, ValidatedYjsUpdate { decoded, semaphore }))
 }
 
 /// Canonical encoded empty Yjs-v1 state vector for a newly materialized

@@ -680,10 +680,10 @@ impl PdfTemplateAdminMutationRoot {
         return Err(async_graphql::Error::new("name must be ≤ 80 characters"));
       }
     }
-    if let Some(d) = trimmed_desc.as_deref() {
-      if d.len() > 500 {
-        return Err(async_graphql::Error::new("description must be ≤ 500 characters"));
-      }
+    if let Some(d) = trimmed_desc.as_deref()
+      && d.len() > 500
+    {
+      return Err(async_graphql::Error::new("description must be ≤ 500 characters"));
     }
 
     let existing = repo

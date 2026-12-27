@@ -319,9 +319,7 @@ impl SqlxDocStore {
     Self::append_workspace_doc_broadcast_outbox(tx, doc_id, workspace_id, Some(actor), event, &[leaf])
       .await
       .map_err(AuthError::from)?;
-    Self::append_doc_updated_outbox(tx, doc_id, workspace_id)
-      .await
-      .map_err(AuthError::from)?;
+    Self::append_doc_updated_outbox(tx, doc_id, workspace_id).await?;
     Ok(sequence)
   }
 }

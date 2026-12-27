@@ -67,9 +67,8 @@ fn contextual_document_api_preserves_native_identity_context_and_current_access(
       }
       for link in &mut inventory.manifest.links {
         if let FeatureLink::DocumentComponent { to: FeatureReference::Local { reference }, .. }
-          | FeatureLink::DocumentSource { to: FeatureReference::Local { reference }, .. } = link {
-          if reference.component == component_id { reference.export = isolated_export.clone(); }
-        }
+          | FeatureLink::DocumentSource { to: FeatureReference::Local { reference }, .. } = link
+          && reference.component == component_id { reference.export = isolated_export.clone(); }
       }
       // Re-enable one catalog entry only in this isolated fixture. The same
       // native flow remains available when the delivered catalog changes.
@@ -1783,10 +1782,9 @@ fn project_setup_creates_full_native_brief_and_preserves_its_acknowledged_copy()
           to: FeatureReference::Local { reference },
           ..
         } = link
+          && reference.component == component_id
         {
-          if reference.component == component_id {
-            reference.export = format!("{slug}@1.0.0");
-          }
+          reference.export = format!("{slug}@1.0.0");
         }
       }
       let fixture =

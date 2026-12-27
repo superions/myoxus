@@ -117,10 +117,10 @@ pub(crate) fn parse_ca_pem(bytes: &[u8], require_current: bool) -> Result<Vec<Ve
   if bytes.is_empty() {
     return Err("the configured Git-Sync CA bundle is empty".to_string());
   }
-  let text = std::str::from_utf8(&bytes)
+  let text = std::str::from_utf8(bytes)
     .map_err(|_| "the configured Git-Sync CA bundle must be PEM-encoded UTF-8".to_string())?;
   let blocks =
-    pem::parse_many(&bytes).map_err(|_| "the configured Git-Sync CA bundle contains malformed PEM".to_string())?;
+    pem::parse_many(bytes).map_err(|_| "the configured Git-Sync CA bundle contains malformed PEM".to_string())?;
   let begin_markers = text.matches("-----BEGIN ").count();
   let end_markers = text.matches("-----END ").count();
   if blocks.is_empty() || begin_markers != blocks.len() || end_markers != blocks.len() {

@@ -1812,6 +1812,7 @@ fn build_custom_polygon_geom(contour: &[[f64; 2]]) -> Geom {
   }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn collect_rich_paragraphs<'e>(
   block: &'e EdgelessRichBlock,
   level: u8,

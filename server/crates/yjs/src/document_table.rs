@@ -240,10 +240,9 @@ pub(super) fn edit_axis(
     id,
     after_id: Some(after),
   } = change
+    && id == after
   {
-    if id == after {
-      return Err(invalid());
-    }
+    return Err(invalid());
   }
   match change {
     DocumentTableAxisChange::Delete { id } => {
@@ -891,10 +890,9 @@ mod tests {
       .filter_map(|(key, value)| {
         let key = if let Some(suffix) = key.strip_prefix(&format!("prop:rows.{second}.")) {
           format!("prop:rows.{longer}.{suffix}")
-        } else if let Some(suffix) = key.strip_prefix(&format!("prop:cells.{second}:")) {
-          format!("prop:cells.{longer}:{suffix}")
         } else {
-          return None;
+          let suffix = key.strip_prefix(&format!("prop:cells.{second}:"))?;
+          format!("prop:cells.{longer}:{suffix}")
         };
         Some((key, value.as_prelim(&txn)))
       })

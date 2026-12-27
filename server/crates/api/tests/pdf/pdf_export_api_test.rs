@@ -4266,7 +4266,7 @@ fn inv_pdfexp_validator_verdict_gates_sync_and_queued_publication() {
           assert_eq!(blobs,i64::from(allowed), "{label}: rejected PDFs leave no registered artifact");
           let directory = Path::new("./test-storage").join(workspace.to_string()).join("pdf-export");
           let files = match std::fs::read_dir(&directory) {
-            Ok(entries) => entries.map(|entry| entry.unwrap()).count(),
+            Ok(mut entries) => entries.try_fold(0usize, |count, entry| entry.map(|_| count + 1)).unwrap(),
             Err(error) if error.kind()==std::io::ErrorKind::NotFound => 0,
             Err(error) => panic!("inspect PDF storage: {error}"),
           };

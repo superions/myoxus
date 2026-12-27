@@ -91,7 +91,6 @@ pub trait DatabaseDefinitionRepository: Send + Sync {
   /// order (position, then id). The default implementation reuses
   /// the canonical `get_database` projection; production repositories
   /// may override this when the full record fetch becomes too heavy.
-
   async fn list_fields(&self, database_id: DatabaseId) -> RepoResult<Vec<DatabaseField>> {
     let record = self.get_database(database_id).await?;
     Ok(record.map(|record| record.fields).unwrap_or_default())

@@ -58,15 +58,14 @@ pub(crate) fn projection_schema_accepts(root: &Value, schema: &Value, value: &Va
       value,
     );
   }
-  if let Some(variants) = schema["oneOf"].as_array() {
-    if variants
+  if let Some(variants) = schema["oneOf"].as_array()
+    && variants
       .iter()
       .filter(|schema| projection_schema_accepts(root, schema, value))
       .count()
       != 1
-    {
-      return false;
-    }
+  {
+    return false;
   }
   if let Some(variants) = schema["anyOf"].as_array()
     && !variants
@@ -75,15 +74,15 @@ pub(crate) fn projection_schema_accepts(root: &Value, schema: &Value, value: &Va
   {
     return false;
   }
-  if let Some(expected) = schema.get("const") {
-    if value != expected {
-      return false;
-    }
+  if let Some(expected) = schema.get("const")
+    && value != expected
+  {
+    return false;
   }
-  if let Some(variants) = schema["enum"].as_array() {
-    if !variants.contains(value) {
-      return false;
-    }
+  if let Some(variants) = schema["enum"].as_array()
+    && !variants.contains(value)
+  {
+    return false;
   }
   if let Some(types) = schema.get("type") {
     let types = types.as_array().cloned().unwrap_or_else(|| vec![types.clone()]);
@@ -121,10 +120,9 @@ pub(crate) fn projection_schema_accepts(root: &Value, schema: &Value, value: &Va
         if !projection_schema_accepts(root, property, value) {
           return false;
         }
-      } else if schema["additionalProperties"] == false {
-        return false;
-      } else if schema["additionalProperties"].is_object()
-        && !projection_schema_accepts(root, &schema["additionalProperties"], value)
+      } else if schema["additionalProperties"] == false
+        || (schema["additionalProperties"].is_object()
+          && !projection_schema_accepts(root, &schema["additionalProperties"], value))
       {
         return false;
       }
@@ -156,13 +154,12 @@ pub(crate) fn projection_schema_accepts(root: &Value, schema: &Value, value: &Va
     {
       return false;
     }
-    if let Some(items) = schema.get("items") {
-      if values
+    if let Some(items) = schema.get("items")
+      && values
         .iter()
         .any(|value| !projection_schema_accepts(root, items, value))
-      {
-        return false;
-      }
+    {
+      return false;
     }
   }
   if let Some(text) = value.as_str() {
@@ -204,17 +201,18 @@ pub(crate) fn projection_schema_accepts(root: &Value, schema: &Value, value: &Va
       return false;
     }
   }
-  if let Some(number) = value.as_f64() {
-    if schema["minimum"].as_f64().is_some_and(|min| number < min)
-      || schema["maximum"].as_f64().is_some_and(|max| number > max)
-    {
-      return false;
-    }
+  if let Some(number) = value.as_f64()
+    && (schema["minimum"].as_f64().is_some_and(|min| number < min)
+      || schema["maximum"].as_f64().is_some_and(|max| number > max))
+  {
+    return false;
   }
   true
 }
 
 /// Scope the additional integration assertions to the unchanged core projections.
+// Shared with `crates/api/tests/mcp` via `#[path]` inclusion.
+#[allow(dead_code)]
 pub(crate) fn has_core_contract(name: &str) -> bool {
   static CONTRACTS: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
   CONTRACTS.get_or_init(|| serde_json::from_str(include_str!("tool_registry/core-contracts.json")).unwrap())["tools"]
@@ -224,6 +222,8 @@ pub(crate) fn has_core_contract(name: &str) -> bool {
 
 /// Check actual output, then prove that required members are enforced. Opaque
 /// serde JSON slots accept every JSON value; their presence still gets checked.
+// Shared with `crates/api/tests/mcp` via `#[path]` inclusion.
+#[allow(dead_code)]
 pub(crate) fn assert_required_output(root: &Value, value: &Value) {
   assert!(
     projection_schema_accepts(root, root, value),

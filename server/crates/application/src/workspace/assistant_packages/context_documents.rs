@@ -100,6 +100,7 @@ impl AssistantPackageService {
     ))
   }
   #[tracing::instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_context_documents(
     &self,
     actor: UserId,
@@ -193,6 +194,7 @@ impl AssistantPackageService {
       )
       .await
   }
+  #[allow(clippy::too_many_arguments)]
   async fn prepare_context_document_source(
     &self,
     actor: UserId,
@@ -481,121 +483,10 @@ impl AssistantPackageService {
   }
 }
 
-#[cfg(test)]
-mod tests {
-  use super::*;
-
-  fn reviewed_plan() -> AssistantPreparedContextDocuments {
-    AssistantPreparedContextDocuments {
-      workflow: None,
-      actor_id: uuid::Uuid::new_v4(),
-      workspace_id: uuid::Uuid::new_v4(),
-      target: ContextDocumentTarget {
-        database_id: uuid::Uuid::new_v4(),
-        task_id: None,
-      },
-      package: AssistantPackageIdentity {
-        id: "context.fixture".into(),
-        version: "1.0.0".into(),
-        digest: "a".repeat(64),
-      },
-      answers: BTreeMap::new(),
-      locale: "en".into(),
-      client_version: 1,
-      documents: vec![AssistantPreparedDocumentComponent {
-        source: AssistantDocumentComponentSource {
-          component_id: "document".into(),
-          template_id: "agenda".into(),
-          version: "1.0.0".into(),
-          digest: "b".repeat(64),
-          bundle: myoxus_domain::feature_bundle::FeatureBundlePin {
-            id: "base".into(),
-            version: "1.0.0".into(),
-            sha256: "c".repeat(64),
-          },
-        },
-        source_revision_id: uuid::Uuid::new_v4(),
-        source_content_digest: "d".repeat(64),
-        source_revision_digest: "e".repeat(64),
-        locale: "en".into(),
-        title: "Meeting".into(),
-        variables: BTreeMap::new(),
-        folder: AssistantFolderDestination::New {
-          name: "Meeting".into(),
-          parent: None,
-        },
-      }],
-      folder: AssistantFolderDestination::New {
-        name: "Meeting".into(),
-        parent: None,
-      },
-      installation: DatabaseManagedSchemaInstallation {
-        template_id: "tasks".into(),
-        template_version: "1.0.0".into(),
-        template_digest: "f".repeat(64),
-        variant: DatabaseManagedSchemaVariant {
-          priority: DatabaseProjectOptionPreset::ThreeStep,
-          complexity: DatabaseProjectOptionPreset::ThreeStep,
-          structure: DatabaseProjectStructurePreset::TasksOnly,
-          currency: "EUR".into(),
-        },
-        schema_revision: 1,
-        field_bindings: BTreeMap::new(),
-        view_bindings: BTreeMap::new(),
-        readiness: DatabaseManagedSchemaReadiness::Ready,
-        reason_code: None,
-      },
-      execution_available: true,
-    }
-  }
-
-  #[test]
-  fn context_document_review_binds_actor_target_and_effects_without_metadata_only_rereview() {
-    let original = reviewed_plan();
-    let original_effects = context_documents_admission(&original).effects_digest;
-    let digest = context_documents_digest(&original);
-    let mut upgraded = original.clone();
-    upgraded.installation.template_version = "1.0.1".into();
-    upgraded.installation.template_digest = "1".repeat(64);
-    upgraded.installation.schema_revision += 1;
-    assert_eq!(context_documents_admission(&upgraded).effects_digest, original_effects);
-    assert_ne!(context_documents_digest(&upgraded), digest);
-    let mut changed_actor = original.clone();
-    changed_actor.actor_id = uuid::Uuid::new_v4();
-    assert_ne!(context_documents_digest(&changed_actor), digest);
-    let mut changed_task = original.clone();
-    changed_task.target.task_id = Some(uuid::Uuid::new_v4());
-    assert_ne!(
-      context_documents_admission(&changed_task).effects_digest,
-      original_effects
-    );
-    let mut changed_content = original.clone();
-    changed_content.documents[0]
-      .variables
-      .insert("preparation.title".into(), "Changed".into());
-    assert_ne!(
-      context_documents_admission(&changed_content).effects_digest,
-      original_effects
-    );
-    let input = ContextDocumentStarterInput {
-      request_id: uuid::Uuid::new_v4(),
-      package: original.package.clone(),
-      answers: original.answers.clone(),
-      locale: original.locale.clone(),
-      client_version: original.client_version,
-      plan_digest: digest,
-      admission_confirmation: None,
-    };
-    assert_ne!(
-      input.fingerprint(original.workspace_id, &original.target),
-      input.fingerprint(original.workspace_id, &changed_task.target)
-    );
-  }
-}
-
 impl AssistantPackageService {
   /// Resolve one authored review form. Native document loading and revision
   /// capture remain with DocService; this never allocates a Task or a Run.
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn prepare_document_review(
     &self,
     actor: UserId,
@@ -768,5 +659,117 @@ impl AssistantPackageService {
     identity: &AssistantPackageIdentity,
   ) -> Option<AssistantPackageDescriptor> {
     self.packages.accepted_descriptor(identity).ok()
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn reviewed_plan() -> AssistantPreparedContextDocuments {
+    AssistantPreparedContextDocuments {
+      workflow: None,
+      actor_id: uuid::Uuid::new_v4(),
+      workspace_id: uuid::Uuid::new_v4(),
+      target: ContextDocumentTarget {
+        database_id: uuid::Uuid::new_v4(),
+        task_id: None,
+      },
+      package: AssistantPackageIdentity {
+        id: "context.fixture".into(),
+        version: "1.0.0".into(),
+        digest: "a".repeat(64),
+      },
+      answers: BTreeMap::new(),
+      locale: "en".into(),
+      client_version: 1,
+      documents: vec![AssistantPreparedDocumentComponent {
+        source: AssistantDocumentComponentSource {
+          component_id: "document".into(),
+          template_id: "agenda".into(),
+          version: "1.0.0".into(),
+          digest: "b".repeat(64),
+          bundle: myoxus_domain::feature_bundle::FeatureBundlePin {
+            id: "base".into(),
+            version: "1.0.0".into(),
+            sha256: "c".repeat(64),
+          },
+        },
+        source_revision_id: uuid::Uuid::new_v4(),
+        source_content_digest: "d".repeat(64),
+        source_revision_digest: "e".repeat(64),
+        locale: "en".into(),
+        title: "Meeting".into(),
+        variables: BTreeMap::new(),
+        folder: AssistantFolderDestination::New {
+          name: "Meeting".into(),
+          parent: None,
+        },
+      }],
+      folder: AssistantFolderDestination::New {
+        name: "Meeting".into(),
+        parent: None,
+      },
+      installation: DatabaseManagedSchemaInstallation {
+        template_id: "tasks".into(),
+        template_version: "1.0.0".into(),
+        template_digest: "f".repeat(64),
+        variant: DatabaseManagedSchemaVariant {
+          priority: DatabaseProjectOptionPreset::ThreeStep,
+          complexity: DatabaseProjectOptionPreset::ThreeStep,
+          structure: DatabaseProjectStructurePreset::TasksOnly,
+          currency: "EUR".into(),
+        },
+        schema_revision: 1,
+        field_bindings: BTreeMap::new(),
+        view_bindings: BTreeMap::new(),
+        readiness: DatabaseManagedSchemaReadiness::Ready,
+        reason_code: None,
+      },
+      execution_available: true,
+    }
+  }
+
+  #[test]
+  fn context_document_review_binds_actor_target_and_effects_without_metadata_only_rereview() {
+    let original = reviewed_plan();
+    let original_effects = context_documents_admission(&original).effects_digest;
+    let digest = context_documents_digest(&original);
+    let mut upgraded = original.clone();
+    upgraded.installation.template_version = "1.0.1".into();
+    upgraded.installation.template_digest = "1".repeat(64);
+    upgraded.installation.schema_revision += 1;
+    assert_eq!(context_documents_admission(&upgraded).effects_digest, original_effects);
+    assert_ne!(context_documents_digest(&upgraded), digest);
+    let mut changed_actor = original.clone();
+    changed_actor.actor_id = uuid::Uuid::new_v4();
+    assert_ne!(context_documents_digest(&changed_actor), digest);
+    let mut changed_task = original.clone();
+    changed_task.target.task_id = Some(uuid::Uuid::new_v4());
+    assert_ne!(
+      context_documents_admission(&changed_task).effects_digest,
+      original_effects
+    );
+    let mut changed_content = original.clone();
+    changed_content.documents[0]
+      .variables
+      .insert("preparation.title".into(), "Changed".into());
+    assert_ne!(
+      context_documents_admission(&changed_content).effects_digest,
+      original_effects
+    );
+    let input = ContextDocumentStarterInput {
+      request_id: uuid::Uuid::new_v4(),
+      package: original.package.clone(),
+      answers: original.answers.clone(),
+      locale: original.locale.clone(),
+      client_version: original.client_version,
+      plan_digest: digest,
+      admission_confirmation: None,
+    };
+    assert_ne!(
+      input.fingerprint(original.workspace_id, &original.target),
+      input.fingerprint(original.workspace_id, &changed_task.target)
+    );
   }
 }

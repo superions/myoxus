@@ -81,110 +81,6 @@ fn any_value(any: &yrs::Any, depth: usize) -> Result<Value, String> {
   })
 }
 
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use yrs::{Any, ArrayPrelim, MapPrelim, StateVector, TextPrelim};
-
-  fn capture(prefix: &str, checked: bool, bold: bool, reversed: bool) -> Vec<u8> {
-    let doc = Doc::new();
-    let blocks = doc.get_or_insert_map("blocks");
-    let mut txn = doc.transact_mut();
-    let page_id = format!("{prefix}-page");
-    let todo_id = format!("{prefix}-todo");
-    let table_id = format!("{prefix}-table");
-    let page = blocks.insert(&mut txn, page_id.clone(), MapPrelim::default());
-    page.insert(&mut txn, "sys:id", page_id);
-    page.insert(&mut txn, "sys:flavour", "myoxus:page");
-    page.insert(
-      &mut txn,
-      "sys:children",
-      ArrayPrelim::from([todo_id.clone(), table_id.clone()]),
-    );
-    page.insert(&mut txn, "prop:title", TextPrelim::new("Business daily"));
-    let todo = blocks.insert(&mut txn, todo_id.clone(), MapPrelim::default());
-    todo.insert(&mut txn, "sys:id", todo_id);
-    todo.insert(&mut txn, "sys:flavour", "myoxus:list");
-    todo.insert(&mut txn, "sys:children", ArrayPrelim::default());
-    todo.insert(&mut txn, "prop:checked", checked);
-    let text = todo.insert(&mut txn, "prop:text", TextPrelim::new("Next step"));
-    if bold {
-      text.format(&mut txn, 0, 9, [("bold".into(), Any::Bool(true))].into());
-    }
-    let table = blocks.insert(&mut txn, table_id.clone(), MapPrelim::default());
-    table.insert(&mut txn, "sys:id", table_id);
-    table.insert(&mut txn, "sys:flavour", "myoxus:table");
-    table.insert(&mut txn, "sys:children", ArrayPrelim::default());
-    let column = format!("{prefix}-column");
-    table.insert(&mut txn, format!("prop:columns.{column}.columnId"), column.clone());
-    table.insert(&mut txn, format!("prop:columns.{column}.order"), format!("a0{prefix}"));
-    for (index, cell) in ["Time", "08:30"].into_iter().enumerate() {
-      let row = format!("{prefix}-row-{index}");
-      table.insert(&mut txn, format!("prop:rows.{row}.rowId"), row.clone());
-      let position = if reversed { 1 - index } else { index };
-      table.insert(
-        &mut txn,
-        format!("prop:rows.{row}.order"),
-        format!("a{position}{prefix}"),
-      );
-      table.insert(
-        &mut txn,
-        format!("prop:cells.{row}:{column}.text"),
-        TextPrelim::new(cell),
-      );
-    }
-    txn.encode_state_as_update_v1(&StateVector::default())
-  }
-
-  #[test]
-  fn checkbox_formatting_and_table_order_edits_are_real_drift() {
-    let baseline = capture("first", false, false, false);
-    for edited in [
-      capture("second", true, false, false),
-      capture("second", false, true, false),
-      capture("second", false, false, true),
-    ] {
-      assert_eq!(native_documents_have_same_content(&baseline, &edited), Ok(false));
-    }
-  }
-
-  #[test]
-  fn malformed_or_unreachable_content_is_not_accepted_as_unchanged() {
-    let baseline = capture("first", false, false, false);
-    assert!(native_documents_have_same_content(&baseline, &[255]).is_err());
-    let doc = Doc::new();
-    let blocks = doc.get_or_insert_map("blocks");
-    let mut txn = doc.transact_mut();
-    txn
-      .apply_update(Update::decode_v1(&baseline).expect("fixture"))
-      .expect("fixture");
-    blocks.insert(&mut txn, "orphan", MapPrelim::default());
-    let orphan = txn.encode_state_as_update_v1(&StateVector::default());
-    assert!(native_documents_have_same_content(&baseline, &orphan).is_err());
-  }
-
-  #[test]
-  fn a_json_object_cannot_impersonate_native_rich_text() {
-    let baseline = capture("first", false, false, false);
-    let doc = Doc::new();
-    let blocks = doc.get_or_insert_map("blocks");
-    let mut txn = doc.transact_mut();
-    txn
-      .apply_update(Update::decode_v1(&baseline).expect("fixture"))
-      .expect("fixture");
-    let Out::YMap(todo) = blocks.get(&txn, "first-todo").expect("fixture todo") else {
-      panic!("fixture map")
-    };
-    todo.insert(
-      &mut txn,
-      "prop:text",
-      Any::from_json(r#"{"native_text":[{"insert":"Next step","attributes":{}}]}"#).expect("fixture JSON"),
-    );
-    let edited = txn.encode_state_as_update_v1(&StateVector::default());
-    assert_eq!(native_documents_have_same_content(&baseline, &edited), Ok(false));
-  }
-}
-
 fn canonical_content(update: &[u8]) -> Result<Value, String> {
   let doc = Doc::new();
   let blocks = doc.get_or_insert_map("blocks");
@@ -354,4 +250,108 @@ fn canonical_table(block: &mut serde_json::Map<String, Value>) -> Result<(), Str
     }
   }
   Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use yrs::{Any, ArrayPrelim, MapPrelim, StateVector, TextPrelim};
+
+  fn capture(prefix: &str, checked: bool, bold: bool, reversed: bool) -> Vec<u8> {
+    let doc = Doc::new();
+    let blocks = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let page_id = format!("{prefix}-page");
+    let todo_id = format!("{prefix}-todo");
+    let table_id = format!("{prefix}-table");
+    let page = blocks.insert(&mut txn, page_id.clone(), MapPrelim::default());
+    page.insert(&mut txn, "sys:id", page_id);
+    page.insert(&mut txn, "sys:flavour", "myoxus:page");
+    page.insert(
+      &mut txn,
+      "sys:children",
+      ArrayPrelim::from([todo_id.clone(), table_id.clone()]),
+    );
+    page.insert(&mut txn, "prop:title", TextPrelim::new("Business daily"));
+    let todo = blocks.insert(&mut txn, todo_id.clone(), MapPrelim::default());
+    todo.insert(&mut txn, "sys:id", todo_id);
+    todo.insert(&mut txn, "sys:flavour", "myoxus:list");
+    todo.insert(&mut txn, "sys:children", ArrayPrelim::default());
+    todo.insert(&mut txn, "prop:checked", checked);
+    let text = todo.insert(&mut txn, "prop:text", TextPrelim::new("Next step"));
+    if bold {
+      text.format(&mut txn, 0, 9, [("bold".into(), Any::Bool(true))].into());
+    }
+    let table = blocks.insert(&mut txn, table_id.clone(), MapPrelim::default());
+    table.insert(&mut txn, "sys:id", table_id);
+    table.insert(&mut txn, "sys:flavour", "myoxus:table");
+    table.insert(&mut txn, "sys:children", ArrayPrelim::default());
+    let column = format!("{prefix}-column");
+    table.insert(&mut txn, format!("prop:columns.{column}.columnId"), column.clone());
+    table.insert(&mut txn, format!("prop:columns.{column}.order"), format!("a0{prefix}"));
+    for (index, cell) in ["Time", "08:30"].into_iter().enumerate() {
+      let row = format!("{prefix}-row-{index}");
+      table.insert(&mut txn, format!("prop:rows.{row}.rowId"), row.clone());
+      let position = if reversed { 1 - index } else { index };
+      table.insert(
+        &mut txn,
+        format!("prop:rows.{row}.order"),
+        format!("a{position}{prefix}"),
+      );
+      table.insert(
+        &mut txn,
+        format!("prop:cells.{row}:{column}.text"),
+        TextPrelim::new(cell),
+      );
+    }
+    txn.encode_state_as_update_v1(&StateVector::default())
+  }
+
+  #[test]
+  fn checkbox_formatting_and_table_order_edits_are_real_drift() {
+    let baseline = capture("first", false, false, false);
+    for edited in [
+      capture("second", true, false, false),
+      capture("second", false, true, false),
+      capture("second", false, false, true),
+    ] {
+      assert_eq!(native_documents_have_same_content(&baseline, &edited), Ok(false));
+    }
+  }
+
+  #[test]
+  fn malformed_or_unreachable_content_is_not_accepted_as_unchanged() {
+    let baseline = capture("first", false, false, false);
+    assert!(native_documents_have_same_content(&baseline, &[255]).is_err());
+    let doc = Doc::new();
+    let blocks = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    txn
+      .apply_update(Update::decode_v1(&baseline).expect("fixture"))
+      .expect("fixture");
+    blocks.insert(&mut txn, "orphan", MapPrelim::default());
+    let orphan = txn.encode_state_as_update_v1(&StateVector::default());
+    assert!(native_documents_have_same_content(&baseline, &orphan).is_err());
+  }
+
+  #[test]
+  fn a_json_object_cannot_impersonate_native_rich_text() {
+    let baseline = capture("first", false, false, false);
+    let doc = Doc::new();
+    let blocks = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    txn
+      .apply_update(Update::decode_v1(&baseline).expect("fixture"))
+      .expect("fixture");
+    let Out::YMap(todo) = blocks.get(&txn, "first-todo").expect("fixture todo") else {
+      panic!("fixture map")
+    };
+    todo.insert(
+      &mut txn,
+      "prop:text",
+      Any::from_json(r#"{"native_text":[{"insert":"Next step","attributes":{}}]}"#).expect("fixture JSON"),
+    );
+    let edited = txn.encode_state_as_update_v1(&StateVector::default());
+    assert_eq!(native_documents_have_same_content(&baseline, &edited), Ok(false));
+  }
 }

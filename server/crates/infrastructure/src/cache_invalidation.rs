@@ -76,10 +76,10 @@ impl RedisSessionRevocationEffects {
   }
 
   async fn publish_revocation(&self, kind: &str, id: Uuid) {
-    if let Some(adapter) = &self.adapter {
-      if publish(adapter, self.source, kind, &id.to_string()).await.is_err() {
-        tracing::error!(kind, "session revocation committed; live-load publication failed");
-      }
+    if let Some(adapter) = &self.adapter
+      && publish(adapter, self.source, kind, &id.to_string()).await.is_err()
+    {
+      tracing::error!(kind, "session revocation committed; live-load publication failed");
     }
   }
 }

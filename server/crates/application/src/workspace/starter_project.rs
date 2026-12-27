@@ -451,13 +451,14 @@ impl WorkspaceService {
     if accepted.state != ProjectStarterState::Accepted {
       return self.project_starter_outcome(accepted, packages).await;
     }
-    if operation == StarterOperation::CreateWorkspace && accepted.progress.project_created {
-      if let Err(error) = packages.read_project_result(&accepted).await {
-        if child_result_unavailable(&error) {
-          return self.project_starter_outcome(accepted, packages).await;
-        }
-        return Err(error);
+    if operation == StarterOperation::CreateWorkspace
+      && accepted.progress.project_created
+      && let Err(error) = packages.read_project_result(&accepted).await
+    {
+      if child_result_unavailable(&error) {
+        return self.project_starter_outcome(accepted, packages).await;
       }
+      return Err(error);
     }
 
     let review = match packages.prepare_accepted_project(&accepted).await {
@@ -545,10 +546,11 @@ impl WorkspaceService {
         .get_project_starter(actor, operation, workspace, request, Some(&fingerprint))
         .await?
         .ok_or(ProjectStarterError::Conflict)?;
-      if let Err(error) = result {
-        if !winner.progress.folder_ready && winner.state == ProjectStarterState::Accepted {
-          return Err(error);
-        }
+      if let Err(error) = result
+        && !winner.progress.folder_ready
+        && winner.state == ProjectStarterState::Accepted
+      {
+        return Err(error);
       }
       accepted = winner;
     }
@@ -563,11 +565,11 @@ impl WorkspaceService {
           .get_project_starter(actor, operation, workspace, request, Some(&fingerprint))
           .await?
           .ok_or(ProjectStarterError::Conflict)?;
-        if let Err(error) = result {
-          if !winner.progress.documents.contains_key(&ids.component_id) && winner.state == ProjectStarterState::Accepted
-          {
-            return Err(error);
-          }
+        if let Err(error) = result
+          && !winner.progress.documents.contains_key(&ids.component_id)
+          && winner.state == ProjectStarterState::Accepted
+        {
+          return Err(error);
         }
         accepted = winner;
       }
@@ -591,16 +593,15 @@ impl WorkspaceService {
           .get_project_starter(actor, operation, workspace, request, Some(&fingerprint))
           .await?
           .ok_or(ProjectStarterError::Conflict)?;
-        if let Err(error) = result {
-          if winner
+        if let Err(error) = result
+          && winner
             .progress
             .documents
             .get(&ids.component_id)
             .is_some_and(|result| !result.placed)
-            && winner.state == ProjectStarterState::Accepted
-          {
-            return Err(error);
-          }
+          && winner.state == ProjectStarterState::Accepted
+        {
+          return Err(error);
         }
         accepted = winner;
       }
@@ -614,10 +615,11 @@ impl WorkspaceService {
         .get_project_starter(actor, operation, workspace, request, Some(&fingerprint))
         .await?
         .ok_or(ProjectStarterError::Conflict)?;
-      if let Err(error) = result {
-        if !winner.progress.placement_complete && winner.state == ProjectStarterState::Accepted {
-          return Err(error);
-        }
+      if let Err(error) = result
+        && !winner.progress.placement_complete
+        && winner.state == ProjectStarterState::Accepted
+      {
+        return Err(error);
       }
       accepted = winner;
     }

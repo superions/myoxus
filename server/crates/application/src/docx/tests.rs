@@ -2135,8 +2135,10 @@ fn cycle7_bounds_and_fidelity_checkbox_equation_hidden_media_and_stories() {
 
   // B7-6a: Hidden Graphic + visible anchor text
   let mut hidden_gfx_para = Paragraph::with_text("Visible neighbor", CharProps::default());
-  let mut hidden_float = wordcraft_doc::para::Float::default();
-  hidden_float.hidden = true;
+  let hidden_float = wordcraft_doc::para::Float {
+    hidden: true,
+    ..wordcraft_doc::para::Float::default()
+  };
   hidden_gfx_para
     .insert_object(
       hidden_gfx_para.text.len(),

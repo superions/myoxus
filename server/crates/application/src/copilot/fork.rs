@@ -227,10 +227,10 @@ impl CopilotService {
 }
 
 fn remap_tool_id(object: &mut Value, key: &str, ids: &mut HashMap<String, Uuid>) {
-  if let Some(id) = object.get_mut(key) {
-    if let Some(original) = id.as_str() {
-      *id = json!(*ids.entry(original.to_owned()).or_insert_with(Uuid::new_v4));
-    }
+  if let Some(id) = object.get_mut(key)
+    && let Some(original) = id.as_str()
+  {
+    *id = json!(*ids.entry(original.to_owned()).or_insert_with(Uuid::new_v4));
   }
 }
 

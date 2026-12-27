@@ -1323,7 +1323,7 @@ fn build_domain_cell_value(
     }
     DatabaseFieldType::Number | DatabaseFieldType::Percent | DatabaseFieldType::Currency => property
       .number
-      .and_then(|value| if value.is_finite() { Some(value) } else { None })
+      .filter(|&value| value.is_finite())
       .map(DatabaseCellValueData::Number),
     DatabaseFieldType::Checkbox => property.checkbox.map(DatabaseCellValueData::Checkbox),
     DatabaseFieldType::Date => match property.date_start.as_deref() {

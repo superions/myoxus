@@ -360,10 +360,10 @@ impl PdfTemplateRepository for PgPdfTemplateRepository {
         object.insert("name".into(), json!(name));
       }
     }
-    if let Some(description) = description {
-      if let Some(object) = after.manifest.as_object_mut() {
-        object.insert("description".into(), json!(description));
-      }
+    if let Some(description) = description
+      && let Some(object) = after.manifest.as_object_mut()
+    {
+      object.insert("description".into(), json!(description));
     }
     sqlx::query("UPDATE pdf_templates SET name=$1,manifest=$2 WHERE id=$3")
       .bind(&after.name)

@@ -11,7 +11,7 @@ const read = (file) => readFileSync(path.join(root, file), "utf8");
 const source = JSON.parse(read("build/dependencies/yrs-source.json"));
 if (
   source.package !== "myoxus-yrs" ||
-  source.version !== "0.28.2-myoxus.1" ||
+  source.version !== "0.28.4" ||
   source.repository !== "https://github.com/superions/myoxus-yrs" ||
   !/^[0-9a-f]{40}$/.test(source.revision) ||
   source.registry !== "registry+https://github.com/rust-lang/crates.io-index" ||

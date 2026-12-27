@@ -516,6 +516,9 @@ pub(crate) async fn resolve_active_cookie_session(
 /// Consumed uniformly by Web JSON sign-in, Electron (via the shared Web auth
 /// route), and the interactive MCP OAuth login screen so MCP OAuth never holds
 /// TOTP or MFA crypto logic.
+// Returned once per sign-in; keeping the common `Authenticated` payload inline
+// avoids an extra heap allocation on every successful login.
+#[allow(clippy::large_enum_variant)]
 pub(crate) enum PasswordSignInOutcome {
   Authenticated(CompletedAuthSession),
   MfaRequired(MfaLoginChallenge),
@@ -1504,7 +1507,7 @@ async fn link_session_group_after_sign_in(
   new_session: &AuthSession,
   new_user_id: Uuid,
 ) -> Result<(), ApiError> {
-  let previous = previous_session_id.and_then(|id| if id == new_session.id { None } else { Some(id) });
+  let previous = previous_session_id.filter(|&id| id != new_session.id);
   let root = resolve_linked_session_root(state, previous)
     .await?
     .unwrap_or(new_session.id);

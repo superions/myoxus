@@ -555,16 +555,15 @@ fn ordered_comparison_blocks(
     });
   }
   for (id, old) in from {
-    if let Some(current) = to.get(id) {
-      if old.flavour != current.flavour
+    if let Some(current) = to.get(id)
+      && (old.flavour != current.flavour
         || old.children_ids != current.children_ids
-        || old_tree.parents.get(id) != current_tree.parents.get(id)
-      {
-        notices.push(DocumentComparisonNotice {
-          kind: DocumentComparisonNoticeKind::StructureChanged,
-          block_id: Some(id.clone()),
-        });
-      }
+        || old_tree.parents.get(id) != current_tree.parents.get(id))
+    {
+      notices.push(DocumentComparisonNotice {
+        kind: DocumentComparisonNoticeKind::StructureChanged,
+        block_id: Some(id.clone()),
+      });
     }
   }
   let mut slots = vec![Vec::new(); current_tree.order.len() + 1];
@@ -590,10 +589,10 @@ fn ordered_comparison_blocks(
         ordered.push(block);
       }
     }
-    if let Some(id) = current_tree.order.get(index) {
-      if let Some(block) = projected.remove(id) {
-        ordered.push(block);
-      }
+    if let Some(id) = current_tree.order.get(index)
+      && let Some(block) = projected.remove(id)
+    {
+      ordered.push(block);
     }
   }
   // These are identified deletions, not an invented position in current prose.

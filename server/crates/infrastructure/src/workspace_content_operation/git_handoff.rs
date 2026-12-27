@@ -100,7 +100,7 @@ pub(super) async fn publish(
   }
   let target_workspace = operation.target_workspace_id.ok_or_else(stale)?;
   let target = target_profile_id(operation.id);
-  let mut target_timing = SqlxGitSyncStore::profile_in(&mut **tx, plan.source_profile_id)
+  let mut target_timing = SqlxGitSyncStore::profile_in(tx, plan.source_profile_id)
     .await
     .map_err(|_| AuthError::Storage("Git Cron source projection unavailable".into()))?;
   target_timing.id = target;
@@ -131,7 +131,7 @@ pub(super) async fn publish(
   .execute(&mut **tx)
   .await
   .map_err(PgWorkspaceContentOperationRepository::storage)?;
-  SqlxGitSyncStore::write_schedules_in(&mut **tx, None, &target_timing)
+  SqlxGitSyncStore::write_schedules_in(tx, None, &target_timing)
     .await
     .map_err(|_| AuthError::Storage("Git Cron target timing unavailable".into()))?;
   sqlx::query("UPDATE git_sync_profiles SET scope_revision = scope_revision + 1, updated_at = now() WHERE id = $1")

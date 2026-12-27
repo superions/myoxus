@@ -380,15 +380,17 @@ async fn history_provenance_returns_explicit_source_and_never_guesses_legacy_act
   let entries = response["data"]["workspace"]["histories"]
     .as_array()
     .expect("history array");
+  let sourced_id = sourced_id.to_string();
+  let legacy_id = legacy_id.to_string();
   let sourced = entries
     .iter()
-    .find(|entry| entry["snapshotId"] == sourced_id.to_string())
+    .find(|entry| entry["snapshotId"] == sourced_id.as_str())
     .expect("sourced history");
   assert_eq!(sourced["origin"], "manual");
   assert_eq!(sourced["editor"]["name"], "history-provenance");
   let legacy = entries
     .iter()
-    .find(|entry| entry["snapshotId"] == legacy_id.to_string())
+    .find(|entry| entry["snapshotId"] == legacy_id.as_str())
     .expect("legacy history");
   assert!(legacy["origin"].is_null(), "legacy origin must stay unknown");
   assert!(legacy["editor"].is_null(), "legacy actor must not be inferred");

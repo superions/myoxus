@@ -356,7 +356,7 @@ async fn inv_org_h_t01_json_roundtrip_is_idempotent() {
 
   let stable_ids: Vec<uuid::Uuid> =
     sqlx::query_scalar("SELECT id FROM organization_unit WHERE id = ANY($1) ORDER BY id")
-      .bind(&[parent_id, child_id])
+      .bind([parent_id, child_id])
       .fetch_all(&pool)
       .await
       .expect("load stable imported unit IDs");

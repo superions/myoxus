@@ -504,11 +504,11 @@ struct NormalizedVisual {
 }
 
 fn append_styled(line: &mut Vec<StyledText>, text: &str, style: InlineStyle) {
-  if let Some(last) = line.last_mut() {
-    if last.style == style {
-      last.text.push_str(text);
-      return;
-    }
+  if let Some(last) = line.last_mut()
+    && last.style == style
+  {
+    last.text.push_str(text);
+    return;
   }
   line.push(StyledText {
     text: text.to_string(),
@@ -2781,7 +2781,7 @@ fn trim_ascii_css_ws(raw: &str) -> &str {
 }
 
 fn is_valid_at_rule_prelude(raw: &str) -> bool {
-  let t = raw.trim_start_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0C'));
+  let t = raw.trim_start_matches([' ', '\t', '\n', '\r', '\x0C']);
   let bytes = t.as_bytes();
   if bytes.first() != Some(&b'@') {
     return false;
@@ -3142,7 +3142,7 @@ fn validate_svg_style_css(
         }
         let selectors: Vec<String> = split_css_top_level_commas(&current)
           .into_iter()
-          .map(|s| trim_ascii_css_ws(&s).to_string())
+          .map(|s| trim_ascii_css_ws(s).to_string())
           .filter(|s| !s.is_empty())
           .collect();
         for sel in &selectors {
@@ -3482,7 +3482,7 @@ fn validate_svg_element_numeric_attrs(node: usvg::roxmltree::Node<'_, '_>) -> Re
   {
     let x32 = x as f32;
     let w32 = (w as f32) * 0.01;
-    if !(x32 + w32 > x32) {
+    if (x32 + w32).partial_cmp(&x32) != Some(std::cmp::Ordering::Greater) {
       return Err("SVG element x/width precision collapses in f32");
     }
   }
@@ -3491,7 +3491,7 @@ fn validate_svg_element_numeric_attrs(node: usvg::roxmltree::Node<'_, '_>) -> Re
   {
     let y32 = y as f32;
     let h32 = (h as f32) * 0.01;
-    if !(y32 + h32 > y32) {
+    if (y32 + h32).partial_cmp(&y32) != Some(std::cmp::Ordering::Greater) {
       return Err("SVG element y/height precision collapses in f32");
     }
   }
@@ -3960,10 +3960,10 @@ fn check_svg_dag_expansion(
       }
       let name = attr.name();
       if name.eq_ignore_ascii_case("textLength") {
-        if let Some(px) = resolve_svg_length_px(attr.value(), vb_diag, cur_font_max) {
-          if px < 0.0 || px > MAX_SVG_TEXT_LENGTH_VALUE || (px > 0.0 && px < MIN_SVG_NONZERO_SCALE) {
-            return Err("SVG resolved textLength exceeds safe bounds");
-          }
+        if let Some(px) = resolve_svg_length_px(attr.value(), vb_diag, cur_font_max)
+          && (px < 0.0 || px > MAX_SVG_TEXT_LENGTH_VALUE || (px > 0.0 && px < MIN_SVG_NONZERO_SCALE))
+        {
+          return Err("SVG resolved textLength exceeds safe bounds");
         }
         continue;
       }

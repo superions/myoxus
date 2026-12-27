@@ -32,6 +32,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use uuid::Uuid;
 
 type Result<T> = std::result::Result<T, EditError>;
+type PatchedParts = HashMap<String, Vec<u8>>;
+type PatchedPartsWithStyles = (PatchedParts, Option<&'static str>);
+type SortCoreOutput = (PatchedParts, FormulaResults, usize);
+type AutoFilterCoreOutput = (PatchedParts, bool, FormulaResults, usize);
+type CfXmlRuleBuilder = Box<dyn FnOnce(&str) -> El>;
+type ReplacePlanOutput = (Workbook, Vec<(usize, CellRef)>, Option<(usize, Worksheet)>);
 
 /// ECMA-376 Part 1 `CT_Worksheet` child element order.
 const WORKSHEET_CHILD_ORDER: &[&str] = &[
@@ -304,6 +310,7 @@ pub(super) struct MergeOutput {
   calc: (FormulaResults, usize),
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn merge_in_place(
   rev: &mut Revision<'_>,
   zip: &mut PackageArchive<'_>,
@@ -313,7 +320,7 @@ pub(super) fn merge_in_place(
   mode: MergeMode,
   dirty: &mut Vec<(usize, CellRef)>,
   detached: &mut bool,
-) -> Result<Option<(HashMap<String, Vec<u8>>, Option<&'static str>)>> {
+) -> Result<Option<PatchedPartsWithStyles>> {
   let Some((out, added_styles)) = merge_core(rev, zip, metadata, sheets, target, mode, None, dirty, detached)? else {
     return Ok(None);
   };
@@ -366,7 +373,7 @@ fn merge_core(
         return Err(cells::blocked(sheet, restricted.start, reason));
       }
     }
-    for (_, spill_range) in &sheet.spill_ranges {
+    for spill_range in sheet.spill_ranges.values() {
       if spill_range.intersects(&area) {
         return Err(cells::blocked(sheet, spill_range.start, Block::Spill));
       }
@@ -572,6 +579,7 @@ fn case_order(a: &str, b: &str) -> std::cmp::Ordering {
   a.len().cmp(&b.len())
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(in crate::xlsx::adapter) fn sort(
   source: &[u8],
   previous: &FormulaResults,
@@ -669,7 +677,7 @@ fn sort_core(
   calc_now: Option<(&FormulaResults, std::time::Instant)>,
   dirty_out: &mut Vec<(usize, CellRef)>,
   detached_out: &mut bool,
-) -> Result<Option<(HashMap<String, Vec<u8>>, FormulaResults, usize)>> {
+) -> Result<Option<SortCoreOutput>> {
   if keys.is_empty() || keys.len() > 8 {
     return Err(EditError::Invalid);
   }
@@ -725,7 +733,7 @@ fn sort_core(
       return Err(cells::blocked(sheet, restricted.start, reason));
     }
   }
-  for (_, spill_range) in &sheet.spill_ranges {
+  for spill_range in sheet.spill_ranges.values() {
     if spill_range.intersects(&body) {
       return Err(cells::blocked(sheet, spill_range.start, Block::Spill));
     }
@@ -1100,7 +1108,7 @@ fn autofilter_core(
   command: AutoFilterCommand,
   calc_now: Option<(&FormulaResults, std::time::Instant)>,
   detached_out: &mut bool,
-) -> Result<Option<(HashMap<String, Vec<u8>>, bool, FormulaResults, usize)>> {
+) -> Result<Option<AutoFilterCoreOutput>> {
   let sheet_id = match &command {
     AutoFilterCommand::Toggle { target } => target.sheet_id,
     AutoFilterCommand::FilterValues { sheet_id, .. }
@@ -1437,7 +1445,7 @@ pub(super) fn conditional_format_in_place(
   zip: &mut PackageArchive<'_>,
   sheets: &[SheetIdentity],
   command: ConditionalFormatCommand,
-) -> Result<Option<(HashMap<String, Vec<u8>>, Option<&'static str>)>> {
+) -> Result<Option<PatchedPartsWithStyles>> {
   let sheet_id = match &command {
     ConditionalFormatCommand::Highlight { target, .. }
     | ConditionalFormatCommand::ColorScale { target, .. }
@@ -1550,7 +1558,7 @@ pub(super) fn conditional_format_in_place(
       )?;
       added_styles = added;
 
-      let (cf_rule, xml_rule_builder): (CfRule, Box<dyn FnOnce(&str) -> El>) = match op {
+      let (cf_rule, xml_rule_builder): (CfRule, CfXmlRuleBuilder) = match op {
         CfHighlightOp::Duplicate => (
           CfRule::Duplicate { style },
           Box::new(move |ns: &str| {
@@ -1872,7 +1880,7 @@ fn replace_plan(
   metadata: &metadata::Metadata,
   sheets: &[SheetIdentity],
   command: &ReplaceCommand,
-) -> Result<Option<(Workbook, Vec<(usize, CellRef)>, Option<(usize, Worksheet)>)>> {
+) -> Result<Option<ReplacePlanOutput>> {
   if command.find.is_empty() || command.find.chars().count() > 256 || command.replace.chars().count() > 1024 {
     return Err(EditError::Invalid);
   }

@@ -986,6 +986,7 @@ fn database_reminder_dispatch_uses_redis_and_rejects_stale_generations() {
       .await
       .unwrap();
 
+    #[allow(clippy::too_many_arguments)]
     async fn queue_task_reminder(
       service: &DatabaseServices,
       scheduler:&myoxus_infrastructure::scheduling::PgSchedulingRepository,

@@ -346,7 +346,7 @@ pub async fn prepare_inbound_binary_documents(
             repo_path.clone(),
             GitSyncFileDiagnosticKind::ConversionFailed,
             Some(embed_cfg.mime.clone()),
-            &format!("failed to update attachment page: {error}"),
+            format!("failed to update attachment page: {error}"),
           );
           prepared.quarantined_doc_ids.push(action.doc_id);
           action.action = ReconcileAction::SkippedByPolicy;

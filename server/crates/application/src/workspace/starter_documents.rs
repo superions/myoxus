@@ -376,10 +376,10 @@ impl WorkspaceService {
       )
       .await?;
     let documents = packages.context_document_views(&accepted).await?;
-    if let Err(error) = &current {
-      if error.is_retryable_storage_failure() {
-        return Err(error.clone().into());
-      }
+    if let Err(error) = &current
+      && error.is_retryable_storage_failure()
+    {
+      return Err(error.clone().into());
     }
     let current_review = if accepted.state == ProjectStarterState::Accepted && current.is_ok() {
       match packages.prepare_accepted_context_documents(&accepted).await {

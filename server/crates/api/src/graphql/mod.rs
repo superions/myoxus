@@ -3600,6 +3600,7 @@ impl ApiMutationRoot {
   }
 
   /// Attach a name to an existing immutable document history state.
+  #[allow(clippy::too_many_arguments)]
   async fn name_document_history_state(
     &self,
     ctx: &Context<'_>,

@@ -552,15 +552,6 @@ fn job_to_history_entry_type(job: PdfExportJob) -> PdfExportHistoryEntryType {
 // Sync-render error sanitization (PDFREV-SEC-03)
 // ---------------------------------------------------------------------------
 
-/// Map a stable error `class` (as emitted by the worker, see
-/// `pdf_export_handler::{ir,render}_error_to_class`) to a deterministic
-/// one-line summary that is safe to surface on the GraphQL wire.
-///
-/// The matching `detail` strings stay server-side: they may contain Typst
-/// compiler text, opendal/S3 backend codes, asset paths, or workspace-internal
-/// block UUIDs — none of which a remote client should see. This summary is
-/// stable so the frontend can pin user-facing translations on the `class`
-/// extension instead of the message.
 // ---------------------------------------------------------------------------
 // Query root
 // ---------------------------------------------------------------------------

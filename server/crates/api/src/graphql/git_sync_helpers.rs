@@ -653,6 +653,7 @@ pub(super) async fn trigger_git_sync(
   Ok(git_sync::map_run(dispatched))
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn test_git_connection(
   ctx: &Context<'_>,
   repo_url: String,

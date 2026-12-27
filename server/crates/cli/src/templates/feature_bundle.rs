@@ -172,10 +172,10 @@ fn prepare_document_addition(
         if path == root {
           break;
         }
-        if let Ok(metadata) = fs::symlink_metadata(path) {
-          if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            bail!("document output parent is not a confined directory");
-          }
+        if let Ok(metadata) = fs::symlink_metadata(path)
+          && (!metadata.is_dir() || metadata.file_type().is_symlink())
+        {
+          bail!("document output parent is not a confined directory");
         }
         parent = path.to_path_buf();
       }

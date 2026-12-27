@@ -79,10 +79,10 @@ fn capture_named_files(
         let path = format!("{prefix}{}", core.path);
         let provided = task_core(&definition, core)?;
         let bytes = if let Some(bytes) = provided {
-          if let Some(local) = capture.read_optional(&path)? {
-            if local != bytes {
-              return Err(capture.error(&path, "local Task core differs from pinned platform source"));
-            }
+          if let Some(local) = capture.read_optional(&path)?
+            && local != bytes
+          {
+            return Err(capture.error(&path, "local Task core differs from pinned platform source"));
           }
           bytes
         } else {
@@ -101,16 +101,7 @@ fn capture_named_files(
   Ok(files)
 }
 
-pub(super) fn capture_sources(
-  root: &Path,
-) -> Result<
-  (
-    DatabaseTemplateCatalogSource,
-    Vec<DatabaseTemplateDefinitionSource>,
-    Vec<(DatabaseTemplateUpdateSource, DatabaseTemplateUpdateReference)>,
-  ),
-  RepositoryError,
-> {
+pub(super) fn capture_sources(root: &Path) -> Result<super::decode::DecodedDatabaseTemplateSources, RepositoryError> {
   let mut capture = Capture::new(root, "Database template")?;
   let files = capture_named_files(&mut capture, "catalog.yaml", &mut |_, _| Ok(None))?;
   decode_with_diagnostics(&files, |path, message| capture.error(path, message))

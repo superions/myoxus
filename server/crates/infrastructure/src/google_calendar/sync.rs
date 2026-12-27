@@ -167,6 +167,7 @@ impl GoogleCalendarSyncService {
   ///   for token refresh.
   /// * `lookback_days` — days in the past to include (default: 7).
   /// * `lookahead_days` — days in the future to include (default: 90).
+  #[allow(clippy::too_many_arguments)]
   pub fn new(
     repo: Arc<dyn CalendarRepository>,
     decryptor: Arc<dyn CredentialDecryptor>,

@@ -474,6 +474,7 @@ pub trait WorkspaceStore: Send + Sync {
     let _ = (actor, workspace, request, fingerprint);
     Err(AuthError::Storage("context document persistence unavailable".into()).into())
   }
+  #[allow(clippy::too_many_arguments)]
   async fn accept_context_documents(
     &self,
     actor: UserId,
@@ -527,6 +528,7 @@ pub trait WorkspaceStore: Send + Sync {
     let _ = (actor, workspace, request, fingerprint, plan, admission);
     Err(AuthError::Storage("Project starter persistence unavailable".into()).into())
   }
+  #[allow(clippy::too_many_arguments)]
   async fn publish_project_starter(
     &self,
     actor: UserId,

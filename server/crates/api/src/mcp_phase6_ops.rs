@@ -985,7 +985,7 @@ async fn hydrate_notification_bodies(
         (workspace, database, row, state.database_services())
       {
         let key = (workspace, database, row);
-        if !assignment_targets.contains_key(&key) {
+        if let std::collections::hash_map::Entry::Vacant(e) = assignment_targets.entry(key) {
           let row_target = match services
             .views
             .notification_row_target(user_id, workspace, database, row)
@@ -997,7 +997,7 @@ async fn hydrate_notification_bodies(
               None
             }
           };
-          assignment_targets.insert(key, row_target);
+          e.insert(row_target);
         }
         if let Some((database, row)) = assignment_targets.get(&key).and_then(Option::as_ref) {
           if kind == "database.task.changed"
@@ -1748,7 +1748,7 @@ impl McpPhase6OpsServices for ApiMcpPhase6OpsServices {
           McpPhase6OpsError::Internal("Failed to load Git Sync conflicts".to_string())
         })?;
       file_conflicts.append(&mut resolved);
-      file_conflicts.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+      file_conflicts.sort_by_key(|a| std::cmp::Reverse(a.created_at));
     }
 
     let doc_ids: Vec<Uuid> = doc_conflicts

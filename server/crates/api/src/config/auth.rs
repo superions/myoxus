@@ -709,7 +709,7 @@ impl<'de> Deserialize<'de> for OAuthConfig {
           .map(|provider| {
             let provider = match provider {
               OAuthProviderConfig::Simple(provider) => provider.into(),
-              OAuthProviderConfig::Custom(provider) => provider,
+              OAuthProviderConfig::Custom(provider) => *provider,
             };
             (name, provider)
           })

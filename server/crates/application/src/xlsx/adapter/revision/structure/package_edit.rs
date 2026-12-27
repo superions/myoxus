@@ -312,10 +312,7 @@ impl Plan<'_> {
               e.local(),
               "AlternateContent" | "Choice" | "absPath" | "extLst" | "ext" | "workbookPr" | "calcFeatures" | "feature"
             )
-          }) =>
-        {
-          ()
-        }
+          }) => {}
         _ => return Err(self.unsafe_part()),
       }
     }

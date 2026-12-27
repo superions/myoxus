@@ -641,6 +641,7 @@ pub trait McpPhase5Services: Send + Sync {
     input: DocAccessUpdateInput,
   ) -> McpPhase5Result<DocAccessUpdateOutput>;
 
+  #[allow(clippy::too_many_arguments)]
   async fn doc_version_diff(
     &self,
     actor_id: Uuid,

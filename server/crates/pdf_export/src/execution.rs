@@ -54,12 +54,12 @@ static CAPACITY: LazyLock<Arc<Semaphore>> = LazyLock::new(|| Arc::new(Semaphore:
 pub(crate) enum CompilerRequest {
   Validate {
     files: HashMap<String, serde_bytes::ByteBuf>,
-    manifest: PdfTemplateManifest,
+    manifest: Box<PdfTemplateManifest>,
     /// None keeps upload validation small; previews use representative localized content.
     preview_locale: Option<String>,
   },
   Render {
-    doc: IrDocument,
+    doc: Box<IrDocument>,
     files: HashMap<String, serde_bytes::ByteBuf>,
     font_dirs: Vec<PathBuf>,
     max_pages: usize,
@@ -98,7 +98,7 @@ pub async fn render<L: Send + 'static>(
 ) -> Result<RenderReport, RenderError> {
   match execute(
     CompilerRequest::Render {
-      doc,
+      doc: Box::new(doc),
       files: binary_files(files),
       font_dirs,
       max_pages,
@@ -428,8 +428,7 @@ fn initialize_memory_policy() -> Result<u64, std::io::Error> {
     .build_global()
     .map_err(std::io::Error::other)?;
   rayon::broadcast(|_| {
-    let mut scratch = Vec::with_capacity(1);
-    scratch.push(0u8);
+    let scratch = vec![0u8];
     std::hint::black_box(scratch);
   });
   let statm = std::fs::read_to_string("/proc/self/statm")?;
@@ -542,7 +541,7 @@ mod tests {
   #[test]
   fn binary_protocol_preserves_public_json_assets_and_report() {
     let request = CompilerRequest::Render {
-      doc: crate::template_v2::stub_doc::build_stub_doc(),
+      doc: Box::new(crate::template_v2::stub_doc::build_stub_doc()),
       files: HashMap::new(),
       font_dirs: vec![],
       max_pages: 500,

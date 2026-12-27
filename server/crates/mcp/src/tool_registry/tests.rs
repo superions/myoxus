@@ -734,11 +734,10 @@ fn document_mutation_schemas_describe_the_actual_semantic_fragment_contract() {
         .iter()
         .any(|variant| variant["properties"]["kind"]["const"] == "table")
     );
-    assert_eq!(
+    assert!(
       variants
         .iter()
-        .any(|variant| variant["properties"]["kind"]["const"] == "image"),
-      true
+        .any(|variant| variant["properties"]["kind"]["const"] == "image")
     );
     assert_ne!(
       tool.output_schema,

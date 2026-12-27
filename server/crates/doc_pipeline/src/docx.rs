@@ -395,10 +395,10 @@ fn collect_visible_textboxes(obj: &InlineObject, out: &mut Vec<u32>, depth: usiz
     return;
   }
   match obj {
-    InlineObject::Shape { float, story, .. } if !float.hidden => {
-      if let Some(id) = story {
-        out.push(*id);
-      }
+    InlineObject::Shape {
+      float, story: Some(id), ..
+    } if !float.hidden => {
+      out.push(*id);
     }
     InlineObject::Group { float, children, .. } if !float.hidden => {
       for child in children {

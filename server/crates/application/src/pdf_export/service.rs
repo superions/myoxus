@@ -48,6 +48,13 @@ pub struct PdfEnqueueOutcome {
   pub created: bool,
 }
 
+type PreparedDocumentOutput = (
+  Option<crate::document_fields::output::PreparedFieldOutput>,
+  Option<String>,
+  Vec<u8>,
+  Option<i64>,
+);
+
 /// Ports materialize existing Infrastructure/Worker capabilities; they own no job policy.
 #[async_trait::async_trait]
 pub trait PdfExportBackend: Send + Sync {
@@ -631,11 +638,7 @@ impl PdfExportService {
       None => None,
       Some(raw) => Some(parse_image_quality(raw)?),
     };
-    let typed_inputs = input
-      .typed_inputs
-      .as_ref()
-      .cloned()
-      .unwrap_or_else(|| serde_json::Value::Null);
+    let typed_inputs = input.typed_inputs.as_ref().cloned().unwrap_or(serde_json::Value::Null);
     let app_input = PdfExportInputV2 {
       workspace_id: workspace_uuid,
       doc_id: doc_uuid,
@@ -1063,7 +1066,7 @@ impl PdfExportService {
               id: version.id,
               label: version.label.clone(),
               history_id: version.doc_history_id,
-              version,
+              version: *version,
             },
           ),
           HistoryCapture::Unchanged => return Err(PdfExportError::new("PDF source capture unexpectedly skipped")),
@@ -1502,12 +1505,7 @@ impl PdfExportService {
     doc_id: Uuid,
     actor: Uuid,
     history: Option<i64>,
-  ) -> Result<(
-    Option<crate::document_fields::output::PreparedFieldOutput>,
-    Option<String>,
-    Vec<u8>,
-    Option<i64>,
-  )> {
+  ) -> Result<PreparedDocumentOutput> {
     use crate::document_fields::{
       DocumentFieldError,
       output::{PreparedFieldOutput, historical_snapshot},

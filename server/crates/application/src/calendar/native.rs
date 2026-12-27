@@ -512,31 +512,29 @@ impl NativeEventService {
       && master.recurrence_parent_id.is_none()
       && update.recurrence.is_none()
       && (update.starts_at.is_some() || update.all_day.is_some())
-    {
-      if let Some(timing) = self
+      && let Some(timing) = self
         .repo
         .get_calendar_timing(event_id)
         .await
         .map_err(|e| AuthError::Storage(e.to_string()))?
-      {
-        match timing.rule {
-          Some(myoxus_domain::scheduling::calendar::CalendarTimingRule::Fixed { rule }) => {
-            let start = update.starts_at.unwrap_or(master.starts_at);
-            let rule = myoxus_domain::scheduling::calendar::rule_with_start(
-              &rule,
-              start,
-              update.all_day.unwrap_or(master.all_day),
-            );
-            update.recurrence = Some(Some(myoxus_domain::scheduling::calendar::ConfirmedCalendarRecurrence {
-              rule,
-              actor_id: user_id,
-            }));
-          }
-          _ => {
-            return Err(AuthError::InvalidInput(
-              "imported Calendar recurrence is read-only".into(),
-            ));
-          }
+    {
+      match timing.rule {
+        Some(myoxus_domain::scheduling::calendar::CalendarTimingRule::Fixed { rule }) => {
+          let start = update.starts_at.unwrap_or(master.starts_at);
+          let rule = myoxus_domain::scheduling::calendar::rule_with_start(
+            &rule,
+            start,
+            update.all_day.unwrap_or(master.all_day),
+          );
+          update.recurrence = Some(Some(myoxus_domain::scheduling::calendar::ConfirmedCalendarRecurrence {
+            rule,
+            actor_id: user_id,
+          }));
+        }
+        _ => {
+          return Err(AuthError::InvalidInput(
+            "imported Calendar recurrence is read-only".into(),
+          ));
         }
       }
     }

@@ -7,6 +7,7 @@ use myoxus_domain::{assistant_package::*, ids::*, workspace_automation::*};
 use std::collections::BTreeMap;
 impl AssistantPackageService {
   #[tracing::instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_task_maintenance(
     &self,
     actor: UserId,
@@ -45,18 +46,17 @@ impl AssistantPackageService {
       return Err(invalid("maintenance requires native Task selection"));
     };
     let mut answers = normalize_answers(source, answers).map_err(invalid)?;
-    if !answers.contains_key(input)
-      || matches!(answers.get(input), Some(AssistantValue::TaskReferences(tasks)) if tasks.is_empty())
+    if (!answers.contains_key(input)
+      || matches!(answers.get(input), Some(AssistantValue::TaskReferences(tasks)) if tasks.is_empty()))
+      && let Some(row_id) = target.task_id
     {
-      if let Some(row_id) = target.task_id {
-        answers.insert(
-          input.clone(),
-          AssistantValue::TaskReferences(vec![AssistantTaskReference {
-            database_id: target.database_id,
-            row_id,
-          }]),
-        );
-      }
+      answers.insert(
+        input.clone(),
+        AssistantValue::TaskReferences(vec![AssistantTaskReference {
+          database_id: target.database_id,
+          row_id,
+        }]),
+      );
     }
     let Some(AssistantValue::TaskReferences(tasks)) = answers.get(input) else {
       return Err(invalid("select actual Tasks to inspect"));

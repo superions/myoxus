@@ -172,16 +172,16 @@ impl GitSyncWriterScope {
     }
     owned.documents = documents;
     for folder in &mut owned.folders {
-      if let Some(output) = &folder.overview {
-        if self.excludes(&output.repo_path)? {
-          folder.overview = None;
-        }
+      if let Some(output) = &folder.overview
+        && self.excludes(&output.repo_path)?
+      {
+        folder.overview = None;
       }
     }
-    if let Some(output) = &owned.overview {
-      if self.excludes(&output.repo_path)? {
-        owned.overview = None;
-      }
+    if let Some(output) = &owned.overview
+      && self.excludes(&output.repo_path)?
+    {
+      owned.overview = None;
     }
     Ok(owned)
   }

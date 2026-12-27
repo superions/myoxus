@@ -100,7 +100,7 @@ fn bpmn_public_and_bounded_preview_render_a_title_without_source_or_svg() {
   .unwrap();
   for ir in [full, preview] {
     assert!(!ir.diagnostics.is_empty());
-    let html = crate::render_document_html(&crate::catalog::test_renderer(), &ir, &options)
+    let html = crate::render_document_html(crate::catalog::test_renderer(), &ir, &options)
       .unwrap()
       .html;
     assert!(html.contains(&format!(
@@ -191,7 +191,7 @@ fn private_references_static_public_and_preview_do_not_disclose_payload_or_desce
       site_shell: Default::default(),
     };
     for ir in [full, preview, rootless] {
-      let html = crate::render_document_html(&crate::catalog::test_renderer(), &ir, &options)
+      let html = crate::render_document_html(crate::catalog::test_renderer(), &ir, &options)
         .unwrap()
         .html;
       assert!(html.contains("Target unavailable"));
@@ -244,7 +244,7 @@ fn native_note_title_and_body_survive_public_and_preview_projection() {
     snapshot_relative_links: false,
     site_shell: Default::default(),
   };
-  let html = crate::render_document_html(&crate::catalog::test_renderer(), &public, &options)
+  let html = crate::render_document_html(crate::catalog::test_renderer(), &public, &options)
     .expect("HTML projection")
     .html;
   assert!(html.contains("Current &amp; approval"));
@@ -252,7 +252,7 @@ fn native_note_title_and_body_survive_public_and_preview_projection() {
   let default = yjs::markdown_to_yjs("Notes", "> [!note]\n> Body\n").expect("default title import");
   let default =
     crate::document_from_yjs(Uuid::nil(), Uuid::nil(), "Notes", "Page", &default).expect("default projection");
-  let html = crate::render_document_html(&crate::catalog::test_renderer(), &default, &options)
+  let html = crate::render_document_html(crate::catalog::test_renderer(), &default, &options)
     .expect("localized HTML projection")
     .html;
   assert!(html.contains("Hinweis"));
@@ -1284,7 +1284,7 @@ fn local_footnotes_project_complete_children_navigation_and_normal_private_asset
   assert_eq!(manifest.len(), 1);
   assert_eq!(manifest[0].source, "media/pixel.svg");
   let html = crate::render_private_document_html(
-    &crate::catalog::test_renderer(),
+    crate::catalog::test_renderer(),
     &ir,
     &crate::PrivateHtmlRenderOptions {
       theme_css_url: "/api/branding/theme.css".into(),
@@ -1410,7 +1410,7 @@ fn shared_native_note_placement_and_emitting_order_match_editor_projection() {
     .collect();
   assert_eq!(serde_json::Value::Object(actual), fixture["expected"]);
   let html = crate::render_private_document_html(
-    &crate::catalog::test_renderer(),
+    crate::catalog::test_renderer(),
     &ir,
     &crate::PrivateHtmlRenderOptions {
       theme_css_url: "/api/branding/theme.css".into(),

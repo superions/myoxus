@@ -144,14 +144,12 @@ pub fn rewrite_workspace_content_value(
           .ok_or_else(|| DatabaseDomainError::Validation("owned file mapping missing".into()))?;
       }
     }
-    DatabaseCellValueData::DocumentLink(link) => {
-      if link.workspace_id.unwrap_or(source_workspace) == source_workspace {
-        if let Some(id) = document_ids.get(&link.doc_id) {
-          link.doc_id = *id;
-          link.workspace_id = Some(target_workspace);
-        } else {
-          link.workspace_id = Some(source_workspace);
-        }
+    DatabaseCellValueData::DocumentLink(link) if link.workspace_id.unwrap_or(source_workspace) == source_workspace => {
+      if let Some(id) = document_ids.get(&link.doc_id) {
+        link.doc_id = *id;
+        link.workspace_id = Some(target_workspace);
+      } else {
+        link.workspace_id = Some(source_workspace);
       }
     }
     _ => {}

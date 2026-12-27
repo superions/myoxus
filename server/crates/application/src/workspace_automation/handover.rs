@@ -148,6 +148,7 @@ pub fn compile_handover_definition(
 }
 impl WorkspaceAutomationService {
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_task_handover(
     &self,
     actor: UserId,

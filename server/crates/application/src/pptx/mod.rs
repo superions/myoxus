@@ -1464,9 +1464,11 @@ mod tests {
     use deckcraft_model::Background;
     use deckcraft_model::style::{Gradient, GradientShape, GradientStop};
 
-    let mut pres = Presentation::default();
-    // 56" x 31.5" = 4032 x 2268 pt (valid PowerPoint max > 3840pt).
-    pres.slide_size = deckcraft_geom::Size::new(4032.0, 2268.0);
+    let mut pres = Presentation {
+      // 56" x 31.5" = 4032 x 2268 pt (valid PowerPoint max > 3840pt).
+      slide_size: deckcraft_geom::Size::new(4032.0, 2268.0),
+      ..Presentation::default()
+    };
     let gradient = Fill::Gradient(Gradient {
       shape: GradientShape::Linear {
         angle: 45.0,

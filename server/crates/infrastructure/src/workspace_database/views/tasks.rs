@@ -568,7 +568,7 @@ fn validate_task_role_rows(roles: &[sqlx::postgres::PgRow]) -> RepoResult<BTreeS
       .try_get("database_id")
       .map_err(PgDatabaseRepository::map_sqlx_error)?;
     projects.insert(database_id);
-    if let Some(key) = validate_task_role(&row)? {
+    if let Some(key) = validate_task_role(row)? {
       present_roles.insert((database_id, key));
     }
   }

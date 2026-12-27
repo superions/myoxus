@@ -875,6 +875,7 @@ impl WorkspaceContentGraphSourcePort for PgWorkspaceContentGraphSource {
 
 /// Load the selected inventory and its transferable ownership closure. The
 /// broad relation snapshot is bounded once; only owned edges expand the queue.
+#[allow(clippy::too_many_arguments)]
 async fn load_graph_closure(
   pool: &PgPool,
   doc: &myoxus_application::doc::DocService,

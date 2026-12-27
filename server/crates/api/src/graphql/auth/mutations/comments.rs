@@ -19,6 +19,7 @@ use super::super::{
 };
 
 #[instrument(skip_all)]
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn create_comment(
   ctx: &Context<'_>,
   input: Option<CommentCreateInput>,

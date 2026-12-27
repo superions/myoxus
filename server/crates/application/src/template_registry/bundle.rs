@@ -918,16 +918,15 @@ pub fn validate_static_svg_preview(bytes: &[u8]) -> Result<(), AuthError> {
         ));
       }
       let normalized = decoded.trim().to_ascii_lowercase();
-      if matches!(attr_local.as_str(), "href" | "src") {
-        if !normalized.starts_with('#')
+      if matches!(attr_local.as_str(), "href" | "src")
+        && (!normalized.starts_with('#')
           || normalized.len() < 2
-          || normalized.chars().any(|c| c.is_whitespace() || c.is_ascii_control())
-        {
-          return Err(template_input_error(
-            "UNSAFE_PREVIEW_SVG",
-            format!("SVG preview reference attribute '{attr_key}' must be a local #fragment"),
-          ));
-        }
+          || normalized.chars().any(|c| c.is_whitespace() || c.is_ascii_control()))
+      {
+        return Err(template_input_error(
+          "UNSAFE_PREVIEW_SVG",
+          format!("SVG preview reference attribute '{attr_key}' must be a local #fragment"),
+        ));
       }
       if attr_local == "style" {
         validate_svg_style_css(&decoded, "style")?;
@@ -1559,7 +1558,7 @@ impl NestedArchiveBudget {
     self.open(bytes).map(|(_, index)| index)
   }
 
-  pub fn open<'a>(&mut self, bytes: &'a [u8]) -> Result<(ZipArchive<Cursor<&'a [u8]>>, ArchiveIndex), AuthError> {
+  pub fn open<'a>(&mut self, bytes: &'a [u8]) -> Result<OpenedBundleArchive<'a>, AuthError> {
     let (archive, index) =
       open_inspected_zip(bytes, self.limits.into()).map_err(|error| AuthError::InvalidInput(error.to_string()))?;
     self.expanded = self
@@ -1715,10 +1714,10 @@ pub fn detect_template_format_with_limits(
   open_template_input(data, limits).map(|(_, detection)| detection)
 }
 
-fn open_template_input(
-  data: &[u8],
-  limits: TemplateBundleZipLimits,
-) -> Result<(ZipArchive<Cursor<&[u8]>>, TemplateFormatDetectionResult), AuthError> {
+type OpenedBundleArchive<'a> = (ZipArchive<Cursor<&'a [u8]>>, ArchiveIndex);
+type OpenedTemplateInput<'a> = (ZipArchive<Cursor<&'a [u8]>>, TemplateFormatDetectionResult);
+
+fn open_template_input(data: &[u8], limits: TemplateBundleZipLimits) -> Result<OpenedTemplateInput<'_>, AuthError> {
   if looks_like_template_json(data) {
     warn!(
       error_code = "UNSUPPORTED_TEMPLATE_JSON",

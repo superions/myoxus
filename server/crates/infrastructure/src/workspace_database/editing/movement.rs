@@ -30,14 +30,13 @@ impl PgDatabaseRepository {
       let row=sqlx::query("SELECT d.*,COALESCE(p.profile_kind,'generic') AS profile_kind,p.structure_preset AS profile_structure_preset,COALESCE(p.config_json,'{}'::jsonb) AS profile_config FROM workspace_databases d LEFT JOIN database_profiles p ON p.database_id=d.id WHERE d.id=$1 AND d.workspace_id=$2")
         .bind(id).bind(input.workspace_id).fetch_optional(&mut **tx).await.map_err(Self::map_sqlx_error)?.ok_or(RepositoryError::NotFound("database"))?;
       let mut database = Self::map_database(row)?;
-      if let Some(installed) = database.managed_installation.as_mut() {
-        if !catalog
+      if let Some(installed) = database.managed_installation.as_mut()
+        && !catalog
           .current_source(&installed.template_id)
           .is_some_and(|(version, digest)| version == installed.template_version && digest == installed.template_digest)
-        {
-          installed.readiness = DatabaseManagedSchemaReadiness::Unavailable;
-          installed.reason_code = Some("MANAGED_SOURCE_UNAVAILABLE_ON_NODE".into());
-        }
+      {
+        installed.readiness = DatabaseManagedSchemaReadiness::Unavailable;
+        installed.reason_code = Some("MANAGED_SOURCE_UNAVAILABLE_ON_NODE".into());
       }
       records.push(DatabaseRecord {
         database,

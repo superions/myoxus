@@ -1100,6 +1100,175 @@ where
   }
 }
 
+#[tracing::instrument(skip_all)]
+async fn assistant_list(args: DatabaseAssistantListArgs, svc: &Services, json: bool) -> Result<()> {
+  svc
+    .databases
+    .views
+    .assert_workspace_read(args.actor.actor_user_id, args.workspace_id)
+    .await
+    .map_err(map_database_error)?;
+  print_json_or_debug(
+    &svc
+      .assistant_packages
+      .get()?
+      .list(myoxus_domain::assistant_package::AssistantPackageContext::ProjectCreation),
+    json,
+  );
+  Ok(())
+}
+#[tracing::instrument(skip_all)]
+async fn assistant_project(args: DatabaseAssistantProjectArgs, svc: &Services, json: bool) -> Result<()> {
+  use myoxus_domain::assistant_package::{AssistantPackageIdentity, AssistantValue};
+  use std::io::Read;
+  let mut bytes = Vec::new();
+  std::fs::File::open(&args.answers)?
+    .take(myoxus_domain::assistant_package::ASSISTANT_INPUT_MAX_BYTES as u64 + 1)
+    .read_to_end(&mut bytes)?;
+  anyhow::ensure!(
+    bytes.len() <= myoxus_domain::assistant_package::ASSISTANT_INPUT_MAX_BYTES,
+    "assistant answers exceed 1 MiB"
+  );
+  let answers: std::collections::BTreeMap<String, AssistantValue> =
+    serde_json::from_slice(&bytes).context("decode bounded typed assistant answers")?;
+  let identity = AssistantPackageIdentity {
+    id: args.package_id,
+    version: args.package_version,
+    digest: args.package_digest,
+  };
+  anyhow::ensure!(
+    args.confirm_plan.is_none() || args.locale.is_some(),
+    "--confirm-plan requires the prepared --locale"
+  );
+  let locale = match args.locale {
+    Some(locale) => locale,
+    None => svc
+      .auth
+      .get_user_preferences(args.actor.actor_user_id)
+      .await?
+      .values
+      .locale
+      .unwrap_or_else(|| svc.default_locale()),
+  };
+  if let Some(confirmation) = args.confirm_plan {
+    let request_id = args.request_id.context("--confirm-plan requires --request-id")?;
+    let result = svc
+      .workspace
+      .create_project_starter(
+        args.actor.actor_user_id,
+        args.workspace_id,
+        myoxus_application::workspace::ProjectStarterInput {
+          request_id,
+          package: identity,
+          answers,
+          locale,
+          client_version: args.client_version,
+          plan_digest: confirmation,
+          admission_confirmation: args.admission_confirmation,
+        },
+        svc.assistant_packages.get()?,
+      )
+      .await?;
+    print_json_or_debug(&assistant_project_outcome(result), json);
+  } else {
+    let plan = svc
+      .assistant_packages
+      .get()?
+      .prepare_project(
+        args.actor.actor_user_id,
+        args.workspace_id,
+        &identity,
+        answers,
+        &locale,
+        args.client_version,
+      )
+      .await
+      .map_err(map_database_error)?;
+    let digest = myoxus_application::workspace::assistant_packages::plan_digest(&plan);
+    print_json_or_debug(&serde_json::json!({"plan":plan,"planDigest":digest}), json);
+  }
+  Ok(())
+}
+
+fn assistant_project_outcome(value: myoxus_application::workspace::ProjectStarterOutcome) -> serde_json::Value {
+  use myoxus_application::workspace::ProjectStarterStatus;
+  let initial_key = &value
+    .current_review
+    .as_ref()
+    .unwrap_or(&value.accepted.plan)
+    .initial_view_key;
+  let initial = value
+    .database
+    .as_ref()
+    .and_then(|record| record.database.managed_installation.as_ref())
+    .and_then(|installation| installation.view_bindings.get(initial_key))
+    .copied();
+  let status = match value.status {
+    ProjectStarterStatus::Ready => "ready",
+    ProjectStarterStatus::Pending => "pending",
+    ProjectStarterStatus::StopRequested => "stopRequested",
+    ProjectStarterStatus::Stopped => "stopped",
+    ProjectStarterStatus::ReReviewRequired => "reReviewRequired",
+    ProjectStarterStatus::Unavailable => "unavailable",
+  };
+  let documents = value
+    .documents
+    .into_iter()
+    .map(|document| {
+      serde_json::json!({
+        "componentId":document.component_id,"reservedDocumentId":document.reserved_document_id,
+        "externalId":document.external_id,"created":document.created,"placed":document.placed,
+      })
+    })
+    .collect::<Vec<_>>();
+  let accepted = value.accepted;
+  // Historical acknowledgement is not current Open authority. Keep reservation
+  // facts, but expose document results only through the native authorized views.
+  serde_json::json!({
+    "accepted":{
+      "operation":accepted.operation,"actorId":accepted.actor_id,"workspaceId":accepted.workspace_id,
+      "requestId":accepted.request_id,"fingerprint":accepted.fingerprint,"plan":accepted.plan,
+      "ids":accepted.ids,"state":accepted.state,"admission":accepted.admission,
+    },
+    "documents":documents,"placementComplete":accepted.progress.placement_complete,
+    "currentReview":value.current_review,"database":value.database,"initialViewId":initial,
+    "status":status,"reasonCode":value.reason_code,
+  })
+}
+
+async fn assistant_project_request(
+  args: DatabaseAssistantRequestArgs,
+  svc: &Services,
+  json: bool,
+  stop: bool,
+) -> Result<()> {
+  let result = if stop {
+    Some(
+      svc
+        .workspace
+        .stop_project_starter(
+          args.actor.actor_user_id,
+          args.workspace_id,
+          args.request_id,
+          svc.assistant_packages.get()?,
+        )
+        .await?,
+    )
+  } else {
+    svc
+      .workspace
+      .get_project_starter(
+        args.actor.actor_user_id,
+        args.workspace_id,
+        args.request_id,
+        svc.assistant_packages.get()?,
+      )
+      .await?
+  };
+  print_json_or_debug(&result.map(assistant_project_outcome), json);
+  Ok(())
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -1295,173 +1464,4 @@ mod tests {
     assert!(opts.dry_run);
     assert!(!opts.confirm_destructive);
   }
-}
-
-#[tracing::instrument(skip_all)]
-async fn assistant_list(args: DatabaseAssistantListArgs, svc: &Services, json: bool) -> Result<()> {
-  svc
-    .databases
-    .views
-    .assert_workspace_read(args.actor.actor_user_id, args.workspace_id)
-    .await
-    .map_err(map_database_error)?;
-  print_json_or_debug(
-    &svc
-      .assistant_packages
-      .get()?
-      .list(myoxus_domain::assistant_package::AssistantPackageContext::ProjectCreation),
-    json,
-  );
-  Ok(())
-}
-#[tracing::instrument(skip_all)]
-async fn assistant_project(args: DatabaseAssistantProjectArgs, svc: &Services, json: bool) -> Result<()> {
-  use myoxus_domain::assistant_package::{AssistantPackageIdentity, AssistantValue};
-  use std::io::Read;
-  let mut bytes = Vec::new();
-  std::fs::File::open(&args.answers)?
-    .take(myoxus_domain::assistant_package::ASSISTANT_INPUT_MAX_BYTES as u64 + 1)
-    .read_to_end(&mut bytes)?;
-  anyhow::ensure!(
-    bytes.len() <= myoxus_domain::assistant_package::ASSISTANT_INPUT_MAX_BYTES,
-    "assistant answers exceed 1 MiB"
-  );
-  let answers: std::collections::BTreeMap<String, AssistantValue> =
-    serde_json::from_slice(&bytes).context("decode bounded typed assistant answers")?;
-  let identity = AssistantPackageIdentity {
-    id: args.package_id,
-    version: args.package_version,
-    digest: args.package_digest,
-  };
-  anyhow::ensure!(
-    args.confirm_plan.is_none() || args.locale.is_some(),
-    "--confirm-plan requires the prepared --locale"
-  );
-  let locale = match args.locale {
-    Some(locale) => locale,
-    None => svc
-      .auth
-      .get_user_preferences(args.actor.actor_user_id)
-      .await?
-      .values
-      .locale
-      .unwrap_or_else(|| svc.default_locale()),
-  };
-  if let Some(confirmation) = args.confirm_plan {
-    let request_id = args.request_id.context("--confirm-plan requires --request-id")?;
-    let result = svc
-      .workspace
-      .create_project_starter(
-        args.actor.actor_user_id,
-        args.workspace_id,
-        myoxus_application::workspace::ProjectStarterInput {
-          request_id,
-          package: identity,
-          answers,
-          locale,
-          client_version: args.client_version,
-          plan_digest: confirmation,
-          admission_confirmation: args.admission_confirmation,
-        },
-        svc.assistant_packages.get()?,
-      )
-      .await?;
-    print_json_or_debug(&assistant_project_outcome(result), json);
-  } else {
-    let plan = svc
-      .assistant_packages
-      .get()?
-      .prepare_project(
-        args.actor.actor_user_id,
-        args.workspace_id,
-        &identity,
-        answers,
-        &locale,
-        args.client_version,
-      )
-      .await
-      .map_err(map_database_error)?;
-    let digest = myoxus_application::workspace::assistant_packages::plan_digest(&plan);
-    print_json_or_debug(&serde_json::json!({"plan":plan,"planDigest":digest}), json);
-  }
-  Ok(())
-}
-
-fn assistant_project_outcome(value: myoxus_application::workspace::ProjectStarterOutcome) -> serde_json::Value {
-  use myoxus_application::workspace::ProjectStarterStatus;
-  let initial_key = &value
-    .current_review
-    .as_ref()
-    .unwrap_or(&value.accepted.plan)
-    .initial_view_key;
-  let initial = value
-    .database
-    .as_ref()
-    .and_then(|record| record.database.managed_installation.as_ref())
-    .and_then(|installation| installation.view_bindings.get(initial_key))
-    .copied();
-  let status = match value.status {
-    ProjectStarterStatus::Ready => "ready",
-    ProjectStarterStatus::Pending => "pending",
-    ProjectStarterStatus::StopRequested => "stopRequested",
-    ProjectStarterStatus::Stopped => "stopped",
-    ProjectStarterStatus::ReReviewRequired => "reReviewRequired",
-    ProjectStarterStatus::Unavailable => "unavailable",
-  };
-  let documents = value
-    .documents
-    .into_iter()
-    .map(|document| {
-      serde_json::json!({
-        "componentId":document.component_id,"reservedDocumentId":document.reserved_document_id,
-        "externalId":document.external_id,"created":document.created,"placed":document.placed,
-      })
-    })
-    .collect::<Vec<_>>();
-  let accepted = value.accepted;
-  // Historical acknowledgement is not current Open authority. Keep reservation
-  // facts, but expose document results only through the native authorized views.
-  serde_json::json!({
-    "accepted":{
-      "operation":accepted.operation,"actorId":accepted.actor_id,"workspaceId":accepted.workspace_id,
-      "requestId":accepted.request_id,"fingerprint":accepted.fingerprint,"plan":accepted.plan,
-      "ids":accepted.ids,"state":accepted.state,"admission":accepted.admission,
-    },
-    "documents":documents,"placementComplete":accepted.progress.placement_complete,
-    "currentReview":value.current_review,"database":value.database,"initialViewId":initial,
-    "status":status,"reasonCode":value.reason_code,
-  })
-}
-
-async fn assistant_project_request(
-  args: DatabaseAssistantRequestArgs,
-  svc: &Services,
-  json: bool,
-  stop: bool,
-) -> Result<()> {
-  let result = if stop {
-    Some(
-      svc
-        .workspace
-        .stop_project_starter(
-          args.actor.actor_user_id,
-          args.workspace_id,
-          args.request_id,
-          svc.assistant_packages.get()?,
-        )
-        .await?,
-    )
-  } else {
-    svc
-      .workspace
-      .get_project_starter(
-        args.actor.actor_user_id,
-        args.workspace_id,
-        args.request_id,
-        svc.assistant_packages.get()?,
-      )
-      .await?
-  };
-  print_json_or_debug(&result.map(assistant_project_outcome), json);
-  Ok(())
 }

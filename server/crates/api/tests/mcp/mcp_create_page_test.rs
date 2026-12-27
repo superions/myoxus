@@ -1876,7 +1876,7 @@ async fn inv_mcp_page_projection_tools_are_bounded_external_scoped_and_audit_onl
   }
 
   sqlx::query("DELETE FROM admin_audit_log WHERE actor_user_id = ANY($1)")
-    .bind(&[user, non_member])
+    .bind([user, non_member])
     .execute(&pool)
     .await
     .expect("repair audit cleanup must succeed");

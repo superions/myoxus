@@ -200,7 +200,7 @@ fn field(text: &yrs::TextRef, txn: &impl ReadTxn, name: &str) -> NativeTextField
                 Any::String(id) if !id.is_empty() => Some(id.to_string()),
                 _ => None,
               }),
-              reference: value.get("reference").map(|value| crate::yjs_any_to_json(value)),
+              reference: value.get("reference").map(crate::yjs_any_to_json),
               label,
             })
           }

@@ -178,17 +178,19 @@ pub(crate) fn validate_copied_repeat(
   repeat_text_unit(block, txn, flavour, has_children, &HashMap::new(), &mut BTreeSet::new()).map(|_| ())
 }
 
+type CollectedRepeats = (
+  Vec<Unit>,
+  HashMap<String, Vec<yrs::ArrayRef>>,
+  HashMap<String, (MapRef, Vec<String>)>,
+  Vec<NativeTemplateDiagnostic>,
+);
+
 fn collect(
   doc: &Doc,
   blocks: &MapRef,
   variables: &HashMap<String, NativeTemplateVariable>,
   unresolved: &mut BTreeSet<String>,
-) -> (
-  Vec<Unit>,
-  HashMap<String, Vec<yrs::ArrayRef>>,
-  HashMap<String, (MapRef, Vec<String>)>,
-  Vec<NativeTemplateDiagnostic>,
-) {
+) -> CollectedRepeats {
   let mut diagnostics = Vec::new();
   let mut units = Vec::new();
   let mut parents = HashMap::<String, Vec<yrs::ArrayRef>>::new();
@@ -247,18 +249,17 @@ fn collect(
         if !matches!(
           flavour.as_str(),
           "myoxus:paragraph" | "myoxus:list" | "myoxus:page" | "myoxus:table"
-        ) {
-          if let Some(yrs::Out::YText(text)) = block.get(&txn, "prop:text") {
-            // Unsupported text units cannot hide scoped expressions merely
-            // because ordinary substitution intentionally leaves them alone.
-            rewrite_native_template_chunks(
-              &chunks(&text, &txn)?,
-              &flavour,
-              &HashMap::new(),
-              &mut BTreeSet::new(),
-              false,
-            )?;
-          }
+        ) && let Some(yrs::Out::YText(text)) = block.get(&txn, "prop:text")
+        {
+          // Unsupported text units cannot hide scoped expressions merely
+          // because ordinary substitution intentionally leaves them alone.
+          rewrite_native_template_chunks(
+            &chunks(&text, &txn)?,
+            &flavour,
+            &HashMap::new(),
+            &mut BTreeSet::new(),
+            false,
+          )?;
         }
         if repeat_rows.is_empty() {
           return Ok(());

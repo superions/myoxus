@@ -223,10 +223,10 @@ async fn main() {
     }
     return;
   }
-  if let Commands::Audit(command) = &cli.command {
-    if let Err(error) = command.validate() {
-      error.exit();
-    }
+  if let Commands::Audit(command) = &cli.command
+    && let Err(error) = command.validate()
+  {
+    error.exit();
   }
 
   // Doctor owns bounded bootstrap and dependency failures itself. In particular,

@@ -74,17 +74,19 @@ impl myoxus_worker::JobHandler for DocQueueHandler {
 
       "doc.captureDueDocumentHistory" => {
         let overrides = self.config_overrides.read().await;
-        let mut global = myoxus_application::document_version::GlobalEditCaptureSettings::default();
-        global.enabled = overrides
-          .overrides
-          .get("doc.history.enabled")
-          .and_then(serde_json::Value::as_bool)
-          .unwrap_or(self.config.doc.history.enabled);
-        global.interval_ms = overrides
-          .overrides
-          .get("doc.history.interval")
-          .and_then(serde_json::Value::as_i64)
-          .unwrap_or_else(|| i64::try_from(self.config.doc.history.interval).unwrap_or(i64::MAX));
+        let global = myoxus_application::document_version::GlobalEditCaptureSettings {
+          enabled: overrides
+            .overrides
+            .get("doc.history.enabled")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(self.config.doc.history.enabled),
+          interval_ms: overrides
+            .overrides
+            .get("doc.history.interval")
+            .and_then(serde_json::Value::as_i64)
+            .unwrap_or_else(|| i64::try_from(self.config.doc.history.interval).unwrap_or(i64::MAX)),
+          ..Default::default()
+        };
         drop(overrides);
         let summary = tokio::time::timeout(
           std::time::Duration::from_secs(20),

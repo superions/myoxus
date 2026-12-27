@@ -701,12 +701,10 @@ impl SqlxWorkspaceStore {
       .await
       .map_err(Self::map_db_err)?
       .ok_or(AuthError::ActionForbidden)?;
-    if let Some(expected) = fingerprint {
-      if let Some((stored,scope))=sqlx::query_as::<_,(String,Uuid)>("SELECT fingerprint,workspace_id FROM workspace_starter_applications WHERE actor_id=$1 AND operation=$3 AND request_id=$2")
-        .bind(actor).bind(request).bind(operation.as_str()).fetch_optional(&mut *tx).await.map_err(Self::map_db_err)? {
-        if stored!=expected || scope!=workspace {return Err(myoxus_application::workspace::ProjectStarterError::Conflict)}
-      }
-    }
+    if let Some(expected) = fingerprint
+      && let Some((stored,scope))=sqlx::query_as::<_,(String,Uuid)>("SELECT fingerprint,workspace_id FROM workspace_starter_applications WHERE actor_id=$1 AND operation=$3 AND request_id=$2")
+        .bind(actor).bind(request).bind(operation.as_str()).fetch_optional(&mut *tx).await.map_err(Self::map_db_err)?
+        && (stored!=expected || scope!=workspace) {return Err(myoxus_application::workspace::ProjectStarterError::Conflict)}
     Self::project_authority(
       &mut tx,
       actor,
@@ -782,6 +780,7 @@ impl SqlxWorkspaceStore {
     tx.commit().await.map_err(Self::map_db_err)?;
     Ok(accepted)
   }
+  #[allow(clippy::too_many_arguments)]
   pub(super) async fn commit_project_starter(
     &self,
     actor: Uuid,
@@ -1039,7 +1038,7 @@ impl SqlxWorkspaceStore {
     let run_id = row
       .try_get::<Option<Uuid>, _>("automation_run_id")
       .map_err(Self::map_db_err)?
-      .ok_or_else(|| invalid())?;
+      .ok_or_else(&invalid)?;
     if original.actor_id != actor
       || original.workspace_id.is_some()
       || document_progress.project_created
@@ -1087,12 +1086,12 @@ impl SqlxWorkspaceStore {
       let reserved = reservations
         .iter()
         .find(|reserved| reserved.component_id == *component)
-        .ok_or_else(|| invalid())?;
+        .ok_or_else(&invalid)?;
       let native = original
         .components
         .iter()
         .find(|native| native.id == *component)
-        .ok_or_else(|| invalid())?;
+        .ok_or_else(&invalid)?;
       if !matches!((&native.action,result),
         (AssistantNativeAction::CreateDatabaseFromDefinition{..},WorkspaceSetupResult::Database{database_id}) if *database_id==reserved.result_id)
         && !matches!((&native.action,result),(AssistantNativeAction::CreateWorkingDocument{..},WorkspaceSetupResult::Document{document_id}) if *document_id==reserved.result_id)
@@ -1129,14 +1128,13 @@ impl SqlxWorkspaceStore {
       return Err(invalid());
     }
     for (component, result) in &progress.results {
-      if let WorkspaceSetupResult::Document { document_id } = result {
-        if !document_progress
+      if let WorkspaceSetupResult::Document { document_id } = result
+        && !document_progress
           .documents
           .get(component)
           .is_some_and(|created| created.doc_id == *document_id)
-        {
-          return Err(invalid());
-        }
+      {
+        return Err(invalid());
       }
     }
     progress.folder_ready = document_progress.folder_ready;

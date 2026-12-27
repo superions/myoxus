@@ -7,6 +7,7 @@ use myoxus_domain::{assistant_package::*, ids::*, repositories::RepositoryError}
 use std::collections::BTreeMap;
 impl AssistantPackageService {
   /// Review a native prerequisite set without allocating a Run or a Task.
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn prepare_task_handover(
     &self,
     actor: UserId,

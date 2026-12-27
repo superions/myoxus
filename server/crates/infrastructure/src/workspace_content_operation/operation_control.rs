@@ -1915,7 +1915,7 @@ pub(crate) async fn publish_operation_blob_catalog(
     .bind(resource.resource_id())
     .bind(size)
     .bind(content_type)
-    .bind(&checksum)
+    .bind(checksum)
     .execute(&mut **tx)
     .await
     .map_err(PgWorkspaceContentOperationRepository::storage)?
@@ -1936,7 +1936,7 @@ pub(crate) async fn publish_operation_blob_catalog(
       .bind(resource.resource_id())
       .bind(size)
       .bind(content_type)
-      .bind(&checksum)
+      .bind(checksum)
       .fetch_one(&mut **tx)
       .await
       .map_err(PgWorkspaceContentOperationRepository::storage)?;
@@ -2037,7 +2037,7 @@ pub(crate) async fn verify_operation_blob_and_doc_quota(
         || !existing
           .get::<Option<String>, _>("checksum")
           .as_deref()
-          .is_some_and(|value| value.eq_ignore_ascii_case(&checksum))
+          .is_some_and(|value| value.eq_ignore_ascii_case(checksum))
         || existing.get::<String, _>("status") != "completed"
         || existing
           .get::<Option<chrono::DateTime<chrono::Utc>>, _>("deleted_at")

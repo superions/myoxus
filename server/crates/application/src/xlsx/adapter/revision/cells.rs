@@ -197,10 +197,7 @@ fn check_payload(node: &El, dynamic: Option<u32>, cache_only: bool) -> std::resu
               && prefix(&e.name) == prefix(&node.name)
               && e.attrs.iter().all(|(k, _)| k == "xml:space")
               && e.elements().next().is_none()
-          }) =>
-      {
-        ()
-      }
+          }) => {}
       _ => return Err(Block::Metadata),
     }
   }

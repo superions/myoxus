@@ -139,34 +139,33 @@ fn validate_target(input: &AssistantInput) -> Result<(), String> {
       return Err("unsupported native finite parameter".into());
     }
   }
-  if matches!(input.target, T::StartDate | T::EndDate) {
-    if let Some(AssistantValue::Date(value)) = &input.default {
-      super::project_setup::validate_endpoint(value)?;
-    }
+  if matches!(input.target, T::StartDate | T::EndDate)
+    && let Some(AssistantValue::Date(value)) = &input.default
+  {
+    super::project_setup::validate_endpoint(value)?;
   }
   if input.target == T::People && matches!(&input.default, Some(AssistantValue::Members(ids)) if !ids.is_empty()) {
     return Err("Project people require explicit accepted-member selection".into());
   }
-  if input.target == T::Due {
-    if let Some(AssistantValue::DateTime(value)) = &input.default {
-      let zone = value
-        .time_zone
-        .parse::<IanaZone>()
-        .map_err(|_| "invalid native Due default timezone")?;
-      if value.end.is_some() {
-        return Err("native Due input cannot represent a range default".into());
-      }
-      if value.all_day && value.start.with_timezone(&zone).time() != chrono::NaiveTime::MIN {
-        return Err("native all-day Due default must be local midnight".into());
-      }
+  if input.target == T::Due
+    && let Some(AssistantValue::DateTime(value)) = &input.default
+  {
+    let zone = value
+      .time_zone
+      .parse::<IanaZone>()
+      .map_err(|_| "invalid native Due default timezone")?;
+    if value.end.is_some() {
+      return Err("native Due input cannot represent a range default".into());
+    }
+    if value.all_day && value.start.with_timezone(&zone).time() != chrono::NaiveTime::MIN {
+      return Err("native all-day Due default must be local midnight".into());
     }
   }
-  if input.target == T::DefaultCurrency {
-    if let Some(AssistantValue::Text(value)) = &input.default {
-      if normalize_database_currency_code(value).is_none() {
-        return Err("invalid native default currency".into());
-      }
-    }
+  if input.target == T::DefaultCurrency
+    && let Some(AssistantValue::Text(value)) = &input.default
+    && normalize_database_currency_code(value).is_none()
+  {
+    return Err("invalid native default currency".into());
   }
   Ok(())
 }
@@ -1290,14 +1289,13 @@ pub fn validate_assistant_package(
       return Err("each document selector must bind exactly one native component".into());
     }
   }
-  if let Some(help) = &source.presentation.guided_help {
-    if !help.actions.is_empty()
+  if let Some(help) = &source.presentation.guided_help
+    && (!help.actions.is_empty()
       || help.groups.iter().any(|group| {
         group.visible_when.is_some() || group.role != AssistantGroupRole::Content || !group.controls.is_empty()
-      })
-    {
-      return Err("Guided help must contain only declared content groups".into());
-    }
+      }))
+  {
+    return Err("Guided help must contain only declared content groups".into());
   }
   let mut control_ids = BTreeSet::new();
   let mut field_presences: BTreeMap<String, Vec<AssistantCellPresence>> = BTreeMap::new();
@@ -1432,15 +1430,13 @@ pub fn validate_assistant_package(
             offsets_minutes,
             default_offset_minutes,
             allow_custom_offset,
-          } => {
-            if offsets_minutes.is_empty()
-              || offsets_minutes.len() > 32
-              || !(0..=525600).contains(default_offset_minutes)
-              || (!allow_custom_offset && !offsets_minutes.contains(default_offset_minutes))
-              || offsets_minutes.iter().any(|offset| *offset < 0 || *offset > 525600)
-            {
-              return Err("invalid native reminder choices".into());
-            }
+          } if (offsets_minutes.is_empty()
+            || offsets_minutes.len() > 32
+            || !(0..=525600).contains(default_offset_minutes)
+            || (!allow_custom_offset && !offsets_minutes.contains(default_offset_minutes))
+            || offsets_minutes.iter().any(|offset| *offset < 0 || *offset > 525600)) =>
+          {
+            return Err("invalid native reminder choices".into());
           }
           _ => {}
         }

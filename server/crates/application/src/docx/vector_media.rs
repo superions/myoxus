@@ -1003,10 +1003,8 @@ fn format_segs(segs: &[Seg], max_bytes: usize) -> Option<String> {
           fmt_f32(y)
         );
       }
-      Seg::Close => {
-        if !d.is_empty() {
-          d.push_str(" Z");
-        }
+      Seg::Close if !d.is_empty() => {
+        d.push_str(" Z");
       }
       _ => {}
     }
@@ -1357,7 +1355,7 @@ pub(super) mod tests {
       text.extend(u.to_le_bytes());
     }
 
-    let records = vec![
+    let records = [
       erec(30, &clip),
       erec(39, &brush),
       erec(37, &select_brush),

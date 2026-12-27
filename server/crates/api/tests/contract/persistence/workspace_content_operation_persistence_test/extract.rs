@@ -199,7 +199,7 @@ async fn assert_extract_followup_syncs(
   let source_manifest: GitSyncManifest =
     serde_json::from_slice(outputs[0].get(".myoxus/git-sync-manifest.json").unwrap()).unwrap();
   assert!(!source_manifest.documents.iter().any(|entry| entry.doc_id == moved_doc));
-  if target_profile.is_some() {
+  if let Some(target_profile_id) = target_profile {
     let target_files = &outputs[1];
     for (path, bytes) in &outputs[0] {
       if !path.starts_with(prefix) {
@@ -213,7 +213,7 @@ async fn assert_extract_followup_syncs(
     let current_path: String = sqlx::query_scalar(
       "SELECT repo_path FROM git_sync_document_bindings WHERE profile_id=$1 AND doc_id=$2 AND NOT tombstone",
     )
-    .bind(target_profile.unwrap())
+    .bind(target_profile_id)
     .bind(moved_doc)
     .fetch_one(pool)
     .await

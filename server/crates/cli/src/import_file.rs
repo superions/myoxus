@@ -293,10 +293,10 @@ fn materialize_exported_image_sources(path: &Path, content: &str, server_origin:
     return Ok(content.to_owned());
   };
   let mut asset_roots = vec![root.join("assets")];
-  if let Some(managed) = managed_assets {
-    if !asset_roots.contains(&managed) {
-      asset_roots.push(managed);
-    }
+  if let Some(managed) = managed_assets
+    && !asset_roots.contains(&managed)
+  {
+    asset_roots.push(managed);
   }
   let assets = asset_roots
     .into_iter()
@@ -545,8 +545,9 @@ async fn load_seed_doc_state(pool: &PgPool, doc_id: Uuid, workspace_id: Uuid) ->
 /// Import a single Markdown file. Returns `Ok(Some((doc_id, title)))` on
 /// success, `Ok(None)` if the file was skipped (empty), or `Err` on failure.
 #[tracing::instrument(skip_all, fields(%workspace_id))]
+#[allow(clippy::too_many_arguments)]
 async fn import_single_file_with_origin(
-  path: &PathBuf,
+  path: &Path,
   content: &str,
   workspace_id: Uuid,
   user_id: Uuid,
@@ -564,10 +565,10 @@ async fn import_single_file_with_origin(
   }
 
   // Extract title: first line starting with "# " (not "## ")
-  let title = extract_title(&content, path);
+  let title = extract_title(content, path);
 
   let seed_key = seed_key_prefix.map(|prefix| seed_import_key(prefix, path));
-  let seed_content_hash = seed_key.as_ref().map(|_| seed_content_hash(&content));
+  let seed_content_hash = seed_key.as_ref().map(|_| seed_content_hash(content));
   let doc_id = reserved_doc_id.unwrap_or_else(|| {
     if dry_run {
       Uuid::nil()
@@ -599,7 +600,7 @@ async fn import_single_file_with_origin(
   // Validate the original Markdown before data-image materialization can write
   // blobs. Conversion is repeated below after safe asset URLs are substituted.
   if let Some(references) = batch_references {
-    prepare_markdown_batch_import(&title, &content, references)
+    prepare_markdown_batch_import(&title, content, references)
   } else {
     let mut documents = load_reference_documents(pool, workspace_id)
       .await?
@@ -614,7 +615,7 @@ async fn import_single_file_with_origin(
       &format!("{}/workspace/{workspace_id}", server_origin.trim_end_matches('/')),
       documents,
     )?;
-    myoxus_application::markdown::prepare_markdown_import_with_references(&title, &content, &references)
+    myoxus_application::markdown::prepare_markdown_import_with_references(&title, content, &references)
   }
   .map_err(|e| anyhow::anyhow!("Markdown preflight failed for {}: {e}", path.display()))?;
 
@@ -630,7 +631,7 @@ async fn import_single_file_with_origin(
 
   // Convert to Yjs binary
   let prepared = if let Some(references) = batch_references {
-    prepare_markdown_batch_import(&title, &content_for_yjs, references)
+    prepare_markdown_batch_import(&title, content_for_yjs, references)
   } else {
     let mut documents = load_reference_documents(pool, workspace_id)
       .await?
@@ -645,7 +646,7 @@ async fn import_single_file_with_origin(
       &format!("{}/workspace/{workspace_id}", server_origin.trim_end_matches('/')),
       documents,
     )?;
-    myoxus_application::markdown::prepare_markdown_import_with_references(&title, &content_for_yjs, &references)
+    myoxus_application::markdown::prepare_markdown_import_with_references(&title, content_for_yjs, &references)
   }
   .map_err(|e| anyhow::anyhow!("markdown_to_yjs failed for {}: {e}", path.display()))?;
   if !prepared.diagnostics.is_empty() {

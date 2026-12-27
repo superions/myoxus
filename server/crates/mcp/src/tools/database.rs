@@ -732,12 +732,11 @@ fn structural_revision(value: Option<&Value>) -> Result<i64, (i32, String)> {
     .ok_or_else(|| (-32602, "Expected a positive edit revision".into()))
 }
 
+type StructuralOrder = (Vec<uuid::Uuid>, std::collections::HashMap<uuid::Uuid, i64>);
+
 /// Every reordered ID carries its captured revision; partial maps cannot waive
 /// SQL concurrency checks. The canonical owner validates membership and order.
-fn structural_order(
-  params: &Value,
-  ids_key: &str,
-) -> Result<(Vec<uuid::Uuid>, std::collections::HashMap<uuid::Uuid, i64>), (i32, String)> {
+fn structural_order(params: &Value, ids_key: &str) -> Result<StructuralOrder, (i32, String)> {
   let ids = params
     .get(ids_key)
     .and_then(Value::as_array)

@@ -4709,9 +4709,14 @@ async fn reclaim_uncommitted_blob_promotion_causes_stalled_conflict_commit_to_fa
       .execute(&pool)
       .await
       .expect("simulate profile cascade removing ledger row");
-    myoxus_api::git_sync_engine::executor::cleanup_file_promotions(&store, &storage, &[cascaded.clone()], false)
-      .await
-      .expect("cleanup_file_promotions handles missing ledger fallback");
+    myoxus_api::git_sync_engine::executor::cleanup_file_promotions(
+      &store,
+      &storage,
+      std::slice::from_ref(&cascaded),
+      false,
+    )
+    .await
+    .expect("cleanup_file_promotions handles missing ledger fallback");
     assert!(
       storage.get(&cascaded.storage_key).is_none(),
       "missing ledger fallback must delete unreferenced newly_promoted blob"

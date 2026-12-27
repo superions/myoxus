@@ -637,10 +637,9 @@ pub(super) fn document_fragment_schema(min_items: usize, allow_images: bool, all
         .pointer("/properties/kind/const")
         .and_then(Value::as_str)
         .map(str::to_string)
+        && ["paragraph", "heading", "quote", "list_item", "callout", "code"].contains(&kind.as_str())
       {
-        if ["paragraph", "heading", "quote", "list_item", "callout", "code"].contains(&kind.as_str()) {
-          variant["properties"]["properties"] = fragment_properties_schema(&kind);
-        }
+        variant["properties"]["properties"] = fragment_properties_schema(&kind);
       }
     }
   }

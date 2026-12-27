@@ -5,14 +5,13 @@
 //! A schema v2 checkpoint directory is published atomically via sibling temp
 //! staging + rename with owner-only permissions (`0700` dirs / `0600` files on
 //! Unix) and contains:
-//! - `manifest.json`            — schema v2 metadata, migration head, per-namespace
-//!                                counts/bytes, and exact SHA-256 checksums for
-//!                                every file in the checkpoint
-//! - `dump.sql`                 — plain-text `pg_dump --clean --if-exists` output
-//! - `storage/<object-key>`     — complete `BlobStoragePort` object tree
-//!                                (excluding ephemeral `startup-probe/`)
-//! - `branding/style_static/…`  — local filesystem `branding.style_dir` assets
-//! - `templates/…`              — local operator `templates.root_dir` files
+//! - `manifest.json` — schema v2 metadata, migration head, per-namespace
+//!   counts/bytes, and exact SHA-256 checksums for every file in the checkpoint
+//! - `dump.sql` — plain-text `pg_dump --clean --if-exists` output
+//! - `storage/<object-key>` — complete `BlobStoragePort` object tree
+//!   (excluding ephemeral `startup-probe/`)
+//! - `branding/style_static/…` — local filesystem `branding.style_dir` assets
+//! - `templates/…` — local operator `templates.root_dir` files
 //!
 //! Checkpoints are point-in-time consistent under maintenance/write quiesce.
 //! `backup verify` runs completely offline (before PostgreSQL connection) and

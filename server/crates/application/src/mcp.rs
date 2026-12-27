@@ -69,6 +69,7 @@ pub trait McpIdempotencyRepository: Send + Sync {
   fn document_transaction_recovery(&self) -> bool {
     false
   }
+  #[allow(clippy::too_many_arguments)]
   async fn begin(
     &self,
     row_id: Uuid,

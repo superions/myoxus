@@ -570,6 +570,7 @@ impl DatabaseViewService {
 
   /// Resolve referenced identities once per workspace after access was checked
   /// by get_database. Unknown or removed identities never leak their UUID.
+  #[allow(clippy::too_many_arguments)]
   pub(in crate::database) async fn resolve_group_labels(
     &self,
     actor: UserId,

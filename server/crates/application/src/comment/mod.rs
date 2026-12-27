@@ -818,10 +818,9 @@ impl CommentService {
     if let Some(parent) = self
       .validate_comment_parent(workspace_id, doc_id, parent_comment_id)
       .await?
+      && parent.author_id != author_id
     {
-      if parent.author_id != author_id {
-        recipients.insert(parent.author_id, CommentNotificationKind::Reply);
-      }
+      recipients.insert(parent.author_id, CommentNotificationKind::Reply);
     }
     for mention in self.resolve_mentions_from_body(body).await? {
       if let Some(user_id) = mention.user_id

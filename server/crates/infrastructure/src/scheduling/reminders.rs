@@ -332,7 +332,7 @@ pub(crate) async fn refresh_event_in(tx: &mut sqlx::Transaction<'_, sqlx::Postgr
     return Err(blocked("calendarReminderDefinitionBudget"));
   }
   for id in ids {
-    let Some(source) = source_in(&mut **tx, id).await? else {
+    let Some(source) = source_in(tx, id).await? else {
       continue;
     };
     let definitions =
@@ -420,14 +420,7 @@ pub(crate) async fn refresh_event_in(tx: &mut sqlx::Transaction<'_, sqlx::Postgr
             .bind(definition_id).bind(key).execute(&mut **tx).await.map_err(storage)?;
         }
       }
-      update_cursor_in(
-        &mut **tx,
-        &source,
-        definition_id,
-        generation,
-        definition.get("minutes_before"),
-      )
-      .await?;
+      update_cursor_in(tx, &source, definition_id, generation, definition.get("minutes_before")).await?;
     }
   }
   Ok(())

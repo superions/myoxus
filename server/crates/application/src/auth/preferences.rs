@@ -546,16 +546,15 @@ impl UserPreferences {
       }
     }
     // A user's display choice is scoped to a workspace, never shared workspace state.
-    if let Some(views) = &self.template_catalog_views {
-      if views.len() > 128
+    if let Some(views) = &self.template_catalog_views
+      && (views.len() > 128
         || views
           .iter()
-          .any(|(id, view)| id.is_nil() || !matches!(view.as_str(), "list" | "gallery"))
-      {
-        return Err(AuthError::InvalidInput(
-          "templateCatalogViews requires at most 128 valid workspace IDs and list/gallery values".into(),
-        ));
-      }
+          .any(|(id, view)| id.is_nil() || !matches!(view.as_str(), "list" | "gallery")))
+    {
+      return Err(AuthError::InvalidInput(
+        "templateCatalogViews requires at most 128 valid workspace IDs and list/gallery values".into(),
+      ));
     }
     if let Some(layouts) = &self.workspace_dashboard_layouts {
       if layouts.len() > MAX_WORKSPACE_DASHBOARD_LAYOUTS {

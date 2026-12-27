@@ -334,10 +334,10 @@ pub(crate) async fn apply_invalidation(
         // A remote CLI writer cannot take this process's fill guard. Delete
         // L2 under it too, so a fill racing the original remote DEL cannot
         // repopulate this instance from its stale result after publication.
-        if let Some(redis) = redis {
-          if let Err(error) = redis.delete_key(&format!("cache:features:{uid}")).await {
-            warn!(%uid, %error, "remote user feature L2 invalidation failed");
-          }
+        if let Some(redis) = redis
+          && let Err(error) = redis.delete_key(&format!("cache:features:{uid}")).await
+        {
+          warn!(%uid, %error, "remote user feature L2 invalidation failed");
         }
         cache.invalidate_user_features(uid).await;
       } else {

@@ -118,17 +118,16 @@ impl SavedSetupConfiguration {
           return Err(invalid());
         }
       }
-      if let Some(workflow) = &selection.workflow {
-        if !bounded(&workflow.id, 160)
+      if let Some(workflow) = &selection.workflow
+        && (!bounded(&workflow.id, 160)
           || !bounded(&workflow.version, 64)
           || workflow.digest.len() != 64
           || !workflow
             .digest
             .bytes()
-            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
-        {
-          return Err(invalid());
-        }
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()))
+      {
+        return Err(invalid());
       }
     }
     Ok(())

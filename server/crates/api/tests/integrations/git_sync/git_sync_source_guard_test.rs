@@ -90,12 +90,13 @@ fn strip_cfg_test_items(source: &str) -> String {
             j += 1;
           }
         }
-      } else if bytes[q + 1] != b'\'' && bytes[q + 1] != b'\n' {
-        if let Some(ch) = source[q + 1..].chars().next() {
-          let close = q + 1 + ch.len_utf8();
-          if bytes.get(close) == Some(&b'\'') {
-            return Some(close + 1);
-          }
+      } else if bytes[q + 1] != b'\''
+        && bytes[q + 1] != b'\n'
+        && let Some(ch) = source[q + 1..].chars().next()
+      {
+        let close = q + 1 + ch.len_utf8();
+        if bytes.get(close) == Some(&b'\'') {
+          return Some(close + 1);
         }
       }
     }

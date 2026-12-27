@@ -211,6 +211,46 @@ pub fn compress(input: &CompressionInputs<'_>) -> Result<CompressedImage, Compre
   })
 }
 
+/// Convert admitted document media for an explicit grayscale export. Prebuilt
+/// callout icons are selected separately and never pass through this renderer.
+pub(crate) fn grayscale(bytes: &[u8], fonts: &[std::path::PathBuf], family: &str) -> Result<Vec<u8>, CompressionError> {
+  grayscale_at_depth(bytes, fonts, family, 0)
+}
+
+pub(super) fn grayscale_at_depth(
+  bytes: &[u8],
+  fonts: &[std::path::PathBuf],
+  family: &str,
+  depth: usize,
+) -> Result<Vec<u8>, CompressionError> {
+  let Some(original_format) = image::guess_format(bytes).ok() else {
+    return super::svg_grayscale::convert(bytes, fonts, family, depth);
+  };
+  let mut reader = ImageReader::new(Cursor::new(bytes))
+    .with_guessed_format()
+    .map_err(|e| CompressionError::Decode(e.to_string()))?;
+  let mut limits = image::Limits::default();
+  limits.max_alloc = Some(128 * 1024 * 1024);
+  reader.limits(limits);
+  use image::ImageDecoder as _;
+  let mut decoder = reader.into_decoder()?;
+  let orientation = decoder.orientation()?;
+  let mut image = DynamicImage::from_decoder(decoder)?;
+  image.apply_orientation(orientation);
+  let mut output = Cursor::new(Vec::new());
+  // Preserve the codec: Typst can select it from a referenced blob filename.
+  let grayscale = image.grayscale();
+  let grayscale = if original_format == ImageFormat::WebP {
+    DynamicImage::ImageRgba8(grayscale.to_rgba8())
+  } else {
+    grayscale
+  };
+  grayscale
+    .write_to(&mut output, original_format)
+    .map_err(|e| CompressionError::Encode(e.to_string()))?;
+  Ok(output.into_inner())
+}
+
 // ─── Tests ───────────────────────────────────────────────────────────────────
 
 #[cfg(test)]
@@ -417,44 +457,4 @@ mod tests {
     .expect_err("expected error");
     assert!(matches!(err, CompressionError::Decode(_)));
   }
-}
-
-/// Convert admitted document media for an explicit grayscale export. Prebuilt
-/// callout icons are selected separately and never pass through this renderer.
-pub(crate) fn grayscale(bytes: &[u8], fonts: &[std::path::PathBuf], family: &str) -> Result<Vec<u8>, CompressionError> {
-  grayscale_at_depth(bytes, fonts, family, 0)
-}
-
-pub(super) fn grayscale_at_depth(
-  bytes: &[u8],
-  fonts: &[std::path::PathBuf],
-  family: &str,
-  depth: usize,
-) -> Result<Vec<u8>, CompressionError> {
-  let Some(original_format) = image::guess_format(bytes).ok() else {
-    return super::svg_grayscale::convert(bytes, fonts, family, depth);
-  };
-  let mut reader = ImageReader::new(Cursor::new(bytes))
-    .with_guessed_format()
-    .map_err(|e| CompressionError::Decode(e.to_string()))?;
-  let mut limits = image::Limits::default();
-  limits.max_alloc = Some(128 * 1024 * 1024);
-  reader.limits(limits);
-  use image::ImageDecoder as _;
-  let mut decoder = reader.into_decoder()?;
-  let orientation = decoder.orientation()?;
-  let mut image = DynamicImage::from_decoder(decoder)?;
-  image.apply_orientation(orientation);
-  let mut output = Cursor::new(Vec::new());
-  // Preserve the codec: Typst can select it from a referenced blob filename.
-  let grayscale = image.grayscale();
-  let grayscale = if original_format == ImageFormat::WebP {
-    DynamicImage::ImageRgba8(grayscale.to_rgba8())
-  } else {
-    grayscale
-  };
-  grayscale
-    .write_to(&mut output, original_format)
-    .map_err(|e| CompressionError::Encode(e.to_string()))?;
-  Ok(output.into_inner())
 }

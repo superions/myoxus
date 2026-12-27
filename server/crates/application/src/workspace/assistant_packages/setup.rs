@@ -226,14 +226,13 @@ impl AssistantPackageService {
           },
         folder,
       } = &component.action
+        && components.iter().any(|component| component.id == *target)
       {
-        if components.iter().any(|component| component.id == *target) {
-          if !matches!(folder,AssistantValueBinding::Input {input} if matches!(answers.get(input),Some(AssistantValue::Folder(AssistantFolderDestination::New {parent:None,..}))))
-          {
-            return Err(invalid("native link requires its reviewed new root folder"));
-          }
-          components.push(component.clone());
+        if !matches!(folder,AssistantValueBinding::Input {input} if matches!(answers.get(input),Some(AssistantValue::Folder(AssistantFolderDestination::New {parent:None,..}))))
+        {
+          return Err(invalid("native link requires its reviewed new root folder"));
         }
+        components.push(component.clone());
       }
     }
     if components.is_empty() {
@@ -310,9 +309,8 @@ impl AssistantPackageService {
       .progress
       .results
       .iter()
-      .filter_map(|(component, result)| {
-        matches!(result, WorkspaceSetupResult::Document { .. }).then(|| component.clone())
-      })
+      .filter(|&(_component, result)| matches!(result, WorkspaceSetupResult::Document { .. }))
+      .map(|(component, _result)| component.clone())
       .collect();
     let (documents, _) = self
       .prepare_document_components(
@@ -362,22 +360,19 @@ impl AcceptedWorkspaceSetup {
         target: AssistantValueBinding::Result { component: target, .. },
         ..
       } = &component.action
+        && let Some(result) = self.progress.results.get(target)
+        && let Some(reserved) = self
+          .reservations
+          .iter()
+          .find(|reserved| reserved.component_id == component.id)
       {
-        if let Some(result) = self.progress.results.get(target) {
-          if let Some(reserved) = self
-            .reservations
-            .iter()
-            .find(|reserved| reserved.component_id == component.id)
-          {
-            links.insert(
-              component.id.clone(),
-              StarterNativeLink {
-                entry_id: reserved.entry_id.clone(),
-                target: result.clone(),
-              },
-            );
-          }
-        }
+        links.insert(
+          component.id.clone(),
+          StarterNativeLink {
+            entry_id: reserved.entry_id.clone(),
+            target: result.clone(),
+          },
+        );
       }
     }
     StarterDocumentReceipt {

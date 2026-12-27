@@ -273,12 +273,11 @@ fn current_process_vm_size_bytes() -> u64 {
     return 0;
   };
   for line in status.lines() {
-    if let Some(rest) = line.strip_prefix("VmSize:") {
-      if let Some(kb_str) = rest.split_whitespace().next()
-        && let Ok(kb) = kb_str.parse::<u64>()
-      {
-        return kb.saturating_mul(1024);
-      }
+    if let Some(rest) = line.strip_prefix("VmSize:")
+      && let Some(kb_str) = rest.split_whitespace().next()
+      && let Ok(kb) = kb_str.parse::<u64>()
+    {
+      return kb.saturating_mul(1024);
     }
   }
   0

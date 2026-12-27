@@ -571,15 +571,7 @@ async fn seed_one_template(
       return Ok(false);
     }
 
-    if stored_bundle_matches(
-      &existing,
-      stored_files,
-      tpl,
-      &version,
-      &name,
-      &schema_version,
-      &manifest,
-    ) {
+    if stored_bundle_matches(existing, stored_files, tpl, &version, &name, &schema_version, &manifest) {
       return Ok(false);
     }
 

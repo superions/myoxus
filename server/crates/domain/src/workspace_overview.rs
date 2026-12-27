@@ -237,12 +237,11 @@ impl DocumentIndexQuery {
     if let Some(id) = &self.folder_id {
       validate_folder_id(workspace_id, id)?;
     }
-    if let Some(order) = &self.order_by {
-      if order.property_type != "system"
-        || !(OVERVIEW_PROPERTY_KEYS.contains(&order.key.as_str()) || order.key == "organizer")
-      {
-        return Err(OverviewSettingsError::InvalidInput("unsupported directory sort"));
-      }
+    if let Some(order) = &self.order_by
+      && (order.property_type != "system"
+        || !(OVERVIEW_PROPERTY_KEYS.contains(&order.key.as_str()) || order.key == "organizer"))
+    {
+      return Err(OverviewSettingsError::InvalidInput("unsupported directory sort"));
     }
     self.selection.validate()?;
     Ok(())

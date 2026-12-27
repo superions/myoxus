@@ -70,7 +70,7 @@ impl PgOrganizationUnitMemberRepository {
     let Some(max_members) = max_members else {
       return Err(RepositoryError::Conflict("organization_unit is not active"));
     };
-    Self::lock_users(&mut **tx, &[member.user_id])
+    Self::lock_users(tx, &[member.user_id])
       .await
       .map_err(Self::map_db_err)?;
     let exists = sqlx::query_scalar::<_, bool>(

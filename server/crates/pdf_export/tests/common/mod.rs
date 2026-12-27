@@ -267,7 +267,7 @@ pub fn pdf_text_runs(bytes: &[u8]) -> Vec<PdfTextRun> {
           if let lopdf::Object::String(bytes, _) = value {
             text.push_str(&encoding.bytes_to_string(bytes).expect("decode displayed Unicode"));
             assert_eq!(bytes.len() % 2, 0, "complete Identity-H character codes");
-            glyphs.extend(bytes.chunks_exact(2).map(|pair| {
+            glyphs.extend(bytes.as_chunks::<2>().0.iter().map(|pair| {
               let cid = u16::from_be_bytes([pair[0], pair[1]]);
               glyph_map.as_ref().map_or(cid, |map| {
                 let offset = usize::from(cid) * 2;

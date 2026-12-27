@@ -360,14 +360,12 @@ fn collect_register_documents(
   let mut seen = BTreeSet::new();
   let mut pending = nodes.iter().rev().collect::<Vec<_>>();
   while let Some(node) = pending.pop() {
-    if node.row.link_type() == Ok(OrganizerLinkType::Doc) {
-      if let Ok(Some(reference)) = node.row.resource_reference(workspace_id) {
-        if seen.insert(reference.clone()) {
-          if let Some(document) = facts.get(&reference) {
-            documents.push(document.clone());
-          }
-        }
-      }
+    if node.row.link_type() == Ok(OrganizerLinkType::Doc)
+      && let Ok(Some(reference)) = node.row.resource_reference(workspace_id)
+      && seen.insert(reference.clone())
+      && let Some(document) = facts.get(&reference)
+    {
+      documents.push(document.clone());
     }
     if subtree || node.row.is_workspace_root() {
       pending.extend(node.children.iter().rev());
@@ -385,11 +383,11 @@ fn sort_overview_documents(
     let mut ranks = BTreeMap::new();
     let mut pending = nodes.iter().rev().collect::<Vec<_>>();
     while let Some(node) = pending.pop() {
-      if node.row.link_type() == Ok(OrganizerLinkType::Doc) {
-        if let Ok(Some(reference)) = node.row.resource_reference(workspace_id) {
-          let rank = ranks.len();
-          ranks.entry(reference).or_insert(rank);
-        }
+      if node.row.link_type() == Ok(OrganizerLinkType::Doc)
+        && let Ok(Some(reference)) = node.row.resource_reference(workspace_id)
+      {
+        let rank = ranks.len();
+        ranks.entry(reference).or_insert(rank);
       }
       pending.extend(node.children.iter().rev());
     }

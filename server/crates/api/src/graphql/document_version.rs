@@ -1117,7 +1117,7 @@ impl DocumentVersionMutationRoot {
     let state = ctx
       .data::<Arc<ApiState>>()
       .map_err(|_| async_graphql::Error::new("ApiState missing"))?;
-    let doc_uuid = crate::graphql::utils::resolve_doc_id(&state, workspace_uuid, doc_id.as_str()).await?;
+    let doc_uuid = crate::graphql::utils::resolve_doc_id(state, workspace_uuid, doc_id.as_str()).await?;
     let (state, actor_id, workspace_id) =
       require_doc_action(ctx, doc_uuid, myoxus_domain::permission::DocAction::Update).await?;
     let service =
@@ -1155,6 +1155,7 @@ impl DocumentVersionMutationRoot {
   /// Attach an explicit name to one existing immutable history state without
   /// recapturing current content or moving the document's version head.
   #[instrument(skip(self, ctx), level = "info")]
+  #[allow(clippy::too_many_arguments)]
   pub async fn name_document_history_state(
     &self,
     ctx: &Context<'_>,
@@ -1178,7 +1179,7 @@ impl DocumentVersionMutationRoot {
     let state = ctx
       .data::<Arc<ApiState>>()
       .map_err(|_| async_graphql::Error::new("ApiState missing"))?;
-    let doc_uuid = crate::graphql::utils::resolve_doc_id(&state, workspace_uuid, doc_id.as_str()).await?;
+    let doc_uuid = crate::graphql::utils::resolve_doc_id(state, workspace_uuid, doc_id.as_str()).await?;
     let (state, actor_id, workspace_id) =
       require_doc_action(ctx, doc_uuid, myoxus_domain::permission::DocAction::Update).await?;
     let service =

@@ -453,10 +453,10 @@ async fn map_graph_result(
     }
   }
   for reference in &model.database_references {
-    if let Some(id) = reference.resolved_target_doc_id {
-      if let Some(scope) = reference.target_workspace_id {
-        by_workspace.entry(scope).or_default().insert(id);
-      }
+    if let Some(id) = reference.resolved_target_doc_id
+      && let Some(scope) = reference.target_workspace_id
+    {
+      by_workspace.entry(scope).or_default().insert(id);
     }
   }
   let mut document_keys = HashMap::new();
@@ -490,7 +490,7 @@ fn map_graph_result_with_keys(
     edges: model
       .edges
       .into_iter()
-      .map(|edge| map_edge(edge, &document_keys))
+      .map(|edge| map_edge(edge, document_keys))
       .collect::<Result<Vec<_>>>()?,
     database_references: model
       .database_references

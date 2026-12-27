@@ -37,7 +37,7 @@ pub(super) async fn replace_in(
       "Calendar reminder definition budget exceeded".into(),
     ));
   }
-  let existing = definitions_in(&mut **tx, event.id).await?;
+  let existing = definitions_in(tx, event.id).await?;
   let mut retained = std::collections::BTreeSet::new();
   let first = if event.recurrence_parent_id.is_some() {
     myoxus_application::calendar::projection::original_key(
@@ -92,5 +92,5 @@ pub(super) async fn replace_in(
     .execute(&mut **tx)
     .await
     .map_err(SqlxCalendarRepository::map_db_err)?;
-  definitions_in(&mut **tx, event.id).await
+  definitions_in(tx, event.id).await
 }

@@ -251,9 +251,8 @@ impl WorkspaceContentControlService {
       created_at: now,
       updated_at: now,
     };
-    validate_request(actor_id, idempotency_id, &request).map_err(|error| {
-      super::diagnostics::record_failure(&correlation, "request_validation", &error);
-      error
+    validate_request(actor_id, idempotency_id, &request).inspect_err(|error| {
+      super::diagnostics::record_failure(&correlation, "request_validation", error);
     })?;
     let prepared = super::diagnostics::in_phase(
       &correlation,

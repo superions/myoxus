@@ -63,7 +63,7 @@ pub(super) async fn load_event(
       updated_at: row.get("updated_at"),
     })
     .collect();
-  event.reminders = super::reminders::definitions_in(&mut **tx, id).await?;
+  event.reminders = super::reminders::definitions_in(tx, id).await?;
   Ok(Some(event))
 }
 

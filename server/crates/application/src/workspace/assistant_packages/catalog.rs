@@ -54,13 +54,16 @@ impl AssistantPackageInventory {
   }
 }
 
+pub(crate) type DocumentComponentMap =
+  BTreeMap<(String, String), Vec<(AssistantDocumentComponentSource, std::sync::Arc<[u8]>)>>;
+
 #[derive(Debug, Clone)]
 pub struct AssistantPackageCatalog {
   entries: Vec<AssistantPackageCatalogEntry>,
   inventory: AssistantPackageInventory,
   artwork: BTreeMap<(String, String), Vec<AssistantArtworkSlot>>,
   document_sources: BTreeMap<(String, String), Vec<AssistantDocumentSourceSlot>>,
-  document_components: BTreeMap<(String, String), Vec<(AssistantDocumentComponentSource, std::sync::Arc<[u8]>)>>,
+  document_components: DocumentComponentMap,
   workflows: BTreeMap<(String, String), AssistantResolvedWorkflow>,
 }
 impl AssistantPackageCatalog {
@@ -123,10 +126,7 @@ impl AssistantPackageCatalog {
     self.document_sources = sources;
     self
   }
-  pub(crate) fn with_document_components(
-    mut self,
-    sources: BTreeMap<(String, String), Vec<(AssistantDocumentComponentSource, std::sync::Arc<[u8]>)>>,
-  ) -> Self {
+  pub(crate) fn with_document_components(mut self, sources: DocumentComponentMap) -> Self {
     self.document_components = sources;
     self
   }
@@ -232,7 +232,7 @@ impl AssistantPackageCatalog {
   fn source_descriptor(
     &self,
     source: &AssistantPackageSource,
-    digest: &String,
+    digest: &str,
     default_for: Vec<AssistantPackageContext>,
   ) -> AssistantPackageDescriptor {
     let mut components = std::collections::BTreeSet::new();
@@ -242,7 +242,7 @@ impl AssistantPackageCatalog {
         .document_components(&AssistantPackageIdentity {
           id: source.id.clone(),
           version: source.version.clone(),
-          digest: digest.clone(),
+          digest: digest.to_owned(),
         })
         .iter()
         .filter(|(source, _)| components.insert(source.component_id.clone()))
@@ -252,7 +252,7 @@ impl AssistantPackageCatalog {
       identity: AssistantPackageIdentity {
         id: source.id.clone(),
         version: source.version.clone(),
-        digest: digest.clone(),
+        digest: digest.to_owned(),
       },
       name: source.name.clone(),
       description: source.description.clone(),

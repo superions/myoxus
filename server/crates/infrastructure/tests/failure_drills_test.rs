@@ -312,7 +312,7 @@ async fn drill_live_readiness_dependency_outage_recovers() {
     down_redis.ping().await.is_err(),
     "unreachable Redis endpoint must fail readiness ping"
   );
-  let live_redis = RedisAdapter::new(&test_redis_url(), "drill-live").expect("build live RedisAdapter");
+  let live_redis = RedisAdapter::new(test_redis_url(), "drill-live").expect("build live RedisAdapter");
   live_redis
     .ping()
     .await

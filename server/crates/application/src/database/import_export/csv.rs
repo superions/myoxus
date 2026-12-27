@@ -1158,7 +1158,7 @@ impl DatabaseImportExportService {
   }
 
   fn detect_csv_delimiter(&self, content: &[u8], dialect: &DatabaseCsvDialect) -> DatabaseResult<(u8, String)> {
-    let candidates = [b',', b';', b'\t', b'|'];
+    let candidates = *b",;\t|";
     let mut best: Option<(u8, usize, usize)> = None;
     for delimiter in candidates {
       let Ok(rows) = self.read_csv_rows_with_delimiter(content, dialect, delimiter) else {

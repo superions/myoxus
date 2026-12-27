@@ -696,8 +696,10 @@ mod tests {
 
   #[test]
   fn saml_config_debug_redacts_sp_private_key() {
-    let mut cfg = SamlConfig::default();
-    cfg.sp_private_key = "-----BEGIN PRIVATE KEY-----\nTOPSECRETKEYMATERIAL\n-----END PRIVATE KEY-----".to_string();
+    let cfg = SamlConfig {
+      sp_private_key: "-----BEGIN PRIVATE KEY-----\nTOPSECRETKEYMATERIAL\n-----END PRIVATE KEY-----".to_string(),
+      ..SamlConfig::default()
+    };
     let rendered = format!("{cfg:?}");
     assert!(!rendered.contains("TOPSECRETKEYMATERIAL"));
     assert!(rendered.contains("<redacted>"));
@@ -705,8 +707,10 @@ mod tests {
 
   #[test]
   fn saml_config_requires_https_sso_url_entity_id_and_cert_when_enabled() {
-    let mut cfg = SamlConfig::default();
-    cfg.enabled = true;
+    let mut cfg = SamlConfig {
+      enabled: true,
+      ..SamlConfig::default()
+    };
     assert!(cfg.validate_complete().is_err());
 
     cfg.idp_entity_id = "https://idp.example.com/entity".to_string();

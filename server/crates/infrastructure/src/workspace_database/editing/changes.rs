@@ -355,20 +355,19 @@ impl PgDatabaseRepository {
     content_document_id: Option<DocId>,
   ) -> RepoResult<DatabaseRowRecord> {
     let mut tx = self.begin_write().await?;
-    if let Some(fence) = precondition.automation_effect {
-      if crate::workflow_runtime::lock_runtime_effect(&mut tx, &fence)
+    if let Some(fence) = precondition.automation_effect
+      && crate::workflow_runtime::lock_runtime_effect(&mut tx, &fence)
         .await?
         .is_some()
-      {
-        Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
-        let existing = self
-          .get_row(row_id)
-          .await?
-          .filter(|row| row.row.database_id == database_id && row.row.deleted_at.is_none())
-          .ok_or(RepositoryError::NotFound("automation result"))?;
-        tx.commit().await.map_err(Self::map_sqlx_error)?;
-        return Ok(existing);
-      }
+    {
+      Self::assert_database_workspace(&mut tx, database_id, precondition).await?;
+      let existing = self
+        .get_row(row_id)
+        .await?
+        .filter(|row| row.row.database_id == database_id && row.row.deleted_at.is_none())
+        .ok_or(RepositoryError::NotFound("automation result"))?;
+      tx.commit().await.map_err(Self::map_sqlx_error)?;
+      return Ok(existing);
     }
 
     if capture.is_none() && precondition.creation_template.is_some() {
@@ -742,6 +741,7 @@ impl PgDatabaseRepository {
 
 impl PgDatabaseRepository {
   #[instrument(skip(self, title, cells), fields(database_id = %database_id, row_id = %row_id))]
+  #[allow(clippy::too_many_arguments)]
   pub(in crate::workspace_database) async fn persist_create_row(
     &self,
     database_id: DatabaseId,
@@ -925,6 +925,7 @@ impl PgDatabaseRepository {
     tx.commit().await.map_err(Self::map_sqlx_error)?;
     Ok(result)
   }
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn update_cell_value_in_tx(
     &self,
     tx: &mut Transaction<'_, Postgres>,
@@ -941,33 +942,32 @@ impl PgDatabaseRepository {
       DatabaseCellValueData::Relation(row_ids) => Some(row_ids.clone()),
       _ => None,
     };
-    if let Some(fence) = precondition.automation_effect {
-      if crate::workflow_runtime::lock_runtime_effect(tx, &fence)
+    if let Some(fence) = precondition.automation_effect
+      && crate::workflow_runtime::lock_runtime_effect(tx, &fence)
         .await?
         .is_some()
-      {
-        let existing = self
-          .get_row(row_id)
-          .await?
-          .filter(|row| row.row.deleted_at.is_none())
-          .ok_or(RepositoryError::NotFound("automation result"))?;
-        Self::assert_database_workspace(tx, existing.row.database_id, precondition).await?;
-        let cell = existing
-          .cells
-          .into_iter()
-          .find(|cell| cell.field_id == field_id)
-          .ok_or(RepositoryError::NotFound("automation result cell"))?;
-        return Ok(DatabaseCellWriteOutcome {
-          change: DatabaseCommittedCellChange {
-            row_id,
-            field_id,
-            previous_value: Some(cell.value.clone()),
-            value: Some(cell.value.clone()),
-            edit_revision: cell.edit_revision,
-          },
-          cell,
-        });
-      }
+    {
+      let existing = self
+        .get_row(row_id)
+        .await?
+        .filter(|row| row.row.deleted_at.is_none())
+        .ok_or(RepositoryError::NotFound("automation result"))?;
+      Self::assert_database_workspace(tx, existing.row.database_id, precondition).await?;
+      let cell = existing
+        .cells
+        .into_iter()
+        .find(|cell| cell.field_id == field_id)
+        .ok_or(RepositoryError::NotFound("automation result cell"))?;
+      return Ok(DatabaseCellWriteOutcome {
+        change: DatabaseCommittedCellChange {
+          row_id,
+          field_id,
+          previous_value: Some(cell.value.clone()),
+          value: Some(cell.value.clone()),
+          edit_revision: cell.edit_revision,
+        },
+        cell,
+      });
     }
 
     let database_id =
@@ -1126,39 +1126,38 @@ impl PgDatabaseRepository {
     precondition: DatabaseEditPrecondition,
   ) -> RepoResult<DatabaseCellClearOutcome> {
     let mut tx = self.begin_write().await?;
-    if let Some(fence) = precondition.automation_effect {
-      if crate::workflow_runtime::lock_runtime_effect(&mut tx, &fence)
+    if let Some(fence) = precondition.automation_effect
+      && crate::workflow_runtime::lock_runtime_effect(&mut tx, &fence)
         .await?
         .is_some()
-      {
-        let existing = self
-          .get_row(row_id)
-          .await?
-          .filter(|row| row.row.deleted_at.is_none())
-          .ok_or(RepositoryError::NotFound("automation result"))?;
-        Self::assert_database_workspace(&mut tx, existing.row.database_id, precondition).await?;
-        let revision = existing
-          .cell_revisions
-          .into_iter()
-          .find(|slot| slot.field_id == field_id)
-          .ok_or(RepositoryError::NotFound("automation result cell"))?;
-        let value = existing
-          .cells
-          .iter()
-          .find(|cell| cell.field_id == field_id)
-          .map(|cell| cell.value.clone());
-        tx.commit().await.map_err(Self::map_sqlx_error)?;
-        return Ok(DatabaseCellClearOutcome {
-          change: DatabaseCommittedCellChange {
-            row_id,
-            field_id,
-            previous_value: value.clone(),
-            value,
-            edit_revision: revision.edit_revision,
-          },
-          revision,
-        });
-      }
+    {
+      let existing = self
+        .get_row(row_id)
+        .await?
+        .filter(|row| row.row.deleted_at.is_none())
+        .ok_or(RepositoryError::NotFound("automation result"))?;
+      Self::assert_database_workspace(&mut tx, existing.row.database_id, precondition).await?;
+      let revision = existing
+        .cell_revisions
+        .into_iter()
+        .find(|slot| slot.field_id == field_id)
+        .ok_or(RepositoryError::NotFound("automation result cell"))?;
+      let value = existing
+        .cells
+        .iter()
+        .find(|cell| cell.field_id == field_id)
+        .map(|cell| cell.value.clone());
+      tx.commit().await.map_err(Self::map_sqlx_error)?;
+      return Ok(DatabaseCellClearOutcome {
+        change: DatabaseCommittedCellChange {
+          row_id,
+          field_id,
+          previous_value: value.clone(),
+          value,
+          edit_revision: revision.edit_revision,
+        },
+        revision,
+      });
     }
 
     PgWorkspaceAutomationRepository::lock_document_review_tasks(&mut tx, &[row_id]).await?;
@@ -1275,20 +1274,19 @@ impl PgDatabaseRepository {
     precondition: DatabaseEditPrecondition,
   ) -> RepoResult<DatabaseRowRecord> {
     let mut tx = self.begin_write().await?;
-    if let Some(fence) = precondition.automation_effect {
-      if crate::workflow_runtime::lock_runtime_effect(&mut tx, &fence)
+    if let Some(fence) = precondition.automation_effect
+      && crate::workflow_runtime::lock_runtime_effect(&mut tx, &fence)
         .await?
         .is_some()
-      {
-        let existing = self
-          .get_row(row_id)
-          .await?
-          .filter(|row| row.row.deleted_at.is_none())
-          .ok_or(RepositoryError::NotFound("automation result"))?;
-        Self::assert_database_workspace(&mut tx, existing.row.database_id, precondition).await?;
-        tx.commit().await.map_err(Self::map_sqlx_error)?;
-        return Ok(existing);
-      }
+    {
+      let existing = self
+        .get_row(row_id)
+        .await?
+        .filter(|row| row.row.deleted_at.is_none())
+        .ok_or(RepositoryError::NotFound("automation result"))?;
+      Self::assert_database_workspace(&mut tx, existing.row.database_id, precondition).await?;
+      tx.commit().await.map_err(Self::map_sqlx_error)?;
+      return Ok(existing);
     }
 
     let actual_revision =

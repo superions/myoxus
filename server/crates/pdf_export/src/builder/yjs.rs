@@ -24,557 +24,6 @@ use super::AssetResolver;
 /// Maximum blocks to visit before returning an error.
 pub const DEFAULT_BLOCK_LIMIT: usize = 10_000;
 
-#[cfg(test)]
-mod annotation_tests {
-  use super::*;
-  use crate::builder::NullAssetResolver;
-  use crate::ir::Branding;
-
-  struct FootnoteAsset;
-  impl super::AssetResolver for FootnoteAsset {
-    async fn resolve(&mut self, id: &str) -> Result<AssetData, crate::error::AssetError> {
-      assert_eq!(id, "media/pixel.svg");
-      Ok(AssetData {
-        mime: "image/svg+xml".into(),
-        bytes: include_bytes!("../../../../../build/fixtures/markdown/obsidian-vault/media/pixel.svg").to_vec(),
-        filename: Some("pixel.svg".into()),
-      })
-    }
-  }
-
-  #[tokio::test]
-  async fn bpmn_pdf_preserves_a_titled_placeholder_without_xml_or_svg() {
-    let blocks = vec![
-      ("page", "myoxus:page", serde_json::json!({}), vec!["bpmn"]),
-      (
-        "bpmn",
-        "myoxus:bpmn",
-        serde_json::json!({
-          "title":"Approve #panic(\"not code\")",
-          "sourceHeads":{"head":"<definitions>private-process-source</definitions>"},
-          "preview":"<svg onload='private-preview-code()'/>"
-        }),
-        vec![],
-      ),
-    ]
-    .into_iter()
-    .map(|(id, flavour, props, children)| yjs::PortableSnapshotBlock {
-      id: id.into(),
-      flavour: flavour.into(),
-      version: None,
-      props: props.as_object().unwrap().clone(),
-      children: children.into_iter().map(str::to_string).collect(),
-    })
-    .collect::<Vec<_>>();
-    let payload = yjs::snapshot_blocks_to_yjs(&blocks).unwrap();
-    let metadata = DocumentMetadata {
-      doc_id: uuid::Uuid::nil(),
-      workspace_id: uuid::Uuid::nil(),
-      title: None,
-      author: None,
-      created_at: None,
-      updated_at: None,
-      workspace_name: None,
-      branding: Branding::default(),
-    };
-    let mut builder = YjsIrBuilder::new(NullAssetResolver);
-    let ir = builder
-      .build(
-        &payload,
-        metadata,
-        ExportOptions {
-          theme_fonts: crate::ir::ThemeFontSelection {
-            heading: Some("Inter".into()),
-            body: Some("Inter".into()),
-            mono: Some("Inter".into()),
-            symbol: Some("Inter".into()),
-            eyebrow: None,
-          },
-          ..ExportOptions::default()
-        },
-      )
-      .await
-      .unwrap();
-    let source = crate::typst_engine::ir_to_typst::ir_to_typst_source_v2(
-      &ir,
-      &HashMap::from([("theme.typ".into(), Vec::new()), ("preamble.typ".into(), Vec::new())]),
-    )
-    .unwrap()
-    .source;
-    assert!(source.contains("BPMN: Approve"));
-    assert!(source.contains(r"\#panic"));
-    // Shared checkbox bindings legitimately contain SVG. The authored BPMN
-    // preview/source must stay absent; `ir.assets` below excludes preview media.
-    for hidden in ["private-process-source", "private-preview-code", "<definitions>"] {
-      assert!(!source.contains(hidden));
-    }
-    assert!(ir.assets.is_empty());
-    assert_eq!(
-      builder.diagnostics(),
-      serde_json::json!([{"code":"unsupported_block","count":1}])
-    );
-  }
-
-  #[tokio::test]
-  async fn private_database_references_are_opaque_before_child_and_asset_resolution() {
-    let workspace = uuid::Uuid::new_v4();
-    let database = uuid::Uuid::new_v4();
-    let row = uuid::Uuid::new_v4();
-    for marker in [
-      serde_json::json!({"serverRowId":row}),
-      serde_json::json!({"serverReferencePresentation":"compact"}),
-      serde_json::json!({"templateReference":{"key":"context.task","kind":"task","optional":true}}),
-      serde_json::json!({"templateReference":{}}),
-      serde_json::json!({"serverRowId":{}}),
-      serde_json::json!({"serverReferencePresentation":{}}),
-    ] {
-      let mut props = serde_json::json!({
-        "serverWorkspaceId":workspace,"serverDatabaseId":database,
-        "title":"Private Task title","text":"Private Task body",
-        "cells":{"value":"Private cell"}
-      });
-      props
-        .as_object_mut()
-        .unwrap()
-        .extend(marker.as_object().unwrap().clone());
-      let blocks = vec![
-        ("page", "myoxus:page", serde_json::json!({}), vec!["note"]),
-        ("note", "myoxus:note", serde_json::json!({}), vec!["task"]),
-        ("task", "myoxus:database", props, vec!["secret", "asset"]),
-        (
-          "secret",
-          "myoxus:paragraph",
-          serde_json::json!({"text":"Private descendant"}),
-          vec![],
-        ),
-        (
-          "asset",
-          "myoxus:image",
-          serde_json::json!({"sourceId":"Private asset"}),
-          vec![],
-        ),
-      ]
-      .into_iter()
-      .map(|(id, flavour, props, children)| yjs::PortableSnapshotBlock {
-        id: id.into(),
-        flavour: flavour.into(),
-        version: None,
-        props: props.as_object().unwrap().clone(),
-        children: children.into_iter().map(str::to_string).collect(),
-      })
-      .collect::<Vec<_>>();
-      for source in [blocks.as_slice(), &blocks[1..]] {
-        let payload = yjs::snapshot_blocks_to_yjs(source).unwrap();
-        let metadata = DocumentMetadata {
-          doc_id: uuid::Uuid::nil(),
-          workspace_id: uuid::Uuid::nil(),
-          title: None,
-          author: None,
-          created_at: None,
-          updated_at: None,
-          workspace_name: None,
-          branding: Branding::default(),
-        };
-        let ir = YjsIrBuilder::new(NullAssetResolver)
-          .build(&payload, metadata, ExportOptions::default())
-          .await
-          .unwrap();
-        let rendered = serde_json::to_string(&ir.root).unwrap();
-        assert!(
-          rendered.contains("Target unavailable"),
-          "marker={marker}; page_root={}; rendered={rendered}",
-          source.len() == blocks.len()
-        );
-        for secret in [
-          "Private Task title",
-          "Private Task body",
-          "Private cell",
-          "Private descendant",
-          "Private asset",
-        ] {
-          assert!(!rendered.contains(secret), "{secret}");
-        }
-        for target in [workspace, database, row] {
-          assert!(!rendered.contains(&target.to_string()));
-        }
-        assert!(ir.assets.is_empty());
-      }
-    }
-  }
-
-  #[tokio::test]
-  async fn local_footnotes_have_one_rich_page_entry_and_legacy_citations_stay_inline() {
-    let payload = yjs::markdown_to_yjs(
-      "Footnotes",
-      include_str!("../../../../../build/fixtures/markdown/obsidian-vault/Structured footnotes.md"),
-    )
-    .unwrap();
-    let metadata = DocumentMetadata {
-      doc_id: uuid::Uuid::nil(),
-      workspace_id: uuid::Uuid::nil(),
-      title: None,
-      author: None,
-      created_at: None,
-      updated_at: None,
-      workspace_name: None,
-      branding: Branding::default(),
-    };
-    let ir = YjsIrBuilder::new(FootnoteAsset)
-      .build(&payload, metadata, ExportOptions::default())
-      .await
-      .unwrap();
-    fn local_refs<'a>(value: &'a serde_json::Value, out: &mut Vec<&'a serde_json::Value>) {
-      match value {
-        serde_json::Value::Object(map) => {
-          if map.get("type").and_then(|x| x.as_str()) == Some("local_footnote") {
-            out.push(value);
-          }
-          for value in map.values() {
-            local_refs(value, out);
-          }
-        }
-        serde_json::Value::Array(values) => {
-          for value in values {
-            local_refs(value, out);
-          }
-        }
-        _ => {}
-      }
-    }
-    let value = serde_json::to_value(&ir).unwrap();
-    let mut references = Vec::new();
-    local_refs(&value, &mut references);
-    assert_eq!(references.len(), 3);
-    let research = references
-      .iter()
-      .find_map(|entry| {
-        entry
-          .get("body")
-          .and_then(|body| body.as_array())
-          .filter(|body| body.len() == 8)
-      })
-      .unwrap();
-    assert_eq!(references.iter().filter(|entry| entry.get("body").is_some()).count(), 2);
-    assert_eq!(research[0]["kind"], "paragraph");
-    assert_eq!(research[2]["kind"], "heading");
-    assert_eq!(research[3]["kind"], "list");
-    assert_eq!(research[4]["kind"], "quote");
-    assert_eq!(research[5]["kind"], "code");
-    assert_eq!(research[6]["kind"], "image");
-    assert_eq!(research[7]["kind"], "table");
-    assert!(references.iter().all(|entry| entry["placement"] == "footnote"));
-    assert_eq!(references.iter().filter(|entry| entry["number"] == 1).count(), 2);
-    assert_eq!(ir.assets.len(), 1);
-    assert_eq!(
-      ir.assets.values().next().unwrap().bytes,
-      include_bytes!("../../../../../build/fixtures/markdown/obsidian-vault/media/pixel.svg")
-    );
-    let serialized = serde_json::to_string(&ir).unwrap();
-    assert!(!serialized.contains("[^Research]"));
-    assert!(serialized.contains("Legacy citation"));
-    assert!(
-      !serde_json::to_string(&research)
-        .unwrap()
-        .contains("\"kind\":\"unknown\"")
-    );
-  }
-
-  #[tokio::test]
-  async fn shared_note_numbering_fixture_matches_pdf_first_reference_and_unused_projection() {
-    use yrs::{ReadTxn, StateVector};
-    let fixture: serde_json::Value = serde_json::from_str(include_str!(
-      "../../../../../build/fixtures/contracts/footnote-numbering.json"
-    ))
-    .unwrap();
-    let binary = yjs::markdown_to_yjs("Placement", fixture["source"].as_str().unwrap()).unwrap();
-    let doc = Doc::new();
-    let blocks = doc.get_or_insert_map("blocks");
-    let mut txn = doc.transact_mut();
-    txn.apply_update(Update::decode_v1(&binary).unwrap()).unwrap();
-    let definitions: Vec<_> = blocks
-      .iter(&txn)
-      .filter_map(|(id, value)| {
-        let Out::YMap(block) = value else { return None };
-        let Some(Out::Any(Any::String(label))) = block.get(&txn, "prop:label") else {
-          return None;
-        };
-        Some((id.to_string(), block, label.to_string()))
-      })
-      .collect();
-    for (_, block, label) in &definitions {
-      if let Some(placement) = fixture["placements"][label].as_str() {
-        block.insert(&mut txn, "prop:placement", placement);
-      } else {
-        block.remove(&mut txn, "prop:placement");
-      }
-    }
-    let binary = txn.encode_state_as_update_v1(&StateVector::default());
-    drop(txn);
-    let metadata = DocumentMetadata {
-      doc_id: uuid::Uuid::nil(),
-      workspace_id: uuid::Uuid::nil(),
-      title: None,
-      author: None,
-      created_at: None,
-      updated_at: None,
-      workspace_name: None,
-      branding: Branding::default(),
-    };
-    let ir = YjsIrBuilder::new(NullAssetResolver)
-      .build(&binary, metadata, ExportOptions::default())
-      .await
-      .unwrap();
-    let mut actual = HashMap::new();
-    let mut root = ir.root.clone();
-    walk_local_note_text(&mut root, &mut |spans, _| {
-      for span in spans {
-        if let InlineSpan::LocalFootnote {
-          definition_id,
-          placement,
-          number,
-          ..
-        } = span
-        {
-          actual.insert(definition_id.clone(), (*placement, *number));
-        }
-      }
-      Ok(())
-    })
-    .unwrap();
-    for (id, _, label) in definitions {
-      let expected = &fixture["expected"][&label];
-      if let Some(number) = expected["number"].as_u64() {
-        let (placement, n) = actual[&id];
-        assert_eq!(n, Some(number as u32), "{label}");
-        assert_eq!(serde_json::to_value(placement).unwrap(), expected["placement"]);
-      } else {
-        assert!(!actual.contains_key(&id));
-      }
-    }
-    let Block::Page { children, .. } = &ir.root else {
-      panic!("page")
-    };
-    let notes: Vec<_> = children
-      .iter()
-      .filter_map(|block| {
-        if let Block::LocalNoteDefinition {
-          placement,
-          number,
-          children,
-          ..
-        } = block
-        {
-          Some((*placement, *number, children.len()))
-        } else {
-          None
-        }
-      })
-      .collect();
-    assert_eq!(
-      notes,
-      vec![
-        (yjs::footnote::FootnotePlacement::Endnote, Some(1), 1),
-        (yjs::footnote::FootnotePlacement::Endnote, None, 1)
-      ]
-    );
-    assert!(serde_json::to_string(&ir).unwrap().contains("Unreferenced notes"));
-  }
-
-  #[tokio::test]
-  async fn local_note_invalid_content_is_rejected_before_delivery() {
-    use yrs::{ReadTxn, StateVector};
-    let flavour = |block: &yrs::MapRef, txn: &yrs::TransactionMut<'_>| match block.get(txn, "sys:flavour") {
-      Some(Out::Any(Any::String(value))) => Some(value.to_string()),
-      _ => None,
-    };
-    let child_ids = |block: &yrs::MapRef, txn: &yrs::TransactionMut<'_>| match block.get(txn, "sys:children") {
-      Some(Out::YArray(children)) => children
-        .iter(txn)
-        .filter_map(|value| {
-          if let Out::Any(Any::String(id)) = value {
-            Some(id.to_string())
-          } else {
-            None
-          }
-        })
-        .collect::<Vec<_>>(),
-      _ => Vec::new(),
-    };
-    for (case, expected) in [
-      ("placement", "placement"),
-      ("nested", "nested or cyclic"),
-      ("missing-target", "missing local definition target"),
-      ("missing-child", "missing ordinary definition child"),
-      ("unsupported", "unsupported body block"),
-      ("unavailable-image", "definition image is unavailable"),
-      ("parent", "parent note container"),
-      ("title", "outside canonical body text"),
-    ] {
-      let binary = yjs::markdown_to_yjs("Guard", "Body[^note].\n\n[^note]: Complete body.").unwrap();
-      let native = Doc::new();
-      let blocks = native.get_or_insert_map("blocks");
-      let mut txn = native.transact_mut();
-      txn.apply_update(Update::decode_v1(&binary).unwrap()).unwrap();
-      let all: HashMap<_, _> = blocks
-        .iter(&txn)
-        .filter_map(|(id, value)| {
-          if let Out::YMap(block) = value {
-            Some((id.to_string(), block))
-          } else {
-            None
-          }
-        })
-        .collect();
-      let (definition_id, definition) = all
-        .iter()
-        .find(|(_, block)| flavour(block, &txn).as_deref() == Some("myoxus:footnote-definition"))
-        .unwrap();
-      let child_id = child_ids(definition, &txn)[0].clone();
-      let child = &all[&child_id];
-      let target = if case == "missing-target" {
-        "missing"
-      } else {
-        definition_id
-      };
-      let attrs = [(
-        "footnote".into(),
-        Any::Map(std::sync::Arc::new(
-          [("definitionId".into(), Any::String(target.into()))].into(),
-        )),
-      )]
-      .into();
-      match case {
-        "placement" => {
-          definition.insert(&mut txn, "prop:placement", "invalid");
-        }
-        "nested" => {
-          let text = child.insert(&mut txn, "prop:text", yrs::TextPrelim::default());
-          text.insert_with_attributes(&mut txn, 0, " ", attrs);
-        }
-        "missing-target" => {
-          let body = all
-            .values()
-            .find(|block| flavour(block, &txn).as_deref() == Some("myoxus:paragraph") && **block != *child)
-            .unwrap();
-          let text = body.insert(&mut txn, "prop:text", yrs::TextPrelim::default());
-          text.insert_with_attributes(&mut txn, 0, " ", attrs);
-        }
-        "missing-child" => {
-          blocks.remove(&mut txn, &child_id);
-        }
-        "unsupported" => {
-          child.insert(&mut txn, "sys:flavour", "myoxus:attachment");
-        }
-        "unavailable-image" => {
-          child.insert(&mut txn, "sys:flavour", "myoxus:image");
-        }
-        "parent" => {
-          let parent = all
-            .values()
-            .find(|block| child_ids(block, &txn).contains(definition_id))
-            .unwrap();
-          parent.insert(&mut txn, "sys:flavour", "myoxus:paragraph");
-        }
-        "title" => {
-          let page = all
-            .values()
-            .find(|block| flavour(block, &txn).as_deref() == Some("myoxus:page"))
-            .unwrap();
-          let title = page.insert(&mut txn, "prop:title", yrs::TextPrelim::default());
-          title.insert_with_attributes(&mut txn, 0, " ", attrs);
-        }
-        _ => unreachable!(),
-      }
-      let snapshot = txn.encode_state_as_update_v1(&StateVector::default());
-      drop(txn);
-      let metadata = DocumentMetadata {
-        doc_id: uuid::Uuid::nil(),
-        workspace_id: uuid::Uuid::nil(),
-        title: None,
-        author: None,
-        created_at: None,
-        updated_at: None,
-        workspace_name: None,
-        branding: Branding::default(),
-      };
-      let error = YjsIrBuilder::new(NullAssetResolver)
-        .build(&snapshot, metadata, ExportOptions::default())
-        .await
-        .unwrap_err();
-      assert!(
-        matches!(&error, IrBuildError::LocalNote(reason) if reason.contains(expected)),
-        "{case}: {error}"
-      );
-    }
-  }
-
-  #[tokio::test]
-  async fn excludes_annotations_before_unknown_text_fallback() {
-    let doc = Doc::new();
-    let blocks = doc.get_or_insert_map("blocks");
-    let mut txn = doc.transact_mut();
-    let page = blocks.insert(&mut txn, "page", yrs::MapPrelim::default());
-    page.insert(&mut txn, "sys:flavour", "myoxus:page");
-    let children = page.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
-    for (id, flavour, body) in [
-      ("before", "myoxus:paragraph", "Visible before"),
-      ("annotation", "myoxus:annotation", "Private **annotation**\nSecond line"),
-      ("after", "myoxus:paragraph", "Visible after"),
-    ] {
-      let block = blocks.insert(&mut txn, id, yrs::MapPrelim::default());
-      block.insert(&mut txn, "sys:flavour", flavour);
-      block.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
-      let text = block.insert(&mut txn, "prop:text", yrs::TextPrelim::new(body));
-      if id == "before" {
-        let identity = Any::Map(std::sync::Arc::new([("id".into(), Any::String("a".into()))].into()));
-        text.insert_with_attributes(
-          &mut txn,
-          7,
-          "Hidden inline\n",
-          [("annotation".into(), identity.clone())].into(),
-        );
-        text.insert_with_attributes(
-          &mut txn,
-          21,
-          "second delta",
-          [("annotation".into(), identity), ("bold".into(), Any::Bool(true))].into(),
-        );
-      }
-      children.push_back(&mut txn, id);
-    }
-    let payload = txn.encode_update_v1();
-    drop(txn);
-    let metadata = DocumentMetadata {
-      doc_id: uuid::Uuid::nil(),
-      workspace_id: uuid::Uuid::nil(),
-      title: None,
-      author: None,
-      created_at: None,
-      updated_at: None,
-      workspace_name: None,
-      branding: Branding::default(),
-    };
-    let ir = YjsIrBuilder::new(NullAssetResolver)
-      .build(&payload, metadata, ExportOptions::default())
-      .await
-      .expect("reading PDF IR");
-    let Block::Page { children, .. } = &ir.root else {
-      panic!("page root preserved")
-    };
-    assert_eq!(children.len(), 2);
-    let rendered = format!("{ir:?}");
-    let Block::Paragraph { content, .. } = &children[0] else {
-      panic!("visible paragraph")
-    };
-    assert_eq!(crate::ir::inline::inline_plain_text(content), "Visible before");
-    assert!(rendered.contains("Visible after"));
-    assert!(!rendered.contains("Private **annotation**"));
-    assert!(!rendered.contains("Hidden inline"));
-    assert!(!rendered.contains("second delta"));
-    assert!(!rendered.contains("Unknown"));
-  }
-}
-
 /// Builds an [`IrDocument`] from a raw Yjs v1 binary snapshot.
 pub struct YjsIrBuilder<R: AssetResolver> {
   asset_resolver: R,
@@ -662,7 +111,7 @@ impl<R: AssetResolver> YjsIrBuilder<R> {
     let mut root = ctx.build_root_block().await?;
     populate_table_of_contents(&mut root, &ctx.toc_headings, &ctx.toc_scopes);
     bind_local_notes(&mut root, &mut ctx.local_definitions, &options.locale)?;
-    resolve_content_paint(&mut root, options.native_table_palette.as_ref(), &mut ctx.diagnostics);
+    resolve_content_paint(&mut root, options.native_table_palette.as_ref(), ctx.diagnostics);
     // Use the same revision as the body, including historical exports. Explicit
     // caller metadata remains authoritative when supplied.
     if metadata.title.is_none()
@@ -2578,5 +2027,556 @@ fn to_str(val: &Any) -> Option<String> {
   match val {
     Any::String(s) if !s.is_empty() => Some(s.to_string()),
     _ => None,
+  }
+}
+
+#[cfg(test)]
+mod annotation_tests {
+  use super::*;
+  use crate::builder::NullAssetResolver;
+  use crate::ir::Branding;
+
+  struct FootnoteAsset;
+  impl super::AssetResolver for FootnoteAsset {
+    async fn resolve(&mut self, id: &str) -> Result<AssetData, crate::error::AssetError> {
+      assert_eq!(id, "media/pixel.svg");
+      Ok(AssetData {
+        mime: "image/svg+xml".into(),
+        bytes: include_bytes!("../../../../../build/fixtures/markdown/obsidian-vault/media/pixel.svg").to_vec(),
+        filename: Some("pixel.svg".into()),
+      })
+    }
+  }
+
+  #[tokio::test]
+  async fn bpmn_pdf_preserves_a_titled_placeholder_without_xml_or_svg() {
+    let blocks = vec![
+      ("page", "myoxus:page", serde_json::json!({}), vec!["bpmn"]),
+      (
+        "bpmn",
+        "myoxus:bpmn",
+        serde_json::json!({
+          "title":"Approve #panic(\"not code\")",
+          "sourceHeads":{"head":"<definitions>private-process-source</definitions>"},
+          "preview":"<svg onload='private-preview-code()'/>"
+        }),
+        vec![],
+      ),
+    ]
+    .into_iter()
+    .map(|(id, flavour, props, children)| yjs::PortableSnapshotBlock {
+      id: id.into(),
+      flavour: flavour.into(),
+      version: None,
+      props: props.as_object().unwrap().clone(),
+      children: children.into_iter().map(str::to_string).collect(),
+    })
+    .collect::<Vec<_>>();
+    let payload = yjs::snapshot_blocks_to_yjs(&blocks).unwrap();
+    let metadata = DocumentMetadata {
+      doc_id: uuid::Uuid::nil(),
+      workspace_id: uuid::Uuid::nil(),
+      title: None,
+      author: None,
+      created_at: None,
+      updated_at: None,
+      workspace_name: None,
+      branding: Branding::default(),
+    };
+    let mut builder = YjsIrBuilder::new(NullAssetResolver);
+    let ir = builder
+      .build(
+        &payload,
+        metadata,
+        ExportOptions {
+          theme_fonts: crate::ir::ThemeFontSelection {
+            heading: Some("Inter".into()),
+            body: Some("Inter".into()),
+            mono: Some("Inter".into()),
+            symbol: Some("Inter".into()),
+            eyebrow: None,
+          },
+          ..ExportOptions::default()
+        },
+      )
+      .await
+      .unwrap();
+    let source = crate::typst_engine::ir_to_typst::ir_to_typst_source_v2(
+      &ir,
+      &HashMap::from([("theme.typ".into(), Vec::new()), ("preamble.typ".into(), Vec::new())]),
+    )
+    .unwrap()
+    .source;
+    assert!(source.contains("BPMN: Approve"));
+    assert!(source.contains(r"\#panic"));
+    // Shared checkbox bindings legitimately contain SVG. The authored BPMN
+    // preview/source must stay absent; `ir.assets` below excludes preview media.
+    for hidden in ["private-process-source", "private-preview-code", "<definitions>"] {
+      assert!(!source.contains(hidden));
+    }
+    assert!(ir.assets.is_empty());
+    assert_eq!(
+      builder.diagnostics(),
+      serde_json::json!([{"code":"unsupported_block","count":1}])
+    );
+  }
+
+  #[tokio::test]
+  async fn private_database_references_are_opaque_before_child_and_asset_resolution() {
+    let workspace = uuid::Uuid::new_v4();
+    let database = uuid::Uuid::new_v4();
+    let row = uuid::Uuid::new_v4();
+    for marker in [
+      serde_json::json!({"serverRowId":row}),
+      serde_json::json!({"serverReferencePresentation":"compact"}),
+      serde_json::json!({"templateReference":{"key":"context.task","kind":"task","optional":true}}),
+      serde_json::json!({"templateReference":{}}),
+      serde_json::json!({"serverRowId":{}}),
+      serde_json::json!({"serverReferencePresentation":{}}),
+    ] {
+      let mut props = serde_json::json!({
+        "serverWorkspaceId":workspace,"serverDatabaseId":database,
+        "title":"Private Task title","text":"Private Task body",
+        "cells":{"value":"Private cell"}
+      });
+      props
+        .as_object_mut()
+        .unwrap()
+        .extend(marker.as_object().unwrap().clone());
+      let blocks = vec![
+        ("page", "myoxus:page", serde_json::json!({}), vec!["note"]),
+        ("note", "myoxus:note", serde_json::json!({}), vec!["task"]),
+        ("task", "myoxus:database", props, vec!["secret", "asset"]),
+        (
+          "secret",
+          "myoxus:paragraph",
+          serde_json::json!({"text":"Private descendant"}),
+          vec![],
+        ),
+        (
+          "asset",
+          "myoxus:image",
+          serde_json::json!({"sourceId":"Private asset"}),
+          vec![],
+        ),
+      ]
+      .into_iter()
+      .map(|(id, flavour, props, children)| yjs::PortableSnapshotBlock {
+        id: id.into(),
+        flavour: flavour.into(),
+        version: None,
+        props: props.as_object().unwrap().clone(),
+        children: children.into_iter().map(str::to_string).collect(),
+      })
+      .collect::<Vec<_>>();
+      for source in [blocks.as_slice(), &blocks[1..]] {
+        let payload = yjs::snapshot_blocks_to_yjs(source).unwrap();
+        let metadata = DocumentMetadata {
+          doc_id: uuid::Uuid::nil(),
+          workspace_id: uuid::Uuid::nil(),
+          title: None,
+          author: None,
+          created_at: None,
+          updated_at: None,
+          workspace_name: None,
+          branding: Branding::default(),
+        };
+        let ir = YjsIrBuilder::new(NullAssetResolver)
+          .build(&payload, metadata, ExportOptions::default())
+          .await
+          .unwrap();
+        let rendered = serde_json::to_string(&ir.root).unwrap();
+        assert!(
+          rendered.contains("Target unavailable"),
+          "marker={marker}; page_root={}; rendered={rendered}",
+          source.len() == blocks.len()
+        );
+        for secret in [
+          "Private Task title",
+          "Private Task body",
+          "Private cell",
+          "Private descendant",
+          "Private asset",
+        ] {
+          assert!(!rendered.contains(secret), "{secret}");
+        }
+        for target in [workspace, database, row] {
+          assert!(!rendered.contains(&target.to_string()));
+        }
+        assert!(ir.assets.is_empty());
+      }
+    }
+  }
+
+  #[tokio::test]
+  async fn local_footnotes_have_one_rich_page_entry_and_legacy_citations_stay_inline() {
+    let payload = yjs::markdown_to_yjs(
+      "Footnotes",
+      include_str!("../../../../../build/fixtures/markdown/obsidian-vault/Structured footnotes.md"),
+    )
+    .unwrap();
+    let metadata = DocumentMetadata {
+      doc_id: uuid::Uuid::nil(),
+      workspace_id: uuid::Uuid::nil(),
+      title: None,
+      author: None,
+      created_at: None,
+      updated_at: None,
+      workspace_name: None,
+      branding: Branding::default(),
+    };
+    let ir = YjsIrBuilder::new(FootnoteAsset)
+      .build(&payload, metadata, ExportOptions::default())
+      .await
+      .unwrap();
+    fn local_refs<'a>(value: &'a serde_json::Value, out: &mut Vec<&'a serde_json::Value>) {
+      match value {
+        serde_json::Value::Object(map) => {
+          if map.get("type").and_then(|x| x.as_str()) == Some("local_footnote") {
+            out.push(value);
+          }
+          for value in map.values() {
+            local_refs(value, out);
+          }
+        }
+        serde_json::Value::Array(values) => {
+          for value in values {
+            local_refs(value, out);
+          }
+        }
+        _ => {}
+      }
+    }
+    let value = serde_json::to_value(&ir).unwrap();
+    let mut references = Vec::new();
+    local_refs(&value, &mut references);
+    assert_eq!(references.len(), 3);
+    let research = references
+      .iter()
+      .find_map(|entry| {
+        entry
+          .get("body")
+          .and_then(|body| body.as_array())
+          .filter(|body| body.len() == 8)
+      })
+      .unwrap();
+    assert_eq!(references.iter().filter(|entry| entry.get("body").is_some()).count(), 2);
+    assert_eq!(research[0]["kind"], "paragraph");
+    assert_eq!(research[2]["kind"], "heading");
+    assert_eq!(research[3]["kind"], "list");
+    assert_eq!(research[4]["kind"], "quote");
+    assert_eq!(research[5]["kind"], "code");
+    assert_eq!(research[6]["kind"], "image");
+    assert_eq!(research[7]["kind"], "table");
+    assert!(references.iter().all(|entry| entry["placement"] == "footnote"));
+    assert_eq!(references.iter().filter(|entry| entry["number"] == 1).count(), 2);
+    assert_eq!(ir.assets.len(), 1);
+    assert_eq!(
+      ir.assets.values().next().unwrap().bytes,
+      include_bytes!("../../../../../build/fixtures/markdown/obsidian-vault/media/pixel.svg")
+    );
+    let serialized = serde_json::to_string(&ir).unwrap();
+    assert!(!serialized.contains("[^Research]"));
+    assert!(serialized.contains("Legacy citation"));
+    assert!(
+      !serde_json::to_string(&research)
+        .unwrap()
+        .contains("\"kind\":\"unknown\"")
+    );
+  }
+
+  #[tokio::test]
+  async fn shared_note_numbering_fixture_matches_pdf_first_reference_and_unused_projection() {
+    use yrs::{ReadTxn, StateVector};
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+      "../../../../../build/fixtures/contracts/footnote-numbering.json"
+    ))
+    .unwrap();
+    let binary = yjs::markdown_to_yjs("Placement", fixture["source"].as_str().unwrap()).unwrap();
+    let doc = Doc::new();
+    let blocks = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    txn.apply_update(Update::decode_v1(&binary).unwrap()).unwrap();
+    let definitions: Vec<_> = blocks
+      .iter(&txn)
+      .filter_map(|(id, value)| {
+        let Out::YMap(block) = value else { return None };
+        let Some(Out::Any(Any::String(label))) = block.get(&txn, "prop:label") else {
+          return None;
+        };
+        Some((id.to_string(), block, label.to_string()))
+      })
+      .collect();
+    for (_, block, label) in &definitions {
+      if let Some(placement) = fixture["placements"][label].as_str() {
+        block.insert(&mut txn, "prop:placement", placement);
+      } else {
+        block.remove(&mut txn, "prop:placement");
+      }
+    }
+    let binary = txn.encode_state_as_update_v1(&StateVector::default());
+    drop(txn);
+    let metadata = DocumentMetadata {
+      doc_id: uuid::Uuid::nil(),
+      workspace_id: uuid::Uuid::nil(),
+      title: None,
+      author: None,
+      created_at: None,
+      updated_at: None,
+      workspace_name: None,
+      branding: Branding::default(),
+    };
+    let ir = YjsIrBuilder::new(NullAssetResolver)
+      .build(&binary, metadata, ExportOptions::default())
+      .await
+      .unwrap();
+    let mut actual = HashMap::new();
+    let mut root = ir.root.clone();
+    walk_local_note_text(&mut root, &mut |spans, _| {
+      for span in spans {
+        if let InlineSpan::LocalFootnote {
+          definition_id,
+          placement,
+          number,
+          ..
+        } = span
+        {
+          actual.insert(definition_id.clone(), (*placement, *number));
+        }
+      }
+      Ok(())
+    })
+    .unwrap();
+    for (id, _, label) in definitions {
+      let expected = &fixture["expected"][&label];
+      if let Some(number) = expected["number"].as_u64() {
+        let (placement, n) = actual[&id];
+        assert_eq!(n, Some(number as u32), "{label}");
+        assert_eq!(serde_json::to_value(placement).unwrap(), expected["placement"]);
+      } else {
+        assert!(!actual.contains_key(&id));
+      }
+    }
+    let Block::Page { children, .. } = &ir.root else {
+      panic!("page")
+    };
+    let notes: Vec<_> = children
+      .iter()
+      .filter_map(|block| {
+        if let Block::LocalNoteDefinition {
+          placement,
+          number,
+          children,
+          ..
+        } = block
+        {
+          Some((*placement, *number, children.len()))
+        } else {
+          None
+        }
+      })
+      .collect();
+    assert_eq!(
+      notes,
+      vec![
+        (yjs::footnote::FootnotePlacement::Endnote, Some(1), 1),
+        (yjs::footnote::FootnotePlacement::Endnote, None, 1)
+      ]
+    );
+    assert!(serde_json::to_string(&ir).unwrap().contains("Unreferenced notes"));
+  }
+
+  #[tokio::test]
+  async fn local_note_invalid_content_is_rejected_before_delivery() {
+    use yrs::{ReadTxn, StateVector};
+    let flavour = |block: &yrs::MapRef, txn: &yrs::TransactionMut<'_>| match block.get(txn, "sys:flavour") {
+      Some(Out::Any(Any::String(value))) => Some(value.to_string()),
+      _ => None,
+    };
+    let child_ids = |block: &yrs::MapRef, txn: &yrs::TransactionMut<'_>| match block.get(txn, "sys:children") {
+      Some(Out::YArray(children)) => children
+        .iter(txn)
+        .filter_map(|value| {
+          if let Out::Any(Any::String(id)) = value {
+            Some(id.to_string())
+          } else {
+            None
+          }
+        })
+        .collect::<Vec<_>>(),
+      _ => Vec::new(),
+    };
+    for (case, expected) in [
+      ("placement", "placement"),
+      ("nested", "nested or cyclic"),
+      ("missing-target", "missing local definition target"),
+      ("missing-child", "missing ordinary definition child"),
+      ("unsupported", "unsupported body block"),
+      ("unavailable-image", "definition image is unavailable"),
+      ("parent", "parent note container"),
+      ("title", "outside canonical body text"),
+    ] {
+      let binary = yjs::markdown_to_yjs("Guard", "Body[^note].\n\n[^note]: Complete body.").unwrap();
+      let native = Doc::new();
+      let blocks = native.get_or_insert_map("blocks");
+      let mut txn = native.transact_mut();
+      txn.apply_update(Update::decode_v1(&binary).unwrap()).unwrap();
+      let all: HashMap<_, _> = blocks
+        .iter(&txn)
+        .filter_map(|(id, value)| {
+          if let Out::YMap(block) = value {
+            Some((id.to_string(), block))
+          } else {
+            None
+          }
+        })
+        .collect();
+      let (definition_id, definition) = all
+        .iter()
+        .find(|(_, block)| flavour(block, &txn).as_deref() == Some("myoxus:footnote-definition"))
+        .unwrap();
+      let child_id = child_ids(definition, &txn)[0].clone();
+      let child = &all[&child_id];
+      let target = if case == "missing-target" {
+        "missing"
+      } else {
+        definition_id
+      };
+      let attrs = [(
+        "footnote".into(),
+        Any::Map(std::sync::Arc::new(
+          [("definitionId".into(), Any::String(target.into()))].into(),
+        )),
+      )]
+      .into();
+      match case {
+        "placement" => {
+          definition.insert(&mut txn, "prop:placement", "invalid");
+        }
+        "nested" => {
+          let text = child.insert(&mut txn, "prop:text", yrs::TextPrelim::default());
+          text.insert_with_attributes(&mut txn, 0, " ", attrs);
+        }
+        "missing-target" => {
+          let body = all
+            .values()
+            .find(|block| flavour(block, &txn).as_deref() == Some("myoxus:paragraph") && **block != *child)
+            .unwrap();
+          let text = body.insert(&mut txn, "prop:text", yrs::TextPrelim::default());
+          text.insert_with_attributes(&mut txn, 0, " ", attrs);
+        }
+        "missing-child" => {
+          blocks.remove(&mut txn, &child_id);
+        }
+        "unsupported" => {
+          child.insert(&mut txn, "sys:flavour", "myoxus:attachment");
+        }
+        "unavailable-image" => {
+          child.insert(&mut txn, "sys:flavour", "myoxus:image");
+        }
+        "parent" => {
+          let parent = all
+            .values()
+            .find(|block| child_ids(block, &txn).contains(definition_id))
+            .unwrap();
+          parent.insert(&mut txn, "sys:flavour", "myoxus:paragraph");
+        }
+        "title" => {
+          let page = all
+            .values()
+            .find(|block| flavour(block, &txn).as_deref() == Some("myoxus:page"))
+            .unwrap();
+          let title = page.insert(&mut txn, "prop:title", yrs::TextPrelim::default());
+          title.insert_with_attributes(&mut txn, 0, " ", attrs);
+        }
+        _ => unreachable!(),
+      }
+      let snapshot = txn.encode_state_as_update_v1(&StateVector::default());
+      drop(txn);
+      let metadata = DocumentMetadata {
+        doc_id: uuid::Uuid::nil(),
+        workspace_id: uuid::Uuid::nil(),
+        title: None,
+        author: None,
+        created_at: None,
+        updated_at: None,
+        workspace_name: None,
+        branding: Branding::default(),
+      };
+      let error = YjsIrBuilder::new(NullAssetResolver)
+        .build(&snapshot, metadata, ExportOptions::default())
+        .await
+        .unwrap_err();
+      assert!(
+        matches!(&error, IrBuildError::LocalNote(reason) if reason.contains(expected)),
+        "{case}: {error}"
+      );
+    }
+  }
+
+  #[tokio::test]
+  async fn excludes_annotations_before_unknown_text_fallback() {
+    let doc = Doc::new();
+    let blocks = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let page = blocks.insert(&mut txn, "page", yrs::MapPrelim::default());
+    page.insert(&mut txn, "sys:flavour", "myoxus:page");
+    let children = page.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    for (id, flavour, body) in [
+      ("before", "myoxus:paragraph", "Visible before"),
+      ("annotation", "myoxus:annotation", "Private **annotation**\nSecond line"),
+      ("after", "myoxus:paragraph", "Visible after"),
+    ] {
+      let block = blocks.insert(&mut txn, id, yrs::MapPrelim::default());
+      block.insert(&mut txn, "sys:flavour", flavour);
+      block.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+      let text = block.insert(&mut txn, "prop:text", yrs::TextPrelim::new(body));
+      if id == "before" {
+        let identity = Any::Map(std::sync::Arc::new([("id".into(), Any::String("a".into()))].into()));
+        text.insert_with_attributes(
+          &mut txn,
+          7,
+          "Hidden inline\n",
+          [("annotation".into(), identity.clone())].into(),
+        );
+        text.insert_with_attributes(
+          &mut txn,
+          21,
+          "second delta",
+          [("annotation".into(), identity), ("bold".into(), Any::Bool(true))].into(),
+        );
+      }
+      children.push_back(&mut txn, id);
+    }
+    let payload = txn.encode_update_v1();
+    drop(txn);
+    let metadata = DocumentMetadata {
+      doc_id: uuid::Uuid::nil(),
+      workspace_id: uuid::Uuid::nil(),
+      title: None,
+      author: None,
+      created_at: None,
+      updated_at: None,
+      workspace_name: None,
+      branding: Branding::default(),
+    };
+    let ir = YjsIrBuilder::new(NullAssetResolver)
+      .build(&payload, metadata, ExportOptions::default())
+      .await
+      .expect("reading PDF IR");
+    let Block::Page { children, .. } = &ir.root else {
+      panic!("page root preserved")
+    };
+    assert_eq!(children.len(), 2);
+    let rendered = format!("{ir:?}");
+    let Block::Paragraph { content, .. } = &children[0] else {
+      panic!("visible paragraph")
+    };
+    assert_eq!(crate::ir::inline::inline_plain_text(content), "Visible before");
+    assert!(rendered.contains("Visible after"));
+    assert!(!rendered.contains("Private **annotation**"));
+    assert!(!rendered.contains("Hidden inline"));
+    assert!(!rendered.contains("second delta"));
+    assert!(!rendered.contains("Unknown"));
   }
 }

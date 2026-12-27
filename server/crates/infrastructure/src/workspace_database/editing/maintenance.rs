@@ -24,7 +24,7 @@ impl PgDatabaseRepository {
     let plan = &accepted
       .task_maintenance
       .as_ref()
-      .ok_or_else(|| RepositoryError::Conflict("correction acceptance unavailable"))?
+      .ok_or(RepositoryError::Conflict("correction acceptance unavailable"))?
       .plan;
     if force
       || actor != plan.actor_id
@@ -115,38 +115,40 @@ impl PgDatabaseRepository {
       if check_revisions && current.unwrap_or(0) != patch.expected_edit_revision {
         return Err(RepositoryError::Conflict("database cell edit revision"));
       }
-      if check_revisions {
-        if let (
-          Some(DatabaseCellValueData::Users(old)),
-          DatabaseBulkCellIntent::Set(DatabaseCellValueData::Users(new)),
-        ) = (&patch.old_value, &patch.intent)
+      if check_revisions
+        && let (Some(DatabaseCellValueData::Users(old)), DatabaseBulkCellIntent::Set(DatabaseCellValueData::Users(new))) =
+          (&patch.old_value, &patch.intent)
+      {
+        let roles = Self::list_field_roles_for(&mut *tx, proposal.database_id).await?;
+        if !roles
+          .iter()
+          .any(|role| role.role_key == "task.assignees" && role.field_id == patch.field_id)
         {
-          let roles = Self::list_field_roles_for(&mut *tx, proposal.database_id).await?;
-          if !roles
-            .iter()
-            .any(|role| role.role_key == "task.assignees" && role.field_id == patch.field_id)
-          {
-            return Err(RepositoryError::Conflict("correction assignment role changed"));
-          }
-          // The projection refresh takes the same workspace lock before adding or removing effective members.
-          sqlx::query("SELECT id FROM workspaces WHERE id=$1 AND lifecycle_state='active' AND deleted_at IS NULL FOR UPDATE NOWAIT")
-            .bind(proposal.workspace_id).fetch_one(&mut *tx).await.map_err(Self::map_sqlx_error)?;
-          let accepted: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT user_id FROM workspace_effective_roles WHERE workspace_id=$1 AND user_id=ANY($2) ORDER BY user_id",
-          )
-          .bind(proposal.workspace_id)
-          .bind(old)
-          .fetch_all(&mut *tx)
-          .await
-          .map_err(Self::map_sqlx_error)?;
-          let current = old
-            .iter()
-            .copied()
-            .filter(|id| accepted.binary_search(id).is_ok())
-            .collect::<Vec<_>>();
-          if &current != new || current.len() == old.len() {
-            return Err(RepositoryError::Conflict("correction assignment membership changed"));
-          }
+          return Err(RepositoryError::Conflict("correction assignment role changed"));
+        }
+        // The projection refresh takes the same workspace lock before adding or removing effective members.
+        sqlx::query(
+          "SELECT id FROM workspaces WHERE id=$1 AND lifecycle_state='active' AND deleted_at IS NULL FOR UPDATE NOWAIT",
+        )
+        .bind(proposal.workspace_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Self::map_sqlx_error)?;
+        let accepted: Vec<Uuid> = sqlx::query_scalar(
+          "SELECT user_id FROM workspace_effective_roles WHERE workspace_id=$1 AND user_id=ANY($2) ORDER BY user_id",
+        )
+        .bind(proposal.workspace_id)
+        .bind(old)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(Self::map_sqlx_error)?;
+        let current = old
+          .iter()
+          .copied()
+          .filter(|id| accepted.binary_search(id).is_ok())
+          .collect::<Vec<_>>();
+        if &current != new || current.len() == old.len() {
+          return Err(RepositoryError::Conflict("correction assignment membership changed"));
         }
       }
     }

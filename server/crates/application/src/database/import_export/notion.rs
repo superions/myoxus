@@ -172,7 +172,7 @@ impl DatabaseImportExportService {
         }
       }
       for template in snapshot.database.row_templates.iter_mut() {
-        for (_local_field_id, cell_data) in template.initial_cell_values.iter_mut() {
+        for cell_data in template.initial_cell_values.values_mut() {
           rewrite_files_snapshot_data(cell_data);
         }
       }

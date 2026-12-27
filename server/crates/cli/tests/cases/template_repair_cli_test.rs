@@ -27,7 +27,7 @@ fn run_cli(workspace_id: Uuid, apply: bool) -> Value {
   serde_json::from_slice(&output.stdout).expect("JSON output")
 }
 
-fn outcome<'a>(rows: &'a Value, instance_id: Uuid) -> &'a str {
+fn outcome(rows: &Value, instance_id: Uuid) -> &str {
   rows
     .as_array()
     .and_then(|rows| rows.iter().find(|row| row["instance_id"] == instance_id.to_string()))
@@ -120,7 +120,7 @@ async fn inv_template_repair_is_bounded_conservative_and_idempotent() {
     .execute(&pool)
     .await;
   let template_cleanup = sqlx::query("DELETE FROM template_catalog_entries WHERE id = ANY($1)")
-    .bind(&[
+    .bind([
       normal_template,
       onboarding_template,
       unmarked_template,

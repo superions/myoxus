@@ -1013,9 +1013,11 @@ mod tests {
   use std::path::Path;
   use std::sync::Mutex;
 
+  type FakeStorageEntry = (u64, Option<DateTime<Utc>>);
+
   #[derive(Default)]
   struct FakeStorage {
-    objects: Mutex<BTreeMap<String, (u64, Option<DateTime<Utc>>)>>,
+    objects: Mutex<BTreeMap<String, FakeStorageEntry>>,
     fail_delete_keys: Mutex<HashSet<String>>,
     deleted_keys: Mutex<Vec<String>>,
   }

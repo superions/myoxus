@@ -283,24 +283,22 @@ pub async fn process_outbox_batch(
         continue;
       }
       "workspace_automation_signal" => {
-        if let Some(service) = state.workspace_automation_service() {
-          if crate::workspace_automation_worker::dispatch_committed_signal(pool, &service, event_id)
+        if let Some(service) = state.workspace_automation_service()
+          && crate::workspace_automation_worker::dispatch_committed_signal(pool, &service, event_id)
             .await
             .is_err()
-          {
-            tracing::warn!(%event_id, "workspace automation signal handoff failed");
-          }
+        {
+          tracing::warn!(%event_id, "workspace automation signal handoff failed");
         }
         continue;
       }
       "workspace_automation_trigger" => {
-        if let Some(service) = state.workspace_automation_service() {
-          if crate::workspace_automation_worker::dispatch_committed_trigger(pool, &service, event_id)
+        if let Some(service) = state.workspace_automation_service()
+          && crate::workspace_automation_worker::dispatch_committed_trigger(pool, &service, event_id)
             .await
             .is_err()
-          {
-            tracing::warn!(%event_id, "workspace automation trigger handoff failed");
-          }
+        {
+          tracing::warn!(%event_id, "workspace automation trigger handoff failed");
         }
         continue;
       }

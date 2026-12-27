@@ -188,6 +188,7 @@ impl TranscriptionPipeline {
       .await
   }
 
+  #[allow(clippy::too_many_arguments)]
   async fn submit_named(
     &self,
     job_id: Uuid,
@@ -204,6 +205,7 @@ impl TranscriptionPipeline {
       .await
   }
 
+  #[allow(clippy::too_many_arguments)]
   async fn submit_admitted(
     &self,
     job_id: Uuid,

@@ -223,7 +223,7 @@ async fn export_public_into_staging(
   let renderer = services.html_catalog.renderer().map_err(anyhow::Error::msg)?;
   let theme_file = format!("theme-{DEFAULT_PUBLIC_THEME_VERSION}.css");
   write_theme_css(staging_dir, &theme_file, &services.pool).await?;
-  write_public_shell_assets(staging_dir, &renderer)?;
+  write_public_shell_assets(staging_dir, renderer)?;
 
   let (workspaces, documents) = load_public_projection(services).await?;
   let public = PublicService::new(PgPublicRepository::new(services.pool.clone()));
@@ -339,7 +339,7 @@ async fn export_public_into_staging(
         .map(|workspace| workspace.workspace.name.as_str())
         .unwrap_or("Public workspace");
       Some(write_social_card(
-        &renderer,
+        renderer,
         staging_dir,
         doc.workspace_id,
         doc.doc_id,
@@ -349,7 +349,7 @@ async fn export_public_into_staging(
       )?)
     };
     let rendered = render_document_html(
-      &renderer,
+      renderer,
       &ir,
       &html_options(
         args,

@@ -698,6 +698,9 @@ pub fn extract_text_from_yjs_with_references_and_images(
   )
 }
 
+/// Resolves a workspace attachment identifier into a Markdown link destination.
+pub type AttachmentResolver<'a> = &'a dyn Fn(&str) -> Option<String>;
+
 /// Extract Markdown with explicit reference, image, optional attachment, and
 /// footnote export policies.
 ///
@@ -717,7 +720,7 @@ pub fn extract_text_from_yjs_with_options(
   image_allowed: &dyn Fn(&str) -> bool,
   resolve_reference: &dyn Fn(&MarkdownDocumentReference) -> Option<MarkdownResolvedReference>,
   resolve_image: &dyn Fn(&str) -> Option<String>,
-  resolve_attachment: Option<&dyn Fn(&str) -> Option<String>>,
+  resolve_attachment: Option<AttachmentResolver<'_>>,
   footnote_policy: MarkdownFootnotePolicy,
 ) -> Result<YjsExtractResult, String> {
   if data.is_empty() {
@@ -901,6 +904,7 @@ pub fn extract_text_from_yjs_with_options(
     rest.rsplit_once('.')
   }
 
+  #[allow(clippy::too_many_arguments)]
   fn table_value_to_string(
     value: &yrs::Out,
     txn: &yrs::TransactionMut<'_>,
@@ -940,6 +944,7 @@ pub fn extract_text_from_yjs_with_options(
     }
   }
 
+  #[allow(clippy::too_many_arguments)]
   fn extract_flat_table(
     block_map: &yrs::MapRef,
     txn: &yrs::TransactionMut<'_>,
@@ -1533,10 +1538,10 @@ pub fn extract_text_from_yjs_with_options(
         )
       });
       let citation_definition = super::native_citation_definition(&block_map, &txn);
-      if canonical_flavour == "myoxus:footnote-definition" {
-        if crate::footnote::read_placement(&block_map, &txn)? == crate::footnote::FootnotePlacement::Endnote {
-          normalized_endnotes += 1;
-        }
+      if canonical_flavour == "myoxus:footnote-definition"
+        && crate::footnote::read_placement(&block_map, &txn)? == crate::footnote::FootnotePlacement::Endnote
+      {
+        normalized_endnotes += 1;
       }
       let (toc_min_level, toc_max_level) = if canonical_flavour == "myoxus:table-of-contents" {
         crate::table_of_contents::normalize_level_range(
@@ -1763,20 +1768,20 @@ pub fn extract_text_from_yjs_with_options(
       if flavour == "myoxus:note" && !block.note_readable {
         return;
       }
-      if flavour == "myoxus:paragraph" && block.list_type.starts_with('h') {
-        if let Ok(level) = block.list_type[1..].parse::<u8>()
-          && (1..=6).contains(&level)
-        {
-          let label = plain_heading_label(&block.text_content);
-          if !label.is_empty() {
-            let slug = crate::table_of_contents::unique_heading_slug(&label, slug_counts);
-            headings.push(MarkdownTocHeading {
-              block_id: id.to_string(),
-              level,
-              label,
-              slug,
-            });
-          }
+      if flavour == "myoxus:paragraph"
+        && block.list_type.starts_with('h')
+        && let Ok(level) = block.list_type[1..].parse::<u8>()
+        && (1..=6).contains(&level)
+      {
+        let label = plain_heading_label(&block.text_content);
+        if !label.is_empty() {
+          let slug = crate::table_of_contents::unique_heading_slug(&label, slug_counts);
+          headings.push(MarkdownTocHeading {
+            block_id: id.to_string(),
+            level,
+            label,
+            slug,
+          });
         }
       }
       let descend = matches!(
@@ -1819,7 +1824,7 @@ pub fn extract_text_from_yjs_with_options(
     visited: &'a mut std::collections::HashSet<String>,
     image_allowed: &'a dyn Fn(&str) -> bool,
     resolve_image: &'a dyn Fn(&str) -> Option<String>,
-    resolve_attachment: Option<&'a dyn Fn(&str) -> Option<String>>,
+    resolve_attachment: Option<AttachmentResolver<'a>>,
     omitted_native_metadata: &'a mut usize,
     missing_native_sources: &'a mut usize,
     unsupported_native_content: &'a mut usize,

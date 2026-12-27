@@ -165,51 +165,51 @@ impl DatabaseEditingService {
             field_id: field.id,
             kind: TaskContentFindingKind::ReferenceUnavailable,
           });
-          if role("task.assignees") == Some(field.id) {
-            if let DatabaseCellValueData::Users(ids) = &cell.value {
-              let mut accepted = Vec::new();
-              for id in ids {
-                if self
-                  .workspace_store
-                  .has_accepted_member(workspace, *id)
-                  .await
-                  .map_err(|_| {
-                    DatabaseServiceError::from(RepositoryError::Storage("workspace membership lookup failed".into()))
-                  })?
-                {
-                  accepted.push(*id);
-                }
+          if role("task.assignees") == Some(field.id)
+            && let DatabaseCellValueData::Users(ids) = &cell.value
+          {
+            let mut accepted = Vec::new();
+            for id in ids {
+              if self
+                .workspace_store
+                .has_accepted_member(workspace, *id)
+                .await
+                .map_err(|_| {
+                  DatabaseServiceError::from(RepositoryError::Storage("workspace membership lookup failed".into()))
+                })?
+              {
+                accepted.push(*id);
               }
-              // Remove only unavailable assignees. Empty assignment is a valid
-              // draft; attribution roles and replacement people are untouched.
-              let value = DatabaseCellValueData::Users(accepted);
-              rules::validate_cell_value(field, &value, &self.limits)?;
-              proposal.patches.push(TaskCorrectionPatch {
-                old_value: Some(cell.value.clone()),
-                row_id: *id,
-                field_id: field.id,
-                intent: DatabaseBulkCellIntent::Set(value),
-                expected_edit_revision: cell.edit_revision,
-              });
             }
+            // Remove only unavailable assignees. Empty assignment is a valid
+            // draft; attribution roles and replacement people are untouched.
+            let value = DatabaseCellValueData::Users(accepted);
+            rules::validate_cell_value(field, &value, &self.limits)?;
+            proposal.patches.push(TaskCorrectionPatch {
+              old_value: Some(cell.value.clone()),
+              row_id: *id,
+              field_id: field.id,
+              intent: DatabaseBulkCellIntent::Set(value),
+              expected_edit_revision: cell.edit_revision,
+            });
           }
         }
       }
-      if let Some(field_id) = role("task.assignees") {
-        if !row.cells.iter().any(|cell| {
+      if let Some(field_id) = role("task.assignees")
+        && !row.cells.iter().any(|cell| {
           cell.field_id == field_id
             && match &cell.value {
               DatabaseCellValueData::User(_) => true,
               DatabaseCellValueData::Users(ids) => !ids.is_empty(),
               _ => false,
             }
-        }) {
-          proposal.findings.push(TaskContentFinding {
-            task: task.clone(),
-            field_id,
-            kind: TaskContentFindingKind::AssignmentSuggestion,
-          });
-        }
+        })
+      {
+        proposal.findings.push(TaskContentFinding {
+          task: task.clone(),
+          field_id,
+          kind: TaskContentFindingKind::AssignmentSuggestion,
+        });
       }
       if let (Some(start), Some(due)) = (role("task.startDate"), role("task.dueDate")) {
         let start_value = row

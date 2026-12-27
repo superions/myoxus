@@ -117,13 +117,14 @@ static SOCKET_DOC_LOAD_STATES: LazyLock<DashMap<String, SocketDocLoadState>> = L
 /// leaving stale WebSockets open until the next client-side drop.
 static SOCKET_REFS: LazyLock<DashMap<String, SocketRef>> = LazyLock::new(DashMap::new);
 
+type SocketDatabasePresenceMap = HashMap<(WorkspaceId, Uuid), DatabasePresenceEntry>;
+
 /// P-DB-29B-C: per-socket Database presence records.
 ///
 /// One transport can serve several Database embeds. Membership and focus must
 /// therefore be scoped to each authorized workspace/database pair, while
 /// disconnect still removes every membership belonging to the socket.
-pub(super) static DATABASE_PRESENCE: LazyLock<DashMap<String, HashMap<(WorkspaceId, Uuid), DatabasePresenceEntry>>> =
-  LazyLock::new(DashMap::new);
+pub(super) static DATABASE_PRESENCE: LazyLock<DashMap<String, SocketDatabasePresenceMap>> = LazyLock::new(DashMap::new);
 
 /// P-DB-29B-C: per-database presence index, used by `list_database_presence`
 /// to return the snapshot for a single room without scanning every socket.

@@ -88,6 +88,7 @@ impl OpenAiProvider {
   /// * `models` - Statically configured model list for `list_models`.
   /// * `model_options` - Validated literal-ID controls used only for explicit overrides.
   /// * `timeout` - HTTP request timeout.
+  #[allow(clippy::too_many_arguments)]
   pub fn new(
     id: String,
     api_key: String,

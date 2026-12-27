@@ -1237,6 +1237,7 @@ pub fn validate_database_temporal_ranges(
   Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn schedule_boundary_instant(
   fields: &[DatabaseField],
   cells: &[DatabaseCellValue],

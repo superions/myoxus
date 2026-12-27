@@ -122,10 +122,10 @@ pub fn validate_feature_manifest(
         component.id, component.path
       ));
     }
-    if let Some(identity) = &component.native_identity {
-      if !valid_key(&identity.id) || compare_template_versions(&identity.version, &identity.version).is_err() {
-        return Err(format!("Feature Bundle invalid native identity: {}", component.id));
-      }
+    if let Some(identity) = &component.native_identity
+      && (!valid_key(&identity.id) || compare_template_versions(&identity.version, &identity.version).is_err())
+    {
+      return Err(format!("Feature Bundle invalid native identity: {}", component.id));
     }
     if let Some(metadata) = &component.artwork {
       super::artwork::validate_artwork(&files[&component.path], metadata)

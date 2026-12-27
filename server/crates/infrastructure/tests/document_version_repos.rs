@@ -970,8 +970,10 @@ async fn inv_edit_capture02_disable_reenable_and_trash_restart_the_interval_with
   let (user_id, ws_id, doc_id) = seed_edit_capture_state(&pool, &text_update("pending")).await;
   let repo = PgDocumentEditCaptureRepository::new(pool.clone());
   let start = chrono::DateTime::from_timestamp_micros(Utc::now().timestamp_micros()).unwrap();
-  let mut disabled = GlobalEditCaptureSettings::default();
-  disabled.enabled = false;
+  let disabled = GlobalEditCaptureSettings {
+    enabled: false,
+    ..GlobalEditCaptureSettings::default()
+  };
   repo.reconcile(&disabled, start, 10).await.unwrap();
   let (dirty, anchor, due): (i64, Option<chrono::DateTime<Utc>>, Option<chrono::DateTime<Utc>>) =
     sqlx::query_as(

@@ -387,10 +387,9 @@ impl WorkspaceContentWorkerPort for WorkspaceContentWorkerService {
         .is_some_and(|state| state.pending)
       && self.repository.has_reconcilable_git_work(outcome.record.id).await?
       && let Some(queue) = &self.queue
+      && let Err(error) = queue.wake_git(outcome.record.id).await
     {
-      if let Err(error) = queue.wake_git(outcome.record.id).await {
-        tracing::warn!(operation_id = %outcome.record.id, dependency = error.dependency(), "Git wake-up deferred to SQL reconciliation");
-      }
+      tracing::warn!(operation_id = %outcome.record.id, dependency = error.dependency(), "Git wake-up deferred to SQL reconciliation");
     }
     Ok(outcome)
   }

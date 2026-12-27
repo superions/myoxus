@@ -19,13 +19,12 @@ pub(crate) async fn set_in(
     .fetch_optional(&mut *conn)
     .await
     .map_err(storage)?;
-  if let Some(expected) = expected {
-    if old
+  if let Some(expected) = expected
+    && old
       .as_ref()
       .is_none_or(|old| old.get::<i64, _>("generation") != expected)
-    {
-      return Err(RepositoryError::Conflict("database reminder schedule revision"));
-    }
+  {
+    return Err(RepositoryError::Conflict("database reminder schedule revision"));
   }
   if let Some(old) = &old {
     let target: ScheduleTarget = serde_json::from_value(old.get("target_json")).map_err(storage)?;

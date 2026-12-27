@@ -5820,7 +5820,7 @@ async fn inv_multilingual_focus_preserves_recorded_source_locale_and_full_revisi
     let mut invalid_manifest = parsed.manifest.clone();
     invalid_manifest.localized_contents.get_mut("es").unwrap().sha256 = sha256_hex(&invalid_locales["es"]);
     let invalid = bundle::create_export_bundle(&invalid_manifest, &parsed.content_bytes, None, &invalid_locales).unwrap();
-    let error = service.import_shipped_bundle(&invalid, &filename).await.err().expect("invalid unselected native payload rejected");
+    let error = service.import_shipped_bundle(&invalid, &filename).await.expect_err("invalid unselected native payload rejected");
     assert!(error.to_string().contains("INVALID_TEMPLATE_CONTENT"), "{error}");
     assert_eq!(service.store().list_revisions(entry.id, 0, 100).await.unwrap().len(), 1);
     // Only another locale changes: the default checksum remains identical.
@@ -5830,13 +5830,13 @@ async fn inv_multilingual_focus_preserves_recorded_source_locale_and_full_revisi
     changed_manifest.localized_contents.get_mut("es").unwrap().sha256 = hex::encode(Sha256::digest(&mutated["es"]));
     let changed = bundle::create_export_bundle(&changed_manifest, &parsed.content_bytes, None, &mutated).unwrap();
     assert_eq!(bundle::parse_bundle(&changed).unwrap().content_checksum, parsed.content_checksum);
-    let error = service.register_shipped_bundle(&changed, &filename).await.err().expect("immutable variant rejected");
+    let error = service.register_shipped_bundle(&changed, &filename).await.expect_err("immutable variant rejected");
     assert!(error.to_string().contains("different content"));
     assert_eq!(service.store().get_revision(revision.id).await.unwrap().unwrap().manifest, revision.manifest);
     let changed_preview = bundle::create_export_bundle(&parsed.manifest, &parsed.content_bytes,
       Some(br#"<svg xmlns="http://www.w3.org/2000/svg"><text>Different preview</text></svg>"#),
       &parsed.localized_contents).unwrap();
-    let error = service.register_shipped_bundle(&changed_preview, &filename).await.err().expect("immutable preview rejected");
+    let error = service.register_shipped_bundle(&changed_preview, &filename).await.expect_err("immutable preview rejected");
     assert!(error.to_string().contains("different content"));
     // The next revision changes its default to Spanish, while retaining French.
     let mut next_manifest = parsed.manifest.clone();

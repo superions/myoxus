@@ -736,10 +736,8 @@ impl TemplateSuggestionService {
     instance: Option<&WorkspaceTemplateInstance>,
     reconcile_entry: Option<&BuiltinReconcileEntry>,
   ) -> Result<Option<TemplateSuggestionItem>, TemplateSuggestionError> {
-    if entry.source == TemplateSource::Builtin {
-      if entry.builder_version.is_none() {
-        return Ok(None);
-      }
+    if entry.source == TemplateSource::Builtin && entry.builder_version.is_none() {
+      return Ok(None);
     }
 
     let mut score = 1000;

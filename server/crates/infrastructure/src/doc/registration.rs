@@ -118,6 +118,7 @@ impl SqlxDocStore {
 
   /// Called under the existing identity and sorted root/leaf locks, before the
   /// first-write transaction commits or its byte ACK can advance a client clock.
+  #[allow(clippy::too_many_arguments)]
   pub(super) async fn finish_page_registration(
     tx: &mut Transaction<'_, Postgres>,
     workspace_id: Uuid,

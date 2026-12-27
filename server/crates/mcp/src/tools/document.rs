@@ -1533,7 +1533,7 @@ pub(super) async fn doc_patch(
       super::document_semantics::authorize_block_properties(&mut properties, workspace_id, auth, state).await?;
       DocumentMutation::UpdateBlockProperties {
         block_id: required_non_empty(params, "block_id")?,
-        properties,
+        properties: Box::new(properties),
       }
     }
     "update_citation" => DocumentMutation::UpdateCitation {
@@ -1709,10 +1709,10 @@ fn validate_patch_arguments(params: &Value, operation: &str) -> Result<(), (i32,
     return Err(invalid());
   }
   for key in ["block_id", "after_block_id", "parent_block_id", "heading", "title"] {
-    if let Some(value) = object.get(key) {
-      if value.as_str().is_none_or(|value| value.trim().is_empty()) {
-        return Err(invalid());
-      }
+    if let Some(value) = object.get(key)
+      && value.as_str().is_none_or(|value| value.trim().is_empty())
+    {
+      return Err(invalid());
     }
   }
   for (key, max) in [

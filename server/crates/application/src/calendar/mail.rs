@@ -84,6 +84,7 @@ pub struct CalendarSchedulingMailDispatcher {
 }
 
 impl CalendarSchedulingMailDispatcher {
+  #[allow(clippy::too_many_arguments)]
   pub fn new(
     calendar: Arc<dyn CalendarRepository>,
     auth: Arc<dyn AuthStore>,
@@ -258,7 +259,7 @@ impl CalendarSchedulingMailDispatcher {
       );
       mail.calendar_attachment = Some(
         (self.encode_scheduling)(
-          &event,
+          event,
           sequence,
           template == MailTemplate::CalendarCancellation,
           to,

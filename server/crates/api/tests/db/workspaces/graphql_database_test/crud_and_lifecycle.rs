@@ -902,8 +902,8 @@ fn database_repository_persists_profile_and_field_roles_transactionally() {
           created_at: now,
           updated_at: now,
         },
-        fields: fields,
-        views: views,
+        fields,
+        views,
         roles: field_roles,
         view_roles: Vec::new(),
         rows: Vec::new(),
@@ -4138,9 +4138,9 @@ fn pdb23_database_snapshot_rolls_back_late_row_template_failures() {
 
     let result = repo
       .create_database(myoxus_domain::database::DatabaseInitialState {
-        database: database,
-        fields: fields,
-        views: views,
+        database,
+        fields,
+        views,
         roles: Vec::<DatabaseFieldRole>::new(),
         view_roles: Vec::<DatabaseViewRole>::new(),
         rows: Vec::<DatabaseRowRecord>::new(),
@@ -4205,12 +4205,12 @@ fn pdb23_database_snapshot_rolls_back_invalid_field_view_row_and_role_failures()
       let database_id = database.id;
       let result = repo
         .create_database(myoxus_domain::database::DatabaseInitialState {
-          database: database,
-          fields: fields,
-          views: views,
-          roles: roles,
+          database,
+          fields,
+          views,
+          roles,
           view_roles: Vec::new(),
-          rows: rows,
+          rows,
           row_templates: Vec::new(),
           workspace_tags: Vec::new(),
         })

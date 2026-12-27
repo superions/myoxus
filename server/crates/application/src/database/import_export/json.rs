@@ -535,44 +535,43 @@ impl DatabaseImportExportService {
         diagnostic.message.clone(),
       ));
     }
-    if snapshot.database.profile_kind == DatabaseProfileKind::Project {
-      if let Err(error) = self.build_import_bundle(actor, workspace_id, &snapshot, &mut Vec::new()) {
-        // Descriptor admission also validates native contents. Keep graph failures
-        // actionable instead of attributing them to the managed template.
-        let relation_code = Self::task_relation_diagnostic_code(&error);
-        let path = if relation_code.is_some() {
-          "$.database.rows"
-        } else {
-          "$.database.managedTemplate"
-        };
-        errors.push(Self::json_diag(
-          relation_code.unwrap_or_else(|| ERR_JSON_INVALID.to_string()),
-          path,
-          error.message,
-        ));
-      }
+    if snapshot.database.profile_kind == DatabaseProfileKind::Project
+      && let Err(error) = self.build_import_bundle(actor, workspace_id, &snapshot, &mut Vec::new())
+    {
+      // Descriptor admission also validates native contents. Keep graph failures
+      // actionable instead of attributing them to the managed template.
+      let relation_code = Self::task_relation_diagnostic_code(&error);
+      let path = if relation_code.is_some() {
+        "$.database.rows"
+      } else {
+        "$.database.managedTemplate"
+      };
+      errors.push(Self::json_diag(
+        relation_code.unwrap_or_else(|| ERR_JSON_INVALID.to_string()),
+        path,
+        error.message,
+      ));
     }
     if matches!(
       options.mode,
       DatabaseJsonImportMode::Replace | DatabaseJsonImportMode::Merge
-    ) {
-      if let Some(target_id) = options.target_database_id {
-        let target = access::get_database(&self.permission, &self.schema_repo, actor, target_id).await?;
-        if target.database.workspace_id != workspace_id {
-          return Err(DatabaseServiceError::new(
-            ERR_JSON_TARGET_REQUIRED,
-            "import target workspace mismatch",
-          ));
-        }
-        if target.database.profile_kind == DatabaseProfileKind::Project {
-          if let Err(error) = Self::resolve_merge_field_mapping(&snapshot, &target, &options.field_mapping) {
-            errors.push(Self::json_diag(
-              ERR_JSON_INVALID,
-              "$.database.managedTemplate",
-              error.message,
-            ));
-          }
-        }
+    ) && let Some(target_id) = options.target_database_id
+    {
+      let target = access::get_database(&self.permission, &self.schema_repo, actor, target_id).await?;
+      if target.database.workspace_id != workspace_id {
+        return Err(DatabaseServiceError::new(
+          ERR_JSON_TARGET_REQUIRED,
+          "import target workspace mismatch",
+        ));
+      }
+      if target.database.profile_kind == DatabaseProfileKind::Project
+        && let Err(error) = Self::resolve_merge_field_mapping(&snapshot, &target, &options.field_mapping)
+      {
+        errors.push(Self::json_diag(
+          ERR_JSON_INVALID,
+          "$.database.managedTemplate",
+          error.message,
+        ));
       }
     }
     if errors.is_empty() {
@@ -1498,20 +1497,19 @@ impl DatabaseImportExportService {
           "source association requires a Task Row",
         ));
       }
-      if let Some(source) = &row.source {
-        if source.external_id.as_ref().is_some_and(|key| key.len() > 512)
+      if let Some(source) = &row.source
+        && (source.external_id.as_ref().is_some_and(|key| key.len() > 512)
           || source.block_id.as_ref().is_some_and(|id| id.len() > 512)
           || source
             .selection_anchor
             .as_ref()
-            .is_some_and(|anchor| anchor.len() > 8192)
-        {
-          errors.push(Self::json_diag(
-            ERR_JSON_INVALID,
-            format!("$.database.rows[{index}].source"),
-            "source association exceeds native limits",
-          ));
-        }
+            .is_some_and(|anchor| anchor.len() > 8192))
+      {
+        errors.push(Self::json_diag(
+          ERR_JSON_INVALID,
+          format!("$.database.rows[{index}].source"),
+          "source association exceeds native limits",
+        ));
       }
     }
     // Canonical Task graphs cannot use generic lossy unknown-Relation mapping.

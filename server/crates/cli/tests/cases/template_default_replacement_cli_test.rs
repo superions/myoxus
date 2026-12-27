@@ -191,12 +191,12 @@ async fn inv_template_default_replacement_is_dry_run_bounded_and_idempotent() {
   }).await;
 
   sqlx::query("DELETE FROM workspaces WHERE id = ANY($1)")
-    .bind(&[eligible_workspace, opted_out_workspace])
+    .bind([eligible_workspace, opted_out_workspace])
     .execute(&pool)
     .await
     .expect("remove test workspaces");
   sqlx::query("DELETE FROM template_catalog_entries WHERE id = ANY($1)")
-    .bind(&[source_id, replacement_id])
+    .bind([source_id, replacement_id])
     .execute(&pool)
     .await
     .expect("remove test templates");

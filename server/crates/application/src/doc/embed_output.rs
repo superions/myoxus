@@ -266,7 +266,7 @@ impl EmbedOutputContext<'_> {
         return Err(unavailable());
       }
       let rev_key = (source_doc_id, binding.revision_id);
-      if !pinned_hist.contains_key(&rev_key) {
+      if let std::collections::hash_map::Entry::Vacant(e) = pinned_hist.entry(rev_key) {
         let revision = self
           .doc
           .load
@@ -277,18 +277,18 @@ impl EmbedOutputContext<'_> {
           )
           .await?;
         let pinned = crate::xlsx::view::PinnedWorkbook::open(source_doc_id, revision).await?;
-        pinned_hist.insert(rev_key, pinned);
+        e.insert(pinned);
       }
       pinned_hist[&rev_key].static_tables(binding.selection, language).await?
     } else {
-      if !pinned_live.contains_key(&source_doc_id) {
+      if let std::collections::hash_map::Entry::Vacant(e) = pinned_live.entry(source_doc_id) {
         let revision = self
           .doc
           .load
           .workbook_revision(workspace_id, source_doc_id, crate::xlsx::WorkbookSelection::Current)
           .await?;
         let pinned = crate::xlsx::view::PinnedWorkbook::open(source_doc_id, revision).await?;
-        pinned_live.insert(source_doc_id, pinned);
+        e.insert(pinned);
       }
       let pinned = &pinned_live[&source_doc_id];
       let selection = pinned
@@ -361,7 +361,7 @@ impl EmbedOutputContext<'_> {
         definition.page_id.clone(),
       )
       .map_err(|_| unavailable())?;
-      let target = redirects.resolve(actor.into(), source).await?;
+      let target = redirects.resolve(actor, source).await?;
       workspace_id = target.workspace_id();
       key = DocumentKey::parse(target.resource_id()).map_err(|_| unavailable())?;
     }

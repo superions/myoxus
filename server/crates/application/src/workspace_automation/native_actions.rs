@@ -489,10 +489,10 @@ impl WorkspaceAutomationNativeExecutor for WorkspaceAutomationNativeActions {
             }
             _ => None,
           };
-          if let Some(reason) = reason {
-            if let Some(changed) = self.repo.fail_confirmed_run(run.id, claim, reason).await? {
-              audit_run_finished(&self.audit, &changed, None).await;
-            }
+          if let Some(reason) = reason
+            && let Some(changed) = self.repo.fail_confirmed_run(run.id, claim, reason).await?
+          {
+            audit_run_finished(&self.audit, &changed, None).await;
           }
         }
         return result;
@@ -718,18 +718,16 @@ impl WorkspaceAutomationNativeExecutor for WorkspaceAutomationNativeActions {
         | ERR_AUTOMATION_NOT_FOUND => Some(ContextWorkflowFailure::Stale),
         _ => None,
       };
-      if let Some(reason) = reason {
-        if self
+      if let Some(reason) = reason
+        && self
           .repo
           .get_run(run_id)
           .await?
           .and_then(|run| run.accepted)
           .is_some_and(|accepted| accepted.personal_rule.is_some() && accepted.task_maintenance.is_none())
-        {
-          if let Some(changed) = self.repo.fail_confirmed_run(run_id, claim, reason).await? {
-            audit_run_finished(&self.audit, &changed, None).await;
-          }
-        }
+        && let Some(changed) = self.repo.fail_confirmed_run(run_id, claim, reason).await?
+      {
+        audit_run_finished(&self.audit, &changed, None).await;
       }
     }
     outcome

@@ -20,12 +20,14 @@ use crate::ports::{
 use crate::workspace::WorkspaceStore;
 use myoxus_domain::entities::{MembershipStatus, WorkspaceRole};
 
+type PausedSetGate = (String, Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>);
+
 #[derive(Default)]
 struct TestRedis {
   values: TokioRwLock<HashMap<String, String>>,
   scripted_gets: tokio::sync::Mutex<HashMap<String, VecDeque<PortResult<Option<String>>>>>,
   scripted_sets: tokio::sync::Mutex<VecDeque<bool>>,
-  paused_set: tokio::sync::Mutex<Option<(String, Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
+  paused_set: tokio::sync::Mutex<Option<PausedSetGate>>,
 }
 
 impl TestRedis {

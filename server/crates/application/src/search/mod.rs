@@ -152,18 +152,18 @@ pub async fn enrich_search_page(
         value.enrichment_diagnostics.push("description_derived_from_index");
       }
     }
-    if let Some(tag_ids) = assignments.as_ref().and_then(|entries| entries.get(&hit.doc_id)) {
-      if let Some(canonical) = canonical.as_ref() {
-        value.tags = tag_ids
-          .iter()
-          .map(|id| {
-            canonical.get(id).map(|label| crate::document_metadata::okf::OkfTag {
-              id: *id,
-              label: label.clone(),
-            })
+    if let Some(tag_ids) = assignments.as_ref().and_then(|entries| entries.get(&hit.doc_id))
+      && let Some(canonical) = canonical.as_ref()
+    {
+      value.tags = tag_ids
+        .iter()
+        .map(|id| {
+          canonical.get(id).map(|label| crate::document_metadata::okf::OkfTag {
+            id: *id,
+            label: label.clone(),
           })
-          .collect();
-      }
+        })
+        .collect();
     }
     if value.tags.is_none() {
       value.enrichment_diagnostics.push("canonical_tags_unavailable");

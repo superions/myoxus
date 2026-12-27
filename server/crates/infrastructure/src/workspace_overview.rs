@@ -558,10 +558,10 @@ impl WorkspaceOverviewStore for SqlxWorkspaceOverviewStore {
       .await
       .map_err(Self::map_db_err)?;
 
-    if folder_id.is_none() {
-      if let Some(root_delta) = reconcile_root_overview_projection_in_tx(&mut tx, workspace_id, None).await? {
-        broadcast_updates.push(root_delta);
-      }
+    if folder_id.is_none()
+      && let Some(root_delta) = reconcile_root_overview_projection_in_tx(&mut tx, workspace_id, None).await?
+    {
+      broadcast_updates.push(root_delta);
     }
     if let Some(org_id) = organizer_id
       && let Some(org_delta) =

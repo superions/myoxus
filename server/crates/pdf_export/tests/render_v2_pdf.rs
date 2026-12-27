@@ -1362,7 +1362,7 @@ fn inv_v2_report_template_renders_complex_10_page_pdf_with_toc_and_tables() {
     let normalized = runs
       .iter()
       .filter(|run| {
-        (run.font.split('+').last().unwrap().starts_with(body_family) && (run.size - body_size).abs() < 0.001)
+        (run.font.split('+').next_back().unwrap().starts_with(body_family) && (run.size - body_size).abs() < 0.001)
           || run.text.contains("doc_marker[index]")
       })
       .filter(|run| run.text != "-")
@@ -1393,7 +1393,7 @@ fn inv_v2_report_template_renders_complex_10_page_pdf_with_toc_and_tables() {
       assert!(
         runs
           .iter()
-          .any(|run| run.text.contains(marker) && run.font.split('+').last().unwrap().starts_with(family)),
+          .any(|run| run.text.contains(marker) && run.font.split('+').next_back().unwrap().starts_with(family)),
         "{label} must select {family} for {marker}"
       );
     }

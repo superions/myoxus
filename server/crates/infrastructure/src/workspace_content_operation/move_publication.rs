@@ -2325,9 +2325,9 @@ pub(super) async fn publish_move_tag_positions(
         path,
       } => {
         let key = (*database_id, *view_id);
-        if !views.contains_key(&key) {
+        if let std::collections::btree_map::Entry::Vacant(e) = views.entry(key) {
           let config = PgDatabaseRepository::workspace_content_view_for_update(tx, *database_id, *view_id).await?;
-          views.insert(key, config);
+          e.insert(config);
         }
         let config = views.get_mut(&key).expect("view loaded above");
         let value = config
@@ -2489,17 +2489,17 @@ pub(super) async fn capture_move_tag_manifest(
         WorkspaceContentErrorCode::PlannedTagIdentityWasRetired,
       ));
     }
-    if let Some(target) = catalog.iter().find(|tag| tag.id == id) {
-      if !tag_target_is_reusable(
+    if let Some(target) = catalog.iter().find(|tag| tag.id == id)
+      && !tag_target_is_reusable(
         &source.name,
         source.archived_at.is_some(),
         &target.name,
         target.archived_at.is_some(),
-      ) {
-        return Err(publication_failure(
-          WorkspaceContentErrorCode::PlannedTagIsNoLongerReusable,
-        ));
-      }
+      )
+    {
+      return Err(publication_failure(
+        WorkspaceContentErrorCode::PlannedTagIsNoLongerReusable,
+      ));
     }
     if let std::collections::btree_map::Entry::Vacant(entry) = materializations.entry(id) {
       let mut tag = source.clone();

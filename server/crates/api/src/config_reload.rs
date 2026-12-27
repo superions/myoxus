@@ -153,6 +153,7 @@ pub fn resolve_preview_config(base: &AppConfig, overrides: &ConfigOverrides) -> 
 /// The same refresh function is also called immediately after local writes and
 /// Redis wake-ups. This loop owns no separate projection or lifecycle rules.
 #[instrument(skip_all, fields(interval_secs = interval.as_secs()))]
+#[allow(clippy::too_many_arguments)]
 pub async fn run_config_reload_loop(
   pool: PgPool,
   file_config: Arc<AppConfig>,

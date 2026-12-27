@@ -1513,16 +1513,17 @@ impl TemplateRegistryService {
       .as_ref()
       .ok_or_else(|| AuthError::Storage("template asset materialization is unavailable".into()))?;
     for asset in assets {
-      if let Some(existing) = service.get_blob_metadata(workspace_id, &asset.key).await? {
-        if existing.deleted_at.is_none() && existing.status == crate::ports::blob::BlobStatus::Completed {
-          let stored = service
-            .get_blob_bounded(workspace_id, &asset.key, asset.bytes.len() as u64)
-            .await?;
-          if stored.data.as_ref() != asset.bytes.as_slice() {
-            return Err(AuthError::Storage("template workspace asset checksum mismatch".into()));
-          }
-          continue;
+      if let Some(existing) = service.get_blob_metadata(workspace_id, &asset.key).await?
+        && existing.deleted_at.is_none()
+        && existing.status == crate::ports::blob::BlobStatus::Completed
+      {
+        let stored = service
+          .get_blob_bounded(workspace_id, &asset.key, asset.bytes.len() as u64)
+          .await?;
+        if stored.data.as_ref() != asset.bytes.as_slice() {
+          return Err(AuthError::Storage("template workspace asset checksum mismatch".into()));
         }
+        continue;
       }
       service
         .upload_single_part_blob(

@@ -105,10 +105,10 @@ pub(super) fn execute(
   let mut relation = String::new();
   match cmd {
     SheetCommand::Add { name, .. } => {
-      if let Some(id) = preassigned_id {
-        if id.is_nil() || ids.iter().any(|s| s.id == id) {
-          return Err(EditError::Invalid);
-        }
+      if let Some(id) = preassigned_id
+        && (id.is_nil() || ids.iter().any(|s| s.id == id))
+      {
+        return Err(EditError::Invalid);
       }
       let file_id = (1..=ids.len() as u32 + 1)
         .find(|n| !ids.iter().any(|s| s.file_id == *n))

@@ -566,28 +566,6 @@ fn extract_storage(error: PortError) -> AuthError {
   }
 }
 
-#[cfg(test)]
-mod diagnostic_tests {
-  use super::*;
-
-  #[test]
-  fn extract_storage_preserves_categories_without_port_payloads() {
-    for error in [
-      PortError::Transport("secret-token-and-document-content".into()),
-      PortError::Conflict("secret-token-and-document-content".into()),
-      PortError::InvalidInput("secret-token-and-document-content".into()),
-    ] {
-      let mapped = extract_storage(error);
-      assert!(matches!(mapped, AuthError::Storage(_)));
-      assert!(!mapped.to_string().contains("secret-token-and-document-content"));
-    }
-    assert!(matches!(
-      extract_storage(PortError::NotFound("secret-token-and-document-content".into())),
-      AuthError::NotFound(_)
-    ));
-  }
-}
-
 #[async_trait]
 impl WorkspaceContentSemanticExecutor for WorkspaceContentMovePublicationService {
   async fn execute(
@@ -688,5 +666,27 @@ impl WorkspaceContentSemanticExecutor for WorkspaceContentMovePublicationService
         &self.diagnostic_instance_id,
       )
       .await
+  }
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+  use super::*;
+
+  #[test]
+  fn extract_storage_preserves_categories_without_port_payloads() {
+    for error in [
+      PortError::Transport("secret-token-and-document-content".into()),
+      PortError::Conflict("secret-token-and-document-content".into()),
+      PortError::InvalidInput("secret-token-and-document-content".into()),
+    ] {
+      let mapped = extract_storage(error);
+      assert!(matches!(mapped, AuthError::Storage(_)));
+      assert!(!mapped.to_string().contains("secret-token-and-document-content"));
+    }
+    assert!(matches!(
+      extract_storage(PortError::NotFound("secret-token-and-document-content".into())),
+      AuthError::NotFound(_)
+    ));
   }
 }

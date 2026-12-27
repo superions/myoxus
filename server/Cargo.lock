@@ -627,7 +627,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bb749c29d5eec277b9d87fa91883d43b3c11057adf8c4c6e1a257943ecbcdf9b"
 dependencies = [
  "fastrand",
- "gloo-timers",
  "tokio",
 ]
 
@@ -1103,22 +1102,22 @@ checksum = "0d1275808335c5583ea45a4141d631dafcb36b79fa8a5e10b00e356b6af3e08a"
 [[package]]
 name = "chrono"
 version = "0.4.47+bridge.2"
-source = "git+https://github.com/superions/chrono.git?rev=a027435fec4481dfa6642d32dff5556056fae6ba#a027435fec4481dfa6642d32dff5556056fae6ba"
+source = "git+https://github.com/superions/chrono.git?rev=271bc23583ff257a2e314d6a955e072ec79da924#271bc23583ff257a2e314d6a955e072ec79da924"
 dependencies = [
- "chrono 0.5.0",
+ "chrono 0.5.1",
 ]
 
 [[package]]
 name = "chrono"
-version = "0.5.0"
-source = "git+https://github.com/superions/chrono.git?rev=a027435fec4481dfa6642d32dff5556056fae6ba#a027435fec4481dfa6642d32dff5556056fae6ba"
+version = "0.5.1"
+source = "git+https://github.com/superions/chrono.git?rev=271bc23583ff257a2e314d6a955e072ec79da924#271bc23583ff257a2e314d6a955e072ec79da924"
 dependencies = [
  "iana-time-zone",
  "js-sys",
  "num-traits",
  "serde",
  "wasm-bindgen",
- "windows-link 0.2.1",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -3031,40 +3030,40 @@ dependencies = [
 
 [[package]]
 name = "glirulus-core"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e6ef78c08799936b0c1dee724ba8ae93115bb54857655e7ed8caad787cd4c490"
+checksum = "6080483249b44b8f36791c64b0008a7a1d0dda11d1d24b031e2071d7eb0300cd"
 dependencies = [
  "bytes",
  "chrono 0.4.47+bridge.2",
  "hex",
  "rustc-hash 2.1.5",
  "serde",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "strum 0.28.0",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]
 name = "glirulus-persistence"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a874377cb016ff42a51a0ccfb88f9b8419d746aa2ee55b529e93ca8618b4c226"
+checksum = "793862847969194463d6b1a8fb04609bc3c296c6bd7f5c69bafc44e414a47e31"
 dependencies = [
  "base64 0.22.1",
  "bytes",
  "chrono 0.4.47+bridge.2",
  "glirulus-core",
- "nanoserde",
  "thiserror 2.0.21",
 ]
 
 [[package]]
 name = "glirulus-postgres"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b87bb1913e0ceb9c96f74eb86dd2d7112f3f881e39272b21aabc9fa5a4dec13"
+checksum = "d2097fe6b1d48a68c67dd141a0b4199f2670018e7748783aa0464be6cbf7156c"
 dependencies = [
  "backon",
  "bytes",
@@ -3072,7 +3071,7 @@ dependencies = [
  "flume",
  "glirulus-core",
  "glirulus-persistence",
- "sha2 0.10.9",
+ "sha2 0.11.3",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
@@ -3082,9 +3081,9 @@ dependencies = [
 
 [[package]]
 name = "glirulus-runtime"
-version = "2.0.0"
+version = "2.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2c9bde9859d4efa3078405d0f01d7722c2bf92fff42b17fb5be314e34c30b65d"
+checksum = "9f3b50abe70236c271ea7ef4d93b8585ef6617ce2a9b76782193c1fa6ba1d980"
 dependencies = [
  "backon",
  "bytes",
@@ -5540,7 +5539,7 @@ dependencies = [
  "bergshamra-dsig",
  "bergshamra-keys",
  "bytes",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "ciborium",
  "config",
  "craft-doc-binary",
@@ -5633,7 +5632,7 @@ dependencies = [
  "bergshamra-dsig",
  "bergshamra-keys",
  "bytes",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "ciborium",
  "craft-cfb",
  "craft-doc-binary",
@@ -5724,7 +5723,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "clap",
  "hex",
  "libc",
@@ -5806,7 +5805,7 @@ name = "myoxus-domain"
 version = "1.0.0-rc.4"
 dependencies = [
  "async-trait",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "hex",
  "jiff 1.1.1",
  "serde",
@@ -5828,7 +5827,7 @@ dependencies = [
  "async-trait",
  "base64 0.22.1",
  "bytes",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "dashmap",
  "flate2",
  "fs2",
@@ -5892,7 +5891,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "bytes",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "futures-util",
  "hex",
  "mime",
@@ -5930,7 +5929,7 @@ dependencies = [
 name = "myoxus-okf"
 version = "1.0.0-rc.4"
 dependencies = [
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -5944,7 +5943,7 @@ version = "1.0.0-rc.4"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "ciborium",
  "comemo",
  "image",
@@ -5988,7 +5987,7 @@ name = "myoxus-public-render"
 version = "1.0.0-rc.4"
 dependencies = [
  "base64 0.22.1",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "hex",
  "image",
  "myoxus-mermaid-render",
@@ -6044,7 +6043,7 @@ name = "myoxus-worker"
 version = "1.0.0-rc.4"
 dependencies = [
  "async-trait",
- "chrono 0.5.0",
+ "chrono 0.5.1",
  "hex",
  "myoxus-application",
  "myoxus-domain",
@@ -6086,9 +6085,9 @@ dependencies = [
 
 [[package]]
 name = "myoxus-yrs"
-version = "0.28.2-myoxus.1"
+version = "0.28.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "042bcb247b8ec72c1050ddec7f5610949a3214c148d4f8e43b9f5d7f21b4980f"
+checksum = "5eb15d53b08cd2b7fccf163b101682abf530c34dd7a6f232d91b66c19c164ffc"
 dependencies = [
  "arc-swap",
  "async-lock",
@@ -6101,21 +6100,6 @@ dependencies = [
  "smallvec",
  "thiserror 2.0.21",
 ]
-
-[[package]]
-name = "nanoserde"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a36fb3a748a4c9736ed7aeb5f2dfc99665247f1ce306abbddb2bf0ba2ac530a4"
-dependencies = [
- "nanoserde-derive",
-]
-
-[[package]]
-name = "nanoserde-derive"
-version = "0.2.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a846cbc04412cf509efcd8f3694b114fc700a035fb5a37f21517f9fb019f1ebc"
 
 [[package]]
 name = "new_debug_unreachable"
@@ -9730,19 +9714,18 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes",
  "libc",
  "mio",
- "parking_lot",
  "pin-project-lite",
  "signal-hook-registry",
  "socket2",
  "tokio-macros",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]

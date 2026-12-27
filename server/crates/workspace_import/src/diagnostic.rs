@@ -88,7 +88,7 @@ pub enum WorkspaceImportDiagnosticSeverity {
 /// are import-local and help operators locate a block without exposing titles,
 /// cell values or binary payloads. `source_path` is populated only by source
 /// formats whose reviewed preview contract explicitly authorizes bounded paths.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct WorkspaceImportDiagnosticContext {
   pub source_path: Option<String>,
@@ -106,7 +106,7 @@ pub struct WorkspaceImportDiagnostic {
   pub severity: WorkspaceImportDiagnosticSeverity,
   pub message: String,
   #[serde(skip_serializing_if = "Option::is_none")]
-  pub context: Option<WorkspaceImportDiagnosticContext>,
+  pub context: Option<Box<WorkspaceImportDiagnosticContext>>,
 }
 
 impl WorkspaceImportDiagnostic {
@@ -129,35 +129,20 @@ impl WorkspaceImportDiagnostic {
   }
 
   pub fn with_source_context(mut self, source_document_id: &str, source_block_id: &str) -> Self {
-    let context = self.context.get_or_insert(WorkspaceImportDiagnosticContext {
-      source_path: None,
-      source_document_id: None,
-      source_block_id: None,
-      property_path: None,
-    });
+    let context = self.context.get_or_insert_with(Box::default);
     context.source_document_id = Some(source_document_id.to_string());
     context.source_block_id = Some(source_block_id.to_string());
     self
   }
 
   pub fn with_property_path(mut self, property_path: impl Into<String>) -> Self {
-    let context = self.context.get_or_insert(WorkspaceImportDiagnosticContext {
-      source_path: None,
-      source_document_id: None,
-      source_block_id: None,
-      property_path: None,
-    });
+    let context = self.context.get_or_insert_with(Box::default);
     context.property_path = Some(property_path.into());
     self
   }
 
   pub fn with_source_path(mut self, source_path: impl Into<String>) -> Self {
-    let context = self.context.get_or_insert(WorkspaceImportDiagnosticContext {
-      source_path: None,
-      source_document_id: None,
-      source_block_id: None,
-      property_path: None,
-    });
+    let context = self.context.get_or_insert_with(Box::default);
     context.source_path = Some(source_path.into());
     self
   }

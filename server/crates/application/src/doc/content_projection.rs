@@ -721,7 +721,7 @@ impl DocumentContentProjectionService {
           .map_err(|_| DocumentProjectionError::Projection)?;
         let paths = apply_private_asset_paths(&mut ir);
         let html = render_private_document_html(
-          &renderer,
+          renderer,
           &ir,
           &html_options.unwrap_or(PrivateHtmlRenderOptions {
             theme_css_url: request.theme_css_url,
@@ -1038,6 +1038,7 @@ impl DocumentContentProjectionService {
     Ok(DocumentContentProjection::Export(envelope))
   }
 
+  #[allow(clippy::too_many_arguments)]
   fn structured(
     &self,
     mut ir: PublicDocIr,

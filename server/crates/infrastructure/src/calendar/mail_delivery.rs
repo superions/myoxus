@@ -43,8 +43,7 @@ impl CalendarDeliverySession {
   fn connection(&mut self) -> RepoResult<&mut sqlx::PgConnection> {
     self
       .connection
-      .as_mut()
-      .map(|connection| &mut **connection)
+      .as_deref_mut()
       .ok_or_else(|| RepositoryError::Storage("Calendar delivery session already released".into()))
   }
   async fn release(mut self) -> RepoResult<()> {
@@ -201,7 +200,7 @@ impl CalendarReminderDeliveryGuard for PgCalendarReminderDeliveryGuard {
       .map_err(SqlxCalendarRepository::map_db_err)?;
     // Freeze the accepted generation's actual times and recipient view before
     // releasing SQL locks. A concurrent edit must not retime this SMTP attempt.
-    self.contexts = Some(reminder_contexts(&mut *tx, reminder).await?);
+    self.contexts = Some(reminder_contexts(&mut tx, reminder).await?);
     self.generation = Some(
       sqlx::query_scalar("SELECT scheduling_generation FROM calendar_reminders WHERE id=$1")
         .bind(reminder)

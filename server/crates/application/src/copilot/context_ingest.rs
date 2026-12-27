@@ -214,15 +214,14 @@ impl ContextIngestion {
       .await?
       .into_iter()
       .find(|item| item.item_type == CopilotContextItemType::Blob && item.item_ref == blob_id);
-    if let Some(item) = &existing {
-      if matches!(item.metadata["ingestStatus"].as_str(), Some("queued" | "running"))
+    if let Some(item) = &existing
+      && (matches!(item.metadata["ingestStatus"].as_str(), Some("queued" | "running"))
         || (item.metadata["ingestStatus"] == "finished"
           && item.metadata["text"]
             .as_str()
-            .is_some_and(|text| !text.trim().is_empty()))
-      {
-        return Ok(item.clone());
-      }
+            .is_some_and(|text| !text.trim().is_empty())))
+    {
+      return Ok(item.clone());
     }
     let name = format_name(&metadata.mime);
     let data = self
@@ -474,7 +473,7 @@ impl ContextIngestion {
   }
 }
 
-fn validated_mime<'a>(name: &str, mime: Option<&'a str>, data: &[u8]) -> AuthResult<&'static str> {
+fn validated_mime(name: &str, mime: Option<&str>, data: &[u8]) -> AuthResult<&'static str> {
   let hint = mime
     .unwrap_or("application/octet-stream")
     .split(';')

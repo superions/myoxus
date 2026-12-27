@@ -173,7 +173,7 @@ pub(super) async fn instances_in(
   validate_window(from, to).map_err(calculation)?;
   let timing = crate::scheduling::calendar::read_in(tx, event.id).await?;
   if let Some(timing) = &timing {
-    let projected = occurrences(event, &timing, from, to).map_err(calculation)?;
+    let projected = occurrences(event, timing, from, to).map_err(calculation)?;
     let keys = projected
       .iter()
       .map(|instance| instance.instance_start)

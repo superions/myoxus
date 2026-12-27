@@ -387,6 +387,7 @@ impl PgDatabaseRepository {
     Ok(outcomes)
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub(in crate::workspace_database) async fn persist_bulk_set_cell_value(
     &self,
     row_ids: &[DatabaseRowId],
@@ -772,6 +773,7 @@ impl PgDatabaseRepository {
     )
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub(in crate::workspace_database) async fn persist_bulk_apply_cell_patches(
     &self,
     database_id: DatabaseId,

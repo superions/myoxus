@@ -2,6 +2,7 @@
 use crate::workspace_database::*;
 
 impl PgDatabaseRepository {
+  #[allow(clippy::too_many_arguments)]
   pub(in crate::workspace_database) async fn persist_create_row_with_content_document(
     &self,
     database_id: DatabaseId,

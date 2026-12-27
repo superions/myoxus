@@ -7,6 +7,7 @@ use myoxus_domain::{assistant_package::*, ids::*, workspace_automation::*};
 use std::collections::BTreeMap;
 impl AssistantPackageService {
   #[tracing::instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_task_preparation(
     &self,
     actor: UserId,

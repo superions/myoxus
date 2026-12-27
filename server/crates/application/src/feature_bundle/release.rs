@@ -62,10 +62,10 @@ pub fn validate_feature_release_candidate(
       admit_forward_pin(&old.pin(), &new.pin())?;
       let targets = native_current_sources(new)?;
       for (identity, version) in native_current_sources(old)? {
-        if let Some(current) = targets.get(&identity) {
-          if compare_template_versions(current, &version)? == Ordering::Less {
-            return Err(format!("native current source cannot downgrade: {}", identity.1));
-          }
+        if let Some(current) = targets.get(&identity)
+          && compare_template_versions(current, &version)? == Ordering::Less
+        {
+          return Err(format!("native current source cannot downgrade: {}", identity.1));
         }
       }
     }

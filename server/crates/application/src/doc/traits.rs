@@ -275,6 +275,9 @@ pub(crate) struct AutomationPageContent {
 }
 
 /// Replay returns current authorized metadata without fabricated CRDT deltas.
+// Returned once per page lifecycle mutation; keeping the common `Committed`
+// variant inline avoids a heap allocation on every normal page write.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone)]
 pub enum PageLifecycleResult {
   Committed(PageLifecycleCommit),

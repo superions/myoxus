@@ -28,6 +28,7 @@ fn unavailable() -> AuthError {
 
 impl WorkspaceOverviewService {
   #[tracing::instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_directory_output(
     &self,
     snapshot: &[u8],
@@ -47,11 +48,8 @@ impl WorkspaceOverviewService {
     for definition in definitions {
       let query: DocumentIndexQuery = serde_json::from_value(definition.query.clone()).map_err(|_| unavailable())?;
       let source_id = source_workspace(&definition, workspace_id)?;
-      if !sources.contains_key(&source_id) {
-        sources.insert(
-          source_id,
-          self.authenticated_source(actor, permission, source_id).await?,
-        );
+      if let std::collections::btree_map::Entry::Vacant(e) = sources.entry(source_id) {
+        e.insert(self.authenticated_source(actor, permission, source_id).await?);
       }
       let (workspace_record, tolerant, facts, overviews) = &sources[&source_id];
       query.validate(source_id).map_err(|_| unavailable())?;
@@ -118,8 +116,8 @@ impl WorkspaceOverviewService {
         return Err(unavailable());
       }
       let source_id = source_workspace(&definition, workspace_id)?;
-      if !sources.contains_key(&source_id) {
-        sources.insert(source_id, self.read_public_source(public, source_id).await?);
+      if let std::collections::btree_map::Entry::Vacant(e) = sources.entry(source_id) {
+        e.insert(self.read_public_source(public, source_id).await?);
       }
       let source = &sources[&source_id];
       query.validate(source_id).map_err(|_| unavailable())?;

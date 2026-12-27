@@ -76,15 +76,13 @@ pub(super) fn selected_captures<'a>(
     if let Some(active) = std::iter::once(&catalog.base)
       .chain(&catalog.optional)
       .find(|active| active.id == pin.id)
-    {
-      if crate::database::definition::templates::compare_template_versions(&active.version, &pin.version)?
+      && crate::database::definition::templates::compare_template_versions(&active.version, &pin.version)?
         == std::cmp::Ordering::Less
-      {
-        return Err(format!(
-          "active Feature provider cannot downgrade retained history: {}",
-          pin.id
-        ));
-      }
+    {
+      return Err(format!(
+        "active Feature provider cannot downgrade retained history: {}",
+        pin.id
+      ));
     }
   }
   if selected.len() != captured.len() {
@@ -528,8 +526,8 @@ pub fn assemble_feature_catalogs(
     if !base_provider {
       for (component_id, sources) in &bundle.databases {
         for definition in &sources.definitions {
-          if let Some(core) = &definition.task_core {
-            if resolve_feature_task_core(
+          if let Some(core) = &definition.task_core
+            && resolve_feature_task_core(
               &bundle.manifest.links,
               component_id,
               &definition.id,
@@ -538,12 +536,11 @@ pub fn assemble_feature_catalogs(
               &platform,
             )?
             .is_none()
-            {
-              return Err(format!(
-                "{}: optional Task core requires a pinned base export",
-                component_id
-              ));
-            }
+          {
+            return Err(format!(
+              "{}: optional Task core requires a pinned base export",
+              component_id
+            ));
           }
         }
       }
@@ -833,15 +830,14 @@ fn validate_active_native_links(
           ));
         }
         for link in &bundle.manifest.links {
-          if let FeatureLink::View { from, to } = link {
-            if from.component == *component
-              && from.export == native_export
-              && native_link_target(bundle, to, platform)?.export != expected
-            {
-              return Err(format!(
-                "{component}: active View link must target native current source {expected}"
-              ));
-            }
+          if let FeatureLink::View { from, to } = link
+            && from.component == *component
+            && from.export == native_export
+            && native_link_target(bundle, to, platform)?.export != expected
+          {
+            return Err(format!(
+              "{component}: active View link must target native current source {expected}"
+            ));
           }
         }
       }

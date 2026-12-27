@@ -462,11 +462,11 @@ impl StorageAdapter {
       let _ = self.op.delete(&write_key).await;
       return Err(PortError::Transport("path-backed blob verification failed".to_string()));
     }
-    if matches!(self.backend, StorageBackend::Fs) {
-      if let Err(error) = self.op.rename(&write_key, &req.key).await {
-        let _ = self.op.delete(&write_key).await;
-        return Err(PortError::Transport(error.to_string()));
-      }
+    if matches!(self.backend, StorageBackend::Fs)
+      && let Err(error) = self.op.rename(&write_key, &req.key).await
+    {
+      let _ = self.op.delete(&write_key).await;
+      return Err(PortError::Transport(error.to_string()));
     }
     Ok(())
   }
@@ -648,10 +648,10 @@ impl StorageAdapter {
       if !key.starts_with(&req.prefix) {
         continue;
       }
-      if let Some(cursor) = req.cursor.as_deref() {
-        if key <= cursor {
-          continue;
-        }
+      if let Some(cursor) = req.cursor.as_deref()
+        && key <= cursor
+      {
+        continue;
       }
       if objects.len() >= req.limit {
         has_more = true;

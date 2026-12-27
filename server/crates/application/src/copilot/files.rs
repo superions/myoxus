@@ -284,157 +284,6 @@ impl CopilotService {
   }
 }
 
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use serde_json::json;
-
-  #[test]
-  fn portable_html_distinguishes_literal_code_from_active_resources() {
-    assert!(super::validate_portable_html("<html><body><code>url(example.com); @import</code></body></html>").is_ok());
-    assert!(super::validate_portable_html("<style>body{background:url(https://example.com/x)}</style>").is_err());
-    assert!(super::validate_portable_html("<a href='javascript:alert(1)'>link</a>").is_err());
-  }
-
-  #[test]
-  fn export_extracts_only_completed_final_text_across_deployed_envelopes() {
-    let mut message = CopilotMessage {
-      id: Uuid::new_v4(),
-      session_id: Uuid::new_v4(),
-      role: CopilotMessageRole::Assistant,
-      content: json!("Final answer"),
-      token_usage: None,
-      tool_calls: vec![],
-      attachment_refs: vec![],
-      edited_at: None,
-      created_at: chrono::Utc::now(),
-    };
-    for content in [
-      json!("Final answer"),
-      json!({"text":"Final answer", "reasoning":"private reasoning"}),
-      json!({"streamObjects":[{"type":"reasoning","textDelta":"private reasoning"},{"type":"text-delta","textDelta":"Final "},{"type":"text-delta","textDelta":"answer"}]}),
-    ] {
-      message.content = content;
-      assert_eq!(completed_answer(&message, 100).unwrap(), "Final answer");
-    }
-    assert!(completed_answer(&message, 3).is_err());
-    for status in ["running", "failed", "canceled"] {
-      message.token_usage = Some(json!({"streamStatus":status}));
-      assert!(completed_answer(&message, 100).is_err());
-    }
-    message.token_usage = Some(json!({"streamStatus":"done"}));
-    message.content = json!({"streamObjects":[{"type":"reasoning","textDelta":"not an answer"}]});
-    assert!(completed_answer(&message, 100).is_err());
-  }
-
-  #[test]
-  fn create_file_tool_schema_and_validation_enforce_closed_boundaries() {
-    let def = create_file_tool_definition();
-    assert_eq!(def.name, CREATE_FILE_TOOL_NAME);
-    assert_eq!(def.input_schema["additionalProperties"], json!(false));
-    assert_eq!(def.input_schema["required"], json!(["title", "format", "markdown"]));
-    assert_eq!(def.input_schema["properties"]["format"]["enum"], json!(["pdf", "html"]));
-
-    let ok = parse_create_file_args(
-      &json!({"title":"Quarterly Brief","format":"pdf","markdown":"# Summary\n\nAll green."}),
-      1024,
-    )
-    .expect("valid closed args");
-    assert_eq!(ok.title, "Quarterly Brief");
-    assert_eq!(ok.format, CopilotFileFormat::Pdf);
-
-    // Extra fields, unsupported formats, empty fields, oversized input and unsupported Markdown fail closed.
-    assert!(
-      parse_create_file_args(
-        &json!({"title":"Brief","format":"pdf","markdown":"ok","sessionId":"spoof"}),
-        1024,
-      )
-      .is_err()
-    );
-    assert!(parse_create_file_args(&json!({"title":"Brief","format":"docx","markdown":"ok"}), 1024).is_err());
-    assert!(parse_create_file_args(&json!({"title":"   ","format":"html","markdown":"ok"}), 1024).is_err());
-    assert!(parse_create_file_args(&json!({"title":"Brief","format":"html","markdown":"toolong"}), 4).is_err());
-    assert!(prepare_markdown_yjs("Brief", "![img](https://example.com/a.png)", 1024).is_err());
-    assert!(prepare_markdown_yjs("Brief", "<script>alert(1)</script>", 1024).is_err());
-    assert!(prepare_markdown_yjs("Brief", "```mermaid\ngraph TD\nA-->B\n```", 1024).is_err());
-    assert!(prepare_markdown_yjs("Brief", "[bad](javascript:alert(1))", 1024).is_err());
-  }
-
-  #[test]
-  fn append_generated_file_deduplicates_completed_tool_call_across_theme_changes() {
-    use myoxus_domain::entities::{
-      CopilotAttachmentRef, CopilotGeneratedFileKind, CopilotGeneratedFileMetadata, CopilotSession, CopilotToolCall,
-    };
-    let now = chrono::Utc::now();
-    let session = CopilotSession {
-      id: Uuid::new_v4(),
-      user_id: Uuid::new_v4(),
-      workspace_id: Some(Uuid::new_v4()),
-      doc_id: None,
-      title: None,
-      model: None,
-      pinned: false,
-      archived_at: None,
-      deleted_at: None,
-      metadata: json!({}),
-      created_at: now,
-      updated_at: now,
-    };
-    let call_id = Uuid::new_v4();
-    let msg_id = Uuid::new_v4();
-    let mut message = CopilotMessage {
-      id: msg_id,
-      session_id: session.id,
-      role: CopilotMessageRole::Assistant,
-      content: json!({"text":"","streamObjects":[]}),
-      token_usage: Some(json!({"streamStatus":"running","streamId":Uuid::new_v4().to_string()})),
-      tool_calls: vec![CopilotToolCall {
-        id: call_id,
-        message_id: msg_id,
-        tool_name: CREATE_FILE_TOOL_NAME.into(),
-        args: json!({"title":"Brief","format":"html","markdown":"Hello"}),
-        status: CopilotToolCallStatus::Running,
-        result: None,
-        error: None,
-        started_at: Some(now),
-        finished_at: None,
-        created_at: now,
-        updated_at: now,
-      }],
-      attachment_refs: vec![],
-      edited_at: None,
-      created_at: now,
-    };
-    let source = message.clone();
-    let make_file = |render_fp: &str| CopilotAttachmentRef {
-      id: Uuid::new_v4(),
-      message_id: msg_id,
-      blob_key: format!("copilot-output/ws/u/{}", Uuid::new_v4()),
-      file_name: Some("Brief.html".into()),
-      mime_type: Some("text/html; charset=utf-8".into()),
-      size_bytes: Some(128),
-      metadata: serde_json::to_value(CopilotGeneratedFileMetadata {
-        kind: CopilotGeneratedFileKind::GeneratedFile,
-        format: CopilotFileFormat::Html,
-        source_id: call_id,
-        source_fingerprint: "src-fp".into(),
-        render_fingerprint: render_fp.into(),
-      })
-      .unwrap(),
-      created_at: now,
-    };
-    let first = make_file("theme-v1");
-    let committed = append_generated_file(&session, &session, &mut message, &source, &first).unwrap();
-    assert_eq!(committed.id, first.id);
-    // Retrying the same local tool call even after a theme change returns the committed winner.
-    let second = make_file("theme-v2");
-    let after_first = message.clone();
-    let winner = append_generated_file(&session, &session, &mut message, &after_first, &second).unwrap();
-    assert_eq!(winner.id, first.id);
-    assert_eq!(message.attachment_refs.len(), 1);
-  }
-}
-
 /// The session lock also covers deletion, retry and fork. Only structural file
 /// metadata is compared; current unrelated attachments/extensions survive.
 pub fn append_generated_file(
@@ -458,12 +307,12 @@ pub fn append_generated_file(
     || current.token_usage != source.token_usage
   {
     return Err(RepositoryError::Conflict(
-      "Answer or chat authority changed while exporting".into(),
+      "Answer or chat authority changed while exporting",
     ));
   }
   let identity = file
     .generated_file()
-    .ok_or_else(|| RepositoryError::Conflict("Invalid generated file".into()))?;
+    .ok_or(RepositoryError::Conflict("Invalid generated file"))?;
   if identity.source_id != current.id {
     // Tool-created files are owned by their stable local tool-call ID.
     // Reuse any already-committed result for that call before re-checking
@@ -483,7 +332,7 @@ pub fn append_generated_file(
     });
     if !running_stream || !running_call {
       return Err(RepositoryError::Conflict(
-        "Tool call or stream is no longer active for file publication".into(),
+        "Tool call or stream is no longer active for file publication",
       ));
     }
     current.attachment_refs.push(file.clone());
@@ -505,7 +354,7 @@ pub fn append_generated_file(
 
 pub enum CopilotFileRenderContext {
   Html { css: String, fingerprint: String },
-  Pdf(crate::pdf_export::service::PdfExportRenderRequest),
+  Pdf(Box<crate::pdf_export::service::PdfExportRenderRequest>),
 }
 impl CopilotFileRenderContext {
   fn fingerprint(&self) -> String {
@@ -612,12 +461,11 @@ impl CopilotFileService {
     if !result.as_ref().is_ok_and(|winner| winner.id == file.id) {
       // A lost commit acknowledgement may still have published our reference.
       // Delete only a confirmed unpublished object, never a retained fork's file.
-      if let Ok(current) = self.copilot.get_message(message_id).await {
-        if !current.attachment_refs.iter().any(|a| a.blob_key == key) {
-          if self.storage.delete_blob(&key).await.is_err() {
-            tracing::warn!(%file_id, "Unpublished answer export cleanup failed");
-          }
-        }
+      if let Ok(current) = self.copilot.get_message(message_id).await
+        && !current.attachment_refs.iter().any(|a| a.blob_key == key)
+        && self.storage.delete_blob(&key).await.is_err()
+      {
+        tracing::warn!(%file_id, "Unpublished answer export cleanup failed");
       }
     }
     result
@@ -776,14 +624,12 @@ impl CopilotFileService {
     }
     .await;
 
-    if !result.as_ref().is_ok_and(|winner| winner.id == file.id) {
-      if let Ok(current) = self.copilot.get_message(context.message_id).await {
-        if !current.attachment_refs.iter().any(|a| a.blob_key == key) {
-          if self.storage.delete_blob(&key).await.is_err() {
-            tracing::warn!(%file_id, "Unpublished tool file cleanup failed");
-          }
-        }
-      }
+    if !result.as_ref().is_ok_and(|winner| winner.id == file.id)
+      && let Ok(current) = self.copilot.get_message(context.message_id).await
+      && !current.attachment_refs.iter().any(|a| a.blob_key == key)
+      && self.storage.delete_blob(&key).await.is_err()
+    {
+      tracing::warn!(%file_id, "Unpublished tool file cleanup failed");
     }
     result
   }
@@ -828,4 +674,155 @@ pub fn validate_portable_html(output: &str) -> AuthResult<()> {
     }
   }
   Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use serde_json::json;
+
+  #[test]
+  fn portable_html_distinguishes_literal_code_from_active_resources() {
+    assert!(super::validate_portable_html("<html><body><code>url(example.com); @import</code></body></html>").is_ok());
+    assert!(super::validate_portable_html("<style>body{background:url(https://example.com/x)}</style>").is_err());
+    assert!(super::validate_portable_html("<a href='javascript:alert(1)'>link</a>").is_err());
+  }
+
+  #[test]
+  fn export_extracts_only_completed_final_text_across_deployed_envelopes() {
+    let mut message = CopilotMessage {
+      id: Uuid::new_v4(),
+      session_id: Uuid::new_v4(),
+      role: CopilotMessageRole::Assistant,
+      content: json!("Final answer"),
+      token_usage: None,
+      tool_calls: vec![],
+      attachment_refs: vec![],
+      edited_at: None,
+      created_at: chrono::Utc::now(),
+    };
+    for content in [
+      json!("Final answer"),
+      json!({"text":"Final answer", "reasoning":"private reasoning"}),
+      json!({"streamObjects":[{"type":"reasoning","textDelta":"private reasoning"},{"type":"text-delta","textDelta":"Final "},{"type":"text-delta","textDelta":"answer"}]}),
+    ] {
+      message.content = content;
+      assert_eq!(completed_answer(&message, 100).unwrap(), "Final answer");
+    }
+    assert!(completed_answer(&message, 3).is_err());
+    for status in ["running", "failed", "canceled"] {
+      message.token_usage = Some(json!({"streamStatus":status}));
+      assert!(completed_answer(&message, 100).is_err());
+    }
+    message.token_usage = Some(json!({"streamStatus":"done"}));
+    message.content = json!({"streamObjects":[{"type":"reasoning","textDelta":"not an answer"}]});
+    assert!(completed_answer(&message, 100).is_err());
+  }
+
+  #[test]
+  fn create_file_tool_schema_and_validation_enforce_closed_boundaries() {
+    let def = create_file_tool_definition();
+    assert_eq!(def.name, CREATE_FILE_TOOL_NAME);
+    assert_eq!(def.input_schema["additionalProperties"], json!(false));
+    assert_eq!(def.input_schema["required"], json!(["title", "format", "markdown"]));
+    assert_eq!(def.input_schema["properties"]["format"]["enum"], json!(["pdf", "html"]));
+
+    let ok = parse_create_file_args(
+      &json!({"title":"Quarterly Brief","format":"pdf","markdown":"# Summary\n\nAll green."}),
+      1024,
+    )
+    .expect("valid closed args");
+    assert_eq!(ok.title, "Quarterly Brief");
+    assert_eq!(ok.format, CopilotFileFormat::Pdf);
+
+    // Extra fields, unsupported formats, empty fields, oversized input and unsupported Markdown fail closed.
+    assert!(
+      parse_create_file_args(
+        &json!({"title":"Brief","format":"pdf","markdown":"ok","sessionId":"spoof"}),
+        1024,
+      )
+      .is_err()
+    );
+    assert!(parse_create_file_args(&json!({"title":"Brief","format":"docx","markdown":"ok"}), 1024).is_err());
+    assert!(parse_create_file_args(&json!({"title":"   ","format":"html","markdown":"ok"}), 1024).is_err());
+    assert!(parse_create_file_args(&json!({"title":"Brief","format":"html","markdown":"toolong"}), 4).is_err());
+    assert!(prepare_markdown_yjs("Brief", "![img](https://example.com/a.png)", 1024).is_err());
+    assert!(prepare_markdown_yjs("Brief", "<script>alert(1)</script>", 1024).is_err());
+    assert!(prepare_markdown_yjs("Brief", "```mermaid\ngraph TD\nA-->B\n```", 1024).is_err());
+    assert!(prepare_markdown_yjs("Brief", "[bad](javascript:alert(1))", 1024).is_err());
+  }
+
+  #[test]
+  fn append_generated_file_deduplicates_completed_tool_call_across_theme_changes() {
+    use myoxus_domain::entities::{
+      CopilotAttachmentRef, CopilotGeneratedFileKind, CopilotGeneratedFileMetadata, CopilotSession, CopilotToolCall,
+    };
+    let now = chrono::Utc::now();
+    let session = CopilotSession {
+      id: Uuid::new_v4(),
+      user_id: Uuid::new_v4(),
+      workspace_id: Some(Uuid::new_v4()),
+      doc_id: None,
+      title: None,
+      model: None,
+      pinned: false,
+      archived_at: None,
+      deleted_at: None,
+      metadata: json!({}),
+      created_at: now,
+      updated_at: now,
+    };
+    let call_id = Uuid::new_v4();
+    let msg_id = Uuid::new_v4();
+    let mut message = CopilotMessage {
+      id: msg_id,
+      session_id: session.id,
+      role: CopilotMessageRole::Assistant,
+      content: json!({"text":"","streamObjects":[]}),
+      token_usage: Some(json!({"streamStatus":"running","streamId":Uuid::new_v4().to_string()})),
+      tool_calls: vec![CopilotToolCall {
+        id: call_id,
+        message_id: msg_id,
+        tool_name: CREATE_FILE_TOOL_NAME.into(),
+        args: json!({"title":"Brief","format":"html","markdown":"Hello"}),
+        status: CopilotToolCallStatus::Running,
+        result: None,
+        error: None,
+        started_at: Some(now),
+        finished_at: None,
+        created_at: now,
+        updated_at: now,
+      }],
+      attachment_refs: vec![],
+      edited_at: None,
+      created_at: now,
+    };
+    let source = message.clone();
+    let make_file = |render_fp: &str| CopilotAttachmentRef {
+      id: Uuid::new_v4(),
+      message_id: msg_id,
+      blob_key: format!("copilot-output/ws/u/{}", Uuid::new_v4()),
+      file_name: Some("Brief.html".into()),
+      mime_type: Some("text/html; charset=utf-8".into()),
+      size_bytes: Some(128),
+      metadata: serde_json::to_value(CopilotGeneratedFileMetadata {
+        kind: CopilotGeneratedFileKind::GeneratedFile,
+        format: CopilotFileFormat::Html,
+        source_id: call_id,
+        source_fingerprint: "src-fp".into(),
+        render_fingerprint: render_fp.into(),
+      })
+      .unwrap(),
+      created_at: now,
+    };
+    let first = make_file("theme-v1");
+    let committed = append_generated_file(&session, &session, &mut message, &source, &first).unwrap();
+    assert_eq!(committed.id, first.id);
+    // Retrying the same local tool call even after a theme change returns the committed winner.
+    let second = make_file("theme-v2");
+    let after_first = message.clone();
+    let winner = append_generated_file(&session, &session, &mut message, &after_first, &second).unwrap();
+    assert_eq!(winner.id, first.id);
+    assert_eq!(message.attachment_refs.len(), 1);
+  }
 }

@@ -113,6 +113,12 @@ fn bundled_static_fonts_path() -> std::path::PathBuf {
   }
 }
 
+type TracingHandles = (
+  myoxus_api::logging::ReloadFn,
+  Option<tracing_appender::non_blocking::WorkerGuard>,
+  Option<myoxus_api::otlp::SdkTracerProvider>,
+);
+
 /// Initialise the global tracing subscriber.
 ///
 /// Returns `(reload_fn, guard, otlp_provider)` where `guard` is `Some` when a
@@ -121,16 +127,7 @@ fn bundled_static_fonts_path() -> std::path::PathBuf {
 /// program; shutting down `otlp_provider` after worker joins flushes pending
 /// span batches cleanly.
 #[instrument(skip(config))]
-fn init_tracing(
-  config: &AppConfig,
-) -> Result<
-  (
-    myoxus_api::logging::ReloadFn,
-    Option<tracing_appender::non_blocking::WorkerGuard>,
-    Option<myoxus_api::otlp::SdkTracerProvider>,
-  ),
-  Box<dyn std::error::Error>,
-> {
+fn init_tracing(config: &AppConfig) -> Result<TracingHandles, Box<dyn std::error::Error>> {
   let filter_str = std::env::var("RUST_LOG")
     .ok()
     .filter(|s| !s.is_empty())

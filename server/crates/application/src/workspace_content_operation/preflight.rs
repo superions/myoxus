@@ -1357,7 +1357,8 @@ mod tests {
         ..input.clone()
       })
       .unwrap();
-    for (source, target) in [(&tag.resource, &target_tag)] {
+    {
+      let (source, target) = (&tag.resource, &target_tag);
       assert!(copied.mappings.iter().any(|mapping| {
         &mapping.mapping.source == source
           && &mapping.mapping.target == target

@@ -196,13 +196,15 @@ mod tests {
       id: "folder".into(),
       name: "Dienste".into(),
     };
-    let mut presentation = OverviewRegisterPresentation::default();
-    presentation.display_properties = vec![
-      "system:status".into(),
-      "system:title".into(),
-      "system:updatedAt".into(),
-      "system:createdBy".into(),
-    ];
+    let presentation = OverviewRegisterPresentation {
+      display_properties: vec![
+        "system:status".into(),
+        "system:title".into(),
+        "system:updatedAt".into(),
+        "system:createdBy".into(),
+      ],
+      ..OverviewRegisterPresentation::default()
+    };
     let page = OverviewPage {
       folder: Some(folder.clone()),
       breadcrumbs: vec![folder],

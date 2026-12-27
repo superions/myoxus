@@ -466,6 +466,7 @@ pub fn render_workspace_index_html(
   )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_shell(
   renderer: &HtmlRenderer,
   seo: SeoMetadata,
@@ -736,6 +737,7 @@ fn render_nested_block(
   }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_callout(
   html: &mut String,
   title: Option<&str>,
@@ -1018,6 +1020,7 @@ fn esc_attr(value: &str) -> String {
   v_htmlescape::escape_fmt(value).to_string().replace("&#x2f;", "/")
 }
 
+#[allow(clippy::too_many_arguments)]
 fn render_footnote_definition(
   html: &mut String,
   id: &str,

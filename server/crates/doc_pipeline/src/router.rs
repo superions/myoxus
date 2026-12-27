@@ -167,28 +167,36 @@ fn is_odf_text_mime(mime: &str) -> bool {
 fn decode_xml_bytes_lossy(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
   if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
     let units: Vec<u16> = rest
-      .chunks_exact(2)
+      .as_chunks::<2>()
+      .0
+      .iter()
       .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
       .collect();
     return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
   }
   if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
     let units: Vec<u16> = rest
-      .chunks_exact(2)
+      .as_chunks::<2>()
+      .0
+      .iter()
       .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
       .collect();
     return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
   }
   if bytes.len() >= 4 && bytes[0] == 0 && bytes[1] != 0 && bytes[2] == 0 {
     let units: Vec<u16> = bytes
-      .chunks_exact(2)
+      .as_chunks::<2>()
+      .0
+      .iter()
       .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
       .collect();
     return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
   }
   if bytes.len() >= 4 && bytes[0] != 0 && bytes[1] == 0 && bytes[3] == 0 {
     let units: Vec<u16> = bytes
-      .chunks_exact(2)
+      .as_chunks::<2>()
+      .0
+      .iter()
       .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
       .collect();
     return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));

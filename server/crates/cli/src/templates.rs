@@ -863,7 +863,8 @@ async fn export(args: TemplatesExportArgs, pool: &PgPool, svc: &Services, json: 
     entry_row.ok_or_else(|| anyhow::anyhow!("template not found: {}", template_id))?;
 
   // Load the latest published revision (fall back to latest validated/draft if none published).
-  let revision_row: Option<(Uuid, String, String, Option<String>, Option<String>)> = sqlx::query_as(
+  type TemplateExportRevisionRow = (Uuid, String, String, Option<String>, Option<String>);
+  let revision_row: Option<TemplateExportRevisionRow> = sqlx::query_as(
     r#"
       SELECT id, version, state, checksum, bundle_blob_id
       FROM template_revisions

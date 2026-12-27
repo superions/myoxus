@@ -93,10 +93,10 @@ pub(crate) fn expected_state_at(
   fn rewrite(value: &mut serde_json::Value, ids: &BTreeMap<Uuid, Uuid>) {
     match value {
       serde_json::Value::String(text) => {
-        if let Ok(id) = Uuid::parse_str(text) {
-          if let Some(mapped) = ids.get(&id) {
-            *text = mapped.to_string();
-          }
+        if let Ok(id) = Uuid::parse_str(text)
+          && let Some(mapped) = ids.get(&id)
+        {
+          *text = mapped.to_string();
         }
       }
       serde_json::Value::Array(values) => {

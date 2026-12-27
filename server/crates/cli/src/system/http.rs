@@ -116,10 +116,10 @@ fn transport_error(error: reqwest::Error) -> String {
     let Some(cause) = source else {
       break;
     };
-    if let Some(io) = cause.downcast_ref::<std::io::Error>() {
-      if io.raw_os_error().is_some() {
-        return format!("{reason}: {io}");
-      }
+    if let Some(io) = cause.downcast_ref::<std::io::Error>()
+      && io.raw_os_error().is_some()
+    {
+      return format!("{reason}: {io}");
     }
     source = cause.source();
   }

@@ -399,7 +399,7 @@ pub(crate) async fn record_pdf_workspace_audit(
 ) -> RepoResult<()> {
   if let Some(actor) = actor {
     PgAuditLogStore::record_in_tx(
-      &mut **tx,
+      tx,
       &AuditEvent::mutation(
         key,
         AuditCategory::PdfExportConfig,

@@ -82,7 +82,7 @@ pub(super) async fn validate_blocked_by_cell_input(
       .map(|role| (role.role_key.as_str(), role.row_kind_scope.as_deref(), role.field_id))
   };
   let other_owner = |kind| task_blocked_by_field_has_other_kind_owner(field.id, kind, iter());
-  if creating_kind.is_some_and(|kind| other_owner(kind)) {
+  if creating_kind.is_some_and(&other_owner) {
     return Ok(false);
   }
   let mut sources = Vec::with_capacity(row_ids.len());
@@ -146,7 +146,7 @@ pub(super) async fn validate_blocked_by_cell_input(
   }
   // Preserve configured native cardinality, but keep typed graph reasons and
   // explicit legacy subset repair ahead of generic Relation validation.
-  crate::database::editing::rules::validate_cell_value(field, value, &limits)?;
+  crate::database::editing::rules::validate_cell_value(field, value, limits)?;
   Ok(true)
 }
 
@@ -197,7 +197,7 @@ pub(super) async fn validate_parent_cell_input(
         .map(|role| (role.role_key.as_str(), role.row_kind_scope.as_deref(), role.field_id)),
     )
   };
-  if creating_kind.is_some_and(|kind| has_other_owner(kind)) {
+  if creating_kind.is_some_and(&has_other_owner) {
     return Ok(false);
   }
   let mut source_rows = Vec::with_capacity(row_ids.len());

@@ -199,10 +199,11 @@ fn superseded_csv_paths(entries: &[crate::archive::ArchiveEntry]) -> HashSet<Str
       continue;
     }
     let lower = entry.name.to_ascii_lowercase();
-    if let Some(prefix) = lower.strip_suffix("_all.csv") {
-      if !prefix.is_empty() && !prefix.ends_with('/') {
-        superseded.insert(format!("{prefix}.csv"));
-      }
+    if let Some(prefix) = lower.strip_suffix("_all.csv")
+      && !prefix.is_empty()
+      && !prefix.ends_with('/')
+    {
+      superseded.insert(format!("{prefix}.csv"));
     }
   }
   superseded

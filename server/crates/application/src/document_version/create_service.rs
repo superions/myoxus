@@ -172,7 +172,7 @@ impl DocumentVersionCreateService {
       })
       .await?;
     match committed.capture {
-      HistoryCapture::Version(version) => Ok(version),
+      HistoryCapture::Version(version) => Ok(*version),
       _ => Err(DocumentVersionCreateError::InvalidInput(
         "named capture returned no version".into(),
       )),
@@ -300,7 +300,7 @@ impl DocumentVersionCreateService {
       .await?;
     let (history_id, version) = match committed.capture {
       HistoryCapture::Snapshot(history_id) => (history_id, None),
-      HistoryCapture::Version(version) => (version.doc_history_id, Some(version)),
+      HistoryCapture::Version(version) => (version.doc_history_id, Some(*version)),
       HistoryCapture::Unchanged => {
         return Err(DocumentVersionCreateError::History(
           crate::auth::AuthError::Storage("explicit history save unexpectedly skipped".into()).into(),

@@ -508,7 +508,7 @@ impl WorkspaceContentCopyExecutor {
         Ok(source) => source,
         Err(error) => {
           self.cleanup_staged(record, &newly_written_keys).await;
-          return Err(error.into());
+          return Err(error);
         }
       };
       let source_hash = copy_document_source_hash(&source)?;
@@ -583,7 +583,7 @@ impl WorkspaceContentCopyExecutor {
         Ok(entry) => entry,
         Err(error) => {
           self.cleanup_staged(record, &newly_written_keys).await;
-          return Err(error.into());
+          return Err(error);
         }
       };
       if newly_written {
@@ -605,7 +605,7 @@ impl WorkspaceContentCopyExecutor {
         Ok(blob) => blob,
         Err(error) => {
           self.cleanup_staged(record, &newly_written_keys).await;
-          return Err(error.into());
+          return Err(error);
         }
       };
       let source_hash = copy_blob_source_hash(&blob);
@@ -636,7 +636,7 @@ impl WorkspaceContentCopyExecutor {
         Ok(entry) => entry,
         Err(error) => {
           self.cleanup_staged(record, &newly_written_keys).await;
-          return Err(error.into());
+          return Err(error);
         }
       };
       if newly_written {

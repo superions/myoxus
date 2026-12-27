@@ -56,15 +56,16 @@ pub(crate) fn validate_values(p: &DocumentBlockProperties) -> Result<(), Error> 
       return Err(Error::InvalidBlockProperties);
     }
   }
-  if let Some(Change::Set { value }) = &p.background_color_name {
-    if value != "default" && serde_json::from_value::<DocumentPaletteColor>(serde_json::json!(value)).is_err() {
-      return Err(Error::InvalidBlockProperties);
-    }
+  if let Some(Change::Set { value }) = &p.background_color_name
+    && value != "default"
+    && serde_json::from_value::<DocumentPaletteColor>(serde_json::json!(value)).is_err()
+  {
+    return Err(Error::InvalidBlockProperties);
   }
-  if let Some(Change::Set { value }) = &p.caption {
-    if value.chars().count() > 4096 {
-      return Err(Error::InvalidBlockProperties);
-    }
+  if let Some(Change::Set { value }) = &p.caption
+    && value.chars().count() > 4096
+  {
+    return Err(Error::InvalidBlockProperties);
   }
   if let Some(Change::Set { value }) = &p.order {
     // The editor uses JS integer positions; preserve exact native numbers.
@@ -306,8 +307,10 @@ mod tests {
   }
   #[test]
   fn latex_property_is_bounded_like_fragment_creation() {
-    let mut props = DocumentBlockProperties::default();
-    props.latex = Some("x".repeat(crate::document_mutation::MAX_FRAGMENT_TEXT_BYTES + 1));
+    let mut props = DocumentBlockProperties {
+      latex: Some("x".repeat(crate::document_mutation::MAX_FRAGMENT_TEXT_BYTES + 1)),
+      ..DocumentBlockProperties::default()
+    };
     assert!(validate_values(&props).is_err());
     props.latex = Some("x".repeat(crate::document_mutation::MAX_FRAGMENT_TEXT_BYTES));
     assert!(validate_values(&props).is_ok());
@@ -370,7 +373,7 @@ mod tests {
         state,
         &DocumentMutation::UpdateBlockProperties {
           block_id: id.into(),
-          properties: serde_json::from_value(properties).unwrap(),
+          properties: Box::new(serde_json::from_value(properties).unwrap()),
         },
       )
     };

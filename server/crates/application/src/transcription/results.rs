@@ -55,8 +55,8 @@ impl TranscriptionResultsService {
       .map_err(|error| AuthError::Storage(error.to_string()))?;
     let mut authorized = Vec::new();
     for row in rows {
-      if let Some(workspace_id) = row.job.workspace_id {
-        if permissions
+      if let Some(workspace_id) = row.job.workspace_id
+        && permissions
           .can(
             &WorkspaceResource {
               user_id: query.user_id,
@@ -65,9 +65,8 @@ impl TranscriptionResultsService {
             WorkspaceAction::Transcription,
           )
           .await
-        {
-          authorized.push(row);
-        }
+      {
+        authorized.push(row);
       }
     }
     Ok(authorized)
@@ -585,13 +584,13 @@ impl TranscriptionResultRepository for InMemoryTranscriptionResultRepository {
     let now = Utc::now();
     let mut due = Vec::new();
     for (job_id, control) in &mut results.attempts {
-      if control.cleanup.is_some_and(|value| value <= now) {
-        if let Some(job) = self.jobs.get_copilot_job(*job_id).await? {
-          control.cleanup = Some(now + chrono::Duration::seconds(i64::from(dispatch_seconds)));
-          due.push(control.project(job));
-          if due.len() == 50 {
-            break;
-          }
+      if control.cleanup.is_some_and(|value| value <= now)
+        && let Some(job) = self.jobs.get_copilot_job(*job_id).await?
+      {
+        control.cleanup = Some(now + chrono::Duration::seconds(i64::from(dispatch_seconds)));
+        due.push(control.project(job));
+        if due.len() == 50 {
+          break;
         }
       }
     }

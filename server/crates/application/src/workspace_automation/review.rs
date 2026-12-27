@@ -97,6 +97,7 @@ impl WorkspaceAutomationService {
   /// Metadata planning reuses the manual source/authority checks, without
   /// allocating a Run or weakening manual confirmation's future deadline.
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_metadata_document_review(
     &self,
     actor: Uuid,
@@ -176,6 +177,7 @@ impl WorkspaceAutomationService {
       .map_err(|_| "reviewPrerequisitesUnavailable")
   }
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_document_review(
     &self,
     actor: UserId,

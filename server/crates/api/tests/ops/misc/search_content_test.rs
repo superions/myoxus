@@ -1265,7 +1265,7 @@ async fn inv_search_content_admits_guide_and_excludes_non_searchable_kinds() {
       .await
       .expect("clear guide search_content before DeferredSnapshot test");
     let mut guide_builder = yjs::YjsDocumentBuilder::new("Deferred Guide Handbook");
-    guide_builder.push_paragraph(&[yjs::YjsTextSegment::plain(&format!("{token} deferred guide paragraph"))]);
+    guide_builder.push_paragraph(&[yjs::YjsTextSegment::plain(format!("{token} deferred guide paragraph"))]);
     let guide_payload = guide_builder.encode();
     sqlx::query("INSERT INTO doc_updates (doc_id, workspace_id, payload, sequence) VALUES ($1, $2, $3, 1)")
       .bind(guide_doc)

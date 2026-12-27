@@ -248,7 +248,7 @@ impl DocHistoryStore for SqlxDocStore {
         },
       )
       .await?;
-      Some(version)
+      Some(*version)
     } else {
       crate::document_metadata::PgDocumentMetadataRepository::mark_content_restored_in_tx(
         &mut tx,
@@ -364,7 +364,7 @@ impl DocHistoryStore for SqlxDocStore {
           let version = PgDocumentVersionRepository::get_in_tx(&mut tx, version_id)
             .await?
             .ok_or(HistoryCaptureError::StaleEntry)?;
-          HistoryCapture::Version(version)
+          HistoryCapture::Version(Box::new(version))
         } else {
           HistoryCapture::Snapshot(history_id)
         };

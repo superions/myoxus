@@ -314,7 +314,7 @@ mod tests {
 
     let theme = SocialCardTheme::from_theme_colors(&colors, "Acme Knowledge");
     let svg = social_card_svg(
-      &crate::catalog::test_renderer(),
+      crate::catalog::test_renderer(),
       &SocialCardInput {
         title: "Card",
         subtitle: "Workspace",

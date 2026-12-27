@@ -76,7 +76,7 @@ async fn inv_pdf_export_accepts_affine_and_myoxus_flavours() {
     };
     assert_eq!(children.len(), 1, "{label}: page must have one child");
     let Block::Paragraph { content, .. } = &children[0] else {
-      panic!("{label}: expected Paragraph, got {:?}", &children[0]);
+      panic!("{label}: expected Paragraph, got {:?}", children[0]);
     };
     let joined: String = content
       .iter()

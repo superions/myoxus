@@ -339,10 +339,10 @@ pub fn parse_a1_range(input: &str) -> Result<A1Range, AddressError> {
     }
     let start = parse_bare_cell(left)?;
     let (right_sheet, right_body) = split_sheet_prefix(right)?;
-    if let Some(rs) = right_sheet {
-      if sheet.as_deref() != Some(rs.as_str()) {
-        return Err(AddressError::ConflictingSheet);
-      }
+    if let Some(rs) = right_sheet
+      && sheet.as_deref() != Some(rs.as_str())
+    {
+      return Err(AddressError::ConflictingSheet);
     }
     let end = parse_bare_cell(right_body)?;
     let min_row = start.row.min(end.row);
@@ -582,7 +582,7 @@ pub fn validate_csv_delimiter(delimiter: u8) -> Result<u8, AddressError> {
 
 /// Auto-detect `,`, `;`, or `\t` from up to the first 10 non-empty lines outside quoted fields.
 pub fn detect_csv_delimiter(text: &str) -> u8 {
-  let candidates = [b',', b';', b'\t'];
+  let candidates = *b",;\t";
   let mut scores = [0usize; 3];
   for line in text.lines().filter(|l| !l.trim().is_empty()).take(10) {
     let mut in_quotes = false;

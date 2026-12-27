@@ -25,7 +25,7 @@ fn native_math_reading_projection_retains_formula_source_without_a_renderer_runt
   let source = "Energy $E=mc^2$.\n\n$$\n\\frac{a}{b}\n$$\n\n%%Hidden $annotation$%%";
   let update = yjs::markdown_to_yjs("Math", source).unwrap();
   let ir = document_from_yjs(Uuid::new_v4(), Uuid::new_v4(), "Math", "page", &update).unwrap();
-  let output = render_document_html(&renderer(), &ir, &options()).unwrap();
+  let output = render_document_html(renderer(), &ir, &options()).unwrap();
   assert!(output.html.contains("<code>E=mc^2</code>"));
   // Syntax highlighting may split the source across spans; assert visible text
   // rather than requiring contiguous bytes in its HTML representation.
@@ -63,7 +63,7 @@ fn workspace_index_uses_external_routes_and_escapes_visible_content_once() {
     ..Default::default()
   };
 
-  let output = render_workspace_index_html(&renderer(), &index, &options()).expect("render workspace index");
+  let output = render_workspace_index_html(renderer(), &index, &options()).expect("render workspace index");
 
   assert!(output.html.contains("<h1>Research &lt;Lab&gt;</h1>"));
   assert!(
@@ -103,7 +103,7 @@ fn workspace_index_localizes_empty_state_and_truncates_only_seo_description() {
   let mut render_options = options();
   render_options.locale = "de-DE".to_string();
 
-  let output = render_workspace_index_html(&renderer(), &index, &render_options).expect("render empty workspace index");
+  let output = render_workspace_index_html(renderer(), &index, &render_options).expect("render empty workspace index");
 
   assert!(output.html.contains("<html lang=\"de-DE\""));
   assert!(output.html.contains("Veröffentlichte Dokumente"));
@@ -140,7 +140,7 @@ fn workspace_index_snapshot_links_resolve_from_emitted_index() {
   render_options.snapshot_relative_links = true;
 
   let output =
-    render_workspace_index_html(&renderer(), &index, &render_options).expect("render snapshot workspace index");
+    render_workspace_index_html(renderer(), &index, &render_options).expect("render snapshot workspace index");
 
   assert!(output.html.contains("href=\"index.html\""));
   assert!(output.html.contains("href=\"offline-document/index.html\""));
@@ -372,7 +372,7 @@ fn public_html_escapes_text_and_raw_html() {
     },
     diagnostics: vec![],
   };
-  let html = render_document_html(&renderer(), &ir, &options()).expect("render").html;
+  let html = render_document_html(renderer(), &ir, &options()).expect("render").html;
   assert!(html.contains("href=\"/api/branding/theme.css\""));
   assert!(html.contains("data-myoxus-role=\"public-header\""));
   assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
@@ -403,7 +403,7 @@ fn public_html_distinguishes_legacy_and_explicit_table_header_rows() {
       panic!("expected table block")
     };
     assert_eq!(*actual, expected_ir);
-    let html = render_document_html(&renderer(), &ir, &options())
+    let html = render_document_html(renderer(), &ir, &options())
       .expect("table HTML")
       .html;
     assert_eq!(html.matches("<th scope=\"col\">").count(), expected_headers);
@@ -430,7 +430,7 @@ fn public_html_projects_table_appearance_and_density_semantics() {
       &active_editor_table_payload(Some(1.0), Some(appearance), Some(density)),
     )
     .expect("table IR");
-    let html = render_document_html(&renderer(), &ir, &options())
+    let html = render_document_html(renderer(), &ir, &options())
       .expect("table HTML")
       .html;
     assert!(html.contains(&format!("mx-public-table--{appearance}")));
@@ -447,7 +447,7 @@ fn public_html_projects_table_appearance_and_density_semantics() {
     &active_editor_table_payload(None, Some("future"), Some("dense")),
   )
   .expect("legacy table IR");
-  let html = render_document_html(&renderer(), &legacy, &options())
+  let html = render_document_html(renderer(), &legacy, &options())
     .expect("legacy table HTML")
     .html;
   assert!(html.contains("mx-public-table--grid mx-public-table--normal"));
@@ -492,7 +492,7 @@ fn public_html_projects_callout_text_children_and_appearance() {
         .any(|diagnostic| diagnostic.code == "unsupported_block")
     );
 
-    let html = render_document_html(&renderer(), &ir, &options())
+    let html = render_document_html(renderer(), &ir, &options())
       .expect("callout HTML")
       .html;
     let expected_name = match expected {
@@ -543,7 +543,7 @@ fn public_html_renders_title_badges_and_mermaid_as_validated_svg() {
     },
   ];
 
-  let html = render_document_html(&renderer(), &ir, &options())
+  let html = render_document_html(renderer(), &ir, &options())
     .expect("render public Mermaid")
     .html;
 
@@ -586,7 +586,7 @@ fn unsupported_active_blocks_remain_visible_in_ir_json_and_html() {
   let block = serde_json::to_value(&ir.document.blocks[0]).expect("serialize unsupported block");
   assert_eq!(block["kind"], "unsupported_block");
   assert_eq!(block["blockId"], "unsupported");
-  let html = render_document_html(&renderer(), &ir, &options())
+  let html = render_document_html(renderer(), &ir, &options())
     .expect("render unsupported fixture")
     .html;
   assert!(html.contains("data-myoxus-role=\"public-unsupported\""));
@@ -664,7 +664,7 @@ fn public_html_rejects_javascript_links_and_keeps_external_rel() {
     },
     diagnostics: vec![],
   };
-  let html = render_document_html(&renderer(), &ir, &options()).expect("render").html;
+  let html = render_document_html(renderer(), &ir, &options()).expect("render").html;
   assert!(!html.contains("javascript:alert"));
   assert!(html.contains("rel=\"noopener noreferrer\""));
 }
@@ -696,7 +696,7 @@ fn public_html_uses_public_asset_urls() {
     },
     diagnostics: vec![],
   };
-  let html = render_document_html(&renderer(), &ir, &options()).expect("render").html;
+  let html = render_document_html(renderer(), &ir, &options()).expect("render").html;
   assert!(html.contains("/public-assets/ws/doc/hash/blob.png"));
   assert!(!html.contains("private/blob.png"));
   let source = "data:image/png;base64,AA==";
@@ -705,10 +705,10 @@ fn public_html_uses_public_asset_urls() {
   };
   asset.source = source.into();
   asset.public_url = None;
-  let unbound = render_document_html(&renderer(), &ir, &options()).unwrap().html;
+  let unbound = render_document_html(renderer(), &ir, &options()).unwrap().html;
   assert!(unbound.contains("public-asset-placeholder") && !unbound.contains("data:image/"));
   apply_public_asset_url(&mut ir, source, source);
-  let admitted = render_document_html(&renderer(), &ir, &options()).unwrap().html;
+  let admitted = render_document_html(renderer(), &ir, &options()).unwrap().html;
   assert!(admitted.contains("<img src=\"data:image/png;base64,AA==\""));
 }
 
@@ -763,7 +763,7 @@ fn public_html_renders_seed_like_yjs_semantics_without_markdown_projection() {
   let mut ir = document_from_yjs(workspace_id, doc_id, "Fallback", "Page", &payload).expect("public ir");
 
   apply_public_asset_url(&mut ir, &image_key, "/public-assets/ws/doc/hash/probe.svg");
-  let html = render_document_html(&renderer(), &ir, &options()).expect("render").html;
+  let html = render_document_html(renderer(), &ir, &options()).expect("render").html;
 
   assert!(html.contains("<h1 id=\"editor-typography-stress-document\">"));
   assert!(html.contains("<h2 id=\"image-and-table-section\">"));
@@ -792,7 +792,7 @@ fn public_html_preserves_editor_list_types_groups_and_nesting() {
   )
   .expect("public list ir");
 
-  let html = render_document_html(&renderer(), &ir, &options())
+  let html = render_document_html(renderer(), &ir, &options())
     .expect("render public lists")
     .html;
 
@@ -855,7 +855,7 @@ fn public_html_renders_toc_breadcrumbs_and_copyable_highlighted_code() {
     diagnostics: vec![],
   };
 
-  let html = render_document_html(&renderer(), &ir, &options).expect("render");
+  let html = render_document_html(renderer(), &ir, &options).expect("render");
 
   assert!(html.html.contains("mx-public-breadcrumbs"));
   assert!(html.html.contains("href=\"#setup-usage\""));
@@ -894,7 +894,7 @@ fn public_html_unknown_code_language_falls_back_to_escaped_plain_code() {
     diagnostics: vec![],
   };
 
-  let html = render_document_html(&renderer(), &ir, &options()).expect("render").html;
+  let html = render_document_html(renderer(), &ir, &options()).expect("render").html;
 
   assert!(html.contains("&lt;script&gt;alert(1)"));
   assert!(!html.contains("<script>alert"));
@@ -926,7 +926,7 @@ fn public_html_loads_pagefind_as_module_when_search_bundle_is_configured() {
     diagnostics: vec![],
   };
 
-  let html = render_document_html(&renderer(), &ir, &options).expect("render").html;
+  let html = render_document_html(renderer(), &ir, &options).expect("render").html;
 
   assert!(html.contains("data-pagefind-search"));
   assert!(html.contains("data-pagefind-results"));
@@ -942,7 +942,7 @@ fn public_social_card_renders_png_without_browser_runtime() {
     std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../static/fonts/inter-vf.ttf")).unwrap(),
   );
   let png = render_social_card_png(
-    &renderer(),
+    renderer(),
     &SocialCardInput {
       title: "A long but stable public document title",
       subtitle: "Workspace documentation",
@@ -1043,7 +1043,7 @@ fn public_html_renders_table_of_contents_with_nested_heading_ids_and_embed_scope
     !ir.diagnostics.iter().any(|d| d.code == "unsupported_block"),
     "native TOC must not trigger unsupported_block"
   );
-  let html = render_document_html(&renderer(), &ir, &options())
+  let html = render_document_html(renderer(), &ir, &options())
     .expect("render TOC HTML")
     .html;
   assert!(html.contains("class=\"mx-public-body-toc\""));

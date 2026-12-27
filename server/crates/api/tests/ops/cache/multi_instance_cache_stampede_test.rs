@@ -8,6 +8,7 @@
 //! Observable invariants:
 //! 1. All 100 responses are error-free.
 //! 2. All 100 responses are byte-for-byte identical (proves coalescing).
+//!
 //! This journey does not expose SQL or loader counts and therefore makes no
 //! stampede/coalescing claim. Those assertions live at the actual loaders.
 

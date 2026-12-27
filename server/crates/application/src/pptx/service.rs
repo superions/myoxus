@@ -356,13 +356,13 @@ pub enum PresentationPatchOp {
   },
   AddElement {
     frame_id: Option<String>,
-    element: EdgelessSlideElementInput,
+    element: Box<EdgelessSlideElementInput>,
     relative_to_slide: bool,
   },
   UpdateElement {
     element_id: String,
     frame_id: Option<String>,
-    patch: EdgelessElementPatch,
+    patch: Box<EdgelessElementPatch>,
   },
   DeleteElement {
     element_id: String,
@@ -1048,11 +1048,10 @@ impl PresentationService {
             }
           }
         }
-        PresentationPatchOp::AddElement {
-          element: EdgelessSlideElementInput::Image(img),
-          ..
-        } => {
-          referenced_images.insert(img.source_id.clone());
+        PresentationPatchOp::AddElement { element, .. } => {
+          if let EdgelessSlideElementInput::Image(img) = element.as_ref() {
+            referenced_images.insert(img.source_id.clone());
+          }
         }
         PresentationPatchOp::UpdateElement { patch, .. } => {
           if let Some(src) = &patch.source_id {

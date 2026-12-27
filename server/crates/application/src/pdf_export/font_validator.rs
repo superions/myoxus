@@ -157,7 +157,11 @@ fn name_table_string(names: &Name<'_>, target_id: NameId) -> Option<String> {
     let Some(bytes) = data.get(start..start + usize::from(record.length())) else {
       continue;
     };
-    let units = bytes.chunks_exact(2).map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
+    let units = bytes
+      .as_chunks::<2>()
+      .0
+      .iter()
+      .map(|pair| u16::from_be_bytes([pair[0], pair[1]]));
     let Ok(text) = char::decode_utf16(units).collect::<Result<String, _>>() else {
       continue;
     };

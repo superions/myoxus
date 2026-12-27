@@ -1653,23 +1653,23 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
           run.finished_at = Some(chrono::Utc::now());
         }
       }
-      if run.status != WorkspaceAutomationRunStatus::Failed {
-        if let Some(maintenance) = &accepted.task_maintenance {
-          match crate::workspace_database::PgDatabaseRepository::assert_task_correction_proposal_in_tx(
-            &mut tx,
-            &maintenance.plan.proposal,
-            true,
-          )
-          .await
-          {
-            Ok(()) => {}
-            Err(RepositoryError::Storage(error)) => return Err(RepositoryError::Storage(error)),
-            Err(_) => {
-              run.status = WorkspaceAutomationRunStatus::Failed;
-              run.error_code = Some("MIX_AUTOMATION_RUN_NOT_RETRYABLE".into());
-              run.error_message = None;
-              run.finished_at = Some(chrono::Utc::now());
-            }
+      if run.status != WorkspaceAutomationRunStatus::Failed
+        && let Some(maintenance) = &accepted.task_maintenance
+      {
+        match crate::workspace_database::PgDatabaseRepository::assert_task_correction_proposal_in_tx(
+          &mut tx,
+          &maintenance.plan.proposal,
+          true,
+        )
+        .await
+        {
+          Ok(()) => {}
+          Err(RepositoryError::Storage(error)) => return Err(RepositoryError::Storage(error)),
+          Err(_) => {
+            run.status = WorkspaceAutomationRunStatus::Failed;
+            run.error_code = Some("MIX_AUTOMATION_RUN_NOT_RETRYABLE".into());
+            run.error_message = None;
+            run.finished_at = Some(chrono::Utc::now());
           }
         }
       }

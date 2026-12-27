@@ -250,7 +250,7 @@ where
     let _guard = guard;
     writer()
   });
-  let mut supervisor = tokio::spawn(async move { native.await });
+  let mut supervisor = tokio::spawn(native);
   match tokio::time::timeout(timeout, &mut supervisor).await {
     Ok(Ok(Ok(result))) => result,
     Ok(Ok(Err(error))) => Err(GitError::Internal(format!("{operation} worker join error: {error}"))),
@@ -1665,7 +1665,7 @@ impl GitRepositoryPort for Git2Adapter {
       })()
       .map_err(|err| redact_git_error_mirror_path(err, &repo_path))
     });
-    let mut push_task = tokio::spawn(async move { native_push.await });
+    let mut push_task = tokio::spawn(native_push);
 
     let receipt = match tokio::time::timeout(network_timeout, &mut push_task).await {
       Ok(inner) => inner

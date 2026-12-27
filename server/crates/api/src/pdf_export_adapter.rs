@@ -219,179 +219,6 @@ impl PdfExportMetrics for PdfExportMetricsAdapter {
   }
 }
 
-#[cfg(test)]
-mod tests {
-  use super::*;
-  use myoxus_application::metrics::{InMemoryMetricsRecorder, MetricsPolicy};
-  use myoxus_domain::metrics::{
-    CacheTuningHistorySample, CacheTuningRecord, CacheTuningSnapshot, MetricSample, MetricsRepository,
-    MetricsStoreResult,
-  };
-  use std::collections::HashMap;
-
-  /// Stub repo — the recorder snapshot is the test surface; the repo never
-  /// gets called because we do not invoke `flush_now`.
-  #[derive(Default)]
-  struct TestRepo;
-
-  #[async_trait::async_trait]
-  impl MetricsRepository for TestRepo {
-    async fn insert_minute_batch(&self, samples: &[MetricSample]) -> MetricsStoreResult<u64> {
-      Ok(samples.len() as u64)
-    }
-    async fn rollup_day(&self, _day: chrono::NaiveDate) -> MetricsStoreResult<u64> {
-      Ok(0)
-    }
-    async fn prune_raw_before(&self, _cutoff: chrono::DateTime<chrono::Utc>) -> MetricsStoreResult<u64> {
-      Ok(0)
-    }
-    async fn prune_daily_before(&self, _cutoff: chrono::NaiveDate) -> MetricsStoreResult<u64> {
-      Ok(0)
-    }
-    async fn count_recent(&self, _since: chrono::DateTime<chrono::Utc>) -> MetricsStoreResult<u64> {
-      Ok(0)
-    }
-    async fn count_daily_since(&self, _since: chrono::NaiveDate) -> MetricsStoreResult<u64> {
-      Ok(0)
-    }
-    async fn cache_tuning_snapshot(&self, _cache_name: &str) -> MetricsStoreResult<CacheTuningSnapshot> {
-      panic!("PDF metrics tests must not query cache-tuning storage")
-    }
-    async fn cache_tuning_history(
-      &self,
-      _cache_name: &str,
-      _hours: i64,
-    ) -> MetricsStoreResult<Vec<CacheTuningHistorySample>> {
-      panic!("PDF metrics tests must not query cache-tuning storage")
-    }
-    async fn record_cache_tuning(&self, _record: &CacheTuningRecord) -> MetricsStoreResult<()> {
-      panic!("PDF metrics tests must not write cache-tuning storage")
-    }
-    async fn cache_tuning_is_oscillating(&self, _cache_name: &str) -> MetricsStoreResult<bool> {
-      panic!("PDF metrics tests must not query cache-tuning storage")
-    }
-    async fn cache_tuning_ttl_around_24h(&self, _cache_name: &str) -> MetricsStoreResult<Option<i32>> {
-      panic!("PDF metrics tests must not query cache-tuning storage")
-    }
-    async fn prune_cache_tuning_history(&self) -> MetricsStoreResult<(u64, u64)> {
-      panic!("PDF metrics tests must not prune cache-tuning storage")
-    }
-    async fn latest_daily_cache_ttl(&self, _cache_name: &str) -> MetricsStoreResult<Option<i32>> {
-      panic!("PDF metrics tests must not query cache-tuning storage")
-    }
-  }
-
-  fn build_service() -> Arc<MetricsService> {
-    let mut categories = HashMap::new();
-    for c in myoxus_application::metrics::METRICS_CATEGORIES {
-      categories.insert((*c).to_string(), true);
-    }
-    let policy = MetricsPolicy {
-      enabled: true,
-      categories,
-      label_workspace_id_enabled: false,
-      cardinality_limit_per_metric: 100,
-    };
-    let recorder = Arc::new(InMemoryMetricsRecorder::new(policy));
-    let repo: Arc<dyn MetricsRepository> = Arc::new(TestRepo);
-    Arc::new(MetricsService::new(recorder, repo))
-  }
-
-  /// INV-PDFMET-01: A successful render emits exactly one
-  /// `render_total{outcome=success}` sample, one each for `duration_ms_*`,
-  /// and one `pages_total` proportional to the page count.
-  #[test]
-  fn document_brand_blob_key_accepts_only_pdf_brand_namespace() {
-    assert!(validate_document_brand_blob_key("pdf-brand/00000000-0000-0000-0000-000000000000/logo-large").is_ok());
-    for bad in [
-      "",
-      "pdf-export/ws/logo",
-      "pdf-brand/ws/../secret",
-      "pdf-brand/ws//logo",
-      "pdf-brand\\ws\\logo",
-    ] {
-      assert!(
-        validate_document_brand_blob_key(bad).is_err(),
-        "unsafe key must be rejected: {bad}"
-      );
-    }
-  }
-
-  #[test]
-  fn inv_pdfmet_01_success_emits_full_metric_set() {
-    let svc = build_service();
-    let adapter = PdfExportMetricsAdapter::new(svc.clone());
-    adapter.record_render(PdfExportOutcome::Success, "default", Duration::from_millis(123), None);
-    adapter.record_pages("default", 5);
-
-    let body = svc.render_prometheus();
-    assert!(body.contains("myoxus_metric_pdf_export_render_total"));
-    assert!(body.contains("outcome=\"success\""));
-    assert!(body.contains("template_id=\"default\""));
-    assert!(body.contains("myoxus_metric_pdf_export_duration_ms_count"));
-    assert!(body.contains("myoxus_metric_pdf_export_duration_ms_sum"));
-    assert!(body.contains("myoxus_metric_pdf_export_pages_total"));
-    // Sum should be ~123ms (loose check — the exporter prints with f64
-    // precision and we want to allow tiny float drift).
-    let line = body
-      .lines()
-      .find(|l| l.starts_with("myoxus_metric_pdf_export_duration_ms_sum"))
-      .expect("duration_ms_sum line");
-    assert!(line.contains(" 123"), "got: {line}");
-  }
-
-  /// INV-PDFMET-02: A failure emits `render_total` with `error_class` set
-  /// and the matching outcome label, *without* a `pages_total` sample.
-  #[test]
-  fn inv_pdfmet_02_failure_carries_error_class_and_omits_pages() {
-    let svc = build_service();
-    let adapter = PdfExportMetricsAdapter::new(svc.clone());
-    adapter.record_render(
-      PdfExportOutcome::RenderError,
-      "default",
-      Duration::from_secs(1),
-      Some("Timeout"),
-    );
-
-    let body = svc.render_prometheus();
-    assert!(body.contains("outcome=\"render_error\""));
-    assert!(body.contains("error_class=\"Timeout\""));
-    assert!(
-      !body.contains("myoxus_metric_pdf_export_pages_total"),
-      "failure must not emit pages_total: {body}"
-    );
-  }
-
-  /// INV-PDFMET-03: Zero-page success is a no-op for `pages_total` —
-  /// guards against future code paths that report success on an empty
-  /// document and would otherwise pollute the metric with 0-value rows.
-  #[test]
-  fn inv_pdfmet_03_zero_pages_does_not_emit_pages_total() {
-    let svc = build_service();
-    let adapter = PdfExportMetricsAdapter::new(svc.clone());
-    adapter.record_pages("default", 0);
-    let body = svc.render_prometheus();
-    assert!(
-      !body.contains("myoxus_metric_pdf_export_pages_total"),
-      "zero pages must not emit pages_total: {body}"
-    );
-  }
-
-  /// INV-PDFMET-04: Two renders against the same template + outcome
-  /// collapse onto a single series (canonical-labels invariant). The
-  /// recorder's `myoxus_metrics_active_series` gauge surfaces this.
-  #[test]
-  fn inv_pdfmet_04_repeat_renders_collapse_onto_one_series() {
-    let svc = build_service();
-    let adapter = PdfExportMetricsAdapter::new(svc.clone());
-    for _ in 0..3 {
-      adapter.record_render(PdfExportOutcome::Success, "default", Duration::from_millis(10), None);
-    }
-    // 1 series each: render_total + duration_ms_count + duration_ms_sum = 3
-    assert_eq!(svc.active_series(), 3);
-  }
-}
-
 /// Map the shared error once at the GraphQL boundary, preserving shipped fields.
 pub fn map_pdf_error(error: myoxus_application::pdf_export::error::PdfExportError) -> async_graphql::Error {
   if let Some(authorization) = error.authorization {
@@ -701,5 +528,178 @@ impl PdfCreateGetAdapter {
         Ok(BackendRender::Snapshot(rendered))
       }
     }
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use myoxus_application::metrics::{InMemoryMetricsRecorder, MetricsPolicy};
+  use myoxus_domain::metrics::{
+    CacheTuningHistorySample, CacheTuningRecord, CacheTuningSnapshot, MetricSample, MetricsRepository,
+    MetricsStoreResult,
+  };
+  use std::collections::HashMap;
+
+  /// Stub repo — the recorder snapshot is the test surface; the repo never
+  /// gets called because we do not invoke `flush_now`.
+  #[derive(Default)]
+  struct TestRepo;
+
+  #[async_trait::async_trait]
+  impl MetricsRepository for TestRepo {
+    async fn insert_minute_batch(&self, samples: &[MetricSample]) -> MetricsStoreResult<u64> {
+      Ok(samples.len() as u64)
+    }
+    async fn rollup_day(&self, _day: chrono::NaiveDate) -> MetricsStoreResult<u64> {
+      Ok(0)
+    }
+    async fn prune_raw_before(&self, _cutoff: chrono::DateTime<chrono::Utc>) -> MetricsStoreResult<u64> {
+      Ok(0)
+    }
+    async fn prune_daily_before(&self, _cutoff: chrono::NaiveDate) -> MetricsStoreResult<u64> {
+      Ok(0)
+    }
+    async fn count_recent(&self, _since: chrono::DateTime<chrono::Utc>) -> MetricsStoreResult<u64> {
+      Ok(0)
+    }
+    async fn count_daily_since(&self, _since: chrono::NaiveDate) -> MetricsStoreResult<u64> {
+      Ok(0)
+    }
+    async fn cache_tuning_snapshot(&self, _cache_name: &str) -> MetricsStoreResult<CacheTuningSnapshot> {
+      panic!("PDF metrics tests must not query cache-tuning storage")
+    }
+    async fn cache_tuning_history(
+      &self,
+      _cache_name: &str,
+      _hours: i64,
+    ) -> MetricsStoreResult<Vec<CacheTuningHistorySample>> {
+      panic!("PDF metrics tests must not query cache-tuning storage")
+    }
+    async fn record_cache_tuning(&self, _record: &CacheTuningRecord) -> MetricsStoreResult<()> {
+      panic!("PDF metrics tests must not write cache-tuning storage")
+    }
+    async fn cache_tuning_is_oscillating(&self, _cache_name: &str) -> MetricsStoreResult<bool> {
+      panic!("PDF metrics tests must not query cache-tuning storage")
+    }
+    async fn cache_tuning_ttl_around_24h(&self, _cache_name: &str) -> MetricsStoreResult<Option<i32>> {
+      panic!("PDF metrics tests must not query cache-tuning storage")
+    }
+    async fn prune_cache_tuning_history(&self) -> MetricsStoreResult<(u64, u64)> {
+      panic!("PDF metrics tests must not prune cache-tuning storage")
+    }
+    async fn latest_daily_cache_ttl(&self, _cache_name: &str) -> MetricsStoreResult<Option<i32>> {
+      panic!("PDF metrics tests must not query cache-tuning storage")
+    }
+  }
+
+  fn build_service() -> Arc<MetricsService> {
+    let mut categories = HashMap::new();
+    for c in myoxus_application::metrics::METRICS_CATEGORIES {
+      categories.insert((*c).to_string(), true);
+    }
+    let policy = MetricsPolicy {
+      enabled: true,
+      categories,
+      label_workspace_id_enabled: false,
+      cardinality_limit_per_metric: 100,
+    };
+    let recorder = Arc::new(InMemoryMetricsRecorder::new(policy));
+    let repo: Arc<dyn MetricsRepository> = Arc::new(TestRepo);
+    Arc::new(MetricsService::new(recorder, repo))
+  }
+
+  /// INV-PDFMET-01: A successful render emits exactly one
+  /// `render_total{outcome=success}` sample, one each for `duration_ms_*`,
+  /// and one `pages_total` proportional to the page count.
+  #[test]
+  fn document_brand_blob_key_accepts_only_pdf_brand_namespace() {
+    assert!(validate_document_brand_blob_key("pdf-brand/00000000-0000-0000-0000-000000000000/logo-large").is_ok());
+    for bad in [
+      "",
+      "pdf-export/ws/logo",
+      "pdf-brand/ws/../secret",
+      "pdf-brand/ws//logo",
+      "pdf-brand\\ws\\logo",
+    ] {
+      assert!(
+        validate_document_brand_blob_key(bad).is_err(),
+        "unsafe key must be rejected: {bad}"
+      );
+    }
+  }
+
+  #[test]
+  fn inv_pdfmet_01_success_emits_full_metric_set() {
+    let svc = build_service();
+    let adapter = PdfExportMetricsAdapter::new(svc.clone());
+    adapter.record_render(PdfExportOutcome::Success, "default", Duration::from_millis(123), None);
+    adapter.record_pages("default", 5);
+
+    let body = svc.render_prometheus();
+    assert!(body.contains("myoxus_metric_pdf_export_render_total"));
+    assert!(body.contains("outcome=\"success\""));
+    assert!(body.contains("template_id=\"default\""));
+    assert!(body.contains("myoxus_metric_pdf_export_duration_ms_count"));
+    assert!(body.contains("myoxus_metric_pdf_export_duration_ms_sum"));
+    assert!(body.contains("myoxus_metric_pdf_export_pages_total"));
+    // Sum should be ~123ms (loose check — the exporter prints with f64
+    // precision and we want to allow tiny float drift).
+    let line = body
+      .lines()
+      .find(|l| l.starts_with("myoxus_metric_pdf_export_duration_ms_sum"))
+      .expect("duration_ms_sum line");
+    assert!(line.contains(" 123"), "got: {line}");
+  }
+
+  /// INV-PDFMET-02: A failure emits `render_total` with `error_class` set
+  /// and the matching outcome label, *without* a `pages_total` sample.
+  #[test]
+  fn inv_pdfmet_02_failure_carries_error_class_and_omits_pages() {
+    let svc = build_service();
+    let adapter = PdfExportMetricsAdapter::new(svc.clone());
+    adapter.record_render(
+      PdfExportOutcome::RenderError,
+      "default",
+      Duration::from_secs(1),
+      Some("Timeout"),
+    );
+
+    let body = svc.render_prometheus();
+    assert!(body.contains("outcome=\"render_error\""));
+    assert!(body.contains("error_class=\"Timeout\""));
+    assert!(
+      !body.contains("myoxus_metric_pdf_export_pages_total"),
+      "failure must not emit pages_total: {body}"
+    );
+  }
+
+  /// INV-PDFMET-03: Zero-page success is a no-op for `pages_total` —
+  /// guards against future code paths that report success on an empty
+  /// document and would otherwise pollute the metric with 0-value rows.
+  #[test]
+  fn inv_pdfmet_03_zero_pages_does_not_emit_pages_total() {
+    let svc = build_service();
+    let adapter = PdfExportMetricsAdapter::new(svc.clone());
+    adapter.record_pages("default", 0);
+    let body = svc.render_prometheus();
+    assert!(
+      !body.contains("myoxus_metric_pdf_export_pages_total"),
+      "zero pages must not emit pages_total: {body}"
+    );
+  }
+
+  /// INV-PDFMET-04: Two renders against the same template + outcome
+  /// collapse onto a single series (canonical-labels invariant). The
+  /// recorder's `myoxus_metrics_active_series` gauge surfaces this.
+  #[test]
+  fn inv_pdfmet_04_repeat_renders_collapse_onto_one_series() {
+    let svc = build_service();
+    let adapter = PdfExportMetricsAdapter::new(svc.clone());
+    for _ in 0..3 {
+      adapter.record_render(PdfExportOutcome::Success, "default", Duration::from_millis(10), None);
+    }
+    // 1 series each: render_total + duration_ms_count + duration_ms_sum = 3
+    assert_eq!(svc.active_series(), 3);
   }
 }

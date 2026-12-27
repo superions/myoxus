@@ -231,7 +231,7 @@ async fn notification_bodies(
         (workspace, database, row, state.database_services())
       {
         let key = (workspace, database, row);
-        if !assignment_targets.contains_key(&key) {
+        if let std::collections::hash_map::Entry::Vacant(e) = assignment_targets.entry(key) {
           let target = match services
             .views
             .notification_row_target(user_id, workspace, database, row)
@@ -243,7 +243,7 @@ async fn notification_bodies(
               None
             }
           };
-          assignment_targets.insert(key, target);
+          e.insert(target);
         }
         if let Some((database, row)) = assignment_targets.get(&key).and_then(Option::as_ref) {
           if kind == "database.task.changed"

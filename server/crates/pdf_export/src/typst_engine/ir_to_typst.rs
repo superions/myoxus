@@ -1644,7 +1644,7 @@ fn write_mermaid_diagram(state: &mut RenderState, diagram: &MermaidDiagram) {
         let _ = writeln!(
           state.out,
           "#figure(align(center, {image}), caption: [#myoxus-caption([{}])])",
-          escape_content(&caption)
+          escape_content(caption)
         );
       } else {
         let image = format!("image(\"{path}\", alt: \"{}\")", escape_str(alt));
@@ -2133,6 +2133,23 @@ fn callout_icon_markup(
   )
 }
 
+// ─── Utilities ───────────────────────────────────────────────────────────────
+
+fn human_size(bytes: u64) -> String {
+  const KB: u64 = 1024;
+  const MB: u64 = KB * 1024;
+  const GB: u64 = MB * 1024;
+  if bytes >= GB {
+    format!("{:.1} GB", bytes as f64 / GB as f64)
+  } else if bytes >= MB {
+    format!("{:.1} MB", bytes as f64 / MB as f64)
+  } else if bytes >= KB {
+    format!("{:.0} KB", bytes as f64 / KB as f64)
+  } else {
+    format!("{bytes} B")
+  }
+}
+
 #[cfg(test)]
 mod callout_tests {
   use super::*;
@@ -2201,22 +2218,5 @@ mod callout_tests {
       split_table_text_segments("MYOXUS__PDF_EXPORT__VERAPDF_URL", true),
       vec!["MYOXUS__", "PDF_", "EXPORT__", "VERAPDF_", "URL"]
     );
-  }
-}
-
-// ─── Utilities ───────────────────────────────────────────────────────────────
-
-fn human_size(bytes: u64) -> String {
-  const KB: u64 = 1024;
-  const MB: u64 = KB * 1024;
-  const GB: u64 = MB * 1024;
-  if bytes >= GB {
-    format!("{:.1} GB", bytes as f64 / GB as f64)
-  } else if bytes >= MB {
-    format!("{:.1} MB", bytes as f64 / MB as f64)
-  } else if bytes >= KB {
-    format!("{:.0} KB", bytes as f64 / KB as f64)
-  } else {
-    format!("{bytes} B")
   }
 }

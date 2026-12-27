@@ -192,18 +192,17 @@ impl<S: WorkspaceContentAuthorizationSource> WorkspaceContentAuthorizer<S> {
     if !super::overview::has_folder_mappings(&mappings) {
       options.overview = None;
     }
-    if let Some(overview) = &options.overview {
-      if overview.source.workspace_id != graph.source_workspace_id
+    if let Some(overview) = &options.overview
+      && (overview.source.workspace_id != graph.source_workspace_id
         || overview.source.revision < 0
         || overview
           .target
           .as_ref()
           .is_some_and(|target| target.workspace_id != graph.target_workspace_id || target.revision < 0)
         || (graph.kind != WorkspaceContentOperationKind::ExtractFolder && overview.target.is_none())
-        || overview.extracted_folder_id != graph.selection_root_folder_id
-      {
-        return Err(WorkspaceContentAuthorizationError::InvalidState);
-      }
+        || overview.extracted_folder_id != graph.selection_root_folder_id)
+    {
+      return Err(WorkspaceContentAuthorizationError::InvalidState);
     }
     validate_options(graph.kind, &options)?;
     if graph

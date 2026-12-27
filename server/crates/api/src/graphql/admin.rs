@@ -2479,7 +2479,7 @@ impl AdminRoot {
       .update_builtin_metadata(tid, category, tags, Some(user_id))
       .await
       .map_err(crate::graphql::utils::map_gql_error)?;
-    Ok(self::templates::catalog_entry_type_with_kind(&service, entry).await)
+    Ok(self::templates::catalog_entry_type_with_kind(service, entry).await)
   }
 
   // ── Organization (admin surface) ───────────────────────────────────────────

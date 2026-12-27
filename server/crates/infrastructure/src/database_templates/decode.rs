@@ -8,15 +8,17 @@ use myoxus_domain::{
 use serde::{Serialize, de::DeserializeOwned};
 use std::collections::{BTreeMap, BTreeSet};
 
+pub type DecodedDatabaseTemplateSources = (
+  DatabaseTemplateCatalogSource,
+  Vec<DatabaseTemplateDefinitionSource>,
+  Vec<(DatabaseTemplateUpdateSource, DatabaseTemplateUpdateReference)>,
+);
+
 /// Decodes pinned definitions/updates and expands Task cores without accessing files.
 /// Application admission owns endpoint/schema semantics and final-selection routes.
 pub fn decode_database_template_sources(
   files: &BTreeMap<String, Vec<u8>>,
-) -> RepoResult<(
-  DatabaseTemplateCatalogSource,
-  Vec<DatabaseTemplateDefinitionSource>,
-  Vec<(DatabaseTemplateUpdateSource, DatabaseTemplateUpdateReference)>,
-)> {
+) -> RepoResult<DecodedDatabaseTemplateSources> {
   decode_with_diagnostics(files, |path, message| {
     RepositoryError::Storage(format!("Database template {path}: {message}"))
   })
@@ -25,11 +27,7 @@ pub fn decode_database_template_sources(
 pub(super) fn decode_with_diagnostics(
   files: &BTreeMap<String, Vec<u8>>,
   error: impl Fn(&str, &str) -> RepositoryError,
-) -> RepoResult<(
-  DatabaseTemplateCatalogSource,
-  Vec<DatabaseTemplateDefinitionSource>,
-  Vec<(DatabaseTemplateUpdateSource, DatabaseTemplateUpdateReference)>,
-)> {
+) -> RepoResult<DecodedDatabaseTemplateSources> {
   decode_with_core_provider(files, &error, |_, reference| {
     files
       .get(&reference.path)
@@ -44,11 +42,7 @@ pub(super) fn decode_with_diagnostics(
 pub(crate) fn decode_database_template_sources_with_core_provider(
   files: &BTreeMap<String, Vec<u8>>,
   provider: impl FnMut(&DatabaseTemplateDefinitionSource, &DatabaseTemplateCoreReference) -> RepoResult<Vec<u8>>,
-) -> RepoResult<(
-  DatabaseTemplateCatalogSource,
-  Vec<DatabaseTemplateDefinitionSource>,
-  Vec<(DatabaseTemplateUpdateSource, DatabaseTemplateUpdateReference)>,
-)> {
+) -> RepoResult<DecodedDatabaseTemplateSources> {
   decode_with_core_provider(
     files,
     |path, message| RepositoryError::Storage(format!("Database template {path}: {message}")),
@@ -60,11 +54,7 @@ fn decode_with_core_provider(
   files: &BTreeMap<String, Vec<u8>>,
   error: impl Fn(&str, &str) -> RepositoryError,
   mut provider: impl FnMut(&DatabaseTemplateDefinitionSource, &DatabaseTemplateCoreReference) -> RepoResult<Vec<u8>>,
-) -> RepoResult<(
-  DatabaseTemplateCatalogSource,
-  Vec<DatabaseTemplateDefinitionSource>,
-  Vec<(DatabaseTemplateUpdateSource, DatabaseTemplateUpdateReference)>,
-)> {
+) -> RepoResult<DecodedDatabaseTemplateSources> {
   let mut inventory_bounds = SourceBounds::default();
   for (path, bytes) in files {
     validate_yaml_path(path)

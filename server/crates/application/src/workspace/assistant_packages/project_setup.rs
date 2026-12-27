@@ -83,10 +83,10 @@ pub(super) fn prepare_setup(
   };
   let start_date = date(AssistantInputTarget::StartDate)?;
   let end_date = date(AssistantInputTarget::EndDate)?;
-  if let (Some(start), Some(end)) = (&start_date, &end_date) {
-    if end.start < start.start {
-      return Err(invalid("Project end date cannot precede start date"));
-    }
+  if let (Some(start), Some(end)) = (&start_date, &end_date)
+    && end.start < start.start
+  {
+    return Err(invalid("Project end date cannot precede start date"));
   }
   let people = match bound(AssistantInputTarget::People) {
     Some(AssistantValue::Members(ids)) => {

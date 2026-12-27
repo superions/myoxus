@@ -686,7 +686,7 @@ mod tests {
     let ws = Uuid::new_v4();
     let initial = yjs::create_initial_workspace_doc("Trash WS");
     let added = yjs::add_pages_to_root_doc(
-      &[initial.clone()],
+      std::slice::from_ref(&initial),
       &[
         ("orphan-id".into(), "Orphan".into()),
         ("protected-overview".into(), "Overview".into()),

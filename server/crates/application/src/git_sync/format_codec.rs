@@ -40,12 +40,7 @@ pub fn scrub_diagnostic_message(raw: &str) -> String {
   let mut collapsed = String::with_capacity(raw.len().min(MAX_DIAGNOSTIC_MESSAGE_BYTES));
   let mut prev_space = false;
   for ch in raw.chars() {
-    if ch.is_control() {
-      if !prev_space && !collapsed.is_empty() {
-        collapsed.push(' ');
-        prev_space = true;
-      }
-    } else if ch.is_whitespace() {
+    if ch.is_control() || ch.is_whitespace() {
       if !prev_space && !collapsed.is_empty() {
         collapsed.push(' ');
         prev_space = true;

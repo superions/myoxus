@@ -233,13 +233,13 @@ pub enum EdgelessMutation {
   },
   AddElement {
     frame_id: Option<String>,
-    element: EdgelessSlideElementInput,
+    element: Box<EdgelessSlideElementInput>,
     relative_to_slide: bool,
   },
   UpdateElement {
     element_id: String,
     frame_id: Option<String>,
-    patch: EdgelessElementPatch,
+    patch: Box<EdgelessElementPatch>,
   },
   DeleteElement {
     element_id: String,
@@ -2508,12 +2508,12 @@ impl<'d> MutationContext<'d> {
       if !exists {
         return Err(EdgelessMutationError::ElementNotFound(target_id.to_string()));
       }
-      if let Some([x, y]) = endpoint.position {
-        if !x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y) {
-          return Err(EdgelessMutationError::InvalidOperation(
-            "attached connector endpoint position must be normalized within [0.0, 1.0]".to_string(),
-          ));
-        }
+      if let Some([x, y]) = endpoint.position
+        && (!x.is_finite() || !y.is_finite() || !(0.0..=1.0).contains(&x) || !(0.0..=1.0).contains(&y))
+      {
+        return Err(EdgelessMutationError::InvalidOperation(
+          "attached connector endpoint position must be normalized within [0.0, 1.0]".to_string(),
+        ));
       }
       Ok(EdgelessConnectorEndpoint {
         id: Some(target_id.to_string()),
@@ -2857,10 +2857,10 @@ impl<'d> MutationContext<'d> {
         block.insert(&mut txn, "prop:color", contrasting_hex);
         changed = true;
       }
-      if let Some(Out::YText(text)) = block.get(&txn, "prop:text") {
-        if recolor_ytext_explicit_colors(&text, &mut txn, contrasting_hex, offset_kind) {
-          changed = true;
-        }
+      if let Some(Out::YText(text)) = block.get(&txn, "prop:text")
+        && recolor_ytext_explicit_colors(&text, &mut txn, contrasting_hex, offset_kind)
+      {
+        changed = true;
       }
       // Also adapt explicit inline color attributes inside child rich blocks.
       let mut stack: Vec<String> = Vec::new();
@@ -3024,7 +3024,8 @@ impl<'d> MutationContext<'d> {
   }
 
   fn clone_block_recursive(&mut self, old_id: &str, new_id: &str, dx: f64, dy: f64, shift_xywh: bool) -> bool {
-    let captured: Option<(String, u32, Vec<String>, Vec<(String, ClonedProp)>)> = {
+    type CapturedBlock = (String, u32, Vec<String>, Vec<(String, ClonedProp)>);
+    let captured: Option<CapturedBlock> = {
       let txn = self.doc.transact();
       self.blocks.get(&txn, old_id).and_then(|v| match v {
         Out::YMap(block) => {
@@ -3786,17 +3787,17 @@ mod tests {
         EdgelessMutation::AddElement {
           frame_id: Some(s2.clone()),
           relative_to_slide: true,
-          element: EdgelessSlideElementInput::Shape(EdgelessShapeSpec {
+          element: Box::new(EdgelessSlideElementInput::Shape(EdgelessShapeSpec {
             id: Some("shp-local".into()),
             bound: EdgelessBound::new(300.0, 120.0, 180.0, 80.0),
             text: Some("Margin".into()),
             ..Default::default()
-          }),
+          })),
         },
         EdgelessMutation::AddElement {
           frame_id: Some(s2.clone()),
           relative_to_slide: true,
-          element: EdgelessSlideElementInput::Connector(EdgelessConnectorSpec {
+          element: Box::new(EdgelessSlideElementInput::Connector(EdgelessConnectorSpec {
             id: Some("con-link".into()),
             bound: EdgelessBound::new(260.0, 150.0, 40.0, 0.0),
             source: EdgelessConnectorEndpoint {
@@ -3808,7 +3809,7 @@ mod tests {
               position: Some([0.0, 0.5]),
             },
             ..Default::default()
-          }),
+          })),
         },
         EdgelessMutation::GroupElements {
           frame_id: s2.clone(),
@@ -3915,18 +3916,18 @@ mod tests {
         EdgelessMutation::AddElement {
           frame_id: Some(s1.clone()),
           relative_to_slide: true,
-          element: EdgelessSlideElementInput::Code(EdgelessCodeSpec {
+          element: Box::new(EdgelessSlideElementInput::Code(EdgelessCodeSpec {
             id: Some("code-1".into()),
             bound: EdgelessBound::new(60.0, 220.0, 400.0, 160.0),
             code: "let x = 42;".into(),
             language: Some("rust".into()),
             ..Default::default()
-          }),
+          })),
         },
         EdgelessMutation::AddElement {
           frame_id: Some(s1.clone()),
           relative_to_slide: true,
-          element: EdgelessSlideElementInput::EdgelessText(EdgelessTextSpec {
+          element: Box::new(EdgelessSlideElementInput::EdgelessText(EdgelessTextSpec {
             id: Some("tbl-wrap".into()),
             bound: EdgelessBound::new(500.0, 220.0, 380.0, 160.0),
             blocks: vec![EdgelessRichBlock::Table(EdgelessTableSpec {
@@ -3944,7 +3945,7 @@ mod tests {
               ..Default::default()
             })],
             ..Default::default()
-          }),
+          })),
         },
       ],
     )
@@ -4139,16 +4140,16 @@ mod tests {
         EdgelessMutation::AddElement {
           frame_id: Some(s1.clone()),
           relative_to_slide: true,
-          element: EdgelessSlideElementInput::Shape(EdgelessShapeSpec {
+          element: Box::new(EdgelessSlideElementInput::Shape(EdgelessShapeSpec {
             id: Some("shp-target".into()),
             bound: EdgelessBound::new(500.0, 100.0, 180.0, 80.0),
             ..Default::default()
-          }),
+          })),
         },
         EdgelessMutation::AddElement {
           frame_id: Some(s1.clone()),
           relative_to_slide: true,
-          element: EdgelessSlideElementInput::Connector(EdgelessConnectorSpec {
+          element: Box::new(EdgelessSlideElementInput::Connector(EdgelessConnectorSpec {
             id: Some("con-1".into()),
             bound: EdgelessBound::new(400.0, 120.0, 100.0, 10.0),
             source: EdgelessConnectorEndpoint {
@@ -4160,18 +4161,18 @@ mod tests {
               position: Some([0.0, 0.5]),
             },
             ..Default::default()
-          }),
+          })),
         },
         EdgelessMutation::AddElement {
           frame_id: Some(s1.clone()),
           relative_to_slide: true,
-          element: EdgelessSlideElementInput::Bpmn(EdgelessBpmnSpec {
+          element: Box::new(EdgelessSlideElementInput::Bpmn(EdgelessBpmnSpec {
             id: Some("bpmn-1".into()),
             bound: EdgelessBound::new(60.0, 220.0, 360.0, 220.0),
             title: "V1 Flow".into(),
             xml: "<bpmn:definitions id=\"v1\"/>".into(),
             ..Default::default()
-          }),
+          })),
         },
       ],
     )
@@ -4187,23 +4188,23 @@ mod tests {
         EdgelessMutation::UpdateElement {
           element_id: "bpmn-1".into(),
           frame_id: Some(s1.clone()),
-          patch: EdgelessElementPatch {
+          patch: Box::new(EdgelessElementPatch {
             title: Some("V2 Flow".into()),
             bpmn_xml: Some("<bpmn:definitions id=\"v2\"/>".into()),
             ..Default::default()
-          },
+          }),
         },
         EdgelessMutation::UpdateElement {
           element_id: title_el.clone(),
           frame_id: Some(s1.clone()),
-          patch: EdgelessElementPatch {
+          patch: Box::new(EdgelessElementPatch {
             blocks: Some(vec![EdgelessRichBlock::Paragraph {
               kind: "h1".into(),
               segments: vec![YjsTextSegment::plain("Replaced Title")],
               text_align: Some("center".into()),
             }]),
             ..Default::default()
-          },
+          }),
         },
       ],
     )

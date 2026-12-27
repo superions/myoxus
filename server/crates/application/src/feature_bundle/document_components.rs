@@ -8,11 +8,14 @@ use myoxus_domain::{assistant_package::*, feature_bundle::*};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+pub(super) type AssistantDocumentComponentsMap =
+  BTreeMap<(String, String), Vec<(AssistantDocumentComponentSource, Arc<[u8]>)>>;
+
 pub(super) fn assistant_document_components_for_active(
   all: &[CapturedFeatureBundle],
   active: &[FeatureBundlePin],
-) -> Result<BTreeMap<(String, String), Vec<(AssistantDocumentComponentSource, Arc<[u8]>)>>, String> {
-  let mut result: BTreeMap<(String, String), Vec<(AssistantDocumentComponentSource, Arc<[u8]>)>> = BTreeMap::new();
+) -> Result<AssistantDocumentComponentsMap, String> {
+  let mut result: AssistantDocumentComponentsMap = BTreeMap::new();
   let mut archives: BTreeMap<String, Arc<[u8]>> = BTreeMap::new();
   for owner in all
     .iter()

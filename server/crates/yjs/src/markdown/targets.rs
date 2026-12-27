@@ -301,61 +301,59 @@ pub fn markdown_native_targets_with_references(
     let flavour = string(&block, "sys:flavour").unwrap_or_default();
     let kind = string(&block, "prop:type").unwrap_or_default();
     let heading = heading_level(&flavour, &kind);
-    let heading_path = heading
-      .map(|level| {
-        while headings.last().is_some_and(|(previous, _)| *previous >= level) {
-          headings.pop();
-        }
-        let value = match block.get(&txn, "prop:text").or_else(|| block.get(&txn, "text")) {
-          Some(yrs::Out::YText(text)) => {
-            let mut label = String::new();
-            let mut known = true;
-            for diff in text.diff(&txn, yrs::types::text::YChange::identity) {
-              if crate::annotation::annotation_id(diff.attributes.as_deref()).is_some() {
-                continue;
-              }
-              if let Some(reference) = super::export::attr_document_reference(diff.attributes.as_deref()) {
-                if let Some(resolved) = resolve_reference(&reference) {
-                  label.push_str(
-                    reference
-                      .title
-                      .as_deref()
-                      .filter(|title| !title.trim().is_empty())
-                      .unwrap_or(&resolved.title),
-                  );
-                } else {
-                  known = false;
-                }
-              } else if diff
-                .attributes
-                .as_deref()
-                .is_some_and(|attrs| attrs.contains_key("latex"))
-              {
-                known = false;
-              } else if let yrs::Out::Any(yrs::Any::String(value)) = diff.insert {
-                label.push_str(&value);
+    let heading_path = heading.and_then(|level| {
+      while headings.last().is_some_and(|(previous, _)| *previous >= level) {
+        headings.pop();
+      }
+      let value = match block.get(&txn, "prop:text").or_else(|| block.get(&txn, "text")) {
+        Some(yrs::Out::YText(text)) => {
+          let mut label = String::new();
+          let mut known = true;
+          for diff in text.diff(&txn, yrs::types::text::YChange::identity) {
+            if crate::annotation::annotation_id(diff.attributes.as_deref()).is_some() {
+              continue;
+            }
+            if let Some(reference) = super::export::attr_document_reference(diff.attributes.as_deref()) {
+              if let Some(resolved) = resolve_reference(&reference) {
+                label.push_str(
+                  reference
+                    .title
+                    .as_deref()
+                    .filter(|title| !title.trim().is_empty())
+                    .unwrap_or(&resolved.title),
+                );
               } else {
                 known = false;
               }
+            } else if diff
+              .attributes
+              .as_deref()
+              .is_some_and(|attrs| attrs.contains_key("latex"))
+            {
+              known = false;
+            } else if let yrs::Out::Any(yrs::Any::String(value)) = diff.insert {
+              label.push_str(&value);
+            } else {
+              known = false;
             }
-            known.then_some(label)
           }
-          _ => Some(String::new()),
-        };
-        headings.push((level, value));
-        // A known descendant can still resolve by its unique suffix; an unknown
-        // ancestor must never fabricate a complete heading path.
-        let suffix = headings
-          .iter()
-          .rposition(|(_, label)| label.is_none())
-          .map_or(0, |index| index + 1);
-        let path = headings[suffix..]
-          .iter()
-          .filter_map(|(_, label)| label.clone())
-          .collect::<Vec<_>>();
-        (!path.is_empty()).then_some(path)
-      })
-      .flatten();
+          known.then_some(label)
+        }
+        _ => Some(String::new()),
+      };
+      headings.push((level, value));
+      // A known descendant can still resolve by its unique suffix; an unknown
+      // ancestor must never fabricate a complete heading path.
+      let suffix = headings
+        .iter()
+        .rposition(|(_, label)| label.is_none())
+        .map_or(0, |index| index + 1);
+      let path = headings[suffix..]
+        .iter()
+        .filter_map(|(_, label)| label.clone())
+        .collect::<Vec<_>>();
+      (!path.is_empty()).then_some(path)
+    });
     if matches!(
       resolve_flavour(&flavour),
       "myoxus:paragraph" | "myoxus:list" | "myoxus:callout"

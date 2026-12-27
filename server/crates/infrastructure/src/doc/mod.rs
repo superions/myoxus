@@ -501,7 +501,8 @@ impl SqlxDocStore {
     };
     let comparison = field_capture.as_ref().map(|capture| capture.comparison()).transpose()?;
     if named.as_ref().is_some_and(|request| request.skip_unchanged) {
-      let latest: Option<(Vec<u8>, serde_json::Value, Uuid,Option<Vec<u8>>)> = sqlx::query_as(
+      type LatestDocumentVersionRow = (Vec<u8>, serde_json::Value, Uuid, Option<Vec<u8>>);
+      let latest: Option<LatestDocumentVersionRow> = sqlx::query_as(
         "SELECT h.snapshot,v.metadata,v.id,workbook_content_hash(h.doc_id,h.workbook_revision_id,h.workbook_linked_sheets) FROM document_version v JOIN doc_histories h ON h.id = v.doc_history_id
          WHERE v.doc_id = $1 ORDER BY v.created_at DESC, h.id DESC LIMIT 1",
       )
@@ -613,7 +614,7 @@ impl SqlxDocStore {
       let version = PgDocumentVersionRepository::create_in_tx(tx, &version).await?;
       PgDocumentMetadataRepository::mark_current_version_in_tx(tx, doc_id, version.id, captured_at, version.created_by)
         .await?;
-      HistoryCapture::Version(version)
+      HistoryCapture::Version(Box::new(version))
     } else {
       HistoryCapture::Snapshot(history_id)
     };
@@ -697,6 +698,7 @@ impl SqlxDocStore {
     Ok(result)
   }
 
+  #[allow(clippy::too_many_arguments)]
   async fn mutate_content_in_tx(
     &self,
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,

@@ -206,7 +206,7 @@ fn source_inventory_allows_only_baseline_and_forward_migrations() {
   let forbidden_macro = format!("sqlx::{}!", "migrate");
   let forbidden_missing = ["ignore", "missing"].join("_");
   let mut macro_owners = Vec::new();
-  for path in rust_files(&root.parent().expect("server crates directory")) {
+  for path in rust_files(root.parent().expect("server crates directory")) {
     let source = std::fs::read_to_string(&path).expect("read Rust source");
     let compact = source.split_whitespace().collect::<String>();
     // Reject SQLx configuration, not an unrelated template parser's local
@@ -1106,6 +1106,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "searchable guide search index",
       sha384(include_bytes!("../migrations/1147_searchable_guide_search_index.sql")),
     ),
+    (
+      1148,
+      "glirulus 2 1 schema",
+      sha384(include_bytes!("../migrations/1148_glirulus_2_1_schema.sql")),
+    ),
   ]
 }
 
@@ -1448,6 +1453,31 @@ async fn assert_forward_schema(pool: &PgPool) {
     guide_search_migration.1.contains("'guide'"),
     "enqueue_document_field_search_refresh must include guide docs: {}",
     guide_search_migration.1
+  );
+  let glirulus_2_1_schema: (String, String, String, bool, bool, bool, Option<String>) = sqlx::query_as(
+    "SELECT
+       (SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='sayiir_workflow_claims' AND column_name='generation'),
+       (SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='sayiir_workflow_snapshots' AND column_name='history_version'),
+       (SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='sayiir_workflow_snapshot_history' AND column_name='version'),
+       to_regclass('public.idx_snapshots_atsignal_ready') IS NOT NULL,
+       to_regclass('public.idx_events_unconsumed') IS NOT NULL,
+       to_regclass('public.idx_snapshots_dispatch_oldest') IS NOT NULL,
+       obj_description('public.sayiir_workflow_snapshots'::regclass, 'pg_class')",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1148 Glirulus 2.1.0 schema alignment");
+  assert_eq!(
+    glirulus_2_1_schema,
+    (
+      "bigint".to_string(),
+      "bigint".to_string(),
+      "bigint".to_string(),
+      true,
+      true,
+      true,
+      Some("myoxus-runtime-schema:2;glirulus:2.1.0".to_string()),
+    )
   );
   let import_selected_format_def: String = sqlx::query_scalar(
     "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'workspace_imports_selected_format_check' AND convalidated",

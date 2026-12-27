@@ -1451,7 +1451,7 @@ async fn get_provider(state: &ApiState, name: &str) -> Result<Box<dyn OAuthProvi
         };
         return Ok(Box::new(GenericOAuthProvider::new(
           normalized,
-          custom_config,
+          *custom_config,
           http_client,
           trust_snapshot_id,
         )?));

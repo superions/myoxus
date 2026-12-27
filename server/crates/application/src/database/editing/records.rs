@@ -69,6 +69,7 @@ impl DatabaseEditingService {
     }
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn create_row_with_kind(
     &self,
     actor: UserId,
@@ -143,6 +144,7 @@ impl DatabaseEditingService {
     skip(self, record, title, initial_cells, capture, content),
     fields(actor_id = %actor, database_id = %record.database.id, row_kind = tracing::field::Empty, row_id = tracing::field::Empty, initial_cells = tracing::field::Empty)
   )]
+  #[allow(clippy::too_many_arguments)]
   pub(in crate::database) async fn create_row_with_kind_impl(
     &self,
     actor: UserId,
@@ -295,10 +297,10 @@ impl DatabaseEditingService {
     let mut created = match result {
       Ok(created) => created,
       Err(error) => {
-        if let Some(doc) = prepared_doc {
-          if let Err(cleanup_error) = self.doc_service.delete_doc(record.database.workspace_id, doc.id).await {
-            warn!(document_id=%doc.id,?cleanup_error,"failed to compensate unpublished Row template body");
-          }
+        if let Some(doc) = prepared_doc
+          && let Err(cleanup_error) = self.doc_service.delete_doc(record.database.workspace_id, doc.id).await
+        {
+          warn!(document_id=%doc.id,?cleanup_error,"failed to compensate unpublished Row template body");
         }
         return Err(error);
       }

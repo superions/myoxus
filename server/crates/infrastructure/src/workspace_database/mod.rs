@@ -362,8 +362,8 @@ impl PgDatabaseRepository {
   ) -> RepoResult<()> {
     let mut replaced_owned_docs: Vec<(WorkspaceId, Uuid, String)> = Vec::new();
     for row_record in rows {
-      if let Some(new_doc_id) = row_record.row.content_document_id {
-        if let Some((ws_id, old_doc_id, old_ext_id)) = sqlx::query_as::<_, (WorkspaceId, Uuid, String)>(
+      if let Some(new_doc_id) = row_record.row.content_document_id
+        && let Some((ws_id, old_doc_id, old_ext_id)) = sqlx::query_as::<_, (WorkspaceId, Uuid, String)>(
           r#"
             SELECT d.workspace_id, d.id, d.external_id
             FROM workspace_database_rows r
@@ -382,9 +382,8 @@ impl PgDatabaseRepository {
         .fetch_optional(&mut **tx)
         .await
         .map_err(Self::map_sqlx_error)?
-        {
-          replaced_owned_docs.push((ws_id, old_doc_id, old_ext_id));
-        }
+      {
+        replaced_owned_docs.push((ws_id, old_doc_id, old_ext_id));
       }
       let update_row_sql = format!(
         "UPDATE {DATABASE_ROWS_TABLE}\n            SET title = $2,\n                doc_id = COALESCE($3, doc_id),\n                owns_content_doc = CASE WHEN $3 IS NOT NULL THEN $7 ELSE owns_content_doc END,\n                updated_by = $4,\n                edit_revision = edit_revision + 1,\n                updated_at = $5\n          WHERE id = $1 AND database_id = $6 AND deleted_at IS NULL",

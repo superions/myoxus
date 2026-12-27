@@ -615,6 +615,7 @@ fn import_with_reserved_blocks(
     }
   }
 
+  #[allow(clippy::too_many_arguments)]
   fn push_segment(
     segments: &mut Vec<TextSegment>,
     text: String,
@@ -2045,22 +2046,20 @@ fn parse_wiki_text(
             match super::markdown_block_selection(reference.params.as_ref()) {
               Ok(Some(_)) => {
                 let fragment = target.split_once('#').map(|(_, fragment)| fragment);
-                if let Some(params) = reference.params.as_mut().and_then(serde_json::Value::as_object_mut) {
-                  if !params.contains_key("blockSelection") {
-                    params.insert(
-                      "blockSelection".into(),
-                      serde_json::json!(
-                        if fragment.as_deref().is_some_and(|fragment| !(fragment.starts_with('^')
-                          || fragment.starts_with("%5E")
-                          || fragment.starts_with("%5e")))
-                        {
-                          "section"
-                        } else {
-                          "subtree"
-                        }
-                      ),
-                    );
-                  }
+                if let Some(params) = reference.params.as_mut().and_then(serde_json::Value::as_object_mut)
+                  && !params.contains_key("blockSelection")
+                {
+                  params.insert(
+                    "blockSelection".into(),
+                    serde_json::json!(if fragment.is_some_and(|fragment| !(fragment.starts_with('^')
+                      || fragment.starts_with("%5E")
+                      || fragment.starts_with("%5e")))
+                    {
+                      "section"
+                    } else {
+                      "subtree"
+                    }),
+                  );
                 }
               }
               Ok(None) => {}

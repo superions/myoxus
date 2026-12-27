@@ -474,6 +474,7 @@ pub(crate) fn reference_params_json(payload: &HashMap<String, Any>) -> serde_jso
   serde_json::Value::Object(params)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn extract_ytext_document_references<T: ReadTxn>(
   text: &yrs::TextRef,
   txn: &T,
@@ -678,7 +679,7 @@ pub fn extract_document_references_from_yjs(update: &[u8]) -> Result<DocumentRef
         &text,
         &txn,
         &block_id,
-        &key,
+        key,
         parent.as_ref().map(|(id, _)| id.clone()),
         parent.as_ref().map(|(_, flavour)| flavour.clone()),
         link_kind,

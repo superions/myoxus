@@ -9,7 +9,9 @@ use crate::legacy_database::block_prop_string;
 use crate::*;
 use yrs::{GetString, StateVector, Text};
 
-fn footnote_native_state(update: &[u8]) -> (Vec<(String, String, Vec<String>)>, Vec<serde_json::Value>) {
+type FootnoteNativeState = (Vec<(String, String, Vec<String>)>, Vec<serde_json::Value>);
+
+fn footnote_native_state(update: &[u8]) -> FootnoteNativeState {
   let doc = Doc::new();
   doc
     .transact_mut()

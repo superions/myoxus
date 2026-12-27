@@ -832,10 +832,10 @@ fn markdown_opening_excerpt(markdown: &str, title: &str) -> Option<String> {
           break;
         }
       }
-      Event::SoftBreak | Event::HardBreak if !in_heading && !in_code && !in_footnote && !text.is_empty() => {
-        if !text.ends_with(' ') {
-          text.push(' ');
-        }
+      Event::SoftBreak | Event::HardBreak
+        if !in_heading && !in_code && !in_footnote && !text.is_empty() && !text.ends_with(' ') =>
+      {
+        text.push(' ');
       }
       _ => {}
     }

@@ -1633,6 +1633,7 @@ impl DocService {
   /// Reserved setup copies use the same validated page lifecycle and native
   /// document-graph notification as ordinary template-created pages. Search
   /// refresh intent is persisted by the common lifecycle transaction.
+  #[allow(clippy::too_many_arguments)]
   pub(crate) async fn create_project_page_from_snapshot(
     &self,
     workspace: Uuid,

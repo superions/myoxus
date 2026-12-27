@@ -159,9 +159,7 @@ async fn run_live_dependency_probes(state: &ApiState) -> LiveReadinessSnapshot {
   let storage = state.storage();
 
   let db_fut = async {
-    let Some(pool) = db_pool else {
-      return None;
-    };
+    let pool = db_pool?;
     let result = tokio::time::timeout(
       READY_PROBE_DEP_TIMEOUT,
       sqlx::query_scalar::<_, i64>("SELECT 1::bigint").fetch_one(&pool),
@@ -245,9 +243,7 @@ async fn run_live_dependency_probes(state: &ApiState) -> LiveReadinessSnapshot {
   };
 
   let queue_fut = async {
-    let Some(queue) = queue_redis else {
-      return None;
-    };
+    let queue = queue_redis?;
     Some(
       match tokio::time::timeout(READY_PROBE_DEP_TIMEOUT, queue.ping()).await {
         Ok(Ok(())) => live_check_pass("redis_queue", StartupCheckCategory::Network, "redis queue ping ok"),

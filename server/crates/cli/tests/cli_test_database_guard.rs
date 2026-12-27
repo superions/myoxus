@@ -15,7 +15,7 @@ fn cli_test_database_guard_rejects_the_historical_development_database() {
     .expect_err("the development database must be rejected before connecting");
   assert_eq!(
     error,
-    format!("TEST_DATABASE_URL must select the isolated 'myoxus_test' database")
+    "TEST_DATABASE_URL must select the isolated 'myoxus_test' database"
   );
 }
 

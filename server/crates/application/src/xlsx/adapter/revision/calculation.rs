@@ -28,7 +28,7 @@ fn uncertain(book: &Workbook, si: usize, f: &Formula) -> bool {
     if let Expr::Call(name, args) = node
       && name == "LET"
     {
-      for pair in args.chunks_exact(2) {
+      for pair in args.as_chunks::<2>().0 {
         if let [Expr::Name(n), Expr::Call(lambda, _)] = pair
           && lambda == "LAMBDA"
         {

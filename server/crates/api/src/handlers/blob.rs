@@ -474,22 +474,21 @@ pub(crate) async fn download_blob_handler(
 
   // The ordinary blob URL must retain the same selected-source ACL as the
   // PDF URL; otherwise a copied artifact link would bypass revocation.
-  if let Some(blob_id) = key.strip_prefix("pdf-export/").and_then(|id| Uuid::parse_str(id).ok()) {
-    if let Some(job) = state
+  if let Some(blob_id) = key.strip_prefix("pdf-export/").and_then(|id| Uuid::parse_str(id).ok())
+    && let Some(job) = state
       .pdf_export_jobs()
       .find_output(workspace_uuid, blob_id)
       .await
       .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-    {
-      myoxus_application::doc::embed_output::authorize_render_inputs(
-        &job.render_inputs,
-        &pc,
-        state.doc(),
-        snapshot.user.id,
-      )
-      .await
-      .map_err(|_| StatusCode::FORBIDDEN)?;
-    }
+  {
+    myoxus_application::doc::embed_output::authorize_render_inputs(
+      &job.render_inputs,
+      &pc,
+      state.doc(),
+      snapshot.user.id,
+    )
+    .await
+    .map_err(|_| StatusCode::FORBIDDEN)?;
   }
 
   let blob = state

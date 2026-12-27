@@ -175,10 +175,9 @@ impl WorkspaceContentSemanticRecovery for WorkspaceContentExtractRecoveryService
       .recovery
       .mark_extract_cleanup_required(operation_id, &self.diagnostic_instance_id, failure.clone())
       .await
-      .map_err(|error| {
+      .inspect_err(|error| {
         tracing::error!(%operation_id, phase = "compensation", step = "persist_cleanup_intent",
-          cause = super::diagnostics::failure_code(&error).as_str(), "workspace_content.recovery_failed");
-        error
+          cause = super::diagnostics::failure_code(error).as_str(), "workspace_content.recovery_failed");
       })?;
     if cleanup.status != WorkspaceContentOperationStatus::CleanupRequired {
       return Ok(cleanup);
@@ -188,9 +187,8 @@ impl WorkspaceContentSemanticRecovery for WorkspaceContentExtractRecoveryService
       .manifests
       .list_staging_entries(operation_id)
       .await
-      .map_err(|error| {
-        super::diagnostics::record_failure(&cleanup, "compensation", &error);
-        error
+      .inspect_err(|error| {
+        super::diagnostics::record_failure(&cleanup, "compensation", error);
       })?;
     for entry in entries.into_iter().filter(|entry| {
       !matches!(
@@ -218,9 +216,8 @@ impl WorkspaceContentSemanticRecovery for WorkspaceContentExtractRecoveryService
         self.storage.as_ref(),
       )
       .await
-      .map_err(|error| {
-        super::diagnostics::record_failure(&cleanup, "compensation", &error);
-        error
+      .inspect_err(|error| {
+        super::diagnostics::record_failure(&cleanup, "compensation", error);
       })
   }
 }

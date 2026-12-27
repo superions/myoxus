@@ -15,8 +15,8 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[3]
 CHRONO_GIT = "https://github.com/superions/chrono.git"
-CHRONO_REV = "a027435fec4481dfa6642d32dff5556056fae6ba"
-CHRONO_FORK_VERSION = "0.5.0"
+CHRONO_REV = "271bc23583ff257a2e314d6a955e072ec79da924"
+CHRONO_FORK_VERSION = "0.5.1"
 CHRONO_BRIDGE_VERSION = "0.4.47+bridge.2"
 # Source advisories apply to the published ancestor, even after fork-only releases.
 CHRONO_UPSTREAM_VERSION = "0.4.46"

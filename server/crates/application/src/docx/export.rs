@@ -176,11 +176,13 @@ pub async fn resolve_export_assets_with_ports(
   })
 }
 
+type EncodedWordDocument = (Document, ExportFonts, String, BTreeMap<&'static str, usize>);
+
 fn encode_word_document(
   source: ExportSource,
   fonts: ExportFonts,
   target: OfficeExportFormat,
-) -> Result<(Document, ExportFonts, String, BTreeMap<&'static str, usize>), ImportError> {
+) -> Result<EncodedWordDocument, ImportError> {
   let mut encoder = Encoder {
     source: source.ir,
     references: source.references,
@@ -665,7 +667,7 @@ impl Encoder {
           let (text, link) = ("[Unavailable document]", None);
           Self::append(
             &mut para,
-            &text,
+            text,
             CharProps {
               bold: Some(run.bold),
               italic: Some(run.italic),
@@ -1950,6 +1952,93 @@ pub(super) fn assert_valid_docx_package(bytes: &[u8]) {
 }
 
 #[cfg(test)]
+pub(super) fn encode_test_snapshot_with_visuals(
+  snapshot: &[u8],
+  assets: &[super::Asset],
+  visuals: super::PreviewVisuals,
+) -> ExportedDocx {
+  let mut ir = crate::doc::content_projection::project_snapshot_for_export(
+    uuid::Uuid::new_v4(),
+    uuid::Uuid::new_v4(),
+    "Fallback",
+    snapshot,
+  )
+  .unwrap();
+  let native = yjs::native_snapshot::document_to_export_snapshot(snapshot, "test", "Fallback").unwrap();
+  enrich_presentation(&mut ir, Some(&native));
+  encode_export(
+    ExportSource {
+      ir,
+      images: assets
+        .iter()
+        .map(|asset| (asset.key.clone(), asset.bytes.to_vec()))
+        .collect(),
+      warnings: BTreeMap::new(),
+      references: Default::default(),
+    },
+    ExportFonts {
+      assets: Vec::new(),
+      body: "Inter".into(),
+      heading: "Inter".into(),
+      mono: "Inter".into(),
+      visuals: Some(visuals),
+      typography: BTreeMap::new(),
+      table_fill: None,
+      table_ink: None,
+      table_rule: None,
+      colors: BTreeMap::new(),
+    },
+  )
+  .unwrap()
+}
+
+#[cfg(test)]
+pub(super) fn encode_test_snapshot(snapshot: &[u8], assets: &[super::Asset]) -> ExportedDocx {
+  encode_test_snapshot_with_references(snapshot, assets, Default::default())
+}
+
+#[cfg(test)]
+pub(super) fn encode_test_snapshot_with_references(
+  snapshot: &[u8],
+  assets: &[super::Asset],
+  references: super::ExportReferencePresentation,
+) -> ExportedDocx {
+  let mut ir = crate::doc::content_projection::project_snapshot_for_export(
+    uuid::Uuid::new_v4(),
+    uuid::Uuid::new_v4(),
+    "Fallback",
+    snapshot,
+  )
+  .unwrap();
+  let native = yjs::native_snapshot::document_to_export_snapshot(snapshot, "test", "Fallback").unwrap();
+  enrich_presentation(&mut ir, Some(&native));
+  encode_export(
+    ExportSource {
+      ir,
+      images: assets
+        .iter()
+        .map(|asset| (asset.key.clone(), asset.bytes.to_vec()))
+        .collect(),
+      warnings: BTreeMap::new(),
+      references,
+    },
+    ExportFonts {
+      assets: Vec::new(),
+      body: "Test Body".into(),
+      heading: "Test Heading".into(),
+      mono: "Test Mono".into(),
+      visuals: None,
+      typography: BTreeMap::new(),
+      table_fill: None,
+      table_ink: None,
+      table_rule: None,
+      colors: BTreeMap::new(),
+    },
+  )
+  .unwrap()
+}
+
+#[cfg(test)]
 mod figure_tests {
   use super::*;
   use myoxus_public_render::{
@@ -2962,91 +3051,4 @@ mod figure_tests {
     assert!(outer_json.contains("Val 1"), "{outer_json}");
     assert!(outer_json.contains("After nested table"), "{outer_json}");
   }
-}
-
-#[cfg(test)]
-pub(super) fn encode_test_snapshot_with_visuals(
-  snapshot: &[u8],
-  assets: &[super::Asset],
-  visuals: super::PreviewVisuals,
-) -> ExportedDocx {
-  let mut ir = crate::doc::content_projection::project_snapshot_for_export(
-    uuid::Uuid::new_v4(),
-    uuid::Uuid::new_v4(),
-    "Fallback",
-    snapshot,
-  )
-  .unwrap();
-  let native = yjs::native_snapshot::document_to_export_snapshot(snapshot, "test", "Fallback").unwrap();
-  enrich_presentation(&mut ir, Some(&native));
-  encode_export(
-    ExportSource {
-      ir,
-      images: assets
-        .iter()
-        .map(|asset| (asset.key.clone(), asset.bytes.to_vec()))
-        .collect(),
-      warnings: BTreeMap::new(),
-      references: Default::default(),
-    },
-    ExportFonts {
-      assets: Vec::new(),
-      body: "Inter".into(),
-      heading: "Inter".into(),
-      mono: "Inter".into(),
-      visuals: Some(visuals),
-      typography: BTreeMap::new(),
-      table_fill: None,
-      table_ink: None,
-      table_rule: None,
-      colors: BTreeMap::new(),
-    },
-  )
-  .unwrap()
-}
-
-#[cfg(test)]
-pub(super) fn encode_test_snapshot(snapshot: &[u8], assets: &[super::Asset]) -> ExportedDocx {
-  encode_test_snapshot_with_references(snapshot, assets, Default::default())
-}
-
-#[cfg(test)]
-pub(super) fn encode_test_snapshot_with_references(
-  snapshot: &[u8],
-  assets: &[super::Asset],
-  references: super::ExportReferencePresentation,
-) -> ExportedDocx {
-  let mut ir = crate::doc::content_projection::project_snapshot_for_export(
-    uuid::Uuid::new_v4(),
-    uuid::Uuid::new_v4(),
-    "Fallback",
-    snapshot,
-  )
-  .unwrap();
-  let native = yjs::native_snapshot::document_to_export_snapshot(snapshot, "test", "Fallback").unwrap();
-  enrich_presentation(&mut ir, Some(&native));
-  encode_export(
-    ExportSource {
-      ir,
-      images: assets
-        .iter()
-        .map(|asset| (asset.key.clone(), asset.bytes.to_vec()))
-        .collect(),
-      warnings: BTreeMap::new(),
-      references,
-    },
-    ExportFonts {
-      assets: Vec::new(),
-      body: "Test Body".into(),
-      heading: "Test Heading".into(),
-      mono: "Test Mono".into(),
-      visuals: None,
-      typography: BTreeMap::new(),
-      table_fill: None,
-      table_ink: None,
-      table_rule: None,
-      colors: BTreeMap::new(),
-    },
-  )
-  .unwrap()
 }

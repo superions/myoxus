@@ -541,6 +541,7 @@ async fn seed_blob(blob_service: &BlobService, storage: &Arc<dyn BlobStoragePort
     .expect("complete template asset");
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn create_template(
   pool: &sqlx::PgPool,
   docs: &DocService,

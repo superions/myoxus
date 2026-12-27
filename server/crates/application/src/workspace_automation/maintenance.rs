@@ -114,6 +114,7 @@ pub fn compile_maintenance_definition(
 }
 impl WorkspaceAutomationService {
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_task_maintenance(
     &self,
     actor: UserId,

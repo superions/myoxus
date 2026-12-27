@@ -2046,9 +2046,9 @@ fn parse_optional_row_revisions(params: &Value, key: &str) -> Result<HashMap<Uui
   Ok(out)
 }
 
-fn parse_bulk_row_patches(
-  params: &Value,
-) -> Result<(Vec<DatabaseBulkRowPatch>, HashMap<(Uuid, Uuid), i64>), HandlerError> {
+type ParsedBulkRowPatches = (Vec<DatabaseBulkRowPatch>, HashMap<(Uuid, Uuid), i64>);
+
+fn parse_bulk_row_patches(params: &Value) -> Result<ParsedBulkRowPatches, HandlerError> {
   let arr = params
     .get("patches")
     .and_then(Value::as_array)

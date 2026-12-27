@@ -132,7 +132,7 @@ pub(super) async fn update_public_doc_mode(
   let workspace_uuid =
     uuid::Uuid::parse_str(&workspace_id).map_err(|_| async_graphql::Error::new("invalid workspace id"))?;
   let doc_uuid = crate::graphql::utils::resolve_doc_id(state, workspace_uuid, &doc_id).await?;
-  let publication_mode = publish.then(|| match mode {
+  let publication_mode = publish.then_some(match mode {
     PublicDocModeType::Page => myoxus_application::public::PublicDocumentMode::Page,
     PublicDocModeType::Edgeless => myoxus_application::public::PublicDocumentMode::Edgeless,
   });

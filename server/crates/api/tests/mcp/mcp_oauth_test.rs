@@ -1231,6 +1231,7 @@ struct ScopedFlowResult {
   granted_scope: String,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn complete_oauth_flow_with_opt_in_scopes(
   app: &Router,
   session_id: Uuid,

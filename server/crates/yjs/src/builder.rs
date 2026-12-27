@@ -90,10 +90,10 @@ impl YjsTextSegment {
         )]))),
       );
     }
-    if let Some(footnote) = &self.footnote {
-      if let Ok(value) = json_to_yjs_any(footnote) {
-        attrs.insert(Arc::from("footnote"), value);
-      }
+    if let Some(footnote) = &self.footnote
+      && let Ok(value) = json_to_yjs_any(footnote)
+    {
+      attrs.insert(Arc::from("footnote"), value);
     }
     if let Some(latex) = &self.latex {
       attrs.insert(Arc::from("latex"), Any::String(latex.clone().into()));
@@ -109,10 +109,10 @@ impl YjsTextSegment {
       if let Some(description) = &reference.description {
         payload.insert("description".to_string(), Any::String(description.clone().into()));
       }
-      if let Some(params) = &reference.params {
-        if let Ok(params) = json_to_yjs_any(params) {
-          payload.insert("params".to_string(), params);
-        }
+      if let Some(params) = &reference.params
+        && let Ok(params) = json_to_yjs_any(params)
+      {
+        payload.insert("params".to_string(), params);
       }
       attrs.insert(Arc::from("reference"), Any::Map(Arc::new(payload)));
     }
@@ -628,7 +628,7 @@ impl YjsDocumentBuilder {
       // `myoxus:database` is only valid as a direct child of `myoxus:note`.
       let note_parent = parent_id.or(self.content_parent.as_deref()).filter(|candidate| {
         matches!(
-          self.blocks.get(&txn, *candidate),
+          self.blocks.get(&txn, candidate),
           Some(yrs::Out::YMap(parent))
             if parent
               .get(&txn, "sys:flavour")

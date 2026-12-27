@@ -841,7 +841,7 @@ fn resolve_vault_asset<'a>(
     .iter()
     .filter(|(asset, _)| asset.rsplit('/').next() == Some(root_relative));
   let found = matches.next()?;
-  matches.next().is_none().then(|| (found.0.as_str(), found.1))
+  matches.next().is_none().then_some((found.0.as_str(), found.1))
 }
 
 fn normalize_vault_path(path: &str) -> Option<String> {

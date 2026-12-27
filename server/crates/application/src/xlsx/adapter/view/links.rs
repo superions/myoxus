@@ -195,9 +195,9 @@ impl Decoded {
       }
 
       let mut cells_map = serde_json::Map::new();
-      for r_idx in 0..visible_rows.len() {
+      for (r_idx, grid_row) in grid.iter().enumerate().take(visible_rows.len()) {
         for local_c in 0..band_cols.len() {
-          let (ref text, _) = grid[r_idx][col_start + local_c];
+          let (ref text, _) = grid_row[col_start + local_c];
           let cell_key = format!("r{r_idx:04}:c{local_c:04}");
           let mut cell_obj = serde_json::Map::new();
           cell_obj.insert(

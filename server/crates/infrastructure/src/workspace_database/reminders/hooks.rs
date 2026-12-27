@@ -85,7 +85,7 @@ impl PgDatabaseRepository {
       if reschedule.expected_schedule_revision != revision {
         return Err(RepositoryError::Conflict("database reminder schedule revision"));
       }
-      let updated = Self::reschedule_reminder_generation(tx, &reschedule).await?;
+      let updated = Self::reschedule_reminder_generation(tx, reschedule).await?;
       if updated.rows_affected() != 1 {
         return Err(RepositoryError::Conflict("database reminder schedule revision"));
       }
@@ -115,7 +115,7 @@ impl PgDatabaseRepository {
        .fetch_all(&mut **tx)
       .await
        .map_err(Self::map_sqlx_error)?;
-    crate::scheduling::database_reminders::end_in(&mut **tx, &ids, true).await
+    crate::scheduling::database_reminders::end_in(tx, &ids, true).await
   }
 
   pub(in crate::workspace_database) async fn cancel_field_reminders(
@@ -138,7 +138,7 @@ impl PgDatabaseRepository {
       .fetch_all(&mut **tx)
       .await
       .map_err(Self::map_sqlx_error)?;
-    crate::scheduling::database_reminders::end_in(&mut **tx, &ids, true).await
+    crate::scheduling::database_reminders::end_in(tx, &ids, true).await
   }
 
   pub(in crate::workspace_database) async fn cancel_rows_reminders(
@@ -161,7 +161,7 @@ impl PgDatabaseRepository {
     .fetch_all(&mut **tx)
     .await
     .map_err(Self::map_sqlx_error)?;
-    crate::scheduling::database_reminders::end_in(&mut **tx, &ids, true).await
+    crate::scheduling::database_reminders::end_in(tx, &ids, true).await
   }
 
   pub(in crate::workspace_database) async fn cancel_cell_reminders(
@@ -184,7 +184,7 @@ impl PgDatabaseRepository {
     .fetch_all(&mut **tx)
     .await
     .map_err(Self::map_sqlx_error)?;
-    crate::scheduling::database_reminders::end_in(&mut **tx, &ids, true).await
+    crate::scheduling::database_reminders::end_in(tx, &ids, true).await
   }
 
   pub(in crate::workspace_database) async fn lock_cell_reminder_generations(
@@ -192,22 +192,20 @@ impl PgDatabaseRepository {
     row_id: DatabaseRowId,
     field_id: DatabaseFieldId,
   ) -> RepoResult<Vec<sqlx::postgres::PgRow>> {
-    Ok(
-      sqlx::query(
-        r#"
+    sqlx::query(
+      r#"
           SELECT r.id,s.generation AS schedule_revision
           FROM database_row_reminders r JOIN scheduling_schedules s ON s.id=r.id
           WHERE r.row_id = $1 AND r.field_id = $2 AND r.status IN ('scheduled', 'claimed')
           ORDER BY r.id
           FOR UPDATE OF r,s
         "#,
-      )
-      .bind(row_id)
-      .bind(field_id)
-      .fetch_all(&mut **tx)
-      .await
-      .map_err(Self::map_sqlx_error)?,
     )
+    .bind(row_id)
+    .bind(field_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(Self::map_sqlx_error)
   }
 
   pub(in crate::workspace_database) async fn reschedule_reminder_generation(
@@ -235,7 +233,7 @@ impl PgDatabaseRepository {
         .await
         .map_err(Self::map_sqlx_error)?;
       crate::scheduling::database_reminders::set_in(
-        &mut **tx,
+        tx,
         reschedule.reminder_id,
         source.get("workspace_id"),
         source.get("user_id"),
@@ -265,7 +263,7 @@ impl PgDatabaseRepository {
     .fetch_all(&mut **tx)
     .await
     .map_err(Self::map_sqlx_error)?;
-    crate::scheduling::database_reminders::invalidate_in(&mut **tx, &ids).await
+    crate::scheduling::database_reminders::invalidate_in(tx, &ids).await
   }
 
   pub(in crate::workspace_database) async fn remap_moved_reminders(
@@ -282,7 +280,7 @@ impl PgDatabaseRepository {
       .filter(|row| row.get::<String, _>("status") == "scheduled")
       .map(|row| row.get::<Uuid, _>("id"))
       .collect::<Vec<_>>();
-    crate::scheduling::database_reminders::invalidate_in(&mut **tx, &pending).await
+    crate::scheduling::database_reminders::invalidate_in(tx, &pending).await
   }
 
   pub(in crate::workspace_database) async fn cancel_moved_closed_task_reminders(
@@ -290,7 +288,7 @@ impl PgDatabaseRepository {
     row_id: DatabaseRowId,
   ) -> RepoResult<()> {
     let ids:Vec<Uuid>=sqlx::query_scalar("UPDATE database_row_reminders SET status='cancelled',cancelled_at=now(),updated_at=now() WHERE row_id=$1 AND status='scheduled' RETURNING id").bind(row_id).fetch_all(&mut **tx).await.map_err(Self::map_sqlx_error)?;
-    crate::scheduling::database_reminders::end_in(&mut **tx, &ids, false).await
+    crate::scheduling::database_reminders::end_in(tx, &ids, false).await
   }
 
   pub(in crate::workspace_database) async fn cancel_closed_task_reminders(
@@ -305,6 +303,6 @@ impl PgDatabaseRepository {
     .fetch_all(&mut **tx)
     .await
     .map_err(Self::map_sqlx_error)?;
-    crate::scheduling::database_reminders::end_in(&mut **tx, &ids, true).await
+    crate::scheduling::database_reminders::end_in(tx, &ids, true).await
   }
 }

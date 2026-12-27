@@ -634,7 +634,7 @@ pub enum DocumentMutation {
   },
   UpdateBlockProperties {
     block_id: String,
-    properties: DocumentBlockProperties,
+    properties: Box<DocumentBlockProperties>,
   },
   /// Consistently revise one citation source across every inline occurrence and
   /// its optional native source card. The selector is the existing normalized
@@ -1251,7 +1251,7 @@ pub fn apply_document_mutation(
         if let Some((label, card_reference)) = routed {
           // This forwarding path only consumes source fields. Reject the whole
           // request rather than silently dropping unrelated block properties.
-          if properties
+          if properties.as_ref()
             != &(DocumentBlockProperties {
               url: properties.url.clone(),
               title: properties.title.clone(),
@@ -1367,12 +1367,12 @@ pub fn apply_document_mutation(
     let mut seen: HashSet<String> = inserted.iter().cloned().collect();
     let mut position = 0;
     while position < inserted.len() {
-      if let Some(yrs::Out::YMap(block)) = blocks.get(&txn, &inserted[position]) {
-        if let Some(children) = block_array(&block, &txn, "children") {
-          for child in array_string_values(&children, &txn) {
-            if seen.insert(child.clone()) {
-              inserted.push(child);
-            }
+      if let Some(yrs::Out::YMap(block)) = blocks.get(&txn, &inserted[position])
+        && let Some(children) = block_array(&block, &txn, "children")
+      {
+        for child in array_string_values(&children, &txn) {
+          if seen.insert(child.clone()) {
+            inserted.push(child);
           }
         }
       }
@@ -1571,17 +1571,15 @@ pub fn validate_mutation_fragment(mutation: &DocumentMutation) -> Result<(), Doc
     column_id,
     ..
   } = mutation
-  {
-    if annotation_id.is_empty()
+    && (annotation_id.is_empty()
       || annotation_id.len() > 4096
       || replacement.len() > MAX_FRAGMENT_TEXT_BYTES
       || expected_text
         .as_ref()
         .is_some_and(|text| text.len() > MAX_FRAGMENT_TEXT_BYTES)
-      || row_id.is_some() != column_id.is_some()
-    {
-      return Err(DocumentMutationError::InvalidFragment);
-    }
+      || row_id.is_some() != column_id.is_some())
+  {
+    return Err(DocumentMutationError::InvalidFragment);
   }
   if let DocumentMutation::UpdateTableCoordinateProperties { axis, properties, .. } = mutation {
     table::validate_coordinate_properties(*axis, properties)?;
@@ -1617,10 +1615,9 @@ pub fn validate_mutation_fragment(mutation: &DocumentMutation) -> Result<(), Doc
     replacement_spans,
     ..
   } = mutation
+    && (replacement_spans.is_some() || replacement.contains(['\r', '\n']))
   {
-    if replacement_spans.is_some() || replacement.contains(['\r', '\n']) {
-      return Err(DocumentMutationError::InvalidFragment);
-    }
+    return Err(DocumentMutationError::InvalidFragment);
   }
   if let DocumentMutation::EditText {
     replacement,
@@ -1763,13 +1760,11 @@ fn validate_fragment_blocks(
         default_open,
         ..
       } = block
-      {
-        if callout_type.is_some() && properties.callout_type.is_some()
+        && (callout_type.is_some() && properties.callout_type.is_some()
           || foldable.is_some() && properties.foldable.is_some()
-          || default_open.is_some() && properties.default_open.is_some()
-        {
-          return Err(DocumentMutationError::InvalidBlockProperties);
-        }
+          || default_open.is_some() && properties.default_open.is_some())
+      {
+        return Err(DocumentMutationError::InvalidBlockProperties);
       }
       let strings = [&properties.callout_type, &properties.caption];
       let mut added = strings
@@ -2138,12 +2133,11 @@ fn native_footnotes(blocks: &yrs::MapRef, txn: &impl ReadTxn) -> Result<NativeFo
   // Inline payloads are authoritative, exactly as in the existing codec. Cards
   // with an already cited label are display copies, not competing provenance.
   for (_, value) in blocks.iter(txn) {
-    if let yrs::Out::YMap(block) = value {
-      if let Some((label, reference)) = crate::markdown::native_citation_definition(&block, txn) {
-        if !inline_labels.contains(&crate::markdown::normalize_footnote_label(&label)) {
-          insert_citation(&mut claims, &label, &reference)?;
-        }
-      }
+    if let yrs::Out::YMap(block) = value
+      && let Some((label, reference)) = crate::markdown::native_citation_definition(&block, txn)
+      && !inline_labels.contains(&crate::markdown::normalize_footnote_label(&label))
+    {
+      insert_citation(&mut claims, &label, &reference)?;
     }
   }
   Ok(claims)
@@ -2174,14 +2168,14 @@ fn validate_destination_citations(
 ) -> Result<(), DocumentMutationError> {
   fn check_spans(spans: &[DocumentTextSegment], claims: &mut NativeFootnotes) -> Result<(), DocumentMutationError> {
     for span in spans {
-      if let Some(note) = &span.footnote {
-        if let Some(reference) = note.get("reference") {
-          insert_citation(
-            claims,
-            note["label"].as_str().ok_or(DocumentMutationError::InvalidFragment)?,
-            reference,
-          )?;
-        }
+      if let Some(note) = &span.footnote
+        && let Some(reference) = note.get("reference")
+      {
+        insert_citation(
+          claims,
+          note["label"].as_str().ok_or(DocumentMutationError::InvalidFragment)?,
+          reference,
+        )?;
       }
     }
     Ok(())
@@ -2268,16 +2262,16 @@ fn collect_citation_source(blocks: &yrs::MapRef, txn: &impl ReadTxn, selector: &
   let mut cards = Vec::new();
   for (id, value) in blocks.iter(txn) {
     let yrs::Out::YMap(block) = value else { continue };
-    if let Some((label, reference)) = crate::markdown::native_citation_definition(&block, txn) {
-      if crate::markdown::normalize_footnote_label(&label) == selector {
-        cards.push((
-          id.to_string(),
-          resolve_flavour(&block_string(&block, txn, "flavour").unwrap_or_default()).to_string(),
-          reference,
-          label,
-        ));
-        continue;
-      }
+    if let Some((label, reference)) = crate::markdown::native_citation_definition(&block, txn)
+      && crate::markdown::normalize_footnote_label(&label) == selector
+    {
+      cards.push((
+        id.to_string(),
+        resolve_flavour(&block_string(&block, txn, "flavour").unwrap_or_default()).to_string(),
+        reference,
+        label,
+      ));
+      continue;
     }
     // Collect the text property keys, ending the block iterator's borrow.
     let keys: Vec<String> = block
@@ -2336,12 +2330,11 @@ fn citation_label_collision(
   let mut collision = false;
   for (_id, value) in blocks.iter(txn) {
     let yrs::Out::YMap(block) = value else { continue };
-    if resolve_flavour(&block_string(&block, txn, "flavour").unwrap_or_default()) == "myoxus:footnote-definition" {
-      if let Some(existing) = block_string(&block, txn, "label") {
-        if crate::markdown::normalize_footnote_label(&existing) == normalized {
-          collision = true;
-        }
-      }
+    if resolve_flavour(&block_string(&block, txn, "flavour").unwrap_or_default()) == "myoxus:footnote-definition"
+      && let Some(existing) = block_string(&block, txn, "label")
+      && crate::markdown::normalize_footnote_label(&existing) == normalized
+    {
+      collision = true;
     }
     if let Some((card_label, _)) = crate::markdown::native_citation_definition(&block, txn) {
       let card_normalized = crate::markdown::normalize_footnote_label(&card_label);
@@ -2442,6 +2435,7 @@ fn push_unique(values: &mut Vec<String>, value: String) {
 /// optional source card. Inline payloads are authoritative; a card is patched in
 /// place when the source type keeps its flavour, and replaced with a fresh ID
 /// at the same parent/position when the type changes the flavour.
+#[allow(clippy::too_many_arguments)]
 fn update_citation_source(
   blocks: &yrs::MapRef,
   txn: &mut yrs::TransactionMut<'_>,
@@ -2754,10 +2748,10 @@ fn update_block_properties(
   validate_rich_block_properties(properties, Some(resolved_flavour))?;
   // A rejected rename must leave no durable effect, so the collision check runs
   // before any write. The target's own definition and markers are excluded.
-  if let Some(label) = &properties.label {
-    if footnote_label_occupied(blocks, txn, label, block_id)? {
-      return Err(DocumentMutationError::InvalidBlockProperties);
-    }
+  if let Some(label) = &properties.label
+    && footnote_label_occupied(blocks, txn, label, block_id)?
+  {
+    return Err(DocumentMutationError::InvalidBlockProperties);
   }
   if let Some(count) = properties.header_rows {
     if resolve_flavour(&flavour) != "myoxus:table" {
@@ -3064,13 +3058,12 @@ fn validate_calc_table_properties(
     || properties.include_public_values.is_some()
     || properties.show_gridlines.is_some()
     || properties.show_headers.is_some();
-  if let Some(DocumentAttributeChange::Set { value }) = &properties.height {
-    if !value
+  if let Some(DocumentAttributeChange::Set { value }) = &properties.height
+    && !value
       .as_f64()
       .is_some_and(|height| height.is_finite() && height > 0.0 && height <= 4096.0)
-    {
-      return Err(DocumentMutationError::InvalidBlockProperties);
-    }
+  {
+    return Err(DocumentMutationError::InvalidBlockProperties);
   }
   if has_calc_table_props && flavour.is_some_and(|kind| kind != "myoxus:calc-table") {
     return Err(DocumentMutationError::InvalidBlockProperties);
@@ -3093,17 +3086,15 @@ fn footnote_label_occupied(
     let yrs::Out::YMap(block) = value else { continue };
     if id != except_id
       && resolve_flavour(&block_string(&block, txn, "flavour").unwrap_or_default()) == "myoxus:footnote-definition"
+      && let Some(existing) = block_string(&block, txn, "label")
+      && crate::markdown::normalize_footnote_label(&existing) == normalized
     {
-      if let Some(existing) = block_string(&block, txn, "label") {
-        if crate::markdown::normalize_footnote_label(&existing) == normalized {
-          occupied = true;
-        }
-      }
+      occupied = true;
     }
-    if let Some(identifier) = block_string(&block, txn, "footnoteIdentifier") {
-      if crate::markdown::normalize_footnote_label(&identifier) == normalized {
-        occupied = true;
-      }
+    if let Some(identifier) = block_string(&block, txn, "footnoteIdentifier")
+      && crate::markdown::normalize_footnote_label(&identifier) == normalized
+    {
+      occupied = true;
     }
     for text in block_texts(&block, txn) {
       for diff in text.diff(txn, |_| ()) {
@@ -3216,10 +3207,9 @@ fn block_texts(block: &yrs::MapRef, txn: &impl ReadTxn) -> Vec<yrs::TextRef> {
     if key
       .strip_prefix("prop:cells.")
       .is_some_and(|key| key.ends_with(".text"))
+      && let yrs::Out::YText(text) = value
     {
-      if let yrs::Out::YText(text) = value {
-        texts.push(text);
-      }
+      texts.push(text);
     }
   }
   texts
@@ -3291,13 +3281,12 @@ fn create_fragment(
   let mut fragment = fragment.clone();
   let mut identities = HashMap::new();
   for block in &fragment.blocks {
-    if let DocumentFragmentBlock::FootnoteDefinition { definition_id, .. } = block {
-      if identities
+    if let DocumentFragmentBlock::FootnoteDefinition { definition_id, .. } = block
+      && identities
         .insert(definition_id.clone(), format!("mcp-block-{}", Uuid::new_v4().simple()))
         .is_some()
-      {
-        return Err(DocumentMutationError::InvalidFragment);
-      }
+    {
+      return Err(DocumentMutationError::InvalidFragment);
     }
   }
   rebind_fragment_definitions(&mut fragment.blocks, &identities);
@@ -3312,10 +3301,10 @@ fn create_fragment(
 fn rebind_fragment_definitions(blocks: &mut [DocumentFragmentBlock], identities: &HashMap<String, String>) {
   let rebind = |spans: &mut [DocumentTextSegment]| {
     for span in spans {
-      if let Some(note) = &mut span.footnote {
-        if let Some(id) = note["definitionId"].as_str().and_then(|id| identities.get(id)).cloned() {
-          note["definitionId"] = id.into();
-        }
+      if let Some(note) = &mut span.footnote
+        && let Some(id) = note["definitionId"].as_str().and_then(|id| identities.get(id)).cloned()
+      {
+        note["definitionId"] = id.into();
       }
     }
   };
@@ -3965,20 +3954,20 @@ mod tests {
     // Property edit: replace the source with "a^2 + c^2".
     let edit = DocumentMutation::UpdateBlockProperties {
       block_id: id.clone(),
-      properties: DocumentBlockProperties {
+      properties: Box::new(DocumentBlockProperties {
         latex: Some("a^2 + c^2".into()),
         ..Default::default()
-      },
+      }),
     };
     let edited = apply_document_mutation(&output.state, &edit).unwrap();
     assert_eq!(block_string(&edited.state, "prop:latex"), Some("a^2 + c^2".into()));
     // An explicit empty string clears the source without deleting the block.
     let clear = DocumentMutation::UpdateBlockProperties {
       block_id: id.clone(),
-      properties: DocumentBlockProperties {
+      properties: Box::new(DocumentBlockProperties {
         latex: Some(String::new()),
         ..Default::default()
-      },
+      }),
     };
     let cleared = apply_document_mutation(&edited.state, &clear).unwrap();
     assert_eq!(block_string(&cleared.state, "prop:latex"), Some("".into()));
@@ -3986,10 +3975,10 @@ mod tests {
     // A latex property on a non-latex block is rejected.
     let wrong = DocumentMutation::UpdateBlockProperties {
       block_id: anchor,
-      properties: DocumentBlockProperties {
+      properties: Box::new(DocumentBlockProperties {
         latex: Some("x".into()),
         ..Default::default()
-      },
+      }),
     };
     assert_eq!(
       apply_document_mutation(&cleared.state, &wrong),
@@ -4417,9 +4406,9 @@ mod tests {
     let blocks = doc.get_or_insert_map("blocks");
     let decoded = Update::decode_v1(update).expect("decode fixture");
     doc.transact_mut().apply_update(decoded).expect("apply fixture");
-    let mut txn = doc.transact_mut();
+    let txn = doc.transact_mut();
     let root = find_content_root(&blocks, &txn).expect("content root");
-    array_string_values(&root, &mut txn)
+    array_string_values(&root, &txn)
   }
 
   fn text(value: &str) -> Vec<DocumentTextSegment> {
@@ -4896,10 +4885,10 @@ mod tests {
       &original,
       &DocumentMutation::UpdateBlockProperties {
         block_id: id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           heading_level: Some(2),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("paragraph can become heading");
@@ -4913,10 +4902,10 @@ mod tests {
         &original,
         &DocumentMutation::UpdateBlockProperties {
           block_id: id,
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             checked: Some(true),
             ..Default::default()
-          },
+          }),
         }
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -4925,10 +4914,10 @@ mod tests {
       &original,
       &DocumentMutation::UpdateBlockProperties {
         block_id: "missing".to_string(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           heading_level: Some(2),
           ..Default::default()
-        },
+        }),
       },
     );
     assert_eq!(result, Err(DocumentMutationError::TargetNotFound));
@@ -5133,10 +5122,10 @@ mod tests {
       &original,
       &DocumentMutation::UpdateBlockProperties {
         block_id: "def1".to_string(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           label: Some("Renamed".to_string()),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("valid rename");
@@ -5168,7 +5157,7 @@ mod tests {
       &renamed.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: "def1".to_string(),
-        properties: DocumentBlockProperties::default(),
+        properties: Box::new(DocumentBlockProperties::default()),
       },
     )
     .expect("omission preserves");
@@ -5182,10 +5171,10 @@ mod tests {
         &renamed.state,
         &DocumentMutation::UpdateBlockProperties {
           block_id: "def1".to_string(),
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             label: Some("second".to_string()),
             ..Default::default()
-          },
+          }),
         },
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -5196,10 +5185,10 @@ mod tests {
         &renamed.state,
         &DocumentMutation::UpdateBlockProperties {
           block_id: "def2".to_string(),
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             label: Some("renamed".to_string()),
             ..Default::default()
-          },
+          }),
         },
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -5210,10 +5199,10 @@ mod tests {
         &original,
         &DocumentMutation::UpdateBlockProperties {
           block_id: "def1".to_string(),
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             label: Some("a]b".to_string()),
             ..Default::default()
-          },
+          }),
         },
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -5224,10 +5213,10 @@ mod tests {
         &original,
         &DocumentMutation::UpdateBlockProperties {
           block_id: "para".to_string(),
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             label: Some("Renamed".to_string()),
             ..Default::default()
-          },
+          }),
         },
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -5242,12 +5231,12 @@ mod tests {
       &original,
       &DocumentMutation::UpdateBlockProperties {
         block_id: "def1".to_string(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           placement: Some(DocumentAttributeChange::Set {
             value: crate::footnote::FootnotePlacement::Endnote,
           }),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("placement set");
@@ -5260,10 +5249,10 @@ mod tests {
       &endnote.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: "def1".to_string(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           placement: Some(DocumentAttributeChange::Remove {}),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("placement remove");
@@ -5274,12 +5263,12 @@ mod tests {
         &original,
         &DocumentMutation::UpdateBlockProperties {
           block_id: "para".to_string(),
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             placement: Some(DocumentAttributeChange::Set {
               value: crate::footnote::FootnotePlacement::Endnote,
             }),
             ..Default::default()
-          },
+          }),
         },
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -5336,10 +5325,10 @@ mod tests {
       },
       DocumentMutation::UpdateBlockProperties {
         block_id: "card1".into(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           title: Some("New title".into()),
           ..Default::default()
-        },
+        }),
       },
     ] {
       assert_eq!(
@@ -5376,10 +5365,10 @@ mod tests {
       &original,
       &DocumentMutation::UpdateBlockProperties {
         block_id: "card1".into(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           title: Some("New title".into()),
           ..Default::default()
-        },
+        }),
       },
     )
     .unwrap();
@@ -5393,11 +5382,11 @@ mod tests {
         &original,
         &DocumentMutation::UpdateBlockProperties {
           block_id: "card1".into(),
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             title: Some("Valid source title".into()),
             latex: Some("ignored before forwarding".into()),
             ..Default::default()
-          },
+          }),
         }
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -5707,10 +5696,10 @@ mod tests {
       &base,
       &DocumentMutation::UpdateBlockProperties {
         block_id: mermaid_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           title: Some("Production Workflow".to_string()),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update mermaid title");
@@ -5736,10 +5725,10 @@ mod tests {
       &updated.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: mermaid_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           title: Some("Prüfung & Übergabe ✅".to_string()),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update mermaid title utf8");
@@ -5833,7 +5822,7 @@ mod tests {
       &created.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: calc_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           height: Some(DocumentAttributeChange::Set {
             value: serde_json::Number::from(480),
           }),
@@ -5841,7 +5830,7 @@ mod tests {
           show_gridlines: Some(DocumentAttributeChange::Remove {}),
           show_headers: Some(DocumentAttributeChange::Set { value: true }),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update calc-table props");
@@ -5935,10 +5924,10 @@ mod tests {
         &updated.state,
         &DocumentMutation::UpdateBlockProperties {
           block_id: calc_id.clone(),
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             heading_level: Some(2),
             ..Default::default()
-          },
+          }),
         },
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -5962,10 +5951,10 @@ mod tests {
         &updated.state,
         &DocumentMutation::UpdateBlockProperties {
           block_id: paragraph_id,
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             show_gridlines: Some(DocumentAttributeChange::Set { value: false }),
             ..Default::default()
-          },
+          }),
         },
       ),
       Err(DocumentMutationError::InvalidBlockProperties)
@@ -6041,14 +6030,14 @@ mod tests {
       &appended.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: bpmn_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           xml: Some(bpmn_xml_v2.to_string()),
           title: Some("Approval Flow v2".to_string()),
           caption: Some(DocumentAttributeChange::Set {
             value: "Updated workflow".to_string(),
           }),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update BPMN properties");
@@ -6056,12 +6045,12 @@ mod tests {
       &s1.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: att_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           name: Some("spec-v2.pdf".to_string()),
           mime_type: Some("application/pdf".to_string()),
           caption: Some(DocumentAttributeChange::Remove {}),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update attachment properties");
@@ -6069,13 +6058,13 @@ mod tests {
       &s2.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: embed_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           page_id: Some("doc-target-2".to_string()),
           caption: Some(DocumentAttributeChange::Set {
             value: "Updated embed".to_string(),
           }),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update embed-synced-doc properties");
@@ -6083,11 +6072,11 @@ mod tests {
       &s3.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: toc_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           max_depth: Some(2),
           title: Some("On This Page".to_string()),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update TOC properties");
@@ -6095,13 +6084,13 @@ mod tests {
       &s4.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: index_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           folder_id: Some(DocumentAttributeChange::Set {
             value: "folder-2".to_string(),
           }),
           title: Some("Engineering Index".to_string()),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update document-index properties");
@@ -6109,10 +6098,10 @@ mod tests {
       &s5.state,
       &DocumentMutation::UpdateBlockProperties {
         block_id: event_id.clone(),
-        properties: DocumentBlockProperties {
+        properties: Box::new(DocumentBlockProperties {
           event_id: Some(event_uuid_v2.clone()),
           ..Default::default()
-        },
+        }),
       },
     )
     .expect("update event properties");
@@ -6183,10 +6172,10 @@ mod tests {
         &s6.state,
         &DocumentMutation::UpdateBlockProperties {
           block_id: att_id,
-          properties: DocumentBlockProperties {
+          properties: Box::new(DocumentBlockProperties {
             xml: Some(bpmn_xml_v1.to_string()),
             ..Default::default()
-          },
+          }),
         },
       )
       .unwrap_err(),

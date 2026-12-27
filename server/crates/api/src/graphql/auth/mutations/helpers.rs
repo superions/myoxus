@@ -412,9 +412,11 @@ pub(super) fn optional_template_catalog_views_patch(
   Ok(Some(Some(result)))
 }
 
+pub(super) type HotkeyOverridesPatch = Option<Option<BTreeMap<String, Option<String>>>>;
+
 pub(super) fn optional_hotkey_overrides_patch(
   value: MaybeUndefined<Option<Vec<HotkeyOverrideInput>>>,
-) -> Result<Option<Option<BTreeMap<String, Option<String>>>>> {
+) -> Result<HotkeyOverridesPatch> {
   let MaybeUndefined::Value(Some(entries)) = value else {
     return Ok(match value {
       MaybeUndefined::Undefined => None,

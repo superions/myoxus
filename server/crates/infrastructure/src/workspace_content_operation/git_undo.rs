@@ -401,7 +401,7 @@ pub(super) async fn publish(
   let moving = plan.choice == WorkspaceContentGitSyncChoice::Move;
   let child = git_handoff::target_profile_id(undo.origin_operation_id);
   if moving {
-    let previous = SqlxGitSyncStore::profile_in(&mut **tx, child)
+    let previous = SqlxGitSyncStore::profile_in(tx, child)
       .await
       .map_err(|_| AuthError::Storage("Git Cron target projection unavailable".into()))?;
     let mut updated = previous.clone();
@@ -411,7 +411,7 @@ pub(super) async fn publish(
       .execute(&mut **tx)
       .await
       .map_err(PgWorkspaceContentOperationRepository::storage)?;
-    SqlxGitSyncStore::write_schedules_in(&mut **tx, Some(&previous), &updated)
+    SqlxGitSyncStore::write_schedules_in(tx, Some(&previous), &updated)
       .await
       .map_err(|_| AuthError::Storage("Git Cron target suspension unavailable".into()))?;
   }

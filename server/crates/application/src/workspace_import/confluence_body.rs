@@ -3018,12 +3018,12 @@ mod tests {
 
   use super::*;
 
-  fn inspect_blocks(
-    update: &[u8],
-  ) -> (
+  type InspectedBlocks = (
     Vec<(String, String, Vec<String>)>,
     HashMap<String, HashMap<String, String>>,
-  ) {
+  );
+
+  fn inspect_blocks(update: &[u8]) -> InspectedBlocks {
     let doc = Doc::new();
     {
       let mut txn = doc.transact_mut();

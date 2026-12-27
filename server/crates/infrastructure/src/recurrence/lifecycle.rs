@@ -229,7 +229,7 @@ pub(super) async fn control(repo: &PgTaskRecurrenceRepository, command: TaskRecu
         }
         view.schedule.rule = Some(rule);
         view.schedule.zone = zone;
-        view.series.recipe = recipe;
+        view.series.recipe = *recipe;
         changed_actor = Some(command.actor_id);
         boundary = view.preserved_next.as_ref().map(|member| member.id);
       }

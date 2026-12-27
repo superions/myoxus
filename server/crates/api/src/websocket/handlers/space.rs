@@ -89,8 +89,8 @@ pub(in crate::websocket) async fn handle_space_join(
       .or_default()
       .insert(socket.id.to_string());
     // SC-M-01: Mirror workspace join to Redis for cross-instance visibility.
-    if let Some(adapter) = state.redis_ws_adapter() {
-      if let Err(error) = adapter
+    if let Some(adapter) = state.redis_ws_adapter()
+      && let Err(error) = adapter
         .join_workspace(
           ws_id,
           &socket.id.to_string(),
@@ -98,9 +98,8 @@ pub(in crate::websocket) async fn handle_space_join(
           state.config.websocket.ping_interval_seconds,
         )
         .await
-      {
-        warn!(%ws_id, %error, "workspace membership registration unavailable; analytics will retry");
-      }
+    {
+      warn!(%ws_id, %error, "workspace membership registration unavailable; analytics will retry");
     }
   }
 

@@ -55,13 +55,12 @@ fn seconds(value: Option<&Value>) -> Option<f64> {
   let value = value?;
   let number = if let Some(number) = value.as_f64() {
     number
-  } else if let Some(text) = value.as_str() {
+  } else {
+    let text = value.as_str()?;
     match text.parse::<f64>() {
       Ok(number) => number,
       Err(_) => return None,
     }
-  } else {
-    return None;
   };
   number.is_finite().then_some(number)
 }

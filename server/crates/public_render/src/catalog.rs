@@ -235,7 +235,7 @@ impl HtmlRenderer {
   pub fn mcp_oauth_labels(&self, locale: &str) -> &McpOAuthLabels {
     &self.labels(locale).mcp_oauth
   }
-  pub fn normalized_language<'a>(&self, locale: &'a str) -> &'static str {
+  pub fn normalized_language(&self, locale: &str) -> &'static str {
     match language(locale) {
       "de" => "de",
       "fr" => "fr",

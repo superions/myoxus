@@ -183,11 +183,10 @@ pub fn next_reminder_instance(
               .as_str()
               .is_some_and(|status| status.eq_ignore_ascii_case("CANCELLED"))
           })
+          && let Err(error) = consider((*instance).clone())
         {
-          if let Err(error) = consider((*instance).clone()) {
-            *failure.borrow_mut() = Some(error);
-            return true;
-          }
+          *failure.borrow_mut() = Some(error);
+          return true;
         }
       } else if !natural.get() {
         let date = if event.all_day {

@@ -9561,7 +9561,7 @@ async fn runner_incremental_legacy_file_promotion_guard_and_pull_only_folder_cas
         .unwrap_or_else(|| panic!("binding for {path}"))
         .doc_id
     };
-    let ref_doc_ids = vec![
+    let ref_doc_ids = [
       find_doc("content/clean-ref.md"),
       find_doc("content/dirty-ref.md"),
       find_doc("content/missing-ref.md"),
@@ -9640,7 +9640,7 @@ async fn runner_incremental_legacy_file_promotion_guard_and_pull_only_folder_cas
     )
     .bind(workspace_id)
     .bind(ref_doc_ids[0])
-    .bind(&vec![format!("{workspace_id}/{}", legacy_blob_keys[0])])
+    .bind(vec![format!("{workspace_id}/{}", legacy_blob_keys[0])])
     .execute(&pool)
     .await
     .expect("seed clean document_blob_usage");
@@ -9652,7 +9652,7 @@ async fn runner_incremental_legacy_file_promotion_guard_and_pull_only_folder_cas
     )
     .bind(workspace_id)
     .bind(ref_doc_ids[1])
-    .bind(&Vec::<String>::new())
+    .bind(Vec::<String>::new())
     .execute(&pool)
     .await
     .expect("seed dirty document_blob_usage");

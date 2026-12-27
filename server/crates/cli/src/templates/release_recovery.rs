@@ -696,10 +696,10 @@ async fn inspect(
       operation: operation.into(),
     });
     if desired.contains(&entry.id) {
-      if matches!(operation, "replace" | "repair") {
-        if let Some(key) = assignment.and_then(|assignment| assignment.document_key.clone()) {
-          replaced_keys.push((entry.id, key));
-        }
+      if matches!(operation, "replace" | "repair")
+        && let Some(key) = assignment.and_then(|assignment| assignment.document_key.clone())
+      {
+        replaced_keys.push((entry.id, key));
       }
       if let Some(key) = orphans.get(&entry.slug) {
         replaced_keys.push((entry.id, key.clone()));

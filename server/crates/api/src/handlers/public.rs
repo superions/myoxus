@@ -278,7 +278,7 @@ pub(crate) async fn public_workspace_handler(
     }
   }
   let renderer = state.html_renderer().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-  let rendered = render_workspace_index_html(&renderer, &index, &options).map_err(|err| {
+  let rendered = render_workspace_index_html(renderer, &index, &options).map_err(|err| {
     warn!(%workspace_id, error = %err, "public workspace render failed");
     StatusCode::INTERNAL_SERVER_ERROR
   })?;
@@ -343,7 +343,7 @@ async fn render_public_document(
     },
   ];
   let renderer = state.html_renderer().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-  let rendered = render_document_html(&renderer, &ir, &options).map_err(|err| {
+  let rendered = render_document_html(renderer, &ir, &options).map_err(|err| {
     warn!(%workspace_id, %doc_id, error = %err, outcome = "error", "public doc render failed");
     StatusCode::INTERNAL_SERVER_ERROR
   })?;
@@ -433,7 +433,7 @@ async fn load_public_document(
         .workspace_overview_service()
         .ok_or(StatusCode::SERVICE_UNAVAILABLE)?
         .public_directory_snapshot(
-          &service,
+          service,
           source,
           workspace_id,
           doc_id,

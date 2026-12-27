@@ -168,7 +168,7 @@ pub struct HistoryNameCommit {
 #[derive(Debug)]
 pub enum HistoryCapture {
   Snapshot(i64),
-  Version(DocumentVersion),
+  Version(Box<DocumentVersion>),
   Unchanged,
 }
 
@@ -408,7 +408,7 @@ impl DocHistoryService {
         if let Some(cache) = &self.load.doc_cache {
           cache.invalidate_metadata(doc_id).await;
         }
-        Ok(Some(version))
+        Ok(Some(*version))
       }
       HistoryCapture::Unchanged => Ok(None),
       HistoryCapture::Snapshot(_) => Err(AuthError::Storage("invalid named history capture result".into()).into()),

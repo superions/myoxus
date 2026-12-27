@@ -7,6 +7,7 @@ use myoxus_domain::workspace_automation::{WorkspaceAutomationTriggerEvent, Works
 impl PgDatabaseRepository {
   /// Persist independent subscriber intent while the native Row/Cell transaction
   /// still owns its locks. No Redis response is needed to commit user content.
+  #[allow(clippy::too_many_arguments)]
   pub(in crate::workspace_database) async fn insert_automation_event(
     tx: &mut Transaction<'_, Postgres>,
     database_id: DatabaseId,

@@ -421,35 +421,34 @@ pub(super) fn export_sheet_rows(
     for &c in &visible_cols {
       let pos = CellRef::new(r, c);
       let val = sheet.value(pos);
-      let display = if matches!(val.scalar(), Value::Empty) {
-        String::new()
-      } else if !sheet.show_zeros && matches!(val.scalar(), Value::Number(0.0)) {
-        String::new()
-      } else {
-        let mut cell = super::view::Cell {
-          entry: None,
-          row: r,
-          column: c,
-          value: match val.scalar() {
-            Value::Empty => super::view::CellValue::Empty,
-            Value::Number(n) => super::view::CellValue::Number(n),
-            Value::Text(t) => super::view::CellValue::Text(t.to_string()),
-            Value::Bool(b) => super::view::CellValue::Boolean(b),
-            Value::Error(e) => super::view::CellValue::Error(e.to_string()),
-            _ => super::view::CellValue::Empty,
-          },
-          display: value_text(&opened.book, sheet, pos),
-          style_id: sheet.style_id(pos).0,
-          has_formula: false,
-          result: super::view::ResultOrigin::Literal,
-          preserved_only: false,
-          spill: false,
-          conditional: None,
+      let display =
+        if matches!(val.scalar(), Value::Empty) || (!sheet.show_zeros && matches!(val.scalar(), Value::Number(0.0))) {
+          String::new()
+        } else {
+          let mut cell = super::view::Cell {
+            entry: None,
+            row: r,
+            column: c,
+            value: match val.scalar() {
+              Value::Empty => super::view::CellValue::Empty,
+              Value::Number(n) => super::view::CellValue::Number(n),
+              Value::Text(t) => super::view::CellValue::Text(t.to_string()),
+              Value::Bool(b) => super::view::CellValue::Boolean(b),
+              Value::Error(e) => super::view::CellValue::Error(e.to_string()),
+              _ => super::view::CellValue::Empty,
+            },
+            display: value_text(&opened.book, sheet, pos),
+            style_id: sheet.style_id(pos).0,
+            has_formula: false,
+            result: super::view::ResultOrigin::Literal,
+            preserved_only: false,
+            spill: false,
+            conditional: None,
+          };
+          let num_fmt = opened.book.styles.get(sheet.style_id(pos)).num_fmt.as_str();
+          language.present(&mut cell, Some(num_fmt));
+          cell.display
         };
-        let num_fmt = opened.book.styles.get(sheet.style_id(pos)).num_fmt.as_str();
-        language.present(&mut cell, Some(num_fmt));
-        cell.display
-      };
       row_vals.push(display);
     }
     out.push(row_vals);
@@ -484,10 +483,10 @@ pub fn function_catalog(language: Language, category: Option<&str>, query: Optio
       let signature = item.get("signature")?.as_str()?.to_owned();
       let description = item.get("description")?.as_str()?.to_owned();
       let localized = syntax.function_name(&canonical).to_owned();
-      if let Some(ref wanted_cat) = cat_filter {
-        if !cat.to_ascii_lowercase().contains(wanted_cat) {
-          return None;
-        }
+      if let Some(ref wanted_cat) = cat_filter
+        && !cat.to_ascii_lowercase().contains(wanted_cat)
+      {
+        return None;
       }
       if let Some(ref q) = query_filter {
         let matches = canonical.to_lowercase().contains(q)

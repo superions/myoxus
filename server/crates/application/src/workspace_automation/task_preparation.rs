@@ -16,6 +16,7 @@ pub fn task_preparation_digest(plan: &PreparedTaskPreparation) -> WorkspaceAutom
 }
 impl WorkspaceAutomationService {
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_task_preparation(
     &self,
     actor: UserId,
@@ -174,6 +175,7 @@ impl WorkspaceAutomationService {
 }
 impl WorkspaceAutomationService {
   #[instrument(skip_all)]
+  #[allow(clippy::too_many_arguments)]
   pub async fn prepare_task_maintenance_rule(
     &self,
     actor: UserId,

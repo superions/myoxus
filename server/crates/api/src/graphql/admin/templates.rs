@@ -49,7 +49,7 @@ pub(super) async fn workspace_template_sources(
         offset,
       },
       &metadata,
-      registry.as_deref(),
+      registry,
     )
     .await
     .map_err(|error| match error {
@@ -826,7 +826,7 @@ pub(super) async fn archive_template(
     template_id = %tid,
     "template archived via GraphQL"
   );
-  Ok(catalog_entry_type_with_kind(&service, entry).await)
+  Ok(catalog_entry_type_with_kind(service, entry).await)
 }
 
 #[instrument(skip(ctx))]
@@ -857,7 +857,7 @@ pub(super) async fn disable_template(
     template_id = %tid,
     "template disabled via GraphQL"
   );
-  Ok(catalog_entry_type_with_kind(&service, entry).await)
+  Ok(catalog_entry_type_with_kind(service, entry).await)
 }
 
 #[instrument(skip(ctx))]
@@ -888,7 +888,7 @@ pub(super) async fn enable_template(
     template_id = %tid,
     "template enabled via GraphQL"
   );
-  Ok(catalog_entry_type_with_kind(&service, entry).await)
+  Ok(catalog_entry_type_with_kind(service, entry).await)
 }
 
 #[instrument(skip(ctx))]

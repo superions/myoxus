@@ -46,33 +46,25 @@ pub struct OAuthClaimsConfig {
 /// Policy for a missing group claim while OIDC group mapping is enabled.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum OAuthMissingGroupsPolicy {
   /// Reject login instead of silently dropping mapped memberships.
+  #[default]
   DenyLogin,
   /// Allow login without reconciling OIDC-sourced memberships.
   AllowWithoutMemberships,
 }
 
-impl Default for OAuthMissingGroupsPolicy {
-  fn default() -> Self {
-    Self::DenyLogin
-  }
-}
-
 /// Policy for provider groups without a configured organization-unit mapping.
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum OAuthUnknownGroupsPolicy {
   /// Ignore groups that have no explicit mapping.
+  #[default]
   Ignore,
   /// Reject login when any provider group is unmapped.
   DenyLogin,
-}
-
-impl Default for OAuthUnknownGroupsPolicy {
-  fn default() -> Self {
-    Self::Ignore
-  }
 }
 
 fn default_oauth_group_mapping_role() -> String {
@@ -317,7 +309,7 @@ impl From<OAuthSimpleProviderConfig> for OAuthCustomProviderConfig {
 #[serde(untagged)]
 pub enum OAuthProviderConfig {
   Simple(OAuthSimpleProviderConfig),
-  Custom(OAuthCustomProviderConfig),
+  Custom(Box<OAuthCustomProviderConfig>),
 }
 
 fn default_oauth_scopes() -> Vec<String> {
@@ -452,7 +444,7 @@ pub fn decode_oauth_provider_named(
     let value = normalize_oauth_provider_source_layer_named(provider_name, value)?;
     deserialize_provider(value).map(OAuthProviderConfig::Simple)
   } else {
-    decode_oauth_provider(value).map(OAuthProviderConfig::Custom)
+    decode_oauth_provider(value).map(|config| OAuthProviderConfig::Custom(Box::new(config)))
   }
 }
 

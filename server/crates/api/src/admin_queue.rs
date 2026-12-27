@@ -272,19 +272,19 @@ pub async fn queue_jobs(
   };
 
   let mut jobs = jobs.into_iter().map(admin_queue_job_from_json).collect::<Vec<_>>();
-  if queue_name == "workspace-content-operation" {
-    if let Some(service) = state.workspace_content_control_service() {
-      for job in &mut jobs {
-        if let Some(operation_id) = job
-          .data
-          .get("operationId")
-          .and_then(Value::as_str)
-          .and_then(|id| uuid::Uuid::parse_str(id).ok())
-        {
-          match service.operator_status(operation_id).await {
-            Ok(projection) => job.workspace_content_operation = Some(projection.record),
-            Err(_) => warn!(%operation_id, "workspace content Admin job status is unavailable"),
-          }
+  if queue_name == "workspace-content-operation"
+    && let Some(service) = state.workspace_content_control_service()
+  {
+    for job in &mut jobs {
+      if let Some(operation_id) = job
+        .data
+        .get("operationId")
+        .and_then(Value::as_str)
+        .and_then(|id| uuid::Uuid::parse_str(id).ok())
+      {
+        match service.operator_status(operation_id).await {
+          Ok(projection) => job.workspace_content_operation = Some(projection.record),
+          Err(_) => warn!(%operation_id, "workspace content Admin job status is unavailable"),
         }
       }
     }

@@ -4867,14 +4867,19 @@ mod tests {
             source_workspace_id,
             target_workspace_id,
             "moved",
-            &[folder_mapping.clone()],
+            std::slice::from_ref(&folder_mapping),
             &[],
           )
           .await
           .expect("project Extract with retained links")
       } else {
         service
-          .project_move(source_workspace_id, target_workspace_id, &[folder_mapping.clone()], &[])
+          .project_move(
+            source_workspace_id,
+            target_workspace_id,
+            std::slice::from_ref(&folder_mapping),
+            &[],
+          )
           .await
           .expect("project Move with retained links")
       };
@@ -5385,7 +5390,9 @@ mod tests {
     );
   }
 
-  fn build_raw_organizer_update(rows: &[(&str, Option<&str>, &str, &str, &str, Option<&str>)]) -> Vec<u8> {
+  type RawOrganizerRow<'a> = (&'a str, Option<&'a str>, &'a str, &'a str, &'a str, Option<&'a str>);
+
+  fn build_raw_organizer_update(rows: &[RawOrganizerRow<'_>]) -> Vec<u8> {
     let doc = Doc::new();
     let index = doc.get_or_insert_map(FOLDER_INDEX_MAP);
     {

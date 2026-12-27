@@ -209,15 +209,15 @@ impl AdminUserService {
         });
       }
     };
-    if let Some(password) = password {
-      if self.auth.set_user_password(user.id, password).await.is_err() {
-        return Err(AdminUserCreationError::Partial {
-          user_id: user.id,
-          workspace_id: Some(workspace.id),
-          workspace_state: "persisted",
-          stage: "password setup",
-        });
-      }
+    if let Some(password) = password
+      && self.auth.set_user_password(user.id, password).await.is_err()
+    {
+      return Err(AdminUserCreationError::Partial {
+        user_id: user.id,
+        workspace_id: Some(workspace.id),
+        workspace_state: "persisted",
+        stage: "password setup",
+      });
     }
     let profile = match self.get_by_id(user.id).await {
       Ok(Some(profile)) => profile,

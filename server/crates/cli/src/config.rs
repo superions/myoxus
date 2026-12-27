@@ -353,7 +353,7 @@ pub(crate) fn collect_check_results(
     .source_snapshot
     .resolve(
       find_descriptor("crypto.private_key").expect("registered crypto descriptor"),
-      &app_configs,
+      app_configs,
     )
     .map_err(|error| anyhow::anyhow!(error.to_string()))?;
   let crypto_uses_default = crypto
@@ -379,7 +379,7 @@ pub(crate) fn collect_check_results(
     .source_snapshot
     .resolve(
       find_descriptor("server.origin").expect("registered origin descriptor"),
-      &app_configs,
+      app_configs,
     )
     .map_err(|error| anyhow::anyhow!(error.to_string()))?;
   let runtime_origin = origin.runtime_effective_value.as_ref().and_then(ValueExt::as_string);
@@ -413,7 +413,7 @@ pub(crate) fn collect_check_results(
     .source_snapshot
     .resolve(
       find_descriptor("mail.smtp_host").expect("registered SMTP descriptor"),
-      &app_configs,
+      app_configs,
     )
     .map_err(|error| anyhow::anyhow!(error.to_string()))?;
   let has_smtp = smtp
@@ -444,7 +444,7 @@ pub(crate) fn collect_check_results(
 
   // WARNING checks — functionality limitations or potential issues
   // 4. Rate limiting
-  let throttle_enabled = effective_bool(source_values, &app_configs, "throttle.enabled").unwrap_or(false);
+  let throttle_enabled = effective_bool(source_values, app_configs, "throttle.enabled").unwrap_or(false);
   if !throttle_enabled {
     results.push(CheckResult {
       level: CheckLevel::Warning,
@@ -460,7 +460,7 @@ pub(crate) fn collect_check_results(
   }
 
   // 5. Metrics
-  let metrics_enabled = effective_bool(source_values, &app_configs, "metrics.enabled").unwrap_or(true);
+  let metrics_enabled = effective_bool(source_values, app_configs, "metrics.enabled").unwrap_or(true);
   if !metrics_enabled && args.verbose {
     results.push(CheckResult {
       level: CheckLevel::Info,
@@ -476,9 +476,9 @@ pub(crate) fn collect_check_results(
   }
 
   // 6. OAuth configuration
-  let has_oauth = effective_is_set(source_values, &app_configs, "oauth.google_client_id")
-    || effective_is_set(source_values, &app_configs, "oauth.github_client_id")
-    || effective_prefix_is_set(source_values, &app_configs, "oauth.providers");
+  let has_oauth = effective_is_set(source_values, app_configs, "oauth.google_client_id")
+    || effective_is_set(source_values, app_configs, "oauth.github_client_id")
+    || effective_prefix_is_set(source_values, app_configs, "oauth.providers");
   if !has_oauth && args.verbose {
     results.push(CheckResult {
       level: CheckLevel::Info,
@@ -495,8 +495,8 @@ pub(crate) fn collect_check_results(
 
   // INFO checks — nice-to-have or informational
   // 7. Copilot
-  let copilot_enabled = effective_is_set(source_values, &app_configs, "copilot.default_provider")
-    && effective_prefix_is_set(source_values, &app_configs, "copilot.providers");
+  let copilot_enabled = effective_is_set(source_values, app_configs, "copilot.default_provider")
+    && effective_prefix_is_set(source_values, app_configs, "copilot.providers");
   if !copilot_enabled && args.verbose {
     results.push(CheckResult {
       level: CheckLevel::Info,
@@ -512,7 +512,7 @@ pub(crate) fn collect_check_results(
   }
 
   // 8. Full-text search indexer
-  let indexer_enabled = effective_bool(source_values, &app_configs, "indexer.enabled").unwrap_or(false);
+  let indexer_enabled = effective_bool(source_values, app_configs, "indexer.enabled").unwrap_or(false);
   if !indexer_enabled && args.verbose {
     results.push(CheckResult {
       level: CheckLevel::Info,

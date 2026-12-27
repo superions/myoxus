@@ -253,6 +253,7 @@ impl PgDatabaseRepository {
     self.map_row_template(row).await
   }
 
+  #[allow(clippy::too_many_arguments)]
   pub(in crate::workspace_database) async fn persist_update_row_template(
     &self,
     row_template_id: Uuid,

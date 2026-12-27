@@ -84,20 +84,19 @@ impl PgWorkspaceAutomationRepository {
               {
                 reason = Some("REVIEW_TASK_REASSIGNED");
               }
-            } else if let Some(value) = value {
-              if let DatabaseCellValueData::Status(id) =
+            } else if let Some(value) = value
+              && let DatabaseCellValueData::Status(id) =
                 PgDatabaseRepository::map_cell_value_from_json(DatabaseFieldType::Status, value)?
+            {
+              let config: DatabaseFieldConfig = serde_json::from_value(
+                cell
+                  .try_get("config_json")
+                  .map_err(PgDatabaseRepository::map_sqlx_error)?,
+              )
+              .map_err(|error| RepositoryError::Storage(error.to_string()))?;
+              if matches!(config,DatabaseFieldConfig::Status(config) if config.options.iter().any(|option|option.id==id && matches!(option.group,DatabaseStatusGroup::Complete|DatabaseStatusGroup::Archived)))
               {
-                let config: DatabaseFieldConfig = serde_json::from_value(
-                  cell
-                    .try_get("config_json")
-                    .map_err(PgDatabaseRepository::map_sqlx_error)?,
-                )
-                .map_err(|error| RepositoryError::Storage(error.to_string()))?;
-                if matches!(config,DatabaseFieldConfig::Status(config) if config.options.iter().any(|option|option.id==id && matches!(option.group,DatabaseStatusGroup::Complete|DatabaseStatusGroup::Archived)))
-                {
-                  reason = Some("REVIEW_TASK_COMPLETED_OUTSIDE_DECISION");
-                }
+                reason = Some("REVIEW_TASK_COMPLETED_OUTSIDE_DECISION");
               }
             }
           }

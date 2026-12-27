@@ -91,10 +91,10 @@ pub fn project_directory(groups: Vec<OidcDirectoryGroup>) -> Result<OidcGroupDir
     if group.id.trim().is_empty() {
       return Err(OidcDirectoryError::InvalidResponse);
     }
-    if let Some(previous) = unique.insert(group.id.clone(), group.clone()) {
-      if previous != group {
-        return Err(OidcDirectoryError::InvalidResponse);
-      }
+    if let Some(previous) = unique.insert(group.id.clone(), group.clone())
+      && previous != group
+    {
+      return Err(OidcDirectoryError::InvalidResponse);
     }
   }
   let mut entries = unique

@@ -658,12 +658,14 @@ fn format_formula_text(raw: Option<String>) -> Option<String> {
   })
 }
 
+type RangeProjectionOutput = (Option<Vec<Vec<Value>>>, Vec<Value>, Vec<Value>, Option<String>);
+
 fn format_range_projection(
   range: CellRange,
   format: &str,
   all_cells: &[Cell],
   formula_map: &HashMap<(u32, u32), Option<String>>,
-) -> (Option<Vec<Vec<Value>>>, Vec<Value>, Vec<Value>, Option<String>) {
+) -> RangeProjectionOutput {
   let cell_lookup: HashMap<(u32, u32), &Cell> = all_cells.iter().map(|c| ((c.row, c.column), c)).collect();
   let mut formula_cells = Vec::new();
   for c in all_cells {

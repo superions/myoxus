@@ -276,7 +276,16 @@ async fn guarded_decoder_retains_one_decode_across_fast_and_materialized_plans()
 
 #[test]
 fn validate_update_v1_rejects_malformed_wire_data_without_detail() {
+  fn assert_send_sync<T: Send + Sync>() {}
+  assert_send_sync::<DecodedYjsUpdate>();
+  assert_send_sync::<ValidatedYjsUpdate>();
+
   let error = validate_update_v1(&[0xff]).expect_err("malformed bytes must be rejected");
+  assert_eq!(error.to_string(), "invalid Yjs v1 update");
+
+  let mut trailing = valid_text_update();
+  trailing.push(0x00);
+  let error = validate_update_v1(&trailing).expect_err("trailing bytes must be rejected at ingress");
   assert_eq!(error.to_string(), "invalid Yjs v1 update");
 }
 
@@ -623,7 +632,8 @@ fn undefined_optional_defaults_preserve_native_table_and_marked_database_descend
   let blocks = doc.get_or_insert_map("blocks");
   let table = {
     let txn = doc.transact();
-    let table = blocks
+
+    blocks
       .iter(&txn)
       .find_map(|(_, value)| match value {
         yrs::Out::YMap(block)
@@ -635,8 +645,7 @@ fn undefined_optional_defaults_preserve_native_table_and_marked_database_descend
         }
         _ => None,
       })
-      .expect("actual imported native table");
-    table
+      .expect("actual imported native table")
   };
   let snapshot = || doc.transact().encode_state_as_update_v1(&StateVector::default());
   let ordinary = extract_text_from_yjs(&snapshot()).unwrap().markdown;
@@ -998,7 +1007,7 @@ fn typed_native_omission_preserves_text_and_promotes_embed_children() {
         workspace_id: Some("source-workspace".into()),
       }),
     };
-    let historical = rewrite_native_references(&update, &[legacy.clone()], 113).unwrap();
+    let historical = rewrite_native_references(&update, std::slice::from_ref(&legacy), 113).unwrap();
     let occurrence = extract_document_references_from_yjs(&historical.full_state)
       .unwrap()
       .occurrences
@@ -1908,7 +1917,7 @@ fn test_initial_workspace_doc() {
 fn test_system_doc_kind_projection_and_duplicate_reconciliation() {
   let initial = create_initial_workspace_doc("Kinds Workspace");
   let add = add_pages_to_root_doc_with_kinds(
-    &[initial.clone()],
+    std::slice::from_ref(&initial),
     &[
       ("page-content".into(), "Ordinary".into(), None),
       ("page-template".into(), "Template".into(), Some("template")),
@@ -1971,11 +1980,10 @@ fn test_system_doc_kind_projection_and_duplicate_reconciliation() {
     for item in pages.iter(&txn).collect::<Vec<_>>() {
       if let yrs::Out::YMap(page) = item
         && let Some(yrs::Out::Any(yrs::Any::String(id))) = page.get(&txn, "id")
+        && id.as_ref() == "page-content"
       {
-        if id.as_ref() == "page-content" {
-          page.insert(&mut txn, "docKind", yrs::Any::String("mermaid".into()));
-          page.insert(&mut txn, "systemDocKind", yrs::Any::String("overview".into()));
-        }
+        page.insert(&mut txn, "docKind", yrs::Any::String("mermaid".into()));
+        page.insert(&mut txn, "systemDocKind", yrs::Any::String("overview".into()));
       }
     }
     pages.push_back(

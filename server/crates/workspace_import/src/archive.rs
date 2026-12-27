@@ -1266,11 +1266,10 @@ pub fn inspect_zip_bytes(bytes: &[u8], limits: ArchiveLimits) -> Result<ArchiveI
   open_inspected_zip(bytes, limits).map(|(_, index)| index)
 }
 
+pub type InspectedZipArchive<'a> = (ZipArchive<Cursor<&'a [u8]>>, ArchiveIndex);
+
 /// Keep the reader and the index together when a consumer also needs the admitted bytes.
-pub fn open_inspected_zip(
-  bytes: &[u8],
-  limits: ArchiveLimits,
-) -> Result<(ZipArchive<Cursor<&[u8]>>, ArchiveIndex), ArchiveError> {
+pub fn open_inspected_zip(bytes: &[u8], limits: ArchiveLimits) -> Result<InspectedZipArchive<'_>, ArchiveError> {
   let mut archive = open_zip(bytes)?;
   let index = inspect_zip_archive(&mut archive, limits)?;
   Ok((archive, index))

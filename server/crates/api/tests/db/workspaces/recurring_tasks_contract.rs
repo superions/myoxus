@@ -120,7 +120,7 @@ async fn control_graphql(
     TaskRecurrenceChange::End => ("endTaskRecurrence", "TaskRecurrenceControlInput"),
     TaskRecurrenceChange::Update { rule, zone, recipe } => {
       input["rule"] = rule_input(&rule, zone);
-      input["recipe"] = recipe_input(recipe);
+      input["recipe"] = recipe_input(*recipe);
       ("updateTaskRecurrence", "UpdateTaskRecurrenceInput")
     }
   };
@@ -627,7 +627,7 @@ fn recurring_task_admission_and_native_effect_are_durable_without_optional_autom
       let resumed=control_graphql(&app,&state,actor_session,control(id,paused.schedule.revision,TaskRecurrenceChange::Resume)).await.unwrap();
       let mut changed_recipe=recipe.clone();changed_recipe.title="Changed series recipe".into();
       let changed=control_graphql(&app,&state,actor_session,control(id,resumed.schedule.revision,TaskRecurrenceChange::Update{
-        rule:ScheduleRule::Fixed{rule:rule.clone()},zone,recipe:changed_recipe.clone()})).await.unwrap();
+        rule:ScheduleRule::Fixed{rule:rule.clone()},zone,recipe:Box::new(changed_recipe.clone())})).await.unwrap();
       let preserved=services.views.get_row(actor,database,original.row.id).await.unwrap().unwrap();
       let before_due=fixed.member.cells.iter().find(|cell|cell.field_id==due_field).unwrap();
       let after_due=preserved.cells.iter().find(|cell|cell.field_id==due_field).unwrap();
@@ -646,7 +646,7 @@ fn recurring_task_admission_and_native_effect_are_durable_without_optional_autom
       let first_affected=chrono::DateTime::parse_from_rfc3339(change_preview["data"]["workspace"]["recurrencePreview"][0]["occurrence"]["dueAt"].as_str().unwrap()).unwrap().with_timezone(&Utc);
       let changed=control_graphql(&app,&state,actor_session,control(id,changed.schedule.revision,TaskRecurrenceChange::Update{
         rule:ScheduleRule::Fixed{rule:RecurrenceRule{interval:std::num::NonZeroU32::new(2).unwrap(),..rule.clone()}},zone,
-        recipe:changed_recipe})).await.unwrap();
+        recipe:Box::new(changed_recipe)})).await.unwrap();
       assert_eq!(changed.effective_after.as_ref().unwrap().row_id,created.row.id);
       assert!(changed.schedule.next.unwrap().nominal.local_datetime()>second.nominal.local_datetime());
       assert_eq!(changed.schedule.next.unwrap().due_at,first_affected,"the displayed change preview uses the native preserved-member boundary");

@@ -70,7 +70,7 @@ impl SqlxDocStore {
       if ack.is_some() || kind != myoxus_application::doc::PageLifecycleKind::Create {
         return Err(AuthError::InvalidInput("invalid automation page lifecycle".into()));
       }
-      let prior = crate::workflow_runtime::lock_runtime_effect(&mut *tx, fence)
+      let prior = crate::workflow_runtime::lock_runtime_effect(&mut tx, fence)
         .await
         .map_err(|error| AuthError::Storage(error.to_string()))?;
       let accepted: serde_json::Value =
@@ -297,9 +297,9 @@ impl SqlxDocStore {
       .fetch_optional(&mut *tx)
       .await
       .map_err(Self::map_db_err)?
-      .ok_or_else(|| {
-        AuthError::RowAttachment(myoxus_domain::repositories::RepositoryError::NotFound("database row"))
-      })?;
+      .ok_or(AuthError::RowAttachment(
+        myoxus_domain::repositories::RepositoryError::NotFound("database row"),
+      ))?;
       if automation.is_some() && kind != "task" {
         return Err(AuthError::InvalidInput("Task content target changed".into()));
       }
@@ -756,7 +756,7 @@ impl SqlxDocStore {
     }
     if let Some(fence) = &automation {
       crate::workflow_runtime::acknowledge_runtime_effect(
-        &mut *tx,
+        &mut tx,
         fence,
         serde_json::json!({"doc_id":doc_id,"workspace_id":workspace_id}),
       )

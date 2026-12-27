@@ -23,7 +23,7 @@ mod sqlite;
 
 pub use archive::{
   ArchiveContainerKind, ArchiveEntry, ArchiveError, ArchiveIndex, ArchiveLimits, ExtractedArchiveAsset,
-  PortableArchiveKind, ResolvedZipSource, SnapshotArchive, SnapshotDocument, asset_aliases,
+  InspectedZipArchive, PortableArchiveKind, ResolvedZipSource, SnapshotArchive, SnapshotDocument, asset_aliases,
   copy_validated_asset_from_depth1_zip, detect_archive_container, detect_portable_archive_kind,
   extract_validated_assets_from_archive, extract_validated_assets_from_depth1_zip, inspect_tar_gz_bytes,
   inspect_tar_gz_path, inspect_zip_bytes, is_dot_or_ignored_archive_entry, is_ignored_archive_entry,

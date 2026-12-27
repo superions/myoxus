@@ -459,9 +459,12 @@ impl SlideElementInput {
         rotate,
         morph_key,
       } => {
-        let mut spec = EdgelessTextSpec::default();
-        spec.id = id;
-        spec.bound = bound.into_bound()?;
+        let mut spec = EdgelessTextSpec {
+          id,
+          bound: bound.into_bound()?,
+          morph_key,
+          ..EdgelessTextSpec::default()
+        };
         if let Some(c) = color {
           spec.color = c;
         }
@@ -486,7 +489,6 @@ impl SlideElementInput {
         if let Some(r) = rotate {
           spec.rotate = r;
         }
-        spec.morph_key = morph_key;
         spec.blocks = if let Some(b) = blocks {
           convert_rich_blocks(b)
         } else if let Some(md) = markdown {
@@ -513,10 +515,13 @@ impl SlideElementInput {
         has_max_width,
         morph_key,
       } => {
-        let mut spec = EdgelessSurfaceTextSpec::default();
-        spec.id = id;
-        spec.bound = bound.into_bound()?;
-        spec.text = text;
+        let mut spec = EdgelessSurfaceTextSpec {
+          id,
+          bound: bound.into_bound()?,
+          text,
+          morph_key,
+          ..EdgelessSurfaceTextSpec::default()
+        };
         if let Some(c) = color {
           spec.color = c;
         }
@@ -541,7 +546,6 @@ impl SlideElementInput {
         if let Some(hmw) = has_max_width {
           spec.has_max_width = hmw;
         }
-        spec.morph_key = morph_key;
         Ok(EdgelessSlideElementInput::SurfaceText(spec))
       }
       Self::Shape {
@@ -567,9 +571,13 @@ impl SlideElementInput {
         text_vertical_align,
         morph_key,
       } => {
-        let mut spec = EdgelessShapeSpec::default();
-        spec.id = id;
-        spec.bound = bound.into_bound()?;
+        let mut spec = EdgelessShapeSpec {
+          id,
+          bound: bound.into_bound()?,
+          text,
+          morph_key,
+          ..EdgelessShapeSpec::default()
+        };
         if let Some(v) = shape_type {
           spec.shape_type = v;
         }
@@ -600,7 +608,6 @@ impl SlideElementInput {
         if let Some(v) = opacity {
           spec.opacity = v;
         }
-        spec.text = text;
         if let Some(v) = color {
           spec.color = v;
         }
@@ -622,7 +629,6 @@ impl SlideElementInput {
         if let Some(v) = text_vertical_align {
           spec.text_vertical_align = v;
         }
-        spec.morph_key = morph_key;
         Ok(EdgelessSlideElementInput::Shape(spec))
       }
       Self::Image {
@@ -634,15 +640,17 @@ impl SlideElementInput {
         morph_key,
       } => {
         let b = bound.into_bound()?;
-        let mut spec = EdgelessImageSpec::default();
-        spec.id = id;
-        spec.bound = b;
-        spec.width = b.w;
-        spec.height = b.h;
-        spec.source_id = source_id;
-        spec.caption = caption.unwrap_or_default();
-        spec.rotate = rotate.unwrap_or(0.0);
-        spec.morph_key = morph_key;
+        let spec = EdgelessImageSpec {
+          id,
+          bound: b,
+          width: b.w,
+          height: b.h,
+          source_id,
+          caption: caption.unwrap_or_default(),
+          rotate: rotate.unwrap_or(0.0),
+          morph_key,
+          ..EdgelessImageSpec::default()
+        };
         Ok(EdgelessSlideElementInput::Image(spec))
       }
       Self::Table {
@@ -653,17 +661,19 @@ impl SlideElementInput {
         font_family,
         morph_key,
       } => {
-        let mut spec = EdgelessTextSpec::default();
-        spec.id = id;
-        spec.bound = bound.into_bound()?;
-        spec.blocks = vec![EdgelessRichBlock::Table(table.into_edgeless_spec())];
+        let mut spec = EdgelessTextSpec {
+          id,
+          bound: bound.into_bound()?,
+          blocks: vec![EdgelessRichBlock::Table(table.into_edgeless_spec())],
+          morph_key,
+          ..EdgelessTextSpec::default()
+        };
         if let Some(c) = color {
           spec.color = c;
         }
         if let Some(f) = font_family {
           spec.font_family = f;
         }
-        spec.morph_key = morph_key;
         Ok(EdgelessSlideElementInput::EdgelessText(spec))
       }
       Self::Connector {
@@ -680,8 +690,11 @@ impl SlideElementInput {
         rear_endpoint_style,
         morph_key,
       } => {
-        let mut spec = EdgelessConnectorSpec::default();
-        spec.id = id;
+        let mut spec = EdgelessConnectorSpec {
+          id,
+          morph_key,
+          ..EdgelessConnectorSpec::default()
+        };
         if let Some(b) = bound {
           spec.bound = b.into_bound()?;
         }
@@ -708,7 +721,6 @@ impl SlideElementInput {
         if let Some(v) = rear_endpoint_style {
           spec.rear_endpoint_style = v;
         }
-        spec.morph_key = morph_key;
         Ok(EdgelessSlideElementInput::Connector(spec))
       }
       Self::Code {
@@ -723,23 +735,25 @@ impl SlideElementInput {
         rotate,
         morph_key,
       } => {
-        let mut spec = EdgelessCodeSpec::default();
-        spec.id = id;
-        spec.bound = bound.into_bound()?;
-        spec.code = code;
-        spec.language = language;
+        let mut spec = EdgelessCodeSpec {
+          id,
+          bound: bound.into_bound()?,
+          code,
+          language,
+          preview,
+          line_number,
+          morph_key,
+          ..EdgelessCodeSpec::default()
+        };
         if let Some(v) = wrap {
           spec.wrap = v;
         }
         if let Some(v) = caption {
           spec.caption = v;
         }
-        spec.preview = preview;
-        spec.line_number = line_number;
         if let Some(v) = rotate {
           spec.rotate = v;
         }
-        spec.morph_key = morph_key;
         Ok(EdgelessSlideElementInput::Code(spec))
       }
       Self::Latex {
@@ -750,17 +764,19 @@ impl SlideElementInput {
         rotate,
         morph_key,
       } => {
-        let mut spec = EdgelessLatexSpec::default();
-        spec.id = id;
-        spec.bound = bound.into_bound()?;
-        spec.latex = latex;
+        let mut spec = EdgelessLatexSpec {
+          id,
+          bound: bound.into_bound()?,
+          latex,
+          morph_key,
+          ..EdgelessLatexSpec::default()
+        };
         if let Some(v) = scale {
           spec.scale = v;
         }
         if let Some(v) = rotate {
           spec.rotate = v;
         }
-        spec.morph_key = morph_key;
         Ok(EdgelessSlideElementInput::Latex(spec))
       }
       Self::Mermaid {
@@ -774,22 +790,24 @@ impl SlideElementInput {
         template_id,
         morph_key,
       } => {
-        let mut spec = EdgelessMermaidSpec::default();
-        spec.id = id;
-        spec.bound = bound.into_bound()?;
-        spec.source = source;
+        let mut spec = EdgelessMermaidSpec {
+          id,
+          bound: bound.into_bound()?,
+          source,
+          diagram_type,
+          template_id,
+          morph_key,
+          ..EdgelessMermaidSpec::default()
+        };
         if let Some(v) = title {
           spec.title = v;
         }
         if let Some(v) = caption {
           spec.caption = v;
         }
-        spec.diagram_type = diagram_type;
         if let Some(v) = display_mode {
           spec.display_mode = v;
         }
-        spec.template_id = template_id;
-        spec.morph_key = morph_key;
         Ok(EdgelessSlideElementInput::Mermaid(spec))
       }
       Self::Bpmn {
@@ -801,18 +819,20 @@ impl SlideElementInput {
         selected_head,
         morph_key,
       } => {
-        let mut spec = EdgelessBpmnSpec::default();
-        spec.id = id;
-        spec.bound = bound.into_bound()?;
+        let mut spec = EdgelessBpmnSpec {
+          id,
+          bound: bound.into_bound()?,
+          xml,
+          selected_head,
+          morph_key,
+          ..EdgelessBpmnSpec::default()
+        };
         if let Some(v) = title {
           spec.title = v;
         }
         if let Some(v) = caption {
           spec.caption = v;
         }
-        spec.xml = xml;
-        spec.selected_head = selected_head;
-        spec.morph_key = morph_key;
         Ok(EdgelessSlideElementInput::Bpmn(spec))
       }
     }
@@ -1123,14 +1143,14 @@ enum PatchOpInput {
   },
   AddElement {
     frame_id: Option<String>,
-    element: SlideElementInput,
+    element: Box<SlideElementInput>,
     #[serde(default = "default_true")]
     relative_to_slide: bool,
   },
   UpdateElement {
     element_id: String,
     frame_id: Option<String>,
-    patch: ElementPatchInput,
+    patch: Box<ElementPatchInput>,
   },
   DeleteElement {
     element_id: String,
@@ -1245,7 +1265,7 @@ impl PatchOpInput {
         relative_to_slide,
       } => Ok(PresentationPatchOp::AddElement {
         frame_id,
-        element: element.into_mutation_input()?,
+        element: Box::new(element.into_mutation_input()?),
         relative_to_slide,
       }),
       Self::UpdateElement {
@@ -1255,7 +1275,7 @@ impl PatchOpInput {
       } => Ok(PresentationPatchOp::UpdateElement {
         element_id,
         frame_id,
-        patch: patch.into_patch()?,
+        patch: Box::new(patch.into_patch()?),
       }),
       Self::DeleteElement { element_id } => Ok(PresentationPatchOp::DeleteElement { element_id }),
       Self::GroupElements {

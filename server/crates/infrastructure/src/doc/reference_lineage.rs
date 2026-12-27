@@ -75,8 +75,8 @@ async fn committed_chain(
     }
     let id = next[0];
     let item = pending.remove(&id).ok_or_else(invalid_lineage)?;
-    if let Some((_, prior)) = chain.last() {
-      if item.plan.source != prior.plan.source
+    if let Some((_, prior)) = chain.last()
+      && (item.plan.source != prior.plan.source
         || item.plan.occurrences.len() != prior.plan.occurrences.len()
         || item
           .plan
@@ -90,10 +90,9 @@ async fn committed_chain(
               || next.resource != prev.resource
               || (matches!(prev.decision, Decision::Omit) && !matches!(next.decision, Decision::Omit))
               || (matches!(prev.decision, Decision::Unavailable) && !matches!(next.decision, Decision::Unavailable))
-          })
-      {
-        return Ok(None);
-      }
+          }))
+    {
+      return Ok(None);
     }
     parent = Some(id);
     chain.push((id, item));

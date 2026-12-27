@@ -91,7 +91,7 @@ pub enum TaskRecurrenceChange {
   Update {
     rule: ScheduleRule,
     zone: AdmissionZone,
-    recipe: TaskRecurrenceRecipe,
+    recipe: Box<TaskRecurrenceRecipe>,
   },
 }
 

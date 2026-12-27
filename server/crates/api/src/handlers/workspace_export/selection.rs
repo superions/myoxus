@@ -250,6 +250,6 @@ impl PagePdf {
         count: job.unmapped_font_families.len(),
       });
     }
-    Ok((bytes.into(), warnings))
+    Ok((bytes, warnings))
   }
 }

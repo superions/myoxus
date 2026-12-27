@@ -215,10 +215,10 @@ impl AssistantPackageService {
     let values = super::preparation::normalize_answers(source, input.answers).map_err(invalid)?;
     let mut defaults = BTreeMap::new();
     for field in &source.inputs {
-      if let Some(value) = values.get(&field.id) {
-        if let Some(value) = saved_value(field, value) {
-          defaults.insert(field.id.clone(), value);
-        }
+      if let Some(value) = values.get(&field.id)
+        && let Some(value) = saved_value(field, value)
+      {
+        defaults.insert(field.id.clone(), value);
       }
     }
     let mut document_sources = Vec::new();
