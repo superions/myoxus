@@ -1,11 +1,11 @@
 cask "myoxus" do
   arch arm: "arm64", intel: "x64"
 
-  version "0.42.6"
-  sha256 arm: "c8d0aff6aaf5201be846e3258a4c5ea97fd8c0f4c604ec7b779282c3b5a8e654",
-         intel: "106ec79bb50389813edadd68ad705433ac4d356bc253e41e827866fb520199bc"
+  version "0.42.8"
+  sha256 arm: "64a4ed8e4c281996cf670c492f329ea0dc73f130267c6603a2ef226a95afe118",
+         intel: "b436b53120357046cbc1a8acd174e65f98822102a13114dbcedb742f1bc3d6a6"
 
-  url "https://github.com/superions/myoxus/releases/download/macos-client-v0.42.6/myoxus-0.42.6-stable-macos-#{arch}.dmg"
+  url "https://github.com/superions/myoxus/releases/download/macos-client-v0.42.8/myoxus-0.42.8-stable-macos-#{arch}.dmg"
   name "Myoxus"
   desc "Collaborative workspace"
   homepage "https://github.com/superions/myoxus"
