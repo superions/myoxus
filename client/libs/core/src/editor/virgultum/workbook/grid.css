@@ -3,6 +3,9 @@
 .workbook-grid {
   --row-gutter: 3.25rem;
   --column-gutter: 2rem;
+  /* Track the nearest Mantine provider scope so light-dark() border/text tokens
+     stay synced across root and nested embedded themes regardless of inline html color-scheme. */
+  color-scheme: var(--mantine-color-scheme);
   overflow: auto;
   overscroll-behavior: contain;
   overflow-anchor: none;
@@ -27,7 +30,9 @@
   left: 0;
   width: min(var(--plane-width, 100%), 100%);
   height: min(var(--plane-height, 100%), 100%);
-  overflow: hidden;
+  /* Use clip (never hidden) so browser focus/scrollIntoView on wide cells cannot
+     scroll the sticky plane internally and shift headers or .workbook-corner off (0, 0). */
+  overflow: clip;
 }
 .workbook-grid [role="gridcell"],
 .workbook-grid [role="rowheader"],
@@ -365,9 +370,100 @@
   inset-inline-start: 2px;
   max-width: calc(100% - 4px);
   border-radius: 2px;
-  opacity: 0.32;
+  opacity: 0.34;
   pointer-events: none;
   z-index: 0;
+}
+
+[data-mantine-color-scheme="dark"] .workbook-data-bar,
+[data-theme="dark"] .workbook-data-bar {
+  opacity: 0.48;
+}
+
+.workbook-cf-scale-chip {
+  display: block;
+  width: 1em;
+  height: 0.65em;
+  border-radius: 2px;
+  border: 1px solid
+    color-mix(in srgb, var(--mantine-color-text) 20%, transparent);
+}
+
+.workbook-cf-scale-chip[data-cf-scale="gyr"] {
+  background: linear-gradient(
+    90deg,
+    var(--mantine-color-green-6) 0%,
+    var(--mantine-color-yellow-5) 50%,
+    var(--mantine-color-red-6) 100%
+  );
+}
+
+.workbook-cf-scale-chip[data-cf-scale="ryg"] {
+  background: linear-gradient(
+    90deg,
+    var(--mantine-color-red-6) 0%,
+    var(--mantine-color-yellow-5) 50%,
+    var(--mantine-color-green-6) 100%
+  );
+}
+
+.workbook-cf-scale-chip[data-cf-scale="bwr"] {
+  background: linear-gradient(
+    90deg,
+    var(--mantine-color-blue-6) 0%,
+    var(--mantine-color-gray-0) 50%,
+    var(--mantine-color-red-6) 100%
+  );
+}
+
+.workbook-cf-bar-chip {
+  display: block;
+  width: 1em;
+  height: 0.65em;
+  border-radius: 2px;
+  border: 1px solid var(--mantine-color-default-border);
+  background: linear-gradient(
+    90deg,
+    var(--mantine-primary-color-filled) 0%,
+    var(--mantine-primary-color-filled) 65%,
+    transparent 65%
+  );
+}
+
+.workbook-cf-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.workbook-cf-swatch {
+  display: inline-block;
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  flex-shrink: 0;
+}
+
+.workbook-cf-swatch[data-cf-preset="red"] {
+  background-color: var(--mantine-color-red-1);
+  border-color: var(--mantine-color-red-6);
+}
+
+.workbook-cf-swatch[data-cf-preset="yellow"] {
+  background-color: var(--mantine-color-yellow-1);
+  border-color: var(--mantine-color-yellow-6);
+}
+
+.workbook-cf-swatch[data-cf-preset="green"] {
+  background-color: var(--mantine-color-green-1);
+  border-color: var(--mantine-color-green-6);
+}
+
+.workbook-cf-swatch[data-cf-preset="blue"] {
+  background-color: var(--mantine-color-blue-1);
+  border-color: var(--mantine-color-blue-6);
 }
 
 .workbook-cell-value {
@@ -433,13 +529,55 @@
   padding: 0;
   border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-xs);
-  background: var(--mantine-color-body);
+  background: color-mix(
+    in srgb,
+    var(--mantine-color-body) 85%,
+    var(--mantine-color-default-hover)
+  );
   color: var(--mantine-color-dimmed);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   z-index: 2;
+}
+
+.workbook-grid
+  [data-fill-tone="light"]
+  .workbook-filter-trigger:not([data-active="true"]) {
+  background: color-mix(in srgb, var(--mantine-color-white) 72%, transparent);
+  border-color: color-mix(in srgb, var(--mantine-color-black) 24%, transparent);
+  color: color-mix(in srgb, var(--mantine-color-black) 78%, transparent);
+}
+
+.workbook-grid
+  [data-fill-tone="light"]
+  .workbook-filter-trigger:not([data-active="true"]):hover,
+.workbook-grid
+  [data-fill-tone="light"]
+  .workbook-filter-trigger:not([data-active="true"]):focus-visible {
+  background: color-mix(in srgb, var(--mantine-color-white) 94%, transparent);
+  border-color: var(--mantine-primary-color-filled);
+  color: var(--mantine-color-black);
+}
+
+.workbook-grid
+  [data-fill-tone="dark"]
+  .workbook-filter-trigger:not([data-active="true"]) {
+  background: color-mix(in srgb, var(--mantine-color-white) 16%, transparent);
+  border-color: color-mix(in srgb, var(--mantine-color-white) 34%, transparent);
+  color: color-mix(in srgb, var(--mantine-color-white) 92%, transparent);
+}
+
+.workbook-grid
+  [data-fill-tone="dark"]
+  .workbook-filter-trigger:not([data-active="true"]):hover,
+.workbook-grid
+  [data-fill-tone="dark"]
+  .workbook-filter-trigger:not([data-active="true"]):focus-visible {
+  background: color-mix(in srgb, var(--mantine-color-white) 28%, transparent);
+  border-color: color-mix(in srgb, var(--mantine-color-white) 78%, transparent);
+  color: var(--mantine-color-white);
 }
 
 .workbook-filter-trigger svg {
@@ -454,10 +592,12 @@
   outline: none;
 }
 
-.workbook-filter-trigger[data-active="true"] {
-  background: var(--mantine-primary-color-light);
+.workbook-grid .workbook-filter-trigger[data-active="true"],
+.workbook-grid .workbook-filter-trigger[data-active="true"]:hover,
+.workbook-grid .workbook-filter-trigger[data-active="true"]:focus-visible {
+  background: var(--mantine-primary-color-filled);
   border-color: var(--mantine-primary-color-filled);
-  color: var(--mantine-primary-color-light-color);
+  color: var(--mantine-primary-color-contrast);
 }
 
 .workbook-filter-list {

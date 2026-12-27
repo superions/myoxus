@@ -12,7 +12,9 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import { FormatActions } from "./format";
+import { formatWorkbookChoices } from "./calc-picker";
 import {
+  freezeClipPath,
   isCellFrozenX,
   isCellFrozenY,
   paintCellStyle,
@@ -383,5 +385,62 @@ describe("GC10-05 stable row gutter and freeze-pane merge geometry", () => {
     const cornerMerge = { row: 0, column: 0, rows: 2, columns: 2 };
     expect(isCellFrozenX(0, 2, cornerMerge)).toBe(true);
     expect(isCellFrozenY(0, 2, cornerMerge)).toBe(true);
+
+    // Freeze boundary clipping: A5 scrolled into row 1 behind frozen A1:G1 is fully clipped,
+    // partially scrolled A6 clips only the portion above frozenTop, B1 clips at frozenLeft,
+    // dual-axis clipping combines both insets, straddling merges inside multi-row freezes clip
+    // against their start boundary, left-overflowing cells clip overhanging spans at frozenLeft,
+    // and unclipped scrolled cells & spanning top banner A1:G1 return undefined.
+    expect(freezeClipPath(112, 24, 0, 0, 0, 29)).toBe("inset(100%)");
+    expect(freezeClipPath(112, 24, 0, 24, 0, 29)).toBe(
+      "inset(5px -100vw -100vw -100vw)",
+    );
+    expect(freezeClipPath(112, 29, 60, 0, 112, 0)).toBe(
+      "inset(-100vw -100vw -100vw 52px)",
+    );
+    expect(freezeClipPath(112, 24, 60, 24, 112, 29)).toBe(
+      "inset(5px -100vw -100vw 52px)",
+    );
+    expect(freezeClipPath(112, 72, 0, 0, 0, 29)).toBe(
+      "inset(29px -100vw -100vw -100vw)",
+    );
+    expect(freezeClipPath(112, 29, 160, 0, 112, 0, 112)).toBe(
+      "inset(-100vw -100vw -100vw -48px)",
+    );
+    expect(freezeClipPath(112, 24, 120, 40, 112, 29)).toBeUndefined();
+    expect(freezeClipPath(784, 29, -180, 0, 0, 0)).toBeUndefined();
+  });
+});
+
+describe("GC10-07 CalcPicker duplicate workbook disambiguation", () => {
+  test("keeps unique titles clean, adds folder paths on duplicates, and falls back to short ID when folder paths collide", () => {
+    const choices = [
+      { id: "111111aa-0000", title: "Unique Budget" },
+      { id: "222222bb-0000", title: "Q3 Report" },
+      { id: "333333cc-0000", title: "Q3 Report" },
+      { id: "444444dd-0000", title: "Q3 Report" },
+      { id: "555555ee-0000", title: "Shared Root" },
+      { id: "666666ff-0000", title: "Shared Root" },
+    ];
+    const folders: Record<string, string[]> = {
+      "222222bb-0000": ["Finance", "2026"],
+      "333333cc-0000": ["Ops"],
+      "444444dd-0000": ["Ops"],
+      "555555ee-0000": [],
+      "666666ff-0000": [],
+    };
+    const formatted = formatWorkbookChoices(
+      choices,
+      "Untitled",
+      (id) => folders[id] ?? [],
+    );
+    expect(formatted).toEqual([
+      { value: "111111aa-0000", label: "Unique Budget" },
+      { value: "222222bb-0000", label: "Q3 Report (Finance / 2026)" },
+      { value: "333333cc-0000", label: "Q3 Report (Ops · 333333)" },
+      { value: "444444dd-0000", label: "Q3 Report (Ops · 444444)" },
+      { value: "555555ee-0000", label: "Shared Root (555555)" },
+      { value: "666666ff-0000", label: "Shared Root (666666)" },
+    ]);
   });
 });

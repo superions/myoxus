@@ -140,7 +140,8 @@ segments. Names are case-sensitive. Use the exact lowercase names below.
 Malformed braces, empty segments and unknown paths fail the Web/Core operation.
 There are no flat aliases for dotted automatic paths.
 
-Variables are supported in canonical block text, native table-cell text and
+Variables are supported in canonical block text (including callout title and
+body text across both Web/Core and server/MCP), native table-cell text and
 the effective target title selected by the template's title policy. They are
 not substituted in arbitrary block properties, URLs, captions or source-code
 properties. A preserved target title is not scanned or rewritten. Existing
@@ -176,7 +177,8 @@ this authoring action. Member fields remain available only inside the native
 Choose **Check template** in a source's Library menu or its document menu.
 Readable sources can be checked even when they are readonly. The shared Web and
 server-connected Electron editor checks one synchronized native source revision,
-including the title, canonical block text and native table cells. It does not
+including the title, canonical block text, callout title/body text and native
+table cells. It does not
 create a target, change source content or metadata, reserve an application,
 create an idempotency entry or open an input dialog. `required_variables` is an
 inventory summary, not a substitute for these native diagnostics. Rust native

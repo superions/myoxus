@@ -106,9 +106,51 @@ function insertOrUpdateCalcBlock(
   return inserted;
 }
 
+/** Disambiguate duplicate workbook titles using folder paths (with short ID fallback). */
+export function formatWorkbookChoices(
+  choices: readonly { id: string; title: string }[],
+  untitled: string,
+  folderPathForDoc: (id: string) => readonly string[],
+): { value: string; label: string }[] {
+  const titleCounts = new Map<string, number>();
+  const baseTitles = choices.map((c) => {
+    const label = c.title || untitled;
+    titleCounts.set(label, (titleCounts.get(label) ?? 0) + 1);
+    return label;
+  });
+
+  const disambiguated = choices.map((c, idx) => {
+    const base = baseTitles[idx];
+    if ((titleCounts.get(base) ?? 0) <= 1)
+      return { id: c.id, base, label: base };
+    const path = folderPathForDoc(c.id).filter(Boolean);
+    const label = path.length > 0 ? `${base} (${path.join(" / ")})` : base;
+    return { id: c.id, base, label };
+  });
+
+  const labelCounts = new Map<string, number>();
+  for (const item of disambiguated) {
+    labelCounts.set(item.label, (labelCounts.get(item.label) ?? 0) + 1);
+  }
+
+  return disambiguated.map((item) => {
+    if ((labelCounts.get(item.label) ?? 0) <= 1) {
+      return { value: item.id, label: item.label };
+    }
+    const shortId = item.id.slice(0, 6);
+    const label =
+      item.label === item.base
+        ? `${item.base} (${shortId})`
+        : `${item.label.slice(0, -1)} · ${shortId})`;
+    return { value: item.id, label };
+  });
+}
+
 export default function CalcPicker({ model, close, rebind }: PickerProps) {
   const t = useI18n();
   const docs = useService(DocsService);
+  const organize = useServiceOptional(OrganizeService);
+  const liveFolderRows = useLiveData(organize?.folderTree.allFolderRows$);
   const workspace = useServiceOptional(WorkspaceService)?.workspace;
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const canCreateDoc = useGuard("Workspace_CreateDoc");
@@ -150,6 +192,21 @@ export default function CalcPicker({ model, close, rebind }: PickerProps) {
     if (choices.some((item) => item.id === resumedWorkbook.id)) return choices;
     return [resumedWorkbook, ...choices];
   }, [choices, resumedWorkbook]);
+
+  const choiceOptions = useMemo(() => {
+    if (!effectiveChoices) return [];
+    const folderNamesById = new Map<string, string>();
+    for (const row of liveFolderRows ?? []) {
+      if (row.type === "folder" && row.data.trim()) {
+        folderNamesById.set(row.id, row.data.trim());
+      }
+    }
+    return formatWorkbookChoices(effectiveChoices, t.Untitled(), (docId) =>
+      (organize?.folderTree.folderPathForLinkedDoc(docId) ?? [])
+        .map((folderId) => folderNamesById.get(folderId) ?? "")
+        .filter(Boolean),
+    );
+  }, [effectiveChoices, liveFolderRows, organize, t]);
 
   const reader = useMemo(
     () =>
@@ -249,10 +306,7 @@ export default function CalcPicker({ model, close, rebind }: PickerProps) {
                 label={t["com.myoxus.calc-table.choose"]()}
                 placeholder={t["com.myoxus.calc-table.choose"]()}
                 disabled={busy}
-                data={effectiveChoices.map((c) => ({
-                  value: c.id,
-                  label: c.title || t.Untitled(),
-                }))}
+                data={choiceOptions}
                 value={workbookId ?? null}
                 allowDeselect={false}
                 onChange={choose}
@@ -626,6 +680,17 @@ function RangePicker({
   if (!view || !info || !ranges) return <Loading />;
   const selection = session.selection;
   const currentRangeLabel = rangeLabel(selection);
+  const liveParsed =
+    rangeDraft !== null
+      ? parseRangeInput(rangeDraft, info.sheets, view.sheet.id)
+      : null;
+  const statusSheetName = liveParsed
+    ? (info.sheets.find((s) => s.id === liveParsed.sheetId)?.name ??
+      view.sheet.name)
+    : view.sheet.name;
+  const statusRangeLabel = liveParsed
+    ? rangeLabel(liveParsed)
+    : currentRangeLabel;
   const named =
     picked &&
     picked.sheetId === view.sheet.id &&
@@ -786,7 +851,13 @@ function RangePicker({
             setRangeDraft(next);
             setRangeError(false);
           }}
-          onBlur={() => {
+          onBlur={(event) => {
+            if (
+              event.relatedTarget instanceof HTMLElement &&
+              event.relatedTarget.dataset.testid === "calc-picker-confirm"
+            ) {
+              return;
+            }
             if (rangeDraft === null) return;
             if (rangeDraft.trim() === currentRangeLabel) {
               setRangeDraft(null);
@@ -805,7 +876,7 @@ function RangePicker({
           {t["com.myoxus.calc-table.drag"]()}
         </MyoxusText>
         <MyoxusText role="status" typographySlot="body-small">
-          {view.sheet.name}!{currentRangeLabel}
+          {statusSheetName}!{statusRangeLabel}
         </MyoxusText>
       </Group>
       <Stack
@@ -821,13 +892,19 @@ function RangePicker({
         {t["com.myoxus.calc-table.permissions"]()}
       </MyoxusText>
       <Group justify="end">
-        <Button disabled={busy} onClick={close}>
+        <Button
+          disabled={busy}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={close}
+        >
           {t.Cancel()}
         </Button>
         <Button
           variant="primary"
+          data-testid="calc-picker-confirm"
           loading={busy}
           disabled={busy || locating || session.viewport?.pending}
+          onMouseDown={(event) => event.preventDefault()}
           onClick={() => void confirm()}
         >
           {rebind ? t.Save() : t["com.myoxus.calc-table.insert"]()}

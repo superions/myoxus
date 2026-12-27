@@ -249,6 +249,10 @@ export interface OverflowTabsListProps {
   /** Signals hover or keyboard-focus intent on a tab or overflow menu item. */
   onTabIntent?: (value: string) => void;
   variant?: "default" | "page" | "panel";
+  /** Controls which side tab action/overflow menus open on (e.g. `"top"` for bottom-docked tab bars). */
+  menuPlacement?: "top" | "bottom";
+  /** Main-axis offset in px between a tab menu trigger and its dropdown panel. */
+  menuSideOffset?: number;
   endControl?: ReactNode;
   onReorder?: (orderedValues: string[]) => Promise<void> | void;
   reorderAnnouncement?: (
@@ -340,6 +344,8 @@ function OverflowTabSlot({
   item,
   listId,
   maxSlotWidth,
+  menuPlacement,
+  menuSideOffset,
   onPointerReorder,
   onKeyboardReorder,
   onMeasure,
@@ -352,6 +358,8 @@ function OverflowTabSlot({
   item: OverflowTabItem;
   listId: string;
   maxSlotWidth?: number;
+  menuPlacement?: "top" | "bottom";
+  menuSideOffset?: number;
   onPointerReorder?: (
     sourceValue: string,
     targetValue: string,
@@ -518,7 +526,15 @@ function OverflowTabSlot({
               }
             },
           }}
-          contentOptions={{ align: "start", panelWidth: "comfortable" }}
+          contentOptions={{
+            align: "start",
+            panelWidth: "comfortable",
+            ...(menuPlacement
+              ? { side: menuPlacement, sideOffset: menuSideOffset ?? 6 }
+              : menuSideOffset !== undefined
+                ? { sideOffset: menuSideOffset }
+                : undefined),
+          }}
         >
           <IconButton
             ref={menuTriggerRef}
@@ -550,6 +566,8 @@ export function OverflowTabsList({
   onValueChange,
   onTabIntent,
   variant = "default",
+  menuPlacement,
+  menuSideOffset,
   endControl,
   onReorder,
   reorderAnnouncement,
@@ -756,6 +774,8 @@ export function OverflowTabsList({
                   ? Math.floor(width / 3)
                   : undefined
               }
+              menuPlacement={menuPlacement}
+              menuSideOffset={menuSideOffset}
               onMeasure={setItemElement}
               onTabIntent={onTabIntent}
               onPointerReorder={onReorder ? pointerReorder : undefined}
@@ -816,7 +836,15 @@ export function OverflowTabsList({
               {item.label}
             </MenuItem>
           ))}
-          contentOptions={{ align: "end", panelWidth: "comfortable" }}
+          contentOptions={{
+            align: "end",
+            panelWidth: "comfortable",
+            ...(menuPlacement
+              ? { side: menuPlacement, sideOffset: menuSideOffset ?? 6 }
+              : menuSideOffset !== undefined
+                ? { sideOffset: menuSideOffset }
+                : undefined),
+          }}
         >
           {appearance === "switcher" ? (
             <IconButton

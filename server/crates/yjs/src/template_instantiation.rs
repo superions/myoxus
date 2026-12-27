@@ -149,7 +149,9 @@ pub fn inspect_native_template(document_update: &[u8]) -> Result<NativeTemplateI
           .unwrap_or_default();
         let substituted = matches!(
           (flavour.as_str(), kind),
-          ("myoxus:page", "title") | ("myoxus:paragraph" | "myoxus:list", "text") | ("myoxus:table", "cell")
+          ("myoxus:page" | "myoxus:callout", "title")
+            | ("myoxus:paragraph" | "myoxus:list" | "myoxus:callout", "text")
+            | ("myoxus:table", "cell")
         );
         if valid && substituted && !name.starts_with("member.") {
           required.insert(name.to_string());
@@ -202,7 +204,8 @@ pub fn inspect_native_template(document_update: &[u8]) -> Result<NativeTemplateI
 }
 
 /// Replace bounded template variables in the native page title, paragraph
-/// text, list text and native flat-table cells without converting through Markdown.
+/// text, list text, callout title/body text and native flat-table cells without
+/// converting through Markdown.
 ///
 /// Rewriting the complete YText value is intentional: every unchanged chunk
 /// is reinserted with its original attributes, which preserves inline document
@@ -286,20 +289,31 @@ pub fn instantiate_native_template(
         })
         .collect::<Vec<_>>()
     } else {
-      let property = match flavour.as_str() {
-        "myoxus:page" => "prop:title",
-        "myoxus:paragraph" | "myoxus:list" => "prop:text",
+      let properties: &[(&str, &str)] = match flavour.as_str() {
+        "myoxus:page" => &[("prop:title", "title")],
+        "myoxus:paragraph" | "myoxus:list" => &[("prop:text", "text")],
+        "myoxus:callout" => &[("prop:text", "text"), ("prop:title", "title")],
         _ => continue,
       };
-      let Some(yrs::Out::YText(text)) = block.get(&txn, property).or_else(|| {
-        (property == "prop:title")
-          .then(|| block.get(&txn, "title"))
-          .flatten()
-          .or_else(|| (property == "prop:text").then(|| block.get(&txn, "text")).flatten())
-      }) else {
+      let found = properties
+        .iter()
+        .filter_map(|(primary, fallback)| {
+          let text = match block.get(&txn, primary) {
+            Some(yrs::Out::YText(text)) => Some(text),
+            _ => match block.get(&txn, fallback) {
+              Some(yrs::Out::YText(text)) => Some(text),
+              _ => None,
+            },
+          }?;
+          // Always return the canonical `prop:*` key so `handled` lookup matches
+          // `native_template_repeat` for legacy unprefixed `text` blocks too.
+          Some(((*primary).to_string(), text))
+        })
+        .collect::<Vec<_>>();
+      if found.is_empty() {
         continue;
-      };
-      vec![(property.to_string(), text)]
+      }
+      found
     };
     for (property, text) in texts {
       if handled.contains(&(block_id.clone(), property)) {

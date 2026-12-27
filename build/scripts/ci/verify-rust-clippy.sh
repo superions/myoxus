@@ -12,7 +12,10 @@ export CARGO_INCREMENTAL="${CARGO_INCREMENTAL:-0}"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-8}"
 
 echo "==> Rust format check"
-cargo fmt --all -- --check
+# Omit `--all` so cargo-fmt checks every `server/Cargo.toml` workspace member
+# strictly against root `rustfmt.toml` without traversing vendored path
+# dependencies under `../vendor/`.
+cargo fmt -- --check
 
 echo "==> Rust Clippy check"
 cargo clippy --workspace --all-targets --all-features -- -D warnings

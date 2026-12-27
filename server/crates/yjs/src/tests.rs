@@ -1259,6 +1259,112 @@ fn native_template_cells_preserve_marks_and_geometry_without_changing_source() {
 }
 
 #[test]
+fn native_template_callout_title_and_body_discover_and_substitute_preserving_attrs() {
+  let update = document_graph_test_update(|txn, blocks| {
+    insert_page_with_note(txn, blocks, &["callout1", "callout_legacy"]);
+    let callout = blocks.insert(txn, "callout1", yrs::MapPrelim::default());
+    callout.insert(txn, "sys:id", "callout1");
+    callout.insert(txn, "sys:flavour", "myoxus:callout");
+    callout.insert(txn, "sys:children", yrs::ArrayPrelim::default());
+    callout.insert(txn, "prop:type", "info");
+    let title = callout.insert(
+      txn,
+      "prop:title",
+      yrs::TextPrelim::new("Summary · {{date}} · {{input.topic}}"),
+    );
+    title.format(txn, 0, 7, yrs::types::Attrs::from([("bold".into(), Any::Bool(true))]));
+    let body = callout.insert(
+      txn,
+      "prop:text",
+      yrs::TextPrelim::new("See ref for {{input.owner}} on {{date}}"),
+    );
+    body.format(txn, 4, 3, linked_page_attrs("callout-target-doc"));
+
+    // Legacy `affine:callout` flavour alias with unprefixed `title`/`text` keys.
+    let legacy = blocks.insert(txn, "callout_legacy", yrs::MapPrelim::default());
+    legacy.insert(txn, "sys:id", "callout_legacy");
+    legacy.insert(txn, "sys:flavour", "affine:callout");
+    legacy.insert(txn, "sys:children", yrs::ArrayPrelim::default());
+    legacy.insert(txn, "title", yrs::TextPrelim::new("Legacy {{date}}"));
+    legacy.insert(txn, "text", yrs::TextPrelim::new("Body {{input.topic}}"));
+  });
+
+  let inspection = inspect_native_template(&update).expect("inspect callout template");
+  assert_eq!(
+    inspection.required_variables,
+    vec!["date", "input.owner", "input.topic"]
+  );
+  assert!(
+    inspection
+      .diagnostics
+      .iter()
+      .any(|d| d.block_id == "callout1" && d.kind == "title" && d.name.as_deref() == Some("input.topic"))
+  );
+  assert!(
+    inspection
+      .diagnostics
+      .iter()
+      .any(|d| d.block_id == "callout1" && d.kind == "text" && d.name.as_deref() == Some("input.owner"))
+  );
+
+  let result = instantiate_native_template(
+    &update,
+    &HashMap::from([
+      ("date".into(), NativeTemplateVariable::String("2026-12-27".into())),
+      ("input.topic".into(), NativeTemplateVariable::String("Release".into())),
+      ("input.owner".into(), NativeTemplateVariable::String("Alice".into())),
+    ]),
+  )
+  .expect("instantiate callout template");
+  assert!(result.unresolved_variables.is_empty());
+
+  let doc = Doc::new();
+  doc
+    .transact_mut()
+    .apply_update(Update::decode_v1(&result.snapshot).expect("decode snapshot"))
+    .expect("apply snapshot");
+  let blocks = doc.get_or_insert_map("blocks");
+  let txn = doc.transact();
+  let Some(yrs::Out::YMap(callout)) = blocks.get(&txn, "callout1") else {
+    panic!("callout1 missing");
+  };
+  let Some(yrs::Out::YText(title)) = callout.get(&txn, "prop:title") else {
+    panic!("callout1 prop:title missing");
+  };
+  assert_eq!(title.get_string(&txn), "Summary · 2026-12-27 · Release");
+  let title_chunks = title.diff(&txn, yrs::types::text::YChange::identity);
+  assert_eq!(
+    title_chunks[0].attributes.as_ref().and_then(|a| a.get("bold")),
+    Some(&Any::Bool(true))
+  );
+  let Some(yrs::Out::YText(body)) = callout.get(&txn, "prop:text") else {
+    panic!("callout1 prop:text missing");
+  };
+  assert_eq!(body.get_string(&txn), "See ref for Alice on 2026-12-27");
+  let refs = extract_document_references_from_yjs(&result.snapshot).expect("extract preserved callout ref");
+  assert_eq!(refs.occurrences.len(), 1);
+  assert_eq!(refs.occurrences[0].raw_target_doc_id, "callout-target-doc");
+
+  let Some(yrs::Out::YMap(legacy)) = blocks.get(&txn, "callout_legacy") else {
+    panic!("callout_legacy missing");
+  };
+  let Some(yrs::Out::YText(legacy_title)) = legacy.get(&txn, "title") else {
+    panic!("callout_legacy title missing");
+  };
+  assert_eq!(legacy_title.get_string(&txn), "Legacy 2026-12-27");
+  let Some(yrs::Out::YText(legacy_body)) = legacy.get(&txn, "text") else {
+    panic!("callout_legacy text missing");
+  };
+  assert_eq!(legacy_body.get_string(&txn), "Body Release");
+
+  let unresolved = instantiate_native_template(&update, &HashMap::new()).expect("unresolved callout variables");
+  assert_eq!(
+    unresolved.unresolved_variables,
+    vec!["date", "input.owner", "input.topic"]
+  );
+}
+
+#[test]
 fn document_reference_extractor_reads_embed_and_surface_refs() {
   let update = document_graph_test_update(|txn, blocks| {
     insert_page_with_note(txn, blocks, &["linked1", "synced1", "surface1"]);

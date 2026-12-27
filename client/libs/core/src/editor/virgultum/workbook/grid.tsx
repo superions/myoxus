@@ -329,6 +329,35 @@ export function isCellFrozenY(
   return frozenRows > 0 && row + (merge?.rows ?? 1) <= frozenRows;
 }
 
+/** Clip cells or handles scrolling across a freeze boundary (including left-overflowing
+ * text) so they never paint over or intercept clicks on frozen rows/columns. */
+export function freezeClipPath(
+  width: number,
+  height: number,
+  cellX: number,
+  cellY: number,
+  clipBoundaryX: number,
+  clipBoundaryY: number,
+  overflowLeft = 0,
+): string | undefined {
+  const needsTop = clipBoundaryY > 0 && cellY < clipBoundaryY;
+  const needsLeft = clipBoundaryX > 0 && cellX - overflowLeft < clipBoundaryX;
+  if (!needsTop && !needsLeft) return undefined;
+  const clipTop = needsTop ? clipBoundaryY - cellY : 0;
+  const clipLeft = needsLeft ? clipBoundaryX - cellX : 0;
+  if (
+    width <= 0 ||
+    height <= 0 ||
+    (needsTop && clipTop >= height) ||
+    (needsLeft && clipLeft >= width)
+  ) {
+    return "inset(100%)";
+  }
+  const topEdge = needsTop ? `${clipTop}px` : "-100vw";
+  const leftEdge = needsLeft ? `${clipLeft}px` : "-100vw";
+  return `inset(${topEdge} -100vw -100vw ${leftEdge})`;
+}
+
 function align(
   node: HTMLDivElement,
   corner: HTMLDivElement,
@@ -489,30 +518,68 @@ export function WorkbookGrid({
     left - (isCellFrozenX(column, sheet.frozenColumns, merge) ? 0 : view.left);
   const y = (row: number, top: number, merge?: Rectangle) =>
     top - (isCellFrozenY(row, sheet.frozenRows, merge) ? 0 : view.top);
+  const freezeBoundaryX = (column: number, frozenX: boolean) =>
+    frozenX || sheet.frozenColumns === 0
+      ? 0
+      : column >= sheet.frozenColumns
+        ? frozenLeft
+        : view.columns.offset(column);
+  const freezeBoundaryY = (row: number, frozenY: boolean) =>
+    frozenY || sheet.frozenRows === 0
+      ? 0
+      : row >= sheet.frozenRows
+        ? frozenTop
+        : view.rows.offset(row);
   const place = ({
     row,
     column,
     left,
     top,
+    width,
+    height,
     merge,
+    overflowLeft = 0,
+    elevateOverflow = false,
   }: {
     row: number;
     column: number;
     left: number;
     top: number;
+    width?: number;
+    height?: number;
     merge?: Rectangle;
-  }) => {
+    overflowLeft?: number;
+    elevateOverflow?: boolean;
+  }): CSSProperties => {
     const frozenX = isCellFrozenX(column, sheet.frozenColumns, merge),
       frozenY = isCellFrozenY(row, sheet.frozenRows, merge);
+    const cellX = x(column, left, merge),
+      cellY = y(row, top, merge);
+    const clipPath =
+      width !== undefined && height !== undefined
+        ? freezeClipPath(
+            width,
+            height,
+            cellX,
+            cellY,
+            freezeBoundaryX(column, frozenX),
+            freezeBoundaryY(row, frozenY),
+            overflowLeft,
+          )
+        : undefined;
     return {
-      left: gutterLeft + x(column, left, merge),
-      top: gutterTop + y(row, top, merge),
+      left: gutterLeft + cellX,
+      top: gutterTop + cellY,
       ...(frozenX || frozenY
         ? {
             zIndex: frozenX && frozenY ? 5 : 4,
             backgroundColor: "var(--mantine-color-body)",
           }
-        : {}),
+        : clipPath && elevateOverflow
+          ? // Keep clipped right-overflowing cells above later empty neighbors once clipPath forms a stacking context.
+            { zIndex: 1 }
+          : {}),
+      ...(clipPath ? { clipPath } : {}),
     };
   };
   const rows = new Map<number, PaintedCell[]>();
@@ -919,41 +986,67 @@ export function WorkbookGrid({
                 aria-hidden={!showHeaders}
               />
               {showHeaders &&
-                viewport.columns.map((c) => (
-                  <div
-                    role="columnheader"
-                    aria-colindex={c.index + 2}
-                    key={c.index}
-                    data-line="COLUMNS"
-                    data-index={c.index}
-                    onPointerDown={(e) => {
-                      if (e.button === 0 && !edit.pending) {
-                        e.preventDefault();
-                        grid.current?.focus({ preventScroll: true });
-                        structure.header("COLUMNS", c.index, false, e.shiftKey);
+                viewport.columns.map((c) => {
+                  const colLeft = gutterLeft + x(c.index, c.offset);
+                  const isFrozenCol = c.index < sheet.frozenColumns;
+                  const clipLeft = gutterLeft + frozenLeft;
+                  const hiddenLeft =
+                    !isFrozenCol && colLeft < clipLeft ? clipLeft - colLeft : 0;
+                  const hiddenRight =
+                    metrics.planeWidth > 0 &&
+                    colLeft + c.size > metrics.planeWidth
+                      ? colLeft + c.size - metrics.planeWidth
+                      : 0;
+                  const centerClipped =
+                    (hiddenLeft > 0 || hiddenRight > 0) &&
+                    c.size - hiddenLeft - hiddenRight >= 20;
+                  return (
+                    <div
+                      role="columnheader"
+                      aria-colindex={c.index + 2}
+                      key={c.index}
+                      data-line="COLUMNS"
+                      data-index={c.index}
+                      onPointerDown={(e) => {
+                        if (e.button === 0 && !edit.pending) {
+                          e.preventDefault();
+                          grid.current?.focus({ preventScroll: true });
+                          structure.header(
+                            "COLUMNS",
+                            c.index,
+                            false,
+                            e.shiftKey,
+                          );
+                        }
+                      }}
+                      data-active={
+                        structure.band?.axis !== "ROWS" &&
+                        c.index >= selection.column &&
+                        c.index < selection.column + selection.columns
                       }
-                    }}
-                    data-active={
-                      structure.band?.axis !== "ROWS" &&
-                      c.index >= selection.column &&
-                      c.index < selection.column + selection.columns
-                    }
-                    data-freeze-col-edge={
-                      sheet.frozenColumns > 0 &&
-                      c.index === sheet.frozenColumns - 1
-                        ? "true"
-                        : undefined
-                    }
-                    style={{
-                      left: gutterLeft + x(c.index, c.offset),
-                      zIndex: c.index < sheet.frozenColumns ? 7 : 6,
-                      width: c.size,
-                    }}
-                  >
-                    {columnName(c.index)}
-                    {grip("COLUMNS", c)}
-                  </div>
-                ))}
+                      data-freeze-col-edge={
+                        sheet.frozenColumns > 0 &&
+                        c.index === sheet.frozenColumns - 1
+                          ? "true"
+                          : undefined
+                      }
+                      style={{
+                        left: colLeft,
+                        zIndex: isFrozenCol ? 7 : 6,
+                        width: c.size,
+                        ...(centerClipped && hiddenLeft > 0
+                          ? { paddingLeft: hiddenLeft + 4 }
+                          : undefined),
+                        ...(centerClipped && hiddenRight > 0
+                          ? { paddingRight: hiddenRight + 4 }
+                          : undefined),
+                      }}
+                    >
+                      {columnName(c.index)}
+                      {grip("COLUMNS", c)}
+                    </div>
+                  );
+                })}
             </div>
             {Array.from(
               new Set([...rows.keys(), ...viewport.rows.map((r) => r.index)]),
@@ -1045,7 +1138,7 @@ export function WorkbookGrid({
                           aria-label={
                             addressName(c) + " " + (c.cell?.display ?? "")
                           }
-                          data-overflow={!!c.textWidth}
+                          data-overflow={!!c.textWidth && !isFilterHeader}
                           data-fill-tone={fillTone(
                             cf?.background ?? c.style?.background ?? undefined,
                           )}
@@ -1077,7 +1170,20 @@ export function WorkbookGrid({
                           data-row={c.row}
                           data-column={c.column}
                           style={{
-                            ...place(c),
+                            ...place({
+                              ...c,
+                              overflowLeft:
+                                !isFilterHeader &&
+                                c.textOverflow === "left" &&
+                                c.textWidth
+                                  ? Math.max(0, c.textWidth - c.width)
+                                  : 0,
+                              elevateOverflow: Boolean(
+                                !isFilterHeader &&
+                                c.textWidth &&
+                                c.textOverflow === "right",
+                              ),
+                            }),
                             ...paintCellStyle(
                               c,
                               cellAt,
@@ -1114,7 +1220,7 @@ export function WorkbookGrid({
                                   objectFit: "contain",
                                 }}
                               />
-                            ) : c.textWidth ? (
+                            ) : c.textWidth && !isFilterHeader ? (
                               <span
                                 className={
                                   c.textOverflow === "left"
@@ -1185,20 +1291,29 @@ export function WorkbookGrid({
                   sheet.frozenColumns,
                 );
                 const frozenY = isCellFrozenY(handle.row, sheet.frozenRows);
+                const handleX = x(handle.column, handle.left) + handle.width;
+                const handleY = y(handle.row, handle.top) + handle.height;
+                // [data-workbook-fill] is a 12x12 box centered via translate(-50%, -50%).
+                const handleClip = freezeClipPath(
+                  12,
+                  12,
+                  handleX - 6,
+                  handleY - 6,
+                  freezeBoundaryX(handle.column, frozenX),
+                  freezeBoundaryY(handle.row, frozenY),
+                );
+                if (handleClip === "inset(100%)") return null;
                 return (
                   <div
                     data-workbook-fill=""
                     aria-hidden="true"
                     title={t["com.myoxus.workbook.fill"]()}
                     style={{
-                      left:
-                        gutterLeft +
-                        x(handle.column, handle.left) +
-                        handle.width,
-                      top:
-                        gutterTop + y(handle.row, handle.top) + handle.height,
+                      left: gutterLeft + handleX,
+                      top: gutterTop + handleY,
                       zIndex:
                         frozenX && frozenY ? 5 : frozenX || frozenY ? 4 : 2,
+                      ...(handleClip ? { clipPath: handleClip } : {}),
                     }}
                   />
                 );

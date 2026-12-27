@@ -52,6 +52,22 @@ export function ensureEdgelessSurface(doc: EditorDocStore): boolean {
   return doc.getBlocksByFlavour("myoxus:surface").length > 0;
 }
 
+/**
+ * Distinguishes page-root title diagnostics (`blockId` empty, root not yet
+ * hydrated, or matching the page root block) from non-root `kind === "title"`
+ * diagnostics such as `myoxus:callout` custom titles so navigation targets the
+ * owning block.
+ */
+export function isRootTitleDiagnostic(
+  diagnostic: { kind: string; blockId?: string },
+  rootBlockId?: string | null,
+): boolean {
+  return (
+    diagnostic.kind === "title" &&
+    (!diagnostic.blockId || !rootBlockId || diagnostic.blockId === rootBlockId)
+  );
+}
+
 export class Editor extends Entity {
   readonly scope = this.framework.createScope(EditorScope, {
     editor: this as Editor,
@@ -171,9 +187,27 @@ export class Editor extends Entity {
           return;
         }
         const { diagnostic } = request;
-        const target =
-          diagnostic.kind === "title"
-            ? origin.querySelector<HTMLElement>("[data-page-title]")
+        const isRootTitle = isRootTitleDiagnostic(
+          diagnostic,
+          this.doc.virgultumDoc?.root?.id,
+        );
+        const calloutTitleTarget =
+          diagnostic.kind === "title" && !isRootTitle
+            ? origin.querySelector<HTMLElement>(
+                `[data-block-id="${CSS.escape(diagnostic.blockId)}"][data-callout-title]`,
+              )
+            : null;
+        const visibleCalloutTitle =
+          calloutTitleTarget && !calloutTitleTarget.hidden
+            ? calloutTitleTarget
+            : null;
+        const target = isRootTitle
+          ? origin.querySelector<HTMLElement>("[data-page-title]")
+          : diagnostic.kind === "title"
+            ? (visibleCalloutTitle ??
+              origin.querySelector<HTMLElement>(
+                `[data-block-id="${CSS.escape(diagnostic.blockId)}"]`,
+              ))
             : diagnostic.kind === "cell"
               ? diagnostic.rowId && diagnostic.columnId
                 ? origin.querySelector<HTMLElement>(
@@ -184,7 +218,14 @@ export class Editor extends Entity {
                   `[data-page-text="${CSS.escape(diagnostic.blockId)}"], [data-block-id="${CSS.escape(diagnostic.blockId)}"]`,
                 );
         target?.scrollIntoView({ block: "center" });
-        if (target) {
+        // Skip DOM offset selection when falling back to an untitled callout
+        // block container so title offsets never highlight the callout body.
+        const selectOffsets =
+          Boolean(target) &&
+          (diagnostic.kind !== "title" ||
+            isRootTitle ||
+            Boolean(visibleCalloutTitle));
+        if (target && selectOffsets) {
           const editableHost = target.closest<HTMLElement>(
             '[contenteditable="true"]',
           );
@@ -654,10 +695,13 @@ export class Editor extends Entity {
           checks.location$.setValue(null);
           return;
         }
-        const block =
-          diagnostic.kind === "title"
-            ? docTitle
-            : editorContainer.host?.std.view.getBlock(diagnostic.blockId);
+        const isRootTitle = isRootTitleDiagnostic(
+          diagnostic,
+          this.doc.virgultumDoc?.root?.id,
+        );
+        const block = isRootTitle
+          ? docTitle
+          : editorContainer.host?.std.view?.getBlock(diagnostic.blockId);
         await block?.updateComplete;
         if (checks.location$.value !== request) return;
         if (!request.result.isCurrent()) {
@@ -676,11 +720,24 @@ export class Editor extends Entity {
                   cell.dataset.columnId === diagnostic.columnId,
               )
             : null;
-        const richText = (cell ?? block)?.querySelector<
-          HTMLElement & { inlineEditor?: InlineEditor }
-        >("rich-text");
+        const calloutTitle =
+          diagnostic.kind === "title" && !isRootTitle
+            ? block?.querySelector<HTMLElement>("[data-callout-title]")
+            : null;
+        const visibleCalloutTitle =
+          calloutTitle && !calloutTitle.hidden ? calloutTitle : null;
+        const richText =
+          diagnostic.kind === "title" && !isRootTitle
+            ? visibleCalloutTitle?.querySelector<
+                HTMLElement & { inlineEditor?: InlineEditor }
+              >("rich-text")
+            : (cell ?? block)?.querySelector<
+                HTMLElement & { inlineEditor?: InlineEditor }
+              >("rich-text");
         const inline = richText?.inlineEditor;
-        (cell ?? richText ?? block)?.scrollIntoView({ block: "center" });
+        (visibleCalloutTitle ?? cell ?? richText ?? block)?.scrollIntoView({
+          block: "center",
+        });
         if (inline) {
           await inline.waitForUpdate();
           if (!request.result.isCurrent() || checks.location$.value !== request)

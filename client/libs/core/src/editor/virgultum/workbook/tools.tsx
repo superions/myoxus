@@ -6,6 +6,7 @@ import {
   ChevronUpIcon,
   CloseIcon,
   DeleteIcon,
+  EraserIcon,
   FilterIcon,
   FilterUndoIcon,
   FilteredIcon,
@@ -247,6 +248,13 @@ export function ConditionalFormatMenu({
             <MenuSeparator />
             <MenuItem
               data-testid="workbook-cf-color-scale-gyr"
+              prefix={
+                <span
+                  className="workbook-cf-scale-chip"
+                  data-cf-scale="gyr"
+                  aria-hidden="true"
+                />
+              }
               disabled={blocked}
               onSelect={() =>
                 edit.conditionalFormat({
@@ -258,6 +266,13 @@ export function ConditionalFormatMenu({
             </MenuItem>
             <MenuItem
               data-testid="workbook-cf-color-scale-ryg"
+              prefix={
+                <span
+                  className="workbook-cf-scale-chip"
+                  data-cf-scale="ryg"
+                  aria-hidden="true"
+                />
+              }
               disabled={blocked}
               onSelect={() =>
                 edit.conditionalFormat({
@@ -269,6 +284,13 @@ export function ConditionalFormatMenu({
             </MenuItem>
             <MenuItem
               data-testid="workbook-cf-color-scale-bwr"
+              prefix={
+                <span
+                  className="workbook-cf-scale-chip"
+                  data-cf-scale="bwr"
+                  aria-hidden="true"
+                />
+              }
               disabled={blocked}
               onSelect={() =>
                 edit.conditionalFormat({
@@ -280,6 +302,9 @@ export function ConditionalFormatMenu({
             </MenuItem>
             <MenuItem
               data-testid="workbook-cf-data-bar"
+              prefix={
+                <span className="workbook-cf-bar-chip" aria-hidden="true" />
+              }
               disabled={blocked}
               onSelect={() =>
                 edit.conditionalFormat({
@@ -292,6 +317,7 @@ export function ConditionalFormatMenu({
             <MenuSeparator />
             <MenuItem
               data-testid="workbook-cf-clear-range"
+              prefix={<EraserIcon />}
               disabled={blocked || ruleCount === 0}
               onSelect={() => edit.conditionalFormat({ clearRange: target })}
             >
@@ -300,6 +326,7 @@ export function ConditionalFormatMenu({
             <MenuItem
               data-testid="workbook-cf-clear-sheet"
               type="danger"
+              prefix={<DeleteIcon />}
               disabled={blocked || ruleCount === 0}
               onSelect={() =>
                 edit.conditionalFormat({ clearSheet: view.sheet.id })
@@ -431,18 +458,57 @@ function HighlightRuleModal({
             value={preset}
             onChange={(v) => setPreset(v as CfHighlightPreset)}
             data={[
-              { value: "RED", label: t["com.myoxus.editor.table.color.red"]() },
+              {
+                value: "RED",
+                label: (
+                  <span className="workbook-cf-option">
+                    <span
+                      className="workbook-cf-swatch"
+                      data-cf-preset="red"
+                      aria-hidden="true"
+                    />
+                    {t["com.myoxus.editor.table.color.red"]()}
+                  </span>
+                ),
+              },
               {
                 value: "YELLOW",
-                label: t["com.myoxus.editor.table.color.yellow"](),
+                label: (
+                  <span className="workbook-cf-option">
+                    <span
+                      className="workbook-cf-swatch"
+                      data-cf-preset="yellow"
+                      aria-hidden="true"
+                    />
+                    {t["com.myoxus.editor.table.color.yellow"]()}
+                  </span>
+                ),
               },
               {
                 value: "GREEN",
-                label: t["com.myoxus.editor.table.color.green"](),
+                label: (
+                  <span className="workbook-cf-option">
+                    <span
+                      className="workbook-cf-swatch"
+                      data-cf-preset="green"
+                      aria-hidden="true"
+                    />
+                    {t["com.myoxus.editor.table.color.green"]()}
+                  </span>
+                ),
               },
               {
                 value: "BLUE",
-                label: t["com.myoxus.editor.table.color.blue"](),
+                label: (
+                  <span className="workbook-cf-option">
+                    <span
+                      className="workbook-cf-swatch"
+                      data-cf-preset="blue"
+                      aria-hidden="true"
+                    />
+                    {t["com.myoxus.editor.table.color.blue"]()}
+                  </span>
+                ),
               },
             ]}
           />
@@ -787,6 +853,20 @@ export function ColumnFilterButton({
     return () => abortRef.current?.abort();
   }, [opened, loadChoices]);
 
+  // Close reliably on Escape even when trigger pointerdown preserved grid focus
+  // or choices are still loading (Mantine Popover only catches Escape inside its dropdown).
+  useEffect(() => {
+    if (!opened) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      event.preventDefault();
+      event.stopPropagation();
+      setOpened(false);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [opened]);
+
   const sheet = session.view?.sheet;
   if (!sheet?.autoFilter) return null;
   const af = sheet.autoFilter;
@@ -828,6 +908,10 @@ export function ColumnFilterButton({
       onChange={setOpened}
       position="bottom-start"
       withinPortal
+      clickOutsideCapture
+      clickOutsideEvents={["pointerdown", "mousedown"]}
+      closeOnEscape
+      trapFocus
     >
       <PopoverTarget>
         <button
@@ -902,6 +986,7 @@ export function ColumnFilterButton({
           </Group>
           <Divider />
           <MyoxusTextInput
+            data-autofocus
             value={query}
             onChange={setQuery}
             placeholder={t["com.myoxus.common.search"]()}
@@ -1168,10 +1253,10 @@ export function FindReplaceBar({
       }}
     >
       <ToolbarSurface justify="flex-start" className="workbook-find-row">
-        <SearchIcon />
         <MyoxusTextInput
           data-autofocus
           data-testid="workbook-find-input"
+          preFix={<SearchIcon />}
           aria-label={t["com.myoxus.find-replace.find-placeholder"]()}
           placeholder={t["com.myoxus.find-replace.find-placeholder"]()}
           value={query}
@@ -1293,9 +1378,9 @@ export function FindReplaceBar({
       </ToolbarSurface>
       {showReplace && session.edit.enabled && (
         <ToolbarSurface justify="flex-start" className="workbook-find-row">
-          <ReplaceIcon />
           <MyoxusTextInput
             data-testid="workbook-replace-input"
+            preFix={<ReplaceIcon />}
             aria-label={t["com.myoxus.find-replace.replace-placeholder"]()}
             placeholder={t["com.myoxus.find-replace.replace-placeholder"]()}
             value={replacement}

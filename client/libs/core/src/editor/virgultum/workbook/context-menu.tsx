@@ -27,7 +27,12 @@ import {
   UnpinIcon,
   WrapIcon,
 } from "@myoxus/icons/react";
-import { MenuItem, MenuSeparator, MenuSub } from "@myoxus/ui-facade";
+import {
+  MenuItem,
+  MenuSeparator,
+  MenuSub,
+  MyoxusText,
+} from "@myoxus/ui-facade";
 import {
   addressName,
   type BorderPreset,
@@ -121,12 +126,29 @@ export function GridContextMenu({
   const canFreezeAtSelection =
     !isEmbedded && canEdit && (freezeRows > 0 || freezeCols > 0);
 
+  const shortcutMod =
+    typeof navigator !== "undefined" &&
+    /Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)
+      ? "⌘"
+      : "Ctrl+";
+  const shortcutHint = (keys: string) => (
+    <MyoxusText
+      component="span"
+      ms="md"
+      tone="secondary"
+      typographySlot="caption"
+    >
+      {keys}
+    </MyoxusText>
+  );
+
   return (
     <>
       {canCopy && (
         <MenuItem
           data-testid="workbook-ctx-copy"
           prefix={<CopyIcon />}
+          suffix={shortcutHint(`${shortcutMod}C`)}
           onSelect={() => void edit.clipboard.copy(writeCells)}
         >
           {t["Copy"]()}
@@ -137,6 +159,7 @@ export function GridContextMenu({
           <MenuItem
             data-testid="workbook-ctx-paste"
             prefix={<PasteIcon />}
+            suffix={shortcutHint(`${shortcutMod}V`)}
             disabled={edit.clipboard.busy}
             onSelect={() => void edit.clipboard.paste(readCells)}
           >
@@ -145,6 +168,7 @@ export function GridContextMenu({
           <MenuItem
             data-testid="workbook-ctx-paste-values"
             prefix={<ClipboardCheckIcon />}
+            suffix={shortcutHint(shortcutMod === "⌘" ? "⌘⇧V" : "Ctrl+Shift+V")}
             disabled={edit.clipboard.busy}
             onSelect={() => void edit.clipboard.paste(readCells, true)}
           >

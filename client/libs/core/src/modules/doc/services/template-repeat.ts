@@ -323,6 +323,19 @@ export function inspectTemplateSnapshot(
         report(location, "repeat-invalid", 0, location.text.length);
       }
       unit(binding, [location]);
+      if (
+        block.flavour === "myoxus:callout" &&
+        block.props.title !== undefined
+      ) {
+        // Callout titles are YText-backed props alongside body text and
+        // participate in variable discovery, input prompts, and diagnostics.
+        read({
+          blockId: block.id,
+          kind: "title",
+          text: textOf(block.props.title),
+          scoped: false,
+        });
+      }
       if (block.flavour === "myoxus:table") {
         const rows = (block.props.rows ?? {}) as Record<
           string,
@@ -548,6 +561,13 @@ export function expandAndApplyTemplateUnits(
         for (const [key, cell] of Object.entries(table.props.cells))
           if (!handled.has(key)) apply(cell.text, globals);
       }, doc.spaceDoc.clientID);
+      continue;
+    }
+    if (model.flavour === "myoxus:callout") {
+      apply(model.text, globals);
+      if (modelProps.title !== undefined) {
+        apply(modelProps.title, globals);
+      }
       continue;
     }
     const text = model.text?.toString().trim() ?? "";

@@ -3,6 +3,11 @@ import { LiveData, Service } from "@myoxus/infra";
 import dayjs from "dayjs";
 
 import type { DocsService } from "../../doc";
+import { documentIndexRegionalPreferences } from "../../doc/services/document-index";
+import type {
+  DefaultServerService,
+  WorkspaceServerService,
+} from "../../server";
 import type {
   TemplateDocService,
   TemplateApplicationService,
@@ -32,6 +37,8 @@ export class JournalService extends Service {
     private readonly docsService: DocsService,
     private readonly templateDocService: TemplateDocService,
     private readonly templateApplication: TemplateApplicationService,
+    private readonly workspaceServerService?: WorkspaceServerService,
+    private readonly defaultServerService?: DefaultServerService,
   ) {
     super();
   }
@@ -110,18 +117,25 @@ export class JournalService extends Service {
       this.templateDocService.setting.pageTemplateDocId$.value;
     const journalTemplateDocId =
       this.templateDocService.setting.journalTemplateDocId$.value;
+    // Read `defaultServerService.server$.value` rather than the fail-closed
+    // `.server` getter so offline local workspaces without a configured server
+    // fall back cleanly to default regional preferences instead of throwing.
+    const server =
+      this.workspaceServerService?.server ??
+      this.defaultServerService?.server$.value;
+    const effectiveRegional = documentIndexRegionalPreferences(server);
+    const regionalPreferences = {
+      ...effectiveRegional,
+      locale: effectiveRegional.locale || I18n.language || "en",
+      timezone: effectiveRegional.timezone || "UTC",
+    };
     const instantiate = (templateDocId: string) =>
       this.templateApplication.apply(
         templateDocId,
         {
           creationContext: {},
           date: title,
-          regionalPreferences: {
-            locale: I18n.language || "en",
-            timezone: "UTC",
-            dateFormat: "locale",
-            timeFormat: "locale",
-          },
+          regionalPreferences,
           targetDocId: docRecord.id,
           titlePolicy: "preserve",
         },

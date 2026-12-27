@@ -386,6 +386,33 @@ describe("GC10-06 inline cell editing keystroke guard and cell surface", () => {
       expect(emptyStyle.width).toBeUndefined();
       expect(emptyStyle.height).toBeUndefined();
       expect(emptyStyle.borderTop).toBeUndefined();
+
+      // Scroll down 20px so row 2 (index 1, top 24px -> cellY 4px) straddles frozenTop (24px):
+      // A2 cell clips 20px off its top, and its fill handle (bottom 28px -> top 22px) clips 2px above frozenTop.
+      await act(async () => {
+        fireEvent.keyDown(
+          container.querySelector('[data-testid="workbook-cell"]')!,
+          { key: "Escape" },
+        );
+        session.select({ row: 1, column: 0 });
+        session.layout(0, 20, 800, 400);
+      });
+      const a2Cell = container.querySelector<HTMLDivElement>(
+        '[role="gridcell"][data-row="1"][data-column="0"]',
+      )!;
+      expect(a2Cell.style.clipPath).toBe("inset(20px -100vw -100vw -100vw)");
+      const clippedHandle = container.querySelector<HTMLDivElement>(
+        "[data-workbook-fill]",
+      )!;
+      expect(clippedHandle.style.clipPath).toBe(
+        "inset(2px -100vw -100vw -100vw)",
+      );
+
+      // Scrolling further past frozenTop ensures no orphaned fill handle renders above the freeze line.
+      await act(async () => {
+        session.layout(0, 26, 800, 400);
+      });
+      expect(container.querySelector("[data-workbook-fill]")).toBeNull();
     } finally {
       session.dispose();
     }

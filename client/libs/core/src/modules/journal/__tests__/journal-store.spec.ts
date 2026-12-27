@@ -7,6 +7,11 @@ import { describe, expect, test, vi } from "vitest";
 
 import { DocsService } from "../../doc";
 import {
+  DefaultServerService,
+  UserPreferencesService,
+  WorkspaceServerService,
+} from "../../server";
+import {
   TemplateDocService,
   TemplateApplicationService,
 } from "../../template-doc";
@@ -30,6 +35,20 @@ function createStore(
     enablePageTemplate?: boolean;
     pageTemplateDocId?: string | null;
     journalTemplateDocId?: string | null;
+  } = {},
+  regionalServer: {
+    workspaceEffectiveValues?: {
+      locale?: string | null;
+      timezone?: string | null;
+      dateFormat?: string | null;
+      timeFormat?: string | null;
+    };
+    defaultEffectiveValues?: {
+      locale?: string | null;
+      timezone?: string | null;
+      dateFormat?: string | null;
+      timeFormat?: string | null;
+    };
   } = {},
 ) {
   const docsMap$ = new LiveData<Map<string, any>>(
@@ -93,10 +112,49 @@ function createStore(
       ),
     },
   };
+  const serverWithPreferences = (
+    effectiveValues:
+      | {
+          locale?: string | null;
+          timezone?: string | null;
+          dateFormat?: string | null;
+          timeFormat?: string | null;
+        }
+      | undefined,
+  ) =>
+    effectiveValues
+      ? {
+          scope: {
+            get: (token: unknown) => {
+              if (token === UserPreferencesService) {
+                return {
+                  userPreferences$: new LiveData({ effectiveValues }),
+                };
+              }
+              return undefined;
+            },
+          },
+        }
+      : null;
+  const defaultServer = serverWithPreferences(
+    regionalServer.defaultEffectiveValues,
+  );
   framework.service(DocsService, docsService);
   framework.service(TemplateDocService, templateDocService as any);
   framework.service(TemplateApplicationService, {
     apply: instantiateTemplate,
+  } as any);
+  framework.service(WorkspaceServerService, {
+    server: serverWithPreferences(regionalServer.workspaceEffectiveValues),
+  } as any);
+  framework.service(DefaultServerService, {
+    server$: new LiveData(defaultServer ?? undefined),
+    get server() {
+      if (!defaultServer) {
+        throw new Error("No configured server selected");
+      }
+      return defaultServer;
+    },
   } as any);
   framework.store(JournalStore, [DocsService]);
   framework.service(JournalService, [
@@ -104,6 +162,8 @@ function createStore(
     DocsService,
     TemplateDocService,
     TemplateApplicationService,
+    WorkspaceServerService,
+    DefaultServerService,
   ]);
   return {
     createDoc,
@@ -301,5 +361,91 @@ describe("JournalStore", () => {
     await Promise.resolve();
     expect(journal.trash$.value).toBe(false);
     expect(instantiateTemplate).toHaveBeenCalledOnce();
+  });
+
+  test("passes effective user regional preferences (non-UTC timezone and custom formats) when instantiating a journal template", async () => {
+    const { instantiateTemplate, service } = createStore(
+      [],
+      { journalTemplateDocId: "journal-template" },
+      {
+        workspaceEffectiveValues: {
+          locale: "de-DE",
+          timezone: "Europe/Berlin",
+          dateFormat: "day-month-year",
+          timeFormat: "24-hour",
+        },
+      },
+    );
+
+    service.ensureJournalByDate("2056-04-28T10:30:00.000Z");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(instantiateTemplate).toHaveBeenCalledExactlyOnceWith(
+      "journal-template",
+      expect.objectContaining({
+        date: "2056-04-28",
+        regionalPreferences: {
+          locale: "de-DE",
+          timezone: "Europe/Berlin",
+          dateFormat: "day-month-year",
+          timeFormat: "24-hour",
+        },
+        targetDocId: "created-1",
+        titlePolicy: "preserve",
+      }),
+      "journal",
+    );
+  });
+
+  test("falls back to DefaultServerService preferences and safe local UTC/locale defaults when workspace server is absent", async () => {
+    const { instantiateTemplate: defaultApply, service: defaultService } =
+      createStore(
+        [],
+        { journalTemplateDocId: "journal-template" },
+        {
+          defaultEffectiveValues: {
+            locale: "fr-FR",
+            timezone: "America/New_York",
+            dateFormat: "month-day-year",
+            timeFormat: "12-hour",
+          },
+        },
+      );
+
+    defaultService.ensureJournalByDate("2056-04-29");
+    await Promise.resolve();
+
+    expect(defaultApply).toHaveBeenCalledExactlyOnceWith(
+      "journal-template",
+      expect.objectContaining({
+        regionalPreferences: {
+          locale: "fr-FR",
+          timezone: "America/New_York",
+          dateFormat: "month-day-year",
+          timeFormat: "12-hour",
+        },
+      }),
+      "journal",
+    );
+
+    const { instantiateTemplate: localApply, service: localService } =
+      createStore([], { journalTemplateDocId: "journal-template" });
+
+    localService.ensureJournalByDate("2056-04-30");
+    await Promise.resolve();
+
+    expect(localApply).toHaveBeenCalledExactlyOnceWith(
+      "journal-template",
+      expect.objectContaining({
+        regionalPreferences: {
+          locale: expect.any(String),
+          timezone: "UTC",
+          dateFormat: "locale",
+          timeFormat: "locale",
+        },
+      }),
+      "journal",
+    );
   });
 });

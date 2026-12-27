@@ -132,6 +132,8 @@ export function Sheets({ session }: Props) {
         <Tabs value={active} onValueChange={(id) => session.switchSheet(id)}>
           <OverflowTabsList
             activeValue={active}
+            menuPlacement="top"
+            menuSideOffset={8}
             endControl={
               <Group gap="xs" wrap="nowrap">
                 {show && (
@@ -336,12 +338,12 @@ export function StructureDialog({ session }: Props) {
     <Modal
       open
       title={target}
-      description={t["com.myoxus.workbook.confirm-structure"]()}
       onOpenChange={(open) => {
         if (!open) edit.cancel();
       }}
     >
       <Stack gap="sm">
+        <MyoxusText>{t["com.myoxus.workbook.confirm-structure"]()}</MyoxusText>
         <MyoxusText tone="secondary">
           {t["com.myoxus.workbook.affected-sheets"]()}
         </MyoxusText>

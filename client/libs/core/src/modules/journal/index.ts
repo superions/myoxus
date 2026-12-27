@@ -1,6 +1,7 @@
 import { type Framework } from "@myoxus/infra";
 
 import { DocScope, DocService, DocsService } from "../doc";
+import { DefaultServerService, WorkspaceServerService } from "../server";
 import {
   TemplateDocService,
   TemplateApplicationService,
@@ -27,6 +28,8 @@ export function configureJournalModule(framework: Framework) {
       DocsService,
       TemplateDocService,
       TemplateApplicationService,
+      WorkspaceServerService,
+      DefaultServerService,
     ])
     .store(JournalStore, [DocsService])
     .scope(DocScope)

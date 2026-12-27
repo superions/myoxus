@@ -73,11 +73,15 @@ import { DocsStore } from "../stores/docs";
 import { DocPropertiesStore } from "../stores/doc-properties";
 import { DocsService } from "../services/docs";
 
-import { expandAndApplyTemplateUnits } from "../services/template-repeat";
+import {
+  expandAndApplyTemplateUnits,
+  inspectTemplateSnapshot,
+} from "../services/template-repeat";
 import type {
   TemplateVariable,
   TemplateVariables,
 } from "../services/template-repeat";
+import { isRootTitleDiagnostic } from "../../editor/entities/editor";
 
 const preferences = {
   locale: "de",
@@ -2493,4 +2497,105 @@ test("ordinary native Library application removes only optional unbound slots an
   expect(f.readTemplateValues.mock.calls.flatMap(([names]) => names)).toEqual([
     "workspace.name",
   ]);
+});
+
+test("callout title and body participate in inspection, input prompts, substitution, and non-root diagnostic targeting", async () => {
+  const f = setup();
+  const source = f.stores.get("source")!;
+  const note = source.getBlocksByFlavour("myoxus:note")[0].model;
+  const calloutId = source.addBlock(
+    "myoxus:callout",
+    {
+      type: "info",
+      title: new Text([
+        { insert: "Brief · ", attributes: { bold: true } },
+        { insert: "{{date}} · {{input.topic}}", attributes: { bold: true } },
+      ]),
+      text: new Text("Owner {{input.owner}} on {{date}}"),
+    },
+    note,
+  );
+
+  // Inspection must discover required variables from BOTH callout title and body.
+  using transformer = source.getTransformer();
+  const snapshot = transformer.sliceToSnapshot(
+    Slice.fromModels(source, [note]),
+  )!;
+  const inspected = inspectTemplateSnapshot(
+    snapshot,
+    "Root {{workspace.name}}",
+    false,
+    source.root?.id ?? "",
+  );
+  expect([...inspected.required].sort()).toEqual([
+    "date",
+    "input.owner",
+    "input.topic",
+    "workspace.name",
+  ]);
+
+  const before = encodeStateAsUpdate(source.spaceDoc);
+  const requestInputs = vi.fn(async (_names: readonly string[]) => ({
+    "input.topic": "Launch",
+    "input.owner": "Ada",
+  }));
+  await f.instantiate.instantiate("source", {
+    targetDocId: "target",
+    creationContext: {},
+    date: "2026-12-27",
+    requestInputs,
+    regionalPreferences: {
+      locale: "de-DE",
+      timezone: "Europe/Berlin",
+      dateFormat: "day-month-year",
+      timeFormat: "24-hour",
+    },
+  });
+  expect(requestInputs).toHaveBeenCalledOnce();
+  expect(requestInputs.mock.calls[0]?.[0]).toEqual([
+    "input.owner",
+    "input.topic",
+  ]);
+
+  const target = f.stores.get("target")!;
+  const targetCallout = target.getBlocksByFlavour("myoxus:callout")[0]!.model;
+  const targetTitle = Reflect.get(targetCallout.props, "title") as Text;
+  expect(targetTitle.toString()).toBe("Brief · 27.12.2026 · Launch");
+  expect(targetTitle.toDelta()[0]?.attributes).toMatchObject({ bold: true });
+  expect(targetCallout.text?.toString()).toBe("Owner Ada on 27.12.2026");
+  expect(encodeStateAsUpdate(source.spaceDoc)).toEqual(before);
+
+  // Malformed token inside a callout title emits a non-root `kind: "title"` diagnostic
+  // anchored on the callout blockId, which `isRootTitleDiagnostic` routes away from `docTitle`.
+  source.updateBlock(source.getModelById(calloutId)!, {
+    title: new Text("Broken {{bad"),
+  });
+  using brokenTransformer = source.getTransformer();
+  const brokenSnapshot = brokenTransformer.sliceToSnapshot(
+    Slice.fromModels(source, [note]),
+  )!;
+  const broken = inspectTemplateSnapshot(
+    brokenSnapshot,
+    "Valid Root",
+    true,
+    source.root?.id ?? "",
+  );
+  const calloutDiag = broken.diagnostics.find(
+    (d) => d.blockId === calloutId && d.kind === "title",
+  );
+  expect(calloutDiag).toMatchObject({
+    blockId: calloutId,
+    kind: "title",
+    reason: "invalid-syntax",
+  });
+  expect(isRootTitleDiagnostic(calloutDiag!, source.root?.id)).toBe(false);
+  expect(
+    isRootTitleDiagnostic({ kind: "title", blockId: "" }, source.root?.id),
+  ).toBe(true);
+  expect(
+    isRootTitleDiagnostic(
+      { kind: "title", blockId: source.root?.id },
+      source.root?.id,
+    ),
+  ).toBe(true);
 });
