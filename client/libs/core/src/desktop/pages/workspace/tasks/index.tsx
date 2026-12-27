@@ -920,7 +920,7 @@ function TasksPage() {
               <EmptyState
                 title={t["com.myoxus.database.tasks.no-matches"]()}
                 cta={
-                  hasActiveFilterParam ? (
+                  hasActiveFilterParam || params.has("after") ? (
                     <Button variant="secondary" onClick={resetFilters}>
                       {t["com.myoxus.database.view.clear-filters"]()}
                     </Button>
@@ -991,7 +991,7 @@ function TasksPage() {
           <EmptyState
             title={t["com.myoxus.database.tasks.no-matches"]()}
             cta={
-              hasActiveFilterParam ? (
+              hasActiveFilterParam || params.has("after") ? (
                 <Button variant="secondary" onClick={resetFilters}>
                   {t["com.myoxus.database.view.clear-filters"]()}
                 </Button>

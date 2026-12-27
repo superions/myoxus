@@ -48,9 +48,10 @@ export function AdminColorModeSync() {
     { revalidateOnFocus: true },
   );
   const { theme, setTheme } = useMyoxusTheme();
-  const lastSyncedServerModeRef = useRef<ThemeMode | undefined>(undefined);
+  const lastSyncedServerRevisionRef = useRef<string | undefined>(undefined);
   const rawMode = data?.currentUser?.preferences?.effectiveValues?.colorMode;
   const serverMode = isThemeMode(rawMode) ? rawMode : undefined;
+  const serverUpdatedAt = data?.currentUser?.preferences?.updatedAt ?? "";
 
   useEffect(() => {
     activeColorModeSyncMounts += 1;
@@ -69,10 +70,11 @@ export function AdminColorModeSync() {
     if (latestServerColorMode === undefined) {
       latestServerColorMode = serverMode;
     }
-    if (serverMode === lastSyncedServerModeRef.current) {
+    const revisionKey = `${serverMode}|${serverUpdatedAt}`;
+    if (revisionKey === lastSyncedServerRevisionRef.current) {
       return;
     }
-    lastSyncedServerModeRef.current = serverMode;
+    lastSyncedServerRevisionRef.current = revisionKey;
     latestServerColorMode = serverMode;
     if (pendingColorModeWrites > 0) {
       return;
@@ -80,7 +82,7 @@ export function AdminColorModeSync() {
     if (theme !== serverMode) {
       setTheme(serverMode);
     }
-  }, [serverMode, setTheme, theme]);
+  }, [serverMode, serverUpdatedAt, setTheme, theme]);
 
   return null;
 }

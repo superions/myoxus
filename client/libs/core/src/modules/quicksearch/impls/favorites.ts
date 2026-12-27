@@ -4,6 +4,7 @@ import { Entity, LiveData } from "@myoxus/infra";
 import type { CollectionService } from "../../collection";
 import type { DocsService } from "../../doc";
 import type { DocDisplayMetaService } from "../../doc-display-meta";
+import { isSearchableDocKind } from "../../docs-search";
 import type { FavoriteService } from "../../favorite";
 import type { WorkspaceServerService } from "../../server";
 import type { TagService } from "../../tag";
@@ -81,7 +82,7 @@ export class FavoritesQuickSearchSession
         if (
           !doc ||
           get(doc.trash$) ||
-          (doc.docKind$ && get(doc.docKind$) !== "content")
+          (doc.docKind$ && !isSearchableDocKind(get(doc.docKind$)))
         )
           continue;
         const { title, icon, updatedDate } =

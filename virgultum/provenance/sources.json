@@ -9284,7 +9284,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/__tests__/mermaid-block.unit.spec.ts",
-          "sha256": "65759f09fe5cadfe365f8a0b3ec7d53e63d6bbf188f617f22555aafd46581fb3"
+          "sha256": "a984fd5d754c599e7f2605fbadff7f612240975a2bdd3633ec0e333e16baed62"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/__tests__/mermaid-c4-contract.unit.spec.ts",
@@ -12412,7 +12412,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/mermaid-block.ts",
-          "sha256": "c979411368dfc72d81070b04bb2455bab4437ed134ef420a27571ef275771b5c"
+          "sha256": "9a0dfbfe0925110f81e50e624f0b7277650eb00c79cc32cc1dc905b82af76009"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/mermaid-editor-events.ts",
@@ -12556,7 +12556,7 @@
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/mermaid-host-state.ts",
-          "sha256": "10887c272f26f4afdaff6d68f40e35f99853abffe2e7186cf76c513c98488bb3"
+          "sha256": "caebbccafa0570bde94fb7c2afd4cbd871d9b53daebe0d87217e1b383b80b33d"
         },
         {
           "path": "virgultum/editor/blocks/mermaid/src/mermaid-inline-connector-label-editor.ts",

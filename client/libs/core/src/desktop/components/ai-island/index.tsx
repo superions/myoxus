@@ -63,7 +63,6 @@ export const AIIsland = () => {
     ),
   );
   const activeLocation = useLiveData(activeView.location$);
-  const toolLayout = useLiveData(activeView.toolLayout$);
   const contextPanelOpen = useLiveData(workbench.contextPanelOpen$);
   const hiddenByRoute =
     hideChat.some((item) =>
@@ -77,18 +76,13 @@ export const AIIsland = () => {
     (!hasChatSurface && activeLocation.pathname !== "/home");
 
   useEffect(() => {
-    const hiddenByOpenContextChat =
-      hasChatSurface &&
-      !!contextPanelOpen &&
-      toolLayout.visibleToolIds.includes("chat");
-    const hide = hiddenByRoute || hiddenByOpenContextChat;
+    // Conceal the bottom-right FAB whenever the right Context Panel is open
+    // (Chat, Local Graph, Links, Comments, Doc Info, Outline) so it never
+    // occludes panel footers or Local Graph zoom/fit/handoff controls.
+    const hiddenByOpenContextPanel = hasChatSurface && !!contextPanelOpen;
+    const hide = hiddenByRoute || hiddenByOpenContextPanel;
     setHide(hide);
-  }, [
-    contextPanelOpen,
-    hasChatSurface,
-    hiddenByRoute,
-    toolLayout.visibleToolIds,
-  ]);
+  }, [contextPanelOpen, hasChatSurface, hiddenByRoute]);
 
   const openSidebarChat = useCallback(() => {
     if (!hasChatSurface) {

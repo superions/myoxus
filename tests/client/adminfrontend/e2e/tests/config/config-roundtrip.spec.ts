@@ -165,12 +165,10 @@ test.describe("Config roundtrip — admin UI changes persist", () => {
       exact: true,
     });
     await serverNameInput.waitFor({ state: "visible", timeout: 8_000 });
-    const persistedValue = await serverNameInput.inputValue();
-
-    expect(persistedValue).toBe(
-      testServerName,
+    await expect(
+      serverNameInput,
       "INV-CFG-RT03: server.name should persist after API restart",
-    );
+    ).toHaveValue(testServerName, { timeout: 10_000 });
   });
 
   test.afterAll(async ({ adminRequest }) => {

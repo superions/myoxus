@@ -235,12 +235,16 @@ describe("SystemPage", () => {
       },
     };
     renderPage();
-    expect(screen.getByText("1d 1h 1m")).toBeTruthy();
+    expect(
+      screen.getByTestId("system-overview-snapshot").textContent,
+    ).toContain("25\u00a0h 1\u00a0m");
 
     cleanup();
     uptimeQueryMock.data = undefined;
     renderPage();
-    expect(screen.queryByText("1d 1h 1m")).toBeNull();
+    expect(
+      screen.getByTestId("system-overview-snapshot").textContent,
+    ).not.toContain("25\u00a0h 1\u00a0m");
     expect(screen.getAllByText("—").length).toBeGreaterThan(0);
   });
 

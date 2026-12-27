@@ -80,17 +80,36 @@ describe("INV-DE-TERM-1: de.json respects binding glossary terminology", () => {
   });
 });
 
-describe("INV-DE-TERM-2: de.json uses Organisationseinheit instead of OU/OUs", () => {
-  test('"OU" / "OUs" never appear in visible German prose', () => {
+describe("INV-DE-TERM-2: de.json uses Organisationseinheit instead of OU/OUs, OE, or bare Einheit", () => {
+  test('"OU" / "OUs" and "OE" abbreviations never appear in visible German prose', () => {
     const hits = values.filter(([key, value]) => {
       if (key.startsWith("admin.spotlight.keywords.")) {
         return false;
       }
-      return /\bOUs?\b/.test(stripInterpolation(value));
+      const text = stripInterpolation(value);
+      return /\bOUs?\b|\bOEs?\b|\bOE-/.test(text);
     });
     expect(
       hits,
-      `Found ${hits.length} visible German OU-hit(s): ${hits.map(([k]) => k).join(", ")}`,
+      `Found ${hits.length} visible German OU/OE-hit(s): ${hits.map(([k]) => k).join(", ")}`,
+    ).toHaveLength(0);
+  });
+
+  test('bare "Einheit" / "Einheiten" never appear in admin.organization.* keys', () => {
+    const hits = values.filter(([key, value]) => {
+      if (!key.startsWith("admin.organization.")) {
+        return false;
+      }
+      // Preserve explicit hyphenated compound role flags ("Stab-Einheit", "Struktur-Einheit").
+      const text = stripInterpolation(value).replace(
+        /\b(?:Stab|Struktur)-Einheit\b/g,
+        "",
+      );
+      return /\bEinheit(?:en)?\b/.test(text);
+    });
+    expect(
+      hits,
+      `Found ${hits.length} bare Einheit-hit(s) in admin.organization.*: ${hits.map(([k]) => k).join(", ")}`,
     ).toHaveLength(0);
   });
 });

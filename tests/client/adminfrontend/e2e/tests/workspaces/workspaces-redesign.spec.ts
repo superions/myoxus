@@ -29,7 +29,11 @@ import {
   fetchOrganizationUnits,
   unassignOrganizationUnitWorkspace,
 } from "../../fixtures/organization";
-import { waitForAdminColorScheme } from "../../fixtures/theme";
+import {
+  readAdminAccountColorMode,
+  setAdminAccountColorMode,
+  waitForAdminColorScheme,
+} from "../../fixtures/theme";
 
 const THEME_MATRIX = [
   { themeSlug: "stuttgart", themeMode: "light" },
@@ -310,6 +314,7 @@ test.describe("P-AR-2-12 — Admin Workspaces redesign", () => {
       "workspace OU-link E2E requires at least one active organization unit",
     ).toBeTruthy();
     const originalBranding = await readEffectiveTheme(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     let ouRelationshipAssigned = false;
 
     try {
@@ -509,6 +514,7 @@ test.describe("P-AR-2-12 — Admin Workspaces redesign", () => {
 
       for (const { themeSlug, themeMode } of THEME_MATRIX) {
         await setThemeProfile(adminRequest, { themeSlug, themeMode });
+        await setAdminAccountColorMode(adminRequest, themeMode);
         await page.emulateMedia({ colorScheme: themeMode });
         await page.goto(`${ADMIN_FRONTEND_BASE}/workspaces`, {
           waitUntil: "networkidle",
@@ -547,6 +553,9 @@ test.describe("P-AR-2-12 — Admin Workspaces redesign", () => {
       }
       runtimeCollector.assertNoFatal();
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode).catch(
+        () => undefined,
+      );
       await restoreBranding(adminRequest, originalBranding).catch(
         () => undefined,
       );

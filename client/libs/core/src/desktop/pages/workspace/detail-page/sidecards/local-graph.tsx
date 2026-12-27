@@ -47,6 +47,7 @@ const DocumentGraphFlow = lazy(async () => ({
 }));
 
 const LOCAL_GRAPH_QUERY_CONFIG = {
+  keepPreviousData: true,
   suspense: false,
   suppressErrorNotification: true,
 } as const;
@@ -309,7 +310,7 @@ export function DocumentLocalGraphSidecard({ docId }: { docId: string }) {
           focusDocId: docId,
           direction,
           depth: Number(depth),
-          first: 80,
+          first: 250,
           includeOccurrences: false,
         },
       },
@@ -454,7 +455,8 @@ export function DocumentLocalGraphSidecard({ docId }: { docId: string }) {
           </Group>
         </Group>
 
-        {isLoading ? (
+        {isLoading &&
+        (!graph || !rawGraph?.nodes.some((node) => node.docId === docId)) ? (
           <Stack align="center" flex="1 1 auto" justify="center" mih="12rem">
             <Loading />
           </Stack>

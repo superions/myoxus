@@ -550,10 +550,12 @@ function PaletteSections({
         const key = section.group?.id ?? `section-${idx}`;
         const rows = (
           <>
-            <SourceStateFeedback
-              state={section.state}
-              hasItems={section.items.length > 0}
-            />
+            {mode !== "spotlight" ? (
+              <SourceStateFeedback
+                state={section.state}
+                hasItems={section.items.length > 0}
+              />
+            ) : null}
             {section.items.map((item) => {
               const isSelected = !item.disabled && activeId === item.id;
               const danger = isDangerItem(item);
@@ -646,7 +648,12 @@ function PaletteSections({
 
         if (mode === "spotlight") {
           return groupLabel ? (
-            <SpotlightActionsGroup key={key} label={groupLabel}>
+            <SpotlightActionsGroup
+              key={key}
+              label={groupLabel}
+              role="group"
+              aria-label={groupLabel}
+            >
               {rows}
             </SpotlightActionsGroup>
           ) : (
@@ -890,6 +897,20 @@ export function QuickSearchContainer() {
     () => buildGroupSections(items, sourceStates),
     [items, sourceStates],
   );
+  const optionSections = useMemo(
+    () => sections.filter((section) => section.items.length > 0),
+    [sections],
+  );
+  const statusSections = useMemo(
+    () =>
+      sections.filter(
+        (section) =>
+          (Boolean(section.state?.loading) && section.items.length === 0) ||
+          Boolean(section.state?.error),
+      ),
+    [sections],
+  );
+  const hasOptions = optionSections.length > 0;
   const {
     activeId,
     handleKeyDown,
@@ -916,8 +937,8 @@ export function QuickSearchContainer() {
       <Stack
         data-testid="cmdk-quick-search"
         role="combobox"
-        aria-controls={listId}
-        aria-expanded="true"
+        aria-controls={hasOptions ? listId : undefined}
+        aria-expanded={hasOptions}
         aria-haspopup="listbox"
         gap={0}
         mah="70vh"
@@ -934,7 +955,7 @@ export function QuickSearchContainer() {
             placeholder={placeholderText}
             aria-label={placeholderText}
             aria-autocomplete="list"
-            aria-controls={listId}
+            aria-controls={hasOptions ? listId : undefined}
             aria-activedescendant={activeId ?? undefined}
             preFix={<SearchIcon aria-hidden="true" />}
             endFix={loading ? <MyoxusLoader size="xs" /> : undefined}
@@ -961,26 +982,39 @@ export function QuickSearchContainer() {
             </Alert>
           </Box>
         ) : null}
-        <SpotlightActionsList
-          ref={listRef}
-          id={listId}
-          role="listbox"
-          aria-label={labelText || placeholderText}
-          flex={1}
-          mih={0}
-        >
-          <PaletteSections
-            mode="spotlight"
-            sections={sections}
-            activeId={activeId}
-            query={query}
-            loading={loading}
-            selectedItemRef={selectedItemRef}
-            onHover={handleHover}
-            onSelect={(item, openTarget) =>
-              quickSearch.submit(item, openTarget)
-            }
-          />
+        {/* Place role="listbox" inside SpotlightActionsList's scroll viewport so
+            Firefox's keyboard-focusable ScrollArea viewport and loading/empty
+            status rows never sit inside an ARIA listbox (WCAG aria-required-children). */}
+        <SpotlightActionsList ref={listRef} flex={1} mih={0}>
+          {hasOptions ? (
+            <Box
+              id={listId}
+              role="listbox"
+              aria-label={labelText || placeholderText}
+            >
+              <PaletteSections
+                mode="spotlight"
+                sections={optionSections}
+                activeId={activeId}
+                query={query}
+                loading={loading}
+                selectedItemRef={selectedItemRef}
+                onHover={handleHover}
+                onSelect={(item, openTarget) =>
+                  quickSearch.submit(item, openTarget)
+                }
+              />
+            </Box>
+          ) : !loading && statusSections.length === 0 ? (
+            <SpotlightEmpty>{t["com.myoxus.cmdk.no-results"]()}</SpotlightEmpty>
+          ) : null}
+          {statusSections.map((section, idx) => (
+            <SourceStateFeedback
+              key={section.group?.id ?? `status-${idx}`}
+              state={section.state}
+              hasItems={section.items.length > 0}
+            />
+          ))}
         </SpotlightActionsList>
         <SpotlightFooter>
           <Group justify="space-between" align="center" wrap="wrap" w="100%">

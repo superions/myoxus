@@ -80,9 +80,47 @@ export async function waitForAdminColorScheme(
     .toEqual({ mantine: expectedMode, theme: expectedMode });
 }
 
+export async function readAdminAccountColorMode(
+  adminRequest: APIRequestContext,
+): Promise<AdminThemeMode | null> {
+  const data = await gqlRequest<{
+    currentUser: {
+      preferences: { values: { colorMode: AdminThemeMode | null } };
+    };
+  }>(
+    adminRequest,
+    `query ReadAdminAccountColorMode {
+      currentUser {
+        preferences {
+          values { colorMode }
+        }
+      }
+    }`,
+  );
+  return data.currentUser.preferences.values.colorMode;
+}
+
+export async function setAdminAccountColorMode(
+  adminRequest: APIRequestContext,
+  colorMode: AdminThemeMode | null,
+): Promise<void> {
+  await gqlRequest<{
+    updatePreferences: { effectiveValues: { colorMode: string } };
+  }>(
+    adminRequest,
+    `mutation SetAdminAccountColorMode($input: UpdateUserPreferencesInput!) {
+      updatePreferences(input: $input) {
+        effectiveValues { colorMode }
+      }
+    }`,
+    { input: { colorMode } },
+  );
+}
+
 /**
  * Execute an Admin verification body across the given Light/Dark modes and
- * unconditionally restore the server's original theme profile afterward.
+ * unconditionally restore both the server theme profile and the authenticated
+ * account's color-mode preference afterward.
  */
 export async function withAdminThemeModes(
   adminRequest: APIRequestContext,
@@ -91,16 +129,19 @@ export async function withAdminThemeModes(
   run: (themeMode: "light" | "dark") => Promise<void>,
 ): Promise<void> {
   const original = await readAdminEffectiveTheme(adminRequest);
+  const originalColorMode = await readAdminAccountColorMode(adminRequest);
   try {
     for (const themeMode of modes) {
       await setAdminThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode,
       });
+      await setAdminAccountColorMode(adminRequest, themeMode);
       await page.emulateMedia({ colorScheme: themeMode });
       await run(themeMode);
     }
   } finally {
+    await setAdminAccountColorMode(adminRequest, originalColorMode);
     await setAdminThemeProfile(adminRequest, {
       themeSlug: original.theme.slug,
       themeMode: original.themeMode,

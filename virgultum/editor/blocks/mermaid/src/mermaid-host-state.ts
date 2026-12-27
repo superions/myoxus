@@ -587,6 +587,12 @@ export abstract class MermaidHostState extends NativeBlockComponent<MermaidBlock
     return this.store.readonly && !this._readonlyExplicitZoom;
   }
 
+  protected _getShellPageZoom() {
+    return this._isPassiveReadingFit()
+      ? ("auto" as const)
+      : this._pageViewportState.zoom;
+  }
+
   protected _transitionPageViewport(transition: MermaidPageViewportTransition) {
     const next = transitionMermaidPageViewportState(
       this._pageViewportState,

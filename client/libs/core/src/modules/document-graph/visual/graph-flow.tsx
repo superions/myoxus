@@ -82,7 +82,6 @@ export type GraphNodeDisplayMode = "auto" | "cards" | "dots";
 export type GraphLayoutMode = "focus" | "force";
 
 export const GRAPH_AUTO_DOT_THRESHOLD = 40;
-export const GRAPH_COMPACT_DOT_THRESHOLD = 10;
 export const GRAPH_LOD_LABEL_ZOOM_THRESHOLD = 0.55;
 export const GRAPH_LANDMARK_LABEL_LIMIT = 12;
 
@@ -421,10 +420,10 @@ function DocumentGraphFlowInner({
 
   const layoutMode: GraphLayoutMode =
     layoutModeProp ?? (compact ? "focus" : "force");
+  // Narrow right-rail Local Graph always uses compact dots so 2..24-node
+  // neighborhoods stay readable at >= 0.65 default zoom without cramped cards.
   const effectiveDisplayMode: "cards" | "dots" = compact
-    ? rawStructure.layoutNodes.length > GRAPH_COMPACT_DOT_THRESHOLD
-      ? "dots"
-      : "cards"
+    ? "dots"
     : nodeDisplayMode === "dots"
       ? "dots"
       : nodeDisplayMode === "cards"
@@ -439,8 +438,8 @@ function DocumentGraphFlowInner({
       .map((edge) => `${edge.source}>${edge.target}`)
       .sort()
       .join(",");
-    return `${layoutMode}|${effectiveDisplayMode}|${focusedNodeKey ?? ""}|${nodePart}|${edgePart}`;
-  }, [effectiveDisplayMode, focusedNodeKey, layoutMode, rawStructure]);
+    return `${layoutMode}|${effectiveDisplayMode}|${compact ? "compact" : "full"}|${focusedNodeKey ?? ""}|${nodePart}|${edgePart}`;
+  }, [compact, effectiveDisplayMode, focusedNodeKey, layoutMode, rawStructure]);
 
   const layoutEdges = useMemo(
     () =>
@@ -459,9 +458,11 @@ function DocumentGraphFlowInner({
       {
         mode: layoutMode,
         compactNodes: effectiveDisplayMode === "dots",
+        compactSurface: compact,
       },
     );
   }, [
+    compact,
     effectiveDisplayMode,
     layoutEdges,
     layoutMode,
@@ -581,6 +582,18 @@ function DocumentGraphFlowInner({
   const [appliedLayoutSignature, setAppliedLayoutSignature] =
     useState(layoutSignature);
 
+  const handleNodesChange = useCallback(
+    (changes: Parameters<typeof onNodesChange>[0]) => {
+      for (const change of changes) {
+        if (change.type === "position" && change.position) {
+          draggedPositionsRef.current.set(change.id, change.position);
+        }
+      }
+      onNodesChange(changes);
+    },
+    [onNodesChange],
+  );
+
   useEffect(() => {
     setNodes(computedNodes);
     setAppliedLayoutSignature(layoutSignature);
@@ -680,14 +693,14 @@ function DocumentGraphFlowInner({
     }
 
     const targetId = selectionNodeId(selection);
-    // In Focused Ego Mode, Camera Effect A owns framing the focused document's
-    // concentric neighborhood on initial entry, SWR remounts, and 1/2/3-hop
-    // expansions so Effect B never crops outer rings; once framed, picking the
-    // focused document in Search still pans back smoothly.
+    // Whenever Camera Effect A has not framed the current layoutSignature yet
+    // (initial entry, remounts, scope/depth/direction/filter changes), yield to
+    // Effect A if this selection was already active or targets the focus node
+    // so Effect B never crops newly loaded rings or overviews.
     if (
-      layoutMode === "focus" &&
-      targetId === focusedNodeKey &&
-      lastFramedSignatureRef.current !== layoutSignature
+      lastFramedSignatureRef.current !== layoutSignature &&
+      (lastCenteredSelectionKeyRef.current === null ||
+        (layoutMode === "focus" && targetId === focusedNodeKey))
     ) {
       lastCenteredSelectionKeyRef.current = key;
       return;
@@ -978,14 +991,16 @@ function DocumentGraphFlowInner({
       style={CANVAS_CONTAINER_STYLE}
       data-myoxus-ui-role="document-graph-visual-canvas"
     >
-      <GraphOverviewLabelScaleSync containerRef={canvasContainerRef} />
+      {!compact ? (
+        <GraphOverviewLabelScaleSync containerRef={canvasContainerRef} />
+      ) : null}
       <ReactFlow
         nodes={nodes}
         edges={edges}
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
         onInit={handleInit}
-        onNodesChange={onNodesChange}
+        onNodesChange={handleNodesChange}
         onNodeDragStop={handleNodeDragStop}
         onNodeMouseEnter={handleNodeMouseEnter}
         onNodeMouseLeave={handleNodeMouseLeave}

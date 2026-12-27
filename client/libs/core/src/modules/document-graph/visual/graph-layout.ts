@@ -50,7 +50,11 @@ export function layoutDocumentGraph(
   nodes: GraphLayoutNode[],
   edges: GraphLayoutEdge[],
   preferredCenterId?: string,
-  options?: { mode?: "focus" | "force"; compactNodes?: boolean },
+  options?: {
+    mode?: "focus" | "force";
+    compactNodes?: boolean;
+    compactSurface?: boolean;
+  },
 ): Map<string, GraphPosition> {
   const positions = new Map<string, GraphPosition>();
   if (nodes.length === 0) return positions;
@@ -79,6 +83,7 @@ export function layoutDocumentGraph(
       edges,
       center,
       Boolean(options?.compactNodes),
+      Boolean(options?.compactSurface),
     );
   }
 
@@ -271,6 +276,7 @@ function layoutFocusedRings(
   edges: GraphLayoutEdge[],
   center: GraphLayoutNode,
   compactNodes: boolean,
+  compactSurface = false,
 ): Map<string, GraphPosition> {
   const positions = new Map<string, GraphPosition>();
   positions.set(center.id, { x: 0, y: 0 });
@@ -301,8 +307,22 @@ function layoutFocusedRings(
     .filter((node) => !directIds.has(node.id))
     .sort((a, b) => a.id.localeCompare(b.id));
 
-  const ring1Radius = compactNodes ? 180 : 280;
-  const ring2Radius = compactNodes ? 280 : 440;
+  const ring1Radius = compactNodes ? (compactSurface ? 120 : 180) : 280;
+  const ring2Radius = compactNodes ? (compactSurface ? 195 : 280) : 500;
+  const resolveRingCapacity = (
+    radius: number,
+    arcDeg: readonly [number, number],
+    interleave: boolean,
+  ) => {
+    if (compactNodes) {
+      if (!compactSurface) return FOCUS_MAX_NODES_PER_RING;
+      // Keep 28px dot hit targets clear on tight right-rail rings while fitting
+      // up to 24 skewed neighbors on 2 rings at >= 0.72 default zoom.
+      const arcRad = Math.abs(arcDeg[1] - arcDeg[0]) * DEG_TO_RAD;
+      return Math.max(8, Math.floor((radius * arcRad) / 28));
+    }
+    return computeNonOverlappingCardArcCapacity(radius, arcDeg, interleave);
+  };
 
   const maxIncomingRadius = placeConcentricArcs(
     positions,
@@ -310,7 +330,7 @@ function layoutFocusedRings(
     FOCUS_INCOMING_ARC_DEG,
     ring1Radius,
     ring2Radius,
-    FOCUS_MAX_NODES_PER_RING,
+    resolveRingCapacity,
   );
   const maxOutgoingRadius = placeConcentricArcs(
     positions,
@@ -318,7 +338,7 @@ function layoutFocusedRings(
     FOCUS_OUTGOING_ARC_DEG,
     ring1Radius,
     ring2Radius,
-    FOCUS_MAX_NODES_PER_RING,
+    resolveRingCapacity,
   );
 
   if (outer.length > 0) {
@@ -331,10 +351,54 @@ function layoutFocusedRings(
       directOutgoingSet,
       Math.max(ring1Radius, maxIncomingRadius, maxOutgoingRadius),
       compactNodes,
+      compactSurface,
     );
   }
 
   return positions;
+}
+
+/**
+ * Computes the largest number of 184x104 cards that can sit along a symmetric
+ * focus arc at `radius` without pairwise bounding-box overlap (including a
+ * 12 px breathing margin).
+ */
+function computeNonOverlappingCardArcCapacity(
+  radius: number,
+  arcDeg: readonly [number, number],
+  interleave: boolean,
+): number {
+  const minW = 196;
+  const minH = 116;
+  const [startDeg, endDeg] = arcDeg;
+  const span = endDeg - startDeg;
+  const midDeg = (startDeg + endDeg) / 2;
+
+  let best = 1;
+  for (let count = 2; count <= 24; count += 1) {
+    const effectiveSpan = span * Math.min(1, count / 5);
+    const arcStart = midDeg - effectiveSpan / 2;
+    let collides = false;
+    for (let i = 0; i < count - 1; i += 1) {
+      const a1 =
+        (interleave
+          ? arcStart + ((i + 0.5) / count) * effectiveSpan
+          : arcStart + (i / (count - 1)) * effectiveSpan) * DEG_TO_RAD;
+      const a2 =
+        (interleave
+          ? arcStart + ((i + 1.5) / count) * effectiveSpan
+          : arcStart + ((i + 1) / (count - 1)) * effectiveSpan) * DEG_TO_RAD;
+      const dx = Math.abs(Math.cos(a2) - Math.cos(a1)) * radius;
+      const dy = Math.abs(Math.sin(a2) - Math.sin(a1)) * radius;
+      if (dx < minW && dy < minH) {
+        collides = true;
+        break;
+      }
+    }
+    if (collides) break;
+    best = count;
+  }
+  return best;
 }
 
 function placeConcentricArcs(
@@ -343,32 +407,65 @@ function placeConcentricArcs(
   arcDeg: readonly [number, number],
   ring1Radius: number,
   ring2Radius: number,
-  maxPerRing: number,
+  resolveRingCapacity: (
+    radius: number,
+    arcDeg: readonly [number, number],
+    interleave: boolean,
+  ) => number,
 ): number {
   if (sideNodes.length === 0) return 0;
 
-  const ringCount = Math.ceil(sideNodes.length / maxPerRing);
-  const basePerRing = Math.floor(sideNodes.length / ringCount);
-  const extraCount = sideNodes.length % ringCount;
   const ringStep = ring2Radius - ring1Radius;
-
-  let offset = 0;
-  let maxUsedRadius = ring1Radius;
-
-  for (let ringIndex = 0; ringIndex < ringCount; ringIndex += 1) {
-    const count = basePerRing + (ringIndex < extraCount ? 1 : 0);
-    const slice = sideNodes.slice(offset, offset + count);
-    offset += count;
-
+  const capacities: number[] = [];
+  let totalCapacity = 0;
+  let ringIndex = 0;
+  while (totalCapacity < sideNodes.length) {
     const radius =
       ringIndex === 0
         ? ring1Radius
         : ringIndex === 1
           ? ring2Radius
           : ring2Radius + (ringIndex - 1) * ringStep;
+    const cap = Math.max(
+      1,
+      resolveRingCapacity(radius, arcDeg, ringIndex % 2 === 1),
+    );
+    capacities.push(cap);
+    totalCapacity += cap;
+    ringIndex += 1;
+  }
+
+  // Distribute nodes across the chosen rings proportionally without ever
+  // exceeding any ring's geometric capacity.
+  const counts = capacities.map(() => 0);
+  let remaining = sideNodes.length;
+  let cursor = 0;
+  while (remaining > 0) {
+    if (counts[cursor]! < capacities[cursor]!) {
+      counts[cursor] = counts[cursor]! + 1;
+      remaining -= 1;
+    }
+    cursor = (cursor + 1) % counts.length;
+  }
+
+  let offset = 0;
+  let maxUsedRadius = ring1Radius;
+
+  for (let i = 0; i < counts.length; i += 1) {
+    const count = counts[i]!;
+    if (count === 0) continue;
+    const slice = sideNodes.slice(offset, offset + count);
+    offset += count;
+
+    const radius =
+      i === 0
+        ? ring1Radius
+        : i === 1
+          ? ring2Radius
+          : ring2Radius + (i - 1) * ringStep;
     maxUsedRadius = Math.max(maxUsedRadius, radius);
 
-    placeNodesOnArc(positions, slice, arcDeg, radius, ringIndex % 2 === 1);
+    placeNodesOnArc(positions, slice, arcDeg, radius, i % 2 === 1);
   }
 
   return maxUsedRadius;
@@ -422,6 +519,7 @@ function placeOuterFocusHops(
   directOutgoingSet: ReadonlySet<string>,
   maxDirectRadius: number,
   compactNodes: boolean,
+  compactSurface = false,
 ) {
   const adjacency = new Map<string, Set<string>>();
   for (const edge of edges) {
@@ -483,8 +581,8 @@ function placeOuterFocusHops(
   }
 
   const sortedHops = [...buckets.keys()].sort((a, b) => a - b);
-  const hopStep = compactNodes ? 115 : 190;
-  const minArcSpacing = compactNodes ? 76 : 185;
+  const hopStep = compactNodes ? (compactSurface ? 75 : 115) : 220;
+  const minArcSpacing = compactNodes ? (compactSurface ? 36 : 76) : 210;
   let currentRadius = maxDirectRadius + hopStep;
 
   for (const hop of sortedHops) {
@@ -503,13 +601,17 @@ function placeOuterFocusHops(
     );
 
     let maxHopRadius = currentRadius;
-    const sideArcRadians =
-      (FOCUS_OUTER_INCOMING_ARC_DEG[1] - FOCUS_OUTER_INCOMING_ARC_DEG[0]) *
-      DEG_TO_RAD;
-    const sideCapacity = Math.max(
-      6,
-      Math.floor((currentRadius * sideArcRadians) / minArcSpacing),
-    );
+    const resolveOuterCapacity = (
+      radius: number,
+      arcDeg: readonly [number, number],
+      interleave: boolean,
+    ) => {
+      if (!compactNodes) {
+        return computeNonOverlappingCardArcCapacity(radius, arcDeg, interleave);
+      }
+      const arcRad = Math.abs(arcDeg[1] - arcDeg[0]) * DEG_TO_RAD;
+      return Math.max(6, Math.floor((radius * arcRad) / minArcSpacing));
+    };
 
     if (leftNodes.length > 0) {
       maxHopRadius = Math.max(
@@ -520,7 +622,7 @@ function placeOuterFocusHops(
           FOCUS_OUTER_INCOMING_ARC_DEG,
           currentRadius,
           currentRadius + hopStep,
-          sideCapacity,
+          resolveOuterCapacity,
         ),
       );
     }
@@ -533,7 +635,7 @@ function placeOuterFocusHops(
           FOCUS_OUTER_OUTGOING_ARC_DEG,
           currentRadius,
           currentRadius + hopStep,
-          sideCapacity,
+          resolveOuterCapacity,
         ),
       );
     }

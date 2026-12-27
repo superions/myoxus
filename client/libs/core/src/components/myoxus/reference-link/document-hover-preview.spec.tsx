@@ -319,4 +319,46 @@ describe("DocumentHoverPreview", () => {
     });
     expect(document.activeElement).not.toBe(link);
   });
+
+  test("cancels pending openDelay hover timer on outside scroll or pointermove before delay elapses", () => {
+    vi.useFakeTimers();
+    try {
+      const { watchDocSummary } = setupServices("always");
+      const rendered = render(
+        <MyoxusUIProvider env="test">
+          <div>
+            <DocumentHoverPreview pageId="doc-1" openDelay={450} closeDelay={0}>
+              <a href="/doc-1">Sidebar Row</a>
+            </DocumentHoverPreview>
+            <div data-testid="outside-document">Document Body</div>
+          </div>
+        </MyoxusUIProvider>,
+      );
+
+      const link = rendered.getByRole("link", { name: "Sidebar Row" });
+      const outside = rendered.getByTestId("outside-document");
+
+      // Case 1: hover sidebar row, then scroll before 450ms elapses.
+      fireEvent.mouseEnter(link);
+      act(() => {
+        vi.advanceTimersByTime(200);
+        document.dispatchEvent(new Event("scroll"));
+        vi.advanceTimersByTime(400);
+      });
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+      expect(watchDocSummary).not.toHaveBeenCalled();
+
+      // Case 2: hover sidebar row, then move pointer into document without mouseleave.
+      fireEvent.mouseEnter(link);
+      act(() => {
+        vi.advanceTimersByTime(200);
+        outside.dispatchEvent(new MouseEvent("pointermove", { bubbles: true }));
+        vi.advanceTimersByTime(400);
+      });
+      expect(rendered.queryByTestId("document-hover-preview-body")).toBeNull();
+      expect(watchDocSummary).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

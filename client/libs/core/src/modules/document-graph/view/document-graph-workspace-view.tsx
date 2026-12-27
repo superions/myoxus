@@ -65,6 +65,7 @@ import {
 import { useDocumentGraphFilterOptions } from "./filter-options";
 
 const GRAPH_QUERY_CONFIG = {
+  keepPreviousData: true,
   suspense: false,
   suppressErrorNotification: true,
 } as const;
@@ -469,7 +470,9 @@ export function DocumentGraphWorkspaceView() {
             nodeDisplayMode={nodeDisplayMode}
             scope={scope}
             selectedTagIds={selectedTagIds}
-            selection={isLoading || error || !graph ? null : selection}
+            selection={
+              (isLoading && !graph) || error || !graph ? null : selection
+            }
             showOrphans={showOrphans}
             tagOptions={tagOptions}
             onColorByChange={setColorBy}
@@ -483,7 +486,7 @@ export function DocumentGraphWorkspaceView() {
             onShowDetails={showDetails}
             onShowOrphansChange={setShowOrphans}
           />
-          {!isLoading && !error && isTruncated && graph ? (
+          {!(isLoading && !graph) && !error && isTruncated && graph ? (
             <Group
               gap="xs"
               wrap="nowrap"
@@ -497,7 +500,7 @@ export function DocumentGraphWorkspaceView() {
               </MyoxusText>
             </Group>
           ) : null}
-          {isLoading ? (
+          {isLoading && !graph ? (
             <Stack
               align="center"
               data-testid="document-graph-loading"

@@ -97,20 +97,10 @@ export function MyoxusSegmentedControl({
               }),
           background: cssVar("backgroundSecondaryColor"),
           borderColor: cssVar("borderColor"),
-          color: cssVar("textPrimaryColor"),
-        },
-        control: {
-          color: cssVar("textPrimaryColor"),
         },
         indicator: {
           background: cssVar("backgroundPrimaryColor"),
           borderColor: cssVar("borderColor"),
-        },
-        label: {
-          color: cssVar("textPrimaryColor"),
-        },
-        innerLabel: {
-          color: cssVar("textPrimaryColor"),
         },
       }}
     />

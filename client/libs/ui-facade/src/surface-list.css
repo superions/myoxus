@@ -4,6 +4,17 @@
   text-decoration: none;
 }
 
-[data-myoxus-ui-role="surface-list-meta:row-group"]:empty {
+[data-myoxus-ui-role="surface-list-meta:row-cluster"],
+[data-myoxus-ui-role="surface-list-meta:row-group"] {
+  display: flex;
+}
+
+[data-myoxus-ui-role="surface-list-meta:row-group"]:empty,
+[data-myoxus-ui-role="surface-list-meta:row-cluster"]:empty,
+[data-myoxus-ui-role="surface-list-meta:row-cluster"]:has(
+    > [data-myoxus-ui-role="surface-list-meta:row-group"]
+  ):not(:has(> :not([data-myoxus-ui-role="surface-list-meta:row-group"]))):not(
+    :has(> [data-myoxus-ui-role="surface-list-meta:row-group"]:not(:empty))
+  ) {
   display: none;
 }

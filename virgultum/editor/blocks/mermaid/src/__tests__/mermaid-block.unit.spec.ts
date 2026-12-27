@@ -897,6 +897,7 @@ describe("Mermaid block host contracts", () => {
       };
       store: typeof mockStore;
       _mode: "visual" | "source";
+      _getShellPageZoom: () => "auto" | number;
       _notifyProjectionChange: ReturnType<typeof vi.fn>;
       _getPageViewportProjection: (mode: "view" | "visual") => {
         readonly passiveReadingFit?: boolean;
@@ -931,14 +932,25 @@ describe("Mermaid block host contracts", () => {
     expect(editProjection.passiveReadingFit).toBe(false);
 
     // 2. Toggling into Reading View (even when readonlyExploration keeps mode="visual")
-    // must activate passiveReadingFit without erasing Edit mode's 150% preference.
+    // must activate passiveReadingFit without erasing Edit mode's 150% preference,
+    // while projecting "auto" as the shell header pageZoom until explicit readonly zoom.
     block.store.readonly = true;
     const readingProjection = block._getPageViewportProjection("visual");
     expect(readingProjection.passiveReadingFit).toBe(true);
     expect(readingProjection.state.zoom).toBe(150);
+    expect(block._getShellPageZoom()).toBe("auto");
 
-    // 3. Explicit zoom *while readonly* (even matching Edit's preserved 150%) disables
-    // passive fit and triggers a host projection update until reset to Auto.
+    // 2b. Returning directly to Edit mode restores the preserved 150% zoom.
+    block.store.readonly = false;
+    expect(block._getPageViewportProjection("visual").passiveReadingFit).toBe(
+      false,
+    );
+    expect(block._getShellPageZoom()).toBe(150);
+
+    // 3. Re-entering Reading View and selecting explicit 150% (matching Edit's
+    // preserved 150%) disables passive fit and triggers a host projection update
+    // until reset to Auto.
+    block.store.readonly = true;
     block._notifyProjectionChange.mockClear();
     readingProjection.onZoomChange({
       anchor: { type: "center" },
@@ -946,6 +958,7 @@ describe("Mermaid block host contracts", () => {
       zoom: 150,
     });
     expect(readingProjection.passiveReadingFit).toBe(false);
+    expect(block._getShellPageZoom()).toBe(150);
     expect(block._notifyProjectionChange).toHaveBeenCalledTimes(1);
     readingProjection.onZoomChange({
       anchor: { type: "center" },
@@ -953,6 +966,7 @@ describe("Mermaid block host contracts", () => {
       zoom: "auto",
     });
     expect(readingProjection.passiveReadingFit).toBe(true);
+    expect(block._getShellPageZoom()).toBe("auto");
     expect(block._notifyProjectionChange).toHaveBeenCalledTimes(2);
 
     // 4. Returning to Edit mode restores non-passive editing and clears readonly zoom flag.

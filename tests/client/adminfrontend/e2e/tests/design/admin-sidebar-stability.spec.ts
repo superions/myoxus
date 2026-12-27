@@ -11,6 +11,11 @@ import {
   injectRequestSessionCookies,
 } from "../../fixtures/auth";
 import { expect, test } from "../../fixtures/index";
+import {
+  readAdminAccountColorMode,
+  setAdminAccountColorMode,
+  waitForAdminColorScheme,
+} from "../../fixtures/theme";
 
 type ThemeMode = "light" | "dark" | "system";
 type EffectiveThemeProfile = {
@@ -188,13 +193,16 @@ test.describe("Admin sidebar stability", () => {
       adminRequest,
     }) => {
       const original = await readEffectiveThemeProfile(adminRequest);
+      const originalColorMode = await readAdminAccountColorMode(adminRequest);
 
       try {
         await setThemeProfile(adminRequest, {
           themeSlug: original.theme.slug,
           themeMode,
         });
+        await setAdminAccountColorMode(adminRequest, themeMode);
         await openDashboard(page);
+        await waitForAdminColorScheme(page, themeMode);
 
         const hoverTarget = page
           .locator(
@@ -239,6 +247,7 @@ test.describe("Admin sidebar stability", () => {
           `sidebar hover text/background contrast in ${themeMode} mode`,
         ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       } finally {
+        await setAdminAccountColorMode(adminRequest, originalColorMode);
         await setThemeProfile(adminRequest, {
           themeSlug: original.theme.slug,
           themeMode: original.themeMode,

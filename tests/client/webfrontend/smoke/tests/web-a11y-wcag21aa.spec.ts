@@ -574,6 +574,27 @@ test.describe.serial("Web WCAG 2.1 AA accessibility gates", () => {
           { timeout: 10_000 },
         );
 
+        // Opening the right Context Panel (even on a non-chat tool) must conceal
+        // the bottom-right AIIsland FAB so it never occludes panel footers or
+        // Local Graph zoom/fit/handoff controls.
+        const contextToggle = page.getByTestId("context-panel-toggle");
+        if (await contextToggle.isVisible().catch(() => false)) {
+          const panelWasOpen =
+            (await contextToggle.getAttribute("aria-expanded")) === "true" ||
+            (await contextToggle.getAttribute("aria-pressed")) === "true";
+          if (!panelWasOpen) {
+            await contextToggle.click();
+          }
+          await expect(page.getByTestId("ai-island")).toHaveAttribute(
+            "data-concealed",
+            "true",
+            { timeout: 10_000 },
+          );
+          if (!panelWasOpen) {
+            await contextToggle.click();
+          }
+        }
+
         await edgelessModeBtn.click();
         await expect(page).toHaveURL(/mode=edgeless/, { timeout: 20_000 });
         await expect(

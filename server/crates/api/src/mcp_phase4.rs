@@ -643,16 +643,43 @@ impl McpPhase4Services for ApiMcpPhase4Services {
         }
       }
     } else {
-      // Operator/filter-only query (no free text): scan live workspace documents.
+      // Operator/filter-only query (no free text): scan live workspace documents
+      // across the requested doc_kinds (or SearchableContent by default: content,
+      // database_row, guide) so filter-only MCP queries match free-text scope.
       if req.use_semantic_search {
         semantic_fallback_reason = Some("no_free_text_query".to_string());
       }
-      let all_docs = self
-        .state
-        .doc()
-        .list_workspace_docs(req.workspace_id, 1000, 0)
-        .await
-        .map_err(map_auth_err)?;
+      let target_kinds: Vec<DocKind> = if !req.doc_kinds.is_empty() {
+        let mut kinds = Vec::with_capacity(req.doc_kinds.len());
+        for kind in &req.doc_kinds {
+          if *kind != DocKind::System && *kind != DocKind::Internal && !kinds.contains(kind) {
+            kinds.push(*kind);
+          }
+        }
+        kinds
+      } else {
+        vec![DocKind::Content, DocKind::DatabaseRow, DocKind::Guide]
+      };
+      let mut all_docs: Vec<DomainDoc> = Vec::new();
+      let mut fetched_ids: HashSet<Uuid> = HashSet::new();
+      for kind in target_kinds {
+        let filter = myoxus_domain::entities::DocListFilter {
+          doc_kind: Some(kind),
+          ..Default::default()
+        };
+        let batch = self
+          .state
+          .doc()
+          .list_workspace_docs_filtered(req.workspace_id, &filter, 1000, 0)
+          .await
+          .map_err(map_auth_err)?;
+        for doc in batch {
+          if fetched_ids.insert(doc.id) {
+            all_docs.push(doc);
+          }
+        }
+      }
+      all_docs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| b.id.cmp(&a.id)));
       let doc_ids: Vec<Uuid> = all_docs
         .iter()
         .filter(|d| !d.is_workspace_root && !d.blocked && d.deleted_at.is_none() && d.doc_kind != DocKind::System)

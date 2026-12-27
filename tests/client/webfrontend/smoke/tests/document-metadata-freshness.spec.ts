@@ -614,10 +614,15 @@ async function openCurrentDocumentMetadata(page: Page): Promise<void> {
   if (await directInfoButton.isVisible({ timeout: 2_000 }).catch(() => false)) {
     await directInfoButton.click();
   } else {
-    const menuButton = page
-      .getByTestId("header-dropDownButton")
-      .or(page.getByRole("button", { name: /open menu/i }))
-      .first();
+    const headerDropdown = page.getByTestId("header-dropDownButton").first();
+    const menuButton = (await headerDropdown
+      .isVisible({ timeout: 2_000 })
+      .catch(() => false))
+      ? headerDropdown
+      : page
+          .locator("main")
+          .getByRole("button", { name: /open menu/i })
+          .first();
     await expect(menuButton).toBeVisible({ timeout: 20_000 });
     await menuButton.click();
     await page.getByTestId("editor-option-menu-info").click();

@@ -475,6 +475,7 @@ export function DocumentHoverPreview({
     !isContextMenu && !disabled && mode === "mod-key",
   );
   const [opened, setOpened] = useState(false);
+  const [openPending, setOpenPending] = useState(false);
   const openedRef = useRef(opened);
   openedRef.current = opened;
   const openTimerRef = useRef<number | null>(null);
@@ -488,6 +489,7 @@ export function DocumentHoverPreview({
       window.clearTimeout(openTimerRef.current);
       openTimerRef.current = null;
     }
+    setOpenPending(false);
   }, []);
 
   const clearCloseTimer = useCallback(() => {
@@ -536,8 +538,11 @@ export function DocumentHoverPreview({
       return;
     }
     if (openTimerRef.current !== null) return;
+    setOpenPending(true);
     openTimerRef.current = window.setTimeout(() => {
       openTimerRef.current = null;
+      setOpenPending(false);
+      if (targetNodeRef.current && !targetNodeRef.current.isConnected) return;
       setOpened(true);
     }, openDelay);
   }, [clearCloseTimer, clearOpenTimer, hoverDisabled, openDelay]);
@@ -594,7 +599,7 @@ export function DocumentHoverPreview({
   }, [isContextMenu, opened]);
 
   useEffect(() => {
-    if (isContextMenu || !opened) return;
+    if (isContextMenu || (!opened && !openPending)) return;
     const isInsidePreview = (target: EventTarget | null) =>
       target instanceof Node &&
       Boolean(
@@ -633,7 +638,14 @@ export function DocumentHoverPreview({
       document.removeEventListener("pointermove", onPointerMove);
       document.documentElement.removeEventListener("mouseleave", scheduleClose);
     };
-  }, [clearCloseTimer, closeImmediately, isContextMenu, opened, scheduleClose]);
+  }, [
+    clearCloseTimer,
+    closeImmediately,
+    isContextMenu,
+    opened,
+    openPending,
+    scheduleClose,
+  ]);
 
   const handleClose = useCallback(() => {
     closeImmediately();

@@ -42,7 +42,11 @@ import {
   injectRequestSessionCookies,
 } from "../../fixtures/auth";
 import { expect, test } from "../../fixtures/index";
-import { waitForAdminColorScheme } from "../../fixtures/theme";
+import {
+  readAdminAccountColorMode,
+  setAdminAccountColorMode,
+  waitForAdminColorScheme,
+} from "../../fixtures/theme";
 
 type ThemeMode = "light" | "dark" | "system";
 type EffectiveThemeProfile = {
@@ -1789,6 +1793,7 @@ async function readRouteVisualSnapshot(
       if (scroll) {
         scroll.scrollTop = Math.max(0, scroll.scrollHeight);
         await nextFrame();
+        scroll.scrollTop = Math.max(0, scroll.scrollHeight);
         await nextFrame();
         bottomScrollTop = scroll.scrollTop;
         bottomReached =
@@ -2786,6 +2791,7 @@ async function runAuthenticatedRouteVisualCheck({
   themeMode: ThemeMode;
 }) {
   const original = await readEffectiveThemeProfile(adminRequest);
+  const originalColorMode = await readAdminAccountColorMode(adminRequest);
   const runtimeCollector = installAdminRuntimeErrorCollector(page);
   const routeSnapshots: RouteVisualSnapshot[] = [];
 
@@ -2794,8 +2800,12 @@ async function runAuthenticatedRouteVisualCheck({
       themeSlug: ADMIN_VISUAL_BASELINE_THEME_SLUG,
       themeMode,
     });
+    await setAdminAccountColorMode(adminRequest, themeMode);
 
     await openAdminRoute(page, route);
+    if (themeMode === "light" || themeMode === "dark") {
+      await waitForAdminColorScheme(page, themeMode);
+    }
     await assertTopLevelTabsMatchMatrix(page, route);
     await resetAdminPageScroll(page);
     await waitForAdminRouteAboveFoldContent(page, route);
@@ -2818,9 +2828,6 @@ async function runAuthenticatedRouteVisualCheck({
     routeSnapshots.push(snapshot);
     assertRouteSnapshot(snapshot);
 
-    if (themeMode === "light" || themeMode === "dark") {
-      await waitForAdminColorScheme(page, themeMode);
-    }
     await assertWcag21AA(page, `${route.id} (${themeMode})`, {
       include: "body",
       expectSingleMain: true,
@@ -2836,6 +2843,7 @@ async function runAuthenticatedRouteVisualCheck({
     );
     runtimeCollector.assertNoFatal();
   } finally {
+    await setAdminAccountColorMode(adminRequest, originalColorMode);
     await setThemeProfile(adminRequest, {
       themeSlug: original.theme.slug,
       themeMode: original.themeMode,
@@ -3447,6 +3455,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
     adminRequest,
   }) => {
     const original = await readEffectiveThemeProfile(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     const dashboardRoute = authenticatedRoutes.find(
       (route) => route.id === "dashboard",
     );
@@ -3480,7 +3489,9 @@ test.describe("Admin UI facade live closeout sweep", () => {
           themeSlug: ADMIN_VISUAL_BASELINE_THEME_SLUG,
           themeMode,
         });
+        await setAdminAccountColorMode(adminRequest, themeMode);
         await openAdminRoute(page, dashboardRoute!);
+        await waitForAdminColorScheme(page, themeMode);
         const values = await page.evaluate(() => {
           const rootStyle = getComputedStyle(document.documentElement);
           return {
@@ -3517,6 +3528,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
         ).not.toBe(themeMode === "light" ? "#c8102e" : "#ff5a6b");
       }
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
@@ -3529,6 +3541,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
     adminRequest,
   }, testInfo) => {
     const original = await readEffectiveThemeProfile(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     const originalLocale = await readAdminLocale(adminRequest);
     const templatesRoute = authenticatedRoutes.find(
       (route) => route.id === "templates",
@@ -3544,6 +3557,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
         themeSlug: ADMIN_VISUAL_BASELINE_THEME_SLUG,
         themeMode: "light",
       });
+      await setAdminAccountColorMode(adminRequest, "light");
       await openAdminRoute(page, templatesRoute!);
       await waitForAdminRouteAboveFoldContent(page, templatesRoute!);
 
@@ -3615,6 +3629,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
       );
     } finally {
       await setAdminLocale(adminRequest, originalLocale);
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
@@ -3645,6 +3660,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
   }, testInfo) => {
     test.setTimeout(120_000);
     const original = await readEffectiveThemeProfile(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     const runtimeCollector = installAdminRuntimeErrorCollector(page);
     const snapshots: Array<
       DetailSurfaceSnapshot & {
@@ -3663,6 +3679,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
         themeSlug: ADMIN_VISUAL_BASELINE_THEME_SLUG,
         themeMode: "light",
       });
+      await setAdminAccountColorMode(adminRequest, "light");
 
       for (const scenario of DETAIL_SURFACE_SCENARIOS) {
         const route = routeById.get(scenario.routeId);
@@ -3694,6 +3711,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
         });
       }
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
@@ -3708,6 +3726,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
   }, testInfo) => {
     test.setTimeout(180_000);
     const original = await readEffectiveThemeProfile(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     const runtimeCollector = installAdminRuntimeErrorCollector(page);
     const tabSnapshots: RouteVisualSnapshot[] = [];
 
@@ -3716,6 +3735,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
         themeSlug: ADMIN_VISUAL_BASELINE_THEME_SLUG,
         themeMode: "light",
       });
+      await setAdminAccountColorMode(adminRequest, "light");
 
       for (const route of authenticatedRoutes) {
         await openAdminRoute(page, route);
@@ -3773,6 +3793,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
         }
       }
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,

@@ -964,7 +964,6 @@ export function SurfaceListMeta({
     },
     "row-cluster": {
       alignItems: "center",
-      display: "flex",
       flex: "0 1 auto",
       gap: "var(--mantine-spacing-xs)",
       justifyContent: "flex-end",
@@ -973,7 +972,6 @@ export function SurfaceListMeta({
     },
     "row-group": {
       alignItems: "center",
-      display: "flex",
       flex: "0 1 auto",
       gap: "var(--mantine-spacing-xs)",
       justifyContent: "flex-end",

@@ -788,6 +788,81 @@ fn mcp_phase4_search_metadata_index_database_rag_unlinked_mentions_and_graph() {
       assert_eq!(ext_ids, vec![target_ext.as_str()]);
       assert_eq!(ext_search["total_count"], 1);
 
+      // 1e. Filter-only MCP search_docs (no free text) must admit searchable `guide` docs
+      // both with explicit `doc_kinds: ["guide"]` and with default SearchableContent scope.
+      let guide_ext = format!("guide-{}", Uuid::new_v4().simple());
+      let guide_id = Uuid::new_v4();
+      sqlx::query(
+        "INSERT INTO docs (id, workspace_id, external_id, title, doc_kind, created_at, updated_at)
+         VALUES ($1, $2, $3, 'Workspace Guide Runbook', 'guide', now(), now())",
+      )
+      .bind(guide_id)
+      .bind(workspace_id)
+      .bind(&guide_ext)
+      .execute(&pool)
+      .await
+      .expect("seed guide doc for filter-only MCP search_docs");
+      sqlx::query(
+        "INSERT INTO doc_snapshots (doc_id, workspace_id, payload, last_sequence)
+         VALUES ($1, $2, '\\x00'::bytea, 1)",
+      )
+      .bind(guide_id)
+      .bind(workspace_id)
+      .execute(&pool)
+      .await
+      .expect("materialize guide doc snapshot");
+      let guide_only = structured_ok_checked(
+        &mcp_tool_call(
+          &app,
+          &owner_token,
+          "search_docs",
+          json!({
+            "workspace_id": workspace_id,
+            "query": "",
+            "doc_kinds": ["guide"]
+          }),
+        )
+        .await,
+        "search_docs",
+      );
+      let guide_only_ids: Vec<&str> = guide_only["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["externalId"].as_str())
+        .collect();
+      assert_eq!(guide_only_ids, vec![guide_ext.as_str()]);
+      let default_filter_only = structured_ok_checked(
+        &mcp_tool_call(
+          &app,
+          &owner_token,
+          "search_docs",
+          json!({
+            "workspace_id": workspace_id,
+            "query": "",
+            "editor_kind": "standard",
+            "limit": 50
+          }),
+        )
+        .await,
+        "search_docs",
+      );
+      let default_filter_ids: Vec<&str> = default_filter_only["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["externalId"].as_str())
+        .collect();
+      assert!(
+        default_filter_ids.contains(&guide_ext.as_str()),
+        "default filter-only search_docs must include guide docs: {default_filter_ids:?}"
+      );
+      sqlx::query("DELETE FROM docs WHERE id = $1")
+        .bind(guide_id)
+        .execute(&pool)
+        .await
+        .expect("cleanup temporary guide doc");
+
       // 2. document_metadata_index_query: filters, dual-projection summary, cursor pagination, ACL.
       let meta_idx_envelope = mcp_tool_call(
         &app,

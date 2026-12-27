@@ -687,7 +687,10 @@ export class MermaidBlockComponent extends MermaidHostFamilyRender {
       modeDisabled: readonly && !this._canExploreReadonly(),
       pageViewport: this._pageViewportState,
       pageSelection: this._getPageSelectionProjection(),
-      pageZoom: this._pageViewportState.zoom,
+      pageZoom:
+        typeof this._getShellPageZoom === "function"
+          ? this._getShellPageZoom()
+          : this._pageViewportState.zoom,
       pageZoomDisabled: mode === "source",
       pageCenterDisabled:
         mode === "source" ? true : !this._pageViewportState.available[mode],

@@ -16,6 +16,11 @@ import {
   injectRequestSessionCookies,
 } from "../../fixtures/auth";
 import { expect, test } from "../../fixtures/index";
+import {
+  readAdminAccountColorMode,
+  setAdminAccountColorMode,
+  waitForAdminColorScheme,
+} from "../../fixtures/theme";
 
 async function signInAsAdmin(
   context: BrowserContext,
@@ -265,12 +270,15 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
     adminRequest,
   }) => {
     const original = await readEffectiveTheme(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     try {
       await setThemeProfile(adminRequest, {
         themeSlug: "hamburg",
         themeMode: "light",
       });
+      await setAdminAccountColorMode(adminRequest, "light");
       await openAdminPage(page, "/design");
+      await waitForAdminColorScheme(page, "light");
       const header = await page
         .locator("[data-myoxus-ui-role='settings-page-header'] h1")
         .first()
@@ -294,6 +302,7 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
       expect(header.fontFamily.toLowerCase()).toContain("lato");
       expect(header.color).not.toBe("rgb(0, 0, 0)");
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
@@ -375,12 +384,15 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
     adminRequest,
   }) => {
     const original = await readEffectiveTheme(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     try {
       await setThemeProfile(adminRequest, {
         themeSlug: "hamburg",
         themeMode: "light",
       });
+      await setAdminAccountColorMode(adminRequest, "light");
       await openAdminPage(page, "/design");
+      await waitForAdminColorScheme(page, "light");
 
       const cards = await page.evaluate(() => {
         const read = (testId: string) => {
@@ -406,6 +418,7 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
       expect(cards.stuttgart.family.toLowerCase()).toContain("inter");
       expect(cards.stuttgart.bg).not.toBe(cards.hamburg.bg);
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
@@ -433,12 +446,15 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
     adminRequest,
   }) => {
     const original = await readEffectiveTheme(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     try {
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: "dark",
       });
+      await setAdminAccountColorMode(adminRequest, "dark");
       await openAdminPage(page, "/organization");
+      await waitForAdminColorScheme(page, "dark");
       await page.getByTestId("organization-tab-unit-types").click();
       await expect(
         page.getByTestId("organization-unit-type-catalog-default"),
@@ -465,6 +481,7 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
         `package heading contrast ${JSON.stringify(contrast)}`,
       ).toBeGreaterThanOrEqual(4.5);
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
@@ -477,12 +494,15 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
     adminRequest,
   }) => {
     const original = await readEffectiveTheme(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     try {
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: "dark",
       });
+      await setAdminAccountColorMode(adminRequest, "dark");
       await openAdminPage(page, "/workspaces");
+      await waitForAdminColorScheme(page, "dark");
 
       const background = await page
         .getByTestId("workspaces-page-shell")
@@ -493,6 +513,7 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
         "workspace shell must be tokenized and must not contain hard-coded light hex colors",
       ).not.toMatch(/#fbfaf6|#f2efe7|251,\s*250,\s*246|242,\s*239,\s*231/i);
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
@@ -505,12 +526,15 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
     adminRequest,
   }) => {
     const original = await readEffectiveTheme(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     try {
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: "dark",
       });
+      await setAdminAccountColorMode(adminRequest, "dark");
       await openAdminPage(page, "/system");
+      await waitForAdminColorScheme(page, "dark");
 
       const styles = await page
         .getByRole("button", { name: /speichern|save/i })
@@ -528,6 +552,7 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
         `default action contrast ${JSON.stringify(styles)}`,
       ).toBeGreaterThanOrEqual(4.5);
     } finally {
+      await setAdminAccountColorMode(adminRequest, originalColorMode);
       await setThemeProfile(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,

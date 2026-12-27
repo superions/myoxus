@@ -42,7 +42,10 @@ import { LocalizedDateInput } from "@myoxus/ui-facade/dates";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { AdminConfirmModal } from "../../../components/shared/admin-confirm-modal";
-import { formatAdminDateTime } from "../../../utils/locale-format";
+import {
+  formatAdminDateTime,
+  formatAdminDuration,
+} from "../../../utils/locale-format";
 import {
   type PdfExportAdminJob,
   type PdfExportJobStatusFilter,
@@ -61,12 +64,15 @@ function formatDate(
   return formatAdminDateTime(language, value, "-");
 }
 
-function formatDuration(ms: number | null) {
-  if (ms == null) return "-";
-  if (ms < 1000) return `${ms} ms`;
-  const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${seconds} s`;
-  return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+function formatDuration(language: string | undefined, ms: number | null) {
+  if (ms == null || !Number.isFinite(ms)) return "—";
+  if (ms < 1000) {
+    const intFmt = new Intl.NumberFormat(language, {
+      maximumFractionDigits: 0,
+    });
+    return `${intFmt.format(Math.max(0, Math.round(ms)))}\u00a0ms`;
+  }
+  return formatAdminDuration(language, ms / 1000);
 }
 
 function statusTone(status: PdfExportJobStatusFilter) {
@@ -132,7 +138,7 @@ function JobDetailSheet({
             />
             <Info
               label={i18n.t("admin.pdf-jobs.column.duration")}
-              value={formatDuration(job.durationMs)}
+              value={formatDuration(i18n.language, job.durationMs)}
             />
           </SettingsDefinitionList>
           <Stack component="section">
@@ -455,7 +461,9 @@ export function JobsTab() {
                         job.startedAt ?? job.createdAt,
                       )}
                     </TableCell>
-                    <TableCell>{formatDuration(job.durationMs)}</TableCell>
+                    <TableCell>
+                      {formatDuration(i18n.language, job.durationMs)}
+                    </TableCell>
                     <TableCell>
                       <Group wrap="nowrap">
                         <IconButton

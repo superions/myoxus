@@ -480,9 +480,12 @@ function menuOffset(sideOffset?: number, alignOffset?: number): MenuOffset {
 const menuFloatingMiddlewares: NonNullable<
   MantineCoreMenuProps["middlewares"]
 > = {
-  flip: true,
+  flip: {
+    padding: 8,
+  },
   shift: {
     crossAxis: true,
+    padding: 8,
   },
 };
 
@@ -508,6 +511,8 @@ const menuDisclosureIconSize = "var(--mantine-spacing-md)";
 
 const menuContextContentStyle: CSSProperties = {
   maxWidth: `min(calc(calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) * 8), calc(100vw - var(--mantine-spacing-lg)))`,
+  maxHeight: `calc(100dvh - var(--mantine-spacing-lg))`,
+  overflowY: "auto",
 };
 
 const standaloneMenuItemLabelStyle: CSSProperties = {
@@ -2442,6 +2447,8 @@ export function ContextMenu({
             closeOnEscape
             loop
             withinPortal
+            floatingStrategy="fixed"
+            middlewares={menuFloatingMiddlewares}
             position={preferredPosition}
             onPositionChange={setResolvedPosition}
             offset={menuOffset(sideOffset ?? 0, alignOffset)}

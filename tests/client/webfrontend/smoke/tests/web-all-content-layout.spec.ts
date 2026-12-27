@@ -412,13 +412,6 @@ async function assertListRowGeometry(
 
 test.describe
   .serial("All Content & Tag detail real-data density layout gate", () => {
-  test.skip(
-    ({ browserName }) =>
-      browserName !== "chromium" &&
-      process.env.MYOXUS_ALL_CONTENT_LAYOUT_FIREFOX !== "1",
-    "Runs in Chromium by default in web.smoke; set MYOXUS_ALL_CONTENT_LAYOUT_FIREFOX=1 for dedicated Firefox verification",
-  );
-
   let cookies: string[] = [];
   let workspaceId = "";
   let firstTagId = "";

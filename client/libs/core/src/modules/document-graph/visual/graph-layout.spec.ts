@@ -211,7 +211,8 @@ describe("layoutDocumentGraph", () => {
     expect(height).toBeLessThan(700);
     expect(height / Math.max(1, width)).toBeLessThan(1.3);
 
-    // Non-compact card mode uses 280px / 440px rings.
+    // Non-compact card mode uses 280px / 500px rings with pairwise non-overlapping
+    // 184x104 card bounds (even with 16 incoming + 16 outgoing neighbors).
     const cardPositions = layoutDocumentGraph(nodes, edges, "doc:hub", {
       mode: "focus",
       compactNodes: false,
@@ -221,7 +222,56 @@ describe("layoutDocumentGraph", () => {
       return Math.round(Math.hypot(pos.x, pos.y));
     });
     expect(cardInRadii.some((r) => Math.abs(r - 280) <= 2)).toBe(true);
-    expect(cardInRadii.some((r) => Math.abs(r - 440) <= 2)).toBe(true);
+    expect(cardInRadii.some((r) => Math.abs(r - 500) <= 2)).toBe(true);
+    const cardEntries = [...cardPositions.entries()];
+    for (let i = 0; i < cardEntries.length; i += 1) {
+      const [idA, posA] = cardEntries[i]!;
+      for (let j = i + 1; j < cardEntries.length; j += 1) {
+        const [idB, posB] = cardEntries[j]!;
+        const overlapsX = Math.abs(posA.x - posB.x) < 184;
+        const overlapsY = Math.abs(posA.y - posB.y) < 104;
+        expect(
+          overlapsX && overlapsY,
+          `card overlap between ${idA} and ${idB}`,
+        ).toBe(false);
+      }
+    }
+
+    // Compact right-rail Local Graph mode keeps a 24-node skewed hub within
+    // >= 0.65 fit zoom on narrow desktop right rails (305px at 1280x800).
+    const skewedNodes = [
+      { id: "doc:hub", kind: "document" as const },
+      ...incoming.slice(0, 16),
+      ...outgoing.slice(0, 8),
+    ];
+    const skewedEdges = [
+      ...incoming.slice(0, 16).map((node) => ({
+        source: node.id,
+        target: "doc:hub",
+      })),
+      ...outgoing.slice(0, 8).map((node) => ({
+        source: "doc:hub",
+        target: node.id,
+      })),
+    ];
+    const railPositions = layoutDocumentGraph(
+      skewedNodes,
+      skewedEdges,
+      "doc:hub",
+      {
+        mode: "focus",
+        compactNodes: true,
+        compactSurface: true,
+      },
+    );
+    const railFraming = computeGraphFramingTarget(
+      skewedNodes,
+      skewedEdges,
+      railPositions,
+      { width: 305, height: 384 },
+      { compactNodes: true, padding: 0.12, maxZoom: 1.05 },
+    );
+    expect(railFraming.estimatedFullZoom).toBeGreaterThanOrEqual(0.65);
   });
 
   test("packs disconnected satellite islands tightly around the primary component without outlier voids", () => {

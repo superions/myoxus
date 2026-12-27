@@ -157,8 +157,10 @@ export function OAuth({
 
             params.set("provider", provider);
 
-            const resolvedRedirectUri =
-              resolveBrowserAuthRedirectUri(redirectUrl);
+            const resolvedRedirectUri = resolveBrowserAuthRedirectUri(
+              redirectUrl,
+              { allowClosePopup: false },
+            );
             if (resolvedRedirectUri) {
               params.set("redirect_uri", resolvedRedirectUri);
             }

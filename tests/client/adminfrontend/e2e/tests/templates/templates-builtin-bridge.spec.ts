@@ -283,9 +283,21 @@ test.describe("INV-TPL-E2E-BB-03: Default-policy toggle round-trip", () => {
       const originalState = target!.applyToNewWorkspaces;
       await drawer.getByRole("button", { name: /close/i }).click();
       await expect(drawer).toBeHidden();
-      await expect(targetRow).toBeVisible({ timeout: 8_000 });
 
-      const switchEl = targetRow.getByRole("switch");
+      // Narrow the Default Policies tableau to this exact templateId so toggling
+      // between the Open and Curated groups keeps the locator pinned to target.
+      const policyRows = page.locator(
+        '[data-testid^="default-policy-group-"] [data-myoxus-ui-role="surface-list-item"]',
+      );
+      const searchInput = page.getByRole("textbox", {
+        name: /search|suche/i,
+      });
+      await searchInput.fill(target!.templateId);
+      await expect(policyRows).toHaveCount(1, { timeout: 8_000 });
+      const pinnedRow = policyRows.first();
+      await expect(pinnedRow).toBeVisible({ timeout: 8_000 });
+
+      const switchEl = pinnedRow.getByRole("switch");
       await expect(switchEl).toBeChecked({ checked: originalState });
 
       // Click the switch — opens the confirm dialog (it does NOT mutate yet).
@@ -301,7 +313,7 @@ test.describe("INV-TPL-E2E-BB-03: Default-policy toggle round-trip", () => {
 
       // Switch should reflect the new (inverted) state.
       const newExpected = !originalState;
-      await expect(switchEl).toBeChecked({
+      await expect(pinnedRow.getByRole("switch")).toBeChecked({
         checked: newExpected,
         timeout: 8_000,
       });
@@ -309,11 +321,11 @@ test.describe("INV-TPL-E2E-BB-03: Default-policy toggle round-trip", () => {
       // Reload the page and verify the new state persists.
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.getByTestId("templates-tab-default-policies").click();
-      const reloadedRow = page
-        .locator(
-          '[data-testid^="default-policy-group-"] [data-myoxus-ui-role="surface-list-item"]',
-        )
-        .first();
+      await page
+        .getByRole("textbox", { name: /search|suche/i })
+        .fill(target!.templateId);
+      await expect(policyRows).toHaveCount(1, { timeout: 8_000 });
+      const reloadedRow = policyRows.first();
       await expect(reloadedRow).toBeVisible({ timeout: 8_000 });
       const reloadedSwitch = reloadedRow.getByRole("switch");
       await expect(reloadedSwitch).toBeChecked({

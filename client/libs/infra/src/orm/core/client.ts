@@ -17,7 +17,9 @@ export class ORMClient {
           if (!table) {
             table = new Table(this.adapter, tableName, {
               schema: tableSchema,
-              hooks: ORMClient.hooksMap.get(tableName),
+              hooks: (this.constructor as typeof ORMClient).hooksMap.get(
+                tableName,
+              ),
             });
             this.tables.set(tableName, table);
           }
@@ -46,6 +48,8 @@ export function createORMClient<Schema extends DBSchemaBuilder>(
   });
 
   class ORMClientWithTables extends ORMClient {
+    static override hooksMap: Map<string, Hook<any>[]> = new Map();
+
     constructor(adapter: DBAdapter) {
       super(db, adapter);
     }

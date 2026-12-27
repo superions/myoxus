@@ -275,7 +275,7 @@ describe("DocumentStatusBar", () => {
       await rendered.findByText(
         "com.myoxus.editor.reading-mode.toggle-to-reading",
       ),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
     fireEvent.click(readingModeButton);
     expect(readingMode$.value).toBe(true);
     expect(readingModeButton.textContent).toContain(
@@ -286,7 +286,7 @@ describe("DocumentStatusBar", () => {
       await rendered.findByText(
         "com.myoxus.editor.reading-mode.toggle-to-editing",
       ),
-    ).toBeTruthy();
+    ).toBeInstanceOf(HTMLElement);
 
     fireEvent.click(rendered.getByTestId("document-status-page-width"));
     expect(setPageWidth).toHaveBeenCalledWith("fullWidth");

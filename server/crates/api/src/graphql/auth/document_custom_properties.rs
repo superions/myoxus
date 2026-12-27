@@ -754,6 +754,7 @@ pub(crate) async fn search_docs_with_operators(
       .await
       .map_err(map_gql_error)?;
     all_docs.extend(guide_docs);
+    all_docs.sort_by(|a, b| b.updated_at.cmp(&a.updated_at).then_with(|| b.id.cmp(&a.id)));
     let live_docs: Vec<DomainDoc> = all_docs
       .into_iter()
       .filter(|doc| {

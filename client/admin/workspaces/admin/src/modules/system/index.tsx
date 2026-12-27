@@ -44,6 +44,7 @@ import { type ComponentType, type ReactNode } from "react";
 
 import { PageConfigErrorBoundary } from "../../components/page-config-error-boundary";
 import { useQuery } from "../../use-query";
+import { formatAdminDuration } from "../../utils/locale-format";
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
 import { useUrlSyncedAdminTab } from "../admin-tabs";
 import { useServerConfig } from "../common";
@@ -218,16 +219,6 @@ type SystemSection = {
   renderStandaloneContent?: () => ReactNode;
 };
 
-function formatDuration(totalSeconds?: number) {
-  if (typeof totalSeconds !== "number") return "—";
-  const days = Math.floor(totalSeconds / 86_400);
-  const hours = Math.floor((totalSeconds % 86_400) / 3_600);
-  const minutes = Math.floor((totalSeconds % 3_600) / 60);
-  if (days > 0) return `${days}d ${hours}h ${minutes}m`;
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
-}
-
 const systemRuntimeUptimeQuery: GraphQLQuery<
   SystemRuntimeUptimeResponse,
   undefined
@@ -311,7 +302,7 @@ function SystemOverviewSnapshot({
     },
     {
       label: i18n.t("admin.system.overview.uptime"),
-      value: formatDuration(uptimeSeconds),
+      value: formatAdminDuration(i18n.language, uptimeSeconds),
     },
   ];
 
