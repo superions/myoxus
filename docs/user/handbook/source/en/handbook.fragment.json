@@ -10,12 +10,12 @@
         "level": 1,
         "spans": [
           {
-            "text": "01  Getting started and finding your way around",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "01  Getting started and finding your way around"
           }
         ]
       },
@@ -23,12 +23,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Myoxus brings documents, databases and visual workspaces together. This guide explains the interface and the main tasks you can carry out in it. It covers the browser application; differences in the desktop app are explained in the final chapter. Screenshots use the light theme and example content.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Myoxus brings documents, databases and visual workspaces together. This guide explains the interface and the main tasks you can carry out in it. It covers the browser application; differences in the desktop app are explained in the final chapter. Screenshots use the light theme and example content."
           }
         ]
       },
@@ -37,12 +37,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Sign in and choose a workspace",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Sign in and choose a workspace"
           }
         ]
       },
@@ -50,12 +50,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Open the Myoxus address supplied by your organization and sign in with the intended account. The operator controls which sign-in methods are available and whether you can create workspaces yourself. An invitation applies to the server and workspace it names. If expected content is missing, first check the server address, account and selected workspace.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open the Myoxus address supplied by your organization and sign in with the intended account. The operator controls which sign-in methods are available and whether you can create workspaces yourself. An invitation applies to the server and workspace it names. If expected content is missing, first check the server address, account and selected workspace."
           }
         ]
       },
@@ -63,18 +63,18 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "To switch workspaces, open the workspace name at the top of the left sidebar and choose the one you need. Documents, folders, tags and collections belong to their workspace, so switching can show a different set of content.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "To switch workspaces, open the workspace name at the top of the left sidebar and choose the one you need. Documents, folders, tags and collections belong to their workspace, so switching can show a different set of content."
           }
         ]
       },
       {
         "kind": "image",
-        "source": "assets/2d11d48bd171182dcf988bb99ad1c73e540eeb6b9437286f0e77fcd3a03e4b59",
+        "source": "assets/b3422989db8e89966398a7aec8547af577def5337c0652f3f233a9afdbebdcd0",
         "alt": "Document view: navigation on the left, content in the centre and document panels on the right."
       },
       {
@@ -82,12 +82,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Read the interface",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Read the interface"
           }
         ]
       },
@@ -95,12 +95,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "New doc in the left sidebar creates a document. All content opens the overview, and the magnifying glass opens Search. Journals, Databases and Diagrams have their own entries. Library contains Collections, Tags and Templates, followed by the folder tree. Use the sidebar icon to collapse or expand navigation.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "New doc in the left sidebar creates a document (its chevron menu also creates spreadsheets, presentations, diagrams, Edgeless views and documents from templates). Home opens your workspace start page, All content opens the overview, and the magnifying glass opens Search. Journals, Databases, Tasks and Diagrams have their own entries. Library contains Collections, Tags and Templates, followed by the folder tree. Use the sidebar icon to collapse or expand navigation."
           }
         ]
       },
@@ -108,12 +108,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "The navigation path and document actions sit above the content. The star marks a favourite. The document menu contains sharing, history, import and export actions. The framed information icon at the top right shows or hides the right sidebar, which can contain panels such as the outline and tags.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "The navigation path and document actions sit above the content. The star marks a favourite. The document menu contains sharing, history, import and export actions. The framed information icon at the top right shows or hides the right sidebar, which can contain panels such as the outline and tags."
           }
         ]
       },
@@ -122,12 +122,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Show and hide document details",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Show and hide document details"
           }
         ]
       },
@@ -135,12 +135,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "The arrow beside a panel heading collapses or expands that panel. The × removes it from the sidebar; it does not delete the document. Use the arrow when you only want to collapse the contents. Document actions such as View Info and Links & references open the corresponding information. The panels shown depend on your current layout.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "The arrow beside a panel heading collapses or expands that panel. The × removes it from the sidebar; it does not delete the document. Use the arrow when you only want to collapse the contents. Document actions such as View Info and Links & references open the corresponding information. The panels shown depend on your current layout."
           }
         ]
       },
@@ -148,12 +148,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Properties such as status or document type may appear below the title. They describe the document, but are neither its body text nor an access grant. Use the sharing dialog to check who may open it.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Properties such as status or document type may appear below the title. They describe the document, but are neither its body text nor an access grant. Use the sharing dialog to check who may open it."
           }
         ]
       },
@@ -162,12 +162,12 @@
         "level": 1,
         "spans": [
           {
-            "text": "02  Create and edit documents",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "02  Create and edit documents"
           }
         ]
       },
@@ -176,12 +176,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Pages, titles and blocks",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Pages, titles and blocks"
           }
         ]
       },
@@ -189,12 +189,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Choose New doc, enter a title and press Enter. The title belongs to the document and appears in navigation. Below it, content is made of blocks: every paragraph, heading, image and individual task has its own block. A heading inside the content is therefore different from the page title.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Choose New doc, enter a title and press Enter. The title belongs to the document and appears in navigation. Below it, content is made of blocks: every paragraph, heading, image and individual task has its own block. A heading inside the content is therefore different from the page title."
           }
         ]
       },
@@ -202,12 +202,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Enter starts a new paragraph. Inside a list it continues the list; in a task list it creates another item with its own checkbox. Click a task checkbox to mark that item complete. Changes are saved or synchronized as you work. If the connection fails, check the application’s messages before closing the window.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Enter starts a new paragraph. Inside a list it continues the list; in a task list it creates another item with its own checkbox. Click a task checkbox to mark that item complete. Changes are saved or synchronized as you work. If the connection fails, check the application’s messages before closing the window."
           }
         ]
       },
@@ -216,12 +216,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Insert blocks and format text",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Insert blocks and format text"
           }
         ]
       },
@@ -229,12 +229,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Type / on an empty line to open the block menu. Choose a heading, list, table, image or attachment, or search for the entry you need. Escape closes the menu. It also contains actions and formatting: Bold changes text, while Heading 2 changes the block type.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Type / on an empty line to open the block menu. Choose a heading, list, table, image or attachment, or search for the entry you need. Escape closes the menu. It also contains actions and formatting: Bold changes text, while Heading 2 changes the block type."
           }
         ]
       },
@@ -242,12 +242,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Select words to open the formatting toolbar, then apply emphasis or add a link. To work with a whole block, use its selection and associated menu, which includes actions such as Duplicate and copying a block link. When arranging blocks, the insertion marker shows the destination; check the order after moving them.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Select words to open the formatting toolbar, then apply emphasis or add a link. To work with a whole block, use its selection and associated menu, which includes actions such as Duplicate and copying a block link. When arranging blocks, the insertion marker shows the destination; check the order after moving them."
           }
         ]
       },
@@ -256,12 +256,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Images, files, tables and references",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Images, files, tables and references"
           }
         ]
       },
@@ -269,12 +269,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "To insert an image or attachment, choose its entry in the block menu and select a file. Wait for the upload to finish. Images are displayed in the document; attachments remain downloadable files. The server can limit file sizes and accepted formats.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "To insert an image or attachment, choose its entry in the block menu and select a file. Wait for the upload to finish. Images are displayed in the document; attachments remain downloadable files. The server can limit file sizes and accepted formats."
           }
         ]
       },
@@ -282,12 +282,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "A document table holds content directly on the page. Edit its cells in the editor and use the table controls for rows, columns and presentation. Use a database when you need records with field types, filters and multiple views; see chapter 4.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "A document table holds content directly on the page. Edit its cells in the editor and use the table controls for rows, columns and presentation. Use a database when you need records with field types, filters and multiple views; see chapter 4."
           }
         ]
       },
@@ -295,12 +295,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "A reference to an existing document opens its current content without duplicating its text. A block link points to a particular part of a document. Neither kind of link adds access rights: its recipient must be allowed to open the target.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "A reference to an existing document opens its current content without duplicating its text. A block link points to a particular part of a document. Neither kind of link adds access rights: its recipient must be allowed to open the target."
           }
         ]
       },
@@ -309,12 +309,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Templates and journals",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Reading View, Focus Mode and callouts"
           }
         ]
       },
@@ -322,12 +322,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Templates lists the templates available in the workspace. Create a document from a template, then edit the resulting working copy. The operator may control the central selection. A PDF template is separate: it determines how an exported file looks, rather than creating editor content.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Switch between Editing mode and Reading mode from the top-right toggle, the bottom status bar or Cmd/Ctrl+Shift+E. Reading View hides editor chrome, fits Mermaid diagrams cleanly to the column width without double scrollbars and protects against accidental edits while keeping headings, links and copy actions active."
           }
         ]
       },
@@ -335,12 +335,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Daily · Team coordination records progress since the last Daily, today’s plan and blockers in a short table. Record next steps with an owner and follow-up. Members are inserted when you create the working copy; check attendance and the review of open actions manually. Use creates an independent editable copy with a date in its title. Editing the template does not change existing working copies. For a daily journal, select the template in workspace settings; creating a journal sets its selected date without additional required fields.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "The bottom status bar also controls Focus Mode (hiding both sidebars) and Standard vs Full Width page layout, and displays truthful sync status. Use /callout to insert soft, outline or accent callout boxes—optionally foldable—to highlight decisions, warnings or tips."
           }
         ]
       },
@@ -348,12 +348,26 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Retro · Learn as a team collects concrete observations and distinguishes what to keep or change. Turn them into small experiments: keep the first step, owner and review date in the same row. Evaluate the experiments at the next retrospective; leave the review unchecked until then. Record attendance manually and edit the independent working copy rather than the central template.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": "https://github.com/superions/myoxus/blob/main/docs/user/writing-and-organizing.md",
+            "strike": false,
+            "text": "Detailed guide: Writing and organizing"
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Templates and journals"
           }
         ]
       },
@@ -361,12 +375,51 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Journals associate notes with a day. Open Journals in navigation and choose the required date. Check the date before adding entries. Personal calendar and journal preferences are available through the account menu and settings.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Templates lists the templates available in the workspace. Create a document from a template, then edit the resulting working copy. The operator may control the central selection. A PDF template is separate: it determines how an exported file looks, rather than creating editor content."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Daily · Team coordination records progress since the last Daily, today’s plan and blockers in a short table. Record next steps with an owner and follow-up. Members are inserted when you create the working copy; check attendance and the review of open actions manually. Use creates an independent editable copy with a date in its title. Editing the template does not change existing working copies. For a daily journal, select the template in workspace settings; creating a journal sets its selected date without additional required fields."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Retro · Learn as a team collects concrete observations and distinguishes what to keep or change. Turn them into small experiments: keep the first step, owner and review date in the same row. Evaluate the experiments at the next retrospective; leave the review unchecked until then. Record attendance manually and edit the independent working copy rather than the central template."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Journals associate notes with a day. Open Journals in navigation and choose the required date. Check the date before adding entries. Personal calendar and journal preferences are available through the account menu and settings."
           }
         ]
       },
@@ -375,12 +428,12 @@
         "level": 1,
         "spans": [
           {
-            "text": "03  Organize and find content",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "03  Organize and find content"
           }
         ]
       },
@@ -389,12 +442,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Folders: build your own structure",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Folders: build your own structure"
           }
         ]
       },
@@ -402,12 +455,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Folders appears below Library in the left sidebar. Open the workspace root’s context menu and choose New folder. In an existing folder’s menu, choose Create a subfolder. Enter a name and press Enter; Rename changes it later. Add docs links selected existing documents, while Remove from folder removes only a document link. Neither action deletes the document or grants access.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Folders appears below Library in the left sidebar. Open the workspace root’s context menu and choose New folder. In an existing folder’s menu, choose Create a subfolder. Enter a name and press Enter; Rename changes it later. Add docs links selected existing documents, while Remove from folder removes only a document link. Neither action deletes the document or grants access."
           }
         ]
       },
@@ -415,30 +468,30 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Add docs in the folder menu adds existing documents. Search for the documents, select them and confirm. New doc creates a document from within that folder. Add others offers additional supported content types, so a folder can group access to related items.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Add docs in the folder menu adds existing documents. Search for the documents, select them and confirm. New doc creates a document from within that folder. Add others offers additional supported content types, so a folder can group access to related items."
           }
         ]
       },
       {
         "kind": "image",
-        "source": "assets/2342253200504b9ce7af0d8603190046a65d72ed09d3cef1ffba7f6e77306e45",
+        "source": "assets/a592adced57c56dd81d83852626d3f9ab5c48bf08f891f61eb295cf61e6d4f2a",
         "alt": "Folder menu: create a subfolder, add existing documents or rename the folder."
       },
       {
         "kind": "paragraph",
         "spans": [
           {
-            "text": "A folder entry is a link. Removing the entry does not automatically delete its target document. Use the document’s trash action to delete the document itself. Read folder confirmations carefully: removing a folder and deleting its contents are different operations.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "A folder entry is a link. Removing the entry does not automatically delete its target document. Use the document’s trash action to delete the document itself. Read folder confirmations carefully: removing a folder and deleting its contents are different operations."
           }
         ]
       },
@@ -447,12 +500,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Collections: combine selection and rules",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Collections: combine selection and rules"
           }
         ]
       },
@@ -460,12 +513,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Open Collections under Library, choose New collection, enter a name and save. An empty collection offers actions to add documents or rules. Rules opens the editor again when you want to change an existing collection.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open Collections under Library, choose New collection, enter a name and save. An empty collection offers actions to add documents or rules. Rules opens the editor again when you want to change an existing collection."
           }
         ]
       },
@@ -473,18 +526,18 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "In the Docs tab, search for documents and select the entries to include. In Rules, add filters for properties such as tags, title or modification date. Matching documents are included automatically; explicitly selected documents can remain included as well. Check the preview and save. A collection does not change the content of its documents.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "In the Docs tab, search for documents and select the entries to include. In Rules, add filters for properties such as tags, title or modification date. Matching documents are included automatically; explicitly selected documents can remain included as well. Check the preview and save. A collection does not change the content of its documents."
           }
         ]
       },
       {
         "kind": "image",
-        "source": "assets/b4859cb9e7f98932505c3ff70f015a8143607c8494e43bf215bc365bc5b95053",
+        "source": "assets/b620d733becc2a1f010cd1bb3ff33c9d829ab98109fd20aa9792474ad1d8e053",
         "alt": "Collection editor: Docs selects documents directly; Rules includes matching documents automatically."
       },
       {
@@ -492,12 +545,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Tags: label your documents",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Tags: label your documents"
           }
         ]
       },
@@ -505,12 +558,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Open the document’s right sidebar and its Tags panel. Add tag opens the picker. Choose an existing tag, or enter a new name and choose Create. The tag appears on the document; Done closes the picker. To remove an assignment, remove that tag from this document’s selection.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open the document’s right sidebar and its Tags panel. Add tag opens the picker. Choose an existing tag, or enter a new name and choose Create. The tag appears on the document; Done closes the picker. To remove an assignment, remove that tag from this document’s selection."
           }
         ]
       },
@@ -518,12 +571,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Tags in the left sidebar opens the workspace catalogue instead. Changing a tag’s name or appearance changes the shared tag, not just one document’s assignment. Removing a tag from a document is therefore different from managing or archiving it in the catalogue.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Tags in the left sidebar opens the workspace catalogue instead. Changing a tag’s name or appearance changes the shared tag, not just one document’s assignment. Removing a tag from a document is therefore different from managing or archiving it in the catalogue."
           }
         ]
       },
@@ -532,12 +585,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Favourites, search and the overview",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Favourites, search and the overview"
           }
         ]
       },
@@ -545,12 +598,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Use the star on a document to mark it as a favourite; click again to remove the mark. The magnifying glass opens quick search. Enter a title or search term, then open the matching result.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Use the star on a document to mark it as a favourite; click again to remove the mark. The magnifying glass opens quick search. Enter a title or search term, then open the matching result."
           }
         ]
       },
@@ -558,12 +611,65 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "View options, filters and sorting help narrow an overview. A hidden result has not been deleted. If a document is missing, check filters, workspace, access rights and Trash. Folders, collections, tags and favourites provide complementary ways to reach the same content.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "View options, filters and sorting help narrow an overview. A hidden result has not been deleted. If a document is missing, check filters, workspace, access rights and Trash. Folders, collections, tags and favourites provide complementary ways to reach the same content."
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Document Graph: explore linked knowledge"
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open the Local Graph panel in a document’s right sidebar to see immediate 1-hop or 2-hop backlinks and outgoing references around the current page; high-degree hubs show a bounded neighborhood with an overflow badge that opens the full graph."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Switch All content to Graph view to explore the whole workspace. Toggle between Workspace overview and Focused neighborhood (1, 2 or 3 hops around a selected document), search directly to a document, or filter by direction, tags, status, document type and classification."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": "https://github.com/superions/myoxus/blob/main/docs/user/writing-and-organizing.md",
+            "strike": false,
+            "text": "Detailed guide: Writing and organizing (Document Graph)"
           }
         ]
       },
@@ -572,12 +678,12 @@
         "level": 1,
         "spans": [
           {
-            "text": "04  Work with data and visual content",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "04  Work with data and visual content"
           }
         ]
       },
@@ -586,12 +692,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Create a database",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Create a database"
           }
         ]
       },
@@ -599,12 +705,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Open Databases and choose New database. In the wizard, select a blank database or an offered template. Enter a name and description, optionally select a folder, and decide whether to include example rows. Check the summary and choose Create database.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open Databases and choose New database. In the wizard, select a blank database or an offered template. Enter a name and description, optionally select a folder, and decide whether to include example rows. Check the summary and choose Create database."
           }
         ]
       },
@@ -612,31 +718,31 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "A row is a record, a field describes a property, and a cell contains its value. Field types determine the accepted input, such as text, number, date or selection. Fields belong to the database; opening another view does not create a new set of fields.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "A row is a record, a field describes a property, and a cell contains its value. Field types determine the accepted input, such as text, number, date or selection. Fields belong to the database; opening another view does not create a new set of fields."
           }
         ]
       },
       {
         "kind": "image",
-        "source": "assets/1e9c160a2fe028c0deee5650e301b1ec63729abaebad2f65ae8ca55e0ede6cc8",
-        "alt": "Database view: view tabs above records and fields. Names supplied by a template can differ from the interface language."
+        "source": "assets/619b672be9dcf58228bc77d3cfbc9ddf87ffba531f0460663c0174b38f3d5580",
+        "alt": "Database view: view tabs above records and fields."
       },
       {
         "kind": "heading",
         "level": 2,
         "spans": [
           {
-            "text": "Edit records and fields",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Edit records and fields"
           }
         ]
       },
@@ -644,12 +750,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "In a table, edit values through their cells. Add row creates another record. For more room, open a record’s details through its title and expand Details. Select a status, for example; the saved change also appears in the overview after you close the panel.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "In a table, edit values through their cells. Add row creates another record. For more room, open a record’s details through its title and expand Details. Select a status, for example; the saved change also appears in the overview after you close the panel."
           }
         ]
       },
@@ -657,52 +763,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Add field creates a field. The menu at a column heading opens its configuration. Changing a field type affects the values in that field and may require conversion. Check the stated effects before changing a type or removing a field.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "heading",
-        "level": 2,
-        "spans": [
-          {
-            "text": "Choose a view",
-            "bold": false,
             "italic": false,
+            "link": null,
             "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "paragraph",
-        "spans": [
-          {
-            "text": "Tabs above the database show different views of the same records. Add view creates another presentation. Table and List support editing and browsing; other offered types can present status or dates. Date-based views need suitable date fields.",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "paragraph",
-        "spans": [
-          {
-            "text": "View settings provides the available filters, sorting and display options. Distinguish personal settings from saved defaults for the shared view. Search and filters can hide records without deleting them. An edited record remains the same record across views.",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
+            "text": "Add field creates a field. The menu at a column heading opens its configuration. Changing a field type affects the values in that field and may require conversion. Check the stated effects before changing a type or removing a field."
           }
         ]
       },
@@ -711,12 +777,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Edgeless and diagrams",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Choose a view"
           }
         ]
       },
@@ -724,12 +790,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "The Page / Edgeless switch changes from the flowing document page to a free canvas where content can be arranged spatially. Selection tools, zoom and centring controls help you navigate. Changing modes does not make a backup copy of the document.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Tabs above the database show different views of the same records. Add view creates another presentation. Table and List support editing and browsing; other offered types can present status or dates. Date-based views need suitable date fields."
           }
         ]
       },
@@ -737,30 +803,163 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Open Diagrams, choose a diagram type and use its create button. Pay attention to Alpha labels on source-first diagram types. Inside the diagram, switch between View, Visual and Source. Visual offers tools for that diagram type; Source shows the Mermaid text. Edit the source only when you are familiar with its syntax.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "View settings provides the available filters, sorting and display options. Distinguish personal settings from saved defaults for the shared view. Search and filters can hide records without deleting them. An edited record remains the same record across views."
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Edgeless and diagrams"
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "The Page / Edgeless switch changes from the flowing document page to a free canvas where content can be arranged spatially. Selection tools, zoom and centring controls help you navigate. Changing modes does not make a backup copy of the document."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open Diagrams, choose a diagram type and use its create button. Pay attention to Alpha labels on source-first diagram types. Inside the diagram, switch between View, Visual and Source. Visual offers tools for that diagram type; Source shows the Mermaid text. Edit the source only when you are familiar with its syntax."
           }
         ]
       },
       {
         "kind": "image",
-        "source": "assets/ba54467da02a2f97771e0dfeac46044f049d7045c6a4ca2c1ba5a65c2ab59c6d",
+        "source": "assets/a672f43a1f38240b4e872d3e59ddfabd2554d8b88694d5c42e8080249f3fd242",
         "alt": "A diagram inside a document: diagram modes and tools sit below the document navigation."
       },
       {
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Choosing a diagram type does not imply that every modelling operation is available. Use the tools actually offered and inspect the result in View. If the rendering is unexpected, first check the source, selection and zoom.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Choosing a diagram type does not imply that every modelling operation is available. Use the tools actually offered and inspect the result in View. If the rendering is unexpected, first check the source, selection and zoom."
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Workspace tasks"
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open Tasks in the left sidebar to manage tasks across the workspace in List or Kanban views. Filter by scope and due date (for example assigned to me, due soon or overdue), link tasks to documents or projects, track blockers and due dates, and configure recurring tasks."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": "https://github.com/superions/myoxus/blob/main/docs/user/databases-and-tasks.md",
+            "strike": false,
+            "text": "Detailed guide: Databases and tasks"
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Spreadsheets and presentations"
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Create a Spreadsheet (Workbook) from the sidebar menu or a folder to work with multi-sheet grids, localized formulas, number formatting and XLSX import/export. Inside any document page, type /calc to insert an embedded calculation table linked to live workbook ranges."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Create a Presentation to author slide decks with frames, shapes, themes, templates and presenter playback, with PPTX import and PPTX/PDF export."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": "https://github.com/superions/myoxus/blob/main/docs/user/spreadsheets-and-presentations.md",
+            "strike": false,
+            "text": "Detailed guide: Spreadsheets and presentations"
           }
         ]
       },
@@ -769,12 +968,12 @@
         "level": 1,
         "spans": [
           {
-            "text": "05  Collaborate and share content",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "05  Collaborate and share content"
           }
         ]
       },
@@ -783,12 +982,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Edit together and discuss changes",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Edit together and discuss changes"
           }
         ]
       },
@@ -796,12 +995,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "People with the appropriate rights can work on the same document. Changes are synchronized through the server. If the connection is interrupted, check the displayed state before continuing to edit the same text in several places.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "People with the appropriate rights can work on the same document. Changes are synchronized through the server. If the connection is interrupted, check the displayed state before continuing to edit the same text in several places."
           }
         ]
       },
@@ -809,12 +1008,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "To discuss a passage, select its text and use the comment action. The mention picker in comments lets you address someone. Open an existing comment thread to reply or resolve a completed discussion. Notification delivery also depends on personal notification settings.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "To discuss a passage, select its text and use the comment action. The mention picker in comments lets you address someone. Open an existing comment thread to reply or resolve a completed discussion. Notification delivery also depends on personal notification settings."
           }
         ]
       },
@@ -823,12 +1022,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Check access in the sharing dialog",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Check access in the sharing dialog"
           }
         ]
       },
@@ -836,30 +1035,30 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Open the document menu and choose Share. General access shows the access granted to workspace members. Offered levels include reading, editing, managing and no access. Your own permissions determine which settings you may change.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open the document menu and choose Share. General access shows the access granted to workspace members. Offered levels include reading, editing, managing and no access. Your own permissions determine which settings you may change."
           }
         ]
       },
       {
         "kind": "image",
-        "source": "assets/36e82255ee2fb63eb2f777c06b127e2cbad80c2f885ee14e4d08ce1000fa3676",
+        "source": "assets/52a7454016e1aafa94809c0be9c1008c31e30780bd21d94468e0b930f483bb99",
         "alt": "Sharing dialog: access for workspace members and access through a link are separate settings."
       },
       {
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Manage members opens person-specific access management when available. Choose the intended people and permissions deliberately. A copied link uses the existing access rules; copying it alone neither invites someone nor grants access.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Manage members opens person-specific access management when available. Choose the intended people and permissions deliberately. A copied link uses the existing access rules; copying it alone neither invites someone nor grants access."
           }
         ]
       },
@@ -868,12 +1067,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Internal links and public access",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Internal links and public access"
           }
         ]
       },
@@ -881,12 +1080,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Copy link provides a route to the document. An internal link still requires the appropriate access rights. Anyone with the link addresses a different audience. Before changing that setting, check whether the content should be publicly reachable.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Copy link provides a route to the document. An internal link still requires the appropriate access rights. Anyone with the link addresses a different audience. Before changing that setting, check whether the content should be publicly reachable."
           }
         ]
       },
@@ -894,12 +1093,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "To publish a public reading page, open the globe icon above the document. It offers publication as a page or edgeless view and revocation of the public link. These actions remain disabled until the workspace allows public content. A document property labelled Public does not enable publication.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "To publish a public reading page, open the globe icon above the document. It offers publication as a page or edgeless view and revocation of the public link. These actions remain disabled until the workspace allows public content. A document property labelled Public does not enable publication."
           }
         ]
       },
@@ -907,12 +1106,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Revoke a public reading page through the globe menu. Also check the sharing dialog for any remaining link access. Files that someone has already downloaded or copied are not recalled. An exported PDF is also an independent file: later changes to the document’s permissions do not automatically restrict that downloaded copy.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Revoke a public reading page through the globe menu. Also check the sharing dialog for any remaining link access. Files that someone has already downloaded or copied are not recalled. An exported PDF is also an independent file: later changes to the document’s permissions do not automatically restrict that downloaded copy."
           }
         ]
       },
@@ -921,12 +1120,12 @@
         "level": 1,
         "spans": [
           {
-            "text": "06  Import and export content",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "06  Import and export content"
           }
         ]
       },
@@ -935,12 +1134,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Choose an import and check the result",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Choose an import and check the result"
           }
         ]
       },
@@ -948,12 +1147,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Choose the entry that matches the source: Markdown creates documents, Obsidian vaults, Notion workspaces and Confluence spaces create a new workspace, and single Notion databases or CSV files create a database. Keep the original and inspect the resulting content.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Choose the entry that matches the source: Markdown creates documents, Obsidian vaults, Notion workspaces and Confluence spaces create a new workspace, and single Notion databases or CSV files create a database. Keep the original and inspect the resulting content."
           }
         ]
       },
@@ -962,12 +1161,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Markdown document or collection ZIP",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Markdown document or collection ZIP"
           }
         ]
       },
@@ -975,12 +1174,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Keep the original files. In an open document’s top-right menu, choose Import → Markdown files for a .md file, or Markdown with media files for a collection .zip. Keep relative attachment paths and folders intact in the ZIP. This document flow imports directly: read completion notifications and any diagnostics, then open the new document. Check headings, line breaks, links, tables and images. Some unsupported references remain as source text; do not treat a completion message as proof of full fidelity.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Keep the original files. In an open document’s top-right menu, choose Import → Markdown files for a .md file, or Markdown with media files for a collection .zip. Keep relative attachment paths and folders intact in the ZIP. This document flow imports directly: read completion notifications and any diagnostics, then open the new document. Check headings, line breaks, links, tables and images. Some unsupported references remain as source text; do not treat a completion message as proof of full fidelity."
           }
         ]
       },
@@ -989,12 +1188,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Obsidian vault ZIP",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Obsidian vault ZIP"
           }
         ]
       },
@@ -1002,12 +1201,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "ZIP the vault’s notes and attachments with the vault contents at the archive root; a single enclosing folder is retained. In the workspace selector, choose Import workspace, then Obsidian vault and select the ZIP. Review the preview’s documents, assets and diagnostics. Settings in .obsidian, trash and operating-system metadata are excluded. Unsupported content may be normalized or retained as recovery source rather than editable blocks. Confirm the changes when asked, then choose Create workspace and Open workspace. This creates a new workspace, not a merge. Open a note, follow an internal link and check an image or attachment; a relative inline image can remain Markdown source text.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "ZIP the vault’s notes and attachments with the vault contents at the archive root; a single enclosing folder is retained. In the workspace selector, choose Import workspace, then Obsidian vault and select the ZIP. Review the preview’s documents, assets and diagnostics. Settings in .obsidian, trash and operating-system metadata are excluded. Unsupported content may be normalized or retained as recovery source rather than editable blocks. Confirm the changes when asked, then choose Create workspace and Open workspace. This creates a new workspace, not a merge. Open a note, follow an internal link and check an image or attachment; a relative inline image can remain Markdown source text."
           }
         ]
       },
@@ -1016,12 +1215,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Notion database HTML/ZIP",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Notion database HTML/ZIP"
           }
         ]
       },
@@ -1029,12 +1228,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Export the relevant Notion database as HTML, including its files in the ZIP when needed. Open Databases, then its header menu → Import as new → Notion HTML/ZIP. Select the export and inspect the preview: field types, rows, matched pages and diagnostics. Apply with Import snapshot. Open the new database and verify titles, field values and any linked row-content documents. Exports can lose view types, row templates, synced blocks, mentions or permissions; configure supported views and templates afterward. This is a new database, not an overwrite, and not arbitrary-page or full-workspace import through the document dialog.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Export the relevant Notion database as HTML, including its files in the ZIP when needed. Open Databases, then its header menu → Import as new → Notion HTML/ZIP. Select the export and inspect the preview: field types, rows, matched pages and diagnostics. Apply with Import snapshot. Open the new database and verify titles, field values and any linked row-content documents. Exports can lose view types, row templates, synced blocks, mentions or permissions; configure supported views and templates afterward. This is a new database, not an overwrite, and not arbitrary-page or full-workspace import through the document dialog."
           }
         ]
       },
@@ -1042,12 +1241,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "When a preview or apply is rejected, keep the original and read the error. Cancel, correct or narrow the source, and preview again. Do not delete the source or existing content to force import. A successful preview can still be rejected on apply; report that failure instead of assuming content was imported.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "When a preview or apply is rejected, keep the original and read the error. Cancel, correct or narrow the source, and preview again. Do not delete the source or existing content to force import. A successful preview can still be rejected on apply; report that failure instead of assuming content was imported."
           }
         ]
       },
@@ -1055,12 +1254,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Import CSV data through the database area. Check column mapping and field types in the preview. Applying the import creates a new database. A database JSON snapshot can also carry structural database information; observe its version and format validation.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Import CSV data through the database area. Check column mapping and field types in the preview. Applying the import creates a new database. A database JSON snapshot can also carry structural database information; observe its version and format validation."
           }
         ]
       },
@@ -1069,12 +1268,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Export a document as PDF",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Notion workspaces and Confluence spaces"
           }
         ]
       },
@@ -1082,30 +1281,70 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Open the document menu, then Export and Export to PDF. First choose a PDF template available to the workspace. Next, check the document version, language, paper size, orientation and image quality. The language controls output labels and regional formatting; it does not translate the document’s content.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "To migrate a full Notion workspace ZIP or a Confluence Space ZIP (XML or HTML export), open the workspace selector, choose Import workspace and select the matching source format. Inspect the preview’s discovered pages, databases, attachments and diagnostics before confirming creation of the new workspace."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": "https://github.com/superions/myoxus/blob/main/docs/user/migrating-and-importing.md",
+            "strike": false,
+            "text": "Detailed guide: Migrating and importing"
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Export a document as PDF"
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open the document menu, then Export and Export to PDF. Choose an assigned PDF template at the top, select document color treatment, paper size and orientation, and open Advanced options when you need a specific document version, output language, cover page, table of contents, footer or PDF/A compliance profile. The language controls output labels and regional formatting; it does not translate the document’s content."
           }
         ]
       },
       {
         "kind": "image",
-        "source": "assets/87b1124f8cd392b4549e23a64964e1b15bcde5ce977f6bfc217e344b12b72b03",
-        "alt": "PDF export: choose a template, review the inputs and start the export. Available options depend on the template."
+        "source": "assets/49a090c52f4abc69174766136ea10b8237a1ea02c2313258fd972f56af6a85c8",
+        "alt": "PDF export: choose a template, select color treatment, paper size and orientation, open Advanced options if needed, and start the export."
       },
       {
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Depending on the template, you can configure a cover, table of contents, footer and page numbering. A useful table of contents requires suitable headings. Start the export, download the completed file and inspect it before sharing. Large documents can take longer to produce.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Depending on the template, you can configure a cover, table of contents, footer and page numbering. A useful table of contents requires suitable headings. Start the export, download the completed file and inspect it before sharing. Large documents can take longer to produce."
           }
         ]
       },
@@ -1114,12 +1353,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Other output formats",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Other output formats"
           }
         ]
       },
@@ -1127,12 +1366,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "The export menu also offers formats such as HTML, Markdown, PNG and Snapshot. Use Markdown for text exchange and PDF for fixed page layout. Not every format preserves all editor features, attachments or interactive content. An export is therefore not necessarily a complete backup.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "The export menu also offers formats such as HTML, Markdown, PNG and Snapshot. Use Markdown for text exchange and PDF for fixed page layout. Not every format preserves all editor features, attachments or interactive content. An export is therefore not necessarily a complete backup."
           }
         ]
       },
@@ -1140,12 +1379,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Databases have their own export actions. CSV exchanges tabular values; a database JSON snapshot can also include structure and saved views. Check the selected scope and any filters. Keep the original data until you have checked the output or reimport.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Databases have their own export actions. CSV exchanges tabular values; a database JSON snapshot can also include structure and saved views. Check the selected scope and any filters. Keep the original data until you have checked the output or reimport."
           }
         ]
       },
@@ -1154,12 +1393,12 @@
         "level": 1,
         "spans": [
           {
-            "text": "07  Review changes and recover content",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "07  Review changes and recover content"
           }
         ]
       },
@@ -1168,12 +1407,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Undo an edit",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Undo an edit"
           }
         ]
       },
@@ -1181,12 +1420,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Use Undo, or the appropriate system keyboard shortcut, to reverse a recent edit. Redo reapplies an undone step. These editing operations are different from a saved document version or an item in Trash.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Use Undo, or the appropriate system keyboard shortcut, to reverse a recent edit. Redo reapplies an undone step. These editing operations are different from a saved document version or an item in Trash."
           }
         ]
       },
@@ -1195,12 +1434,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Inspect earlier document versions",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Inspect earlier document versions"
           }
         ]
       },
@@ -1208,12 +1447,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Choose Open document history in the document menu. The history shows available saved versions. Select an entry and inspect its preview before confirming a restore. A new document, or one without saved versions, can show an empty history.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Choose Open document history in the document menu. The history shows available saved versions. Select an entry and inspect its preview before confirming a restore. A new document, or one without saved versions, can show an empty history."
           }
         ]
       },
@@ -1221,12 +1460,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "The current document and an earlier version are different states. Restoring replaces the current content with the selected version. The confirmation explains that the previous content is kept as an unnamed recovery snapshot and document attributes remain unchanged. Coordinate with collaborators and preserve the current state separately if needed. Opening a preview alone does not restore anything.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "The current document and an earlier version are different states. Restoring replaces the current content with the selected version. The confirmation explains that the previous content is kept as an unnamed recovery snapshot and document attributes remain unchanged. Coordinate with collaborators and preserve the current state separately if needed. Opening a preview alone does not restore anything."
           }
         ]
       },
@@ -1234,76 +1473,76 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Choose ",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Choose "
           },
           {
-            "text": "Historical preview",
             "bold": true,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Historical preview"
           },
           {
-            "text": " for the exact stored snapshot or ",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": " for the exact stored snapshot or "
           },
           {
-            "text": "Changes to current",
             "bold": true,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Changes to current"
           },
           {
-            "text": " to compare it with ",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": " to compare it with "
           },
           {
-            "text": "Current saved document",
             "bold": true,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Current saved document"
           },
           {
-            "text": ". Additions toward the current saved state are green; deletions are red and struck through. The comparison includes acknowledged edits newer than the latest capture. It waits for pending local saves and shows the server revision and read time; refresh errors have Retry. Notices identify structural changes and content that cannot be fully compared. ",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": ". Additions toward the current saved state are green; deletions are red and struck through. The comparison includes acknowledged edits newer than the latest capture. It waits for pending local saves and shows the server revision and read time; refresh errors have Retry. Notices identify structural changes and content that cannot be fully compared. "
           },
           {
-            "text": "No detected text changes",
             "bold": true,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "No detected text changes"
           },
           {
-            "text": " does not mean that formatting, images or canvas content are identical. Returning to the preview does not change either document state.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": " does not mean that formatting, images or canvas content are identical. Returning to the preview does not change either document state."
           }
         ]
       },
@@ -1311,18 +1550,18 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "History opens inside the normal document Workbench, with a timeline on the left and a readonly work area on the right. The header identifies the current document and offers Save current state, workspace capture settings and Back to document. Select a timeline capture or explicitly choose a named reference in the work area. The selected capture time belongs to the snapshot. The URL preserves that selection and Preview/Changes mode on reload and browser Back/Forward. Returning to the document restores focus to the opening control. Workspace automatic-capture information is labelled as workspace-wide.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "History opens inside the normal document Workbench, with a timeline on the left and a readonly work area on the right. The header identifies the current document and offers Save current state, workspace capture settings and Back to document. Select a timeline capture or explicitly choose a named reference in the work area. The selected capture time belongs to the snapshot. The URL preserves that selection and Preview/Changes mode on reload and browser Back/Forward. Returning to the document restores focus to the opening control. Workspace automatic-capture information is labelled as workspace-wide."
           }
         ]
       },
       {
         "kind": "image",
-        "source": "assets/c66626cf5605dc7a7c0c52a6d06b6f592624629978d8d48a3c39e15f4db594a3",
+        "source": "assets/7056500c2751b554d33a14c3300785da7b219ef7d885bde6613eafdc8da623af",
         "alt": "Version history: inspect the selected document version before restoring its content."
       },
       {
@@ -1330,12 +1569,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Recover an item from Trash",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Recover an item from Trash"
           }
         ]
       },
@@ -1343,12 +1582,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Move to trash in the document menu removes a document from the normal working view. Open Trash in the left sidebar, find the item and choose Restore. Check that the document appears in the overview again. A removed folder link may need to be added separately.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Move to trash in the document menu removes a document from the normal working view. Open Trash in the left sidebar, find the item and choose Restore. Check that the document appears in the overview again. A removed folder link may need to be added separately."
           }
         ]
       },
@@ -1356,12 +1595,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Permanent deletion is a separate action. Afterwards, normal recovery through Trash is no longer available. Do not permanently delete content when you only want to tidy the workspace or hide something temporarily.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Permanent deletion is a separate action. Afterwards, normal recovery through Trash is no longer available. Do not permanently delete content when you only want to tidy the workspace or hide something temporarily."
           }
         ]
       },
@@ -1370,12 +1609,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Limits of history and exports",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Limits of history and exports"
           }
         ]
       },
@@ -1383,12 +1622,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Document history does not automatically protect all workspace data. PDF and Markdown exports are not complete backups either. For recovery after server failure or data loss, contact the operator. Their backup and retention procedures are separate from this user guide.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Document history does not automatically protect all workspace data. PDF and Markdown exports are not complete backups either. For recovery after server failure or data loss, contact the operator. Their backup and retention procedures are separate from this user guide."
           }
         ]
       },
@@ -1397,12 +1636,12 @@
         "level": 1,
         "spans": [
           {
-            "text": "08  Clients, updates and help",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "08  Clients, updates and help"
           }
         ]
       },
@@ -1411,12 +1650,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Browser and desktop app",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Browser and desktop app"
           }
         ]
       },
@@ -1424,12 +1663,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "In the browser, you work with workspaces on the selected server. It does not create a local workspace for permanent offline use. A desktop release may offer local capabilities; these are different from synchronization with a server workspace.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "In the browser, you work with workspaces on the selected server. It does not create a local workspace for permanent offline use. A desktop release may offer local capabilities; these are different from synchronization with a server workspace."
           }
         ]
       },
@@ -1437,12 +1676,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "The server address, signed-in account and workspace determine which content is visible. Check all three if the browser and desktop app show different documents. Switching servers does not transfer content automatically.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "The server address, signed-in account and workspace determine which content is visible. Check all three if the browser and desktop app show different documents. Switching servers does not transfer content automatically."
           }
         ]
       },
@@ -1451,12 +1690,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Install and update",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Install and update"
           }
         ]
       },
@@ -1464,12 +1703,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Install an actually published release for your operating system and processor architecture, and read its release instructions. If no package is offered for your system yet, use the browser application.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Install an actually published release for your operating system and processor architecture, and read its release instructions. If no package is offered for your system yet, use the browser application."
           }
         ]
       },
@@ -1477,12 +1716,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "The operator supplies the browser application. Follow an update prompt after ongoing edits have synchronized. Desktop updates use the source and capabilities supplied with that release. Ask your instance operator if you are unsure about an offered update.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "The operator supplies the browser application. Follow an update prompt after ongoing edits have synchronized. Desktop updates use the source and capabilities supplied with that release. Ask your instance operator if you are unsure about an offered update."
           }
         ]
       },
@@ -1490,12 +1729,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Downloads and release notes",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": "https://github.com/superions/myoxus/releases"
+            "italic": false,
+            "link": "https://github.com/superions/myoxus/releases",
+            "strike": false,
+            "text": "Downloads and release notes"
           }
         ]
       },
@@ -1504,12 +1743,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "When content or actions are missing",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Account security: MFA, Passkeys and sessions"
           }
         ]
       },
@@ -1517,12 +1756,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "No connection: check the server address, your session and any maintenance message. If edits are still pending, do not immediately clear browser storage or local app data.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Open your account menu and choose Account settings → Security to enable TOTP two-factor authentication (with client-local QR enrollment and 10 single-use recovery codes), register WebAuthn Passkeys for passwordless sign-in, and review or revoke active sessions on other devices. Your operator can also enable OIDC or SAML 2.0 single sign-on and instance-wide MFA policies."
           }
         ]
       },
@@ -1530,38 +1769,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Document not found: check the workspace, search, filters and Trash. Ask the responsible person to check access. Having a link does not prove that your account is authorized to open it.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "paragraph",
-        "spans": [
-          {
-            "text": "Disabled action: a required selection, state or permission may be missing. Check the explanation at the control. A feature can also depend on the installed version or server configuration.",
-            "bold": false,
             "italic": false,
+            "link": "https://github.com/superions/myoxus/blob/main/docs/user/account-and-integrations.md",
             "strike": false,
-            "code": false,
-            "link": null
-          }
-        ]
-      },
-      {
-        "kind": "paragraph",
-        "spans": [
-          {
-            "text": "Failed export: check the selected template, inputs and error message. For help, note the affected document and time of failure. Share confidential content only through the intended internal support channel.",
-            "bold": false,
-            "italic": false,
-            "strike": false,
-            "code": false,
-            "link": null
+            "text": "Detailed guide: Account, security and integrations"
           }
         ]
       },
@@ -1570,12 +1783,12 @@
         "level": 2,
         "spans": [
           {
-            "text": "Find help",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "When content or actions are missing"
           }
         ]
       },
@@ -1583,12 +1796,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Contact your Myoxus operator first about sign-in, invitations, access, backups and server availability. To report a reproducible product issue, include the version, operating system, affected feature, steps and error message. Remove passwords, tokens and confidential content from screenshots.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "No connection: check the server address, your session and any maintenance message. If edits are still pending, do not immediately clear browser storage or local app data."
           }
         ]
       },
@@ -1596,12 +1809,12 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Myoxus project and further information",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": "https://github.com/superions/myoxus"
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Document not found: check the workspace, search, filters and Trash. Ask the responsible person to check access. Having a link does not prove that your account is authorized to open it."
           }
         ]
       },
@@ -1609,12 +1822,91 @@
         "kind": "paragraph",
         "spans": [
           {
-            "text": "Editorial review: 23 September 2026. This guide is updated when the documented behaviour changes; not every software release requires a new guide.",
             "bold": false,
-            "italic": false,
-            "strike": false,
             "code": false,
-            "link": null
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Disabled action: a required selection, state or permission may be missing. Check the explanation at the control. A feature can also depend on the installed version or server configuration."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Failed export: check the selected template, inputs and error message. For help, note the affected document and time of failure. Share confidential content only through the intended internal support channel."
+          }
+        ]
+      },
+      {
+        "kind": "heading",
+        "level": 2,
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Find help"
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Contact your Myoxus operator first about sign-in, invitations, access, backups and server availability. To report a reproducible product issue, include the version, operating system, affected feature, steps and error message. Remove passwords, tokens and confidential content from screenshots."
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": "https://github.com/superions/myoxus",
+            "strike": false,
+            "text": "Myoxus project and further information"
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": "https://github.com/superions/myoxus/blob/main/docs/user/faq-and-troubleshooting.md",
+            "strike": false,
+            "text": "Detailed guide: FAQ and troubleshooting"
+          }
+        ]
+      },
+      {
+        "kind": "paragraph",
+        "spans": [
+          {
+            "bold": false,
+            "code": false,
+            "italic": false,
+            "link": null,
+            "strike": false,
+            "text": "Editorial review: 27 December 2026. This guide is updated when the documented behaviour changes; not every software release requires a new guide."
           }
         ]
       }
@@ -1622,52 +1914,52 @@
   },
   "assets": [
     {
-      "source": "assets/2d11d48bd171182dcf988bb99ad1c73e540eeb6b9437286f0e77fcd3a03e4b59",
-      "file": "assets/2d11d48bd171182dcf988bb99ad1c73e540eeb6b9437286f0e77fcd3a03e4b59.png",
+      "source": "assets/b3422989db8e89966398a7aec8547af577def5337c0652f3f233a9afdbebdcd0",
+      "file": "assets/b3422989db8e89966398a7aec8547af577def5337c0652f3f233a9afdbebdcd0.png",
       "mime": "image/png",
-      "sha256": "2d11d48bd171182dcf988bb99ad1c73e540eeb6b9437286f0e77fcd3a03e4b59"
+      "sha256": "b3422989db8e89966398a7aec8547af577def5337c0652f3f233a9afdbebdcd0"
     },
     {
-      "source": "assets/2342253200504b9ce7af0d8603190046a65d72ed09d3cef1ffba7f6e77306e45",
-      "file": "assets/2342253200504b9ce7af0d8603190046a65d72ed09d3cef1ffba7f6e77306e45.png",
+      "source": "assets/a592adced57c56dd81d83852626d3f9ab5c48bf08f891f61eb295cf61e6d4f2a",
+      "file": "assets/a592adced57c56dd81d83852626d3f9ab5c48bf08f891f61eb295cf61e6d4f2a.png",
       "mime": "image/png",
-      "sha256": "2342253200504b9ce7af0d8603190046a65d72ed09d3cef1ffba7f6e77306e45"
+      "sha256": "a592adced57c56dd81d83852626d3f9ab5c48bf08f891f61eb295cf61e6d4f2a"
     },
     {
-      "source": "assets/b4859cb9e7f98932505c3ff70f015a8143607c8494e43bf215bc365bc5b95053",
-      "file": "assets/b4859cb9e7f98932505c3ff70f015a8143607c8494e43bf215bc365bc5b95053.png",
+      "source": "assets/b620d733becc2a1f010cd1bb3ff33c9d829ab98109fd20aa9792474ad1d8e053",
+      "file": "assets/b620d733becc2a1f010cd1bb3ff33c9d829ab98109fd20aa9792474ad1d8e053.png",
       "mime": "image/png",
-      "sha256": "b4859cb9e7f98932505c3ff70f015a8143607c8494e43bf215bc365bc5b95053"
+      "sha256": "b620d733becc2a1f010cd1bb3ff33c9d829ab98109fd20aa9792474ad1d8e053"
     },
     {
-      "source": "assets/1e9c160a2fe028c0deee5650e301b1ec63729abaebad2f65ae8ca55e0ede6cc8",
-      "file": "assets/1e9c160a2fe028c0deee5650e301b1ec63729abaebad2f65ae8ca55e0ede6cc8.png",
+      "source": "assets/619b672be9dcf58228bc77d3cfbc9ddf87ffba531f0460663c0174b38f3d5580",
+      "file": "assets/619b672be9dcf58228bc77d3cfbc9ddf87ffba531f0460663c0174b38f3d5580.png",
       "mime": "image/png",
-      "sha256": "1e9c160a2fe028c0deee5650e301b1ec63729abaebad2f65ae8ca55e0ede6cc8"
+      "sha256": "619b672be9dcf58228bc77d3cfbc9ddf87ffba531f0460663c0174b38f3d5580"
     },
     {
-      "source": "assets/ba54467da02a2f97771e0dfeac46044f049d7045c6a4ca2c1ba5a65c2ab59c6d",
-      "file": "assets/ba54467da02a2f97771e0dfeac46044f049d7045c6a4ca2c1ba5a65c2ab59c6d.png",
+      "source": "assets/a672f43a1f38240b4e872d3e59ddfabd2554d8b88694d5c42e8080249f3fd242",
+      "file": "assets/a672f43a1f38240b4e872d3e59ddfabd2554d8b88694d5c42e8080249f3fd242.png",
       "mime": "image/png",
-      "sha256": "ba54467da02a2f97771e0dfeac46044f049d7045c6a4ca2c1ba5a65c2ab59c6d"
+      "sha256": "a672f43a1f38240b4e872d3e59ddfabd2554d8b88694d5c42e8080249f3fd242"
     },
     {
-      "source": "assets/36e82255ee2fb63eb2f777c06b127e2cbad80c2f885ee14e4d08ce1000fa3676",
-      "file": "assets/36e82255ee2fb63eb2f777c06b127e2cbad80c2f885ee14e4d08ce1000fa3676.png",
+      "source": "assets/52a7454016e1aafa94809c0be9c1008c31e30780bd21d94468e0b930f483bb99",
+      "file": "assets/52a7454016e1aafa94809c0be9c1008c31e30780bd21d94468e0b930f483bb99.png",
       "mime": "image/png",
-      "sha256": "36e82255ee2fb63eb2f777c06b127e2cbad80c2f885ee14e4d08ce1000fa3676"
+      "sha256": "52a7454016e1aafa94809c0be9c1008c31e30780bd21d94468e0b930f483bb99"
     },
     {
-      "source": "assets/87b1124f8cd392b4549e23a64964e1b15bcde5ce977f6bfc217e344b12b72b03",
-      "file": "assets/87b1124f8cd392b4549e23a64964e1b15bcde5ce977f6bfc217e344b12b72b03.png",
+      "source": "assets/49a090c52f4abc69174766136ea10b8237a1ea02c2313258fd972f56af6a85c8",
+      "file": "assets/49a090c52f4abc69174766136ea10b8237a1ea02c2313258fd972f56af6a85c8.png",
       "mime": "image/png",
-      "sha256": "87b1124f8cd392b4549e23a64964e1b15bcde5ce977f6bfc217e344b12b72b03"
+      "sha256": "49a090c52f4abc69174766136ea10b8237a1ea02c2313258fd972f56af6a85c8"
     },
     {
-      "source": "assets/c66626cf5605dc7a7c0c52a6d06b6f592624629978d8d48a3c39e15f4db594a3",
-      "file": "assets/c66626cf5605dc7a7c0c52a6d06b6f592624629978d8d48a3c39e15f4db594a3.png",
+      "source": "assets/7056500c2751b554d33a14c3300785da7b219ef7d885bde6613eafdc8da623af",
+      "file": "assets/7056500c2751b554d33a14c3300785da7b219ef7d885bde6613eafdc8da623af.png",
       "mime": "image/png",
-      "sha256": "c66626cf5605dc7a7c0c52a6d06b6f592624629978d8d48a3c39e15f4db594a3"
+      "sha256": "7056500c2751b554d33a14c3300785da7b219ef7d885bde6613eafdc8da623af"
     }
   ]
 }

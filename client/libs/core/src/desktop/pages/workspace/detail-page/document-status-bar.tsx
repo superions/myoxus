@@ -36,7 +36,13 @@ import {
   StatusDot,
 } from "@myoxus/ui-facade";
 import type { Store } from "@virgultum/editor/store";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type MouseEvent as ReactMouseEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
 
 export type DocumentSyncBadgeStatus =
   | "synced"
@@ -339,17 +345,41 @@ export function DocumentStatusBar({
     workbench.activeView$.value?.showTool("links");
   }, [workbench]);
 
-  const handleToggleReadingMode = useCallback(() => {
-    editor.toggleReadingMode();
-  }, [editor]);
+  const [readingTooltipSuppressed, setReadingTooltipSuppressed] =
+    useState(false);
+  const [focusTooltipSuppressed, setFocusTooltipSuppressed] = useState(false);
+
+  const handleToggleReadingMode = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      if (event.detail > 0) {
+        setReadingTooltipSuppressed(true);
+      }
+      editor.toggleReadingMode();
+    },
+    [editor],
+  );
+
+  const clearReadingTooltipSuppression = useCallback(() => {
+    setReadingTooltipSuppressed(false);
+  }, []);
 
   const handleTogglePageWidth = useCallback(() => {
     void doc.setPageWidth(isFullWidth ? "standard" : "fullWidth");
   }, [doc, isFullWidth]);
 
-  const handleToggleFocusMode = useCallback(() => {
-    workbench.toggleFocusMode(appSidebar);
-  }, [appSidebar, workbench]);
+  const handleToggleFocusMode = useCallback(
+    (event: ReactMouseEvent<HTMLButtonElement>) => {
+      if (event.detail > 0) {
+        setFocusTooltipSuppressed(true);
+      }
+      workbench.toggleFocusMode(appSidebar);
+    },
+    [appSidebar, workbench],
+  );
+
+  const clearFocusTooltipSuppression = useCallback(() => {
+    setFocusTooltipSuppressed(false);
+  }, []);
 
   const wordsLabel = t["com.myoxus.editor.status-bar.words"]({
     count: numberFormatter.format(stats.words),
@@ -453,7 +483,11 @@ export function DocumentStatusBar({
                   ? t["com.myoxus.editor.reading-mode.toggle-to-editing"]()
                   : t["com.myoxus.editor.reading-mode.toggle-to-reading"]()
               }
+              tooltipOptions={{ disabled: readingTooltipSuppressed }}
               onClick={handleToggleReadingMode}
+              onPointerLeave={clearReadingTooltipSuppression}
+              onMouseLeave={clearReadingTooltipSuppression}
+              onBlur={clearReadingTooltipSuppression}
               aria-pressed={readingMode}
               data-testid="document-status-reading-mode"
             >
@@ -495,7 +529,11 @@ export function DocumentStatusBar({
                 : t["com.myoxus.editor.focus-mode.enter"]()
             }
             tooltipShortcut={["$mod", "Shift", "\\"]}
+            tooltipOptions={{ disabled: focusTooltipSuppressed }}
             onClick={handleToggleFocusMode}
+            onPointerLeave={clearFocusTooltipSuppression}
+            onMouseLeave={clearFocusTooltipSuppression}
+            onBlur={clearFocusTooltipSuppression}
             data-testid="document-status-focus-mode"
           >
             <ExpandFullIcon />

@@ -276,11 +276,16 @@ describe("DocumentStatusBar", () => {
         "com.myoxus.editor.reading-mode.toggle-to-reading",
       ),
     ).toBeInstanceOf(HTMLElement);
-    fireEvent.click(readingModeButton);
+    fireEvent.click(readingModeButton, { detail: 1 });
     expect(readingMode$.value).toBe(true);
     expect(readingModeButton.textContent).toContain(
       "com.myoxus.editor.reading-mode.label",
     );
+    // Tooltip dismisses on pointer click and re-enables cleanly on leave + re-enter.
+    expect(
+      rendered.queryByText("com.myoxus.editor.reading-mode.toggle-to-editing"),
+    ).toBeNull();
+    fireEvent.mouseLeave(readingModeButton);
     fireEvent.mouseEnter(readingModeButton);
     expect(
       await rendered.findByText(
@@ -291,13 +296,26 @@ describe("DocumentStatusBar", () => {
     fireEvent.click(rendered.getByTestId("document-status-page-width"));
     expect(setPageWidth).toHaveBeenCalledWith("fullWidth");
 
-    // Focus mode closes both sidebars and restores them on exit.
-    fireEvent.click(rendered.getByTestId("document-status-focus-mode"));
+    // Focus mode closes both sidebars, dismisses its pointer-click tooltip, and restores sidebars on exit.
+    const focusModeButton = rendered.getByTestId("document-status-focus-mode");
+    fireEvent.mouseEnter(focusModeButton);
+    expect(
+      await rendered.findByText("com.myoxus.editor.focus-mode.enter"),
+    ).toBeInstanceOf(HTMLElement);
+    fireEvent.click(focusModeButton, { detail: 1 });
     expect(focusMode$.value).toBe(true);
     expect(leftOpen$.value).toBe(false);
     expect(rightOpen$.value).toBe(false);
+    expect(
+      rendered.queryByText("com.myoxus.editor.focus-mode.exit"),
+    ).toBeNull();
+    fireEvent.mouseLeave(focusModeButton);
+    fireEvent.mouseEnter(focusModeButton);
+    expect(
+      await rendered.findByText("com.myoxus.editor.focus-mode.exit"),
+    ).toBeInstanceOf(HTMLElement);
 
-    fireEvent.click(rendered.getByTestId("document-status-focus-mode"));
+    fireEvent.click(focusModeButton, { detail: 1 });
     expect(focusMode$.value).toBe(false);
     expect(leftOpen$.value).toBe(true);
     expect(rightOpen$.value).toBe(true);

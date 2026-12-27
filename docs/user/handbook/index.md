@@ -30,13 +30,13 @@ Open the Myoxus address supplied by your organization and sign in with the inten
 
 To switch workspaces, open the workspace name at the top of the left sidebar and choose the one you need. Documents, folders, tags and collections belong to their workspace, so switching can show a different set of content.
 
-![Document view: navigation on the left, content in the centre and document panels on the right.](assets/2d11d48bd171182dcf988bb99ad1c73e540eeb6b9437286f0e77fcd3a03e4b59.png)
+![Document view: navigation on the left, content in the centre and document panels on the right.](assets/b3422989db8e89966398a7aec8547af577def5337c0652f3f233a9afdbebdcd0.png)
 
 _Document view: navigation on the left, content in the centre and document panels on the right._
 
 ### Read the interface
 
-New doc in the left sidebar creates a document. All content opens the overview, and the magnifying glass opens Search. Journals, Databases and Diagrams have their own entries. Library contains Collections, Tags and Templates, followed by the folder tree. Use the sidebar icon to collapse or expand navigation.
+New doc in the left sidebar creates a document (its chevron menu also creates spreadsheets, presentations, diagrams, Edgeless views and documents from templates). Home opens your workspace start page, All content opens the overview, and the magnifying glass opens Search. Journals, Databases, Tasks and Diagrams have their own entries. Library contains Collections, Tags and Templates, followed by the folder tree. Use the sidebar icon to collapse or expand navigation.
 
 The navigation path and document actions sit above the content. The star marks a favourite. The document menu contains sharing, history, import and export actions. The framed information icon at the top right shows or hides the right sidebar, which can contain panels such as the outline and tags.
 
@@ -68,6 +68,14 @@ A document table holds content directly on the page. Edit its cells in the edito
 
 A reference to an existing document opens its current content without duplicating its text. A block link points to a particular part of a document. Neither kind of link adds access rights: its recipient must be allowed to open the target.
 
+### Reading View, Focus Mode and callouts
+
+Switch between Editing mode and Reading mode from the top-right toggle, the bottom status bar or Cmd/Ctrl+Shift+E. Reading View hides editor chrome, fits Mermaid diagrams cleanly to the column width without double scrollbars and protects against accidental edits while keeping headings, links and copy actions active.
+
+The bottom status bar also controls Focus Mode (hiding both sidebars) and Standard vs Full Width page layout, and displays truthful sync status. Use /callout to insert soft, outline or accent callout boxes—optionally foldable—to highlight decisions, warnings or tips.
+
+[Detailed guide: Writing and organizing](../writing-and-organizing.md)
+
 ### Templates and journals
 
 Templates lists the templates available in the workspace. Create a document from a template, then edit the resulting working copy. The operator may control the central selection. A PDF template is separate: it determines how an exported file looks, rather than creating editor content.
@@ -86,7 +94,7 @@ Folders appears below Library in the left sidebar. Open the workspace root’s c
 
 Add docs in the folder menu adds existing documents. Search for the documents, select them and confirm. New doc creates a document from within that folder. Add others offers additional supported content types, so a folder can group access to related items.
 
-![Folder menu: create a subfolder, add existing documents or rename the folder.](assets/2342253200504b9ce7af0d8603190046a65d72ed09d3cef1ffba7f6e77306e45.png)
+![Folder menu: create a subfolder, add existing documents or rename the folder.](assets/a592adced57c56dd81d83852626d3f9ab5c48bf08f891f61eb295cf61e6d4f2a.png)
 
 _Folder menu: create a subfolder, add existing documents or rename the folder._
 
@@ -98,7 +106,7 @@ Open Collections under Library, choose New collection, enter a name and save. An
 
 In the Docs tab, search for documents and select the entries to include. In Rules, add filters for properties such as tags, title or modification date. Matching documents are included automatically; explicitly selected documents can remain included as well. Check the preview and save. A collection does not change the content of its documents.
 
-![Collection editor: Docs selects documents directly; Rules includes matching documents automatically.](assets/b4859cb9e7f98932505c3ff70f015a8143607c8494e43bf215bc365bc5b95053.png)
+![Collection editor: Docs selects documents directly; Rules includes matching documents automatically.](assets/b620d733becc2a1f010cd1bb3ff33c9d829ab98109fd20aa9792474ad1d8e053.png)
 
 _Collection editor: Docs selects documents directly; Rules includes matching documents automatically._
 
@@ -114,6 +122,14 @@ Use the star on a document to mark it as a favourite; click again to remove the 
 
 View options, filters and sorting help narrow an overview. A hidden result has not been deleted. If a document is missing, check filters, workspace, access rights and Trash. Folders, collections, tags and favourites provide complementary ways to reach the same content.
 
+### Document Graph: explore linked knowledge
+
+Open the Local Graph panel in a document’s right sidebar to see immediate 1-hop or 2-hop backlinks and outgoing references around the current page; high-degree hubs show a bounded neighborhood with an overflow badge that opens the full graph.
+
+Switch All content to Graph view to explore the whole workspace. Toggle between Workspace overview and Focused neighborhood (1, 2 or 3 hops around a selected document), search directly to a document, or filter by direction, tags, status, document type and classification.
+
+[Detailed guide: Writing and organizing (Document Graph)](../writing-and-organizing.md)
+
 ## 04 Work with data and visual content
 
 ### Create a database
@@ -122,9 +138,9 @@ Open Databases and choose New database. In the wizard, select a blank database o
 
 A row is a record, a field describes a property, and a cell contains its value. Field types determine the accepted input, such as text, number, date or selection. Fields belong to the database; opening another view does not create a new set of fields.
 
-![Database view: view tabs above records and fields. Names supplied by a template can differ from the interface language.](assets/1e9c160a2fe028c0deee5650e301b1ec63729abaebad2f65ae8ca55e0ede6cc8.png)
+![Database view: view tabs above records and fields.](assets/619b672be9dcf58228bc77d3cfbc9ddf87ffba531f0460663c0174b38f3d5580.png)
 
-_Database view: view tabs above records and fields. Names supplied by a template can differ from the interface language._
+_Database view: view tabs above records and fields._
 
 ### Edit records and fields
 
@@ -144,11 +160,25 @@ The Page / Edgeless switch changes from the flowing document page to a free canv
 
 Open Diagrams, choose a diagram type and use its create button. Pay attention to Alpha labels on source-first diagram types. Inside the diagram, switch between View, Visual and Source. Visual offers tools for that diagram type; Source shows the Mermaid text. Edit the source only when you are familiar with its syntax.
 
-![A diagram inside a document: diagram modes and tools sit below the document navigation.](assets/ba54467da02a2f97771e0dfeac46044f049d7045c6a4ca2c1ba5a65c2ab59c6d.png)
+![A diagram inside a document: diagram modes and tools sit below the document navigation.](assets/a672f43a1f38240b4e872d3e59ddfabd2554d8b88694d5c42e8080249f3fd242.png)
 
 _A diagram inside a document: diagram modes and tools sit below the document navigation._
 
 Choosing a diagram type does not imply that every modelling operation is available. Use the tools actually offered and inspect the result in View. If the rendering is unexpected, first check the source, selection and zoom.
+
+### Workspace tasks
+
+Open Tasks in the left sidebar to manage tasks across the workspace in List or Kanban views. Filter by scope and due date (for example assigned to me, due soon or overdue), link tasks to documents or projects, track blockers and due dates, and configure recurring tasks.
+
+[Detailed guide: Databases and tasks](../databases-and-tasks.md)
+
+### Spreadsheets and presentations
+
+Create a Spreadsheet (Workbook) from the sidebar menu or a folder to work with multi-sheet grids, localized formulas, number formatting and XLSX import/export. Inside any document page, type /calc to insert an embedded calculation table linked to live workbook ranges.
+
+Create a Presentation to author slide decks with frames, shapes, themes, templates and presenter playback, with PPTX import and PPTX/PDF export.
+
+[Detailed guide: Spreadsheets and presentations](../spreadsheets-and-presentations.md)
 
 ## 05 Collaborate and share content
 
@@ -162,7 +192,7 @@ To discuss a passage, select its text and use the comment action. The mention pi
 
 Open the document menu and choose Share. General access shows the access granted to workspace members. Offered levels include reading, editing, managing and no access. Your own permissions determine which settings you may change.
 
-![Sharing dialog: access for workspace members and access through a link are separate settings.](assets/36e82255ee2fb63eb2f777c06b127e2cbad80c2f885ee14e4d08ce1000fa3676.png)
+![Sharing dialog: access for workspace members and access through a link are separate settings.](assets/52a7454016e1aafa94809c0be9c1008c31e30780bd21d94468e0b930f483bb99.png)
 
 _Sharing dialog: access for workspace members and access through a link are separate settings._
 
@@ -198,13 +228,19 @@ When a preview or apply is rejected, keep the original and read the error. Cance
 
 Import CSV data through the database area. Check column mapping and field types in the preview. Applying the import creates a new database. A database JSON snapshot can also carry structural database information; observe its version and format validation.
 
+### Notion workspaces and Confluence spaces
+
+To migrate a full Notion workspace ZIP or a Confluence Space ZIP (XML or HTML export), open the workspace selector, choose Import workspace and select the matching source format. Inspect the preview’s discovered pages, databases, attachments and diagnostics before confirming creation of the new workspace.
+
+[Detailed guide: Migrating and importing](../migrating-and-importing.md)
+
 ### Export a document as PDF
 
-Open the document menu, then Export and Export to PDF. First choose a PDF template available to the workspace. Next, check the document version, language, paper size, orientation and image quality. The language controls output labels and regional formatting; it does not translate the document’s content.
+Open the document menu, then Export and Export to PDF. Choose an assigned PDF template at the top, select document color treatment, paper size and orientation, and open Advanced options when you need a specific document version, output language, cover page, table of contents, footer or PDF/A compliance profile. The language controls output labels and regional formatting; it does not translate the document’s content.
 
-![PDF export: choose a template, review the inputs and start the export. Available options depend on the template.](assets/87b1124f8cd392b4549e23a64964e1b15bcde5ce977f6bfc217e344b12b72b03.png)
+![PDF export: choose a template, select color treatment, paper size and orientation, open Advanced options if needed, and start the export.](assets/49a090c52f4abc69174766136ea10b8237a1ea02c2313258fd972f56af6a85c8.png)
 
-_PDF export: choose a template, review the inputs and start the export. Available options depend on the template._
+_PDF export: choose a template, select color treatment, paper size and orientation, open Advanced options if needed, and start the export._
 
 Depending on the template, you can configure a cover, table of contents, footer and page numbering. A useful table of contents requires suitable headings. Start the export, download the completed file and inspect it before sharing. Large documents can take longer to produce.
 
@@ -230,7 +266,7 @@ Choose **Historical preview** for the exact stored snapshot or **Changes to curr
 
 History opens inside the normal document Workbench, with a timeline on the left and a readonly work area on the right. The header identifies the current document and offers Save current state, workspace capture settings and Back to document. Select a timeline capture or explicitly choose a named reference in the work area. The selected capture time belongs to the snapshot. The URL preserves that selection and Preview/Changes mode on reload and browser Back/Forward. Returning to the document restores focus to the opening control. Workspace automatic-capture information is labelled as workspace-wide.
 
-![Version history: inspect the selected document version before restoring its content.](assets/c66626cf5605dc7a7c0c52a6d06b6f592624629978d8d48a3c39e15f4db594a3.png)
+![Version history: inspect the selected document version before restoring its content.](assets/7056500c2751b554d33a14c3300785da7b219ef7d885bde6613eafdc8da623af.png)
 
 _Version history: inspect the selected document version before restoring its content._
 
@@ -260,6 +296,12 @@ The operator supplies the browser application. Follow an update prompt after ong
 
 [Downloads and release notes](../downloads.md)
 
+### Account security: MFA, Passkeys and sessions
+
+Open your account menu and choose Account settings → Security to enable TOTP two-factor authentication (with client-local QR enrollment and 10 single-use recovery codes), register WebAuthn Passkeys for passwordless sign-in, and review or revoke active sessions on other devices. Your operator can also enable OIDC or SAML 2.0 single sign-on and instance-wide MFA policies.
+
+[Detailed guide: Account, security and integrations](../account-and-integrations.md)
+
 ### When content or actions are missing
 
 No connection: check the server address, your session and any maintenance message. If edits are still pending, do not immediately clear browser storage or local app data.
@@ -275,3 +317,5 @@ Failed export: check the selected template, inputs and error message. For help, 
 Contact your Myoxus operator first about sign-in, invitations, access, backups and server availability. To report a reproducible product issue, include the version, operating system, affected feature, steps and error message. Remove passwords, tokens and confidential content from screenshots.
 
 [Myoxus project and further information](../../../README.md)
+
+[Detailed guide: FAQ and troubleshooting](../faq-and-troubleshooting.md)

@@ -118,6 +118,34 @@ export async function setAdminAccountColorMode(
 }
 
 /**
+ * Restore account colorMode and server theme profile independently so a failure
+ * in one cleanup request neither skips the other nor masks an earlier test error.
+ */
+export async function restoreAdminThemeState(
+  adminRequest: APIRequestContext,
+  original: {
+    themeSlug: string;
+    themeMode: AdminThemeMode;
+    colorMode: AdminThemeMode | null;
+  },
+): Promise<void> {
+  const results = await Promise.allSettled([
+    setAdminAccountColorMode(adminRequest, original.colorMode),
+    setAdminThemeProfile(adminRequest, {
+      themeSlug: original.themeSlug,
+      themeMode: original.themeMode,
+    }),
+  ]);
+  for (const result of results) {
+    if (result.status === "rejected") {
+      console.warn(
+        `[admin-e2e] theme cleanup warning: ${String(result.reason)}`,
+      );
+    }
+  }
+}
+
+/**
  * Execute an Admin verification body across the given Light/Dark modes and
  * unconditionally restore both the server theme profile and the authenticated
  * account's color-mode preference afterward.
@@ -141,10 +169,10 @@ export async function withAdminThemeModes(
       await run(themeMode);
     }
   } finally {
-    await setAdminAccountColorMode(adminRequest, originalColorMode);
-    await setAdminThemeProfile(adminRequest, {
+    await restoreAdminThemeState(adminRequest, {
       themeSlug: original.theme.slug,
       themeMode: original.themeMode,
+      colorMode: originalColorMode,
     });
   }
 }

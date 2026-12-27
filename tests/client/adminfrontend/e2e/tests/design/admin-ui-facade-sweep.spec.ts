@@ -44,6 +44,7 @@ import {
 import { expect, test } from "../../fixtures/index";
 import {
   readAdminAccountColorMode,
+  restoreAdminThemeState,
   setAdminAccountColorMode,
   waitForAdminColorScheme,
 } from "../../fixtures/theme";
@@ -2843,10 +2844,10 @@ async function runAuthenticatedRouteVisualCheck({
     );
     runtimeCollector.assertNoFatal();
   } finally {
-    await setAdminAccountColorMode(adminRequest, originalColorMode);
-    await setThemeProfile(adminRequest, {
+    await restoreAdminThemeState(adminRequest, {
       themeSlug: original.theme.slug,
       themeMode: original.themeMode,
+      colorMode: originalColorMode,
     });
     mkdirSync(QA_DIR, { recursive: true });
     writeFileSync(
@@ -3528,10 +3529,10 @@ test.describe("Admin UI facade live closeout sweep", () => {
         ).not.toBe(themeMode === "light" ? "#c8102e" : "#ff5a6b");
       }
     } finally {
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
     }
   });
@@ -3628,11 +3629,13 @@ test.describe("Admin UI facade live closeout sweep", () => {
         /\bBusiness Daily\b|Daily business planning|Schedule your day|time-management|scheduling|business/,
       );
     } finally {
-      await setAdminLocale(adminRequest, originalLocale);
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await setAdminLocale(adminRequest, originalLocale).catch((error) => {
+        console.warn(`[admin-e2e] locale cleanup warning: ${String(error)}`);
+      });
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
     }
   });
@@ -3711,10 +3714,10 @@ test.describe("Admin UI facade live closeout sweep", () => {
         });
       }
     } finally {
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
       writeDetailSurfaceInventory(snapshots);
     }
@@ -3793,10 +3796,10 @@ test.describe("Admin UI facade live closeout sweep", () => {
         }
       }
     } finally {
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
       mkdirSync(QA_DIR, { recursive: true });
       writeFileSync(

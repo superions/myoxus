@@ -299,6 +299,11 @@ export type MyoxusButtonProps = Omit<
   tooltip?: ReactNode;
   tooltipShortcut?: string[];
   tooltipOptions?: {
+    /** Disable the tooltip and reset Mantine's internal open state cleanly. */
+    disabled?: boolean;
+    opened?: boolean;
+    /** Keep native portals inside their fullscreen or renderer owner. */
+    portalProps?: ComponentProps<typeof MantineTooltip>["portalProps"];
     side?: "top" | "right" | "bottom" | "left";
     align?: "start" | "center" | "end";
     [key: string]: unknown;
@@ -492,7 +497,14 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
   if (!tooltip) return button;
   return (
     <MantineTooltip
+      disabled={tooltipOptions?.disabled}
+      portalProps={tooltipOptions?.portalProps}
       label={renderTooltipLabel(tooltip, tooltipShortcut)}
+      opened={
+        typeof tooltipOptions?.opened === "boolean"
+          ? tooltipOptions.opened
+          : undefined
+      }
       position={floatingPosition(tooltipOptions?.side, tooltipOptions?.align)}
     >
       {button}

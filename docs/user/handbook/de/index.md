@@ -30,13 +30,13 @@ Myoxus bündelt Dokumente, Datenbanken und visuelle Arbeitsflächen in Arbeitsbe
 
 Den Arbeitsbereich wechselst du über seinen Namen oben in der linken Seitenleiste. Wähle dort den gewünschten Eintrag. Dokumente, Ordner, Tags und Sammlungen gehören zum jeweiligen Arbeitsbereich; ein Wechsel kann deshalb eine andere Übersicht zeigen.
 
-![Die Dokumentansicht: links die Navigation, in der Mitte der Inhalt, rechts die eingeblendeten Dokumentbereiche.](../assets/4c3f1190b94a0ad724a268f7846e25e62bd8bac774a28d75f53d419f0917585e.png)
+![Die Dokumentansicht: links die Navigation, in der Mitte der Inhalt, rechts die eingeblendeten Dokumentbereiche.](../assets/c27e72a6d3e5a4d198ed24f7a8512084dfc72f4c9e67458e33ade7d4af005138.png)
 
 _Die Dokumentansicht: links die Navigation, in der Mitte der Inhalt, rechts die eingeblendeten Dokumentbereiche._
 
 ### Die Oberfläche lesen
 
-Links öffnest du mit „Neues Dokument“ ein Dokument. „Alle Inhalte“ führt zur Übersicht, die Lupe zur „Schnellen Suche“. Journale, Datenbanken und Diagramme haben eigene Einstiege. Unter „Bibliothek“ findest du Sammlungen, Tags und Vorlagen; darunter folgt die Ordnerstruktur. Die linke Leiste lässt sich über ihr Seitenleistensymbol ein- und ausklappen.
+Links öffnest du mit „Neues Dokument“ ein Dokument (über das kleine Pfeilmenü daneben legst du auch Tabellenkalkulationen, Präsentationen, Diagramme, Edgeless-Ansichten und Dokumente aus Vorlagen an). „Start“ führt zur Startseite des Arbeitsbereichs, „Alle Inhalte“ zur Übersicht und die Lupe zur „Schnellen Suche“. Journale, Datenbanken, Aufgaben und Diagramme haben eigene Einstiege. Unter „Bibliothek“ findest du Sammlungen, Tags und Vorlagen; darunter folgt die Ordnerstruktur. Die linke Leiste lässt sich über ihr Seitenleistensymbol ein- und ausklappen.
 
 Über dem Inhalt liegen der Navigationspfad und die Dokumentaktionen. Der Stern markiert einen Favoriten. Das Dokumentmenü enthält Aktionen zum Teilen, für den Verlauf sowie für Import und Export. Das gerahmte Infosymbol oben rechts blendet die rechte Seitenleiste ein oder aus, in der Bereiche wie Gliederung und Tags liegen.
 
@@ -68,6 +68,14 @@ Eine Dokumenttabelle eignet sich für Inhalte, die direkt auf der Seite stehen s
 
 Ein Verweis auf ein bestehendes Dokument führt zur aktuellen Seite, ohne deren Inhalt zu duplizieren. Ein Link auf einen Block führt zu einer bestimmten Stelle. Solche Links erteilen keine zusätzlichen Rechte: Die Zielseite muss für die empfangende Person zugänglich sein.
 
+### Leseansicht, Fokusmodus und Callouts
+
+Wechsle über den Umschalter oben rechts, die untere Statusleiste oder Cmd/Ctrl+Shift+E zwischen Bearbeitungsmodus und Lesemodus. Die Leseansicht blendet Editor-Bedienelemente aus, passt Mermaid-Diagramme ohne doppelte Scrollbalken an die Spaltenbreite an und schützt vor versehentlichen Änderungen, während Gliederung, Links und Kopieraktionen nutzbar bleiben.
+
+Die untere Statusleiste steuert außerdem den Fokusmodus (blendet beide Seitenleisten aus) sowie die Seitenbreite („Standard“ oder „Volle Breite“) und zeigt den tatsächlichen Synchronisationsstatus. Mit /callout fügst du – optional einklappbare – Hinweisblöcke (Weich, Umriss oder Akzent) für Entscheidungen, Warnungen oder Tipps ein.
+
+[Ausführlicher Leitfaden: Schreiben und Organisieren](../../de/writing-and-organizing.md)
+
 ### Vorlagen und Journale
 
 Unter „Vorlagen“ findest du die im Arbeitsbereich angebotenen Vorlagen. Erstelle daraus ein Dokument und bearbeite die entstandene Arbeitskopie. Die zentrale Auswahl kann vom Betreiber eingeschränkt sein. Eine PDF-Vorlage ist davon unabhängig: Sie gestaltet erst die exportierte Datei, nicht das Dokument im Editor.
@@ -86,7 +94,7 @@ Der Bereich „Ordner“ steht links unterhalb der Bibliothek. Öffne das Kontex
 
 Im Ordnermenü fügt „Seiten hinzufügen“ vorhandene Dokumente hinzu. Suche die gewünschten Seiten, wähle sie aus und bestätige die Auswahl. „Neues Dokument“ legt direkt aus dem Ordner heraus ein neues Dokument an. Unter „Andere hinzufügen“ stehen weitere angebotene Inhaltstypen zur Wahl. Ein Ordner kann dadurch verschiedene Zugänge zu zusammengehörigen Inhalten bündeln.
 
-![Ordnermenü: Unterordner anlegen, vorhandene Seiten hinzufügen und den Ordner umbenennen.](../assets/4e46463bbd07ff56b4d4586effcd1d76bb6502ec082203a924b79b80ea3257ff.png)
+![Ordnermenü: Unterordner anlegen, vorhandene Seiten hinzufügen und den Ordner umbenennen.](../assets/ea02d5b0f3f1f34e3b86670c3b71d32652b3101f8afb140b7a883a5796a7b3f2.png)
 
 _Ordnermenü: Unterordner anlegen, vorhandene Seiten hinzufügen und den Ordner umbenennen._
 
@@ -98,7 +106,7 @@ Ein Ordnereintrag ist ein Verweis. Entfernst du diesen Verweis aus einem Ordner,
 
 Im Reiter „Seiten“ suchst du Dokumente und markierst die gewünschten Einträge. Im Reiter „Regeln“ fügst du Filter hinzu, etwa für Tags, Titel oder Bearbeitungsdatum. Passende Seiten kommen automatisch hinzu. Ausdrücklich ausgewählte Seiten können zusätzlich enthalten bleiben. Kontrolliere die Vorschau und speichere die Änderung. Eine Sammlung verändert nicht den Inhalt ihrer Dokumente.
 
-![Sammlung bearbeiten: „Seiten“ für die direkte Auswahl, „Regeln“ für automatisch passende Dokumente.](../assets/8aff7c93f39d2270f594b9d897f6900cbff3695391c7cef284cbdd13df696c0b.png)
+![Sammlung bearbeiten: „Seiten“ für die direkte Auswahl, „Regeln“ für automatisch passende Dokumente.](../assets/8846d765df0dae0f500e71d95ba45f89707e6db5a7646f38a1be0cab79bfa59f.png)
 
 _Sammlung bearbeiten: „Seiten“ für die direkte Auswahl, „Regeln“ für automatisch passende Dokumente._
 
@@ -114,6 +122,14 @@ Mit dem Stern am Dokument merkst du dir häufig benötigte Inhalte als Favoriten
 
 In Übersichten helfen Ansichtswechsel, Filter und Sortierung beim Eingrenzen. Ein ausgeblendeter Treffer ist nicht gelöscht. Wenn du eine Seite vermisst, prüfe Filter, Arbeitsbereich, Zugriffsrechte und Papierkorb. Ordner, Sammlungen, Tags und Favoriten sind ergänzende Zugänge zu denselben Inhalten.
 
+### Dokumentengraph: vernetztes Wissen erkunden
+
+Öffne in der rechten Seitenleiste eines Dokuments den Bereich „Lokaler Graph“, um direkte Nachbarn (1 oder 2 Schritte) aus Rückverweisen und ausgehenden Links zu sehen; stark vernetzte Knoten zeigen eine übersichtliche Auswahl samt Verweis auf den vollständigen Graph.
+
+Wechsle in „Alle Inhalte“ zur Graph-Ansicht, um den gesamten Arbeitsbereich zu erkunden. Schalte zwischen „Arbeitsbereichs-Übersicht“ und „Fokus-Umgebung“ (1, 2 oder 3 Schritte um ein gewähltes Dokument) um, springe per Suche direkt zu einem Dokument oder filtere nach Richtung, Tags, Status, Dokumenttyp und Klassifizierung.
+
+[Ausführlicher Leitfaden: Schreiben und Organisieren (Dokumentengraph)](../../de/writing-and-organizing.md)
+
 ## 04 Daten und Ideen darstellen
 
 ### Datenbanken anlegen
@@ -122,9 +138,9 @@ In Übersichten helfen Ansichtswechsel, Filter und Sortierung beim Eingrenzen. E
 
 Eine Zeile ist ein Datensatz, ein Feld beschreibt eine Eigenschaft und eine Zelle enthält deren Wert. Feldtypen bestimmen, welche Eingaben möglich sind, etwa Text, Zahl, Datum oder Auswahl. Die Felder gehören zur Datenbank; sie ändern sich nicht allein dadurch, dass du eine andere Ansicht öffnest.
 
-![Datenbank: oben die Ansichten, darunter Datensätze und Felder. Namen aus einer Vorlage können von der Oberflächensprache abweichen.](../assets/6b35bea1cc27cb4fc5b947f1d55f7a01913130dd69381f31433788cd7084c680.png)
+![Datenbank: oben die Ansichten, darunter Datensätze und Felder.](../assets/17ab7810a9ef91204b849afadf2d014a2ed2dfbdfbda66f07940b7f880f618ba.png)
 
-_Datenbank: oben die Ansichten, darunter Datensätze und Felder. Namen aus einer Vorlage können von der Oberflächensprache abweichen._
+_Datenbank: oben die Ansichten, darunter Datensätze und Felder._
 
 ### Datensätze und Felder bearbeiten
 
@@ -144,11 +160,25 @@ Mit dem Umschalter „Seite / Edgeless“ wechselst du von der laufenden Dokumen
 
 Unter „Diagramme“ wählst du zunächst einen Diagrammtyp und erstellst ihn über die angebotene Schaltfläche. Beachte die Kennzeichnung als Alpha bei quellbasierten Diagrammtypen. Im Diagramm wechselst du zwischen „Ansehen“, „Visuell“ und „Quelle“. Die visuelle Ansicht bietet typabhängige Werkzeuge; „Quelle“ zeigt den Mermaid-Text. Ändere ihn nur, wenn du mit dessen Syntax vertraut bist.
 
-![Diagramm im Dokument: Ansichtswechsel und Werkzeuge gehören zum Diagramm; die Dokumentnavigation bleibt darüber erreichbar.](../assets/518d7237babbe53f5413fdd695f538b3e9d29216f20f05a750186f40301ee452.png)
+![Diagramm im Dokument: Ansichtswechsel und Werkzeuge gehören zum Diagramm; die Dokumentnavigation bleibt darüber erreichbar.](../assets/3f07bd84d9ae828a3e646f6a1ca66949b72d4601b86d912b59861e81535d4fae.png)
 
 _Diagramm im Dokument: Ansichtswechsel und Werkzeuge gehören zum Diagramm; die Dokumentnavigation bleibt darüber erreichbar._
 
 Die Auswahl eines Diagrammtyps macht nicht alle Modellierungsfunktionen automatisch verfügbar. Verwende die tatsächlich angebotenen Werkzeuge und kontrolliere das Ergebnis in „Ansehen“. Für Darstellungsfehler prüfst du zuerst Quelltext, Auswahl und Zoom.
+
+### Aufgaben im Arbeitsbereich
+
+Öffne „Aufgaben“ in der linken Seitenleiste, um Aufgaben arbeitsbereichsweit als Liste oder Kanban-Board zu verwalten. Filtere nach Bereich und Fälligkeit (etwa mir zugewiesen, bald fällig oder überfällig), verknüpfe Aufgaben mit Dokumenten oder Projekten, verfolge Blocker und Fälligkeiten und richte wiederkehrende Aufgaben ein.
+
+[Ausführlicher Leitfaden: Datenbanken und Aufgaben](../../de/databases-and-tasks.md)
+
+### Tabellenkalkulationen und Präsentationen
+
+Lege über das Seitenleistenmenü oder einen Ordner eine Tabellenkalkulation (Arbeitsmappe) mit mehreren Blättern, lokalisierten Formeln, Zahlenformaten sowie XLSX-Import und -Export an. Auf jeder Dokumentseite fügst du mit /calc eine eingebettete Rechentabelle ein, die an Bereiche einer Arbeitsmappe gekoppelt ist.
+
+Mit Präsentationen gestaltest du Foliensätze mit Frames, Formen, Designs, Vorlagen und Präsentationsmodus – inklusive PPTX-Import sowie PPTX- und PDF-Export.
+
+[Ausführlicher Leitfaden: Tabellenkalkulationen und Präsentationen](../../de/spreadsheets-and-presentations.md)
 
 ## 05 Gemeinsam arbeiten und Inhalte teilen
 
@@ -162,7 +192,7 @@ Für eine Rückfrage zu einer Passage markierst du den Text und verwendest die K
 
 Öffne das Dokumentmenü und wähle „Teilen“. Unter „Allgemeiner Zugriff“ steht, welcher Zugriff für Mitglieder des Arbeitsbereichs gilt. Die angebotenen Stufen umfassen Lesen, Bearbeiten, Verwalten oder keinen Zugriff. Welche Änderungen du selbst vornehmen darfst, hängt von deinen Rechten ab.
 
-![Teilen-Dialog: Zugriff für Arbeitsbereichsmitglieder und Zugriff über einen Link sind getrennte Einstellungen.](../assets/e8e60a321bb14c999e1953cc06259886e5e22718c2b1766d5a74849cdb157214.png)
+![Teilen-Dialog: Zugriff für Arbeitsbereichsmitglieder und Zugriff über einen Link sind getrennte Einstellungen.](../assets/43fc82f16b83aa0814d9d3dc064efb05dd338c3a54e18c393a89504204e84422.png)
 
 _Teilen-Dialog: Zugriff für Arbeitsbereichsmitglieder und Zugriff über einen Link sind getrennte Einstellungen._
 
@@ -198,13 +228,19 @@ Wird Vorschau oder Übernahme abgewiesen, behalte das Original und lies den Fehl
 
 CSV-Daten importierst du über den Datenbankbereich. Prüfe in der Vorschau die Zuordnung der Spalten und ihre Feldtypen. Erst das Anwenden des Imports erstellt die neue Datenbank. Ein Datenbank-JSON-Snapshot dient zusätzlich der strukturierten Übernahme von Datenbankinformationen; beachte seine Versions- und Formatprüfung.
 
+### Notion-Arbeitsbereiche und Confluence-Spaces
+
+Um ein vollständiges Notion-Arbeitsbereich-ZIP oder einen Confluence-Space als ZIP (XML- oder HTML-Export) zu übernehmen, wähle in der Arbeitsbereich-Auswahl „Arbeitsbereich importieren“ und das passende Quellformat. Prüfe die erkannten Dokumente, Datenbanken, Anhänge und Diagnosen in der Vorschau, bevor du den neuen Arbeitsbereich erstellst.
+
+[Ausführlicher Leitfaden: Migration und Import](../../de/migrating-and-importing.md)
+
 ### Dokumente als PDF ausgeben
 
-Öffne das Dokumentmenü, dann „Exportieren“ und „Als PDF exportieren“. Zuerst wählst du eine der für den Arbeitsbereich verfügbaren PDF-Vorlagen. Im nächsten Schritt prüfst du Dokumentstand, Sprache, Papierformat, Ausrichtung und Bildqualität. Die Sprache steuert Ausgabetexte und regionale Formate; sie übersetzt deinen Dokumentinhalt nicht.
+Öffne das Dokumentmenü, dann „Exportieren“ und „Als PDF exportieren“. Wähle oben eine freigegebene PDF-Vorlage, lege Dokumentfarbdarstellung, Papierformat und Ausrichtung fest und öffne bei Bedarf „Weitere Optionen“ für Dokumentstand, Ausgabesprache, Deckblatt, Inhaltsverzeichnis, Fußzeile oder PDF/A-Profil. Die Sprache steuert Ausgabetexte und regionale Formate; sie übersetzt deinen Dokumentinhalt nicht.
 
-![PDF-Export: Vorlage auswählen, Eingaben prüfen und den Export starten. Die Optionen hängen von der Vorlage ab.](../assets/90be978d05732c83213a51f20cd715510da0e4e6ce3d027974d84ec94ecb32ed.png)
+![PDF-Export: Vorlage wählen, Farbdarstellung, Papierformat und Ausrichtung festlegen, bei Bedarf Weitere Optionen öffnen und den Export starten.](../assets/57dcbc6960314f93defef3442ff56984d8194f72a614df54abe8a29a70c5c790.png)
 
-_PDF-Export: Vorlage auswählen, Eingaben prüfen und den Export starten. Die Optionen hängen von der Vorlage ab._
+_PDF-Export: Vorlage wählen, Farbdarstellung, Papierformat und Ausrichtung festlegen, bei Bedarf Weitere Optionen öffnen und den Export starten._
 
 Je nach Vorlage kannst du Deckblatt, Inhaltsverzeichnis, Fußzeile und Seitennummerierung festlegen. Ein Inhaltsverzeichnis setzt geeignete Überschriften voraus. Mit „Export starten“ beginnt die Erstellung; lade die fertige Datei herunter und prüfe sie vor der Weitergabe. Große Dokumente können länger benötigen.
 
@@ -230,7 +266,7 @@ Wähle **Historische Vorschau** für den exakten gespeicherten Stand oder **Änd
 
 Der Verlauf öffnet sich im normalen Dokument-Workbench: links die Zeitleiste, rechts der schreibgeschützte Arbeitsbereich. Die Kopfzeile nennt das aktuelle Dokument und bietet Stand sichern, die Sicherungseinstellungen des Arbeitsbereichs und Zurück zur Seite. Wähle einen Stand in der Zeitleiste oder explizit eine benannte Version im Arbeitsbereich. Die Sicherungszeit gehört zum Stand. Die URL bewahrt Auswahl und Vorschau-/Änderungsmodus beim Neuladen und bei Zurück/Vorwärts. Die Rückkehr zum Dokument stellt den Fokus auf dem öffnenden Bedienelement wieder her. Angaben zur automatischen Sicherung gelten explizit für den gesamten Arbeitsbereich.
 
-![Versionsverlauf: Wähle einen gespeicherten Stand und prüfe die Vorschau vor der Wiederherstellung.](../assets/f89fa2f656c0c913a98dd2730a4fc3cae3901c443509393f9c2deab1e5cc73cd.png)
+![Versionsverlauf: Wähle einen gespeicherten Stand und prüfe die Vorschau vor der Wiederherstellung.](../assets/d0ed36b516a862f6f43451148d102e9970658c1863c22c7e47875379fbc18912.png)
 
 _Versionsverlauf: Wähle einen gespeicherten Stand und prüfe die Vorschau vor der Wiederherstellung._
 
@@ -262,6 +298,12 @@ Die Browser-Anwendung wird vom Betreiber bereitgestellt. Folge einer angezeigten
 
 [Downloads und Versionshinweise](../../de/downloads.md)
 
+### Kontosicherheit: MFA, Passkeys und Sitzungen
+
+Öffne dein Kontomenü und wähle „Kontoeinstellungen → Sicherheit“, um die TOTP-Zwei-Faktor-Authentifizierung (mit lokal erzeugtem QR-Code und 10 einmaligen Wiederherstellungscodes) einzurichten, WebAuthn-Passkeys für passwortloses Anmelden zu hinterlegen und aktive Sitzungen auf anderen Geräten einzusehen oder zu beenden. Dein Betreiber kann zusätzlich OIDC oder SAML 2.0 sowie instanzweite, verbindliche MFA-Richtlinien aktivieren.
+
+[Ausführlicher Leitfaden: Konto, Sicherheit und Integrationen](../../de/account-and-integrations.md)
+
 ### Wenn Inhalte oder Funktionen fehlen
 
 Keine Verbindung: Prüfe, ob die Serveradresse erreichbar ist, ob deine Sitzung noch gültig ist und ob eine Wartungsmeldung angezeigt wird. Lösche bei ausstehenden Änderungen nicht vorschnell Browserdaten oder lokale App-Daten.
@@ -277,3 +319,5 @@ Export fehlgeschlagen: Prüfe Vorlage, Eingaben und die angezeigte Fehlermeldung
 Fragen zu Anmeldung, Einladungen, Rechten, Sicherungen und Serververfügbarkeit beantwortet zuerst der Betreiber deiner Myoxus-Instanz. Für einen reproduzierbaren Produktfehler sind Version, Betriebssystem, betroffene Funktion, Arbeitsschritte und Fehlermeldung hilfreich. Screenshots sollten keine Passwörter, Tokens oder vertraulichen Inhalte zeigen.
 
 [Myoxus-Projekt und weitere Informationen](../../../../README.md)
+
+[Ausführlicher Leitfaden: FAQ und Fehlerbehebung](../../de/faq-and-troubleshooting.md)

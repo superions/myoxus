@@ -1008,13 +1008,26 @@ export function QuickSearchContainer() {
           ) : !loading && statusSections.length === 0 ? (
             <SpotlightEmpty>{t["com.myoxus.cmdk.no-results"]()}</SpotlightEmpty>
           ) : null}
-          {statusSections.map((section, idx) => (
-            <SourceStateFeedback
-              key={section.group?.id ?? `status-${idx}`}
-              state={section.state}
-              hasItems={section.items.length > 0}
-            />
-          ))}
+          {statusSections.map((section, idx) => {
+            const groupLabel = resolveI18nText(t, section.group?.label);
+            const feedback = (
+              <SourceStateFeedback
+                key={section.group?.id ?? `status-${idx}`}
+                state={section.state}
+                hasItems={section.items.length > 0}
+              />
+            );
+            return groupLabel ? (
+              <SpotlightActionsGroup
+                key={section.group?.id ?? `status-${idx}`}
+                label={groupLabel}
+              >
+                {feedback}
+              </SpotlightActionsGroup>
+            ) : (
+              feedback
+            );
+          })}
         </SpotlightActionsList>
         <SpotlightFooter>
           <Group justify="space-between" align="center" wrap="wrap" w="100%">

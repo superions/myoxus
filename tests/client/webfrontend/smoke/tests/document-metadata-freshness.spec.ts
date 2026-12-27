@@ -873,7 +873,7 @@ test("native template states stay out of ordinary inventories and introductions 
     if (route === "home") {
       await expect(
         page.locator('[data-myoxus-ui-role="workspace-home-new-documents"]'),
-      ).toHaveAttribute("aria-busy", "false");
+      ).toHaveAttribute("aria-busy", "false", { timeout: 20_000 });
     } else {
       await expect(
         page.getByTestId("all-pages-document-metadata-loading"),

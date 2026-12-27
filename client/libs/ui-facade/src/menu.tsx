@@ -365,6 +365,7 @@ type MenuRuntimeContext = {
   kind: "dropdown" | "context" | "standalone";
   close?: () => void;
   preferredSubmenuSide?: Extract<MenuSide, "left" | "right">;
+  submenuFloatingStrategy?: MantineCoreMenuProps["floatingStrategy"];
 };
 
 const MenuRuntimeContext = createContext<MenuRuntimeContext>({
@@ -1961,6 +1962,7 @@ export function MenuSub({
       <MantineMenu.Sub
         opened={open}
         position={preferredPosition}
+        floatingStrategy={menuContext.submenuFloatingStrategy}
         offset={menuOffset(sideOffset, alignOffset)}
         middlewares={middlewares}
         openDelay={openDelay}
@@ -2382,6 +2384,10 @@ export function ContextMenu({
       kind: "dropdown",
       close,
       preferredSubmenuSide: submenuSideForParentPosition(resolvedPosition),
+      // ContextMenu's dropdown clamps vertically via overflowY: "auto", which
+      // would clip position: absolute submenus inside the scroll box unless
+      // nested MantineMenu.Sub dropdowns also float with fixed positioning.
+      submenuFloatingStrategy: "fixed",
     }),
     [close, resolvedPosition],
   );

@@ -13,6 +13,7 @@ import {
 import { expect, test } from "../../fixtures/index";
 import {
   readAdminAccountColorMode,
+  restoreAdminThemeState,
   setAdminAccountColorMode,
   waitForAdminColorScheme,
 } from "../../fixtures/theme";
@@ -247,10 +248,10 @@ test.describe("Admin sidebar stability", () => {
           `sidebar hover text/background contrast in ${themeMode} mode`,
         ).toBeGreaterThanOrEqual(MIN_TEXT_CONTRAST);
       } finally {
-        await setAdminAccountColorMode(adminRequest, originalColorMode);
-        await setThemeProfile(adminRequest, {
+        await restoreAdminThemeState(adminRequest, {
           themeSlug: original.theme.slug,
           themeMode: original.themeMode,
+          colorMode: originalColorMode,
         });
       }
     });

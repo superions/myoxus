@@ -405,7 +405,7 @@ export function DocumentLocalGraphSidecard({ docId }: { docId: string }) {
       data-testid="document-local-graph-sidecard"
     >
       <Stack flex="1 1 auto" h="100%" mih={0} pb="xs">
-        <Group flex="0 0 auto" justify="space-between" wrap="nowrap">
+        <Group flex="0 0 auto" gap="xs" justify="space-between" wrap="wrap">
           <MyoxusSegmentedControl
             layout="inline"
             data={depthData}
@@ -415,7 +415,7 @@ export function DocumentLocalGraphSidecard({ docId }: { docId: string }) {
             }}
             testId="local-graph-depth-control"
           />
-          <Group wrap="nowrap">
+          <Group gap="xs" wrap="nowrap">
             <Menu
               items={
                 <MenuPanel>

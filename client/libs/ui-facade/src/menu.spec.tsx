@@ -615,6 +615,28 @@ describe("facade menu primitives", () => {
     expect(screen.queryByRole("menuitem", { name: "Outline" })).not.toBeNull();
   });
 
+  test("floats nested MenuSub dropdowns with fixed positioning inside ContextMenu", async () => {
+    renderWithProvider(
+      <ContextMenu
+        items={<MenuSub items={<MenuItem>Add tag</MenuItem>}>Tags</MenuSub>}
+      >
+        <div>Right-click target</div>
+      </ContextMenu>,
+    );
+
+    fireEvent.contextMenu(screen.getByText("Right-click target"), {
+      clientX: 120,
+      clientY: 160,
+    });
+    fireEvent.mouseEnter(await screen.findByRole("menuitem", { name: "Tags" }));
+    const nestedItem = await screen.findByRole("menuitem", { name: "Add tag" });
+    const subDropdown = nestedItem.closest<HTMLElement>(
+      '[data-myoxus-ui-role="menu-sub-content"]',
+    );
+    expect(subDropdown).not.toBeNull();
+    expect(subDropdown?.getAttribute("data-fixed")).toBe("true");
+  });
+
   test("places and directs submenu disclosure on the preferred opening side", async () => {
     renderWithProvider(
       <Menu

@@ -18,6 +18,7 @@ import {
 import { expect, test } from "../../fixtures/index";
 import {
   readAdminAccountColorMode,
+  restoreAdminThemeState,
   setAdminAccountColorMode,
   waitForAdminColorScheme,
 } from "../../fixtures/theme";
@@ -302,10 +303,10 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
       expect(header.fontFamily.toLowerCase()).toContain("lato");
       expect(header.color).not.toBe("rgb(0, 0, 0)");
     } finally {
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
     }
   });
@@ -418,10 +419,10 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
       expect(cards.stuttgart.family.toLowerCase()).toContain("inter");
       expect(cards.stuttgart.bg).not.toBe(cards.hamburg.bg);
     } finally {
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
     }
   });
@@ -481,10 +482,10 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
         `package heading contrast ${JSON.stringify(contrast)}`,
       ).toBeGreaterThanOrEqual(4.5);
     } finally {
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
     }
   });
@@ -513,10 +514,10 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
         "workspace shell must be tokenized and must not contain hard-coded light hex colors",
       ).not.toMatch(/#fbfaf6|#f2efe7|251,\s*250,\s*246|242,\s*239,\s*231/i);
     } finally {
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
     }
   });
@@ -552,10 +553,10 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
         `default action contrast ${JSON.stringify(styles)}`,
       ).toBeGreaterThanOrEqual(4.5);
     } finally {
-      await setAdminAccountColorMode(adminRequest, originalColorMode);
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
     }
   });

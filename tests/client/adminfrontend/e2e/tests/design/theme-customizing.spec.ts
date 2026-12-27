@@ -22,6 +22,11 @@ import {
 } from "../../fixtures/auth";
 import { expect, test } from "../../fixtures/index";
 import {
+  readAdminAccountColorMode,
+  restoreAdminThemeState,
+  setAdminAccountColorMode,
+} from "../../fixtures/theme";
+import {
   createTemporaryWorkspace,
   deleteWorkspace,
 } from "../../fixtures/workspaces";
@@ -202,6 +207,7 @@ test.describe("Theme DB runtime live gate", () => {
     adminRequest,
   }) => {
     const original = await readEffectiveThemeProfile(adminRequest);
+    const originalColorMode = await readAdminAccountColorMode(adminRequest);
     let workspaceId: string | null = null;
     try {
       workspaceId = await createTemporaryWorkspace(
@@ -212,6 +218,7 @@ test.describe("Theme DB runtime live gate", () => {
         themeSlug: "stuttgart",
         themeMode: "light",
       });
+      await setAdminAccountColorMode(adminRequest, "light");
 
       await openAdminSurface(page, "design");
       await page.getByTestId("theme-gallery-card-hamburg").click();
@@ -265,11 +272,16 @@ test.describe("Theme DB runtime live gate", () => {
       );
     } finally {
       if (workspaceId) {
-        await deleteWorkspace(adminRequest, workspaceId);
+        await deleteWorkspace(adminRequest, workspaceId).catch((error) => {
+          console.warn(
+            `[admin-e2e] temporary workspace cleanup warning: ${String(error)}`,
+          );
+        });
       }
-      await setThemeProfile(adminRequest, {
+      await restoreAdminThemeState(adminRequest, {
         themeSlug: original.theme.slug,
         themeMode: original.themeMode,
+        colorMode: originalColorMode,
       });
     }
   });
