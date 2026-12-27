@@ -217,6 +217,122 @@
   min-height: 1.4375rem;
 }
 
+.myoxus-ui-toolbar-ribbon-group {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  align-self: stretch;
+  flex: 0 0 auto;
+  padding: 3px 8px 3px 6px;
+  border-right: calc(var(--mantine-scale) * 1px) solid
+    var(--mantine-color-default-border);
+}
+
+.myoxus-ui-toolbar-ribbon-group:last-child {
+  border-right: 0;
+  padding-right: 6px;
+}
+
+.myoxus-ui-toolbar-ribbon-group-body {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: 2px;
+}
+
+.myoxus-ui-toolbar-ribbon-group-label {
+  margin-top: 2px;
+  color: var(--mantine-color-dimmed);
+  font-size: 0.65625rem;
+  line-height: 1.2;
+  text-align: center;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.myoxus-ui-toolbar-ribbon-group [data-myoxus-ui-role="icon-button"],
+.myoxus-ui-toolbar-ribbon-group .mantine-ActionIcon-root {
+  --ai-size: 1.5rem;
+  width: 1.5rem;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  min-height: 1.5rem;
+}
+
+/* Qualify with Mantine's UnstyledButton root class so these rules beat
+   @mantine/core/styles.css imported later in provider.tsx without !important. */
+.mantine-UnstyledButton-root.myoxus-ui-toolbar-ribbon-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+  height: 1.5rem;
+  min-height: 1.5rem;
+  max-width: 100%;
+  padding-inline: 0.4375rem 0.25rem;
+  border-radius: var(--mantine-radius-sm);
+  border: calc(var(--mantine-scale) * 1px) solid
+    color-mix(in srgb, var(--mantine-color-default-border) 72%, transparent);
+  background: var(--mantine-color-body);
+  color: var(--mantine-color-text);
+  font-size: var(--mantine-font-size-xs);
+  line-height: 1.2;
+  cursor: pointer;
+  box-sizing: border-box;
+  transition:
+    background-color 100ms ease,
+    border-color 100ms ease;
+}
+
+.mantine-UnstyledButton-root.myoxus-ui-toolbar-ribbon-select:hover:not(
+    :disabled
+  ):not([aria-disabled="true"]),
+.mantine-UnstyledButton-root.myoxus-ui-toolbar-ribbon-select[aria-expanded="true"]:not(
+    :disabled
+  ):not([aria-disabled="true"]),
+.mantine-UnstyledButton-root.myoxus-ui-toolbar-ribbon-select[data-expanded="true"]:not(
+    :disabled
+  ):not([aria-disabled="true"]) {
+  background: var(--mantine-color-default-hover);
+  border-color: var(--mantine-color-default-border);
+}
+
+.mantine-UnstyledButton-root.myoxus-ui-toolbar-ribbon-select:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -1px;
+}
+
+.mantine-UnstyledButton-root.myoxus-ui-toolbar-ribbon-select:disabled,
+.mantine-UnstyledButton-root.myoxus-ui-toolbar-ribbon-select[aria-disabled="true"] {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.myoxus-ui-toolbar-ribbon-select-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.myoxus-ui-toolbar-ribbon-select-chevron {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  width: 0.875rem;
+  height: 0.875rem;
+  color: var(--mantine-color-dimmed);
+}
+
+.myoxus-ui-toolbar-ribbon-select-chevron > svg {
+  width: 100%;
+  height: 100%;
+}
+
 .myoxus-ui-toolbar-ribbon
   .mantine-ActionIcon-root[data-variant="subtle"]:disabled,
 .myoxus-ui-toolbar-ribbon .mantine-Button-root[data-variant="subtle"]:disabled,

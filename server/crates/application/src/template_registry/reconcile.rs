@@ -18,7 +18,7 @@ use super::audit::{
   TemplateRegistryMetricGuard, TemplateRegistryOperation, audit_error_code, audit_payload,
   is_workspace_instance_unique_violation, template_operation_error_summary_from_auth_error,
 };
-use super::revisions::{compute_live_content_hash, revision_is_diagram, revision_is_guide, revision_is_presentation};
+use super::revisions::{compute_live_content_hash, revision_is_catalog_only, revision_is_guide};
 use super::{TemplateRegistryService, bundle, content};
 use myoxus_domain::template_registry::*;
 
@@ -101,6 +101,11 @@ impl TemplateRegistryService {
     {
       return Err(AuthError::InvalidInput(
         "the selected revision is not usable for this template".to_string(),
+      ));
+    }
+    if revision_is_catalog_only(&revision) {
+      return Err(AuthError::InvalidInput(
+        "presentation and diagram templates are catalog-only and cannot be manually materialized".to_string(),
       ));
     }
     if !revision_is_guide(&revision) && policy.provisioning_mode != ProvisioningMode::ManualUpdate {
@@ -199,6 +204,35 @@ impl TemplateRegistryService {
       .await;
     let mut results = Vec::new();
     let mut active_template_ids = std::collections::HashSet::new();
+    let mut deleted_catalog_only_instance_ids = std::collections::HashSet::new();
+
+    if manual_update.is_none() {
+      // Self-heal any stale catalog-only (presentation/diagram) instance stubs up front
+      // before policy/archive/orphan guards so upgraded workspaces prune them in one pass.
+      for inst in &existing_instances {
+        if inst.workspace_doc_id.is_some() {
+          continue;
+        }
+        if self
+          .store
+          .get_revision(inst.revision_id)
+          .await?
+          .as_ref()
+          .is_some_and(revision_is_catalog_only)
+        {
+          self.store.delete_instance(inst.id).await?;
+          deleted_catalog_only_instance_ids.insert(inst.id);
+          info!(
+            workspace_id = %workspace_id,
+            template_id = %inst.template_id,
+            revision_id = %inst.revision_id,
+            instance_id = %inst.id,
+            state = %inst.state,
+            "template.reconcile.cleaned_catalog_only_instance"
+          );
+        }
+      }
+    }
 
     for policy in &policies {
       active_template_ids.insert(policy.template_id);
@@ -340,9 +374,29 @@ impl TemplateRegistryService {
           "the selected template revision is no longer usable".to_string(),
         ));
       }
-      if revision_is_presentation(&target_revision) || revision_is_diagram(&target_revision) {
+      if revision_is_catalog_only(&target_revision) {
         // Presentation and diagram template bundles are consumed directly from their
         // immutable revision rather than materializing a hidden workspace document during reconcile.
+        if manual_update.is_none() {
+          for inst in &existing_instances {
+            if inst.template_id != policy.template_id
+              || inst.workspace_doc_id.is_some()
+              || deleted_catalog_only_instance_ids.contains(&inst.id)
+            {
+              continue;
+            }
+            self.store.delete_instance(inst.id).await?;
+            deleted_catalog_only_instance_ids.insert(inst.id);
+            info!(
+              workspace_id = %workspace_id,
+              template_id = %inst.template_id,
+              revision_id = %inst.revision_id,
+              instance_id = %inst.id,
+              state = %inst.state,
+              "template.reconcile.cleaned_catalog_only_instance"
+            );
+          }
+        }
         trace!(
           workspace_id = %workspace_id,
           template_id = %policy.template_id,
@@ -359,7 +413,9 @@ impl TemplateRegistryService {
       }
 
       // Find existing instance
-      let existing = existing_instances.iter().find(|i| i.template_id == policy.template_id);
+      let existing = existing_instances
+        .iter()
+        .find(|i| i.template_id == policy.template_id && !deleted_catalog_only_instance_ids.contains(&i.id));
 
       match existing {
         None => {
@@ -831,7 +887,10 @@ impl TemplateRegistryService {
 
     // Retire orphaned instances whose policies no longer exist.
     for inst in &existing_instances {
-      if active_template_ids.contains(&inst.template_id) || inst.state == InstanceState::Retired {
+      if deleted_catalog_only_instance_ids.contains(&inst.id)
+        || active_template_ids.contains(&inst.template_id)
+        || inst.state == InstanceState::Retired
+      {
         continue;
       }
 
@@ -1016,6 +1075,12 @@ impl TemplateRegistryService {
     doc_service: &DocService,
     blob_storage: &dyn BlobStoragePort,
   ) -> AuthResult<()> {
+    if revision_is_catalog_only(revision) {
+      return Err(AuthError::InvalidInput(
+        "presentation and diagram templates are catalog-only and cannot be materialized into workspace documents"
+          .to_string(),
+      ));
+    }
     let content = self
       .load_revision_content_bytes(revision, blob_storage, instance)
       .await?;
@@ -1225,7 +1290,7 @@ impl TemplateRegistryService {
         .get_revision(inst.revision_id)
         .await?
         .as_ref()
-        .is_some_and(revision_is_guide)
+        .is_some_and(|rev| revision_is_guide(rev) || revision_is_catalog_only(rev))
       {
         continue;
       }

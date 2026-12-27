@@ -12,6 +12,7 @@ import type {
   WorkbookInfo,
 } from "./contract";
 import { WorkbookEditor } from "./edit";
+import type { SelectionFormat } from "./format";
 import { addressName, contains, parseAddress } from "./geometry";
 import {
   type Viewport,
@@ -54,6 +55,7 @@ export class WorkbookSession {
 
   readonly edit: WorkbookEditor;
   private extent?: Address;
+  private formatSnapshot?: { key: string; value: SelectionFormat };
   private invalidated = false;
   stale = false;
   constructor(private readonly host: WorkbookHost) {
@@ -72,6 +74,19 @@ export class WorkbookSession {
   }
   get viewportWidth() {
     return this.width;
+  }
+  /** Read a cached tile by key so offscreen selection state never drops on scroll. */
+  cachedTile(id: number): Tile | undefined {
+    return this.tiles.get(id);
+  }
+  /** Read/write the last non-partial selectionFormat snapshot for the exact revision, sheet, and selection. */
+  readFormatSnapshot(key: string): SelectionFormat | undefined {
+    return this.formatSnapshot?.key === key
+      ? this.formatSnapshot.value
+      : undefined;
+  }
+  writeFormatSnapshot(key: string, value: SelectionFormat) {
+    this.formatSnapshot = { key, value };
   }
   /** A format change retains both corners and the existing scroll anchor. */
   restoreSelection(area: Rectangle) {
@@ -171,6 +186,7 @@ export class WorkbookSession {
     this.listeners.clear();
     this.views.clear();
     this.tiles.clear();
+    this.formatSnapshot = undefined;
   }
   private fail(error: unknown) {
     if (this.host.linked) {
@@ -183,6 +199,7 @@ export class WorkbookSession {
       this.views.clear();
       this.tiles.clear();
     }
+    this.formatSnapshot = undefined;
     if (this.info && (this.edit.draft || this.edit.problem === "uncertain")) {
       this.edit.conflict();
       return;
@@ -290,6 +307,7 @@ export class WorkbookSession {
         this.views.set(id, next);
       }
       this.view = undefined;
+      this.formatSnapshot = undefined;
       this.info = { ...info, sheets };
       this.showSheet(sheet.id);
       const currentView = this.view as SheetView | undefined;
@@ -326,6 +344,7 @@ export class WorkbookSession {
         this.view = undefined;
         this.views.clear();
         this.tiles.clear();
+        this.formatSnapshot = undefined;
         this.edit.formula.reset();
         this.fail(error);
       }
@@ -351,6 +370,7 @@ export class WorkbookSession {
     this.jumping = undefined;
     this.addressError = false;
     this.tiles.clear();
+    this.formatSnapshot = undefined;
     this.edit.resetSelection();
     this.extent = undefined;
     this.selectedCell = undefined;
@@ -505,9 +525,19 @@ export class WorkbookSession {
     view.rows.measure(tile.rows);
     view.columns.measure(tile.columns);
     this.tiles.set(id, tile);
+    // Keep the active selection's tile(s) pinned in cache so scrolling far away
+    // never drops toolbar formatting state back to unknown.
+    const activeTile = tileKey(view.active);
+    const extentTile = this.extent ? tileKey(this.extent) : undefined;
     for (const cached of this.tiles.keys()) {
       if (this.tiles.size <= 16) break;
-      if (cached !== id && !needed?.has(cached)) this.tiles.delete(cached);
+      if (
+        cached !== id &&
+        cached !== activeTile &&
+        cached !== extentTile &&
+        !needed?.has(cached)
+      )
+        this.tiles.delete(cached);
     }
     return tile;
   }

@@ -3,13 +3,28 @@
 import {
   type PropsWithChildren,
   type HTMLAttributes,
+  type ButtonHTMLAttributes,
   type CSSProperties,
   type MouseEventHandler,
+  type ReactNode,
+  forwardRef,
   useCallback,
 } from "react";
-import { Card as MantineCard, Group, Box } from "@mantine/core";
+import {
+  Card as MantineCard,
+  Group,
+  Box,
+  Tooltip as MantineTooltip,
+  UnstyledButton as MantineUnstyledButton,
+} from "@mantine/core";
+import { ChevronDownIcon } from "@myoxus/icons/react";
 import { joinClassName } from "./helpers/class-name";
-import { type MyoxusIconButtonProps, IconButton } from "./button";
+import {
+  type MyoxusButtonProps,
+  type MyoxusIconButtonProps,
+  IconButton,
+} from "./button";
+import { floatingPosition, renderTooltipLabel } from "./helpers/tooltip";
 import { useResponsiveSmQuery } from "./responsive";
 import { type RoleBoxProps } from "./helpers/ui-role";
 import { type MyoxusTextProps, MyoxusText } from "./typography";
@@ -143,6 +158,129 @@ export function ToolbarQuickGroup({
     </Group>
   );
 }
+
+export type ToolbarRibbonGroupProps = PropsWithChildren<
+  HTMLAttributes<HTMLDivElement> & {
+    label: ReactNode;
+    "data-myoxus-ui-role"?: string;
+  }
+>;
+
+/**
+ * Product-neutral labeled vertical command group inside a docked
+ * {@link ToolbarRibbon}: stacks compact command rows above a muted bottom
+ * caption with a subtle full-height right hairline divider (omitted on the
+ * last group).
+ */
+export function ToolbarRibbonGroup({
+  children,
+  className,
+  label,
+  "data-myoxus-ui-role": uiRole = "toolbar-ribbon-group",
+  ...props
+}: ToolbarRibbonGroupProps) {
+  return (
+    <Box
+      {...props}
+      className={joinClassName("myoxus-ui-toolbar-ribbon-group", className)}
+      data-myoxus-ui-role={uiRole}
+    >
+      <Box
+        className="myoxus-ui-toolbar-ribbon-group-body"
+        data-myoxus-ui-role="toolbar-ribbon-group-body"
+      >
+        {children}
+      </Box>
+      <Box
+        className="myoxus-ui-toolbar-ribbon-group-label"
+        data-myoxus-ui-role="toolbar-ribbon-group-label"
+      >
+        {label}
+      </Box>
+    </Box>
+  );
+}
+
+export type ToolbarRibbonSelectProps = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  "children" | "color"
+> & {
+  children: ReactNode;
+  /** Optional fixed inline width (e.g. `"9.75rem"`) so dynamic labels never shift neighboring groups. */
+  width?: CSSProperties["width"];
+  tooltip?: ReactNode;
+  tooltipShortcut?: string[];
+  tooltipOptions?: MyoxusButtonProps["tooltipOptions"];
+  "data-myoxus-ui-role"?: string;
+  "data-testid"?: string;
+  [key: `data-${string}`]: unknown;
+};
+
+/**
+ * Compact framed dropdown trigger for docked {@link ToolbarRibbon} groups.
+ * Built directly on Mantine `UnstyledButton` with fixed `24px` height,
+ * trailing chevron, and clean ellipsis so consumers never override
+ * `MyoxusButton` sizing with `!important` CSS hacks.
+ */
+export const ToolbarRibbonSelect = forwardRef<
+  HTMLButtonElement,
+  ToolbarRibbonSelectProps
+>(function ToolbarRibbonSelect(
+  {
+    children,
+    className,
+    style,
+    width,
+    tooltip,
+    tooltipShortcut,
+    tooltipOptions,
+    type = "button",
+    "data-myoxus-ui-role": uiRole,
+    ...props
+  },
+  ref,
+) {
+  // Menu clones non-intrinsic targets with a generic fallback role when none
+  // was passed explicitly; keep the dedicated ribbon-select role authoritative.
+  const resolvedRole =
+    uiRole && uiRole !== "button:inline-menu-trigger"
+      ? uiRole
+      : "toolbar-ribbon-select";
+  const button = (
+    <MantineUnstyledButton
+      {...props}
+      ref={ref}
+      type={type}
+      className={joinClassName("myoxus-ui-toolbar-ribbon-select", className)}
+      data-myoxus-ui-role={resolvedRole}
+      style={width !== undefined ? { width, ...style } : style}
+    >
+      <span className="myoxus-ui-toolbar-ribbon-select-label">{children}</span>
+      <span
+        className="myoxus-ui-toolbar-ribbon-select-chevron"
+        aria-hidden="true"
+      >
+        <ChevronDownIcon />
+      </span>
+    </MantineUnstyledButton>
+  );
+  if (!tooltip) return button;
+  return (
+    <MantineTooltip
+      disabled={tooltipOptions?.disabled}
+      portalProps={tooltipOptions?.portalProps}
+      label={renderTooltipLabel(tooltip, tooltipShortcut)}
+      opened={
+        typeof tooltipOptions?.opened === "boolean"
+          ? tooltipOptions.opened
+          : undefined
+      }
+      position={floatingPosition(tooltipOptions?.side, tooltipOptions?.align)}
+    >
+      {button}
+    </MantineTooltip>
+  );
+});
 
 export type FloatingActionDockElevation = "none" | "footer" | "banner";
 

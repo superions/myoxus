@@ -165,6 +165,13 @@ describe("WorkspacePanel — Templates section with GraphQL data", () => {
           status: "Active",
         },
         {
+          id: "tpl-diagram",
+          slug: "myoxus-mermaid-templates",
+          title: "Mermaid Starter Pack",
+          kind: "Diagram",
+          status: "Active",
+        },
+        {
           id: "tpl-archived",
           slug: "old-deck",
           title: "Archived Deck",
@@ -188,6 +195,13 @@ describe("WorkspacePanel — Templates section with GraphQL data", () => {
           isEnabled: true,
         },
         {
+          id: "pol-diagram",
+          workspaceId: "ws-test",
+          templateId: "tpl-diagram",
+          provisioningMode: "ManagedUntilLocalEdit",
+          isEnabled: true,
+        },
+        {
           id: "pol-archived",
           workspaceId: "ws-test",
           templateId: "tpl-archived",
@@ -202,6 +216,8 @@ describe("WorkspacePanel — Templates section with GraphQL data", () => {
 
     expect(screen.getByText("Myoxus Clean 16:9")).not.toBeNull();
     expect(screen.getByText("Presentation")).not.toBeNull();
+    expect(screen.getByText("Mermaid Starter Pack")).not.toBeNull();
+    expect(screen.getByText("Diagram")).not.toBeNull();
     expect(screen.queryByText("Archived Deck")).toBeNull();
     expect(screen.queryByText("Retired Template")).toBeNull();
     expect(

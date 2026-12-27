@@ -23,6 +23,7 @@ import { TemplateInstantiationService } from "./services/template-instantiation"
 import { TemplateDocListStore } from "./store/list";
 import { TemplateDocSettingStore } from "./store/setting";
 
+export { formatTemplateDisplayTitle } from "./services/template-display-title";
 export type {
   BuiltinCategory,
   ResolvedTemplateSourceMetadata,

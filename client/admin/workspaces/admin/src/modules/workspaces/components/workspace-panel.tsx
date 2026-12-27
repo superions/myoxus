@@ -79,6 +79,10 @@ import {
   TemplateInstanceStateBadge,
   TemplateKindBadge,
 } from "../../templates/badges";
+import {
+  isDiagramCatalogEntry,
+  isPresentationCatalogEntry,
+} from "../../templates/format-adapters";
 import { templateDisplayTitle } from "../../templates/localized-builtins";
 import {
   adminEditableWorkspaceFeatures,
@@ -1074,9 +1078,10 @@ function WorkspaceTemplatesSectionContent({
   }, [catalogEntries, i18n]);
 
   // Merge active policy assignments with materialized workspace template
-  // instances so enabled presentation templates (which intentionally have no
-  // instance row) appear alongside document templates, while disabled/archived
-  // policies are excluded from the active workspace summary.
+  // instances so enabled catalog-only presentation and diagram templates
+  // (which intentionally have no instance row) appear alongside document
+  // templates, while disabled/archived policies are excluded from the active
+  // workspace summary.
   const mergedTemplates = useMemo(() => {
     type InstanceRow = {
       id: string;
@@ -1234,8 +1239,11 @@ function WorkspaceTemplatesSectionContent({
                   )}
                 </SurfaceListItemMain>
                 <Group>
-                  {catalogEntry?.kind === "presentation" && (
+                  {catalogEntry && isPresentationCatalogEntry(catalogEntry) && (
                     <TemplateKindBadge kind="presentation" />
+                  )}
+                  {catalogEntry && isDiagramCatalogEntry(catalogEntry) && (
+                    <TemplateKindBadge kind="diagram" />
                   )}
                   {instance && (
                     <TemplateInstanceStateBadge

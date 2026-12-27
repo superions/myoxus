@@ -433,6 +433,11 @@ pub trait TemplateRegistryStore: Send + Sync {
   /// Update an instance (full replace).
   async fn update_instance(&self, instance: &WorkspaceTemplateInstance) -> AuthResult<()>;
 
+  /// Delete a workspace template instance row by ID.
+  /// Foreign keys on `document_template_state` and `template_registry_audit_events`
+  /// are `ON DELETE SET NULL`, preserving audit history while pruning stale stubs.
+  async fn delete_instance(&self, id: WorkspaceTemplateInstanceId) -> AuthResult<()>;
+
   /// Mark the current builtin or bundle source as centrally retired and return
   /// its document identity for the existing document lifecycle owner.
   async fn begin_central_source_retirement(

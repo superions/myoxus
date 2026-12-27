@@ -770,6 +770,369 @@ async fn inv_template_suggestions_graphql_returns_stable_error_codes() {
   assert_error_code(&invalid, "MIX_TEMPLATE_SUGGESTIONS_INPUT_INVALID");
 }
 
+#[tokio::test]
+async fn inv_template_suggestions_contextual_unions_custom_docs_and_excludes_building_blocks() {
+  let _guard = helpers::TEMPLATE_REGISTRY_LOCK
+    .get_or_init(|| std::sync::Mutex::new(()))
+    .lock()
+    .unwrap_or_else(|poisoned| poisoned.into_inner());
+  let (app, pool, auth_store) = helpers::setup_app_with_template_registry_service().await;
+  let (owner_id, owner_session) = helpers::seed_user(&pool, &auth_store, "template-suggestions-tpl10-04").await;
+  let workspace_id = helpers::create_workspace(&pool, owner_id).await;
+  let store = SqlxTemplateRegistryStore::new(pool.clone());
+  let slug_prefix = format!("tpl10-04-{}", Uuid::new_v4());
+
+  // 1. Available Registry document template + unavailable (unmaterialized) Registry template
+  //    + Registry building-block template + disabled Registry template bound to a live doc.
+  let registry_doc_id = helpers::create_doc(&pool, workspace_id, owner_id).await;
+  let registry_tpl = seed_template(
+    &store,
+    TemplateSeed {
+      workspace_id,
+      slug: &format!("{slug_prefix}-registry-doc"),
+      title: "A Registry Template",
+      status: TemplateStatus::Active,
+      revision_state: RevisionState::Published,
+      policy_enabled: true,
+      instance_doc_id: Some(registry_doc_id),
+    },
+  )
+  .await;
+  let pending_tpl = seed_template(
+    &store,
+    TemplateSeed {
+      workspace_id,
+      slug: &format!("{slug_prefix}-pending"),
+      title: "A Pending Registry Template",
+      status: TemplateStatus::Active,
+      revision_state: RevisionState::Published,
+      policy_enabled: true,
+      instance_doc_id: None,
+    },
+  )
+  .await;
+  let registry_bb_doc = helpers::create_doc(&pool, workspace_id, owner_id).await;
+  let registry_bb = seed_template(
+    &store,
+    TemplateSeed {
+      workspace_id,
+      slug: &format!("{slug_prefix}-registry-bb"),
+      title: "Registry Building Block",
+      status: TemplateStatus::Active,
+      revision_state: RevisionState::Published,
+      policy_enabled: true,
+      instance_doc_id: Some(registry_bb_doc),
+    },
+  )
+  .await;
+  sqlx::query("UPDATE template_catalog_entries SET category = 'building-blocks' WHERE id = $1")
+    .bind(registry_bb)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+  let disabled_bound_doc = helpers::create_doc(&pool, workspace_id, owner_id).await;
+  seed_template(
+    &store,
+    TemplateSeed {
+      workspace_id,
+      slug: &format!("{slug_prefix}-disabled-bound"),
+      title: "Disabled Bound Template",
+      status: TemplateStatus::Active,
+      revision_state: RevisionState::Published,
+      policy_enabled: false,
+      instance_doc_id: Some(disabled_bound_doc),
+    },
+  )
+  .await;
+  let doc_type_id: Uuid = sqlx::query_scalar("SELECT id FROM document_type_definition WHERE key = 'concept'")
+    .fetch_one(&pool)
+    .await
+    .expect("seeded concept document_type_definition");
+  let custom_doc_key = format!("nanoid_custom_{}", Uuid::new_v4().simple());
+  let unknown_doc_key = format!("nanoid_unknown_{}", Uuid::new_v4().simple());
+  let custom_bb_key = format!("nanoid_bb_{}", Uuid::new_v4().simple());
+
+  // Wrap all template-doc writes in one transaction so PostgreSQL's deferred
+  // `trg_docs_assert_template_state_exists` trigger sees each matching
+  // `document_template_state` row before commit.
+  {
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("UPDATE docs SET doc_kind = 'template' WHERE id = $1")
+      .bind(disabled_bound_doc)
+      .execute(&mut *tx)
+      .await
+      .unwrap();
+    sqlx::query(
+      "INSERT INTO document_template_state(doc_id, state, source, metadata, updated_by) VALUES ($1, 'detached', 'document', '{\"origin\":\"custom\"}'::jsonb, $2)",
+    )
+    .bind(disabled_bound_doc)
+    .bind(owner_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    // 2. Custom workspace-authored document template (NanoID external_id) with a document-type tag
+    //    (plus an untagged unknown-origin custom doc and a custom building block).
+    let custom_doc_id: Uuid = sqlx::query_scalar(
+      "INSERT INTO docs(workspace_id, external_id, title, doc_kind, created_by) VALUES ($1, $2, 'B Custom Workspace Template', 'template', $3) RETURNING id",
+    )
+    .bind(workspace_id)
+    .bind(&custom_doc_key)
+    .bind(owner_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+      "INSERT INTO document_template_state(doc_id, state, source, metadata, updated_by) VALUES ($1, 'detached', 'document', $2, $3)",
+    )
+    .bind(custom_doc_id)
+    .bind(json!({
+      "origin": "custom",
+      "tags": [format!("document-type:{doc_type_id}")]
+    }))
+    .bind(owner_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    let unknown_doc_id: Uuid = sqlx::query_scalar(
+      "INSERT INTO docs(workspace_id, external_id, title, doc_kind, created_by) VALUES ($1, $2, 'C Unknown Origin Template', 'template', $3) RETURNING id",
+    )
+    .bind(workspace_id)
+    .bind(&unknown_doc_key)
+    .bind(owner_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+      "INSERT INTO document_template_state(doc_id, state, source, metadata, updated_by) VALUES ($1, 'detached', 'document', '{}'::jsonb, $2)",
+    )
+    .bind(unknown_doc_id)
+    .bind(owner_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    let custom_bb_id: Uuid = sqlx::query_scalar(
+      "INSERT INTO docs(workspace_id, external_id, title, doc_kind, created_by) VALUES ($1, $2, 'Custom Building Block', 'template', $3) RETURNING id",
+    )
+    .bind(workspace_id)
+    .bind(&custom_bb_key)
+    .bind(owner_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+      "INSERT INTO document_template_state(doc_id, state, source, metadata, updated_by) VALUES ($1, 'detached', 'document', '{\"origin\":\"custom\",\"category\":\"building-blocks\"}'::jsonb, $2)",
+    )
+    .bind(custom_bb_id)
+    .bind(owner_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+  }
+
+  // Paginate AllPagesNewPage one item at a time so cursor keyset across registry UUID
+  // and custom doc UUID (`cursor_id`) is exercised end-to-end.
+  let mut collected = Vec::new();
+  let mut cursor: Option<String> = None;
+  loop {
+    let mut input = json!({
+      "surface": "AllPagesNewPage",
+      "locale": "en",
+      "clientVersion": 1,
+      "first": 1
+    });
+    if let Some(after) = &cursor {
+      input["after"] = json!(after);
+    }
+    let page_resp = helpers::gql(&app, owner_session, suggestion_payload(workspace_id, input)).await;
+    assert_no_errors(&page_resp);
+    let page = &page_resp["data"]["workspace"]["templateSuggestions"];
+    for item in page["items"].as_array().unwrap() {
+      collected.push(item.clone());
+    }
+    if page["hasNextPage"].as_bool() == Some(true) {
+      cursor = page["endCursor"].as_str().map(ToOwned::to_owned);
+      assert!(cursor.is_some(), "hasNextPage=true must supply endCursor");
+    } else {
+      break;
+    }
+  }
+
+  let ids: Vec<&str> = collected
+    .iter()
+    .map(|item| item["templateId"].as_str().unwrap())
+    .collect();
+  assert_eq!(
+    ids,
+    vec![
+      registry_tpl.to_string().as_str(),
+      custom_doc_key.as_str(),
+      unknown_doc_key.as_str(),
+      pending_tpl.to_string().as_str(),
+    ],
+    "AllPagesNewPage must rank available registry + custom/unknown document templates before unavailable pending templates, and exclude building blocks and disabled bound templates"
+  );
+
+  let custom_item = &collected[1];
+  assert_eq!(custom_item["templateId"].as_str(), Some(custom_doc_key.as_str()));
+  assert_eq!(custom_item["templateDocId"].as_str(), Some(custom_doc_key.as_str()));
+  assert_eq!(custom_item["source"].as_str(), Some("custom"));
+  assert_eq!(custom_item["available"].as_bool(), Some(true));
+  assert_eq!(custom_item["instanceState"].as_str(), Some("local"));
+  assert!(custom_item["sourceRevisionId"].is_null());
+  let custom_reasons = custom_item["reasons"].as_array().unwrap();
+  assert!(
+    !custom_reasons.contains(&json!("WorkspacePolicy"))
+      && !custom_reasons.contains(&json!("SurfaceCategory"))
+      && !custom_reasons.contains(&json!("ReconcileRequired")),
+    "custom document templates must omit policy/surface/reconcile reasons: {custom_reasons:?}"
+  );
+
+  let unknown_item = &collected[2];
+  assert_eq!(unknown_item["templateId"].as_str(), Some(unknown_doc_key.as_str()));
+  assert_eq!(unknown_item["templateDocId"].as_str(), Some(unknown_doc_key.as_str()));
+  assert_eq!(unknown_item["source"].as_str(), Some("unknown"));
+  assert_eq!(unknown_item["available"].as_bool(), Some(true));
+  assert_eq!(unknown_item["instanceState"].as_str(), Some("local"));
+  assert!(unknown_item["sourceRevisionId"].is_null());
+  assert_eq!(unknown_item["reasons"], json!([]));
+
+  // Passing matching documentTypeId must boost the tagged custom doc above the untagged ok
+  // Registry template and retain MetadataDocumentType while still omitting policy/surface reasons.
+  let tagged_resp = helpers::gql(
+    &app,
+    owner_session,
+    suggestion_payload(
+      workspace_id,
+      json!({
+        "surface": "AllPagesNewPage",
+        "locale": "en",
+        "clientVersion": 1,
+        "documentTypeId": doc_type_id.to_string(),
+        "first": 10
+      }),
+    ),
+  )
+  .await;
+  assert_no_errors(&tagged_resp);
+  let tagged_items = tagged_resp["data"]["workspace"]["templateSuggestions"]["items"]
+    .as_array()
+    .unwrap();
+  assert_eq!(
+    tagged_items[0]["templateId"].as_str(),
+    Some(custom_doc_key.as_str()),
+    "matching metadata tag bonus must boost tagged custom template ahead of untagged Registry template"
+  );
+  let tagged_reasons = tagged_items[0]["reasons"].as_array().unwrap();
+  assert!(
+    tagged_reasons.contains(&json!("MetadataDocumentType")),
+    "custom template must retain matched metadata tag-bonus reason: {tagged_reasons:?}"
+  );
+  assert!(
+    !tagged_reasons.contains(&json!("WorkspacePolicy"))
+      && !tagged_reasons.contains(&json!("SurfaceCategory"))
+      && !tagged_reasons.contains(&json!("ReconcileRequired")),
+    "tagged custom template must still omit policy/surface/reconcile reasons: {tagged_reasons:?}"
+  );
+
+  // Click-revalidation via Library exact sourceDocId must match templateId & templateDocId
+  // for both custom and unknown-origin workspace template documents.
+  for expected_item in [custom_item, unknown_item] {
+    let key = expected_item["templateDocId"].as_str().unwrap();
+    let reval = helpers::gql(
+      &app,
+      owner_session,
+      suggestion_payload(
+        workspace_id,
+        json!({
+          "surface": "Library",
+          "locale": "en",
+          "clientVersion": 1,
+          "first": 1,
+          "library": { "sourceDocId": key }
+        }),
+      ),
+    )
+    .await;
+    assert_no_errors(&reval);
+    let reval_items = reval["data"]["workspace"]["templateSuggestions"]["items"]
+      .as_array()
+      .unwrap();
+    assert_eq!(reval_items.len(), 1);
+    assert_eq!(reval_items[0]["templateId"], expected_item["templateId"]);
+    assert_eq!(reval_items[0]["templateDocId"], expected_item["templateDocId"]);
+    assert_eq!(reval_items[0]["available"], json!(true));
+    assert!(reval_items[0]["sourceRevisionId"].is_null());
+  }
+
+  // BuildingBlock surface must return both registry and custom building blocks (and no regular docs).
+  let bb_resp = helpers::gql(
+    &app,
+    owner_session,
+    suggestion_payload(
+      workspace_id,
+      json!({
+        "surface": "BuildingBlock",
+        "locale": "en",
+        "clientVersion": 1,
+        "first": 10
+      }),
+    ),
+  )
+  .await;
+  assert_no_errors(&bb_resp);
+  let bb_ids: Vec<&str> = bb_resp["data"]["workspace"]["templateSuggestions"]["items"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|item| item["templateId"].as_str().unwrap())
+    .collect();
+  assert_eq!(
+    bb_ids,
+    vec![registry_bb.to_string().as_str(), custom_bb_key.as_str()],
+    "BuildingBlock surface must include both registry and custom building blocks"
+  );
+
+  // DatabaseRowTemplate surface must strictly exclude non-registry custom documents.
+  let row_resp = helpers::gql(
+    &app,
+    owner_session,
+    suggestion_payload(
+      workspace_id,
+      json!({
+        "surface": "DatabaseRowTemplate",
+        "locale": "en",
+        "clientVersion": 1,
+        "first": 10
+      }),
+    ),
+  )
+  .await;
+  assert_no_errors(&row_resp);
+  let row_ids: Vec<&str> = row_resp["data"]["workspace"]["templateSuggestions"]["items"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|item| item["templateId"].as_str().unwrap())
+    .collect();
+  assert_eq!(
+    row_ids,
+    vec![registry_tpl.to_string().as_str(), pending_tpl.to_string().as_str()],
+    "DatabaseRowTemplate must keep Registry catalog-ID guard and exclude custom documents"
+  );
+
+  helpers::cleanup_users(&pool, &[owner_id]).await;
+  sqlx::query("DELETE FROM template_catalog_entries WHERE slug LIKE $1")
+    .bind(format!("{slug_prefix}%"))
+    .execute(&pool)
+    .await
+    .unwrap();
+}
+
 struct TemplateSeed<'a> {
   workspace_id: Uuid,
   slug: &'a str,

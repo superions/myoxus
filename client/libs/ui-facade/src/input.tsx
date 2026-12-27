@@ -600,7 +600,7 @@ export type MyoxusTextareaProps = Omit<TextareaProps, "onChange"> & {
   onChange?: (value: string) => void;
   inputStyle?: CSSProperties;
   mono?: boolean;
-  presentation?: "caption";
+  presentation?: "caption" | "cell";
 };
 
 // Authored captions keep their document placement, rather than form-control chrome.
@@ -617,28 +617,73 @@ const captionInputStyle: CSSProperties = {
   lineHeight: "inherit",
 };
 
+// Inline grid/table cells inherit the host cell's exact surface, color, and
+// typography so dark fills and selection outlines never flash white form chrome.
+const cellInputStyle: CSSProperties = {
+  border: 0,
+  boxShadow: "none",
+  borderRadius: 0,
+  outline: "none",
+  background: "transparent",
+  color: "inherit",
+  fontFamily: "inherit",
+  fontSize: "inherit",
+  fontWeight: "inherit",
+  fontStyle: "inherit",
+  lineHeight: "inherit",
+  textAlign: "inherit",
+  resize: "none",
+  minHeight: 0,
+  paddingBlock: "1px 2px",
+  paddingInline: "6px",
+};
+
 export const Textarea = forwardRef(function Textarea(
   {
     onChange,
     inputStyle,
     mono = false,
     presentation,
+    variant,
     ...props
   }: MyoxusTextareaProps,
   ref: ForwardedRef<HTMLTextAreaElement>,
 ) {
+  const isCell = presentation === "cell";
+  const presentationStyle =
+    presentation === "caption"
+      ? captionInputStyle
+      : isCell
+        ? cellInputStyle
+        : undefined;
   return (
     <MantineTextarea
       mt={presentation === "caption" ? "xs" : undefined}
       {...props}
       ref={ref}
-      data-myoxus-ui-role={mono ? "form-textarea:mono" : "form-textarea"}
+      variant={variant ?? (isCell ? "unstyled" : undefined)}
+      data-presentation={presentation}
+      data-myoxus-ui-role={
+        isCell
+          ? "form-textarea:cell"
+          : mono
+            ? "form-textarea:mono"
+            : "form-textarea"
+      }
       onChange={(event) => onChange?.(event.currentTarget.value)}
       styles={{
+        ...(isCell
+          ? {
+              root: { width: "100%" },
+              wrapper: { width: "100%" },
+            }
+          : undefined),
         input: {
           color: cssVar("textPrimaryColor"),
-          fontFamily: mono ? "var(--mantine-font-family-monospace)" : undefined,
-          ...(presentation === "caption" ? captionInputStyle : {}),
+          ...presentationStyle,
+          ...(mono
+            ? { fontFamily: "var(--mantine-font-family-monospace)" }
+            : undefined),
           ...inputStyle,
         },
       }}

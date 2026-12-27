@@ -915,18 +915,12 @@ export class TemplateDocService extends Service {
             metadata,
           });
         }
+        // Cloud contextual suggestions are server-paginated (including custom
+        // workspace templates); never append uncategorized client-local docs.
         state.items = state.items.filter(
           (item) =>
             templateCategoryMatchesSurface(item.category, options.surface) &&
             categoryFilterAllows(item.category, options.categoryFilter),
-        );
-        const registryDocIds = new Set(
-          state.items.map((item) => item.templateDocId),
-        );
-        state.items.push(
-          ...this.nativeSuggestionItems(options, true).filter(
-            (item) => !registryDocIds.has(item.templateDocId),
-          ),
         );
         this.templateSuggestions$.setValue(state);
         void this.builtinReconciler.applyPageDefaultReplacements(
@@ -1450,32 +1444,15 @@ export class TemplateDocService extends Service {
     };
   }
 
-  private nativeSuggestionItems(
-    options: LoadTemplateSuggestionsOptions,
-    customOnly = false,
-  ) {
+  private nativeSuggestionItems(options: LoadTemplateSuggestionsOptions) {
     // Row bindings consume Registry catalog IDs, not native document keys.
-    // Keep the supplemental local list consistent with the Row picker's guard.
+    // Offline local workspaces have no Registry catalog, so return empty.
     if (options.surface === TemplateSuggestionSurface.DatabaseRowTemplate)
       return [];
     const metadata = this.resolvedSourceMetadata();
-    return this.getTemplateDocs(options.categoryFilter, options.surface)
-      .filter(
-        (doc) =>
-          !customOnly ||
-          (metadata[doc.id]?.source === "custom" &&
-            !doc.templateAttribution$?.value?.templateId),
-      )
-      .map((doc) => {
-        const item = mapDocRecordToSuggestion(doc, metadata[doc.id]);
-        if (
-          customOnly &&
-          this.list.templateOrigins$.value.get(doc.id) !== "custom"
-        ) {
-          item.origin = "unknown";
-        }
-        return item;
-      });
+    return this.getTemplateDocs(options.categoryFilter, options.surface).map(
+      (doc) => mapDocRecordToSuggestion(doc, metadata[doc.id]),
+    );
   }
 
   private get serverService() {
@@ -1602,6 +1579,7 @@ const mapDocRecordToSuggestion = (
   instanceState: "local",
   available: true,
   protectedSource: false,
+  sourceRevisionId: null,
 });
 
 /** Use the same category eligibility for ranked and native fallback rows. */

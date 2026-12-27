@@ -15,6 +15,12 @@ import {
   mapTemplateSuggestionResult,
   TemplateSuggestionSurface,
 } from "../services/template-doc";
+import {
+  isSuggestionMenuLoading,
+  resolveSuggestionDisplayTitle,
+  resolveSuggestionStateLabel,
+  selectRemainingTemplateDocs,
+} from "../view/template-list-menu";
 
 const fakeDoc = (id: string): DocRecord => ({ id }) as unknown as DocRecord;
 
@@ -227,5 +233,199 @@ describe("mapTemplateSuggestionResult", () => {
       stale: false,
       error: null,
     });
+  });
+});
+
+describe("resolveSuggestionStateLabel", () => {
+  const fakeI18n = {
+    "com.myoxus.templates.library.readiness.client-incompatible": () =>
+      "Incompatible",
+    "com.myoxus.templates.library.readiness.access-denied": () =>
+      "Access denied",
+    "com.myoxus.templates.library.readiness.retryable-failure": () =>
+      "Retryable",
+    "com.myoxus.templates.library.readiness.source-missing": () => "Missing",
+    "com.myoxus.templates.library.readiness.preparing": () => "Preparing",
+    "com.myoxus.template-list.reconcile-required": () => "Needs reconcile",
+    "com.myoxus.template-list.unavailable": () => "Unavailable",
+  } as Parameters<typeof resolveSuggestionStateLabel>[1];
+
+  test("omits end-user suffix labels for detached usable suggestions while preserving readiness states", () => {
+    expect(
+      resolveSuggestionStateLabel(
+        { available: true, reasons: ["WorkspacePolicy", "Detached"] },
+        fakeI18n,
+      ),
+    ).toBeNull();
+    expect(
+      resolveSuggestionStateLabel(
+        { available: false, reasons: ["Detached"] },
+        fakeI18n,
+      ),
+    ).toBe("Unavailable");
+    expect(
+      resolveSuggestionStateLabel(
+        { available: false, reasons: ["IncompatibleClient"] },
+        fakeI18n,
+      ),
+    ).toBe("Incompatible");
+    expect(
+      resolveSuggestionStateLabel(
+        { available: false, reasons: ["AccessDenied"] },
+        fakeI18n,
+      ),
+    ).toBe("Access denied");
+    expect(
+      resolveSuggestionStateLabel(
+        { available: false, reasons: ["RetryableFailure"] },
+        fakeI18n,
+      ),
+    ).toBe("Retryable");
+    expect(
+      resolveSuggestionStateLabel(
+        { available: false, reasons: ["SourceMissing"] },
+        fakeI18n,
+      ),
+    ).toBe("Missing");
+    expect(
+      resolveSuggestionStateLabel(
+        { available: false, reasons: ["Preparing"] },
+        fakeI18n,
+      ),
+    ).toBe("Preparing");
+    expect(
+      resolveSuggestionStateLabel(
+        { available: false, reasons: ["ReconcileRequired"] },
+        fakeI18n,
+      ),
+    ).toBe("Needs reconcile");
+    expect(
+      resolveSuggestionStateLabel({ available: false, reasons: [] }, fakeI18n),
+    ).toBe("Unavailable");
+  });
+});
+
+describe("selectRemainingTemplateDocs", () => {
+  test("suppresses local templateDocs whenever a suggestionSurface is set and preserves them otherwise", () => {
+    const localDocs = [userDoc, meetingDoc];
+    expect(
+      selectRemainingTemplateDocs(
+        TemplateSuggestionSurface.AllPagesNewPage,
+        localDocs,
+      ),
+    ).toEqual([]);
+    expect(
+      selectRemainingTemplateDocs(
+        TemplateSuggestionSurface.SidebarNewPage,
+        localDocs,
+      ),
+    ).toEqual([]);
+    expect(
+      selectRemainingTemplateDocs(
+        TemplateSuggestionSurface.BuildingBlock,
+        localDocs,
+      ),
+    ).toEqual([]);
+    expect(
+      selectRemainingTemplateDocs(
+        TemplateSuggestionSurface.DatabaseRowTemplate,
+        localDocs,
+      ),
+    ).toEqual([]);
+    expect(selectRemainingTemplateDocs(undefined, localDocs)).toBe(localDocs);
+  });
+});
+
+describe("isSuggestionMenuLoading", () => {
+  test("treats idle, loading, and surface-mismatch states as loading for surface-backed menus", () => {
+    expect(
+      isSuggestionMenuLoading(
+        TemplateSuggestionSurface.AllPagesNewPage,
+        { surface: null, status: "idle" },
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      isSuggestionMenuLoading(
+        TemplateSuggestionSurface.AllPagesNewPage,
+        {
+          surface: TemplateSuggestionSurface.BuildingBlock,
+          status: "ready",
+        },
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      isSuggestionMenuLoading(
+        TemplateSuggestionSurface.AllPagesNewPage,
+        {
+          surface: TemplateSuggestionSurface.AllPagesNewPage,
+          status: "loading",
+        },
+        false,
+      ),
+    ).toBe(true);
+    expect(
+      isSuggestionMenuLoading(
+        TemplateSuggestionSurface.AllPagesNewPage,
+        {
+          surface: TemplateSuggestionSurface.AllPagesNewPage,
+          status: "ready",
+        },
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      isSuggestionMenuLoading(
+        TemplateSuggestionSurface.AllPagesNewPage,
+        {
+          surface: TemplateSuggestionSurface.AllPagesNewPage,
+          status: "error",
+        },
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      isSuggestionMenuLoading(
+        undefined,
+        { surface: null, status: "idle" },
+        false,
+      ),
+    ).toBe(false);
+    expect(
+      isSuggestionMenuLoading(
+        undefined,
+        { surface: null, status: "idle" },
+        true,
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("resolveSuggestionDisplayTitle", () => {
+  const fakeI18n = {
+    "com.myoxus.templates.library.source.restricted": () => "Restricted",
+    Untitled: () => "Untitled",
+  } as Parameters<typeof resolveSuggestionDisplayTitle>[1];
+
+  test("strips placeholders, falls back to Untitled for empty custom titles, and masks AccessDenied", () => {
+    expect(
+      resolveSuggestionDisplayTitle(
+        { title: "Arbeitstag · {{date}}", reasons: [] },
+        fakeI18n,
+      ),
+    ).toBe("Arbeitstag");
+    expect(
+      resolveSuggestionDisplayTitle({ title: "", reasons: [] }, fakeI18n),
+    ).toBe("Untitled");
+    expect(
+      resolveSuggestionDisplayTitle({ title: "   ", reasons: [] }, fakeI18n),
+    ).toBe("Untitled");
+    expect(
+      resolveSuggestionDisplayTitle(
+        { title: "Secret", reasons: ["AccessDenied"] },
+        fakeI18n,
+      ),
+    ).toBe("Restricted");
   });
 });

@@ -429,6 +429,7 @@ fn encode_model_delta(
       worksheet(archive, &revision.opened.inspection, i)?
     };
     let mut patches = BTreeMap::new();
+    let mut candidate_rows = BTreeSet::new();
     for at in positions {
       let mut node = match xml.cell(at)? {
         Some(n) => n,
@@ -455,9 +456,18 @@ fn encode_model_delta(
       })?;
       let bytes = cells::encode(node, formula, metadata.dynamic, &model.sheets[i], at)?;
       patches.insert(at, bytes);
+      let style = model.styles.get(model.sheets[i].style_id(at));
+      let multiline = matches!(
+        model.sheets[i].value(at).scalar(),
+        gridcraft_engine::core::Value::Text(ref t) if t.contains('\n')
+      );
+      if style.align.wrap || style.font.size >= 13.0 || multiline {
+        candidate_rows.insert(at.row);
+      }
     }
+    let row_heights = auto_row_heights(model, i, &candidate_rows)?;
     let path = revision.opened.inspection.worksheets[i].clone();
-    changes.insert(path, xml.apply(patches)?);
+    changes.insert(path, xml.apply_with_row_heights(patches, row_heights)?);
   }
   Ok(())
 }
@@ -1039,4 +1049,155 @@ fn delta(before: &Workbook, after: &Workbook, index: usize) -> Result<BTreeSet<C
     }
   }
   Ok(positions)
+}
+
+/// Estimate wrapped line count for a string within `chars_per_line` characters.
+fn estimate_wrapped_lines(text: &str, chars_per_line: usize) -> usize {
+  let limit = chars_per_line.max(1);
+  let mut lines = 0usize;
+  for para in text.split('\n') {
+    if para.is_empty() {
+      lines += 1;
+      continue;
+    }
+    let mut para_lines = 1usize;
+    let mut line_len = 0usize;
+    for word in para.split_whitespace() {
+      let word_len = word.chars().count();
+      if line_len == 0 {
+        if word_len > limit {
+          para_lines += (word_len - 1) / limit;
+          line_len = ((word_len - 1) % limit) + 1;
+        } else {
+          line_len = word_len;
+        }
+      } else if line_len + 1 + word_len <= limit {
+        line_len += 1 + word_len;
+      } else {
+        para_lines += 1;
+        if word_len > limit {
+          para_lines += (word_len - 1) / limit;
+          line_len = ((word_len - 1) % limit) + 1;
+        } else {
+          line_len = word_len;
+        }
+      }
+    }
+    lines += para_lines;
+  }
+  lines.max(1)
+}
+
+/// Row height in typographic points to model px, matching `gridcraft_xlsx::tables::pt_to_px`.
+fn pt_to_px(pt: f64) -> f32 {
+  if !pt.is_finite() || pt <= 0.0 {
+    0.0
+  } else {
+    (pt.min(409.5) * 4.0 / 3.0) as f32
+  }
+}
+
+/// Grow auto-sized rows (`!custom && !hidden`) when wrapped text, explicit
+/// newlines, or larger fonts (`>= 13pt`) exceed the row's current height.
+/// Mirrors `pt_to_px(px_to_pt(px))` onto `model.sheets[sheet_idx].rows` so
+/// `Revision::finish_parts` cold-read `f32` equality holds bit-for-bit.
+pub(super) fn auto_row_heights(
+  model: &mut Workbook,
+  sheet_idx: usize,
+  rows: &BTreeSet<u32>,
+) -> Result<BTreeMap<u32, f64>, EditError> {
+  if rows.is_empty() {
+    return Ok(BTreeMap::new());
+  }
+  let mut updates: BTreeMap<u32, (f64, f32)> = BTreeMap::new();
+  {
+    let sheet = &model.sheets[sheet_idx];
+    if sheet.protection.as_ref().is_some_and(|p| !p.format_rows) {
+      return Ok(BTreeMap::new());
+    }
+    // Pre-index merges touching candidate rows once to avoid O(rows * cols * merges).
+    let mut merges_by_row: HashMap<u32, Vec<gridcraft_engine::core::RangeRef>> = HashMap::new();
+    for m in &sheet.merges {
+      for &r in rows.range(m.start.row..=m.end.row) {
+        merges_by_row.entry(r).or_default().push(*m);
+      }
+    }
+    for &r in rows {
+      if sheet.rows.get(&r).is_some_and(|info| info.custom || info.hidden) {
+        continue;
+      }
+      let current_px = sheet.row_height(r);
+      if current_px <= 0.0 {
+        continue;
+      }
+      let row_merges = merges_by_row.get(&r).map(Vec::as_slice).unwrap_or(&[]);
+      let mut cols: BTreeSet<u32> = sheet
+        .cells
+        .row(r, 0, gridcraft_engine::core::MAX_COLS - 1)
+        .map(|(col, _)| col)
+        .collect();
+      for (pos, _) in sheet
+        .spill
+        .range(CellRef::new(r, 0)..=CellRef::new(r, gridcraft_engine::core::MAX_COLS - 1))
+      {
+        cols.insert(pos.col);
+      }
+      let mut needed_px = current_px;
+      for col in cols {
+        let pos = CellRef::new(r, col);
+        let merge = row_merges.iter().find(|m| m.contains(pos));
+        if let Some(m) = merge
+          && (m.start != pos || m.height() > 1)
+        {
+          continue;
+        }
+        let style = model.styles.get(sheet.style_id(pos));
+        let font_pt = style.font.size.max(8.0);
+        let font_px = font_pt * 96.0 / 72.0;
+        let line_height_px = font_px * 1.25;
+        let display = gridcraft_engine::display::value_text(model, sheet, pos);
+        let lines = if display.is_empty() {
+          1
+        } else if style.align.wrap {
+          let cell_width_px: f32 = if let Some(m) = merge {
+            (m.start.col..=m.end.col).map(|c| sheet.col_width(c)).sum()
+          } else {
+            sheet.col_width(col)
+          };
+          if cell_width_px <= 0.0 {
+            continue;
+          }
+          let avail_px = (cell_width_px - 10.0 - sheet.filter_button_space(pos)).max(16.0);
+          let char_w = (font_px * if style.font.bold { 0.60 } else { 0.55 }).max(4.0);
+          let chars_per_line = (avail_px / char_w).floor().max(1.0) as usize;
+          estimate_wrapped_lines(&display, chars_per_line)
+        } else {
+          display.split('\n').count().max(1)
+        };
+        if lines <= 1 && font_pt < 13.0 {
+          continue;
+        }
+        let cell_px = (lines as f32 * line_height_px + 5.0).ceil().min(546.0);
+        if cell_px > needed_px {
+          needed_px = cell_px;
+        }
+      }
+      if needed_px > current_px {
+        let ht_pt = gridcraft_xlsx::px_to_pt(needed_px);
+        let actual_px = pt_to_px(ht_pt);
+        if actual_px > current_px && (actual_px - sheet.default_row_height).abs() > 0.5 {
+          updates.insert(r, (ht_pt, actual_px));
+        }
+      }
+    }
+  }
+  let mut xml_heights = BTreeMap::new();
+  if !updates.is_empty() {
+    let dest = model.sheet_mut(sheet_idx).ok_or(InvalidPackage)?;
+    for (r, (ht_pt, actual_px)) in updates {
+      dest.rows.entry(r).or_default().size = Some(actual_px);
+      xml_heights.insert(r, ht_pt);
+    }
+  }
+  Ok(xml_heights)
 }

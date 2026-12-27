@@ -26,6 +26,7 @@ import {
 import { WorkspaceShareSettingService } from "@myoxus/core/modules/share-setting";
 import { GlobalState } from "@myoxus/core/modules/storage";
 import {
+  formatTemplateDisplayTitle,
   type TemplateCategoryFilter,
   TemplateDocService,
 } from "@myoxus/core/modules/template-doc";
@@ -502,7 +503,8 @@ function TemplateSelector({
   const docsService = useService(DocsService);
   const docDisplayService = useService(DocDisplayMetaService);
   const doc = useLiveData(current ? docsService.list.doc$(current) : null);
-  const title = useLiveData(doc ? docDisplayService.title$(doc.id) : null);
+  const rawTitle = useLiveData(doc ? docDisplayService.title$(doc.id) : null);
+  const title = rawTitle ? formatTemplateDisplayTitle(rawTitle) : "";
 
   return (
     <TemplateListMenu

@@ -56,6 +56,10 @@ import {
   resolveDiagramTemplateEntryCopy,
 } from "./format-adapters";
 import {
+  templateDisplayLabel,
+  templateDisplayTitle,
+} from "./localized-builtins";
+import {
   buildTemplateImportStatusModel,
   parseTemplateImportError,
   type TemplateImportErrorState,
@@ -181,7 +185,7 @@ export function ImportTab() {
                   count: importData.documents?.length ?? 0,
                 })
               : i18n.t("admin.templates.import.toast.success", {
-                  title: importData.entry!.title,
+                  title: templateDisplayTitle(i18n, importData.entry!),
                   version: importData.revision!.version,
                 }),
           });
@@ -405,7 +409,7 @@ export function ImportTab() {
                 >
                   {importResult.package
                     ? importResult.package.package_id
-                    : `${importResult.entry!.title} (${importResult.entry!.slug})`}
+                    : templateDisplayLabel(i18n, importResult.entry!)}
                 </SettingsDefinitionItem>
                 <SettingsDefinitionItem
                   label={i18n.t("admin.templates.import.field.version")}
@@ -485,7 +489,9 @@ export function ImportTab() {
                     <TableBody>
                       {importResult.documents?.map((child) => (
                         <TableRow key={child.revision.id}>
-                          <TableCell>{child.entry.title}</TableCell>
+                          <TableCell>
+                            {templateDisplayTitle(i18n, child.entry)}
+                          </TableCell>
                           <TableCell>{child.revision.version}</TableCell>
                           <TableCell>
                             <TemplateRevisionStateBadge

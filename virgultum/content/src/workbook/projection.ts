@@ -98,10 +98,20 @@ export function project(
   const request = (at: Address) => {
     const row = block(at.row, ROWS),
       column = block(at.column, COLUMNS);
+    if (
+      view.bounds &&
+      (row >= view.rows.count ||
+        row + ROWS <= view.rows.first ||
+        column >= view.columns.count ||
+        column + COLUMNS <= view.columns.first)
+    ) {
+      return;
+    }
     needed.set(key(row, column), { row, column });
   };
   for (const row of rows)
     for (const col of columns) request({ row: row.index, column: col.index });
+  const visibleTileIds = new Set(needed.keys());
   for (const id of needed.keys()) {
     const tile = tiles.get(id);
     if (!tile) continue;
@@ -116,9 +126,16 @@ export function project(
       )
         continue;
       merges.set(key(m.row, m.column), m);
-      request(m);
+      // Request all four perimeter corner tiles so merged ranges retain right
+      // and bottom borders authored on edge cells outside the origin tile.
+      const lastRow = m.row + m.rows - 1;
+      const lastCol = m.column + m.columns - 1;
+      request({ row: m.row, column: m.column });
+      request({ row: m.row, column: lastCol });
+      request({ row: lastRow, column: m.column });
+      request({ row: lastRow, column: lastCol });
     }
-    objects.push(...tile.objects);
+    if (visibleTileIds.has(id)) objects.push(...tile.objects);
   }
 
   const cells: PaintedCell[] = [];
@@ -136,13 +153,41 @@ export function project(
       if (emitted.has(id)) continue;
       emitted.add(id);
       const cell = values.get(id);
+      const baseStyle = styles.get(cell?.styleId ?? 0);
+      let style = baseStyle;
+      if (merge && baseStyle) {
+        const styleAt = (rowIndex: number, colIndex: number) =>
+          styles.get(values.get(key(rowIndex, colIndex))?.styleId ?? 0);
+        const edgeOf = (st: CellStyle | undefined, edge: string) =>
+          st?.borders.find((b) => b.edge === edge);
+        const lastRow = merge.row + merge.rows - 1;
+        const lastCol = merge.column + merge.columns - 1;
+        const topRight = styleAt(merge.row, lastCol);
+        const bottomLeft = styleAt(lastRow, merge.column);
+        const bottomRight = styleAt(lastRow, lastCol);
+        const top = edgeOf(baseStyle, "top");
+        const left = edgeOf(baseStyle, "left");
+        const right =
+          edgeOf(topRight, "right") ??
+          edgeOf(bottomRight, "right") ??
+          edgeOf(baseStyle, "right");
+        const bottom =
+          edgeOf(bottomLeft, "bottom") ??
+          edgeOf(bottomRight, "bottom") ??
+          edgeOf(baseStyle, "bottom");
+        const borders = [top, right, bottom, left].filter(
+          (b): b is CellStyle["borders"][number] => b !== undefined,
+        );
+        // Clone rather than mutating shared Tile.styles objects in place.
+        style = { ...baseStyle, borders };
+      }
       const left = view.columns.offset(c),
         top = view.rows.offset(r);
       cells.push({
         row: r,
         column: c,
         cell,
-        style: styles.get(cell?.styleId ?? 0),
+        style,
         merge,
         top,
         left,

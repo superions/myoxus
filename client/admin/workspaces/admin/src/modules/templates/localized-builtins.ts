@@ -59,6 +59,71 @@ const BUILTIN_METADATA_KEYS: Record<string, BuiltinMetadataKeys> = {
   },
 };
 
+const PLACEHOLDER_PATTERN = /\{\{[^{}]+\}\}/;
+const PRECEDED_PLACEHOLDER = / ?[·•—–\-|:/] ?\{\{[^{}]+\}\}/g;
+const FOLLOWED_PLACEHOLDER = /\{\{[^{}]+\}\} ?[·•—–\-|:/] ?/g;
+const BARE_PLACEHOLDER = /\{\{[^{}]+\}\}/g;
+const PRECEDED_EMPTY_WRAPPER = / ?[·•—–\-|:/] ?(?:\( ?\)|\[ ?\])/g;
+const FOLLOWED_EMPTY_WRAPPER = /(?<=^|[([]) ?(?:\( ?\)|\[ ?\]) ?[·•—–\-|:/] ?/g;
+const BARE_EMPTY_WRAPPER = /\( ?\)|\[ ?\]/g;
+const OUTER_SEPARATOR_CHARS = new Set([
+  " ",
+  "·",
+  "•",
+  "—",
+  "–",
+  "-",
+  "|",
+  ":",
+  "/",
+]);
+
+function trimOuterSeparators(value: string): string {
+  let start = 0;
+  let end = value.length;
+  while (start < end && OUTER_SEPARATOR_CHARS.has(value[start]!)) {
+    start += 1;
+  }
+  while (end > start && OUTER_SEPARATOR_CHARS.has(value[end - 1]!)) {
+    end -= 1;
+  }
+  return value.slice(start, end);
+}
+
+/**
+ * Strips raw template variable placeholders (`{{date}}`, `{{input.*}}`, etc.)
+ * and adjacent title separators for Admin catalog/policy/workspace display
+ * while keeping persisted bundle/manifest titles untouched.
+ *
+ * Intentionally kept self-contained inside `@myoxus/admin` to avoid adding a
+ * dependency on `@myoxus/core`.
+ */
+export function formatTemplateDisplayTitle(rawTitle: string): string {
+  const trimmed = rawTitle.trim();
+  if (!trimmed || !PLACEHOLDER_PATTERN.test(trimmed)) {
+    return trimmed;
+  }
+
+  let cleaned = trimmed.replace(/\s+/g, " ");
+  let previous = "";
+  while (cleaned !== previous) {
+    previous = cleaned;
+    cleaned = cleaned
+      .replace(PRECEDED_PLACEHOLDER, "")
+      .replace(FOLLOWED_PLACEHOLDER, "")
+      .replace(BARE_PLACEHOLDER, "")
+      .replace(PRECEDED_EMPTY_WRAPPER, "")
+      .replace(FOLLOWED_EMPTY_WRAPPER, "")
+      .replace(BARE_EMPTY_WRAPPER, "")
+      .replace(/ {2,}/g, " ")
+      .trim();
+  }
+
+  cleaned = trimOuterSeparators(cleaned).replace(/ {2,}/g, " ").trim();
+
+  return cleaned || trimmed;
+}
+
 function translateOrFallback(
   i18n: I18nLike,
   key: string | undefined,
@@ -96,14 +161,15 @@ export function templateDisplayTitle(
   i18n: I18nLike,
   entry: { source?: unknown; slug?: string | null; title: string },
 ) {
-  if (!entry.slug || !isLocalizedShippedTemplate(entry)) return entry.title;
-  return (
-    translateOrFallback(
-      i18n,
-      BUILTIN_METADATA_KEYS[entry.slug]?.title,
-      entry.title,
-    ) ?? entry.title
-  );
+  const resolved =
+    !entry.slug || !isLocalizedShippedTemplate(entry)
+      ? entry.title
+      : (translateOrFallback(
+          i18n,
+          BUILTIN_METADATA_KEYS[entry.slug]?.title,
+          entry.title,
+        ) ?? entry.title);
+  return formatTemplateDisplayTitle(resolved);
 }
 
 export function templateDisplayDescription(

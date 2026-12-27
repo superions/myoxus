@@ -2537,20 +2537,11 @@ export function AssistantLibrarySource({
         setResult({
           key,
           row: {
+            ...mapTemplateCatalogRow(item),
             key: `assistant:${source.templateId}`,
-            templateId: item.templateId,
-            docId: item.templateDocId,
-            title: item.title,
-            description: item.description,
-            category: item.category,
-            tags: item.tags,
-            origin: item.origin,
-            updatedAt: item.updatedAt,
             available: true,
-            managed: item.protectedSource,
             registryBacked: true,
             readiness: "ready",
-            readinessReasons: item.reasons,
             assistantSource: {
               input,
               sourceRevisionId: source.sourceRevisionId,

@@ -8,6 +8,10 @@ pub struct ContextualTemplateQuery {
   pub workspace_id: WorkspaceId,
   pub category: Option<&'static str>,
   pub exclude_building_blocks: bool,
+  /// Whether workspace-authored custom template documents are unioned alongside
+  /// Registry policies. Disabled for `DatabaseRowTemplate`, which requires
+  /// Registry catalog identities.
+  pub include_custom_docs: bool,
   pub client_version: u32,
   pub base_score: i32,
   pub tag_bonuses: Vec<(String, i32)>,
@@ -18,7 +22,13 @@ pub struct ContextualTemplateQuery {
 
 #[derive(Debug)]
 pub struct ContextualTemplateSource {
-  pub template_id: Uuid,
+  /// Stable UUID keyset identity (`template_catalog_entries.id` for Registry
+  /// templates, `docs.id` for workspace-authored custom template documents).
+  pub cursor_id: Uuid,
+  /// Client-facing template identifier (`c.id::text` for Registry templates,
+  /// `d.external_id` for custom documents — matching `library.rs` so
+  /// `revalidateTemplateSuggestion` matches NanoID custom docs cleanly).
+  pub template_id: String,
   pub document_key: Option<String>,
   pub slug: String,
   pub title: String,
@@ -62,6 +72,10 @@ impl TemplateSuggestionService {
     }
     let has_next_page = page.sources.len() > first;
     page.sources.truncate(first);
+    let end_cursor = page
+      .sources
+      .last()
+      .map(|source| encode_suggestion_cursor(source.cursor_id));
     let items: Vec<_> = page
       .sources
       .into_iter()
@@ -98,11 +112,6 @@ impl TemplateSuggestionService {
       || items
         .iter()
         .any(|item| item.reasons.contains(&TemplateSuggestionReason::ReconcileRequired));
-    let end_cursor = items
-      .last()
-      .map(|item| Uuid::parse_str(&item.template_id).map(encode_suggestion_cursor))
-      .transpose()
-      .map_err(|_| TemplateSuggestionError::Unavailable)?;
     Ok(TemplateSuggestionResult {
       items,
       guide_deliveries,
@@ -141,6 +150,7 @@ impl ContextualTemplateQuery {
       workspace_id: request.workspace_id,
       category,
       exclude_building_blocks: request.surface != TemplateSuggestionSurface::BuildingBlock,
+      include_custom_docs: request.surface != TemplateSuggestionSurface::DatabaseRowTemplate,
       client_version: request.client_version,
       base_score: 1200,
       tag_bonuses,
@@ -153,6 +163,7 @@ impl ContextualTemplateQuery {
 
 impl ContextualTemplateSource {
   fn into_item(self, metadata: &MetadataMatches) -> TemplateSuggestionItem {
+    let is_custom_doc = self.source == "custom" || self.source == "unknown";
     let availability = if self.incompatible {
       Availability {
         template_doc_id: None,
@@ -161,13 +172,26 @@ impl ContextualTemplateSource {
         bonus: 0,
         reasons: vec![TemplateSuggestionReason::IncompatibleClient],
       }
+    } else if is_custom_doc {
+      let available = self.document_key.is_some();
+      Availability {
+        template_doc_id: self.document_key,
+        instance_state: Some("local".into()),
+        available,
+        bonus: 0,
+        reasons: Vec::new(),
+      }
     } else {
       availability_from_state(self.state, self.document_key, self.state.map(|state| state.to_string()))
     };
-    let mut reasons = vec![
-      TemplateSuggestionReason::WorkspacePolicy,
-      TemplateSuggestionReason::SurfaceCategory,
-    ];
+    let mut reasons = if is_custom_doc {
+      Vec::new()
+    } else {
+      vec![
+        TemplateSuggestionReason::WorkspacePolicy,
+        TemplateSuggestionReason::SurfaceCategory,
+      ]
+    };
     let mut ignored_score = 0;
     for (id, prefix, reason) in [
       (
@@ -186,7 +210,7 @@ impl ContextualTemplateSource {
     }
     reasons.extend(availability.reasons);
     TemplateSuggestionItem {
-      template_id: self.template_id.to_string(),
+      template_id: self.template_id,
       template_doc_id: availability.template_doc_id,
       slug: self.slug,
       title: self.title,

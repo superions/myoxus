@@ -29,6 +29,7 @@ import {
   type TemplateSuggestionMenuItem,
   TemplateSuggestionSurface,
 } from "../services/template-doc";
+import { formatTemplateDisplayTitle } from "../services/template-display-title";
 interface CommonProps {
   disabled?: boolean;
   onSelect?: (docId: string) => void;
@@ -52,7 +53,8 @@ const DocItem = ({
   const docDisplayService = useService(DocDisplayMetaService);
   const workbench = useService(WorkbenchService).workbench;
   const Icon = useLiveData(docDisplayService.icon$(doc.id));
-  const title = useLiveData(docDisplayService.title$(doc.id));
+  const rawTitle = useLiveData(docDisplayService.title$(doc.id));
+  const displayTitle = formatTemplateDisplayTitle(rawTitle);
 
   const onClick = useAsyncCallback(
     async (e: MouseEvent<HTMLElement>) => {
@@ -61,7 +63,7 @@ const DocItem = ({
       onSelectTemplate?.({
         templateId: doc.id,
         templateDocId: doc.id,
-        title: title || doc.id,
+        title: displayTitle || doc.id,
         description: null,
         origin: "unknown",
         updatedAt: doc.updatedAt$.value ?? null,
@@ -77,7 +79,15 @@ const DocItem = ({
         workbench.openDoc(doc.id, { at: inferOpenMode(e) });
       }
     },
-    [asLink, disabled, doc.id, onSelect, onSelectTemplate, title, workbench],
+    [
+      asLink,
+      disabled,
+      displayTitle,
+      doc.id,
+      onSelect,
+      onSelectTemplate,
+      workbench,
+    ],
   );
 
   return (
@@ -88,13 +98,61 @@ const DocItem = ({
       onAuxClick={onClick}
       data-testid={`template-doc-item-${doc.id}`}
     >
-      {title}
+      {displayTitle}
     </MenuItem>
   );
 };
 
 interface SuggestionItemProps extends CommonProps {
   item: TemplateSuggestionMenuItem;
+}
+
+/**
+ * Resolves the optional trailing status label for a suggestion menu item.
+ * Detached templates remain locally usable and must never surface internal
+ * registry lifecycle jargon (`Detached`/`Abgekoppelt`) to end users.
+ */
+export function resolveSuggestionStateLabel(
+  item: Pick<TemplateSuggestionMenuItem, "available" | "reasons">,
+  t: ReturnType<typeof useI18n>,
+): string | null {
+  if (item.reasons.includes("IncompatibleClient")) {
+    return t["com.myoxus.templates.library.readiness.client-incompatible"]();
+  }
+  if (item.reasons.includes("AccessDenied")) {
+    return t["com.myoxus.templates.library.readiness.access-denied"]();
+  }
+  if (item.reasons.includes("RetryableFailure")) {
+    return t["com.myoxus.templates.library.readiness.retryable-failure"]();
+  }
+  if (item.reasons.includes("SourceMissing")) {
+    return t["com.myoxus.templates.library.readiness.source-missing"]();
+  }
+  if (item.reasons.includes("Preparing")) {
+    return t["com.myoxus.templates.library.readiness.preparing"]();
+  }
+  if (item.reasons.includes("ReconcileRequired")) {
+    return t["com.myoxus.template-list.reconcile-required"]();
+  }
+  if (!item.available) {
+    return t["com.myoxus.template-list.unavailable"]();
+  }
+  return null;
+}
+
+/**
+ * Resolves the visible label for a template suggestion item, stripping raw
+ * placeholders and falling back to localized "Untitled" for blank titles
+ * (such as newly created custom templates before the user types a heading).
+ */
+export function resolveSuggestionDisplayTitle(
+  item: Pick<TemplateSuggestionMenuItem, "title" | "reasons">,
+  t: ReturnType<typeof useI18n>,
+): string {
+  if (item.reasons.includes("AccessDenied")) {
+    return t["com.myoxus.templates.library.source.restricted"]();
+  }
+  return formatTemplateDisplayTitle(item.title) || t["Untitled"]();
 }
 
 const SuggestionItem = ({
@@ -109,27 +167,8 @@ const SuggestionItem = ({
   const templateDocService = useService(TemplateDocService);
   const workbench = useService(WorkbenchService).workbench;
   const docId = item.templateDocId;
-  const accessDenied = item.reasons.includes("AccessDenied");
-  const title = accessDenied
-    ? t["com.myoxus.templates.library.source.restricted"]()
-    : item.title;
-  const stateLabel = item.reasons.includes("IncompatibleClient")
-    ? t["com.myoxus.templates.library.readiness.client-incompatible"]()
-    : accessDenied
-      ? t["com.myoxus.templates.library.readiness.access-denied"]()
-      : item.reasons.includes("RetryableFailure")
-        ? t["com.myoxus.templates.library.readiness.retryable-failure"]()
-        : item.reasons.includes("SourceMissing")
-          ? t["com.myoxus.templates.library.readiness.source-missing"]()
-          : item.reasons.includes("Preparing")
-            ? t["com.myoxus.templates.library.readiness.preparing"]()
-            : item.reasons.includes("ReconcileRequired")
-              ? t["com.myoxus.template-list.reconcile-required"]()
-              : item.reasons.includes("Detached")
-                ? t["com.myoxus.template-list.detached"]()
-                : !item.available
-                  ? t["com.myoxus.template-list.unavailable"]()
-                  : null;
+  const title = resolveSuggestionDisplayTitle(item, t);
+  const stateLabel = resolveSuggestionStateLabel(item, t);
   const onClick = useAsyncCallback(
     async (e: MouseEvent<HTMLElement>) => {
       if (disabled || !docId || !item.available) return;
@@ -145,7 +184,7 @@ const SuggestionItem = ({
         return;
       }
       onSelect?.(docId);
-      onSelectTemplate?.(item);
+      onSelectTemplate?.({ ...item, title });
       if (asLink) {
         workbench.openDoc(docId, { at: inferOpenMode(e) });
       }
@@ -160,6 +199,7 @@ const SuggestionItem = ({
       onSelectTemplate,
       templateDocService,
       suggestionRequest,
+      title,
       workbench,
     ],
   );
@@ -226,6 +266,45 @@ interface TemplateListMenuContentProps extends CommonProps {
     "surface" | "locale" | "categoryFilter"
   >;
 }
+const EMPTY_TEMPLATE_DOCS: DocRecord[] = [];
+
+/**
+ * Surface-backed template pickers are owned by `templateSuggestions$`
+ * (server-paginated in cloud workspaces, local-service-backed offline).
+ * Suppress local `templateDocs$` whenever `suggestionSurface` is set so
+ * uncategorized building blocks never leak during idle/loading/error states
+ * or below "Load more". Pickers without a surface (e.g. workspace settings)
+ * keep their existing `DocItem` list.
+ */
+export function selectRemainingTemplateDocs(
+  suggestionSurface: TemplateSuggestionSurface | undefined,
+  templateDocs: DocRecord[],
+): DocRecord[] {
+  return suggestionSurface ? EMPTY_TEMPLATE_DOCS : templateDocs;
+}
+
+/**
+ * Surface-backed template menus remain in loading state until the requested
+ * surface reaches `"ready"` or `"error"`, preventing a false `<Empty />` flash
+ * on initial mount, surface switches, or offline local reconciliation.
+ */
+export function isSuggestionMenuLoading(
+  suggestionSurface: TemplateSuggestionSurface | undefined,
+  suggestions: Pick<
+    ReturnType<TemplateDocService["templateSuggestions$"]["getValue"]>,
+    "surface" | "status"
+  >,
+  settingsLoading: boolean,
+): boolean {
+  if (settingsLoading) return true;
+  if (!suggestionSurface) return false;
+  return (
+    suggestions.surface !== suggestionSurface ||
+    suggestions.status === "idle" ||
+    suggestions.status === "loading"
+  );
+}
+
 export const TemplateListMenuContent = ({
   prefixItems,
   suffixItems,
@@ -250,25 +329,28 @@ export const TemplateListMenuContent = ({
   );
   const suggestions = useLiveData(templateDocService.templateSuggestions$);
   const settingsLoading = useLiveData(templateDocService.setting.loading$);
-  const templateDocs = useLiveData(
-    useMemo(
-      () =>
-        templateDocService.templateDocs$(
-          categoryFilter,
-          suggestionSurface ?? TemplateSuggestionSurface.AllPagesNewPage,
-        ),
-      [categoryFilter, suggestionSurface, templateDocService],
-    ),
-  );
+  const templateDocs =
+    useLiveData(
+      useMemo(
+        () =>
+          suggestionSurface
+            ? null
+            : templateDocService.templateDocs$(
+                categoryFilter,
+                TemplateSuggestionSurface.AllPagesNewPage,
+              ),
+        [categoryFilter, suggestionSurface, templateDocService],
+      ),
+    ) ?? EMPTY_TEMPLATE_DOCS;
   const shouldUseSuggestions =
     suggestionSurface &&
     suggestions.surface === suggestionSurface &&
     suggestions.status === "ready";
-  const isLoading =
-    settingsLoading ||
-    (suggestionSurface &&
-      suggestions.surface === suggestionSurface &&
-      suggestions.status === "loading");
+  const isLoading = isSuggestionMenuLoading(
+    suggestionSurface,
+    suggestions,
+    Boolean(settingsLoading),
+  );
   const isError =
     suggestionSurface &&
     suggestions.surface === suggestionSurface &&
@@ -280,33 +362,10 @@ export const TemplateListMenuContent = ({
   const hasContinuation = Boolean(
     shouldUseSuggestions && suggestions.hasNextPage,
   );
-  const rankedItems = hasContinuation
-    ? suggestionItems.filter(
-        (item) => item.origin === "builtin" || item.origin === "imported",
-      )
-    : suggestionItems;
-  const supplementalItems = hasContinuation
-    ? suggestionItems.filter(
-        (item) => item.origin !== "builtin" && item.origin !== "imported",
-      )
-    : [];
-  const remainingTemplateDocs = useMemo(() => {
-    // Row bindings require Registry identities/publication guards. Local document
-    // IDs remain valid in ordinary document pickers, never as catalog IDs.
-    if (suggestionSurface === TemplateSuggestionSurface.DatabaseRowTemplate)
-      return [];
-    if (!suggestionItems.length) return templateDocs;
-
-    // Ranked suggestions are an ordering aid, not a replacement catalog.
-    // Keep workspace-authored templates reachable through the normal picker
-    // while avoiding a second entry for a suggested local template document.
-    const suggestedDocIds = new Set(
-      suggestionItems.flatMap((item) =>
-        item.templateDocId ? [item.templateDocId] : [],
-      ),
-    );
-    return templateDocs.filter((doc) => !suggestedDocIds.has(doc.id));
-  }, [suggestionItems, templateDocs, suggestionSurface]);
+  const remainingTemplateDocs = useMemo(
+    () => selectRemainingTemplateDocs(suggestionSurface, templateDocs),
+    [suggestionSurface, templateDocs],
+  );
   useEffect(() => {
     if (!suggestionSurface) return;
     return templateDocService.openTemplateSuggestionMenu(suggestionRequest!);
@@ -370,7 +429,7 @@ export const TemplateListMenuContent = ({
       remainingTemplateDocs.length ||
       hasContinuation ? (
         <>
-          {rankedItems.map((item) => (
+          {suggestionItems.map((item) => (
             <SuggestionItem
               key={item.templateId}
               item={item}
@@ -413,19 +472,11 @@ export const TemplateListMenuContent = ({
                 : t["com.myoxus.history.confirm-restore-modal.load-more"]()}
             </MenuItem>
           ) : null}
-          {supplementalItems.map((item) => (
-            <SuggestionItem
-              key={item.templateId}
-              item={item}
-              suggestionRequest={suggestionRequest}
-              {...props}
-            />
-          ))}
           {remainingTemplateDocs.map((doc) => (
             <DocItem key={doc.id} doc={doc} {...props} />
           ))}
         </>
-      ) : !isLoading ? (
+      ) : !isLoading && !isError ? (
         <Empty />
       ) : null}
       {suffixItems}

@@ -29,6 +29,11 @@ const REQUIRED_KEYS = [
   "com.myoxus.document-metadata.field.page-width",
   "com.myoxus.document-metadata.field.edgeless-color-theme",
   "com.myoxus.document-metadata.field.template-state",
+  "com.myoxus.document-metadata.template-state.none",
+  "com.myoxus.document-metadata.template-state.seeded",
+  "com.myoxus.document-metadata.template-state.managed",
+  "com.myoxus.document-metadata.template-state.detached",
+  "com.myoxus.document-metadata.template-state.retired",
   "com.myoxus.document-metadata.field.journal-date",
   "com.myoxus.document-metadata.field.integration-type",
   "com.myoxus.document-metadata.field.responsible",
@@ -79,5 +84,20 @@ describe("document metadata i18n", () => {
     expect(
       de["com.myoxus.document-metadata.value.unversioned-changes"],
     ).toContain("Änderungen");
+  });
+
+  test("detached template state uses plain user-facing copy across EN/DE/FR/ES", () => {
+    expect(en["com.myoxus.document-metadata.template-state.detached"]).toBe(
+      "Local template",
+    );
+    expect(de["com.myoxus.document-metadata.template-state.detached"]).toBe(
+      "Lokale Vorlage",
+    );
+    expect(fr["com.myoxus.document-metadata.template-state.detached"]).toBe(
+      "Modèle local",
+    );
+    expect(es["com.myoxus.document-metadata.template-state.detached"]).toBe(
+      "Plantilla local",
+    );
   });
 });

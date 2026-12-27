@@ -8336,7 +8336,7 @@
         },
         {
           "path": "virgultum/content/src/workbook/format.ts",
-          "sha256": "571f8d932922c642994290e0d0edbdb9899b420c11c1bd3ce3289a2117a59fe3"
+          "sha256": "a0e2620a486117eac80ab36cc57a6a8653a764bc7f10058bfb86acb19231bc59"
         },
         {
           "path": "virgultum/content/src/workbook/formula-tools.ts",
@@ -8348,15 +8348,19 @@
         },
         {
           "path": "virgultum/content/src/workbook/projection.ts",
-          "sha256": "2500d65b82cc795b21a266e48a642e2c0c329d98c40dabcb5113bed65e6c6c85"
+          "sha256": "35649c9664e1a791eb4ef82a1fdd7ddb407c6495582ff4b000003f1d022cbc03"
         },
         {
           "path": "virgultum/content/src/workbook/session.ts",
-          "sha256": "daf3f52d968732eadb334c14e25465da13ab2c657ef0d7fe6b191c6eb7ff1918"
+          "sha256": "9d1e536a474e9df57eac1b938bb3355a992d335c76aaa3752cbfca2e05e66499"
         },
         {
           "path": "virgultum/content/src/workbook/structure.ts",
           "sha256": "d11ab97ef916ee9fedb928653429f00684e4fe4ddde9eab2cdf1c9ccb5977ccf"
+        },
+        {
+          "path": "virgultum/content/src/workbook/workbook.unit.spec.ts",
+          "sha256": "7318f9d4549b8382f454c5038843d029006923f0e051e0262bd8964307d66592"
         },
         {
           "path": "virgultum/content/tests/syntax-highlighter.unit.spec.ts",
@@ -12935,12 +12939,12 @@
           "sha256": "5b568928a557dc34dfa1957d5581048f81e9c628a1b0fbcb7852f15ee17b1c92"
         },
         {
-          "path": "virgultum/icons/package.json",
-          "sha256": "883ae714bb82b00a79884223aae19b89a1b6c7071f3c0870c10254b49c82d93e"
-        },
-        {
           "path": "virgultum/icons/PROVENANCE.md",
           "sha256": "b0c343eeccbf3f649887ce35a96c01f04bee6853831ad729b1106153b1ab6484"
+        },
+        {
+          "path": "virgultum/icons/package.json",
+          "sha256": "883ae714bb82b00a79884223aae19b89a1b6c7071f3c0870c10254b49c82d93e"
         },
         {
           "path": "virgultum/icons/scripts/analyze-icon-usage.mjs",

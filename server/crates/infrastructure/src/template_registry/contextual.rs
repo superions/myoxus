@@ -5,6 +5,7 @@ use super::{
   SqlxTemplateRegistryStore,
   library::{SOURCE_BINDINGS_SQL, SOURCE_REVISIONS_SQL},
 };
+use crate::document_metadata::NATIVE_TEMPLATE_SOURCE_PREDICATE;
 use myoxus_application::{
   auth::{AuthError, AuthResult},
   template_registry::{
@@ -69,10 +70,15 @@ impl SqlxTemplateRegistryStore {
     if !(1..=21).contains(&query.limit) {
       return Err(AuthError::InvalidInput("invalid contextual page size".into()));
     }
+    // Registry entries carry UUID `cursor_id = c.id` and `template_id = c.id::text`.
+    // When `include_custom_docs` ($13) is enabled, unbound workspace-authored custom
+    // template documents are unioned with `cursor_id = d.id` and
+    // `template_id = d.external_id` (matching `library.rs`), keeping building-block
+    // and category filters server-authoritative across keyset pagination.
     let sql = format!(
       r#"
       WITH bindings AS MATERIALIZED ({SOURCE_BINDINGS_SQL}), facts AS (
-        SELECT c.id AS template_id,c.slug,c.title AS catalog_title,NULLIF(c.description,'') AS catalog_description,
+        SELECT c.id AS cursor_id,c.id::text AS template_id,c.slug,c.title AS catalog_title,NULLIF(c.description,'') AS catalog_description,
           c.source,c.updated_at,NULLIF(c.category,'general') AS category,c.tags,
           c.min_client_version::bigint>$4::bigint AS incompatible,
           CASE WHEN c.source='builtin' AND w.initial_content_policy='empty' THEN NULL ELSE i.state END AS instance_state,
@@ -99,6 +105,29 @@ impl SqlxTemplateRegistryStore {
             OR (c.source='bundle' AND target.id IS NOT NULL
               AND COALESCE(target.manifest->>'purpose','template')<>'guide'
               AND COALESCE(target.manifest->>'kind','page') NOT IN ('presentation','diagram')))
+        UNION ALL
+        SELECT d.id AS cursor_id,d.external_id AS template_id,d.external_id AS slug,d.title AS catalog_title,
+          NULL::text AS catalog_description,
+          CASE WHEN template.metadata->>'origin'='custom' THEN 'custom' ELSE 'unknown' END AS source,
+          GREATEST(d.updated_at,template.updated_at) AS updated_at,
+          NULLIF(template.metadata->>'category','general') AS category,
+          ARRAY(SELECT tag FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(template.metadata->'tags')='array' THEN template.metadata->'tags' ELSE '[]'::jsonb END) AS tag WHERE tag IS NOT NULL) AS tags,
+          FALSE AS incompatible,
+          NULL::text AS instance_state,
+          d.external_id AS document_key,
+          FALSE AS protected_source,
+          NULL::uuid AS revision_id,
+          NULL::jsonb AS manifest,
+          NULL::text AS locale_hash,
+          TRUE AS source_live
+        FROM docs d
+        JOIN document_template_state template ON template.doc_id=d.id
+        WHERE $13::boolean
+          AND d.workspace_id=$1
+          AND {NATIVE_TEMPLATE_SOURCE_PREDICATE}
+          AND ($2::text IS NULL OR template.metadata->>'category'=$2)
+          AND (NOT $3::boolean OR template.metadata->>'category' IS DISTINCT FROM 'building-blocks')
+          AND NOT EXISTS (SELECT 1 FROM bindings bound WHERE bound.resolved_doc_id=d.id)
       ), labeled AS (
         SELECT facts.*,
           CASE WHEN manifest ?& ARRAY['template_id','version','title'] THEN
@@ -119,28 +148,28 @@ impl SqlxTemplateRegistryStore {
             WHEN lower(replace(candidate.locale,'_','-'))=split_part(lower(replace(locale_hash,'_','-')),'-',1) THEN 1 ELSE 2 END,candidate.kind,candidate.locale LIMIT 1
         ) source_locale ON TRUE
         WHERE (incompatible OR document_key IS NULL OR instance_state NOT IN ('ok','update_available','detached') OR source_live)
-          AND (source='builtin' OR (COALESCE(manifest->>'purpose','template')<>'guide'
+          AND (source IN ('builtin','custom','unknown') OR (COALESCE(manifest->>'purpose','template')<>'guide'
             AND COALESCE(manifest->>'kind','page') NOT IN ('presentation','diagram')
             AND (manifest->'title_policy' IS NULL OR manifest->'title_policy'='null'::jsonb OR manifest->>'title_policy' IN ('template','template-date','date'))))
       ), ranked AS (
-        SELECT labeled.*,COALESCE(NOT incompatible AND document_key IS NOT NULL AND instance_state IN ('ok','update_available','detached'),FALSE) AS available,
+        SELECT labeled.*,COALESCE(NOT incompatible AND document_key IS NOT NULL AND (source IN ('custom','unknown') OR instance_state IN ('ok','update_available','detached')),FALSE) AS available,
           $5::integer+COALESCE((SELECT sum(bonus) FROM unnest($6::text[],$7::integer[]) b(tag,bonus) WHERE tag=ANY(tags)),0)::integer
           +CASE WHEN incompatible OR document_key IS NULL THEN 0 WHEN instance_state='ok' THEN $8::integer
             WHEN instance_state='update_available' THEN $9::integer WHEN instance_state='detached' THEN $10::integer ELSE 0 END AS score
         FROM labeled
       ), deduplicated AS MATERIALIZED (
-        SELECT DISTINCT ON (available,CASE WHEN available THEN document_key ELSE template_id::text END) * FROM ranked
-        ORDER BY available DESC,CASE WHEN available THEN document_key ELSE template_id::text END,score DESC,title COLLATE "C",slug COLLATE "C",template_id
-      ), cursor_row AS (SELECT * FROM deduplicated WHERE template_id=$11), page AS (
+        SELECT DISTINCT ON (available,CASE WHEN available THEN document_key ELSE cursor_id::text END) * FROM ranked
+        ORDER BY available DESC,CASE WHEN available THEN document_key ELSE cursor_id::text END,score DESC,title COLLATE "C",slug COLLATE "C",cursor_id
+      ), cursor_row AS (SELECT * FROM deduplicated WHERE cursor_id=$11), page AS (
         SELECT * FROM deduplicated
         WHERE $11::uuid IS NULL OR
-          (NOT available,-score,title COLLATE "C",slug COLLATE "C",template_id) >
-          (SELECT NOT available,-score,title COLLATE "C",slug COLLATE "C",template_id FROM cursor_row)
-        ORDER BY available DESC,score DESC,title COLLATE "C",slug COLLATE "C",template_id LIMIT $12
+          (NOT available,-score,title COLLATE "C",slug COLLATE "C",cursor_id) >
+          (SELECT NOT available,-score,title COLLATE "C",slug COLLATE "C",cursor_id FROM cursor_row)
+        ORDER BY available DESC,score DESC,title COLLATE "C",slug COLLATE "C",cursor_id LIMIT $12
       )
       SELECT page.*, $11::uuid IS NULL OR EXISTS(SELECT 1 FROM cursor_row) AS cursor_valid
       FROM (SELECT 1) anchor LEFT JOIN page ON TRUE
-      ORDER BY page.available DESC,page.score DESC,page.title COLLATE "C",page.slug COLLATE "C",page.template_id
+      ORDER BY page.available DESC,page.score DESC,page.title COLLATE "C",page.slug COLLATE "C",page.cursor_id
     "#
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(sql.as_str()))
@@ -156,6 +185,7 @@ impl SqlxTemplateRegistryStore {
       .bind(query.state_bonuses[2])
       .bind(query.after)
       .bind(query.limit as i64)
+      .bind(query.include_custom_docs)
       .fetch_all(&self.pool)
       .await
       .map_err(Self::map_db_err)?;
@@ -163,16 +193,14 @@ impl SqlxTemplateRegistryStore {
     let mut cursor_valid = true;
     for row in rows {
       cursor_valid = row.try_get("cursor_valid").map_err(Self::map_db_err)?;
-      let Some(template_id) = row
-        .try_get::<Option<Uuid>, _>("template_id")
-        .map_err(Self::map_db_err)?
-      else {
+      let Some(cursor_id) = row.try_get::<Option<Uuid>, _>("cursor_id").map_err(Self::map_db_err)? else {
         continue;
       };
       let policy: Option<String> = row.try_get("title_policy").map_err(Self::map_db_err)?;
       let state: Option<String> = row.try_get("instance_state").map_err(Self::map_db_err)?;
       sources.push(ContextualTemplateSource {
-        template_id,
+        cursor_id,
+        template_id: row.try_get("template_id").map_err(Self::map_db_err)?,
         document_key: row.try_get("document_key").map_err(Self::map_db_err)?,
         slug: row.try_get("slug").map_err(Self::map_db_err)?,
         title: row.try_get("title").map_err(Self::map_db_err)?,

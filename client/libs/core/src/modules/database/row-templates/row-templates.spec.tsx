@@ -219,6 +219,31 @@ describe("Database Row templates", () => {
     });
     expect(onChanged).toHaveBeenCalled();
   });
+
+  test("renders Reassign template status for detached row template bindings and excludes them from new-row creation", async () => {
+    const detachedBinding: (typeof rowTemplates)[number] = {
+      ...rowTemplates[0]!,
+      rowTemplate: {
+        ...rowTemplates[0]!.rowTemplate,
+        id: "row-template-detached",
+        name: "Locally edited template",
+      },
+      detached: true,
+      templateAvailable: false,
+    };
+    renderDatabaseViewHost({ rowTemplates: [detachedBinding] });
+
+    fireEvent.click(screen.getByTestId("database-new-row-menu"));
+    const manageRowTemplates = await screen.findByText("Row templates");
+    expect(
+      screen.queryByRole("menuitem", { name: /Locally edited template/ }),
+    ).toBeNull();
+    fireEvent.click(manageRowTemplates);
+
+    expect(await screen.findByText("Locally edited template")).toBeTruthy();
+    expect(screen.getByText("Reassign template")).toBeTruthy();
+    expect(screen.queryByText(/Detached/i)).toBeNull();
+  });
 });
 
 test.each([["task.parent", "Cycle"]] as const)(

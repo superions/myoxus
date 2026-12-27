@@ -838,8 +838,17 @@ pub(super) fn apply_in_place(
   if modified.is_empty() {
     return Ok(None);
   }
+  let row_heights = if matches!(change, Change::Wrap(true) | Change::FontSize(_)) {
+    let candidate_rows: std::collections::BTreeSet<u32> = modified.keys().map(|pos| pos.row).collect();
+    super::auto_row_heights(&mut model, i, &candidate_rows)?
+  } else {
+    BTreeMap::new()
+  };
   super::super::check_candidate(&model)?;
-  changes.insert(rev.opened.inspection.worksheets[i].clone(), xml.apply(modified)?);
+  changes.insert(
+    rev.opened.inspection.worksheets[i].clone(),
+    xml.apply_with_row_heights(modified, row_heights)?,
+  );
   styles.finish(&mut bytes)?;
   if path.is_none() {
     metadata::link(zip, &mut changes, "rIdMyoxusStyles", "styles", "styles.xml")?;
@@ -937,6 +946,7 @@ pub(super) fn paint_format_in_place(
   let src_h = src_area.height();
   let src_w = src_area.width();
   let guarded = dst_sheet.is_protected();
+  let mut grow_rows = std::collections::BTreeSet::new();
   for pos in dst_area.iter() {
     if dst_sheet.is_row_hidden(pos.row) || dst_sheet.is_col_hidden(pos.col) {
       return Err(cells::blocked(dst_sheet, pos, Block::Unsupported));
@@ -958,6 +968,10 @@ pub(super) fn paint_format_in_place(
     if src_style_id == dst_style_id && src_xf == dst_xf {
       continue;
     }
+    let copied = book.styles.get(src_style_id);
+    if copied.align.wrap || copied.font.size >= 13.0 {
+      grow_rows.insert(pos.row);
+    }
     model
       .sheet_mut(dst_i)
       .ok_or(InvalidPackage)?
@@ -967,11 +981,12 @@ pub(super) fn paint_format_in_place(
   if modified.is_empty() {
     return Ok(None);
   }
+  let row_heights = super::auto_row_heights(&mut model, dst_i, &grow_rows)?;
   super::super::check_candidate(&model)?;
   let mut changes = HashMap::new();
   changes.insert(
     rev.opened.inspection.worksheets[dst_i].clone(),
-    dst_xml_ref.apply(modified)?,
+    dst_xml_ref.apply_with_row_heights(modified, row_heights)?,
   );
   rev.opened.book = model;
   Ok(Some(changes))
@@ -1071,7 +1086,13 @@ pub(super) fn append_dxf(
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::xlsx::adapter;
+  use crate::xlsx::{
+    MergeMode,
+    adapter::{
+      self,
+      revision::{prepare_change, sheet_ops, structure},
+    },
+  };
 
   #[test]
   fn adjust_decimals_handles_standard_currency_percent_and_dates() {
@@ -1145,5 +1166,310 @@ mod tests {
         .unwrap_or_else(|| panic!("format change produced None on {change:?}"));
       package = candidate.package;
     }
+  }
+
+  #[test]
+  fn auto_row_height_grows_for_wrap_large_font_and_edits_while_respecting_manual_and_protected() {
+    use crate::xlsx::{CellCommand, CellInput, WorkbookEdit};
+    use myoxus_domain::workbook::LineAxis;
+
+    let mut package = adapter::blank().expect("blank workbook");
+    let opened = Revision::open(&package).expect("open blank workbook");
+    let sheet_id = uuid::Uuid::new_v4();
+    let sheets = vec![SheetIdentity {
+      id: sheet_id,
+      file_id: 1,
+      anchors: Vec::new(),
+      name: opened.opened.book.sheets[0].name.clone(),
+    }];
+    let results = FormulaResults::default();
+    let a1 = CellRange {
+      sheet_id,
+      row: 0,
+      column: 0,
+      rows: 1,
+      columns: 1,
+    };
+    let a2 = CellRange {
+      sheet_id,
+      row: 1,
+      column: 0,
+      rows: 1,
+      columns: 1,
+    };
+    let a3 = CellRange {
+      sheet_id,
+      row: 2,
+      column: 0,
+      rows: 1,
+      columns: 1,
+    };
+
+    // 1. Set long text in A1, then enable Wrap(true) -> row 0 grows beyond 24px without customHeight="1".
+    package = prepare_change(
+      &package,
+      &results,
+      &sheets,
+      Some((
+        0,
+        &WorkbookEdit {
+          target: a1,
+          command: CellCommand::Set(CellInput::Text(
+            "Quarterly operating budget breakdown across departments and regions".into(),
+          )),
+        },
+      )),
+    )
+    .expect("set A1")
+    .expect("A1 changed")
+    .package;
+    package = prepare(&package, &results, &sheets, a1, Change::Wrap(true))
+      .expect("wrap A1")
+      .expect("wrap changed")
+      .package;
+    let after_wrap = Revision::open(&package).expect("reopen after wrap");
+    let h_row0 = after_wrap.opened.book.sheets[0].row_height(0);
+    assert!(h_row0 > 40.0, "expected wrapped row 0 to grow above 40px, got {h_row0}");
+    assert!(
+      !after_wrap.opened.book.sheets[0]
+        .rows
+        .get(&0)
+        .is_some_and(|info| info.custom),
+      "auto-sized row must not set customHeight=1"
+    );
+
+    // 2. Apply FontSize(18) to A2 -> row 1 grows cleanly; later typing long wrapped text into A2 grows further.
+    package = prepare(&package, &results, &sheets, a2, Change::FontSize(18))
+      .expect("font size A2")
+      .expect("font size changed")
+      .package;
+    let after_font = Revision::open(&package).expect("reopen after font");
+    let h_row1_font = after_font.opened.book.sheets[0].row_height(1);
+    assert!(
+      h_row1_font >= 32.0,
+      "expected 18pt row 1 to grow >= 32px, got {h_row1_font}"
+    );
+    package = prepare(&package, &results, &sheets, a2, Change::Wrap(true))
+      .expect("wrap A2")
+      .expect("wrap A2 changed")
+      .package;
+    package = prepare_change(
+      &package,
+      &results,
+      &sheets,
+      Some((
+        0,
+        &WorkbookEdit {
+          target: a2,
+          command: CellCommand::Set(CellInput::Text(
+            "Extended 18pt heading spanning multiple wrapped lines inside a standard column".into(),
+          )),
+        },
+      )),
+    )
+    .expect("edit wrapped A2")
+    .expect("A2 edit changed")
+    .package;
+    let after_edit = Revision::open(&package).expect("reopen after wrapped edit");
+    let h_row1_wrapped = after_edit.opened.book.sheets[0].row_height(1);
+    assert!(
+      h_row1_wrapped > h_row1_font,
+      "expected wrapped edit on auto-sized row 1 to grow further: {h_row1_wrapped} <= {h_row1_font}"
+    );
+
+    // 3. Manually resize row 2 (customHeight="1") -> subsequent FontSize(24) must preserve manual height.
+    package = structure::resize(&package, &results, &sheets, sheet_id, LineAxis::Rows, 2, 26)
+      .expect("manual resize row 2")
+      .expect("resize changed")
+      .package;
+    package = prepare(&package, &results, &sheets, a3, Change::FontSize(24))
+      .expect("font size on manual row 2")
+      .expect("font size changed")
+      .package;
+    let after_manual = Revision::open(&package).expect("reopen after manual row edit");
+    let h_row2 = after_manual.opened.book.sheets[0].row_height(2);
+    assert!(
+      (h_row2 - 26.0).abs() < 0.5,
+      "manual customHeight=1 row must stay ~26px, got {h_row2}"
+    );
+    assert!(
+      after_manual.opened.book.sheets[0]
+        .rows
+        .get(&2)
+        .is_some_and(|info| info.custom),
+      "manual row must retain custom=true"
+    );
+
+    // 4. Protected sheet with formatCells=1 and formatRows=0 must not auto-grow row height.
+    let protected_pkg = {
+      let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&package)).unwrap();
+      let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+      for idx in 0..archive.len() {
+        let mut part = archive.by_index(idx).unwrap();
+        let name = part.name().unwrap().to_string();
+        if name == "xl/worksheets/sheet1.xml" {
+          let mut xml = String::new();
+          std::io::Read::read_to_string(&mut part, &mut xml).unwrap();
+          let patched = xml.replace(
+            "</sheetData>",
+            r#"</sheetData><sheetProtection sheet="1" formatCells="0" formatRows="1"/>"#,
+          );
+          out.start_file(&name, zip::write::SimpleFileOptions::default()).unwrap();
+          std::io::Write::write_all(&mut out, patched.as_bytes()).unwrap();
+        } else {
+          out.raw_copy_file(part).unwrap();
+        }
+      }
+      out.finish().unwrap().into_inner()
+    };
+    let a4 = CellRange {
+      sheet_id,
+      row: 3,
+      column: 0,
+      rows: 1,
+      columns: 1,
+    };
+    let protected_after = prepare(&protected_pkg, &results, &sheets, a4, Change::FontSize(24))
+      .expect("format on protected sheet with formatCells allowed")
+      .expect("font size applied");
+    let cold_protected = Revision::open(&protected_after.package).expect("reopen protected");
+    assert_eq!(
+      cold_protected.opened.book.sheets[0].row_height(3),
+      24.0,
+      "sheet with format_rows=false must skip auto row-height growth"
+    );
+
+    // 5. Horizontal single-row merge sums column widths (fewer wrapped lines than 1-col, still > 24px),
+    // while multi-row merge is skipped.
+    let h_merge = CellRange {
+      sheet_id,
+      row: 4,
+      column: 0,
+      rows: 1,
+      columns: 4,
+    };
+    package = sheet_ops::merge(&package, &results, &sheets, h_merge, MergeMode::Merge)
+      .expect("merge A5:D5")
+      .expect("merge changed")
+      .package;
+    package = prepare_change(
+      &package,
+      &results,
+      &sheets,
+      Some((
+        0,
+        &WorkbookEdit {
+          target: CellRange {
+            sheet_id,
+            row: 4,
+            column: 0,
+            rows: 1,
+            columns: 1,
+          },
+          command: CellCommand::Set(CellInput::Text(
+            "Quarterly operating budget breakdown across departments, regions, infrastructure, compliance, and customer support teams".into(),
+          )),
+        },
+      )),
+    )
+    .expect("set A5")
+    .expect("A5 changed")
+    .package;
+    package = prepare(
+      &package,
+      &results,
+      &sheets,
+      CellRange {
+        sheet_id,
+        row: 4,
+        column: 0,
+        rows: 1,
+        columns: 1,
+      },
+      Change::Wrap(true),
+    )
+    .expect("wrap A5")
+    .expect("wrap A5 changed")
+    .package;
+    let after_h_merge = Revision::open(&package).expect("reopen after h-merge");
+    let h_row4 = after_h_merge.opened.book.sheets[0].row_height(4);
+    assert!(
+      h_row4 > 24.0 && h_row4 < h_row0,
+      "4-column horizontal merge row height ({h_row4}) must grow above 24px yet stay smaller than 1-column wrap ({h_row0})"
+    );
+
+    let v_merge = CellRange {
+      sheet_id,
+      row: 5,
+      column: 0,
+      rows: 2,
+      columns: 1,
+    };
+    package = sheet_ops::merge(&package, &results, &sheets, v_merge, MergeMode::Merge)
+      .expect("merge A6:A7")
+      .expect("v-merge changed")
+      .package;
+    package = prepare(
+      &package,
+      &results,
+      &sheets,
+      CellRange {
+        sheet_id,
+        row: 5,
+        column: 0,
+        rows: 1,
+        columns: 1,
+      },
+      Change::FontSize(22),
+    )
+    .expect("font size on vertical merge A6:A7")
+    .expect("v-merge font size changed")
+    .package;
+    let after_v_merge = Revision::open(&package).expect("reopen after v-merge");
+    assert_eq!(
+      after_v_merge.opened.book.sheets[0].row_height(5),
+      24.0,
+      "multi-row vertical merge must not inflate its anchor row"
+    );
+
+    // 6. Imported `<row r="8" customHeight="1">` without `ht` must strip `customHeight` when auto-sized
+    // so cold-read parity succeeds instead of failing with InvalidOutput.
+    let custom_without_ht_pkg = {
+      let mut archive = zip::ZipArchive::new(std::io::Cursor::new(&package)).unwrap();
+      let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+      for idx in 0..archive.len() {
+        let mut part = archive.by_index(idx).unwrap();
+        let name = part.name().unwrap().to_string();
+        if name == "xl/worksheets/sheet1.xml" {
+          let mut xml = String::new();
+          std::io::Read::read_to_string(&mut part, &mut xml).unwrap();
+          let patched = xml.replace("</sheetData>", r#"<row r="8" customHeight="1"/></sheetData>"#);
+          out.start_file(&name, zip::write::SimpleFileOptions::default()).unwrap();
+          std::io::Write::write_all(&mut out, patched.as_bytes()).unwrap();
+        } else {
+          out.raw_copy_file(part).unwrap();
+        }
+      }
+      out.finish().unwrap().into_inner()
+    };
+    let a8 = CellRange {
+      sheet_id,
+      row: 7,
+      column: 0,
+      rows: 1,
+      columns: 1,
+    };
+    let after_custom_no_ht = prepare(&custom_without_ht_pkg, &results, &sheets, a8, Change::FontSize(18))
+      .expect("auto-sizing row with customHeight=1 and no ht must pass cold-read check")
+      .expect("A8 font size changed");
+    let cold_row7 = Revision::open(&after_custom_no_ht.package).expect("reopen row 8");
+    assert!(cold_row7.opened.book.sheets[0].row_height(7) >= 32.0);
+    assert!(
+      !cold_row7.opened.book.sheets[0]
+        .rows
+        .get(&7)
+        .is_some_and(|info| info.custom),
+      "auto-sized row must clear stale customHeight=1"
+    );
   }
 }

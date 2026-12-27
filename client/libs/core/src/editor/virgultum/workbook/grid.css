@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* The grid is a single scroll plane. Headers share the exact measured cell coordinates. */
 .workbook-grid {
-  --row-gutter: 2.75rem;
+  --row-gutter: 3.25rem;
   --column-gutter: 2rem;
   overflow: auto;
   overscroll-behavior: contain;
@@ -12,8 +12,7 @@
   user-select: none;
   position: relative;
   contain: strict;
-  padding-left: var(--row-gutter);
-  padding-top: var(--column-gutter);
+  padding: 0;
 }
 .workbook-grid[data-headers="false"] {
   --row-gutter: 0px;
@@ -26,8 +25,9 @@
   position: sticky;
   top: 0;
   left: 0;
-  width: 0;
-  height: 0;
+  width: min(var(--plane-width, 100%), 100%);
+  height: min(var(--plane-height, 100%), 100%);
+  overflow: hidden;
 }
 .workbook-grid [role="gridcell"],
 .workbook-grid [role="rowheader"],
@@ -43,6 +43,9 @@
   align-content: center;
   font-variant-numeric: tabular-nums;
 }
+.workbook-grid [role="gridcell"] {
+  padding-block: 1px 2px;
+}
 .workbook-grid[data-gridlines="true"] [role="gridcell"],
 .workbook-grid [role="rowheader"],
 .workbook-grid [role="columnheader"] {
@@ -56,19 +59,25 @@
   font-size: var(--mantine-font-size-xs);
   font-weight: 500;
   padding-inline: 0.25em;
-  z-index: 2;
+  z-index: 6;
   text-align: center;
 }
 .workbook-grid [role="columnheader"] {
-  top: calc(-1 * var(--column-gutter));
+  top: 0;
   height: var(--column-gutter);
 }
-.workbook-grid [role="rowheader"],
-.workbook-grid .workbook-corner {
-  left: calc(-1 * var(--row-gutter));
+.workbook-grid [role="rowheader"] {
+  left: 0;
   width: var(--row-gutter);
 }
 .workbook-grid .workbook-corner {
+  top: 0;
+  left: 0;
+  width: var(--row-gutter);
+  height: var(--column-gutter);
+  background: var(--mantine-color-default-hover);
+  border-inline-end: 1px solid var(--mantine-color-default-border);
+  border-bottom: 1px solid var(--mantine-color-default-border);
   z-index: 8;
 }
 .workbook-grid[data-headers="false"] .workbook-corner {
@@ -82,7 +91,11 @@
   [role="columnheader"][data-active="true"],
 .workbook-grid:not([data-grid-active="false"])
   [role="rowheader"][data-active="true"] {
-  background: var(--mantine-primary-color-light);
+  background: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 14%,
+    var(--mantine-color-body)
+  );
   color: var(--mantine-primary-color-light-color);
   font-weight: 600;
 }
@@ -96,7 +109,17 @@
 }
 .workbook-cell-entry {
   position: absolute;
+  box-sizing: border-box;
+  display: flex;
+  align-items: flex-end;
+  cursor: text;
+  font-size: var(--mantine-font-size-sm);
+  line-height: normal;
+  font-variant-numeric: tabular-nums;
   user-select: text;
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+  border-radius: 0;
 }
 .workbook-grid:not([data-grid-active="false"])
   [aria-selected="true"]:not([data-origin="true"]) {
@@ -202,75 +225,16 @@
   background: var(--mantine-primary-color-filled);
 }
 .workbook-grid [data-size-guide="ROWS"] {
-  left: calc(-1 * var(--row-gutter));
+  left: 0;
   height: 2px;
 }
 .workbook-grid [data-size-guide="COLUMNS"] {
-  top: calc(-1 * var(--column-gutter));
+  top: 0;
   width: 2px;
 }
 
 [data-calc-table] .workbook-grid {
   border-top: 1px solid var(--mantine-color-default-border);
-}
-
-.workbook-ribbon {
-  width: 100%;
-  border-radius: 0;
-  border-inline: 0;
-  border-top: 0;
-  border-bottom: 1px solid var(--mantine-color-default-border);
-  box-shadow: none;
-  padding-block: 0.25rem;
-  padding-inline: 0.35rem;
-}
-
-.workbook-ribbon [data-myoxus-ui-role="toolbar-surface-content"] {
-  --group-gap: 2px !important;
-  gap: 4px 2px !important;
-  width: 100%;
-  align-items: center;
-  --ai-size: 1.5625rem;
-}
-
-.workbook-ribbon button {
-  --button-height: 1.5625rem;
-  min-height: 1.5625rem;
-  height: 1.5625rem;
-}
-
-.workbook-ribbon [data-myoxus-ui-role="icon-button"],
-.workbook-ribbon .mantine-ActionIcon-root {
-  width: 1.5625rem;
-  min-width: 1.5625rem;
-  height: 1.5625rem;
-  min-height: 1.5625rem;
-}
-
-.workbook-ribbon .workbook-ribbon-select {
-  padding-inline: 0.35rem !important;
-  height: 1.5625rem !important;
-  min-height: 1.5625rem !important;
-}
-
-.workbook-ribbon .workbook-ribbon-select .mantine-Button-section {
-  margin-inline-start: 0.15rem !important;
-}
-
-.workbook-ribbon-select-label {
-  display: inline-block;
-  max-width: 4.4rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: bottom;
-}
-
-.workbook-ribbon [role="separator"] {
-  margin-inline: 0.25rem;
-  height: 1.125rem;
-  align-self: center;
-  border-color: var(--mantine-color-default-border);
 }
 
 .workbook-formula-row {

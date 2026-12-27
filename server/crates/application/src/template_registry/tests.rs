@@ -417,6 +417,11 @@ impl TemplateRegistryStore for RecordingTemplateRegistryStore {
     Ok(())
   }
 
+  async fn delete_instance(&self, id: WorkspaceTemplateInstanceId) -> AuthResult<()> {
+    self.instances_by_id.lock().await.remove(&id);
+    Ok(())
+  }
+
   async fn begin_central_source_retirement(
     &self,
     workspace_id: WorkspaceId,

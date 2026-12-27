@@ -132,6 +132,36 @@ describe("template catalog model", () => {
     ]);
   });
 
+  test("strips raw template placeholders from catalog suggestion and native display titles", () => {
+    const rows = mergeTemplateCatalogRows(
+      [
+        {
+          ...suggestion("handover", "imported", "work"),
+          title: "Übergabe · {{input.gegenstand}}",
+        },
+        {
+          ...suggestion("daily", "builtin", "journal-daily"),
+          title: "Arbeitstag · {{date}}",
+        },
+      ],
+      [
+        {
+          docId: "custom-standup",
+          title: "Stand-up · {{input.team}} · {{date}}",
+          updatedAt: 300,
+          templateId: null,
+          origin: "custom",
+        },
+      ],
+    );
+
+    expect(rows.map((row) => row.title)).toEqual([
+      "Übergabe",
+      "Arbeitstag",
+      "Stand-up",
+    ]);
+  });
+
   test("round-trips list context and filters the complete supplied inventory", () => {
     const state = parseTemplateCatalogRouteState(
       new URLSearchParams("q=alp&origin=custom&sort=updated-desc"),

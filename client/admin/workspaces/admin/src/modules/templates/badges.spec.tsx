@@ -1,12 +1,20 @@
 /** @vitest-environment happy-dom */
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { cleanup, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
   diagramComplexityLabel,
   diagramFormatLabel,
   diagramTypeLabel,
+  TemplateInstanceStateBadge,
   TemplateKindBadge,
   templateInstanceStateKind,
   templateJobKind,
@@ -116,5 +124,40 @@ describe("template badges", () => {
     expect(diagramTypeLabel(fakeI18n, "erDiagram")).toBe("ER Diagram");
     expect(diagramTypeLabel(fakeI18n, "customFamily")).toBe("customFamily");
     expect(diagramTypeLabel(fakeI18n, "")).toBe("\u2014");
+  });
+
+  test("renders Customized locally badge with hover- and focus-accessible tooltip for Detached instance state", async () => {
+    const tooltipCopy =
+      "This workspace edited the template locally. Central template updates will not overwrite it.";
+    const { unmount } = render(
+      <MyoxusUIProvider env="test">
+        <TemplateInstanceStateBadge state="Detached" />
+      </MyoxusUIProvider>,
+    );
+
+    const badge = screen
+      .getByText("Customized locally")
+      .closest<HTMLElement>("[data-myoxus-ui-role]");
+    expect(badge).not.toBeNull();
+    expect(badge?.tabIndex).toBe(0);
+    expect(screen.queryByText("Detached")).toBeNull();
+
+    fireEvent.mouseEnter(badge!);
+    await waitFor(() => {
+      expect(screen.getByText(tooltipCopy)).not.toBeNull();
+    });
+
+    unmount();
+
+    const user = userEvent.setup();
+    render(
+      <MyoxusUIProvider env="test">
+        <TemplateInstanceStateBadge state="Detached" />
+      </MyoxusUIProvider>,
+    );
+    await user.tab();
+    await waitFor(() => {
+      expect(screen.getByText(tooltipCopy)).not.toBeNull();
+    });
   });
 });

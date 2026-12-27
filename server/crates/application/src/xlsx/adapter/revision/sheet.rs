@@ -211,6 +211,16 @@ impl Worksheet {
   /// Replace only enumerated cell spans. Expand self-closing containers when
   /// necessary, without rewriting unrelated cells, row properties or extensions.
   pub fn apply(&self, cells: BTreeMap<CellRef, Vec<u8>>) -> Result<Vec<u8>> {
+    self.apply_with_row_heights(cells, BTreeMap::new())
+  }
+
+  /// Replace enumerated cell spans and optionally patch automatic `<row ht="...">`
+  /// heights (without setting `customHeight="1"`, preserving existing attributes).
+  pub fn apply_with_row_heights(
+    &self,
+    cells: BTreeMap<CellRef, Vec<u8>>,
+    row_heights: BTreeMap<u32, f64>,
+  ) -> Result<Vec<u8>> {
     let mut edits = Vec::new();
     let mut added = BTreeMap::<u32, Vec<u8>>::new();
     let mut expanded = BTreeSet::new();
@@ -244,14 +254,41 @@ impl Worksheet {
             |(_, s)| s.open.start,
           );
         edits.push(Patch(offset..offset, xml));
-        if expanded.insert(pos.row) {
-          let mut header = self.tag(row, "row")?;
-          if header.remove_attr("spans").is_some() {
-            edits.push(Patch(row.open.clone(), opening(&header)?));
-          }
-        }
+        expanded.insert(pos.row);
       } else {
         added.entry(pos.row).or_default().extend(xml);
+      }
+    }
+    let mut existing_header_rows = expanded.clone();
+    for &row in row_heights.keys() {
+      if let Some(span) = self.rows.get(&row)
+        && !span.empty()
+      {
+        existing_header_rows.insert(row);
+      } else {
+        added.entry(row).or_default();
+      }
+    }
+    for row in existing_header_rows {
+      if added.contains_key(&row) {
+        continue;
+      }
+      if let Some(span) = self.rows.get(&row) {
+        let mut header = self.tag(span, "row")?;
+        let mut changed = false;
+        if expanded.contains(&row) && header.remove_attr("spans").is_some() {
+          changed = true;
+        }
+        if let Some(&ht_pt) = row_heights.get(&row) {
+          header.set_attr("ht", ht_pt);
+          // Imported rows may carry `customHeight="1"` without `ht`; clear it
+          // so cold-read agrees with auto-sized `info.custom == false`.
+          header.remove_attr("customHeight");
+          changed = true;
+        }
+        if changed {
+          edits.push(Patch(span.open.clone(), opening(&header)?));
+        }
       }
     }
     let mut first = Vec::new();
@@ -262,10 +299,21 @@ impl Worksheet {
         None => El::new(format!("{prefix}row")),
       };
       el.set_attr("r", row + 1);
-      el.remove_attr("spans");
-      let mut xml = opening(&el)?;
-      xml.extend(inner);
-      xml.extend(format!("</{}>", el.name).bytes());
+      if !inner.is_empty() {
+        el.remove_attr("spans");
+      }
+      if let Some(&ht_pt) = row_heights.get(&row) {
+        el.set_attr("ht", ht_pt);
+        el.remove_attr("customHeight");
+      }
+      let xml = if inner.is_empty() {
+        el.to_xml().into_bytes()
+      } else {
+        let mut buf = opening(&el)?;
+        buf.extend(inner);
+        buf.extend(format!("</{}>", el.name).bytes());
+        buf
+      };
       if self.data.empty() {
         first.extend(xml);
         continue;

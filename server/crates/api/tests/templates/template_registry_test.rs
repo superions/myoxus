@@ -38,8 +38,9 @@ use std::sync::{Arc, Mutex};
 
 use myoxus_application::template_registry::TemplateRegistryStore as _;
 use myoxus_domain::template_registry::{
-  RevisionState, TemplateCatalogEntry, TemplateRegistryAuditAction, TemplateRegistryAuditEvent, TemplateRevision,
-  TemplateRevisionId, TemplateSource, TemplateStatus, compute_builtin_expected_hash,
+  InstanceState, RevisionState, TemplateCatalogEntry, TemplateRegistryAuditAction, TemplateRegistryAuditEvent,
+  TemplateRevision, TemplateRevisionId, TemplateSource, TemplateStatus, WorkspaceTemplateInstance,
+  compute_builtin_expected_hash,
 };
 use myoxus_domain::{entities::DocumentMetadataPatch, repositories::DocumentMetadataRepository as _};
 use myoxus_infrastructure::template_registry::SqlxTemplateRegistryStore;
@@ -8415,6 +8416,12 @@ async fn diagram_starter_bundle_does_not_requeue_release_workspaces_needing_reco
   assert_eq!(first.scheduled_workspaces, 1);
 
   registry.reconcile_workspace_templates(workspace).await.unwrap();
+  // Mark the startup-scheduled reconcile job completed so `release_workspaces_needing_reconcile`
+  // evaluates workspace state directly rather than filtering on an in-flight job.
+  sqlx::query("UPDATE template_reconcile_jobs SET state='completed',finished_at=now() WHERE scope='workspace'")
+    .execute(&pool)
+    .await
+    .unwrap();
 
   let entry = registry
     .store()
@@ -8459,4 +8466,173 @@ async fn diagram_starter_bundle_does_not_requeue_release_workspaces_needing_reco
     second.scheduled_workspaces, 0,
     "subsequent startup registration must not re-schedule workspace for diagram starter bundle"
   );
+
+  // TPL10-01: Simulate two independent pre-existing stale catalog-only instance stubs
+  // (`workspace_doc_id IS NULL`): first an active-policy Error stub written by an older
+  // mixed-revision worker, then an archived/retired catalog-only stub with no policy.
+  // Verify each is independently discovered by `release_workspaces_needing_reconcile`,
+  // deleted by reconcile, and never re-queued on subsequent startups.
+  let revision = registry
+    .store()
+    .get_latest_published_revision(entry.id)
+    .await
+    .unwrap()
+    .expect("starter diagram published revision exists");
+
+  let stale_error_instance = WorkspaceTemplateInstance {
+    id: Uuid::new_v4(),
+    workspace_id: workspace,
+    template_id: entry.id,
+    revision_id: revision.id,
+    workspace_doc_id: None,
+    workspace_doc_key: None,
+    state: InstanceState::Error,
+    last_applied_hash: None,
+    current_hash: None,
+    last_synced_at: None,
+    detached_at: None,
+    retired_at: None,
+    last_error_code: Some("MATERIALIZATION_FAILED".to_string()),
+    last_error_message: Some("MIX_WORKSPACE_IMPORT_SNAPSHOT_INVALID".to_string()),
+    expected_hash: None,
+    locale_hash: None,
+  };
+  registry.store().create_instance(&stale_error_instance).await.unwrap();
+
+  let needing_heal_error = registry
+    .store()
+    .release_workspaces_needing_reconcile(None, 100)
+    .await
+    .unwrap();
+  assert_eq!(
+    needing_heal_error,
+    vec![workspace],
+    "workspace with stale active-policy Error catalog-only stub must be scheduled for self-healing"
+  );
+
+  registry.reconcile_workspace_templates(workspace).await.unwrap();
+  assert!(
+    registry
+      .store()
+      .list_instances_for_workspace(workspace)
+      .await
+      .unwrap()
+      .is_empty(),
+    "reconcile must prune active-policy Error catalog-only diagram stub"
+  );
+  assert!(
+    registry
+      .store()
+      .release_workspaces_needing_reconcile(None, 100)
+      .await
+      .unwrap()
+      .is_empty(),
+    "after self-healing Error stub, release_workspaces_needing_reconcile must return empty"
+  );
+
+  let now = chrono::Utc::now();
+  let archived_entry = TemplateCatalogEntry {
+    id: Uuid::new_v4(),
+    slug: "archived-diagram-stub".to_string(),
+    title: "Archived Diagram Stub".to_string(),
+    description: None,
+    category: Some("diagrams".to_string()),
+    tags: vec![],
+    status: TemplateStatus::Archived,
+    source: TemplateSource::Bundle,
+    builder_version: None,
+    min_client_version: 0,
+    created_at: now,
+    updated_at: now,
+    archived_at: Some(now),
+  };
+  registry.store().create_catalog_entry(&archived_entry).await.unwrap();
+  let archived_revision = TemplateRevision {
+    id: Uuid::new_v4(),
+    template_id: archived_entry.id,
+    version: "1.0.0".to_string(),
+    state: RevisionState::Published,
+    bundle_blob_id: revision.bundle_blob_id.clone(),
+    preview_blob_id: None,
+    checksum: revision.checksum.clone(),
+    manifest: revision.manifest.clone(),
+    release_notes: None,
+    published_at: Some(now),
+    created_at: now,
+    created_by: None,
+    source_format: revision.source_format.clone(),
+    detected_format: revision.detected_format.clone(),
+    normalizer_version: revision.normalizer_version.clone(),
+    ignored_entries_count: 0,
+    error_catalog_version: TEMPLATE_REGISTRY_ERROR_CATALOG_VERSION.to_string(),
+    normalization_warnings: vec![],
+  };
+  registry.store().create_revision(&archived_revision).await.unwrap();
+  let stale_retired_stub = WorkspaceTemplateInstance {
+    id: Uuid::new_v4(),
+    workspace_id: workspace,
+    template_id: archived_entry.id,
+    revision_id: archived_revision.id,
+    workspace_doc_id: None,
+    workspace_doc_key: None,
+    state: InstanceState::Retired,
+    last_applied_hash: None,
+    current_hash: None,
+    last_synced_at: None,
+    detached_at: None,
+    retired_at: Some(now),
+    last_error_code: None,
+    last_error_message: None,
+    expected_hash: None,
+    locale_hash: None,
+  };
+  registry.store().create_instance(&stale_retired_stub).await.unwrap();
+
+  let needing_heal_retired = registry
+    .store()
+    .release_workspaces_needing_reconcile(None, 100)
+    .await
+    .unwrap();
+  assert_eq!(
+    needing_heal_retired,
+    vec![workspace],
+    "workspace with archived/retired catalog-only stub alone must be scheduled for self-healing"
+  );
+
+  registry.reconcile_workspace_templates(workspace).await.unwrap();
+
+  assert!(
+    registry
+      .store()
+      .list_instances_for_workspace(workspace)
+      .await
+      .unwrap()
+      .is_empty(),
+    "reconcile must prune archived/retired catalog-only diagram stub"
+  );
+  assert!(
+    registry
+      .store()
+      .release_workspaces_needing_reconcile(None, 100)
+      .await
+      .unwrap()
+      .is_empty(),
+    "after self-healing archived/retired stub, release_workspaces_needing_reconcile must return empty"
+  );
+
+  // Switch the active policy to ManualUpdate so `apply_manual_update` exercises the dedicated
+  // catalog-only guard rather than failing earlier on provisioning mode mismatch.
+  let mut manual_policy = policy.clone();
+  manual_policy.provisioning_mode = ProvisioningMode::ManualUpdate;
+  manual_policy.updated_at = chrono::Utc::now();
+  registry.store().update_policy(&manual_policy).await.unwrap();
+
+  let manual_err = registry
+    .apply_manual_update(workspace, entry.id, revision.id)
+    .await
+    .expect_err("manual update must reject catalog-only diagram revision");
+  match manual_err {
+    myoxus_application::auth::AuthError::InvalidInput(msg) if msg.contains("catalog-only") => {}
+    other => panic!("expected InvalidInput mentioning catalog-only for manual update, got: {other:?}"),
+  }
 }

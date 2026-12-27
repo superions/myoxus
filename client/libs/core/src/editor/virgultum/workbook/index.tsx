@@ -16,15 +16,19 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import {
   Button,
-  Divider,
-  IconButton,
   Center,
+  Divider,
+  Group,
+  IconButton,
   Loading,
   Menu,
   MyoxusText,
   MyoxusTextInput,
   MyoxusTextarea,
   Stack,
+  ToolbarRibbon,
+  ToolbarRibbonGroup,
+  ToolbarScrollGroup,
   ToolbarSurface,
 } from "@myoxus/ui-facade";
 import {
@@ -256,182 +260,221 @@ function Reader({
     !info.calcTable &&
     !session.stale &&
     !info.sheets.every((s) => !s.rowCount && !s.columnCount);
+  const showFind = !info.preview && !info.calcTable;
+  const showFreeze = hasEditActions && !info.calcTable;
+  const hasViewRow1 = showFind || showFreeze;
   const keepFocus = (event: React.MouseEvent) => event.preventDefault();
   return (
     <Stack data-testid="workbook-editor" gap={0} flex="1 1 0" mih={0} miw={0}>
-      <ToolbarSurface
-        justify="flex-start"
-        className="workbook-ribbon"
+      <ToolbarRibbon
         data-myoxus-ui-role="workbook-toolbar"
         data-testid="workbook-toolbar"
       >
-        {hasEditActions && (
-          <>
-            <IconButton
-              variant="plain"
-              tooltip={t["Undo"]()}
-              aria-label={t["Undo"]()}
-              disabled={ribbonDisabled || !info.actions.includes("UNDO")}
-              onMouseDown={keepFocus}
-              onClick={() => edit.history("UNDO")}
-            >
-              <UndoIcon />
-            </IconButton>
-            <IconButton
-              variant="plain"
-              tooltip={t["com.myoxus.workbook.redo"]()}
-              aria-label={t["com.myoxus.workbook.redo"]()}
-              disabled={ribbonDisabled || !info.actions.includes("REDO")}
-              onMouseDown={keepFocus}
-              onClick={() => edit.history("REDO")}
-            >
-              <RedoIcon />
-            </IconButton>
-            {edit.clipboard.enabled && (
-              <>
-                <Divider orientation="vertical" />
-                <ClipboardActions session={session} />
-              </>
-            )}
-            <IconButton
-              variant={edit.formatPainter ? "solid" : "plain"}
-              data-testid="workbook-format-painter"
-              aria-label={t["com.myoxus.workbook.format-painter"]()}
-              aria-pressed={Boolean(edit.formatPainter)}
-              tooltip={t["com.myoxus.workbook.format-painter"]()}
-              disabled={ribbonDisabled || Boolean(edit.formatting.disabled)}
-              onMouseDown={keepFocus}
-              onClick={() => {
-                if (edit.formatPainter) edit.cancelFormatPainter();
-                else edit.pickFormatPainter(false);
-              }}
-              onDoubleClick={() => edit.pickFormatPainter(true)}
-            >
-              <BrushIcon />
-            </IconButton>
-            <Divider orientation="vertical" />
-            <FormatActions session={session} surface="ribbon" />
-            <Divider orientation="vertical" />
-            <ConditionalFormatMenu
-              session={session}
-              disabled={ribbonDisabled}
-            />
-            <SortFilterMenu session={session} disabled={ribbonDisabled} />
-            {canSum && (
-              <IconButton
-                variant="plain"
-                data-testid="workbook-autosum"
-                tooltip={t["com.myoxus.workbook.sum"]()}
-                aria-label={t["com.myoxus.workbook.sum"]()}
-                disabled={ribbonDisabled}
-                onMouseDown={keepFocus}
-                onClick={() => void edit.formula.sum()}
+        <ToolbarScrollGroup>
+          {hasEditActions && (
+            <>
+              <ToolbarRibbonGroup
+                label={t["com.myoxus.workbook.group-clipboard"]()}
               >
-                <span className="workbook-glyph-btn" aria-hidden="true">
-                  Σ
-                </span>
-              </IconButton>
-            )}
-            <Menu
-              contentOptions={{ panelWidth: "comfortable", align: "start" }}
-              rootOptions={{ onOpenChange: setStructureMenuOpen }}
-              items={<LineItems session={session} />}
-            >
-              <IconButton
-                variant="plain"
-                data-testid="workbook-rows-columns"
-                aria-label={t["com.myoxus.workbook.rows-columns"]()}
-                tooltip={t["com.myoxus.workbook.rows-columns"]()}
-                tooltipOptions={{
-                  opened: structureMenuOpen ? false : undefined,
-                }}
+                <Group gap={2} wrap="nowrap">
+                  <IconButton
+                    variant="plain"
+                    tooltip={t["Undo"]()}
+                    aria-label={t["Undo"]()}
+                    disabled={ribbonDisabled || !info.actions.includes("UNDO")}
+                    onMouseDown={keepFocus}
+                    onClick={() => edit.history("UNDO")}
+                  >
+                    <UndoIcon />
+                  </IconButton>
+                  <IconButton
+                    variant="plain"
+                    tooltip={t["com.myoxus.workbook.redo"]()}
+                    aria-label={t["com.myoxus.workbook.redo"]()}
+                    disabled={ribbonDisabled || !info.actions.includes("REDO")}
+                    onMouseDown={keepFocus}
+                    onClick={() => edit.history("REDO")}
+                  >
+                    <RedoIcon />
+                  </IconButton>
+                  <IconButton
+                    variant={edit.formatPainter ? "solid" : "plain"}
+                    data-testid="workbook-format-painter"
+                    aria-label={t["com.myoxus.workbook.format-painter"]()}
+                    aria-pressed={Boolean(edit.formatPainter)}
+                    tooltip={t["com.myoxus.workbook.format-painter"]()}
+                    disabled={
+                      ribbonDisabled || Boolean(edit.formatting.disabled)
+                    }
+                    onMouseDown={keepFocus}
+                    onClick={() => {
+                      if (edit.formatPainter) edit.cancelFormatPainter();
+                      else edit.pickFormatPainter(false);
+                    }}
+                    onDoubleClick={() => edit.pickFormatPainter(true)}
+                  >
+                    <BrushIcon />
+                  </IconButton>
+                </Group>
+                {edit.clipboard.enabled && (
+                  <Group gap={2} wrap="nowrap">
+                    <ClipboardActions
+                      session={session}
+                      disabled={ribbonDisabled}
+                    />
+                  </Group>
+                )}
+              </ToolbarRibbonGroup>
+
+              <FormatActions
+                session={session}
+                surface="ribbon"
                 disabled={ribbonDisabled}
-                onMouseDown={keepFocus}
+              />
+
+              <ToolbarRibbonGroup
+                label={t["com.myoxus.workbook.group-data-cells"]()}
               >
-                <InsertBelowIcon />
-              </IconButton>
-            </Menu>
-            <IconButton
-              variant="plain"
-              data-testid="workbook-clear"
-              tooltip={t["com.myoxus.workbook.clear"]()}
-              aria-label={t["com.myoxus.workbook.clear"]()}
-              disabled={ribbonDisabled}
-              onMouseDown={keepFocus}
-              onClick={() => edit.clear()}
-            >
-              <EraserIcon />
-            </IconButton>
-            {canRecalculate && (
-              <IconButton
-                variant="plain"
-                data-testid="workbook-recalculate"
-                tooltip={t["com.myoxus.workbook.recalculate"]()}
-                aria-label={t["com.myoxus.workbook.recalculate"]()}
-                disabled={ribbonDisabled}
-                onMouseDown={keepFocus}
-                onClick={() => edit.recalculate()}
-              >
-                <RefreshCwIcon />
-              </IconButton>
+                <Group gap={2} wrap="nowrap">
+                  <ConditionalFormatMenu
+                    session={session}
+                    disabled={ribbonDisabled}
+                  />
+                  <SortFilterMenu session={session} disabled={ribbonDisabled} />
+                  {canSum && (
+                    <IconButton
+                      variant="plain"
+                      data-testid="workbook-autosum"
+                      tooltip={t["com.myoxus.workbook.sum"]()}
+                      aria-label={t["com.myoxus.workbook.sum"]()}
+                      disabled={ribbonDisabled}
+                      onMouseDown={keepFocus}
+                      onClick={() => void edit.formula.sum()}
+                    >
+                      <span className="workbook-glyph-btn" aria-hidden="true">
+                        Σ
+                      </span>
+                    </IconButton>
+                  )}
+                </Group>
+                <Group gap={2} wrap="nowrap">
+                  <Menu
+                    contentOptions={{
+                      panelWidth: "comfortable",
+                      align: "start",
+                    }}
+                    rootOptions={{ onOpenChange: setStructureMenuOpen }}
+                    items={<LineItems session={session} />}
+                  >
+                    <IconButton
+                      variant="plain"
+                      data-testid="workbook-rows-columns"
+                      aria-label={t["com.myoxus.workbook.rows-columns"]()}
+                      tooltip={t["com.myoxus.workbook.rows-columns"]()}
+                      tooltipOptions={{
+                        opened: structureMenuOpen ? false : undefined,
+                      }}
+                      disabled={ribbonDisabled}
+                      onMouseDown={keepFocus}
+                    >
+                      <InsertBelowIcon />
+                    </IconButton>
+                  </Menu>
+                  <IconButton
+                    variant="plain"
+                    data-testid="workbook-clear"
+                    tooltip={t["com.myoxus.workbook.clear"]()}
+                    aria-label={t["com.myoxus.workbook.clear"]()}
+                    disabled={ribbonDisabled}
+                    onMouseDown={keepFocus}
+                    onClick={() => edit.clear()}
+                  >
+                    <EraserIcon />
+                  </IconButton>
+                  {canRecalculate && (
+                    <IconButton
+                      variant="plain"
+                      data-testid="workbook-recalculate"
+                      tooltip={t["com.myoxus.workbook.recalculate"]()}
+                      aria-label={t["com.myoxus.workbook.recalculate"]()}
+                      disabled={ribbonDisabled}
+                      onMouseDown={keepFocus}
+                      onClick={() => edit.recalculate()}
+                    >
+                      <RefreshCwIcon />
+                    </IconButton>
+                  )}
+                </Group>
+              </ToolbarRibbonGroup>
+            </>
+          )}
+
+          <ToolbarRibbonGroup label={t["com.myoxus.desktop.menu.view"]()}>
+            {hasViewRow1 && (
+              <Group gap={2} wrap="nowrap">
+                {showFind && (
+                  <IconButton
+                    variant={findOpen ? "soft" : "plain"}
+                    data-testid="workbook-find-toggle"
+                    aria-label={t["com.myoxus.find-replace.title"]()}
+                    aria-pressed={findOpen}
+                    tooltip={t["com.myoxus.find-replace.title"]()}
+                    onMouseDown={keepFocus}
+                    onClick={() =>
+                      setFindOpen((open) => {
+                        if (open) setReplaceOpen(false);
+                        return !open;
+                      })
+                    }
+                  >
+                    <SearchIcon />
+                  </IconButton>
+                )}
+                {showFreeze && (
+                  <FreezePanesMenu
+                    session={session}
+                    disabled={ribbonDisabled}
+                  />
+                )}
+              </Group>
             )}
-            <Divider orientation="vertical" />
-          </>
-        )}
-        {!info.preview && !info.calcTable && (
-          <IconButton
-            variant={findOpen ? "soft" : "plain"}
-            data-testid="workbook-find-toggle"
-            aria-label={t["com.myoxus.find-replace.title"]()}
-            aria-pressed={findOpen}
-            tooltip={t["com.myoxus.find-replace.title"]()}
-            onMouseDown={keepFocus}
-            onClick={() =>
-              setFindOpen((open) => {
-                if (open) setReplaceOpen(false);
-                return !open;
-              })
-            }
-          >
-            <SearchIcon />
-          </IconButton>
-        )}
-        {hasEditActions && !info.calcTable && (
-          <FreezePanesMenu session={session} disabled={ribbonDisabled} />
-        )}
-        <IconButton
-          variant={showGridlines ? "soft" : "plain"}
-          aria-label={gridlinesLabel}
-          aria-pressed={showGridlines}
-          tooltip={gridlinesLabel}
-          data-testid="workbook-toggle-gridlines"
-          onMouseDown={keepFocus}
-          onClick={() =>
-            setGridlinesBySheet((prev) => ({
-              ...prev,
-              [view.sheet.id]: !showGridlines,
-            }))
-          }
-        >
-          <GridIcon />
-        </IconButton>
-        <IconButton
-          variant={showHeaders ? "soft" : "plain"}
-          aria-label={headersLabel}
-          aria-pressed={showHeaders}
-          tooltip={headersLabel}
-          data-testid="workbook-toggle-headers"
-          onMouseDown={keepFocus}
-          onClick={() =>
-            setHeadersBySheet((prev) => ({
-              ...prev,
-              [view.sheet.id]: !showHeaders,
-            }))
-          }
-        >
-          <HeaderRowIcon />
-        </IconButton>
-      </ToolbarSurface>
+            <Group gap={2} wrap="nowrap">
+              <IconButton
+                variant={showGridlines ? "soft" : "plain"}
+                aria-label={gridlinesLabel}
+                aria-pressed={showGridlines}
+                tooltip={gridlinesLabel}
+                data-testid="workbook-toggle-gridlines"
+                onMouseDown={keepFocus}
+                onClick={() =>
+                  setGridlinesBySheet((prev) => ({
+                    ...prev,
+                    [view.sheet.id]: !showGridlines,
+                  }))
+                }
+              >
+                <GridIcon />
+              </IconButton>
+              <IconButton
+                variant={showHeaders ? "soft" : "plain"}
+                aria-label={headersLabel}
+                aria-pressed={showHeaders}
+                tooltip={headersLabel}
+                data-testid="workbook-toggle-headers"
+                onMouseDown={keepFocus}
+                onClick={() =>
+                  setHeadersBySheet((prev) => ({
+                    ...prev,
+                    [view.sheet.id]: !showHeaders,
+                  }))
+                }
+              >
+                <HeaderRowIcon />
+              </IconButton>
+            </Group>
+          </ToolbarRibbonGroup>
+        </ToolbarScrollGroup>
+      </ToolbarRibbon>
       <ToolbarSurface
         justify="flex-start"
         className="workbook-formula-row"

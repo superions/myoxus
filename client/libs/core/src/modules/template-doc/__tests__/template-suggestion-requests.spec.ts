@@ -195,19 +195,105 @@ test.each(["cloud", "local"])(
     close();
     expect(
       ordinary.items.map((item) => [item.templateDocId, item.origin]),
-    ).toEqual([["ordinary", flavour === "cloud" ? "unknown" : "custom"]]);
+    ).toEqual(flavour === "cloud" ? [] : [["ordinary", "custom"]]);
     const blocks = await service.loadTemplateSuggestions({
       surface: TemplateSuggestionSurface.BuildingBlock,
     });
     expect(
       blocks.items.map((item) => [item.templateDocId, item.origin]),
-    ).toEqual([["section", flavour === "cloud" ? "unknown" : "custom"]]);
+    ).toEqual(flavour === "cloud" ? [] : [["section", "custom"]]);
     const rows = await service.loadTemplateSuggestions({
       surface: TemplateSuggestionSurface.DatabaseRowTemplate,
     });
     expect(rows.items).toEqual([]);
+    if (flavour === "local") {
+      await expect(
+        service.revalidateTemplateSuggestion(
+          "ordinary",
+          "ordinary",
+          { surface: TemplateSuggestionSurface.StarterBar },
+          null,
+        ),
+      ).resolves.toBe(true);
+    }
   },
 );
+
+test("cloud contextual custom suggestions revalidate cleanly with null sourceRevisionId and reject drifted revisions", async () => {
+  const customResponse = {
+    workspace: {
+      templateSuggestions: {
+        items: [
+          {
+            templateId: "nanoid_custom_1",
+            templateDocId: "nanoid_custom_1",
+            slug: "nanoid_custom_1",
+            title: "Custom Notes · {{date}}",
+            description: null,
+            category: null,
+            source: "custom",
+            titlePolicy: null,
+            sourceRevisionId: null as string | null,
+            updatedAt: "2026-10-11T00:00:00Z",
+            tags: [],
+            score: 1200,
+            reasons: [],
+            instanceState: "local",
+            available: true,
+            protectedSource: false,
+          },
+        ],
+        emptyDocumentAllowed: true,
+        reconcileRequired: false,
+        stale: false,
+        hasNextPage: false,
+        endCursor: null,
+      },
+    },
+  };
+  const gql = vi.fn(async () => customResponse);
+  const service = serviceWithGraphql(gql);
+  const options = {
+    surface: TemplateSuggestionSurface.AllPagesNewPage,
+    locale: "de",
+  };
+  const loaded = await service.loadTemplateSuggestions(options);
+  expect(loaded.items).toEqual([
+    expect.objectContaining({
+      templateId: "nanoid_custom_1",
+      templateDocId: "nanoid_custom_1",
+      origin: "custom",
+      sourceRevisionId: null,
+      available: true,
+    }),
+  ]);
+  await expect(
+    service.revalidateTemplateSuggestion(
+      "nanoid_custom_1",
+      "nanoid_custom_1",
+      options,
+      null,
+    ),
+  ).resolves.toBe(true);
+  await expect(
+    service.revalidateTemplateSuggestion(
+      "nanoid_custom_1",
+      "nanoid_custom_1",
+      options,
+      "unexpected-revision",
+    ),
+  ).resolves.toBe(false);
+  customResponse.workspace.templateSuggestions.items[0].sourceRevisionId =
+    "bound-revision";
+  await expect(
+    service.revalidateTemplateSuggestion(
+      "nanoid_custom_1",
+      "nanoid_custom_1",
+      options,
+      null,
+    ),
+  ).resolves.toBe(false);
+});
 
 test("an older selected-source read cannot overwrite a newer picker source policy", async () => {
   const older = deferred<ReturnType<typeof response>>();

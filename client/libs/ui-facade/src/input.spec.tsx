@@ -10,12 +10,18 @@ import {
   ColorInput,
   FormSelect,
   Input,
+  Menu,
+  MenuItem,
   Modal,
   MultiSelect,
   MyoxusSelect,
+  MyoxusTextarea,
   PasswordInput,
   SearchInput,
   TagsInput,
+  ToolbarRibbon,
+  ToolbarRibbonGroup,
+  ToolbarRibbonSelect,
 } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
@@ -571,5 +577,68 @@ describe("Facade Input", () => {
         name: /Clear search|com\.myoxus\.database\.view\.clear-search/,
       }),
     ).toBeInstanceOf(HTMLButtonElement);
+  });
+
+  test("MyoxusTextarea presentation='cell' strips form chrome and inherits host cell typography", () => {
+    render(
+      <MyoxusUIProvider>
+        <MyoxusTextarea
+          aria-label="Inline cell editor"
+          presentation="cell"
+          value="Revenue"
+          onChange={() => {}}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const textarea = screen.getByLabelText(
+      "Inline cell editor",
+    ) as HTMLTextAreaElement;
+    expect(textarea.getAttribute("data-presentation")).toBe("cell");
+    expect(textarea.getAttribute("data-myoxus-ui-role")).toBe(
+      "form-textarea:cell",
+    );
+    const style = textarea.getAttribute("style") ?? "";
+    expect(style).toContain("background: transparent");
+    expect(style).toContain("color: inherit");
+    expect(style).toContain("font-family: inherit");
+    expect(style).toContain("box-shadow: none");
+    expect(style).toContain("resize: none");
+  });
+
+  test("ToolbarRibbonGroup and ToolbarRibbonSelect compose cleanly with Menu targets", async () => {
+    const onSelect = vi.fn();
+    render(
+      <MyoxusUIProvider>
+        <ToolbarRibbon>
+          <ToolbarRibbonGroup label="Font">
+            <Menu
+              items={<MenuItem onSelect={onSelect}>IBM Plex Sans</MenuItem>}
+            >
+              <ToolbarRibbonSelect
+                data-testid="ribbon-font-trigger"
+                width="9.75rem"
+                tooltip="Font"
+              >
+                Default font
+              </ToolbarRibbonSelect>
+            </Menu>
+          </ToolbarRibbonGroup>
+        </ToolbarRibbon>
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.getByText("Font").getAttribute("data-myoxus-ui-role")).toBe(
+      "toolbar-ribbon-group-label",
+    );
+    const trigger = screen.getByTestId("ribbon-font-trigger");
+    expect(trigger.getAttribute("data-myoxus-ui-role")).toBe(
+      "toolbar-ribbon-select",
+    );
+    expect(trigger.style.width).toBe("9.75rem");
+
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByText("IBM Plex Sans"));
+    expect(onSelect).toHaveBeenCalledOnce();
   });
 });

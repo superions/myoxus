@@ -446,14 +446,8 @@ pub(super) fn export_sheet_rows(
           spill: false,
           conditional: None,
         };
-        let general = opened
-          .book
-          .styles
-          .get(sheet.style_id(pos))
-          .num_fmt
-          .as_str()
-          .eq_ignore_ascii_case("General");
-        language.present(&mut cell, general);
+        let num_fmt = opened.book.styles.get(sheet.style_id(pos)).num_fmt.as_str();
+        language.present(&mut cell, Some(num_fmt));
         cell.display
       };
       row_vals.push(display);

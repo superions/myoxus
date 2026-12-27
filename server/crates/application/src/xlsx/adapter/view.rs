@@ -861,15 +861,7 @@ fn cell(
     spill,
     conditional: None,
   };
-  language.present(
-    &mut result,
-    book
-      .styles
-      .get(sheet.style_id(pos))
-      .num_fmt
-      .as_str()
-      .eq_ignore_ascii_case("General"),
-  );
+  language.present(&mut result, Some(book.styles.get(sheet.style_id(pos)).num_fmt.as_str()));
   Ok(result)
 }
 

@@ -1304,7 +1304,8 @@ mod tests {
         .items
         .into_iter()
         .map(|item| ContextualTemplateSource {
-          template_id: Uuid::parse_str(&item.template_id).unwrap(),
+          cursor_id: Uuid::parse_str(&item.template_id).unwrap(),
+          template_id: item.template_id,
           document_key: item.template_doc_id,
           slug: item.slug,
           title: item.title,
@@ -1552,6 +1553,11 @@ mod tests {
     }
 
     async fn update_instance(&self, _instance: &WorkspaceTemplateInstance) -> Result<(), AuthError> {
+      Ok(())
+    }
+
+    async fn delete_instance(&self, id: WorkspaceTemplateInstanceId) -> Result<(), AuthError> {
+      self.instances.lock().await.retain(|instance| instance.id != id);
       Ok(())
     }
 

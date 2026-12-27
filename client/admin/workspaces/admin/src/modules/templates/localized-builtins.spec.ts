@@ -16,6 +16,7 @@ import frJson from "../../../../../../libs/i18n/src/resources/fr.json";
 import { diagramCategoryLabel } from "./badges";
 import type { CatalogEntryViewModel } from "./format-adapters";
 import {
+  formatTemplateDisplayTitle,
   templateCatalogCardCode,
   templateDisplayDescription,
   templateDisplayLabel,
@@ -260,6 +261,40 @@ describe("localized builtin template display", () => {
         expect(label).not.toBe(normalizedSlug);
         expect(label.startsWith("com.myoxus.")).toBe(false);
       }
+    }
+  });
+
+  test("strips raw placeholders from Admin display titles while preserving fallback and plain titles", () => {
+    const i18n = i18nWith({});
+    const cases: Array<[string, string]> = [
+      ["Arbeitstag · {{date}}", "Arbeitstag"],
+      ["Übergabe · {{input.gegenstand}}", "Übergabe"],
+      ["Daily - {{date}}", "Daily"],
+      ["Sprint — {{input.name}}", "Sprint"],
+      ["Daily ({{date}})", "Daily"],
+      ["Daily [{{input.team}}]", "Daily"],
+      ["Fokus · {{input.Besprechung}} · {{input.date.Datum}}", "Fokus"],
+      ["1:1 · {{date}}", "1:1"],
+      ["Daily / Weekly · {{input.date.Datum}}", "Daily / Weekly"],
+      ["A (({{date}}) · ({{input.x}}) · B)", "A (B)"],
+      ["Draft {{unclosed · {{date}}", "Draft {{unclosed"],
+      ["Note {foo}", "Note {foo}"],
+      ["{{date}}", "{{date}}"],
+      ["Projektstatus", "Projektstatus"],
+    ];
+
+    for (const [raw, expected] of cases) {
+      expect(formatTemplateDisplayTitle(raw)).toBe(expected);
+      expect(
+        templateDisplayTitle(
+          i18n,
+          entry({
+            slug: "custom-template",
+            source: TemplateSourceType.Bundle,
+            title: raw,
+          }),
+        ),
+      ).toBe(expected);
     }
   });
 });

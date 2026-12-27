@@ -1115,6 +1115,17 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
           AND (p.provisioning_mode='managed_until_local_edit' OR (p.provisioning_mode='seed_once' AND EXISTS(
             SELECT 1 FROM template_revisions r WHERE r.template_id=p.template_id AND r.release_managed_publication
               AND r.manifest_json->>'purpose'='guide')))
+        UNION
+        -- Parity with `list_instances_for_workspace` (`c.source <> 'builtin'`) and
+        -- `reconcile_workspace_templates_inner` upfront cleanup (`workspace_doc_id IS NULL`
+        -- + catalog-only kind): discovers stale pre-upgrade Error/Retired stubs once so
+        -- reconcile prunes them and subsequent startups return empty with zero requeue loops.
+        SELECT i.workspace_id
+        FROM workspace_template_instances i
+        JOIN template_catalog_entries c ON c.id = i.template_id AND c.source <> 'builtin'
+        JOIN template_revisions r ON r.id = i.revision_id
+        WHERE i.workspace_doc_id IS NULL
+          AND LOWER(COALESCE(r.manifest_json->>'kind', 'page')) IN ('presentation', 'diagram')
       ) SELECT w.id FROM workspaces w WHERE w.deleted_at IS NULL AND w.lifecycle_state='active'
         AND ($1::uuid IS NULL OR w.id>$1) AND w.id IN (SELECT workspace_id FROM affected)
         AND NOT EXISTS(SELECT 1 FROM template_reconcile_jobs j WHERE j.workspace_id=w.id AND j.scope='workspace'
@@ -2538,6 +2549,18 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
     tx.commit().await.map_err(Self::map_db_err)?;
 
     debug!(instance_id = %instance.id, "workspace template instance updated");
+    Ok(())
+  }
+
+  #[instrument(skip(self), fields(instance_id = %id))]
+  async fn delete_instance(&self, id: WorkspaceTemplateInstanceId) -> AuthResult<()> {
+    sqlx::query("DELETE FROM workspace_template_instances WHERE id = $1")
+      .bind(id)
+      .execute(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
+
+    debug!(instance_id = %id, "workspace template instance deleted");
     Ok(())
   }
 

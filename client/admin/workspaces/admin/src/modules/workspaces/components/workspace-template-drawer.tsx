@@ -52,6 +52,10 @@ import {
   templateStatusKind,
 } from "../../templates/badges";
 import {
+  isDiagramCatalogEntry,
+  isPresentationCatalogEntry,
+} from "../../templates/format-adapters";
+import {
   templateDisplayDescription,
   templateDisplayTitle,
   translateTemplateCategory,
@@ -369,9 +373,10 @@ function CatalogEntry({
       <SurfaceListItemMain compact>
         <SettingsToolbar justify="flex-start" align="center">
           <SettingsListItemTitle truncate>{displayTitle}</SettingsListItemTitle>
-          {entry.kind === "presentation" && (
+          {isPresentationCatalogEntry(entry) && (
             <TemplateKindBadge kind="presentation" />
           )}
+          {isDiagramCatalogEntry(entry) && <TemplateKindBadge kind="diagram" />}
           <TemplateStatusBadge status={entry.status as TemplateStatus} />
           {hasDisabledPolicy && (
             <Badge tone="error">{i18n.t("admin.common.disabled")}</Badge>
@@ -762,8 +767,11 @@ function AssignmentEntry({
             <SettingsListItemTitle truncate>
               {assignment.templateName}
             </SettingsListItemTitle>
-            {assignment.templateKind === "presentation" && (
+            {isPresentationCatalogEntry({ kind: assignment.templateKind }) && (
               <TemplateKindBadge kind="presentation" />
+            )}
+            {isDiagramCatalogEntry({ kind: assignment.templateKind }) && (
+              <TemplateKindBadge kind="diagram" />
             )}
             {!assignment.isEnabled && (
               <Badge tone="error">{i18n.t("admin.common.disabled")}</Badge>

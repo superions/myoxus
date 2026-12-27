@@ -4,10 +4,12 @@ import { Badge, ContextMenu } from "@myoxus/ui-facade";
 import {
   addressName,
   columnName,
+  type CellStyle,
   type WorkbookSession,
   type SheetAxis,
   type Line,
   type PaintedCell,
+  type Rectangle,
 } from "@virgultum/content/workbook";
 import {
   type CSSProperties,
@@ -35,7 +37,104 @@ function fillTone(background?: string): "light" | "dark" | undefined {
   if (!background || !/^#[0-9a-f]{6}$/i.test(background)) return undefined;
   return luminance(background) > 0.179 ? "light" : "dark";
 }
-function paint({ cell, style: s, width, height }: PaintedCell): CSSProperties {
+const cellSlotKey = (row: number, column: number) => row * 16384 + column;
+type BorderEdge = "top" | "right" | "bottom" | "left";
+type BorderSpec = CellStyle["borders"][number];
+
+function borderStrength(b: BorderSpec): number {
+  const patternRank =
+    b.pattern === "double"
+      ? 4
+      : b.pattern === "solid"
+        ? 3
+        : b.pattern === "dashed"
+          ? 2
+          : 1;
+  return b.width * 10 + patternRank;
+}
+
+function borderOn(
+  cell: PaintedCell | undefined,
+  edge: BorderEdge,
+): BorderSpec | undefined {
+  return cell?.style?.borders.find((b) => b.edge === edge);
+}
+
+function cellFillTone(
+  cell: PaintedCell | undefined,
+): "light" | "dark" | undefined {
+  const bg = cell?.cell?.conditional?.background ?? cell?.style?.background;
+  return fillTone(bg ?? undefined);
+}
+
+export interface VisibleAxes {
+  readonly rows: readonly number[];
+  readonly cols: readonly number[];
+}
+
+function everyNeighbor(
+  cell: PaintedCell,
+  edge: BorderEdge,
+  cellAt: ReadonlyMap<number, PaintedCell>,
+  visible: VisibleAxes | undefined,
+  predicate: (neighbor: PaintedCell | undefined) => boolean,
+): boolean {
+  const r0 = cell.row;
+  const r1 = r0 + (cell.merge?.rows ?? 1) - 1;
+  const c0 = cell.column;
+  const c1 = c0 + (cell.merge?.columns ?? 1) - 1;
+  if (edge === "left" || edge === "right") {
+    const col = edge === "left" ? c0 - 1 : c1 + 1;
+    if (col < 0) return predicate(undefined);
+    if (!cell.merge || r0 === r1) {
+      return predicate(cellAt.get(cellSlotKey(r0, col)));
+    }
+    let matched = false;
+    if (visible) {
+      for (const r of visible.rows) {
+        if (r < r0 || r > r1) continue;
+        matched = true;
+        if (!predicate(cellAt.get(cellSlotKey(r, col)))) return false;
+      }
+    } else {
+      for (let r = r0; r <= r1; r++) {
+        matched = true;
+        if (!predicate(cellAt.get(cellSlotKey(r, col)))) return false;
+      }
+    }
+    return matched;
+  }
+  const row = edge === "top" ? r0 - 1 : r1 + 1;
+  if (row < 0) return predicate(undefined);
+  if (!cell.merge || c0 === c1) {
+    return predicate(cellAt.get(cellSlotKey(row, c0)));
+  }
+  let matched = false;
+  if (visible) {
+    for (const c of visible.cols) {
+      if (c < c0 || c > c1) continue;
+      matched = true;
+      if (!predicate(cellAt.get(cellSlotKey(row, c)))) return false;
+    }
+  } else {
+    for (let c = c0; c <= c1; c++) {
+      matched = true;
+      if (!predicate(cellAt.get(cellSlotKey(row, c)))) return false;
+    }
+  }
+  return matched;
+}
+
+/** Paint-only cell styling. Keeps `PaintedCell.style.borders` pure while
+ * deduplicating adjacent seams, suppressing default grey gridlines behind
+ * authored borders, and giving automatic borders uniform perimeter contrast. */
+export function paintCellStyle(
+  painted: PaintedCell,
+  cellAt: ReadonlyMap<number, PaintedCell>,
+  showGridlines = true,
+  visible?: VisibleAxes,
+): CSSProperties {
+  const { cell, style: s, width, height } = painted;
   const css: CSSProperties = { width, height };
   if (cell?.kind === "NUMBER") css.textAlign = "right";
   if (cell?.kind === "ERROR" || cell?.kind === "BOOLEAN")
@@ -68,32 +167,135 @@ function paint({ cell, style: s, width, height }: PaintedCell): CSSProperties {
     css.textDecoration = [underline && "underline", strike && "line-through"]
       .filter(Boolean)
       .join(" ");
-  if (!s) return css;
-  if (s.font)
-    css.fontFamily = JSON.stringify(s.font) + ", var(--mantine-font-family)";
-  if (s.fontSize) css.fontSize = s.fontSize + "pt";
-  if (s.wrap) css.whiteSpace = "pre-wrap";
-  if (s.horizontal === "LEFT") css.textAlign = "left";
-  if (s.horizontal === "RIGHT") css.textAlign = "right";
-  if (s.horizontal === "CENTER" || s.horizontal === "CENTER_ACROSS")
-    css.textAlign = "center";
-  css.alignContent =
-    s.vertical === "CENTER" ? "center" : s.vertical === "TOP" ? "start" : "end";
-  for (const b of s.borders) {
-    const color = !b.color
-      ? "currentColor"
-      : background || !/^#[0-9a-f]{6}$/i.test(b.color)
-        ? b.color
-        : luminance(b.color) > 0.179
-          ? "light-dark(var(--mantine-color-default-border)," + b.color + ")"
-          : "light-dark(" + b.color + ",var(--mantine-color-dimmed))";
-    const border = b.width + "px " + b.pattern + " " + color;
-    if (b.edge === "bottom") css.borderBottom = border;
-    if (b.edge === "top") css.borderTop = border;
-    if (b.edge === "left") css.borderLeft = border;
-    if (b.edge === "right") css.borderRight = border;
+  if (s) {
+    if (s.font)
+      css.fontFamily = JSON.stringify(s.font) + ", var(--mantine-font-family)";
+    if (s.fontSize) css.fontSize = s.fontSize + "pt";
+    if (s.wrap) css.whiteSpace = "pre-wrap";
+    if (s.horizontal === "LEFT") css.textAlign = "left";
+    if (s.horizontal === "RIGHT") css.textAlign = "right";
+    if (s.horizontal === "CENTER" || s.horizontal === "CENTER_ACROSS")
+      css.textAlign = "center";
+    css.alignContent =
+      s.vertical === "CENTER"
+        ? "center"
+        : s.vertical === "TOP"
+          ? "start"
+          : "end";
   }
+
+  const myTone = fillTone(background ?? undefined);
+  const hasBorders = Boolean(s?.borders.length);
+
+  const resolveEdge = (
+    edge: BorderEdge,
+    opposite: BorderEdge,
+    suppressOnEqual: boolean,
+  ) => {
+    const b = hasBorders ? borderOn(painted, edge) : undefined;
+    if (!b) {
+      // Suppress default grey gridline when the neighbor paints an authored edge against it.
+      if (
+        showGridlines &&
+        (edge === "right" || edge === "bottom") &&
+        everyNeighbor(
+          painted,
+          edge,
+          cellAt,
+          visible,
+          (n) => borderOn(n, opposite) !== undefined,
+        )
+      ) {
+        if (edge === "right") css.borderRight = "none";
+        else css.borderBottom = "none";
+      }
+      return;
+    }
+
+    const myRank = borderStrength(b);
+    const suppressedByNeighbor = everyNeighbor(
+      painted,
+      edge,
+      cellAt,
+      visible,
+      (n) => {
+        const nb = borderOn(n, opposite);
+        if (!nb) return false;
+        const nbRank = borderStrength(nb);
+        return suppressOnEqual ? nbRank >= myRank : nbRank > myRank;
+      },
+    );
+    if (suppressedByNeighbor) {
+      if (edge === "right") css.borderRight = "none";
+      else if (edge === "bottom") css.borderBottom = "none";
+      return;
+    }
+
+    let color: string;
+    if (!b.color) {
+      // Automatic OOXML borders (indexed="64"): keep enclosing perimeters uniform
+      // via theme text color, while giving interior seams between two light pastel
+      // fills crisp dark-slate contrast in Dark Mode.
+      const lightOnBothSides =
+        myTone === "light" &&
+        everyNeighbor(
+          painted,
+          edge,
+          cellAt,
+          visible,
+          (n) => cellFillTone(n) === "light",
+        );
+      color = lightOnBothSides
+        ? "light-dark(var(--mantine-color-text), var(--mantine-color-dark-5))"
+        : "var(--mantine-color-text)";
+    } else {
+      color =
+        background || !/^#[0-9a-f]{6}$/i.test(b.color)
+          ? b.color
+          : luminance(b.color) > 0.179
+            ? "light-dark(var(--mantine-color-default-border)," + b.color + ")"
+            : "light-dark(" + b.color + ",var(--mantine-color-dimmed))";
+    }
+    const border = b.width + "px " + b.pattern + " " + color;
+    if (edge === "bottom") css.borderBottom = border;
+    else if (edge === "top") css.borderTop = border;
+    else if (edge === "left") css.borderLeft = border;
+    else css.borderRight = border;
+  };
+
+  resolveEdge("top", "bottom", true);
+  resolveEdge("left", "right", true);
+  resolveEdge("bottom", "top", false);
+  resolveEdge("right", "left", false);
   return css;
+}
+
+/** Extract only surface, typography, and flex vertical-alignment tokens from
+ * `paintCellStyle` for `.workbook-cell-entry` (never width, height, borders, or alignContent). */
+export function cellEntryStyle(
+  painted: PaintedCell,
+  cellAt: ReadonlyMap<number, PaintedCell>,
+  showGridlines = true,
+  visible?: VisibleAxes,
+): CSSProperties {
+  const paintedCss = paintCellStyle(painted, cellAt, showGridlines, visible);
+  const vertical = painted.style?.vertical;
+  const alignItems: CSSProperties["alignItems"] =
+    !painted.style || vertical === "CENTER"
+      ? "center"
+      : vertical === "TOP"
+        ? "flex-start"
+        : "flex-end";
+  return {
+    backgroundColor: paintedCss.backgroundColor ?? "var(--mantine-color-body)",
+    color: paintedCss.color ?? "var(--mantine-color-text)",
+    fontFamily: paintedCss.fontFamily,
+    fontSize: paintedCss.fontSize,
+    fontWeight: paintedCss.fontWeight,
+    fontStyle: paintedCss.fontStyle,
+    textAlign: paintedCss.textAlign,
+    alignItems,
+  };
 }
 
 // Keep the scroll spacer below browser layout limits. Painting uses viewport
@@ -101,16 +303,46 @@ function paint({ cell, style: s, width, height }: PaintedCell): CSSProperties {
 const span = (length: number) => Math.min(length, 8_000_000);
 const scale = (length: number, space: number) =>
   length > span(length) ? (length - space) / (span(length) - space) : 1;
+
+/** Sheet-level row-header gutter width: fits rows 1..9,999 without mid-scroll jumps. */
+export function rowGutterForCapacity(rowCount: number): string {
+  if (rowCount > 99_999) return "4.5rem";
+  if (rowCount > 9_999) return "4rem";
+  return "3.25rem";
+}
+
+/** A cell or merged range is frozen on X only when its entire horizontal span lies inside frozenColumns. */
+export function isCellFrozenX(
+  column: number,
+  frozenColumns: number,
+  merge?: Rectangle,
+): boolean {
+  return frozenColumns > 0 && column + (merge?.columns ?? 1) <= frozenColumns;
+}
+
+/** A cell or merged range is frozen on Y only when its entire vertical span lies inside frozenRows. */
+export function isCellFrozenY(
+  row: number,
+  frozenRows: number,
+  merge?: Rectangle,
+): boolean {
+  return frozenRows > 0 && row + (merge?.rows ?? 1) <= frozenRows;
+}
+
 function align(
   node: HTMLDivElement,
   corner: HTMLDivElement,
   session: WorkbookSession,
+  showHeaders: boolean,
 ) {
   const view = session.view!;
+  const gutterLeft = showHeaders ? corner.offsetWidth : 0;
+  const gutterTop = showHeaders ? corner.offsetHeight : 0;
   node.scrollTo(
     view.left /
-      scale(view.columns.length, node.clientWidth - corner.offsetWidth),
-    view.top / scale(view.rows.length, node.clientHeight - corner.offsetHeight),
+      scale(view.columns.length, Math.max(0, node.clientWidth - gutterLeft)),
+    view.top /
+      scale(view.rows.length, Math.max(0, node.clientHeight - gutterTop)),
   );
 }
 
@@ -151,19 +383,73 @@ export function WorkbookGrid({
     return () => window.removeEventListener("blur", cancel);
   }, [structure]);
   const grid = useRef<HTMLDivElement>(null);
+  const spacer = useRef<HTMLDivElement>(null);
   const corner = useRef<HTMLDivElement>(null);
+  const contentBox = useRef<{ width: number; height: number } | null>(null);
+  const initialKeyGuardRef = useRef<string | null>(null);
   const prefix = useId();
   const menuId = useId();
   const view = session.view!;
   const viewport = session.viewport!;
   const { active, sheet } = view;
+  const rowGutter = showHeaders
+    ? rowGutterForCapacity(view.rows.count)
+    : undefined;
+  const [metrics, setMetrics] = useState({
+    gutterLeft: 0,
+    gutterTop: 0,
+    planeWidth: 0,
+    planeHeight: 0,
+  });
   useLayoutEffect(() => {
     const node = grid.current!,
-      origin = corner.current!;
-    align(node, corner.current!, session);
-    const update = () => {
-      const width = node.clientWidth - origin.offsetWidth,
-        height = node.clientHeight - origin.offsetHeight;
+      origin = corner.current!,
+      spacerNode = spacer.current!;
+    const syncSpacer = () => {
+      const gLeft = showHeaders ? origin.offsetWidth : 0,
+        gTop = showHeaders ? origin.offsetHeight : 0;
+      spacerNode.style.width = `${span(view.columns.length) + gLeft}px`;
+      spacerNode.style.height = `${span(view.rows.length) + gTop}px`;
+      return { gLeft, gTop };
+    };
+    syncSpacer();
+    align(node, origin, session, showHeaders);
+    const update = (entries?: ResizeObserverEntry[]) => {
+      if (entries) {
+        for (const entry of entries) {
+          if (entry.target === node && entry.contentBoxSize?.length) {
+            const box = entry.contentBoxSize[0];
+            contentBox.current = {
+              width: Math.floor(box.inlineSize),
+              height: Math.floor(box.blockSize),
+            };
+          }
+        }
+      }
+      const { gLeft, gTop } = syncSpacer();
+      const rawW = node.clientWidth,
+        rawH = node.clientHeight;
+      // Floor subpixel scrollport dimensions (at most 1px below rounded clientWidth/Height)
+      // so sticky .workbook-plane never overflows fractional containers and ignores stale cache on growth.
+      const pWidth =
+        rawW > 0 && contentBox.current?.width === rawW - 1 ? rawW - 1 : rawW;
+      const pHeight =
+        rawH > 0 && contentBox.current?.height === rawH - 1 ? rawH - 1 : rawH;
+      setMetrics((prev) =>
+        prev.gutterLeft === gLeft &&
+        prev.gutterTop === gTop &&
+        prev.planeWidth === pWidth &&
+        prev.planeHeight === pHeight
+          ? prev
+          : {
+              gutterLeft: gLeft,
+              gutterTop: gTop,
+              planeWidth: pWidth,
+              planeHeight: pHeight,
+            },
+      );
+      const width = Math.max(0, pWidth - gLeft),
+        height = Math.max(0, pHeight - gTop);
       session.layout(
         Math.round(node.scrollLeft * scale(view.columns.length, width)),
         Math.round(node.scrollTop * scale(view.rows.length, height)),
@@ -171,16 +457,17 @@ export function WorkbookGrid({
         height,
       );
     };
-    const observer = new ResizeObserver(update);
+    const onScroll = () => update();
+    const observer = new ResizeObserver((entries) => update(entries));
     observer.observe(node);
     observer.observe(origin);
-    node.addEventListener("scroll", update);
+    node.addEventListener("scroll", onScroll);
     update();
     return () => {
       observer.disconnect();
-      node.removeEventListener("scroll", update);
+      node.removeEventListener("scroll", onScroll);
     };
-  }, [session, view, showHeaders]);
+  }, [session, view, showHeaders, rowGutter]);
   useLayoutEffect(() => {
     if (!session.view?.bounds && session.edit.enabled && !session.edit.draft)
       grid.current?.focus({ preventScroll: true });
@@ -191,31 +478,35 @@ export function WorkbookGrid({
     if (previous.current === reveal) return;
     previous.current = reveal;
     const node = grid.current!;
-    align(node, corner.current!, session);
+    align(node, corner.current!, session, showHeaders);
     if (!session.edit.draft) node.focus({ preventScroll: true });
-  }, [reveal, view, session]);
+  }, [reveal, view, session, showHeaders]);
+  const gutterLeft = showHeaders ? metrics.gutterLeft : 0;
+  const gutterTop = showHeaders ? metrics.gutterTop : 0;
   const frozenTop = view.rows.offset(sheet.frozenRows);
   const frozenLeft = view.columns.offset(sheet.frozenColumns);
-  const x = (column: number, left: number) =>
-    left - (column < sheet.frozenColumns ? 0 : view.left);
-  const y = (row: number, top: number) =>
-    top - (row < sheet.frozenRows ? 0 : view.top);
+  const x = (column: number, left: number, merge?: Rectangle) =>
+    left - (isCellFrozenX(column, sheet.frozenColumns, merge) ? 0 : view.left);
+  const y = (row: number, top: number, merge?: Rectangle) =>
+    top - (isCellFrozenY(row, sheet.frozenRows, merge) ? 0 : view.top);
   const place = ({
     row,
     column,
     left,
     top,
+    merge,
   }: {
     row: number;
     column: number;
     left: number;
     top: number;
+    merge?: Rectangle;
   }) => {
-    const frozenX = column < sheet.frozenColumns,
-      frozenY = row < sheet.frozenRows;
+    const frozenX = isCellFrozenX(column, sheet.frozenColumns, merge),
+      frozenY = isCellFrozenY(row, sheet.frozenRows, merge);
     return {
-      left: x(column, left),
-      top: y(row, top),
+      left: gutterLeft + x(column, left, merge),
+      top: gutterTop + y(row, top, merge),
       ...(frozenX || frozenY
         ? {
             zIndex: frozenX && frozenY ? 5 : 4,
@@ -225,9 +516,30 @@ export function WorkbookGrid({
     };
   };
   const rows = new Map<number, PaintedCell[]>();
+  const cellAt = new Map<number, PaintedCell>();
+  const visibleRowList = viewport.rows.map((r) => r.index);
+  const visibleColList = viewport.columns.map((c) => c.index);
+  const visibleAxes: VisibleAxes = {
+    rows: visibleRowList,
+    cols: visibleColList,
+  };
   for (const c of viewport.cells) {
     if (!rows.has(c.row)) rows.set(c.row, []);
     rows.get(c.row)!.push(c);
+    if (!c.merge) {
+      cellAt.set(cellSlotKey(c.row, c.column), c);
+    } else {
+      const mEndRow = c.merge.row + c.merge.rows;
+      const mEndCol = c.merge.column + c.merge.columns;
+      for (const vr of visibleRowList) {
+        if (vr < c.merge.row || vr >= mEndRow) continue;
+        for (const vc of visibleColList) {
+          if (vc < c.merge.column || vc >= mEndCol) continue;
+          cellAt.set(cellSlotKey(vr, vc), c);
+        }
+      }
+      cellAt.set(cellSlotKey(c.row, c.column), c);
+    }
   }
   // Paint a single outline across the projected cells, including frozen
   // panes. Virtualization can remove either endpoint during a drag.
@@ -259,15 +571,6 @@ export function WorkbookGrid({
     };
   }
   const showGridlines = gridlines ?? sheet.gridlines;
-  const maxVisibleRow =
-    (viewport.rows.at(-1)?.index ?? Math.max(active.row, view.rows.first)) + 1;
-  const rowGutter = !showHeaders
-    ? undefined
-    : maxVisibleRow >= 10_000
-      ? "4.5rem"
-      : maxVisibleRow >= 1_000
-        ? "3.5rem"
-        : "2.75rem";
   const handle =
     gridActive &&
     edit.available &&
@@ -282,6 +585,17 @@ export function WorkbookGrid({
   const selected = viewport.cells.find(
     (c) => c.row === active.row && c.column === active.column,
   );
+  const inlineEditorActive = Boolean(
+    edit.draft &&
+    selected &&
+    (!edit.formula.active ||
+      (edit.draft.field === "cell" && edit.draft.origin.sheetId === sheet.id)),
+  );
+  useLayoutEffect(() => {
+    if (!inlineEditorActive) {
+      initialKeyGuardRef.current = null;
+    }
+  }, [inlineEditorActive]);
   function grip(axis: SheetAxis, line: Line) {
     if (!edit.enabled || edit.pending) return null;
     const rows = axis === "ROWS";
@@ -395,9 +709,15 @@ export function WorkbookGrid({
         data-grid-active={gridActive}
         data-format-painter={edit.formatPainter ? "true" : undefined}
         style={
-          rowGutter
-            ? ({ "--row-gutter": rowGutter } as CSSProperties)
-            : undefined
+          {
+            ...(rowGutter ? { "--row-gutter": rowGutter } : {}),
+            ...(metrics.planeWidth > 0
+              ? { "--plane-width": `${metrics.planeWidth}px` }
+              : {}),
+            ...(metrics.planeHeight > 0
+              ? { "--plane-height": `${metrics.planeHeight}px` }
+              : {}),
+          } as CSSProperties
         }
         {...drag.handlers}
         onCopy={(event) => {
@@ -539,16 +859,20 @@ export function WorkbookGrid({
             }
             if (event.key === "F2" || event.key === "Enter") {
               event.preventDefault();
+              initialKeyGuardRef.current = null;
               edit.begin("cell");
               return;
             }
             if (event.key === "Process" || event.keyCode === 229) {
+              initialKeyGuardRef.current = null;
               edit.begin("cell", "");
               return;
             }
             if ([...event.key].length === 1) {
               event.preventDefault();
               edit.begin("cell", event.key);
+              initialKeyGuardRef.current =
+                edit.draft?.field === "cell" && selected ? event.key : null;
               return;
             }
           }
@@ -572,14 +896,17 @@ export function WorkbookGrid({
           if (
             node?.closest('[role="gridcell"]') &&
             event.currentTarget.contains(node)
-          )
+          ) {
+            initialKeyGuardRef.current = null;
             edit.begin("cell");
+          }
         }}
       >
         <div
+          ref={spacer}
           style={{
-            width: span(view.columns.length),
-            height: span(view.rows.length),
+            width: span(view.columns.length) + gutterLeft,
+            height: span(view.rows.length) + gutterTop,
           }}
         >
           <div className="workbook-plane">
@@ -618,7 +945,7 @@ export function WorkbookGrid({
                         : undefined
                     }
                     style={{
-                      left: x(c.index, c.offset),
+                      left: gutterLeft + x(c.index, c.offset),
                       zIndex: c.index < sheet.frozenColumns ? 7 : 6,
                       width: c.size,
                     }}
@@ -666,7 +993,7 @@ export function WorkbookGrid({
                             : undefined
                         }
                         style={{
-                          top: y(r.index, r.offset),
+                          top: gutterTop + y(r.index, r.offset),
                           zIndex: r.index < sheet.frozenRows ? 7 : 6,
                           height: r.size,
                           fontSize:
@@ -731,13 +1058,14 @@ export function WorkbookGrid({
                           }
                           data-freeze-row-edge={
                             sheet.frozenRows > 0 &&
-                            c.row === sheet.frozenRows - 1
+                            c.row + (c.merge?.rows ?? 1) === sheet.frozenRows
                               ? "true"
                               : undefined
                           }
                           data-freeze-col-edge={
                             sheet.frozenColumns > 0 &&
-                            c.column === sheet.frozenColumns - 1
+                            c.column + (c.merge?.columns ?? 1) ===
+                              sheet.frozenColumns
                               ? "true"
                               : undefined
                           }
@@ -750,7 +1078,12 @@ export function WorkbookGrid({
                           data-column={c.column}
                           style={{
                             ...place(c),
-                            ...paint(c),
+                            ...paintCellStyle(
+                              c,
+                              cellAt,
+                              showGridlines,
+                              visibleAxes,
+                            ),
                             ...rangeStyle(c),
                           }}
                         >
@@ -829,64 +1162,47 @@ export function WorkbookGrid({
                   sizing.axis === "ROWS"
                     ? {
                         top:
+                          gutterTop +
                           y(sizing.at, view.rows.offset(sizing.at)) +
                           sizing.pixels,
-                        width: grid.current?.clientWidth,
+                        width: metrics.planeWidth || grid.current?.clientWidth,
                       }
                     : {
                         left:
+                          gutterLeft +
                           x(sizing.at, view.columns.offset(sizing.at)) +
                           sizing.pixels,
-                        height: grid.current?.clientHeight,
+                        height:
+                          metrics.planeHeight || grid.current?.clientHeight,
                       }
                 }
               />
             )}
-            {handle && (
-              <div
-                data-workbook-fill=""
-                aria-hidden="true"
-                title={t["com.myoxus.workbook.fill"]()}
-                style={{
-                  ...place(handle),
-                  left: x(handle.column, handle.left) + handle.width,
-                  top: y(handle.row, handle.top) + handle.height,
-                  zIndex: 5,
-                }}
-              />
-            )}
-            {edit.draft &&
-              selected &&
-              (!edit.formula.active ||
-                (edit.draft.field === "cell" &&
-                  edit.draft.origin.sheetId === sheet.id)) && (
-                <div
-                  className="workbook-cell-entry"
-                  style={{
-                    ...place(selected),
-                    zIndex: 6,
-                    width:
-                      "clamp(" +
-                      selected.width +
-                      "px, calc(" +
-                      Math.min(40, edit.draft.text.length + 1) +
-                      "ch + 0.5em), " +
-                      Math.max(
-                        0,
-                        (grid.current?.clientWidth ?? 0) -
-                          (corner.current?.offsetWidth ?? 0) -
-                          x(selected.column, selected.left),
-                      ) +
-                      "px)",
-                  }}
-                >
-                  <EntryField
-                    session={session}
-                    field="cell"
-                    height={selected.height}
+            {handle &&
+              (() => {
+                const frozenX = isCellFrozenX(
+                  handle.column,
+                  sheet.frozenColumns,
+                );
+                const frozenY = isCellFrozenY(handle.row, sheet.frozenRows);
+                return (
+                  <div
+                    data-workbook-fill=""
+                    aria-hidden="true"
+                    title={t["com.myoxus.workbook.fill"]()}
+                    style={{
+                      left:
+                        gutterLeft +
+                        x(handle.column, handle.left) +
+                        handle.width,
+                      top:
+                        gutterTop + y(handle.row, handle.top) + handle.height,
+                      zIndex:
+                        frozenX && frozenY ? 5 : frozenX || frozenY ? 4 : 2,
+                    }}
                   />
-                </div>
-              )}
+                );
+              })()}
             {viewport.objects.map((object, i) => {
               const left = view.columns.offset(object.column) + object.dx;
               const top = view.rows.offset(object.row) + object.dy;
@@ -912,6 +1228,68 @@ export function WorkbookGrid({
                 </div>
               );
             })}
+            {inlineEditorActive &&
+              selected &&
+              edit.draft &&
+              (() => {
+                const frozenX = isCellFrozenX(
+                  selected.column,
+                  sheet.frozenColumns,
+                  selected.merge,
+                );
+                const frozenY = isCellFrozenY(
+                  selected.row,
+                  sheet.frozenRows,
+                  selected.merge,
+                );
+                return (
+                  <div
+                    className="workbook-cell-entry"
+                    onMouseDown={(event) => {
+                      if ((event.target as Element).closest("textarea")) return;
+                      event.preventDefault();
+                      event.stopPropagation();
+                      initialKeyGuardRef.current = null;
+                      event.currentTarget
+                        .querySelector<HTMLTextAreaElement>("textarea")
+                        ?.focus({ preventScroll: true });
+                    }}
+                    style={{
+                      ...place(selected),
+                      ...cellEntryStyle(
+                        selected,
+                        cellAt,
+                        showGridlines,
+                        visibleAxes,
+                      ),
+                      minHeight: selected.height,
+                      zIndex:
+                        frozenX && frozenY ? 5 : frozenX || frozenY ? 4 : 3,
+                      width:
+                        "clamp(" +
+                        selected.width +
+                        "px, calc(" +
+                        Math.min(40, edit.draft.text.length + 1) +
+                        "ch + 0.5em), " +
+                        Math.max(
+                          0,
+                          (metrics.planeWidth ||
+                            grid.current?.clientWidth ||
+                            0) -
+                            gutterLeft -
+                            x(selected.column, selected.left, selected.merge),
+                        ) +
+                        "px)",
+                    }}
+                  >
+                    <EntryField
+                      session={session}
+                      field="cell"
+                      initialKeyGuardRef={initialKeyGuardRef}
+                    />
+                  </div>
+                );
+              })()}
           </div>
         </div>
       </div>

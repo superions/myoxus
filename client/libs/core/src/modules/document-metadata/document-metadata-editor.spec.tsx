@@ -26,130 +26,138 @@ vi.mock("@myoxus/core/components/hooks/myoxus/use-user-preferences", () => ({
   }),
 }));
 
-vi.mock("@myoxus/i18n", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@myoxus/i18n")>()),
-  useI18n: () =>
-    ({
-      language: "en",
-      Edit: () => "Edit",
-      Retry: () => "Retry",
-      t: (key: string) => key,
-      "com.myoxus.document-metadata.eyebrow": () => "Metadata",
-      "com.myoxus.document-metadata.title": () => "Document metadata",
-      "com.myoxus.document-metadata.description": () =>
-        "Edit the canonical metadata used by workflows, PDF export and governance checks.",
-      "com.myoxus.document-metadata.action.refresh": () => "Refresh",
-      "com.myoxus.document-metadata.loading": () => "Loading metadata...",
-      "com.myoxus.document-metadata.summary.fields": ({
-        count,
-      }: {
-        count: number;
-      }) => `Manage ${count} metadata fields`,
-      "com.myoxus.document-metadata.summary.loading": () => "Loading metadata",
-      "com.myoxus.document-metadata.more.title": () => "More metadata",
-      "com.myoxus.document-metadata.section.metadata": () =>
-        "Document metadata",
-      "com.myoxus.document-metadata.section.system": () => "System",
-      "com.myoxus.document-metadata.section.presentation": () =>
-        "Display and modes",
-      "com.myoxus.document-metadata.section.workflow": () => "Workflow",
-      "com.myoxus.document-metadata.section.governance": () => "Governance",
-      "com.myoxus.document-metadata.section.responsibility": () =>
-        "Responsibility and dates",
-      "com.myoxus.document-metadata.section.label-visibility": () =>
-        "Visible labels",
-      "com.myoxus.document-metadata.section.information": () =>
-        "Document information",
-      "com.myoxus.document-metadata.tab.information": () => "Information",
-      "com.myoxus.document-metadata.sidebar.aria-label": () =>
-        "Document attributes",
-      "com.myoxus.document-metadata.sidebar.description": () =>
-        "Read-only server metadata, system facts and display controls for this document.",
-      "com.myoxus.document-metadata.label-visibility.toggle": ({
-        label,
-      }: {
-        label: string;
-      }) => `Show ${label} above the document`,
-      "com.myoxus.document-metadata.field.status": () => "Status",
-      "com.myoxus.document-metadata.field.document-type": () => "Document type",
-      "com.myoxus.document-metadata.field.version": () => "Version",
-      "com.myoxus.document-metadata.field.created-at": () => "Created at",
-      "com.myoxus.document-metadata.field.created-by": () => "Created by",
-      "com.myoxus.document-metadata.field.document-id": () => "Document ID",
-      "com.myoxus.document-metadata.field.updated-at": () => "Updated at",
-      "com.myoxus.document-metadata.field.updated-by": () => "Updated by",
-      "com.myoxus.document-metadata.field.metadata-revision": () =>
-        "Metadata revision",
-      "com.myoxus.document-metadata.field.metadata-updated-at": () =>
-        "Metadata updated at",
-      "com.myoxus.document-metadata.field.projection-version": () =>
-        "Projection version",
-      "com.myoxus.document-metadata.field.primary-mode": () =>
-        "Default view for this document",
-      "com.myoxus.document-metadata.field.page-width": () => "Page width",
-      "com.myoxus.document-metadata.field.edgeless-color-theme": () =>
-        "Edgeless color theme",
-      "com.myoxus.document-metadata.field.template-state": () =>
-        "Template state",
-      "com.myoxus.document-metadata.template-state.none": () => "None",
-      "com.myoxus.document-metadata.template-state.seeded": () => "Seeded",
-      "com.myoxus.document-metadata.template-state.managed": () => "Managed",
-      "com.myoxus.document-metadata.template-state.detached": () => "Detached",
-      "com.myoxus.document-metadata.template-state.retired": () => "Retired",
-      "com.myoxus.integration.git-sync.name": () => "Git Sync",
-      "com.myoxus.settings.editorSettings.page.default-page-width.standard":
-        () => "Standard",
-      "com.myoxus.settings.editorSettings.page.default-page-width.full-width":
-        () => "Full width",
-      "com.myoxus.themeSettings.light": () => "Light",
-      "com.myoxus.themeSettings.dark": () => "Dark",
-      "com.myoxus.themeSettings.system": () => "System",
-      "com.myoxus.themeSettings.auto": () => "Auto",
-      "com.myoxus.document-metadata.field.journal-date": () => "Journal date",
-      "com.myoxus.document-metadata.field.integration-type": () =>
-        "Integration type",
-      "com.myoxus.document-metadata.field.responsible": () => "Responsible",
-      "com.myoxus.document-metadata.field.review-due-at": () => "Review due at",
-      "com.myoxus.document-metadata.field.valid-from": () => "Valid from",
-      "com.myoxus.document-metadata.field.valid-until": () => "Valid until",
-      "com.myoxus.document-metadata.field.classification": () =>
-        "Classification",
-      "com.myoxus.document-metadata.field.document-number": () =>
-        "Document number",
-      "com.myoxus.document-metadata.field.language": () => "Language",
-      "com.myoxus.document-metadata.field.audience": () => "Audience",
-      "com.myoxus.document-metadata.field.retention-policy": () =>
-        "Retention policy",
-      "com.myoxus.document-metadata.value.no-status": () => "No status",
-      "com.myoxus.document-metadata.value.no-type": () => "No type",
-      "com.myoxus.document-metadata.value.no-version": () => "No version",
-      "com.myoxus.document-metadata.value.not-set": () => "Not set",
-      "com.myoxus.document-metadata.value.unversioned-changes": () =>
-        "Unversioned changes",
-      "com.myoxus.document-metadata.value.changed": () => "changed",
-      "com.myoxus.document-metadata.value.principal.one": () =>
-        "responsible party",
-      "com.myoxus.document-metadata.value.principal.other": () =>
-        "responsible parties",
-      "com.myoxus.document-metadata.validation.issues": () =>
-        "validation issues",
-      "com.myoxus.document-metadata.validation.warnings": () => "warnings",
-      "com.myoxus.document-metadata.validation.required": ({
-        label,
-      }: {
-        label: string;
-      }) => `${label} is required.`,
-      "com.myoxus.document-metadata.validation.blocks": () => "Blocks",
-      "com.myoxus.page-properties.property.tags": () => "Tags",
-      "com.myoxus.settings.workspace.documents.section.settings": () =>
-        "Document settings",
-      "com.myoxus.settings.workspace": () => "Workspace",
-      "admin.documents.metadata-fields.editor.title": () =>
-        "Metadata field policy",
-      Page: () => "Page",
-      Edgeless: () => "Edgeless",
-    }) as any,
-}));
+vi.mock("@myoxus/i18n", async (importOriginal) => {
+  const { default: english } =
+    await import("../../../../i18n/src/resources/en.json");
+  return {
+    ...(await importOriginal<typeof import("@myoxus/i18n")>()),
+    useI18n: () =>
+      ({
+        language: "en",
+        Edit: () => "Edit",
+        Retry: () => "Retry",
+        t: (key: string) => key,
+        "com.myoxus.document-metadata.eyebrow": () => "Metadata",
+        "com.myoxus.document-metadata.title": () => "Document metadata",
+        "com.myoxus.document-metadata.description": () =>
+          "Edit the canonical metadata used by workflows, PDF export and governance checks.",
+        "com.myoxus.document-metadata.action.refresh": () => "Refresh",
+        "com.myoxus.document-metadata.loading": () => "Loading metadata...",
+        "com.myoxus.document-metadata.summary.fields": ({
+          count,
+        }: {
+          count: number;
+        }) => `Manage ${count} metadata fields`,
+        "com.myoxus.document-metadata.summary.loading": () =>
+          "Loading metadata",
+        "com.myoxus.document-metadata.more.title": () => "More metadata",
+        "com.myoxus.document-metadata.section.metadata": () =>
+          "Document metadata",
+        "com.myoxus.document-metadata.section.system": () => "System",
+        "com.myoxus.document-metadata.section.presentation": () =>
+          "Display and modes",
+        "com.myoxus.document-metadata.section.workflow": () => "Workflow",
+        "com.myoxus.document-metadata.section.governance": () => "Governance",
+        "com.myoxus.document-metadata.section.responsibility": () =>
+          "Responsibility and dates",
+        "com.myoxus.document-metadata.section.label-visibility": () =>
+          "Visible labels",
+        "com.myoxus.document-metadata.section.information": () =>
+          "Document information",
+        "com.myoxus.document-metadata.tab.information": () => "Information",
+        "com.myoxus.document-metadata.sidebar.aria-label": () =>
+          "Document attributes",
+        "com.myoxus.document-metadata.sidebar.description": () =>
+          "Read-only server metadata, system facts and display controls for this document.",
+        "com.myoxus.document-metadata.label-visibility.toggle": ({
+          label,
+        }: {
+          label: string;
+        }) => `Show ${label} above the document`,
+        "com.myoxus.document-metadata.field.status": () => "Status",
+        "com.myoxus.document-metadata.field.document-type": () =>
+          "Document type",
+        "com.myoxus.document-metadata.field.version": () => "Version",
+        "com.myoxus.document-metadata.field.created-at": () => "Created at",
+        "com.myoxus.document-metadata.field.created-by": () => "Created by",
+        "com.myoxus.document-metadata.field.document-id": () => "Document ID",
+        "com.myoxus.document-metadata.field.updated-at": () => "Updated at",
+        "com.myoxus.document-metadata.field.updated-by": () => "Updated by",
+        "com.myoxus.document-metadata.field.metadata-revision": () =>
+          "Metadata revision",
+        "com.myoxus.document-metadata.field.metadata-updated-at": () =>
+          "Metadata updated at",
+        "com.myoxus.document-metadata.field.projection-version": () =>
+          "Projection version",
+        "com.myoxus.document-metadata.field.primary-mode": () =>
+          "Default view for this document",
+        "com.myoxus.document-metadata.field.page-width": () => "Page width",
+        "com.myoxus.document-metadata.field.edgeless-color-theme": () =>
+          "Edgeless color theme",
+        "com.myoxus.document-metadata.field.template-state": () =>
+          "Template state",
+        "com.myoxus.document-metadata.template-state.none": () => "None",
+        "com.myoxus.document-metadata.template-state.seeded": () => "Seeded",
+        "com.myoxus.document-metadata.template-state.managed": () => "Managed",
+        "com.myoxus.document-metadata.template-state.detached": () =>
+          english["com.myoxus.document-metadata.template-state.detached"],
+        "com.myoxus.document-metadata.template-state.retired": () => "Retired",
+        "com.myoxus.integration.git-sync.name": () => "Git Sync",
+        "com.myoxus.settings.editorSettings.page.default-page-width.standard":
+          () => "Standard",
+        "com.myoxus.settings.editorSettings.page.default-page-width.full-width":
+          () => "Full width",
+        "com.myoxus.themeSettings.light": () => "Light",
+        "com.myoxus.themeSettings.dark": () => "Dark",
+        "com.myoxus.themeSettings.system": () => "System",
+        "com.myoxus.themeSettings.auto": () => "Auto",
+        "com.myoxus.document-metadata.field.journal-date": () => "Journal date",
+        "com.myoxus.document-metadata.field.integration-type": () =>
+          "Integration type",
+        "com.myoxus.document-metadata.field.responsible": () => "Responsible",
+        "com.myoxus.document-metadata.field.review-due-at": () =>
+          "Review due at",
+        "com.myoxus.document-metadata.field.valid-from": () => "Valid from",
+        "com.myoxus.document-metadata.field.valid-until": () => "Valid until",
+        "com.myoxus.document-metadata.field.classification": () =>
+          "Classification",
+        "com.myoxus.document-metadata.field.document-number": () =>
+          "Document number",
+        "com.myoxus.document-metadata.field.language": () => "Language",
+        "com.myoxus.document-metadata.field.audience": () => "Audience",
+        "com.myoxus.document-metadata.field.retention-policy": () =>
+          "Retention policy",
+        "com.myoxus.document-metadata.value.no-status": () => "No status",
+        "com.myoxus.document-metadata.value.no-type": () => "No type",
+        "com.myoxus.document-metadata.value.no-version": () => "No version",
+        "com.myoxus.document-metadata.value.not-set": () => "Not set",
+        "com.myoxus.document-metadata.value.unversioned-changes": () =>
+          "Unversioned changes",
+        "com.myoxus.document-metadata.value.changed": () => "changed",
+        "com.myoxus.document-metadata.value.principal.one": () =>
+          "responsible party",
+        "com.myoxus.document-metadata.value.principal.other": () =>
+          "responsible parties",
+        "com.myoxus.document-metadata.validation.issues": () =>
+          "validation issues",
+        "com.myoxus.document-metadata.validation.warnings": () => "warnings",
+        "com.myoxus.document-metadata.validation.required": ({
+          label,
+        }: {
+          label: string;
+        }) => `${label} is required.`,
+        "com.myoxus.document-metadata.validation.blocks": () => "Blocks",
+        "com.myoxus.page-properties.property.tags": () => "Tags",
+        "com.myoxus.settings.workspace.documents.section.settings": () =>
+          "Document settings",
+        "com.myoxus.settings.workspace": () => "Workspace",
+        "admin.documents.metadata-fields.editor.title": () =>
+          "Metadata field policy",
+        Page: () => "Page",
+        Edgeless: () => "Edgeless",
+      }) as any,
+  };
+});
 
 import { DocumentLifecycleStore } from "../doc/stores/document-lifecycle";
 import { WorkspaceService } from "../workspace";
@@ -1366,6 +1374,32 @@ describe("DocumentMetadataEditor", () => {
       screen.getByTestId("document-info-presentation-template-state")
         .textContent,
     ).toContain("Managed");
+    model$.next({
+      ...model$.value!,
+      metadata: {
+        ...model$.value!.metadata,
+        metadataRevision: model$.value!.metadata.metadataRevision + 1,
+        template: {
+          state: "detached",
+          origin: null,
+          category: null,
+          tags: null,
+          templateId: null,
+          revisionId: null,
+          instanceId: null,
+        },
+      },
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByTestId("document-info-presentation-template-state")
+          .textContent,
+      ).toContain("Local template");
+    });
+    expect(
+      screen.getByTestId("document-info-presentation-template-state")
+        .textContent,
+    ).not.toContain("Detached");
     expect(
       screen.getByTestId("document-info-presentation-integration-type")
         .textContent,

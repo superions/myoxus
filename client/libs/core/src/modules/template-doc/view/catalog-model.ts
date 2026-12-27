@@ -10,6 +10,7 @@ import type {
   WorkspacePresentationTemplateDescriptor,
 } from "../services/template-doc";
 import { templateSuggestionSourceKey } from "../services/template-doc";
+import { formatTemplateDisplayTitle } from "../services/template-display-title";
 
 export type TemplateCatalogOrigin = "all" | TemplateSourceOrigin;
 export type TemplateCatalogType =
@@ -226,7 +227,7 @@ export function mergeTemplateCatalogRows(
       key: `document:${source.docId}`,
       templateId: source.templateId ?? source.docId,
       docId: source.docId,
-      title: source.title || source.docId,
+      title: formatTemplateDisplayTitle(source.title) || source.docId,
       description: null,
       category: source.category ?? null,
       tags: source.tags ?? [],
@@ -252,7 +253,10 @@ export function mapTemplateCatalogRow(
     key: templateSuggestionSourceKey(item),
     templateId: item.templateId,
     docId: item.templateDocId,
-    title: item.title || item.templateDocId || item.templateId,
+    title:
+      formatTemplateDisplayTitle(item.title) ||
+      item.templateDocId ||
+      item.templateId,
     description: item.description,
     category: item.category,
     tags: item.tags,

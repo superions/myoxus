@@ -25,7 +25,7 @@ import {
   MyoxusTextarea,
 } from "@myoxus/ui-facade";
 import { addressName, type WorkbookSession } from "@virgultum/content/workbook";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { FormatActions } from "./format";
 import { readCells, writeCells } from "./clipboard";
 
@@ -36,9 +36,13 @@ type Props = { session: WorkbookSession };
 export function EntryField({
   session,
   field,
-  height,
   expanded = false,
-}: Props & { field: "formula" | "cell"; height?: number; expanded?: boolean }) {
+  initialKeyGuardRef,
+}: Props & {
+  field: "formula" | "cell";
+  expanded?: boolean;
+  initialKeyGuardRef?: RefObject<string | null>;
+}) {
   const t = useI18n();
   const ref = useRef<HTMLTextAreaElement>(null);
   const { edit, info, detail, selectedCell } = session;
@@ -63,6 +67,33 @@ export function EntryField({
     ref.current.setSelectionRange(draft.start, draft.end);
   };
   useLayoutEffect(() => {
+    if (!inline || !initialKeyGuardRef || !active) return;
+    const node = ref.current;
+    if (!node) return;
+    const onBeforeInput = (event: InputEvent) => {
+      const expected = initialKeyGuardRef.current;
+      if (expected === null) return;
+      if (
+        !event.isComposing &&
+        event.inputType === "insertText" &&
+        event.data === expected
+      ) {
+        if (event.cancelable) {
+          initialKeyGuardRef.current = null;
+          event.preventDefault();
+        }
+        return;
+      }
+      initialKeyGuardRef.current = null;
+    };
+    node.addEventListener("beforeinput", onBeforeInput);
+    return () => {
+      // Do not clear initialKeyGuardRef here: React StrictMode runs setup ->
+      // cleanup -> setup synchronously on mount before beforeinput arrives.
+      node.removeEventListener("beforeinput", onBeforeInput);
+    };
+  }, [inline, active, initialKeyGuardRef]);
+  useLayoutEffect(() => {
     if (active && draft && ref.current) {
       if (fallback) draft.field = "formula";
       ref.current.focus({ preventScroll: true });
@@ -81,9 +112,12 @@ export function EntryField({
     edit.locked ||
     (!draft &&
       ((!!selectedCell?.hasFormula && !detail) || session.viewport?.pending));
+  const displayValue = draft?.text ?? value;
+  const inlineRows = inline ? Math.max(1, displayValue.split("\n").length) : 1;
   return (
     <MyoxusTextarea
       ref={ref}
+      presentation={inline ? "cell" : undefined}
       data-testid={"workbook-" + field}
       aria-label={
         inline
@@ -92,17 +126,16 @@ export function EntryField({
             ? t["com.myoxus.workbook.preview-value"]()
             : t["com.myoxus.workbook.formula"]()
       }
-      value={draft?.text ?? value}
+      value={displayValue}
       wrap={expanded ? "soft" : "off"}
-      rows={expanded ? 5 : 1}
+      rows={expanded ? 5 : inlineRows}
       inputStyle={
         inline
           ? {
-              height,
-              minHeight: "calc(1.2em + 2px)",
-              lineHeight: 1.2,
-              paddingBlock: 0,
-              paddingInline: "0.15em",
+              display: "block",
+              lineHeight: "normal",
+              paddingInline: "0.25rem",
+              overflow: "hidden",
             }
           : undefined
       }
@@ -113,6 +146,7 @@ export function EntryField({
       readOnly={readonly}
       aria-invalid={edit.problem === "invalid"}
       onMouseDown={(event) => {
+        if (inline && initialKeyGuardRef) initialKeyGuardRef.current = null;
         event.stopPropagation();
         if (draft && draft.field !== field) {
           event.preventDefault();
@@ -121,6 +155,9 @@ export function EntryField({
       }}
       onFocus={() => {
         if (draft && draft.field !== field) handover();
+      }}
+      onBlur={() => {
+        if (inline && initialKeyGuardRef) initialKeyGuardRef.current = null;
       }}
       onClick={(event) => {
         if (!readonly && !draft) {
@@ -138,6 +175,29 @@ export function EntryField({
         }
       }}
       onChange={(text) => {
+        if (
+          inline &&
+          initialKeyGuardRef &&
+          initialKeyGuardRef.current !== null
+        ) {
+          const expected = initialKeyGuardRef.current;
+          initialKeyGuardRef.current = null;
+          if (
+            draft &&
+            !draft.composing &&
+            draft.text === expected &&
+            text === expected + expected
+          ) {
+            if (ref.current) {
+              ref.current.value = draft.text;
+              ref.current.setSelectionRange(
+                draft.text.length,
+                draft.text.length,
+              );
+            }
+            return;
+          }
+        }
         const node = ref.current;
         const start = node?.selectionStart ?? text.length;
         const end = node?.selectionEnd ?? start;
@@ -149,6 +209,7 @@ export function EntryField({
         }
       }}
       onCompositionStart={() => {
+        if (inline && initialKeyGuardRef) initialKeyGuardRef.current = null;
         if (!draft) edit.begin(field);
         if (edit.draft) edit.draft.composing = true;
       }}
@@ -159,6 +220,7 @@ export function EntryField({
         }
       }}
       onKeyDown={(event) => {
+        if (inline && initialKeyGuardRef) initialKeyGuardRef.current = null;
         if (!draft && event.key === "Escape") return;
         event.stopPropagation();
         if (
@@ -316,11 +378,7 @@ export function EditActions({ session }: Props) {
         edit.clipboard.enabled && <ClipboardActions session={session} />
       )}
       {!narrow && canSum && (
-        <Button
-          variant="plain"
-          size="small"
-          onClick={() => void edit.formula.sum()}
-        >
+        <Button variant="plain" onClick={() => void edit.formula.sum()}>
           {sum}
         </Button>
       )}
@@ -360,19 +418,25 @@ export function EditActions({ session }: Props) {
     </>
   );
 }
-export function ClipboardActions({ session: { edit } }: Props) {
+export function ClipboardActions({
+  session: { edit },
+  disabled = false,
+}: Props & { disabled?: boolean }) {
   const t = useI18n();
   const [opened, setOpened] = useState(false);
   const copy = t["Copy"](),
     paste = t["com.myoxus.context-menu.paste"]();
   const { clipboard } = edit;
+  const blocked = disabled || clipboard.busy;
+  const keepFocus = (event: React.MouseEvent) => event.preventDefault();
   return (
     <>
       <IconButton
         variant="plain"
         tooltip={copy}
         aria-label={copy}
-        disabled={clipboard.busy}
+        disabled={blocked}
+        onMouseDown={keepFocus}
         onClick={() => void clipboard.copy(writeCells)}
       >
         <CopyIcon />
@@ -381,10 +445,16 @@ export function ClipboardActions({ session: { edit } }: Props) {
         rootOptions={{ onOpenChange: setOpened }}
         items={
           <>
-            <MenuItem onSelect={() => void clipboard.paste(readCells)}>
+            <MenuItem
+              disabled={blocked}
+              onSelect={() => void clipboard.paste(readCells)}
+            >
               {paste}
             </MenuItem>
-            <MenuItem onSelect={() => void clipboard.paste(readCells, true)}>
+            <MenuItem
+              disabled={blocked}
+              onSelect={() => void clipboard.paste(readCells, true)}
+            >
               {t["com.myoxus.workbook.paste-values"]()}
             </MenuItem>
           </>
@@ -395,7 +465,8 @@ export function ClipboardActions({ session: { edit } }: Props) {
           aria-label={paste}
           tooltip={paste}
           tooltipOptions={{ opened: opened ? false : undefined }}
-          disabled={clipboard.busy}
+          disabled={blocked}
+          onMouseDown={keepFocus}
         >
           <PasteIcon />
         </IconButton>

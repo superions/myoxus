@@ -232,22 +232,41 @@ impl Language {
     f.text.clone()
   }
 
-  /// Display localization applies only to General scalars. Authored custom
-  /// formats, strings, references and cached package bytes remain untouched.
-  pub(super) fn present(self, cell: &mut Cell, general: bool) {
+  /// Display localization applies to General scalars and GridCraft's standard
+  /// numeric/date presets (including decimal-stepped variants) without mutating
+  /// canonical OOXML format codes stored in `xl/styles.xml`. Arbitrary user
+  /// custom formats, strings, references and cached package bytes remain untouched.
+  pub(super) fn present(self, cell: &mut Cell, num_fmt: Option<&str>) {
+    let class = classify_num_fmt(num_fmt);
     match &cell.value {
       CellValue::Number(n) => {
         if self != Self::En {
           cell.entry = Some(n.to_string().replace('.', ","));
-          if general {
-            cell.display = cell.display.replace('.', ",");
+          match class {
+            NumFmtClass::General => {
+              cell.display = cell.display.replace('.', ",");
+            }
+            NumFmtClass::StandardNumeric => {
+              let thousands = match self {
+                Self::Fr => '\u{202F}',
+                Self::De | Self::Es => '.',
+                Self::En => ',',
+              };
+              cell.display = localize_standard_numeric(&cell.display, thousands);
+            }
+            NumFmtClass::StandardDate => {
+              if let Some(formatted) = localize_standard_date(&cell.display, self) {
+                cell.display = formatted;
+              }
+            }
+            NumFmtClass::Custom => {}
           }
         }
       }
       CellValue::Boolean(value) => {
         let word = self.syntax().function_name(if *value { "TRUE" } else { "FALSE" });
         cell.entry = Some(word.to_owned());
-        if general {
+        if class == NumFmtClass::General {
           cell.display = word.to_owned();
         }
       }
@@ -293,5 +312,221 @@ impl Language {
       return CellInput::Text(text);
     }
     CellInput::scalar(text)
+  }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NumFmtClass {
+  General,
+  StandardNumeric,
+  StandardDate,
+  Custom,
+}
+
+fn classify_num_fmt(num_fmt: Option<&str>) -> NumFmtClass {
+  let Some(code) = num_fmt else {
+    return NumFmtClass::General;
+  };
+  if code.eq_ignore_ascii_case("General") {
+    return NumFmtClass::General;
+  }
+  if code == "m/d/yyyy" {
+    return NumFmtClass::StandardDate;
+  }
+  if is_standard_numeric_code(code) {
+    return NumFmtClass::StandardNumeric;
+  }
+  NumFmtClass::Custom
+}
+
+fn is_decimal_tail(tail: &str) -> bool {
+  tail.is_empty()
+    || tail
+      .strip_prefix('.')
+      .is_some_and(|zeros| (1..=6).contains(&zeros.len()) && zeros.bytes().all(|b| b == b'0'))
+}
+
+fn is_standard_numeric_code(code: &str) -> bool {
+  code.strip_prefix("#,##0").is_some_and(is_decimal_tail)
+    || code.strip_prefix('0').is_some_and(is_decimal_tail)
+    || code
+      .strip_prefix('0')
+      .and_then(|rest| rest.strip_suffix('%'))
+      .is_some_and(is_decimal_tail)
+    || code
+      .strip_prefix("#,##0")
+      .and_then(|rest| rest.strip_suffix(r#"" €""#))
+      .is_some_and(is_decimal_tail)
+    || code.strip_prefix(r##""$"#,##0"##).is_some_and(is_decimal_tail)
+    || code.strip_prefix(r##""£"#,##0"##).is_some_and(is_decimal_tail)
+}
+
+/// Swap canonical OOXML grouping (`,`) and decimal (`.`) separators in one
+/// pass so thousands separators never collide with decimal commas.
+fn localize_standard_numeric(display: &str, thousands: char) -> String {
+  let mut out = String::with_capacity(display.len() + 4);
+  for ch in display.chars() {
+    match ch {
+      ',' => out.push(thousands),
+      '.' => out.push(','),
+      other => out.push(other),
+    }
+  }
+  out
+}
+
+/// Convert GridCraft's canonical `m/d/yyyy` date display to locale order while
+/// preserving overflow markers (`########`) and non-matching text untouched.
+fn localize_standard_date(display: &str, language: Language) -> Option<String> {
+  if display.starts_with('#') {
+    return None;
+  }
+  let mut parts = display.split('/');
+  let month_str = parts.next()?;
+  let day_str = parts.next()?;
+  let year_str = parts.next()?;
+  if parts.next().is_some() {
+    return None;
+  }
+  if !(1..=2).contains(&month_str.len())
+    || !(1..=2).contains(&day_str.len())
+    || year_str.len() != 4
+    || !month_str.bytes().all(|b| b.is_ascii_digit())
+    || !day_str.bytes().all(|b| b.is_ascii_digit())
+    || !year_str.bytes().all(|b| b.is_ascii_digit())
+  {
+    return None;
+  }
+  let month: u8 = month_str.parse().ok()?;
+  let day: u8 = day_str.parse().ok()?;
+  if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    return None;
+  }
+  match language {
+    Language::En => None,
+    Language::De => Some(format!("{day:02}.{month:02}.{year_str}")),
+    Language::Fr | Language::Es => Some(format!("{day:02}/{month:02}/{year_str}")),
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::xlsx::view::ResultOrigin;
+
+  fn numeric_cell(value: f64, display: &str) -> Cell {
+    Cell {
+      entry: None,
+      row: 0,
+      column: 0,
+      value: CellValue::Number(value),
+      display: display.to_owned(),
+      style_id: 0,
+      has_formula: false,
+      result: ResultOrigin::Literal,
+      preserved_only: false,
+      spill: false,
+      conditional: None,
+    }
+  }
+
+  #[test]
+  fn present_localizes_standard_presets_and_decimal_variants_across_locales() {
+    let cases = [
+      (
+        Language::De,
+        Some(r##"#,##0.00" €""##),
+        1840.0,
+        "1,840.00 €",
+        "1.840,00 €",
+      ),
+      (Language::De, Some(r##"#,##0.0" €""##), 1840.0, "1,840.0 €", "1.840,0 €"),
+      (Language::De, Some(r##"#,##0" €""##), 1840.0, "1,840 €", "1.840 €"),
+      (
+        Language::De,
+        Some(r##"#,##0.00" €""##),
+        -1840.0,
+        "-1,840.00 €",
+        "-1.840,00 €",
+      ),
+      (Language::De, Some("0.00%"), 0.85, "85.00%", "85,00%"),
+      (Language::De, Some("0%"), 0.85, "85%", "85%"),
+      (Language::De, Some("0.0%"), 0.85, "85.0%", "85,0%"),
+      (Language::De, Some("0.00"), 12.5, "12.50", "12,50"),
+      (Language::De, Some("#,##0.00"), 12345.67, "12,345.67", "12.345,67"),
+      (Language::De, Some(r##""$"#,##0.00"##), 1234.5, "$1,234.50", "$1.234,50"),
+      (Language::De, Some(r##""£"#,##0.0"##), 1234.5, "£1,234.5", "£1.234,5"),
+      (Language::De, Some("General"), 0.7175, "0.7175", "0,7175"),
+      (Language::De, None, 0.7175, "0.7175", "0,7175"),
+      (
+        Language::Fr,
+        Some(r##"#,##0.00" €""##),
+        1840.0,
+        "1,840.00 €",
+        "1\u{202F}840,00 €",
+      ),
+      (
+        Language::Fr,
+        Some("#,##0.000"),
+        12345.678,
+        "12,345.678",
+        "12\u{202F}345,678",
+      ),
+      (Language::Es, Some("#,##0.00"), 12345.67, "12,345.67", "12.345,67"),
+      (
+        Language::En,
+        Some(r##"#,##0.00" €""##),
+        1840.0,
+        "1,840.00 €",
+        "1,840.00 €",
+      ),
+      (Language::En, Some("General"), 0.7175, "0.7175", "0.7175"),
+    ];
+    for (lang, fmt, val, raw, expected) in cases {
+      let mut cell = numeric_cell(val, raw);
+      lang.present(&mut cell, fmt);
+      assert_eq!(cell.display, expected, "lang={lang:?} fmt={fmt:?} raw={raw}");
+    }
+  }
+
+  #[test]
+  fn present_localizes_standard_date_and_guards_overflow_and_custom_formats() {
+    let mut de_date = numeric_cell(46302.0, "10/7/2026");
+    Language::De.present(&mut de_date, Some("m/d/yyyy"));
+    assert_eq!(de_date.display, "07.10.2026");
+
+    let mut fr_date = numeric_cell(46302.0, "10/7/2026");
+    Language::Fr.present(&mut fr_date, Some("m/d/yyyy"));
+    assert_eq!(fr_date.display, "07/10/2026");
+
+    let mut es_date = numeric_cell(46302.0, "10/7/2026");
+    Language::Es.present(&mut es_date, Some("m/d/yyyy"));
+    assert_eq!(es_date.display, "07/10/2026");
+
+    let mut en_date = numeric_cell(46302.0, "10/7/2026");
+    Language::En.present(&mut en_date, Some("m/d/yyyy"));
+    assert_eq!(en_date.display, "10/7/2026");
+
+    let mut overflow = numeric_cell(-1.0, "########");
+    Language::De.present(&mut overflow, Some("m/d/yyyy"));
+    assert_eq!(overflow.display, "########");
+
+    for invalid in ["13/7/2026", "1/0/1900", "10/7/26"] {
+      let mut bad_date = numeric_cell(0.0, invalid);
+      Language::De.present(&mut bad_date, Some("m/d/yyyy"));
+      assert_eq!(bad_date.display, invalid);
+    }
+
+    let mut custom_num = numeric_cell(1234.5, "1,234.50 kg");
+    Language::De.present(&mut custom_num, Some(r##"#,##0.00" kg""##));
+    assert_eq!(custom_num.display, "1,234.50 kg");
+
+    let mut custom_multi = numeric_cell(1234.5, "1,234.50");
+    Language::De.present(&mut custom_multi, Some("#,##0.00;(#,##0.00)"));
+    assert_eq!(custom_multi.display, "1,234.50");
+
+    let mut custom_too_many_decimals = numeric_cell(1.5, "1.5000000");
+    Language::De.present(&mut custom_too_many_decimals, Some("0.0000000"));
+    assert_eq!(custom_too_many_decimals.display, "1.5000000");
   }
 }

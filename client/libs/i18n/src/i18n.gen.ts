@@ -7349,8 +7349,10 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.badge.completed"](): string;
   /** Deprecated */
   ["admin.templates.badge.deprecated"](): string;
-  /** Detached */
+  /** Customized locally */
   ["admin.templates.badge.detached"](): string;
+  /** This workspace edited the template locally. Central template updates will not overwrite it. */
+  ["admin.templates.badge.detached.tooltip"](): string;
   /** Diagram */
   ["admin.templates.badge.diagram"](): string;
   /** Draft */
@@ -11817,7 +11819,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.rowTemplate.status.archived"](): string;
   /** Available */
   ["com.myoxus.database.rowTemplate.status.available"](): string;
-  /** Detached template */
+  /** Reassign template */
   ["com.myoxus.database.rowTemplate.status.detached"](): string;
   /** Disabled template */
   ["com.myoxus.database.rowTemplate.status.disabled"](): string;
@@ -12961,7 +12963,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.document-metadata.summary.loading"](): string;
   /** Information */
   ["com.myoxus.document-metadata.tab.information"](): string;
-  /** Detached */
+  /** Local template */
   ["com.myoxus.document-metadata.template-state.detached"](): string;
   /** Managed */
   ["com.myoxus.document-metadata.template-state.managed"](): string;
@@ -23293,8 +23295,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.template-list.create-new"](): string;
   /** Delete Template */
   ["com.myoxus.template-list.delete"](): string;
-  /** Detached */
-  ["com.myoxus.template-list.detached"](): string;
   /** No template */
   ["com.myoxus.template-list.empty"](): string;
   /** Templates could not be loaded */
@@ -23883,6 +23883,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.find-whole-cell"](): string;
   /** Confirm or cancel the current edit first. */
   ["com.myoxus.workbook.finish"](): string;
+  /** Imported from file · not installed on server */
+  ["com.myoxus.workbook.font-imported-unavailable"](): string;
   /** Cell formatting */
   ["com.myoxus.workbook.format"](): string;
   /** Format painter */
@@ -23909,6 +23911,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.go"](): string;
   /** Gridlines */
   ["com.myoxus.workbook.gridlines"](): string;
+  /** Clipboard */
+  ["com.myoxus.workbook.group-clipboard"](): string;
+  /** Data & Cells */
+  ["com.myoxus.workbook.group-data-cells"](): string;
   /** Row and column headers */
   ["com.myoxus.workbook.headers"](): string;
   /** Hide gridlines */

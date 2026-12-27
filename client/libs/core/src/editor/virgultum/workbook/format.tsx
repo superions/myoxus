@@ -24,7 +24,6 @@ import {
 } from "@myoxus/icons/react";
 import {
   Button,
-  Divider,
   Group,
   IconButton,
   Menu,
@@ -32,24 +31,26 @@ import {
   MenuScrollableSection,
   MenuSeparator,
   MyoxusText,
+  Stack,
+  ToolbarRibbonGroup,
+  ToolbarRibbonSelect,
 } from "@myoxus/ui-facade";
 import type {
   BorderPreset,
   NumberPreset,
   WorkbookSession,
 } from "@virgultum/content/workbook";
+import { TextUtils } from "@virgultum/editor/blocks/surface";
 import { MergeMenu } from "./tools";
 
-const FONT_FAMILIES = [
-  "Calibri",
-  "Arial",
-  "Inter",
-  "Helvetica",
-  "Georgia",
-  "Times New Roman",
-  "Verdana",
-  "Courier New",
-] as const;
+/** Read selectable font families exclusively from the server branding projection. */
+function readServerFontFamilies(): string[] {
+  try {
+    return TextUtils.getFontFamilies();
+  } catch {
+    return [];
+  }
+}
 
 const FONT_SIZES = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48] as const;
 
@@ -244,9 +245,11 @@ function ColorPaletteGrid({
 export function FormatActions({
   session,
   surface = "compact",
+  disabled = false,
 }: {
   session: WorkbookSession;
   surface?: "ribbon" | "compact";
+  disabled?: boolean;
 }) {
   const t = useI18n();
   const { edit, viewportWidth: width } = session;
@@ -355,17 +358,36 @@ export function FormatActions({
     </>
   );
 
+  const serverFonts = surface === "ribbon" ? readServerFontFamilies() : [];
+  const currentFont =
+    typeof state.font === "string" &&
+    state.font !== "mixed" &&
+    state.font.trim().length > 0
+      ? state.font.trim()
+      : null;
+  const normalizedCurrentFont = currentFont?.toLowerCase() ?? null;
+  const matchedServerFont =
+    normalizedCurrentFont !== null
+      ? serverFonts.find(
+          (family) => family.trim().toLowerCase() === normalizedCurrentFont,
+        )
+      : undefined;
+  const externalFont =
+    currentFont !== null && !matchedServerFont ? currentFont : null;
+
   const fontLabel =
     state.font === "mixed"
       ? mixed
-      : (state.font ?? t["com.myoxus.editor.toolbar.font-default"]());
+      : (matchedServerFont ??
+        externalFont ??
+        t["com.myoxus.editor.toolbar.font-default"]());
   const resolvedFontSize =
     typeof state.fontSize === "number" ? Math.round(state.fontSize) : 11;
   const fontSizeLabel =
     state.fontSize === "mixed" ? "–" : String(resolvedFontSize);
 
   const stepFontSize = (direction: -1 | 1) => {
-    if (hint) return;
+    if (disabled || hint) return;
     const next =
       direction > 0
         ? (FONT_SIZES.find((s) => s > resolvedFontSize) ??
@@ -391,6 +413,7 @@ export function FormatActions({
         TextAlignBottomIcon);
 
   if (surface === "ribbon") {
+    const blocked = disabled || Boolean(hint);
     const fontTitle = t["com.myoxus.editor.toolbar.font"]();
     const fontSizeTitle = t["com.myoxus.editor.toolbar.font-size"]();
     const incFontTitle = t["com.myoxus.workbook.increase-font-size"]();
@@ -405,493 +428,576 @@ export function FormatActions({
 
     return (
       <>
-        <Menu
-          contentOptions={{ panelWidth: "comfortable", align: "start" }}
-          rootOptions={{
-            onOpenChange: (open) => setPopup(open ? "font" : undefined),
-          }}
-          items={
-            hint ? (
-              <MyoxusText tone="secondary" px="sm">
-                {hint}
-              </MyoxusText>
-            ) : (
-              <MenuScrollableSection maxHeight="default">
-                <MenuItem
-                  checked={state.font === null}
-                  onSelect={() => edit.format({ fontFamily: "" })}
-                >
-                  {t["com.myoxus.editor.toolbar.font-default"]()}
-                </MenuItem>
-                <MenuSeparator />
-                {FONT_FAMILIES.map((family) => (
-                  <MenuItem
-                    key={family}
-                    checked={state.font === family}
-                    onSelect={() => edit.format({ fontFamily: family })}
-                  >
-                    <span style={{ fontFamily: family }}>{family}</span>
-                  </MenuItem>
-                ))}
-              </MenuScrollableSection>
-            )
-          }
-        >
-          <Button
-            variant="plain"
-            size="small"
-            className="workbook-ribbon-select"
-            data-testid="workbook-font-family"
-            aria-label={fontTitle + " · " + fontLabel}
-            aria-disabled={!!hint}
-            tooltip={hint ?? fontTitle}
-            tooltipOptions={{ opened: popup === "font" ? false : undefined }}
-            suffix={<ChevronDownIcon />}
-            onMouseDown={keepGridFocus}
-          >
-            <span className="workbook-ribbon-select-label">{fontLabel}</span>
-          </Button>
-        </Menu>
+        {/* Excel-style Font group: Row 1 family/size/step, Row 2 emphasis/borders/colors */}
+        <ToolbarRibbonGroup label={fontTitle}>
+          <Group gap={2} wrap="nowrap">
+            <Menu
+              contentOptions={{ panelWidth: "comfortable", align: "start" }}
+              rootOptions={{
+                onOpenChange: (open) => setPopup(open ? "font" : undefined),
+              }}
+              items={
+                hint ? (
+                  <MyoxusText tone="secondary" px="sm">
+                    {hint}
+                  </MyoxusText>
+                ) : (
+                  <MenuScrollableSection maxHeight="default">
+                    {externalFont && (
+                      <>
+                        <MenuItem
+                          disabled
+                          checked
+                          data-testid="workbook-font-external"
+                        >
+                          <Stack gap={2} maw={240}>
+                            <MyoxusText
+                              typographySlot="body-small"
+                              truncate="end"
+                            >
+                              {externalFont}
+                            </MyoxusText>
+                            <MyoxusText
+                              tone="secondary"
+                              typographySlot="caption"
+                              style={{ whiteSpace: "normal" }}
+                            >
+                              {t[
+                                "com.myoxus.workbook.font-imported-unavailable"
+                              ]()}
+                            </MyoxusText>
+                          </Stack>
+                        </MenuItem>
+                        <MenuSeparator />
+                      </>
+                    )}
+                    <MenuItem
+                      checked={
+                        state.font !== undefined &&
+                        state.font !== "mixed" &&
+                        currentFont === null
+                      }
+                      onSelect={() => edit.format({ fontFamily: "" })}
+                    >
+                      {t["com.myoxus.editor.toolbar.font-default"]()}
+                    </MenuItem>
+                    {serverFonts.length > 0 && <MenuSeparator />}
+                    {serverFonts.map((family) => (
+                      <MenuItem
+                        key={family}
+                        checked={matchedServerFont === family}
+                        onSelect={() => edit.format({ fontFamily: family })}
+                      >
+                        <span
+                          style={{
+                            fontFamily: TextUtils.wrapFontFamily(family),
+                          }}
+                        >
+                          {family}
+                        </span>
+                      </MenuItem>
+                    ))}
+                  </MenuScrollableSection>
+                )
+              }
+            >
+              <ToolbarRibbonSelect
+                width="9.75rem"
+                data-testid="workbook-font-family"
+                aria-label={fontTitle + " · " + fontLabel}
+                disabled={disabled}
+                aria-disabled={blocked}
+                tooltip={hint ?? fontTitle}
+                tooltipOptions={{
+                  opened: popup === "font" ? false : undefined,
+                }}
+                onMouseDown={keepGridFocus}
+              >
+                {fontLabel}
+              </ToolbarRibbonSelect>
+            </Menu>
 
-        <Menu
-          contentOptions={{ align: "start" }}
-          rootOptions={{
-            onOpenChange: (open) => setPopup(open ? "size" : undefined),
-          }}
-          items={
-            hint ? (
-              <MyoxusText tone="secondary" px="sm">
-                {hint}
-              </MyoxusText>
-            ) : (
-              <MenuScrollableSection maxHeight="default">
-                {FONT_SIZES.map((sz) => (
-                  <MenuItem
-                    key={sz}
-                    checked={
-                      typeof state.fontSize === "number" &&
-                      Math.round(state.fontSize) === sz
-                    }
-                    onSelect={() => edit.format({ fontSize: sz })}
-                  >
-                    {sz}
-                  </MenuItem>
-                ))}
-              </MenuScrollableSection>
-            )
-          }
-        >
-          <Button
-            variant="plain"
-            size="small"
-            className="workbook-ribbon-select"
-            data-testid="workbook-font-size"
-            aria-label={fontSizeTitle + " · " + fontSizeLabel}
-            aria-disabled={!!hint}
-            tooltip={hint ?? fontSizeTitle}
-            tooltipOptions={{ opened: popup === "size" ? false : undefined }}
-            suffix={<ChevronDownIcon />}
-            onMouseDown={keepGridFocus}
-          >
-            {fontSizeLabel}
-          </Button>
-        </Menu>
+            <Menu
+              contentOptions={{ align: "start" }}
+              rootOptions={{
+                onOpenChange: (open) => setPopup(open ? "size" : undefined),
+              }}
+              items={
+                hint ? (
+                  <MyoxusText tone="secondary" px="sm">
+                    {hint}
+                  </MyoxusText>
+                ) : (
+                  <MenuScrollableSection maxHeight="default">
+                    {FONT_SIZES.map((sz) => (
+                      <MenuItem
+                        key={sz}
+                        checked={
+                          typeof state.fontSize === "number" &&
+                          Math.round(state.fontSize) === sz
+                        }
+                        onSelect={() => edit.format({ fontSize: sz })}
+                      >
+                        {sz}
+                      </MenuItem>
+                    ))}
+                  </MenuScrollableSection>
+                )
+              }
+            >
+              <ToolbarRibbonSelect
+                width="3.75rem"
+                data-testid="workbook-font-size"
+                aria-label={fontSizeTitle + " · " + fontSizeLabel}
+                disabled={disabled}
+                aria-disabled={blocked}
+                tooltip={hint ?? fontSizeTitle}
+                tooltipOptions={{
+                  opened: popup === "size" ? false : undefined,
+                }}
+                onMouseDown={keepGridFocus}
+              >
+                {fontSizeLabel}
+              </ToolbarRibbonSelect>
+            </Menu>
 
-        <IconButton
-          variant="plain"
-          data-testid="workbook-font-size-increase"
-          aria-label={incFontTitle}
-          aria-disabled={!!hint}
-          tooltip={hint ?? incFontTitle}
-          onMouseDown={keepGridFocus}
-          onClick={() => stepFontSize(1)}
-        >
-          <span className="workbook-glyph-btn" aria-hidden="true">
-            A+
-          </span>
-        </IconButton>
-        <IconButton
-          variant="plain"
-          data-testid="workbook-font-size-decrease"
-          aria-label={decFontTitle}
-          aria-disabled={!!hint}
-          tooltip={hint ?? decFontTitle}
-          onMouseDown={keepGridFocus}
-          onClick={() => stepFontSize(-1)}
-        >
-          <span className="workbook-glyph-btn" aria-hidden="true">
-            A-
-          </span>
-        </IconButton>
+            <IconButton
+              variant="plain"
+              data-testid="workbook-font-size-increase"
+              aria-label={incFontTitle}
+              disabled={disabled}
+              aria-disabled={blocked}
+              tooltip={hint ?? incFontTitle}
+              onMouseDown={keepGridFocus}
+              onClick={() => stepFontSize(1)}
+            >
+              <span className="workbook-glyph-btn" aria-hidden="true">
+                A+
+              </span>
+            </IconButton>
+            <IconButton
+              variant="plain"
+              data-testid="workbook-font-size-decrease"
+              aria-label={decFontTitle}
+              disabled={disabled}
+              aria-disabled={blocked}
+              tooltip={hint ?? decFontTitle}
+              onMouseDown={keepGridFocus}
+              onClick={() => stepFontSize(-1)}
+            >
+              <span className="workbook-glyph-btn" aria-hidden="true">
+                A-
+              </span>
+            </IconButton>
+          </Group>
 
-        <Divider orientation="vertical" />
-
-        {emphasis.map(([key, Icon, label]) => (
-          <IconButton
-            key={key}
-            variant={
-              state[key] === true
-                ? "solid"
-                : state[key] === "mixed"
-                  ? "soft"
-                  : "plain"
-            }
-            data-testid={`workbook-format-${key}`}
-            aria-label={label}
-            aria-pressed={state[key]}
-            aria-disabled={!!hint}
-            tooltip={hint ?? marked(label, state[key] === "mixed")}
-            onMouseDown={keepGridFocus}
-            onClick={() => edit.toggle(key)}
-          >
-            <Icon />
-          </IconButton>
-        ))}
-
-        <Menu
-          contentOptions={{ align: "start" }}
-          rootOptions={{
-            open: popup === "text-color",
-            onOpenChange: (open) => setPopup(open ? "text-color" : undefined),
-          }}
-          items={
-            hint ? (
-              <MyoxusText tone="secondary" px="sm">
-                {hint}
-              </MyoxusText>
-            ) : (
-              <>
-                <MyoxusText
-                  tone="secondary"
-                  px="sm"
-                  pt="xs"
-                  typographySlot="body-small"
-                >
-                  {textColorTitle}
-                </MyoxusText>
-                <ColorPaletteGrid
-                  colors={TEXT_COLORS}
-                  active={state.foreground}
-                  onSelect={(hex) => {
-                    edit.format({ foreground: hex });
-                    setPopup(undefined);
-                  }}
-                />
-                <MenuSeparator />
-                <MenuItem
-                  checked={state.foreground === null}
-                  onSelect={() => {
-                    edit.format({ foreground: "" });
-                    setPopup(undefined);
-                  }}
-                >
-                  {t["com.myoxus.workbook.auto-color"]()}
-                </MenuItem>
-              </>
-            )
-          }
-        >
-          <IconButton
-            variant={typeof state.foreground === "string" ? "soft" : "plain"}
-            data-testid="workbook-text-color"
-            aria-label={textColorTitle}
-            aria-disabled={!!hint}
-            tooltip={hint ?? textColorTitle}
-            tooltipOptions={{
-              opened: popup === "text-color" ? false : undefined,
-            }}
-            onMouseDown={keepGridFocus}
-          >
-            <span className="workbook-color-icon">
-              <TextColorIcon />
-              <span
-                className="workbook-color-bar"
-                style={{ backgroundColor: textColorPreview }}
-              />
-            </span>
-          </IconButton>
-        </Menu>
-
-        <Menu
-          contentOptions={{ align: "start" }}
-          rootOptions={{
-            open: popup === "fill-color",
-            onOpenChange: (open) => setPopup(open ? "fill-color" : undefined),
-          }}
-          items={
-            hint ? (
-              <MyoxusText tone="secondary" px="sm">
-                {hint}
-              </MyoxusText>
-            ) : (
-              <>
-                <MyoxusText
-                  tone="secondary"
-                  px="sm"
-                  pt="xs"
-                  typographySlot="body-small"
-                >
-                  {fillColorTitle}
-                </MyoxusText>
-                <ColorPaletteGrid
-                  colors={FILL_COLORS}
-                  active={state.background}
-                  onSelect={(hex) => {
-                    edit.format({ background: hex });
-                    setPopup(undefined);
-                  }}
-                />
-                <MenuSeparator />
-                <MenuItem
-                  checked={state.background === null}
-                  onSelect={() => {
-                    edit.format({ background: "" });
-                    setPopup(undefined);
-                  }}
-                >
-                  {t["com.myoxus.workbook.no-fill"]()}
-                </MenuItem>
-              </>
-            )
-          }
-        >
-          <IconButton
-            variant={typeof state.background === "string" ? "soft" : "plain"}
-            data-testid="workbook-fill-color"
-            aria-label={fillColorTitle}
-            aria-disabled={!!hint}
-            tooltip={hint ?? fillColorTitle}
-            tooltipOptions={{
-              opened: popup === "fill-color" ? false : undefined,
-            }}
-            onMouseDown={keepGridFocus}
-          >
-            <span className="workbook-color-icon">
-              <TextBackgroundDuotoneIcon />
-              <span
-                className="workbook-color-bar"
-                style={{ backgroundColor: fillColorPreview }}
-              />
-            </span>
-          </IconButton>
-        </Menu>
-
-        <Menu
-          contentOptions={{ panelWidth: "comfortable", align: "start" }}
-          rootOptions={{
-            onOpenChange: (open) => setPopup(open ? "borders" : undefined),
-          }}
-          items={
-            hint ? (
-              <MyoxusText tone="secondary" px="sm">
-                {hint}
-              </MyoxusText>
-            ) : (
-              <MenuScrollableSection maxHeight="default">
-                {borderPresets.map(([preset, label]) => (
-                  <MenuItem
-                    key={preset}
-                    prefix={<BorderGlyph preset={preset} />}
-                    onSelect={() => edit.format({ border: preset })}
-                  >
-                    {label}
-                  </MenuItem>
-                ))}
-              </MenuScrollableSection>
-            )
-          }
-        >
-          <IconButton
-            variant={state.hasBorder === true ? "soft" : "plain"}
-            data-testid="workbook-borders"
-            aria-label={bordersTitle}
-            aria-disabled={!!hint}
-            tooltip={hint ?? bordersTitle}
-            tooltipOptions={{
-              opened: popup === "borders" ? false : undefined,
-            }}
-            onMouseDown={keepGridFocus}
-          >
-            <BorderGlyph preset="ALL" />
-          </IconButton>
-        </Menu>
-
-        <Divider orientation="vertical" />
-
-        <Group gap={2} wrap="nowrap">
-          {hAlign.map(([key, Icon, label]) => {
-            const active = state.horizontal === key;
-            return (
+          <Group gap={2} wrap="nowrap">
+            {emphasis.map(([key, Icon, label]) => (
               <IconButton
                 key={key}
-                variant={active ? "solid" : "plain"}
-                data-testid={`workbook-align-${key.toLowerCase()}`}
-                aria-label={label}
-                aria-pressed={active}
-                aria-disabled={!!hint}
-                tooltip={hint ?? label}
-                onMouseDown={keepGridFocus}
-                onClick={() =>
-                  edit.format({ horizontal: active ? "GENERAL" : key })
+                variant={
+                  state[key] === true
+                    ? "solid"
+                    : state[key] === "mixed"
+                      ? "soft"
+                      : "plain"
                 }
+                data-testid={`workbook-format-${key}`}
+                aria-label={label}
+                aria-pressed={state[key]}
+                disabled={disabled}
+                aria-disabled={blocked}
+                tooltip={hint ?? marked(label, state[key] === "mixed")}
+                onMouseDown={keepGridFocus}
+                onClick={() => {
+                  if (!blocked) edit.toggle(key);
+                }}
               >
                 <Icon />
               </IconButton>
-            );
-          })}
+            ))}
 
-          <Menu
-            contentOptions={{ align: "start" }}
-            rootOptions={{
-              onOpenChange: (open) => setPopup(open ? "valign" : undefined),
-            }}
-            items={
-              hint ? (
-                <MyoxusText tone="secondary" px="sm">
-                  {hint}
-                </MyoxusText>
-              ) : (
-                vAlign.map(([key, Icon, label]) => (
-                  <MenuItem
-                    key={key}
-                    checked={state.vertical === key}
-                    prefix={<Icon />}
-                    onSelect={() => edit.format({ vertical: key })}
-                  >
-                    {label}
-                  </MenuItem>
-                ))
-              )
-            }
-          >
+            <Menu
+              contentOptions={{ panelWidth: "comfortable", align: "start" }}
+              rootOptions={{
+                onOpenChange: (open) => setPopup(open ? "borders" : undefined),
+              }}
+              items={
+                hint ? (
+                  <MyoxusText tone="secondary" px="sm">
+                    {hint}
+                  </MyoxusText>
+                ) : (
+                  <MenuScrollableSection maxHeight="default">
+                    {borderPresets.map(([preset, label]) => (
+                      <MenuItem
+                        key={preset}
+                        prefix={<BorderGlyph preset={preset} />}
+                        onSelect={() => edit.format({ border: preset })}
+                      >
+                        {label}
+                      </MenuItem>
+                    ))}
+                  </MenuScrollableSection>
+                )
+              }
+            >
+              <IconButton
+                variant={state.hasBorder === true ? "soft" : "plain"}
+                data-testid="workbook-borders"
+                aria-label={bordersTitle}
+                disabled={disabled}
+                aria-disabled={blocked}
+                tooltip={hint ?? bordersTitle}
+                tooltipOptions={{
+                  opened: popup === "borders" ? false : undefined,
+                }}
+                onMouseDown={keepGridFocus}
+              >
+                <BorderGlyph preset="ALL" />
+              </IconButton>
+            </Menu>
+
+            <Menu
+              contentOptions={{ align: "start" }}
+              rootOptions={{
+                open: popup === "fill-color",
+                onOpenChange: (open) =>
+                  setPopup(open ? "fill-color" : undefined),
+              }}
+              items={
+                hint ? (
+                  <MyoxusText tone="secondary" px="sm">
+                    {hint}
+                  </MyoxusText>
+                ) : (
+                  <>
+                    <MyoxusText
+                      tone="secondary"
+                      px="sm"
+                      pt="xs"
+                      typographySlot="body-small"
+                    >
+                      {fillColorTitle}
+                    </MyoxusText>
+                    <ColorPaletteGrid
+                      colors={FILL_COLORS}
+                      active={state.background}
+                      onSelect={(hex) => {
+                        edit.format({ background: hex });
+                        setPopup(undefined);
+                      }}
+                    />
+                    <MenuSeparator />
+                    <MenuItem
+                      checked={state.background === null}
+                      onSelect={() => {
+                        edit.format({ background: "" });
+                        setPopup(undefined);
+                      }}
+                    >
+                      {t["com.myoxus.workbook.no-fill"]()}
+                    </MenuItem>
+                  </>
+                )
+              }
+            >
+              <IconButton
+                variant={
+                  typeof state.background === "string" ? "soft" : "plain"
+                }
+                data-testid="workbook-fill-color"
+                aria-label={fillColorTitle}
+                disabled={disabled}
+                aria-disabled={blocked}
+                tooltip={hint ?? fillColorTitle}
+                tooltipOptions={{
+                  opened: popup === "fill-color" ? false : undefined,
+                }}
+                onMouseDown={keepGridFocus}
+              >
+                <span className="workbook-color-icon">
+                  <TextBackgroundDuotoneIcon />
+                  <span
+                    className="workbook-color-bar"
+                    style={{ backgroundColor: fillColorPreview }}
+                  />
+                </span>
+              </IconButton>
+            </Menu>
+
+            <Menu
+              contentOptions={{ align: "start" }}
+              rootOptions={{
+                open: popup === "text-color",
+                onOpenChange: (open) =>
+                  setPopup(open ? "text-color" : undefined),
+              }}
+              items={
+                hint ? (
+                  <MyoxusText tone="secondary" px="sm">
+                    {hint}
+                  </MyoxusText>
+                ) : (
+                  <>
+                    <MyoxusText
+                      tone="secondary"
+                      px="sm"
+                      pt="xs"
+                      typographySlot="body-small"
+                    >
+                      {textColorTitle}
+                    </MyoxusText>
+                    <ColorPaletteGrid
+                      colors={TEXT_COLORS}
+                      active={state.foreground}
+                      onSelect={(hex) => {
+                        edit.format({ foreground: hex });
+                        setPopup(undefined);
+                      }}
+                    />
+                    <MenuSeparator />
+                    <MenuItem
+                      checked={state.foreground === null}
+                      onSelect={() => {
+                        edit.format({ foreground: "" });
+                        setPopup(undefined);
+                      }}
+                    >
+                      {t["com.myoxus.workbook.auto-color"]()}
+                    </MenuItem>
+                  </>
+                )
+              }
+            >
+              <IconButton
+                variant={
+                  typeof state.foreground === "string" ? "soft" : "plain"
+                }
+                data-testid="workbook-text-color"
+                aria-label={textColorTitle}
+                disabled={disabled}
+                aria-disabled={blocked}
+                tooltip={hint ?? textColorTitle}
+                tooltipOptions={{
+                  opened: popup === "text-color" ? false : undefined,
+                }}
+                onMouseDown={keepGridFocus}
+              >
+                <span className="workbook-color-icon">
+                  <TextColorIcon />
+                  <span
+                    className="workbook-color-bar"
+                    style={{ backgroundColor: textColorPreview }}
+                  />
+                </span>
+              </IconButton>
+            </Menu>
+          </Group>
+        </ToolbarRibbonGroup>
+
+        {/* Excel-style Alignment group: Row 1 vertical align + wrap, Row 2 horizontal align + merge */}
+        <ToolbarRibbonGroup label={t["com.myoxus.workbook.alignment"]()}>
+          <Group gap={2} wrap="nowrap">
+            <Menu
+              contentOptions={{ align: "start" }}
+              rootOptions={{
+                onOpenChange: (open) => setPopup(open ? "valign" : undefined),
+              }}
+              items={
+                hint ? (
+                  <MyoxusText tone="secondary" px="sm">
+                    {hint}
+                  </MyoxusText>
+                ) : (
+                  vAlign.map(([key, Icon, label]) => (
+                    <MenuItem
+                      key={key}
+                      checked={state.vertical === key}
+                      prefix={<Icon />}
+                      onSelect={() => edit.format({ vertical: key })}
+                    >
+                      {label}
+                    </MenuItem>
+                  ))
+                )
+              }
+            >
+              <IconButton
+                variant="plain"
+                data-testid="workbook-valign"
+                aria-label={vAlignTitle}
+                disabled={disabled}
+                aria-disabled={blocked}
+                tooltip={
+                  hint ?? marked(vAlignTitle, state.vertical === "mixed")
+                }
+                tooltipOptions={{
+                  opened: popup === "valign" ? false : undefined,
+                }}
+                onMouseDown={keepGridFocus}
+              >
+                <VAlignIcon />
+              </IconButton>
+            </Menu>
+
+            <IconButton
+              variant={
+                state.wrap === true
+                  ? "solid"
+                  : state.wrap === "mixed"
+                    ? "soft"
+                    : "plain"
+              }
+              data-testid="workbook-wrap-text"
+              aria-label={wrapTitle}
+              aria-pressed={state.wrap}
+              disabled={disabled}
+              aria-disabled={blocked}
+              tooltip={hint ?? marked(wrapTitle, state.wrap === "mixed")}
+              onMouseDown={keepGridFocus}
+              onClick={() => {
+                if (!blocked) edit.toggle("wrap");
+              }}
+            >
+              <WrapIcon />
+            </IconButton>
+          </Group>
+
+          <Group gap={2} wrap="nowrap">
+            {hAlign.map(([key, Icon, label]) => {
+              const active = state.horizontal === key;
+              return (
+                <IconButton
+                  key={key}
+                  variant={active ? "solid" : "plain"}
+                  data-testid={`workbook-align-${key.toLowerCase()}`}
+                  aria-label={label}
+                  aria-pressed={active}
+                  disabled={disabled}
+                  aria-disabled={blocked}
+                  tooltip={hint ?? label}
+                  onMouseDown={keepGridFocus}
+                  onClick={() => {
+                    if (!blocked)
+                      edit.format({ horizontal: active ? "GENERAL" : key });
+                  }}
+                >
+                  <Icon />
+                </IconButton>
+              );
+            })}
+
+            <MergeMenu session={session} disabled={blocked} />
+          </Group>
+        </ToolbarRibbonGroup>
+
+        {/* Excel-style Number group: Row 1 fixed-width format select, Row 2 currency/percent/decimals */}
+        <ToolbarRibbonGroup label={t["com.myoxus.workbook.number"]()}>
+          <Group gap={2} wrap="nowrap">
+            <Menu
+              rootOptions={{
+                onOpenChange: (open) => setPopup(open ? "number" : undefined),
+              }}
+              items={
+                hint ? (
+                  <MyoxusText tone="secondary" px="sm">
+                    {hint}
+                  </MyoxusText>
+                ) : (
+                  numbers
+                )
+              }
+            >
+              <ToolbarRibbonSelect
+                width="8rem"
+                data-testid="workbook-number-format"
+                aria-label={number + " · " + currentNumber}
+                disabled={disabled}
+                aria-disabled={blocked}
+                tooltip={hint ?? number}
+                tooltipOptions={{
+                  opened: popup === "number" ? false : undefined,
+                }}
+                onMouseDown={keepGridFocus}
+              >
+                {currentNumber}
+              </ToolbarRibbonSelect>
+            </Menu>
+          </Group>
+
+          <Group gap={2} wrap="nowrap">
+            <IconButton
+              variant={state.number === "EURO" ? "soft" : "plain"}
+              data-testid="workbook-format-euro"
+              aria-label="EUR · €"
+              aria-pressed={state.number === "EURO"}
+              disabled={disabled}
+              aria-disabled={blocked}
+              tooltip={hint ?? "EUR · €"}
+              onMouseDown={keepGridFocus}
+              onClick={() => {
+                if (!blocked) edit.format({ number: "EURO" });
+              }}
+            >
+              <span className="workbook-glyph-btn" aria-hidden="true">
+                €
+              </span>
+            </IconButton>
+
+            <IconButton
+              variant={state.number === "PERCENTAGE" ? "soft" : "plain"}
+              data-testid="workbook-format-percent"
+              aria-label={labels.PERCENTAGE}
+              aria-pressed={state.number === "PERCENTAGE"}
+              disabled={disabled}
+              aria-disabled={blocked}
+              tooltip={hint ?? labels.PERCENTAGE}
+              onMouseDown={keepGridFocus}
+              onClick={() => {
+                if (!blocked) edit.format({ number: "PERCENTAGE" });
+              }}
+            >
+              <span className="workbook-glyph-btn" aria-hidden="true">
+                %
+              </span>
+            </IconButton>
+
             <IconButton
               variant="plain"
-              data-testid="workbook-valign"
-              aria-label={vAlignTitle}
-              aria-disabled={!!hint}
-              tooltip={hint ?? marked(vAlignTitle, state.vertical === "mixed")}
-              tooltipOptions={{
-                opened: popup === "valign" ? false : undefined,
-              }}
+              data-testid="workbook-decimals-increase"
+              aria-label={incDecimalTitle}
+              disabled={disabled}
+              aria-disabled={blocked}
+              tooltip={hint ?? incDecimalTitle}
               onMouseDown={keepGridFocus}
+              onClick={() => {
+                if (!blocked) edit.format({ decimals: "INCREASE" });
+              }}
             >
-              <VAlignIcon />
+              <span className="workbook-glyph-btn" aria-hidden="true">
+                .00
+              </span>
             </IconButton>
-          </Menu>
 
-          <IconButton
-            variant={
-              state.wrap === true
-                ? "solid"
-                : state.wrap === "mixed"
-                  ? "soft"
-                  : "plain"
-            }
-            data-testid="workbook-wrap-text"
-            aria-label={wrapTitle}
-            aria-pressed={state.wrap}
-            aria-disabled={!!hint}
-            tooltip={hint ?? marked(wrapTitle, state.wrap === "mixed")}
-            onMouseDown={keepGridFocus}
-            onClick={() => edit.toggle("wrap")}
-          >
-            <WrapIcon />
-          </IconButton>
-
-          <MergeMenu session={session} disabled={!!hint} />
-        </Group>
-
-        <Divider orientation="vertical" />
-
-        <Menu
-          rootOptions={{
-            onOpenChange: (open) => setPopup(open ? "number" : undefined),
-          }}
-          items={
-            hint ? (
-              <MyoxusText tone="secondary" px="sm">
-                {hint}
-              </MyoxusText>
-            ) : (
-              numbers
-            )
-          }
-        >
-          <Button
-            variant="plain"
-            size="small"
-            className="workbook-ribbon-select"
-            data-testid="workbook-number-format"
-            aria-label={number + " · " + currentNumber}
-            tooltip={hint ?? number}
-            tooltipOptions={{ opened: popup === "number" ? false : undefined }}
-            aria-disabled={!!hint}
-            suffix={<ChevronDownIcon />}
-            onMouseDown={keepGridFocus}
-          >
-            <span className="workbook-ribbon-select-label">
-              {currentNumber}
-            </span>
-          </Button>
-        </Menu>
-
-        <IconButton
-          variant={state.number === "EURO" ? "soft" : "plain"}
-          data-testid="workbook-format-euro"
-          aria-label="EUR · €"
-          aria-pressed={state.number === "EURO"}
-          aria-disabled={!!hint}
-          tooltip={hint ?? "EUR · €"}
-          onMouseDown={keepGridFocus}
-          onClick={() => edit.format({ number: "EURO" })}
-        >
-          <span className="workbook-glyph-btn" aria-hidden="true">
-            €
-          </span>
-        </IconButton>
-
-        <IconButton
-          variant={state.number === "PERCENTAGE" ? "soft" : "plain"}
-          data-testid="workbook-format-percent"
-          aria-label={labels.PERCENTAGE}
-          aria-pressed={state.number === "PERCENTAGE"}
-          aria-disabled={!!hint}
-          tooltip={hint ?? labels.PERCENTAGE}
-          onMouseDown={keepGridFocus}
-          onClick={() => edit.format({ number: "PERCENTAGE" })}
-        >
-          <span className="workbook-glyph-btn" aria-hidden="true">
-            %
-          </span>
-        </IconButton>
-
-        <IconButton
-          variant="plain"
-          data-testid="workbook-decimals-increase"
-          aria-label={incDecimalTitle}
-          aria-disabled={!!hint}
-          tooltip={hint ?? incDecimalTitle}
-          onMouseDown={keepGridFocus}
-          onClick={() => edit.format({ decimals: "INCREASE" })}
-        >
-          <span className="workbook-glyph-btn" aria-hidden="true">
-            .00
-          </span>
-        </IconButton>
-
-        <IconButton
-          variant="plain"
-          data-testid="workbook-decimals-decrease"
-          aria-label={decDecimalTitle}
-          aria-disabled={!!hint}
-          tooltip={hint ?? decDecimalTitle}
-          onMouseDown={keepGridFocus}
-          onClick={() => edit.format({ decimals: "DECREASE" })}
-        >
-          <span className="workbook-glyph-btn" aria-hidden="true">
-            .0
-          </span>
-        </IconButton>
+            <IconButton
+              variant="plain"
+              data-testid="workbook-decimals-decrease"
+              aria-label={decDecimalTitle}
+              disabled={disabled}
+              aria-disabled={blocked}
+              tooltip={hint ?? decDecimalTitle}
+              onMouseDown={keepGridFocus}
+              onClick={() => {
+                if (!blocked) edit.format({ decimals: "DECREASE" });
+              }}
+            >
+              <span className="workbook-glyph-btn" aria-hidden="true">
+                .0
+              </span>
+            </IconButton>
+          </Group>
+        </ToolbarRibbonGroup>
       </>
     );
   }

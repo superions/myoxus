@@ -167,7 +167,7 @@ pub(crate) fn revision_is_presentation(revision: &TemplateRevision) -> bool {
     .as_ref()
     .and_then(|manifest| manifest.get("kind"))
     .and_then(Value::as_str)
-    == Some("presentation")
+    .is_some_and(|kind| kind.eq_ignore_ascii_case("presentation"))
 }
 
 pub(crate) fn revision_is_diagram(revision: &TemplateRevision) -> bool {
@@ -176,7 +176,13 @@ pub(crate) fn revision_is_diagram(revision: &TemplateRevision) -> bool {
     .as_ref()
     .and_then(|manifest| manifest.get("kind"))
     .and_then(Value::as_str)
-    == Some("diagram")
+    .is_some_and(|kind| kind.eq_ignore_ascii_case("diagram"))
+}
+
+/// Catalog-only bundles (presentations and diagrams) are served directly from their
+/// immutable revision and never materialize hidden workspace documents.
+pub(crate) fn revision_is_catalog_only(revision: &TemplateRevision) -> bool {
+  revision_is_presentation(revision) || revision_is_diagram(revision)
 }
 
 /// Release defaults manage reusable sources, not independent reader copies.

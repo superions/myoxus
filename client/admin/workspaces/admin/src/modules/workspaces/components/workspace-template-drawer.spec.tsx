@@ -49,6 +49,15 @@ vi.mock("../../../use-query", () => ({
                 title: "Weekly Standup",
                 description: "Template",
                 category: "work",
+                kind: "document",
+                status: "ACTIVE",
+              },
+              {
+                id: "tpl-diagram",
+                title: "Mermaid Starter Pack",
+                description: "Diagram bundle",
+                category: "diagrams",
+                kind: "diagram",
                 status: "ACTIVE",
               },
             ],
@@ -167,7 +176,7 @@ describe("WorkspaceTemplateDrawer", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Assign"));
+    fireEvent.click(screen.getAllByText("Assign")[0]);
     fireEvent.click(screen.getByText("Confirm"));
 
     await waitFor(() => {
@@ -277,7 +286,7 @@ describe("WorkspaceTemplateDrawer", () => {
       />,
     );
 
-    fireEvent.click(screen.getByText("Assign"));
+    fireEvent.click(screen.getAllByText("Assign")[0]);
     fireEvent.click(screen.getByText("Confirm"));
 
     await waitFor(() => {
@@ -380,7 +389,7 @@ describe("WorkspaceTemplateDrawer", () => {
     );
 
     expect(screen.getAllByText("Disabled").length).toBeGreaterThanOrEqual(1);
-    fireEvent.click(screen.getByText("Assign"));
+    fireEvent.click(screen.getAllByText("Assign")[0]);
     fireEvent.click(screen.getByText("Confirm"));
 
     await waitFor(() => {
@@ -478,6 +487,55 @@ describe("WorkspaceTemplateDrawer", () => {
       expect(toastErrorMock).toHaveBeenCalledWith({
         title: expect.stringContaining("Failed to change policy"),
       });
+    });
+  });
+
+  test("renders Diagram kind badge on both Catalog and Assigned tabs", async () => {
+    mockAssignmentsState.assignments = [
+      {
+        id: "assign-diagram",
+        templateId: "tpl-diagram",
+        provisioningMode: "MANAGED_UNTIL_LOCAL_EDIT",
+        isEnabled: true,
+      },
+    ];
+
+    renderWithFacade(
+      <WorkspaceTemplateDrawer
+        workspaceId="ws-1"
+        open
+        onOpenChange={vi.fn()}
+      />,
+    );
+
+    const catalogTab = screen.getByTestId(
+      "workspace-template-drawer-tab-catalog",
+    );
+    const assignedTab = screen.getByTestId(
+      "workspace-template-drawer-tab-assigned",
+    );
+    const catalogPanel = document.getElementById(
+      catalogTab.getAttribute("aria-controls") ?? "",
+    );
+    const assignedPanel = document.getElementById(
+      assignedTab.getAttribute("aria-controls") ?? "",
+    );
+    expect(catalogPanel).not.toBeNull();
+    expect(assignedPanel).not.toBeNull();
+
+    expect(
+      within(catalogPanel!).getByText("Mermaid Starter Pack"),
+    ).not.toBeNull();
+    expect(within(catalogPanel!).getByText("Diagram")).not.toBeNull();
+
+    fireEvent.mouseDown(assignedTab, { button: 0, ctrlKey: false });
+    fireEvent.click(assignedTab);
+
+    await waitFor(() => {
+      expect(
+        within(assignedPanel!).getByText("Mermaid Starter Pack"),
+      ).not.toBeNull();
+      expect(within(assignedPanel!).getByText("Diagram")).not.toBeNull();
     });
   });
 });

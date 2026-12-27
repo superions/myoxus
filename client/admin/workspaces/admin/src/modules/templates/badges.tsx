@@ -1,5 +1,5 @@
 import { useI18n } from "@myoxus/i18n";
-import { Badge } from "@myoxus/ui-facade";
+import { Badge, Tooltip } from "@myoxus/ui-facade";
 
 export type TemplateStatus =
   "Active" | "Disabled" | "Archived" | "ACTIVE" | "DISABLED" | "ARCHIVED";
@@ -668,7 +668,15 @@ export function TemplateInstanceStateBadge({
       );
     case "detached":
       return (
-        <Badge tone="neutral">{i18n.t("admin.templates.badge.detached")}</Badge>
+        <Tooltip
+          content={i18n.t("admin.templates.badge.detached.tooltip")}
+          events={{ hover: true, focus: true, touch: false }}
+          options={{ style: { maxWidth: 320, whiteSpace: "normal" } }}
+        >
+          <Badge tone="neutral" tabIndex={0}>
+            {i18n.t("admin.templates.badge.detached")}
+          </Badge>
+        </Tooltip>
       );
     case "retired":
       return (
