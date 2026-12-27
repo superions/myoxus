@@ -5527,7 +5527,7 @@ checksum = "13d2233c9842d08cfe13f9eac96e207ca6a2ea10b80259ebe8ad0268be27d2af"
 
 [[package]]
 name = "myoxus-api"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "altcha-lib-rs",
  "async-graphql",
@@ -5622,7 +5622,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-application"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "altcha-lib-rs",
  "argon2",
@@ -5717,7 +5717,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-cli"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -5756,7 +5756,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-contracts"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "config",
  "serde",
@@ -5770,7 +5770,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-doc-pipeline"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "craft-cfb",
  "craft-doc-binary",
@@ -5802,7 +5802,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-domain"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "async-trait",
  "chrono 0.5.1",
@@ -5819,7 +5819,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-infrastructure"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -5885,7 +5885,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-mcp"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "async-trait",
  "axum",
@@ -5916,7 +5916,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-mermaid-render"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "hex",
  "merman",
@@ -5927,7 +5927,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-okf"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "chrono 0.5.1",
  "percent-encoding",
@@ -5939,7 +5939,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-pdf-export"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "async-trait",
  "base64 0.22.1",
@@ -5984,7 +5984,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-public-render"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "chrono 0.5.1",
@@ -6013,7 +6013,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-tests"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "base64 0.22.1",
  "clap",
@@ -6040,7 +6040,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-worker"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "async-trait",
  "chrono 0.5.1",
@@ -6066,7 +6066,7 @@ dependencies = [
 
 [[package]]
 name = "myoxus-workspace-import"
-version = "1.0.0-rc.4"
+version = "1.0.0-rc.5"
 dependencies = [
  "flate2",
  "hex",
