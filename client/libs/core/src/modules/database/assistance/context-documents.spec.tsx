@@ -21,7 +21,7 @@ import {
 import { GlobalState } from "@myoxus/core/modules/storage";
 import { GraphQLError } from "@myoxus/error";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { Button } from "@myoxus/ui-facade";
+import { Button, MenuPanel } from "@myoxus/ui-facade";
 import {
   act,
   cleanup,
@@ -47,6 +47,7 @@ import { assistantPackagesFixture } from "../presentation/test-fixtures";
 import { assistantValue } from "../presentation/values";
 import {
   ContextDocumentAssistance,
+  ContextDocumentAssistanceSubmenu,
   ContextDocumentTaskMenu,
 } from "./context-documents";
 import {
@@ -734,4 +735,79 @@ test("corrupt or oversized native retained transport fails closed before any sta
   expect(calls(contextDocumentsQuery)).toHaveLength(0);
   expect(calls(applyContextDocumentsMutation)).toHaveLength(0);
   expect(calls(prepareContextDocumentsQuery)).toHaveLength(0);
+});
+
+test("ContextDocumentAssistanceSubmenu omits itself when empty and retains defaultTarget recovery runs when fresh catalog is withdrawn", async () => {
+  offeredSources = [];
+  const defaultTargetKey = contextDocumentsAttemptKey(
+    "server",
+    "actor",
+    "workspace",
+    target.databaseId,
+    null,
+  );
+  const { rerender } = render(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MyoxusUIProvider env="test">
+        <ContextDocumentAssistance
+          databaseId={target.databaseId}
+          title="Project Alpha"
+          projectId={target.databaseId}
+          enabled
+          onShow={vi.fn()}
+          onClose={vi.fn()}
+        >
+          {() => (
+            <MenuPanel>
+              <ContextDocumentAssistanceSubmenu
+                label="Document assistants"
+                testId="folded-assistants"
+              />
+            </MenuPanel>
+          )}
+        </ContextDocumentAssistance>
+      </MyoxusUIProvider>
+    </SWRConfig>,
+  );
+  await waitFor(() =>
+    expect(calls(assistantPackagesQuery).length).toBeGreaterThanOrEqual(1),
+  );
+  await waitFor(() =>
+    expect(screen.queryByTestId("folded-assistants")).toBeNull(),
+  );
+
+  // Retained run on the provider's default container target must keep the submenu visible
+  // even when callers omit an explicit target prop.
+  fixture.storage.set(defaultTargetKey, {
+    ...frozen(),
+    input: {
+      ...frozen().input,
+      target: { databaseId: target.databaseId, taskId: null },
+    },
+  });
+  rerender(
+    <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+      <MyoxusUIProvider env="test">
+        <ContextDocumentAssistance
+          key="with-retained"
+          databaseId={target.databaseId}
+          title="Project Alpha"
+          projectId={target.databaseId}
+          enabled
+          onShow={vi.fn()}
+          onClose={vi.fn()}
+        >
+          {() => (
+            <MenuPanel>
+              <ContextDocumentAssistanceSubmenu
+                label="Document assistants"
+                testId="folded-assistants"
+              />
+            </MenuPanel>
+          )}
+        </ContextDocumentAssistance>
+      </MyoxusUIProvider>
+    </SWRConfig>,
+  );
+  await screen.findByTestId("folded-assistants");
 });

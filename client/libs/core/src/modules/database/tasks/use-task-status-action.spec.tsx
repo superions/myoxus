@@ -298,7 +298,12 @@ describe("useTaskStatusAction optimistic feedback", () => {
           <TaskKanban
             page={samplePage}
             timeZone="UTC"
-            display={{ assignees: false, priority: false }}
+            display={{
+              project: true,
+              description: true,
+              assignees: false,
+              priority: false,
+            }}
             onOpenTask={() => undefined}
             statusAction={statusAction}
           />

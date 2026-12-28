@@ -57,7 +57,12 @@ import {
   type PreparedContextDocumentsFragmentFragment,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { MoreHorizontalIcon } from "@myoxus/icons/react";
+import {
+  AlertTriangleIcon,
+  MoreHorizontalIcon,
+  RefreshCwIcon,
+  SparklesIcon,
+} from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   Badge,
@@ -65,6 +70,8 @@ import {
   IconButton,
   Menu as DropdownMenu,
   MenuPanel,
+  MenuSeparator,
+  MenuSub,
   FormRow,
   Group,
   Loading,
@@ -307,6 +314,52 @@ function RetainedContextMenu({
   return <ContextRecoveryMenu attempts={attempts} onOpen={onOpen} />;
 }
 
+/**
+ * Folds contextual document assistants and retained recovery items into a single
+ * canonical submenu, omitting itself cleanly when no fresh packages or retained
+ * runs exist for the target.
+ */
+export function ContextDocumentAssistanceSubmenu({
+  target,
+  label,
+  testId,
+  separatorBefore = false,
+}: {
+  target?: ContextDocumentMenuTarget;
+  label: ReactNode;
+  testId?: string;
+  separatorBefore?: boolean;
+}) {
+  const owner = useTaskIdentity();
+  const { menu, hasFreshMenu, defaultTarget } = useContext(
+    ContextDocumentAssistanceContext,
+  );
+  const resolvedTarget = target ?? defaultTarget;
+  const attempts = useRetainedContextAttempts(
+    owner.server?.id ?? "",
+    owner.account?.id ?? "",
+    owner.workspace.id,
+    resolvedTarget,
+  );
+  if (!hasFreshMenu && attempts.length === 0) return null;
+  const items = menu(resolvedTarget);
+  if (!items) return null;
+  return (
+    <>
+      {separatorBefore ? <MenuSeparator /> : null}
+      <MenuSub
+        triggerOptions={{
+          prefixIcon: <SparklesIcon />,
+          "data-testid": testId,
+        }}
+        items={<MenuPanel>{items}</MenuPanel>}
+      >
+        {label}
+      </MenuSub>
+    </>
+  );
+}
+
 /** Native Task row menu keeps its real trigger mounted while Assistance opens. */
 export function ContextDocumentTaskMenu({
   target,
@@ -436,6 +489,12 @@ export function ContextDocumentAssistance({
     (catalog.data &&
       (!catalog.data.workspace ||
         catalog.data.workspace.id !== owner.workspace.id)),
+  );
+  const hasFreshMenu = Boolean(
+    enabled &&
+    identity &&
+    owner.availability.status === "available" &&
+    (catalog.isLoading || catalogUnavailable || packages.length > 0),
   );
   // A successful empty catalog is intentional withdrawal, not a failed read.
   const available = Boolean(
@@ -595,10 +654,11 @@ export function ContextDocumentAssistance({
       </MenuItem>
     ) : catalogUnavailable ? (
       <>
-        <MenuItem disabled>
+        <MenuItem disabled prefixIcon={<AlertTriangleIcon />}>
           {t["com.myoxus.database.setup.status.unavailable"]()}
         </MenuItem>
         <MenuItem
+          prefixIcon={<RefreshCwIcon />}
           onSelect={() => {
             retryCatalog();
           }}
@@ -610,6 +670,7 @@ export function ContextDocumentAssistance({
       packages.map((descriptor) => (
         <MenuItem
           key={descriptor.identity.id}
+          prefixIcon={<SparklesIcon />}
           data-testid={`context-assistance-${descriptor.identity.id}`}
           onSelect={() => {
             const open = () => {
@@ -657,9 +718,18 @@ export function ContextDocumentAssistance({
       </>
     );
   };
+  const defaultTarget = databaseId
+    ? { databaseId, title, projectId }
+    : undefined;
   return (
     <ContextDocumentAssistanceContext.Provider
-      value={{ menu, available, openMaintenanceRun }}
+      value={{
+        menu,
+        available,
+        hasFreshMenu,
+        defaultTarget,
+        openMaintenanceRun,
+      }}
     >
       {children({
         menu,

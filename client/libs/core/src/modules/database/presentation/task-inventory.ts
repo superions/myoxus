@@ -78,11 +78,28 @@ export function taskInventoryPresentation(
   };
 }
 
+export type TaskInventoryDisplay = {
+  /** Show non-default project badge on task rows/cards (default on; opt out via `display=no-project`). */
+  project: boolean;
+  /** Show 1-line description preview on task rows (default on; opt out via `display=no-description`). */
+  description: boolean;
+  assignees: boolean;
+  priority: boolean;
+  /** Group open due-sorted list rows into due buckets (default on; opt out via `group=none`). */
+  groupByDue: boolean;
+};
+
 /** Optional display state belongs to the Workbench URL, never a persisted
  * Database View or a schema/Row read for each inventory entry. */
-export function taskInventoryDisplay(values: readonly string[]) {
+export function taskInventoryDisplay(
+  values: readonly string[],
+  groupParam?: string | null,
+): TaskInventoryDisplay {
   return {
+    project: !values.includes("no-project"),
+    description: !values.includes("no-description"),
     assignees: values.includes("assignees"),
     priority: values.includes("priority"),
+    groupByDue: groupParam !== "none",
   };
 }

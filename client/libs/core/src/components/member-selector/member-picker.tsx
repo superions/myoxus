@@ -18,6 +18,7 @@ import {
   Group,
   Loading,
   MenuItem,
+  MenuOptionButton,
   type MenuRef,
   MyoxusText,
   Pill,
@@ -134,6 +135,8 @@ export function InlineMemberList({
 export interface MemberSelectorProps {
   selected: string[];
   selectionMode?: "single" | "multiple";
+  /** Render inline inside a Popover without autoFocus or menuitem ARIA roles. */
+  embedded?: boolean;
   style?: CSSProperties;
   className?: string;
   onChange: (selected: string[]) => void;
@@ -152,6 +155,7 @@ export interface MemberSelectorInlineProps extends MemberSelectorProps {
 /** Interactive workspace member search and single/multi-select menu panel. */
 export function MemberSelector({
   className,
+  embedded,
   onChange,
   onSelectionComplete,
   selected,
@@ -193,6 +197,7 @@ export function MemberSelector({
     <PickerMenuPanel
       className={className}
       doneLabel={t["com.myoxus.member.invite.done"]()}
+      embedded={embedded}
       headerRole="member-selector-selected-members"
       optionCount={results.length}
       panelRole="member-selector-panel"
@@ -237,6 +242,34 @@ export function MemberSelector({
               "com.myoxus.settings.workspace.organization.members.user-search-empty"
             ]()}
           </MyoxusText>
+        ) : embedded ? (
+          <Group gap="xs" wrap="wrap">
+            {results.map((member, idx) => (
+              <MenuOptionButton
+                key={member.id}
+                active={selected.includes(member.id)}
+                data-focused={focusedOption === idx}
+                data-member-id={member.id}
+                data-member-name={member.name}
+                data-option-index={idx}
+                data-testid="tag-selector-item"
+                onClick={() => {
+                  toggle(member);
+                  onPicked();
+                }}
+                onMouseEnter={() => onHoverOption(idx)}
+              >
+                <Group component="span" gap="xs" wrap="nowrap">
+                  <Avatar
+                    name={member.name ?? ""}
+                    size="xs"
+                    url={member.avatarUrl}
+                  />
+                  <span>{member.name}</span>
+                </Group>
+              </MenuOptionButton>
+            ))}
+          </Group>
         ) : (
           results.map((member, idx) => (
             <MenuItem

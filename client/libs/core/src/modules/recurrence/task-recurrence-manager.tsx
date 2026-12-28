@@ -7,7 +7,7 @@ import {
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { Button, FormSelect, Stack } from "@myoxus/ui-facade";
-import { useRef, useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import useSWR from "swr";
 import useSWRInfinite, {
   type SWRInfiniteConfiguration,
@@ -38,6 +38,13 @@ const listOptions: SWRInfiniteConfiguration<SeriesPage, Error> &
 type ManagerProps = {
   onOpenTask: (database: string, row: string) => void;
   onChanged: DatabaseChangeHandler;
+  /** Optional controlled open state when mounted outside a header dropdown. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  /** External focus return target (e.g. HeaderMenuButton) when hideTrigger is set. */
+  returnFocusRef?: RefObject<HTMLElement | null>;
+  /** Omit the standalone toolbar button when triggered from a menu item. */
+  hideTrigger?: boolean;
 };
 
 export function TaskRecurrenceManager(props: ManagerProps) {
@@ -47,11 +54,23 @@ export function TaskRecurrenceManager(props: ManagerProps) {
   return <TaskRecurrenceManagerSession key={owner.identity} {...props} />;
 }
 
-function TaskRecurrenceManagerSession({ onOpenTask, onChanged }: ManagerProps) {
+function TaskRecurrenceManagerSession({
+  onOpenTask,
+  onChanged,
+  open: controlledOpen,
+  onOpenChange,
+  returnFocusRef,
+  hideTrigger = false,
+}: ManagerProps) {
   const t = useI18n();
   const owner = useTaskIdentity();
   const trigger = useRef<HTMLButtonElement>(null);
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = controlledOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    if (controlledOpen === undefined) setUncontrolledOpen(next);
+    onOpenChange?.(next);
+  };
   const [selected, setSelected] = useState<string>();
   const list = useSWRInfinite<SeriesPage, Error, SeriesKeyLoader>(
     (index, previous: QueryResponse<typeof taskRecurrencesQuery> | null) => {
@@ -100,17 +119,19 @@ function TaskRecurrenceManagerSession({ onOpenTask, onChanged }: ManagerProps) {
   );
   return (
     <>
-      <Button
-        ref={trigger}
-        disabled={!owner.server || !owner.identity}
-        onClick={() => setOpen(true)}
-      >
-        {t["com.myoxus.recurrence.manage"]()}
-      </Button>
+      {hideTrigger ? null : (
+        <Button
+          ref={trigger}
+          disabled={!owner.server || !owner.identity}
+          onClick={() => setOpen(true)}
+        >
+          {t["com.myoxus.recurrence.manage"]()}
+        </Button>
+      )}
       <TaskRecurrenceDialog
         open={open}
         onOpenChange={setOpen}
-        returnFocusRef={trigger}
+        returnFocusRef={returnFocusRef ?? trigger}
         series={
           detail.error ? null : (detail.data?.workspace?.taskRecurrence ?? null)
         }

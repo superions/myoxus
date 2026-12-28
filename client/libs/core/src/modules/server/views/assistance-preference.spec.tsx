@@ -3,6 +3,7 @@
 import { AssistanceMode, AssistanceSource } from "@myoxus/graphql";
 import { Framework, MemoryMemento } from "@myoxus/infra";
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
+import { MenuPanel } from "@myoxus/ui-facade";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Subject } from "rxjs";
@@ -126,4 +127,35 @@ test("a failed native local mode flush keeps the watched confirmed choice and di
   expect(
     screen.getByRole("combobox", { name: "Personal assistance" }),
   ).toHaveProperty("value", "Manual");
+});
+
+test("menu mode renders a single summary row with the active mode instead of duplicating the section heading", async () => {
+  const { service, store } = await setup();
+  try {
+    store.assistance = {
+      mode: AssistanceMode.Guided,
+      source: AssistanceSource.Workspace,
+      userDefaultExplicit: true,
+      interactiveMode: AssistanceMode.Guided,
+    };
+    render(
+      <MyoxusUIProvider env="test">
+        <MenuPanel>
+          <AssistancePreference
+            service={service}
+            workspaceId="workspace-a"
+            menu
+          />
+        </MenuPanel>
+      </MyoxusUIProvider>,
+    );
+    const trigger = await screen.findByTestId("project-assistance-menu");
+    await waitFor(() => {
+      expect(trigger.textContent).toContain("Assistance mode");
+      expect(trigger.textContent).toContain("Guided");
+    });
+    expect(trigger.textContent).not.toContain("Personal assistance");
+  } finally {
+    service.dispose();
+  }
 });

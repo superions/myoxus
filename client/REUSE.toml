@@ -2835,6 +2835,7 @@ path = [
   "libs/core/src/desktop/pages/workspace/overview/read.ts",
   "libs/core/src/desktop/pages/workspace/overview/register.tsx",
   "libs/core/src/desktop/pages/workspace/tasks/index.tsx",
+  "libs/core/src/desktop/pages/workspace/tasks/task-filter-popover.tsx",
   "libs/core/src/editor/ai/components/ai-chat-chips/context-options.tsx",
   "libs/core/src/editor/ai/components/ai-chat-chips/context-picker.tsx",
   "libs/core/src/editor/ai/components/ai-chat-chips/view.tsx",

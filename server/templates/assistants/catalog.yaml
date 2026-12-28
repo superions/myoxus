@@ -43,10 +43,13 @@ packages:
         path: myoxus.assistant.taskHome/1.1.0.yaml
         sha256: dc6452851b08ab20fc6eb92a077bcd00cd5840d8f1db0a90a00e3668f5992b22
   - id: myoxus.assistant.taskInventory
-    current: 1.2.0
+    current: 1.2.1
     defaultFor:
       - taskInventory
     definitions:
+      - version: 1.2.1
+        path: myoxus.assistant.taskInventory/1.2.1.yaml
+        sha256: d0906eabc411d08d46a06c8c6ebef8d1eb05df0227770e8e903a8e1d26c6a366
       - version: 1.2.0
         path: myoxus.assistant.taskInventory/1.2.0.yaml
         sha256: 9a10318fda1f5c8e508ac4b0d2bc5ee8cd99fe247ac892f0aab132e842f8c9c2

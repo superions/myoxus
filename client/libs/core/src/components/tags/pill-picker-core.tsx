@@ -15,6 +15,7 @@ import {
   MenuSectionLabel,
   MenuSeparator,
   RowInput,
+  Stack,
 } from "@myoxus/ui-facade";
 import {
   type CSSProperties,
@@ -36,6 +37,8 @@ export interface PickerPanelProps {
   headerRole: string;
   sectionRole: string;
   panelWidth?: MenuContentOptions["panelWidth"];
+  /** Render inline inside a Popover without autoFocus, MenuPanel chrome, or menu-only Done item. */
+  embedded?: boolean;
   doneLabel: string;
   doneText?: ReactNode;
   sectionLabel?: ReactNode;
@@ -142,7 +145,7 @@ export function PickerMenuPanel(props: PickerPanelProps) {
   const input = (
     <RowInput
       ref={inputRef}
-      autoFocus
+      autoFocus={!props.embedded}
       block
       noBorder
       placeholder={props.placeholder}
@@ -162,6 +165,40 @@ export function PickerMenuPanel(props: PickerPanelProps) {
   );
 
   const isMobile = BUILD_CONFIG.isMobileEdition;
+  if (props.embedded) {
+    return (
+      <Stack
+        gap="xs"
+        className={props.className}
+        data-myoxus-ui-role={props.panelRole}
+        data-testid="tags-editor-popup"
+        style={props.style}
+      >
+        <Group
+          align="center"
+          data-myoxus-ui-role={props.headerRole}
+          gap="xs"
+          wrap="nowrap"
+        >
+          {props.renderHeaderChips(focusedPill, input)}
+        </Group>
+        <Divider size="thinner" />
+        <Stack gap="xs" data-myoxus-ui-role={props.sectionRole}>
+          {props.sectionLabel ? (
+            <MenuSectionLabel>{props.sectionLabel}</MenuSectionLabel>
+          ) : null}
+          <MenuScrollableSection ref={scrollContainerRef} maxHeight="compact">
+            {props.renderOptions(
+              focusedOption,
+              resetAfterPick,
+              handleHoverOption,
+            )}
+          </MenuScrollableSection>
+          {props.footer}
+        </Stack>
+      </Stack>
+    );
+  }
   return (
     <MenuPanel
       className={props.className}

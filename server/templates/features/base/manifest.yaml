@@ -1,6 +1,6 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.50
+version: 1.0.51
 capabilities:
   artwork: 1
   assistant: 1
@@ -3137,7 +3137,7 @@ exports:
   - id: assistant.myoxus.assistant.taskInventory
     source:
       component: assistants
-      export: myoxus.assistant.taskInventory@1.2.0
+      export: myoxus.assistant.taskInventory@1.2.1
     contexts:
       - taskInventory
   - id: assistant.myoxus.assistant.taskCreation

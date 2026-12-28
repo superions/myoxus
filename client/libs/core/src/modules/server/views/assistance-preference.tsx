@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { AssistanceMode, AssistanceSource } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import {
+  AlertTriangleIcon,
+  RefreshCwIcon,
+  Settings2Icon,
+} from "@myoxus/icons/react";
 import { useLiveData } from "@myoxus/infra";
 import {
   Button,
@@ -8,6 +13,7 @@ import {
   MenuItem,
   MenuPanel,
   MenuSub,
+  MenuSummaryRow,
   Notice,
   Stack,
 } from "@myoxus/ui-facade";
@@ -104,10 +110,14 @@ function AssistancePreferenceSession({
     }
   };
   const error = failed ? t["com.myoxus.assistance.save-failed"]() : undefined;
+  const activeModeLabel = confirmed ? labels[confirmed.mode] : undefined;
   if (menu)
     return (
       <MenuSub
-        triggerOptions={{ "data-testid": "project-assistance-menu" }}
+        triggerOptions={{
+          "data-testid": "project-assistance-menu",
+          prefixIcon: <Settings2Icon />,
+        }}
         items={
           <MenuPanel>
             {options.map((option) => (
@@ -120,16 +130,26 @@ function AssistancePreferenceSession({
                 {option.label}
               </MenuItem>
             ))}
-            {error ? <MenuItem disabled>{error}</MenuItem> : null}
+            {error ? (
+              <MenuItem disabled prefixIcon={<AlertTriangleIcon />}>
+                {error}
+              </MenuItem>
+            ) : null}
             {failed ? (
-              <MenuItem onSelect={() => setRetry((value) => value + 1)}>
+              <MenuItem
+                prefixIcon={<RefreshCwIcon />}
+                onSelect={() => setRetry((value) => value + 1)}
+              >
                 {t["Retry"]()}
               </MenuItem>
             ) : null}
           </MenuPanel>
         }
       >
-        {t["com.myoxus.assistance.title"]()}
+        <MenuSummaryRow
+          label={t["com.myoxus.assistance.mode"]()}
+          value={activeModeLabel}
+        />
       </MenuSub>
     );
   return (

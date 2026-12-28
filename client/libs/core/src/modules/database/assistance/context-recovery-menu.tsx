@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import { GlobalState } from "@myoxus/core/modules/storage";
 import { useI18n } from "@myoxus/i18n";
+import { ClockIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
 import { MenuItem, MenuPanel, MenuSub } from "@myoxus/ui-facade";
 import { useEffect, useState } from "react";
@@ -117,11 +118,13 @@ export function ContextRecoveryMenu({
   if (!retained.length) return null;
   return (
     <MenuSub
+      triggerOptions={{ prefixIcon: <ClockIcon /> }}
       items={
         <MenuPanel>
           {retained.map((attempt) => (
             <MenuItem
               key={`${attempt.product ?? "context"}:${attempt.input.requestId}`}
+              prefixIcon={<ClockIcon />}
               onSelect={() => onOpen(attempt)}
             >
               {attempt.product === "documentReview"

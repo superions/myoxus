@@ -26,6 +26,7 @@ import { afterAll, beforeAll, afterEach, expect, test, vi } from "vitest";
 import { useState } from "react";
 import { AssistantActions, AssistantGroups } from "./renderer";
 import { AssistantNativeDialog, useAssistantNavigation } from "./native-form";
+import { taskInventoryDisplay } from "./task-inventory";
 import {
   assistantAnswerPayload,
   assistantValue,
@@ -363,4 +364,26 @@ test("native contextual document form submits its authored Prepare action and pr
   expect(review).toHaveBeenCalledWith(
     expect.objectContaining({ kind: AssistantControlKind.DocumentReview }),
   );
+});
+
+test("taskInventoryDisplay defaults project, description, and due grouping on while honoring opt-out and opt-in URL tokens", () => {
+  expect(taskInventoryDisplay([])).toEqual({
+    project: true,
+    description: true,
+    assignees: false,
+    priority: false,
+    groupByDue: true,
+  });
+  expect(
+    taskInventoryDisplay(
+      ["no-project", "no-description", "assignees", "priority"],
+      "none",
+    ),
+  ).toEqual({
+    project: false,
+    description: false,
+    assignees: true,
+    priority: true,
+    groupByDue: false,
+  });
 });

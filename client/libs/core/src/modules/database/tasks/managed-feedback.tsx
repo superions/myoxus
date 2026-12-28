@@ -2,6 +2,7 @@
 
 import type { databaseTasksQuery, QueryResponse } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { AlertTriangleIcon, RefreshCwIcon } from "@myoxus/icons/react";
 import {
   Button,
   MenuItem,
@@ -64,13 +65,16 @@ export function TaskCoverageNotice({
   if (menu)
     return (
       <MenuSub
+        triggerOptions={{ prefixIcon: <AlertTriangleIcon /> }}
         items={
           <MenuPanel panelWidth="display">
             <MenuScrollableSection>
               <Stack>{details}</Stack>
             </MenuScrollableSection>
             {onRetry ? (
-              <MenuItem onSelect={onRetry}>{t.Retry()}</MenuItem>
+              <MenuItem prefixIcon={<RefreshCwIcon />} onSelect={onRetry}>
+                {t.Retry()}
+              </MenuItem>
             ) : null}
           </MenuPanel>
         }

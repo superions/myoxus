@@ -9587,6 +9587,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.assistance.automatic"](): string;
   /** This setting applies only to you. Choosing a mode does not start any actions. */
   ["com.myoxus.assistance.description"](): string;
+  /** Document assistants */
+  ["com.myoxus.assistance.document-assistants"](): string;
   /** Confirmed mode: {{mode}} */
   ["com.myoxus.assistance.effective"](options: { readonly ["mode"]: string; }): string;
   /** Guided */
@@ -9595,6 +9597,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.assistance.inherit"](): string;
   /** Manual */
   ["com.myoxus.assistance.manual"](): string;
+  /** Assistance mode */
+  ["com.myoxus.assistance.mode"](): string;
   /** Could not confirm this setting. Your confirmed mode remains active. */
   ["com.myoxus.assistance.save-failed"](): string;
   /** Personal assistance */
@@ -10293,6 +10297,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.common.linked-document"](): string;
   /** Showing matches from loaded items */
   ["com.myoxus.common.list.loaded-items-filter-hint"](): string;
+  /** Management */
+  ["com.myoxus.common.management"](): string;
   /** More actions */
   ["com.myoxus.common.more-actions"](): string;
   /** Name */
@@ -12115,6 +12121,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.task-parent.wrong-kind"](): string;
   /** Remove selected Task */
   ["com.myoxus.database.task-references.remove"](): string;
+  /** Only blocked tasks */
+  ["com.myoxus.database.tasks.blocked-only"](): string;
   /** Capture as Task */
   ["com.myoxus.database.tasks.capture"](): string;
   /** People with access to the selected destination can read the Task title and any copied description. */
@@ -12157,6 +12165,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.created"](options: { readonly ["title"]: string; }): string;
   /** Workspace Tasks is unavailable. Retry to check its status, or choose a ready Project. */
   ["com.myoxus.database.tasks.default-unavailable"](): string;
+  /** Description preview */
+  ["com.myoxus.database.tasks.description-preview"](): string;
   /** Destination */
   ["com.myoxus.database.tasks.destination"](): string;
   /** People with access to the selected destination can read this Task. */
@@ -12177,6 +12187,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.follow-unconfirmed"](): string;
   /** Following */
   ["com.myoxus.database.tasks.following"](): string;
+  /** Group by due period */
+  ["com.myoxus.database.tasks.group-by-due"](): string;
   /** Insert existing Task */
   ["com.myoxus.database.tasks.insert-existing"](): string;
   /** Insert reference */
@@ -12265,6 +12277,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.schema-changed"](): string;
   /** Task scope */
   ["com.myoxus.database.tasks.scope"](): string;
+  /** Mine */
+  ["com.myoxus.database.tasks.scope-mine"](): string;
   /** Search tasks */
   ["com.myoxus.database.tasks.search"](): string;
   /** Priority — high first */
@@ -12295,6 +12309,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.unscheduled"](): string;
   /** This destination needs an update before it can be used. */
   ["com.myoxus.database.tasks.update-required"](): string;
+  /** Workflow phase */
+  ["com.myoxus.database.tasks.workflow-phase"](): string;
   /** Workspace Tasks */
   ["com.myoxus.database.tasks.workspace-tasks"](): string;
   /** All templates */

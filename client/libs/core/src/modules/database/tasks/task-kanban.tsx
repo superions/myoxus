@@ -39,7 +39,12 @@ export function TaskKanban({
   page: WorkspaceTaskPage;
   timeZone: string;
   defaultDatabaseId?: string;
-  display: { assignees: boolean; priority: boolean };
+  display: {
+    project: boolean;
+    description: boolean;
+    assignees: boolean;
+    priority: boolean;
+  };
   selected?: string;
   focusRequest?: KanbanBoardProps["focusRequest"];
   onOpenTask: (task: Task, trigger: HTMLElement) => void;
@@ -104,9 +109,14 @@ export function TaskKanban({
         ? t["com.myoxus.database.tasks.related"]()
         : undefined;
     const project =
-      defaultDatabaseId && row.databaseId !== defaultDatabaseId
+      display.project &&
+      defaultDatabaseId &&
+      row.databaseId !== defaultDatabaseId
         ? row.projectTitle
         : undefined;
+    const descriptionPreview = display.description
+      ? row.descriptionPreview
+      : undefined;
     column.cards.push({
       id: taskCardId(row.databaseId, row.rowId),
       columnId: column.id,
@@ -115,7 +125,7 @@ export function TaskKanban({
         row.title,
         subtask,
         link,
-        row.descriptionPreview,
+        descriptionPreview,
         project,
         due?.label,
       ]
@@ -164,9 +174,9 @@ export function TaskKanban({
               ) : null}
             </Group>
           ) : null}
-          {row.descriptionPreview ? (
+          {descriptionPreview ? (
             <MyoxusText tone="secondary" lineClamp={2}>
-              {row.descriptionPreview}
+              {descriptionPreview}
             </MyoxusText>
           ) : null}
           {project || due ? (
