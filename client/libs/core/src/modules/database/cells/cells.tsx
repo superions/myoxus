@@ -593,6 +593,7 @@ export function DatabaseCellEditor({
   dueOpenRequest,
   onDueCancel,
   onTaskBlockedByProjection,
+  beforeCommit,
 }: {
   autoFocus?: boolean;
   databaseId: string;
@@ -620,6 +621,8 @@ export function DatabaseCellEditor({
   dueOpenRequest?: number;
   onDueCancel?: () => void;
   onTaskBlockedByProjection?: (value: BlockedByProjection | null) => void;
+  /** Optional async guard invoked before committing user/assignee cell mutations. */
+  beforeCommit?: () => Promise<boolean>;
 }) {
   const t = useI18n();
   const fieldName = databaseFieldDisplayName(t, record, row, field);
@@ -650,6 +653,7 @@ export function DatabaseCellEditor({
   const inlineEditRef = useRef<InlineEditHandle>(null);
   const richTextEditRef = useRef<DatabaseRichTextCellHandle>(null);
   const memberSelectorRef = useRef<MenuRef>(null);
+  const userCommitPendingRef = useRef(false);
   useEffect(() => {
     if (
       autoFocus &&
@@ -1789,11 +1793,28 @@ export function DatabaseCellEditor({
         selected={selectedUserId ? [selectedUserId] : []}
         placeholder={t["com.myoxus.database.cell.empty"]()}
         onChange={(selected) => {
+          if (userCommitPendingRef.current) return;
           const nextUserId = selected.at(-1);
           if (nextUserId && nextUserId !== selectedUserId) {
-            void saveValue(nextUserId);
+            userCommitPendingRef.current = true;
+            void (async () => {
+              try {
+                if (beforeCommit && !(await beforeCommit())) return;
+                await saveValue(nextUserId);
+              } finally {
+                userCommitPendingRef.current = false;
+              }
+            })();
           } else if (!nextUserId && selectedUserId) {
-            void clearValue();
+            userCommitPendingRef.current = true;
+            void (async () => {
+              try {
+                if (beforeCommit && !(await beforeCommit())) return;
+                await clearValue();
+              } finally {
+                userCommitPendingRef.current = false;
+              }
+            })();
           }
         }}
       />
@@ -1807,11 +1828,20 @@ export function DatabaseCellEditor({
         selected={stringArrayCellValue(primitiveValue)}
         placeholder={t["com.myoxus.database.cell.empty"]()}
         onChange={(selected) => {
-          if (selected.length || field.required) {
-            void saveValue(selected);
-          } else {
-            void clearValue();
-          }
+          if (userCommitPendingRef.current) return;
+          userCommitPendingRef.current = true;
+          void (async () => {
+            try {
+              if (beforeCommit && !(await beforeCommit())) return;
+              if (selected.length || field.required) {
+                await saveValue(selected);
+              } else {
+                await clearValue();
+              }
+            } finally {
+              userCommitPendingRef.current = false;
+            }
+          })();
         }}
       />
     );

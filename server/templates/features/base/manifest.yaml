@@ -1,6 +1,6 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.54
+version: 1.0.55
 capabilities:
   artwork: 1
   assistant: 1
@@ -625,9 +625,6 @@ components:
   - id: document.block-technical-acceptance.1.1.0
     kind: documentTemplate
     path: documents/block-technical-acceptance/1.1.0.zip
-  - id: presentation.myoxus-clean-16x9.1.0.0
-    kind: presentationTemplate
-    path: presentations/myoxus-clean-16x9/1.0.0.zip
   - id: presentation.myoxus-clean-16x9.1.0.3
     kind: presentationTemplate
     path: presentations/myoxus-clean-16x9/1.0.3.zip

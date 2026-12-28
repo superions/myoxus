@@ -214,4 +214,183 @@ impl PgSchedulingRepository {
     source.after_document_review_admitted(run.id).await;
     Ok(Some(1))
   }
+
+  /// Admit one pre-deadline document review reminder (`48h` or `24h`).
+  ///
+  /// Lock ordering strictly follows `Run -> Doc -> Schedule` to stay acyclic
+  /// with `persist_document_review_decision`, `expire_document_review_in`, and
+  /// `stop_runtime_run`. Always marks the one-shot schedule `ended` atomically;
+  /// emits a `Reminder` outbox intent only when the run is still pending and
+  /// its source document revision is unchanged.
+  #[tracing::instrument(skip_all, fields(schedule_id = %id))]
+  pub(super) async fn admit_document_review_reminder(
+    &self,
+    id: Uuid,
+    generation: i64,
+    revision: i64,
+    now: DateTime<Utc>,
+  ) -> RepoResult<Option<usize>> {
+    let observed = sqlx::query("SELECT target_json FROM scheduling_schedules WHERE id=$1")
+      .bind(id)
+      .fetch_optional(&self.pool)
+      .await
+      .map_err(storage)?;
+    let Some(observed) = observed else {
+      return Ok(None);
+    };
+    let target: ScheduleTarget = serde_json::from_value(observed.get("target_json")).map_err(storage)?;
+    let ScheduleTarget::DocumentReviewReminder { run_id, slot } = target else {
+      return Err(blocked("reviewReminderTargetInvalid"));
+    };
+    if document_review_reminder_schedule_id(run_id, &slot) != id {
+      return Err(blocked("reviewReminderIdentityMismatch"));
+    }
+
+    let mut tx = self.pool.begin().await.map_err(storage)?;
+    let run_row = sqlx::query(
+      "SELECT workspace_id, status, accepted_json, review_outcome_json, review_invalid_reason, review_expired_at, review_deadline_at
+       FROM workspace_automation_runs
+       WHERE id=$1 AND origin_kind='document_review'
+       FOR SHARE NOWAIT",
+    )
+    .bind(run_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(storage)?;
+
+    let mut pending_intent: Option<DocumentReviewNotificationIntent> = None;
+    let mut source_changed_intents: Vec<DocumentReviewNotificationIntent> = Vec::new();
+    if let Some(run_row) = run_row {
+      let status: String = run_row.try_get("status").map_err(storage)?;
+      let has_outcome = run_row
+        .try_get::<Option<serde_json::Value>, _>("review_outcome_json")
+        .map_err(storage)?
+        .is_some();
+      let has_invalid = run_row
+        .try_get::<Option<String>, _>("review_invalid_reason")
+        .map_err(storage)?
+        .is_some();
+      let has_expired = run_row
+        .try_get::<Option<DateTime<Utc>>, _>("review_expired_at")
+        .map_err(storage)?
+        .is_some();
+      let deadline_at: Option<DateTime<Utc>> = run_row.try_get("review_deadline_at").map_err(storage)?;
+      let clock: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(storage)?;
+      let still_in_flight = matches!(status.as_str(), "queued" | "running")
+        && !has_outcome
+        && !has_invalid
+        && !has_expired
+        && deadline_at.is_some_and(|deadline| deadline > now && deadline > clock);
+
+      if still_in_flight
+        && let Some(raw_accepted) = run_row
+          .try_get::<Option<serde_json::Value>, _>("accepted_json")
+          .map_err(storage)?
+        && let Ok(accepted) = serde_json::from_value::<AcceptedAutomationRun>(raw_accepted)
+        && let Some(review) = accepted.document_review.as_ref()
+      {
+        match crate::doc::SqlxDocStore::review_source_revision_in_tx(
+          &mut tx,
+          accepted.workspace_id,
+          review.plan.source_document_id,
+          &review.plan.source_external_id,
+        )
+        .await
+        {
+          Ok(live_revision) if live_revision == review.plan.source_revision => {
+            pending_intent = Some(DocumentReviewNotificationIntent {
+              kind: DocumentReviewNotificationKind::Reminder,
+              run_id,
+              workspace_id: accepted.workspace_id,
+              doc_id: review.plan.source_document_id,
+              source_external_id: review.plan.source_external_id.clone(),
+              recipient_id: review.plan.reviewer_id,
+              actor_id: Some(review.plan.actor_id),
+              deadline_at: review.plan.deadline_at,
+              reminder_slot: Some(slot.clone()),
+              reason_code: None,
+              note: None,
+              idempotency_key: format!("review:{run_id}:reminder:{slot}:{}", review.plan.reviewer_id),
+            });
+          }
+          Ok(_) => {
+            let recipients: std::collections::BTreeSet<Uuid> =
+              [review.plan.actor_id, review.plan.reviewer_id].into_iter().collect();
+            for recipient_id in recipients {
+              source_changed_intents.push(DocumentReviewNotificationIntent {
+                kind: DocumentReviewNotificationKind::Invalidated,
+                run_id,
+                workspace_id: accepted.workspace_id,
+                doc_id: review.plan.source_document_id,
+                source_external_id: review.plan.source_external_id.clone(),
+                recipient_id,
+                actor_id: None,
+                deadline_at: review.plan.deadline_at,
+                reminder_slot: None,
+                reason_code: Some("DOCUMENT_REVIEW_SOURCE_CHANGED".into()),
+                note: None,
+                idempotency_key: format!("review:{run_id}:source_changed:{recipient_id}"),
+              });
+            }
+          }
+          Err(myoxus_application::auth::AuthError::Storage(message)) => {
+            return Err(RepositoryError::Storage(format!("scheduling: {message}")));
+          }
+          Err(_) => {
+            // Document deleted/blocked/moved: skip reminder cleanly without failing scheduler.
+          }
+        }
+      }
+    }
+
+    let locked: Option<Uuid> = sqlx::query_scalar(
+      "SELECT id FROM scheduling_schedules
+       WHERE id=$1 AND generation=$2 AND revision=$3 AND lifecycle='active' AND next_admission_at<=$4
+       FOR UPDATE NOWAIT",
+    )
+    .bind(id)
+    .bind(generation)
+    .bind(revision)
+    .bind(now)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(storage)?;
+    if locked.is_none() {
+      tx.commit().await.map_err(storage)?;
+      return Ok(None);
+    }
+
+    sqlx::query(
+      "UPDATE scheduling_schedules
+       SET lifecycle='ended',
+           next_nominal=NULL,
+           next_due_at=NULL,
+           next_admission_at=NULL,
+           blocked_reason=NULL,
+           generation=generation+1,
+           revision=revision+1,
+           updated_at=clock_timestamp()
+       WHERE id=$1",
+    )
+    .bind(id)
+    .execute(&mut *tx)
+    .await
+    .map_err(storage)?;
+
+    let mut admitted = 0;
+    if let Some(intent) = pending_intent {
+      PgWorkspaceAutomationRepository::insert_document_review_notification_intent(&mut tx, &intent).await?;
+      admitted = 1;
+    } else {
+      for intent in source_changed_intents {
+        PgWorkspaceAutomationRepository::insert_document_review_notification_intent(&mut tx, &intent).await?;
+      }
+    }
+
+    tx.commit().await.map_err(storage)?;
+    Ok(Some(admitted))
+  }
 }

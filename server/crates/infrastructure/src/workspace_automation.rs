@@ -72,6 +72,150 @@ impl PgWorkspaceAutomationRepository {
     RepositoryError::Storage(error.to_string())
   }
 
+  fn sanitized_storage_error(context: &'static str, error: impl std::error::Error + 'static) -> RepositoryError {
+    // Rejected rows can contain user-authored review notes or answers; retain
+    // SQLSTATE and constraint metadata only, never PostgreSQL DETAIL payloads.
+    let error = &error as &dyn std::error::Error;
+    let metadata = match error.downcast_ref::<sqlx::Error>() {
+      Some(sqlx::Error::Database(error)) => format!(
+        "sqlstate={} constraint={}",
+        error.code().as_deref().unwrap_or("unknown"),
+        error.constraint().unwrap_or("none")
+      ),
+      Some(_) => "databaseTransport".into(),
+      None => "typedDecode".into(),
+    };
+    RepositoryError::Storage(format!("{context}: {metadata}"))
+  }
+
+  /// Map internal review invalidation markers onto the canonical client-facing
+  /// `DOCUMENT_REVIEW_*` reason codes.
+  pub(crate) fn canonical_review_invalidation_code(reason: &str) -> &'static str {
+    match reason {
+      "REVIEW_TASK_REASSIGNED" | "DOCUMENT_REVIEW_TASK_REASSIGNED" => "DOCUMENT_REVIEW_TASK_REASSIGNED",
+      "REVIEW_TASK_COMPLETED_OUTSIDE_DECISION" | "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION" => {
+        "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION"
+      }
+      "REVIEW_TASK_DELETED" | "REVIEW_TASK_MOVED" | "DOCUMENT_REVIEW_TASK_UNAVAILABLE" => {
+        "DOCUMENT_REVIEW_TASK_UNAVAILABLE"
+      }
+      "SOURCE_CHANGED" | "DOCUMENT_REVIEW_SOURCE_CHANGED" => "DOCUMENT_REVIEW_SOURCE_CHANGED",
+      "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE" => "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE",
+      "DOCUMENT_REVIEW_EXPIRED" => "DOCUMENT_REVIEW_EXPIRED",
+      "DOCUMENT_REVIEW_STOPPED" => "DOCUMENT_REVIEW_STOPPED",
+      _ => "DOCUMENT_REVIEW_INVALIDATED",
+    }
+  }
+
+  /// Persist one idempotent `document_review_notification` outbox row inside
+  /// the caller's transaction. Deterministic UUID v5 keyed by `(run_id, idempotency_key)`
+  /// guarantees exactly-once outbox admission across retries and repeated edits.
+  pub(crate) async fn insert_document_review_notification_intent(
+    conn: &mut sqlx::PgConnection,
+    intent: &myoxus_domain::workspace_automation::DocumentReviewNotificationIntent,
+  ) -> RepoResult<()> {
+    let event_id = Uuid::new_v5(
+      &intent.run_id,
+      format!("document-review-notification:{}", intent.idempotency_key).as_bytes(),
+    );
+    let payload = serde_json::json!({
+      "intent": intent,
+      "delivery": serde_json::Value::Null,
+      "deliveryComplete": false,
+    });
+    sqlx::query(
+      "INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, created_at)
+       VALUES ($1, 'document_review', $2, 'document_review_notification', $3, now())
+       ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(event_id)
+    .bind(intent.run_id.to_string())
+    .bind(payload)
+    .execute(conn)
+    .await
+    .map_err(|error| Self::sanitized_storage_error("review notification", error))?;
+    Ok(())
+  }
+
+  /// Schedule up to two one-shot pre-deadline reminders (`48h` and `24h` before
+  /// `deadline_at`) inside the acceptance transaction, skipping slots already in
+  /// the past.
+  pub(crate) async fn schedule_document_review_reminders_in(
+    conn: &mut sqlx::PgConnection,
+    accepted: &myoxus_domain::workspace_automation::AcceptedAutomationRun,
+    now: chrono::DateTime<chrono::Utc>,
+  ) -> RepoResult<()> {
+    let Some(review) = accepted.document_review.as_ref() else {
+      return Ok(());
+    };
+    let zone = myoxus_domain::scheduling::AdmissionZone::try_from(review.plan.deadline_time_zone.clone())
+      .map(String::from)
+      .unwrap_or_else(|_| "UTC".to_owned());
+    for (slot, offset_hours) in [("48h", 48_i64), ("24h", 24_i64)] {
+      let Some(remind_at) = review
+        .plan
+        .deadline_at
+        .checked_sub_signed(chrono::Duration::hours(offset_hours))
+      else {
+        continue;
+      };
+      if remind_at <= now {
+        continue;
+      }
+      let schedule_id = myoxus_domain::scheduling::document_review_reminder_schedule_id(accepted.run_id, slot);
+      let target = myoxus_domain::scheduling::ScheduleTarget::DocumentReviewReminder {
+        run_id: accepted.run_id,
+        slot: slot.to_owned(),
+      };
+      let nominal = myoxus_domain::scheduling::ScheduleValue::LocalDateTime(remind_at.naive_utc());
+      sqlx::query(
+        "INSERT INTO scheduling_schedules
+           (id, workspace_id, actor_id, target_json, rule_json, lifecycle, generation, revision,
+            next_nominal, next_due_at, next_admission_at, admission_zone)
+         VALUES ($1, $2, $3, $4, NULL, 'active', 1, 1, $5, $6, $6, $7)
+         ON CONFLICT (id) DO NOTHING",
+      )
+      .bind(schedule_id)
+      .bind(accepted.workspace_id)
+      .bind(review.plan.actor_id)
+      .bind(serde_json::to_value(&target).map_err(|error| Self::sanitized_storage_error("review reminder", error))?)
+      .bind(serde_json::to_value(nominal).map_err(|error| Self::sanitized_storage_error("review reminder", error))?)
+      .bind(remind_at)
+      .bind(&zone)
+      .execute(&mut *conn)
+      .await
+      .map_err(|error| Self::sanitized_storage_error("review reminder", error))?;
+    }
+    Ok(())
+  }
+
+  /// End both one-shot pre-deadline reminder schedules for a review run atomically
+  /// inside the caller's transition transaction (Run lock already held).
+  pub(crate) async fn end_document_review_reminders_in(conn: &mut sqlx::PgConnection, run_id: Uuid) -> RepoResult<()> {
+    let ids = [
+      myoxus_domain::scheduling::document_review_reminder_schedule_id(run_id, "48h"),
+      myoxus_domain::scheduling::document_review_reminder_schedule_id(run_id, "24h"),
+    ];
+    sqlx::query(
+      "UPDATE scheduling_schedules
+       SET lifecycle = 'ended',
+           next_nominal = NULL,
+           next_due_at = NULL,
+           next_admission_at = NULL,
+           generation = generation + 1,
+           revision = revision + 1,
+           updated_at = clock_timestamp()
+       WHERE id = ANY($1)
+         AND target_json->>'kind' = 'document_review_reminder'
+         AND lifecycle <> 'ended'",
+    )
+    .bind(&ids[..])
+    .execute(conn)
+    .await
+    .map_err(|error| Self::sanitized_storage_error("review reminder end", error))?;
+    Ok(())
+  }
+
   /// Native expiry also releases a changed metadata deadline when a retryable
   /// Run failed before parking at the engine wait. Caller holds the native Run.
   pub(crate) async fn expire_document_review_in(
@@ -79,9 +223,46 @@ impl PgWorkspaceAutomationRepository {
     run: Uuid,
     now: chrono::DateTime<chrono::Utc>,
   ) -> RepoResult<bool> {
-    let result=sqlx::query("UPDATE workspace_automation_runs SET review_expired_at=$2,error_code='MIX_AUTOMATION_RUN_NOT_RETRYABLE',execution_generation=execution_generation+1,claim_owner=NULL WHERE id=$1 AND origin_kind='document_review' AND review_outcome_json IS NULL AND review_invalid_reason IS NULL AND review_expired_at IS NULL AND status<>'skipped' AND review_deadline_at<=$2")
-      .bind(run).bind(now).execute(conn).await.map_err(Self::storage_error)?;
-    Ok(result.rows_affected() == 1)
+    let accepted_raw: Option<serde_json::Value> = sqlx::query_scalar(
+      "UPDATE workspace_automation_runs
+       SET review_expired_at=$2,error_code='MIX_AUTOMATION_RUN_NOT_RETRYABLE',execution_generation=execution_generation+1,claim_owner=NULL
+       WHERE id=$1 AND origin_kind='document_review' AND review_outcome_json IS NULL AND review_invalid_reason IS NULL AND review_expired_at IS NULL AND status<>'skipped' AND review_deadline_at<=$2
+       RETURNING accepted_json",
+    )
+    .bind(run)
+    .bind(now)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(Self::storage_error)?;
+    let Some(accepted_raw) = accepted_raw else {
+      return Ok(false);
+    };
+    Self::end_document_review_reminders_in(conn, run).await?;
+    if let Ok(accepted) =
+      serde_json::from_value::<myoxus_domain::workspace_automation::AcceptedAutomationRun>(accepted_raw)
+      && let Some(review) = accepted.document_review.as_ref()
+    {
+      let recipients: std::collections::BTreeSet<Uuid> =
+        [review.plan.actor_id, review.plan.reviewer_id].into_iter().collect();
+      for recipient_id in recipients {
+        let intent = myoxus_domain::workspace_automation::DocumentReviewNotificationIntent {
+          kind: myoxus_domain::workspace_automation::DocumentReviewNotificationKind::Expired,
+          run_id: run,
+          workspace_id: accepted.workspace_id,
+          doc_id: review.plan.source_document_id,
+          source_external_id: review.plan.source_external_id.clone(),
+          recipient_id,
+          actor_id: None,
+          deadline_at: review.plan.deadline_at,
+          reminder_slot: None,
+          reason_code: Some("DOCUMENT_REVIEW_EXPIRED".into()),
+          note: None,
+          idempotency_key: format!("review:{run}:expired:{recipient_id}"),
+        };
+        Self::insert_document_review_notification_intent(conn, &intent).await?;
+      }
+    }
+    Ok(true)
   }
 
   /// Native acceptance participates in the caller's slot/Run/snapshot commit.
@@ -198,6 +379,22 @@ impl PgWorkspaceAutomationRepository {
     }
     let row=sqlx::query("INSERT INTO workspace_automation_runs(id,workspace_id,origin_kind,review_actor_id,review_request_id,review_task_id,review_follow_up_id,review_wait_id,review_deadline_at,idempotency_key,status,accepted_json,scheduling_occurrence_id) VALUES($1,$2,'document_review',$3,$4,$5,$6,$7,$8,$9,'queued',$10,$11) RETURNING *")
       .bind(accepted.run_id).bind(accepted.workspace_id).bind(actor).bind(review.request_id).bind(review.review_task_id).bind(review.follow_up_task_id).bind(&review.wait_id).bind(review.plan.deadline_at).bind(&review.fingerprint).bind(serde_json::to_value(accepted).map_err(storage)?).bind(occurrence).fetch_one(&mut **tx).await.map_err(storage)?;
+    let requested_intent = myoxus_domain::workspace_automation::DocumentReviewNotificationIntent {
+      kind: myoxus_domain::workspace_automation::DocumentReviewNotificationKind::Requested,
+      run_id: accepted.run_id,
+      workspace_id: accepted.workspace_id,
+      doc_id: review.plan.source_document_id,
+      source_external_id: review.plan.source_external_id.clone(),
+      recipient_id: review.plan.reviewer_id,
+      actor_id: Some(actor),
+      deadline_at: review.plan.deadline_at,
+      reminder_slot: None,
+      reason_code: None,
+      note: review.plan.note.clone(),
+      idempotency_key: format!("review:{}:requested:{}", accepted.run_id, review.plan.reviewer_id),
+    };
+    Self::insert_document_review_notification_intent(&mut **tx, &requested_intent).await?;
+    Self::schedule_document_review_reminders_in(&mut **tx, accepted, now).await?;
     Self::map_run(row)
   }
 
@@ -1401,6 +1598,10 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
       .fetch_one(&mut *tx)
       .await
       .map_err(Self::storage_error)?;
+    let already_decided = row
+      .try_get::<Option<serde_json::Value>, _>("review_outcome_json")
+      .map_err(Self::storage_error)?
+      .is_some();
     let run = Self::map_run(row)?;
     let mut changed = false;
     if matches!(
@@ -1481,6 +1682,39 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
       changed = true;
       sqlx::query("UPDATE workspace_automation_runs SET execution_generation=execution_generation+1,claim_owner=NULL,status='skipped',error_code=NULL,error_message=NULL,dead_letter=false,finished_at=now() WHERE id=$1")
         .bind(run_id).execute(&mut *tx).await.map_err(Self::storage_error)?;
+      if let Some(review) = run
+        .accepted
+        .as_ref()
+        .and_then(|accepted| accepted.document_review.as_ref())
+      {
+        Self::end_document_review_reminders_in(&mut tx, run_id).await?;
+        let already_terminal = already_decided
+          || run
+            .review_artifacts
+            .as_ref()
+            .is_some_and(|artifacts| artifacts.invalid_reason.is_some() || artifacts.expired_at.is_some());
+        if !already_terminal {
+          let recipients: std::collections::BTreeSet<Uuid> =
+            [review.plan.actor_id, review.plan.reviewer_id].into_iter().collect();
+          for recipient_id in recipients {
+            let intent = myoxus_domain::workspace_automation::DocumentReviewNotificationIntent {
+              kind: myoxus_domain::workspace_automation::DocumentReviewNotificationKind::Invalidated,
+              run_id,
+              workspace_id: run.workspace_id,
+              doc_id: review.plan.source_document_id,
+              source_external_id: review.plan.source_external_id.clone(),
+              recipient_id,
+              actor_id: Some(actor),
+              deadline_at: review.plan.deadline_at,
+              reminder_slot: None,
+              reason_code: Some("DOCUMENT_REVIEW_STOPPED".into()),
+              note: None,
+              idempotency_key: format!("review:{run_id}:invalidated:DOCUMENT_REVIEW_STOPPED:{recipient_id}"),
+            };
+            Self::insert_document_review_notification_intent(&mut tx, &intent).await?;
+          }
+        }
+      }
     }
     let row = sqlx::query("SELECT * FROM workspace_automation_runs WHERE id=$1")
       .bind(run_id)

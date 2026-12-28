@@ -1820,6 +1820,11 @@ Discriminator for the kind of in-app notification.
 | `DatabaseRowReminder` |  |
 | `DatabaseTaskChanged` |  |
 | `DocumentChanged` |  |
+| `DocumentReviewApproved` |  |
+| `DocumentReviewAttentionRequired` |  |
+| `DocumentReviewChangesRequested` |  |
+| `DocumentReviewReminder` |  |
+| `DocumentReviewRequested` |  |
 | `DocumentShared` |  |
 | `General` |  |
 | `Invitation` |  |

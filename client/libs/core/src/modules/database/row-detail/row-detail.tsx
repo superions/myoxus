@@ -3,7 +3,10 @@
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { useLiveData, useService } from "@myoxus/infra";
 import { ContextDocumentAssistanceSubmenu } from "../assistance/context-documents";
-import { DocumentReviewTask } from "../assistance/document-review";
+import {
+  DocumentReviewTaskCard,
+  openDocumentReviewMutationGuard,
+} from "../assistance/document-review";
 import { TaskRecurrenceControl } from "../../recurrence/task-recurrence";
 import { InlineMemberList } from "@myoxus/core/components/member-selector";
 import { isWorkspaceTagColorRole } from "@myoxus/core/modules/tag";
@@ -17,8 +20,11 @@ import {
   DatabaseFieldKind,
   DatabaseProfileKind,
   DatabaseStatusGroup,
+  DocumentReviewLifecycleState,
+  DocumentReviewTaskRole,
   databaseRowActivityQuery,
   deleteDatabaseRowMutation,
+  type DocumentReviewFragmentFragment,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -30,7 +36,6 @@ import {
   ClockIcon,
   DocsIcon,
   EyeIcon,
-  FileClockIcon,
   FileIcon,
   FlagPanelIcon,
   GitBranchIcon,
@@ -73,6 +78,7 @@ import {
   Stack,
   SurfaceListText,
   Tooltip,
+  useConfirmModal,
 } from "@myoxus/ui-facade";
 import {
   createContext,
@@ -335,25 +341,7 @@ export function DatabaseRowActionMenu({
     : undefined;
   const triggerRef = useRef<HTMLButtonElement>(null);
   const [moveOpen, setMoveOpen] = useState(false);
-  const { identity: reviewActor } = useTaskIdentity();
-  const reviewIdentity = JSON.stringify([
-    reviewActor,
-    record?.database.id,
-    row.row.id,
-  ]);
-  const [reviewSession, setReviewSession] = useState<string | null>(null);
-  const [reviewAvailable, setReviewAvailable] = useState<string | null>(null);
-  const reviewAvailabilityChanged = useCallback(
-    (available: boolean) =>
-      setReviewAvailable(available ? reviewIdentity : null),
-    [reviewIdentity],
-  );
   const moveRetention = useRef<TaskMoveRetentionSlot["current"]>(undefined);
-  // Only the selected detail owns the review read/recovery lifetime. Mounting
-  // it in each list menu would fan out reads and lose the owner on menu close.
-  const reviewEnabled = Boolean(
-    managedTask && !showOpenDetails && !row.redacted && !row.row.deletedAt,
-  );
   const openDetailDialog = (open: () => void) =>
     openDatabaseDialogAfterMenuClose(() => {
       if (navigation?.requestLeave) navigation.requestLeave(open);
@@ -369,18 +357,6 @@ export function DatabaseRowActionMenu({
     !row.row.deletedAt &&
     !row.redacted,
   );
-  const reviewItem =
-    reviewEnabled && reviewAvailable === reviewIdentity ? (
-      <MenuItem
-        prefixIcon={<FileClockIcon />}
-        data-testid="task-document-review"
-        onSelect={() =>
-          openDetailDialog(() => setReviewSession(reviewIdentity))
-        }
-      >
-        {t["com.myoxus.database.review.details"]()}
-      </MenuItem>
-    ) : null;
   const renderActionMenu = (followItem: ReactNode) => {
     const hasPrimaryActions = Boolean(
       additionalItems ||
@@ -390,7 +366,7 @@ export function DatabaseRowActionMenu({
       copyLink,
     );
     const hasRelationships = Boolean(commands?.relationships);
-    const hasDocuments = Boolean(commands?.documents || reviewItem);
+    const hasDocuments = Boolean(commands?.documents);
     const hasDelete = Boolean(
       onDelete && canEdit && allows(AssistantControlKind.RowLifecycle),
     );
@@ -466,7 +442,6 @@ export function DatabaseRowActionMenu({
                 <MenuSectionLabel>
                   {t["com.myoxus.common.document-actions"]()}
                 </MenuSectionLabel>
-                {reviewItem}
                 {commands?.documents}
               </>
             ) : null}
@@ -528,20 +503,6 @@ export function DatabaseRowActionMenu({
           {(followItem) => renderActionMenu(followItem)}
         </TaskFollowMenuItem>
       )}
-      {reviewEnabled && record && onChanged ? (
-        <DocumentReviewTask
-          databaseId={record.database.id}
-          rowId={row.row.id}
-          revision={JSON.stringify([row.row.editRevision, row.cellRevisions])}
-          onChanged={onChanged}
-          presentation={{
-            open: reviewSession === reviewIdentity,
-            onClose: () => setReviewSession(null),
-            onAvailable: reviewAvailabilityChanged,
-            returnFocusRef: triggerRef,
-          }}
-        />
-      ) : null}
       {moveOpen && record && onChanged ? (
         <TaskMoveModal
           record={record}
@@ -576,6 +537,7 @@ export function DatabaseViewFieldValues({
   dueOpenRequest,
   onDueCancel,
   roleByFieldId,
+  beforeCommitField,
 }: {
   autoFocus?: boolean;
   databaseId: string;
@@ -600,6 +562,7 @@ export function DatabaseViewFieldValues({
   dueOpenRequest?: number;
   onDueCancel?: () => void;
   roleByFieldId?: ReadonlyMap<string, DatabaseRecord["fieldRoles"][number]>;
+  beforeCommitField?: (field: DatabaseField) => Promise<boolean>;
 }) {
   const t = useI18n();
   const regionalPreferences = useRegionalPreferences();
@@ -774,6 +737,9 @@ export function DatabaseViewFieldValues({
                 onDueCancel={onDueCancel}
                 readonly={readonly}
                 semanticRoleKey={semanticRoleKey}
+                beforeCommit={
+                  beforeCommitField ? () => beforeCommitField(field) : undefined
+                }
               />
             )}
             {missingRequiredValue && !(readonly && compact) ? (
@@ -805,6 +771,8 @@ type DatabaseRowDetailBodyProps = {
   /** Runs after an admitted managed presentation has mounted its native editors. */
   onPresentationReady?: () => void;
   focusDue?: number;
+  focusReview?: number;
+  onReviewFocused?: (request: number) => void;
   onOpenTask?: (databaseId: string, rowId: string) => void;
   record: DatabaseRecord;
   row: DatabaseRowRecord;
@@ -1067,6 +1035,8 @@ function ManagedDatabaseRowDetailBody({
   onChanged,
   onPresentationReady,
   focusDue,
+  focusReview,
+  onReviewFocused,
   onOpenTask,
   record,
   row,
@@ -1075,11 +1045,128 @@ function ManagedDatabaseRowDetailBody({
   workspaceId,
 }: DatabaseRowDetailBodyProps) {
   const t = useI18n();
+  const { openConfirmModal, closeConfirmModal } = useConfirmModal();
   const editorIdentity = useTaskIdentity().identity;
   const canCreate = useLiveData(
     useService(GuardService).can$("Workspace_CreateDoc"),
   );
   const canEdit = mayEdit && !row.row.deletedAt && !row.redacted;
+  const [focusDecisionToken, setFocusDecisionToken] = useState(0);
+  const lastExternalFocusRef = useRef<number | undefined>(undefined);
+  const pendingExternalFocusRef = useRef<number | null>(null);
+  const aliveRef = useRef(true);
+  const identityRef = useRef(editorIdentity);
+  identityRef.current = editorIdentity;
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
+  const rowIdRef = useRef(row.row.id);
+  rowIdRef.current = row.row.id;
+  const assigneeGuardOpenRef = useRef(false);
+  const assigneeGuardCancelRef = useRef<(() => void) | null>(null);
+
+  const reviewLookupExpected = !row.redacted && !row.row.deletedAt;
+  const createReviewDeferred = (initiallySettled: boolean) => {
+    let resolveFn: (
+      review: DocumentReviewFragmentFragment | null,
+    ) => void = () => {};
+    const promise = initiallySettled
+      ? Promise.resolve<DocumentReviewFragmentFragment | null>(null)
+      : new Promise<DocumentReviewFragmentFragment | null>((resolve) => {
+          resolveFn = resolve;
+        });
+    return {
+      settled: initiallySettled,
+      review: null as DocumentReviewFragmentFragment | null,
+      promise,
+      resolve: resolveFn,
+    };
+  };
+  const reviewStateRef = useRef(createReviewDeferred(!reviewLookupExpected));
+  const reviewLookupKey = JSON.stringify([
+    editorIdentity,
+    row.row.id,
+    databaseId,
+    reviewLookupExpected,
+  ]);
+  const reviewLookupKeyRef = useRef(reviewLookupKey);
+  // Synchronously reset before child DocumentReviewDecisionView effects fire
+  // so an immediate `!canLoad` child callback can never settle an outdated deferred.
+  if (reviewLookupKeyRef.current !== reviewLookupKey) {
+    reviewLookupKeyRef.current = reviewLookupKey;
+    if (!reviewStateRef.current.settled) {
+      reviewStateRef.current.settled = true;
+      reviewStateRef.current.resolve(null);
+    }
+    reviewStateRef.current = createReviewDeferred(!reviewLookupExpected);
+  }
+
+  useEffect(() => {
+    if (focusReview && focusReview !== lastExternalFocusRef.current) {
+      lastExternalFocusRef.current = focusReview;
+      pendingExternalFocusRef.current = focusReview;
+      setFocusDecisionToken((currentToken) => currentToken + 1);
+    }
+  }, [focusReview]);
+
+  useEffect(() => {
+    return () => {
+      if (!reviewStateRef.current.settled) {
+        reviewStateRef.current.settled = true;
+        reviewStateRef.current.resolve(null);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => {
+      aliveRef.current = false;
+      if (assigneeGuardCancelRef.current) {
+        const cancelGuard = assigneeGuardCancelRef.current;
+        assigneeGuardCancelRef.current = null;
+        assigneeGuardOpenRef.current = false;
+        cancelGuard();
+      }
+    };
+  }, [editorIdentity, canEdit, row.row.id, databaseId]);
+
+  const handleReviewLoaded = useCallback(
+    (review: DocumentReviewFragmentFragment | null) => {
+      reviewStateRef.current.review = review;
+      if (!reviewStateRef.current.settled) {
+        reviewStateRef.current.settled = true;
+        reviewStateRef.current.resolve(review);
+      }
+    },
+    [],
+  );
+
+  const resolveActiveReviewGuardTarget = useCallback(async () => {
+    const capturedIdentity = identityRef.current;
+    const capturedRowId = rowIdRef.current;
+    const review = reviewStateRef.current.settled
+      ? reviewStateRef.current.review
+      : await reviewStateRef.current.promise;
+    if (
+      !aliveRef.current ||
+      identityRef.current !== capturedIdentity ||
+      rowIdRef.current !== capturedRowId ||
+      !canEditRef.current
+    ) {
+      return null;
+    }
+    if (
+      review &&
+      review.reviewState === DocumentReviewLifecycleState.Pending &&
+      review.reviewTaskId === capturedRowId
+    ) {
+      return {
+        activeDocumentReviewRunId: review.run.id,
+        documentReviewRole: DocumentReviewTaskRole.REVIEW,
+      };
+    }
+    return undefined;
+  }, []);
   const revision = JSON.stringify([
     row.row.editRevision,
     row.cellRevisions,
@@ -1199,9 +1286,16 @@ function ManagedDatabaseRowDetailBody({
     projection.managedSchema?.schemaRevision ===
       record.managedSchema?.schemaRevision,
   );
-  const statusAction = useTaskStatusAction(async () => {
-    await onChanged();
-  }, canEdit && admitted);
+  const statusAction = useTaskStatusAction(
+    async () => {
+      await onChanged();
+    },
+    canEdit && admitted,
+    {
+      onOpenFormalReview: () =>
+        setFocusDecisionToken((currentToken) => currentToken + 1),
+    },
+  );
   const statusPending = Boolean(statusAction.pending || statusAction.uncertain);
   useEffect(() => {
     // Deferred editors and the native due popover own their initial input focus.
@@ -1565,6 +1659,49 @@ function ManagedDatabaseRowDetailBody({
             closeField();
         }}
         roleByFieldId={roles}
+        beforeCommitField={
+          reviewLookupExpected
+            ? async (targetField) => {
+                if (roleKey(targetField) !== "task.assignees") return true;
+                if (assigneeGuardOpenRef.current) return false;
+                const capturedIdentity = identityRef.current;
+                const capturedRowId = rowIdRef.current;
+                const guardTarget = await resolveActiveReviewGuardTarget();
+                if (guardTarget === null) return false;
+                if (!guardTarget) return true;
+                assigneeGuardOpenRef.current = true;
+                const handle = openDocumentReviewMutationGuard({
+                  openConfirmModal,
+                  closeConfirmModal,
+                  t,
+                });
+                assigneeGuardCancelRef.current = handle.cancel;
+                let choice: "formal" | "proceed" | "cancel" = "cancel";
+                try {
+                  choice = await handle.promise;
+                } finally {
+                  if (assigneeGuardCancelRef.current === handle.cancel) {
+                    assigneeGuardCancelRef.current = null;
+                  }
+                  assigneeGuardOpenRef.current = false;
+                }
+                if (
+                  !aliveRef.current ||
+                  identityRef.current !== capturedIdentity ||
+                  rowIdRef.current !== capturedRowId ||
+                  !canEditRef.current
+                ) {
+                  return false;
+                }
+                if (choice === "formal") {
+                  closeField();
+                  setFocusDecisionToken((currentToken) => currentToken + 1);
+                  return false;
+                }
+                return choice === "proceed";
+              }
+            : undefined
+        }
       />
       {field.fieldType !== DatabaseFieldKind.RichText ? (
         <Button variant="secondary" onClick={() => withEditorLeave(closeField)}>
@@ -1769,10 +1906,15 @@ function ManagedDatabaseRowDetailBody({
                     withEditorLeave(() => {
                       setActiveFieldId(null);
                       setDetailEditor("close");
-                      void statusAction.change(
-                        { databaseId, rowId: row.row.id },
-                        !isComplete,
-                      );
+                      void (async () => {
+                        const guardTarget =
+                          await resolveActiveReviewGuardTarget();
+                        if (guardTarget === null) return;
+                        await statusAction.change(
+                          { databaseId, rowId: row.row.id, ...guardTarget },
+                          !isComplete,
+                        );
+                      })();
                     })
                   }
                 />
@@ -1811,6 +1953,25 @@ function ManagedDatabaseRowDetailBody({
           </TaskDetailCommands.Provider>
         </Group>
         {row.row.deletedAt ? restoreAction : null}
+        {reviewLookupExpected ? (
+          <DocumentReviewTaskCard
+            databaseId={databaseId}
+            rowId={row.row.id}
+            revision={revision}
+            onChanged={onChanged}
+            onReviewLoaded={handleReviewLoaded}
+            onOpenDoc={contentController.onOpenDoc}
+            onOpenTask={onOpenTask}
+            focusDecisionRequest={focusDecisionToken || undefined}
+            onDecisionFocused={() => {
+              if (pendingExternalFocusRef.current != null) {
+                const ack = pendingExternalFocusRef.current;
+                pendingExternalFocusRef.current = null;
+                onReviewFocused?.(ack);
+              }
+            }}
+          />
+        ) : null}
         {descriptionField &&
         (descriptionField.id === activeFieldId ||
           hasMeaningfulTaskValue(row, descriptionField)) ? (
@@ -1882,10 +2043,23 @@ function ManagedDatabaseRowDetailBody({
                         withEditorLeave(() => {
                           setActiveFieldId(null);
                           setDetailEditor("close");
-                          void statusAction.change(
-                            { databaseId, rowId: row.row.id },
-                            value,
-                          );
+                          const targetStatusGroup =
+                            statusOptions.find((option) => option.id === value)
+                              ?.group ?? null;
+                          void (async () => {
+                            const guardTarget =
+                              await resolveActiveReviewGuardTarget();
+                            if (guardTarget === null) return;
+                            await statusAction.change(
+                              {
+                                databaseId,
+                                rowId: row.row.id,
+                                ...guardTarget,
+                                targetStatusGroup,
+                              },
+                              value,
+                            );
+                          })();
                         })
                       }
                     />
@@ -2392,6 +2566,8 @@ export function DatabaseResolvedRowDetailPeekBody({
   onOpenDoc,
   onPresentationReady,
   focusDue,
+  focusReview,
+  onReviewFocused,
   onOpenTask,
   headerActions,
   restoreAction,
@@ -2428,6 +2604,8 @@ export function DatabaseResolvedRowDetailPeekBody({
       onChanged={onChanged}
       onPresentationReady={onPresentationReady}
       focusDue={focusDue}
+      focusReview={focusReview}
+      onReviewFocused={onReviewFocused}
       onOpenTask={onOpenTask}
       record={record}
       row={row}

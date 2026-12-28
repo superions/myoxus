@@ -1040,6 +1040,15 @@ pub async fn setup_app_with_task_notification_mail(
   mail: Arc<dyn myoxus_application::ports::MailPort>,
 ) -> (axum::Router, PgPool, Arc<SqlxAuthStore>, ApiState) {
   let pool = setup_pool_with_max_connections(4).await;
+  setup_app_with_task_notification_mail_pool(pool, mail).await
+}
+
+/// Same as [`setup_app_with_task_notification_mail`] over a caller-owned
+/// isolated SQLx database pool (safe for controlled-clock scheduler drains).
+pub async fn setup_app_with_task_notification_mail_pool(
+  pool: PgPool,
+  mail: Arc<dyn myoxus_application::ports::MailPort>,
+) -> (axum::Router, PgPool, Arc<SqlxAuthStore>, ApiState) {
   let auth = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
   let repository = Arc::new(PgDatabaseRepository::new(
     pool.clone(),
@@ -2770,7 +2779,7 @@ async fn cleanup_document_outbox(pool: &PgPool, workspace_ids: &[Uuid]) {
        AND aggregate_id IN (SELECT id::text FROM docs WHERE workspace_id = ANY($1)))
         OR (event_type IN ('workspace_doc_broadcast', 'doc_updated', 'workspace_automation_trigger', 'task_recurrence_due')
          AND payload->>'workspaceId' IN (SELECT unnest($1::uuid[])::text))
-       OR (event_type = 'database_task_notification'
+       OR (event_type IN ('database_task_notification', 'document_review_notification', 'document_review_reminder_due')
          AND payload->'intent'->>'workspaceId' IN (SELECT unnest($1::uuid[])::text))",
   )
   .bind(workspace_ids)

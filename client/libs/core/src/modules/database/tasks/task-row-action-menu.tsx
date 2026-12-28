@@ -5,6 +5,7 @@ import { getTasksPath } from "@myoxus/core/desktop/route-paths";
 import { copyTextToClipboard } from "@myoxus/core/utils/clipboard";
 import {
   DatabaseStatusGroup,
+  DocumentReviewTaskRole,
   type DatabaseStatusOptionFragment,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
@@ -186,7 +187,20 @@ export function TaskRowActionMenu({
               disabled={statusBusy}
               data-testid={`task-action-toggle-complete-${row.rowId}`}
               onSelect={() => {
-                if (!statusBusy) void statusAction.change(row, !complete);
+                if (statusBusy) return;
+                const triggersReviewGuard = Boolean(
+                  !complete &&
+                  row.documentReviewRole === DocumentReviewTaskRole.REVIEW &&
+                  row.activeDocumentReviewRunId,
+                );
+                const target = { ...row, returnFocusRef: triggerRef };
+                if (triggersReviewGuard) {
+                  openDatabaseDialogAfterMenuClose(() => {
+                    void statusAction.change(target, !complete);
+                  });
+                } else {
+                  void statusAction.change(target, !complete);
+                }
               }}
             >
               {complete
@@ -225,7 +239,25 @@ export function TaskRowActionMenu({
                         onSelect={() => {
                           if (statusBusy || option.id === effectiveStatus?.id)
                             return;
-                          void statusAction.change(row, option.id);
+                          const target = {
+                            ...row,
+                            targetStatusGroup: option.group,
+                            returnFocusRef: triggerRef,
+                          };
+                          const triggersReviewGuard = Boolean(
+                            row.documentReviewRole ===
+                              DocumentReviewTaskRole.REVIEW &&
+                            row.activeDocumentReviewRunId &&
+                            (option.group === DatabaseStatusGroup.Complete ||
+                              option.group === DatabaseStatusGroup.Archived),
+                          );
+                          if (triggersReviewGuard) {
+                            openDatabaseDialogAfterMenuClose(() => {
+                              void statusAction.change(target, option.id);
+                            });
+                          } else {
+                            void statusAction.change(target, option.id);
+                          }
                         }}
                       >
                         {taskOptionDisplayName(t, "task.status", option.id)}

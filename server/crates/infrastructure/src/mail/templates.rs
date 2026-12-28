@@ -188,7 +188,18 @@ impl MailTemplateRenderer {
         .get(language)
         .ok_or_else(|| PortError::InvalidInput("Unsupported mail language".into()))?,
     );
-    if data["actor"].as_str().is_none_or(|value| value.trim().is_empty()) {
+    // Document review templates intentionally handle empty `actor` / `document_title`
+    // via explicit `{% if %}` / `{% else %}` branches (e.g. system-triggered expiry
+    // or redacted deleted-document notices) instead of synthetic fallback strings.
+    let preserve_optional_review_fields = matches!(
+      template,
+      MailTemplate::DocumentReviewRequested
+        | MailTemplate::DocumentReviewReminder
+        | MailTemplate::DocumentReviewApproved
+        | MailTemplate::DocumentReviewChangesRequested
+        | MailTemplate::DocumentReviewAttentionRequired
+    );
+    if !preserve_optional_review_fields && data["actor"].as_str().is_none_or(|value| value.trim().is_empty()) {
       context.insert("actor", &self.copy[language]["actorFallback"]);
     }
     for (field, copy_key) in [
@@ -198,6 +209,9 @@ impl MailTemplateRenderer {
       ("row_title", "rowFallback"),
       ("key_name", "keyFallback"),
     ] {
+      if preserve_optional_review_fields && field == "document_title" {
+        continue;
+      }
       if data[field].as_str().is_none_or(|value| value.trim().is_empty()) {
         context.insert(field, &self.copy[language][copy_key]);
       }

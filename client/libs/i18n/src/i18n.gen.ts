@@ -11793,10 +11793,100 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.reminder.unavailable"](): string;
   /** Approve */
   ["com.myoxus.database.review.approve"](): string;
+  /** In formal review by {{reviewer}} until {{deadline}} — edits will invalidate this review */
+  ["com.myoxus.database.review.banner.author-pending"](options: { readonly ["reviewer"]: string; readonly ["deadline"]: string; }): string;
+  /** Changes requested by {{reviewer}} */
+  ["com.myoxus.database.review.banner.changes-requested"](options: { readonly ["reviewer"]: string; }): string;
+  /** Decide review */
+  ["com.myoxus.database.review.banner.decide"](): string;
+  /** Document review expired before a decision was recorded. */
+  ["com.myoxus.database.review.banner.expired"](): string;
+  /** Request again */
+  ["com.myoxus.database.review.banner.request-again"](): string;
+  /** Review requested by {{requester}} · Deadline: {{deadline}} */
+  ["com.myoxus.database.review.banner.reviewer-pending"](options: { readonly ["requester"]: string; readonly ["deadline"]: string; }): string;
+  /** Document changed after review start — review invalidated. */
+  ["com.myoxus.database.review.banner.source-changed"](): string;
+  /** Review actions */
+  ["com.myoxus.database.review.decision.actions"](): string;
+  /** Add optional approval note */
+  ["com.myoxus.database.review.decision.add-approval-note"](): string;
+  /** Approval note (optional) */
+  ["com.myoxus.database.review.decision.approval-note-label"](): string;
+  /** Optional confirmation note, conditions, or release remarks… */
+  ["com.myoxus.database.review.decision.approval-note-placeholder"](): string;
+  /** Document approved */
+  ["com.myoxus.database.review.decision.approved-title"](): string;
+  /** Changes requested */
+  ["com.myoxus.database.review.decision.changes-requested-title"](): string;
+  /** Decided on {{date}} */
+  ["com.myoxus.database.review.decision.decided-at"](options: { readonly ["date"]: string; }): string;
+  /** Changes since previous round */
+  ["com.myoxus.database.review.decision.diff-since-previous"](): string;
+  /** Due {{relative}} */
+  ["com.myoxus.database.review.decision.due-soon"](options: { readonly ["relative"]: string; }): string;
+  /** Open version {{version}} */
+  ["com.myoxus.database.review.decision.open-version"](options: { readonly ["version"]: string; }): string;
+  /** No handover task created */
+  ["com.myoxus.database.review.decision.outcome-handover-skipped"](): string;
+  /** Next review date: {{date}} */
+  ["com.myoxus.database.review.decision.outcome-renewed"](options: { readonly ["date"]: string; }): string;
+  /** Status → {{status}} */
+  ["com.myoxus.database.review.decision.outcome-status"](options: { readonly ["status"]: string; }): string;
+  /** Document status updated */
+  ["com.myoxus.database.review.decision.outcome-status-updated"](): string;
+  /** The document’s validity end precedes the renewed review date. */
+  ["com.myoxus.database.review.decision.outcome-valid-until-warning"](): string;
+  /** Outcomes */
+  ["com.myoxus.database.review.decision.outcomes"](): string;
+  /** Overdue */
+  ["com.myoxus.database.review.decision.overdue"](): string;
+  /** Describe which sections need changes before approval… */
+  ["com.myoxus.database.review.decision.reason-placeholder"](): string;
+  /** Request new review */
+  ["com.myoxus.database.review.decision.request-new"](): string;
+  /** Requested by */
+  ["com.myoxus.database.review.decision.requester"](): string;
+  /** Restart review */
+  ["com.myoxus.database.review.decision.restart-review"](): string;
+  /** Re-submit for review */
+  ["com.myoxus.database.review.decision.resubmit"](): string;
+  /** Reviewer feedback for revision */
+  ["com.myoxus.database.review.decision.revision-feedback-title"](): string;
+  /** Stop review */
+  ["com.myoxus.database.review.decision.stop-action"](): string;
+  /** This cancels the active formal review permanently. No approval or change request will be recorded. */
+  ["com.myoxus.database.review.decision.stop-confirm-description"](): string;
+  /** Stop document review? */
+  ["com.myoxus.database.review.decision.stop-confirm-title"](): string;
+  /** Submit change request */
+  ["com.myoxus.database.review.decision.submit-changes"](): string;
+  /** View changes */
+  ["com.myoxus.database.review.decision.view-changes"](): string;
   /** Document review */
   ["com.myoxus.database.review.details"](): string;
   /** Edit unaccepted request */
   ["com.myoxus.database.review.edit-unaccepted"](): string;
+  /** The review deadline must be in the future. */
+  ["com.myoxus.database.review.error.deadline-not-future"](): string;
+  /** The selected reviewer cannot decide on reviews in this workspace. */
+  ["com.myoxus.database.review.error.reviewer-cannot-decide"](): string;
+  /** The selected reviewer does not have read access to this document. Share the document first and try again. */
+  ["com.myoxus.database.review.error.reviewer-no-doc-access"](): string;
+  /** The selected document is unavailable or cannot be reviewed. */
+  ["com.myoxus.database.review.error.source-unavailable"](): string;
+  /** Enter a title for the review task. */
+  ["com.myoxus.database.review.error.title-required"](): string;
+  /** This task belongs to an active document review. Please submit formal decisions using “Approve” or “Request changes”. */
+  ["com.myoxus.database.review.guard.description"](): string;
+  /** Go to formal decision */
+  ["com.myoxus.database.review.guard.formal"](): string;
+  /** Change anyway (invalidates review) */
+  ["com.myoxus.database.review.guard.proceed"](): string;
+  /** Active document review */
+  ["com.myoxus.database.review.guard.title"](): string;
+  /** Only available when connected to the server */
+  ["com.myoxus.database.review.menu.offline-unavailable"](): string;
   /** New review request */
   ["com.myoxus.database.review.new"](): string;
   /** Open follow-up task */
@@ -11807,8 +11897,168 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.review.open-task"](): string;
   /** Reason for requested changes */
   ["com.myoxus.database.review.reason"](): string;
+  /** The review deadline passed before a formal decision was recorded. Start a new review request if approval is still required. */
+  ["com.myoxus.database.review.reason-code.expired.description"](): string;
+  /** Review deadline expired */
+  ["com.myoxus.database.review.reason-code.expired.title"](): string;
+  /** The document was edited after this review started, so the reviewed revision is no longer current. Inspect the changes and restart the review. */
+  ["com.myoxus.database.review.reason-code.source-changed.description"](): string;
+  /** Document changed during review */
+  ["com.myoxus.database.review.reason-code.source-changed.title"](): string;
+  /** The source document was moved to trash, deleted, or is no longer accessible for this review. */
+  ["com.myoxus.database.review.reason-code.source-unavailable.description"](): string;
+  /** Source document unavailable */
+  ["com.myoxus.database.review.reason-code.source-unavailable.title"](): string;
+  /** The review task was marked complete or archived manually instead of using the formal decision controls, which invalidated this review. */
+  ["com.myoxus.database.review.reason-code.task-completed-outside.description"](): string;
+  /** Review task completed outside formal decision */
+  ["com.myoxus.database.review.reason-code.task-completed-outside.title"](): string;
+  /** The review task’s assignee was changed manually outside the formal review workflow, which invalidated this review. */
+  ["com.myoxus.database.review.reason-code.task-reassigned.description"](): string;
+  /** Review task reassigned manually */
+  ["com.myoxus.database.review.reason-code.task-reassigned.title"](): string;
+  /** The review task was moved to trash, deleted, or its task schema is no longer valid. */
+  ["com.myoxus.database.review.reason-code.task-unavailable.description"](): string;
+  /** Review task unavailable */
+  ["com.myoxus.database.review.reason-code.task-unavailable.title"](): string;
   /** Request changes */
   ["com.myoxus.database.review.request-changes"](): string;
+  /** No access permissions will be changed automatically. */
+  ["com.myoxus.database.review.request.access-unchanged"](): string;
+  /** Change */
+  ["com.myoxus.database.review.request.change-document"](): string;
+  /** Document review requested */
+  ["com.myoxus.database.review.request.created-toast"](): string;
+  /** Review deadline */
+  ["com.myoxus.database.review.request.deadline"](): string;
+  /** Choose a date and time in the future. */
+  ["com.myoxus.database.review.request.deadline-must-be-future"](): string;
+  /** +{{days}} days */
+  ["com.myoxus.database.review.request.deadline-preset-days"](options: { readonly ["days"]: string; }): string;
+  /** From metadata */
+  ["com.myoxus.database.review.request.deadline-preset-metadata"](): string;
+  /** Review: {{title}} */
+  ["com.myoxus.database.review.request.default-title"](options: { readonly ["title"]: string; }): string;
+  /** Continue to preview */
+  ["com.myoxus.database.review.request.next"](): string;
+  /** Choose a document to review. */
+  ["com.myoxus.database.review.request.no-document-selected"](): string;
+  /** Note for reviewer */
+  ["com.myoxus.database.review.request.note"](): string;
+  /** Optional context, focus areas, or open questions… */
+  ["com.myoxus.database.review.request.note-placeholder"](): string;
+  /** The note exceeds the maximum length. */
+  ["com.myoxus.database.review.request.note-too-long"](): string;
+  /** Update document status automatically */
+  ["com.myoxus.database.review.request.options.auto-status"](): string;
+  /** Moves the document status along the active review schema on start and decision. */
+  ["com.myoxus.database.review.request.options.auto-status-description"](): string;
+  /** Not available in the Simple status schema. */
+  ["com.myoxus.database.review.request.options.auto-status-simple-hint"](): string;
+  /** Automatic status transitions are not available in the active status schema. */
+  ["com.myoxus.database.review.request.options.auto-status-unavailable"](): string;
+  /** Create and pin named version on approval */
+  ["com.myoxus.database.review.request.options.auto-version"](): string;
+  /** Captures a pinned document version automatically once the review is approved. */
+  ["com.myoxus.database.review.request.options.auto-version-description"](): string;
+  /** Named version creation is not available for this document. */
+  ["com.myoxus.database.review.request.options.auto-version-unavailable"](): string;
+  /** Task destination */
+  ["com.myoxus.database.review.request.options.destination"](): string;
+  /** Create handover task after approval */
+  ["com.myoxus.database.review.request.options.handover-task"](): string;
+  /** Creates a follow-up task assigned to you once the document is approved. */
+  ["com.myoxus.database.review.request.options.handover-task-description"](): string;
+  /** No additional automations */
+  ["com.myoxus.database.review.request.options.none"](): string;
+  /** Handover task */
+  ["com.myoxus.database.review.request.options.pill-handover"](): string;
+  /** Automatic status */
+  ["com.myoxus.database.review.request.options.pill-status"](): string;
+  /** Version on approval */
+  ["com.myoxus.database.review.request.options.pill-version"](): string;
+  /** Automation & options */
+  ["com.myoxus.database.review.request.options.title"](): string;
+  /** Open the active review to check its status before starting another request. */
+  ["com.myoxus.database.review.request.preflight.active-review-body"](): string;
+  /** An active review already exists for this document */
+  ["com.myoxus.database.review.request.preflight.active-review-title"](): string;
+  /** Has read and decision permissions */
+  ["com.myoxus.database.review.request.preflight.can-review"](): string;
+  /** The selected person lacks workspace editing permissions required to complete a formal document review. */
+  ["com.myoxus.database.review.request.preflight.cannot-decide-body"](): string;
+  /** Reviewer cannot submit formal decisions */
+  ["com.myoxus.database.review.request.preflight.cannot-decide-title"](): string;
+  /** Checking permissions and document status… */
+  ["com.myoxus.database.review.request.preflight.checking"](): string;
+  /** {{count}} required metadata field is missing. */
+  ["com.myoxus.database.review.request.preflight.missing-metadata_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} required metadata fields are missing. */
+  ["com.myoxus.database.review.request.preflight.missing-metadata_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** The selected person cannot currently read this document. Share the document first or pick another reviewer — permissions are not changed automatically. */
+  ["com.myoxus.database.review.request.preflight.no-read-body"](): string;
+  /** No read access to this document */
+  ["com.myoxus.database.review.request.preflight.no-read-title"](): string;
+  /** Open active review */
+  ["com.myoxus.database.review.request.preflight.open-active-review"](): string;
+  /** Open sharing */
+  ["com.myoxus.database.review.request.preflight.open-share"](): string;
+  /** {{count}} unresolved comment. */
+  ["com.myoxus.database.review.request.preflight.unresolved-comments_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} unresolved comments. */
+  ["com.myoxus.database.review.request.preflight.unresolved-comments_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** Reviewer */
+  ["com.myoxus.database.review.request.reviewer"](): string;
+  /** Select a member */
+  ["com.myoxus.database.review.request.reviewer-placeholder"](): string;
+  /** Select document */
+  ["com.myoxus.database.review.request.select-document"](): string;
+  /** Configure review */
+  ["com.myoxus.database.review.request.step-configure"](): string;
+  /** Summary & start */
+  ["com.myoxus.database.review.request.step-confirm"](): string;
+  /** Document review request steps */
+  ["com.myoxus.database.review.request.stepper-label"](): string;
+  /** Request review */
+  ["com.myoxus.database.review.request.submit"](): string;
+  /** A handover follow-up task is created for you. */
+  ["com.myoxus.database.review.request.summary.approve-handover"](): string;
+  /** Document status transitions automatically to Approved. */
+  ["com.myoxus.database.review.request.summary.approve-status"](): string;
+  /** The review task is marked as approved. */
+  ["com.myoxus.database.review.request.summary.approve-task"](): string;
+  /** A pinned named document version is created. */
+  ["com.myoxus.database.review.request.summary.approve-version"](): string;
+  /** Automations */
+  ["com.myoxus.database.review.request.summary.automations"](): string;
+  /** You can revise the document and re-submit it for a new round. */
+  ["com.myoxus.database.review.request.summary.changes-resubmit"](): string;
+  /** Document status transitions automatically to In revision. */
+  ["com.myoxus.database.review.request.summary.changes-status"](): string;
+  /** A revision task with the reviewer’s feedback is assigned to you. */
+  ["com.myoxus.database.review.request.summary.changes-task"](): string;
+  /** When approved */
+  ["com.myoxus.database.review.request.summary.on-approve"](): string;
+  /** When changes are requested */
+  ["com.myoxus.database.review.request.summary.on-changes"](): string;
+  /** Review task title */
+  ["com.myoxus.database.review.request.task-title"](): string;
+  /** Request document review */
+  ["com.myoxus.database.review.request.title"](): string;
+  /** Approved */
+  ["com.myoxus.database.review.state.approved"](): string;
+  /** Changes requested */
+  ["com.myoxus.database.review.state.changes-requested"](): string;
+  /** Expired */
+  ["com.myoxus.database.review.state.expired"](): string;
+  /** Failed */
+  ["com.myoxus.database.review.state.failed"](): string;
+  /** Invalidated */
+  ["com.myoxus.database.review.state.invalidated"](): string;
+  /** Pending review */
+  ["com.myoxus.database.review.state.pending"](): string;
+  /** Stopped */
+  ["com.myoxus.database.review.state.stopped"](): string;
   /** Awaiting the assigned reviewer’s decision by {{deadline}}. */
   ["com.myoxus.database.review.waiting"](options: { readonly ["deadline"]: string; }): string;
   /** Bold */

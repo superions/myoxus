@@ -7504,7 +7504,7 @@ async fn presentation_templates_deliver_authenticated_webp_previews_and_enforce_
   // via Admin GraphQL importTemplate.
   let unique_slug = format!("myoxus-clean-{}", &Uuid::new_v4().simple().to_string()[..8]);
   let starter_path =
-    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/presentations/myoxus-clean-16x9/1.0.0.zip");
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/presentations/myoxus-clean-16x9/1.0.3.zip");
   let starter_bytes = std::fs::read(&starter_path).expect("read shipped starter presentation bundle");
   let mut parsed_starter = myoxus_application::template_registry::bundle::parse_bundle(&starter_bytes)
     .expect("parse shipped starter presentation bundle");
@@ -7515,7 +7515,7 @@ async fn presentation_templates_deliver_authenticated_webp_previews_and_enforce_
   let imported = graphql_multipart_template_import(
     &app,
     admin_session,
-    &format!("{unique_slug}-1.0.0.zip"),
+    &format!("{unique_slug}-1.0.3.zip"),
     "application/zip",
     &test_bundle_bytes,
   )

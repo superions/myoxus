@@ -337,9 +337,14 @@ pub async fn process_outbox_batch(
         continue;
       }
       "document_review_notification" | "document_review_reminder_due" => {
-        // Delivery worker wiring lands in DRV10-06; leave unprocessed so no
-        // committed outbox intent is dropped before consumers are attached.
-        tracing::debug!(%event_id, event_type, "document review outbox consumer pending DRV10-06");
+        match crate::document_review_notification::enqueue(pool, redis_queue, event_id, &payload).await {
+          Ok(()) => {
+            if outbox.mark_event_processed(event_id, chrono::Utc::now()).await.is_err() {
+              tracing::warn!(%event_id, "document review notification SQL handoff acknowledgement failed");
+            }
+          }
+          Err(_) => tracing::warn!(%event_id, "document review notification queue handoff failed"),
+        }
         continue;
       }
       "invite" => {

@@ -1111,18 +1111,17 @@ impl SqlxDocStore {
     }
   }
 
-  async fn load_doc_parts_in_tx(
+  pub(crate) async fn load_doc_parts_sql_in_tx(
     tx: &mut sqlx::PgConnection,
     workspace_id: Uuid,
     doc_id: Uuid,
-  ) -> AuthResult<Vec<Vec<u8>>> {
+  ) -> sqlx::Result<Vec<Vec<u8>>> {
     let snapshot =
       sqlx::query("SELECT payload, last_sequence FROM doc_snapshots WHERE workspace_id = $1 AND doc_id = $2")
         .bind(workspace_id)
         .bind(doc_id)
         .fetch_optional(&mut *tx)
-        .await
-        .map_err(Self::map_db_err)?;
+        .await?;
     let (snapshot_payload, last_sequence) = snapshot
       .map(|row| (row.get::<Vec<u8>, _>("payload"), row.get::<i64, _>("last_sequence")))
       .unwrap_or_else(|| (Vec::new(), -1));
@@ -1135,8 +1134,7 @@ impl SqlxDocStore {
     .bind(doc_id)
     .bind(last_sequence)
     .fetch_all(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?;
+    .await?;
     let mut updates = Vec::with_capacity(tail.len() + usize::from(!snapshot_payload.is_empty()));
     if !snapshot_payload.is_empty() {
       updates.push(snapshot_payload);
@@ -1145,7 +1143,17 @@ impl SqlxDocStore {
     Ok(updates)
   }
 
-  fn merge_doc_parts(mut updates: Vec<Vec<u8>>) -> AuthResult<Vec<u8>> {
+  async fn load_doc_parts_in_tx(
+    tx: &mut sqlx::PgConnection,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+  ) -> AuthResult<Vec<Vec<u8>>> {
+    Self::load_doc_parts_sql_in_tx(tx, workspace_id, doc_id)
+      .await
+      .map_err(Self::map_db_err)
+  }
+
+  pub(crate) fn merge_doc_parts(mut updates: Vec<Vec<u8>>) -> AuthResult<Vec<u8>> {
     match updates.len() {
       0 => Ok(Vec::new()),
       1 => Ok(updates.pop().unwrap_or_default()),

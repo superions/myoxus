@@ -76,7 +76,11 @@ export function historySearch(
 
 interface HistoryNavigation {
   state: HistoryLocation;
-  open: (selection?: HistorySelection, opener?: HTMLElement | null) => void;
+  open: (
+    selection?: HistorySelection,
+    opener?: HTMLElement | null,
+    mode?: HistoryMode,
+  ) => void;
   close: () => void;
   select: (selection: HistorySelection) => void;
   setMode: (mode: HistoryMode) => void;
@@ -103,7 +107,11 @@ export function HistoryNavigationProvider({ children }: PropsWithChildren) {
     };
   }, []);
   const open = useCallback(
-    (selection?: HistorySelection, trigger?: HTMLElement | null) => {
+    (
+      selection?: HistorySelection,
+      trigger?: HTMLElement | null,
+      mode: HistoryMode = "preview",
+    ) => {
       if (!live.current) return;
       const element =
         trigger ??
@@ -119,7 +127,7 @@ export function HistoryNavigationProvider({ children }: PropsWithChildren) {
       const current = view.location$.value;
       const next = {
         ...current,
-        search: historySearch(current.search, { selection, mode: "preview" }),
+        search: historySearch(current.search, { selection, mode }),
       };
       if (parseHistoryLocation(current.search).open) view.replace(next);
       else view.push(next);

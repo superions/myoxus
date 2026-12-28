@@ -8,12 +8,15 @@ import {
   databaseRowQuery,
   databaseSchemaQuery,
   DatabaseStatusGroup,
+  DocumentReviewTaskRole,
   updateDatabaseCellValueMutation,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
-import { useEffect, useId, useRef, useState } from "react";
+import { useConfirmModal } from "@myoxus/ui-facade";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
+import { openDocumentReviewMutationGuard } from "../assistance/document-review";
 import { managedTaskFields } from "../managed";
 import { getDatabaseCellEditRevision } from "../model";
 import { useDatabaseConflictController } from "../presence";
@@ -22,7 +25,15 @@ import { classifyDatabaseError } from "../route-state";
 import { taskOptionDisplayName } from "../presentation/task-labels";
 import { useTaskIdentity } from "./use-workspace-tasks";
 
-type Target = { databaseId: string; rowId: string; title?: string };
+type Target = {
+  databaseId: string;
+  rowId: string;
+  title?: string;
+  activeDocumentReviewRunId?: string | null;
+  documentReviewRole?: DocumentReviewTaskRole | null;
+  targetStatusGroup?: DatabaseStatusGroup | null;
+  returnFocusRef?: RefObject<HTMLElement | null>;
+};
 type Undo = Target & { fieldId: string; value: string; revision: number };
 export type TaskStatusOutcome = "applied" | "rejected" | "uncertain";
 export type OptimisticTaskStatusTarget = {
@@ -31,6 +42,15 @@ export type OptimisticTaskStatusTarget = {
   selection: boolean | string;
 };
 
+export interface TaskStatusActionOptions {
+  /** Called when the user selects "Go to formal decision" in the active review guard modal. */
+  onOpenFormalReview?: (target: {
+    databaseId: string;
+    rowId: string;
+    runId: string;
+  }) => void;
+}
+
 /** Mount above inventory membership: a completed Row can disappear before its
  * ACK/readback, conflict or Undo is resolved. Summary revisions are Row revisions;
  * only the canonical Cell (including its clear tombstone) authorizes this write.
@@ -38,6 +58,7 @@ export type OptimisticTaskStatusTarget = {
 export function useTaskStatusAction(
   onChanged: () => Promise<unknown>,
   enabled = true,
+  options?: TaskStatusActionOptions,
 ) {
   const t = useI18n();
   const owner = useTaskIdentity();
@@ -47,6 +68,7 @@ export function useTaskStatusAction(
   const canWrite = useLiveData(guard.can$("Workspace_CreateDoc"));
   const canEdit = Boolean(canWrite && enabled);
   const conflicts = useDatabaseConflictController();
+  const { openConfirmModal, closeConfirmModal } = useConfirmModal();
   const mutation = useMutation(
     { mutation: updateDatabaseCellValueMutation },
     { suppressErrorNotification: true },
@@ -62,9 +84,19 @@ export function useTaskStatusAction(
   const session = lifetime.current;
   const instance = useId();
   const scope = `task-status:${owner.identity}:${instance}`;
-  const latest = useRef({ onChanged, canEdit });
-  latest.current = { onChanged, canEdit };
+  const latest = useRef({
+    onChanged,
+    canEdit,
+    onOpenFormalReview: options?.onOpenFormalReview,
+  });
+  latest.current = {
+    onChanged,
+    canEdit,
+    onOpenFormalReview: options?.onOpenFormalReview,
+  };
   const locked = useRef(false);
+  const guardModalOpen = useRef(false);
+  const guardCancelRef = useRef<(() => void) | null>(null);
   const [pending, setPending] = useState<Target | null>(null);
   const [optimisticState, setOptimisticState] = useState<{
     session: typeof session;
@@ -94,6 +126,12 @@ export function useTaskStatusAction(
     return () => {
       session.alive = false;
       conflicts.dismiss?.(scope);
+      if (guardCancelRef.current) {
+        const cancelGuard = guardCancelRef.current;
+        guardCancelRef.current = null;
+        guardModalOpen.current = false;
+        cancelGuard();
+      }
     };
   }, [session, conflicts, scope]);
   useEffect(() => {
@@ -175,23 +213,82 @@ export function useTaskStatusAction(
   };
   // Quick completion selects a semantic group; the detail picker selects an
   // explicit option. Both revalidate the canonical options and Cell revision.
+  const confirmReviewGuard = async (
+    target: Target,
+  ): Promise<"proceed" | "blocked"> => {
+    const runId = target.activeDocumentReviewRunId;
+    if (!runId) return "proceed";
+    guardModalOpen.current = true;
+    const handle = openDocumentReviewMutationGuard({
+      openConfirmModal,
+      closeConfirmModal,
+      t,
+      returnFocusRef: target.returnFocusRef,
+    });
+    guardCancelRef.current = handle.cancel;
+    let choice: "formal" | "proceed" | "cancel" = "cancel";
+    try {
+      choice = await handle.promise;
+    } finally {
+      if (lifetime.current === session) {
+        guardModalOpen.current = false;
+        if (guardCancelRef.current === handle.cancel) {
+          guardCancelRef.current = null;
+        }
+      }
+    }
+    if (!current()) return "blocked";
+    if (choice === "formal") {
+      latest.current.onOpenFormalReview?.({
+        databaseId: target.databaseId,
+        rowId: target.rowId,
+        runId,
+      });
+      return "blocked";
+    }
+    return choice === "proceed" ? "proceed" : "blocked";
+  };
+
   const change = async (
     target: Target,
     selection: boolean | string,
     revert?: Undo,
   ): Promise<TaskStatusOutcome> => {
-    if (!current() || locked.current) return "rejected";
+    if (!current() || locked.current || guardModalOpen.current)
+      return "rejected";
     if (uncertain) return "uncertain";
+    const isActiveReviewTask = Boolean(
+      !revert &&
+      target.documentReviewRole === DocumentReviewTaskRole.REVIEW &&
+      target.activeDocumentReviewRunId,
+    );
+    const entersTerminalGroupKnown =
+      typeof selection === "boolean"
+        ? selection === true
+        : target.targetStatusGroup != null
+          ? target.targetStatusGroup === DatabaseStatusGroup.Complete ||
+            target.targetStatusGroup === DatabaseStatusGroup.Archived
+          : null;
+    if (isActiveReviewTask && entersTerminalGroupKnown === true) {
+      const decision = await confirmReviewGuard(target);
+      if (decision !== "proceed" || !current() || locked.current) {
+        return "rejected";
+      }
+    }
+    const deferOptimisticUntilCanonical =
+      isActiveReviewTask && entersTerminalGroupKnown === null;
     locked.current = true;
     setPending(target);
-    setOptimisticState({
-      session,
-      target: {
-        databaseId: target.databaseId,
-        rowId: target.rowId,
-        selection: revert ? revert.value : selection,
-      },
-    });
+    if (!deferOptimisticUntilCanonical) {
+      setOptimisticState({
+        session,
+        target: {
+          databaseId: target.databaseId,
+          rowId: target.rowId,
+          selection: revert ? revert.value : selection,
+        },
+      });
+    }
     setFailed(false);
     setRefreshFailed(false);
     let dispatched = false;
@@ -218,6 +315,28 @@ export function useTaskStatusAction(
             )))
       )
         throw new Error("Task status transition unavailable");
+      if (
+        deferOptimisticUntilCanonical &&
+        (options[0].group === DatabaseStatusGroup.Complete ||
+          options[0].group === DatabaseStatusGroup.Archived)
+      ) {
+        if (current()) setPending(null);
+        const decision = await confirmReviewGuard(target);
+        if (decision !== "proceed" || !current()) {
+          return "rejected";
+        }
+        setPending(target);
+      }
+      if (deferOptimisticUntilCanonical && current()) {
+        setOptimisticState({
+          session,
+          target: {
+            databaseId: target.databaseId,
+            rowId: target.rowId,
+            selection: revert ? revert.value : selection,
+          },
+        });
+      }
       const value = revert?.value ?? options[0].id;
       const previous =
         basis.value ?? basis.field.config.status?.defaultOptionId;

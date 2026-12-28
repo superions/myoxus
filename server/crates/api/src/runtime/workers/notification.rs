@@ -60,6 +60,12 @@ impl myoxus_worker::JobHandler for NotificationQueueHandler {
       .map(Some);
     }
 
+    if job_name == crate::document_review_notification::DOCUMENT_REVIEW_NOTIFICATION_JOB_NAME {
+      return crate::document_review_notification::dispatch(&self.database_pool, &self.state, data)
+        .await
+        .map(Some);
+    }
+
     if job_name == "notification.sendCalendarMail" {
       let intent = myoxus_application::calendar::mail::CalendarSchedulingMailIntent::from_payload(data)
         .map_err(calendar_mail_job_error)?;

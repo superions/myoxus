@@ -1,0 +1,119 @@
+{% extends "_layout.html" %} {% block subject %}Änderungen angefordert: {% if
+document_title %}„{{ document_title }}“{% else %}Dokument{% endif %}{% endblock
+subject %} {% block preheader %}Für dein Dokument wurden Änderungen
+angefordert.{% endblock preheader %} {% block category %}DOKUMENTPRÜFUNG{%
+endblock category %} {% block heading %}Änderungen wurden angefordert.{%
+endblock heading %} {% block introduction %}{% if actor %}{{ actor }} hat
+Änderungen an deinem Dokument angefordert{% else %}Für dein Dokument wurden
+Änderungen angefordert{% endif %}. Prüfe die Rückmeldung und fordere nach der
+Überarbeitung eine neue Prüfung an.{% endblock introduction %} {% block details
+%}
+<table
+  role="presentation"
+  width="100%"
+  cellpadding="0"
+  cellspacing="0"
+  style="width: 100%; border-collapse: collapse"
+>
+  {% set has_prev = false %} {% if document_title %}
+  <tr>
+    <td style="padding: 13px 0">
+      <p
+        style="
+          margin: 0 0 4px;
+          font-size: 10.5px;
+          line-height: 1.3;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #647082;
+        "
+      >
+        DOKUMENT
+      </p>
+      <p
+        style="
+          margin: 0;
+          font-size: 15.5px;
+          line-height: 1.45;
+          font-weight: 600;
+          color: #162230;
+          overflow-wrap: anywhere;
+        "
+      >
+        {{ document_title }}
+      </p>
+    </td>
+  </tr>
+  {% set_global has_prev = true %} {% endif %} {% if actor %}
+  <tr>
+    <td
+      style="padding: 12px 0; {% if has_prev %}border-top: 1px solid #e7ecf3;{% endif %}"
+    >
+      <p
+        style="
+          margin: 0 0 4px;
+          font-size: 10.5px;
+          line-height: 1.3;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #647082;
+        "
+      >
+        Geprüft von
+      </p>
+      <p
+        style="
+          margin: 0;
+          font-size: 14.5px;
+          line-height: 1.45;
+          font-weight: 500;
+          color: #2b3547;
+          overflow-wrap: anywhere;
+        "
+      >
+        {{ actor }}
+      </p>
+    </td>
+  </tr>
+  {% set_global has_prev = true %} {% endif %} {% if summary %}
+  <tr>
+    <td
+      style="padding: 12px 0; {% if has_prev %}border-top: 1px solid #e7ecf3;{% endif %}"
+    >
+      <p
+        style="
+          margin: 0 0 4px;
+          font-size: 10.5px;
+          line-height: 1.3;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #647082;
+        "
+      >
+        Rückmeldung
+      </p>
+      <p
+        style="
+          margin: 0;
+          font-size: 14.5px;
+          line-height: 1.45;
+          font-weight: 500;
+          color: #2b3547;
+          overflow-wrap: anywhere;
+        "
+      >
+        {{ summary }}
+      </p>
+    </td>
+  </tr>
+  {% set_global has_prev = true %} {% endif %}
+</table>
+{% endblock details %} {% block next_step %}Öffne das Dokument, um die
+gewünschten Änderungen umzusetzen und eine erneute Prüfung anzufordern.{%
+endblock next_step %} {% block action %}Dokument öffnen{% endblock action %} {%
+block note %}Den aktuellen Stand und alle verfügbaren Aktionen findest du direkt
+in Myoxus.{% endblock note %} {% block reason %}Du erhältst diese E-Mail, weil
+du diese Dokumentprüfung angefordert hast.{% endblock reason %}

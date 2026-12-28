@@ -34372,6 +34372,26 @@
         },
         {
           "deprecated": false,
+          "name": "DocumentReviewApproved"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewAttentionRequired"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewChangesRequested"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewReminder"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewRequested"
+        },
+        {
+          "deprecated": false,
           "name": "DocumentShared"
         },
         {

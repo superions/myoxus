@@ -140,6 +140,7 @@ import {
   documentReviewInput,
   nativeTaskAnswersFromTransport,
 } from "./document-review";
+import { DocumentReviewRequestModal } from "./document-review-request-modal";
 import {
   ContextRecoveryMenu,
   useRetainedContextAttempts,
@@ -445,6 +446,11 @@ export function ContextDocumentAssistance({
     maintenanceRun?: TaskMaintenanceFragmentFragment;
     retained?: { attempt: ContextDocumentsAttempt; outcome: ContextOutcome };
   }>();
+  const [reviewRequest, setReviewRequest] = useState<{
+    descriptor: AssistantPackageFragmentFragment;
+    target: ContextDocumentMenuTarget;
+  }>();
+  const reviewReturnFocusRef = useRef<HTMLElement | null>(null);
   const [formContainer, setFormContainer] = useState<HTMLDivElement | null>(
     null,
   );
@@ -457,6 +463,7 @@ export function ContextDocumentAssistance({
   useEffect(() => {
     ++runOpenEpoch.current;
     setSelection(undefined);
+    setReviewRequest(undefined);
     setSessionOpen(false);
     // Observe transitions, including logout-and-return batched to the same
     // React identity, so reopening cannot retain an invalidated session.
@@ -465,6 +472,7 @@ export function ContextDocumentAssistance({
       if (account?.id !== actorId) {
         ++runOpenEpoch.current;
         setSelection(undefined);
+        setReviewRequest(undefined);
         setSessionOpen(false);
       }
     });
@@ -684,6 +692,24 @@ export function ContextDocumentAssistance({
                 target ??
                 (databaseId ? { databaseId, title, projectId } : undefined);
               if (!actual) return;
+              const isDocumentReview = descriptor.components.some(
+                (component) =>
+                  component.action.kind ===
+                  AssistantNativeActionKind.RequestDocumentReview,
+              );
+              if (isDocumentReview) {
+                reviewReturnFocusRef.current =
+                  actual.returnFocusRef?.current ?? actual.opener ?? null;
+                setReviewRequest({
+                  descriptor,
+                  target: {
+                    ...actual,
+                    opener:
+                      actual.returnFocusRef?.current ?? actual.opener ?? null,
+                  },
+                });
+                return;
+              }
               setSelection({
                 descriptor,
                 target: {
@@ -797,6 +823,24 @@ export function ContextDocumentAssistance({
           }}
         />
       ) : null}
+      <DocumentReviewRequestModal
+        open={Boolean(reviewRequest && identity)}
+        descriptor={reviewRequest?.descriptor}
+        target={
+          reviewRequest
+            ? {
+                databaseId: reviewRequest.target.databaseId,
+                taskId: reviewRequest.target.taskId ?? null,
+              }
+            : undefined
+        }
+        returnFocusRef={reviewReturnFocusRef}
+        onOpenChange={(open) => {
+          if (!open) {
+            setReviewRequest(undefined);
+          }
+        }}
+      />
     </ContextDocumentAssistanceContext.Provider>
   );
 }

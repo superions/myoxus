@@ -13,6 +13,7 @@ import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online
 import { Export, Import, MoveToTrash } from "@myoxus/core/components/page-list";
 import { WorkbenchToolsMenuSub } from "@myoxus/core/components/workbench-tools-menu";
 import { AppSidebarService } from "@myoxus/core/modules/app-sidebar";
+import { DocumentReviewRequestModal } from "@myoxus/core/modules/database/assistance/document-review-request-modal";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { useHistoryNavigation } from "@myoxus/core/modules/doc-versioning/history-navigation";
 import { EditorService } from "@myoxus/core/modules/editor";
@@ -34,6 +35,7 @@ import {
   ExpandIcon,
   ExpandWideIcon,
   EyeIcon,
+  FileClockIcon,
   HistoryIcon,
   InformationIcon,
   LocalWorkspaceIcon,
@@ -58,6 +60,7 @@ export type DocumentHeaderMenuButtonProps = {
 type HeaderActionDescriptor =
   | {
       disabled?: boolean;
+      disabledReason?: string;
       icon?: ReactNode;
       id: string;
       kind: "command";
@@ -71,13 +74,36 @@ type HeaderActionDescriptor =
       render: () => ReactNode;
     };
 
-type ModalChannel = "none" | "template-check" | "share" | "links";
+type ModalChannel =
+  "none" | "template-check" | "share" | "links" | "request-review";
 
 function renderCommandGroup(entries: readonly HeaderActionDescriptor[]) {
-  return entries.map((entry) =>
-    entry.kind === "slot" ? (
-      <Fragment key={entry.id}>{entry.render()}</Fragment>
-    ) : (
+  return entries.map((entry) => {
+    if (entry.kind === "slot") {
+      return <Fragment key={entry.id}>{entry.render()}</Fragment>;
+    }
+    if (entry.disabled && entry.disabledReason) {
+      return (
+        <UI.Tooltip
+          key={entry.id}
+          content={entry.disabledReason}
+          events={{ hover: true, focus: true, touch: false }}
+        >
+          <UI.MenuItem
+            aria-disabled
+            aria-description={entry.disabledReason}
+            closeMenuOnClick={false}
+            data-testid={entry.testId}
+            onSelect={() => {}}
+            prefixIcon={entry.icon}
+            suffixIcon={<InformationIcon />}
+          >
+            {entry.label}
+          </UI.MenuItem>
+        </UI.Tooltip>
+      );
+    }
+    return (
       <UI.MenuItem
         key={entry.id}
         data-testid={entry.testId}
@@ -87,8 +113,8 @@ function renderCommandGroup(entries: readonly HeaderActionDescriptor[]) {
       >
         {entry.label}
       </UI.MenuItem>
-    ),
-  );
+    );
+  });
 }
 
 /** Declarative document overflow menu organized into Edit & View, Info & History, Export & Share, and Delete groups. */
@@ -147,12 +173,23 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
   const canRead = useGuard("Doc_Read", page.id, { revalidate: "if-missing" });
   const canEdit = useGuard("Doc_Update", page.id, { revalidate: "if-missing" });
   const canTrash = useGuard("Doc_Trash", page.id, { revalidate: "if-missing" });
+  const canCreateWorkspaceDoc = useGuard("Workspace_CreateDoc", undefined, {
+    revalidate: "if-missing",
+  });
 
   if (trashed) {
     return null;
   }
 
   const isRemote = workspace.flavour !== "local";
+  const reviewUnavailableReason =
+    !online || !server
+      ? copy["com.myoxus.database.review.menu.offline-unavailable"]()
+      : canCreateWorkspaceDoc === false
+        ? copy["com.myoxus.no-permission"]()
+        : canCreateWorkspaceDoc === undefined
+          ? copy["Loading"]()
+          : undefined;
   const officeBlockedReason =
     !isRemote || !server || !online
       ? copy["com.myoxus.export.office.unavailable"]()
@@ -389,6 +426,20 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
       kind: "slot",
       render: () => <WorkbenchToolsMenuSub />,
     },
+    ...(isRemote && canRead !== false
+      ? [
+          {
+            disabled: Boolean(reviewUnavailableReason),
+            disabledReason: reviewUnavailableReason,
+            icon: <FileClockIcon />,
+            id: "request-review",
+            kind: "command" as const,
+            label: copy["com.myoxus.database.review.request.submit"](),
+            run: () => openModalChannel("request-review"),
+            testId: "editor-option-menu-request-review",
+          },
+        ]
+      : []),
     ...(isRemote
       ? [
           {
@@ -523,6 +574,8 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
         contentOptions={{ "data-testid": "document-share-dialog" }}
         onOpenChange={closeModalChannel}
         open={activeModal === "share"}
+        returnFocus={activeModal === "none"}
+        returnFocusRef={activeModal === "none" ? triggerRef : undefined}
         title={copy["com.myoxus.share-menu.shareButton"]()}
         width="lg"
       >
@@ -538,8 +591,23 @@ export function DocumentHeaderMenuButton(props: DocumentHeaderMenuButtonProps) {
       <DocumentLinksDialog
         onOpenChange={closeModalChannel}
         open={activeModal === "links"}
-        returnFocusRef={triggerRef}
+        returnFocusRef={activeModal === "none" ? triggerRef : undefined}
       />
+
+      {isRemote ? (
+        <DocumentReviewRequestModal
+          open={activeModal === "request-review"}
+          onOpenChange={closeModalChannel}
+          initialDocument={{
+            externalId: page.id,
+            title: editor.doc.title$.value || copy["Untitled"](),
+          }}
+          lockDocument
+          onOpenShare={() => setActiveModal("share")}
+          returnFocus={activeModal === "none"}
+          returnFocusRef={activeModal === "none" ? triggerRef : undefined}
+        />
+      ) : null}
     </>
   );
 }

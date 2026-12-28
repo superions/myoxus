@@ -6,6 +6,7 @@ import { MyoxusErrorBoundary } from "@myoxus/core/components/myoxus/myoxus-error
 import { PageDetailEditor } from "@myoxus/core/components/page-detail-editor";
 import { TrashPageFooter } from "@myoxus/core/components/pure/trash-page-footer";
 import { TopTip } from "@myoxus/core/components/top-tip";
+import { DocumentReviewBanner } from "@myoxus/core/modules/document-metadata/document-review-banner";
 import { DocumentActivePeopleTool } from "@myoxus/core/modules/content-presence/document-active-people-tool";
 import {
   DocService,
@@ -302,6 +303,12 @@ function DocumentEditorView() {
           ) : null}
           <MyoxusErrorBoundary key={doc.id}>
             <TopTip pageId={doc.id} workspace={workspace} />
+            <DocumentReviewBanner
+              docId={doc.id}
+              docTitle={doc.virgultumDoc.meta?.title ?? t["Untitled"]()}
+              page={doc.virgultumDoc}
+              isInTrash={Boolean(isInTrash)}
+            />
             {primaryMode === "presentation" &&
             mode === "edgeless" &&
             !isInTrash ? (

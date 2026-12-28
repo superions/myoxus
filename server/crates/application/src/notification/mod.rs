@@ -189,6 +189,11 @@ impl NotificationEmailCategory {
       | "invitation_review_declined" => Self::Invitation,
       "mention" | "doc_mention" | "document_mention" | "comment_mention" => Self::Mention,
       "comment" | "comment_reply" => Self::Comment,
+      "document_review.requested"
+      | "document_review.reminder"
+      | "document_review.approved"
+      | "document_review.changes_requested"
+      | "document_review.attention_required" => Self::Other,
       _ => Self::Other,
     }
   }

@@ -1,0 +1,118 @@
+{% extends "_layout.html" %} {% block subject %}Documento aprobado: {% if
+document_title %}«{{ document_title }}»{% else %}Documento{% endif %}{% endblock
+subject %} {% block preheader %}Se aprobó la revisión de tu documento.{%
+endblock preheader %} {% block category %}REVISIÓN DE DOCUMENTO{% endblock
+category %} {% block heading %}Tu documento fue aprobado.{% endblock heading %}
+{% block introduction %}{% if actor %}{{ actor }} aprobó la revisión de tu
+documento{% else %}Se aprobó la revisión de tu documento{% endif %}. Abre el
+documento para ver el estado actualizado y la versión registrada.{% endblock
+introduction %} {% block details %}
+<table
+  role="presentation"
+  width="100%"
+  cellpadding="0"
+  cellspacing="0"
+  style="width: 100%; border-collapse: collapse"
+>
+  {% set has_prev = false %} {% if document_title %}
+  <tr>
+    <td style="padding: 13px 0">
+      <p
+        style="
+          margin: 0 0 4px;
+          font-size: 10.5px;
+          line-height: 1.3;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #647082;
+        "
+      >
+        DOCUMENTO
+      </p>
+      <p
+        style="
+          margin: 0;
+          font-size: 15.5px;
+          line-height: 1.45;
+          font-weight: 600;
+          color: #162230;
+          overflow-wrap: anywhere;
+        "
+      >
+        {{ document_title }}
+      </p>
+    </td>
+  </tr>
+  {% set_global has_prev = true %} {% endif %} {% if actor %}
+  <tr>
+    <td
+      style="padding: 12px 0; {% if has_prev %}border-top: 1px solid #e7ecf3;{% endif %}"
+    >
+      <p
+        style="
+          margin: 0 0 4px;
+          font-size: 10.5px;
+          line-height: 1.3;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #647082;
+        "
+      >
+        Revisado por
+      </p>
+      <p
+        style="
+          margin: 0;
+          font-size: 14.5px;
+          line-height: 1.45;
+          font-weight: 500;
+          color: #2b3547;
+          overflow-wrap: anywhere;
+        "
+      >
+        {{ actor }}
+      </p>
+    </td>
+  </tr>
+  {% set_global has_prev = true %} {% endif %} {% if summary %}
+  <tr>
+    <td
+      style="padding: 12px 0; {% if has_prev %}border-top: 1px solid #e7ecf3;{% endif %}"
+    >
+      <p
+        style="
+          margin: 0 0 4px;
+          font-size: 10.5px;
+          line-height: 1.3;
+          font-weight: 700;
+          letter-spacing: 0.08em;
+          text-transform: uppercase;
+          color: #647082;
+        "
+      >
+        Nota
+      </p>
+      <p
+        style="
+          margin: 0;
+          font-size: 14.5px;
+          line-height: 1.45;
+          font-weight: 500;
+          color: #2b3547;
+          overflow-wrap: anywhere;
+        "
+      >
+        {{ summary }}
+      </p>
+    </td>
+  </tr>
+  {% set_global has_prev = true %} {% endif %}
+</table>
+{% endblock details %} {% block next_step %}Abre el documento para consultar la
+aprobación y las actualizaciones automáticas.{% endblock next_step %} {% block
+action %}Abrir documento{% endblock action %} {% block note %}Puedes consultar
+el estado actual y las acciones disponibles directamente en Myoxus.{% endblock
+note %} {% block reason %}Has recibido este correo porque solicitaste esta
+revisión de documento.{% endblock reason %}

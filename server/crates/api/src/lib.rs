@@ -22,6 +22,7 @@ pub mod copilot_context_parser;
 pub(crate) mod document_access;
 pub mod document_broadcast_outbox;
 pub mod document_graph_worker;
+pub mod document_review_notification;
 pub mod work_queue;
 
 pub use cache::{CacheMetricsSnapshot, QueryCache};

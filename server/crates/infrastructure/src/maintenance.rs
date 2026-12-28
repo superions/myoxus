@@ -84,8 +84,8 @@ impl SqlxRetentionRepository {
             .await
         }
         RetentionOperation::Notifications(days) => {
-          // Preserve inserted-only Task delivery evidence until its outbox
-          // receipt is terminal, including a crash after optional SMTP delivery.
+          // Preserve inserted-only Task and Document Review delivery evidence until
+          // their outbox receipt is terminal, including a crash after optional SMTP delivery.
           sqlx::query(
             "DELETE FROM notifications WHERE id IN (SELECT id FROM notifications \
            WHERE created_at < NOW() - make_interval(days => $1) \
@@ -93,6 +93,11 @@ impl SqlxRetentionRepository {
                AND EXISTS (SELECT 1 FROM outbox_events event \
                  WHERE event.id::text = notifications.payload->>'taskNotificationEventId' \
                    AND event.event_type='database_task_notification' \
+                   AND event.payload->'deliveryComplete' IS DISTINCT FROM 'true'::jsonb)) \
+             AND NOT (notification_type LIKE 'document_review.%' \
+               AND EXISTS (SELECT 1 FROM outbox_events event \
+                 WHERE event.id::text = notifications.payload->>'reviewNotificationEventId' \
+                   AND event.event_type IN ('document_review_notification', 'document_review_reminder_due') \
                    AND event.payload->'deliveryComplete' IS DISTINCT FROM 'true'::jsonb)) LIMIT $2)",
           )
           .bind(i32::try_from(days).unwrap_or(i32::MAX))
@@ -111,12 +116,13 @@ impl SqlxRetentionRepository {
           .await
         }
         RetentionOperation::ProcessedOutbox(days) => {
-          // Task handoff is acknowledged before delivery. Preserve its replay
-          // receipt until the worker durably records delivery or terminal drop.
+          // Task and Document Review handoffs are acknowledged before delivery.
+          // Preserve replay receipts until the worker durably records delivery or terminal drop.
           sqlx::query(
             "DELETE FROM outbox_events WHERE id IN (SELECT id FROM outbox_events \
            WHERE processed_at IS NOT NULL AND processed_at < NOW() - make_interval(days => $1) \
-           AND (event_type <> 'database_task_notification' OR payload->'deliveryComplete' = 'true'::jsonb) LIMIT $2)",
+           AND (event_type NOT IN ('database_task_notification', 'document_review_notification', 'document_review_reminder_due') \
+             OR payload->'deliveryComplete' = 'true'::jsonb) LIMIT $2)",
           )
           .bind(i32::try_from(days).unwrap_or(i32::MAX))
           .bind(BATCH_LIMIT)

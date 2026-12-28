@@ -2773,6 +2773,11 @@ pub enum NotificationTypeType {
   DocumentShared,
   WorkspaceContentMoved,
   DocumentChanged,
+  DocumentReviewRequested,
+  DocumentReviewReminder,
+  DocumentReviewApproved,
+  DocumentReviewChangesRequested,
+  DocumentReviewAttentionRequired,
 }
 
 impl NotificationTypeType {
@@ -2802,6 +2807,11 @@ impl NotificationTypeType {
       Self::DocumentShared => "doc_shared",
       Self::WorkspaceContentMoved => "workspace_content_moved",
       Self::DocumentChanged => "document_changed",
+      Self::DocumentReviewRequested => "document_review.requested",
+      Self::DocumentReviewReminder => "document_review.reminder",
+      Self::DocumentReviewApproved => "document_review.approved",
+      Self::DocumentReviewChangesRequested => "document_review.changes_requested",
+      Self::DocumentReviewAttentionRequired => "document_review.attention_required",
     }
   }
 
@@ -2829,6 +2839,11 @@ impl NotificationTypeType {
       "doc_shared" => Self::DocumentShared,
       "workspace_content_moved" => Self::WorkspaceContentMoved,
       "document_changed" => Self::DocumentChanged,
+      "document_review.requested" => Self::DocumentReviewRequested,
+      "document_review.reminder" => Self::DocumentReviewReminder,
+      "document_review.approved" => Self::DocumentReviewApproved,
+      "document_review.changes_requested" => Self::DocumentReviewChangesRequested,
+      "document_review.attention_required" => Self::DocumentReviewAttentionRequired,
       _ => Self::General,
     }
   }
@@ -2872,6 +2887,20 @@ mod notification_type_tests {
       (NotificationTypeType::DocumentShared, "doc_shared"),
       (NotificationTypeType::WorkspaceContentMoved, "workspace_content_moved"),
       (NotificationTypeType::DocumentChanged, "document_changed"),
+      (
+        NotificationTypeType::DocumentReviewRequested,
+        "document_review.requested",
+      ),
+      (NotificationTypeType::DocumentReviewReminder, "document_review.reminder"),
+      (NotificationTypeType::DocumentReviewApproved, "document_review.approved"),
+      (
+        NotificationTypeType::DocumentReviewChangesRequested,
+        "document_review.changes_requested",
+      ),
+      (
+        NotificationTypeType::DocumentReviewAttentionRequired,
+        "document_review.attention_required",
+      ),
     ];
 
     for (notification_type, storage) in mappings {

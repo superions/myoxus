@@ -351,3 +351,544 @@ async fn inv_comment_mention_triggers_notification_row() {
     std::panic::resume_unwind(panic);
   }
 }
+
+#[sqlx::test(migrations = false)]
+async fn document_review_notifications_reminders_and_suppression_e2e(pool: sqlx::PgPool) {
+  // Hand off connection options and close the outer runtime's pool before
+  // starting the large-stack worker runtime so PgPool never crosses runtimes.
+  let options = pool.connect_options();
+  pool.close().await;
+  tokio::task::spawn_blocking(move || {
+    helpers::block_on_large_stack("drv10-06-review-notifications", move || async move {
+      use chrono::{Duration, SubsecRound, Utc};
+      use myoxus_application::{
+        doc::document_fragment_from_markdown,
+        ports::{MailPort, PortResult, TemplateMail},
+        workspace_automation::runtime::WorkspaceAutomationRuntime,
+      };
+      use myoxus_domain::workspace_automation::WorkflowSignalEnvelope;
+      use myoxus_infrastructure::{
+        scheduling::PgSchedulingRepository, workflow_runtime::GlirulusWorkspaceAutomationRuntime,
+      };
+      use std::{panic::AssertUnwindSafe, sync::Mutex, time::Duration as StdDuration};
+
+      let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(4)
+        .connect_with((*options).clone())
+        .await
+        .expect("owned review notification database");
+      myoxus_infrastructure::migrations::run(&pool)
+        .await
+        .expect("isolated review notification schema");
+
+      #[derive(Default)]
+      struct CaptureMailPort {
+        sent: Mutex<Vec<TemplateMail>>,
+      }
+
+      #[async_trait::async_trait]
+      impl MailPort for CaptureMailPort {
+        async fn send_template(&self, mail: TemplateMail) -> PortResult<()> {
+          self.sent.lock().unwrap().push(mail);
+          Ok(())
+        }
+      }
+
+      let mail = Arc::new(CaptureMailPort::default());
+      let (_, pool, auth, state) = helpers::setup_app_with_task_notification_mail_pool(pool, mail.clone()).await;
+    let (requester, requester_session) = helpers::seed_user(&pool, &auth, "drv10-06-req").await;
+    let (reviewer, reviewer_session) = helpers::seed_user(&pool, &auth, "drv10-06-rev").await;
+    let workspace = helpers::create_workspace(&pool, requester).await;
+    sqlx::query(
+      "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at) \
+       VALUES ($1, $2, 'Collaborator', 'Accepted', now())",
+    )
+    .bind(workspace)
+    .bind(reviewer)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let automation = state.workspace_automation_service().unwrap();
+    let runtime = Arc::new(GlirulusWorkspaceAutomationRuntime::new(
+      pool.clone(),
+      automation.native_executor(),
+    ));
+    runtime.readiness().await.unwrap();
+    runtime.start().await.unwrap();
+    let automation_with_runtime = Arc::new((*automation).clone().with_runtime(runtime.clone()));
+    let state_with_runtime = state
+      .clone()
+      .with_workspace_automation_service(automation_with_runtime.clone());
+    let app = myoxus_api::build_router_for_integration_tests(state_with_runtime.clone());
+    let scheduler = PgSchedulingRepository::new(pool.clone(), runtime.clone());
+
+    let mut runs: Vec<Uuid> = Vec::new();
+    let outcome = AssertUnwindSafe(async {
+      state_with_runtime
+        .workspace()
+        .seed_root_doc(workspace, requester, yjs::create_initial_workspace_doc("DRV10-06"))
+        .await
+        .unwrap();
+
+      let target_db = state_with_runtime
+        .assistant_packages()
+        .unwrap()
+        .metadata_review_target(requester, workspace)
+        .await
+        .unwrap()
+        .database_id;
+      let pkg = state_with_runtime
+        .assistant_packages()
+        .unwrap()
+        .list(myoxus_domain::assistant_package::AssistantPackageContext::TaskContainerAssistance)
+        .into_iter()
+        .find(|d| d.identity.id == "myoxus.assistant.document-review")
+        .unwrap()
+        .identity;
+
+      const PREPARE: &str = "query($w:String!,$input:PrepareDocumentReviewInput!){ workspace(id:$w){ prepareDocumentReview(input:$input){ planDigest executionAvailable } } }";
+      const START: &str = "mutation($input:StartDocumentReviewInput!){ startDocumentReview(input:$input){ run{ id status } waitId reviewTaskId } }";
+      const READ: &str = "query($w:String!,$runId:ID!){ workspace(id:$w){ documentReview(runId:$runId){ run{ id status } canApprove waitId currentSourceRevision expectedTaskEditRevision expectedStatusEditRevision } } }";
+      const DECIDE: &str = "mutation($input:DecideDocumentReviewInput!){ decideDocumentReview(input:$input){ reviewState } }";
+      const NOTIFS: &str = "query{ currentUser{ notifications(pagination:{first:50},filter:{includeRead:true}){ edges{ node{ id type body } } } } }";
+
+      // Helper: dispatch all pending document_review_notification outbox events for a run.
+      let dispatch_review_notifs = |run_id: Uuid| {
+        let pool = pool.clone();
+        let state = state_with_runtime.clone();
+        async move {
+          let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
+            "SELECT id, payload FROM outbox_events \
+             WHERE event_type = 'document_review_notification' \
+               AND aggregate_id = $1 \
+               AND COALESCE(payload->'deliveryComplete' = 'true'::jsonb, false) = false \
+             ORDER BY created_at ASC",
+          )
+          .bind(run_id.to_string())
+          .fetch_all(&pool)
+          .await
+          .unwrap();
+          let mut count = 0usize;
+          for (event_id, payload) in rows {
+            let job_data = json!({ "eventId": event_id, "intent": payload["intent"] });
+            myoxus_api::document_review_notification::dispatch(&pool, &state, &job_data)
+              .await
+              .expect("dispatch document_review_notification");
+            count += 1;
+          }
+          count
+        }
+      };
+
+      // --- Journey 1: Requested -> 48h Reminder -> Approved -> 24h Reminder Cancelled + Duplicate Suppression ---
+      let doc_a = state_with_runtime
+        .doc()
+        .create_page_lifecycle(
+          workspace,
+          requester,
+          Some("Security Architecture Spec".into()),
+          Some(document_fragment_from_markdown("Review section 1.").unwrap()),
+        )
+        .await
+        .unwrap();
+      let now = Utc::now().trunc_subsecs(6);
+      let deadline_a = (now + Duration::hours(72)).trunc_subsecs(6);
+      let answers_a = json!({
+        "document": { "kind": "document", "value": doc_a.document.id },
+        "reviewer": { "kind": "members", "value": [reviewer] },
+        "destination": { "kind": "databaseDestination", "value": target_db },
+        "title": { "kind": "text", "value": "Review: Security Architecture Spec" },
+        "deadline": { "kind": "dateTime", "value": { "start": deadline_a.to_rfc3339(), "end": null, "allDay": false, "timeZone": "UTC" } },
+        "note": { "kind": "text", "value": "Please verify threat model." },
+        "autoTransitionStatus": { "kind": "boolean", "value": false },
+        "autoVersionOnApproval": { "kind": "boolean", "value": false },
+        "createHandoverTask": { "kind": "boolean", "value": false }
+      });
+      let prep_a = helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": PREPARE,
+          "variables": {
+            "w": workspace,
+            "input": {
+              "target": { "databaseId": target_db },
+              "identity": { "id": pkg.id, "version": pkg.version, "digest": pkg.digest },
+              "answers": answers_a,
+              "locale": "en",
+              "clientVersion": 1
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(prep_a.get("errors").is_none(), "{prep_a}");
+      let digest_a = prep_a["data"]["workspace"]["prepareDocumentReview"]["planDigest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+      let start_a = helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": START,
+          "variables": {
+            "input": {
+              "workspaceId": workspace,
+              "target": { "databaseId": target_db },
+              "requestId": Uuid::new_v4(),
+              "identity": { "id": pkg.id, "version": pkg.version, "digest": pkg.digest },
+              "answers": answers_a,
+              "locale": "en",
+              "clientVersion": 1,
+              "planDigest": digest_a
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(start_a.get("errors").is_none(), "{start_a}");
+      let run_a_id = Uuid::parse_str(start_a["data"]["startDocumentReview"]["run"]["id"].as_str().unwrap()).unwrap();
+      let review_task_a_id = Uuid::parse_str(
+        start_a["data"]["startDocumentReview"]["reviewTaskId"]
+          .as_str()
+          .unwrap(),
+      )
+      .unwrap();
+      runs.push(run_a_id);
+
+      // Wait for Glirulus to create the review task.
+      let ready_a = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = helpers::gql(
+            &app,
+            reviewer_session,
+            json!({ "query": READ, "variables": { "w": workspace, "runId": run_a_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["canApprove"] == true {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("review A did not reach canApprove");
+
+      // Duplicate suppression: creating the review task must NOT emit generic database_task_notification.
+      let generic_task_notifs: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_events WHERE event_type = 'database_task_notification' AND aggregate_id = $1",
+      )
+      .bind(review_task_a_id.to_string())
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(
+        generic_task_notifs, 0,
+        "formal review task creation must suppress generic database_task_notification"
+      );
+
+      // Both 48h and 24h reminder schedules must be active.
+      let rem_48 = myoxus_domain::scheduling::document_review_reminder_schedule_id(run_a_id, "48h");
+      let rem_24 = myoxus_domain::scheduling::document_review_reminder_schedule_id(run_a_id, "24h");
+      let active_rems: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM scheduling_schedules WHERE id = ANY($1) AND lifecycle = 'active'",
+      )
+      .bind(&[rem_48, rem_24][..])
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(active_rems, 2, "must schedule both 48h and 24h one-shot reminders");
+
+      // Deliver Requested notification -> in-app Inbox + localized email.
+      assert_eq!(dispatch_review_notifs(run_a_id).await, 1);
+
+      // Fire 48h reminder via shared scheduler -> emits Reminder & ends 48h schedule.
+      let at_48h = deadline_a - Duration::hours(48) + Duration::seconds(1);
+      scheduler.dispatch_due(at_48h, 50).await.unwrap();
+      let rem_48_state: String = sqlx::query_scalar("SELECT lifecycle FROM scheduling_schedules WHERE id = $1")
+        .bind(rem_48)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(rem_48_state, "ended", "48h reminder must end atomically after firing");
+      assert_eq!(dispatch_review_notifs(run_a_id).await, 1);
+
+      // Approve review -> emits Approved for requester, cancels 24h reminder, suppresses generic task-changed notif.
+      let dec_a = helpers::gql(
+        &app,
+        reviewer_session,
+        json!({
+          "query": DECIDE,
+          "variables": {
+            "input": {
+              "runId": run_a_id,
+              "waitId": ready_a["waitId"],
+              "requestId": Uuid::new_v4(),
+              "decision": "Approve",
+              "note": "Architecture approved.",
+              "expectedDocumentRevision": ready_a["currentSourceRevision"],
+              "expectedTaskEditRevision": ready_a["expectedTaskEditRevision"],
+              "expectedStatusEditRevision": ready_a["expectedStatusEditRevision"]
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(dec_a.get("errors").is_none(), "{dec_a}");
+
+      let rem_24_state: String = sqlx::query_scalar("SELECT lifecycle FROM scheduling_schedules WHERE id = $1")
+        .bind(rem_24)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(rem_24_state, "ended", "decision must end remaining 24h reminder schedule");
+
+      let generic_after_decision: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM outbox_events WHERE event_type = 'database_task_notification' AND aggregate_id = $1",
+      )
+      .bind(review_task_a_id.to_string())
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(
+        generic_after_decision, 0,
+        "decision completing review task must suppress generic database_task_notification"
+      );
+
+      // Advancing clock past 24h mark must NOT emit a stale reminder.
+      let at_24h = deadline_a - Duration::hours(24) + Duration::seconds(1);
+      scheduler.dispatch_due(at_24h, 50).await.unwrap();
+      assert_eq!(
+        dispatch_review_notifs(run_a_id).await,
+        1,
+        "only Approved notification should be pending (no stale 24h reminder)"
+      );
+
+      // Deliver workflow signal so run A completes cleanly.
+      let sig_a_row: (Uuid, serde_json::Value) = sqlx::query_as(
+        "SELECT id, payload FROM outbox_events \
+         WHERE event_type = 'workspace_automation_signal' AND processed_at IS NULL \
+           AND payload->'key'->>'runId' = $1",
+      )
+      .bind(run_a_id.to_string())
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      let sig_a: WorkflowSignalEnvelope = serde_json::from_value(sig_a_row.1).unwrap();
+      automation_with_runtime.deliver_workflow_signal(sig_a).await.unwrap();
+
+      // Verify live GraphQL notification projection for reviewer & requester.
+      let rev_notifs = helpers::gql(&app, reviewer_session, json!({ "query": NOTIFS })).await;
+      assert!(rev_notifs.get("errors").is_none(), "{rev_notifs}");
+      let rev_edges = rev_notifs["data"]["currentUser"]["notifications"]["edges"]
+        .as_array()
+        .unwrap();
+      let rev_types: Vec<&str> = rev_edges
+        .iter()
+        .filter_map(|e| e["node"]["type"].as_str())
+        .collect();
+      assert!(rev_types.contains(&"DocumentReviewRequested"), "{rev_edges:?}");
+      assert!(rev_types.contains(&"DocumentReviewReminder"), "{rev_edges:?}");
+      let req_edge = rev_edges
+        .iter()
+        .find(|e| e["node"]["type"] == "DocumentReviewRequested")
+        .unwrap();
+      assert_eq!(req_edge["node"]["body"]["doc"]["title"], "Security Architecture Spec");
+      assert_eq!(req_edge["node"]["body"]["note"], "Please verify threat model.");
+
+      let owner_notifs = helpers::gql(&app, requester_session, json!({ "query": NOTIFS })).await;
+      assert!(owner_notifs.get("errors").is_none(), "{owner_notifs}");
+      let owner_edges = owner_notifs["data"]["currentUser"]["notifications"]["edges"]
+        .as_array()
+        .unwrap();
+      assert!(
+        owner_edges.iter().any(|e| {
+          e["node"]["type"] == "DocumentReviewApproved"
+            && e["node"]["body"]["doc"]["title"] == "Security Architecture Spec"
+            && e["node"]["body"]["note"] == "Architecture approved."
+        }),
+        "{owner_edges:?}"
+      );
+
+      // --- Journey 2: Source edit during active review emits idempotent DOCUMENT_REVIEW_SOURCE_CHANGED ---
+      let doc_b = state_with_runtime
+        .doc()
+        .create_page_lifecycle(
+          workspace,
+          requester,
+          Some("Change Policy".into()),
+          Some(document_fragment_from_markdown("Version 1 text.").unwrap()),
+        )
+        .await
+        .unwrap();
+      let deadline_b = (now + Duration::hours(72)).trunc_subsecs(6);
+      let answers_b = json!({
+        "document": { "kind": "document", "value": doc_b.document.id },
+        "reviewer": { "kind": "members", "value": [reviewer] },
+        "destination": { "kind": "databaseDestination", "value": target_db },
+        "title": { "kind": "text", "value": "Review: Change Policy" },
+        "deadline": { "kind": "dateTime", "value": { "start": deadline_b.to_rfc3339(), "end": null, "allDay": false, "timeZone": "UTC" } },
+        "autoTransitionStatus": { "kind": "boolean", "value": false },
+        "autoVersionOnApproval": { "kind": "boolean", "value": false },
+        "createHandoverTask": { "kind": "boolean", "value": false }
+      });
+      let prep_b = helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": PREPARE,
+          "variables": {
+            "w": workspace,
+            "input": {
+              "target": { "databaseId": target_db },
+              "identity": { "id": pkg.id, "version": pkg.version, "digest": pkg.digest },
+              "answers": answers_b,
+              "locale": "en",
+              "clientVersion": 1
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(prep_b.get("errors").is_none(), "{prep_b}");
+      let digest_b = prep_b["data"]["workspace"]["prepareDocumentReview"]["planDigest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+      let start_b = helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": START,
+          "variables": {
+            "input": {
+              "workspaceId": workspace,
+              "target": { "databaseId": target_db },
+              "requestId": Uuid::new_v4(),
+              "identity": { "id": pkg.id, "version": pkg.version, "digest": pkg.digest },
+              "answers": answers_b,
+              "locale": "en",
+              "clientVersion": 1,
+              "planDigest": digest_b
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(start_b.get("errors").is_none(), "{start_b}");
+      let run_b_id = Uuid::parse_str(start_b["data"]["startDocumentReview"]["run"]["id"].as_str().unwrap()).unwrap();
+      runs.push(run_b_id);
+      assert_eq!(dispatch_review_notifs(run_b_id).await, 1);
+
+      // Perform two consecutive live edits to doc_b; must emit exactly 1 notification per participant (2 total).
+      use yrs::{Map, ReadTxn, Text, Transact, Update, updates::decoder::Decode};
+      let doc_b_key = myoxus_domain::document_key::DocumentKey::parse(&doc_b.document.external_id).unwrap();
+      let loaded_b = state_with_runtime
+        .doc()
+        .load_full_doc(workspace, doc_b.document.id)
+        .await
+        .unwrap();
+      let ydoc = yrs::Doc::new();
+      ydoc.transact_mut().apply_update(Update::decode_v1(&loaded_b).unwrap()).unwrap();
+      let blocks = ydoc.get_or_insert_map("blocks");
+      for edit_prefix in ["Edited section A. ", "Edited section B. "] {
+        let vector = ydoc.transact().state_vector();
+        let mut txn = ydoc.transact_mut();
+        let text = blocks
+          .iter(&txn)
+          .find_map(|(_, value)| {
+            let yrs::Out::YMap(block) = value else {
+              return None;
+            };
+            match block.get(&txn, "prop:text") {
+              Some(yrs::Out::YText(text)) => Some(text),
+              _ => None,
+            }
+          })
+          .expect("paragraph prop:text");
+        text.insert(&mut txn, 0, edit_prefix);
+        let delta = txn.encode_diff_v1(&vector);
+        drop(txn);
+        state_with_runtime
+          .doc()
+          .push_external_update_with_context(
+            Uuid::new_v4(),
+            None,
+            workspace,
+            doc_b_key.clone(),
+            delta,
+            Utc::now().timestamp_millis(),
+            myoxus_application::doc::DocSpaceKind::Workspace,
+            Some(requester),
+            None,
+            None,
+            None,
+          )
+          .await
+          .unwrap();
+      }
+
+      assert_eq!(
+        dispatch_review_notifs(run_b_id).await,
+        2,
+        "two consecutive edits must emit exactly one DOCUMENT_REVIEW_SOURCE_CHANGED intent per participant"
+      );
+
+      let owner_notifs_b = helpers::gql(&app, requester_session, json!({ "query": NOTIFS })).await;
+      let owner_edges_b = owner_notifs_b["data"]["currentUser"]["notifications"]["edges"]
+        .as_array()
+        .unwrap();
+      assert!(
+        owner_edges_b.iter().any(|e| {
+          e["node"]["type"] == "DocumentReviewAttentionRequired"
+            && e["node"]["body"]["reasonCode"] == "DOCUMENT_REVIEW_SOURCE_CHANGED"
+        }),
+        "{owner_edges_b:?}"
+      );
+
+      // Verify localized emails were actually projected and sent for all dispatched templates.
+      let sent_templates: Vec<_> = mail.sent.lock().unwrap().iter().map(|m| m.template).collect();
+      assert!(sent_templates.contains(&myoxus_application::ports::MailTemplate::DocumentReviewRequested));
+      assert!(sent_templates.contains(&myoxus_application::ports::MailTemplate::DocumentReviewReminder));
+      assert!(sent_templates.contains(&myoxus_application::ports::MailTemplate::DocumentReviewApproved));
+      assert!(sent_templates.contains(&myoxus_application::ports::MailTemplate::DocumentReviewAttentionRequired));
+    })
+    .catch_unwind()
+    .await;
+
+    let shutdown = runtime.shutdown(StdDuration::from_secs(30)).await;
+    for run in &runs {
+      let instance_id = run.to_string();
+      for stmt in [
+        "DELETE FROM sayiir_workflow_claims WHERE instance_id = $1",
+        "DELETE FROM sayiir_workflow_snapshot_history WHERE instance_id = $1",
+        "DELETE FROM sayiir_workflow_tasks WHERE instance_id = $1",
+        "DELETE FROM sayiir_workflow_signals WHERE instance_id = $1",
+        "DELETE FROM sayiir_workflow_events WHERE instance_id = $1",
+        "DELETE FROM sayiir_task_claims WHERE instance_id = $1",
+        "DELETE FROM sayiir_workflow_snapshots WHERE instance_id = $1",
+      ] {
+        sqlx::query(stmt).bind(&instance_id).execute(&pool).await.ok();
+      }
+      sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = $1")
+        .bind(&instance_id)
+        .execute(&pool)
+        .await
+        .ok();
+    }
+    helpers::cleanup_workspaces(&pool, &[workspace]).await;
+    helpers::cleanup_users(&pool, &[requester, reviewer]).await;
+    pool.close().await;
+    if let Err(panic) = outcome {
+      std::panic::resume_unwind(panic);
+    }
+    shutdown.expect("DRV10-06 runtime shutdown");
+    });
+  })
+  .await
+  .expect("DRV10-06 isolated review notification task");
+}

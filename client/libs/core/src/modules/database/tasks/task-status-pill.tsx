@@ -3,6 +3,7 @@
 
 import {
   DatabaseStatusGroup,
+  DocumentReviewTaskRole,
   type DatabaseStatusOptionFragment,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
@@ -13,12 +14,13 @@ import {
   MenuItem,
   MenuPanel,
 } from "@myoxus/ui-facade";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   resolveTaskStatusColorRole,
   taskOptionDisplayName,
 } from "../presentation/task-labels";
+import { openDatabaseDialogAfterMenuClose } from "../view-controls";
 import type { WorkspaceTaskPage } from "./use-workspace-task-board";
 import type { useTaskStatusAction } from "./use-task-status-action";
 
@@ -42,6 +44,7 @@ export function TaskStatusPill({
 }) {
   const t = useI18n();
   const [open, setOpen] = useState(false);
+  const pillRef = useRef<HTMLButtonElement>(null);
 
   const busy = Boolean(statusAction.pending || statusAction.uncertain);
   useEffect(() => {
@@ -152,7 +155,24 @@ export function TaskStatusPill({
                 onSelect={() => {
                   setOpen(false);
                   if (busy || option.id === effectiveStatus?.id) return;
-                  void statusAction.change(row, option.id);
+                  const target = {
+                    ...row,
+                    targetStatusGroup: option.group,
+                    returnFocusRef: pillRef,
+                  };
+                  const triggersReviewGuard = Boolean(
+                    row.documentReviewRole === DocumentReviewTaskRole.REVIEW &&
+                    row.activeDocumentReviewRunId &&
+                    (option.group === DatabaseStatusGroup.Complete ||
+                      option.group === DatabaseStatusGroup.Archived),
+                  );
+                  if (triggersReviewGuard) {
+                    openDatabaseDialogAfterMenuClose(() => {
+                      void statusAction.change(target, option.id);
+                    });
+                  } else {
+                    void statusAction.change(target, option.id);
+                  }
                 }}
                 data-testid={`task-status-option-${option.id}`}
               >
@@ -164,6 +184,7 @@ export function TaskStatusPill({
       }
     >
       <Badge
+        ref={pillRef}
         component="button"
         type="button"
         fixed

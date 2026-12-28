@@ -98,3 +98,29 @@ export async function fetchDocumentReviews(
     response.workspace,
   ).documentReviews;
 }
+
+type DocumentReviewChangeListener = (event: {
+  workspaceId: string;
+  docExternalId?: string;
+}) => void;
+
+const reviewChangeListeners = new Set<DocumentReviewChangeListener>();
+
+/** Notify document-scoped review surfaces (banner, DocInfo panel, sidebar card) after review mutations. */
+export function notifyDocumentReviewsChanged(
+  workspaceId: string,
+  docExternalId?: string,
+) {
+  for (const listener of reviewChangeListeners) {
+    listener({ workspaceId, docExternalId });
+  }
+}
+
+export function subscribeDocumentReviewsChanged(
+  listener: DocumentReviewChangeListener,
+): () => void {
+  reviewChangeListeners.add(listener);
+  return () => {
+    reviewChangeListeners.delete(listener);
+  };
+}

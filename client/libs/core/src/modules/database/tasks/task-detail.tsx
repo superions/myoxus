@@ -67,6 +67,8 @@ export function TaskDetail({
   onOpenTask,
   focusDue,
   onDueFocused,
+  focusReview,
+  onReviewFocused,
   embedded,
   readonly = false,
 }: {
@@ -74,6 +76,8 @@ export function TaskDetail({
   rowId: string;
   focusDue?: number;
   onDueFocused?: (request: number) => void;
+  focusReview?: number;
+  onReviewFocused?: (request: number) => void;
   embedded?: (props: EmbeddedTaskFieldProps) => ReactNode;
   readonly?: boolean;
   onChanged: DatabaseChangeHandler;
@@ -262,6 +266,8 @@ export function TaskDetail({
             onOpenTask={onOpenTask}
             onPresentationReady={focusDueEditor}
             focusDue={focusDue}
+            focusReview={focusReview}
+            onReviewFocused={onReviewFocused}
             embedded={embedded}
             readonly={readonly}
           />
@@ -290,6 +296,8 @@ function ResolvedTaskDetail({
   onOpenTask,
   onPresentationReady,
   focusDue,
+  focusReview,
+  onReviewFocused,
   embedded,
   readonly,
 }: {
@@ -303,6 +311,8 @@ function ResolvedTaskDetail({
   onOpenTask?: (databaseId: string, rowId: string) => void;
   onPresentationReady: () => void;
   focusDue?: number;
+  focusReview?: number;
+  onReviewFocused?: (request: number) => void;
   embedded?: (props: EmbeddedTaskFieldProps) => ReactNode;
   readonly: boolean;
 }) {
@@ -476,6 +486,8 @@ function ResolvedTaskDetail({
           onOpenDoc={onOpenDoc}
           onPresentationReady={onPresentationReady}
           focusDue={focusDue}
+          focusReview={focusReview}
+          onReviewFocused={onReviewFocused}
           record={record}
           row={row}
           rows={[row]}

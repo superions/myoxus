@@ -64,7 +64,20 @@ impl PgDatabaseRepository {
     changes: &[DatabaseCommittedCellChange],
     precondition: DatabaseEditPrecondition,
   ) -> RepoResult<()> {
-    Self::insert_task_notification_intents(tx, database_id, actor, changes, false).await?;
+    Self::insert_row_change_intents_with_options(tx, database_id, actor, changes, precondition, false).await
+  }
+
+  pub(in crate::workspace_database) async fn insert_row_change_intents_with_options(
+    tx: &mut Transaction<'_, Postgres>,
+    database_id: DatabaseId,
+    actor: UserId,
+    changes: &[DatabaseCommittedCellChange],
+    precondition: DatabaseEditPrecondition,
+    suppress_task_notifications: bool,
+  ) -> RepoResult<()> {
+    if !suppress_task_notifications {
+      Self::insert_task_notification_intents(tx, database_id, actor, changes, false).await?;
+    }
     Self::insert_task_recurrence_completion_intents(tx, database_id, changes).await?;
     PgWorkspaceAutomationRepository::invalidate_document_review_tasks(
       tx,

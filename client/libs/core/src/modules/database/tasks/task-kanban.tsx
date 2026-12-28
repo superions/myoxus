@@ -777,7 +777,12 @@ export function TaskKanban({
           !page.statusOptions.some((option) => option.id === row.status?.id)
         )
           return false;
-        return (await statusAction.change(row, option.id)) === "applied";
+        return (
+          (await statusAction.change(
+            { ...row, targetStatusGroup: option.group },
+            option.id,
+          )) === "applied"
+        );
       }}
       onOpenCard={(id, trigger) => {
         const row = byId.get(id);

@@ -26,6 +26,11 @@ pub enum MailTemplate {
   DocShared,
   DatabaseRowAssigned,
   DatabaseRowReminder,
+  DocumentReviewRequested,
+  DocumentReviewReminder,
+  DocumentReviewApproved,
+  DocumentReviewChangesRequested,
+  DocumentReviewAttentionRequired,
   CalendarReminder,
   CalendarInvitation,
   CalendarUpdate,
@@ -36,7 +41,7 @@ pub enum MailTemplate {
 }
 
 impl MailTemplate {
-  pub const ALL: [Self; 26] = [
+  pub const ALL: [Self; 31] = [
     Self::PasswordReset,
     Self::SetPassword,
     Self::VerifyEmail,
@@ -56,6 +61,11 @@ impl MailTemplate {
     Self::DocShared,
     Self::DatabaseRowAssigned,
     Self::DatabaseRowReminder,
+    Self::DocumentReviewRequested,
+    Self::DocumentReviewReminder,
+    Self::DocumentReviewApproved,
+    Self::DocumentReviewChangesRequested,
+    Self::DocumentReviewAttentionRequired,
     Self::CalendarReminder,
     Self::CalendarInvitation,
     Self::CalendarUpdate,
@@ -86,6 +96,11 @@ impl MailTemplate {
       Self::DocShared => "doc-shared",
       Self::DatabaseRowAssigned => "database-row-assigned",
       Self::DatabaseRowReminder => "database-row-reminder",
+      Self::DocumentReviewRequested => "document-review-requested",
+      Self::DocumentReviewReminder => "document-review-reminder",
+      Self::DocumentReviewApproved => "document-review-approved",
+      Self::DocumentReviewChangesRequested => "document-review-changes-requested",
+      Self::DocumentReviewAttentionRequired => "document-review-attention-required",
       Self::CalendarReminder => "calendar-reminder",
       Self::CalendarInvitation => "calendar-invitation",
       Self::CalendarUpdate => "calendar-update",

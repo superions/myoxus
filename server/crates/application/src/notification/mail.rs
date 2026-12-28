@@ -242,6 +242,11 @@ impl NotificationMailProjector {
       "doc_shared" | "doc-shared" => MailTemplate::DocShared,
       "database.row.assigned" | "database_row_assigned" => MailTemplate::DatabaseRowAssigned,
       "database_row_reminder" => MailTemplate::DatabaseRowReminder,
+      "document_review.requested" => MailTemplate::DocumentReviewRequested,
+      "document_review.reminder" => MailTemplate::DocumentReviewReminder,
+      "document_review.approved" => MailTemplate::DocumentReviewApproved,
+      "document_review.changes_requested" => MailTemplate::DocumentReviewChangesRequested,
+      "document_review.attention_required" => MailTemplate::DocumentReviewAttentionRequired,
       "calendar_reminder" => MailTemplate::CalendarReminder,
       _ => MailTemplate::GeneralNotification,
     };
@@ -258,7 +263,7 @@ impl NotificationMailProjector {
     .iter()
     .find_map(|key| uuid(payload, key));
     if let Some(actor) = actor.and_then(|id| (id != recipient).then_some(id))
-      && let Some(actor) = self.auth.get_user_by_id(actor).await?
+      && let Some(actor) = self.auth.get_user_by_id(actor).await?.filter(|user| !user.disabled)
     {
       context["actor"] = json!(actor.name);
     }
@@ -334,31 +339,80 @@ impl NotificationMailProjector {
         {
           context["url"] = json!(format!("/invite/{invite}"));
         }
+        let is_review_template = matches!(
+          template,
+          MailTemplate::DocumentReviewRequested
+            | MailTemplate::DocumentReviewReminder
+            | MailTemplate::DocumentReviewApproved
+            | MailTemplate::DocumentReviewChangesRequested
+            | MailTemplate::DocumentReviewAttentionRequired
+        );
+        if is_review_template {
+          context["url"] = json!(format!("/workspace/{workspace_id}/tasks"));
+          if let Some(deadline_at) = payload.get("deadlineAt").and_then(Value::as_str)
+            && chrono::DateTime::parse_from_rfc3339(deadline_at).is_ok()
+          {
+            context["scheduled_label"] = json!(deadline_at);
+          }
+          if template == MailTemplate::DocumentReviewAttentionRequired
+            && let Some(reason_code) = payload.get("reasonCode").and_then(Value::as_str)
+          {
+            context["summary"] = json!(review_attention_summary(reason_code, &presentation.locale));
+          }
+        }
         if let Some(doc_id) = uuid(payload, "docId") {
-          let Some(document) = doc
+          let readable_doc = match doc
             .get_metadata(doc_id)
             .await?
             .filter(|doc| !doc.blocked && doc.deleted_at.is_none() && doc.workspace_id == Some(workspace_id))
-          else {
-            return Ok(None);
-          };
-          if !permission
-            .get_effective_doc_role(recipient, workspace_id, doc_id)
-            .await?
-            .can(DocAction::Read)
           {
+            Some(document)
+              if permission
+                .get_effective_doc_role(recipient, workspace_id, doc_id)
+                .await?
+                .can(DocAction::Read) =>
+            {
+              Some(document)
+            }
+            _ => None,
+          };
+          if let Some(document) = readable_doc {
+            context["document_title"] = json!(document.title);
+            // URL path segments are encoded independently, including arbitrary external document keys.
+            context["url"] = json!(format!(
+              "/workspace/{workspace_id}/{}",
+              url_segment(&document.external_id)
+            ));
+            if is_review_template
+              && let Some(note) = payload
+                .get("note")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .filter(|value| !value.is_empty())
+            {
+              context["summary"] = json!(note);
+            }
+          } else if template == MailTemplate::DocumentReviewAttentionRequired {
+            // Deleted or inaccessible documents can trigger review invalidation;
+            // still notify active workspace participants without leaking document
+            // title, user-authored note, or actor identity.
+            context["actor"] = json!("");
+          } else {
             return Ok(None);
           }
-          context["document_title"] = json!(document.title);
-          // URL path segments are encoded independently, including arbitrary external document keys.
-          context["url"] = json!(format!(
-            "/workspace/{workspace_id}/{}",
-            url_segment(&document.external_id)
-          ));
+        } else if is_review_template {
+          return Ok(None);
         }
       } else if matches!(
         template,
-        MailTemplate::CommentMention | MailTemplate::CommentReply | MailTemplate::DocShared
+        MailTemplate::CommentMention
+          | MailTemplate::CommentReply
+          | MailTemplate::DocShared
+          | MailTemplate::DocumentReviewRequested
+          | MailTemplate::DocumentReviewReminder
+          | MailTemplate::DocumentReviewApproved
+          | MailTemplate::DocumentReviewChangesRequested
+          | MailTemplate::DocumentReviewAttentionRequired
       ) {
         return Ok(None);
       }
@@ -415,6 +469,66 @@ impl NotificationMailProjector {
       }
     }
     Ok(Some(TemplateMail::new(&user.email, template, presentation, context)))
+  }
+}
+
+fn review_attention_summary(reason_code: &str, locale: &str) -> &'static str {
+  let lang = locale.split(['-', '_']).next().unwrap_or("en").to_ascii_lowercase();
+  match (lang.as_str(), reason_code) {
+    ("de", "DOCUMENT_REVIEW_EXPIRED") => "Die Prüffrist ist ohne Entscheidung abgelaufen.",
+    ("de", "DOCUMENT_REVIEW_SOURCE_CHANGED") => "Das Dokument wurde nach dem Start der Prüfung bearbeitet.",
+    ("de", "DOCUMENT_REVIEW_STOPPED") => "Die Dokumentprüfung wurde abgebrochen.",
+    ("de", "DOCUMENT_REVIEW_TASK_REASSIGNED") => "Die Prüfaufgabe wurde neu zugewiesen.",
+    ("de", "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION") => {
+      "Die Prüfaufgabe wurde außerhalb der formalen Entscheidung abgeschlossen."
+    }
+    ("de", "DOCUMENT_REVIEW_TASK_UNAVAILABLE") => "Die zugehörige Prüfaufgabe ist nicht mehr verfügbar.",
+    ("de", "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE") => "Das geprüfte Dokument ist nicht mehr verfügbar.",
+    ("de", _) => "Die Dokumentprüfung konnte nicht abgeschlossen werden.",
+
+    ("fr", "DOCUMENT_REVIEW_EXPIRED") => "L'échéance de révision a expiré sans décision.",
+    ("fr", "DOCUMENT_REVIEW_SOURCE_CHANGED") => "Le document a été modifié après le lancement de la révision.",
+    ("fr", "DOCUMENT_REVIEW_STOPPED") => "La révision du document a été annulée.",
+    ("fr", "DOCUMENT_REVIEW_TASK_REASSIGNED") => "La tâche de révision a été réattribuée.",
+    ("fr", "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION") => {
+      "La tâche de révision a été clôturée en dehors de la décision formelle."
+    }
+    ("fr", "DOCUMENT_REVIEW_TASK_UNAVAILABLE") => "La tâche de révision associée n'est plus disponible.",
+    ("fr", "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE") => "Le document révisé n'est plus disponible.",
+    ("fr", _) => "La révision du document nécessite votre attention.",
+
+    ("es", "DOCUMENT_REVIEW_EXPIRED") => "El plazo de revisión venció sin una decisión.",
+    ("es", "DOCUMENT_REVIEW_SOURCE_CHANGED") => "El documento se editó después de iniciar la revisión.",
+    ("es", "DOCUMENT_REVIEW_STOPPED") => "La revisión del documento fue cancelada.",
+    ("es", "DOCUMENT_REVIEW_TASK_REASSIGNED") => "La tarea de revisión fue reasignada.",
+    ("es", "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION") => {
+      "La tarea de revisión se completó fuera de la decisión formal."
+    }
+    ("es", "DOCUMENT_REVIEW_TASK_UNAVAILABLE") => "La tarea de revisión asociada ya no está disponible.",
+    ("es", "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE") => "El documento revisado ya no está disponible.",
+    ("es", _) => "La revisión del documento requiere atención.",
+
+    ("it", "DOCUMENT_REVIEW_EXPIRED") => "La scadenza della revisione è trascorsa senza una decisione.",
+    ("it", "DOCUMENT_REVIEW_SOURCE_CHANGED") => "Il documento è stato modificato dopo l'avvio della revisione.",
+    ("it", "DOCUMENT_REVIEW_STOPPED") => "La revisione del documento è stata annullata.",
+    ("it", "DOCUMENT_REVIEW_TASK_REASSIGNED") => "L'attività di revisione è stata riassegnata.",
+    ("it", "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION") => {
+      "L'attività di revisione è stata completata al di fuori della decisione formale."
+    }
+    ("it", "DOCUMENT_REVIEW_TASK_UNAVAILABLE") => "L'attività di revisione associata non è più disponibile.",
+    ("it", "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE") => "Il documento revisionato non è più disponibile.",
+    ("it", _) => "La revisione del documento richiede attenzione.",
+
+    (_, "DOCUMENT_REVIEW_EXPIRED") => "The review deadline expired without a decision.",
+    (_, "DOCUMENT_REVIEW_SOURCE_CHANGED") => "The document was edited after the review started.",
+    (_, "DOCUMENT_REVIEW_STOPPED") => "The document review was cancelled.",
+    (_, "DOCUMENT_REVIEW_TASK_REASSIGNED") => "The review task was reassigned.",
+    (_, "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION") => {
+      "The review task was completed outside the formal review decision."
+    }
+    (_, "DOCUMENT_REVIEW_TASK_UNAVAILABLE") => "The linked review task is no longer available.",
+    (_, "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE") => "The reviewed document is no longer available.",
+    (_, _) => "The document review requires attention.",
   }
 }
 

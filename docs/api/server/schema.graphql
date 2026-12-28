@@ -11322,6 +11322,11 @@ enum NotificationType {
   DatabaseRowReminder
   DatabaseTaskChanged
   DocumentChanged
+  DocumentReviewApproved
+  DocumentReviewAttentionRequired
+  DocumentReviewChangesRequested
+  DocumentReviewReminder
+  DocumentReviewRequested
   DocumentShared
   General
   Invitation

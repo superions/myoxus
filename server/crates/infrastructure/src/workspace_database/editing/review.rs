@@ -174,7 +174,7 @@ impl PgDatabaseRepository {
       .await
       .map_err(Self::map_sqlx_error)?;
     let cell_outcome = self
-      .update_cell_value_in_tx(
+      .update_cell_value_in_tx_with_options(
         &mut tx,
         review.review_task_id,
         status,
@@ -184,6 +184,7 @@ impl PgDatabaseRepository {
           .in_workspace(accepted.workspace_id)
           .in_database(review.plan.destination_database_id),
         None,
+        true,
       )
       .await?;
     let outcome_key = match receipt.decision {
@@ -204,6 +205,30 @@ impl PgDatabaseRepository {
       },
     };
     PgWorkspaceAutomationRepository::insert_workflow_signal_intent(&mut tx, &signal).await?;
+    PgWorkspaceAutomationRepository::end_document_review_reminders_in(&mut tx, accepted.run_id).await?;
+    let (notif_kind, notif_note, notif_tag) = match &receipt.decision {
+      DocumentReviewDecision::Approve { note } => (DocumentReviewNotificationKind::Approved, note.clone(), "approved"),
+      DocumentReviewDecision::RequestChanges { reason } => (
+        DocumentReviewNotificationKind::ChangesRequested,
+        Some(reason.clone()),
+        "changes_requested",
+      ),
+    };
+    let decision_intent = DocumentReviewNotificationIntent {
+      kind: notif_kind,
+      run_id: accepted.run_id,
+      workspace_id: accepted.workspace_id,
+      doc_id: review.plan.source_document_id,
+      source_external_id: review.plan.source_external_id.clone(),
+      recipient_id: review.plan.actor_id,
+      actor_id: Some(actor),
+      deadline_at: review.plan.deadline_at,
+      reminder_slot: None,
+      reason_code: None,
+      note: notif_note,
+      idempotency_key: format!("review:{}:{notif_tag}:{}", accepted.run_id, review.plan.actor_id),
+    };
+    PgWorkspaceAutomationRepository::insert_document_review_notification_intent(&mut tx, &decision_intent).await?;
     tx.commit().await.map_err(Self::map_sqlx_error)?;
     Ok((receipt, Some(cell_outcome)))
   }

@@ -14,6 +14,7 @@ import {
   DatabaseProfileKind,
   DatabaseStatusGroup,
   DatabaseTaskLifecycle,
+  DocumentReviewTaskRole,
   ServerDeploymentType,
   databaseRowQuery,
   databaseSchemaQuery,
@@ -600,7 +601,14 @@ describe("useTaskStatusAction optimistic feedback", () => {
       doneOption.querySelector('[data-myoxus-ui-role="color-swatch"]'),
     ).not.toBeNull();
     await user.click(doneOption);
-    expect(change).toHaveBeenCalledWith(baseRow, "status.done");
+    expect(change).toHaveBeenCalledWith(
+      expect.objectContaining({
+        ...baseRow,
+        targetStatusGroup: DatabaseStatusGroup.Complete,
+      }),
+      "status.done",
+    );
+    expect(parentClick).not.toBeNull();
     expect(parentClick).not.toHaveBeenCalled();
 
     // Optimistic target updates pill label + paper color immediately and disables trigger while busy.
@@ -990,5 +998,147 @@ describe("useTaskStatusAction optimistic feedback", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  test("guards active formal review tasks against accidental completion in TaskStatusPill and Kanban while allowing non-terminal transitions", async () => {
+    const onChanged = vi.fn(async () => undefined);
+    const onOpenFormalReview = vi.fn();
+    let mutationCalls = 0;
+
+    const reviewRow: WorkspaceTaskPage["rows"][number] = {
+      ...samplePage.rows[0]!,
+      rowId: "row-review",
+      title: "Review: Architecture Spec",
+      activeDocumentReviewRunId: "run-review-1",
+      documentReviewRole: DocumentReviewTaskRole.REVIEW,
+    };
+
+    const gql = vi.fn(
+      async ({ query, variables }: { query: unknown; variables?: any }) => {
+        if (query === databaseSchemaQuery) {
+          return canonicalSchemaResponse("workspace-1", "db-1");
+        }
+        if (query === databaseRowQuery) {
+          return {
+            workspace: {
+              databaseRow: {
+                row: {
+                  id: "row-review",
+                  databaseId: "db-1",
+                  rowKind: "task",
+                  title: "Review: Architecture Spec",
+                  deletedAt: null,
+                  editRevision: 4,
+                },
+                redacted: false,
+                cells: [
+                  {
+                    fieldId: STATUS_FIELD_ID,
+                    editRevision: 4,
+                    value: { status: "status.todo" },
+                  },
+                ],
+                cellRevisions: [{ fieldId: STATUS_FIELD_ID, editRevision: 4 }],
+              },
+            },
+          };
+        }
+        if (query === updateDatabaseCellValueMutation) {
+          mutationCalls += 1;
+          return {
+            updateDatabaseCellValue: {
+              rowId: variables.input.rowId,
+              fieldId: variables.input.fieldId,
+              editRevision: 5,
+            },
+          };
+        }
+        throw new Error(`Unexpected query: ${String(query)}`);
+      },
+    );
+
+    const server = {
+      id: "server-1",
+      baseUrl: "http://localhost:3010",
+      account$: new LiveData({ id: "user-1" }),
+      config$: new LiveData({ type: ServerDeploymentType.Standalone }),
+      gql,
+    };
+    const services = new Map<unknown, unknown>([
+      [WorkspaceServerService, { server$: new LiveData(server) }],
+      [WorkspaceService, { workspace: { id: "workspace-1" } }],
+      [GuardService, { can$: () => new LiveData(true) }],
+      [GraphQLService, { gql }],
+    ]);
+    const framework = {
+      get: (token: unknown) => {
+        if (!services.has(token))
+          throw new Error(`Missing service: ${String(token)}`);
+        return services.get(token);
+      },
+      getOptional: (token: unknown) => services.get(token) ?? null,
+    } as unknown as FrameworkProvider;
+
+    function Harness() {
+      const statusAction = useTaskStatusAction(onChanged, true, {
+        onOpenFormalReview,
+      });
+      return (
+        <TaskStatusPill
+          row={reviewRow}
+          statusOptions={samplePage.statusOptions}
+          statusAction={statusAction}
+        />
+      );
+    }
+
+    const user = userEvent.setup();
+    render(
+      <FrameworkRoot framework={framework}>
+        <SWRConfigProvider>
+          <MyoxusUIProvider env="test">
+            <DatabaseConflictProvider>
+              <Harness />
+            </DatabaseConflictProvider>
+          </MyoxusUIProvider>
+        </SWRConfigProvider>
+      </FrameworkRoot>,
+    );
+
+    // 1. Selecting a Complete status opens the guard modal; choosing "Go to formal decision" blocks the mutation.
+    await user.click(screen.getByTestId("task-status-pill-row-review"));
+    await user.click(
+      await screen.findByTestId("task-status-option-status.done"),
+    );
+    const formalBtn = await screen.findByTestId("document-review-guard-formal");
+    expect(screen.getByTestId("document-review-guard-proceed")).not.toBeNull();
+    await user.click(formalBtn);
+    await waitFor(() => {
+      expect(onOpenFormalReview).toHaveBeenCalledWith({
+        databaseId: "db-1",
+        rowId: "row-review",
+        runId: "run-review-1",
+      });
+    });
+    expect(mutationCalls).toBe(0);
+
+    // 2. Non-terminal transition (In progress) proceeds immediately without triggering the guard modal.
+    await user.click(screen.getByTestId("task-status-pill-row-review"));
+    await user.click(
+      await screen.findByTestId("task-status-option-status.in_progress"),
+    );
+    await waitFor(() => expect(mutationCalls).toBe(1));
+    expect(screen.queryByTestId("document-review-guard-formal")).toBeNull();
+
+    // 3. Choosing "Change anyway (invalidates review)" commits the terminal status mutation.
+    await user.click(screen.getByTestId("task-status-pill-row-review"));
+    await user.click(
+      await screen.findByTestId("task-status-option-status.done"),
+    );
+    const proceedBtn = await screen.findByTestId(
+      "document-review-guard-proceed",
+    );
+    await user.click(proceedBtn);
+    await waitFor(() => expect(mutationCalls).toBe(2));
   });
 });

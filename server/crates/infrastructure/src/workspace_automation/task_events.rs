@@ -31,7 +31,7 @@ impl PgWorkspaceAutomationRepository {
   ) -> RepoResult<()> {
     Self::record_interested_handovers(tx, rows).await?;
     use myoxus_domain::workspace_automation::*;
-    let runs=sqlx::query("SELECT id,accepted_json FROM workspace_automation_runs WHERE origin_kind='document_review' AND review_task_id=ANY($1) AND review_outcome_json IS NULL AND review_invalid_reason IS NULL AND status IN ('queued','running') ORDER BY id FOR UPDATE NOWAIT").bind(rows).fetch_all(&mut **tx).await.map_err(PgDatabaseRepository::map_sqlx_error)?;
+    let runs=sqlx::query("SELECT id,accepted_json FROM workspace_automation_runs WHERE origin_kind='document_review' AND review_task_id=ANY($1) AND review_outcome_json IS NULL AND review_invalid_reason IS NULL AND review_expired_at IS NULL AND status IN ('queued','running') ORDER BY id FOR UPDATE NOWAIT").bind(rows).fetch_all(&mut **tx).await.map_err(PgDatabaseRepository::map_sqlx_error)?;
     for run in runs {
       let accepted: AcceptedAutomationRun = serde_json::from_value(
         run
@@ -107,7 +107,15 @@ impl PgWorkspaceAutomationRepository {
           .fetch_one(&mut **tx)
           .await
           .map_err(PgDatabaseRepository::map_sqlx_error)?;
-        sqlx::query("UPDATE workspace_automation_runs SET review_invalid_reason=$2,error_code='MIX_AUTOMATION_RUN_NOT_RETRYABLE',error_message=NULL,execution_generation=execution_generation+1,claim_owner=NULL WHERE id=$1").bind(accepted.run_id).bind(reason).execute(&mut **tx).await.map_err(PgDatabaseRepository::map_sqlx_error)?;
+        let updated = sqlx::query("UPDATE workspace_automation_runs SET review_invalid_reason=$2,error_code='MIX_AUTOMATION_RUN_NOT_RETRYABLE',error_message=NULL,execution_generation=execution_generation+1,claim_owner=NULL WHERE id=$1 AND review_outcome_json IS NULL AND review_invalid_reason IS NULL AND review_expired_at IS NULL")
+          .bind(accepted.run_id)
+          .bind(reason)
+          .execute(&mut **tx)
+          .await
+          .map_err(PgDatabaseRepository::map_sqlx_error)?;
+        if updated.rows_affected() != 1 {
+          continue;
+        }
         let signal = WorkflowSignalEnvelope {
           format_version: 1,
           event_id: Uuid::new_v4(),
@@ -121,6 +129,27 @@ impl PgWorkspaceAutomationRepository {
           },
         };
         Self::insert_workflow_signal_intent(tx, &signal).await?;
+        Self::end_document_review_reminders_in(&mut **tx, accepted.run_id).await?;
+        let canonical_code = Self::canonical_review_invalidation_code(reason);
+        let recipients: std::collections::BTreeSet<Uuid> =
+          [review.plan.actor_id, review.plan.reviewer_id].into_iter().collect();
+        for recipient_id in recipients {
+          let intent = DocumentReviewNotificationIntent {
+            kind: DocumentReviewNotificationKind::Invalidated,
+            run_id: accepted.run_id,
+            workspace_id: accepted.workspace_id,
+            doc_id: review.plan.source_document_id,
+            source_external_id: review.plan.source_external_id.clone(),
+            recipient_id,
+            actor_id: None,
+            deadline_at: review.plan.deadline_at,
+            reminder_slot: None,
+            reason_code: Some(canonical_code.into()),
+            note: None,
+            idempotency_key: format!("review:{}:invalidated:{canonical_code}:{recipient_id}", accepted.run_id),
+          };
+          Self::insert_document_review_notification_intent(&mut **tx, &intent).await?;
+        }
       }
     }
     Ok(())

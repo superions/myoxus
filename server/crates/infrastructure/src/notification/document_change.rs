@@ -71,6 +71,97 @@ pub(crate) async fn accumulate_in_tx(
   .bind(sequence)
   .execute(&mut **tx)
   .await?;
+  // Notify requester + reviewer once when an eligible edit changes the source
+  // revision of an in-flight formal document review. Read-only lookup on
+  // `workspace_automation_runs` avoids lock inversion under the document lock;
+  // deterministic UUID v5 + ON CONFLICT DO NOTHING makes repeated edits a no-op.
+  let active_reviews = sqlx::query(
+    "SELECT id, accepted_json
+     FROM workspace_automation_runs
+     WHERE origin_kind = 'document_review'
+       AND workspace_id = $1
+       AND review_source_doc_id = $2
+       AND status IN ('queued', 'running')
+       AND review_outcome_json IS NULL
+       AND review_invalid_reason IS NULL
+       AND review_expired_at IS NULL
+       AND (review_deadline_at IS NULL OR review_deadline_at > $3)",
+  )
+  .bind(workspace_id)
+  .bind(doc_id)
+  .bind(now)
+  .fetch_all(&mut **tx)
+  .await?;
+  if !active_reviews.is_empty() {
+    // Propagate SQL errors immediately so an aborted transaction is never masked;
+    // only pure Yjs merge/revision failures degrade with a diagnostic warning.
+    let parts = crate::doc::SqlxDocStore::load_doc_parts_sql_in_tx(tx, workspace_id, doc_id).await?;
+    let current_revision = match crate::doc::SqlxDocStore::merge_doc_parts(parts)
+      .ok()
+      .and_then(|merged| myoxus_application::doc::canonical_yjs_revision(&merged).ok())
+    {
+      Some(rev) => Some(rev),
+      None => {
+        tracing::warn!(%workspace_id, %doc_id, "failed to derive canonical Yjs revision for active document review");
+        None
+      }
+    };
+    if let Some(current_revision) = current_revision {
+      for row in active_reviews {
+        let run_id: Uuid = row.try_get("id")?;
+        let raw: Option<serde_json::Value> = row.try_get("accepted_json")?;
+        let Some(accepted) = raw.and_then(|value| {
+          serde_json::from_value::<myoxus_domain::workspace_automation::AcceptedAutomationRun>(value).ok()
+        }) else {
+          continue;
+        };
+        let Some(review) = accepted.document_review.as_ref() else {
+          continue;
+        };
+        if review.plan.source_revision == current_revision {
+          continue;
+        }
+        let recipients: std::collections::BTreeSet<Uuid> =
+          [review.plan.actor_id, review.plan.reviewer_id].into_iter().collect();
+        for recipient_id in recipients {
+          let idempotency_key = format!("review:{run_id}:source_changed:{recipient_id}");
+          let event_id = Uuid::new_v5(
+            &run_id,
+            format!("document-review-notification:{idempotency_key}").as_bytes(),
+          );
+          let intent = myoxus_domain::workspace_automation::DocumentReviewNotificationIntent {
+            kind: myoxus_domain::workspace_automation::DocumentReviewNotificationKind::Invalidated,
+            run_id,
+            workspace_id,
+            doc_id,
+            source_external_id: review.plan.source_external_id.clone(),
+            recipient_id,
+            actor_id: Some(actor),
+            deadline_at: review.plan.deadline_at,
+            reminder_slot: None,
+            reason_code: Some("DOCUMENT_REVIEW_SOURCE_CHANGED".into()),
+            note: None,
+            idempotency_key,
+          };
+          let payload = serde_json::json!({
+            "intent": intent,
+            "delivery": serde_json::Value::Null,
+            "deliveryComplete": false,
+          });
+          sqlx::query(
+            "INSERT INTO outbox_events (id, aggregate_type, aggregate_id, event_type, payload, created_at)
+             VALUES ($1, 'document_review', $2, 'document_review_notification', $3, now())
+             ON CONFLICT (id) DO NOTHING",
+          )
+          .bind(event_id)
+          .bind(run_id.to_string())
+          .bind(payload)
+          .execute(&mut **tx)
+          .await?;
+        }
+      }
+    }
+  }
   Ok(())
 }
 

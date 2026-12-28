@@ -58,6 +58,17 @@ fn normalize_notification_type_filter(raw: &str) -> Result<Vec<String>, HandlerE
     "doc_shared" | "document_shared" | "documentshared" => &["doc_shared"],
     "workspace_content_moved" | "workspacecontentmoved" => &["workspace_content_moved"],
     "document_changed" | "documentchanged" => &["document_changed"],
+    "document_review.requested" | "document_review_requested" | "documentreviewrequested" => {
+      &["document_review.requested"]
+    }
+    "document_review.reminder" | "document_review_reminder" | "documentreviewreminder" => &["document_review.reminder"],
+    "document_review.approved" | "document_review_approved" | "documentreviewapproved" => &["document_review.approved"],
+    "document_review.changes_requested" | "document_review_changes_requested" | "documentreviewchangesrequested" => {
+      &["document_review.changes_requested"]
+    }
+    "document_review.attention_required" | "document_review_attention_required" | "documentreviewattentionrequired" => {
+      &["document_review.attention_required"]
+    }
     _ => {
       return Err((-32602, format!("Unsupported notification type filter '{raw}'")));
     }

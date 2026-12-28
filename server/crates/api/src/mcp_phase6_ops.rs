@@ -828,6 +828,7 @@ async fn hydrate_notification_bodies(
   let parse_id = |body: &Value, field: &str| body[field].as_str().and_then(|value| value.parse::<Uuid>().ok());
   let project = |kind: &str, body: &Value| {
     kind == "document_changed"
+      || kind.starts_with("document_review.")
       || (matches!(kind, "mention" | "comment_mention" | "comment_reply" | "comment") && body.get("doc").is_none())
   };
 
@@ -846,6 +847,36 @@ async fn hydrate_notification_bodies(
       .map_err(map_auth_err)?
   };
 
+  let mut review_workspaces: HashSet<Uuid> = HashSet::new();
+  for edge in edges
+    .iter()
+    .filter(|edge| edge.node.notification_type.starts_with("document_review."))
+  {
+    if let Some(workspace) = parse_id(&edge.node.payload, "workspaceId") {
+      review_workspaces.insert(workspace);
+    }
+  }
+  let mut active_review_workspaces: HashSet<Uuid> = HashSet::new();
+  for workspace in review_workspaces {
+    let active_ws = state
+      .workspace()
+      .get_workspace(workspace)
+      .await
+      .map_err(map_auth_err)?
+      .is_some_and(|space| space.deleted_at.is_none());
+    if !active_ws {
+      continue;
+    }
+    let active_member = state
+      .workspace()
+      .effective_member(workspace, user_id)
+      .await
+      .map_err(map_auth_err)?
+      .is_some_and(|member| member.status == myoxus_domain::entities::MembershipStatus::Accepted);
+    if active_member {
+      active_review_workspaces.insert(workspace);
+    }
+  }
   let mut scopes: HashMap<Uuid, HashSet<Uuid>> = HashMap::new();
   for edge in edges
     .iter()
@@ -855,6 +886,9 @@ async fn hydrate_notification_bodies(
       parse_id(&edge.node.payload, "workspaceId"),
       parse_id(&edge.node.payload, "docId"),
     ) {
+      if edge.node.notification_type.starts_with("document_review.") && !active_review_workspaces.contains(&workspace) {
+        continue;
+      }
       scopes.entry(workspace).or_default().insert(doc);
     }
   }
@@ -881,6 +915,8 @@ async fn hydrate_notification_bodies(
   let actor_field = |kind: &str| {
     if kind == "document_changed" {
       "latestActorId"
+    } else if kind.starts_with("document_review.") {
+      "actorUserId"
     } else {
       "authorId"
     }
@@ -1071,6 +1107,22 @@ async fn hydrate_notification_bodies(
       } else {
         json!({})
       }
+    } else if kind.starts_with("document_review.") {
+      let workspace_active =
+        parse_id(stored, "workspaceId").is_some_and(|workspace| active_review_workspaces.contains(&workspace));
+      if !workspace_active {
+        bodies.insert(edge.node.id, json!({}));
+        continue;
+      }
+      json!({
+        "workspaceId": stored["workspaceId"],
+        "runId": stored["runId"],
+        "deadlineAt": stored["deadlineAt"],
+        "reminderSlot": stored["reminderSlot"],
+        "reasonCode": stored["reasonCode"],
+        "reviewEventKind": stored["reviewEventKind"],
+        "note": if doc.is_some() { stored["note"].clone() } else { Value::Null },
+      })
     } else {
       stored.clone()
     };
@@ -1117,6 +1169,11 @@ fn canonical_notification_type_label(raw: &str) -> &'static str {
     "doc_shared" => "doc_shared",
     "workspace_content_moved" => "workspace_content_moved",
     "document_changed" => "document_changed",
+    "document_review.requested" => "document_review_requested",
+    "document_review.reminder" => "document_review_reminder",
+    "document_review.approved" => "document_review_approved",
+    "document_review.changes_requested" => "document_review_changes_requested",
+    "document_review.attention_required" => "document_review_attention_required",
     _ => "general",
   }
 }

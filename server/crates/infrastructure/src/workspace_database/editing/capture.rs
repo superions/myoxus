@@ -6,6 +6,12 @@ impl PgDatabaseRepository {
     tx: &mut Transaction<'_, Postgres>,
     receipt: &DatabaseTaskCaptureReceipt,
   ) -> RepoResult<()> {
+    // Acquire the canonical document advisory lock before `docs ... FOR SHARE`
+    // so concurrent `SqlxDocStore` writers (`advisory -> docs FOR UPDATE`) and
+    // downstream `review_source_revision_in_tx` checks never invert lock order.
+    crate::doc::SqlxDocStore::lock_page_lifecycle_document_set(tx, receipt.workspace_id, &[receipt.source.document_id])
+      .await
+      .map_err(|error| RepositoryError::Storage(error.to_string()))?;
     let source_exists = sqlx::query_scalar::<_, Uuid>("SELECT id FROM docs WHERE id=$1 AND workspace_id=$2 AND external_id=$3 AND deleted_at IS NULL AND blocked=false FOR SHARE")
       .bind(receipt.source.document_id).bind(receipt.workspace_id).bind(&receipt.source.external_id)
       .fetch_optional(&mut **tx).await.map_err(Self::map_sqlx_error)?;

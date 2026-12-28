@@ -636,7 +636,23 @@ impl PgDatabaseRepository {
         edit_revision: cell.edit_revision,
       })
       .collect::<Vec<_>>();
-    Self::insert_task_notification_intents(&mut tx, database_id, created_by, &intent_changes, true).await?;
+    // Suppress generic `database_task_notification` assignment intents when a
+    // formal `document_review` effect creates its review/follow-up task, since
+    // dedicated `document_review_notification` intents own those notifications.
+    let suppress_generic_task_notification = if let Some(fence) = precondition.automation_effect {
+      sqlx::query_scalar::<_, bool>(
+        "SELECT EXISTS(SELECT 1 FROM workspace_automation_runs WHERE id=$1 AND origin_kind='document_review')",
+      )
+      .bind(fence.run_id)
+      .fetch_one(&mut *tx)
+      .await
+      .map_err(Self::map_sqlx_error)?
+    } else {
+      false
+    };
+    if !suppress_generic_task_notification {
+      Self::insert_task_notification_intents(&mut tx, database_id, created_by, &intent_changes, true).await?;
+    }
     if precondition.automation_effect.is_none() {
       Self::insert_automation_event(
         &mut tx,
@@ -936,6 +952,32 @@ impl PgDatabaseRepository {
     precondition: DatabaseEditPrecondition,
     reminder_reschedules: Option<Vec<DatabaseRowReminderReschedule>>,
   ) -> RepoResult<DatabaseCellWriteOutcome> {
+    self
+      .update_cell_value_in_tx_with_options(
+        tx,
+        row_id,
+        field_id,
+        value,
+        updated_by,
+        precondition,
+        reminder_reschedules,
+        false,
+      )
+      .await
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  pub(in crate::workspace_database) async fn update_cell_value_in_tx_with_options(
+    &self,
+    tx: &mut Transaction<'_, Postgres>,
+    row_id: DatabaseRowId,
+    field_id: DatabaseFieldId,
+    value: DatabaseCellValueData,
+    updated_by: UserId,
+    precondition: DatabaseEditPrecondition,
+    reminder_reschedules: Option<Vec<DatabaseRowReminderReschedule>>,
+    suppress_task_notifications: bool,
+  ) -> RepoResult<DatabaseCellWriteOutcome> {
     let updates_date_time = matches!(value, DatabaseCellValueData::DateTime(_));
     let value_json = Self::map_cell_value_to_json(&value)?;
     let relation_target_row_ids = match &value {
@@ -1084,7 +1126,7 @@ impl PgDatabaseRepository {
     }
     Self::assert_database_workspace(tx, database_id, precondition).await?;
     let cell = Self::map_cell(row)?;
-    Self::insert_row_change_intents(
+    Self::insert_row_change_intents_with_options(
       tx,
       database_id,
       updated_by,
@@ -1096,6 +1138,7 @@ impl PgDatabaseRepository {
         edit_revision: cell.edit_revision,
       }],
       precondition,
+      suppress_task_notifications,
     )
     .await?;
     if let Some(fence) = precondition.automation_effect {

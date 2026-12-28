@@ -3,12 +3,68 @@ import {
   TaskCorrectionOutcome,
   type ConfirmTaskCorrectionsInput,
   type ApplyContextDocumentsInput,
+  type StartDocumentReviewInput,
 } from "@myoxus/graphql";
 import {
   readGlobalStateConfirmed,
   writeGlobalStateConfirmed,
   type GlobalState,
 } from "../../storage";
+
+/** Frozen transport for an in-flight `startDocumentReview` call, keyed per
+ * `requestId` and cleared immediately on server receipt confirmation so
+ * concurrent reviews for other documents are never blocked. */
+export type DocumentReviewStartAttempt = {
+  input: StartDocumentReviewInput;
+};
+
+export const documentReviewStartAttemptKey = (
+  serverId: string,
+  actorId: string,
+  workspaceId: string,
+  requestId: string,
+) =>
+  `document-review:start:${JSON.stringify([serverId, actorId, workspaceId, requestId])}`;
+
+function validateDocumentReviewStart(value: DocumentReviewStartAttempt) {
+  const input = value?.input;
+  if (
+    !input ||
+    typeof input.requestId !== "string" ||
+    !input.requestId ||
+    typeof input.workspaceId !== "string" ||
+    !input.workspaceId ||
+    typeof input.target?.databaseId !== "string" ||
+    !input.target.databaseId ||
+    !input.identity?.id ||
+    !input.identity.version ||
+    !input.identity.digest ||
+    typeof input.locale !== "string" ||
+    !input.locale ||
+    typeof input.planDigest !== "string" ||
+    !input.planDigest ||
+    !Number.isSafeInteger(input.clientVersion) ||
+    (input.previousReviewRunId !== undefined &&
+      input.previousReviewRunId !== null &&
+      (typeof input.previousReviewRunId !== "string" ||
+        !input.previousReviewRunId)) ||
+    new TextEncoder().encode(JSON.stringify(value)).byteLength > 1024 * 1024
+  )
+    throw new Error("Invalid pending document review start");
+}
+
+export async function saveDocumentReviewStartAttempt(
+  state: GlobalState,
+  key: string,
+  attempt: DocumentReviewStartAttempt | undefined,
+) {
+  await saveConfirmedAssistantAttempt(
+    state,
+    key,
+    attempt,
+    validateDocumentReviewStart,
+  );
+}
 
 /** Frozen transport only: result authority and accepted descriptors remain on
  * the native receipt, including after reload or an uncertain response. */

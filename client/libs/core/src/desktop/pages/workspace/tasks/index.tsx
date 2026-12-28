@@ -388,9 +388,19 @@ function TasksPage() {
     retryLive,
     refresh,
   } = kanban ? boardRead : listRead;
-  const statusAction = useTaskStatusAction(async () => {
-    await refresh();
-  });
+  const openFormalReviewRef = useRef<
+    | ((target: { databaseId: string; rowId: string; runId: string }) => void)
+    | null
+  >(null);
+  const statusAction = useTaskStatusAction(
+    async () => {
+      await refresh();
+    },
+    true,
+    {
+      onOpenFormalReview: (target) => openFormalReviewRef.current?.(target),
+    },
+  );
   const dueAction = useTaskDueAction(async () => {
     await refresh();
   }, actorTimeZone);
@@ -462,6 +472,12 @@ function TasksPage() {
     rowId: string;
     request: number;
   } | null>(null);
+  const reviewFocusRequest = useRef(0);
+  const [reviewFocus, setReviewFocus] = useState<{
+    databaseId: string;
+    rowId: string;
+    request: number;
+  } | null>(null);
   const searchControl = useRef<HTMLInputElement>(null);
   const selectedRowId = params.get("rowId");
   const selectedDatabaseId = params.get("databaseId");
@@ -493,6 +509,7 @@ function TasksPage() {
       ) {
         resetTaskNavigation();
         setDueFocus(null);
+        setReviewFocus(null);
         const home = taskHomeReturnIntent(next);
         if (home) {
           view.hideTool("task-details");
@@ -532,12 +549,18 @@ function TasksPage() {
     trigger?: HTMLElement | null,
     focusDue = false,
     search?: URLSearchParams,
+    focusReview = false,
   ) => {
     requestTaskLeave?.(() => {
       resetTaskNavigation();
       setDueFocus(
         focusDue
           ? { databaseId, rowId, request: ++dueFocusRequest.current }
+          : null,
+      );
+      setReviewFocus(
+        focusReview
+          ? { databaseId, rowId, request: ++reviewFocusRequest.current }
           : null,
       );
       detailTrigger.current =
@@ -548,9 +571,13 @@ function TasksPage() {
       setParams(next);
     });
   };
+  openFormalReviewRef.current = ({ databaseId, rowId }) => {
+    openTask(databaseId, rowId, undefined, false, undefined, true);
+  };
   const closeTask = useCallback(() => {
     requestTaskLeave?.(() => {
       setDueFocus(null);
+      setReviewFocus(null);
       const next = new URLSearchParams(view.history.location.search);
       const home = taskHomeReturnIntent(next);
       if (home) {
@@ -606,7 +633,14 @@ function TasksPage() {
       view.hideTool("database-settings");
       view.showTool("task-details");
     }
-  }, [isActiveView, selectedRowId, selectedDatabaseId, view]);
+  }, [
+    isActiveView,
+    selectedRowId,
+    selectedDatabaseId,
+    dueFocus?.request,
+    reviewFocus?.request,
+    view,
+  ]);
   useEffect(() => {
     // The panel is shared; another pane closing it must not clear this Task URL.
     if (!isActiveView) {
@@ -639,6 +673,7 @@ function TasksPage() {
     setRecurrenceOpen(false);
     setLastCreatedRowId(null);
     setDueFocus(null);
+    setReviewFocus(null);
   }, [identity]);
   useEffect(() => {
     if (
@@ -1607,6 +1642,17 @@ function TasksPage() {
                   }
                   onDueFocused={(request) =>
                     setDueFocus((current) =>
+                      current?.request === request ? null : current,
+                    )
+                  }
+                  focusReview={
+                    reviewFocus?.databaseId === selectedDatabaseId &&
+                    reviewFocus.rowId === selectedRowId
+                      ? reviewFocus.request
+                      : undefined
+                  }
+                  onReviewFocused={(request) =>
+                    setReviewFocus((current) =>
                       current?.request === request ? null : current,
                     )
                   }

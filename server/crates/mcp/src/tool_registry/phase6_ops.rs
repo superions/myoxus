@@ -645,7 +645,9 @@ pub(super) fn tools() -> Vec<Value> {
                 "role_changed", "comment_mention", "calendar_reminder",
                 "database_row_reminder", "database_row_assigned",
                 "database_task_changed", "doc_shared", "workspace_content_moved",
-                "document_changed"
+                "document_changed", "document_review_requested",
+                "document_review_reminder", "document_review_approved",
+                "document_review_changes_requested", "document_review_attention_required"
               ]
             }
           }
