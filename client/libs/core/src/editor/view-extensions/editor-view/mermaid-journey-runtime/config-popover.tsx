@@ -27,6 +27,7 @@ import {
   type JourneyCommand,
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 import { MermaidDataValue } from "../mermaid-data-value";
 import { JourneyActorsPopover } from "./actors-popover";
 export function JourneyConfigPopover({
@@ -83,7 +84,15 @@ export function JourneyConfigPopover({
           ]
         : [];
   return (
-    <Stack gap="sm" p="sm" w={kind === "data" ? 420 : 340}>
+    <Stack
+      gap="sm"
+      p="sm"
+      w={
+        kind === "data"
+          ? DIAGRAM_POPOVER_WIDTH.editor
+          : DIAGRAM_POPOVER_WIDTH.lgPlus
+      }
+    >
       <MyoxusText typographySlot="dense-label">
         {kind === "actors"
           ? messages.journeyActors()

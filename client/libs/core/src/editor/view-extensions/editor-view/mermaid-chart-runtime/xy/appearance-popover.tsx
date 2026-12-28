@@ -32,6 +32,7 @@ import {
   CHART_POPOVER_SCROLL_MAX_HEIGHT,
   CHART_POPOVER_Z_INDEX,
 } from "../common";
+import { DIAGRAM_POPOVER_WIDTH } from "../../editor-chrome/diagram-studio/popover-widths";
 
 const BOOLEAN_FIELDS = [
   "useMaxWidth",
@@ -212,7 +213,7 @@ export function MermaidXyAppearancePopover({
       position="bottom-start"
       returnFocus
       trapFocus
-      width={360}
+      width={DIAGRAM_POPOVER_WIDTH.panel}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>

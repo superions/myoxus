@@ -150,9 +150,9 @@ function CodeHeaderCopyButton({ action }: { action: SelectionAction }) {
       disabled={action.disabled}
       prefix={
         copied ? (
-          <DoneIcon width={15} height={15} />
+          <DoneIcon width="0.9375rem" height="0.9375rem" />
         ) : (
-          <CopyIcon width={15} height={15} />
+          <CopyIcon width="0.9375rem" height="0.9375rem" />
         )
       }
       onPointerDown={preserveEditorCommandFocus}
@@ -268,8 +268,8 @@ export function EditorCodeToolbar({
             data-testid="lang-button"
           >
             <CodeIcon
-              width={14}
-              height={14}
+              width="0.875rem"
+              height="0.875rem"
               style={{ color: "var(--myoxus-icon-secondary)", flexShrink: 0 }}
             />
             <MyoxusText typographySlot="caption" tone="secondary" truncate>
@@ -290,16 +290,16 @@ export function EditorCodeToolbar({
               variant="unstyled"
               allowDeselect={false}
               selectFirstOptionOnChange
-              leftSection={<CodeIcon width={14} height={14} />}
+              leftSection={<CodeIcon width="0.875rem" height="0.875rem" />}
               leftSectionPointerEvents="none"
-              leftSectionWidth={26}
+              leftSectionWidth="1.625rem"
               rightSection={
                 state.readonly ? null : (
-                  <ArrowDownSmallIcon width={14} height={14} />
+                  <ArrowDownSmallIcon width="0.875rem" height="0.875rem" />
                 )
               }
               rightSectionPointerEvents="none"
-              rightSectionWidth={state.readonly ? 0 : 22}
+              rightSectionWidth={state.readonly ? 0 : "1.375rem"}
               styles={{
                 input: {
                   minWidth: "4.5rem",
@@ -348,7 +348,7 @@ export function EditorCodeToolbar({
               comboboxProps={{
                 withinPortal: false,
                 position: "bottom-start",
-                width: 220,
+                width: "13.75rem",
                 offset: 6,
                 // Editor pointer handlers consume compatibility mouse events.
                 clickOutsideEvents: ["click"],

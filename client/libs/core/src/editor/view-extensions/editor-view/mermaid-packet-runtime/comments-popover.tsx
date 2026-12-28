@@ -22,6 +22,7 @@ import {
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
 import { CommentIcon } from "@myoxus/icons";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 export function PacketCommentsPopover({
   props,
   anchor,
@@ -61,7 +62,7 @@ export function PacketCommentsPopover({
       data-myoxus-editor-keyboard-owner="packet-comments"
       gap="sm"
       p="sm"
-      w={320}
+      w={DIAGRAM_POPOVER_WIDTH.standard}
     >
       <MyoxusText typographySlot="dense-label">
         {messages.visualComments()}

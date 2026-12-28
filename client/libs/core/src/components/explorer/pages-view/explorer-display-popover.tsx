@@ -8,6 +8,8 @@ import {
   AllDocsGridViewIcon,
   AllDocsListViewIcon,
   AllDocsMasonryViewIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   NetworkIcon,
   SortDownIcon,
   SortUpIcon,
@@ -16,7 +18,7 @@ import {
 import { useLiveData, useService } from "@myoxus/infra";
 import track from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
-import { type ReactNode, type SVGProps, useMemo } from "react";
+import { type ReactNode, type SVGProps, useMemo, useState } from "react";
 
 import { WorkspacePropertyName } from "../../properties";
 import {
@@ -219,6 +221,18 @@ export const OrderByList = (p: {
   />
 );
 
+const SECONDARY_METADATA_SYSTEM_PROPERTIES = new Set([
+  "status",
+  "responsible",
+  "documentType",
+  "version",
+  "classification",
+  "reviewDueAt",
+  "validUntil",
+  "template",
+  "integrationType",
+]);
+
 export const DisplayProperties = ({
   displayPreference: pref,
   onDisplayPreferenceChange: onChange,
@@ -232,8 +246,9 @@ export const DisplayProperties = ({
 }) => {
   const t = useI18n();
   const entries = useEntries(systemPropertyKeys);
+  const [secondaryExpanded, setSecondaryExpanded] = useState(false);
   const active = pref.displayProperties ?? [];
-  const chip = (e: ExplorerPropertyEntry, req = false) => {
+  const isEntryVisible = (e: ExplorerPropertyEntry, req = false) => {
     const key = e.systemProperty
       ? `system:${e.systemProperty.type}`
       : e.workspaceProperty
@@ -243,7 +258,15 @@ export const DisplayProperties = ({
       e.systemProperty?.showInDocList ||
       (e.workspaceProperty &&
         WorkspacePropertyTypes[e.workspaceProperty.type]?.showInDocList);
-    if (!key || (!shown && !req)) return null;
+    return Boolean(key && (shown || req));
+  };
+  const chip = (e: ExplorerPropertyEntry, req = false) => {
+    const key = e.systemProperty
+      ? `system:${e.systemProperty.type}`
+      : e.workspaceProperty
+        ? `property:${e.workspaceProperty.id}`
+        : null;
+    if (!key || !isEntryVisible(e, req)) return null;
     return (
       <UI.MenuOptionButton
         key={key}
@@ -267,21 +290,95 @@ export const DisplayProperties = ({
       </UI.MenuOptionButton>
     );
   };
+  const shouldGroupSecondary = !systemPropertyKeys;
+  const primaryEntries = entries.filter((e) => {
+    const req = Boolean(
+      e.systemProperty &&
+      requiredSystemProperties.includes(e.systemProperty.type),
+    );
+    if (!isEntryVisible(e, req)) return false;
+    if (
+      shouldGroupSecondary &&
+      e.systemProperty &&
+      SECONDARY_METADATA_SYSTEM_PROPERTIES.has(e.systemProperty.type)
+    ) {
+      return false;
+    }
+    return true;
+  });
+  const secondaryEntries = shouldGroupSecondary
+    ? entries.filter(
+        (e) =>
+          Boolean(
+            e.systemProperty &&
+            SECONDARY_METADATA_SYSTEM_PROPERTIES.has(e.systemProperty.type),
+          ) && isEntryVisible(e, false),
+      )
+    : [];
+  const secondaryCount = secondaryEntries.length;
+  const secondaryToggleLabel = secondaryExpanded
+    ? secondaryCount === 1
+      ? t["com.myoxus.page-properties.hide-property.one"]({
+          count: String(secondaryCount),
+        })
+      : t["com.myoxus.page-properties.hide-property.more"]({
+          count: String(secondaryCount),
+        })
+    : secondaryCount === 1
+      ? t["com.myoxus.page-properties.more-property.one"]({
+          count: String(secondaryCount),
+        })
+      : t["com.myoxus.page-properties.more-property.more"]({
+          count: String(secondaryCount),
+        });
+
   return (
     <UI.MenuSection>
       <UI.MenuSectionLabel>
         {t["com.myoxus.all-docs.display.properties"]()}
       </UI.MenuSectionLabel>
       <UI.MenuOptionGroup>
-        {entries
-          .filter((e) => Boolean(e.systemProperty))
-          .map((e) =>
-            chip(e, requiredSystemProperties.includes(e.systemProperty!.type)),
-          )}
+        {primaryEntries.map((e) =>
+          chip(
+            e,
+            Boolean(
+              e.systemProperty &&
+              requiredSystemProperties.includes(e.systemProperty.type),
+            ),
+          ),
+        )}
       </UI.MenuOptionGroup>
-      <UI.MenuOptionGroup>
-        {entries.filter((e) => !e.systemProperty).map((e) => chip(e))}
-      </UI.MenuOptionGroup>
+      {secondaryCount > 0 ? (
+        <UI.Box px="md" pb="xs">
+          <UI.Button
+            aria-expanded={secondaryExpanded}
+            data-mantine-stop-propagation="true"
+            data-myoxus-ui-role="explorer-display-secondary-properties-toggle"
+            onClick={(event) => {
+              event.stopPropagation();
+              setSecondaryExpanded((prev) => !prev);
+            }}
+            prefix={
+              secondaryExpanded ? <ChevronDownIcon /> : <ChevronRightIcon />
+            }
+            size="small"
+            variant="plain"
+          >
+            {secondaryToggleLabel}
+          </UI.Button>
+          <UI.Collapse expanded={secondaryExpanded}>
+            <UI.MenuOptionGroup
+              style={{
+                paddingInline: 0,
+                paddingTop: "var(--mantine-spacing-xs)",
+                paddingBottom: 0,
+              }}
+            >
+              {secondaryEntries.map((e) => chip(e))}
+            </UI.MenuOptionGroup>
+          </UI.Collapse>
+        </UI.Box>
+      ) : null}
       {pref.view === "list" ? (
         <>
           <UI.Divider space={4} size="thinner" />

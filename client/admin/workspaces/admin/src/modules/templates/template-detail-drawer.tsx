@@ -449,7 +449,7 @@ export function TemplateDetailDrawer({
         </Group>
       }
       description={<MonoText>{entry.slug}</MonoText>}
-      size={480}
+      size="min(30rem, 100vw)"
     >
       <Stack>
         {isBuiltin && (

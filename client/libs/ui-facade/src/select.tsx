@@ -214,6 +214,7 @@ export function MyoxusSelect({
       data-myoxus-ui-role="settings-select"
       wrapperProps={{
         ...wrapperProps,
+        ...(contentSized ? { "data-content-sized": "true" } : undefined),
         "data-myoxus-ui-role":
           wrapperProps?.["data-myoxus-ui-role"] ?? "settings-select-root",
       }}

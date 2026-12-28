@@ -13,6 +13,7 @@ import {
   type MermaidGanttReactHostProps,
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 function anchorLabel(
   props: MermaidGanttReactHostProps,
@@ -41,15 +42,15 @@ export function GanttComments({
   const [draft, setDraft] = useState("");
   const [editing, setEditing] = useState<{ id: string; text: string }>();
   return (
-    <Stack p="sm" w={360}>
-      <Stack gap={4}>
+    <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.panel}>
+      <Stack gap="0.25rem">
         {props.model.comments.length === 0 ? (
           <MyoxusText tone="secondary" typographySlot="body-small">
             {messages.visualComments()}
           </MyoxusText>
         ) : (
           props.model.comments.map((comment) => (
-            <Stack gap={4} key={comment.id}>
+            <Stack gap="0.25rem" key={comment.id}>
               <Group justify="space-between" wrap="nowrap">
                 <Stack gap={0}>
                   <MyoxusText typographySlot="body-small">

@@ -44,6 +44,7 @@ import {
   CHART_POPOVER_Z_INDEX,
 } from "../common";
 import { MermaidQuadrantComments } from "./comments";
+import { DIAGRAM_POPOVER_WIDTH } from "../../editor-chrome/diagram-studio/popover-widths";
 
 type QuadrantTextForms = [
   MermaidQuadrantTextForm,
@@ -389,7 +390,7 @@ export function MermaidQuadrantSettingsPopover({
       position="bottom-start"
       returnFocus
       trapFocus
-      width={440}
+      width={DIAGRAM_POPOVER_WIDTH.xxl}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
@@ -864,7 +865,7 @@ export function MermaidQuadrantMorePopover({
       position="bottom-start"
       returnFocus
       trapFocus
-      width={320}
+      width={DIAGRAM_POPOVER_WIDTH.standard}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>

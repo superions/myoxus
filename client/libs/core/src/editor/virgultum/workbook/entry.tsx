@@ -568,7 +568,7 @@ export function FormulaHelp({ session }: Props) {
   return (
     <CommandCombobox
       store={store}
-      width={300}
+      width="18.75rem"
       floatingHeight="viewport"
       position={session.activeOnRight ? "bottom-start" : "bottom-end"}
       onOptionSubmit={(value) => formula.choose(Number(value))}

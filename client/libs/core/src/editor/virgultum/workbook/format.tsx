@@ -450,7 +450,7 @@ export function FormatActions({
                           checked
                           data-testid="workbook-font-external"
                         >
-                          <Stack gap={2} maw={240}>
+                          <Stack gap="2xs" maw="15rem">
                             <MyoxusText
                               typographySlot="body-small"
                               truncate="end"

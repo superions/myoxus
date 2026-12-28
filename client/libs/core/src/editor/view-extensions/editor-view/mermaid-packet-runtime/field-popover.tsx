@@ -23,6 +23,7 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import { useState, type ComponentProps, type ReactNode } from "react";
 import { packetForm, packetDraftCommand, type PacketDraft } from "./drafts";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 function sourceFormLabel(form?: "single" | "range" | "count") {
   return form === "single"
     ? messages.packetFormSingle()
@@ -111,7 +112,7 @@ function PacketFieldForm({
       data-myoxus-editor-keyboard-owner="packet-field"
       gap="sm"
       p="sm"
-      w={320}
+      w={DIAGRAM_POPOVER_WIDTH.standard}
     >
       <MyoxusText typographySlot="label-strong">
         {draft.kind === "add"

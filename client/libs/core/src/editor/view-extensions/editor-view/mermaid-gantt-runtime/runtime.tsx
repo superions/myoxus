@@ -59,6 +59,7 @@ import { GanttDependencyDeleteDialog } from "./dependency-delete-dialog";
 import { GanttDependencyPopover } from "./dependency-popover";
 import { projectGanttView, type GanttDependencyAnchor } from "./projection";
 import { GanttTaskPopover } from "./task-popover";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 type PopoverKind =
   | "accessibility"
@@ -478,7 +479,7 @@ export function MermaidGanttRuntime({
               <GanttAccessibilityPopover props={props} />
             </Scrollable.Viewport>
           ) : (
-            <Stack p="xs" w={260}>
+            <Stack p="xs" w={DIAGRAM_POPOVER_WIDTH.compact}>
               <Button
                 prefix={<CalendarDaysIcon size={14} />}
                 onClick={() => setPopover("calendar")}
@@ -1176,7 +1177,7 @@ function RenameDraft({
         }}
       >
         <Scrollable.Viewport autosize maxHeight="floating">
-          <Stack p="sm" w={280}>
+          <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.sm}>
             <MyoxusTextInput
               autoFocus
               data-testid="gantt-inline-rename"
@@ -1398,7 +1399,7 @@ function ReorderImpactDialog({
     return `${formatGanttDateValue(interval.start, model.calendar.dateFormat)} → ${formatGanttDateValue(interval.end, model.calendar.dateFormat, undefined, "end")}`;
   };
   return (
-    <Stack p="sm" w={380}>
+    <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.xl}>
       <MyoxusText typographySlot="body-small">
         {messages.ganttReorderImpactDependents()}
       </MyoxusText>

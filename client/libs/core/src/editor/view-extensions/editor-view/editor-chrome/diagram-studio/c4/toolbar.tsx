@@ -63,6 +63,7 @@ import {
   c4ElementSupportsTechnology,
   C4StudioController,
 } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 const C4_PEOPLE_SYSTEMS: readonly MermaidC4ElementKind[] = [
   "Person",
@@ -440,7 +441,11 @@ export function C4StudioToolbar({
             </Button>
           </PopoverTarget>
           <PopoverContent>
-            <Stack gap="xs" w={320} data-testid="c4-connect-popover">
+            <Stack
+              gap="xs"
+              w={DIAGRAM_POPOVER_WIDTH.standard}
+              data-testid="c4-connect-popover"
+            >
               <MyoxusText tone="secondary" typographySlot="caption">
                 {t["com.myoxus.editor.mermaid.visual-connect"]()}
               </MyoxusText>
@@ -476,7 +481,11 @@ export function C4StudioToolbar({
                     suffix={<ChevronDownIcon />}
                     data-testid="c4-connect-from"
                   >
-                    <MyoxusText component="span" truncate maw={105}>
+                    <MyoxusText
+                      component="span"
+                      truncate
+                      maw={DIAGRAM_LABEL_MAW.sm}
+                    >
                       {state.elements.find((e) => e.alias === relFromAlias)
                         ?.label ?? relFromAlias}
                     </MyoxusText>
@@ -508,7 +517,11 @@ export function C4StudioToolbar({
                     suffix={<ChevronDownIcon />}
                     data-testid="c4-connect-to"
                   >
-                    <MyoxusText component="span" truncate maw={105}>
+                    <MyoxusText
+                      component="span"
+                      truncate
+                      maw={DIAGRAM_LABEL_MAW.sm}
+                    >
                       {relTargets.find((e) => e.alias === relTargetAlias)
                         ?.label ?? relTargetAlias}
                     </MyoxusText>
@@ -642,7 +655,7 @@ export function C4StudioToolbar({
               setEditOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {state.selectedElement.label}
             </MyoxusText>
           </Button>
@@ -661,7 +674,11 @@ export function C4StudioToolbar({
               setEditOpen(false);
             };
             return (
-              <Stack gap="xs" w={300} data-testid="c4-element-fields-popover">
+              <Stack
+                gap="xs"
+                w={DIAGRAM_POPOVER_WIDTH.md}
+                data-testid="c4-element-fields-popover"
+              >
                 <MyoxusTextInput
                   value={labelDraft}
                   onChange={setLabelDraft}
@@ -782,7 +799,7 @@ export function C4StudioToolbar({
               setEditOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {state.selectedBoundary.label}
             </MyoxusText>
           </Button>
@@ -800,7 +817,7 @@ export function C4StudioToolbar({
               setEditOpen(false);
             };
             return (
-              <Stack gap="xs" w={280}>
+              <Stack gap="xs" w={DIAGRAM_POPOVER_WIDTH.sm}>
                 <MyoxusTextInput
                   value={labelDraft}
                   onChange={setLabelDraft}
@@ -878,7 +895,7 @@ export function C4StudioToolbar({
               setEditOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {state.selectedRelationship.label || "Rel"}
             </MyoxusText>
           </Button>
@@ -893,7 +910,7 @@ export function C4StudioToolbar({
               setEditOpen(false);
             };
             return (
-              <Stack gap="xs" w={280}>
+              <Stack gap="xs" w={DIAGRAM_POPOVER_WIDTH.sm}>
                 <MyoxusTextInput
                   value={labelDraft}
                   onChange={setLabelDraft}

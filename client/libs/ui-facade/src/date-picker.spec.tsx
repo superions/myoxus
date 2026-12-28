@@ -87,12 +87,21 @@ describe("facade date picker semantics", () => {
   test("allows dense host panels to hide the today shortcut without changing month cells", () => {
     render(
       <MyoxusUIProvider>
-        <DatePicker value="2026-05-17" showTodayLink={false} />
+        <DatePicker
+          value="2026-05-17"
+          showTodayLink={false}
+          previousLabel="Back month"
+          nextLabel="Forward month"
+        />
       </MyoxusUIProvider>,
     );
 
     expect(screen.queryByTestId("date-picker-today")).toBeNull();
     expect(screen.getAllByTestId("date-picker-day")).toHaveLength(42);
+    expect(screen.getByRole("button", { name: "Back month" })).not.toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Forward month" }),
+    ).not.toBeNull();
     expect(
       screen.getByRole("button", { name: "May 2026" }).dataset.myoxusUiRole,
     ).toBe("button:calendar-title");

@@ -671,7 +671,7 @@ export function TemplateInstanceStateBadge({
         <Tooltip
           content={i18n.t("admin.templates.badge.detached.tooltip")}
           events={{ hover: true, focus: true, touch: false }}
-          options={{ style: { maxWidth: 320, whiteSpace: "normal" } }}
+          options={{ style: { maxWidth: "20rem", whiteSpace: "normal" } }}
         >
           <Badge tone="neutral" tabIndex={0}>
             {i18n.t("admin.templates.badge.detached")}

@@ -27,6 +27,7 @@ import {
 } from "@virgultum/block-mermaid";
 import { useEffect, useLayoutEffect, useState } from "react";
 import type { JourneyDraft } from "./drafts";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 /** Kept only for a conflicting open form; never a persisted model or a force-write basis. */
 export type JourneyStepFormDraft = {
   basis: string;
@@ -166,7 +167,7 @@ export function JourneyStepPopover({
     props.model.sourceDocument.source,
   ]);
   return (
-    <Stack gap="sm" p="sm" w={340}>
+    <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.lgPlus}>
       {data && node ? (
         <>
           <MyoxusText typographySlot="label-strong">
@@ -210,7 +211,7 @@ export function JourneyStepPopover({
       />
       {step || draft?.kind === "step" ? (
         <>
-          <Stack gap={6}>
+          <Stack gap="0.375rem">
             <NumberInput
               label={messages.journeyScore()}
               value={Number.isFinite(Number(score)) ? score : ""}

@@ -72,6 +72,10 @@ describe("Settings summary & definition numeric zero preservation", () => {
     );
 
     const list = screen.getByTestId("definition-action-list");
+    const label = list.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="settings-definition-label"]',
+    );
+    expect(label?.style.alignSelf).toBe("center");
     const actionSlot = list.querySelector(
       '[data-myoxus-ui-role="settings-definition-action"]',
     );

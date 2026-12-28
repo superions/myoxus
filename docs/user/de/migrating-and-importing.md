@@ -164,7 +164,7 @@ Myoxus exportiert und importiert **OKF-v0.3-Bundles** (`.okf.zip`, `.zip`,
 `.tar.gz`, `.tgz`) nativ:
 
 - **Export:** Über **Arbeitsbereich-Einstellungen → Speicher → OKF-Bundle
-  exportieren**, jedes Ordnermenü oder eine Ordner-Übersicht. Die Vorschau zeigt
+  exportieren** oder das Kontextmenü jedes Ordners. Die Vorschau zeigt
   Konzepte, Übersichten, Assets, externe Links und den Validierungsstatus
   (Download ist bei `E*`-Fehlern gesperrt).
 - **Import in aktuellen Arbeitsbereich:** **Alle Inhalte → Importieren →

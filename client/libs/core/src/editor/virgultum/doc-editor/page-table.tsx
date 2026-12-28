@@ -80,6 +80,7 @@ export default function PageTable({
   model,
   readonly,
   detached = false,
+  fitContainer = false,
   readCell,
   onOpenLink,
   onLinkContextMenu,
@@ -88,6 +89,7 @@ export default function PageTable({
   model: TableBlockModel;
   readonly: boolean;
   detached?: boolean;
+  fitContainer?: boolean;
   readCell?: (
     model: TableBlockModel,
     text: Y.Text,
@@ -1215,6 +1217,13 @@ export default function PageTable({
     return rowId && colId ? { row: rowId, column: colId } : null;
   };
 
+  const totalColumnWidth = fitContainer
+    ? cols.reduce(
+        (sum, column) => sum + (column.width ?? DefaultColumnWidth),
+        0,
+      )
+    : 0;
+
   const renderRows = (head: boolean) =>
     rows.map(({ rowId, backgroundColor, repeat }, r) => {
       const isHeader = r < (manager.headerRows$.value ?? 0);
@@ -1319,6 +1328,10 @@ export default function PageTable({
                 : resizingCol?.columnId === col.columnId
                   ? resizingCol.width
                   : col.width;
+            const fittedWidth =
+              fitContainer && span.colspan === 1 && totalColumnWidth > 0
+                ? `${(((liveWidth ?? DefaultColumnWidth) / totalColumnWidth) * 100).toFixed(4)}%`
+                : undefined;
             const isResizingThis = resizingCol?.columnId === col.columnId;
             return (
               <Tag
@@ -1357,15 +1370,17 @@ export default function PageTable({
                 data-drop-col-before={isColDropBefore ? "true" : undefined}
                 data-drop-col-after={isColDropAfter ? "true" : undefined}
                 style={{
-                  minWidth:
-                    span.colspan > 1
+                  minWidth: fitContainer
+                    ? 0
+                    : span.colspan > 1
                       ? undefined
                       : (liveWidth ?? DefaultColumnWidth),
-                  maxWidth:
-                    span.colspan > 1
+                  maxWidth: fitContainer
+                    ? undefined
+                    : span.colspan > 1
                       ? undefined
                       : (liveWidth ?? ColumnMaxWidth),
-                  width: liveWidth,
+                  width: fitContainer ? fittedWidth : liveWidth,
                   textAlign: col.textAlign,
                   backgroundColor: color?.startsWith("--")
                     ? `var(${color})`
@@ -1802,7 +1817,7 @@ export default function PageTable({
         containInlineSize
         data-myoxus-ui-role="page-table-scroll-container"
         scrollAreaProps={{
-          scrollbars: "x",
+          scrollbars: fitContainer ? false : "x",
           viewportRef: scrollViewport,
         }}
       >

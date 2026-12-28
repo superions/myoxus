@@ -55,6 +55,7 @@ import {
   type RequirementDirection,
   type RequirementRelationKind,
 } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 export interface RequirementStudioToolbarProps {
   readonly editor: EditorHost | null;
@@ -265,7 +266,11 @@ export function RequirementStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={340} data-testid="requirement-relation-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.lgPlus}
+            data-testid="requirement-relation-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.diagram.studio.class.relations"]()}
             </MyoxusText>
@@ -291,7 +296,11 @@ export function RequirementStudioToolbar({
                   suffix={<ChevronDownIcon />}
                   data-testid="requirement-rel-from"
                 >
-                  <MyoxusText component="span" truncate maw={112}>
+                  <MyoxusText
+                    component="span"
+                    truncate
+                    maw={DIAGRAM_LABEL_MAW.compact}
+                  >
                     {state.objects.find((o) => o.sourceKey === relFromKey)
                       ?.name ?? relFromKey}
                   </MyoxusText>
@@ -319,7 +328,11 @@ export function RequirementStudioToolbar({
                   suffix={<ChevronDownIcon />}
                   data-testid="requirement-rel-to"
                 >
-                  <MyoxusText component="span" truncate maw={112}>
+                  <MyoxusText
+                    component="span"
+                    truncate
+                    maw={DIAGRAM_LABEL_MAW.compact}
+                  >
                     {state.objects.find((o) => o.sourceKey === relToKey)
                       ?.name ?? relToKey}
                   </MyoxusText>
@@ -443,13 +456,17 @@ export function RequirementStudioToolbar({
               }
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {selectedObj.name}
             </MyoxusText>
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={260} data-testid="requirement-rename-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.compact}
+            data-testid="requirement-rename-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["Rename"]()}
             </MyoxusText>
@@ -600,7 +617,7 @@ export function RequirementStudioToolbar({
                 return (
                   <Stack
                     gap="xs"
-                    w={320}
+                    w={DIAGRAM_POPOVER_WIDTH.standard}
                     data-testid="requirement-props-popover"
                   >
                     <MyoxusText tone="secondary" typographySlot="caption">
@@ -732,7 +749,7 @@ export function RequirementStudioToolbar({
                 return (
                   <Stack
                     gap="xs"
-                    w={300}
+                    w={DIAGRAM_POPOVER_WIDTH.md}
                     data-testid="requirement-props-popover"
                   >
                     <MyoxusText tone="secondary" typographySlot="caption">

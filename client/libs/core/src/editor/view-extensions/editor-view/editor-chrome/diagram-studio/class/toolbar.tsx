@@ -60,6 +60,7 @@ import {
   type ClassMemberVisibility,
   type ClassRelationPresetKey,
 } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 const CLASS_DIRECTIONS: readonly ClassDirection[] = ["TB", "LR", "BT", "RL"];
 
@@ -318,7 +319,11 @@ export function ClassStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={352} data-testid="class-members-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.wide}
+            data-testid="class-members-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.diagram.studio.class.members"]()}
             </MyoxusText>
@@ -501,7 +506,11 @@ export function ClassStudioToolbar({
             </Button>
           </PopoverTarget>
           <PopoverContent>
-            <Stack gap="xs" w={320} data-testid="class-relation-popover">
+            <Stack
+              gap="xs"
+              w={DIAGRAM_POPOVER_WIDTH.standard}
+              data-testid="class-relation-popover"
+            >
               <MyoxusText tone="secondary" typographySlot="caption">
                 {t["com.myoxus.diagram.studio.class.relations"]()}
               </MyoxusText>
@@ -527,7 +536,11 @@ export function ClassStudioToolbar({
                     suffix={<ChevronDownIcon />}
                     data-testid="class-rel-from"
                   >
-                    <MyoxusText component="span" truncate maw={105}>
+                    <MyoxusText
+                      component="span"
+                      truncate
+                      maw={DIAGRAM_LABEL_MAW.sm}
+                    >
                       {state.classes.find((c) => c.sourceId === relFrom)
                         ?.label ?? relFrom}
                     </MyoxusText>
@@ -555,7 +568,11 @@ export function ClassStudioToolbar({
                     suffix={<ChevronDownIcon />}
                     data-testid="class-rel-to"
                   >
-                    <MyoxusText component="span" truncate maw={105}>
+                    <MyoxusText
+                      component="span"
+                      truncate
+                      maw={DIAGRAM_LABEL_MAW.sm}
+                    >
                       {state.classes.find((c) => c.sourceId === relTo)?.label ??
                         relTo}
                     </MyoxusText>
@@ -703,7 +720,7 @@ export function ClassStudioToolbar({
               setEditOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {state.selectedClass.label}
             </MyoxusText>
           </Button>
@@ -719,7 +736,11 @@ export function ClassStudioToolbar({
               setEditOpen(false);
             };
             return (
-              <Stack gap="xs" w={300} data-testid="class-edit-popover">
+              <Stack
+                gap="xs"
+                w={DIAGRAM_POPOVER_WIDTH.md}
+                data-testid="class-edit-popover"
+              >
                 <MyoxusTextInput
                   value={labelDraft}
                   onChange={setLabelDraft}
@@ -888,7 +909,7 @@ export function ClassStudioToolbar({
               setEditOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {state.selectedRelation.label ||
                 t["com.myoxus.flowchart.toolbar.edge-label"]()}
             </MyoxusText>
@@ -905,7 +926,11 @@ export function ClassStudioToolbar({
               setEditOpen(false);
             };
             return (
-              <Stack gap="xs" w={300} data-testid="class-rel-edit-popover">
+              <Stack
+                gap="xs"
+                w={DIAGRAM_POPOVER_WIDTH.md}
+                data-testid="class-rel-edit-popover"
+              >
                 <MyoxusTextInput
                   value={labelDraft}
                   onChange={setLabelDraft}
@@ -1035,13 +1060,13 @@ export function ClassStudioToolbar({
               setEditOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {state.selectedNamespace.label}
             </MyoxusText>
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Group gap="xs" w={260} wrap="nowrap">
+          <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
             <MyoxusTextInput
               value={labelDraft}
               onChange={setLabelDraft}
@@ -1105,13 +1130,13 @@ export function ClassStudioToolbar({
               setEditOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {state.selectedNote.text}
             </MyoxusText>
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Group gap="xs" w={260} wrap="nowrap">
+          <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
             <MyoxusTextInput
               value={labelDraft}
               onChange={setLabelDraft}

@@ -218,17 +218,20 @@ export const CountIndicator = forwardRef<HTMLDivElement, CountIndicatorProps>(
         disabled={hidden}
         label={count}
         maxValue={max}
-        offset={4}
+        offset={5}
         position="top-end"
-        size={"var(--mantine-spacing-lg)"}
+        size="calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs))"
         color="var(--myoxus-sem-button-primary-bg, var(--myoxus-primary-color))"
         radius={"var(--mantine-radius-xl)"}
         styles={{
           indicator: {
             color:
               "var(--myoxus-sem-button-primary-fg, var(--myoxus-pure-white))",
+            fontSize: "0.6875rem",
             fontVariantNumeric: "tabular-nums",
-            minWidth: "var(--mantine-spacing-lg)",
+            lineHeight: 1,
+            minWidth:
+              "calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs))",
             paddingInline: "var(--mantine-spacing-2xs)",
           },
         }}

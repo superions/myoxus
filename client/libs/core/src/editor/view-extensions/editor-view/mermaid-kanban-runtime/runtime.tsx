@@ -387,7 +387,7 @@ export function MermaidKanbanRuntime({
         width: Number(config.sectionWidth) || 200,
         actions:
           columnMarker || columnPositioned ? (
-            <Group gap={4} wrap="nowrap">
+            <Group gap="0.25rem" wrap="nowrap">
               {columnMarker}
               {columnPositioned}
             </Group>
@@ -414,7 +414,7 @@ export function MermaidKanbanRuntime({
             precedingContent: positioned(node.id),
             frame: (content: ReactNode) => frame(node, content),
             content: hasBadges ? (
-              <Group gap={4}>
+              <Group gap="0.25rem">
                 {node.icon ? <Badge>{node.icon}</Badge> : null}
                 {node.metadata.assigned ? (
                   <Badge>{String(node.metadata.assigned)}</Badge>

@@ -297,7 +297,7 @@ export function ScimSettingsTab({ appConfig }: ScimSettingsTabProps) {
       <SettingsSection>
         <SettingsHeadingGroup>
           <Group justify="space-between" align="flex-start" wrap="wrap">
-            <Stack gap={4}>
+            <Stack gap="0.25rem">
               <SettingsSectionHeading>
                 {i18n.t("admin.security.scim.tokens-title")}
               </SettingsSectionHeading>
@@ -330,7 +330,7 @@ export function ScimSettingsTab({ appConfig }: ScimSettingsTabProps) {
             {i18n.t("admin.security.scim.tokens-empty")}
           </SettingsNotice>
         ) : (
-          <TableScrollContainer minWidth={640}>
+          <TableScrollContainer minWidth="40rem">
             <Table data-testid="scim-tokens-table">
               <TableHeader>
                 <TableRow>
@@ -437,7 +437,7 @@ export function ScimSettingsTab({ appConfig }: ScimSettingsTabProps) {
         open={createOpen}
         onOpenChange={setCreateOpen}
         title={i18n.t("admin.security.scim.create-modal-title")}
-        width={460}
+        width="28.75rem"
       >
         <Stack gap="md" data-testid="scim-create-token-modal">
           <MyoxusText typographySlot="body-small" tone="secondary">
@@ -475,7 +475,7 @@ export function ScimSettingsTab({ appConfig }: ScimSettingsTabProps) {
           if (!next) setRevealedSecret(null);
         }}
         title={i18n.t("admin.security.scim.secret-modal-title")}
-        width={520}
+        width="32.5rem"
       >
         {revealedSecret ? (
           <Stack gap="md" data-testid="scim-secret-reveal-modal">

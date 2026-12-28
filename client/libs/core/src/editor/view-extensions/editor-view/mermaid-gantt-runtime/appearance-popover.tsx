@@ -27,6 +27,7 @@ import {
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
 import { useGanttOptionDrafts } from "./option-drafts";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 const TICK_UNITS = [
   "millisecond",
@@ -159,7 +160,7 @@ export function GanttAppearancePopover({
     renderedSource === previewSource &&
     Boolean(preview?.changed);
   return (
-    <Stack p="sm" w={340}>
+    <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.lgPlus}>
       <MyoxusText typographySlot="dense-label">
         {messages.visualAppearance()}
       </MyoxusText>

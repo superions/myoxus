@@ -157,7 +157,7 @@ export function HighlightedCode({
               c="var(--myoxus-icon-secondary)"
               aria-hidden="true"
             >
-              <CodeIcon width={14} height={14} />
+              <CodeIcon width="0.875rem" height="0.875rem" />
             </ThemeIcon>
             <MyoxusText
               component="span"
@@ -176,9 +176,9 @@ export function HighlightedCode({
                 tooltip={copied ? t["Copied to clipboard"]() : t["Copy"]()}
                 prefix={
                   copied ? (
-                    <DoneIcon width={15} height={15} />
+                    <DoneIcon width="0.9375rem" height="0.9375rem" />
                   ) : (
-                    <CopyIcon width={15} height={15} />
+                    <CopyIcon width="0.9375rem" height="0.9375rem" />
                   )
                 }
                 onClick={copy}

@@ -402,24 +402,42 @@ fieldset:disabled
 
 /* Boost semantic StatusDot indicator saturation in Dark Mode so green/amber/red
    status dots remain unmistakably distinct against dark surfaces without adding
-   raw hex literals outside the server-owned theme projection. */
-:is(html[data-theme="dark"], [data-mantine-color-scheme="dark"])
+   raw hex literals outside the server-owned theme projection. Reset inside
+   nested light scopes so light-in-dark previews stay isolated. */
+:is([data-theme="dark"], [data-mantine-color-scheme="dark"])
   [data-myoxus-ui-role="status-dot-indicator"]:not(
     [data-status-tone="neutral"]
   ) {
   filter: saturate(1.9) contrast(1.08);
 }
 
-/* Single Select controls inside SettingsRow should use the canonical widened
-   settingsControlMaxWidth budget (18.5rem) instead of shrinking to the browser
-   input's intrinsic ~20ch width and clipping localized options. */
-[data-myoxus-ui-role="settings-row-control"]:has(
-  > .mantine-Select-root:only-child
-) {
-  flex: 0 1 18.5rem;
-  width: 18.5rem;
+:is([data-theme="light"], [data-mantine-color-scheme="light"])
+  [data-myoxus-ui-role="status-dot-indicator"]:not(
+    [data-status-tone="neutral"]
+  ) {
+  filter: none;
 }
 
-[data-myoxus-ui-role="settings-row-control"] > .mantine-Select-root:only-child {
+/* Default intrinsic width for SettingsRow controls; single non-contentSized
+   Select controls expand to the canonical settingsControlMaxWidth budget
+   instead of shrinking to the browser input's ~20ch default width. */
+[data-myoxus-ui-role="settings-row-control"] {
+  flex: 0 1 auto;
+}
+
+[data-myoxus-ui-role="settings-row-control"]:has(
+  > .mantine-Select-root:not([data-content-sized="true"]):only-child
+) {
+  flex: 0 1 var(--myoxus-settings-control-max-width, 18.5rem);
+  width: var(--myoxus-settings-control-max-width, 18.5rem);
+}
+
+[data-myoxus-ui-role="settings-row-control"]
+  > .mantine-Select-root:not([data-content-sized="true"]):only-child {
   width: 100%;
+}
+
+/* Harmonize Button height inside SettingsInlineActionRow with sm Input height. */
+[data-myoxus-ui-role="settings-inline-action-slot"] {
+  --myoxus-button-height: calc(2.25rem * var(--mantine-scale, 1));
 }

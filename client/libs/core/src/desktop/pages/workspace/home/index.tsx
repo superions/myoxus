@@ -625,7 +625,12 @@ export const WorkspaceHomePage = () => {
           width="data"
           data-myoxus-ui-role="workspace-home-content"
         >
-          <Stack gap="lg" pb="calc(var(--mantine-spacing-2xl) * 2)" w="100%">
+          <Stack
+            gap="lg"
+            pb="calc(var(--mantine-spacing-2xl) * 2)"
+            px={{ base: 0, lg: "3.25rem" }}
+            w="100%"
+          >
             <Stack gap="xs">
               <MyoxusTitle order={1} typographySlot="page-title">
                 {workspaceName}
@@ -736,6 +741,7 @@ export const WorkspaceHomePage = () => {
                 tasks: serverBacked ? (
                   <DashboardTaskSection
                     size={visibleLayout.dashletSizes.tasks}
+                    workspaceName={workspaceName}
                     onOpenTasks={() => openTasks()}
                     onOpenTask={(databaseId, rowId) =>
                       openTasks(databaseId, rowId)

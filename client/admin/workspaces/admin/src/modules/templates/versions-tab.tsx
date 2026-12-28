@@ -225,7 +225,7 @@ function RevisionsList({
         description={
           detailRevision ? <MonoText>{detailRevision.id}</MonoText> : undefined
         }
-        size={520}
+        size="min(32.5rem, 100vw)"
       >
         {detailRevision ? (
           <Stack>

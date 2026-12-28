@@ -118,6 +118,7 @@ function TagDetailInventory({
   const tagList = s.tagService.tagList;
   const workbench = s.workbenchService.workbench;
   const regional = useRegionalPreferences();
+  const tagColor = useLiveData(tag?.color$);
   const { createPage } = usePageHelper(
     s.workspaceService.workspace.docCollection,
   );
@@ -361,15 +362,43 @@ function TagDetailInventory({
             miw={0}
             w="100%"
           >
-            {description ? (
-              <UI.MyoxusText
-                data-myoxus-ui-role="tag-detail-description"
-                tone="secondary"
-                typographySlot="body-small"
-              >
-                {description}
-              </UI.MyoxusText>
-            ) : null}
+            <UI.Stack gap="xs" data-myoxus-ui-role="tag-detail-heading">
+              <UI.Group align="center" gap="sm" wrap="wrap">
+                <UI.ColorSwatch
+                  data-myoxus-ui-role="tag-detail-heading-color"
+                  shape="circle"
+                  size="var(--mantine-spacing-md)"
+                  tagColorRole={tagColor ?? "tag.grey"}
+                />
+                <UI.MyoxusTitle order={1} typographySlot="section-title">
+                  {title}
+                </UI.MyoxusTitle>
+                {!loading && docTotal + rowTotal > 0 ? (
+                  <UI.Badge
+                    data-myoxus-ui-role="tag-detail-heading-count"
+                    tone="neutral"
+                  >
+                    {new Intl.NumberFormat(t.language).format(
+                      docTotal + rowTotal,
+                    )}
+                  </UI.Badge>
+                ) : null}
+                {archived ? (
+                  <UI.Badge tone="neutral">
+                    {t["com.myoxus.tags.status.archived"]()}
+                  </UI.Badge>
+                ) : null}
+              </UI.Group>
+              {description ? (
+                <UI.MyoxusText
+                  data-myoxus-ui-role="tag-detail-description"
+                  tone="secondary"
+                  typographySlot="body-small"
+                >
+                  {description}
+                </UI.MyoxusText>
+              ) : null}
+            </UI.Stack>
             {error ? (
               <UI.Notice
                 title={t["com.myoxus.database.selector.error-title"]()}

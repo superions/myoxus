@@ -5,11 +5,45 @@
    bundlers. */
 @import "@mantine/spotlight/styles.css";
 
+/* Keep scrollable Spotlight action lists flex-bounded between the search header
+   and footer so the bottom action row never clips behind SpotlightFooter. */
+.mantine-Spotlight-root[data-scrollable] .mantine-Spotlight-actionsList {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  max-height: none;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.mantine-Spotlight-root[data-scrollable]
+  .mantine-Spotlight-actionsList
+  .mantine-ScrollArea-root {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  max-height: 100%;
+  min-height: 0;
+}
+
+.mantine-Spotlight-root[data-scrollable]
+  .mantine-Spotlight-actionsList
+  .mantine-ScrollArea-viewport {
+  flex: 1 1 auto;
+  max-height: 100%;
+  min-height: 0;
+}
+
 /* ScrollArea wraps children in `display: table` by default, which expands
    long single-line action descriptions past the Spotlight width instead of
    truncating them cleanly with an ellipsis. */
 .mantine-Spotlight-actionsList .mantine-ScrollArea-content {
   display: block;
   min-width: 0;
+  padding-bottom: var(--mantine-spacing-xs);
   width: 100%;
+}
+
+.mantine-Spotlight-footer {
+  flex: 0 0 auto;
 }

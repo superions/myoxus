@@ -14,6 +14,7 @@ import {
   type JourneyCommand,
 } from "@virgultum/block-mermaid";
 import { useLayoutEffect, useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 export type JourneyCommentFormDraft = {
   basis: string;
   draft: { id?: string; text: string };
@@ -66,7 +67,7 @@ export function JourneyCommentsPopover({
     } else setNotice(true);
   };
   return (
-    <Stack gap="sm" p="sm" w={320}>
+    <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.standard}>
       <MyoxusText typographySlot="dense-label">
         {messages.visualComments()}
       </MyoxusText>

@@ -177,7 +177,7 @@ function PaletteItemContent({
         </Box>
       ) : null}
       {keys.length > 0 ? (
-        <Group gap={4} wrap="nowrap">
+        <Group gap="0.25rem" wrap="nowrap">
           {keys.map((key, idx) => (
             <Kbd key={`${key}-${idx}`} size="xs">
               {key}
@@ -667,7 +667,7 @@ function PaletteSections({
                 typographySlot="label-compact"
                 tone="secondary"
                 px="xs"
-                py={4}
+                py="0.25rem"
               >
                 {groupLabel}
               </MyoxusText>
@@ -846,7 +846,7 @@ export function QuickSearchModal({
       clearQueryOnClose={false}
       closeOnActionTrigger={false}
       scrollable
-      maxHeight={520}
+      maxHeight="min(36rem, calc(100dvh - 8rem))"
       trapFocus
       returnFocus
       keepMounted={false}
@@ -940,8 +940,11 @@ export function QuickSearchContainer() {
         aria-controls={hasOptions ? listId : undefined}
         aria-expanded={hasOptions}
         aria-haspopup="listbox"
+        flex={1}
         gap={0}
-        mah="70vh"
+        mah="min(36rem, calc(100dvh - 8rem))"
+        mih={0}
+        style={{ overflow: "hidden" }}
         onKeyDown={handleKeyDown}
       >
         <Box px="sm" py="xs">

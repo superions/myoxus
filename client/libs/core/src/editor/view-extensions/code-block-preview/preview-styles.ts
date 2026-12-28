@@ -11,7 +11,7 @@ const styles = `
 .html-preview-iframe {
   width: 100%;
   height: calc(
-    456px + var(--mantine-spacing-2xl) + var(--mantine-spacing-sm) +
+    28.5rem + var(--mantine-spacing-2xl) + var(--mantine-spacing-sm) +
       var(--mantine-spacing-xl)
   );
   border: 0;
@@ -22,8 +22,8 @@ const styles = `
 }
 
 .editor-vector-viewport {
-  min-height: 300px;
-  max-height: 600px;
+  min-height: 18.75rem;
+  max-height: 37.5rem;
   display: grid;
   place-items: center;
   padding: var(--mantine-spacing-md);
@@ -33,9 +33,9 @@ const styles = `
 }
 
 .editor-vector-preview--typst .editor-vector-viewport {
-  min-height: 320px;
+  min-height: 20rem;
   max-height: calc(
-    456px + var(--mantine-spacing-2xl) * 3 + var(--mantine-spacing-sm)
+    28.5rem + var(--mantine-spacing-2xl) * 3 + var(--mantine-spacing-sm)
   );
   overflow: auto;
 }

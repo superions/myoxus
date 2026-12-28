@@ -6,6 +6,7 @@ import {
   type MermaidPacketReactHostProps,
 } from "@virgultum/block-mermaid";
 import { MermaidDataValue } from "../mermaid-data-value";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 export function PacketDataPopover({
   props,
   onClose,
@@ -14,7 +15,7 @@ export function PacketDataPopover({
   onClose: () => void;
 }) {
   return (
-    <Stack gap="sm" p="sm" w={360}>
+    <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.panel}>
       <MyoxusText typographySlot="dense-label">
         {messages.treemapData()}
       </MyoxusText>

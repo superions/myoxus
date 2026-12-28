@@ -20,6 +20,7 @@ import {
 import { useId, useState } from "react";
 
 import type { GanttDependencyAnchor } from "./projection";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 /**
  * Anchored dependency surface: the honest relation, explicit reconnection of
@@ -97,7 +98,7 @@ export function GanttDependencyPopover({
         }}
       >
         <Scrollable.Viewport autosize maxHeight="floating">
-          <Stack p="sm" w={320}>
+          <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.standard}>
             <MyoxusText typographySlot="dense-label">
               {`${from?.label ?? anchor.referenceId} → ${task.label}`}
             </MyoxusText>

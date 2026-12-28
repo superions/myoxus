@@ -32,6 +32,7 @@ import {
   type MermaidTimelineReactHostProps,
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 /** Preview stages source commands; only Apply writes the opening-source transaction. */
 export function TimelineAppearancePopover({
@@ -260,7 +261,7 @@ export function TimelineAppearancePopover({
       }}
     >
       <Scrollable.Viewport autosize maxHeight="floating">
-        <Stack gap="sm" p="sm" w={340}>
+        <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.lgPlus}>
           <MyoxusText typographySlot="dense-label">
             {messages.visualAppearance()}
           </MyoxusText>

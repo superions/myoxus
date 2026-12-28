@@ -33,6 +33,7 @@ import { mergeStyles } from "./css-utils";
 import { Stack, Box, Group, SegmentedControl } from "@mantine/core";
 import { ArrowRightSmallIcon, ArrowLeftSmallIcon } from "@myoxus/icons/react";
 import { useI18n } from "@myoxus/i18n";
+import { resolveFacadeI18n } from "./helpers/accessibility";
 import { Button, IconButton } from "./button";
 import { useModalPortalTarget } from "./helpers/modal-context";
 import { useNestedOverlayPortalProps } from "./popover";
@@ -418,9 +419,12 @@ export function DatePicker({
   monthBodyCellClassName,
 }: DatePickerProps) {
   const t = useI18n();
-  const resolvedTodayLabel = todayLabel ?? t.t("com.myoxus.today");
-  const resolvedPreviousLabel = previousLabel ?? t.t("common.previous-month");
-  const resolvedNextLabel = nextLabel ?? t.t("common.next-month");
+  const resolvedTodayLabel =
+    todayLabel ?? resolveFacadeI18n(t, "com.myoxus.today");
+  const resolvedPreviousLabel =
+    previousLabel ?? resolveFacadeI18n(t, "common.previous-month");
+  const resolvedNextLabel =
+    nextLabel ?? resolveFacadeI18n(t, "common.next-month");
   const selected = useMemo(
     () => (value ? parseDatePickerValue(value, format) : null),
     [format, value],
@@ -670,8 +674,9 @@ export function MiniCalendar({
   ...attrs
 }: MiniCalendarProps) {
   const t = useI18n();
-  const resolvedPreviousLabel = previousLabel ?? t.t("common.previous");
-  const resolvedNextLabel = nextLabel ?? t.t("common.next");
+  const resolvedPreviousLabel =
+    previousLabel ?? resolveFacadeI18n(t, "common.previous");
+  const resolvedNextLabel = nextLabel ?? resolveFacadeI18n(t, "common.next");
   const selected = useMemo(
     () => parseDatePickerValue(value, format).startOf("day"),
     [format, value],
@@ -882,11 +887,14 @@ export const WeekDatePicker = forwardRef<HTMLDivElement, WeekDatePickerProps>(
         <IconButton
           icon={<ArrowLeftSmallIcon />}
           data-testid="week-picker-prev"
-          aria-label={t.t("com.myoxus.lastWeek")}
+          aria-label={resolveFacadeI18n(t, "common.previous")}
           onClick={() => moveCursor(-1)}
         />
         <SegmentedControl
-          aria-label={t.t("com.myoxus.integration.calendar.view.week")}
+          aria-label={resolveFacadeI18n(
+            t,
+            "com.myoxus.integration.calendar.view.week",
+          )}
           data={dayOptions}
           data-myoxus-ui-role="calendar-week-row"
           flex={1}
@@ -900,7 +908,7 @@ export const WeekDatePicker = forwardRef<HTMLDivElement, WeekDatePickerProps>(
         <IconButton
           icon={<ArrowRightSmallIcon />}
           data-testid="week-picker-next"
-          aria-label={t.t("com.myoxus.nextWeek")}
+          aria-label={resolveFacadeI18n(t, "common.next")}
           onClick={() => moveCursor(1)}
         />
       </Group>

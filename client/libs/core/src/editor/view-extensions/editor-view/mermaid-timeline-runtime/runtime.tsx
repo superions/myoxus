@@ -301,7 +301,7 @@ export function MermaidTimelineRuntime({
                 value={density}
                 min={8}
                 max={120}
-                w={78}
+                w="4.875rem"
                 onChange={(value) => {
                   if (typeof value === "number") {
                     setDensity(value);

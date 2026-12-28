@@ -56,6 +56,7 @@ import {
   ArchitectureStudioController,
   type ArchitecturePort,
 } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 const ARCHITECTURE_PORTS: readonly ArchitecturePort[] = ["L", "R", "T", "B"];
 
@@ -323,7 +324,11 @@ export function ArchitectureStudioToolbar({
             </Button>
           </PopoverTarget>
           <PopoverContent>
-            <Stack gap="xs" w={336} data-testid="architecture-connect-popover">
+            <Stack
+              gap="xs"
+              w={DIAGRAM_POPOVER_WIDTH.lg}
+              data-testid="architecture-connect-popover"
+            >
               <MyoxusText tone="secondary" typographySlot="caption">
                 {t["com.myoxus.editor.mermaid.visual-connect"]()}
               </MyoxusText>
@@ -358,7 +363,11 @@ export function ArchitectureStudioToolbar({
                     suffix={<ChevronDownIcon />}
                     data-testid="architecture-connect-from"
                   >
-                    <MyoxusText component="span" truncate maw={100}>
+                    <MyoxusText
+                      component="span"
+                      truncate
+                      maw={DIAGRAM_LABEL_MAW.xs}
+                    >
                       {state.nodes.find((n) => n.id === connFrom)?.label ??
                         connFrom}
                     </MyoxusText>
@@ -388,7 +397,11 @@ export function ArchitectureStudioToolbar({
                     suffix={<ChevronDownIcon />}
                     data-testid="architecture-connect-to"
                   >
-                    <MyoxusText component="span" truncate maw={100}>
+                    <MyoxusText
+                      component="span"
+                      truncate
+                      maw={DIAGRAM_LABEL_MAW.xs}
+                    >
                       {connectTargets.find((n) => n.id === connTarget)?.label ??
                         connTarget}
                     </MyoxusText>
@@ -525,13 +538,13 @@ export function ArchitectureStudioToolbar({
             setLabelOpen(next);
           }}
         >
-          <MyoxusText component="span" truncate maw={140}>
+          <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
             {currentLabel || placeholder}
           </MyoxusText>
         </Button>
       </PopoverTarget>
       <PopoverContent>
-        <Group gap="xs" w={260} wrap="nowrap">
+        <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
           <MyoxusTextInput
             value={labelDraft}
             onChange={setLabelDraft}

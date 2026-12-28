@@ -126,7 +126,64 @@ export function tokenizeHighlightedMarkup(
   return segments;
 }
 
-/** Ranks a candidate label by exact, prefix, multi-token, or fuzzy subsequence match and annotates hits with `<b>`. */
+function isHighlightWordBoundary(text: string, index: number): boolean {
+  if (index <= 0) return true;
+  const prev = text[index - 1];
+  if (/[\s\-_/.,:;()[\]{}|#·–—•„“"']/u.test(prev)) return true;
+  const curr = text[index];
+  const currIsUpper =
+    curr !== curr.toLocaleLowerCase() && curr === curr.toLocaleUpperCase();
+  if (!currIsUpper) return false;
+  if (prev === prev.toLocaleLowerCase()) return true;
+  const next = text[index + 1];
+  return Boolean(
+    next &&
+    next === next.toLocaleLowerCase() &&
+    next !== next.toLocaleUpperCase(),
+  );
+}
+
+/**
+ * Accepts a fuzzy subsequence only when every merged highlight span begins on a
+ * word or camelCase boundary (e.g. "man" -> "Myoxus Architecture Notes"), so
+ * unrelated titles do not get scattered single-character highlights.
+ */
+function isCleanWordBoundaryFuzzyMatch(
+  text: string,
+  ranges: readonly (readonly [number, number])[],
+): boolean {
+  if (ranges.length === 0) return false;
+  return ranges.every(([start]) => isHighlightWordBoundary(text, start));
+}
+
+function isCleanQuickSearchMatch(
+  candidate: string,
+  query: string,
+  mergedRanges: readonly (readonly [number, number])[],
+): boolean {
+  const lowerCandidate = candidate.toLocaleLowerCase();
+  const lowerQuery = query.toLocaleLowerCase();
+  if (lowerCandidate.includes(lowerQuery)) {
+    return true;
+  }
+  const tokens = lowerQuery.split(/\s+/u).filter(Boolean);
+  if (tokens.length > 1) {
+    return tokens.every((token) => {
+      if (lowerCandidate.includes(token)) return true;
+      const tokenResult = fuzzyMatchText(candidate, token);
+      return (
+        tokenResult.matched &&
+        isCleanWordBoundaryFuzzyMatch(
+          candidate,
+          mergeMatchRanges(tokenResult.ranges),
+        )
+      );
+    });
+  }
+  return isCleanWordBoundaryFuzzyMatch(candidate, mergedRanges);
+}
+
+/** Ranks a candidate label by exact, prefix, multi-token, or clean word-boundary fuzzy match and annotates hits with `<b>`. */
 export function matchQuickSearchText(
   candidate: string,
   rawQuery: string,
@@ -139,6 +196,9 @@ export function matchQuickSearchText(
     return { matched: false, score: 0, markedText: candidate };
   }
   const merged = mergeMatchRanges(result.ranges);
+  if (!isCleanQuickSearchMatch(candidate, query, merged)) {
+    return { matched: false, score: 0, markedText: candidate };
+  }
   const markedText =
     options || candidate.length > 50
       ? (formatHighlightedMatches(candidate, "<b>", "</b>", merged, options) ??
@@ -259,12 +319,17 @@ export function HighlightText({
   if (terms.length > 0) {
     const directRanges = findAllMatchRanges(text, terms);
     const fuzzyFallback =
-      directRanges.length === 0 ? fuzzyMatchText(text, terms[0] ?? "") : null;
+      directRanges.length === 0 && terms.length === 1
+        ? fuzzyMatchText(text, terms[0] ?? "")
+        : null;
+    const fuzzyRanges = fuzzyFallback?.matched
+      ? mergeMatchRanges(fuzzyFallback.ranges)
+      : [];
     const ranges =
       directRanges.length > 0
         ? directRanges
-        : fuzzyFallback?.matched
-          ? mergeMatchRanges(fuzzyFallback.ranges)
+        : isCleanWordBoundaryFuzzyMatch(text, fuzzyRanges)
+          ? fuzzyRanges
           : [];
     if (ranges.length > 0) {
       if (truncate) {

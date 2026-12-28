@@ -143,7 +143,7 @@ export const PureEditorModeSwitch = ({
   }, [hideEdgeless, hidePage, isDiagram, isPresentation, t]);
   return (
     <ViewSwitcher
-      aria-label={t.t("switchView")}
+      aria-label={t["switchView"]()}
       value={mode}
       items={items}
       onChange={setMode}

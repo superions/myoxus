@@ -19,6 +19,7 @@ import {
   type PacketCommandResult,
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 export function PacketAppearancePopover({
   props,
   onClose,
@@ -66,7 +67,7 @@ export function PacketAppearancePopover({
       data-myoxus-editor-keyboard-owner="packet-appearance"
       gap="sm"
       p="sm"
-      w={320}
+      w={DIAGRAM_POPOVER_WIDTH.standard}
     >
       <MyoxusText typographySlot="dense-label">
         {messages.visualAppearance()}

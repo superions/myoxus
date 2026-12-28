@@ -13,6 +13,7 @@ import {
 import { useI18n } from "@myoxus/i18n";
 import { cssVar, cssTypographyVar } from "@myoxus/theme";
 import { Button } from "./button";
+import { resolveFacadeI18n } from "./helpers/accessibility";
 import { MyoxusText } from "./typography";
 
 type MyoxusTableProps = ComponentProps<typeof MantineTable> & {
@@ -212,17 +213,25 @@ export function Pagination({
       getControlProps={(control) => {
         if (control === "previous") {
           return {
-            "aria-label": previousLabel || t.t("common.previous-page"),
+            "aria-label":
+              previousLabel || resolveFacadeI18n(t, "common.previous-page"),
           };
         }
         if (control === "next") {
-          return { "aria-label": nextLabel || t.t("common.next-page") };
+          return {
+            "aria-label": nextLabel || resolveFacadeI18n(t, "common.next-page"),
+          };
         }
         if (control === "first") {
-          return { "aria-label": firstLabel || t.t("common.first-page") };
+          return {
+            "aria-label":
+              firstLabel || resolveFacadeI18n(t, "common.first-page"),
+          };
         }
         if (control === "last") {
-          return { "aria-label": lastLabel || t.t("common.last-page") };
+          return {
+            "aria-label": lastLabel || resolveFacadeI18n(t, "common.last-page"),
+          };
         }
         return {};
       }}
@@ -254,6 +263,8 @@ export type ListPaginationBarProps =
       withEdges?: boolean;
       previousLabel?: string;
       nextLabel?: string;
+      firstLabel?: string;
+      lastLabel?: string;
     })
   | (ListPaginationBarBaseProps & {
       mode: "step";
@@ -301,6 +312,8 @@ export function ListPaginationBar(props: ListPaginationBarProps) {
       withEdges,
       previousLabel,
       nextLabel,
+      firstLabel,
+      lastLabel,
       ...rest
     } = props;
     restProps = rest;
@@ -316,6 +329,8 @@ export function ListPaginationBar(props: ListPaginationBarProps) {
           withEdges={withEdges}
           previousLabel={previousLabel}
           nextLabel={nextLabel}
+          firstLabel={firstLabel}
+          lastLabel={lastLabel}
         />
       ) : null;
   } else if (props.mode === "step") {

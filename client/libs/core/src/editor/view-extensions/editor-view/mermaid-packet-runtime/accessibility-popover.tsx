@@ -16,6 +16,7 @@ import {
   type PacketCommandResult,
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 export function PacketAccessibilityPopover({
   props,
   onClose,
@@ -44,7 +45,7 @@ export function PacketAccessibilityPopover({
       data-myoxus-editor-keyboard-owner="packet-accessibility"
       gap="sm"
       p="sm"
-      w={320}
+      w={DIAGRAM_POPOVER_WIDTH.standard}
     >
       <MyoxusText typographySlot="dense-label">
         {messages.visualAccessibility()}

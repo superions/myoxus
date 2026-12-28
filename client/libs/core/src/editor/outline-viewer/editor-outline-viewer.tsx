@@ -234,7 +234,7 @@ export const EditorOutlineViewer = ({
             </IconButton>
           </PopoverTarget>
           <PopoverContent data-testid="outline-viewer-panel">
-            <Stack gap="xs" miw={200} maw={280}>
+            <Stack gap="xs" miw="12.5rem" maw="17.5rem">
               <Group justify="space-between" wrap="nowrap">
                 <MyoxusText typographySlot="body-small">{title}</MyoxusText>
                 {openOutlinePanel ? (

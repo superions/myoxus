@@ -347,8 +347,8 @@
 
 .myoxus-floating-action-dock {
   position: absolute;
-  inset-inline-end: var(--mantine-spacing-lg);
-  inset-block-end: var(--mantine-spacing-lg);
+  inset-inline-end: var(--mantine-spacing-md);
+  inset-block-end: var(--mantine-spacing-md);
   z-index: var(--myoxus-z-index-popover);
   display: flex;
   flex-direction: column;
@@ -358,6 +358,7 @@
 
 .myoxus-floating-action-dock[data-concealed="true"] {
   pointer-events: none;
+  visibility: hidden;
 }
 
 .myoxus-floating-action-dock[data-elevation="footer"] {
@@ -375,16 +376,20 @@
 }
 
 .myoxus-floating-action-trigger {
+  opacity: 1;
   transform: translateY(0);
-  transition: transform 200ms ease;
+  transition:
+    transform 180ms ease,
+    opacity 180ms ease,
+    visibility 180ms ease;
 }
 
 .myoxus-floating-action-trigger[data-concealed="true"] {
   pointer-events: none;
-  transform: translateY(
-    calc(calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) * 3)
-  );
-  transition-delay: 200ms;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(var(--mantine-spacing-xs));
+  transition-delay: 0ms;
 }
 
 .myoxus-canvas-overlay-toolbar {
@@ -433,9 +438,16 @@
 }
 
 /* Suppress Mantine MenuSubItem's default right chevron wrapper completely when
-   a left-opening submenu places its disclosure triangle in leftSection. */
+   a left-opening submenu places its disclosure triangle in leftSection, and
+   restore standard inline-end padding matching sibling MenuItem rows. */
 .mantine-Menu-itemSection[data-position="right"]:has(
     [data-myoxus-ui-role="menu-sub-right-spacer"]
   ) {
   display: none;
+}
+
+.mantine-Menu-item[data-sub-menu-item]:has(
+    [data-myoxus-ui-role="menu-sub-right-spacer"]
+  ) {
+  padding-inline-end: var(--mantine-spacing-sm);
 }

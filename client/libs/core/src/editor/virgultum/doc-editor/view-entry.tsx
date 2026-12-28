@@ -238,6 +238,7 @@ function ReadonlyPage(props: EditorProps) {
       className={props.className}
       fullWidth={props["data-full-width-layout"]}
       contentOnly={props.contentOnly}
+      templateSourcePreview={sourceFields}
     />
   );
   if (sourceFields) return <SourceFields>{view}</SourceFields>;

@@ -43,6 +43,7 @@ const NOWRAP_REGISTER_COLUMNS = new Set([
   "documentType",
   "classification",
   "version",
+  "createdBy",
   "createdAt",
   "updatedAt",
   "reviewDueAt",
@@ -115,11 +116,15 @@ export function WorkspaceOverviewRegister({
     switch (column) {
       case "title":
         return (
-          <Group align="flex-start" wrap="nowrap">
-            <FileIcon aria-hidden="true" />
+          <Group align="flex-start" gap="xs" miw={0} wrap="nowrap">
+            <FileIcon
+              aria-hidden="true"
+              style={{ flexShrink: 0, marginTop: "var(--mantine-spacing-2xs)" }}
+            />
             {document.resource.workspaceId === workspaceId ? (
               <Text
                 component={WorkbenchLink}
+                miw={0}
                 to={`/${encodeURIComponent(document.resource.id)}`}
               >
                 {document.title || t["Untitled"]()}
@@ -127,6 +132,7 @@ export function WorkspaceOverviewRegister({
             ) : (
               <Text
                 component="a"
+                miw={0}
                 href={`/workspace/${encodeURIComponent(document.resource.workspaceId)}/${encodeURIComponent(document.resource.id)}`}
                 onClick={(event) => {
                   if (
@@ -196,7 +202,14 @@ export function WorkspaceOverviewRegister({
             {columns.map((column) => (
               <TableHead
                 key={column}
-                miw={column === "title" ? "14rem" : undefined}
+                miw={
+                  column === "title"
+                    ? "12rem"
+                    : column === "tags"
+                      ? "6rem"
+                      : undefined
+                }
+                maw={column === "title" ? "24rem" : undefined}
                 style={
                   NOWRAP_REGISTER_COLUMNS.has(column)
                     ? { whiteSpace: "nowrap" }
@@ -216,7 +229,14 @@ export function WorkspaceOverviewRegister({
               {columns.map((column) => (
                 <TableCell
                   key={column}
-                  miw={column === "title" ? "14rem" : undefined}
+                  miw={
+                    column === "title"
+                      ? "12rem"
+                      : column === "tags"
+                        ? "6rem"
+                        : undefined
+                  }
+                  maw={column === "title" ? "24rem" : undefined}
                   tabular={TABULAR_REGISTER_COLUMNS.has(column)}
                   style={
                     NOWRAP_REGISTER_COLUMNS.has(column)

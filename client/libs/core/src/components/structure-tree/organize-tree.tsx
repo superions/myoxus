@@ -192,6 +192,8 @@ interface OrganizeTreeViewState {
   readonly isFiltering: boolean;
   readonly filterVisibility: TreeFilterVisibility | null;
   readonly resolveNodeSortMeta: (node: FolderNode) => SortableTreeChildMeta;
+  readonly isChildRenderable: (node: FolderNode) => boolean;
+  readonly isDocRenderable: (docId: string) => boolean;
 }
 
 const DEFAULT_TREE_VIEW_STATE: OrganizeTreeViewState = {
@@ -203,6 +205,8 @@ const DEFAULT_TREE_VIEW_STATE: OrganizeTreeViewState = {
     isFolder: node.type$.value === "folder",
     name: node.name$.value || node.data$.value || "",
   }),
+  isChildRenderable: () => true,
+  isDocRenderable: () => true,
 };
 
 const OrganizeTreeViewContext = createContext<OrganizeTreeViewState>(
@@ -993,6 +997,18 @@ function OrganizeCollectionRow({
   });
   const { openConfirmModal } = useConfirmModal();
   const collection = useLiveData(collectionService.collection$(collectionId));
+  const treeView = useContext(OrganizeTreeViewContext);
+  const collectionDocIds =
+    useLiveData(
+      useMemo(
+        () => (collection ? LiveData.from(collection.watch(), []) : null),
+        [collection],
+      ),
+    ) ?? [];
+  const hasVisibleDocs = useMemo(
+    () => collectionDocIds.some((id) => treeView.isDocRenderable(id)),
+    [collectionDocIds, treeView],
+  );
   const name = useLiveData(collection?.name$) ?? "";
   const isFavorite = useLiveData(
     favoriteService.favoriteList.isFavorite$("collection", collectionId),
@@ -1131,8 +1147,8 @@ function OrganizeCollectionRow({
       icon={CollectionNodeIcon}
       to={target}
       active={active}
-      collapsed={collapsed}
-      collapsible
+      collapsed={!hasVisibleDocs || collapsed}
+      collapsible={hasVisibleDocs}
       setCollapsed={setCollapsed}
       canAcceptChildDrop
       reorderable={canOrganize}
@@ -1246,6 +1262,12 @@ function OrganizeTagRow({
   });
   const tagCommands = useWorkspaceTagCommands();
   const tag = useLiveData(tagService.tagList.tagByTagId$(tagId));
+  const treeView = useContext(OrganizeTreeViewContext);
+  const tagPageIds = useLiveData(tag?.pageIds$) ?? [];
+  const hasVisibleTagDocs = useMemo(
+    () => tagPageIds.some((id) => treeView.isDocRenderable(id)),
+    [tagPageIds, treeView],
+  );
   const name = useLiveData(tag?.value$) ?? "";
   const color = useLiveData(tag?.color$);
   const tagArchived = useLiveData(tag?.archived$) ?? false;
@@ -1385,8 +1407,8 @@ function OrganizeTagRow({
       icon={TagDotIcon}
       to={`/tag/${tagId}`}
       active={active}
-      collapsed={collapsed}
-      collapsible
+      collapsed={!hasVisibleTagDocs || collapsed}
+      collapsible={hasVisibleTagDocs}
       setCollapsed={setCollapsed}
       canAcceptChildDrop={writable}
       reorderable={canOrganize}
@@ -1905,11 +1927,14 @@ function OrganizeFolderBranch({
     workspaceService,
   ]);
 
-  const hasChildren = children.length > 0;
+  const visibleChildren = useMemo(
+    () => children.filter((child) => treeView.isChildRenderable(child)),
+    [children, treeView],
+  );
+  const hasChildren = visibleChildren.length > 0;
   const folderOverviewTo = `/overview?${new URLSearchParams({ folder: folderId })}`;
-  const effectiveCollapsed = treeView.isFiltering
-    ? false
-    : !hasChildren || collapsed;
+  const effectiveCollapsed =
+    !hasChildren || (!treeView.isFiltering && collapsed);
 
   if (
     treeView.isFiltering &&
@@ -1950,7 +1975,7 @@ function OrganizeFolderBranch({
       data-testid={`structure-tree-folder-${folderId}`}
       data-structure-path={path.join("/")}
     >
-      {children.map((child) => (
+      {visibleChildren.map((child) => (
         <OrganizeChildDispatcher
           key={child.id ?? "root-child"}
           node={child}
@@ -2482,6 +2507,18 @@ export function StructureTreeOrganizeTree({
   const linkedDocIds = useLiveData(folderTree.linkedDocIds$);
   const allFolderRows = useLiveData(folderTree.allFolderRows$);
   const allDocs = useLiveData(docsService?.list.docs$);
+  const trashDocs = useLiveData(docsService?.list.trashDocs$);
+  const docKinds$ = useMemo(
+    () =>
+      docsService && typeof docsService.docKinds$ === "function"
+        ? LiveData.from<ReadonlyMap<string, string> | undefined>(
+            docsService.docKinds$(),
+            undefined,
+          )
+        : undefined,
+    [docsService],
+  );
+  const docKinds = useLiveData(docKinds$);
   const allCollections = useLiveData(collectionService?.collectionMetas$);
   const allTags = useLiveData(tagService?.tagList.tagMetas$);
   const [createdFolderId, setCreatedFolderId] = useState<string | null>(null);
@@ -2628,14 +2665,90 @@ export function StructureTreeOrganizeTree({
     });
   }, [allFolderRows, collectionsById, docsById, filterQuery, tagsById]);
 
+  const trashDocIds = useMemo(
+    () => new Set((trashDocs ?? []).map((doc) => doc.id)),
+    [trashDocs],
+  );
+
+  const isDocRenderable = useCallback(
+    (docId: string): boolean => {
+      if (!docId || trashDocIds.has(docId)) return false;
+      if (allDocs === undefined) return true;
+      const doc = docsById.get(docId);
+      if (!doc || doc.trash$.value) return false;
+      const docKind =
+        docKinds?.get(docId) ??
+        doc.docKind$?.value ??
+        (docsService && typeof docsService.resolveDocKind === "function"
+          ? docsService.resolveDocKind(docId)
+          : undefined);
+      if (docKind !== undefined && docKind !== "content") return false;
+      return true;
+    },
+    [allDocs, docKinds, docsById, docsService, trashDocIds],
+  );
+
+  const isChildRenderable = useCallback(
+    (node: FolderNode): boolean => {
+      const type = node.type$.value;
+      const dataId = node.data$.value;
+      const targetWorkspaceId = node.targetWorkspaceId$.value;
+      if (
+        type !== "folder" &&
+        filterVisibility &&
+        node.id &&
+        !filterVisibility.matchedNodeIds.has(node.id)
+      ) {
+        return false;
+      }
+      if (type === "folder") {
+        if (filterVisibility && node.id) {
+          return filterVisibility.visibleFolderIds.has(node.id);
+        }
+        return true;
+      }
+      if (type === "folder_link" || type === "workspace" || targetWorkspaceId) {
+        return Boolean(targetWorkspaceId && dataId);
+      }
+      if (!dataId) return false;
+      if (type === "doc") return isDocRenderable(dataId);
+      if (type === "collection") {
+        return allCollections === undefined
+          ? true
+          : collectionsById.has(dataId);
+      }
+      if (type === "tag") {
+        return allTags === undefined ? true : tagsById.has(dataId);
+      }
+      return false;
+    },
+    [
+      allCollections,
+      allTags,
+      collectionsById,
+      filterVisibility,
+      isDocRenderable,
+      tagsById,
+    ],
+  );
+
   const treeViewState = useMemo<OrganizeTreeViewState>(
     () => ({
       sortMode,
       isFiltering: Boolean(filterQuery.trim()),
       filterVisibility,
       resolveNodeSortMeta,
+      isChildRenderable,
+      isDocRenderable,
     }),
-    [filterQuery, filterVisibility, resolveNodeSortMeta, sortMode],
+    [
+      filterQuery,
+      filterVisibility,
+      isChildRenderable,
+      isDocRenderable,
+      resolveNodeSortMeta,
+      sortMode,
+    ],
   );
 
   const rootChildren = useMemo(

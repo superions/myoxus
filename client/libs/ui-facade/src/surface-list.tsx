@@ -1003,6 +1003,8 @@ type SurfaceListActionSharedProps = ButtonHTMLAttributes<HTMLButtonElement> & {
    * readable without rebuilding route-local CSS.
    */
   mediaPreview?: "image" | "file";
+  /** Vertical alignment of leading/body slots; defaults to `"center"` for single-line rows. */
+  alignItems?: "center" | "flex-start";
   selected?: boolean;
   surface?: boolean;
   "data-myoxus-ui-role"?: string;
@@ -1030,6 +1032,7 @@ export type SurfaceListActionProps =
  * invalid.
  */
 export function SurfaceListAction({
+  alignItems = "center",
   children,
   className,
   component,
@@ -1043,7 +1046,7 @@ export function SurfaceListAction({
 }: SurfaceListActionProps) {
   const { disabled, ...domProps } = props;
   const actionStyle: CSSProperties = {
-    alignItems: "center",
+    alignItems,
     background: surface ? cssVar("backgroundSecondaryColor") : undefined,
     border: surface
       ? `calc(var(--mantine-scale) * 1px) solid ${cssVar("borderColor")}`

@@ -223,7 +223,11 @@ export const AddAdHocFilter = ({
   const [open, setOpen] = useState(false);
   return (
     <Menu
-      contentOptions={{ panelWidth: "default" }}
+      contentOptions={{
+        align: "start",
+        panelWidth: "default",
+        style: { minWidth: "min(16.5rem, calc(100vw - 2rem))" },
+      }}
       rootOptions={{
         closeOnItemClick: false,
         open,

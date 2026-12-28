@@ -31,7 +31,7 @@ export function WorkspaceSidebarHeader({
           data-myoxus-ui-role="app-sidebar-brand-logo"
         />
       </SidebarHeaderMainSlot>
-      <Group gap="xs" wrap="nowrap">
+      <Group gap="sm" wrap="nowrap">
         <IconButton
           aria-label={t["Quick search"]()}
           data-testid="slider-bar-quick-search-button"

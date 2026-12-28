@@ -590,9 +590,9 @@ export function AccessAndInviteTab({
   if (shareInfo === null) {
     return (
       <UI.Stack gap="sm">
-        <UI.Skeleton height={36} />
-        <UI.Skeleton height={64} />
-        <UI.Skeleton height={36} />
+        <UI.Skeleton height="2.25rem" />
+        <UI.Skeleton height="4rem" />
+        <UI.Skeleton height="2.25rem" />
       </UI.Stack>
     );
   }
@@ -688,8 +688,8 @@ export function AccessAndInviteTab({
           </UI.Alert>
         ) : loadingCollaborators && collaborators.length === 0 ? (
           <UI.Stack gap="xs">
-            <UI.Skeleton height={32} />
-            <UI.Skeleton height={32} />
+            <UI.Skeleton height="2rem" />
+            <UI.Skeleton height="2rem" />
           </UI.Stack>
         ) : collaborators.length < 8 ? (
           <UI.MenuScrollableSection maxHeight="default">

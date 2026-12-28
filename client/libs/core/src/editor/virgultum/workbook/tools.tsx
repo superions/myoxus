@@ -939,7 +939,7 @@ export function ColumnFilterButton({
           e.stopPropagation();
           if (e.key === "Escape") setOpened(false);
         }}
-        style={{ width: 250, padding: "0.5rem" }}
+        style={{ width: "15.625rem", padding: "0.5rem" }}
       >
         <Stack gap="xs">
           <Group gap="xs" grow>

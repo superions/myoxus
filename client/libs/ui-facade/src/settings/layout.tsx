@@ -111,7 +111,7 @@ export function SettingsDetailHeader({
   description,
   leading,
   actions,
-  divider = true,
+  divider,
   framed = false,
   headingLevel = 5,
   "data-testid": dataTestId,
@@ -120,12 +120,14 @@ export function SettingsDetailHeader({
   description?: ReactNode;
   leading?: ReactNode;
   actions?: ReactNode;
+  /** Defaults to `true` when unframed and `false` when `framed` to avoid a doubled bottom border. */
   divider?: boolean;
   /** Opt into a bordered card header; defaults to flush unframed alignment (`px={0}`). */
   framed?: boolean;
   headingLevel?: SettingsHeadingLevel;
   "data-testid"?: string;
 }) {
+  const showDivider = divider ?? !framed;
   // Detail panels need the same title/action hierarchy in Admin, Web settings
   // and future drawers. Keeping this chrome in the Facade prevents route-local
   // header CSS from drifting in color, spacing or button hierarchy.
@@ -135,7 +137,7 @@ export function SettingsDetailHeader({
         align="flex-start"
         px={framed ? "sm" : 0}
         pt={framed ? "sm" : 0}
-        pb={framed ? "sm" : divider ? "sm" : 0}
+        pb={framed ? "sm" : showDivider ? "sm" : 0}
         wrap="wrap"
         data-myoxus-ui-role="settings-detail-header-main"
       >
@@ -161,7 +163,7 @@ export function SettingsDetailHeader({
           </Group>
         ) : null}
       </Group>
-      {divider ? <Divider /> : null}
+      {showDivider ? <Divider /> : null}
     </>
   );
 
@@ -171,7 +173,7 @@ export function SettingsDetailHeader({
         withBorder
         data-testid={dataTestId}
         data-myoxus-ui-role="settings-detail-header"
-        data-divider={divider ? "true" : "false"}
+        data-divider={showDivider ? "true" : "false"}
         data-framed="true"
       >
         {content}
@@ -183,7 +185,7 @@ export function SettingsDetailHeader({
     <Box
       data-testid={dataTestId}
       data-myoxus-ui-role="settings-detail-header"
-      data-divider={divider ? "true" : "false"}
+      data-divider={showDivider ? "true" : "false"}
       data-framed="false"
     >
       {content}

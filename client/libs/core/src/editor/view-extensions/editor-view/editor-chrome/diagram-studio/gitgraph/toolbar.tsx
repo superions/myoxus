@@ -39,6 +39,7 @@ import type { EditorHost } from "@virgultum/editor/std";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { blurTarget, DiagramStudioShell, keepEditorFocus } from "../shell";
 import { GitGraphStudioController } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 export interface GitGraphStudioToolbarProps {
   readonly editor: EditorHost | null;
@@ -192,7 +193,11 @@ export function GitGraphStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={260} data-testid="gitgraph-branch-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.compact}
+            data-testid="gitgraph-branch-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.editor.mermaid.sequence-branch"]()}
             </MyoxusText>
@@ -279,7 +284,11 @@ export function GitGraphStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={290} data-testid="gitgraph-merge-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.smPlus}
+            data-testid="gitgraph-merge-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {`${t["com.myoxus.editor.mermaid.git-graph-merge"]()} → ${state.activeBranchName}`}
             </MyoxusText>
@@ -392,7 +401,11 @@ export function GitGraphStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={290} data-testid="gitgraph-cherry-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.smPlus}
+            data-testid="gitgraph-cherry-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.editor.mermaid.git-graph-cherry-pick"]()}
             </MyoxusText>
@@ -422,7 +435,11 @@ export function GitGraphStudioToolbar({
                 suffix={<ChevronDownIcon />}
                 data-testid="gitgraph-cherry-commit-select"
               >
-                <MyoxusText component="span" truncate maw={210}>
+                <MyoxusText
+                  component="span"
+                  truncate
+                  maw={DIAGRAM_LABEL_MAW.wide}
+                >
                   {(() => {
                     const selected = state.cherryPickableCommits.find(
                       (c) => c.sourceKey === cherryCommitKey,
@@ -534,7 +551,11 @@ export function GitGraphStudioToolbar({
                   }
                 }}
               >
-                <MyoxusText component="span" truncate maw={140}>
+                <MyoxusText
+                  component="span"
+                  truncate
+                  maw={DIAGRAM_LABEL_MAW.lg}
+                >
                   {state.selectedCommit.sourceId || state.selectedCommit.id}
                 </MyoxusText>
               </Button>
@@ -556,7 +577,7 @@ export function GitGraphStudioToolbar({
                 return (
                   <Stack
                     gap="xs"
-                    w={300}
+                    w={DIAGRAM_POPOVER_WIDTH.md}
                     data-testid="gitgraph-commit-edit-popover"
                   >
                     <MyoxusText tone="secondary" typographySlot="caption">
@@ -686,7 +707,11 @@ export function GitGraphStudioToolbar({
                   }
                 }}
               >
-                <MyoxusText component="span" truncate maw={140}>
+                <MyoxusText
+                  component="span"
+                  truncate
+                  maw={DIAGRAM_LABEL_MAW.lg}
+                >
                   {state.selectedBranch.name}
                 </MyoxusText>
               </Button>
@@ -694,7 +719,7 @@ export function GitGraphStudioToolbar({
             <PopoverContent>
               <Stack
                 gap="xs"
-                w={260}
+                w={DIAGRAM_POPOVER_WIDTH.compact}
                 data-testid="gitgraph-branch-rename-popover"
               >
                 <MyoxusText tone="secondary" typographySlot="caption">

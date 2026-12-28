@@ -358,19 +358,23 @@ export function CardHeader({
 export function CardContent({
   children,
   className,
+  fill = false,
   padding,
   style,
   "data-myoxus-ui-role": uiRole = "card-content",
   ...props
-}: CardProps) {
+}: CardProps & { fill?: boolean }) {
   return (
     <Box
       {...props}
       component="div"
       className={className}
+      display={fill ? "flex" : undefined}
+      flex={fill ? 1 : undefined}
+      mih={fill ? 0 : undefined}
       p={CARD_PADDING_BY_SIZE[padding ?? "lg"]}
       pt={0}
-      style={style}
+      style={fill ? { flexDirection: "column", ...style } : style}
       data-myoxus-ui-role={uiRole}
     >
       {children}
@@ -382,14 +386,15 @@ export function CardTitle({
   children,
   className,
   icon,
+  order = 3,
   style,
   "data-myoxus-ui-role": uiRole = "card-title",
   ...props
-}: CardProps & { icon?: ReactNode }) {
+}: CardProps & { icon?: ReactNode; order?: 1 | 2 | 3 | 4 | 5 | 6 }) {
   return (
     <MyoxusTitle
       {...props}
-      order={3}
+      order={order}
       className={className}
       typographySlot="card-title"
       fallbackSlot="body-small"

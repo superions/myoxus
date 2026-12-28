@@ -49,6 +49,7 @@ import { DashboardSection } from "./section";
  */
 export function DashboardTaskSection({
   size,
+  workspaceName,
   onOpenTasks,
   onOpenTask,
   onNewTask,
@@ -57,6 +58,7 @@ export function DashboardTaskSection({
   onPreviewReady,
 }: {
   size: WorkspaceDashboardDashletSize;
+  workspaceName?: string;
   onOpenTasks: () => void;
   onOpenTask: (databaseId: string, rowId: string) => void;
   onNewTask: () => void;
@@ -216,6 +218,7 @@ export function DashboardTaskSection({
         t["com.myoxus.database.progress.tasks"]()
       }
       icon={<ListChecksIcon aria-hidden />}
+      scope={workspaceName}
       action={{
         label: t["com.myoxus.database.tasks.open-overview"](),
         onClick: onOpenTasks,
@@ -223,7 +226,7 @@ export function DashboardTaskSection({
       }}
       uiRole="workspace-home-tasks"
     >
-      <Stack>
+      <Stack flex={1} justify="space-between">
         {presentation.isLoading ? (
           <Loading />
         ) : !descriptor ? (

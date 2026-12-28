@@ -198,7 +198,7 @@ export function DocumentGraphToolbar({
       <Select
         clearable
         searchable
-        miw={330}
+        miw="20.625rem"
         controlMaxWidth="22rem"
         aria-label={t["com.myoxus.database.document_link.picker-placeholder"]()}
         placeholder={t[

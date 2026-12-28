@@ -1584,7 +1584,10 @@ function TemplateCatalogGallery({
           <Stack h="100%" justify="space-between">
             <Stack>
               {row.docId && row.available ? (
-                <ServerPagePreview pageId={row.docId} />
+                <ServerPagePreview
+                  pageId={row.docId}
+                  sanitizeTemplatePlaceholders
+                />
               ) : null}
               <Stack gap="xs">
                 {row.docId ? (
@@ -2100,30 +2103,36 @@ export function TemplateCatalogInventoryContent({
     >
       <ListViewToolbar
         search={
-          <SearchInput
-            autoFocus
-            data-autofocus={picker ? true : undefined}
-            aria-label={
-              state.type === "building-blocks"
-                ? t["com.myoxus.templates.library.blocks.search"]()
-                : state.type === "presentations"
-                  ? t["com.myoxus.templates.library.presentations.search"]()
-                  : state.type === "diagrams"
-                    ? t["com.myoxus.editor.diagram.template.search"]()
-                    : t["com.myoxus.templates.library.search"]()
-            }
-            placeholder={
-              state.type === "building-blocks"
-                ? t["com.myoxus.templates.library.blocks.search"]()
-                : state.type === "presentations"
-                  ? t["com.myoxus.templates.library.presentations.search"]()
-                  : state.type === "diagrams"
-                    ? t["com.myoxus.editor.diagram.template.search"]()
-                    : t["com.myoxus.templates.library.search"]()
-            }
-            value={state.search}
-            onChange={(value) => updateState({ search: value }, false)}
-          />
+          <Box
+            w={state.type === "presentations" ? "19.5rem" : "16rem"}
+            maw="100%"
+          >
+            <SearchInput
+              autoFocus
+              block
+              data-autofocus={picker ? true : undefined}
+              aria-label={
+                state.type === "building-blocks"
+                  ? t["com.myoxus.templates.library.blocks.search"]()
+                  : state.type === "presentations"
+                    ? t["com.myoxus.templates.library.presentations.search"]()
+                    : state.type === "diagrams"
+                      ? t["com.myoxus.editor.diagram.template.search"]()
+                      : t["com.myoxus.templates.library.search"]()
+              }
+              placeholder={
+                state.type === "building-blocks"
+                  ? t["com.myoxus.templates.library.blocks.search"]()
+                  : state.type === "presentations"
+                    ? t["com.myoxus.templates.library.presentations.search"]()
+                    : state.type === "diagrams"
+                      ? t["com.myoxus.editor.diagram.template.search"]()
+                      : t["com.myoxus.templates.library.search"]()
+              }
+              value={state.search}
+              onChange={(value) => updateState({ search: value }, false)}
+            />
+          </Box>
         }
         scope={
           !picker ? (
@@ -2190,7 +2199,8 @@ export function TemplateCatalogInventoryContent({
                 data={[
                   {
                     value: "all",
-                    label: t["com.myoxus.diagrams.catalog.category.all"](),
+                    label:
+                      t["com.myoxus.templates.library.diagrams.category.all"](),
                   },
                   {
                     value: "processes",
@@ -2400,13 +2410,14 @@ export function TemplateCatalogInventoryContent({
       ) : state.type === "building-blocks" ? (
         <Flex flex={1} mih={0} gap="md">
           <Box flex={1} miw={0}>
-            <Scrollable.Viewport scrollbars="y">
+            <Scrollable.Viewport scrollbars="y" offsetScrollbars="y">
               <Stack
                 role="listbox"
                 aria-label={t[
                   "com.myoxus.templates.library.type.building-blocks"
                 ]()}
                 gap={0}
+                pe="xs"
               >
                 {blockRows.map((row, index) => (
                   <NavLink

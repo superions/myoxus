@@ -13,6 +13,7 @@ import {
   type MermaidGanttReactHostProps,
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 /** `accTitle` / `accDescr` stay structured document content, never raw source. */
 export function GanttAccessibilityPopover({
@@ -37,7 +38,7 @@ export function GanttAccessibilityPopover({
     title.trim() === props.model.accessibilityTitle &&
     description.trim() === props.model.accessibilityDescription;
   return (
-    <Stack p="sm" w={340}>
+    <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.lgPlus}>
       <MyoxusText typographySlot="dense-label">
         {messages.architectureAccessibility()}
       </MyoxusText>

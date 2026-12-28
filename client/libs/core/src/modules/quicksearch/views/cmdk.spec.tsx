@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 import { documentExcerpt } from "../../../desktop/pages/workspace/search";
 import type { QuickSearchItem } from "../contracts";
-import { HighlightText } from "../highlight";
+import { HighlightText, matchQuickSearchText } from "../highlight";
 import { buildGroupSections, CMDK, QuickSearchModal } from "../palette-views";
 
 vi.mock("@myoxus/i18n", async (importActual) => {
@@ -452,6 +452,79 @@ describe("CMDK quicksearch listbox", () => {
       (node) => node.textContent,
     );
     expect(marks).toEqual(["Urlaub", "2026", "Urlaub"]);
+  });
+
+  test("avoids scattered mid-word fuzzy highlights on unrelated titles while keeping contiguous and initialism matches", () => {
+    renderQuickSearch(
+      <div>
+        <div data-testid="unrelated-proxmox">
+          <HighlightText
+            text="Proxmox · Automatisierung"
+            highlight="Proton"
+            truncate={false}
+          />
+        </div>
+        <div data-testid="unrelated-opnsense">
+          <HighlightText
+            text="OPNsense · Route / Port-Forwarding"
+            highlight="Proton"
+            truncate={false}
+          />
+        </div>
+        <div data-testid="direct-proton">
+          <HighlightText
+            text="Proton VPN · Regulärer Zugang"
+            highlight="Proton"
+            truncate={false}
+          />
+        </div>
+        <div data-testid="initials-man">
+          <HighlightText
+            text="Myoxus Architecture Notes"
+            highlight="man"
+            truncate={false}
+          />
+        </div>
+      </div>,
+    );
+
+    expect(
+      screen.getByTestId("unrelated-proxmox").querySelectorAll("mark"),
+    ).toHaveLength(0);
+    expect(
+      screen.getByTestId("unrelated-opnsense").querySelectorAll("mark"),
+    ).toHaveLength(0);
+    expect(
+      Array.from(
+        screen.getByTestId("direct-proton").querySelectorAll("mark"),
+      ).map((node) => node.textContent),
+    ).toEqual(["Proton"]);
+    expect(
+      Array.from(
+        screen.getByTestId("initials-man").querySelectorAll("mark"),
+      ).map((node) => node.textContent),
+    ).toEqual(["M", "A", "N"]);
+  });
+
+  test("matchQuickSearchText blocks mid-word single- and multi-token scatter while keeping literal tokens, umlauts, and acronym camelCase", () => {
+    expect(
+      matchQuickSearchText("Proxmox · Automatisierung", "Proton").matched,
+    ).toBe(false);
+    expect(
+      matchQuickSearchText("Proxmox · Automatisierung", "prox tig").matched,
+    ).toBe(false);
+    expect(matchQuickSearchText("Border", "OR")).toMatchObject({
+      matched: true,
+      markedText: "B<b>or</b>der",
+    });
+    expect(matchQuickSearchText("foo--bar", "--bar")).toMatchObject({
+      matched: true,
+      markedText: "foo<b>--bar</b>",
+    });
+    expect(matchQuickSearchText("HTTPResponse", "hr").matched).toBe(true);
+    expect(matchQuickSearchText("Netzwerk · Übersicht", "übers").matched).toBe(
+      true,
+    );
   });
 });
 

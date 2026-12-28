@@ -39,6 +39,7 @@ import { type RoleBoxProps } from "./helpers/ui-role";
 import { ErrorMessage } from "./feedback";
 import { useNestedOverlayPortalProps } from "./popover";
 import { useI18n } from "@myoxus/i18n";
+import { resolveFacadeI18n } from "./helpers/accessibility";
 
 export type MyoxusInputProps = Omit<
   TextInputProps,
@@ -542,7 +543,7 @@ export const ColorInput = forwardRef(function ColorInput(
           eyeDropperButtonProps?.["aria-label"] ??
           (eyeDropperButtonProps?.["aria-labelledby"]
             ? undefined
-            : i18n.t("common.pick-color")),
+            : resolveFacadeI18n(i18n, "common.pick-color")),
       }}
       leftSection={preFix}
       onChange={(nextValue) => {

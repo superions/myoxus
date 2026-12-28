@@ -22,6 +22,7 @@ import type {
 import { useEffect, useRef, useState } from "react";
 
 import { CHART_POPOVER_Z_INDEX } from "../common";
+import { DIAGRAM_POPOVER_WIDTH } from "../../editor-chrome/diagram-studio/popover-widths";
 
 export function MermaidXyCommentMarker({
   anchor,
@@ -121,7 +122,7 @@ export function MermaidXyAccessibilityPopover({
       position="bottom-start"
       returnFocus
       trapFocus
-      width={320}
+      width={DIAGRAM_POPOVER_WIDTH.standard}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>

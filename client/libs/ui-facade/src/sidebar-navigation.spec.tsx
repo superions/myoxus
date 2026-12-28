@@ -110,6 +110,8 @@ describe("sidebar navigation facade primitives", () => {
     expect(list?.style.overflowY).toBe("auto");
     expect(footer?.dataset.myoxusUiRole).toBe("sidebar-nav-footer");
     expect(footer?.style.flex).toBe("0 0 auto");
+    expect(footer?.style.paddingInline).toBe(list?.style.paddingInline);
+    expect(pinned?.style.paddingInline).toBe(list?.style.paddingInline);
   });
 
   test("renders click rows as semantic buttons through the shared navigation link", () => {
@@ -165,6 +167,7 @@ describe("sidebar navigation facade primitives", () => {
     const row = screen.getByRole("button", { name: "Trash" });
     expect(row.dataset.myoxusUiTone).toBe("danger");
     expect(row.dataset.myoxusUiRole).toBe("sidebar-row");
+    expect(row.style.borderRadius).toBe("var(--mantine-radius-sm)");
   });
 
   test("renders routed rows as links without product wrapper markup", () => {

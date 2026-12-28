@@ -51,6 +51,7 @@ import {
   keepEditorFocus,
 } from "../shell";
 import { MindmapStudioController } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 const MINDMAP_SHAPES: ReadonlyArray<{
   readonly id: MermaidMindmapShape;
@@ -278,13 +279,13 @@ export function MindmapStudioToolbar({
               setLabelOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={160}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.xl}>
               {state.selectedNode.label}
             </MyoxusText>
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Group gap="xs" w={260} wrap="nowrap">
+          <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
             <MyoxusTextInput
               value={labelDraft}
               onChange={setLabelDraft}

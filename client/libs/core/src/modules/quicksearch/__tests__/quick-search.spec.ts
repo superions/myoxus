@@ -6,7 +6,7 @@ import { type Entity, Framework, LiveData, MemoryMemento } from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { useSource } from "../../../desktop/pages/workspace/search/use-search-results";
-import { Observable, of, throwError } from "rxjs";
+import { EMPTY, Observable, of, throwError } from "rxjs";
 import { describe, expect, type Mock, test, vi } from "vitest";
 
 vi.mock("@myoxus/i18n", async (importOriginal) => {
@@ -715,6 +715,69 @@ describe("DocsQuickSearchSession", () => {
 
       expect(search$).toHaveBeenCalledExactlyOnceWith("server-only", "remote");
       expect(session.items$.value).toEqual([]);
+      expect(session.isLoading$.value).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("clears isLoading$ deterministically when search$ completes without emitting or query is cleared", async () => {
+    vi.useFakeTimers();
+    try {
+      const search$ = vi.fn(() => EMPTY);
+      const session = createDocsSession(search$);
+
+      session.query("empty-complete");
+      await vi.advanceTimersByTimeAsync(250);
+      expect(search$).toHaveBeenCalledExactlyOnceWith(
+        "empty-complete",
+        "remote",
+      );
+      expect(session.isLoading$.value).toBe(false);
+
+      const neverSettling = vi.fn(
+        () =>
+          new Observable<{ docId: string; title: string; score: number }[]>(
+            () => undefined,
+          ),
+      );
+      const session2 = createDocsSession(neverSettling);
+      session2.query("pending");
+      await vi.advanceTimersByTimeAsync(250);
+      expect(session2.isLoading$.value).toBe(true);
+
+      session2.query("");
+      expect(session2.isLoading$.value).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("preserves error recovery for retry() and same-query re-dispatch after failure", async () => {
+    vi.useFakeTimers();
+    try {
+      let attempt = 0;
+      const search$ = vi.fn(() => {
+        attempt += 1;
+        if (attempt === 1) {
+          return throwError(() => new Error("backend timeout"));
+        }
+        return of([{ docId: "doc-1", title: "Recovered", score: 5 }]);
+      });
+      const session = createDocsSession(search$);
+
+      session.query("proton");
+      await vi.advanceTimersByTimeAsync(250);
+      expect(session.error$.value).toBe("backend timeout");
+      expect(session.isLoading$.value).toBe(false);
+
+      // Re-querying the same term after an error re-dispatches cleanly instead of silently wiping error$.
+      session.query("proton");
+      await vi.advanceTimersByTimeAsync(250);
+      expect(search$).toHaveBeenCalledTimes(2);
+      expect(session.error$.value).toBeNull();
+      expect(session.isLoading$.value).toBe(false);
+      expect(session.items$.value).toHaveLength(1);
     } finally {
       vi.useRealTimers();
     }

@@ -101,7 +101,7 @@ export function ShareUserAvatarMenu() {
   }
 
   if (!currentAccount) {
-    return <UI.Skeleton height={32} variant="circular" width={32} />;
+    return <UI.Skeleton height="2rem" variant="circular" width="2rem" />;
   }
 
   return (

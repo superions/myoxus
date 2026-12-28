@@ -216,7 +216,6 @@ function collect() {
     ...(facadeDebtByFile.get(file) ?? {
       wrapperReferences: 0,
       broadVisualFormattingReferences: 0,
-      hardPixelReferences: 0,
     }),
     inlineStyleBlocks: typographyByFile.get(file)?.inlineStyleBlocks ?? 0,
     inlineTypographyProps:
@@ -230,7 +229,6 @@ function collect() {
       (record) =>
         record.wrapperReferences > 0 ||
         record.broadVisualFormattingReferences > 0 ||
-        record.hardPixelReferences > 0 ||
         record.classNameReferences > 0 ||
         record.stylePropReferences > 0 ||
         record.inlineTypographyProps > 0 ||
@@ -241,11 +239,9 @@ function collect() {
     .sort(
       (left, right) =>
         right.wrapperReferences +
-          right.broadVisualFormattingReferences +
-          right.hardPixelReferences -
-          (left.wrapperReferences +
-            left.broadVisualFormattingReferences +
-            left.hardPixelReferences) || left.file.localeCompare(right.file),
+          right.broadVisualFormattingReferences -
+          (left.wrapperReferences + left.broadVisualFormattingReferences) ||
+        left.file.localeCompare(right.file),
     );
 
   const routeByModule = new Map(
@@ -270,7 +266,6 @@ function collect() {
           records,
           "broadVisualFormattingReferences",
         ),
-        hardPixelReferences: sum(records, "hardPixelReferences"),
         classNameReferences: sum(records, "classNameReferences"),
         stylePropReferences: sum(records, "stylePropReferences"),
         inlineTypographyProps: sum(records, "inlineTypographyProps"),
@@ -287,11 +282,8 @@ function collect() {
     .sort(
       (left, right) =>
         right.wrapperReferences +
-          right.broadVisualFormattingReferences +
-          right.hardPixelReferences -
-          (left.wrapperReferences +
-            left.broadVisualFormattingReferences +
-            left.hardPixelReferences) ||
+          right.broadVisualFormattingReferences -
+          (left.wrapperReferences + left.broadVisualFormattingReferences) ||
         left.module.localeCompare(right.module),
     );
 
@@ -336,7 +328,6 @@ function collect() {
         sourceRecords,
         "broadVisualFormattingReferences",
       ),
-      hardPixelReferences: sum(sourceRecords, "hardPixelReferences"),
       classNameReferences: sum(sourceRecords, "classNameReferences"),
       stylePropReferences: sum(sourceRecords, "stylePropReferences"),
       formattedRawStructuralElements: sum(
@@ -385,7 +376,6 @@ function renderMarkdown(report) {
     record.debtFiles,
     record.wrapperReferences,
     record.broadVisualFormattingReferences,
-    record.hardPixelReferences,
     record.stylePropReferences,
     record.inlineTypographyProps,
     record.formattedRawStructuralElements,
@@ -396,7 +386,6 @@ function renderMarkdown(report) {
     record.module,
     record.wrapperReferences,
     record.broadVisualFormattingReferences,
-    record.hardPixelReferences,
     record.classNameReferences,
     record.stylePropReferences,
     record.inlineStyleBlocks,
@@ -454,7 +443,6 @@ ${table(
     "Debt files",
     "Wrapper",
     "Formatting",
-    "px",
     "style",
     "Typography",
     "Formatted raw structure",
@@ -472,7 +460,6 @@ ${table(
     "Module",
     "Wrapper",
     "Formatting",
-    "px",
     "className",
     "style",
     "Inline style blocks",

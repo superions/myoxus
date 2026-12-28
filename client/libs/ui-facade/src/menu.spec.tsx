@@ -380,7 +380,7 @@ describe("facade menu primitives", () => {
     const panel = screen.getByTestId("display-menu-panel");
     expect(panel.dataset.myoxusUiRole).toBe("menu-panel");
     expect(panel.getAttribute("style")).toContain(
-      "calc(calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) * 7)",
+      "min(22rem, calc(100vw - 2rem))",
     );
     expect(screen.getByText("Display properties").dataset.myoxusUiRole).toBe(
       "menu-section-label",
@@ -398,6 +398,7 @@ describe("facade menu primitives", () => {
     );
     expect(inactiveOption.dataset.active).toBe("false");
     expect(inactiveOption.style.background).toBe("transparent");
+    expect(inactiveOption.style.borderColor).toContain("--myoxus-border-color");
   });
 
   test("distinguishes active keyboard focus from checked menu selection", () => {
@@ -874,7 +875,8 @@ describe("facade menu primitives", () => {
     expect(root.style.flexBasis).toBe("auto");
   });
 
-  test("renders sidebar Variant A split button with soft primary wash, 2rem height, and 1.75rem trigger", () => {
+  test("renders sidebar Variant A split button with elevated neutral surface, container-anchored menu, and 1.75rem trigger", async () => {
+    const onAction = vi.fn();
     renderWithProvider(
       <SplitMenuButton
         actionTestId="sidebar-new-page-button"
@@ -882,26 +884,95 @@ describe("facade menu primitives", () => {
         menuAriaLabel="Menü öffnen"
         menuItems={<MenuItem>Seite</MenuItem>}
         menuTestId="sidebar-new-page-menu-trigger"
-        onClick={vi.fn()}
+        onClick={onAction}
         variant="sidebar"
       />,
     );
 
     const action = screen.getByTestId("sidebar-new-page-button");
     const trigger = screen.getByTestId("sidebar-new-page-menu-trigger");
+    const root = action.closest("[data-myoxus-ui-role='split-menu-button']");
     expect(action.style.getPropertyValue("--button-bg")).toContain(
-      "var(--myoxus-primary-color) 10%",
+      "--myoxus-background-primary-color",
     );
     expect(action.style.getPropertyValue("--button-hover")).toContain(
-      "var(--myoxus-primary-color) 16%",
+      "--myoxus-hover-color",
     );
     expect(action.style.getPropertyValue("--button-bd")).toContain(
-      "var(--myoxus-primary-color) 18%",
+      "--myoxus-border-color",
     );
     expect(action.style.height).toBe("2rem");
     expect(trigger.style.width).toBe("1.75rem");
     expect(trigger.style.height).toBe("2rem");
     expect(trigger.getAttribute("aria-label")).toBe("Menü öffnen");
+    expect(trigger.getAttribute("aria-haspopup")).toBe("menu");
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(root?.getAttribute("aria-haspopup")).toBeNull();
+
+    // Clicking the primary action must not toggle the container-anchored menu.
+    fireEvent.click(action);
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByRole("menuitem", { name: "Seite" })).toBeNull();
+
+    // Clicking the chevron opens the dropdown with aria-expanded on the trigger.
+    fireEvent.click(trigger);
+    expect(
+      await screen.findByRole("menuitem", { name: "Seite" }),
+    ).not.toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+
+    // Clicking the primary action while open closes the dropdown cleanly.
+    fireEvent.click(action);
+    expect(onAction).toHaveBeenCalledTimes(2);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+  });
+
+  test("split menu button delegates lifecycle callbacks and keyboard dismissal through MenuInternal", async () => {
+    const onOpen = vi.fn();
+    const onClose = vi.fn();
+    renderWithProvider(
+      <SplitMenuButton
+        actionTestId="lifecycle-action"
+        label="Action"
+        menuItems={<MenuItem>Option A</MenuItem>}
+        menuRootOptions={{ onOpen, onClose }}
+        menuTestId="lifecycle-trigger"
+        onClick={vi.fn()}
+      />,
+    );
+
+    const trigger = screen.getByTestId("lifecycle-trigger");
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(
+      await screen.findByRole("menuitem", { name: "Option A" }),
+    ).not.toBeNull();
+    expect(onOpen).toHaveBeenCalledTimes(1);
+
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(trigger.getAttribute("aria-expanded")).toBe("false");
+
+    // Respects closeOnEscape: false on trigger keydown.
+    cleanup();
+    const onBlockedClose = vi.fn();
+    renderWithProvider(
+      <SplitMenuButton
+        label="Locked"
+        menuItems={<MenuItem>Stay Open</MenuItem>}
+        menuRootOptions={{
+          defaultOpen: true,
+          closeOnEscape: false,
+          onClose: onBlockedClose,
+        }}
+        menuTestId="locked-trigger"
+        onClick={vi.fn()}
+      />,
+    );
+    const lockedTrigger = screen.getByTestId("locked-trigger");
+    fireEvent.keyDown(lockedTrigger, { key: "Escape" });
+    expect(onBlockedClose).not.toHaveBeenCalled();
+    expect(lockedTrigger.getAttribute("aria-expanded")).toBe("true");
   });
 
   test("confirm modal closes after a successful async confirm action", async () => {

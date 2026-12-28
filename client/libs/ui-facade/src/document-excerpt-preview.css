@@ -48,10 +48,10 @@
   height: 100%;
   padding: 0.75em 0.9em;
   background: var(--myoxus-background-primary-color);
-  mask-image: linear-gradient(to bottom, currentColor 90%, transparent 100%);
+  mask-image: linear-gradient(to bottom, currentColor 74%, transparent 100%);
   -webkit-mask-image: linear-gradient(
     to bottom,
-    currentColor 90%,
+    currentColor 74%,
     transparent 100%
   );
 }

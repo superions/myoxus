@@ -20011,7 +20011,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.notification.mark-all-read"](): string;
   /** Mark as read */
   ["com.myoxus.notification.mark-read"](): string;
-  /** Open inbox */
+  /** Open all notifications */
   ["com.myoxus.notification.open-inbox"](): string;
   /** Unsupported message */
   ["com.myoxus.notification.unsupported"](): string;
@@ -23405,6 +23405,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.templates.library.column.name"](): string;
   /** Origin */
   ["com.myoxus.templates.library.column.origin"](): string;
+  /** All categories */
+  ["com.myoxus.templates.library.diagrams.category.all"](): string;
   /** No diagram templates */
   ["com.myoxus.templates.library.diagrams.empty"](): string;
   /** Ask an administrator to publish and assign a diagram template bundle to this workspace. */

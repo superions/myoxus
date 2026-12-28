@@ -33,6 +33,7 @@ import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import {
   Box,
   Button,
+  Center,
   Group,
   Loading,
   Menu,
@@ -394,14 +395,16 @@ export const DashboardFavoritesSection = ({
           ) : null}
         </>
       ) : (
-        <Box py="sm" ta="center">
-          <MyoxusText typographySlot="nav">
-            {t["com.myoxus.workspace-home.favorites.empty"]()}
-          </MyoxusText>
-          <MyoxusText mt="xs" tone="secondary" typographySlot="body-small">
-            {t["com.myoxus.workspace-home.favorites.empty-description"]()}
-          </MyoxusText>
-        </Box>
+        <Center flex={1}>
+          <Box py="sm" ta="center">
+            <MyoxusText typographySlot="nav">
+              {t["com.myoxus.workspace-home.favorites.empty"]()}
+            </MyoxusText>
+            <MyoxusText mt="xs" tone="secondary" typographySlot="body-small">
+              {t["com.myoxus.workspace-home.favorites.empty-description"]()}
+            </MyoxusText>
+          </Box>
+        </Center>
       )}
     </DashboardSection>
   );

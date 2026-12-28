@@ -37,12 +37,14 @@ import {
 } from "@virgultum/block-mermaid";
 import {
   type ComponentProps,
+  type CSSProperties,
   type MouseEvent,
   type ReactNode,
   useMemo,
   useState,
 } from "react";
 import type { DiagramSourceApplyResult } from "./base-controller";
+import { DIAGRAM_POPOVER_WIDTH } from "./popover-widths";
 
 export function keepEditorFocus(event: MouseEvent) {
   event.preventDefault();
@@ -70,13 +72,13 @@ export function DiagramStudioGalleryGrid({
   items,
   onPick,
   testIdPrefix,
-  width = 368,
+  width = DIAGRAM_POPOVER_WIDTH.gallery,
 }: {
   readonly title: string;
   readonly items: readonly DiagramStudioGalleryItem[];
   readonly onPick: (id: string) => void;
   readonly testIdPrefix: string;
-  readonly width?: number;
+  readonly width?: CSSProperties["width"];
 }) {
   return (
     <Stack gap="xs" w={width} data-testid={testIdPrefix}>
@@ -317,7 +319,7 @@ export function DiagramStudioShell({
             <PopoverContent>
               <Stack
                 gap="xs"
-                w={400}
+                w={DIAGRAM_POPOVER_WIDTH.source}
                 data-testid={`${testIdPrefix}-source-popover`}
               >
                 <MyoxusText tone="secondary" typographySlot="caption">

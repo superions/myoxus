@@ -99,7 +99,7 @@ const workspacesService = {
 vi.mock(
   "@myoxus/core/components/hooks/myoxus/use-user-preferences",
   async () => {
-    const { formatRegionalDate, formatRegionalDateTime } =
+    const { formatRegionalDate, formatRegionalDateTime, formatRegionalTime } =
       await import("@myoxus/core/modules/i18n/regional-format");
     const preferences = {
       locale: "en-US",
@@ -112,6 +112,7 @@ vi.mock(
         formatDate: (value: string) => formatRegionalDate(value, preferences),
         formatDateTime: (value: string) =>
           formatRegionalDateTime(value, preferences),
+        formatTime: (value: string) => formatRegionalTime(value, preferences),
         preferences,
       }),
     };
@@ -198,6 +199,11 @@ describe("Database Row reminder notifications", () => {
       );
       if (expected) {
         expect(screen.getByText(expected).textContent).toBe(expected);
+        expect(
+          document.querySelector(
+            '[data-myoxus-ui-role="notification-unread-dot"]',
+          ),
+        ).not.toBeNull();
         fireEvent.click(screen.getByText(/Current release/));
         expect(jumpToDatabaseRow).toHaveBeenCalledWith(
           "workspace-1",
@@ -1029,5 +1035,49 @@ describe("Access-change, shared-document, and general notifications", () => {
         NotificationType.CalendarReminder,
       ]),
     );
+  });
+
+  test("renders regional clock time, unread dot only on unread items, and route-mode framing", () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        id: "route-unread",
+        read: false,
+        type: NotificationType.General,
+        createdAt: "2026-07-11T08:00:00Z",
+        body: {
+          title: "Unread update",
+          message: "Proton VPN · Regulärer Zugang",
+        },
+      } as unknown as Notification,
+      {
+        ...notification,
+        id: "route-read",
+        read: true,
+        type: NotificationType.General,
+        createdAt: "2026-07-11T09:30:00Z",
+        body: {
+          title: "Read update",
+          message: "Archived note",
+        },
+      } as unknown as Notification,
+    ];
+
+    render(
+      <MyoxusUIProvider>
+        <NotificationList mode="route" />
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      document.querySelectorAll(
+        '[data-myoxus-ui-role="notification-unread-dot"]',
+      ),
+    ).toHaveLength(1);
+    expect(document.body.textContent).toContain("· 08:00 AM");
+    expect(document.body.textContent).toContain("· 09:30 AM");
+    expect(
+      document.querySelectorAll(".mantine-Divider-root").length,
+    ).toBeGreaterThanOrEqual(1);
   });
 });

@@ -359,6 +359,9 @@ export function SidebarNavRoot({
   );
 }
 
+const SIDEBAR_NAV_INLINE_PADDING =
+  "calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs))";
+
 export function SidebarNavList({
   children,
   collapsed = false,
@@ -384,9 +387,7 @@ export function SidebarNavList({
           : scrollBehavior === "section"
             ? "hidden"
             : "auto",
-        paddingInline: collapsed
-          ? 0
-          : "calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs))",
+        paddingInline: collapsed ? 0 : SIDEBAR_NAV_INLINE_PADDING,
       }}
       data-myoxus-ui-role="sidebar-nav-list"
       data-collapsed={collapsed || undefined}
@@ -602,9 +603,7 @@ function SidebarNavFixedRegion({
       align={collapsed ? "center" : "stretch"}
       style={{
         overflow: "hidden",
-        paddingInline: collapsed
-          ? 0
-          : "calc(var(--mantine-spacing-md) + var(--mantine-spacing-2xs))",
+        paddingInline: collapsed ? 0 : SIDEBAR_NAV_INLINE_PADDING,
       }}
       data-myoxus-ui-role={role}
       data-collapsed={collapsed || undefined}

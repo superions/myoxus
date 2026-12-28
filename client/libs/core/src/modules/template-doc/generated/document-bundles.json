@@ -3215,7 +3215,7 @@
       "template_id": "daily-weekly",
       "version": "1.1.0",
       "title": "Daily / Weekly",
-      "description": "Teamrunde mit einer Zeile pro Workspace-Mitglied, übergreifenden Themen und gemeinsamen Vereinbarungen.",
+      "description": "Teamrunde mit einer Zeile pro Arbeitsbereichsmitglied, übergreifenden Themen und gemeinsamen Vereinbarungen.",
       "category": "meeting",
       "tags": ["meeting", "weekly", "daily"],
       "locale": "de",
@@ -3230,7 +3230,7 @@
           "asset": "payloads/20d9aa67c981f88e3cca76dc2b3c0f432ba7f4b65654b65509566b4b6f02482a.yjs",
           "sha256": "20d9aa67c981f88e3cca76dc2b3c0f432ba7f4b65654b65509566b4b6f02482a",
           "title": "Daily / Weekly",
-          "description": "Teamrunde mit einer Zeile pro Workspace-Mitglied, übergreifenden Themen und gemeinsamen Vereinbarungen."
+          "description": "Teamrunde mit einer Zeile pro Arbeitsbereichsmitglied, übergreifenden Themen und gemeinsamen Vereinbarungen."
         },
         "en": {
           "kind": "yjs",

@@ -35,7 +35,7 @@ export function SankeyDataEditor({
   );
   return (
     <Box pb="sm" px="sm">
-      <TableScrollContainer minWidth={420}>
+      <TableScrollContainer minWidth="26.25rem">
         <Table aria-label={messages.pieData()}>
           <TableHeader>
             <TableRow>

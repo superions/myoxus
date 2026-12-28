@@ -125,7 +125,7 @@ export const DashboardDocumentSection = ({
           ))}
         </Stack>
       ) : (
-        <Center>
+        <Center flex={1}>
           <Stack align="center" gap="xs">
             <MyoxusText typographySlot="nav">
               {isNew

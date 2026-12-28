@@ -1507,7 +1507,7 @@ export function PresentationAuthoringToolbar({
                 <MyoxusText
                   component="span"
                   truncate
-                  maw={88}
+                  maw="5.5rem"
                   fallbackSlot="body-small"
                 >
                   {state.text.fontFamily}

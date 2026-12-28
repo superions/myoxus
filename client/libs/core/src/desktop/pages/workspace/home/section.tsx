@@ -49,7 +49,9 @@ export function DashboardSection({
       <CardHeader>
         <Group align="flex-start" justify="space-between" wrap="nowrap">
           <Stack gap={0}>
-            <CardTitle icon={icon}>{title}</CardTitle>
+            <CardTitle icon={icon} order={2}>
+              {title}
+            </CardTitle>
             {scope ? <CardDescription>{scope}</CardDescription> : null}
           </Stack>
           {editChrome ??
@@ -66,7 +68,9 @@ export function DashboardSection({
             ) : null)}
         </Group>
       </CardHeader>
-      <CardContent padding="sm">{children}</CardContent>
+      <CardContent fill padding="sm">
+        {children}
+      </CardContent>
     </Card>
   );
 }

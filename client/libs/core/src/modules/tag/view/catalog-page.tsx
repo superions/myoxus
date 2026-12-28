@@ -279,23 +279,31 @@ function TagCatalogUsage({ row }: { row: TagCatalogRow }) {
           count: String(row.documentCount),
         })}
       </Badge>
-      <Badge tone="neutral">
-        {t["com.myoxus.tags.catalog.database-rows"]({
-          count: String(row.databaseRowCount),
-        })}
-      </Badge>
+      {row.databaseRowCount > 0 ? (
+        <Badge tone="neutral">
+          {t["com.myoxus.tags.catalog.database-rows"]({
+            count: String(row.databaseRowCount),
+          })}
+        </Badge>
+      ) : null}
     </Group>
   );
 }
 
 function TagCatalogName({ row }: { row: TagCatalogRow }) {
   return (
-    <Group gap="sm" wrap="nowrap">
+    <Group gap="sm" miw={0} w="100%" wrap="nowrap">
       <ColorSwatch tagColorRole={row.color} shape="circle" />
-      <Stack gap={0}>
-        <SurfaceListText kind="title">{row.name}</SurfaceListText>
+      <Stack gap={0} miw={0} flex="1 1 auto">
+        <SurfaceListText kind="title" truncate="end" title={row.name}>
+          {row.name}
+        </SurfaceListText>
         {row.description ? (
-          <SurfaceListText kind="description">
+          <SurfaceListText
+            kind="description"
+            truncate="end"
+            title={row.description}
+          >
             {row.description}
           </SurfaceListText>
         ) : null}
@@ -317,14 +325,17 @@ function DesktopCatalogRows({
   });
   return (
     <TableScrollContainer containInlineSize>
-      <Table highlightOnHover>
+      <Table highlightOnHover layout="fixed" w="100%">
         <TableHeader>
           <TableRow>
-            <TableHead>{t["com.myoxus.tags.name"]()}</TableHead>
-            <TableHead>{t["com.myoxus.tags.catalog.column.usage"]()}</TableHead>
-            <TableHead>{t["Updated"]()}</TableHead>
-            <TableHead miw="7rem">{t["Status"]()}</TableHead>
+            <TableHead miw={0}>{t["com.myoxus.tags.name"]()}</TableHead>
+            <TableHead w="14rem">
+              {t["com.myoxus.tags.catalog.column.usage"]()}
+            </TableHead>
+            <TableHead w="9rem">{t["Updated"]()}</TableHead>
+            <TableHead w="7.5rem">{t["Status"]()}</TableHead>
             <TableHead
+              w="3.25rem"
               aria-label={t["com.myoxus.tags.catalog.column.actions"]()}
             />
           </TableRow>
@@ -332,10 +343,17 @@ function DesktopCatalogRows({
         <TableBody>
           {rows.map((row) => (
             <TableRow key={row.id} data-testid={`tag-catalog-row-${row.id}`}>
-              <TableCell>
+              <TableCell miw={0}>
                 <SurfaceListItemFrame
                   component={WorkbenchLink}
                   to={`/tag/${row.id}`}
+                  style={{
+                    display: "block",
+                    maxWidth: "100%",
+                    minWidth: 0,
+                    overflow: "hidden",
+                    width: "100%",
+                  }}
                 >
                   <TagCatalogName row={row} />
                 </SurfaceListItemFrame>
@@ -346,14 +364,14 @@ function DesktopCatalogRows({
               <TableCell tabular style={{ whiteSpace: "nowrap" }}>
                 {dateFormatter.format(new Date(row.updatedAt))}
               </TableCell>
-              <TableCell miw="7rem">
+              <TableCell>
                 <Badge tone={row.archived ? "neutral" : "success"}>
                   {row.archived
                     ? t["com.myoxus.tags.status.archived"]()
                     : t["com.myoxus.tags.status.active"]()}
                 </Badge>
               </TableCell>
-              <TableCell>
+              <TableCell style={{ textAlign: "right" }}>
                 <TagCatalogMenu row={row} onChanged={onChanged} />
               </TableCell>
             </TableRow>

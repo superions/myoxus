@@ -898,7 +898,7 @@ function RangeCard({
 
   if (!binding || !view || !session.viewport)
     return (
-      <Center h={96}>
+      <Center h="6rem">
         <Loading aria-label={t.Loading()} />
       </Center>
     );

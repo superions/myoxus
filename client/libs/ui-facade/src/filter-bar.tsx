@@ -299,8 +299,8 @@ export const FilterChipTrigger = forwardRef<
       color={tone === "primary" ? "myoxus" : undefined}
       leftSection={prefix ? menuIconContent(prefix) : undefined}
       rightSection={suffix ? menuIconContent(suffix) : undefined}
-      radius="xl"
-      size="xs"
+      radius="md"
+      size="sm"
       variant={tone === "primary" ? "light" : "default"}
       style={style}
     >

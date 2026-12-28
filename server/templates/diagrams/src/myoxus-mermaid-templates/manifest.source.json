@@ -331,8 +331,8 @@
         "description": "Core multi-tenant workspace, member, document, and tag entity relationships.",
         "locales": {
           "de": {
-            "title": "SaaS-Workspace-Datenmodell",
-            "description": "Grundlegendes Entitätsmodell für Workspaces, Mitglieder, Dokumente und Tags."
+            "title": "SaaS-Arbeitsbereichs-Datenmodell",
+            "description": "Grundlegendes Entitätsmodell für Arbeitsbereiche, Mitglieder, Dokumente und Tags."
           },
           "fr": {
             "title": "Modèle de données d’espace de travail SaaS",

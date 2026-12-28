@@ -146,14 +146,11 @@ export function buttonToneStyles(
       };
     case "sidebar":
       return {
-        background:
-          "color-mix(in srgb, var(--myoxus-primary-color) 10%, transparent)",
-        borderColor:
-          "color-mix(in srgb, var(--myoxus-primary-color) 18%, transparent)",
-        color: "var(--myoxus-text-primary-color)",
-        hoverBackground:
-          "color-mix(in srgb, var(--myoxus-primary-color) 16%, transparent)",
-        hoverColor: "var(--myoxus-text-primary-color)",
+        background: cssVar("backgroundPrimaryColor"),
+        borderColor: cssVar("borderColor"),
+        color: cssVar("textPrimaryColor"),
+        hoverBackground: cssVar("hoverColor"),
+        hoverColor: cssVar("textPrimaryColor"),
       };
     case "custom":
       return {};
@@ -454,8 +451,8 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
             }
           : undefined),
         root: {
-          height: controlHeight,
-          minHeight: controlHeight,
+          height: `var(--myoxus-button-height, ${controlHeight})`,
+          minHeight: `var(--myoxus-button-height, ${controlHeight})`,
           // Enabled buttons delegate background/color/hover to Mantine CSS
           // variables so `:hover` can swap to `--button-hover` and
           // `--button-hover-color`; disabled buttons need explicit overrides
@@ -472,10 +469,12 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
               ? 0.42
               : undefined,
           cursor: buttonRestProps.disabled ? "not-allowed" : undefined,
-          borderRadius:
-            isSidebarVariant || semanticSize === "default"
+          borderRadius: isSidebarVariant
+            ? "var(--mantine-radius-md)"
+            : semanticSize === "default"
               ? "var(--mantine-radius-sm)"
               : undefined,
+          boxShadow: isSidebarVariant ? "var(--mantine-shadow-xs)" : undefined,
           gap:
             !isSidebarVariant && semanticSize === "default"
               ? "var(--mantine-spacing-xs)"

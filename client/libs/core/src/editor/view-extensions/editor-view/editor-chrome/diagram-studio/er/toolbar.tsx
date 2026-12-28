@@ -49,6 +49,7 @@ import {
 } from "react";
 import { blurTarget, DiagramStudioShell, keepEditorFocus } from "../shell";
 import { ErStudioController } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 const ER_DIRECTIONS: readonly ErDirection[] = ["TB", "LR", "BT", "RL"];
 
@@ -256,7 +257,11 @@ export function ErStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={340} data-testid="er-attributes-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.lgPlus}
+            data-testid="er-attributes-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.diagram.studio.er.attributes"]()}
             </MyoxusText>
@@ -400,7 +405,11 @@ export function ErStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={320} data-testid="er-relationship-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.standard}
+            data-testid="er-relationship-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.editor.mermaid.er-relationship"]()}
             </MyoxusText>
@@ -423,7 +432,11 @@ export function ErStudioToolbar({
                   size="small"
                   suffix={<ChevronDownIcon />}
                 >
-                  <MyoxusText component="span" truncate maw={100}>
+                  <MyoxusText
+                    component="span"
+                    truncate
+                    maw={DIAGRAM_LABEL_MAW.xs}
+                  >
                     {state.entities.find((e) => e.id === relFrom)?.label ??
                       relFrom}
                   </MyoxusText>
@@ -448,7 +461,11 @@ export function ErStudioToolbar({
                   size="small"
                   suffix={<ChevronDownIcon />}
                 >
-                  <MyoxusText component="span" truncate maw={100}>
+                  <MyoxusText
+                    component="span"
+                    truncate
+                    maw={DIAGRAM_LABEL_MAW.xs}
+                  >
                     {state.entities.find((e) => e.id === relTo)?.label ?? relTo}
                   </MyoxusText>
                 </Button>
@@ -610,13 +627,13 @@ export function ErStudioToolbar({
             setLabelOpen(next);
           }}
         >
-          <MyoxusText component="span" truncate maw={140}>
+          <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
             {currentLabel || placeholder}
           </MyoxusText>
         </Button>
       </PopoverTarget>
       <PopoverContent>
-        <Group gap="xs" w={260} wrap="nowrap">
+        <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
           <MyoxusTextInput
             value={labelDraft}
             onChange={setLabelDraft}

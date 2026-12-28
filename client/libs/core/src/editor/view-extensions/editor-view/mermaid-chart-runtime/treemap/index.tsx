@@ -53,6 +53,7 @@ import { TreemapDeleteDialog } from "./delete-dialog";
 import { TreemapLabelEditor } from "./label-editor";
 import { TreemapMoveOverlay } from "./move-overlay";
 import { TreemapValuePopover } from "./value-popover";
+import { DIAGRAM_POPOVER_WIDTH } from "../../editor-chrome/diagram-studio/popover-widths";
 
 type AddDraft = {
   readonly parentId: string | null;
@@ -520,7 +521,7 @@ export function MermaidTreemapRuntime({
             }}
             fitViewport
             position="bottom-start"
-            width={360}
+            width={DIAGRAM_POPOVER_WIDTH.panel}
             zIndex={CHART_POPOVER_Z_INDEX}
           >
             <PopoverTarget>
@@ -559,7 +560,7 @@ export function MermaidTreemapRuntime({
             onChange={(opened) => setPopover(opened ? "more" : undefined)}
             fitViewport
             position="bottom-start"
-            width={360}
+            width={DIAGRAM_POPOVER_WIDTH.panel}
             zIndex={CHART_POPOVER_Z_INDEX}
           >
             <PopoverTarget>

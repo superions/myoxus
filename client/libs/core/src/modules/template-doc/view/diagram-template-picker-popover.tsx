@@ -701,7 +701,7 @@ export function DiagramTemplatePickerPopover({
       <Popover
         open={isOpen}
         onOpenChange={setOpened}
-        width="min(520px, calc(100vw - 32px))"
+        width="min(32.5rem, calc(100vw - 2rem))"
         position={position}
         fitViewport
         trapFocus
@@ -828,7 +828,7 @@ export function DiagramTemplatePickerPopover({
 
             <Scrollable.Viewport
               autosize
-              maxHeight="420px"
+              maxHeight="26.25rem"
               scrollbars="y"
               offsetScrollbars="y"
             >
@@ -841,10 +841,10 @@ export function DiagramTemplatePickerPopover({
                   {SKELETON_CARD_KEYS.map((skeletonKey) => (
                     <Card key={skeletonKey} withBorder padding="sm">
                       <Stack gap="xs">
-                        <Skeleton variant="rounded" height={88} />
-                        <Skeleton height={14} width="72%" />
-                        <Skeleton height={12} width="100%" />
-                        <Skeleton height={18} width={64} />
+                        <Skeleton variant="rounded" height="5.5rem" />
+                        <Skeleton height="0.875rem" width="72%" />
+                        <Skeleton height="0.75rem" width="100%" />
+                        <Skeleton height="1.125rem" width="4rem" />
                       </Stack>
                     </Card>
                   ))}

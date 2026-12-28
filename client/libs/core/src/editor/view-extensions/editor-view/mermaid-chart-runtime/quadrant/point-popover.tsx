@@ -21,6 +21,7 @@ import type {
 import { useEffect, useRef, useState } from "react";
 
 import { CHART_POPOVER_Z_INDEX } from "../common";
+import { DIAGRAM_POPOVER_WIDTH } from "../../editor-chrome/diagram-studio/popover-widths";
 
 export function MermaidQuadrantPointPopover({
   mode,
@@ -141,7 +142,7 @@ export function MermaidQuadrantPointPopover({
       position="bottom"
       returnFocus
       trapFocus
-      width={320}
+      width={DIAGRAM_POPOVER_WIDTH.standard}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>

@@ -32,6 +32,7 @@ import {
   type MermaidGanttTask,
 } from "@virgultum/block-mermaid";
 import { useEffect, useId, useMemo, useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 type Mode =
   "explicit-range" | "explicit-duration" | "previous" | "after" | "until";
@@ -590,7 +591,7 @@ export function GanttTaskPopover({
           onOpenChange(false, true);
         }}
       >
-        <Stack gap={0} w={360}>
+        <Stack gap={0} w={DIAGRAM_POPOVER_WIDTH.panel}>
           <Scrollable.Viewport
             autosize
             maxHeight="calc(var(--myoxus-popover-available-height, 60dvh) - 6.5rem)"
@@ -744,7 +745,7 @@ export function GanttTaskPopover({
                 </MyoxusText>
               ) : null}
               {mode === "after" || mode === "until" ? (
-                <Stack gap={4}>
+                <Stack gap="0.25rem">
                   {options.map((option) => {
                     const list = mode === "after" ? afterRefs : untilRefs;
                     const setList =

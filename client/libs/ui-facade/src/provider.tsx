@@ -1088,6 +1088,9 @@ export const myoxusMantineTheme = createTheme({
           fontWeight: navTypography.fontWeight,
           lineHeight: navTypography.lineHeight,
         },
+        root: {
+          borderRadius: "var(--mantine-radius-sm)",
+        },
       },
     }),
     Notification: Notification.extend({
@@ -1340,6 +1343,7 @@ export const myoxusMantineTheme = createTheme({
         input: controlInputStyleFor(props.error),
         label: controlLabelStyle,
         option: controlOptionStyle,
+        pill: bodySmallTypography,
       }),
     }),
     Tabs: Tabs.extend({

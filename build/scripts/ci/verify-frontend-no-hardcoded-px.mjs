@@ -7,13 +7,14 @@ import { relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Monotonic static ratchet ceiling for disallowed UI-chrome pixel findings
- * across desktop Web, Shared Core, UI Facade, and Admin.
+ * Permanent zero-tolerance static ratchet ceiling for disallowed UI-chrome
+ * pixel findings across desktop Web, Shared Core, UI Facade, and Admin.
  *
- * Tighten this ceiling after each verified PX10 remediation batch until it is
- * permanently locked at 0.
+ * Locked at 0 after PX10-10; new UI code must use Mantine theme tokens,
+ * semantic Facade sizes, or fluid/relative CSS units (`rem`, `%`, `min()`,
+ * `clamp()`).
  */
-export const MAX_FINDINGS = 232;
+export const MAX_FINDINGS = 0;
 
 export const SCAN_ROOTS = [
   "client/libs/ui-facade/src",

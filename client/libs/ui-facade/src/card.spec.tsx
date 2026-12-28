@@ -14,6 +14,9 @@ import {
   CanvasOverlayTitleText,
   CanvasOverlayToolbar,
   Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
   ReferenceCard,
   ColorSwatch,
   DisclosureCard,
@@ -960,6 +963,28 @@ describe("Surface chrome facade primitives", () => {
       </MyoxusUIProvider>,
     );
     expect(screen.getByTestId("dock").dataset.elevation).toBe("none");
+  });
+
+  test("CardTitle honors explicit heading order and CardContent fill stretches vertically", () => {
+    render(
+      <MyoxusUIProvider>
+        <Card display="flex" flexDirection="column" fullHeight>
+          <CardHeader>
+            <CardTitle order={2}>Dashboard section</CardTitle>
+          </CardHeader>
+          <CardContent fill data-testid="filled-card-content">
+            Body
+          </CardContent>
+        </Card>
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Dashboard section" }),
+    ).toBeDefined();
+    expect(screen.getByTestId("filled-card-content").style.flexDirection).toBe(
+      "column",
+    );
   });
 
   test("FloatingActionTrigger chooses the wide action on desktop", () => {

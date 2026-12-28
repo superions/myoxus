@@ -22,6 +22,8 @@ import {
   Badge,
   Box,
   Button,
+  Card,
+  Center,
   Divider,
   EmptyState,
   Group,
@@ -40,6 +42,7 @@ import {
   NotificationPanelRoot,
   NotificationPanelScrollRoot,
   NotificationPanelViewport,
+  NotificationUnreadDot,
   notify,
   observeIntersection,
   Skeleton,
@@ -49,6 +52,7 @@ import {
   SurfaceListItem,
 } from "@myoxus/ui-facade";
 import {
+  Fragment,
   type ReactNode,
   useCallback,
   useEffect,
@@ -174,10 +178,10 @@ function groupNotificationsByDay(
 function NotificationRowSkeleton() {
   return (
     <SurfaceListItem appearance="row" layout="row">
-      <Skeleton height={32} variant="circular" width={32} />
+      <Skeleton height="2rem" variant="circular" width="2rem" />
       <Stack flex={1} gap="xs" miw={0}>
-        <Skeleton height={14} variant="text" width="85%" />
-        <Skeleton height={12} variant="text" width="40%" />
+        <Skeleton height="0.875rem" variant="text" width="85%" />
+        <Skeleton height="0.75rem" variant="text" width="40%" />
       </Stack>
     </SurfaceListItem>
   );
@@ -220,8 +224,11 @@ function NotificationRow({
     [ctx, notification.id, notification.type],
   );
 
+  const isUnread = !notification.read;
+
   const metaLine = (
-    <Group gap="xs" wrap="wrap">
+    <Group align="center" gap="xs" wrap="wrap">
+      {isUnread ? <NotificationUnreadDot /> : null}
       <MyoxusText tone="secondary" typographySlot="caption">
         {descriptor.timestamp}
       </MyoxusText>
@@ -241,8 +248,6 @@ function NotificationRow({
     </Stack>
   );
 
-  const isUnread = !notification.read;
-
   return (
     <SurfaceListItem
       alignItems="flex-start"
@@ -256,6 +261,7 @@ function NotificationRow({
     >
       {descriptor.onActivate ? (
         <SurfaceListAction
+          alignItems="flex-start"
           aria-label={descriptor.actionAriaLabel}
           disabled={busy}
           onClick={() => void handleActivate()}
@@ -439,18 +445,29 @@ export function NotificationList({
     ],
   );
 
-  const renderItems = (items: readonly Notification[]) => (
-    <SurfaceList>
-      {items.map((item) => (
-        <NotificationRow
-          key={item.id}
-          ctx={renderContext}
-          notification={item}
-          workspaceLabel={resolveWorkspaceLabel(item)}
-        />
-      ))}
-    </SurfaceList>
-  );
+  const renderItems = (items: readonly Notification[]) => {
+    const list = (
+      <SurfaceList gap="2xs">
+        {items.map((item, index) => (
+          <Fragment key={item.id}>
+            {index > 0 ? <Divider size="thinner" /> : null}
+            <NotificationRow
+              ctx={renderContext}
+              notification={item}
+              workspaceLabel={resolveWorkspaceLabel(item)}
+            />
+          </Fragment>
+        ))}
+      </SurfaceList>
+    );
+    return mode === "route" ? (
+      <Card withBorder padding="sm">
+        {list}
+      </Card>
+    ) : (
+      list
+    );
+  };
 
   const errorBlock = error ? (
     <Group justify="space-between" p="sm">
@@ -525,15 +542,17 @@ export function NotificationList({
           title={emptyTitle ?? i18n["com.myoxus.notification.empty"]()}
         />
       ) : mode === "embedded" ? (
-        <Box data-myoxus-ui-role="empty-state" py="sm" ta="center">
-          <MyoxusText typographySlot="nav">
-            {emptyTitle ?? i18n["com.myoxus.notification.empty"]()}
-          </MyoxusText>
-          <MyoxusText mt="xs" tone="secondary" typographySlot="body-small">
-            {emptyDescription ??
-              i18n["com.myoxus.notification.empty.description"]()}
-          </MyoxusText>
-        </Box>
+        <Center flex={1}>
+          <Box data-myoxus-ui-role="empty-state" py="sm" ta="center">
+            <MyoxusText typographySlot="nav">
+              {emptyTitle ?? i18n["com.myoxus.notification.empty"]()}
+            </MyoxusText>
+            <MyoxusText mt="xs" tone="secondary" typographySlot="body-small">
+              {emptyDescription ??
+                i18n["com.myoxus.notification.empty.description"]()}
+            </MyoxusText>
+          </Box>
+        </Center>
       ) : (
         <EmptyState
           description={
@@ -625,7 +644,12 @@ export function NotificationList({
 
   if (mode === "embedded") {
     return (
-      <Stack data-myoxus-ui-role="notification-list-embedded" gap="sm">
+      <Stack
+        data-myoxus-ui-role="notification-list-embedded"
+        flex={1}
+        gap="sm"
+        mih={0}
+      >
         {headerNode}
         {body}
         {footerNode}

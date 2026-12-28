@@ -198,10 +198,22 @@ const ZOOM_PERCENT_STYLE: CSSProperties = {
   minWidth: "2.75rem",
   fontVariantNumeric: "tabular-nums",
 };
+const MINIMAP_WIDTH_REM = 10;
+const MINIMAP_HEIGHT_REM = 6.875;
+const DEFAULT_ROOT_FONT_SIZE = 16;
+
+function resolveRootFontSize(): number {
+  if (typeof window === "undefined") return DEFAULT_ROOT_FONT_SIZE;
+  const parsed = Number.parseFloat(
+    window.getComputedStyle(document.documentElement).fontSize,
+  );
+  return Number.isFinite(parsed) && parsed > 0
+    ? parsed
+    : DEFAULT_ROOT_FONT_SIZE;
+}
+
 const MINIMAP_STYLE: CSSProperties = {
-  width: 160,
-  height: 110,
-  marginBottom: 56,
+  marginBottom: "3.5rem",
   borderRadius: "var(--mantine-radius-sm)",
   border: "1px solid var(--myoxus-border-color)",
   overflow: "hidden",
@@ -224,15 +236,15 @@ const DOT_CENTER_HANDLE_STYLE: CSSProperties = {
 const NODE_CARD_STYLE: CSSProperties = { width: "11.5rem" };
 const COMPACT_NODE_CARD_STYLE: CSSProperties = { width: "10.25rem" };
 const DOT_NODE_STYLE: CSSProperties = {
-  width: 28,
-  height: 28,
+  width: "1.75rem",
+  height: "1.75rem",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
 };
 const DOT_HIT_TARGET_STYLE: CSSProperties = {
-  width: 28,
-  height: 28,
+  width: "1.75rem",
+  height: "1.75rem",
   display: "flex",
   alignItems: "center",
   justifyContent: "center",
@@ -250,7 +262,7 @@ const LAZY_HOVER_CARD_WRAPPER_STYLE: CSSProperties = {
 };
 const DOT_LABEL_CAPSULE_STYLE: CSSProperties = {
   position: "absolute",
-  top: "calc(100% + 4px)",
+  top: "calc(100% + var(--mantine-spacing-xs))",
   left: "50%",
   transform:
     "translateX(-50%) scale(var(--myoxus-graph-overview-label-scale, 1))",
@@ -1023,6 +1035,8 @@ function DocumentGraphFlowInner({
         />
         {showMiniMapToggle && showMiniMap ? (
           <MiniMap
+            width={Math.round(MINIMAP_WIDTH_REM * resolveRootFontSize())}
+            height={Math.round(MINIMAP_HEIGHT_REM * resolveRootFontSize())}
             position="bottom-right"
             pannable
             zoomable

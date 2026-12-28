@@ -17,6 +17,7 @@ import {
   EmptyState as MantineEmptyState,
   ThemeIcon as MantineThemeIcon,
 } from "@mantine/core";
+import { cssVar } from "@myoxus/theme";
 import { type MyoxusTextProps, MyoxusText } from "./typography";
 import { Scrollable } from "./scrollable";
 import { Skeleton } from "./feedback";
@@ -55,9 +56,10 @@ export function NotificationPanelRoot({
       {...props}
       component="section"
       className={className}
-      mah={isRoute ? undefined : "28rem"}
+      mah={isRoute ? undefined : "min(30rem, calc(100dvh - 8rem))"}
+      mih={isRoute ? undefined : "11.5rem"}
       p={0}
-      w={mobile || isRoute ? "100%" : "22.5rem"}
+      w={mobile || isRoute ? "100%" : "min(30rem, calc(100vw - 2rem))"}
       withBorder={false}
       style={{
         display: "flex",
@@ -168,10 +170,36 @@ export function NotificationPanelViewport({
       {...props}
       className={className}
       fill
-      padding={`var(--mantine-spacing-sm) 0`}
+      padding="var(--mantine-spacing-xs) var(--mantine-spacing-sm) var(--mantine-spacing-md) var(--mantine-spacing-xs)"
       scrollFade={scrollFade}
       style={{ display: "flex", flexDirection: "column", ...style }}
       data-myoxus-ui-role="notification-panel-viewport"
+    />
+  );
+}
+
+/** Semantic unread dot indicator owned by the notification Facade. */
+export function NotificationUnreadDot({
+  className,
+  style,
+  ...props
+}: HTMLAttributes<HTMLSpanElement>) {
+  return (
+    <Box
+      {...props}
+      component="span"
+      aria-hidden="true"
+      className={className}
+      data-myoxus-ui-role="notification-unread-dot"
+      style={{
+        backgroundColor: cssVar("primaryColor"),
+        borderRadius: "var(--mantine-radius-xl)",
+        display: "inline-block",
+        flexShrink: 0,
+        height: "calc(var(--mantine-spacing-xs) + var(--mantine-spacing-2xs))",
+        width: "calc(var(--mantine-spacing-xs) + var(--mantine-spacing-2xs))",
+        ...style,
+      }}
     />
   );
 }

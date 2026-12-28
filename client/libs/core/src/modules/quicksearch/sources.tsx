@@ -13,13 +13,14 @@ import {
 import { Entity, LiveData } from "@myoxus/infra";
 import {
   catchError,
-  debounceTime,
-  distinctUntilChanged,
   EMPTY,
+  finalize,
   of,
   Subject,
   type Subscription,
   switchMap,
+  tap,
+  timer,
 } from "rxjs";
 
 import {
@@ -429,6 +430,8 @@ export class DocsQuickSearchSession
   > | null;
   private subscription: Subscription | null = null;
   private lastQuery = "";
+  private lastDispatchedQuery: string | null = null;
+  private searchGeneration = 0;
   readonly isLoading$ = new LiveData(false);
   readonly error$ = new LiveData<string | null>(null);
 
@@ -473,12 +476,11 @@ export class DocsQuickSearchSession
         : null;
     this.subscription = this.rawQuery$
       .pipe(
-        distinctUntilChanged(),
-        debounceTime(200),
         switchMap((query) => {
           const { mode, term: trimmed } = parseQuickSearchPrefix(query);
           this.activeQuery$.next(mode === "all" ? trimmed : "");
           this.error$.next(null);
+          const generation = ++this.searchGeneration;
           if (mode !== "all" || !trimmed) {
             this.hits$.next([]);
             this.isLoading$.next(false);
@@ -488,15 +490,34 @@ export class DocsQuickSearchSession
             this.workspaceService.workspace.flavour === "local"
               ? "local"
               : "remote";
-          this.isLoading$.next(true);
-          return this.docsSearchService.search$(trimmed, prefer).pipe(
-            catchError((err: unknown) => {
-              this.error$.next(
-                err instanceof Error ? err.message : String(err),
+          return timer(200).pipe(
+            switchMap(() => {
+              if (this.searchGeneration !== generation) {
+                return EMPTY;
+              }
+              this.isLoading$.next(true);
+              return this.docsSearchService.search$(trimmed, prefer).pipe(
+                tap(() => {
+                  if (this.searchGeneration === generation) {
+                    this.isLoading$.next(false);
+                  }
+                }),
+                catchError((err: unknown) => {
+                  if (this.searchGeneration === generation) {
+                    this.error$.next(
+                      err instanceof Error ? err.message : String(err),
+                    );
+                    this.hits$.next([]);
+                    this.isLoading$.next(false);
+                  }
+                  return EMPTY;
+                }),
+                finalize(() => {
+                  if (this.searchGeneration === generation) {
+                    this.isLoading$.next(false);
+                  }
+                }),
               );
-              this.hits$.next([]);
-              this.isLoading$.next(false);
-              return EMPTY;
             }),
           );
         }),
@@ -754,6 +775,9 @@ export class DocsQuickSearchSession
     });
 
   query(value: string) {
+    if (this.lastDispatchedQuery === value && !this.error$.value) {
+      return;
+    }
     this.lastQuery = value;
     this.instantQuery$.next(value);
     this.error$.next(null);
@@ -765,15 +789,18 @@ export class DocsQuickSearchSession
     } else {
       void this.customPropertiesService?.ensureWorkspaceAliasesLoaded();
     }
+    this.lastDispatchedQuery = value;
     this.rawQuery$.next(value);
   }
 
   retry = () => {
-    this.rawQuery$.next("");
+    this.lastDispatchedQuery = this.lastQuery;
     this.rawQuery$.next(this.lastQuery);
   };
 
   override dispose() {
+    this.searchGeneration += 1;
+    this.isLoading$.next(false);
     this.subscription?.unsubscribe();
     this.subscription = null;
     this.rawQuery$.complete();

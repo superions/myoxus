@@ -75,6 +75,10 @@ import {
   type FlowchartShapeGroup,
   type FlowchartShapeGroupId,
 } from "./shape-groups";
+import {
+  DIAGRAM_LABEL_MAW,
+  DIAGRAM_POPOVER_WIDTH,
+} from "../diagram-studio/popover-widths";
 
 const FLOWCHART_DIRECTIONS: ReadonlyArray<{
   readonly value: MermaidVisualDirection;
@@ -134,7 +138,11 @@ function ShapeGalleryGrid({
 }) {
   const t = useI18n();
   return (
-    <Stack gap="xs" w={368} data-testid={`${testIdPrefix}-${group.id}`}>
+    <Stack
+      gap="xs"
+      w={DIAGRAM_POPOVER_WIDTH.gallery}
+      data-testid={`${testIdPrefix}-${group.id}`}
+    >
       <MyoxusText
         component="span"
         tone="secondary"
@@ -466,7 +474,11 @@ export function FlowchartAuthoringToolbar({
         </IconButton>
       </PopoverTarget>
       <PopoverContent>
-        <Stack gap="xs" w={280} data-testid="flowchart-comments-popover">
+        <Stack
+          gap="xs"
+          w={DIAGRAM_POPOVER_WIDTH.sm}
+          data-testid="flowchart-comments-popover"
+        >
           <MyoxusText tone="secondary" typographySlot="caption">
             {t["com.myoxus.editor.mermaid.visual-comments"]()}
           </MyoxusText>
@@ -626,7 +638,11 @@ export function FlowchartAuthoringToolbar({
             </Button>
           </PopoverTarget>
           <PopoverContent>
-            <Stack gap="2xs" w={220} data-testid="flowchart-connect-popover">
+            <Stack
+              gap="2xs"
+              w={DIAGRAM_POPOVER_WIDTH.xs}
+              data-testid="flowchart-connect-popover"
+            >
               <MyoxusText tone="secondary" typographySlot="caption">
                 {t["com.myoxus.editor.mermaid.visual-connect"]()}
               </MyoxusText>
@@ -751,14 +767,14 @@ export function FlowchartAuthoringToolbar({
               setEdgeLabelOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={120}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.md}>
               {state.selectedEdge.label ||
                 t["com.myoxus.flowchart.toolbar.edge-label"]()}
             </MyoxusText>
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Group gap="xs" w={260} wrap="nowrap">
+          <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
             <MyoxusTextInput
               value={edgeLabelDraft}
               onChange={(value) => setEdgeLabelDraft(value)}
@@ -901,13 +917,13 @@ export function FlowchartAuthoringToolbar({
               setRenameGroupOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {state.selectedSubgraph.title}
             </MyoxusText>
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Group gap="xs" w={260} wrap="nowrap">
+          <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
             <MyoxusTextInput
               value={groupTitleDraft}
               onChange={(value) => setGroupTitleDraft(value)}
@@ -1109,7 +1125,11 @@ export function FlowchartAuthoringToolbar({
               setChangeShapeOpen(next);
             }}
           >
-            <MyoxusText component="span" truncate maw={112}>
+            <MyoxusText
+              component="span"
+              truncate
+              maw={DIAGRAM_LABEL_MAW.compact}
+            >
               {isSingleNode
                 ? mermaidShapeSyntaxLabel(state.selectedNode.shape)
                 : t["com.myoxus.flowchart.toolbar.change-shape"]()}
@@ -1234,7 +1254,7 @@ export function FlowchartAuthoringToolbar({
           </IconButton>
         </PopoverTarget>
         <PopoverContent>
-          <Group gap="xs" w={280} wrap="nowrap">
+          <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.sm} wrap="nowrap">
             <MyoxusTextInput
               value={linkDraft}
               onChange={(value) => setLinkDraft(value)}

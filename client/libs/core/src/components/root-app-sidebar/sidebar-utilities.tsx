@@ -133,6 +133,13 @@ export function NotificationButton(props: { compact?: boolean }) {
     <UI.CountIndicator
       count={unreadTotal}
       data-myoxus-ui-role="sidebar-notification-indicator"
+      style={
+        unreadTotal >= 10
+          ? { marginInlineEnd: "var(--mantine-spacing-sm)" }
+          : unreadTotal > 0
+            ? { marginInlineEnd: "var(--mantine-spacing-xs)" }
+            : undefined
+      }
     >
       {dropdown}
     </UI.CountIndicator>

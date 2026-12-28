@@ -12,7 +12,10 @@ import {
   AspectRatio,
   Box,
   DocumentExcerptPreview,
+  type DocumentExcerptBlock,
   type DocumentExcerptDocument,
+  type DocumentExcerptListItem,
+  type DocumentExcerptSpan,
   IconButton,
   MediaPreviewFrame,
   Stack,
@@ -73,14 +76,171 @@ function ServerPagePreviewSummaryFallback({
   );
 }
 
+const TEMPLATE_TOKEN_PATTERN = /\{\{\s*([^{}]+?)\s*\}\}/gu;
+const PREVIEW_SAMPLE_DATE = new Date("2026-03-19T09:30:00Z");
+
+/**
+ * Replaces raw template placeholder tokens and repeated unset-value table cells
+ * inside read-only template catalog card excerpts so preview cards stay clean.
+ */
+export function sanitizeTemplatePreviewExcerpt(
+  excerpt: DocumentExcerptDocument,
+  options: {
+    locale: string;
+    workspaceName: string;
+    notSetLabel: string;
+  },
+): DocumentExcerptDocument {
+  const { locale, workspaceName, notSetLabel } = options;
+  const isGerman = locale.toLocaleLowerCase().startsWith("de");
+  const dateLong = new Intl.DateTimeFormat(locale, {
+    dateStyle: "long",
+  }).format(PREVIEW_SAMPLE_DATE);
+  const dateShort = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+  }).format(PREVIEW_SAMPLE_DATE);
+  const dateTime = new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(PREVIEW_SAMPLE_DATE);
+  const unsetTokens = Array.from(
+    new Set(
+      [
+        notSetLabel.trim(),
+        "Nicht gesetzt",
+        "Not set",
+        "Non défini",
+        "Sin definir",
+      ].filter((label) => label.length > 0),
+    ),
+  );
+  const escapedUnset = unsetTokens
+    .map((label) => label.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&"))
+    .join("|");
+  const unsetRunPattern = new RegExp(
+    `(?:${escapedUnset})(?:[\\s·/–,-]+(?:${escapedUnset}))*`,
+    "giu",
+  );
+  const repeatedDashRunPattern = /–(?:[\s·/–,-]+–)+/gu;
+
+  const replaceTokens = (value: string): string =>
+    value
+      .replace(TEMPLATE_TOKEN_PATTERN, (_match, rawKey: string) => {
+        const key = rawKey.trim().toLowerCase();
+        if (key === "workspace.name" || key.endsWith("workspace_name")) {
+          return workspaceName;
+        }
+        if (
+          key === "creator.name" ||
+          key === "actor.name" ||
+          key.endsWith(".author") ||
+          key.endsWith(".owner")
+        ) {
+          return "Alex Rivera";
+        }
+        if (key === "date_long" || key === "today_long") return dateLong;
+        if (
+          key === "document.created_at.datetime" ||
+          key.endsWith(".datetime")
+        ) {
+          return dateTime;
+        }
+        if (key === "date" || key === "date_short" || key === "today") {
+          return dateShort;
+        }
+        if (key === "week" || key === "calendar.iso_week") {
+          return isGerman ? "KW 12" : "W12";
+        }
+        if (key === "calendar.iso_week_year") return "2026-W12";
+        if (key === "year" || key === "calendar.year") return "2026";
+        return "…";
+      })
+      .replace(unsetRunPattern, "–")
+      .replace(repeatedDashRunPattern, "–");
+
+  const mapSpans = (spans: DocumentExcerptSpan[]): DocumentExcerptSpan[] => {
+    const mapped = spans.map((span) => ({
+      ...span,
+      text: replaceTokens(span.text),
+    }));
+    const joined = mapped
+      .map((span) => span.text)
+      .join("")
+      .trim();
+    if (/^–(?:[\s·/–,-]+–)*$/u.test(joined)) {
+      return [{ text: "–" }];
+    }
+    return mapped;
+  };
+
+  const mapListItem = (
+    item: DocumentExcerptListItem,
+  ): DocumentExcerptListItem => ({
+    ...item,
+    text: mapSpans(item.text),
+    ...(item.children ? { children: item.children.map(mapBlock) } : undefined),
+  });
+
+  const mapBlock = (block: DocumentExcerptBlock): DocumentExcerptBlock => {
+    switch (block.kind) {
+      case "paragraph":
+      case "heading":
+      case "quote":
+        return { ...block, text: mapSpans(block.text) };
+      case "callout":
+        return {
+          ...block,
+          ...(block.title !== undefined
+            ? { title: replaceTokens(block.title) }
+            : undefined),
+          ...(block.text ? { text: mapSpans(block.text) } : undefined),
+          ...(block.children
+            ? { children: block.children.map(mapBlock) }
+            : undefined),
+        };
+      case "footnote":
+        return {
+          ...block,
+          label: replaceTokens(block.label),
+          ...(block.children
+            ? { children: block.children.map(mapBlock) }
+            : undefined),
+        };
+      case "list":
+        return { ...block, items: block.items.map(mapListItem) };
+      case "code":
+        return { ...block, lines: block.lines.map(replaceTokens) };
+      case "table":
+        return {
+          ...block,
+          rows: block.rows.map((row) => row.map((cell) => mapSpans(cell))),
+        };
+      case "toc":
+        return { ...block, title: replaceTokens(block.title) };
+      case "bookmark":
+        return { ...block, label: replaceTokens(block.label) };
+      default:
+        return block;
+    }
+  };
+
+  return {
+    ...excerpt,
+    title: replaceTokens(excerpt.title),
+    blocks: excerpt.blocks.map(mapBlock),
+  };
+}
+
 export function ServerPagePreview({
   pageId,
   fill = false,
   inventoryPreview,
+  sanitizeTemplatePlaceholders = false,
 }: {
   pageId: string;
   fill?: boolean;
   inventoryPreview?: "grid" | "masonry";
+  sanitizeTemplatePlaceholders?: boolean;
 }) {
   const t = useI18n();
   const workspace = useService(WorkspaceService).workspace;
@@ -316,8 +476,26 @@ export function ServerPagePreview({
     </Stack>
   );
 
-  const readyExcerpt =
+  const workspaceName = useLiveData(workspace.name$ ?? null)?.trim();
+  const rawReadyExcerpt =
     current?.status === "ready" && current.excerpt ? current.excerpt : null;
+  const notSetLabel = t["com.myoxus.document-metadata.value.not-set"]();
+  const readyExcerpt = useMemo(() => {
+    if (!rawReadyExcerpt || !sanitizeTemplatePlaceholders) {
+      return rawReadyExcerpt;
+    }
+    return sanitizeTemplatePreviewExcerpt(rawReadyExcerpt, {
+      locale: t.language,
+      workspaceName: workspaceName || t["com.myoxus.settings.workspace"](),
+      notSetLabel,
+    });
+  }, [
+    notSetLabel,
+    rawReadyExcerpt,
+    sanitizeTemplatePlaceholders,
+    t,
+    workspaceName,
+  ]);
 
   return (
     <Box

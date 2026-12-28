@@ -71,6 +71,17 @@ describe("facade button accessible names", () => {
     );
   });
 
+  test("sets flush zero inline padding on link-variant buttons for table cells", () => {
+    renderWithProvider(
+      <MyoxusButton data-testid="link-action" variant="link">
+        audit.event
+      </MyoxusButton>,
+    );
+
+    const button = screen.getByTestId("link-action");
+    expect(button.style.paddingInline).toMatch(/^0(?:px|rem)?$/);
+  });
+
   test("disabled buttons use disabled token pairs instead of active primary chrome", () => {
     renderWithProvider(
       <MyoxusButton data-testid="disabled-action" variant="primary" disabled>

@@ -164,6 +164,7 @@ describe("SettingsSection", () => {
 
     const unframed = screen.getByTestId("detail-header");
     expect(unframed.dataset.framed).toBe("false");
+    expect(unframed.dataset.divider).toBe("true");
     expect(unframed.className).not.toContain("mantine-Paper-root");
 
     rerender(
@@ -179,6 +180,8 @@ describe("SettingsSection", () => {
 
     const framed = screen.getByTestId("detail-header");
     expect(framed.dataset.framed).toBe("true");
+    expect(framed.dataset.divider).toBe("false");
+    expect(framed.querySelector(".mantine-Divider-root")).toBeNull();
     expect(framed.className).toContain("mantine-Paper-root");
   });
 });

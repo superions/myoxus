@@ -480,6 +480,7 @@ type PageViewProps = {
   className?: string;
   fullWidth?: string;
   contentOnly?: boolean;
+  templateSourcePreview?: boolean;
   journalDate?: string;
   onEditorError?: (error: unknown) => void;
 };
@@ -980,10 +981,16 @@ export function PageSnapshot({
   className,
   fullWidth,
   contentOnly,
+  templateSourcePreview,
   embedded,
 }: Pick<
   PageViewProps,
-  "page" | "content" | "className" | "fullWidth" | "contentOnly"
+  | "page"
+  | "content"
+  | "className"
+  | "fullWidth"
+  | "contentOnly"
+  | "templateSourcePreview"
 > & {
   embedded?: boolean;
 }) {
@@ -998,6 +1005,7 @@ export function PageSnapshot({
       className={className}
       fullWidth={fullWidth}
       contentOnly={contentOnly || embedded}
+      templateSourcePreview={templateSourcePreview}
       embedded={embedded}
       controller={controller}
       dir={rtl ? "rtl" : "ltr"}
@@ -1018,6 +1026,7 @@ function PageView({
   className,
   fullWidth,
   contentOnly,
+  templateSourcePreview,
   embedded,
   shared,
   journalDate,
@@ -1721,6 +1730,7 @@ function PageView({
               <Suspense key={line.model.id} fallback={null}>
                 <Table
                   detached={!editor}
+                  fitContainer={Boolean(templateSourcePreview)}
                   readCell={!editor ? readTableCell : undefined}
                   model={line.model}
                   readonly={effectiveReadonly}

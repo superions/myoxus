@@ -23,6 +23,7 @@ import type {
 import { useEffect, useRef, useState } from "react";
 
 import { CHART_POPOVER_Z_INDEX } from "../common";
+import { DIAGRAM_POPOVER_WIDTH } from "../../editor-chrome/diagram-studio/popover-widths";
 
 const HIGHLIGHT_NONE = "pie-highlight:none";
 const HIGHLIGHT_HOVER = "pie-highlight:hover";
@@ -140,7 +141,7 @@ export function MermaidPieSettingsPopover({
       position="bottom-start"
       returnFocus
       trapFocus
-      width={320}
+      width={DIAGRAM_POPOVER_WIDTH.standard}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>
@@ -308,7 +309,7 @@ export function MermaidPieAccessibilityPopover({
       position="bottom-start"
       returnFocus
       trapFocus
-      width={320}
+      width={DIAGRAM_POPOVER_WIDTH.standard}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>

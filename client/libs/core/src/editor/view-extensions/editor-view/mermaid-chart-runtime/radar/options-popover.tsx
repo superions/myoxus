@@ -38,6 +38,7 @@ import {
 import { MermaidRadarCommentsEditor } from "./comments";
 import { MermaidRadarConfigEditor } from "./config-popover";
 import { radarOptionSourceValue, radarOptionsSourceKey } from "./source-values";
+import { DIAGRAM_POPOVER_WIDTH } from "../../editor-chrome/diagram-studio/popover-widths";
 
 type RadarOptionsDraft = {
   readonly graticule: "circle" | "polygon";
@@ -187,7 +188,7 @@ export function MermaidRadarOptionsPopover({
       position="bottom-start"
       returnFocus
       trapFocus
-      width={360}
+      width={DIAGRAM_POPOVER_WIDTH.panel}
       zIndex={CHART_POPOVER_Z_INDEX}
     >
       <PopoverTarget>

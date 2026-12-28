@@ -133,11 +133,15 @@ export function SettingsRow({
       </Stack>
       {namedChildren && spreadCol ? (
         <Group
-          flex="0 1 auto"
           justify="flex-end"
           maw={settingsControlMaxWidth}
           miw={0}
           ms="auto"
+          style={
+            {
+              "--myoxus-settings-control-max-width": settingsControlMaxWidth,
+            } as CSSProperties
+          }
           data-myoxus-ui-role="settings-row-control"
           wrap="nowrap"
         >

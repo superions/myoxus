@@ -51,6 +51,7 @@ import {
   type DiagramStudioGalleryItem,
 } from "../shell";
 import { BlockStudioController } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 export interface BlockStudioToolbarProps {
   readonly editor: EditorHost | null;
@@ -307,7 +308,11 @@ export function BlockStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={340} data-testid="block-connect-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.lgPlus}
+            data-testid="block-connect-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.editor.mermaid.visual-connect"]()}
             </MyoxusText>
@@ -333,7 +338,11 @@ export function BlockStudioToolbar({
                   suffix={<ChevronDownIcon />}
                   data-testid="block-conn-from"
                 >
-                  <MyoxusText component="span" truncate maw={112}>
+                  <MyoxusText
+                    component="span"
+                    truncate
+                    maw={DIAGRAM_LABEL_MAW.compact}
+                  >
                     {state.connectableItems.find((i) => i.id === connFrom)
                       ?.label ?? connFrom}
                   </MyoxusText>
@@ -359,7 +368,11 @@ export function BlockStudioToolbar({
                   suffix={<ChevronDownIcon />}
                   data-testid="block-conn-to"
                 >
-                  <MyoxusText component="span" truncate maw={112}>
+                  <MyoxusText
+                    component="span"
+                    truncate
+                    maw={DIAGRAM_LABEL_MAW.compact}
+                  >
                     {state.connectableItems.find((i) => i.id === connTo)
                       ?.label ?? connTo}
                   </MyoxusText>
@@ -494,13 +507,17 @@ export function BlockStudioToolbar({
               }
             }}
           >
-            <MyoxusText component="span" truncate maw={140}>
+            <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
               {selectedBlockOrGroup.label || selectedBlockOrGroup.id}
             </MyoxusText>
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={260} data-testid="block-rename-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.compact}
+            data-testid="block-rename-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["Rename"]()}
             </MyoxusText>
@@ -764,7 +781,11 @@ export function BlockStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={260} data-testid="block-edge-label-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.compact}
+            data-testid="block-edge-label-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.editor.mermaid.selected-edge-label"]()}
             </MyoxusText>

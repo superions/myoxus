@@ -13,6 +13,7 @@ import {
 } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
+  Box,
   Button,
   FilterBar,
   FilterChip,
@@ -140,7 +141,7 @@ export function AddFilterMenu({
   }, [i18n, includeAllPagesOnly, workspaceProps]);
 
   return (
-    <>
+    <Box miw="min(16.5rem, calc(100vw - 2rem))">
       <MenuDetailRow data-myoxus-ui-role="filter-menu-header" justify="start">
         {onBack ? (
           <IconButton
@@ -167,7 +168,7 @@ export function AddFilterMenu({
       <MenuScrollableSection
         data-myoxus-ui-role="filter-menu-options"
         maxHeight="22rem"
-        style={{ paddingBottom: "var(--mantine-spacing-xs)" }}
+        style={{ paddingBottom: "var(--mantine-spacing-lg)" }}
       >
         {dynamicOptions.map((option) => (
           <MenuItem
@@ -179,7 +180,7 @@ export function AddFilterMenu({
           </MenuItem>
         ))}
       </MenuScrollableSection>
-    </>
+    </Box>
   );
 }
 
@@ -205,7 +206,11 @@ export function AddFilter({
 
   return (
     <Menu
-      contentOptions={{ panelWidth: "default" }}
+      contentOptions={{
+        align: "start",
+        panelWidth: "default",
+        style: { minWidth: "min(16.5rem, calc(100vw - 2rem))" },
+      }}
       items={
         <AddFilterMenu
           includeAllPagesOnly={includeAllPagesOnly}

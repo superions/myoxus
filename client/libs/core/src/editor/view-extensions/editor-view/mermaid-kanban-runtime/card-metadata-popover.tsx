@@ -18,6 +18,7 @@ import {
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
 import { MermaidDataValue } from "../mermaid-data-value";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 export function KanbanCardMetadataPopover({
   props,
@@ -109,7 +110,7 @@ export function KanbanCardMetadataPopover({
       data-myoxus-editor-keyboard-owner="kanban-metadata"
       gap="sm"
       p="sm"
-      w={320}
+      w={DIAGRAM_POPOVER_WIDTH.standard}
     >
       <MyoxusText typographySlot="label-strong">
         {data

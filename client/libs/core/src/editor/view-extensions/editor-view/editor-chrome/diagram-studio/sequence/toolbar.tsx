@@ -64,6 +64,7 @@ import {
   keepEditorFocus,
 } from "../shell";
 import { SequenceStudioController } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 const SEQUENCE_ARROW_OPTIONS: ReadonlyArray<{
   readonly arrow: MermaidSequenceMessageArrow;
@@ -332,7 +333,11 @@ export function SequenceStudioToolbar({
           </Button>
         </PopoverTarget>
         <PopoverContent>
-          <Stack gap="xs" w={320} data-testid="sequence-message-popover">
+          <Stack
+            gap="xs"
+            w={DIAGRAM_POPOVER_WIDTH.standard}
+            data-testid="sequence-message-popover"
+          >
             <MyoxusText tone="secondary" typographySlot="caption">
               {t["com.myoxus.editor.mermaid.sequence-message"]()}
             </MyoxusText>
@@ -356,7 +361,11 @@ export function SequenceStudioToolbar({
                   suffix={<ChevronDownIcon />}
                   data-testid="sequence-message-from"
                 >
-                  <MyoxusText component="span" truncate maw={100}>
+                  <MyoxusText
+                    component="span"
+                    truncate
+                    maw={DIAGRAM_LABEL_MAW.xs}
+                  >
                     {state.participants.find((p) => p.id === msgFrom)?.label ??
                       msgFrom}
                   </MyoxusText>
@@ -382,7 +391,11 @@ export function SequenceStudioToolbar({
                   suffix={<ChevronDownIcon />}
                   data-testid="sequence-message-to"
                 >
-                  <MyoxusText component="span" truncate maw={100}>
+                  <MyoxusText
+                    component="span"
+                    truncate
+                    maw={DIAGRAM_LABEL_MAW.xs}
+                  >
                     {state.participants.find((p) => p.id === msgTo)?.label ??
                       msgTo}
                   </MyoxusText>
@@ -549,13 +562,13 @@ export function SequenceStudioToolbar({
             setLabelOpen(next);
           }}
         >
-          <MyoxusText component="span" truncate maw={140}>
+          <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
             {currentLabel || placeholder}
           </MyoxusText>
         </Button>
       </PopoverTarget>
       <PopoverContent>
-        <Group gap="xs" w={260} wrap="nowrap">
+        <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
           <MyoxusTextInput
             value={labelDraft}
             onChange={setLabelDraft}

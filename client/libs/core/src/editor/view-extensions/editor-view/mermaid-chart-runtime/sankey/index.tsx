@@ -35,6 +35,7 @@ import {
   type MermaidFamilyReactRendererRegistration,
 } from "@virgultum/block-mermaid";
 import { useEffect, useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../../editor-chrome/diagram-studio/popover-widths";
 import {
   CHART_POPOVER_Z_INDEX,
   ChartEditorSurface,
@@ -267,7 +268,11 @@ export function MermaidSankeyRuntime({
             }}
             fitViewport
             position="bottom-start"
-            width={kind === "appearance" ? 380 : 340}
+            width={
+              kind === "appearance"
+                ? DIAGRAM_POPOVER_WIDTH.xl
+                : DIAGRAM_POPOVER_WIDTH.lgPlus
+            }
             zIndex={CHART_POPOVER_Z_INDEX}
           >
             <PopoverTarget>

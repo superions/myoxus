@@ -62,6 +62,7 @@ import {
 import { JourneySectionDeleteDialog } from "./section-delete-dialog";
 import { JourneyConfigPopover } from "./config-popover";
 import { journeySelectionExists, nextJourneySelection } from "./selection";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 /** Core only coordinates local interaction and the neutral map. The family owns every source write. */
 export function MermaidJourneyRuntime({
@@ -541,7 +542,7 @@ export function MermaidJourneyRuntime({
         ...section,
         actions:
           sectionMarker || sectionPositioned ? (
-            <Group gap={4} wrap="nowrap">
+            <Group gap="0.25rem" wrap="nowrap">
               {sectionMarker}
               {sectionPositioned}
             </Group>
@@ -673,7 +674,7 @@ export function MermaidJourneyRuntime({
             </Button>
           </PopoverTarget>
           <PopoverContent>
-            <Stack gap="sm" p="sm" w={280}>
+            <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.sm}>
               <Select
                 comboboxProps={{ withinPortal: false }}
                 label={messages.journeySection()}

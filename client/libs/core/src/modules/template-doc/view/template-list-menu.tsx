@@ -443,6 +443,7 @@ export const TemplateListMenuContent = ({
               aria-busy={suggestions.loadingMore || undefined}
               aria-disabled={suggestions.loadingMore || undefined}
               data-testid="template-suggestions-more"
+              prefixIcon={<span aria-hidden="true" />}
               onClick={async (event) => {
                 if (!suggestionRequest || suggestions.loadingMore) return;
                 const control = event.currentTarget;

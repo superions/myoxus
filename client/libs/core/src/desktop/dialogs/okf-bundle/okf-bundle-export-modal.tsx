@@ -292,7 +292,7 @@ export function OkfBundleExportModal({
           </UI.Card>
         )}
 
-        <UI.Card withBorder padding="none">
+        <UI.Card withBorder padding="sm">
           <UI.SettingsSwitchRow
             testId="okf-export-include-log"
             label={t["com.myoxus.okf-bundle.export.include-log"]()}

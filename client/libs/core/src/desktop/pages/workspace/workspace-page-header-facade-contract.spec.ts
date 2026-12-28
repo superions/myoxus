@@ -239,6 +239,7 @@ describe("workspace page header facade contract", () => {
     const menuFreeHeaders = [
       "client/libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
       "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
+      "client/libs/core/src/desktop/pages/workspace/overview/index.tsx",
       "client/libs/core/src/modules/tag/view/tag-detail-header.tsx",
       "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
     ];
@@ -247,6 +248,14 @@ describe("workspace page header facade contract", () => {
         "HeaderMenuButton",
       );
     }
+
+    const overview = readRepoFile(
+      "client/libs/core/src/desktop/pages/workspace/overview/index.tsx",
+    );
+    expect(
+      overview,
+      "OKF bundle export/import belong in the folder context menu, never in the overview header",
+    ).not.toMatch(/okf-bundle-export|okf-bundle-import/);
 
     const journal = readRepoFile(
       "client/libs/core/src/desktop/pages/workspace/journals/journal-workbench-header.tsx",

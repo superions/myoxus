@@ -11,6 +11,7 @@ import {
 import { useState } from "react";
 
 import type { GanttDependencyAnchor } from "./projection";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 /**
  * Shared dependency-delete decision. Every delete entry point (anchored
@@ -139,7 +140,7 @@ export function GanttDependencyDeleteDialog({
   };
 
   return (
-    <Stack p="sm" w={380}>
+    <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.xl}>
       <MyoxusText typographySlot="dense-label">{task.label}</MyoxusText>
       <MyoxusText tone="muted" typographySlot="caption">
         {`${messages.ganttImpactBefore()}: ${beforeRange}`}

@@ -311,7 +311,7 @@ export function EditorAnalyticsPanel({
               role="img"
             >
               <AreaChart
-                h={160}
+                h="10rem"
                 data={chartData}
                 dataKey="dateLabel"
                 series={chartSeries}

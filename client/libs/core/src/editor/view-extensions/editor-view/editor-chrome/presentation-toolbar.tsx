@@ -1028,7 +1028,7 @@ export function EditorPresentationToolbar({
             component="span"
             typographySlot="body-small"
             truncate
-            maw={140}
+            maw="8.75rem"
             data-testid="presentation-frame-title"
           >
             {title}

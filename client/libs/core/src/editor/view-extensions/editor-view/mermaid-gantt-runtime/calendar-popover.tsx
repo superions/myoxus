@@ -18,6 +18,7 @@ import {
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
 import { useGanttOptionDrafts } from "./option-drafts";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 const WEEKDAYS = [
   "monday",
@@ -87,7 +88,7 @@ export function GanttCalendarPopover({
     );
   };
   return (
-    <Stack p="sm" w={360}>
+    <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.panel}>
       <MyoxusText typographySlot="dense-label">
         {messages.ganttCalendar()}
       </MyoxusText>

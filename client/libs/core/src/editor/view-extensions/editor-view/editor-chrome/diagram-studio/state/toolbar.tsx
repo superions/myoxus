@@ -56,6 +56,7 @@ import {
   keepEditorFocus,
 } from "../shell";
 import { StateStudioController } from "./controller";
+import { DIAGRAM_LABEL_MAW, DIAGRAM_POPOVER_WIDTH } from "../popover-widths";
 
 const STATE_DIRECTIONS: readonly MermaidStateDirection[] = [
   "TB",
@@ -359,7 +360,11 @@ export function StateStudioToolbar({
             </Button>
           </PopoverTarget>
           <PopoverContent>
-            <Stack gap="xs" w={320} data-testid="state-transition-popover">
+            <Stack
+              gap="xs"
+              w={DIAGRAM_POPOVER_WIDTH.standard}
+              data-testid="state-transition-popover"
+            >
               <MyoxusText tone="secondary" typographySlot="caption">
                 {t["com.myoxus.diagram.studio.state.transition"]()}
               </MyoxusText>
@@ -385,7 +390,11 @@ export function StateStudioToolbar({
                     suffix={<ChevronDownIcon />}
                     data-testid="state-trans-from"
                   >
-                    <MyoxusText component="span" truncate maw={105}>
+                    <MyoxusText
+                      component="span"
+                      truncate
+                      maw={DIAGRAM_LABEL_MAW.sm}
+                    >
                       {fromOptions.find((o) => o.id === transFrom)?.label ??
                         transFrom}
                     </MyoxusText>
@@ -413,7 +422,11 @@ export function StateStudioToolbar({
                     suffix={<ChevronDownIcon />}
                     data-testid="state-trans-to"
                   >
-                    <MyoxusText component="span" truncate maw={105}>
+                    <MyoxusText
+                      component="span"
+                      truncate
+                      maw={DIAGRAM_LABEL_MAW.sm}
+                    >
                       {toOptions.find((o) => o.id === transTo)?.label ??
                         transTo}
                     </MyoxusText>
@@ -541,13 +554,13 @@ export function StateStudioToolbar({
             setLabelOpen(next);
           }}
         >
-          <MyoxusText component="span" truncate maw={140}>
+          <MyoxusText component="span" truncate maw={DIAGRAM_LABEL_MAW.lg}>
             {currentLabel || placeholder}
           </MyoxusText>
         </Button>
       </PopoverTarget>
       <PopoverContent>
-        <Group gap="xs" w={260} wrap="nowrap">
+        <Group gap="xs" w={DIAGRAM_POPOVER_WIDTH.compact} wrap="nowrap">
           <MyoxusTextInput
             value={labelDraft}
             onChange={setLabelDraft}
@@ -644,7 +657,11 @@ export function StateStudioToolbar({
                     </Button>
                   </PopoverTarget>
                   <PopoverContent>
-                    <Stack gap="xs" w={290} data-testid="state-desc-popover">
+                    <Stack
+                      gap="xs"
+                      w={DIAGRAM_POPOVER_WIDTH.smPlus}
+                      data-testid="state-desc-popover"
+                    >
                       <MyoxusText tone="secondary" typographySlot="caption">
                         {t["com.myoxus.common.description"]()}
                       </MyoxusText>

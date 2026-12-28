@@ -111,7 +111,7 @@ export function SettingsDefinitionItem({
       <MantineDataList.ItemLabel
         c="myoxus-text-secondary"
         miw={0}
-        style={{ overflowWrap: "break-word" }}
+        style={{ alignSelf: "center", overflowWrap: "break-word" }}
         data-myoxus-ui-role="settings-definition-label"
       >
         {label}

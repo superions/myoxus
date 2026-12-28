@@ -132,11 +132,17 @@ describe("Settings list item text roles", () => {
       </MyoxusUIProvider>,
     );
 
-    expect(screen.getByTestId("passkey-add-row").dataset.myoxusUiRole).toBe(
-      "settings-inline-action-row",
-    );
+    const passkeyRow = screen.getByTestId("passkey-add-row");
+    expect(passkeyRow.dataset.myoxusUiRole).toBe("settings-inline-action-row");
+    expect(
+      passkeyRow.querySelector(
+        '[data-myoxus-ui-role="settings-inline-action-slot"]',
+      ),
+    ).not.toBeNull();
     expect(screen.getByPlaceholderText("Passkey name")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Add passkey" })).not.toBeNull();
+    const addButton = screen.getByRole("button", { name: "Add passkey" });
+    expect(addButton.style.height).toContain("--myoxus-button-height");
+    expect(addButton.style.minHeight).toContain("--myoxus-button-height");
 
     const row = screen.getByTestId("session-row");
     expect(row.dataset.myoxusUiRole).toBe("settings-list-item");

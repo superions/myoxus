@@ -1251,7 +1251,7 @@ function DatabaseTableHeaderCell(props: DatabaseTableHeaderCellProps) {
                 alignSelf: "stretch",
                 cursor: "col-resize",
                 touchAction: "none",
-                width: "6px",
+                width: "0.375rem",
               }}
             />
           ) : null}

@@ -40,6 +40,7 @@ import {
   Group,
   Text,
   Menu as MantineMenu,
+  Popover as MantinePopover,
   FileButton as MantineFileButton,
   Divider as MantineDivider,
   Button as MantineButton,
@@ -364,14 +365,14 @@ export type MenuScrollableSectionProps = HTMLAttributes<HTMLDivElement> &
   };
 
 type LeftSubmenuStore = {
-  register: (token: symbol) => void;
-  unregister: (token: symbol) => void;
+  register: (token: string) => void;
+  unregister: (token: string) => void;
   subscribe: (listener: () => void) => () => void;
   getSnapshot: () => boolean;
 };
 
 function createLeftSubmenuStore(): LeftSubmenuStore {
-  const tokens = new Set<symbol>();
+  const tokens = new Set<string>();
   const listeners = new Set<() => void>();
   let hasLeft = false;
   const emit = () => {
@@ -786,10 +787,8 @@ const menuPanelWidthByKind: Record<
       "calc(\n    calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) * 6 + calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs))\n  )",
   },
   display: {
-    minWidth:
-      "calc(calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) * 7)",
-    width:
-      "calc(calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) * 7)",
+    minWidth: "min(22rem, calc(100vw - 2rem))",
+    width: "min(22rem, calc(100vw - 2rem))",
   },
   large: {
     minWidth:
@@ -872,7 +871,7 @@ const menuDetailRightStyle: CSSProperties = {
 
 const menuOptionButtonBaseStyle: CSSProperties = {
   minHeight: "var(--mantine-spacing-xl)",
-  border: 0,
+  border: "calc(var(--mantine-scale) * 1px) solid transparent",
   borderRadius: "var(--mantine-radius-sm)",
   padding: `var(--mantine-spacing-xs) var(--mantine-spacing-sm)`,
   cursor: "pointer",
@@ -882,11 +881,13 @@ const menuOptionButtonBaseStyle: CSSProperties = {
 const menuOptionButtonInactiveStyle: CSSProperties = {
   color: cssVar("textSecondaryColor"),
   background: "transparent",
+  borderColor: cssVar("borderColor"),
 };
 
 const menuOptionButtonActiveStyle: CSSProperties = {
   color: cssVar("textPrimaryColor"),
   background: cssVar("hoverColor"),
+  borderColor: cssVar("borderColor"),
 };
 
 const menuScrollableSectionContentStyle: CSSProperties = {
@@ -960,6 +961,7 @@ export const MenuScrollableSection = forwardRef<
   // route-local scroll wrappers and scrollbar CSS.
   return (
     <ScrollArea.Autosize
+      offsetScrollbars="y"
       scrollFade="y"
       scrollFadeSize="1.25rem"
       {...props}
@@ -1294,7 +1296,16 @@ function menuItemSections({
   return { leftSection, rightSection };
 }
 
-export const Menu = forwardRef(function Menu(
+type InternalMenuProps = MenuProps & {
+  /**
+   * When true, `children` is positioned as a pure Floating UI anchor via
+   * `Popover.Target` (`withRoles={false}`), leaving interactive trigger/ARIA
+   * ownership to an inner button (used by `SplitMenuButton`).
+   */
+  anchorOnly?: boolean;
+};
+
+const MenuInternal = forwardRef(function MenuInternal(
   {
     children,
     items,
@@ -1304,7 +1315,8 @@ export const Menu = forwardRef(function Menu(
     contentRef,
     contentWrapperStyle,
     noPortal,
-  }: MenuProps,
+    anchorOnly = false,
+  }: InternalMenuProps,
   ref: Ref<MenuRef>,
 ) {
   const insideModal = useIsInsideModal();
@@ -1425,7 +1437,10 @@ export const Menu = forwardRef(function Menu(
         clickOutsideEvents={clickOutsideEvents}
         loop={loop}
         trapFocus={modal ?? true}
-        returnFocus={returnFocus}
+        returnFocus={anchorOnly ? false : returnFocus}
+        {...(anchorOnly
+          ? ({ withRoles: false } as Partial<MantineCoreMenuProps>)
+          : undefined)}
         // Keep dialog menus in their owner's native stacking context. A body
         // portal at the popover role can sit beneath Mantine's modal stack.
         withinPortal={!noPortal && !insideModal}
@@ -1440,7 +1455,11 @@ export const Menu = forwardRef(function Menu(
             : cssVar("zIndexPopover")
         }
       >
-        <MantineMenu.Target>{target}</MantineMenu.Target>
+        {anchorOnly ? (
+          <MantinePopover.Target>{children}</MantinePopover.Target>
+        ) : (
+          <MantineMenu.Target>{target}</MantineMenu.Target>
+        )}
         <MantineMenu.Dropdown
           ref={contentRef}
           onPointerDown={contentOptions.onPointerDown}
@@ -1474,6 +1493,10 @@ export const Menu = forwardRef(function Menu(
       </MantineMenu>
     </MenuRuntimeContext.Provider>
   );
+});
+
+export const Menu = forwardRef<MenuRef, MenuProps>(function Menu(props, ref) {
+  return <MenuInternal {...props} ref={ref} />;
 });
 
 /** Native menu search registers with Mantine so its focus placeholder yields to the input. */
@@ -1987,21 +2010,17 @@ export function MenuSub({
       standalone,
     });
   const opensToLeft = resolvedPosition.startsWith("left");
-  const leftSubmenuToken = useRef<symbol | null>(null);
-  if (!leftSubmenuToken.current) {
-    leftSubmenuToken.current = Symbol("left-submenu");
-  }
+  const leftSubmenuToken = useId();
   const registersLeftDisclosure =
     !standalone && !inlineOnNarrow && opensToLeft && !suffixIcon;
   useLayoutEffect(() => {
     const store = menuContext.leftSubmenuStore;
-    const token = leftSubmenuToken.current!;
     if (!store || !registersLeftDisclosure) return;
-    store.register(token);
+    store.register(leftSubmenuToken);
     return () => {
-      store.unregister(token);
+      store.unregister(leftSubmenuToken);
     };
-  }, [menuContext.leftSubmenuStore, registersLeftDisclosure]);
+  }, [leftSubmenuToken, menuContext.leftSubmenuStore, registersLeftDisclosure]);
   const parentLeftSubmenuStore =
     menuContext.leftSubmenuStore ?? EMPTY_LEFT_SUBMENU_STORE;
   const parentHasLeftSubmenu = useSyncExternalStore(
@@ -2355,142 +2374,231 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
     : buttonToneStyles(variant);
   const mantineVariant = variant === "primary" ? "filled" : "default";
   const buttonVariables = buttonMantineCssVariables(toneStyles);
+  const menuRef = useRef<MenuRef | null>(null);
+  const triggerButtonRef = useRef<HTMLButtonElement | null>(null);
+  const [innerOpen, setInnerOpen] = useState(
+    Boolean(menuRootOptions?.defaultOpen),
+  );
+  const finalOpen = menuRootOptions?.open ?? innerOpen;
+  const prevOpenRef = useRef(finalOpen);
+
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = finalOpen;
+    if (wasOpen && !finalOpen && menuRootOptions?.returnFocus !== false) {
+      queueMicrotask(() => {
+        const active = document.activeElement;
+        if (
+          !active ||
+          active === document.body ||
+          active.closest?.('[data-myoxus-ui-role="menu-content"]')
+        ) {
+          triggerButtonRef.current?.focus({ preventScroll: true });
+        }
+      });
+    }
+  }, [finalOpen, menuRootOptions?.returnFocus]);
+
+  const handleMenuOpenChange = useCallback(
+    (nextOpen: boolean) => {
+      setInnerOpen(nextOpen);
+      menuRootOptions?.onOpenChange?.(nextOpen);
+    },
+    [menuRootOptions],
+  );
+
+  const requestMenuOpen = useCallback(
+    (nextOpen: boolean) => {
+      if (menuRef.current) {
+        menuRef.current.changeOpen(nextOpen);
+        return;
+      }
+      handleMenuOpenChange(nextOpen);
+      if (nextOpen) menuRootOptions?.onOpen?.();
+      else menuRootOptions?.onClose?.();
+    },
+    [handleMenuOpenChange, menuRootOptions],
+  );
   const menuLabel =
     menuAriaLabel?.trim() ||
     (typeof i18n?.["com.myoxus.common.open-menu"] === "function"
       ? i18n["com.myoxus.common.open-menu"]()
       : "Open menu");
+  const resolvedRadius = isSidebarVariant
+    ? "var(--mantine-radius-md)"
+    : splitMenuButtonRadius;
   const borderLeftColor = disabled
     ? (toneStyles.borderColor ?? secondaryButtonBorderColor())
     : variant === "primary"
       ? cssVar("black10")
       : isSidebarVariant
-        ? "color-mix(in srgb, var(--myoxus-primary-color) 12%, transparent)"
+        ? cssVar("borderColor")
         : (toneStyles.borderColor ?? secondaryButtonBorderColor());
 
   return (
-    <div
-      {...props}
-      ref={ref}
-      className={className}
-      data-myoxus-ui-role={props["data-myoxus-ui-role"] ?? "split-menu-button"}
-      data-myoxus-variant={isSidebarVariant ? "sidebar" : undefined}
-      // Nested split-menu triggers must not bubble into an enclosing Mantine menu.
-      onClick={(event) => {
-        event.stopPropagation();
+    <MenuInternal
+      ref={menuRef}
+      anchorOnly
+      rootOptions={{
+        ...menuRootOptions,
+        open: finalOpen,
+        onOpenChange: handleMenuOpenChange,
       }}
-      onPointerDown={(event) => {
-        onPointerDown?.(event);
-        event.stopPropagation();
+      contentOptions={{
+        align: "start",
+        ...menuContentOptions,
       }}
-      style={mergeStyles(
-        splitMenuButtonRootStyle,
-        fluid ? undefined : splitMenuButtonInlineStyle,
-        spacing === "section" ? splitMenuButtonSectionSpacingStyle : undefined,
-        style,
-      )}
+      items={menuItems}
     >
-      <MantineButton
-        disabled={disabled}
-        data-testid={actionTestId}
-        onAuxClick={onActionAuxClick}
-        onClick={onClick}
-        variant={mantineVariant}
-        data-myoxus-ui-role="split-menu-button-action"
-        style={buttonVariables}
-        styles={{
-          label: isSidebarVariant
-            ? {
-                ...splitMenuButtonLabelStyle,
-                justifyContent: "flex-start",
-                gap: "var(--mantine-spacing-sm)",
-              }
-            : splitMenuButtonLabelStyle,
-          root: {
-            ...(disabled
-              ? {
-                  background: toneStyles.background,
-                  borderColor: toneStyles.borderColor,
-                  color: toneStyles.color,
-                }
-              : undefined),
-            borderRadius: splitMenuButtonRadius,
-            ...splitMenuButtonActionRootStyle,
-            ...(isSidebarVariant
-              ? {
-                  height: SIDEBAR_BUTTON_HEIGHT,
-                  minHeight: SIDEBAR_BUTTON_HEIGHT,
-                  paddingInline: "var(--mantine-spacing-sm)",
-                  ...SIDEBAR_BUTTON_TYPOGRAPHY,
-                }
-              : {
-                  fontFamily:
-                    "var(--mantine-font-family-body-small, var(--mantine-font-family))",
-                  fontSize:
-                    "var(--mantine-font-size-body-small, var(--mantine-font-size-md))",
-                  fontWeight:
-                    "var(--mantine-font-weight-body-small, var(--mantine-font-weight-regular))",
-                  lineHeight:
-                    "var(--mantine-line-height-body-small, var(--mantine-line-height-md))",
-                }),
-          },
+      <div
+        {...props}
+        ref={ref}
+        className={className}
+        data-myoxus-ui-role={
+          props["data-myoxus-ui-role"] ?? "split-menu-button"
+        }
+        data-myoxus-variant={isSidebarVariant ? "sidebar" : undefined}
+        // Nested split-menu triggers must not bubble into an enclosing Mantine menu.
+        onClick={(event) => {
+          event.stopPropagation();
         }}
+        onPointerDown={(event) => {
+          onPointerDown?.(event);
+          event.stopPropagation();
+        }}
+        style={mergeStyles(
+          splitMenuButtonRootStyle,
+          fluid ? undefined : splitMenuButtonInlineStyle,
+          spacing === "section"
+            ? splitMenuButtonSectionSpacingStyle
+            : undefined,
+          isSidebarVariant
+            ? {
+                borderRadius: resolvedRadius,
+                boxShadow: "var(--mantine-shadow-xs)",
+              }
+            : undefined,
+          style,
+        )}
       >
-        <span
-          style={
-            isSidebarVariant
+        <MantineButton
+          disabled={disabled}
+          data-testid={actionTestId}
+          onAuxClick={onActionAuxClick}
+          onClick={(event) => {
+            if (finalOpen) requestMenuOpen(false);
+            onClick?.(event);
+          }}
+          variant={mantineVariant}
+          data-myoxus-ui-role="split-menu-button-action"
+          style={buttonVariables}
+          styles={{
+            label: isSidebarVariant
               ? {
                   ...splitMenuButtonLabelStyle,
                   justifyContent: "flex-start",
                   gap: "var(--mantine-spacing-sm)",
                 }
-              : splitMenuButtonLabelStyle
-          }
+              : splitMenuButtonLabelStyle,
+            root: {
+              ...(disabled
+                ? {
+                    background: toneStyles.background,
+                    borderColor: toneStyles.borderColor,
+                    color: toneStyles.color,
+                  }
+                : undefined),
+              borderRadius: resolvedRadius,
+              ...splitMenuButtonActionRootStyle,
+              ...(isSidebarVariant
+                ? {
+                    height: SIDEBAR_BUTTON_HEIGHT,
+                    minHeight: SIDEBAR_BUTTON_HEIGHT,
+                    paddingInline: "var(--mantine-spacing-sm)",
+                    ...SIDEBAR_BUTTON_TYPOGRAPHY,
+                  }
+                : {
+                    fontFamily:
+                      "var(--mantine-font-family-body-small, var(--mantine-font-family))",
+                    fontSize:
+                      "var(--mantine-font-size-body-small, var(--mantine-font-size-md))",
+                    fontWeight:
+                      "var(--mantine-font-weight-body-small, var(--mantine-font-weight-regular))",
+                    lineHeight:
+                      "var(--mantine-line-height-body-small, var(--mantine-line-height-md))",
+                  }),
+            },
+          }}
         >
-          {actionIcon ? (
-            <span
-              style={
-                isSidebarVariant
-                  ? {
-                      ...splitMenuButtonActionIconStyle,
-                      color: disabled
-                        ? undefined
-                        : "var(--myoxus-primary-color)",
-                    }
-                  : splitMenuButtonActionIconStyle
-              }
-            >
-              {renderSizedIconElement(
-                actionIcon,
-                isSidebarVariant
-                  ? {
-                      forceSize: true,
-                      size: SIDEBAR_BUTTON_ICON_SIZE,
-                    }
-                  : undefined,
-              )}
-            </span>
-          ) : null}
-          <span style={splitMenuButtonTextStyle}>{label}</span>
-          {shortcut ? (
-            <span style={splitMenuButtonShortcutStyle}>{shortcut}</span>
-          ) : null}
-        </span>
-      </MantineButton>
-      <Menu
-        rootOptions={menuRootOptions}
-        contentOptions={{
-          align: "end",
-          ...menuContentOptions,
-        }}
-        items={menuItems}
-      >
+          <span
+            style={
+              isSidebarVariant
+                ? {
+                    ...splitMenuButtonLabelStyle,
+                    justifyContent: "flex-start",
+                    gap: "var(--mantine-spacing-sm)",
+                  }
+                : splitMenuButtonLabelStyle
+            }
+          >
+            {actionIcon ? (
+              <span
+                style={
+                  isSidebarVariant
+                    ? {
+                        ...splitMenuButtonActionIconStyle,
+                        color: disabled
+                          ? undefined
+                          : "var(--myoxus-primary-color)",
+                      }
+                    : splitMenuButtonActionIconStyle
+                }
+              >
+                {renderSizedIconElement(
+                  actionIcon,
+                  isSidebarVariant
+                    ? {
+                        forceSize: true,
+                        size: SIDEBAR_BUTTON_ICON_SIZE,
+                      }
+                    : undefined,
+                )}
+              </span>
+            ) : null}
+            <span style={splitMenuButtonTextStyle}>{label}</span>
+            {shortcut ? (
+              <span style={splitMenuButtonShortcutStyle}>{shortcut}</span>
+            ) : null}
+          </span>
+        </MantineButton>
         <MantineButton
+          ref={triggerButtonRef}
           aria-label={menuLabel}
+          aria-haspopup="menu"
+          aria-expanded={finalOpen}
+          data-expanded={finalOpen ? "true" : undefined}
+          data-mantine-stop-propagation={finalOpen ? "true" : undefined}
           data-testid={menuTestId}
           disabled={disabled}
           variant={mantineVariant}
           data-myoxus-ui-role="split-menu-button-trigger"
+          onClick={(event) => {
+            event.stopPropagation();
+            if (!disabled) requestMenuOpen(!finalOpen);
+          }}
+          onKeyDown={(event) => {
+            if (
+              event.key === "Escape" &&
+              finalOpen &&
+              menuRootOptions?.closeOnEscape !== false
+            ) {
+              event.stopPropagation();
+              requestMenuOpen(false);
+            } else if (event.key === "ArrowDown" && !finalOpen && !disabled) {
+              event.preventDefault();
+              requestMenuOpen(true);
+            }
+          }}
           style={buttonVariables}
           styles={{
             label: {
@@ -2507,7 +2615,7 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
                   }
                 : undefined),
               borderLeft: `1px solid ${borderLeftColor}`,
-              borderRadius: splitMenuButtonRadius,
+              borderRadius: resolvedRadius,
               ...splitMenuButtonTriggerRootStyle,
               ...(isSidebarVariant
                 ? {
@@ -2526,8 +2634,8 @@ export const SplitMenuButton = forwardRef(function SplitMenuButton(
             style={splitMenuButtonIconStyle}
           />
         </MantineButton>
-      </Menu>
-    </div>
+      </div>
+    </MenuInternal>
   );
 });
 

@@ -908,6 +908,7 @@ export {
   NotificationPanelEntityIcon,
   NotificationPanelLoadMoreIndicator,
   NotificationPanelItemSkeleton,
+  NotificationUnreadDot,
 } from "./notification-panel";
 export {
   type AvatarProps,

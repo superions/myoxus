@@ -132,7 +132,7 @@ export const TodaySection = () => {
       uiRole="workspace-home-today"
     >
       <Grid align="center" columns={12}>
-        <Grid.Col span={{ base: 12, md: 5 }}>
+        <Grid.Col span={{ base: 12, md: 6 }}>
           <NavigationLink
             component="button"
             type="button"
@@ -143,9 +143,9 @@ export const TodaySection = () => {
             data-myoxus-ui-role="workspace-home-today-journal"
           />
         </Grid.Col>
-        <Grid.Col span={{ base: 12, md: 7 }}>
+        <Grid.Col span={{ base: 12, md: 6 }}>
           {calendarState === "loading" ? (
-            <Group justify="center">
+            <Group justify="center" py="xs">
               <Loading />
             </Group>
           ) : calendarState === "error" ? (
@@ -163,7 +163,7 @@ export const TodaySection = () => {
               </Stack>
             </Notice>
           ) : calendarState === "unavailable" ? (
-            <Group align="center" wrap="nowrap">
+            <Group align="center" px="sm" py="xs" wrap="nowrap">
               <CalendarClockIcon aria-hidden />
               <Stack gap={0}>
                 <MyoxusText typographySlot="nav">
@@ -175,7 +175,7 @@ export const TodaySection = () => {
               </Stack>
             </Group>
           ) : upcoming.length === 0 ? (
-            <Group align="center" wrap="nowrap">
+            <Group align="center" px="sm" py="xs" wrap="nowrap">
               <CalendarClockIcon aria-hidden />
               <MyoxusText tone="secondary">
                 {t["com.myoxus.integration.calendar.section.empty"]()}

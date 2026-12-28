@@ -16,6 +16,7 @@ import {
   NotificationPanelRoot,
   NotificationPanelScrollRoot,
   NotificationPanelViewport,
+  NotificationUnreadDot,
 } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
@@ -37,6 +38,7 @@ describe("NotificationPanel facade", () => {
                 <NotificationPanelEntityIcon>@</NotificationPanelEntityIcon>
                 Ada
               </NotificationPanelEntity>
+              <NotificationUnreadDot data-testid="unread-dot" />
               <NotificationPanelLoadMoreIndicator>
                 Loading more
               </NotificationPanelLoadMoreIndicator>
@@ -60,6 +62,9 @@ describe("NotificationPanel facade", () => {
       .getByText("Ada")
       .closest("[data-myoxus-ui-role='notification-panel-entity']");
     expect(entity?.getAttribute("data-inactive")).toBe("true");
+    expect(screen.getByTestId("unread-dot").dataset.myoxusUiRole).toBe(
+      "notification-unread-dot",
+    );
     expect(screen.getByText("No notifications")).not.toBeNull();
     expect(screen.getByText("Loading more")).not.toBeNull();
   });

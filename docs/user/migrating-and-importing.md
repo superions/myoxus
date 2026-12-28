@@ -160,7 +160,7 @@ Myoxus natively exports and imports **Open Knowledge Format (OKF v0.3)**
 bundles (`.okf.zip`, `.zip`, `.tar.gz`, `.tgz`):
 
 - **Export:** Available from **Workspace Settings → Storage → Export OKF
-  bundle**, any folder menu, or a Folder Overview header. Preview shows concept,
+  bundle** or any folder context menu. Preview shows concept,
   overview, asset and external-link counts plus validation status before
   downloading (blocked if any `E*` error is present).
 - **Import into current workspace:** **All content → Import → OKF bundle**

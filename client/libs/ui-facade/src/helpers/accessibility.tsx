@@ -2,6 +2,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
 import { Box, Center, Flex, Group, SimpleGrid, Stack } from "@mantine/core";
+import type { I18nInstance } from "@myoxus/i18n";
 import {
   Children,
   cloneElement,
@@ -74,4 +75,37 @@ export function withImplicitControlName(
       "aria-label": name,
     });
   });
+}
+
+export type FacadeI18nKey = Exclude<
+  keyof I18nInstance,
+  "t" | "exists" | "language" | "changeLanguage" | "on" | "off"
+>;
+
+/**
+ * Resolve a typed `@myoxus/i18n` accessible label safely across runtime
+ * instances, Admin `{ t }` mocks, and Core Proxy/partial object mocks.
+ */
+export function resolveFacadeI18n(
+  i18n: I18nInstance | undefined,
+  key: FacadeI18nKey,
+): string {
+  // Real `createI18nWrapper`, `vi-mock.ts`, and Admin `{ t }` mocks all define
+  // `t` as an own property on the target, whereas Core `new Proxy({}, ...)`
+  // test mocks do not and must resolve through `i18n[key]()`.
+  if (
+    i18n &&
+    Object.prototype.hasOwnProperty.call(i18n, "t") &&
+    typeof i18n.t === "function"
+  ) {
+    const viaT = i18n.t(key as never);
+    if (typeof viaT === "string") {
+      return viaT;
+    }
+  }
+  const entry = i18n?.[key];
+  if (typeof entry === "function") {
+    return String((entry as () => unknown)());
+  }
+  return String(key);
 }

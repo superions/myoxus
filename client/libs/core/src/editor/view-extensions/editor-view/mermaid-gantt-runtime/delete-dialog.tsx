@@ -9,6 +9,7 @@ import {
   type MermaidGanttReactHostProps,
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 /** The same engine plan gates confirmation; a rejected projection is never
  * committed, but still names intervals that would become unresolved. */
@@ -100,7 +101,7 @@ export function GanttDeleteDialog({
       );
     }
     return (
-      <Stack p="sm" w={360}>
+      <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.panel}>
         <MyoxusText typographySlot="dense-label">
           {messages.ganttDeleteImpact()}
         </MyoxusText>
@@ -190,7 +191,7 @@ export function GanttDeleteDialog({
     : null;
   const plan = deletePlan(props, command);
   return (
-    <Stack p="sm" w={360}>
+    <Stack p="sm" w={DIAGRAM_POPOVER_WIDTH.panel}>
       <MyoxusText typographySlot="dense-label">
         {messages.ganttDeleteImpact()}
       </MyoxusText>

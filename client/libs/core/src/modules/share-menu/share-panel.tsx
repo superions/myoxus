@@ -123,8 +123,8 @@ function CloudAccessErrorBoundary(props: ShareMenuProps) {
       <Suspense
         fallback={
           <UI.Stack gap="sm">
-            <UI.Skeleton height={36} />
-            <UI.Skeleton height={64} />
+            <UI.Skeleton height="2.25rem" />
+            <UI.Skeleton height="4rem" />
           </UI.Stack>
         }
       >

@@ -16,6 +16,7 @@ import {
   type TimelineCommand,
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 export function timelineAnchorLabel(
   props: MermaidTimelineReactHostProps,
@@ -81,7 +82,7 @@ export function TimelineComments({
       }}
     >
       <Scrollable.Viewport autosize maxHeight="floating">
-        <Stack gap="sm" p="sm" w={340}>
+        <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.lgPlus}>
           <MyoxusText typographySlot="dense-label">
             {messages.visualComments()} · {timelineAnchorLabel(props, target)}
           </MyoxusText>

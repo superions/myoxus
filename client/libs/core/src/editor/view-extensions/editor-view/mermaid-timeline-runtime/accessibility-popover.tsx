@@ -18,6 +18,7 @@ import {
   type TimelineCommand,
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 
 type Field = "accessibilityTitle" | "accessibilityDescription";
 /** Remove targets the effective statement once; preview exposes any lower instance. */
@@ -129,7 +130,7 @@ export function TimelineAccessibilityPopover({
       }}
     >
       <Scrollable.Viewport autosize maxHeight="floating">
-        <Stack gap="sm" p="sm" w={340}>
+        <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.lgPlus}>
           <MyoxusText typographySlot="dense-label">
             {messages.architectureAccessibility()}
           </MyoxusText>

@@ -36,7 +36,8 @@ const declarationPattern = /[a-z-]+\s*:\s*[^;{}]+;/gi;
 const wrapperPattern = /\b(?:FlexWrapper|StackWrapper)\b/g;
 const visualFormattingPattern =
   /\b(?:style=\{\{|className=|padding=|gap=|width=|height=|minWidth=|maxWidth=|radius=|shadow=|fz=|fw=|lh=)/g;
-const hardPixelPattern = /\b\d+px\b/g;
+// Disallowed hardcoded UI-chrome pixel enforcement is owned exclusively by
+// `build/scripts/ci/verify-frontend-no-hardcoded-px.mjs` (locked at 0).
 // Forbid CSS `transform: ... scale(...)` hacks in product/Facade UI chrome
 // (e.g. shrinking raw SVGs inside IconButton/MenuTrigger). Only explicit
 // canvas/image zoom renderers may use CSS scale transforms.
@@ -111,7 +112,6 @@ const budgets = {
   facadeCssTotalDeclarations: 2029,
   wrapperReferences: 0,
   broadVisualFormattingReferences: 2514,
-  hardPixelReferences: 132,
 };
 
 function isIgnored(absolutePath) {
@@ -194,14 +194,12 @@ function collect() {
           source,
           visualFormattingPattern,
         ),
-        hardPixelReferences: countMatches(source, hardPixelPattern),
       };
     })
     .filter(
       (record) =>
         record.wrapperReferences > 0 ||
-        record.broadVisualFormattingReferences > 0 ||
-        record.hardPixelReferences > 0,
+        record.broadVisualFormattingReferences > 0,
     );
 
   const totals = {
@@ -224,10 +222,6 @@ function collect() {
     ),
     broadVisualFormattingReferences: sourceRecords.reduce(
       (sum, record) => sum + record.broadVisualFormattingReferences,
-      0,
-    ),
-    hardPixelReferences: sourceRecords.reduce(
-      (sum, record) => sum + record.hardPixelReferences,
       0,
     ),
   };
@@ -337,11 +331,8 @@ function collect() {
     sourceRecords: sourceRecords.sort(
       (a, b) =>
         b.wrapperReferences +
-        b.broadVisualFormattingReferences +
-        b.hardPixelReferences -
-        (a.wrapperReferences +
-          a.broadVisualFormattingReferences +
-          a.hardPixelReferences),
+        b.broadVisualFormattingReferences -
+        (a.wrapperReferences + a.broadVisualFormattingReferences),
     ),
   };
 }
@@ -366,7 +357,7 @@ function printText(report) {
   console.log("## top wrapper/formatting sources");
   for (const record of report.sourceRecords.slice(0, 30)) {
     console.log(
-      `${record.file}\twrapper=${record.wrapperReferences}\tformatting=${record.broadVisualFormattingReferences}\tpx=${record.hardPixelReferences}`,
+      `${record.file}\twrapper=${record.wrapperReferences}\tformatting=${record.broadVisualFormattingReferences}`,
     );
   }
   if (report.findings.length > 0) {

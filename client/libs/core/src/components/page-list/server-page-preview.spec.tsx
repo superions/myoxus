@@ -30,6 +30,7 @@ import {
 
 import { DocSummaryStore } from "../../modules/doc-summary/stores/doc-summary";
 import { PagePreview } from "./preview-surface";
+import { sanitizeTemplatePreviewExcerpt } from "./server-page-preview";
 import { requestPagePreviewExcerpt } from "./server-page-preview-request";
 
 const observed = new Set<Element>();
@@ -574,5 +575,85 @@ describe("cloud PagePreview batched excerpt consumption", () => {
     await expect(pA).rejects.toThrow("scrolled away");
     await expect(pB).resolves.toMatchObject({ state: "ready" });
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test("sanitizeTemplatePreviewExcerpt substitutes raw mustache tokens and suppresses repeated unset table cells", () => {
+    const raw: DocumentExcerptDocument = {
+      title: "Wochenrückblick {{week}} — {{workspace.name}}",
+      partial: false,
+      truncated: false,
+      blocks: [
+        {
+          kind: "paragraph",
+          text: [
+            {
+              text: "Erstellt von {{creator.name}} am {{date_long}} ({{calendar.iso_week_year}})",
+            },
+          ],
+        },
+        {
+          kind: "table",
+          rows: [
+            [[{ text: "Feld" }], [{ text: "Wert" }]],
+            [[{ text: "Status" }], [{ text: "Nicht gesetzt" }]],
+            [
+              [{ text: "Ort" }],
+              [
+                { text: "Nicht gesetzt" },
+                { text: " · " },
+                { text: "Nicht gesetzt" },
+              ],
+            ],
+            [[{ text: "Bearbeiter" }], [{ text: "{{actor.name}}" }]],
+          ],
+        },
+        {
+          kind: "paragraph",
+          text: [
+            { text: "Fokus: " },
+            { text: "Nicht gesetzt" },
+            { text: " und " },
+            { text: "Not set" },
+          ],
+        },
+      ],
+    };
+
+    const clean = sanitizeTemplatePreviewExcerpt(raw, {
+      locale: "de-DE",
+      workspaceName: "Alpha",
+      notSetLabel: "Nicht gesetzt",
+    });
+
+    expect(clean.title).toBe("Wochenrückblick KW 12 — Alpha");
+    expect(clean.title).not.toContain("{{");
+    expect(clean.blocks[0]).toMatchObject({
+      kind: "paragraph",
+      text: [
+        {
+          text: expect.stringMatching(
+            /Erstellt von Alex Rivera am .*2026.*\(2026-W12\)/,
+          ),
+        },
+      ],
+    });
+    expect(clean.blocks[1]).toEqual({
+      kind: "table",
+      rows: [
+        [[{ text: "Feld" }], [{ text: "Wert" }]],
+        [[{ text: "Status" }], [{ text: "–" }]],
+        [[{ text: "Ort" }], [{ text: "–" }]],
+        [[{ text: "Bearbeiter" }], [{ text: "Alex Rivera" }]],
+      ],
+    });
+    expect(clean.blocks[2]).toEqual({
+      kind: "paragraph",
+      text: [
+        { text: "Fokus: " },
+        { text: "–" },
+        { text: " und " },
+        { text: "–" },
+      ],
+    });
   });
 });

@@ -137,12 +137,12 @@ export class DocsSearchService extends Service {
       databaseContexts?: SearchDocDatabaseContext[];
     }[]
   > {
-    if (prefer === "remote") {
-      const keyword = query.trim();
-      if (!keyword) {
-        return of([]);
-      }
+    const keyword = query.trim();
+    if (!keyword) {
+      return of([]);
+    }
 
+    if (prefer === "remote") {
       return fromPromise(async (signal) => {
         const server = this.workspaceServerService.server;
         if (!server) {

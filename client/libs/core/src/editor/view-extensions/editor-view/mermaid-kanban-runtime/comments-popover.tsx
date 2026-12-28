@@ -14,6 +14,7 @@ import {
   type KanbanCommand,
 } from "@virgultum/block-mermaid";
 import { useState } from "react";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 export function KanbanCommentsPopover({
   props,
   anchorId,
@@ -53,7 +54,7 @@ export function KanbanCommentsPopover({
     } else setNotice(true);
   };
   return (
-    <Stack gap="sm" p="sm" w={320}>
+    <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.standard}>
       <MyoxusText typographySlot="dense-label">
         {messages.visualComments()}
       </MyoxusText>

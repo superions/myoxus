@@ -68,6 +68,11 @@ describe("Facade form label and status primitives", () => {
       status.style.getPropertyValue("--myoxus-ui-status-dot-dot-color"),
     ).toBe("var(--admin-tone-dot)");
     expect(screen.getByText("ready")).toBeDefined();
+    const indicator = status.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="status-dot-indicator"]',
+    );
+    expect(indicator).not.toBeNull();
+    expect(indicator?.dataset.statusTone).toBe("neutral");
   });
 
   test("CountBadge keeps label and count visibly separated", () => {

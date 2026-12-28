@@ -20,6 +20,7 @@ import {
 import { useState } from "react";
 import { MermaidDataValue } from "../mermaid-data-value";
 import { kanbanTicketHref } from "./projection";
+import { DIAGRAM_POPOVER_WIDTH } from "../editor-chrome/diagram-studio/popover-widths";
 export function KanbanConfigPopover({
   props,
   kind,
@@ -60,7 +61,7 @@ export function KanbanConfigPopover({
       ? ""
       : sectionWidthNumber;
   return (
-    <Stack gap="sm" p="sm" w={320}>
+    <Stack gap="sm" p="sm" w={DIAGRAM_POPOVER_WIDTH.standard}>
       <MyoxusText typographySlot="dense-label">
         {kind === "appearance"
           ? messages.visualAppearance()

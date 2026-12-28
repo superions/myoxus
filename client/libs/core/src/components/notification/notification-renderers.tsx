@@ -136,31 +136,38 @@ function InlineDocumentTitle({
         ? children[0]
         : null;
 
+  const inlineIconStyle = {
+    display: "inline-flex",
+    alignItems: "center",
+    marginInlineEnd: "var(--mantine-spacing-2xs)",
+    verticalAlign: "-0.125em",
+  } as const;
+
   if (raw !== null) {
     const { emoji, rest } = extractEmojiIcon(raw);
     return (
-      <Group component="span" display="inline-flex" gap="2xs" wrap="nowrap">
-        {emoji ? (
-          <span aria-hidden="true">{emoji}</span>
-        ) : mode === "edgeless" ? (
-          <EdgelessIcon aria-hidden="true" />
-        ) : (
-          <PageIcon aria-hidden="true" />
-        )}
+      <span>
+        <span aria-hidden="true" style={inlineIconStyle}>
+          {emoji ? (
+            emoji
+          ) : mode === "edgeless" ? (
+            <EdgelessIcon />
+          ) : (
+            <PageIcon />
+          )}
+        </span>
         <strong>{rest}</strong>
-      </Group>
+      </span>
     );
   }
 
   return (
-    <Group component="span" display="inline-flex" gap="2xs" wrap="nowrap">
-      {mode === "edgeless" ? (
-        <EdgelessIcon aria-hidden="true" />
-      ) : (
-        <PageIcon aria-hidden="true" />
-      )}
+    <span>
+      <span aria-hidden="true" style={inlineIconStyle}>
+        {mode === "edgeless" ? <EdgelessIcon /> : <PageIcon />}
+      </span>
       <strong>{children}</strong>
-    </Group>
+    </span>
   );
 }
 
@@ -330,8 +337,19 @@ const RESOURCE_KIND_KEYS = {
   tag: "com.myoxus.workspace-content-operation.kind.tag",
 } as const;
 
-function relativeTimestamp(notification: Notification): ReactNode {
-  return i18nTime(notification.createdAt, { relative: true });
+function relativeTimestamp(
+  notification: Notification,
+  ctx?: NotificationRenderContext,
+): ReactNode {
+  const relative = i18nTime(notification.createdAt, { relative: true });
+  const parsed = new Date(notification.createdAt);
+  if (Number.isNaN(parsed.getTime())) return relative;
+  const clock = ctx?.formatters?.formatTime?.(notification.createdAt);
+  if (!clock) return relative;
+  if (typeof relative === "string" && relative.includes(clock)) {
+    return relative;
+  }
+  return `${relative} · ${clock}`;
 }
 
 function unavailableDescriptor(
@@ -347,7 +365,7 @@ function unavailableDescriptor(
   return {
     leading,
     message: ctx.i18n[key](),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -568,7 +586,7 @@ function renderMention(
       />
     ),
     onActivate: () => verifyAndOpenDocument(notification, target, ctx),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -619,7 +637,7 @@ function renderDocumentChanged(
         />
       ),
     onActivate: () => verifyAndOpenDocument(notification, target, ctx),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -654,7 +672,7 @@ function renderCommentFactory(
         />
       ),
       onActivate: () => verifyAndOpenComment(notification, target, ctx),
-      timestamp: relativeTimestamp(notification),
+      timestamp: relativeTimestamp(notification, ctx),
     };
   };
 }
@@ -687,7 +705,7 @@ function renderDatabaseRowAssigned(
     leading,
     message,
     onActivate: openDatabaseRowTarget(notification, target, ctx),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -713,7 +731,7 @@ function renderDatabaseTaskChanged(
       title: target.rowTitle,
     }),
     onActivate: openDatabaseRowTarget(notification, target, ctx),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -762,7 +780,7 @@ function renderCalendarReminder(
   const timestamp =
     startsAt && !Number.isNaN(Date.parse(startsAt))
       ? ctx.formatters.formatDateTime(startsAt)
-      : relativeTimestamp(notification);
+      : relativeTimestamp(notification, ctx);
   return {
     leading: <SystemGlyphBadge icon={<CalendarClockIcon />} />,
     message: title,
@@ -811,7 +829,7 @@ function renderWorkspaceContentMoved(
   return {
     leading: <SystemGlyphBadge icon={<NotificationIcon />} />,
     message,
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -849,7 +867,7 @@ function renderInvitation(
         values={{ username, workspaceName }}
       />
     ),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -879,7 +897,7 @@ function renderWorkspaceMembersLink(
           return null;
         }
       : undefined,
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -979,7 +997,7 @@ function renderMemberApprovalDeclined(
         values={{ username, workspaceName }}
       />
     ),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -1028,7 +1046,7 @@ function renderMemberApproved(
         values={{ username, workspaceName }}
       />
     ),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -1148,7 +1166,7 @@ function renderDocumentShared(
     ),
     message,
     onActivate,
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -1188,7 +1206,7 @@ function renderMemberRemoved(
         values={{ workspaceName }}
       />
     ),
-    timestamp: relativeTimestamp(notification),
+    timestamp: relativeTimestamp(notification, ctx),
   };
 }
 
@@ -1288,7 +1306,7 @@ function renderGeneral(
             return null;
           }
         : undefined,
-      timestamp: relativeTimestamp(notification),
+      timestamp: relativeTimestamp(notification, ctx),
     };
   }
 
@@ -1325,7 +1343,7 @@ function renderGeneral(
             return null;
           }
         : undefined,
-      timestamp: relativeTimestamp(notification),
+      timestamp: relativeTimestamp(notification, ctx),
     };
   }
 
