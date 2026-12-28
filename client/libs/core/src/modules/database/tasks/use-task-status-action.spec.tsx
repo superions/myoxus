@@ -370,7 +370,7 @@ describe("useTaskStatusAction optimistic feedback", () => {
         "[data-myoxus-ui-role='kanban-column']",
       );
       const column = columns[columnIndex];
-      expect(column).toBeTruthy();
+      expect(column).toBeDefined();
       return within(column!)
         .queryAllByTestId("task-kanban-card")
         .map((card) => card.getAttribute("data-row-id"));
@@ -572,7 +572,7 @@ describe("useTaskStatusAction optimistic feedback", () => {
     expect(pill.getAttribute("data-status-color-role")).toBe("tag.grey");
     expect(
       pill.querySelector('[data-myoxus-ui-role="color-swatch"]'),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(resolveTaskStatusColorRole("database.status.inProgress")).toBe(
       "tag.blue",
     );
@@ -596,7 +596,7 @@ describe("useTaskStatusAction optimistic feedback", () => {
     );
     expect(
       doneOption.querySelector('[data-myoxus-ui-role="color-swatch"]'),
-    ).toBeTruthy();
+    ).not.toBeNull();
     await user.click(doneOption);
     expect(change).toHaveBeenCalledWith(baseRow, "status.done");
     expect(parentClick).not.toHaveBeenCalled();

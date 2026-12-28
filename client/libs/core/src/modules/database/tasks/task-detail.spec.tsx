@@ -2003,15 +2003,15 @@ test("ManagedDatabaseRowDetailBody renders inline completion checkbox, borderles
   // Borderless DataList replaces <Table> in ManagedDatabaseRowDetailBody.
   expect(
     await within(detail).findByTestId("task-detail-properties"),
-  ).toBeTruthy();
+  ).not.toBeNull();
   expect(detail.querySelectorAll("table")).toHaveLength(0);
 
   // Direct Follow toggle button sits beside the ⋯ menu in headerActions.
-  expect(within(detail).getByTestId("task-follow-toggle")).toBeTruthy();
-  expect(within(detail).getByTestId("database-row-action-menu")).toBeTruthy();
+  expect(within(detail).getByTestId("task-follow-toggle")).not.toBeNull();
+  expect(within(detail).getByTestId("database-row-action-menu")).not.toBeNull();
 
   // Recurrence trigger renders with canonical RefreshCwIcon button contract.
-  expect(within(detail).getByTestId("task-recurrence-trigger")).toBeTruthy();
+  expect(within(detail).getByTestId("task-recurrence-trigger")).not.toBeNull();
 
   // Grouped + Add field menu organizes missing fields into semantic groups
   // and does not duplicate permanent Due row.

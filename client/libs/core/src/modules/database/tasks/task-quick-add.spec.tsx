@@ -255,9 +255,11 @@ test("TaskQuickAddBar supports title-only fast submit before schema settles, con
   await user.click(screen.getByTestId("task-quick-add-due"));
   await user.click(await screen.findByTestId("task-quick-add-due-custom"));
   // Custom date popover must actually open (not get immediately closed by MenuItem default closeMenuOnClick).
-  expect(await screen.findByRole("textbox", { name: "Due date" })).toBeTruthy();
+  expect(
+    await screen.findByRole("textbox", { name: "Due date" }),
+  ).not.toBeNull();
   await user.keyboard("{Escape}");
-  expect(screen.getByTestId("task-quick-add-meta")).toBeTruthy();
+  expect(screen.getByTestId("task-quick-add-meta")).not.toBeNull();
 
   // Pick Today + High priority + submit second task.
   await user.click(screen.getByTestId("task-quick-add-due"));

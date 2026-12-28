@@ -638,7 +638,7 @@ describe("useTaskDueAction, useTaskRowLifecycleAction & TaskRowActionMenu", () =
         triggerRef,
       );
     });
-    expect(await screen.findByTestId("task-move-modal")).toBeTruthy();
+    expect(await screen.findByTestId("task-move-modal")).not.toBeNull();
     act(() => {
       account$.next({ id: "actor-2" });
     });
@@ -880,7 +880,7 @@ describe("useTaskDueAction, useTaskRowLifecycleAction & TaskRowActionMenu", () =
     fireEvent.click(cardMenuBtn);
     expect(
       await screen.findByTestId("task-action-open-details-row-k1"),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(
       card.querySelector('[data-myoxus-kanban-interaction="actions"]'),
     ).toBeNull();

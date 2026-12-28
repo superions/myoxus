@@ -121,7 +121,7 @@ describe("Database Kanban view", () => {
         revalidate: vi.fn(),
       },
     });
-    expect(await screen.findByText("Myoxus Admin")).toBeTruthy();
+    expect(await screen.findByText("Myoxus Admin")).not.toBeNull();
     expect(screen.queryByText("private-user-id")).toBeNull();
   });
 
@@ -841,7 +841,7 @@ describe("Database Kanban view", () => {
     const modal = await screen.findByTestId("database-kanban-setup");
     expect(
       within(modal).getByText("Kanban view needs a select field"),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(gql).not.toHaveBeenCalled();
 
     fireEvent.click(
@@ -1095,7 +1095,7 @@ test.each([{ layout: "page" as const, managed: true, commands: true }])(
       for (const source of sources)
         expect(
           await screen.findByRole("menuitem", { name: source.name.en }),
-        ).toBeTruthy();
+        ).not.toBeNull();
     } else {
       await screen.findByRole("menuitem", { name: "Open details" });
       expect(
