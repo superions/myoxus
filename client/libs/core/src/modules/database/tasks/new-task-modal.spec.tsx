@@ -68,17 +68,33 @@ vi.mock("./use-create-task", async (importOriginal) => ({
   }),
 }));
 vi.mock("@myoxus/core/components/member-selector", () => ({
-  MemberSelectorInline: ({
+  WorkspaceMemberPicker: ({
     onChange,
-    readonly,
+    disabled,
   }: {
-    onChange: (ids: string[]) => void;
-    readonly?: boolean;
+    onChange: (
+      members: {
+        id: string;
+        name: string | null;
+        email: string;
+        avatarUrl: string | null;
+      }[],
+    ) => void;
+    disabled?: boolean;
   }) => (
     <button
       type="button"
-      disabled={readonly}
-      onClick={() => onChange(["other-member"])}
+      disabled={disabled}
+      onClick={() =>
+        onChange([
+          {
+            id: "other-member",
+            name: "Other Member",
+            email: "other@example.com",
+            avatarUrl: null,
+          },
+        ])
+      }
     >
       Choose assignee
     </button>

@@ -16,6 +16,7 @@ export function TaskDestinationFields({
   autoFocus,
   destinationLabel,
   titleLabel,
+  titlePlaceholder,
   audienceText,
   sourceInputId,
   sourceRequired,
@@ -36,6 +37,7 @@ export function TaskDestinationFields({
   sourceError?: string;
   destinationLabel?: string;
   titleLabel?: string;
+  titlePlaceholder?: string;
   audienceText?: string;
   include?: readonly ("destination" | "audience" | "title")[];
 }) {
@@ -85,6 +87,7 @@ export function TaskDestinationFields({
             data-assistant-input={sourceInputId}
             id={titleId}
             value={title}
+            placeholder={titlePlaceholder}
             onChange={onTitleChange}
             required
             autoFocus={autoFocus}

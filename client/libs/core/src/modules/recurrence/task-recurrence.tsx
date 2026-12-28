@@ -20,6 +20,7 @@ import {
   type TaskRecurrenceRecipeInput,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { RefreshCwIcon } from "@myoxus/icons/react";
 import {
   Button,
   FormRow,
@@ -82,6 +83,58 @@ type Props = {
   onRequestOpen?: (open: () => void) => void;
 };
 
+function recurrenceSummaryLabel(
+  t: ReturnType<typeof useI18n>,
+  series: TaskRecurrenceFieldsFragment,
+): string {
+  const { rule, lifecycle } = series;
+  const interval = Math.max(1, rule.interval);
+  let base = t["com.myoxus.recurrence.repeat"]();
+  if (rule.mode === RecurrenceMode.AfterCompletion && rule.relativeUnit) {
+    const unit =
+      rule.relativeUnit === RecurrenceRelativeUnit.Days
+        ? interval === 1
+          ? t["com.myoxus.recurrence.day"]()
+          : t["com.myoxus.recurrence.days"]()
+        : rule.relativeUnit === RecurrenceRelativeUnit.Weeks
+          ? interval === 1
+            ? t["com.myoxus.recurrence.week"]()
+            : t["com.myoxus.recurrence.weeks"]()
+          : interval === 1
+            ? t["com.myoxus.recurrence.month"]()
+            : t["com.myoxus.recurrence.months"]();
+    base = `${interval.toLocaleString(t.language)} ${unit} · ${t["com.myoxus.recurrence.after-completion"]()}`;
+  } else if (rule.frequency) {
+    if (interval === 1) {
+      base =
+        rule.frequency === RecurrenceFrequency.Daily
+          ? t["com.myoxus.recurrence.daily"]()
+          : rule.frequency === RecurrenceFrequency.Weekly
+            ? t["com.myoxus.recurrence.weekly"]()
+            : rule.frequency === RecurrenceFrequency.Monthly
+              ? t["com.myoxus.recurrence.monthly"]()
+              : t["com.myoxus.recurrence.yearly"]();
+    } else {
+      const unit =
+        rule.frequency === RecurrenceFrequency.Daily
+          ? t["com.myoxus.recurrence.days"]()
+          : rule.frequency === RecurrenceFrequency.Weekly
+            ? t["com.myoxus.recurrence.weeks"]()
+            : rule.frequency === RecurrenceFrequency.Monthly
+              ? t["com.myoxus.recurrence.months"]()
+              : t["com.myoxus.recurrence.years"]();
+      base = `${t["com.myoxus.recurrence.interval"]()} ${interval.toLocaleString(t.language)} ${unit}`;
+    }
+  }
+  if (lifecycle === RecurrenceLifecycle.Paused) {
+    return `${base} · ${t["com.myoxus.recurrence.paused"]()}`;
+  }
+  if (lifecycle === RecurrenceLifecycle.Ended) {
+    return `${base} · ${t["com.myoxus.recurrence.ended"]()}`;
+  }
+  return base;
+}
+
 export function TaskRecurrenceControl(props: Props) {
   const owner = useTaskIdentity();
   return <TaskRecurrenceControlSession key={owner.identity} {...props} />;
@@ -127,11 +180,18 @@ function TaskRecurrenceControlSession(props: Props) {
       void query.mutate();
     }
   }, [open, revision, query.mutate]);
+  const summary = series ? recurrenceSummaryLabel(t, series) : null;
+  const repeatLabel = t["com.myoxus.recurrence.repeat"]();
   return (
     <>
       <Button
         ref={trigger}
-        variant="plain"
+        variant="secondary"
+        size="sm"
+        prefix={<RefreshCwIcon />}
+        aria-label={summary ? `${repeatLabel}: ${summary}` : repeatLabel}
+        title={summary ?? repeatLabel}
+        data-testid="task-recurrence-trigger"
         disabled={
           !owner.server ||
           !owner.identity ||
@@ -150,7 +210,7 @@ function TaskRecurrenceControlSession(props: Props) {
           else open();
         }}
       >
-        {t["com.myoxus.recurrence.repeat"]()}
+        {summary ?? repeatLabel}
       </Button>
       <TaskRecurrenceDialog
         open={open}

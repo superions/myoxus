@@ -598,7 +598,8 @@ export function KanbanColumn({
               ))}
             </Stack>
           ) : null}
-          {showAdd && surface ? (
+          {column.footerContent}
+          {showAdd && !column.footerContent && surface ? (
             <SurfaceButton
               variant="ghost"
               size="sm"
@@ -614,7 +615,7 @@ export function KanbanColumn({
             >
               {labels.addCardText ?? labels.addCard(column.label)}
             </SurfaceButton>
-          ) : showAdd ? (
+          ) : showAdd && !column.footerContent ? (
             <Button
               variant="subtle"
               leftSection={<PlusIcon />}

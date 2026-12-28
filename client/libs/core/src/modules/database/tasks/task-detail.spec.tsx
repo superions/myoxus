@@ -942,6 +942,52 @@ function fixture(
           ? { clearDatabaseCellValue: result }
           : { updateDatabaseCellValue: result };
       }
+      if (reminder && variables.input.fieldId === "task-status") {
+        const previousRevision =
+          canonical.cellRevisions.find((cell) => cell.fieldId === "task-status")
+            ?.editRevision ?? 0;
+        expect(variables.input.expectedEditRevision).toBe(previousRevision);
+        const editRevision = previousRevision + 1;
+        const statusId = variables.input.value.status;
+        canonical = {
+          ...canonical,
+          cells: [
+            ...canonical.cells.filter((cell) => cell.fieldId !== "task-status"),
+            {
+              ...rows[0]!.cells[0]!,
+              fieldId: "task-status",
+              fieldType: DatabaseFieldKind.Status,
+              editRevision,
+              value: {
+                ...rows[0]!.cells[0]!.value,
+                kind: DatabaseFieldKind.Status,
+                text: null,
+                richText: null,
+                status: statusId,
+              },
+            },
+          ],
+          cellRevisions: [
+            ...canonical.cellRevisions.filter(
+              (cell) => cell.fieldId !== "task-status",
+            ),
+            {
+              rowId: canonical.row.id,
+              fieldId: "task-status",
+              editRevision,
+              hasValue: true,
+            },
+          ],
+        };
+        return {
+          updateDatabaseCellValue: {
+            rowId: canonical.row.id,
+            fieldId: "task-status",
+            editRevision,
+            hasValue: true,
+          },
+        };
+      }
       if (
         !parentBinding?.compatible ||
         variables.input.fieldId !== relationField.id
@@ -1625,7 +1671,11 @@ test("one shared section pages server counts and opens/backtracks children and a
   const f = fixture(false, false, { scope: "task", compatible: true }, true);
   const user = userEvent.setup({ skipHover: true });
   let section = await screen.findByTestId("database-task-relations");
-  await within(section).findByText("7 of 21 complete");
+  const initialRatio = await within(section).findByTestId(
+    "task-children-ratio",
+  );
+  expect(initialRatio.textContent).toBe("7/21");
+  expect(initialRatio.getAttribute("aria-label")).toBe("7 of 21 complete");
   expect(within(section).getByText("3 archived").textContent).toBe(
     "3 archived",
   );
@@ -1694,7 +1744,16 @@ test("one shared section pages server counts and opens/backtracks children and a
     target: { value: "New independently actionable child" },
   });
   await user.keyboard("{Enter}");
-  await within(section).findByText("7 of 22 complete");
+  await waitFor(() =>
+    expect(within(section).getByTestId("task-children-ratio").textContent).toBe(
+      "7/22",
+    ),
+  );
+  expect(
+    within(section)
+      .getByTestId("task-children-ratio")
+      .getAttribute("aria-label"),
+  ).toBe("7 of 22 complete");
   const created = await within(section).findByRole("button", {
     name: "New independently actionable child",
   });
@@ -1843,33 +1902,24 @@ describe("native Task following menu", () => {
           request.query === clearDatabaseCellValueMutation) &&
         request.variables.input.fieldId === "watchers",
     );
-  async function openRowMenu() {
+  async function toggleFollow(name: string) {
     await screen.findByRole("button", { name: /^Title:/ });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Task actions" }),
-    );
-  }
-  async function selectAction(name: string) {
-    const action = await screen.findByRole("menuitem", { name });
-    await waitFor(() =>
-      expect(action.getAttribute("data-disabled")).toBeNull(),
-    );
-    fireEvent.click(action);
+    const button = await screen.findByRole("button", { name });
+    await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(button);
   }
   test("preserves other watchers and uses the canonical Cell revision through follow/unfollow", async () => {
     const f = fixture(false, false, undefined, false, false, {
       users: ["other-watcher"],
     });
-    await openRowMenu();
-    await selectAction("Follow task");
+    await toggleFollow("Follow task");
     await waitFor(() =>
       expect(
         f.canonical().cells.find((cell) => cell.fieldId === "watchers")?.value
           .users,
       ).toEqual(["other-watcher", "actor"]),
     );
-    await openRowMenu();
-    await selectAction("Unfollow task");
+    await toggleFollow("Unfollow task");
     await waitFor(() =>
       expect(
         f.canonical().cells.find((cell) => cell.fieldId === "watchers")?.value
@@ -1894,13 +1944,12 @@ describe("native Task following menu", () => {
     ]);
   });
 
-  test("keeps a real conflict after the dropdown closes, offers reload without Force, and dismisses it on actor change", async () => {
+  test("keeps a real conflict after header toggle, offers reload without Force, and dismisses it on actor change", async () => {
     const f = fixture(false, false, undefined, false, false, {
       users: ["other-watcher"],
       conflict: true,
     });
-    await openRowMenu();
-    await selectAction("Follow task");
+    await toggleFollow("Follow task");
     expect(
       (await screen.findByRole("button", { name: "Use latest version" }))
         .textContent,
@@ -1936,4 +1985,91 @@ test("a reopened Task detail reauthorizes before rendering a warm private Row", 
     await screen.findByText("You do not have access to this row."),
   ).not.toBeNull();
   expect(screen.queryByRole("button", { name: /^Title:/ })).toBeNull();
+});
+
+test("ManagedDatabaseRowDetailBody renders inline completion checkbox, borderless DataList without Table, grouped Add field menu, and 0-subtask inline Add subtask with leave guard", async () => {
+  fixture(
+    false,
+    false,
+    { scope: "task", compatible: true },
+    { initialChildren: 0 },
+    false,
+    { users: [] },
+    { allDay: false },
+  );
+  const user = userEvent.setup({ skipHover: true });
+  const detail = await screen.findByTestId("database-row-detail-content");
+
+  // Borderless DataList replaces <Table> in ManagedDatabaseRowDetailBody.
+  expect(
+    await within(detail).findByTestId("task-detail-properties"),
+  ).toBeTruthy();
+  expect(detail.querySelectorAll("table")).toHaveLength(0);
+
+  // Direct Follow toggle button sits beside the ⋯ menu in headerActions.
+  expect(within(detail).getByTestId("task-follow-toggle")).toBeTruthy();
+  expect(within(detail).getByTestId("database-row-action-menu")).toBeTruthy();
+
+  // Recurrence trigger renders with canonical RefreshCwIcon button contract.
+  expect(within(detail).getByTestId("task-recurrence-trigger")).toBeTruthy();
+
+  // Grouped + Add field menu organizes missing fields into semantic groups
+  // and does not duplicate permanent Due row.
+  const addFieldBtn = within(detail).getByTestId("task-detail-add-field");
+  await user.click(addFieldBtn);
+  const addFieldMenu = await screen.findByTestId("task-detail-add-field-menu");
+  expect(addFieldMenu.textContent).toMatch(
+    /Planning|Classification|Content & references/,
+  );
+  expect(addFieldMenu.textContent).not.toContain("Due");
+  await user.keyboard("{Escape}");
+
+  // Inline completion Checkbox sits beside the task title and commits canonical status mutation.
+  const checkbox = within(detail).getByTestId(
+    "task-detail-complete-checkbox",
+  ) as HTMLInputElement;
+  expect(checkbox.checked).toBe(false);
+  await user.click(checkbox);
+  await waitFor(() =>
+    expect(
+      (
+        within(detail).getByTestId(
+          "task-detail-complete-checkbox",
+        ) as HTMLInputElement
+      ).checked,
+    ).toBe(true),
+  );
+
+  // Inline 1-click + Add subtask… control mounts on 0-subtask tasks without flash
+  // and preserves dirty-editor leave guards when toggling completion.
+  const inlineSubtaskBtn = await within(detail).findByTestId(
+    "task-detail-add-subtask-inline",
+  );
+  await user.click(inlineSubtaskBtn);
+  const subtaskInput = await within(detail).findByRole("textbox", {
+    name: subtaskTitleLabel,
+  });
+  await user.type(subtaskInput, "Unsaved subtask draft");
+  // Toggling completion while the subtask draft is dirty triggers the leave guard.
+  await user.click(within(detail).getByTestId("task-detail-complete-checkbox"));
+  const discardButton = await screen.findByRole("button", {
+    name: "Discard changes",
+  });
+  expect(
+    (
+      within(detail).getByTestId(
+        "task-detail-complete-checkbox",
+      ) as HTMLInputElement
+    ).checked,
+  ).toBe(true);
+  await user.click(discardButton);
+  await waitFor(() =>
+    expect(
+      (
+        within(detail).getByTestId(
+          "task-detail-complete-checkbox",
+        ) as HTMLInputElement
+      ).checked,
+    ).toBe(false),
+  );
 });

@@ -324,11 +324,13 @@ export function ContextDocumentAssistanceSubmenu({
   label,
   testId,
   separatorBefore = false,
+  separatorAfter = false,
 }: {
   target?: ContextDocumentMenuTarget;
   label: ReactNode;
   testId?: string;
   separatorBefore?: boolean;
+  separatorAfter?: boolean;
 }) {
   const owner = useTaskIdentity();
   const { menu, hasFreshMenu, defaultTarget } = useContext(
@@ -356,6 +358,7 @@ export function ContextDocumentAssistanceSubmenu({
       >
         {label}
       </MenuSub>
+      {separatorAfter ? <MenuSeparator /> : null}
     </>
   );
 }

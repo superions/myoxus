@@ -3,7 +3,9 @@
 import type { AssistantActionFragmentFragment } from "@myoxus/graphql";
 
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
-import { MemberSelectorInline } from "@myoxus/core/components/member-selector";
+import { WorkspaceMemberPicker } from "@myoxus/core/components/member-selector";
+import type { Member } from "@myoxus/core/modules/permissions";
+import { PublicUserService } from "@myoxus/core/modules/server";
 import type { Server } from "@myoxus/core/modules/server/entities/server";
 import {
   AssistantContext,
@@ -13,10 +15,12 @@ import {
   AssistantInputTarget,
   AssistantValueType,
   type AssistantInputFragmentFragment as AssistantInputFragment,
-  databaseSchemaQuery,
   DatabaseTaskScope,
+  Permission,
+  WorkspaceMemberStatus,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { useServiceOptional } from "@myoxus/infra";
 import {
   Button,
   FormFieldset,
@@ -30,8 +34,14 @@ import {
   Stack,
   Textarea,
 } from "@myoxus/ui-facade";
-import { type RefObject, useEffect, useId, useRef, useState } from "react";
-import useSWR from "swr";
+import {
+  type RefObject,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { TaskDueInput } from "../cells/task-due-input";
 import { databaseZonedDateTime } from "../shared/schedule";
@@ -42,6 +52,7 @@ import {
   type CreatedTask,
   type TaskCreationCell,
 } from "./use-create-task";
+import { useTaskCreationSchema } from "./use-task-creation-schema";
 import {
   useAssistantNavigation,
   AssistantNativeDialog,
@@ -60,7 +71,6 @@ import { useAssistantInputDefaults } from "../presentation/use-input-defaults";
 import { useAssistantFormValidation } from "../presentation/use-form-validation";
 import { useAssistantPresentation } from "../presentation/use-assistant-presentation";
 import { TaskDestinationFields } from "./task-destination-fields";
-import { managedTaskFields } from "../managed";
 import { useTaskIdentity, type TaskDestination } from "./use-workspace-tasks";
 
 type Project = TaskDestination;
@@ -82,6 +92,27 @@ type Props = {
   returnFocusRef: RefObject<HTMLElement | null>;
 };
 
+function toPickerMember(
+  id: string,
+  name: string | null,
+  email = "",
+  avatarUrl: string | null = null,
+): Member {
+  return {
+    id,
+    name: name ?? "",
+    email,
+    avatarUrl,
+    directRole: null,
+    ouRole: null,
+    ouNames: [],
+    emailVerified: true,
+    inviteId: "",
+    permission: Permission.Collaborator,
+    status: WorkspaceMemberStatus.Accepted,
+  };
+}
+
 export function NewTaskModal(props: Props) {
   const { workspace, server, account, availability, identity } =
     useTaskIdentity();
@@ -93,6 +124,12 @@ export function NewTaskModal(props: Props) {
       {...props}
       identity={identity}
       actorId={account.id}
+      actorMember={toPickerMember(
+        account.id,
+        account.label ?? null,
+        account.email ?? "",
+        account.avatar ?? null,
+      )}
       server={server}
       workspaceId={workspace.id}
     />
@@ -117,17 +154,20 @@ function TaskCreationSession({
   returnFocusRef,
   identity,
   actorId,
+  actorMember,
   server,
   workspaceId,
 }: Props & {
   identity: string;
   actorId: string;
+  actorMember: Member;
   server: Server;
   workspaceId: string;
 }) {
   const t = useI18n();
   const id = useId();
   const actorTimeZone = useRegionalPreferences().timezone;
+  const publicUsers = useServiceOptional(PublicUserService);
   const [projectId, setProjectId] = useState(
     projects.some((p) => p.id === initialProjectId)
       ? initialProjectId!
@@ -138,6 +178,9 @@ function TaskCreationSession({
   const editedInputs = useRef(new Set<AssistantInputTarget>());
   const assigneeDefaultsOwner = useRef<string | null>(null);
   const [assignees, setAssignees] = useState<string[]>([]);
+  const [knownMembers, setKnownMembers] = useState<Record<string, Member>>(
+    () => ({ [actorId]: actorMember }),
+  );
   const [wallTime, setWallTime] = useState<string | null>(null);
   const [allDay, setAllDay] = useState(true);
   const [defaultDueTimeZone, setDefaultDueTimeZone] = useState<string | null>(
@@ -146,29 +189,70 @@ function TaskCreationSession({
   const [titleError, setTitleError] = useState(false);
   const [discardRequested, setDiscardRequested] = useState(false);
   const validProject = projects.some((project) => project.id === projectId);
-  const schema = useSWR(
-    validProject ? ["task-create-schema", identity, projectId] : null,
-    () =>
-      server.gql({
-        query: databaseSchemaQuery,
-        variables: { workspaceId, databaseId: projectId },
-      }),
-    { suspense: false, keepPreviousData: false },
-  );
-  const record = schema.data?.workspace?.database;
-  const bindings = managedTaskFields(record);
+  const {
+    schema,
+    bindings,
+    ready: schemaReady,
+    descriptionField,
+    assigneesField,
+    dueField,
+  } = useTaskCreationSchema({
+    server,
+    identity,
+    workspaceId,
+    projectId,
+    enabled: validProject,
+  });
   const ready = Boolean(
-    bindings &&
-    !record?.database.deletedAt &&
-    validProject &&
-    !schema.error &&
-    (!description.trim() || Boolean(bindings.get("task.description"))),
+    schemaReady &&
+    (!description.trim() || Boolean(bindings?.get("task.description"))),
   );
-  const descriptionField = bindings?.get("task.description");
-  const assigneesField = bindings?.get("task.assignees");
-  const dueField = bindings?.get("task.dueDate");
   const hasAssignees = Boolean(assigneesField);
   const hasDue = Boolean(dueField);
+  const revalidatedUsers = useRef(new Set<string>());
+  useEffect(() => {
+    if (!publicUsers || !assignees.length) return;
+    const subscriptions = assignees.map((userId) => {
+      if (!revalidatedUsers.current.has(userId)) {
+        revalidatedUsers.current.add(userId);
+        publicUsers.revalidate(userId);
+      }
+      return publicUsers.publicUser$(userId).subscribe((user) => {
+        if (!user || ("removed" in user && user.removed)) return;
+        const nextName = user.name ?? "";
+        const nextAvatar = user.avatarUrl ?? null;
+        setKnownMembers((prev) => {
+          const existing = prev[userId];
+          if (
+            existing &&
+            existing.name === nextName &&
+            existing.avatarUrl === nextAvatar
+          ) {
+            return prev;
+          }
+          return {
+            ...prev,
+            [userId]: toPickerMember(
+              userId,
+              nextName || existing?.name || null,
+              existing?.email ?? "",
+              nextAvatar ?? existing?.avatarUrl ?? null,
+            ),
+          };
+        });
+      });
+    });
+    return () => {
+      subscriptions.forEach((subscription) => subscription.unsubscribe());
+    };
+  }, [publicUsers, assignees]);
+  const selectedMembers = useMemo<Member[]>(
+    () =>
+      assignees.map(
+        (userId) => knownMembers[userId] ?? toPickerMember(userId, null),
+      ),
+    [assignees, knownMembers],
+  );
   const timeZone =
     defaultDueTimeZone ??
     dueField?.config.dateTime?.defaultTimeZone ??
@@ -354,6 +438,7 @@ function TaskCreationSession({
           ? assistantText(input.label, t.language)
           : undefined
       }
+      titlePlaceholder={t["com.myoxus.database.tasks.title-placeholder"]()}
       audienceText={
         descriptor
           ? assistantText(descriptor.description, t.language)
@@ -413,7 +498,9 @@ function TaskCreationSession({
               >
                 <Textarea
                   id={`${id}-description`}
-                  rows={4}
+                  autosize
+                  minRows={2}
+                  maxRows={6}
                   value={description}
                   onChange={(value) => {
                     editedInputs.current.add(input.target);
@@ -432,14 +519,22 @@ function TaskCreationSession({
                 label={assistantText(input.label, t.language)}
               >
                 {hasAssignees ? (
-                  <MemberSelectorInline
-                    selected={assignees}
-                    placeholder={t.Select()}
-                    onChange={(value) => {
+                  <WorkspaceMemberPicker
+                    data-myoxus-ui-role="task-modal-assignee-picker"
+                    selectedMembers={selectedMembers}
+                    placeholder={t[
+                      "com.myoxus.settings.workspace.organization.members.user-search-placeholder"
+                    ]()}
+                    onChange={(members) => {
                       editedInputs.current.add(input.target);
-                      setAssignees(value);
+                      setKnownMembers((prev) => {
+                        const next = { ...prev };
+                        for (const member of members) next[member.id] = member;
+                        return next;
+                      });
+                      setAssignees(members.map((member) => member.id));
                     }}
-                    readonly={disabled || locked}
+                    disabled={disabled || locked}
                   />
                 ) : (
                   <MyoxusText>

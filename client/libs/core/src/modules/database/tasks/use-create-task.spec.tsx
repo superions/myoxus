@@ -197,4 +197,60 @@ describe("Task creation ownership and uncertain writes", () => {
       expect.objectContaining({ rowId: "template-row" }),
     );
   });
+
+  it("submits widened select/status cells and resets cleanly on prepareNext for consecutive quick-add", async () => {
+    const gql = vi
+      .fn()
+      .mockResolvedValueOnce(created("first-row"))
+      .mockResolvedValueOnce(created("second-row"));
+    const props = fixture(gql);
+    const { result } = renderHook(() => useCreateTask(props));
+
+    await act(async () => {
+      await result.current.submit({
+        title: "First quick task",
+        templateId: "",
+        cells: [
+          { fieldId: "status-field", value: { status: "status.in_progress" } },
+          { fieldId: "priority-field", value: { select: "priority.high" } },
+        ],
+      });
+    });
+    expect(result.current.phase).toBe("confirmed");
+    expect(gql.mock.calls[0][0].variables.input.cells).toEqual([
+      { fieldId: "status-field", value: { status: "status.in_progress" } },
+      { fieldId: "priority-field", value: { select: "priority.high" } },
+    ]);
+
+    // Blocked until prepareNext() resets confirmed identity.
+    await act(async () => {
+      const blocked = await result.current.submit({
+        title: "Duplicate before prepareNext",
+        templateId: "",
+        cells: [],
+      });
+      expect(blocked).toBe(false);
+    });
+    expect(gql).toHaveBeenCalledTimes(1);
+
+    act(() => result.current.prepareNext());
+    expect(result.current.phase).toBe("draft");
+
+    await act(async () => {
+      const createdSecond = await result.current.submit({
+        title: "Second quick task",
+        templateId: "",
+        cells: [],
+      });
+      expect(createdSecond).toBe(true);
+    });
+    expect(gql).toHaveBeenCalledTimes(2);
+    expect(props.onCreated).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        rowId: "second-row",
+        title: "Second quick task",
+      }),
+    );
+  });
 });

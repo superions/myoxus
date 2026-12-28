@@ -9,6 +9,7 @@ import {
   type ComponentProps,
 } from "react";
 import { type RoleBoxProps } from "./helpers/ui-role";
+import { joinClassName } from "./helpers/class-name";
 import { type TagColorRole, tagColorRoleBackground } from "./color-swatch";
 import { cssVar } from "@myoxus/theme";
 import {
@@ -30,6 +31,9 @@ export const Badge = forwardRef<
     /** Native button semantics preserve badge appearance for interactive triggers. */
     component?: "div" | "button";
     type?: "button";
+    disabled?: boolean;
+    "aria-disabled"?: HTMLAttributes<HTMLElement>["aria-disabled"];
+    "aria-busy"?: HTMLAttributes<HTMLElement>["aria-busy"];
     title?: string;
     tone?: BadgeTone;
     tagColorRole?: TagColorRole;
@@ -42,6 +46,7 @@ export const Badge = forwardRef<
   {
     children,
     component = "div",
+    disabled,
     prefix,
     tone = "neutral",
     tagColorRole,
@@ -53,6 +58,8 @@ export const Badge = forwardRef<
     "data-testid": dataTestId,
     "data-myoxus-ui-role": dataMyoxusUiRole,
     "aria-label": ariaLabel,
+    "aria-disabled": ariaDisabled,
+    "aria-busy": ariaBusy,
     ...dataAttributes
   },
   ref,
@@ -60,6 +67,7 @@ export const Badge = forwardRef<
   // Badge tones are semantic status roles, not Mantine palette names. Domain
   // code must never choose colors such as "green" or "yellow" directly.
   const isFloating = surface === "floating";
+  const isButton = component === "button";
   const backgroundByTone = {
     neutral: cssVar("backgroundSecondaryColor"),
     success: cssVar("backgroundSuccessColor"),
@@ -75,8 +83,11 @@ export const Badge = forwardRef<
     <MantineBadge
       {...dataAttributes}
       component={component}
+      disabled={isButton ? disabled : undefined}
       ref={ref as never}
-      className={className}
+      className={
+        isButton ? joinClassName("mantine-focus-auto", className) : className
+      }
       variant="light"
       leftSection={prefix}
       style={{
@@ -89,6 +100,8 @@ export const Badge = forwardRef<
           ? `var(--myoxus-ui-card-shadow, var(--mantine-shadow-lg))`
           : undefined,
         color: badgeTextColor,
+        cursor: isButton ? (disabled ? "not-allowed" : "pointer") : undefined,
+        opacity: isButton && disabled ? 0.6 : undefined,
         flexShrink: fixed ? 0 : truncate ? 1 : undefined,
         maxWidth: truncate ? "100%" : "none",
         minWidth: truncate ? 0 : undefined,
@@ -108,6 +121,8 @@ export const Badge = forwardRef<
       }}
       data-testid={dataTestId}
       aria-label={ariaLabel}
+      aria-disabled={ariaDisabled ?? (isButton && disabled ? true : undefined)}
+      aria-busy={ariaBusy}
       data-myoxus-ui-role={
         dataMyoxusUiRole ??
         (tagColorRole ? `badge:${tagColorRole}` : `badge:${tone}`)

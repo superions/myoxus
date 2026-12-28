@@ -10,8 +10,9 @@ import {
   updateDatabaseCellValueMutation,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { EyeIcon, EyeOffIcon } from "@myoxus/icons/react";
 import { useService } from "@myoxus/infra";
-import { MenuItem, notify } from "@myoxus/ui-facade";
+import { IconButton, MenuItem, notify } from "@myoxus/ui-facade";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 
 import { managedTaskFields } from "../managed";
@@ -22,6 +23,16 @@ import { useTaskIdentity } from "../tasks/use-workspace-tasks";
 import type { DatabaseRecord, DatabaseRowRecord } from "../types";
 import { classifyDatabaseError } from "../route-state";
 
+type TaskFollowRenderState = {
+  available: boolean;
+  busy: boolean;
+  disabled: boolean;
+  following: boolean;
+  uncertain: boolean;
+  label: string;
+  select: () => void;
+};
+
 type Props = {
   enabled?: boolean;
   canEdit: boolean;
@@ -30,6 +41,8 @@ type Props = {
   onChanged?: DatabaseChangeHandler;
   children: (item: ReactNode) => ReactNode;
 };
+
+type ToggleProps = Omit<Props, "children">;
 
 function watcherField(record: DatabaseRecord) {
   return managedTaskFields(record)?.get("task.watchers");
@@ -51,12 +64,65 @@ export function TaskFollowMenuItem(props: Props) {
       {...props}
       record={props.record}
       onChanged={props.onChanged}
+      render={(state) =>
+        props.children(
+          <MenuItem
+            prefixIcon={state.following ? <EyeOffIcon /> : <EyeIcon />}
+            disabled={state.disabled}
+            onSelect={state.select}
+          >
+            {state.label}
+          </MenuItem>,
+        )
+      }
     />
   );
 }
-type ResolvedProps = Props & {
+
+/**
+ * Direct header `IconButton` toggle promoted beside `DatabaseRowActionMenu`
+ * (`⋯`) for managed Task Detail views, reusing `TaskFollowSession`'s exact
+ * canonical subscription controller, revision check, conflict dialog, and
+ * actor-switch fencing.
+ */
+export function TaskFollowToggleButton(props: ToggleProps) {
+  if (props.enabled === false || !props.record || !props.onChanged) {
+    return null;
+  }
+  if (
+    props.record.database.profileKind !== DatabaseProfileKind.Project ||
+    props.row.row.rowKind !== "task" ||
+    props.row.redacted
+  ) {
+    return null;
+  }
+  return (
+    <TaskFollowOwner
+      {...props}
+      record={props.record}
+      onChanged={props.onChanged}
+      render={(state) => (
+        <IconButton
+          aria-label={state.label}
+          aria-pressed={state.available ? state.following : undefined}
+          tooltip={state.label}
+          variant={state.following ? "soft" : "plain"}
+          disabled={state.disabled}
+          data-testid="task-follow-toggle"
+          data-following={state.following ? "true" : "false"}
+          onClick={state.select}
+        >
+          {state.following ? <EyeOffIcon /> : <EyeIcon />}
+        </IconButton>
+      )}
+    />
+  );
+}
+
+type ResolvedProps = ToggleProps & {
   record: DatabaseRecord;
   onChanged: DatabaseChangeHandler;
+  render: (state: TaskFollowRenderState) => ReactNode;
 };
 function TaskFollowOwner(props: ResolvedProps) {
   const owner = useTaskIdentity();
@@ -77,7 +143,7 @@ function TaskFollowSession({
   row,
   canEdit,
   onChanged,
-  children,
+  render,
 }: ResolvedProps) {
   const t = useI18n();
   const owner = useTaskIdentity();
@@ -319,20 +385,25 @@ function TaskFollowSession({
       if (alive.current) setBusy(false);
     }
   };
-  return children(
-    <MenuItem
-      disabled={
-        !available || busy || (!uncertain && awaitingRevision !== undefined)
-      }
-      onSelect={() => void select()}
-    >
-      {!available
-        ? t["com.myoxus.database.tasks.follow-unavailable"]()
-        : uncertain
-          ? t.Retry()
-          : following
-            ? t["com.myoxus.database.tasks.unfollow"]()
-            : t["com.myoxus.database.tasks.follow"]()}
-    </MenuItem>,
-  );
+  const disabled =
+    !available || busy || (!uncertain && awaitingRevision !== undefined);
+  const label = !available
+    ? t["com.myoxus.database.tasks.follow-unavailable"]()
+    : uncertain
+      ? t.Retry()
+      : following
+        ? t["com.myoxus.database.tasks.unfollow"]()
+        : t["com.myoxus.database.tasks.follow"]();
+
+  return render({
+    available,
+    busy,
+    disabled,
+    following,
+    uncertain,
+    label,
+    select: () => {
+      void select();
+    },
+  });
 }

@@ -19,6 +19,7 @@ import {
   databaseRowActivityQuery,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { ExternalLinkIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
   Button,
@@ -448,7 +449,10 @@ function ResolvedTaskDetail({
               onDelete={canEdit ? () => void trashRow() : undefined}
               additionalItems={
                 !databaseManagedCapabilities(record).workspaceTasks ? (
-                  <MenuItem onSelect={() => onOpenProject(record.database.id)}>
+                  <MenuItem
+                    prefixIcon={<ExternalLinkIcon />}
+                    onSelect={() => onOpenProject(record.database.id)}
+                  >
                     {t["com.myoxus.database.tasks.open-project"]()}
                   </MenuItem>
                 ) : null

@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { taskOptionDisplayName } from "@myoxus/core/modules/database/presentation/task-labels";
+import {
+  resolveTaskPriorityColorRole,
+  taskOptionDisplayName,
+} from "@myoxus/core/modules/database/presentation/task-labels";
 import {
   ContextDocumentAssistance,
   ContextDocumentAssistanceSubmenu,
-  ContextDocumentTaskMenu,
 } from "@myoxus/core/modules/database/assistance/context-documents";
 import { taskAssistanceDestination } from "@myoxus/core/modules/database/assistance/task-container-target";
 import { DatabaseWorkbenchContextSurface } from "@myoxus/core/modules/database/workbench-context";
@@ -20,6 +22,8 @@ import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use
 import { classifyDatabaseError } from "@myoxus/core/modules/database/route-state";
 import { presentTaskDue } from "@myoxus/core/modules/database/tasks/due";
 import { TaskBlockerIndicator } from "@myoxus/core/modules/database/tasks/task-blocker-indicator";
+import { TaskRowActionMenu } from "@myoxus/core/modules/database/tasks/task-row-action-menu";
+import { TaskStatusPill } from "@myoxus/core/modules/database/tasks/task-status-pill";
 import {
   TaskKanban,
   taskCardId,
@@ -37,6 +41,8 @@ import {
   type TaskCreationOrigin,
 } from "@myoxus/core/modules/database/tasks/creation-intent";
 import { NewTaskModal } from "@myoxus/core/modules/database/tasks/new-task-modal";
+import { TaskQuickAddBar } from "@myoxus/core/modules/database/tasks/task-quick-add";
+import type { CreatedTask } from "@myoxus/core/modules/database/tasks/use-create-task";
 import {
   TaskDetailNavigationContext,
   useTaskDetailNavigation,
@@ -44,9 +50,12 @@ import {
 import { TaskDetail } from "@myoxus/core/modules/database/tasks/task-detail";
 import { TaskRecurrenceManager } from "@myoxus/core/modules/recurrence/task-recurrence-manager";
 import { inferOpenMode } from "@myoxus/core/utils";
+import { useTaskDueAction } from "@myoxus/core/modules/database/tasks/use-task-due-action";
+import { useTaskRowLifecycleAction } from "@myoxus/core/modules/database/tasks/use-task-row-lifecycle-action";
 import { useTaskStatusAction } from "@myoxus/core/modules/database/tasks/use-task-status-action";
 import { DatabaseConflictProvider } from "@myoxus/core/modules/database/presence";
 import { GuardService } from "@myoxus/core/modules/permissions";
+import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   ViewBody,
   ViewHeader,
@@ -90,6 +99,8 @@ import {
   AccordionControl,
   AccordionItem,
   AccordionPanel,
+  Avatar,
+  AvatarStack,
   WorkbenchContextScrollRoot,
   Checkbox,
   Button,
@@ -120,16 +131,16 @@ import {
   Scrollable,
   Select,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableScrollContainer,
+  SurfaceList,
+  SurfaceListHeader,
+  SurfaceListHeaderTitle,
+  SurfaceListItem,
+  ThemedImg,
+  Tooltip,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
   ViewSwitcher,
+  useHotkeys,
 } from "@myoxus/ui-facade";
 import { type KanbanBoardProps } from "@myoxus/ui-facade/data-views";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -147,6 +158,35 @@ import { useSearchParams } from "react-router";
 import { TaskFilterPopover } from "./task-filter-popover";
 
 const TASK_VIEW_FAMILIES = ["database"] as const;
+
+function TaskAssigneeAvatar({
+  userId,
+  name,
+}: {
+  userId: string;
+  name: string;
+}) {
+  const publicUsers = useService(PublicUserService);
+  const profile = useLiveData(publicUsers.publicUser$(userId));
+  useEffect(() => {
+    if (userId) publicUsers.revalidate(userId);
+  }, [publicUsers, userId]);
+  const avatarUrl =
+    profile && !("removed" in profile && profile.removed)
+      ? profile.avatarUrl
+      : undefined;
+  const resolvedName =
+    (profile && !("removed" in profile && profile.removed) && profile.name) ||
+    name;
+  return (
+    <Avatar
+      name={resolvedName}
+      url={avatarUrl}
+      size="xs"
+      avatarTooltipOptions={{ content: resolvedName }}
+    />
+  );
+}
 
 function TasksPage() {
   const t = useI18n();
@@ -351,6 +391,9 @@ function TasksPage() {
   const statusAction = useTaskStatusAction(async () => {
     await refresh();
   });
+  const dueAction = useTaskDueAction(async () => {
+    await refresh();
+  }, actorTimeZone);
   const destinationsRead = useTaskDestinations();
   const projects = destinationsRead.readyDestinations;
   const assistanceDestination = taskAssistanceDestination(
@@ -407,6 +450,8 @@ function TasksPage() {
   });
   const [lastCreatedRowId, setLastCreatedRowId] = useState<string | null>(null);
   const creationTrigger = useRef<HTMLButtonElement>(null);
+  const quickAddInputRef = useRef<HTMLInputElement>(null);
+  const [kanbanQuickAddRequest, setKanbanQuickAddRequest] = useState(0);
   const assistanceTrigger = useRef<HTMLButtonElement>(null);
   const recurrenceFallbackTrigger = useRef<HTMLButtonElement>(null);
   const recurrenceReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -436,6 +481,51 @@ function TasksPage() {
       },
     );
   const requestTaskLeave = taskNavigation.requestLeave;
+  const lifecycleAction = useTaskRowLifecycleAction(
+    async () => {
+      await refresh();
+    },
+    (deletedDatabaseId, deletedRowId) => {
+      const next = new URLSearchParams(view.history.location.search);
+      if (
+        next.get("databaseId") === deletedDatabaseId &&
+        next.get("rowId") === deletedRowId
+      ) {
+        resetTaskNavigation();
+        setDueFocus(null);
+        const home = taskHomeReturnIntent(next);
+        if (home) {
+          view.hideTool("task-details");
+          view.replace(
+            taskCreationReturnRoute(
+              home.returnTo,
+              home.returnScroll,
+              home.returnRowId,
+            ),
+          );
+          return;
+        }
+        next.delete("rowId");
+        next.delete("databaseId");
+        setParams(next);
+        view.hideTool("task-details");
+      }
+    },
+    true,
+    {
+      requestLeave: requestTaskLeave,
+      isSelectedTask: (target) => {
+        const current = new URLSearchParams(view.history.location.search);
+        return (
+          current.get("databaseId") === target.databaseId &&
+          current.get("rowId") === target.rowId
+        );
+      },
+      onDeletedFocusFallback: () => {
+        (creationTrigger.current ?? searchControl.current)?.focus();
+      },
+    },
+  );
   const openTask = (
     databaseId: string,
     rowId: string,
@@ -758,13 +848,68 @@ function TasksPage() {
     canCreate &&
     allowsCreate,
   );
-  const isTrulyEmpty =
-    !presentation.isLoading &&
-    Boolean(descriptor) &&
-    status === "ready" &&
-    Boolean(page && page.rows.length === 0 && page.totalCount === 0) &&
-    !hasActiveFilterParam &&
-    !params.has("after");
+  const handleQuickCreated = (task: CreatedTask) => {
+    // Keep focus on consecutive capture instead of force-opening Detail;
+    // the toast action opens the confirmed task directly even if filtered out.
+    void Promise.allSettled([mutate()]);
+    notify.success({
+      title: t["com.myoxus.database.tasks.created"]({ title: task.title }),
+      actions: [
+        {
+          label: t["com.myoxus.database.row.open-details"](),
+          onClick: () =>
+            openTask(task.databaseId, task.rowId, undefined, false),
+        },
+      ],
+    });
+  };
+  useHotkeys(
+    [
+      [
+        "N",
+        (event) => {
+          if (
+            event.repeat ||
+            !isActiveView ||
+            !canCreateTask ||
+            availability.status !== "available" ||
+            creationOpen ||
+            recurrenceOpen
+          ) {
+            return;
+          }
+          const active = document.activeElement as HTMLElement | null;
+          if (
+            active &&
+            (active.isContentEditable ||
+              active.closest(
+                '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-myoxus-ui-role="popover-content"], [data-myoxus-kanban-composer="true"]',
+              ))
+          ) {
+            return;
+          }
+          if (
+            document.querySelector(
+              '[role="dialog"], [role="alertdialog"], [role="menu"], [data-myoxus-ui-role="popover-content"]',
+            )
+          ) {
+            return;
+          }
+          if (kanban) {
+            event.preventDefault();
+            setKanbanQuickAddRequest((count) => count + 1);
+            return;
+          }
+          const input = quickAddInputRef.current;
+          if (!input || input.disabled) return;
+          event.preventDefault();
+          input.focus();
+        },
+        { preventDefault: false },
+      ],
+    ],
+    ["INPUT", "TEXTAREA", "SELECT"],
+  );
   const renderInventory = (columns: readonly AssistantTaskSummaryValue[]) =>
     presentation.isLoading ? (
       <Loading />
@@ -805,24 +950,31 @@ function TasksPage() {
           <Stack aria-busy={isRefreshing || undefined}>
             {!page.rows.length ? (
               <EmptyState
+                media={
+                  <ThemedImg
+                    fluid
+                    alt=""
+                    lightSrc={getArtworkUrl("assistant-first-task")}
+                  />
+                }
                 title={t["com.myoxus.database.tasks.no-matches"]()}
                 cta={
                   hasActiveFilterParam || params.has("after") ? (
                     <Button variant="secondary" onClick={resetFilters}>
                       {t["com.myoxus.database.view.clear-filters"]()}
                     </Button>
-                  ) : canCreateTask ? (
+                  ) : !canCreateTask ? undefined : (
                     <Button
                       prefix={<PlusIcon />}
-                      variant="primary"
+                      variant="secondary"
                       onClick={() => {
                         setCreationOrigin("tasks");
                         setCreationOpen(true);
                       }}
                     >
-                      {t["com.myoxus.database.tasks.new"]()}
+                      {t["com.myoxus.database.tasks.new-with-details"]()}
                     </Button>
-                  ) : undefined
+                  )
                 }
               />
             ) : null}
@@ -830,11 +982,43 @@ function TasksPage() {
               key={boardRead.displayQueryIdentity}
               page={page}
               timeZone={actorTimeZone}
+              lifecycle={input.lifecycle ?? DatabaseTaskLifecycle.Open}
               defaultDatabaseId={
                 destinationsRead.defaultDestination?.databaseId
               }
               display={display}
               statusAction={statusAction}
+              quickAdd={
+                canCreateTask &&
+                availability.status === "available" &&
+                assistanceOwner.server &&
+                assistanceOwner.account &&
+                identity
+                  ? {
+                      server: assistanceOwner.server,
+                      identity,
+                      workspaceId,
+                      actorId: assistanceOwner.account.id,
+                      scope: input.scope,
+                      projects,
+                      defaultDestination: projects.find(
+                        (project) => project.workspaceTasks,
+                      ),
+                      initialProjectId:
+                        input.projectIds.length === 1
+                          ? input.projectIds[0]
+                          : undefined,
+                      requestCount: kanbanQuickAddRequest,
+                      onCreated: handleQuickCreated,
+                      onOpenCreatedTask: (task) =>
+                        openTask(task.databaseId, task.rowId, undefined, false),
+                      onOpenProject: (databaseId) =>
+                        workbench.open(`/databases/${databaseId}`, {
+                          at: "new-tab",
+                        }),
+                    }
+                  : undefined
+              }
               selected={
                 selectedDatabaseId && selectedRowId
                   ? taskCardId(selectedDatabaseId, selectedRowId)
@@ -847,6 +1031,17 @@ function TasksPage() {
               onOpenTask={(row, trigger) =>
                 openTask(row.databaseId, row.rowId, trigger)
               }
+              onOpenDueEditor={(row, trigger) =>
+                openTask(row.databaseId, row.rowId, trigger, true)
+              }
+              onOpenProject={(databaseId, rowId) =>
+                openProject(databaseId, rowId)
+              }
+              dueAction={dueAction}
+              lifecycleAction={lifecycleAction}
+              showRowActions={columns.includes(
+                AssistantTaskSummaryValue.RowActions,
+              )}
             />
             {boardRead.error ? (
               <Notice
@@ -874,100 +1069,138 @@ function TasksPage() {
               />
             ) : null}
           </Stack>
-        ) : !page.rows.length ? (
-          <EmptyState
-            title={t["com.myoxus.database.tasks.no-matches"]()}
-            cta={
-              hasActiveFilterParam || params.has("after") ? (
-                <Button variant="secondary" onClick={resetFilters}>
-                  {t["com.myoxus.database.view.clear-filters"]()}
-                </Button>
-              ) : canCreateTask ? (
-                <Button
-                  prefix={<PlusIcon />}
-                  variant="primary"
-                  onClick={() => {
-                    setCreationOrigin("tasks");
-                    setCreationOpen(true);
-                  }}
-                >
-                  {t["com.myoxus.database.tasks.new"]()}
-                </Button>
-              ) : undefined
-            }
-          />
         ) : (
-          <Stack aria-busy={isRefreshing || undefined}>
-            <TableScrollContainer containInlineSize>
-              <Table highlightOnHover data-testid="tasks-table">
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>
-                      {t["com.myoxus.database.progress.tasks"]()}
-                    </TableHead>
-                    {columns.includes(AssistantTaskSummaryValue.Due) ? (
-                      <TableHead>
-                        {t["com.myoxus.database.property.due"]()}
-                      </TableHead>
-                    ) : null}
-                    {columns.includes(AssistantTaskSummaryValue.RowActions) ? (
-                      <TableHead
-                        aria-label={t[
-                          "com.myoxus.tags.catalog.column.actions"
-                        ]()}
-                      />
-                    ) : null}
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {page.rows.map((row) => {
-                    const due = presentTaskDue(
-                      row.due,
-                      t.language,
-                      actorTimeZone,
-                    );
-                    const selected =
-                      row.rowId === selectedRowId &&
-                      row.databaseId === selectedDatabaseId;
-                    const optimisticMatch =
-                      statusAction.pending &&
-                      statusAction.optimisticTarget?.databaseId ===
-                        row.databaseId &&
-                      statusAction.optimisticTarget?.rowId === row.rowId
-                        ? statusAction.optimisticTarget
-                        : null;
-                    const complete = optimisticMatch
-                      ? typeof optimisticMatch.selection === "boolean"
-                        ? optimisticMatch.selection
-                        : page.statusOptions.find(
-                            (option) => option.id === optimisticMatch.selection,
-                          )?.group === DatabaseStatusGroup.Complete
-                      : row.status?.group === DatabaseStatusGroup.Complete;
-                    return (
-                      <TableRow
-                        key={row.rowId}
-                        data-testid={`task-row-${row.rowId}`}
-                        aria-selected={selected}
+          <Stack gap="sm" aria-busy={isRefreshing || undefined}>
+            {canCreateTask && availability.status === "available" ? (
+              <TaskQuickAddBar
+                inputRef={quickAddInputRef}
+                scope={input.scope}
+                projects={projects}
+                defaultDestination={projects.find(
+                  (project) => project.workspaceTasks,
+                )}
+                destinationsLoading={destinationsRead.isLoading}
+                initialProjectId={
+                  input.projectIds.length === 1
+                    ? input.projectIds[0]
+                    : undefined
+                }
+                onCreated={handleQuickCreated}
+                onOpenTask={(task) =>
+                  openTask(task.databaseId, task.rowId, undefined, false)
+                }
+                onOpenProject={(databaseId) =>
+                  workbench.open(`/databases/${databaseId}`, { at: "new-tab" })
+                }
+                onRetryDestinations={() => void retryProjects()}
+              />
+            ) : null}
+            {!page.rows.length ? (
+              <EmptyState
+                media={
+                  <ThemedImg
+                    fluid
+                    alt=""
+                    lightSrc={getArtworkUrl("assistant-first-task")}
+                  />
+                }
+                title={t["com.myoxus.database.tasks.no-matches"]()}
+                cta={
+                  hasActiveFilterParam || params.has("after") ? (
+                    <Button variant="secondary" onClick={resetFilters}>
+                      {t["com.myoxus.database.view.clear-filters"]()}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              (() => {
+                const renderNow = new Date();
+                const renderTaskRow = (
+                  row: (typeof page.rows)[number],
+                  precomputedDue?: ReturnType<typeof presentTaskDue>,
+                ) => {
+                  const due =
+                    precomputedDue !== undefined
+                      ? precomputedDue
+                      : presentTaskDue(
+                          row.due,
+                          t.language,
+                          actorTimeZone,
+                          renderNow,
+                        );
+                  const selected =
+                    row.rowId === selectedRowId &&
+                    row.databaseId === selectedDatabaseId;
+                  const optimisticMatch =
+                    statusAction.pending &&
+                    statusAction.optimisticTarget?.databaseId ===
+                      row.databaseId &&
+                    statusAction.optimisticTarget?.rowId === row.rowId
+                      ? statusAction.optimisticTarget
+                      : null;
+                  const complete = optimisticMatch
+                    ? typeof optimisticMatch.selection === "boolean"
+                      ? optimisticMatch.selection
+                      : page.statusOptions.find(
+                          (option) => option.id === optimisticMatch.selection,
+                        )?.group === DatabaseStatusGroup.Complete
+                    : row.status?.group === DatabaseStatusGroup.Complete;
+                  const priorityColorRole = row.priority
+                    ? resolveTaskPriorityColorRole(
+                        row.priority.colorRole,
+                        row.priority.id,
+                      )
+                    : undefined;
+                  const dueTone =
+                    complete || !due
+                      ? ("neutral" as const)
+                      : due.bucket === "overdue"
+                        ? ("error" as const)
+                        : due.bucket === "today"
+                          ? ("info" as const)
+                          : ("neutral" as const);
+                  const visibleAssignees = row.assignees.slice(0, 3);
+                  const hiddenAssignees = row.assignees.slice(3);
+                  const overflowNames = hiddenAssignees
+                    .map((person) => person.name)
+                    .filter(Boolean)
+                    .join(", ");
+                  return (
+                    <SurfaceListItem
+                      key={`${row.databaseId}:${row.rowId}`}
+                      appearance="row"
+                      layout="row"
+                      alignItems="flex-start"
+                      justifyContent="space-between"
+                      selected={selected}
+                      data-testid={`task-row-${row.rowId}`}
+                    >
+                      <Group
+                        wrap="nowrap"
+                        align="flex-start"
+                        gap="sm"
+                        flex={1}
+                        miw={0}
                       >
-                        <TableCell selected={selected}>
-                          <Group wrap="nowrap" align="flex-start">
-                            <Checkbox
-                              checked={complete}
-                              aria-label={`${complete ? t["com.myoxus.database.tasks.reopen"]() : t.Complete()}: ${row.title}`}
-                              disabled={
-                                !row.canEdit ||
-                                Boolean(row.deletedAt) ||
-                                !statusAction.canEdit ||
-                                Boolean(
-                                  statusAction.pending ||
-                                  statusAction.uncertain,
-                                )
-                              }
-                              onChange={() =>
-                                void statusAction.change(row, !complete)
-                              }
-                            />
-                            <Box>
+                        <Checkbox
+                          checked={complete}
+                          aria-label={`${complete ? t["com.myoxus.database.tasks.reopen"]() : t.Complete()}: ${row.title}`}
+                          disabled={
+                            !row.canEdit ||
+                            Boolean(row.deletedAt) ||
+                            !statusAction.canEdit ||
+                            Boolean(
+                              statusAction.pending || statusAction.uncertain,
+                            )
+                          }
+                          onChange={() =>
+                            void statusAction.change(row, !complete)
+                          }
+                        />
+                        <Stack gap="2xs" flex={1} miw={0}>
+                          <Group gap="xs" wrap="nowrap" align="center" miw={0}>
+                            <Box miw={0} flex="0 1 auto">
                               <WorkbenchLink
                                 ref={(node) => {
                                   if (
@@ -1007,139 +1240,262 @@ function TasksPage() {
                               >
                                 <MyoxusText
                                   component="span"
+                                  tone={complete ? "secondary" : undefined}
                                   lineClamp={2}
+                                  preserveWhitespace
                                   title={row.title}
                                 >
                                   {row.title}
                                 </MyoxusText>
                               </WorkbenchLink>
-                              {display.description && row.descriptionPreview ? (
-                                <MyoxusText
-                                  tone="secondary"
-                                  typographySlot="body-small"
-                                  lineClamp={2}
-                                >
-                                  {row.descriptionPreview}
-                                </MyoxusText>
-                              ) : null}
-                              <Group>
-                                <MyoxusText
-                                  tone="secondary"
-                                  typographySlot="body-small"
-                                >
-                                  {row.status?.id
-                                    ? taskOptionDisplayName(
-                                        t,
-                                        "task.status",
-                                        row.status.id,
-                                      )
-                                    : t[
-                                        "com.myoxus.database.tasks.status-unavailable"
-                                      ]()}
-                                </MyoxusText>
-                                {display.project &&
-                                columns.includes(
-                                  AssistantTaskSummaryValue.Destination,
-                                ) &&
-                                destinationsRead.defaultDestination &&
-                                row.databaseId !==
-                                  destinationsRead.defaultDestination
-                                    .databaseId ? (
-                                  <Badge>{row.projectTitle}</Badge>
-                                ) : null}
-                                <TaskBlockerIndicator counts={row.blockers} />
-                                {display.assignees && row.assignees.length ? (
-                                  <MyoxusText
-                                    tone="secondary"
-                                    typographySlot="body-small"
-                                  >
-                                    {row.assignees
-                                      .map((a) => a.name)
-                                      .join(", ")}
-                                  </MyoxusText>
-                                ) : null}
-                                {display.priority && row.priority ? (
-                                  <MyoxusText
-                                    tone="secondary"
-                                    typographySlot="body-small"
-                                  >
-                                    {taskOptionDisplayName(
-                                      t,
-                                      "task.priority",
-                                      row.priority.id,
-                                    )}
-                                  </MyoxusText>
+                            </Box>
+                            {row.isSubtask ? (
+                              <Badge
+                                fixed
+                                title={t["com.myoxus.database.tasks.subtask"]()}
+                              >
+                                {t["com.myoxus.database.tasks.subtask-short"]()}
+                              </Badge>
+                            ) : null}
+                          </Group>
+                          {display.description && row.descriptionPreview ? (
+                            <MyoxusText
+                              tone="secondary"
+                              typographySlot="body-small"
+                              lineClamp={1}
+                            >
+                              {row.descriptionPreview}
+                            </MyoxusText>
+                          ) : null}
+                          <Group gap="xs" wrap="wrap" align="center">
+                            <TaskStatusPill
+                              row={row}
+                              statusOptions={page.statusOptions}
+                              statusAction={statusAction}
+                            />
+                            {display.project &&
+                            columns.includes(
+                              AssistantTaskSummaryValue.Destination,
+                            ) &&
+                            destinationsRead.defaultDestination &&
+                            row.databaseId !==
+                              destinationsRead.defaultDestination.databaseId ? (
+                              <Badge truncate title={row.projectTitle}>
+                                {row.projectTitle}
+                              </Badge>
+                            ) : null}
+                            <TaskBlockerIndicator counts={row.blockers} />
+                            {display.priority && row.priority ? (
+                              <Badge
+                                fixed
+                                tagColorRole={priorityColorRole}
+                                data-testid={`task-row-priority-${row.rowId}`}
+                              >
+                                {taskOptionDisplayName(
+                                  t,
+                                  "task.priority",
+                                  row.priority.id,
+                                )}
+                              </Badge>
+                            ) : null}
+                            {display.assignees && row.assignees.length > 0 ? (
+                              <Group
+                                gap="2xs"
+                                wrap="nowrap"
+                                align="center"
+                                data-testid={`task-row-assignees-${row.rowId}`}
+                              >
+                                <AvatarStack>
+                                  {visibleAssignees.map((person) => (
+                                    <TaskAssigneeAvatar
+                                      key={person.id}
+                                      userId={person.id}
+                                      name={person.name ?? ""}
+                                    />
+                                  ))}
+                                </AvatarStack>
+                                {hiddenAssignees.length > 0 ? (
+                                  <Tooltip content={overflowNames}>
+                                    <Badge
+                                      fixed
+                                      tone="neutral"
+                                      aria-label={overflowNames || undefined}
+                                    >
+                                      +{hiddenAssignees.length}
+                                    </Badge>
+                                  </Tooltip>
                                 ) : null}
                               </Group>
-                            </Box>
-                          </Group>
-                        </TableCell>
-                        {columns.includes(AssistantTaskSummaryValue.Due) ? (
-                          <TableCell selected={selected}>
-                            {due ? (
-                              <Button
-                                variant="plain"
-                                onClick={(event) => {
-                                  openTask(
-                                    row.databaseId,
-                                    row.rowId,
-                                    event.currentTarget,
-                                    true,
-                                  );
-                                }}
-                                aria-label={t[
-                                  "com.myoxus.database.property.due"
-                                ]()}
-                              >
-                                {due.label}
-                              </Button>
                             ) : null}
-                          </TableCell>
+                          </Group>
+                        </Stack>
+                      </Group>
+                      <Group gap="xs" wrap="nowrap" align="center">
+                        {columns.includes(AssistantTaskSummaryValue.Due) &&
+                        due ? (
+                          <Badge
+                            component="button"
+                            type="button"
+                            fixed
+                            tone={dueTone}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              openTask(
+                                row.databaseId,
+                                row.rowId,
+                                event.currentTarget,
+                                true,
+                              );
+                            }}
+                            aria-label={`${t["com.myoxus.database.property.due"]()}: ${due.label}`}
+                            data-testid={`task-row-due-${row.rowId}`}
+                          >
+                            {due.label}
+                          </Badge>
                         ) : null}
                         {columns.includes(
                           AssistantTaskSummaryValue.RowActions,
                         ) ? (
-                          <TableCell selected={selected}>
-                            <ContextDocumentTaskMenu
-                              target={{
-                                databaseId: row.databaseId,
-                                taskId: row.rowId,
-                                title: row.title,
-                                projectId:
-                                  row.databaseId ===
-                                  destinationsRead.defaultDestination
-                                    ?.databaseId
-                                    ? undefined
-                                    : row.databaseId,
-                              }}
-                              onOpenProject={() =>
-                                openProject(row.databaseId, row.rowId)
-                              }
-                            />
-                          </TableCell>
+                          <TaskRowActionMenu
+                            row={row}
+                            statusOptions={page.statusOptions}
+                            defaultDatabaseId={
+                              destinationsRead.defaultDestination?.databaseId
+                            }
+                            statusAction={statusAction}
+                            dueAction={dueAction}
+                            lifecycleAction={lifecycleAction}
+                            onOpenDetails={(trigger) =>
+                              openTask(row.databaseId, row.rowId, trigger)
+                            }
+                            onOpenDueEditor={(trigger) =>
+                              openTask(row.databaseId, row.rowId, trigger, true)
+                            }
+                            onOpenProject={(databaseId) =>
+                              openProject(databaseId, row.rowId)
+                            }
+                          />
                         ) : null}
-                      </TableRow>
-                    );
-                  })}
-                </TableBody>
-              </Table>
-            </TableScrollContainer>
-            {params.has("after") || page.nextCursor ? (
-              <ListPaginationBar
-                mode="step"
-                canGoPrevious={params.has("after")}
-                previousLabel={t["common.first-page"]()}
-                onPrevious={() => update("after")}
-                canGoNext={Boolean(page.nextCursor)}
-                nextLabel={t["common.next"]()}
-                onNext={() => {
-                  if (!page.nextCursor) return;
-                  const next = new URLSearchParams(params);
-                  next.set("after", page.nextCursor);
-                  setParams(next);
-                }}
-              />
-            ) : null}
+                      </Group>
+                    </SurfaceListItem>
+                  );
+                };
+
+                const grouped = canGroupByDue && display.groupByDue;
+                const dueBuckets = grouped
+                  ? (() => {
+                      const buckets: Record<
+                        "overdue" | "today" | "upcoming" | "unscheduled",
+                        {
+                          row: (typeof page.rows)[number];
+                          due: ReturnType<typeof presentTaskDue>;
+                        }[]
+                      > = {
+                        overdue: [],
+                        today: [],
+                        upcoming: [],
+                        unscheduled: [],
+                      };
+                      for (const row of page.rows) {
+                        const due = presentTaskDue(
+                          row.due,
+                          t.language,
+                          actorTimeZone,
+                          renderNow,
+                        );
+                        if (!due) buckets.unscheduled.push({ row, due });
+                        else buckets[due.bucket].push({ row, due });
+                      }
+                      return (
+                        [
+                          {
+                            key: "overdue" as const,
+                            label: t["com.myoxus.database.progress.overdue"](),
+                            tone: "danger" as const,
+                            badgeTone: "error" as const,
+                            items: buckets.overdue,
+                          },
+                          {
+                            key: "today" as const,
+                            label: t["com.myoxus.common.calendar.today"](),
+                            tone: "primary" as const,
+                            badgeTone: "info" as const,
+                            items: buckets.today,
+                          },
+                          {
+                            key: "upcoming" as const,
+                            label: t["com.myoxus.database.tasks.upcoming"](),
+                            tone: "secondary" as const,
+                            badgeTone: "neutral" as const,
+                            items: buckets.upcoming,
+                          },
+                          {
+                            key: "unscheduled" as const,
+                            label: t["com.myoxus.database.tasks.unscheduled"](),
+                            tone: "secondary" as const,
+                            badgeTone: "neutral" as const,
+                            items: buckets.unscheduled,
+                          },
+                        ] as const
+                      ).filter((bucket) => bucket.items.length > 0);
+                    })()
+                  : null;
+
+                return (
+                  <Stack gap="md">
+                    {dueBuckets ? (
+                      dueBuckets.map((bucket) => (
+                        <Stack
+                          key={bucket.key}
+                          gap="xs"
+                          data-testid={`tasks-group-${bucket.key}`}
+                        >
+                          <SurfaceListHeader density="section">
+                            <SurfaceListHeaderTitle tone={bucket.tone}>
+                              {bucket.label}
+                              <Badge tone={bucket.badgeTone} fixed>
+                                {bucket.items.length.toLocaleString(t.language)}
+                              </Badge>
+                            </SurfaceListHeaderTitle>
+                          </SurfaceListHeader>
+                          <SurfaceList
+                            label={bucket.label}
+                            data-testid={`tasks-list-${bucket.key}`}
+                          >
+                            {bucket.items.map(({ row, due }) =>
+                              renderTaskRow(row, due),
+                            )}
+                          </SurfaceList>
+                        </Stack>
+                      ))
+                    ) : (
+                      <SurfaceList
+                        label={t["com.myoxus.database.progress.tasks"]()}
+                        data-testid="tasks-list"
+                      >
+                        {page.rows.map((row) => renderTaskRow(row))}
+                      </SurfaceList>
+                    )}
+                    {params.has("after") || page.nextCursor ? (
+                      <ListPaginationBar
+                        mode="step"
+                        canGoPrevious={params.has("after")}
+                        previousLabel={t["common.first-page"]()}
+                        onPrevious={() => update("after")}
+                        canGoNext={Boolean(page.nextCursor)}
+                        nextLabel={t["common.next"]()}
+                        onNext={() => {
+                          if (!page.nextCursor) return;
+                          const next = new URLSearchParams(params);
+                          next.set("after", page.nextCursor);
+                          setParams(next);
+                        }}
+                      />
+                    ) : null}
+                  </Stack>
+                );
+              })()
+            )}
           </Stack>
         )}
       </>
@@ -1315,14 +1671,14 @@ function TasksPage() {
                       <Button
                         ref={creationTrigger}
                         prefix={<PlusIcon />}
-                        variant={isTrulyEmpty ? "secondary" : "primary"}
+                        variant="primary"
                         onClick={() => {
                           setCreationOrigin("tasks");
                           setCreationOpen(true);
                         }}
                         data-testid="tasks-new-task"
                       >
-                        {t["com.myoxus.database.tasks.new"]()}
+                        {t["com.myoxus.database.tasks.new-with-details"]()}
                       </Button>
                     ) : null}
                     <HeaderMenuButton
@@ -1533,6 +1889,29 @@ function TasksPage() {
                         <Button
                           disabled={Boolean(statusAction.pending)}
                           onClick={() => void statusAction.recover()}
+                        >
+                          {t["com.myoxus.database.conflict.reload"]()}
+                        </Button>
+                      ) : null}
+                    </Notice>
+                  ) : null}
+                  {dueAction.failed || dueAction.uncertain ? (
+                    <Notice
+                      tone="warning"
+                      title={
+                        dueAction.uncertain
+                          ? dueAction.refreshFailed
+                            ? t[
+                                "com.myoxus.database.tasks.due-refresh-failed"
+                              ]()
+                            : t["com.myoxus.database.tasks.due-unconfirmed"]()
+                          : t["com.myoxus.common.operation-failed"]()
+                      }
+                    >
+                      {dueAction.uncertain ? (
+                        <Button
+                          disabled={Boolean(dueAction.pending)}
+                          onClick={() => void dueAction.recover()}
                         >
                           {t["com.myoxus.database.conflict.reload"]()}
                         </Button>
@@ -1853,6 +2232,7 @@ function TasksPage() {
               </PageContentRail>
             </Scrollable.Viewport>
           </ViewBody>
+          {lifecycleAction.modal}
           {availability.status === "available" ? (
             <TaskRecurrenceManager
               open={recurrenceOpen}
@@ -1914,29 +2294,45 @@ function TasksPage() {
               onCreated={(task) => {
                 setLastCreatedRowId(task.rowId);
                 setCreationOpen(false);
-                const next = new URLSearchParams(view.location$.value.search);
+                void Promise.allSettled([mutate()]);
                 if (creationOrigin === "home") {
+                  const next = new URLSearchParams(view.location$.value.search);
                   // Keep the confirmed result attached to the original Home entry.
                   next.set("origin", "home");
                   next.set("returnTo", creationReturn.path);
                   if (creationReturn.scroll !== null)
                     next.set("returnScroll", creationReturn.scroll);
                   next.delete("returnRowId");
+                  openTask(
+                    task.databaseId,
+                    task.rowId,
+                    creationTrigger.current,
+                    false,
+                    next,
+                  );
+                  notify.success({
+                    title: t["com.myoxus.database.tasks.created"]({
+                      title: task.title,
+                    }),
+                  });
+                  return;
                 }
-                // Open the confirmed identity directly, including results outside
-                // the current filters. Success feedback uses the shared toast lifetime.
-                void Promise.allSettled([mutate()]);
-                openTask(
-                  task.databaseId,
-                  task.rowId,
-                  creationTrigger.current,
-                  false,
-                  next,
-                );
                 notify.success({
                   title: t["com.myoxus.database.tasks.created"]({
                     title: task.title,
                   }),
+                  actions: [
+                    {
+                      label: t["com.myoxus.database.row.open-details"](),
+                      onClick: () =>
+                        openTask(
+                          task.databaseId,
+                          task.rowId,
+                          creationTrigger.current,
+                          false,
+                        ),
+                    },
+                  ],
                 });
               }}
             />

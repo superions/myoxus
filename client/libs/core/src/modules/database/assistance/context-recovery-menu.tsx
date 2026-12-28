@@ -40,7 +40,15 @@ export function useRetainedContextAttempts(
     let active = true;
     let generation = 0;
     setProjection(undefined);
-    if (!serverId || !actorId || !workspaceId || !databaseId) return;
+    if (
+      !state ||
+      typeof state.watch !== "function" ||
+      !serverId ||
+      !actorId ||
+      !workspaceId ||
+      !databaseId
+    )
+      return;
     const slots = [undefined, "taskHandover", "taskMaintenance"] as const;
     const keys = slots.map((slot) =>
       contextDocumentsAttemptKey(

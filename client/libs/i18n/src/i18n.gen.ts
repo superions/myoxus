@@ -9583,6 +9583,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.appearanceSettings.translucentUI.description"](): string;
   /** Translucent UI on the sidebar */
   ["com.myoxus.appearanceSettings.translucentUI.title"](): string;
+  /** Assistants */
+  ["com.myoxus.assistance.assistants"](): string;
   /** Automatic */
   ["com.myoxus.assistance.automatic"](): string;
   /** This setting applies only to you. Choosing a mode does not start any actions. */
@@ -12083,6 +12085,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.task-blocking.unresolved-count"](options: { readonly ["count"]: string; }): string;
   /** Add subtask */
   ["com.myoxus.database.task-children.add"](): string;
+  /** Add subtask… */
+  ["com.myoxus.database.task-children.add-inline"](): string;
   /** {{count}} archived */
   ["com.myoxus.database.task-children.archived"](options: { readonly ["count"]: string; }): string;
   /** {{complete}} of {{total}} complete */
@@ -12141,8 +12145,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.capture-replay"](): string;
   /** Source */
   ["com.myoxus.database.tasks.capture-source"](): string;
+  /** Change due date */
+  ["com.myoxus.database.tasks.change-due"](): string;
+  /** Change status */
+  ["com.myoxus.database.tasks.change-status"](): string;
   /** Check tasks */
   ["com.myoxus.database.tasks.check-created"](): string;
+  /** Choose date… */
+  ["com.myoxus.database.tasks.choose-date"](): string;
   /** Choose a project */
   ["com.myoxus.database.tasks.choose-project"](): string;
   /** Closed work */
@@ -12175,8 +12185,18 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.discard-draft"](): string;
   /** This Task may already exist. Discarding the draft does not undo its creation. */
   ["com.myoxus.database.tasks.discard-uncertain"](): string;
+  /** Due date saved. Reload the latest Tasks before continuing; do not repeat the change. */
+  ["com.myoxus.database.tasks.due-refresh-failed"](): string;
+  /** The due date change could not be confirmed. Load the current Task before trying again. */
+  ["com.myoxus.database.tasks.due-unconfirmed"](): string;
   /** Create and edit a task here. */
   ["com.myoxus.database.tasks.embed-description"](): string;
+  /** Classification */
+  ["com.myoxus.database.tasks.field-group.classification"](): string;
+  /** Content & references */
+  ["com.myoxus.database.tasks.field-group.content-references"](): string;
+  /** Planning */
+  ["com.myoxus.database.tasks.field-group.planning"](): string;
   /** Follow task */
   ["com.myoxus.database.tasks.follow"](): string;
   /** Following this task */
@@ -12203,6 +12223,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.loaded"](options: { readonly ["loaded"]: string; readonly ["total"]: string; }): string;
   /** This destination is unavailable. Try reloading it. */
   ["com.myoxus.database.tasks.managed-unavailable"](): string;
+  /** Mark as complete */
+  ["com.myoxus.database.tasks.mark-complete"](): string;
   /** My tasks */
   ["com.myoxus.database.tasks.mine"](): string;
   /** Some links cannot remain valid in the selected Project. Review the related Tasks before moving. */
@@ -12237,6 +12259,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.move-uncertain"](): string;
   /** New task */
   ["com.myoxus.database.tasks.new"](): string;
+  /** With details */
+  ["com.myoxus.database.tasks.new-with-details"](): string;
   /** Today and the next six days */
   ["com.myoxus.database.tasks.next-seven-days"](): string;
   /** No tasks match these filters */
@@ -12261,6 +12285,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.open-task"](): string;
   /** Prepare another creation attempt */
   ["com.myoxus.database.tasks.prepare-another"](): string;
+  /** Add a task… (Press Enter to save) */
+  ["com.myoxus.database.tasks.quick-add-placeholder"](): string;
   /** Reference insertion could not be confirmed. */
   ["com.myoxus.database.tasks.reference-insert-failed"](): string;
   /** Reference inserted */
@@ -12303,10 +12329,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.subtask"](): string;
   /** SUB */
   ["com.myoxus.database.tasks.subtask-short"](): string;
+  /** What needs to be done? */
+  ["com.myoxus.database.tasks.title-placeholder"](): string;
   /** Unfollow task */
   ["com.myoxus.database.tasks.unfollow"](): string;
   /** No due date */
   ["com.myoxus.database.tasks.unscheduled"](): string;
+  /** Upcoming */
+  ["com.myoxus.database.tasks.upcoming"](): string;
   /** This destination needs an update before it can be used. */
   ["com.myoxus.database.tasks.update-required"](): string;
   /** Workflow phase */
@@ -20953,6 +20983,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.recurrence.conditional"](): string;
   /** Daily */
   ["com.myoxus.recurrence.daily"](): string;
+  /** Day */
+  ["com.myoxus.recurrence.day"](): string;
   /** Days */
   ["com.myoxus.recurrence.days"](): string;
   /** The series destination is unavailable. Edit future Tasks to select an authorized destination. */
@@ -21043,6 +21075,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.recurrence.unavailable"](): string;
   /** Unit */
   ["com.myoxus.recurrence.unit"](): string;
+  /** Week */
+  ["com.myoxus.recurrence.week"](): string;
   /** On weekdays */
   ["com.myoxus.recurrence.weekdays"](): string;
   /** Weekly */
@@ -21051,6 +21085,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.recurrence.weeks"](): string;
   /** Yearly */
   ["com.myoxus.recurrence.yearly"](): string;
+  /** Years */
+  ["com.myoxus.recurrence.years"](): string;
   /** This time zone stays pinned to the series when your preferences change. */
   ["com.myoxus.recurrence.zone-hint"](): string;
   /** Target unavailable */

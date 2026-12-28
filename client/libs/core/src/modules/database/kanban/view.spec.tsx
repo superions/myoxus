@@ -1087,12 +1087,20 @@ test.each([{ layout: "page" as const, managed: true, commands: true }])(
         ),
     );
     if (commands) {
+      const submenu = await screen.findByTestId(
+        "database-row-assistants-submenu",
+      );
+      fireEvent.mouseEnter(submenu);
+      fireEvent.click(submenu);
       for (const source of sources)
         expect(
           await screen.findByRole("menuitem", { name: source.name.en }),
         ).toBeTruthy();
     } else {
       await screen.findByRole("menuitem", { name: "Open details" });
+      expect(
+        screen.queryByTestId("database-row-assistants-submenu"),
+      ).toBeNull();
       for (const source of sources)
         expect(
           screen.queryByRole("menuitem", { name: source.name.en }),

@@ -2,7 +2,7 @@
 
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { useLiveData, useService } from "@myoxus/infra";
-import { useContextDocumentMenu } from "../assistance/context";
+import { ContextDocumentAssistanceSubmenu } from "../assistance/context-documents";
 import { DocumentReviewTask } from "../assistance/document-review";
 import { TaskRecurrenceControl } from "../../recurrence/task-recurrence";
 import { InlineMemberList } from "@myoxus/core/components/member-selector";
@@ -22,10 +22,27 @@ import {
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
-  CopyIcon,
+  ActivityIcon,
+  AlignLeftIcon,
+  BanIcon,
+  BookmarkIcon,
+  CalendarDaysIcon,
+  ClockIcon,
+  DocsIcon,
+  EyeIcon,
+  FileClockIcon,
+  FileIcon,
+  FlagPanelIcon,
+  GitBranchIcon,
+  LayersIcon,
+  LinkIcon,
   MoreHorizontalIcon,
+  MoveToIcon,
   OpenInNewIcon,
+  PlusIcon,
+  TagIcon,
   TrashIcon,
+  UserIcon,
 } from "@myoxus/icons/react";
 import {
   Accordion,
@@ -33,7 +50,10 @@ import {
   AccordionItem,
   AccordionPanel,
   Badge,
+  Box,
   Button,
+  Checkbox,
+  DataList,
   Drawer,
   EmptyState,
   FormRow,
@@ -44,16 +64,13 @@ import {
   Loading,
   Menu,
   MenuItem,
+  MenuPanel,
   MenuSectionLabel,
   MenuSeparator,
   MyoxusText,
   Notice,
   RichTextInput,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableRow,
   SurfaceListText,
   Tooltip,
 } from "@myoxus/ui-facade";
@@ -103,12 +120,15 @@ import { databaseManagedCapabilities, managedTaskFields } from "../managed";
 import {
   databaseFieldDisplayName,
   databaseOptionDisplayName,
-  taskOptionDisplayName,
+  tryTaskOptionDisplayName,
 } from "../presentation/task-labels";
 import { TaskMoveModal } from "../tasks/task-move-modal";
 import type { TaskMoveRetentionSlot } from "../tasks/task-move-controller";
 import { openDatabaseDialogAfterMenuClose } from "../view-controls";
-import { TaskFollowMenuItem } from "./task-follow-menu-item";
+import {
+  TaskFollowMenuItem,
+  TaskFollowToggleButton,
+} from "./task-follow-menu-item";
 import { DatabaseTaskRelationsSection } from "./task-relations-section";
 import { DatabaseTaskBlockingSection } from "./task-blocking-section";
 import { DatabaseRowSource } from "./row-source";
@@ -310,7 +330,6 @@ export function DatabaseRowActionMenu({
     ) ?? [];
   const allows = (kind: AssistantControlKind) =>
     !managedTask || controls.some((control) => control.kind === kind);
-  const assistanceMenu = useContextDocumentMenu();
   const taskTitleField = record
     ? managedTaskFields(record)?.get("task.title")
     : undefined;
@@ -353,6 +372,7 @@ export function DatabaseRowActionMenu({
   const reviewItem =
     reviewEnabled && reviewAvailable === reviewIdentity ? (
       <MenuItem
+        prefixIcon={<FileClockIcon />}
         data-testid="task-document-review"
         onSelect={() =>
           openDetailDialog(() => setReviewSession(reviewIdentity))
@@ -361,115 +381,153 @@ export function DatabaseRowActionMenu({
         {t["com.myoxus.database.review.details"]()}
       </MenuItem>
     ) : null;
+  const renderActionMenu = (followItem: ReactNode) => {
+    const hasPrimaryActions = Boolean(
+      additionalItems ||
+      followItem ||
+      canMove ||
+      (detail && showOpenDetails) ||
+      copyLink,
+    );
+    const hasRelationships = Boolean(commands?.relationships);
+    const hasDocuments = Boolean(commands?.documents || reviewItem);
+    const hasDelete = Boolean(
+      onDelete && canEdit && allows(AssistantControlKind.RowLifecycle),
+    );
+    const hasFollowingSections = hasRelationships || hasDocuments || hasDelete;
+    return (
+      <Menu
+        items={
+          <MenuPanel data-testid="database-row-action-panel">
+            {managedTask && hasPrimaryActions ? (
+              <MenuSectionLabel>
+                {t["com.myoxus.common.task-actions"]()}
+              </MenuSectionLabel>
+            ) : null}
+            {additionalItems}
+            {followItem}
+            {canMove ? (
+              <MenuItem
+                prefixIcon={<MoveToIcon />}
+                data-testid="task-move-to-project"
+                onSelect={() => openDetailDialog(() => setMoveOpen(true))}
+              >
+                {t["com.myoxus.database.tasks.move-to-project"]()}
+              </MenuItem>
+            ) : null}
+            {detail && showOpenDetails ? (
+              <MenuItem
+                prefixIcon={<OpenInNewIcon />}
+                onSelect={() => detail.open(row, triggerRef.current)}
+              >
+                {t["com.myoxus.database.row.open-details"]()}
+              </MenuItem>
+            ) : null}
+            {copyLink ? (
+              <MenuItem prefixIcon={<LinkIcon />} onSelect={copyLink}>
+                {t["com.myoxus.database.view.copy-link"]()}
+              </MenuItem>
+            ) : null}
+            {managedTask &&
+            record &&
+            taskTitleField &&
+            !row.redacted &&
+            !row.row.deletedAt ? (
+              <ContextDocumentAssistanceSubmenu
+                separatorBefore={hasPrimaryActions}
+                separatorAfter={!hasPrimaryActions && hasFollowingSections}
+                target={{
+                  databaseId: record.database.id,
+                  taskId: row.row.id,
+                  title: formatCellValue(row, taskTitleField, t.language),
+                  projectId: databaseManagedCapabilities(record).workspaceTasks
+                    ? undefined
+                    : record.database.id,
+                  returnFocusRef: triggerRef,
+                }}
+                label={t["com.myoxus.assistance.assistants"]()}
+                testId="database-row-assistants-submenu"
+              />
+            ) : null}
+            {hasRelationships ? (
+              <>
+                {hasPrimaryActions ? <MenuSeparator /> : null}
+                <MenuSectionLabel>
+                  {t["com.myoxus.common.relationships"]()}
+                </MenuSectionLabel>
+                {commands?.relationships}
+              </>
+            ) : null}
+            {hasDocuments ? (
+              <>
+                {hasPrimaryActions || hasRelationships ? (
+                  <MenuSeparator />
+                ) : null}
+                <MenuSectionLabel>
+                  {t["com.myoxus.common.document-actions"]()}
+                </MenuSectionLabel>
+                {reviewItem}
+                {commands?.documents}
+              </>
+            ) : null}
+            {hasDelete ? (
+              <Fragment>
+                {hasPrimaryActions || hasRelationships || hasDocuments ? (
+                  <MenuSeparator />
+                ) : null}
+                <MenuItem
+                  type="danger"
+                  prefixIcon={<TrashIcon />}
+                  onSelect={onDelete}
+                >
+                  {managedTask
+                    ? t["com.myoxus.moveToTrash.title"]()
+                    : t["com.myoxus.database.row.delete"]()}
+                </MenuItem>
+              </Fragment>
+            ) : null}
+          </MenuPanel>
+        }
+      >
+        <IconButton
+          ref={triggerRef}
+          aria-label={
+            managedTask
+              ? t["com.myoxus.common.task-actions"]()
+              : t["com.myoxus.database.row.menu"]()
+          }
+          data-testid="database-row-action-menu"
+        >
+          <MoreHorizontalIcon />
+        </IconButton>
+      </Menu>
+    );
+  };
+  const promoteFollowToggle = Boolean(managedTask && !showOpenDetails);
   return (
     <>
-      <TaskFollowMenuItem
-        enabled={allows(AssistantControlKind.Follow)}
-        record={record}
-        row={row}
-        canEdit={canEdit}
-        onChanged={onChanged}
-      >
-        {(followItem) => (
-          <Menu
-            items={
-              <>
-                {managedTask ? (
-                  <MenuSectionLabel>
-                    {t["com.myoxus.common.task-actions"]()}
-                  </MenuSectionLabel>
-                ) : null}
-                {additionalItems}
-                {managedTask &&
-                record &&
-                taskTitleField &&
-                !row.redacted &&
-                !row.row.deletedAt
-                  ? assistanceMenu({
-                      databaseId: record.database.id,
-                      taskId: row.row.id,
-                      title: formatCellValue(row, taskTitleField, t.language),
-                      projectId: databaseManagedCapabilities(record)
-                        .workspaceTasks
-                        ? undefined
-                        : record.database.id,
-                      returnFocusRef: triggerRef,
-                    })
-                  : null}
-                {followItem}
-                {canMove ? (
-                  <MenuItem
-                    data-testid="task-move-to-project"
-                    onSelect={() => openDetailDialog(() => setMoveOpen(true))}
-                  >
-                    {t["com.myoxus.database.tasks.move-to-project"]()}
-                  </MenuItem>
-                ) : null}
-                {detail && showOpenDetails ? (
-                  <MenuItem
-                    prefix={<OpenInNewIcon />}
-                    onSelect={() => detail.open(row, triggerRef.current)}
-                  >
-                    {t["com.myoxus.database.row.open-details"]()}
-                  </MenuItem>
-                ) : null}
-                {copyLink ? (
-                  <MenuItem prefix={<CopyIcon />} onSelect={copyLink}>
-                    {t["com.myoxus.database.view.copy-link"]()}
-                  </MenuItem>
-                ) : null}
-                {commands?.relationships ? (
-                  <>
-                    <MenuSeparator />
-                    <MenuSectionLabel>
-                      {t["com.myoxus.common.relationships"]()}
-                    </MenuSectionLabel>
-                    {commands.relationships}
-                  </>
-                ) : null}
-                {commands?.documents || reviewItem ? (
-                  <>
-                    <MenuSeparator />
-                    <MenuSectionLabel>
-                      {t["com.myoxus.common.document-actions"]()}
-                    </MenuSectionLabel>
-                    {reviewItem}
-                    {commands?.documents}
-                  </>
-                ) : null}
-                {onDelete &&
-                canEdit &&
-                allows(AssistantControlKind.RowLifecycle) ? (
-                  <Fragment>
-                    <MenuSeparator />
-                    <MenuItem
-                      type="danger"
-                      prefix={<TrashIcon />}
-                      onSelect={onDelete}
-                    >
-                      {managedTask
-                        ? t["com.myoxus.moveToTrash.title"]()
-                        : t["com.myoxus.database.row.delete"]()}
-                    </MenuItem>
-                  </Fragment>
-                ) : null}
-              </>
-            }
-          >
-            <IconButton
-              ref={triggerRef}
-              aria-label={
-                managedTask
-                  ? t["com.myoxus.common.task-actions"]()
-                  : t["com.myoxus.database.row.menu"]()
-              }
-              data-testid="database-row-action-menu"
-            >
-              <MoreHorizontalIcon />
-            </IconButton>
-          </Menu>
-        )}
-      </TaskFollowMenuItem>
+      {promoteFollowToggle ? (
+        <Group gap="2xs" wrap="nowrap" align="center">
+          <TaskFollowToggleButton
+            enabled={allows(AssistantControlKind.Follow)}
+            record={record}
+            row={row}
+            canEdit={canEdit}
+            onChanged={onChanged}
+          />
+          {renderActionMenu(null)}
+        </Group>
+      ) : (
+        <TaskFollowMenuItem
+          enabled={allows(AssistantControlKind.Follow)}
+          record={record}
+          row={row}
+          canEdit={canEdit}
+          onChanged={onChanged}
+        >
+          {(followItem) => renderActionMenu(followItem)}
+        </TaskFollowMenuItem>
+      )}
       {reviewEnabled && record && onChanged ? (
         <DocumentReviewTask
           databaseId={record.database.id}
@@ -864,6 +922,139 @@ function DatabaseRowDetailBody(props: DatabaseRowDetailBodyProps) {
   );
 }
 
+function effectiveStatusGroup(
+  status: { group?: DatabaseStatusGroup | null } | null | undefined,
+): DatabaseStatusGroup | null {
+  return status?.group ?? null;
+}
+
+const TASK_DETAIL_DATA_LIST_STYLES = {
+  root: {
+    display: "grid",
+    gridTemplateColumns: "fit-content(40%) minmax(0, 1fr)",
+    columnGap: "var(--mantine-spacing-sm)",
+    rowGap: "var(--mantine-spacing-xs)",
+  },
+  item: {
+    display: "contents",
+  },
+  itemLabel: {
+    minWidth: 0,
+    overflowWrap: "break-word" as const,
+  },
+  itemValue: {
+    minWidth: 0,
+  },
+};
+
+function classifyTaskAddFieldGroup(
+  field: DatabaseField,
+  role: string | undefined,
+): "planning" | "classification" | "content-references" {
+  switch (role) {
+    case "task.dueDate":
+    case "task.startDate":
+    case "task.effort":
+    case "task.cost":
+    case "task.progress":
+    case "task.owner":
+    case "task.assignees":
+    case "task.watchers":
+      return "planning";
+    case "task.priority":
+    case "task.complexity":
+    case "task.tags":
+    case "task.phase":
+    case "task.milestone":
+      return "classification";
+    case "task.description":
+    case "task.acceptanceCriteria":
+    case "task.document":
+    case "task.attachments":
+    case "task.dependencies":
+      return "content-references";
+    default:
+      break;
+  }
+  switch (field.fieldType) {
+    case DatabaseFieldKind.DateTime:
+    case DatabaseFieldKind.User:
+    case DatabaseFieldKind.Users:
+      return "planning";
+    case DatabaseFieldKind.Select:
+    case DatabaseFieldKind.MultiSelect:
+    case DatabaseFieldKind.Tags:
+    case DatabaseFieldKind.Checkbox:
+    case DatabaseFieldKind.Number:
+      return "classification";
+    default:
+      return "content-references";
+  }
+}
+
+function taskAddFieldIcon(
+  field: DatabaseField,
+  role: string | undefined,
+): ReactNode {
+  switch (role) {
+    case "task.dueDate":
+    case "task.startDate":
+      return <CalendarDaysIcon />;
+    case "task.effort":
+    case "task.cost":
+      return <ClockIcon />;
+    case "task.progress":
+      return <ActivityIcon />;
+    case "task.owner":
+    case "task.assignees":
+      return <UserIcon />;
+    case "task.watchers":
+      return <EyeIcon />;
+    case "task.priority":
+      return <FlagPanelIcon />;
+    case "task.complexity":
+      return <LayersIcon />;
+    case "task.tags":
+      return <TagIcon />;
+    case "task.phase":
+    case "task.milestone":
+      return <BookmarkIcon />;
+    case "task.description":
+    case "task.acceptanceCriteria":
+      return <AlignLeftIcon />;
+    case "task.document":
+      return <DocsIcon />;
+    case "task.attachments":
+      return <FileIcon />;
+    case "task.dependencies":
+      return <GitBranchIcon />;
+    default:
+      break;
+  }
+  switch (field.fieldType) {
+    case DatabaseFieldKind.DateTime:
+      return <CalendarDaysIcon />;
+    case DatabaseFieldKind.User:
+    case DatabaseFieldKind.Users:
+      return <UserIcon />;
+    case DatabaseFieldKind.Tags:
+      return <TagIcon />;
+    case DatabaseFieldKind.Select:
+    case DatabaseFieldKind.MultiSelect:
+      return <FlagPanelIcon />;
+    case DatabaseFieldKind.Url:
+      return <LinkIcon />;
+    case DatabaseFieldKind.Relation:
+      return <GitBranchIcon />;
+    case DatabaseFieldKind.Files:
+      return <FileIcon />;
+    case DatabaseFieldKind.RichText:
+      return <AlignLeftIcon />;
+    default:
+      return <LayersIcon />;
+  }
+}
+
 function ManagedDatabaseRowDetailBody({
   activityOpen,
   canEdit: mayEdit,
@@ -1213,11 +1404,15 @@ function ManagedDatabaseRowDetailBody({
   const editableFields = fields.filter(
     (field) =>
       !attribution(field) &&
-      !["task.title", "task.status", "task.parent", "task.blockedBy"].includes(
-        roleKey(field) ?? "",
-      ),
+      ![
+        "task.title",
+        "task.status",
+        "task.dueDate",
+        "task.parent",
+        "task.blockedBy",
+      ].includes(roleKey(field) ?? ""),
   );
-  const primaryRoles = ["task.description", "task.dueDate", "task.assignees"];
+  const primaryRoles = ["task.description", "task.assignees"];
   const missingFields = [
     ...primaryRoles.flatMap((role) =>
       editableFields.filter((field) => roleKey(field) === role),
@@ -1264,16 +1459,6 @@ function ManagedDatabaseRowDetailBody({
   const descriptionField = fields.find(
     (field) => roleKey(field) === "task.description",
   );
-  const metadataFields = fields.filter(
-    (field) =>
-      ["task.dueDate", "task.assignees"].includes(roleKey(field) ?? "") &&
-      hasMeaningfulTaskValue(row, field),
-  );
-  const activeMetadataField = fields.find(
-    (field) =>
-      field.id === activeFieldId &&
-      ["task.dueDate", "task.assignees"].includes(roleKey(field) ?? ""),
-  );
   const secondaryFields = fields.filter(
     (field) =>
       ![
@@ -1309,6 +1494,7 @@ function ManagedDatabaseRowDetailBody({
           <>
             {canCreate ? (
               <MenuItem
+                prefixIcon={<PlusIcon />}
                 disabled={Boolean(activeFieldId)}
                 onSelect={() => openRelation("create")}
               >
@@ -1316,6 +1502,7 @@ function ManagedDatabaseRowDetailBody({
               </MenuItem>
             ) : null}
             <MenuItem
+              prefixIcon={<GitBranchIcon />}
               disabled={Boolean(activeFieldId)}
               onSelect={() => openRelation("parent")}
             >
@@ -1325,6 +1512,7 @@ function ManagedDatabaseRowDetailBody({
         ) : null}
         {canBlock ? (
           <MenuItem
+            prefixIcon={<BanIcon />}
             disabled={Boolean(activeFieldId)}
             onSelect={() => openRelation("blockedBy")}
           >
@@ -1337,6 +1525,7 @@ function ManagedDatabaseRowDetailBody({
     (control) => control.kind === AssistantControlKind.RowContent,
   ) ? (
     <MenuItem
+      prefixIcon={<DocsIcon />}
       disabled={Boolean(activeFieldId)}
       onSelect={() => revealSection("content")}
     >
@@ -1420,60 +1609,102 @@ function ManagedDatabaseRowDetailBody({
       value
     );
   };
-  const renderPropertyRows = (
-    propertyFields: DatabaseField[],
-    includeStatus = false,
-  ) => (
-    <Table>
-      <TableBody>
-        {includeStatus && statusField ? (
-          <TableRow>
-            <TableCell>
-              <MyoxusText tone="secondary">
-                {fieldLabel(statusField)}
-              </MyoxusText>
-            </TableCell>
-            <TableCell>
-              <FormSelect
-                aria-label={fieldLabel(statusField)}
-                value={status?.id ?? null}
-                placeholder={t["com.myoxus.database.conflict.unknown"]()}
-                data={(statusField.config.status?.options ?? []).map(
-                  (option) => ({
-                    value: option.id,
-                    label: taskOptionDisplayName(t, "task.status", option.id),
-                  }),
-                )}
-                disabled={
-                  !canEdit || !statusKnown || statusPending || richTextPending
-                }
-                onChange={(value) =>
-                  withEditorLeave(() => {
-                    setActiveFieldId(null);
-                    setDetailEditor("close");
-                    void statusAction.change(
-                      { databaseId, rowId: row.row.id },
-                      value,
-                    );
-                  })
-                }
-              />
-            </TableCell>
-          </TableRow>
-        ) : null}
-        {propertyFields.map((field) => (
-          <TableRow key={field.id}>
-            <TableCell>
-              <MyoxusText tone="secondary">{fieldLabel(field)}</MyoxusText>
-            </TableCell>
-            <TableCell>
-              <Group wrap="nowrap">{renderFieldValue(field)}</Group>
-            </TableCell>
-          </TableRow>
-        ))}
-      </TableBody>
-    </Table>
+  const statusOptions = statusField?.config.status?.options ?? [];
+  const optimisticStatus = (() => {
+    const target = statusAction.pending ? statusAction.optimisticTarget : null;
+    if (
+      !target ||
+      target.databaseId !== databaseId ||
+      target.rowId !== row.row.id
+    ) {
+      return status;
+    }
+    if (typeof target.selection === "string") {
+      return (
+        statusOptions.find((option) => option.id === target.selection) ?? status
+      );
+    }
+    const targetGroup = target.selection
+      ? DatabaseStatusGroup.Complete
+      : DatabaseStatusGroup.NotStarted;
+    const matches = statusOptions.filter(
+      (option) => option.group === targetGroup,
+    );
+    return matches.length === 1 ? matches[0] : status;
+  })();
+  const isComplete =
+    effectiveStatusGroup(optimisticStatus) === DatabaseStatusGroup.Complete;
+  const toggleGroup = isComplete
+    ? DatabaseStatusGroup.NotStarted
+    : DatabaseStatusGroup.Complete;
+  const canToggleComplete = Boolean(
+    statusField &&
+    statusKnown &&
+    statusOptions.filter((option) => option.group === toggleGroup).length === 1,
   );
+  const assigneesField = fields.find(
+    (field) => roleKey(field) === "task.assignees",
+  );
+  const showAssigneesRow = Boolean(
+    assigneesField &&
+    (assigneesField.id === activeFieldId ||
+      hasMeaningfulTaskValue(row, assigneesField)),
+  );
+  const hasDueValue = Boolean(
+    dueField && hasMeaningfulTaskValue(row, dueField),
+  );
+  const renderDataListRows = (listFields: DatabaseField[]) => (
+    <DataList
+      orientation="horizontal"
+      size="sm"
+      labelWidth={0}
+      styles={TASK_DETAIL_DATA_LIST_STYLES}
+    >
+      {listFields.map((field) => (
+        <DataList.Item key={field.id}>
+          <DataList.ItemLabel>{fieldLabel(field)}</DataList.ItemLabel>
+          <DataList.ItemValue>
+            <Box w="100%" miw={0}>
+              {renderFieldValue(field)}
+            </Box>
+          </DataList.ItemValue>
+        </DataList.Item>
+      ))}
+    </DataList>
+  );
+  const groupedMissingFields = (() => {
+    const groupsMap: Record<
+      "planning" | "classification" | "content-references",
+      DatabaseField[]
+    > = {
+      planning: [],
+      classification: [],
+      "content-references": [],
+    };
+    for (const field of missingFields) {
+      groupsMap[classifyTaskAddFieldGroup(field, roleKey(field))].push(field);
+    }
+    return (
+      [
+        {
+          key: "planning" as const,
+          label: t["com.myoxus.database.tasks.field-group.planning"](),
+          fields: groupsMap.planning,
+        },
+        {
+          key: "classification" as const,
+          label: t["com.myoxus.database.tasks.field-group.classification"](),
+          fields: groupsMap.classification,
+        },
+        {
+          key: "content-references" as const,
+          label:
+            t["com.myoxus.database.tasks.field-group.content-references"](),
+          fields: groupsMap["content-references"],
+        },
+      ] as const
+    ).filter((group) => group.fields.length > 0);
+  })();
   const descriptionValue = descriptionField
     ? (getCellPrimitiveValue(row, descriptionField) as DatabaseRichTextValue)
     : null;
@@ -1501,35 +1732,80 @@ function ManagedDatabaseRowDetailBody({
     ) : null;
   return (
     <DatabaseReminderPresentation.Provider value={reminder}>
-      <Stack data-testid="database-row-detail-content">
+      <Stack gap="md" data-testid="database-row-detail-content">
         <DatabaseRowStateBadges row={row} />
-        <Group align="flex-start" justify="space-between" wrap="nowrap">
-          {backAction}
-          {includeTitle && titleField ? (
-            <MyoxusText component="div" typographySlot="h2">
-              {canEdit ? (
-                <DatabaseRowTitle
-                  databaseId={databaseId}
-                  onChanged={onChanged}
-                  record={record}
-                  row={row}
-                  rows={rows}
-                  titleField={titleField}
-                  viewId={viewId}
-                  displayLineClamp={false}
-                  onRequestInlineEdit={(start) =>
+        <Group
+          align="flex-start"
+          justify="space-between"
+          gap="xs"
+          wrap="nowrap"
+        >
+          <Group
+            align="flex-start"
+            gap="xs"
+            wrap="nowrap"
+            flex="1 1 auto"
+            miw={0}
+          >
+            {backAction}
+            {includeTitle && statusField && statusKnown ? (
+              <Box pt="2xs" flex="0 0 auto">
+                <Checkbox
+                  checked={isComplete}
+                  disabled={
+                    !canEdit ||
+                    !statusAction.canEdit ||
+                    !canToggleComplete ||
+                    statusPending ||
+                    richTextPending
+                  }
+                  aria-label={`${
+                    isComplete
+                      ? t["com.myoxus.database.tasks.reopen"]()
+                      : t["com.myoxus.database.tasks.mark-complete"]()
+                  }: ${row.row.title}`}
+                  data-testid="task-detail-complete-checkbox"
+                  onChange={() =>
                     withEditorLeave(() => {
                       setActiveFieldId(null);
                       setDetailEditor("close");
-                      start();
+                      void statusAction.change(
+                        { databaseId, rowId: row.row.id },
+                        !isComplete,
+                      );
                     })
                   }
                 />
-              ) : (
-                row.row.title
-              )}
-            </MyoxusText>
-          ) : null}
+              </Box>
+            ) : null}
+            {includeTitle && titleField ? (
+              <Box flex="1 1 auto" miw={0}>
+                <MyoxusText component="div" typographySlot="h2">
+                  {canEdit ? (
+                    <DatabaseRowTitle
+                      databaseId={databaseId}
+                      onChanged={onChanged}
+                      record={record}
+                      row={row}
+                      rows={rows}
+                      titleField={titleField}
+                      viewId={viewId}
+                      displayLineClamp={false}
+                      onRequestInlineEdit={(start) =>
+                        withEditorLeave(() => {
+                          setActiveFieldId(null);
+                          setDetailEditor("close");
+                          start();
+                        })
+                      }
+                    />
+                  ) : (
+                    row.row.title
+                  )}
+                </MyoxusText>
+              </Box>
+            ) : null}
+          </Group>
           <TaskDetailCommands.Provider value={{ relationships, documents }}>
             {headerActions}
           </TaskDetailCommands.Provider>
@@ -1538,8 +1814,8 @@ function ManagedDatabaseRowDetailBody({
         {descriptionField &&
         (descriptionField.id === activeFieldId ||
           hasMeaningfulTaskValue(row, descriptionField)) ? (
-          <Stack>
-            <MyoxusText tone="secondary">
+          <Stack gap="2xs">
+            <MyoxusText tone="secondary" typographySlot="body-small">
               {fieldLabel(descriptionField)}
             </MyoxusText>
             {descriptionField.id === activeFieldId ? (
@@ -1564,90 +1840,177 @@ function ManagedDatabaseRowDetailBody({
             )}
           </Stack>
         ) : null}
-        <Stack data-testid="database-row-detail-fields">
-          {statusField ? renderPropertyRows([], true) : null}
-          {metadataFields.length || dueField ? (
-            <Group>
-              {metadataFields
-                .filter((field) => field.id !== dueField?.id)
-                .map((field) => (
-                  <Group key={field.id} wrap="nowrap">
-                    {renderFieldValue(field, true)}
-                  </Group>
-                ))}
+        <Stack gap="sm" data-testid="database-row-detail-fields">
+          {statusField ||
+          showAssigneesRow ||
+          dueField ||
+          propertyFields.length ? (
+            <DataList
+              orientation="horizontal"
+              size="sm"
+              labelWidth={0}
+              styles={TASK_DETAIL_DATA_LIST_STYLES}
+              data-testid="task-detail-properties"
+            >
+              {statusField ? (
+                <DataList.Item>
+                  <DataList.ItemLabel>
+                    {fieldLabel(statusField)}
+                  </DataList.ItemLabel>
+                  <DataList.ItemValue>
+                    <FormSelect
+                      aria-label={fieldLabel(statusField)}
+                      value={optimisticStatus?.id ?? null}
+                      placeholder={t["com.myoxus.database.conflict.unknown"]()}
+                      data={statusOptions.map((option) => ({
+                        value: option.id,
+                        label: tryTaskOptionDisplayName(
+                          t,
+                          "task.status",
+                          option.id,
+                          option.name,
+                        ),
+                      }))}
+                      disabled={
+                        !canEdit ||
+                        !statusAction.canEdit ||
+                        !statusKnown ||
+                        statusPending ||
+                        richTextPending
+                      }
+                      onChange={(value) =>
+                        withEditorLeave(() => {
+                          setActiveFieldId(null);
+                          setDetailEditor("close");
+                          void statusAction.change(
+                            { databaseId, rowId: row.row.id },
+                            value,
+                          );
+                        })
+                      }
+                    />
+                  </DataList.ItemValue>
+                </DataList.Item>
+              ) : null}
+              {showAssigneesRow && assigneesField ? (
+                <DataList.Item>
+                  <DataList.ItemLabel>
+                    {fieldLabel(assigneesField)}
+                  </DataList.ItemLabel>
+                  <DataList.ItemValue>
+                    <Box w="100%" miw={0}>
+                      {renderFieldValue(assigneesField)}
+                    </Box>
+                  </DataList.ItemValue>
+                </DataList.Item>
+              ) : null}
               {dueField ? (
-                <Group wrap="nowrap">
-                  {metadataFields.some((field) => field.id === dueField.id) ? (
-                    <>
-                      {renderFieldValue(dueField, true)}
-                      {dueField.id !== activeFieldId ? (
-                        <DatabaseReminderControl
-                          field={dueField}
+                <DataList.Item>
+                  <DataList.ItemLabel>
+                    {fieldLabel(dueField)}
+                  </DataList.ItemLabel>
+                  <DataList.ItemValue>
+                    <Stack gap="xs" w="100%" miw={0}>
+                      {dueField.id === activeFieldId
+                        ? renderFieldEditor(dueField)
+                        : null}
+                      <Group gap="xs" wrap="wrap" align="center">
+                        {dueField.id !== activeFieldId ? (
+                          <>
+                            {renderFieldValue(dueField, true)}
+                            {hasDueValue ? (
+                              <DatabaseReminderControl
+                                field={dueField}
+                                record={record}
+                                row={row}
+                              />
+                            ) : null}
+                          </>
+                        ) : null}
+                        {/* Keep this owner mounted when adoption fills an absent Due,
+                            so native Modal focus returns to the same stable trigger. */}
+                        <TaskRecurrenceControl
                           record={record}
                           row={row}
+                          onOpenTask={onOpenTask}
+                          onRequestOpen={(open) =>
+                            withEditorLeave(() => {
+                              setActiveFieldId(null);
+                              setDetailEditor("close");
+                              open();
+                            })
+                          }
+                          onEditOccurrence={
+                            canEdit
+                              ? () =>
+                                  openField(
+                                    dueField,
+                                    propertyTriggers.current.get(dueField.id),
+                                  )
+                              : undefined
+                          }
+                          canConfigure={
+                            canEdit &&
+                            statusKnown &&
+                            status?.group !== DatabaseStatusGroup.Complete &&
+                            status?.group !== DatabaseStatusGroup.Archived
+                          }
+                          onChanged={onChanged}
                         />
-                      ) : null}
-                    </>
-                  ) : null}
-                  {/* Keep this owner mounted when adoption fills an absent Due,
-                      so native Modal focus returns to the same stable trigger. */}
-                  <TaskRecurrenceControl
-                    record={record}
-                    row={row}
-                    onOpenTask={onOpenTask}
-                    onRequestOpen={(open) =>
-                      withEditorLeave(() => {
-                        setActiveFieldId(null);
-                        setDetailEditor("close");
-                        open();
-                      })
-                    }
-                    onEditOccurrence={
-                      canEdit
-                        ? () =>
-                            openField(
-                              dueField,
-                              propertyTriggers.current.get(dueField.id),
-                            )
-                        : undefined
-                    }
-                    canConfigure={
-                      canEdit &&
-                      statusKnown &&
-                      status?.group !== DatabaseStatusGroup.Complete &&
-                      status?.group !== DatabaseStatusGroup.Archived
-                    }
-                    onChanged={onChanged}
-                  />
-                </Group>
+                      </Group>
+                    </Stack>
+                  </DataList.ItemValue>
+                </DataList.Item>
               ) : null}
-            </Group>
-          ) : null}
-          {activeMetadataField ? (
-            <Stack>
-              <MyoxusText tone="secondary">
-                {fieldLabel(activeMetadataField)}
-              </MyoxusText>
-              {renderFieldEditor(activeMetadataField)}
-            </Stack>
-          ) : null}
-          {propertyFields.length ? renderPropertyRows(propertyFields) : null}
-          {canEdit && missingFields.length ? (
-            <Menu
-              items={missingFields.map((field) => (
-                <MenuItem key={field.id} onSelect={() => openField(field)}>
-                  {fieldLabel(field)}
-                </MenuItem>
+              {propertyFields.map((field) => (
+                <DataList.Item key={field.id}>
+                  <DataList.ItemLabel>{fieldLabel(field)}</DataList.ItemLabel>
+                  <DataList.ItemValue>
+                    <Box w="100%" miw={0}>
+                      {renderFieldValue(field)}
+                    </Box>
+                  </DataList.ItemValue>
+                </DataList.Item>
               ))}
-            >
-              <Button
-                ref={addPropertyRef}
-                variant="plain"
-                disabled={!matchingCatalog || statusPending || richTextPending}
+            </DataList>
+          ) : null}
+          {canEdit && groupedMissingFields.length ? (
+            <Group justify="flex-start">
+              <Menu
+                items={
+                  <MenuPanel data-testid="task-detail-add-field-menu">
+                    {groupedMissingFields.map((group, groupIndex) => (
+                      <Fragment key={group.key}>
+                        {groupIndex > 0 ? <MenuSeparator /> : null}
+                        <MenuSectionLabel>{group.label}</MenuSectionLabel>
+                        {group.fields.map((field) => (
+                          <MenuItem
+                            key={field.id}
+                            prefixIcon={taskAddFieldIcon(field, roleKey(field))}
+                            onSelect={() => openField(field)}
+                          >
+                            {fieldLabel(field)}
+                          </MenuItem>
+                        ))}
+                      </Fragment>
+                    ))}
+                  </MenuPanel>
+                }
               >
-                {t["com.myoxus.page-properties.add-property"]()}
-              </Button>
-            </Menu>
+                <Button
+                  ref={addPropertyRef}
+                  variant="secondary"
+                  size="sm"
+                  prefix={<PlusIcon />}
+                  data-testid="task-detail-add-field"
+                  disabled={
+                    !matchingCatalog || statusPending || richTextPending
+                  }
+                >
+                  {t["com.myoxus.database.field.add"]()}
+                </Button>
+              </Menu>
+            </Group>
           ) : null}
         </Stack>
         {statusAction.failed || statusAction.uncertain ? (
@@ -1691,9 +2054,9 @@ function ManagedDatabaseRowDetailBody({
                 {t["com.myoxus.common.task-information"]()}
               </AccordionControl>
               <AccordionPanel>
-                <Stack>
+                <Stack gap="sm">
                   {informationFields.length
-                    ? renderPropertyRows(informationFields)
+                    ? renderDataListRows(informationFields)
                     : null}
                   {hasSource ? (
                     <DatabaseRowSource

@@ -2,9 +2,12 @@
 
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { useI18n } from "@myoxus/i18n";
+import { PlusIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
 import {
+  Badge,
   Button,
+  ColorSwatch,
   FormRow,
   Group,
   Loading,
@@ -16,6 +19,10 @@ import {
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 
 import { DatabaseCellEditor } from "../cells";
+import {
+  resolveTaskStatusColorRole,
+  tryTaskOptionDisplayName,
+} from "../presentation/task-labels";
 import { useTaskParentRead } from "../relation";
 import { taskParentReason } from "../relation/task-parent-reason";
 import type { DatabaseChangeHandler } from "../shared";
@@ -283,10 +290,38 @@ function TaskRelationsSession({
   useEffect(() => {
     if (page?.available && page.fieldId) setCreationFieldId(page.fieldId);
   }, [page?.available, page?.fieldId]);
+  const resolvedCreationFieldId =
+    creationFieldId ?? (page?.available ? page.fieldId : undefined);
+  const canAddSubtask = Boolean(
+    resolvedCreationFieldId &&
+    canEdit &&
+    canCreate &&
+    !row.row.deletedAt &&
+    page?.available &&
+    !children.error &&
+    fieldId === resolvedCreationFieldId &&
+    parent.field?.id === fieldId &&
+    !parent.aliased,
+  );
+  const openInlineCreate = () => {
+    if (onEditRequest) {
+      onEditRequest("create");
+      return;
+    }
+    const openCreate = () => {
+      if (!children.isCurrent()) return;
+      setActiveEditor("create");
+    };
+    if (navigation?.requestLeave) navigation.requestLeave(openCreate);
+    else openCreate();
+  };
   // Unknown or stale pages retain their native recovery UI, never an empty result.
+  // Editable tasks expose the inline `+ Unteraufgabe hinzufügen…` control even
+  // when no subtasks exist yet.
   if (
     !showCreate &&
     !showParentEditor &&
+    !canAddSubtask &&
     page?.available &&
     !children.error &&
     !children.loading &&
@@ -399,10 +434,43 @@ function TaskRelationsSession({
           ) : null}
         </FormRow>
       ) : null}
-      {page?.available && (page.totalCount > 0 || page.archivedCount > 0) ? (
-        <MyoxusText>
-          {t["com.myoxus.database.task-children.title"]()}
-        </MyoxusText>
+      {page?.available &&
+      (page.totalCount > 0 || page.archivedCount > 0 || canAddSubtask) ? (
+        <Group
+          justify="space-between"
+          gap="xs"
+          align="center"
+          wrap="nowrap"
+          aria-busy={children.loading}
+        >
+          <Group gap="xs" align="center" wrap="nowrap">
+            <MyoxusText typographySlot="body-small" tone="secondary">
+              {t["com.myoxus.database.task-children.title"]()}
+            </MyoxusText>
+            {page.totalCount > 0 ? (
+              <Badge
+                fixed
+                tone={
+                  page.completeCount === page.totalCount ? "success" : "neutral"
+                }
+                aria-label={t["com.myoxus.database.task-children.counts"]({
+                  complete: page.completeCount.toLocaleString(t.language),
+                  total: page.totalCount.toLocaleString(t.language),
+                })}
+                data-testid="task-children-ratio"
+              >
+                {`${page.completeCount.toLocaleString(t.language)}/${page.totalCount.toLocaleString(t.language)}`}
+              </Badge>
+            ) : null}
+          </Group>
+          {page.archivedCount > 0 ? (
+            <MyoxusText typographySlot="caption" tone="secondary">
+              {t["com.myoxus.database.task-children.archived"]({
+                count: page.archivedCount.toLocaleString(t.language),
+              })}
+            </MyoxusText>
+          ) : null}
+        </Group>
       ) : null}
       {children.error ? (
         <Stack>
@@ -427,74 +495,102 @@ function TaskRelationsSession({
         </MyoxusText>
       ) : (
         <>
-          {page.totalCount > 0 || page.archivedCount > 0 ? (
-            <Group aria-busy={children.loading}>
-              {page.totalCount > 0 ? (
-                <MyoxusText>
-                  {t["com.myoxus.database.task-children.counts"]({
-                    complete: page.completeCount.toLocaleString(t.language),
-                    total: page.totalCount.toLocaleString(t.language),
-                  })}
-                </MyoxusText>
+          {page.rows.length ? (
+            <SurfaceList label={t["com.myoxus.database.task-children.title"]()}>
+              {page.rows.map((task) => {
+                const statusRole = task.status
+                  ? resolveTaskStatusColorRole(
+                      task.status.colorRole,
+                      task.status.group,
+                    )
+                  : undefined;
+                const statusLabel = task.status?.id
+                  ? tryTaskOptionDisplayName(
+                      t,
+                      "task.status",
+                      task.status.id,
+                      task.status.name,
+                    )
+                  : null;
+                return (
+                  <SelectableCardRow
+                    key={task.rowId}
+                    type="button"
+                    appearance="row"
+                    density="compact"
+                    aria-label={task.title}
+                    disabled={!navigation || !currentPage}
+                    data-task-detail-control={`child:${task.rowId}`}
+                    onClick={() => open(task.rowId, `child:${task.rowId}`)}
+                  >
+                    <Group
+                      justify="space-between"
+                      gap="xs"
+                      align="center"
+                      wrap="nowrap"
+                      w="100%"
+                    >
+                      <MyoxusText lineClamp={1} flex="1 1 auto" miw={0}>
+                        {task.title}
+                      </MyoxusText>
+                      {statusLabel ? (
+                        <Badge
+                          fixed
+                          tagColorRole={statusRole}
+                          tone={statusRole ? undefined : "neutral"}
+                          prefix={
+                            statusRole ? (
+                              <ColorSwatch
+                                tagColorRole={statusRole}
+                                shape="circle"
+                                size="var(--mantine-spacing-sm)"
+                                outlineColor="transparent"
+                              />
+                            ) : undefined
+                          }
+                        >
+                          {statusLabel}
+                        </Badge>
+                      ) : null}
+                    </Group>
+                  </SelectableCardRow>
+                );
+              })}
+            </SurfaceList>
+          ) : null}
+          {pageCursors.length || page.nextCursor ? (
+            <Group
+              role="navigation"
+              aria-label={t["com.myoxus.database.task-children.title"]()}
+            >
+              {pageCursors.length ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={children.loading || !currentPage}
+                  aria-label={t["admin.table.go-prev-page"]()}
+                  onClick={() =>
+                    setPageCursors((current) => current.slice(0, -1))
+                  }
+                >
+                  {t["common.previous"]()}
+                </Button>
               ) : null}
-              {page.archivedCount > 0 ? (
-                <MyoxusText tone="secondary">
-                  {t["com.myoxus.database.task-children.archived"]({
-                    count: page.archivedCount.toLocaleString(t.language),
-                  })}
-                </MyoxusText>
+              {page.nextCursor ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={children.loading || !currentPage}
+                  aria-label={t["admin.table.go-next-page"]()}
+                  onClick={() =>
+                    setPageCursors((current) => [...current, page.nextCursor!])
+                  }
+                >
+                  {t["common.next"]()}
+                </Button>
               ) : null}
             </Group>
           ) : null}
-          {page.rows.length ? (
-            <SurfaceList label={t["com.myoxus.database.task-children.title"]()}>
-              {page.rows.map((task) => (
-                <SelectableCardRow
-                  key={task.rowId}
-                  type="button"
-                  appearance="row"
-                  density="compact"
-                  aria-label={task.title}
-                  disabled={!navigation || !currentPage}
-                  data-task-detail-control={`child:${task.rowId}`}
-                  onClick={() => open(task.rowId, `child:${task.rowId}`)}
-                >
-                  <MyoxusText>{task.title}</MyoxusText>
-                </SelectableCardRow>
-              ))}
-            </SurfaceList>
-          ) : null}
-          <Group
-            role="navigation"
-            aria-label={t["com.myoxus.database.task-children.title"]()}
-          >
-            {pageCursors.length ? (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={children.loading || !currentPage}
-                aria-label={t["admin.table.go-prev-page"]()}
-                onClick={() =>
-                  setPageCursors((current) => current.slice(0, -1))
-                }
-              >
-                {t["common.previous"]()}
-              </Button>
-            ) : null}
-            {page.nextCursor ? (
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={children.loading || !currentPage}
-                aria-label={t["admin.table.go-next-page"]()}
-                onClick={() =>
-                  setPageCursors((current) => [...current, page.nextCursor!])
-                }
-              >
-                {t["common.next"]()}
-              </Button>
-            ) : null}
-          </Group>
         </>
       )}
       {pinnedRowId &&
@@ -541,19 +637,33 @@ function TaskRelationsSession({
           </Button>
         </Stack>
       ) : null}
+      {!showCreate && canAddSubtask ? (
+        <Group justify="flex-start">
+          <Button
+            type="button"
+            variant="plain"
+            size="sm"
+            prefix={<PlusIcon />}
+            data-testid="task-detail-add-subtask-inline"
+            onClick={openInlineCreate}
+          >
+            {t["com.myoxus.database.task-children.add-inline"]()}
+          </Button>
+        </Group>
+      ) : null}
       {showCreate &&
-      creationFieldId &&
+      resolvedCreationFieldId &&
       canEdit &&
       canCreate &&
       !row.row.deletedAt ? (
         <NewSubtask
           databaseId={record.database.id}
           parentRowId={row.row.id}
-          fieldId={creationFieldId}
+          fieldId={resolvedCreationFieldId}
           disabled={
             children.error ||
             !page?.available ||
-            fieldId !== creationFieldId ||
+            fieldId !== resolvedCreationFieldId ||
             parent.field?.id !== fieldId ||
             parent.aliased
           }

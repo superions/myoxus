@@ -20,7 +20,7 @@ export type TaskCreationCell = {
   fieldId: string;
   value: Pick<
     DatabaseCellValueInput,
-    "users" | "dateTime" | "relation" | "richText"
+    "users" | "dateTime" | "relation" | "richText" | "select" | "status"
   >;
 };
 

@@ -9,6 +9,7 @@ import {
   databaseTaskReferencesQuery,
   prepareDatabaseTaskMoveQuery,
   moveDatabaseTasksMutation,
+  type DatabaseSchemaRecordFragment,
   type DatabaseTaskMoveInput,
   type QueryResponse,
 } from "@myoxus/graphql";
@@ -26,7 +27,7 @@ import { databaseManagedCapabilities } from "../managed";
 import { openDatabaseDialogAfterMenuClose } from "../view-controls";
 import { classifyDatabaseError } from "../route-state";
 import type { DatabaseChangeHandler } from "../shared";
-import type { DatabaseRecord, DatabaseRowRecord } from "../types";
+import type { DatabaseRowRecord } from "../types";
 import { useTaskDestinations, useTaskIdentity } from "./use-workspace-tasks";
 
 type MembershipResponse = QueryResponse<typeof databaseRowsQuery>;
@@ -73,7 +74,7 @@ export type TaskMoveRetentionSlot = {
 
 export type TaskMoveControllerProps = {
   retention?: TaskMoveRetentionSlot;
-  record: DatabaseRecord;
+  record: DatabaseSchemaRecordFragment;
   row: DatabaseRowRecord;
   onChanged: DatabaseChangeHandler;
   onClose: () => void;

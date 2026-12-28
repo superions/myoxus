@@ -13,6 +13,7 @@ import {
   DatabaseManagedSchemaReadiness,
   DatabaseProfileKind,
   DatabaseStatusGroup,
+  DatabaseTaskLifecycle,
   ServerDeploymentType,
   databaseRowQuery,
   databaseSchemaQuery,
@@ -30,10 +31,17 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, test, vi } from "vitest";
 
 import { DatabaseConflictProvider } from "../presence";
+import {
+  resolveTaskPriorityColorRole,
+  resolveTaskStatusColorRole,
+} from "../presentation/task-labels";
+import { presentTaskDue } from "./due";
 import { TaskKanban } from "./task-kanban";
+import { TaskStatusPill } from "./task-status-pill";
 import { useTaskStatusAction } from "./use-task-status-action";
 import type { WorkspaceTaskPage } from "./use-workspace-task-board";
 
@@ -451,5 +459,532 @@ describe("useTaskStatusAction optimistic feedback", () => {
       await Promise.resolve();
     });
     await waitFor(() => expect(latestAction.optimisticTarget).toBeNull());
+  });
+
+  it("classifies overdue, today, and upcoming due buckets accurately for all-day and timed dates", () => {
+    const now = new Date("2026-07-10T12:00:00.000Z");
+    expect(
+      presentTaskDue(
+        {
+          start: "2026-07-08T22:00:00.000Z",
+          end: null,
+          allDay: true,
+          timeZone: "Europe/Berlin",
+        },
+        "en",
+        "Europe/Berlin",
+        now,
+      ),
+    ).toMatchObject({ overdue: true, bucket: "overdue" });
+    expect(
+      presentTaskDue(
+        {
+          start: "2026-07-09T22:00:00.000Z",
+          end: null,
+          allDay: true,
+          timeZone: "Europe/Berlin",
+        },
+        "en",
+        "Europe/Berlin",
+        now,
+      ),
+    ).toMatchObject({ overdue: false, bucket: "today" });
+    expect(
+      presentTaskDue(
+        {
+          start: "2026-07-10T09:00:00.000Z",
+          end: null,
+          allDay: false,
+          timeZone: "Europe/Berlin",
+        },
+        "en",
+        "Europe/Berlin",
+        now,
+      ),
+    ).toMatchObject({ overdue: true, bucket: "overdue" });
+    expect(
+      presentTaskDue(
+        {
+          start: "2026-07-10T16:00:00.000Z",
+          end: null,
+          allDay: false,
+          timeZone: "Europe/Berlin",
+        },
+        "en",
+        "Europe/Berlin",
+        now,
+      ),
+    ).toMatchObject({ overdue: false, bucket: "today" });
+    expect(
+      presentTaskDue(
+        {
+          start: "2026-07-11T22:00:00.000Z",
+          end: null,
+          allDay: true,
+          timeZone: "Europe/Berlin",
+        },
+        "en",
+        "Europe/Berlin",
+        now,
+      ),
+    ).toMatchObject({ overdue: false, bucket: "upcoming" });
+  });
+
+  it("TaskStatusPill triggers 1-click transitions with stopPropagation, optimistic label, busy lock, and read-only static fallback", async () => {
+    const change = vi.fn().mockResolvedValue("applied");
+    const parentClick = vi.fn();
+    const baseRow = samplePage.rows[0]!;
+    const makeAction = (
+      overrides: Partial<ReturnType<typeof useTaskStatusAction>> = {},
+    ) =>
+      ({
+        canEdit: true,
+        pending: null,
+        optimisticTarget: null,
+        uncertain: null,
+        undo: null,
+        failed: false,
+        refreshFailed: false,
+        change,
+        recover: vi.fn(),
+        undoLast: vi.fn(),
+        dismissUndo: vi.fn(),
+        ...overrides,
+      }) as ReturnType<typeof useTaskStatusAction>;
+
+    const user = userEvent.setup();
+    const { rerender } = render(
+      <MyoxusUIProvider env="test">
+        <div onClick={parentClick}>
+          <TaskStatusPill
+            row={baseRow}
+            statusOptions={samplePage.statusOptions}
+            statusAction={makeAction()}
+          />
+        </div>
+      </MyoxusUIProvider>,
+    );
+
+    const pill = screen.getByTestId(`task-status-pill-${baseRow.rowId}`);
+    expect(pill.tagName).toBe("BUTTON");
+    expect(pill.className).toContain("mantine-focus-auto");
+    // Managed server color roles (`database.status.*`) must map to non-neutral TagColorRole + swatch.
+    expect(pill.getAttribute("data-status-color-role")).toBe("tag.grey");
+    expect(
+      pill.querySelector('[data-myoxus-ui-role="color-swatch"]'),
+    ).toBeTruthy();
+    expect(resolveTaskStatusColorRole("database.status.inProgress")).toBe(
+      "tag.blue",
+    );
+    expect(resolveTaskStatusColorRole("database.status.done")).toBe(
+      "tag.green",
+    );
+    expect(resolveTaskPriorityColorRole("database.priority.high")).toBe(
+      "tag.orange",
+    );
+    expect(resolveTaskPriorityColorRole("database.priority.critical")).toBe(
+      "tag.red",
+    );
+
+    // Keyboard activation (Enter) opens the menu without propagating to parent row.
+    pill.focus();
+    await user.keyboard("{Enter}");
+    expect(parentClick).not.toHaveBeenCalled();
+
+    const doneOption = await screen.findByTestId(
+      "task-status-option-status.done",
+    );
+    expect(
+      doneOption.querySelector('[data-myoxus-ui-role="color-swatch"]'),
+    ).toBeTruthy();
+    await user.click(doneOption);
+    expect(change).toHaveBeenCalledWith(baseRow, "status.done");
+    expect(parentClick).not.toHaveBeenCalled();
+
+    // Optimistic target updates pill label + paper color immediately and disables trigger while busy.
+    rerender(
+      <MyoxusUIProvider env="test">
+        <div onClick={parentClick}>
+          <TaskStatusPill
+            row={baseRow}
+            statusOptions={samplePage.statusOptions}
+            statusAction={makeAction({
+              pending: { databaseId: baseRow.databaseId, rowId: baseRow.rowId },
+              optimisticTarget: {
+                databaseId: baseRow.databaseId,
+                rowId: baseRow.rowId,
+                selection: "status.done",
+              },
+            })}
+          />
+        </div>
+      </MyoxusUIProvider>,
+    );
+    const busyPill = screen.getByTestId(
+      `task-status-pill-${baseRow.rowId}`,
+    ) as HTMLButtonElement;
+    expect(busyPill.textContent).toContain("Completed");
+    expect(busyPill.getAttribute("data-status-color-role")).toBe("tag.green");
+    expect(busyPill.disabled).toBe(true);
+    expect(busyPill.getAttribute("aria-busy")).toBe("true");
+    // Clicking while busy must NOT open menu now or pop open later when busy clears.
+    fireEvent.click(busyPill);
+    expect(
+      screen.queryByTestId(`task-status-menu-${baseRow.rowId}`),
+    ).toBeNull();
+    rerender(
+      <MyoxusUIProvider env="test">
+        <div onClick={parentClick}>
+          <TaskStatusPill
+            row={baseRow}
+            statusOptions={samplePage.statusOptions}
+            statusAction={makeAction()}
+          />
+        </div>
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen.queryByTestId(`task-status-menu-${baseRow.rowId}`),
+    ).toBeNull();
+
+    // Read-only row renders a non-interactive static Badge.
+    rerender(
+      <MyoxusUIProvider env="test">
+        <TaskStatusPill
+          row={{ ...baseRow, canEdit: false }}
+          statusOptions={samplePage.statusOptions}
+          statusAction={makeAction()}
+        />
+      </MyoxusUIProvider>,
+    );
+    const readonlyPill = screen.getByTestId(
+      `task-status-pill-${baseRow.rowId}`,
+    );
+    expect(readonlyPill.tagName).not.toBe("BUTTON");
+    expect(readonlyPill.getAttribute("data-interactive")).toBe("false");
+
+    // Trashed row renders a static non-interactive Badge.
+    rerender(
+      <MyoxusUIProvider env="test">
+        <TaskStatusPill
+          row={{ ...baseRow, deletedAt: "2026-12-20T00:00:00Z" }}
+          statusOptions={samplePage.statusOptions}
+          statusAction={makeAction()}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen
+        .getByTestId(`task-status-pill-${baseRow.rowId}`)
+        .getAttribute("data-interactive"),
+    ).toBe("false");
+
+    // Missing status falls back to status-unavailable static Badge.
+    rerender(
+      <MyoxusUIProvider env="test">
+        <TaskStatusPill
+          row={{ ...baseRow, status: null }}
+          statusOptions={samplePage.statusOptions}
+          statusAction={makeAction()}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen.getByTestId(`task-status-pill-${baseRow.rowId}`).textContent,
+    ).toContain("Task status unavailable");
+  });
+
+  test("TaskKanban omits empty Archived column under Open lifecycle, keeps empty Done and populated/All Archived, projects boolean & string optimistic moves, and renders semantic due, priority, avatar stack, and column accent roles", () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date("2026-12-28T12:00:00.000Z"));
+      const yesterday = "2026-12-27T00:00:00.000Z";
+      const today = "2026-12-28T00:00:00.000Z";
+      const upcoming = "2027-01-03T00:00:00.000Z";
+      const statusOptions: WorkspaceTaskPage["statusOptions"] = [
+        {
+          id: "status.todo",
+          name: "Todo",
+          colorRole: "database.status.todo",
+          group: DatabaseStatusGroup.NotStarted,
+          position: 0,
+        },
+        {
+          id: "status.in_progress",
+          name: "In progress",
+          colorRole: "database.status.inProgress",
+          group: DatabaseStatusGroup.Active,
+          position: 1,
+        },
+        {
+          id: "status.done",
+          name: "Done",
+          colorRole: "database.status.done",
+          group: DatabaseStatusGroup.Complete,
+          position: 2,
+        },
+        {
+          id: "status.archived",
+          name: "Archived",
+          colorRole: "database.status.archived",
+          group: DatabaseStatusGroup.Archived,
+          position: 3,
+        },
+      ];
+      const overdueRow: WorkspaceTaskPage["rows"][number] = {
+        workspaceId: "ws-1",
+        databaseId: "db-project",
+        rowId: "row-overdue",
+        title: "Overdue API Audit",
+        projectTitle: "Platform Q4",
+        editRevision: 1,
+        updatedAt: TIMESTAMP,
+        canEdit: true,
+        deletedAt: null,
+        descriptionPreview: "Verify TLS headers",
+        isSubtask: false,
+        hasDependencies: false,
+        hasAssignees: true,
+        hasDue: true,
+        hasPriority: true,
+        blockers: null,
+        status: statusOptions[1]!,
+        due: { start: yesterday, end: null, allDay: true, timeZone: "UTC" },
+        priority: {
+          id: "priority.high",
+          name: "High",
+          colorRole: "database.priority.high",
+          position: 3,
+        },
+        assignees: [
+          { id: "u1", name: "Ada Lovelace" },
+          { id: "u2", name: "Grace Hopper" },
+          { id: "u3", name: "Linus Torvalds" },
+          { id: "u4", name: "Alan Turing" },
+        ],
+      };
+      const todayRow: WorkspaceTaskPage["rows"][number] = {
+        ...overdueRow,
+        rowId: "row-today",
+        title: "Due Today Task",
+        due: { start: today, end: null, allDay: true, timeZone: "UTC" },
+        priority: null,
+        assignees: [],
+      };
+      const upcomingRow: WorkspaceTaskPage["rows"][number] = {
+        ...overdueRow,
+        rowId: "row-upcoming",
+        title: "Upcoming Task",
+        due: { start: upcoming, end: null, allDay: true, timeZone: "UTC" },
+        priority: null,
+        assignees: [],
+      };
+      const archivedRow: WorkspaceTaskPage["rows"][number] = {
+        ...overdueRow,
+        rowId: "row-archived",
+        title: "Archived Task",
+        status: statusOptions[3]!,
+        due: { start: yesterday, end: null, allDay: true, timeZone: "UTC" },
+        priority: null,
+        assignees: [],
+      };
+      const makeAction = (
+        optimisticTarget?: ReturnType<
+          typeof useTaskStatusAction
+        >["optimisticTarget"],
+      ) =>
+        ({
+          canEdit: true,
+          pending: optimisticTarget
+            ? {
+                databaseId: optimisticTarget.databaseId,
+                rowId: optimisticTarget.rowId,
+              }
+            : null,
+          optimisticTarget: optimisticTarget ?? null,
+          uncertain: null,
+          undo: null,
+          failed: false,
+          refreshFailed: false,
+          change: vi.fn(),
+          recover: vi.fn(),
+          undoLast: vi.fn(),
+          dismissUndo: vi.fn(),
+        }) as unknown as ReturnType<typeof useTaskStatusAction>;
+
+      const renderBoard = (
+        lifecycle: DatabaseTaskLifecycle,
+        rows: WorkspaceTaskPage["rows"],
+        options?: {
+          display?: {
+            project: boolean;
+            description: boolean;
+            assignees: boolean;
+            priority: boolean;
+          };
+          optimisticTarget?: ReturnType<
+            typeof useTaskStatusAction
+          >["optimisticTarget"];
+        },
+      ) => (
+        <MyoxusUIProvider env="test">
+          <TaskKanban
+            page={{
+              coverageComplete: true,
+              projectCount: 1,
+              totalCount: rows.length,
+              nextCursor: null,
+              statusOptions,
+              unavailableProjects: [],
+              rows,
+            }}
+            timeZone="UTC"
+            lifecycle={lifecycle}
+            defaultDatabaseId="db-default"
+            display={
+              options?.display ?? {
+                project: true,
+                description: true,
+                assignees: true,
+                priority: true,
+              }
+            }
+            onOpenTask={vi.fn()}
+            statusAction={makeAction(options?.optimisticTarget)}
+            showRowActions={false}
+          />
+        </MyoxusUIProvider>
+      );
+
+      // 1. Open lifecycle with 0 archived cards omits Archived, keeps empty Done visible!
+      const { rerender } = render(
+        renderBoard(DatabaseTaskLifecycle.Open, [
+          overdueRow,
+          todayRow,
+          upcomingRow,
+        ]),
+      );
+      expect(
+        document.querySelector('[data-column-id="status:status.archived"]'),
+      ).toBeNull();
+      expect(
+        document.querySelector('[data-column-id="status:status.done"]'),
+      ).not.toBeNull();
+
+      // Card carries semantic column accent stripe (tag.blue -> paletteLineBlue).
+      const overdueCard = document.querySelector<HTMLElement>(
+        '[data-row-id="row-overdue"]',
+      );
+      expect(overdueCard?.style.borderInlineStartColor).toContain(
+        "--myoxus-palette-line-blue",
+      );
+
+      // Semantic due urgency tones: overdue=error, today=info, upcoming=neutral.
+      expect(
+        screen
+          .getByTestId("task-kanban-due-row-overdue")
+          .getAttribute("data-due-tone"),
+      ).toBe("error");
+      expect(
+        screen
+          .getByTestId("task-kanban-due-row-today")
+          .getAttribute("data-due-tone"),
+      ).toBe("info");
+      expect(
+        screen
+          .getByTestId("task-kanban-due-row-upcoming")
+          .getAttribute("data-due-tone"),
+      ).toBe("neutral");
+
+      // Truncated project badge carries title tooltip, priority carries semantic tagColorRole, AvatarStack carries +1 sibling.
+      expect(
+        screen
+          .getByTestId("task-kanban-project-row-overdue")
+          .getAttribute("title"),
+      ).toBe("Platform Q4");
+      expect(
+        screen
+          .getByTestId("task-kanban-priority-row-overdue")
+          .getAttribute("data-priority-color-role"),
+      ).toBe("tag.orange");
+      expect(
+        screen.getByTestId("task-kanban-assignees-row-overdue").textContent,
+      ).toContain("+1");
+
+      // 2. Boolean optimistic completion (from card ⋯ Mark complete) moves card into Done and suppresses due urgency!
+      rerender(
+        renderBoard(DatabaseTaskLifecycle.Open, [overdueRow], {
+          optimisticTarget: {
+            databaseId: overdueRow.databaseId,
+            rowId: overdueRow.rowId,
+            selection: true,
+          },
+        }),
+      );
+      const doneCol = document.querySelector<HTMLElement>(
+        '[data-column-id="status:status.done"]',
+      );
+      expect(
+        doneCol?.querySelector('[data-row-id="row-overdue"]'),
+      ).not.toBeNull();
+      expect(
+        screen
+          .getByTestId("task-kanban-due-row-overdue")
+          .getAttribute("data-due-tone"),
+      ).toBe("neutral");
+
+      // 3. Optimistic string move into status.archived reveals Archived column under Open and suppresses due urgency!
+      rerender(
+        renderBoard(DatabaseTaskLifecycle.Open, [overdueRow], {
+          optimisticTarget: {
+            databaseId: overdueRow.databaseId,
+            rowId: overdueRow.rowId,
+            selection: "status.archived",
+          },
+        }),
+      );
+      const archivedCol = document.querySelector<HTMLElement>(
+        '[data-column-id="status:status.archived"]',
+      );
+      expect(
+        archivedCol?.querySelector('[data-row-id="row-overdue"]'),
+      ).not.toBeNull();
+      expect(
+        screen
+          .getByTestId("task-kanban-due-row-overdue")
+          .getAttribute("data-due-tone"),
+      ).toBe("neutral");
+
+      // 4. Display toggles hide priority & assignees when disabled, and Archived card suppresses urgency.
+      rerender(
+        renderBoard(DatabaseTaskLifecycle.Open, [overdueRow, archivedRow], {
+          display: {
+            project: false,
+            description: false,
+            assignees: false,
+            priority: false,
+          },
+        }),
+      );
+      expect(
+        screen.queryByTestId("task-kanban-priority-row-overdue"),
+      ).toBeNull();
+      expect(
+        screen.queryByTestId("task-kanban-assignees-row-overdue"),
+      ).toBeNull();
+      expect(
+        screen
+          .getByTestId("task-kanban-due-row-archived")
+          .getAttribute("data-due-tone"),
+      ).toBe("neutral");
+
+      // 5. All lifecycle with 0 archived cards keeps the Archived column visible.
+      rerender(renderBoard(DatabaseTaskLifecycle.All, [overdueRow]));
+      expect(
+        document.querySelector('[data-column-id="status:status.archived"]'),
+      ).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

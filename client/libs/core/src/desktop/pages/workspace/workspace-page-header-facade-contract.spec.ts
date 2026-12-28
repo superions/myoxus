@@ -534,7 +534,8 @@ describe("workspace page header facade contract", () => {
         [
           "ListViewToolbar",
           "SearchInput",
-          "TableHeader",
+          "MyoxusSegmentedControl",
+          "SurfaceList",
           "ListPaginationBar",
           'width="wide"',
         ],

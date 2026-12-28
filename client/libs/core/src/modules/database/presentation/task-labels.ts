@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { isWorkspaceTagColorRole } from "@myoxus/core/modules/tag";
+import { DatabaseStatusGroup } from "@myoxus/graphql";
 import type { useI18n } from "@myoxus/i18n";
+import type { TagColorRole } from "@myoxus/ui-facade";
 
 import { managedTaskFields } from "../managed";
 import type {
@@ -111,6 +114,18 @@ export function taskOptionDisplayName(
   return label(t);
 }
 
+/** Resolves a managed option label when known, falling back cleanly to the
+ * server-authored option name for custom project options. */
+export function tryTaskOptionDisplayName(
+  t: I18nShape,
+  role: string,
+  optionId: string,
+  fallbackName: string,
+) {
+  const label = optionLabels[role]?.[optionId];
+  return label ? label(t) : fallbackName;
+}
+
 export function databaseOptionDisplayName(
   t: I18nShape,
   record: DatabaseRecord,
@@ -122,4 +137,68 @@ export function databaseOptionDisplayName(
   return role === null
     ? option.name
     : taskOptionDisplayName(t, role, option.id);
+}
+
+const managedStatusColorRoles: Readonly<Record<string, TagColorRole>> = {
+  "database.status.todo": "tag.grey",
+  "database.status.inProgress": "tag.blue",
+  "database.status.done": "tag.green",
+  "database.status.archived": "tag.purple",
+};
+
+const managedPriorityColorRoles: Readonly<Record<string, TagColorRole>> = {
+  "database.priority.lowest": "tag.grey",
+  "database.priority.low": "tag.teal",
+  "database.priority.normal": "tag.blue",
+  "database.priority.high": "tag.orange",
+  "database.priority.critical": "tag.red",
+  "priority.lowest": "tag.grey",
+  "priority.low": "tag.teal",
+  "priority.normal": "tag.blue",
+  "priority.high": "tag.orange",
+  "priority.critical": "tag.red",
+};
+
+/**
+ * Resolves a managed Task status color role (`tag.*` or server-authored
+ * `database.status.*` / `DatabaseStatusGroup`) to a theme-owned `TagColorRole`
+ * so WCAG paper-hue badges and swatches always carry semantic color.
+ */
+export function resolveTaskStatusColorRole(
+  colorRole?: string | null,
+  group?: DatabaseStatusGroup | null,
+): TagColorRole {
+  if (colorRole && isWorkspaceTagColorRole(colorRole)) return colorRole;
+  if (colorRole && managedStatusColorRoles[colorRole]) {
+    return managedStatusColorRoles[colorRole];
+  }
+  switch (group) {
+    case DatabaseStatusGroup.Active:
+      return "tag.blue";
+    case DatabaseStatusGroup.Complete:
+      return "tag.green";
+    case DatabaseStatusGroup.Archived:
+      return "tag.purple";
+    case DatabaseStatusGroup.NotStarted:
+    default:
+      return "tag.grey";
+  }
+}
+
+/**
+ * Resolves a managed Task priority color role (`tag.*` or `database.priority.*`)
+ * to a theme-owned `TagColorRole`.
+ */
+export function resolveTaskPriorityColorRole(
+  colorRole?: string | null,
+  optionId?: string | null,
+): TagColorRole {
+  if (colorRole && isWorkspaceTagColorRole(colorRole)) return colorRole;
+  if (colorRole && managedPriorityColorRoles[colorRole]) {
+    return managedPriorityColorRoles[colorRole];
+  }
+  if (optionId && managedPriorityColorRoles[optionId]) {
+    return managedPriorityColorRoles[optionId];
+  }
+  return "tag.grey";
 }

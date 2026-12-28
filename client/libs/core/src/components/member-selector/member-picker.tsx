@@ -20,12 +20,14 @@ import {
   MenuItem,
   MenuOptionButton,
   type MenuRef,
+  MenuScrollableSection,
   MyoxusText,
   Pill,
   PillsInput,
   RemovableBadge,
   Skeleton,
   useCommandCombobox,
+  useModalPortalTarget,
 } from "@myoxus/ui-facade";
 import { debounce } from "lodash-es";
 import {
@@ -377,6 +379,8 @@ export interface WorkspaceMemberPickerProps {
   emptyText?: string;
   excludeIds?: readonly string[];
   filterMember?: (member: Member) => boolean;
+  /** Control Combobox portal placement when rendered inside a Modal. */
+  withinPortal?: boolean;
   "data-myoxus-ui-role"?: string;
 }
 
@@ -390,6 +394,7 @@ export function WorkspaceMemberPicker({
   onChange,
   placeholder,
   selectedMembers,
+  withinPortal,
 }: WorkspaceMemberPickerProps) {
   const t = useI18n();
   const memberSearch = useService(MemberSearchService);
@@ -421,6 +426,7 @@ export function WorkspaceMemberPicker({
     (member) =>
       !excluded.has(member.id) && (!filterMember || filterMember(member)),
   );
+  const modalPortalTarget = useModalPortalTarget();
   const fieldPlaceholder =
     placeholder ??
     t[
@@ -431,6 +437,17 @@ export function WorkspaceMemberPicker({
     <CommandCombobox
       disabled={disabled}
       store={combobox}
+      withinPortal={withinPortal}
+      portalProps={
+        withinPortal !== false && modalPortalTarget
+          ? { target: modalPortalTarget }
+          : undefined
+      }
+      zIndex={
+        withinPortal !== false && modalPortalTarget
+          ? "var(--mb-z-index)"
+          : undefined
+      }
       onOptionSubmit={(id) => {
         const match = options.find((member) => member.id === id);
         if (!match) return;
@@ -516,51 +533,53 @@ export function WorkspaceMemberPicker({
         </PillsInput>
       </CommandCombobox.DropdownTarget>
       <CommandCombobox.Dropdown onMouseDown={(event) => event.preventDefault()}>
-        <CommandCombobox.Options>
-          {searchError ? (
-            <Alert color="myoxusError">
-              {t["com.myoxus.common.operation-failed"]()}
-            </Alert>
-          ) : isLoading && options.length === 0 ? (
-            <Group justify="center" py="xs">
-              <Loading />
-            </Group>
-          ) : options.length === 0 ? (
-            <CommandCombobox.Empty>
-              {emptyText ??
-                t[
-                  "com.myoxus.settings.workspace.organization.members.user-search-empty"
-                ]()}
-            </CommandCombobox.Empty>
-          ) : (
-            options.map((member) => (
-              <CommandCombobox.Option
-                key={member.id}
-                active={selectedIds.has(member.id)}
-                data-myoxus-ui-role="share-menu-member-search-result"
-                value={member.id}
-              >
-                <Group gap="xs" wrap="nowrap">
-                  <Avatar
-                    name={member.name ?? ""}
-                    size="xs"
-                    url={member.avatarUrl}
-                  />
-                  <div>
-                    <MyoxusText typographySlot="body-small">
-                      {member.name || member.email || t["Unknown User"]()}
-                    </MyoxusText>
-                    {member.email && (
-                      <MyoxusText tone="secondary" typographySlot="caption">
-                        {member.email}
+        <MenuScrollableSection maxHeight="compact">
+          <CommandCombobox.Options>
+            {searchError ? (
+              <Alert color="myoxusError">
+                {t["com.myoxus.common.operation-failed"]()}
+              </Alert>
+            ) : isLoading && options.length === 0 ? (
+              <Group justify="center" py="xs">
+                <Loading />
+              </Group>
+            ) : options.length === 0 ? (
+              <CommandCombobox.Empty>
+                {emptyText ??
+                  t[
+                    "com.myoxus.settings.workspace.organization.members.user-search-empty"
+                  ]()}
+              </CommandCombobox.Empty>
+            ) : (
+              options.map((member) => (
+                <CommandCombobox.Option
+                  key={member.id}
+                  active={selectedIds.has(member.id)}
+                  data-myoxus-ui-role="share-menu-member-search-result"
+                  value={member.id}
+                >
+                  <Group gap="xs" wrap="nowrap">
+                    <Avatar
+                      name={member.name ?? ""}
+                      size="xs"
+                      url={member.avatarUrl}
+                    />
+                    <div>
+                      <MyoxusText typographySlot="body-small">
+                        {member.name || member.email || t["Unknown User"]()}
                       </MyoxusText>
-                    )}
-                  </div>
-                </Group>
-              </CommandCombobox.Option>
-            ))
-          )}
-        </CommandCombobox.Options>
+                      {member.email && (
+                        <MyoxusText tone="secondary" typographySlot="caption">
+                          {member.email}
+                        </MyoxusText>
+                      )}
+                    </div>
+                  </Group>
+                </CommandCombobox.Option>
+              ))
+            )}
+          </CommandCombobox.Options>
+        </MenuScrollableSection>
       </CommandCombobox.Dropdown>
     </CommandCombobox>
   );
