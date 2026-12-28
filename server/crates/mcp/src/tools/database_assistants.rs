@@ -9,6 +9,7 @@
 //! - `task_preparation`
 
 use std::collections::BTreeMap;
+use std::str::FromStr;
 
 use myoxus_application::mcp::phase6_database::{
   AssistantExecuteInput, AssistantKindDto, McpPhase6DatabaseError, McpPhase6DatabaseServices,
@@ -17,8 +18,11 @@ use myoxus_domain::assistant_package::{
   AssistantNativeAction, AssistantPackageContext, AssistantPackageDescriptor, AssistantPackageIdentity,
   AssistantPreparedProject, AssistantValue, ContextDocumentTarget,
 };
-use myoxus_domain::permission::WorkspaceAction;
-use myoxus_domain::workspace_automation::{DocumentReviewDecision, TaskCorrectionOutcome};
+use myoxus_domain::permission::{DocAction, WorkspaceAction};
+use myoxus_domain::workspace_automation::{
+  DocumentReviewDecision, DocumentReviewLifecycleState, DocumentReviewListFilter, DocumentReviewListRole,
+  TaskCorrectionOutcome,
+};
 
 use super::*;
 
@@ -315,6 +319,7 @@ pub(super) async fn prepare(
       "answers",
       "locale",
       "client_version",
+      "previous_review_run_id",
     ],
     state,
   )?;
@@ -336,6 +341,13 @@ pub(super) async fn prepare(
   };
   let locale = reviewed_locale(state, auth.user_id, locale).await?;
   let client_version = parse_client_version(params)?;
+  let previous_review_run_id = parse_optional_uuid(params, "previous_review_run_id")?;
+  if previous_review_run_id.is_some() && kind != AssistantKindDto::DocumentReview {
+    return Err((
+      -32602,
+      "previous_review_run_id is only supported for assistant_kind 'document_review'".into(),
+    ));
+  }
 
   if kind == AssistantKindDto::ProjectCreation {
     if params.get("target").is_some_and(|v| !v.is_null()) {
@@ -365,6 +377,7 @@ pub(super) async fn prepare(
       answers,
       locale,
       client_version,
+      previous_review_run_id,
     )
     .await
     .map_err(map_phase6_error)?;
@@ -500,6 +513,8 @@ pub(super) async fn execute(
       "outcome",
       "decision",
       "reason",
+      "note",
+      "previous_review_run_id",
       "expected_document_revision",
       "expected_task_edit_revision",
       "expected_status_edit_revision",
@@ -592,6 +607,7 @@ fn parse_execute_input(
       let locale = required_string(params, "locale")?;
       let client_version = parse_client_version(params)?.unwrap_or(1);
       let plan_digest = required_string(params, "plan_digest")?;
+      let previous_review_run_id = parse_optional_uuid(params, "previous_review_run_id")?;
       Ok(AssistantExecuteInput::StartDocumentReview {
         workspace_id,
         target,
@@ -601,6 +617,7 @@ fn parse_execute_input(
         locale,
         client_version,
         plan_digest,
+        previous_review_run_id,
       })
     }
     (AssistantKindDto::DocumentReview, "decide") => {
@@ -630,13 +647,32 @@ fn parse_execute_input(
         })?;
       let decision_raw = required_string(params, "decision")?;
       let reason = parse_optional_string(params, "reason")?;
-      let decision = match (decision_raw.as_str(), reason) {
-        ("approve", None) => DocumentReviewDecision::Approve { note: None },
-        ("request_changes", Some(reason)) => DocumentReviewDecision::RequestChanges { reason },
+      let note = parse_optional_string(params, "note")?;
+      let decision = match decision_raw.as_str() {
+        "approve" => {
+          if let (Some(r), Some(n)) = (&reason, &note)
+            && r.trim() != n.trim()
+          {
+            return Err((
+              -32602,
+              "approve accepts either note or reason (not conflicting values)".into(),
+            ));
+          }
+          DocumentReviewDecision::Approve { note: note.or(reason) }
+        }
+        "request_changes" => {
+          if note.is_some() {
+            return Err((-32602, "request_changes requires reason, not note".into()));
+          }
+          let Some(reason) = reason else {
+            return Err((-32602, "request_changes requires a non-empty reason".into()));
+          };
+          DocumentReviewDecision::RequestChanges { reason }
+        }
         _ => {
           return Err((
             -32602,
-            "decision must be approve (without reason) or request_changes (with reason)".into(),
+            "decision must be approve (optional note/reason) or request_changes (with reason)".into(),
           ));
         }
       };
@@ -751,4 +787,166 @@ fn parse_execute_input(
       format!("Unsupported action '{action}' for assistant_kind '{}'", kind.as_str()),
     )),
   }
+}
+
+/// Lists formal document reviews in a workspace or for a single document by `external_id`.
+#[tracing::instrument(skip_all)]
+pub(super) async fn document_review_list(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_database_scope(auth, false)?;
+  super::database::schema_arguments(
+    params,
+    &[
+      "workspace_id",
+      "external_id",
+      "role",
+      "states",
+      "search",
+      "limit",
+      "offset",
+    ],
+    state,
+  )?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+
+  let external_id = match params.get("external_id") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => {
+      let trimmed = raw.trim();
+      if trimmed.is_empty() || trimmed.chars().count() > 256 {
+        return Err((
+          -32602,
+          "external_id must be a non-empty string up to 256 characters".into(),
+        ));
+      }
+      Some(trimmed.to_string())
+    }
+    Some(_) => return Err((-32602, "external_id must be a string or null".into())),
+  };
+
+  let doc_id = if let Some(external_id) = external_id {
+    require_mcp_scope(auth, "read:docs")?;
+    if params.get("role").is_some_and(|v| !v.is_null())
+      || params.get("states").is_some_and(|v| !v.is_null())
+      || params.get("search").is_some_and(|v| !v.is_null())
+    {
+      return Err((
+        -32602,
+        "external_id cannot be combined with role, states, or search filters".into(),
+      ));
+    }
+    let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?;
+    resolve_doc_in_workspace(&state.doc_service, workspace_id, resolved.internal_id).await?;
+    assert_doc_permission(state, auth.user_id, workspace_id, resolved.internal_id, DocAction::Read).await?;
+    Some(resolved.internal_id)
+  } else {
+    None
+  };
+
+  let role = match parse_optional_string(params, "role")? {
+    None => None,
+    Some(raw) => Some(match raw.as_str() {
+      "assigned_to_me" => DocumentReviewListRole::AssignedToMe,
+      "requested_by_me" => DocumentReviewListRole::RequestedByMe,
+      "all" => DocumentReviewListRole::All,
+      _ => {
+        return Err((
+          -32602,
+          "role must be one of assigned_to_me, requested_by_me, all".into(),
+        ));
+      }
+    }),
+  };
+
+  let states = match params.get("states") {
+    None | Some(Value::Null) => Vec::new(),
+    Some(Value::Array(items)) => {
+      if items.len() > 16 {
+        return Err((-32602, "states must contain at most 16 items".into()));
+      }
+      let mut parsed = Vec::with_capacity(items.len());
+      for item in items {
+        let raw = item
+          .as_str()
+          .ok_or_else(|| (-32602, "states items must be strings".into()))?;
+        let state_val = DocumentReviewLifecycleState::from_str(raw)
+          .map_err(|_| (-32602, format!("invalid review lifecycle state: {raw}")))?;
+        parsed.push(state_val);
+      }
+      parsed
+    }
+    Some(_) => return Err((-32602, "states must be an array of review lifecycle states".into())),
+  };
+
+  let search = match params.get("search") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => {
+      if raw.chars().count() > 256 {
+        return Err((-32602, "search must be at most 256 characters".into()));
+      }
+      let trimmed = raw.trim();
+      (!trimmed.is_empty()).then(|| trimmed.to_string())
+    }
+    Some(_) => return Err((-32602, "search must be a string or null".into())),
+  };
+  let limit = match parse_optional_i64(params, "limit")? {
+    None => 25,
+    Some(v) if (1..=100).contains(&v) => v,
+    Some(_) => return Err((-32602, "limit must be between 1 and 100".into())),
+  };
+  let offset = match parse_optional_i64(params, "offset")? {
+    None => 0,
+    Some(v) if (0..=100_000).contains(&v) => v,
+    Some(_) => return Err((-32602, "offset must be between 0 and 100000".into())),
+  };
+
+  let value = phase6_service(state)?
+    .document_review_list(
+      auth.user_id,
+      workspace_id,
+      doc_id,
+      DocumentReviewListFilter {
+        role,
+        states,
+        search,
+        ..Default::default()
+      },
+      limit,
+      offset,
+    )
+    .await
+    .map_err(map_phase6_error)?;
+  super::database::bounded_schema_response(value, state, false)
+}
+
+/// Runs read-only pre-flight checks for requesting a formal document review.
+#[tracing::instrument(skip_all)]
+pub(super) async fn document_review_preflight(
+  params: &Value,
+  auth: &McpAuthContext,
+  state: &McpToolState,
+) -> Result<Value, (i32, String)> {
+  require_mcp_scope(auth, "read:docs")?;
+  super::database::schema_arguments(params, &["workspace_id", "external_id", "reviewer_id"], state)?;
+  let workspace_id = parse_uuid(params, "workspace_id")?;
+  check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
+
+  let external_id = required_string(params, "external_id")?;
+  if external_id.chars().count() > 256 {
+    return Err((-32602, "external_id must be at most 256 characters".into()));
+  }
+  let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, &external_id).await?;
+  resolve_doc_in_workspace(&state.doc_service, workspace_id, resolved.internal_id).await?;
+  assert_doc_permission(state, auth.user_id, workspace_id, resolved.internal_id, DocAction::Read).await?;
+  let reviewer_id = parse_optional_uuid(params, "reviewer_id")?;
+
+  let value = phase6_service(state)?
+    .document_review_preflight(auth.user_id, workspace_id, resolved.internal_id, reviewer_id)
+    .await
+    .map_err(map_phase6_error)?;
+  super::database::bounded_schema_response(value, state, false)
 }

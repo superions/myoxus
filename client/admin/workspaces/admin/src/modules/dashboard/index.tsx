@@ -267,14 +267,20 @@ function toIndexedTrendPoints<T extends Omit<TrendPoint, "x">>(points: T[]) {
   return points.map((point, index) => ({ ...point, x: index }));
 }
 
-function chooseRuntimeTone(runtime: DashboardModel["runtime"]): Tone {
-  if (runtime.requestErrorRate >= 0.05 || runtime.requestLatencyMaxMs >= 5000) {
-    return "error";
-  }
-  if (runtime.requestErrorRate >= 0.01 || runtime.requestLatencyAvgMs >= 1000) {
-    return "warning";
-  }
+function chooseUptimeTone(uptimeSeconds: number): Tone {
+  return uptimeSeconds > 0 ? "success" : "warning";
+}
+
+function chooseErrorRateTone(errorRate: number): Tone {
+  if (errorRate >= 0.05) return "error";
+  if (errorRate >= 0.01) return "warning";
   return "success";
+}
+
+function chooseAvgLatencyTone(avgLatencyMs: number): Tone {
+  if (avgLatencyMs >= 5000) return "error";
+  if (avgLatencyMs >= 1000) return "warning";
+  return "info";
 }
 
 function chooseMetricsTone(pipeline: DashboardModel["metricsPipeline"]): Tone {
@@ -366,6 +372,7 @@ function TrendChart({
           dataKey="label"
           series={series}
           curveType="monotone"
+          withLegend={hasSecondary}
           withXAxis={false}
           withYAxis
           gridAxis="x"
@@ -847,7 +854,11 @@ function DashboardOverview({
   const i18n = useI18n();
   // TimeWindow sizes use their bucket unit: the sync resolver returns minutes.
   const syncWindowHours = dashboard.syncWindow.effectiveSize / 60;
-  const runtimeTone = chooseRuntimeTone(dashboard.runtime);
+  const uptimeTone = chooseUptimeTone(dashboard.runtime.processUptimeSeconds);
+  const errorRateTone = chooseErrorRateTone(dashboard.runtime.requestErrorRate);
+  const avgLatencyTone = chooseAvgLatencyTone(
+    dashboard.runtime.requestLatencyAvgMs,
+  );
   const backlogTone: Tone =
     dashboard.queueSummary.pendingReadyTotal > 0 ? "warning" : "success";
   const failedJobsTone: Tone =
@@ -965,13 +976,13 @@ function DashboardOverview({
             dashboard.runtime.processUptimeSeconds,
           ),
           hint: i18n.t("admin.dashboard.metric.uptime-hint"),
-          tone: runtimeTone,
+          tone: uptimeTone,
         },
         {
           label: i18n.t("admin.dashboard.metric.error-rate"),
           value: formatters.percent.format(dashboard.runtime.requestErrorRate),
           hint: `${formatMetricNumber(formatters, dashboard.runtime.requestsErrorTotal)} / ${formatMetricNumber(formatters, dashboard.runtime.requestsTotal)}`,
-          tone: runtimeTone,
+          tone: errorRateTone,
         },
         {
           label: i18n.t("admin.dashboard.metric.rps"),
@@ -1275,7 +1286,7 @@ function DashboardOverview({
                   dashboard.runtime.processUptimeSeconds,
                 ),
                 hint: i18n.t("admin.dashboard.metric.uptime-hint"),
-                tone: runtimeTone,
+                tone: uptimeTone,
               },
               {
                 id: "error-rate",
@@ -1284,7 +1295,7 @@ function DashboardOverview({
                   dashboard.runtime.requestErrorRate,
                 ),
                 hint: `${formatMetricNumber(formatters, dashboard.runtime.requestsErrorTotal)} / ${formatMetricNumber(formatters, dashboard.runtime.requestsTotal)}`,
-                tone: runtimeTone,
+                tone: errorRateTone,
               },
               {
                 id: "queue-backlog",
@@ -1439,7 +1450,7 @@ function DashboardOverview({
                     label: i18n.t("admin.dashboard.metric.rps"),
                     value: dashboard.runtime.requestThroughputRps,
                     max: runtimeThroughputScale,
-                    tone: runtimeTone,
+                    tone: "info",
                     valueLabel: formatters.decimal.format(
                       dashboard.runtime.requestThroughputRps,
                     ),
@@ -1448,7 +1459,7 @@ function DashboardOverview({
                     label: i18n.t("admin.dashboard.metric.latency"),
                     value: dashboard.runtime.requestLatencyAvgMs,
                     max: runtimeLatencyScale,
-                    tone: runtimeTone,
+                    tone: avgLatencyTone,
                     valueLabel: formatMs(
                       formatters,
                       dashboard.runtime.requestLatencyAvgMs,

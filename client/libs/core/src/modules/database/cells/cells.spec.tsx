@@ -266,6 +266,8 @@ function parentTask(rowId: string, title: string): DatabaseTaskSummaryFragment {
     hasPriority: false,
     isSubtask: null,
     hasDependencies: null,
+    activeDocumentReviewRunId: null,
+    documentReviewRole: null,
     hasAssignees: false,
     hasDue: false,
     canEdit: true,

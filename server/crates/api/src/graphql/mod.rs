@@ -3745,6 +3745,7 @@ impl ApiMutationRoot {
       .await
   }
 
+  #[allow(clippy::too_many_arguments)]
   async fn configure_document_review_planning(
     &self,
     ctx: &Context<'_>,
@@ -3752,9 +3753,31 @@ impl ApiMutationRoot {
     doc_id: ID,
     enabled: bool,
     expected_metadata_revision: i64,
+    lead_days: Option<i32>,
+    renewal_interval: Option<document_metadata::DocumentReviewRenewalIntervalInput>,
+    renew_valid_until: Option<bool>,
+    destination_database_id: Option<ID>,
+    reviewer_override_id: Option<ID>,
+    auto_transition_status: Option<bool>,
+    auto_version_on_approval: Option<bool>,
+    create_handover_task: Option<bool>,
   ) -> Result<document_metadata::DocumentReviewPlanningType> {
     document_metadata::DocumentMetadataMutationRoot
-      .configure_document_review_planning(ctx, workspace_id, doc_id, enabled, expected_metadata_revision)
+      .configure_document_review_planning(
+        ctx,
+        workspace_id,
+        doc_id,
+        enabled,
+        expected_metadata_revision,
+        lead_days,
+        renewal_interval,
+        renew_valid_until,
+        destination_database_id,
+        reviewer_override_id,
+        auto_transition_status,
+        auto_version_on_approval,
+        create_handover_task,
+      )
       .await
   }
 }

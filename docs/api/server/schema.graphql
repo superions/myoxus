@@ -2367,9 +2367,17 @@ type ApiMutationRoot {
     workspaceImportId: ID!
   ): WorkspaceImportType!
   configureDocumentReviewPlanning(
+    autoTransitionStatus: Boolean
+    autoVersionOnApproval: Boolean
+    createHandoverTask: Boolean
+    destinationDatabaseId: ID
     docId: ID!
     enabled: Boolean!
     expectedMetadataRevision: Int!
+    leadDays: Int
+    renewValidUntil: Boolean
+    renewalInterval: DocumentReviewRenewalIntervalInput
+    reviewerOverrideId: ID
     workspaceId: ID!
   ): DocumentReviewPlanningType!
   configureTaskMaintenance(
@@ -3691,8 +3699,11 @@ enum AssistantInputControlKind {
 enum AssistantInputTarget {
   Assignees
   AssistanceMode
+  AutoTransitionStatus
+  AutoVersionOnApproval
   ComplexityPreset
   CopyDescription
+  CreateHandoverTask
   Deadline
   DefaultCurrency
   Description
@@ -7590,6 +7601,10 @@ enum DatabaseTaskSourceState {
 }
 
 type DatabaseTaskSummary {
+  """
+  Run ID of an active formal document review whose review task is this row.
+  """
+  activeDocumentReviewRunId: ID
   assignees: [DatabaseTaskAssignee!]!
   """
   Null when this summary producer does not project blocker counts.
@@ -7599,6 +7614,10 @@ type DatabaseTaskSummary {
   databaseId: ID!
   deletedAt: DateTime
   descriptionPreview: String
+  """
+  Role of this row in a formal document review (`REVIEW` or `FOLLOW_UP`).
+  """
+  documentReviewRole: DocumentReviewTaskRole
   due: DatabaseDateTimeCellValueType
   editRevision: Int!
   hasAssignees: Boolean!
@@ -7895,6 +7914,7 @@ input DecideDocumentReviewInput {
   expectedDocumentRevision: String!
   expectedStatusEditRevision: Int!
   expectedTaskEditRevision: Int!
+  note: String
   reason: String
   requestId: ID!
   runId: ID!
@@ -8773,23 +8793,60 @@ type DocumentNavigationLink {
 type DocumentReview {
   acceptedDescriptor: AssistantPackage
   acceptedPlan: PreparedDocumentReview!
+  approvalNote: String
+  approvedVersionHistoryId: String
+  approvedVersionId: ID
+  approvedVersionLabel: String
+  autoTransitionStatus: Boolean!
+  autoVersionOnApproval: Boolean!
+  automationOutcomes: DocumentReviewAutomationOutcomes
   canApprove: Boolean!
   canRequestChanges: Boolean!
   canRetry: Boolean!
   canStop: Boolean!
+  createHandoverTask: Boolean!
+  createdAt: DateTime!
   currentSourceRevision: String
+  decidedAt: DateTime
   decision: DocumentReviewDecisionKind
+  documentTitle: String
   expectedStatusEditRevision: Int
   expectedTaskEditRevision: Int
   followUpTaskAvailable: Boolean!
   followUpTaskId: ID!
+  note: String
+  previousReviewRunId: ID
   reason: String
   reasonCode: String
+  requesterId: ID!
+  reviewSnapshotId: String
+  reviewState: DocumentReviewLifecycleState!
   reviewTaskAvailable: Boolean!
   reviewTaskId: ID!
+  reviewerId: ID!
   run: WorkspaceAutomationRunType!
   sourceAvailable: Boolean!
+  sourceChangedSinceStart: Boolean!
   waitId: String!
+}
+
+type DocumentReviewAutomationOutcomes {
+  approvalVersionOutcome: String
+  decisionStatusKey: String
+  decisionStatusOutcome: DocumentReviewStatusTransitionOutcome
+  handoverTaskSkipped: Boolean!
+  renewedReviewDueAt: DateTime
+  renewedValidUntil: DateTime
+  startStatusKey: String
+  startStatusOutcome: DocumentReviewStatusTransitionOutcome
+  validUntilPrecedesNextReview: Boolean!
+}
+
+type DocumentReviewConnection {
+  activeReview: DocumentReview
+  hasMore: Boolean!
+  items: [DocumentReview!]!
+  totalCount: Int!
 }
 
 enum DocumentReviewDecisionKind {
@@ -8797,22 +8854,88 @@ enum DocumentReviewDecisionKind {
   RequestChanges
 }
 
+enum DocumentReviewLifecycleState {
+  Approved
+  ChangesRequested
+  Expired
+  Failed
+  Invalidated
+  Pending
+  Stopped
+}
+
+input DocumentReviewListFilterInput {
+  role: DocumentReviewListRole
+  search: String
+  states: [DocumentReviewLifecycleState!]
+}
+
+enum DocumentReviewListRole {
+  All
+  AssignedToMe
+  RequestedByMe
+}
+
 type DocumentReviewPlanningType {
+  autoTransitionStatus: Boolean!
+  autoVersionOnApproval: Boolean!
   blockedReason: String
+  createHandoverTask: Boolean!
+  destinationDatabaseId: ID
   enabled: Boolean!
   leadDays: Int!
   metadataRevision: Int!
   nextStart: DateTime
   processDeadline: DateTime
   ready: Boolean!
+  renewValidUntil: Boolean!
+  renewalInterval: DocumentReviewRenewalIntervalType
   responsibleId: ID
+  reviewerOverrideId: ID
   runId: ID
   sourceDeadline: DateTime
   zone: String!
 }
 
+type DocumentReviewPreflight {
+  activeReviewRunId: ID
+  activeStatusSchemaKey: String
+  canCreateNamedVersion: Boolean!
+  documentTitle: String!
+  missingRequiredMetadataCount: Int!
+  reviewerCanDecide: Boolean
+  reviewerCanRead: Boolean
+  suggestedDeadlineAt: DateTime
+  suggestedReviewerId: ID
+  supportsAutoStatusTransition: Boolean!
+  unresolvedCommentCount: Int!
+}
+
+input DocumentReviewRenewalIntervalInput {
+  amount: Int!
+  unit: RecurrenceRelativeUnit!
+}
+
+type DocumentReviewRenewalIntervalType {
+  amount: Int!
+  unit: RecurrenceRelativeUnit!
+}
+
 input DocumentReviewRunInput {
   runId: ID!
+}
+
+enum DocumentReviewStatusTransitionOutcome {
+  AlreadyInTarget
+  EdgeUnavailable
+  SchemaNotApplicable
+  Transitioned
+  ValidationBlocked
+}
+
+enum DocumentReviewTaskRole {
+  FOLLOW_UP
+  REVIEW
 }
 
 type DocumentStatusSchemaType {
@@ -12090,6 +12213,7 @@ input PrepareDocumentReviewInput {
   clientVersion: Int!
   identity: AssistantPackageIdentityInput!
   locale: String!
+  previousReviewRunId: ID
   target: ContextDocumentTargetInput!
 }
 
@@ -12152,14 +12276,19 @@ type PreparedContextDocuments {
 
 type PreparedDocumentReview {
   answers: [AssistantNamedValue!]!
+  autoTransitionStatus: Boolean!
+  autoVersionOnApproval: Boolean!
   clientVersion: Int!
+  createHandoverTask: Boolean!
   deadlineAt: DateTime!
   deadlineTimeZone: String!
   destinationDatabaseId: ID!
   executionAvailable: Boolean!
   locale: String!
+  note: String
   package: AssistantPackageIdentity!
   planDigest: String!
+  previousReviewRunId: ID
   reviewerId: ID!
   sourceDocumentId: ID!
   sourceExternalId: String!
@@ -13659,6 +13788,7 @@ input StartDocumentReviewInput {
   identity: AssistantPackageIdentityInput!
   locale: String!
   planDigest: String!
+  previousReviewRunId: ID
   requestId: ID!
   target: ContextDocumentTargetInput!
   workspaceId: ID!
@@ -17650,7 +17780,18 @@ type WorkspaceType {
   documentLinks(input: DocumentLinksInput!): DocumentLinksResult!
   documentReview(runId: ID!): DocumentReview
   documentReviewForTask(databaseId: ID!, rowId: ID!): DocumentReview
+  documentReviewPreflight(docId: ID!, reviewerId: ID): DocumentReviewPreflight!
   documentReviewRequest(requestId: ID!): DocumentReview
+  documentReviews(
+    filter: DocumentReviewListFilterInput
+    limit: Int
+    offset: Int
+  ): DocumentReviewConnection!
+  documentReviewsForDocument(
+    docId: ID!
+    limit: Int
+    offset: Int
+  ): DocumentReviewConnection!
   """
   Batch list snippets without loading document leaves or scheduling indexing.
   """

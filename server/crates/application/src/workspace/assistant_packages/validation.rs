@@ -95,9 +95,14 @@ fn validate_target(input: &AssistantInput) -> Result<(), String> {
     | T::TaskLifecycle
     | T::TaskDuePreset
     | T::TaskStatusGroup => V::Choice,
-    T::IncludeSamples | T::IncludeScaffold | T::IncludeComponent | T::CopyDescription | T::TaskBlockedOnly => {
-      V::Boolean
-    }
+    T::IncludeSamples
+    | T::IncludeScaffold
+    | T::IncludeComponent
+    | T::CopyDescription
+    | T::TaskBlockedOnly
+    | T::AutoTransitionStatus
+    | T::AutoVersionOnApproval
+    | T::CreateHandoverTask => V::Boolean,
     T::Folder => V::Folder,
     T::Destination => V::DatabaseDestination,
     T::Assignees | T::TaskAssignee | T::People | T::Reviewer => V::Members,
@@ -268,6 +273,9 @@ fn context_target_supported(context: AssistantPackageContext, target: AssistantI
         | T::Reviewer
         | T::Deadline
         | T::Destination
+        | T::AutoTransitionStatus
+        | T::AutoVersionOnApproval
+        | T::CreateHandoverTask
     ),
     C::WorkspaceCreation => matches!(target, T::WorkspaceName | T::InitialContent | T::AssistanceMode),
     C::ProjectCreation => matches!(
@@ -374,6 +382,9 @@ fn context_control_supported(
           return *control == AssistantInputControlKind::Date;
         }
         AssistantInputTarget::People => return *control == AssistantInputControlKind::Members,
+        AssistantInputTarget::AutoTransitionStatus
+        | AssistantInputTarget::AutoVersionOnApproval
+        | AssistantInputTarget::CreateHandoverTask => return *control == AssistantInputControlKind::Toggle,
         _ => {}
       }
       matches!(
@@ -945,7 +956,15 @@ pub fn validate_assistant_package(
           } else if primary {
             matches!(
               target,
-              T::SourceDocument | T::Reviewer | T::Destination | T::Title | T::Deadline
+              T::SourceDocument
+                | T::Reviewer
+                | T::Destination
+                | T::Title
+                | T::Deadline
+                | T::Description
+                | T::AutoTransitionStatus
+                | T::AutoVersionOnApproval
+                | T::CreateHandoverTask
             )
           } else {
             matches!(
@@ -1629,18 +1648,27 @@ pub fn validate_assistant_package(
   }
   // Safety readback/close belongs to the native write controller. An authored
   // mask cannot conditionally remove those actions after an uncertain result.
-  if source.contexts.iter().any(|context| {
-    matches!(
-      context,
-      AssistantPackageContext::WorkspaceCreation
-        | AssistantPackageContext::TaskContainerAssistance
-        | AssistantPackageContext::ProjectCreation
-        | AssistantPackageContext::TaskCreation
-        | AssistantPackageContext::TaskCapture
-        | AssistantPackageContext::TaskSubtask
-        | AssistantPackageContext::TaskMovement
-    )
-  }) {
+  // Formal document review (`RequestDocumentReview`) uses its dedicated native
+  // modal and discovery queries rather than generic `check`/`close` buttons, so
+  // its step `details` requires unconditional `cancel` instead of `check`/`close`.
+  let is_document_review = matches!(
+    source.components.first().map(|component| &component.action),
+    Some(AssistantNativeAction::RequestDocumentReview { .. })
+  );
+  if !is_document_review
+    && source.contexts.iter().any(|context| {
+      matches!(
+        context,
+        AssistantPackageContext::WorkspaceCreation
+          | AssistantPackageContext::TaskContainerAssistance
+          | AssistantPackageContext::ProjectCreation
+          | AssistantPackageContext::TaskCreation
+          | AssistantPackageContext::TaskCapture
+          | AssistantPackageContext::TaskSubtask
+          | AssistantPackageContext::TaskMovement
+      )
+    })
+  {
     for required in [AssistantActionKind::Check, AssistantActionKind::Close] {
       let available = source
         .presentation
@@ -1654,10 +1682,27 @@ pub fn validate_assistant_package(
       }
     }
   }
+  if is_document_review {
+    let has_cancel = source
+      .presentation
+      .steps
+      .iter()
+      .filter(|step| unconditional_sections.contains(&step.id))
+      .flat_map(|step| step.actions.iter())
+      .any(|action| {
+        action.action == AssistantActionKind::Cancel && action.visible_when.is_none() && action.dialog.is_none()
+      });
+    if !has_cancel {
+      return Err("document review presentation requires an unconditional cancel action".into());
+    }
+  }
   for context in &source.contexts {
     let Some(write) = native_write_action(source, native_context(source, *context)) else {
       continue;
     };
+    if is_document_review {
+      continue;
+    }
     for step in &source.presentation.steps {
       let writes = step.actions.iter().any(|action| {
         action.action == write

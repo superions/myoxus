@@ -2051,6 +2051,7 @@ impl McpPhase4Services for ApiMcpPhase4Services {
     doc_id: Uuid,
     enabled: bool,
     expected_metadata_revision: i64,
+    options: myoxus_application::document_metadata::review::ReviewPlanningConfigInput,
   ) -> McpPhase4Result<ReviewPlanningView> {
     self.assert_workspace_read(user_id, workspace_id).await?;
     self
@@ -2063,7 +2064,14 @@ impl McpPhase4Services for ApiMcpPhase4Services {
     }
     let service = self.metadata_service()?;
     service
-      .configure_review_planning(doc_id, workspace_id, user_id, expected_metadata_revision, enabled)
+      .configure_review_planning_with_options(
+        doc_id,
+        workspace_id,
+        user_id,
+        expected_metadata_revision,
+        enabled,
+        options,
+      )
       .await
       .map_err(map_metadata_service_err)
   }

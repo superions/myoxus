@@ -249,9 +249,28 @@ describe("ThemeGallery", () => {
         "--authoring-typography-code-block-family",
       ),
     ).toBe('"JetBrains Mono"');
-    expect(
-      screen.getByTestId("theme-gallery-card-title-stuttgart").className,
-    ).toContain("myoxus-authoring-preview-title");
+    const stuttgartTitle = screen.getByTestId(
+      "theme-gallery-card-title-stuttgart",
+    );
+    expect(stuttgartTitle.className).toContain(
+      "myoxus-authoring-preview-title",
+    );
+    expect(stuttgartTitle.tagName).toBe("SPAN");
+    expect(stuttgartTitle.style.fontFamily).toContain(
+      "--authoring-typography-h2-family",
+    );
+    expect(stuttgartTitle.style.fontWeight).toContain(
+      "--authoring-typography-h2-weight",
+    );
+    expect(stuttgartTitle.style.letterSpacing).toContain(
+      "--authoring-typography-h2-letter-spacing",
+    );
+    expect(stuttgart.getAttribute("aria-label")).toBe("Stuttgart");
+    expect(stuttgart.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
+    const sansHeading = within(
+      screen.getByTestId("theme-gallery-section-sans-foundations"),
+    ).getByRole("heading", { level: 2 });
+    expect(sansHeading.tagName).toBe("H2");
   });
 
   test("inv_dark_preview_copy_falls_back_to_readable_theme_ink", () => {

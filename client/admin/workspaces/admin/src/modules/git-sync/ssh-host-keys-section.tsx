@@ -82,7 +82,7 @@ export function SshHostKeysSection() {
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.git-sync.ssh-host-keys.title")}
         </SettingsSectionHeading>
         <SettingsSectionDescription>

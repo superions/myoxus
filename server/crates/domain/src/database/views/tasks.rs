@@ -146,6 +146,13 @@ pub struct DatabaseTaskSummary {
   /// always projects capability, including explicit unavailable/null counts.
   #[serde(default)]
   pub blockers: Option<DatabaseTaskBlockerCounts>,
+  /// Run ID of an active (pending, non-expired, non-invalidated) formal document
+  /// review whose primary review task is this row.
+  #[serde(default)]
+  pub active_document_review_run_id: Option<Uuid>,
+  /// Role of this row in a formal document review (`review` or `follow_up`), if any.
+  #[serde(default)]
+  pub document_review_role: Option<crate::workspace_automation::DocumentReviewTaskRole>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

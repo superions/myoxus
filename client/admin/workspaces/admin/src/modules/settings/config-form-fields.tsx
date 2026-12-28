@@ -24,6 +24,7 @@ import {
   SettingsField,
   SettingsStatusText,
   SettingsSwitchRow,
+  Stack,
   TagsInput,
   Textarea,
 } from "@myoxus/ui-facade";
@@ -218,25 +219,38 @@ function FieldFrame({
     </>
   );
 
+  const readOnlyNotice =
+    isYamlOnly && !suppressYamlBanner ? (
+      <YamlOnlyBanner />
+    ) : !isYamlOnly && disabled && provenance ? (
+      <SettingsStatusText>
+        <InfoIcon aria-hidden />
+        {i18n.t("admin.config.provenance.read-only", {
+          source: provenance,
+        })}
+      </SettingsStatusText>
+    ) : null;
+
+  const descriptionNode =
+    copy.description && readOnlyNotice ? (
+      <Stack gap="2xs">
+        <span>{copy.description}</span>
+        {readOnlyNotice}
+      </Stack>
+    ) : (
+      (copy.description ?? readOnlyNotice)
+    );
+
   return (
     <SettingsField
       label={label}
-      description={copy.description}
+      description={descriptionNode}
       inline={inline}
       disabled={disabled}
       data-testid={`config-field-${field}`}
     >
       {children}
       {feedback}
-      {isYamlOnly && !suppressYamlBanner ? <YamlOnlyBanner /> : null}
-      {!isYamlOnly && disabled && provenance ? (
-        <SettingsStatusText>
-          <InfoIcon aria-hidden />
-          {i18n.t("admin.config.provenance.read-only", {
-            source: provenance,
-          })}
-        </SettingsStatusText>
-      ) : null}
       {error ? <ErrorMessage>{error}</ErrorMessage> : null}
     </SettingsField>
   );

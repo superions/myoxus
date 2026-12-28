@@ -279,6 +279,7 @@ impl McpPhase6DatabaseServices for ApiMcpPhase6DatabaseServices {
     answers: BTreeMap<String, AssistantValue>,
     locale: String,
     client_version: u32,
+    previous_review_run_id: Option<Uuid>,
   ) -> McpPhase6DatabaseResult<Value> {
     match kind {
       AssistantKindDto::ProjectCreation => Err(McpPhase6DatabaseError::InvalidInput(
@@ -316,6 +317,7 @@ impl McpPhase6DatabaseServices for ApiMcpPhase6DatabaseServices {
             answers,
             &locale,
             client_version,
+            previous_review_run_id,
           )
           .await
           .map_err(map_automation_error)?;
@@ -451,6 +453,7 @@ impl McpPhase6DatabaseServices for ApiMcpPhase6DatabaseServices {
         locale,
         client_version,
         plan_digest,
+        previous_review_run_id,
       } => {
         let automation = self.automation_service()?;
         let view = automation
@@ -465,7 +468,7 @@ impl McpPhase6DatabaseServices for ApiMcpPhase6DatabaseServices {
               locale,
               client_version,
               plan_digest,
-              previous_review_run_id: None,
+              previous_review_run_id,
             },
           )
           .await
@@ -917,6 +920,76 @@ impl McpPhase6DatabaseServices for ApiMcpPhase6DatabaseServices {
       }
     }
   }
+
+  #[tracing::instrument(skip_all, fields(%actor_id, %workspace_id, doc_id = ?doc_id))]
+  async fn document_review_list(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Option<Uuid>,
+    filter: myoxus_domain::workspace_automation::DocumentReviewListFilter,
+    limit: i64,
+    offset: i64,
+  ) -> McpPhase6DatabaseResult<Value> {
+    let automation = self.automation_service()?;
+    let page = myoxus_domain::repositories::PageRequest {
+      limit: limit.clamp(1, 100),
+      offset: offset.max(0),
+    };
+    let connection = if let Some(doc_id) = doc_id {
+      automation
+        .list_document_reviews_for_document(actor_id, workspace_id, doc_id, page)
+        .await
+        .map_err(map_automation_error)?
+    } else {
+      automation
+        .list_document_reviews(actor_id, workspace_id, filter, page)
+        .await
+        .map_err(map_automation_error)?
+    };
+    let active_review = connection.active_review.map(project_document_review_view).transpose()?;
+    let items = connection
+      .items
+      .into_iter()
+      .map(project_document_review_view)
+      .collect::<McpPhase6DatabaseResult<Vec<_>>>()?;
+    Ok(json!({
+      "workspaceId": workspace_id,
+      "activeReview": active_review,
+      "items": items,
+      "totalCount": connection.total_count,
+      "hasMore": connection.has_more,
+    }))
+  }
+
+  #[tracing::instrument(skip_all, fields(%actor_id, %workspace_id, %doc_id, reviewer_id = ?reviewer_id))]
+  async fn document_review_preflight(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    reviewer_id: Option<Uuid>,
+  ) -> McpPhase6DatabaseResult<Value> {
+    let automation = self.automation_service()?;
+    let preflight = automation
+      .document_review_preflight(actor_id, workspace_id, doc_id, reviewer_id)
+      .await
+      .map_err(map_automation_error)?;
+    Ok(json!({
+      "workspaceId": workspace_id,
+      "documentTitle": preflight.document_title,
+      "reviewerCanRead": preflight.reviewer_can_read,
+      "reviewerCanDecide": preflight.reviewer_can_decide,
+      "missingRequiredMetadataCount": preflight.missing_required_metadata_count,
+      "unresolvedCommentCount": preflight.unresolved_comment_count,
+      "activeReviewRunId": preflight.active_review_run_id,
+      "activeStatusSchemaKey": preflight.active_status_schema_key,
+      "supportsAutoStatusTransition": preflight.supports_auto_status_transition,
+      "canCreateNamedVersion": preflight.can_create_named_version,
+      "suggestedReviewerId": preflight.suggested_reviewer_id,
+      "suggestedDeadlineAt": preflight.suggested_deadline_at,
+    }))
+  }
 }
 
 // ─── Error Mapping ───────────────────────────────────────────────────────────
@@ -943,7 +1016,13 @@ fn map_automation_error(error: WorkspaceAutomationServiceError) -> McpPhase6Data
     ERR_AUTOMATION_NOT_FOUND => McpPhase6DatabaseError::NotFound(msg),
     ERR_AUTOMATION_FORBIDDEN => McpPhase6DatabaseError::Forbidden(msg),
     ERR_AUTOMATION_IDEMPOTENCY_CONFLICT | ERR_AUTOMATION_RUN_NOT_RETRYABLE => McpPhase6DatabaseError::Conflict(msg),
-    ERR_AUTOMATION_TRIGGER_INVALID | ERR_AUTOMATION_ACTION_INVALID => McpPhase6DatabaseError::InvalidInput(msg),
+    ERR_AUTOMATION_TRIGGER_INVALID
+    | ERR_AUTOMATION_ACTION_INVALID
+    | myoxus_application::workspace_automation::ERR_REVIEW_REVIEWER_NO_DOC_ACCESS
+    | myoxus_application::workspace_automation::ERR_REVIEW_REVIEWER_CANNOT_DECIDE
+    | myoxus_application::workspace_automation::ERR_REVIEW_DEADLINE_NOT_FUTURE
+    | myoxus_application::workspace_automation::ERR_REVIEW_SOURCE_UNAVAILABLE
+    | myoxus_application::workspace_automation::ERR_REVIEW_TITLE_REQUIRED => McpPhase6DatabaseError::InvalidInput(msg),
     _ => McpPhase6DatabaseError::Unavailable(msg),
   }
 }
@@ -1393,6 +1472,11 @@ fn project_prepared_document_review(plan: &PreparedDocumentReview) -> Value {
     "deadlineAt": plan.deadline_at,
     "deadlineTimeZone": plan.deadline_time_zone,
     "sourceMetadataDeadline": plan.source_metadata_deadline,
+    "note": plan.note,
+    "createHandoverTask": plan.create_handover_task,
+    "autoTransitionStatus": plan.auto_transition_status,
+    "autoVersionOnApproval": plan.auto_version_on_approval,
+    "previousReviewRunId": plan.previous_review_run_id,
     "executionAvailable": plan.execution_available,
   })
 }
@@ -1400,11 +1484,24 @@ fn project_prepared_document_review(plan: &PreparedDocumentReview) -> Value {
 fn project_document_review_view(view: DocumentReviewView) -> McpPhase6DatabaseResult<Value> {
   let plan_digest = myoxus_application::workspace_automation::review::document_review_digest(&view.accepted)
     .map_err(map_automation_error)?;
-  let (decision, decision_reason) = match view.decision {
-    None => (None, None),
-    Some(DocumentReviewDecision::Approve { note }) => (Some("approve"), note),
-    Some(DocumentReviewDecision::RequestChanges { reason }) => (Some("request_changes"), Some(reason)),
+  let (decision, decision_reason, approval_note) = match view.decision {
+    None => (None, None, None),
+    Some(DocumentReviewDecision::Approve { note }) => (Some("approve"), note.clone(), note),
+    Some(DocumentReviewDecision::RequestChanges { reason }) => (Some("request_changes"), Some(reason), None),
   };
+  let automation_outcomes = view.automation_outcomes.as_ref().map(|outcomes| {
+    json!({
+      "startStatusOutcome": outcomes.start_status_outcome,
+      "startStatusKey": outcomes.start_status_key,
+      "decisionStatusOutcome": outcomes.decision_status_outcome,
+      "decisionStatusKey": outcomes.decision_status_key,
+      "handoverTaskSkipped": outcomes.handover_task_skipped,
+      "renewedReviewDueAt": outcomes.renewed_review_due_at,
+      "renewedValidUntil": outcomes.renewed_valid_until,
+      "validUntilPrecedesNextReview": outcomes.valid_until_precedes_next_review,
+      "approvalVersionOutcome": outcomes.approval_version_outcome,
+    })
+  });
   Ok(json!({
     "assistantKind": "document_review",
     "run": project_run(&view.run),
@@ -1426,6 +1523,24 @@ fn project_document_review_view(view: DocumentReviewView) -> McpPhase6DatabaseRe
     "canRetry": view.can_retry,
     "canStop": view.can_stop,
     "reasonCode": view.reason_code,
+    "documentTitle": view.document_title,
+    "requesterId": view.accepted.actor_id,
+    "reviewerId": view.accepted.reviewer_id,
+    "note": view.accepted.note,
+    "approvalNote": approval_note,
+    "reviewState": view.review_state.as_str(),
+    "reviewSnapshotId": view.review_snapshot_history_id.map(|id| id.to_string()),
+    "approvedVersionId": view.approved_version_id,
+    "approvedVersionHistoryId": view.approved_version_history_id.map(|id| id.to_string()),
+    "approvedVersionLabel": view.approved_version_label,
+    "autoTransitionStatus": view.accepted.auto_transition_status,
+    "autoVersionOnApproval": view.accepted.auto_version_on_approval,
+    "createHandoverTask": view.accepted.create_handover_task,
+    "automationOutcomes": automation_outcomes,
+    "sourceChangedSinceStart": view.source_changed_since_start,
+    "previousReviewRunId": view.accepted.previous_review_run_id,
+    "createdAt": view.run.queued_at,
+    "decidedAt": view.decided_at,
   }))
 }
 

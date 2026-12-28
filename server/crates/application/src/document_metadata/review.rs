@@ -53,9 +53,31 @@ pub struct ReviewPlanningView {
   pub next_start: Option<DateTime<Utc>>,
   pub process_deadline: Option<DateTime<Utc>>,
   pub zone: String,
+  pub lead_days: u32,
+  pub renewal_interval: Option<myoxus_domain::scheduling::RelativeInterval>,
+  pub renew_valid_until: bool,
+  pub destination_database_id: Option<Uuid>,
+  pub reviewer_override_id: Option<Uuid>,
+  pub auto_transition_status: bool,
+  pub auto_version_on_approval: bool,
+  pub create_handover_task: bool,
   pub ready: bool,
   pub blocked_reason: Option<String>,
   pub run_id: Option<Uuid>,
+}
+
+/// Optional configuration payload accepted by `configure_review_planning_with_options`.
+/// Omitted fields fall back to canonical defaults (`lead_days = 14`, all flags `false`).
+#[derive(Debug, Clone, Default)]
+pub struct ReviewPlanningConfigInput {
+  pub lead_days: Option<u32>,
+  pub renewal_interval: Option<myoxus_domain::scheduling::RelativeInterval>,
+  pub renew_valid_until: Option<bool>,
+  pub destination_database_id: Option<Uuid>,
+  pub reviewer_override_id: Option<Uuid>,
+  pub auto_transition_status: Option<bool>,
+  pub auto_version_on_approval: Option<bool>,
+  pub create_handover_task: Option<bool>,
 }
 
 #[async_trait]
@@ -101,13 +123,35 @@ impl DocumentMetadataService {
       .as_ref()
       .ok_or_else(|| RepositoryError::Validation("document Review planning unavailable".into()))?;
     let state = capabilities.repo.read_review_planning(document, workspace).await?;
-    let (enabled, actor, package, locale, zone) = match state.schedule.as_ref() {
+    let (
+      enabled,
+      actor,
+      package,
+      locale,
+      zone,
+      lead_days,
+      renewal_interval,
+      renew_valid_until,
+      destination_database_id,
+      reviewer_override_id,
+      auto_transition_status,
+      auto_version_on_approval,
+      create_handover_task,
+    ) = match state.schedule.as_ref() {
       Some(plan) => match &plan.target {
         ScheduleTarget::DocumentReview {
           enabled,
           confirmed_by,
           package,
           locale,
+          lead_days,
+          renewal_interval,
+          renew_valid_until,
+          destination_database_id,
+          reviewer_override_id,
+          auto_transition_status,
+          auto_version_on_approval,
+          create_handover_task,
           ..
         } => (
           *enabled,
@@ -115,6 +159,14 @@ impl DocumentMetadataService {
           Some(package),
           locale.as_str(),
           String::from(plan.zone),
+          (*lead_days).clamp(1, 90),
+          *renewal_interval,
+          *renew_valid_until,
+          *destination_database_id,
+          *reviewer_override_id,
+          *auto_transition_status,
+          *auto_version_on_approval,
+          *create_handover_task,
         ),
         _ => return Err(RepositoryError::Validation("document Review target mismatch".into()).into()),
       },
@@ -124,6 +176,14 @@ impl DocumentMetadataService {
         None,
         capabilities.packages.default_locale(),
         capabilities.defaults.timezone.clone(),
+        myoxus_domain::scheduling::DEFAULT_DOCUMENT_REVIEW_LEAD_DAYS,
+        None,
+        false,
+        None,
+        None,
+        false,
+        false,
+        false,
       ),
     };
     let deadline = state.metadata.deadline();
@@ -204,6 +264,14 @@ impl DocumentMetadataService {
         overdue.then_some(process_deadline).flatten()
       },
       zone,
+      lead_days,
+      renewal_interval,
+      renew_valid_until,
+      destination_database_id,
+      reviewer_override_id,
+      auto_transition_status,
+      auto_version_on_approval,
+      create_handover_task,
       ready: enabled && blocked.is_none(),
       blocked_reason: blocked.map(str::to_owned),
       run_id: state.run_id,
@@ -219,6 +287,28 @@ impl DocumentMetadataService {
     expected_revision: i64,
     enabled: bool,
   ) -> Result<ReviewPlanningView, DocumentMetadataServiceError> {
+    self
+      .configure_review_planning_with_options(
+        document,
+        workspace,
+        actor,
+        expected_revision,
+        enabled,
+        ReviewPlanningConfigInput::default(),
+      )
+      .await
+  }
+
+  #[instrument(skip_all,fields(%document,%workspace,%actor,enabled))]
+  pub async fn configure_review_planning_with_options(
+    &self,
+    document: Uuid,
+    workspace: Uuid,
+    actor: Uuid,
+    expected_revision: i64,
+    enabled: bool,
+    options: ReviewPlanningConfigInput,
+  ) -> Result<ReviewPlanningView, DocumentMetadataServiceError> {
     let capabilities = self
       .reviews
       .as_ref()
@@ -233,16 +323,56 @@ impl DocumentMetadataService {
     let zone = AdmissionZone::try_from(preferences.timezone)
       .map_err(|_| RepositoryError::Validation("document Review zone unavailable".into()))?;
     let target = if enabled {
+      let lead_days = options
+        .lead_days
+        .unwrap_or(myoxus_domain::scheduling::DEFAULT_DOCUMENT_REVIEW_LEAD_DAYS);
+      if !(1..=90).contains(&lead_days) {
+        return Err(RepositoryError::Validation("document Review leadDays must be between 1 and 90".into()).into());
+      }
+      if let Some(interval) = options.renewal_interval
+        && interval.amount.get() > 3650
+      {
+        return Err(
+          RepositoryError::Validation("document Review renewalInterval exceeds supported bound".into()).into(),
+        );
+      }
       capabilities
         .automations
         .assert_metadata_review_authority(actor, workspace, document)
         .await
         .map_err(|_| RepositoryError::Validation("document Review start authority unavailable".into()))?;
-      capabilities
-        .packages
-        .metadata_review_target(actor, workspace)
-        .await
-        .map_err(|_| RepositoryError::Validation("document Review start authority unavailable".into()))?;
+      if let Some(destination_database_id) = options.destination_database_id {
+        capabilities
+          .packages
+          .context_document_context(
+            actor,
+            workspace,
+            &myoxus_domain::assistant_package::ContextDocumentTarget {
+              database_id: destination_database_id,
+              task_id: None,
+            },
+          )
+          .await
+          .map_err(|_| RepositoryError::Validation("document Review destination unavailable".into()))?;
+      } else {
+        capabilities
+          .packages
+          .metadata_review_target(actor, workspace)
+          .await
+          .map_err(|_| RepositoryError::Validation("document Review start authority unavailable".into()))?;
+      }
+      if let Some(reviewer_override_id) = options.reviewer_override_id {
+        let preflight = capabilities
+          .automations
+          .document_review_preflight(actor, workspace, document, Some(reviewer_override_id))
+          .await
+          .map_err(|_| RepositoryError::Validation("document Review override reviewer unavailable".into()))?;
+        if preflight.reviewer_can_decide != Some(true) || preflight.reviewer_can_read != Some(true) {
+          return Err(
+            RepositoryError::Validation("document Review override reviewer lacks required access".into()).into(),
+          );
+        }
+      }
       let package = capabilities
         .packages
         .list(AssistantPackageContext::TaskContainerAssistance)
@@ -257,14 +387,14 @@ impl DocumentMetadataService {
         package,
         locale: capabilities.packages.default_locale().into(),
         effective_deadline: None,
-        lead_days: myoxus_domain::scheduling::DEFAULT_DOCUMENT_REVIEW_LEAD_DAYS,
-        renewal_interval: None,
-        renew_valid_until: false,
-        destination_database_id: None,
-        reviewer_override_id: None,
-        auto_transition_status: false,
-        auto_version_on_approval: false,
-        create_handover_task: false,
+        lead_days,
+        renewal_interval: options.renewal_interval,
+        renew_valid_until: options.renew_valid_until.unwrap_or(false),
+        destination_database_id: options.destination_database_id,
+        reviewer_override_id: options.reviewer_override_id,
+        auto_transition_status: options.auto_transition_status.unwrap_or(false),
+        auto_version_on_approval: options.auto_version_on_approval.unwrap_or(false),
+        create_handover_task: options.create_handover_task.unwrap_or(false),
       })
     } else {
       None

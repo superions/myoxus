@@ -235,12 +235,12 @@ export function MyoxusText({
       c={tone === "inherit" ? "inherit" : MYOXUS_TEXT_TONE_COLOR[tone]}
       data-myoxus-ui-role={uiRole}
       data-myoxus-text-pending={pending || undefined}
-      // A documented authoring preview may provide its own font family; all
-      // ordinary copy continues to inherit the server-projected slot family.
+      // A documented authoring preview may provide its own font family, weight,
+      // or letter-spacing; ordinary copy continues to inherit the server-projected slot.
       ff={style?.fontFamily ?? typographyFontFamilyVar(resolvedSlot)}
       fs={italic ? "italic" : undefined}
-      fw={typographyFontWeightVar(resolvedSlot)}
-      lts={typographyLetterSpacingVar(resolvedSlot)}
+      fw={style?.fontWeight ?? typographyFontWeightVar(resolvedSlot)}
+      lts={style?.letterSpacing ?? typographyLetterSpacingVar(resolvedSlot)}
       size={resolvedSlot}
       ta={textAlign ?? ta}
       td={strikethrough ? "line-through" : undefined}

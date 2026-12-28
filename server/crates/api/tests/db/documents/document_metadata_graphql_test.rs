@@ -72,6 +72,90 @@ fn metadata_deadline_rearms_one_native_review_without_duplicate_admission() {
       let count:i64=sqlx::query_scalar("SELECT count(*) FROM scheduling_occurrences WHERE schedule_id=$1")
         .bind(myoxus_domain::scheduling::document_review_schedule_id(document)).fetch_one(&pool).await.unwrap();
       assert_eq!(count,1,"reconfirmation cannot create another native Review");
+
+      // DRV10-03 GraphQL discovery, preflight, extended planning options, and Manager+ ACL.
+      let (member, member_session) = crate::helpers::seed_user(&pool, &auth, "metadata-review-member").await;
+      sqlx::query("INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at) VALUES ($1, $2, 'Collaborator', 'Accepted', now())")
+        .bind(workspace)
+        .bind(member)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+      let cfg_res = crate::helpers::gql_with_headers(
+        &app,
+        session,
+        json!({
+          "query": "mutation($ws:ID!,$doc:ID!,$rev:Int!){ configureDocumentReviewPlanning(workspaceId:$ws,docId:$doc,enabled:true,expectedMetadataRevision:$rev,leadDays:7,renewalInterval:{amount:6,unit:Months},renewValidUntil:false,autoTransitionStatus:true,autoVersionOnApproval:true,createHandoverTask:false){ enabled leadDays renewalInterval{amount unit} renewValidUntil autoTransitionStatus autoVersionOnApproval createHandoverTask } }",
+          "variables": { "ws": workspace, "doc": created.document.external_id, "rev": restored.metadata_revision }
+        }),
+        &[("x-myoxus-client-format", "myoxus-native")],
+      )
+      .await;
+      assert!(cfg_res.get("errors").is_none(), "{cfg_res}");
+      let cfg_plan = &cfg_res["data"]["configureDocumentReviewPlanning"];
+      assert_eq!(cfg_plan["leadDays"], 7);
+      assert_eq!(cfg_plan["renewalInterval"]["amount"], 6);
+      assert_eq!(cfg_plan["renewalInterval"]["unit"], "Months");
+      assert_eq!(cfg_plan["autoTransitionStatus"], true);
+      assert_eq!(cfg_plan["autoVersionOnApproval"], true);
+      assert_eq!(cfg_plan["createHandoverTask"], false);
+
+      let preflight_res = crate::helpers::gql_with_headers(
+        &app,
+        session,
+        json!({
+          "query": "query($ws:String!,$doc:ID!,$rev:ID){ workspace(id:$ws){ documentReviewPreflight(docId:$doc,reviewerId:$rev){ documentTitle reviewerCanRead reviewerCanDecide activeReviewRunId suggestedDeadlineAt } documentReviewsForDocument(docId:$doc,limit:10,offset:0){ totalCount hasMore activeReview{ run{id} reviewState documentTitle requesterId reviewerId createdAt sourceChangedSinceStart } items{ run{id} reviewState } } documentReviews(filter:{role:All},limit:10,offset:0){ totalCount items{ run{id} reviewState } } } }",
+          "variables": { "ws": workspace, "doc": created.document.external_id, "rev": actor }
+        }),
+        &[("x-myoxus-client-format", "myoxus-native")],
+      )
+      .await;
+      assert!(preflight_res.get("errors").is_none(), "{preflight_res}");
+      let pf = &preflight_res["data"]["workspace"]["documentReviewPreflight"];
+      assert_eq!(pf["documentTitle"], "Safety review");
+      assert_eq!(pf["reviewerCanRead"], true);
+      assert_eq!(pf["reviewerCanDecide"], true);
+      assert_eq!(pf["activeReviewRunId"], run.to_string());
+      assert!(pf["suggestedDeadlineAt"].is_string());
+
+      let for_doc = &preflight_res["data"]["workspace"]["documentReviewsForDocument"];
+      assert_eq!(for_doc["totalCount"], 1);
+      assert_eq!(for_doc["hasMore"], false);
+      assert_eq!(for_doc["activeReview"]["run"]["id"], run.to_string());
+      assert_eq!(for_doc["activeReview"]["reviewState"], "Pending");
+      assert_eq!(for_doc["activeReview"]["documentTitle"], "Safety review");
+
+      let all_reviews = &preflight_res["data"]["workspace"]["documentReviews"];
+      assert_eq!(all_reviews["totalCount"], 1);
+
+      // Plain workspace Member cannot list role=All, but can query role=AssignedToMe (strictly scoped -> 0).
+      let member_all = crate::helpers::gql_with_headers(
+        &app,
+        member_session,
+        json!({
+          "query": "query($ws:String!){ workspace(id:$ws){ documentReviews(filter:{role:All}){ totalCount } } }",
+          "variables": { "ws": workspace }
+        }),
+        &[("x-myoxus-client-format", "myoxus-native")],
+      )
+      .await;
+      assert!(member_all.get("errors").is_some(), "Member must not list role=All: {member_all}");
+
+      let member_mine = crate::helpers::gql_with_headers(
+        &app,
+        member_session,
+        json!({
+          "query": "query($ws:String!){ workspace(id:$ws){ documentReviews(filter:{role:AssignedToMe}){ totalCount items{ run{id} } } } }",
+          "variables": { "ws": workspace }
+        }),
+        &[("x-myoxus-client-format", "myoxus-native")],
+      )
+      .await;
+      assert!(member_mine.get("errors").is_none(), "{member_mine}");
+      assert_eq!(member_mine["data"]["workspace"]["documentReviews"]["totalCount"], 0);
+
+      crate::helpers::cleanup_users(&pool, &[member]).await;
     }).catch_unwind().await;
     for run in &runs {
       sqlx::query("DELETE FROM sayiir_workflow_snapshots WHERE instance_id=$1")

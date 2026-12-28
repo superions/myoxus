@@ -21,6 +21,7 @@ import { ROUTES } from "@myoxus/routes";
 import {
   InlineLink,
   notify,
+  SettingsField,
   SettingsHeadingGroup,
   SettingsNotice,
   SettingsSectionDescription,
@@ -83,11 +84,31 @@ function StringArrayField({
 }: StringArrayFieldProps) {
   const i18n = useI18n();
   const chips = useMemo(() => (Array.isArray(value) ? value : []), [value]);
+  const inputId = `string-chip-input-${fieldPath.replaceAll("/", "-")}`;
+  const descriptionNode =
+    desc || (disabled && provenance) ? (
+      <Stack gap="2xs">
+        {desc ? <span>{desc}</span> : null}
+        {disabled && provenance ? (
+          <SettingsStatusText>
+            {i18n.t("admin.config.provenance.read-only", {
+              source: provenance,
+            })}
+          </SettingsStatusText>
+        ) : null}
+      </Stack>
+    ) : undefined;
   return (
-    <Stack data-testid={"string-chip-input-" + fieldPath}>
+    <SettingsField
+      label={label}
+      labelFor={inputId}
+      description={descriptionNode}
+      disabled={disabled}
+      data-testid={"string-chip-input-" + fieldPath}
+    >
       <TagsInput
-        label={label}
-        description={desc}
+        id={inputId}
+        aria-label={label}
         value={chips}
         data-testid={"input-" + fieldPath}
         placeholder={placeholder}
@@ -98,12 +119,7 @@ function StringArrayField({
         isDuplicate={(candidate, values) => values.includes(candidate)}
         onChange={(values) => onChange(fieldPath, values)}
       />
-      {disabled && provenance ? (
-        <SettingsStatusText>
-          {i18n.t("admin.config.provenance.read-only", { source: provenance })}
-        </SettingsStatusText>
-      ) : null}
-    </Stack>
+    </SettingsField>
   );
 }
 
@@ -493,7 +509,7 @@ export function PolicyTab({
     <>
       <Stack component="section">
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {i18n.t("admin.git-sync.policy.title")}
           </SettingsSectionHeading>
           <SettingsSectionDescription>
@@ -507,7 +523,7 @@ export function PolicyTab({
 
       <Stack component="section">
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {i18n.t("admin.git-sync.policy.remote.title")}
           </SettingsSectionHeading>
           <SettingsSectionDescription>
@@ -557,7 +573,7 @@ export function PolicyTab({
 
       <Stack component="section">
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {i18n.t("admin.git-sync.policy.file-handling.title")}
           </SettingsSectionHeading>
           <SettingsSectionDescription>

@@ -158,7 +158,7 @@ export function OrphanedWorkspacesContent() {
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.workspaces.orphaned-page.title", {
             total:
               error || isLoading || total === undefined ? "—" : String(total),

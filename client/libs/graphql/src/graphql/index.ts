@@ -80,7 +80,7 @@ const _f_DatabaseTaskDestination = `fragment DatabaseTaskDestination on Database
 const _f_DatabaseTaskMovePlan = `fragment DatabaseTaskMovePlan on DatabaseTaskMovePlan { workspaceId sourceDatabaseId targetDatabaseId sourceEditRevision targetEditRevision sourceSchemaRevision targetSchemaRevision selection { rowId expectedEditRevision cellRevisions { fieldId expectedEditRevision } } phaseRowId milestoneRowId }`;
 const _f_DatabaseTaskReference = `fragment DatabaseTaskReference on DatabaseTaskReference { workspaceId databaseId rowId state task { ...DatabaseTaskSummary } }`;
 const _f_DatabaseTaskSource = `fragment DatabaseTaskSource on DatabaseTaskSource { sourceWorkspaceId documentId externalId blockId selectionAnchor state title }`;
-const _f_DatabaseTaskSummary = `fragment DatabaseTaskSummary on DatabaseTaskSummary { workspaceId databaseId rowId projectTitle title descriptionPreview editRevision updatedAt deletedAt status { ...DatabaseStatusOption } assignees { id name } due { start end allDay timeZone } priority { ...DatabaseSelectOption } canEdit hasAssignees hasDue hasPriority isSubtask hasDependencies }`;
+const _f_DatabaseTaskSummary = `fragment DatabaseTaskSummary on DatabaseTaskSummary { workspaceId databaseId rowId projectTitle title descriptionPreview editRevision updatedAt deletedAt status { ...DatabaseStatusOption } assignees { id name } due { start end allDay timeZone } priority { ...DatabaseSelectOption } canEdit hasAssignees hasDue hasPriority isSubtask hasDependencies activeDocumentReviewRunId documentReviewRole }`;
 const _f_DatabaseView = `fragment DatabaseView on DatabaseViewType { id databaseId name viewKind icon { system emoji } config { ...DatabaseViewConfig } position editRevision createdAt updatedAt }`;
 const _f_DatabaseViewConfig = `fragment DatabaseViewConfig on DatabaseViewConfigType { kind table { titleFieldId visibleFieldIds fieldWidths { fieldId width } searchFieldIds sort { ...DatabaseSortRule } filter { ...DatabaseFilterRule } filterTree { ...DatabaseFilterGroup } group { ...DatabaseGroupRule } subgroup { ...DatabaseGroupRule } } kanban { titleFieldId groupFieldId visibleFieldIds coverFieldId cardDensity sort { ...DatabaseSortRule } filter { ...DatabaseFilterRule } filterTree { ...DatabaseFilterGroup } } list { titleFieldId visibleFieldIds sort { ...DatabaseSortRule } filter { ...DatabaseFilterRule } filterTree { ...DatabaseFilterGroup } density showFieldLabels group { ...DatabaseGroupRule } subgroup { ...DatabaseGroupRule } } gallery { titleFieldId visibleFieldIds coverFieldId sort { ...DatabaseSortRule } filter { ...DatabaseFilterRule } filterTree { ...DatabaseFilterGroup } cardDensity showEmptyCover group { ...DatabaseGroupRule } subgroup { ...DatabaseGroupRule } } calendar { titleFieldId dateFieldId visibleFieldIds sort { ...DatabaseSortRule } filter { ...DatabaseFilterRule } filterTree { ...DatabaseFilterGroup } dateMode initialRange group { ...DatabaseGroupRule } subgroup { ...DatabaseGroupRule } } timeline { titleFieldId startFieldId endFieldId visibleFieldIds sort { ...DatabaseSortRule } filter { ...DatabaseFilterRule } filterTree { ...DatabaseFilterGroup } groupBy order zoom } gantt { titleFieldId startFieldId endFieldId visibleFieldIds sort { ...DatabaseSortRule } filter { ...DatabaseFilterRule } filterTree { ...DatabaseFilterGroup } group { ...DatabaseGroupRule } zoom dependencyFieldId } progress { titleFieldId progressFieldId groupFieldId visibleFieldIds sort { ...DatabaseSortRule } filter { ...DatabaseFilterRule } filterTree { ...DatabaseFilterGroup } } }`;
 const _f_DatabaseViewRole = `fragment DatabaseViewRole on DatabaseViewRole { databaseId profileKind roleKey viewId required createdAt updatedAt }`;
@@ -99,15 +99,18 @@ const _f_DocumentMetadataIndexFields = `fragment DocumentMetadataIndexFields on 
 const _f_DocumentMetadataReferenceValueFields = `fragment DocumentMetadataReferenceValueFields on DocumentMetadataReferenceValueType { id key label isActive }`;
 const _f_DocumentMetadataValidationFields = `fragment DocumentMetadataValidationFields on DocumentMetadataValidationType { valid missingRequiredMetadataFields blockedActions errors { ...DocumentMetadataValidationIssueFields } warnings { ...DocumentMetadataValidationIssueFields } }`;
 const _f_DocumentMetadataValidationIssueFields = `fragment DocumentMetadataValidationIssueFields on DocumentMetadataValidationIssueType { code key message severity blockedActions details }`;
-const _f_DocumentReviewFragment = `fragment DocumentReviewFragment on DocumentReview { run { ...WorkspaceAutomationRun } acceptedPlan { ...PreparedDocumentReviewFragment } acceptedDescriptor { ...AssistantPackageFragment } waitId expectedTaskEditRevision expectedStatusEditRevision sourceAvailable currentSourceRevision reviewTaskId followUpTaskId reviewTaskAvailable followUpTaskAvailable decision reason canApprove canRequestChanges canRetry canStop reasonCode }`;
-const _f_DocumentReviewPlanningFields = `fragment DocumentReviewPlanningFields on DocumentReviewPlanningType { enabled metadataRevision responsibleId sourceDeadline nextStart processDeadline zone leadDays ready blockedReason runId }`;
+const _f_DocumentReviewAutomationOutcomesFragment = `fragment DocumentReviewAutomationOutcomesFragment on DocumentReviewAutomationOutcomes { startStatusOutcome startStatusKey decisionStatusOutcome decisionStatusKey handoverTaskSkipped renewedReviewDueAt renewedValidUntil validUntilPrecedesNextReview approvalVersionOutcome }`;
+const _f_DocumentReviewConnectionFragment = `fragment DocumentReviewConnectionFragment on DocumentReviewConnection { activeReview { ...DocumentReviewFragment } items { ...DocumentReviewFragment } totalCount hasMore }`;
+const _f_DocumentReviewFragment = `fragment DocumentReviewFragment on DocumentReview { run { ...WorkspaceAutomationRun } acceptedPlan { ...PreparedDocumentReviewFragment } acceptedDescriptor { ...AssistantPackageFragment } waitId expectedTaskEditRevision expectedStatusEditRevision sourceAvailable currentSourceRevision reviewTaskId followUpTaskId reviewTaskAvailable followUpTaskAvailable decision reason canApprove canRequestChanges canRetry canStop reasonCode documentTitle requesterId reviewerId note approvalNote reviewState reviewSnapshotId approvedVersionId approvedVersionHistoryId approvedVersionLabel autoTransitionStatus autoVersionOnApproval createHandoverTask automationOutcomes { ...DocumentReviewAutomationOutcomesFragment } sourceChangedSinceStart previousReviewRunId createdAt decidedAt }`;
+const _f_DocumentReviewPlanningFields = `fragment DocumentReviewPlanningFields on DocumentReviewPlanningType { enabled metadataRevision responsibleId sourceDeadline nextStart processDeadline zone leadDays renewalInterval { amount unit } renewValidUntil destinationDatabaseId reviewerOverrideId autoTransitionStatus autoVersionOnApproval createHandoverTask ready blockedReason runId }`;
+const _f_DocumentReviewPreflightFragment = `fragment DocumentReviewPreflightFragment on DocumentReviewPreflight { documentTitle reviewerCanRead reviewerCanDecide missingRequiredMetadataCount unresolvedCommentCount activeReviewRunId activeStatusSchemaKey supportsAutoStatusTransition canCreateNamedVersion suggestedReviewerId suggestedDeadlineAt }`;
 const _f_DocumentStatusValueFields = `fragment DocumentStatusValueFields on DocumentStatusValueType { id schemaId key label description color icon sortOrder terminal okfStatus isActive metadata }`;
 const _f_DocumentTypeDefinitionFields = `fragment DocumentTypeDefinitionFields on DocumentTypeDefinitionType { id key label description icon color isActive isSuggested }`;
 const _f_DocumentVersionFields = `fragment DocumentVersionFields on DocumentVersionType { id docId workspaceId docHistoryId versionNo label description createdBy createdAt isPinned event kind isProtected policyId contentHash }`;
 const _f_PaginatedCopilotChats = `fragment PaginatedCopilotChats on PaginatedCopilotHistoriesType { pageInfo { hasNextPage hasPreviousPage startCursor endCursor } edges { cursor node { ...CopilotChatHistory } } }`;
 const _f_PasswordLimits = `fragment PasswordLimits on PasswordLimitsType { minLength maxLength }`;
 const _f_PreparedContextDocumentsFragment = `fragment PreparedContextDocumentsFragment on PreparedContextDocuments { target { databaseId taskId } package { ...AssistantPackageIdentityFragment } answers { input value { ...AssistantValueFragment } } locale clientVersion executionAvailable planDigest folder { ...AssistantFolderDestinationFragment } documents { source { componentId templateId version digest } sourceRevisionId sourceContentDigest locale title folder { ...AssistantFolderDestinationFragment } } }`;
-const _f_PreparedDocumentReviewFragment = `fragment PreparedDocumentReviewFragment on PreparedDocumentReview { target { databaseId taskId } package { ...AssistantPackageIdentityFragment } answers { input value { ...AssistantValueFragment } } locale clientVersion executionAvailable planDigest sourceDocumentId sourceExternalId sourceRevision reviewerId destinationDatabaseId title deadlineAt deadlineTimeZone }`;
+const _f_PreparedDocumentReviewFragment = `fragment PreparedDocumentReviewFragment on PreparedDocumentReview { target { databaseId taskId } package { ...AssistantPackageIdentityFragment } answers { input value { ...AssistantValueFragment } } locale clientVersion executionAvailable planDigest sourceDocumentId sourceExternalId sourceRevision reviewerId destinationDatabaseId title deadlineAt deadlineTimeZone sourceMetadataDeadline note createHandoverTask autoTransitionStatus autoVersionOnApproval previousReviewRunId }`;
 const _f_PreparedProjectAssistantFragment = `fragment PreparedProjectAssistantFragment on PreparedProjectAssistant { package { ...AssistantPackageIdentityFragment } planDigest templateId templateVersion templateDigest locale clientVersion answers { input value { ...AssistantValueFragment } } title description priority complexity structure defaultCurrency includeSampleRows initialViewKey initialViewKind folder { ...AssistantFolderDestinationFragment } setup { goal scope startDate { start end } endDate { start end } people scaffold { id kind title { ...AssistantLocalizedTextFragment } } } counts { phases milestones sampleRows explicitTasks } documents { source { componentId templateId version digest } sourceRevisionId sourceContentDigest locale title folder { ...AssistantFolderDestinationFragment } } documentMetadata { source { componentId templateId version digest } sourceRevisionId locale title folder { ...AssistantFolderDestinationFragment } } executionAvailable }`;
 const _f_PreparedTaskHandoverFragment = `fragment PreparedTaskHandoverFragment on PreparedTaskHandover { target { databaseId taskId } package { ...AssistantPackageIdentityFragment } answers { input value { ...AssistantValueFragment } } locale clientVersion executionAvailable planDigest sourceDocumentId sourceExternalId prerequisites { databaseId rowId } responsibleId destinationDatabaseId title deadlineAt deadlineTimeZone }`;
 const _f_PreparedTaskMaintenanceFragment = `fragment PreparedTaskMaintenanceFragment on PreparedTaskMaintenance { actorId workspaceId target { databaseId taskId } package { ...AssistantPackageIdentityFragment } answers { input value { ...AssistantValueFragment } } locale clientVersion executionAvailable planDigest proposal { actorId workspaceId databaseId digest tasks { databaseId rowId } findings { task { databaseId rowId } fieldId kind } patches { rowId fieldId oldValue { ...DatabaseCellValueData } value { ...DatabaseCellValueData } clear expectedEditRevision } rowPreconditions { rowId expectedEditRevision } } }`;
@@ -3993,7 +3996,7 @@ export const configureDocumentReviewPlanningMutation: GraphQLQuery<
   id: "configureDocumentReviewPlanningMutation",
   op: "configureDocumentReviewPlanning",
   kind: "mutation",
-  query: `mutation configureDocumentReviewPlanning($workspaceId: ID!, $docId: ID!, $enabled: Boolean!, $expectedMetadataRevision: Int!) { configureDocumentReviewPlanning( workspaceId: $workspaceId docId: $docId enabled: $enabled expectedMetadataRevision: $expectedMetadataRevision ) { ...DocumentReviewPlanningFields } }
+  query: `mutation configureDocumentReviewPlanning($workspaceId: ID!, $docId: ID!, $enabled: Boolean!, $expectedMetadataRevision: Int!, $leadDays: Int, $renewalInterval: DocumentReviewRenewalIntervalInput, $renewValidUntil: Boolean, $destinationDatabaseId: ID, $reviewerOverrideId: ID, $autoTransitionStatus: Boolean, $autoVersionOnApproval: Boolean, $createHandoverTask: Boolean) { configureDocumentReviewPlanning( workspaceId: $workspaceId docId: $docId enabled: $enabled expectedMetadataRevision: $expectedMetadataRevision leadDays: $leadDays renewalInterval: $renewalInterval renewValidUntil: $renewValidUntil destinationDatabaseId: $destinationDatabaseId reviewerOverrideId: $reviewerOverrideId autoTransitionStatus: $autoTransitionStatus autoVersionOnApproval: $autoVersionOnApproval createHandoverTask: $createHandoverTask ) { ...DocumentReviewPlanningFields } }
 ${_f_DocumentReviewPlanningFields}`,
 };
 
@@ -4009,6 +4012,77 @@ ${_f_PreparedDocumentReviewFragment}
 ${_f_AssistantPackageIdentityFragment}
 ${_f_AssistantValueFragment}
 ${_f_AssistantFolderDestinationFragment}`,
+};
+
+export const documentReviewPreflightQuery: GraphQLQuery<
+  Ops.DocumentReviewPreflightQuery,
+  Ops.DocumentReviewPreflightQueryVariables
+> = {
+  id: "documentReviewPreflightQuery",
+  op: "documentReviewPreflight",
+  kind: "query",
+  query: `query documentReviewPreflight($workspaceId: String!, $docId: ID!, $reviewerId: ID) { currentUser { id } workspace(id: $workspaceId) { id documentReviewPreflight(docId: $docId, reviewerId: $reviewerId) { ...DocumentReviewPreflightFragment } } }
+${_f_DocumentReviewPreflightFragment}`,
+};
+
+export const documentReviewsForDocumentQuery: GraphQLQuery<
+  Ops.DocumentReviewsForDocumentQuery,
+  Ops.DocumentReviewsForDocumentQueryVariables
+> = {
+  id: "documentReviewsForDocumentQuery",
+  op: "documentReviewsForDocument",
+  kind: "query",
+  query: `query documentReviewsForDocument($workspaceId: String!, $docId: ID!, $limit: Int, $offset: Int) { currentUser { id } workspace(id: $workspaceId) { id documentReviewsForDocument(docId: $docId, limit: $limit, offset: $offset) { ...DocumentReviewConnectionFragment } } }
+${_f_DocumentReviewConnectionFragment}
+${_f_DocumentReviewFragment}
+${_f_WorkspaceAutomationRun}
+${_f_PreparedDocumentReviewFragment}
+${_f_AssistantPackageIdentityFragment}
+${_f_AssistantValueFragment}
+${_f_AssistantFolderDestinationFragment}
+${_f_AssistantPackageFragment}
+${_f_AssistantLocalizedTextFragment}
+${_f_AssistantInputFragment}
+${_f_AssistantVisibilityFragment}
+${_f_AssistantValueBindingFragment}
+${_f_AssistantStepFragment}
+${_f_AssistantGroupFragment}
+${_f_AssistantControlFragment}
+${_f_AssistantActionFragment}
+${_f_AssistantDialogFragment}
+${_f_AssistantArtworkFragment}
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
+};
+
+export const documentReviewsQuery: GraphQLQuery<
+  Ops.DocumentReviewsQuery,
+  Ops.DocumentReviewsQueryVariables
+> = {
+  id: "documentReviewsQuery",
+  op: "documentReviews",
+  kind: "query",
+  query: `query documentReviews($workspaceId: String!, $filter: DocumentReviewListFilterInput, $limit: Int, $offset: Int) { currentUser { id } workspace(id: $workspaceId) { id documentReviews(filter: $filter, limit: $limit, offset: $offset) { ...DocumentReviewConnectionFragment } } }
+${_f_DocumentReviewConnectionFragment}
+${_f_DocumentReviewFragment}
+${_f_WorkspaceAutomationRun}
+${_f_PreparedDocumentReviewFragment}
+${_f_AssistantPackageIdentityFragment}
+${_f_AssistantValueFragment}
+${_f_AssistantFolderDestinationFragment}
+${_f_AssistantPackageFragment}
+${_f_AssistantLocalizedTextFragment}
+${_f_AssistantInputFragment}
+${_f_AssistantVisibilityFragment}
+${_f_AssistantValueBindingFragment}
+${_f_AssistantStepFragment}
+${_f_AssistantGroupFragment}
+${_f_AssistantControlFragment}
+${_f_AssistantActionFragment}
+${_f_AssistantDialogFragment}
+${_f_AssistantArtworkFragment}
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
 };
 
 export const documentReviewQuery: GraphQLQuery<
@@ -4036,7 +4110,8 @@ ${_f_AssistantControlFragment}
 ${_f_AssistantActionFragment}
 ${_f_AssistantDialogFragment}
 ${_f_AssistantArtworkFragment}
-${_f_AssistantDocumentSourceFragment}`,
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
 };
 
 export const documentReviewRequestQuery: GraphQLQuery<
@@ -4064,7 +4139,8 @@ ${_f_AssistantControlFragment}
 ${_f_AssistantActionFragment}
 ${_f_AssistantDialogFragment}
 ${_f_AssistantArtworkFragment}
-${_f_AssistantDocumentSourceFragment}`,
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
 };
 
 export const documentReviewForTaskQuery: GraphQLQuery<
@@ -4092,7 +4168,8 @@ ${_f_AssistantControlFragment}
 ${_f_AssistantActionFragment}
 ${_f_AssistantDialogFragment}
 ${_f_AssistantArtworkFragment}
-${_f_AssistantDocumentSourceFragment}`,
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
 };
 
 export const startDocumentReviewMutation: GraphQLQuery<
@@ -4120,7 +4197,8 @@ ${_f_AssistantControlFragment}
 ${_f_AssistantActionFragment}
 ${_f_AssistantDialogFragment}
 ${_f_AssistantArtworkFragment}
-${_f_AssistantDocumentSourceFragment}`,
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
 };
 
 export const decideDocumentReviewMutation: GraphQLQuery<
@@ -4148,7 +4226,8 @@ ${_f_AssistantControlFragment}
 ${_f_AssistantActionFragment}
 ${_f_AssistantDialogFragment}
 ${_f_AssistantArtworkFragment}
-${_f_AssistantDocumentSourceFragment}`,
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
 };
 
 export const stopDocumentReviewMutation: GraphQLQuery<
@@ -4176,7 +4255,8 @@ ${_f_AssistantControlFragment}
 ${_f_AssistantActionFragment}
 ${_f_AssistantDialogFragment}
 ${_f_AssistantArtworkFragment}
-${_f_AssistantDocumentSourceFragment}`,
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
 };
 
 export const retryDocumentReviewMutation: GraphQLQuery<
@@ -4204,7 +4284,8 @@ ${_f_AssistantControlFragment}
 ${_f_AssistantActionFragment}
 ${_f_AssistantDialogFragment}
 ${_f_AssistantArtworkFragment}
-${_f_AssistantDocumentSourceFragment}`,
+${_f_AssistantDocumentSourceFragment}
+${_f_DocumentReviewAutomationOutcomesFragment}`,
 };
 
 export const documentSnippetsQuery: GraphQLQuery<

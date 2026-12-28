@@ -1079,6 +1079,13 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
     // Derive the exact lifecycle classification in SQL via a static CTE so
     // pagination totals and ordering (pending soonest-deadline-first, terminal
     // newest-first) stay consistent without dynamic SQL string construction.
+    let title_scope = match filter.title_search_scope {
+      myoxus_domain::workspace_automation::DocumentReviewTitleSearchScope::ExplicitGrantOnly => "explicit",
+      myoxus_domain::workspace_automation::DocumentReviewTitleSearchScope::WorkspaceUnlessDenied => {
+        "workspace_unless_denied"
+      }
+      myoxus_domain::workspace_automation::DocumentReviewTitleSearchScope::WorkspaceAll => "workspace_all",
+    };
     let total_count: i64 = sqlx::query_scalar(
       "WITH classified AS (
          SELECT
@@ -1101,7 +1108,27 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
              ELSE 'pending'
            END AS review_state
          FROM workspace_automation_runs r
-         LEFT JOIN docs d ON d.id = r.review_source_doc_id AND d.workspace_id = r.workspace_id
+         LEFT JOIN docs d
+           ON d.id = r.review_source_doc_id
+          AND d.workspace_id = r.workspace_id
+          AND d.deleted_at IS NULL
+          AND NOT d.blocked
+          AND NOT d.is_workspace_root
+          AND (
+            $7 = 'workspace_all'
+            OR (
+              $7 = 'workspace_unless_denied'
+              AND NOT EXISTS (
+                SELECT 1 FROM doc_user_permissions dup
+                WHERE dup.doc_id = d.id AND dup.user_id = $2 AND dup.role = 'None'
+              )
+            )
+            OR EXISTS (
+              SELECT 1 FROM doc_user_permissions dup
+              WHERE dup.doc_id = d.id AND dup.user_id = $2
+                AND dup.role IN ('External', 'Reader', 'Commenter', 'Editor', 'Manager', 'Owner')
+            )
+          )
          WHERE r.origin_kind = 'document_review'
            AND r.workspace_id = $1
            AND (
@@ -1125,6 +1152,7 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
     .bind(&states)
     .bind(&search_pattern)
     .bind(now)
+    .bind(title_scope)
     .fetch_one(&self.pool)
     .await
     .map_err(Self::storage_error)?;
@@ -1153,7 +1181,27 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
              ELSE 'pending'
            END AS review_state
          FROM workspace_automation_runs r
-         LEFT JOIN docs d ON d.id = r.review_source_doc_id AND d.workspace_id = r.workspace_id
+         LEFT JOIN docs d
+           ON d.id = r.review_source_doc_id
+          AND d.workspace_id = r.workspace_id
+          AND d.deleted_at IS NULL
+          AND NOT d.blocked
+          AND NOT d.is_workspace_root
+          AND (
+            $10 = 'workspace_all'
+            OR (
+              $10 = 'workspace_unless_denied'
+              AND NOT EXISTS (
+                SELECT 1 FROM doc_user_permissions dup
+                WHERE dup.doc_id = d.id AND dup.user_id = $2 AND dup.role = 'None'
+              )
+            )
+            OR EXISTS (
+              SELECT 1 FROM doc_user_permissions dup
+              WHERE dup.doc_id = d.id AND dup.user_id = $2
+                AND dup.role IN ('External', 'Reader', 'Commenter', 'Editor', 'Manager', 'Owner')
+            )
+          )
          WHERE r.origin_kind = 'document_review'
            AND r.workspace_id = $1
            AND (
@@ -1186,6 +1234,7 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
     .bind(pending_label)
     .bind(limit)
     .bind(offset)
+    .bind(title_scope)
     .fetch_all(&self.pool)
     .await
     .map_err(Self::storage_error)?;
@@ -1235,6 +1284,77 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
       return Err(RepositoryError::NotFound("workspace_automation_run"));
     }
     Ok(())
+  }
+
+  async fn acknowledge_skipped_review_handover(
+    &self,
+    fence: myoxus_domain::workspace_automation::AutomationEffectFence,
+  ) -> RepoResult<serde_json::Value> {
+    let mut tx = self.pool.begin().await.map_err(Self::storage_error)?;
+    let existing = crate::workflow_runtime::lock_runtime_effect(&mut tx, &fence).await?;
+    let row = sqlx::query(
+      "SELECT accepted_json, review_outcome_json FROM workspace_automation_runs WHERE id=$1 AND origin_kind='document_review'",
+    )
+    .bind(fence.run_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Self::storage_error)?;
+    let accepted: myoxus_domain::workspace_automation::AcceptedAutomationRun =
+      serde_json::from_value(row.try_get("accepted_json").map_err(Self::storage_error)?)
+        .map_err(Self::storage_error)?;
+    let review = accepted
+      .document_review
+      .as_ref()
+      .ok_or_else(|| RepositoryError::Validation("review acceptance missing".into()))?;
+    if review.plan.create_handover_task {
+      return Err(RepositoryError::Validation(
+        "handover task creation is enabled for this review".into(),
+      ));
+    }
+    let outcome_raw: Option<serde_json::Value> = row.try_get("review_outcome_json").map_err(Self::storage_error)?;
+    let receipt: myoxus_domain::workspace_automation::DocumentReviewDecisionReceipt = serde_json::from_value(
+      outcome_raw.ok_or_else(|| RepositoryError::Validation("review approval decision missing".into()))?,
+    )
+    .map_err(Self::storage_error)?;
+    if !matches!(
+      receipt.decision,
+      myoxus_domain::workspace_automation::DocumentReviewDecision::Approve { .. }
+    ) {
+      return Err(RepositoryError::Validation(
+        "handover skip applies only to approved reviews".into(),
+      ));
+    }
+    let node_key: String =
+      sqlx::query_scalar("SELECT node_key FROM workspace_automation_actions WHERE id=$1 AND run_id=$2")
+        .bind(fence.action_id)
+        .bind(fence.run_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Self::storage_error)?;
+    let (_, branch) =
+      myoxus_application::workspace_automation::review::review_effect_component(&accepted.definition, &node_key)
+        .map_err(|_| RepositoryError::Validation("invalid review effect node".into()))?;
+    if branch.as_deref() != Some("approve") {
+      return Err(RepositoryError::Validation(
+        "handover skip applies only to approve branch".into(),
+      ));
+    }
+    if let Some(result) = existing {
+      if result.get("skipped").and_then(serde_json::Value::as_bool) != Some(true) {
+        return Err(RepositoryError::Validation(
+          "committed handover effect does not match skipped state".into(),
+        ));
+      }
+      tx.commit().await.map_err(Self::storage_error)?;
+      return Ok(result);
+    }
+    let result = serde_json::json!({
+      "skipped": true,
+      "reason": "create_handover_task_disabled",
+    });
+    crate::workflow_runtime::acknowledge_runtime_effect(&mut tx, &fence, result.clone()).await?;
+    tx.commit().await.map_err(Self::storage_error)?;
+    Ok(result)
   }
   async fn validate_workflow_signal(
     &self,

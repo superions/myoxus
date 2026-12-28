@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 719 |
-| [Input objects](./inputs.md) | 366 |
-| [Enums](./enums.md) | 239 |
+| [Objects](./objects.md) | 723 |
+| [Input objects](./inputs.md) | 368 |
+| [Enums](./enums.md) | 243 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -677,9 +677,19 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DocumentNavigationBlock](./objects.md#documentnavigationblock) | Objects |
 | [DocumentNavigationLink](./objects.md#documentnavigationlink) | Objects |
 | [DocumentReview](./objects.md#documentreview) | Objects |
+| [DocumentReviewAutomationOutcomes](./objects.md#documentreviewautomationoutcomes) | Objects |
+| [DocumentReviewConnection](./objects.md#documentreviewconnection) | Objects |
 | [DocumentReviewDecisionKind](./enums.md#documentreviewdecisionkind) | Enums |
+| [DocumentReviewLifecycleState](./enums.md#documentreviewlifecyclestate) | Enums |
+| [DocumentReviewListFilterInput](./inputs.md#documentreviewlistfilterinput) | Input objects |
+| [DocumentReviewListRole](./enums.md#documentreviewlistrole) | Enums |
 | [DocumentReviewPlanningType](./objects.md#documentreviewplanningtype) | Objects |
+| [DocumentReviewPreflight](./objects.md#documentreviewpreflight) | Objects |
+| [DocumentReviewRenewalIntervalInput](./inputs.md#documentreviewrenewalintervalinput) | Input objects |
+| [DocumentReviewRenewalIntervalType](./objects.md#documentreviewrenewalintervaltype) | Objects |
 | [DocumentReviewRunInput](./inputs.md#documentreviewruninput) | Input objects |
+| [DocumentReviewStatusTransitionOutcome](./enums.md#documentreviewstatustransitionoutcome) | Enums |
+| [DocumentReviewTaskRole](./enums.md#documentreviewtaskrole) | Enums |
 | [DocumentStatusSchemaType](./objects.md#documentstatusschematype) | Objects |
 | [DocumentStatusTransitionType](./objects.md#documentstatustransitiontype) | Objects |
 | [DocumentStatusValueType](./objects.md#documentstatusvaluetype) | Objects |

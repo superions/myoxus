@@ -434,7 +434,7 @@ function JobSettingsTab({
         return (
           <Stack key={section.titleKey} component="section">
             <SettingsHeadingGroup>
-              <SettingsSectionHeading level={3}>
+              <SettingsSectionHeading level={2}>
                 {i18n.t(section.titleKey)}
               </SettingsSectionHeading>
               <SettingsSectionDescription>

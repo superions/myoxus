@@ -382,6 +382,18 @@ fn field_catalog() -> DocumentFieldCatalogType {
 }
 
 #[derive(SimpleObject)]
+pub struct DocumentReviewRenewalIntervalType {
+  pub amount: i32,
+  pub unit: crate::graphql::auth::recurrence::RecurrenceRelativeUnit,
+}
+
+#[derive(InputObject)]
+pub struct DocumentReviewRenewalIntervalInput {
+  pub amount: i32,
+  pub unit: crate::graphql::auth::recurrence::RecurrenceRelativeUnit,
+}
+
+#[derive(SimpleObject)]
 pub struct DocumentReviewPlanningType {
   pub enabled: bool,
   pub metadata_revision: i64,
@@ -391,6 +403,13 @@ pub struct DocumentReviewPlanningType {
   pub process_deadline: Option<DateTime<Utc>>,
   pub zone: String,
   pub lead_days: i32,
+  pub renewal_interval: Option<DocumentReviewRenewalIntervalType>,
+  pub renew_valid_until: bool,
+  pub destination_database_id: Option<ID>,
+  pub reviewer_override_id: Option<ID>,
+  pub auto_transition_status: bool,
+  pub auto_version_on_approval: bool,
+  pub create_handover_task: bool,
   pub ready: bool,
   pub blocked_reason: Option<String>,
   pub run_id: Option<ID>,
@@ -405,7 +424,17 @@ impl From<myoxus_application::document_metadata::review::ReviewPlanningView> for
       next_start: view.next_start,
       process_deadline: view.process_deadline,
       zone: view.zone,
-      lead_days: myoxus_application::document_metadata::review::LEAD_DAYS as i32,
+      lead_days: view.lead_days as i32,
+      renewal_interval: view.renewal_interval.map(|interval| DocumentReviewRenewalIntervalType {
+        amount: interval.amount.get() as i32,
+        unit: interval.unit.into(),
+      }),
+      renew_valid_until: view.renew_valid_until,
+      destination_database_id: view.destination_database_id.map(|id| ID(id.to_string())),
+      reviewer_override_id: view.reviewer_override_id.map(|id| ID(id.to_string())),
+      auto_transition_status: view.auto_transition_status,
+      auto_version_on_approval: view.auto_version_on_approval,
+      create_handover_task: view.create_handover_task,
       ready: view.ready,
       blocked_reason: view.blocked_reason,
       run_id: view.run_id.map(|id| ID(id.to_string())),
@@ -598,6 +627,7 @@ pub struct DocumentMetadataMutationRoot;
 
 #[Object]
 impl DocumentMetadataMutationRoot {
+  #[allow(clippy::too_many_arguments)]
   pub async fn configure_document_review_planning(
     &self,
     ctx: &Context<'_>,
@@ -605,6 +635,14 @@ impl DocumentMetadataMutationRoot {
     doc_id: ID,
     enabled: bool,
     expected_metadata_revision: i64,
+    lead_days: Option<i32>,
+    renewal_interval: Option<DocumentReviewRenewalIntervalInput>,
+    renew_valid_until: Option<bool>,
+    destination_database_id: Option<ID>,
+    reviewer_override_id: Option<ID>,
+    auto_transition_status: Option<bool>,
+    auto_version_on_approval: Option<bool>,
+    create_handover_task: Option<bool>,
   ) -> Result<DocumentReviewPlanningType> {
     let doc = resolve_doc_id(ctx, &workspace_id, &doc_id).await?;
     let (service, actor, workspace) = require_doc_update(ctx, doc).await?;
@@ -615,8 +653,60 @@ impl DocumentMetadataMutationRoot {
         "expectedMetadataRevision",
       ));
     }
+    let parsed_lead_days = match lead_days {
+      Some(value) => Some(
+        u32::try_from(value)
+          .ok()
+          .filter(|v| (1..=90).contains(v))
+          .ok_or_else(|| validation_error("leadDays must be between 1 and 90", "leadDays"))?,
+      ),
+      None => None,
+    };
+    let parsed_renewal = match renewal_interval {
+      Some(input) => {
+        let amount = u32::try_from(input.amount)
+          .ok()
+          .and_then(std::num::NonZeroU32::new)
+          .filter(|v| v.get() <= 3650)
+          .ok_or_else(|| validation_error("renewalInterval amount must be between 1 and 3650", "renewalInterval"))?;
+        Some(myoxus_domain::scheduling::RelativeInterval {
+          amount,
+          unit: input.unit.into(),
+        })
+      }
+      None => None,
+    };
+    let parsed_destination = destination_database_id
+      .as_ref()
+      .map(|id| {
+        Uuid::parse_str(id.as_str())
+          .map_err(|_| validation_error("invalid destinationDatabaseId", "destinationDatabaseId"))
+      })
+      .transpose()?;
+    let parsed_reviewer_override = reviewer_override_id
+      .as_ref()
+      .map(|id| {
+        Uuid::parse_str(id.as_str()).map_err(|_| validation_error("invalid reviewerOverrideId", "reviewerOverrideId"))
+      })
+      .transpose()?;
     service
-      .configure_review_planning(doc, workspace, actor, expected_metadata_revision, enabled)
+      .configure_review_planning_with_options(
+        doc,
+        workspace,
+        actor,
+        expected_metadata_revision,
+        enabled,
+        myoxus_application::document_metadata::review::ReviewPlanningConfigInput {
+          lead_days: parsed_lead_days,
+          renewal_interval: parsed_renewal,
+          renew_valid_until,
+          destination_database_id: parsed_destination,
+          reviewer_override_id: parsed_reviewer_override,
+          auto_transition_status,
+          auto_version_on_approval,
+          create_handover_task,
+        },
+      )
       .await
       .map(Into::into)
       .map_err(service_error)

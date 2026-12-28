@@ -373,6 +373,7 @@ pub(super) fn assistant_definitions() -> Vec<Value> {
       props.insert("answers".into(), assistant_answers_schema());
       props.insert("locale".into(), json!({"type":["string","null"]}));
       props.insert("client_version".into(), json!({"type":["integer","null"],"minimum":1,"maximum":4294967295u64}));
+      props.insert("previous_review_run_id".into(), json!({"type":["string","null"],"format":"uuid","description":"Optional prior document_review run ID when preparing a re-review for assistant_kind='document_review'."}));
     }
     if name == "database_assistant_status" {
       props.insert("request_id".into(), json!({"type":["string","null"],"format":"uuid"}));
@@ -533,7 +534,13 @@ fn document_review_plan_schema() -> Value {
   json!({
     "type": "object",
     "additionalProperties": false,
-    "required": ["actorId", "workspaceId", "target", "package", "answers", "locale", "clientVersion", "sourceDocumentId", "sourceExternalId", "sourceRevision", "reviewerId", "destinationDatabaseId", "title", "deadlineAt", "deadlineTimeZone", "sourceMetadataDeadline", "executionAvailable"],
+    "required": [
+      "actorId", "workspaceId", "target", "package", "answers", "locale", "clientVersion",
+      "sourceDocumentId", "sourceExternalId", "sourceRevision", "reviewerId",
+      "destinationDatabaseId", "title", "deadlineAt", "deadlineTimeZone",
+      "sourceMetadataDeadline", "note", "createHandoverTask", "autoTransitionStatus",
+      "autoVersionOnApproval", "previousReviewRunId", "executionAvailable"
+    ],
     "properties": {
       "actorId": uuid,
       "workspaceId": uuid,
@@ -551,7 +558,112 @@ fn document_review_plan_schema() -> Value {
       "deadlineAt": { "type": "string", "format": "date-time" },
       "deadlineTimeZone": { "type": "string" },
       "sourceMetadataDeadline": { "type": ["string", "null"], "format": "date-time" },
+      "note": { "type": ["string", "null"] },
+      "createHandoverTask": { "type": "boolean" },
+      "autoTransitionStatus": { "type": "boolean" },
+      "autoVersionOnApproval": { "type": "boolean" },
+      "previousReviewRunId": { "type": ["string", "null"], "format": "uuid" },
       "executionAvailable": { "type": "boolean" }
+    }
+  })
+}
+
+pub(super) fn document_review_outcome_schema() -> Value {
+  use serde_json::json;
+  let uuid = json!({"type":"string","format":"uuid"});
+  let nullable_uuid = json!({"type":["string","null"],"format":"uuid"});
+  let transition_outcome = json!({
+    "type": ["string", "null"],
+    "enum": ["transitioned", "already_in_target", "schema_not_applicable", "edge_unavailable", "validation_blocked", null]
+  });
+  let automation_outcomes = json!({
+    "anyOf": [
+      { "type": "null" },
+      {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "startStatusOutcome",
+          "startStatusKey",
+          "decisionStatusOutcome",
+          "decisionStatusKey",
+          "handoverTaskSkipped",
+          "renewedReviewDueAt",
+          "renewedValidUntil",
+          "validUntilPrecedesNextReview",
+          "approvalVersionOutcome"
+        ],
+        "properties": {
+          "startStatusOutcome": transition_outcome,
+          "startStatusKey": { "type": ["string", "null"] },
+          "decisionStatusOutcome": transition_outcome,
+          "decisionStatusKey": { "type": ["string", "null"] },
+          "handoverTaskSkipped": { "type": "boolean" },
+          "renewedReviewDueAt": { "type": ["string", "null"], "format": "date-time" },
+          "renewedValidUntil": { "type": ["string", "null"], "format": "date-time" },
+          "validUntilPrecedesNextReview": { "type": "boolean" },
+          "approvalVersionOutcome": { "type": ["string", "null"] }
+        }
+      }
+    ]
+  });
+  json!({
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "assistantKind", "run", "acceptedPlan", "acceptedPlanDigest", "waitId",
+      "expectedTaskEditRevision", "expectedStatusEditRevision", "sourceAvailable",
+      "currentSourceRevision", "reviewTaskId", "followUpTaskId", "reviewTaskAvailable",
+      "followUpTaskAvailable", "decision", "decisionReason", "canApprove",
+      "canRequestChanges", "canRetry", "canStop", "reasonCode",
+      "documentTitle", "requesterId", "reviewerId", "note", "approvalNote",
+      "reviewState", "reviewSnapshotId", "approvedVersionId", "approvedVersionHistoryId",
+      "approvedVersionLabel", "autoTransitionStatus", "autoVersionOnApproval",
+      "createHandoverTask", "automationOutcomes", "sourceChangedSinceStart",
+      "previousReviewRunId", "createdAt", "decidedAt"
+    ],
+    "properties": {
+      "assistantKind": { "const": "document_review" },
+      "run": assistant_run_output_schema(),
+      "acceptedPlan": document_review_plan_schema(),
+      "acceptedPlanDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+      "waitId": { "type": "string" },
+      "expectedTaskEditRevision": { "type": ["integer", "null"] },
+      "expectedStatusEditRevision": { "type": ["integer", "null"] },
+      "sourceAvailable": { "type": "boolean" },
+      "currentSourceRevision": { "type": ["string", "null"] },
+      "reviewTaskId": uuid,
+      "followUpTaskId": uuid,
+      "reviewTaskAvailable": { "type": "boolean" },
+      "followUpTaskAvailable": { "type": "boolean" },
+      "decision": { "type": ["string", "null"], "enum": ["approve", "request_changes", null] },
+      "decisionReason": { "type": ["string", "null"] },
+      "canApprove": { "type": "boolean" },
+      "canRequestChanges": { "type": "boolean" },
+      "canRetry": { "type": "boolean" },
+      "canStop": { "type": "boolean" },
+      "reasonCode": { "type": ["string", "null"] },
+      "documentTitle": { "type": ["string", "null"] },
+      "requesterId": uuid,
+      "reviewerId": uuid,
+      "note": { "type": ["string", "null"] },
+      "approvalNote": { "type": ["string", "null"] },
+      "reviewState": {
+        "type": "string",
+        "enum": ["pending", "approved", "changes_requested", "expired", "invalidated", "stopped", "failed"]
+      },
+      "reviewSnapshotId": { "type": ["string", "null"] },
+      "approvedVersionId": nullable_uuid,
+      "approvedVersionHistoryId": { "type": ["string", "null"] },
+      "approvedVersionLabel": { "type": ["string", "null"] },
+      "autoTransitionStatus": { "type": "boolean" },
+      "autoVersionOnApproval": { "type": "boolean" },
+      "createHandoverTask": { "type": "boolean" },
+      "automationOutcomes": automation_outcomes,
+      "sourceChangedSinceStart": { "type": "boolean" },
+      "previousReviewRunId": nullable_uuid,
+      "createdAt": { "type": "string", "format": "date-time" },
+      "decidedAt": { "type": ["string", "null"], "format": "date-time" }
     }
   })
 }
@@ -732,33 +844,7 @@ pub(super) fn task_container_outcome_schemas() -> Vec<Value> {
       "reasonCode": { "type": ["string", "null"] }
     }
   });
-  let document_review_outcome = json!({
-    "type": "object",
-    "additionalProperties": false,
-    "required": ["assistantKind", "run", "acceptedPlan", "acceptedPlanDigest", "waitId", "expectedTaskEditRevision", "expectedStatusEditRevision", "sourceAvailable", "currentSourceRevision", "reviewTaskId", "followUpTaskId", "reviewTaskAvailable", "followUpTaskAvailable", "decision", "decisionReason", "canApprove", "canRequestChanges", "canRetry", "canStop", "reasonCode"],
-    "properties": {
-      "assistantKind": { "const": "document_review" },
-      "run": assistant_run_output_schema(),
-      "acceptedPlan": document_review_plan_schema(),
-      "acceptedPlanDigest": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-      "waitId": { "type": "string" },
-      "expectedTaskEditRevision": { "type": ["integer", "null"] },
-      "expectedStatusEditRevision": { "type": ["integer", "null"] },
-      "sourceAvailable": { "type": "boolean" },
-      "currentSourceRevision": { "type": ["string", "null"] },
-      "reviewTaskId": uuid,
-      "followUpTaskId": uuid,
-      "reviewTaskAvailable": { "type": "boolean" },
-      "followUpTaskAvailable": { "type": "boolean" },
-      "decision": { "type": ["string", "null"], "enum": ["approve", "request_changes", null] },
-      "decisionReason": { "type": ["string", "null"] },
-      "canApprove": { "type": "boolean" },
-      "canRequestChanges": { "type": "boolean" },
-      "canRetry": { "type": "boolean" },
-      "canStop": { "type": "boolean" },
-      "reasonCode": { "type": ["string", "null"] }
-    }
-  });
+  let document_review_outcome = document_review_outcome_schema();
   let task_handover_outcome = json!({
     "type": "object",
     "additionalProperties": false,

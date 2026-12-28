@@ -1716,6 +1716,7 @@ Quote strategy applied to CSV export. \`MINIMAL\` (default) only quotes fields t
 | `expectedDocumentRevision` | `String`! |  |  |
 | `expectedStatusEditRevision` | `Int`! |  |  |
 | `expectedTaskEditRevision` | `Int`! |  |  |
+| `note` | `String` |  |  |
 | `reason` | `String` |  |  |
 | `requestId` | `ID`! |  |  |
 | `runId` | `ID`! |  |  |
@@ -1890,6 +1891,23 @@ Input for deleting one or more Copilot chat sessions.
 | --- | --- | --- | --- |
 | `field` | `String`! |  |  |
 | `visible` | `Boolean`! |  |  |
+
+## DocumentReviewListFilterInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `role` | [DocumentReviewListRole](./enums.md#documentreviewlistrole) |  |  |
+| `search` | `String` |  |  |
+| `states` | \[[DocumentReviewLifecycleState](./enums.md#documentreviewlifecyclestate)!\] |  |  |
+
+## DocumentReviewRenewalIntervalInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `amount` | `Int`! |  |  |
+| `unit` | [RecurrenceRelativeUnit](./enums.md#recurrencerelativeunit)! |  |  |
 
 ## DocumentReviewRunInput
 
@@ -2268,6 +2286,7 @@ Cursor-based pagination input compatible with the Relay connection spec.
 | `clientVersion` | `Int`! |  |  |
 | `identity` | [AssistantPackageIdentityInput](./inputs.md#assistantpackageidentityinput)! |  |  |
 | `locale` | `String`! |  |  |
+| `previousReviewRunId` | `ID` |  |  |
 | `target` | [ContextDocumentTargetInput](./inputs.md#contextdocumenttargetinput)! |  |  |
 
 ## PrepareProjectAssistantInput
@@ -2833,6 +2852,7 @@ Input for \`setWorkspaceTemplateOverride\`.
 | `identity` | [AssistantPackageIdentityInput](./inputs.md#assistantpackageidentityinput)! |  |  |
 | `locale` | `String`! |  |  |
 | `planDigest` | `String`! |  |  |
+| `previousReviewRunId` | `ID` |  |  |
 | `requestId` | `ID`! |  |  |
 | `target` | [ContextDocumentTargetInput](./inputs.md#contextdocumenttargetinput)! |  |  |
 | `workspaceId` | `ID`! |  |  |

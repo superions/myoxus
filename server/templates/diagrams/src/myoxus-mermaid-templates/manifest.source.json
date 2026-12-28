@@ -2,7 +2,7 @@
   "schema_version": 1,
   "kind": "diagram",
   "template_id": "myoxus-mermaid-templates",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "title": "Myoxus Mermaid Starter Pack",
   "description": "Curated Mermaid templates covering all 22 visual diagram families with starter and multi-stage enterprise workflows.",
   "category": "diagrams",

@@ -58,6 +58,22 @@ pub struct DatabaseTaskAssigneeObjectType {
   pub id: ID,
   pub name: String,
 }
+#[derive(Debug, Enum, Copy, Clone, Eq, PartialEq)]
+#[graphql(name = "DocumentReviewTaskRole", rename_items = "SCREAMING_SNAKE_CASE")]
+pub enum DocumentReviewTaskRoleType {
+  Review,
+  FollowUp,
+}
+
+impl From<myoxus_domain::workspace_automation::DocumentReviewTaskRole> for DocumentReviewTaskRoleType {
+  fn from(value: myoxus_domain::workspace_automation::DocumentReviewTaskRole) -> Self {
+    match value {
+      myoxus_domain::workspace_automation::DocumentReviewTaskRole::Review => Self::Review,
+      myoxus_domain::workspace_automation::DocumentReviewTaskRole::FollowUp => Self::FollowUp,
+    }
+  }
+}
+
 #[derive(SimpleObject)]
 #[graphql(name = "DatabaseTaskSummary")]
 pub struct DatabaseTaskSummaryObjectType {
@@ -84,6 +100,10 @@ pub struct DatabaseTaskSummaryObjectType {
   pub has_dependencies: Option<bool>,
   /// Null when this summary producer does not project blocker counts.
   pub blockers: Option<DatabaseTaskBlockerCountsObjectType>,
+  /// Run ID of an active formal document review whose review task is this row.
+  pub active_document_review_run_id: Option<ID>,
+  /// Role of this row in a formal document review (`REVIEW` or `FOLLOW_UP`).
+  pub document_review_role: Option<DocumentReviewTaskRoleType>,
 }
 #[derive(SimpleObject)]
 #[graphql(name = "DatabaseTaskBlockerCounts")]
@@ -222,6 +242,8 @@ pub(in crate::graphql::auth::database) fn map_task_summary(
       unresolved_count: counts.unresolved_count,
       diagnostics: counts.diagnostics.into_iter().map(Into::into).collect(),
     }),
+    active_document_review_run_id: r.active_document_review_run_id.map(|id| ID(id.to_string())),
+    document_review_role: r.document_review_role.map(Into::into),
   }
 }
 

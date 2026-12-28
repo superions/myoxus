@@ -138,6 +138,7 @@ export function BlobManagementPanel() {
   const [selectedBlobs, setSelectedBlobs] = useState<ListedBlobRecord[]>([]);
   const [selectionAnchor, setSelectionAnchor] = useState<string | null>(null);
   const [scanTimedOut, setScanTimedOut] = useState(false);
+  const [retryNonce, setRetryNonce] = useState(0);
 
   useEffect(() => {
     unused.revalidate({
@@ -162,7 +163,7 @@ export function BlobManagementPanel() {
       UNUSED_BLOBS_UI_TIMEOUT_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [isLoading, pageNum]);
+  }, [isLoading, pageNum, retryNonce]);
 
   useEffect(() => {
     if (selectedBlobs.length === 0) return;
@@ -273,6 +274,7 @@ export function BlobManagementPanel() {
 
   const handleRetry = useCallback(() => {
     setScanTimedOut(false);
+    setRetryNonce((nonce) => nonce + 1);
     unused.revalidate({
       offset: pageNum * PAGE_SIZE,
       first: PAGE_SIZE,

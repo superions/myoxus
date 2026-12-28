@@ -1,6 +1,8 @@
 fragment DocumentReviewPlanningFields on DocumentReviewPlanningType {
   enabled metadataRevision responsibleId sourceDeadline nextStart processDeadline
-  zone leadDays ready blockedReason runId
+  zone leadDays renewalInterval { amount unit } renewValidUntil
+  destinationDatabaseId reviewerOverrideId autoTransitionStatus
+  autoVersionOnApproval createHandoverTask ready blockedReason runId
 }
 
 query documentReviewPlanning($workspaceId: ID!, $docId: ID!) {
@@ -9,8 +11,34 @@ query documentReviewPlanning($workspaceId: ID!, $docId: ID!) {
   }
 }
 
-mutation configureDocumentReviewPlanning($workspaceId: ID!, $docId: ID!, $enabled: Boolean!, $expectedMetadataRevision: Int!) {
-  configureDocumentReviewPlanning(workspaceId: $workspaceId, docId: $docId, enabled: $enabled, expectedMetadataRevision: $expectedMetadataRevision) {
+mutation configureDocumentReviewPlanning(
+  $workspaceId: ID!
+  $docId: ID!
+  $enabled: Boolean!
+  $expectedMetadataRevision: Int!
+  $leadDays: Int
+  $renewalInterval: DocumentReviewRenewalIntervalInput
+  $renewValidUntil: Boolean
+  $destinationDatabaseId: ID
+  $reviewerOverrideId: ID
+  $autoTransitionStatus: Boolean
+  $autoVersionOnApproval: Boolean
+  $createHandoverTask: Boolean
+) {
+  configureDocumentReviewPlanning(
+    workspaceId: $workspaceId
+    docId: $docId
+    enabled: $enabled
+    expectedMetadataRevision: $expectedMetadataRevision
+    leadDays: $leadDays
+    renewalInterval: $renewalInterval
+    renewValidUntil: $renewValidUntil
+    destinationDatabaseId: $destinationDatabaseId
+    reviewerOverrideId: $reviewerOverrideId
+    autoTransitionStatus: $autoTransitionStatus
+    autoVersionOnApproval: $autoVersionOnApproval
+    createHandoverTask: $createHandoverTask
+  ) {
     ...DocumentReviewPlanningFields
   }
 }

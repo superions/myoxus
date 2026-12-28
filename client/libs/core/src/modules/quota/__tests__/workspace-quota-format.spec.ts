@@ -18,6 +18,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   computeStorageQuotaPercent,
+  formatLocalizedByteSize,
   formatMemberLimit,
   formatStorageQuotaLimit,
   isUnlimitedMemberLimit,
@@ -141,5 +142,22 @@ describe("WorkspaceQuota — member limit sentinels", () => {
   test("inv_member_limit_real_value — finite member limits stay visible", () => {
     expect(isUnlimitedMemberLimit(50)).toBe(false);
     expect(formatMemberLimit(50, "Unbegrenzt")).toBe("50");
+  });
+});
+
+describe("WorkspaceQuota — locale-aware byte formatting", () => {
+  test("formats byte sizes using the active UI locale decimal separator", () => {
+    expect(formatLocalizedByteSize(7_591_690, "de")).toBe("7,24 MB");
+    expect(formatLocalizedByteSize(1_677_721, "de")).toBe("1,6 MB");
+    expect(formatLocalizedByteSize(7_591_690, "en")).toBe("7.24 MB");
+    expect(formatStorageQuotaLimit(1_677_721, "de")).toBe("1,6 MB");
+  });
+
+  test("handles zero, fractional sub-byte, negative, and non-finite inputs safely", () => {
+    expect(formatLocalizedByteSize(0, "de")).toBe("0 B");
+    expect(formatLocalizedByteSize(0.5, "de")).toBe("0 B");
+    expect(formatLocalizedByteSize(-42, "de")).toBe("0 B");
+    expect(formatLocalizedByteSize(Number.NaN, "de")).toBeNull();
+    expect(formatLocalizedByteSize(null, "de")).toBeNull();
   });
 });

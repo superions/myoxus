@@ -846,6 +846,7 @@ pub trait McpPhase4Services: Send + Sync {
     doc_id: Uuid,
     enabled: bool,
     expected_metadata_revision: i64,
+    options: crate::document_metadata::review::ReviewPlanningConfigInput,
   ) -> McpPhase4Result<ReviewPlanningView>;
 
   async fn okf_bundle_validate(&self, req: McpOkfBundleValidateRequest) -> McpPhase4Result<McpOkfBundleValidateResult>;

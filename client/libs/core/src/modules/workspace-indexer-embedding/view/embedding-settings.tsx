@@ -9,11 +9,11 @@ import track from "@myoxus/track";
 import {
   Button,
   notify,
-  SettingHeader,
   SettingRow,
+  SettingsNotice,
+  SettingsPage,
   SettingWrapper,
   Switch,
-  Tooltip,
 } from "@myoxus/ui-facade";
 import type React from "react";
 import { useCallback, useEffect } from "react";
@@ -295,31 +295,28 @@ export const EmbeddingSettings: React.FC<EmbeddingSettingsProps> = () => {
   const t = useI18n();
 
   return (
-    <>
-      <Tooltip
-        content={
-          !isEmbeddingEnabled &&
-          t[
+    <SettingsPage
+      testId="workspace-embedding-setting-header"
+      title={t[
+        "com.myoxus.settings.workspace.indexer-embedding.embedding.title"
+      ]()}
+      subtitle={t[
+        "com.myoxus.settings.workspace.indexer-embedding.embedding.description"
+      ]()}
+    >
+      {!isEmbeddingEnabled && !isLocal ? (
+        <SettingsNotice tone="info">
+          {t[
             "com.myoxus.settings.workspace.indexer-embedding.embedding.disabled-tooltip"
-          ]()
-        }
-      >
-        <SettingHeader
-          data-testid="workspace-embedding-setting-header"
-          title={t[
-            "com.myoxus.settings.workspace.indexer-embedding.embedding.title"
           ]()}
-          subtitle={t[
-            "com.myoxus.settings.workspace.indexer-embedding.embedding.description"
-          ]()}
-        />
-      </Tooltip>
+        </SettingsNotice>
+      ) : null}
 
       {isLocal ? (
         <EmbeddingLocal />
       ) : (
         <EmbeddingCloud disabled={!isEmbeddingEnabled} />
       )}
-    </>
+    </SettingsPage>
   );
 };

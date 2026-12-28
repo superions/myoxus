@@ -61,6 +61,8 @@ function projection(
       hasPriority: false,
       isSubtask: null,
       hasDependencies: null,
+      activeDocumentReviewRunId: null,
+      documentReviewRole: null,
     },
   };
 }

@@ -1,6 +1,6 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.51
+version: 1.0.53
 capabilities:
   artwork: 1
   assistant: 1
@@ -161,6 +161,9 @@ components:
   - id: workflow.document-review.1.0.0
     kind: workflow
     path: workflows/myoxus.workflow.document_review/1.0.0.yaml
+  - id: workflow.document-review.1.1.0
+    kind: workflow
+    path: workflows/myoxus.workflow.document_review/1.1.0.yaml
   - id: artwork.document-review
     kind: artwork
     path: features/base/document-review.svg
@@ -631,6 +634,9 @@ components:
   - id: document.daily-weekly.1.1.0
     kind: documentTemplate
     path: documents/daily-weekly/1.1.0.zip
+  - id: document.daily-weekly.1.1.1
+    kind: documentTemplate
+    path: documents/daily-weekly/1.1.1.zip
   - id: document.meeting-focus.1.4.0
     kind: documentTemplate
     path: documents/meeting-focus/1.4.0.zip
@@ -904,6 +910,9 @@ components:
   - id: diagram.myoxus-mermaid-templates.1.0.1
     kind: diagramTemplate
     path: diagrams/myoxus-mermaid-templates/1.0.1.zip
+  - id: diagram.myoxus-mermaid-templates.1.0.2
+    kind: diagramTemplate
+    path: diagrams/myoxus-mermaid-templates/1.0.2.zip
   - id: diagram.myoxus-bpmn-templates.1.0.1
     kind: diagramTemplate
     path: diagrams/myoxus-bpmn-templates/1.0.1.zip
@@ -1333,6 +1342,241 @@ links:
       reference:
         component: assistants
         export: myoxus.assistant.document-review@1.0.0
+        key: input/destination
+    valueType: databaseDestination
+  - kind: workflow
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+    to:
+      scope: local
+      reference:
+        component: workflow.document-review.1.1.0
+        export: myoxus.workflow.document_review@1.1.0
+  - kind: artwork
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: group/details/request
+    to:
+      scope: local
+      reference:
+        component: artwork.document-review
+        export: artwork.document-review
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/sourceDocument
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/document
+    valueType: document
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/reviewer
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/reviewer
+    valueType: members
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/destination
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/destination
+    valueType: databaseDestination
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/title
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/title
+    valueType: text
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/deadline
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/deadline
+    valueType: dateTime
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/description
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/note
+    valueType: text
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/autoTransitionStatus
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/autoTransitionStatus
+    valueType: boolean
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/autoVersionOnApproval
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/autoVersionOnApproval
+    valueType: boolean
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/request-review/input/createHandoverTask
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/createHandoverTask
+    valueType: boolean
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/review-task/input/sourceDocument
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/document
+    valueType: document
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/review-task/input/assignees
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/reviewer
+    valueType: members
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/review-task/input/destination
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/destination
+    valueType: databaseDestination
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/review-task/input/title
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/title
+    valueType: text
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/review-task/input/due
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/deadline
+    valueType: dateTime
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/handover/input/sourceDocument
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/document
+    valueType: document
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/handover/input/destination
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/destination
+    valueType: databaseDestination
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/revision/input/sourceDocument
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
+        key: input/document
+    valueType: document
+  - kind: input
+    from:
+      component: assistants
+      export: myoxus.assistant.document-review@1.1.0
+      key: component/revision/input/destination
+    to:
+      scope: local
+      reference:
+        component: assistants
+        export: myoxus.assistant.document-review@1.1.0
         key: input/destination
     valueType: databaseDestination
   - kind: workflow
@@ -3188,8 +3432,8 @@ exports:
       newWorkspaceDefault: false
   - id: document.daily-weekly
     source:
-      component: document.daily-weekly.1.1.0
-      export: daily-weekly@1.1.0
+      component: document.daily-weekly.1.1.1
+      export: daily-weekly@1.1.1
     document:
       newWorkspaceDefault: true
   - id: document.meeting-focus
@@ -3293,13 +3537,13 @@ exports:
   - id: assistant.myoxus.assistant.document-review
     source:
       component: assistants
-      export: myoxus.assistant.document-review@1.0.0
+      export: myoxus.assistant.document-review@1.1.0
     contexts:
       - taskContainerAssistance
   - id: workflow.document-review
     source:
-      component: workflow.document-review.1.0.0
-      export: myoxus.workflow.document_review@1.0.0
+      component: workflow.document-review.1.1.0
+      export: myoxus.workflow.document_review@1.1.0
   - id: artwork.document-review
     source:
       component: artwork.document-review
@@ -3948,8 +4192,8 @@ exports:
       newWorkspaceDefault: true
   - id: diagram.myoxus-mermaid-templates
     source:
-      component: diagram.myoxus-mermaid-templates.1.0.1
-      export: myoxus-mermaid-templates@1.0.1
+      component: diagram.myoxus-mermaid-templates.1.0.2
+      export: myoxus-mermaid-templates@1.0.2
     document:
       newWorkspaceDefault: true
   - id: diagram.myoxus-bpmn-templates

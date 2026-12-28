@@ -123,10 +123,13 @@ packages:
         sha256: cd35a3a5b43c56b387b9c27b83989367dd281a1bf810eb03764b0e6399665072
   - id: myoxus.assistant.document-review
     enabled: true
-    current: 1.0.0
+    current: 1.1.0
     defaultFor:
       - taskContainerAssistance
     definitions:
+      - version: 1.1.0
+        path: myoxus.assistant.document-review/1.1.0.yaml
+        sha256: cfc4602ad28ba73a3495a449f9dee365bddb1b8fa9e489fc1d29315ec45f9dfc
       - version: 1.0.0
         path: myoxus.assistant.document-review/1.0.0.yaml
         sha256: 61218b5fd1af1b32622fe8c41a0d363ce328c356e087f0560950fed06c4b69a6

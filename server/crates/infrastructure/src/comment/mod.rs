@@ -500,6 +500,17 @@ impl ApplicationCommentStore for SqlxCommentRepository {
     Ok(rows.into_iter().map(Self::map_comment_row).collect())
   }
 
+  #[instrument(skip(self), fields(%doc_id))]
+  async fn count_unresolved_threads(&self, doc_id: Uuid) -> AuthResult<i64> {
+    sqlx::query_scalar(
+      "SELECT count(*) FROM comments WHERE doc_id = $1 AND parent_comment_id IS NULL AND deleted_at IS NULL AND NOT resolved",
+    )
+    .bind(doc_id)
+    .fetch_one(&self.pool)
+    .await
+    .map_err(Self::map_db_err_auth)
+  }
+
   /// List the edit history for a comment, ordered oldest-first with stable ties.
   #[instrument(skip(self))]
   async fn list_comment_edit_history(

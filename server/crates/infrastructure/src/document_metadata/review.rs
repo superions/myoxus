@@ -193,15 +193,65 @@ impl DocumentReviewPlanningRepository for PgDocumentMetadataRepository {
       .map(|row| serde_json::from_value::<ScheduleTarget>(row.get("target_json")))
       .transpose()
       .map_err(codec_error)?;
-    let enabled = matches!(previous, Some(ScheduleTarget::DocumentReview { enabled: true, .. }));
-    if enabled == target.is_some() {
+    let same_state = match (&previous, &target) {
+      (None, None) => true,
+      (Some(ScheduleTarget::DocumentReview { enabled: false, .. }), None) => true,
+      (
+        Some(ScheduleTarget::DocumentReview {
+          enabled: true,
+          lead_days: prev_lead,
+          renewal_interval: prev_renewal,
+          renew_valid_until: prev_renew_valid,
+          destination_database_id: prev_dest,
+          reviewer_override_id: prev_rev,
+          auto_transition_status: prev_auto_status,
+          auto_version_on_approval: prev_auto_ver,
+          create_handover_task: prev_handover,
+          ..
+        }),
+        Some(ScheduleTarget::DocumentReview {
+          enabled: true,
+          lead_days,
+          renewal_interval,
+          renew_valid_until,
+          destination_database_id,
+          reviewer_override_id,
+          auto_transition_status,
+          auto_version_on_approval,
+          create_handover_task,
+          ..
+        }),
+      ) => {
+        prev_lead == lead_days
+          && prev_renewal == renewal_interval
+          && prev_renew_valid == renew_valid_until
+          && prev_dest == destination_database_id
+          && prev_rev == reviewer_override_id
+          && prev_auto_status == auto_transition_status
+          && prev_auto_ver == auto_version_on_approval
+          && prev_handover == create_handover_task
+      }
+      _ => false,
+    };
+    if same_state {
       tx.commit().await.map_err(db_error)?;
       return Ok(());
     }
-    if let Some(target) = target {
+    if let Some(mut target) = target {
       if !matches!(&target,ScheduleTarget::DocumentReview{document_id,confirmed_by,enabled:true,..} if *document_id==document&&*confirmed_by==actor)
       {
         return Err(RepositoryError::Validation("document Review consent mismatch".into()));
+      }
+      if let (
+        Some(ScheduleTarget::DocumentReview {
+          effective_deadline: prev_deadline,
+          ..
+        }),
+        ScheduleTarget::DocumentReview { effective_deadline, .. },
+      ) = (&previous, &mut target)
+        && effective_deadline.is_none()
+      {
+        *effective_deadline = *prev_deadline;
       }
       sqlx::query("INSERT INTO scheduling_schedules(id,workspace_id,actor_id,admission_zone,target_json) VALUES($1,$2,$3,$4,$5) ON CONFLICT(id) DO UPDATE SET workspace_id=EXCLUDED.workspace_id,actor_id=EXCLUDED.actor_id,target_json=EXCLUDED.target_json,lifecycle='active',generation=scheduling_schedules.generation+1,revision=scheduling_schedules.revision+1")
         .bind(schedule_id(document)).bind(workspace).bind(actor).bind(String::from(zone)).bind(serde_json::to_value(target).map_err(codec_error)?).execute(&mut *tx).await.map_err(db_error)?;

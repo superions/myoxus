@@ -88,6 +88,8 @@ function projection(): DatabaseTaskReferenceFragment {
       hasPriority: false,
       isSubtask: null,
       hasDependencies: null,
+      activeDocumentReviewRunId: null,
+      documentReviewRole: null,
     },
   };
 }

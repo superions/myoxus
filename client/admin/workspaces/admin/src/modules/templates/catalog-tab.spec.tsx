@@ -235,7 +235,7 @@ describe("CatalogTab", () => {
 
   test("searches tags and resets an unmatched search", () => {
     renderWithFacade(<CatalogTab />);
-    const search = screen.getByRole("textbox", { name: "Search this page" });
+    const search = screen.getByRole("textbox", { name: "Search templates" });
     fireEvent.change(search, { target: { value: "team" } });
     expect(
       screen.getByRole("button", { name: "Weekly Standup" }).textContent,
@@ -252,7 +252,7 @@ describe("CatalogTab", () => {
   test("requests the next bounded catalog page and clears page-local search", () => {
     mockQueryState.totalCount = 51;
     renderWithFacade(<CatalogTab />);
-    const search = screen.getByRole("textbox", { name: "Search this page" });
+    const search = screen.getByRole("textbox", { name: "Search templates" });
     fireEvent.change(search, { target: { value: "team" } });
     fireEvent.click(screen.getByRole("button", { name: "2" }));
     expect(catalogRequest).toHaveBeenLastCalledWith({ skip: 50, take: 50 });

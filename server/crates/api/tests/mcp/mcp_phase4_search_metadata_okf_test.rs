@@ -1566,13 +1566,19 @@ fn mcp_phase4_metadata_catalog_custom_properties_and_review_planning() {
         "doc_review_planning_configure (stale revision)",
       );
 
-      // Valid configure + idempotent replay.
+      // Valid configure + idempotent replay (including DRV10-03 extended planning options).
       let rev_idem = format!("p4-rev-cfg-{}", Uuid::new_v4().simple());
       let rev_args = json!({
         "workspace_id": workspace_id,
         "external_id": external_id,
         "expected_metadata_revision": current_rev,
         "enabled": true,
+        "lead_days": 7,
+        "renewal_interval": { "amount": 6, "unit": "months" },
+        "renew_valid_until": false,
+        "auto_transition_status": true,
+        "auto_version_on_approval": true,
+        "create_handover_task": false,
         "idempotency_key": rev_idem
       });
       let configured = structured_ok_checked(
@@ -1580,11 +1586,37 @@ fn mcp_phase4_metadata_catalog_custom_properties_and_review_planning() {
         "doc_review_planning_configure",
       );
       assert_eq!(configured["enabled"], true);
+      assert_eq!(configured["leadDays"], 7);
+      assert_eq!(configured["renewalInterval"], json!({ "amount": 6, "unit": "months" }));
+      assert_eq!(configured["renewValidUntil"], false);
+      assert_eq!(configured["autoTransitionStatus"], true);
+      assert_eq!(configured["autoVersionOnApproval"], true);
+      assert_eq!(configured["createHandoverTask"], false);
       let configured_replay = structured_ok_checked(
         &mcp_tool_call(&app, &owner_token, "doc_review_planning_configure", rev_args).await,
         "doc_review_planning_configure",
       );
       assert_eq!(configured, configured_replay);
+
+      // Re-read via doc_review_planning_get to verify durable extended options projection.
+      let planning_after = structured_ok_checked(
+        &mcp_tool_call(
+          &app,
+          &owner_token,
+          "doc_review_planning_get",
+          json!({ "workspace_id": workspace_id, "external_id": external_id }),
+        )
+        .await,
+        "doc_review_planning_get",
+      );
+      assert_eq!(planning_after["leadDays"], 7);
+      assert_eq!(
+        planning_after["renewalInterval"],
+        json!({ "amount": 6, "unit": "months" })
+      );
+      assert_eq!(planning_after["autoTransitionStatus"], true);
+      assert_eq!(planning_after["autoVersionOnApproval"], true);
+      assert_eq!(planning_after["createHandoverTask"], false);
 
       // Disable again cleanly.
       let rev_after_enable = configured["metadataRevision"].as_i64().unwrap();

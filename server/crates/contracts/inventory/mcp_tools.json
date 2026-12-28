@@ -10173,6 +10173,10 @@
             "minLength": 2,
             "type": ["string", "null"]
           },
+          "note": {
+            "maxLength": 8192,
+            "type": ["string", "null"]
+          },
           "outcome": {
             "enum": ["apply", "decline", null],
             "type": ["string", "null"]
@@ -10181,13 +10185,17 @@
             "pattern": "^[a-f0-9]{64}$",
             "type": ["string", "null"]
           },
+          "previous_review_run_id": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
           "proposal_digest": {
             "maxLength": 128,
             "minLength": 1,
             "type": ["string", "null"]
           },
           "reason": {
-            "maxLength": 4096,
+            "maxLength": 65536,
             "type": ["string", "null"]
           },
           "request_id": {
@@ -12063,9 +12071,18 @@
                         "maxProperties": 128,
                         "type": "object"
                       },
+                      "autoTransitionStatus": {
+                        "type": "boolean"
+                      },
+                      "autoVersionOnApproval": {
+                        "type": "boolean"
+                      },
                       "clientVersion": {
                         "minimum": 1,
                         "type": "integer"
+                      },
+                      "createHandoverTask": {
+                        "type": "boolean"
                       },
                       "deadlineAt": {
                         "format": "date-time",
@@ -12083,6 +12100,9 @@
                       },
                       "locale": {
                         "type": "string"
+                      },
+                      "note": {
+                        "type": ["string", "null"]
                       },
                       "package": {
                         "additionalProperties": false,
@@ -12103,6 +12123,10 @@
                         },
                         "required": ["id", "version", "digest"],
                         "type": "object"
+                      },
+                      "previousReviewRunId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
                       },
                       "reviewerId": {
                         "format": "uuid",
@@ -12162,6 +12186,11 @@
                       "deadlineAt",
                       "deadlineTimeZone",
                       "sourceMetadataDeadline",
+                      "note",
+                      "createHandoverTask",
+                      "autoTransitionStatus",
+                      "autoVersionOnApproval",
+                      "previousReviewRunId",
                       "executionAvailable"
                     ],
                     "type": "object"
@@ -12170,8 +12199,96 @@
                     "pattern": "^[a-f0-9]{64}$",
                     "type": "string"
                   },
+                  "approvalNote": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionHistoryId": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionLabel": {
+                    "type": ["string", "null"]
+                  },
                   "assistantKind": {
                     "const": "document_review"
+                  },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
+                  "automationOutcomes": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvalVersionOutcome": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "handoverTaskSkipped": {
+                            "type": "boolean"
+                          },
+                          "renewedReviewDueAt": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "renewedValidUntil": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "startStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "startStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "validUntilPrecedesNextReview": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "startStatusOutcome",
+                          "startStatusKey",
+                          "decisionStatusOutcome",
+                          "decisionStatusKey",
+                          "handoverTaskSkipped",
+                          "renewedReviewDueAt",
+                          "renewedValidUntil",
+                          "validUntilPrecedesNextReview",
+                          "approvalVersionOutcome"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "canApprove": {
                     "type": "boolean"
@@ -12185,7 +12302,18 @@
                   "canStop": {
                     "type": "boolean"
                   },
+                  "createHandoverTask": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
                   "currentSourceRevision": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedAt": {
+                    "format": "date-time",
                     "type": ["string", "null"]
                   },
                   "decision": {
@@ -12193,6 +12321,9 @@
                     "type": ["string", "null"]
                   },
                   "decisionReason": {
+                    "type": ["string", "null"]
+                  },
+                  "documentTitle": {
                     "type": ["string", "null"]
                   },
                   "expectedStatusEditRevision": {
@@ -12208,13 +12339,43 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
                   "reasonCode": {
                     "type": ["string", "null"]
+                  },
+                  "requesterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewSnapshotId": {
+                    "type": ["string", "null"]
+                  },
+                  "reviewState": {
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "changes_requested",
+                      "expired",
+                      "invalidated",
+                      "stopped",
+                      "failed"
+                    ],
+                    "type": "string"
                   },
                   "reviewTaskAvailable": {
                     "type": "boolean"
                   },
                   "reviewTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewerId": {
                     "format": "uuid",
                     "type": "string"
                   },
@@ -12288,6 +12449,9 @@
                   "sourceAvailable": {
                     "type": "boolean"
                   },
+                  "sourceChangedSinceStart": {
+                    "type": "boolean"
+                  },
                   "waitId": {
                     "type": "string"
                   }
@@ -12312,7 +12476,25 @@
                   "canRequestChanges",
                   "canRetry",
                   "canStop",
-                  "reasonCode"
+                  "reasonCode",
+                  "documentTitle",
+                  "requesterId",
+                  "reviewerId",
+                  "note",
+                  "approvalNote",
+                  "reviewState",
+                  "reviewSnapshotId",
+                  "approvedVersionId",
+                  "approvedVersionHistoryId",
+                  "approvedVersionLabel",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "createHandoverTask",
+                  "automationOutcomes",
+                  "sourceChangedSinceStart",
+                  "previousReviewRunId",
+                  "createdAt",
+                  "decidedAt"
                 ],
                 "type": "object"
               },
@@ -13458,6 +13640,11 @@
             "type": "object"
           },
           "locale": {
+            "type": ["string", "null"]
+          },
+          "previous_review_run_id": {
+            "description": "Optional prior document_review run ID when preparing a re-review for assistant_kind='document_review'.",
+            "format": "uuid",
             "type": ["string", "null"]
           },
           "target": {
@@ -15303,9 +15490,18 @@
                     "maxProperties": 128,
                     "type": "object"
                   },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
                   "clientVersion": {
                     "minimum": 1,
                     "type": "integer"
+                  },
+                  "createHandoverTask": {
+                    "type": "boolean"
                   },
                   "deadlineAt": {
                     "format": "date-time",
@@ -15323,6 +15519,9 @@
                   },
                   "locale": {
                     "type": "string"
+                  },
+                  "note": {
+                    "type": ["string", "null"]
                   },
                   "package": {
                     "additionalProperties": false,
@@ -15343,6 +15542,10 @@
                     },
                     "required": ["id", "version", "digest"],
                     "type": "object"
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
                   },
                   "reviewerId": {
                     "format": "uuid",
@@ -15402,6 +15605,11 @@
                   "deadlineAt",
                   "deadlineTimeZone",
                   "sourceMetadataDeadline",
+                  "note",
+                  "createHandoverTask",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "previousReviewRunId",
                   "executionAvailable"
                 ],
                 "type": "object"
@@ -21565,9 +21773,18 @@
                         "maxProperties": 128,
                         "type": "object"
                       },
+                      "autoTransitionStatus": {
+                        "type": "boolean"
+                      },
+                      "autoVersionOnApproval": {
+                        "type": "boolean"
+                      },
                       "clientVersion": {
                         "minimum": 1,
                         "type": "integer"
+                      },
+                      "createHandoverTask": {
+                        "type": "boolean"
                       },
                       "deadlineAt": {
                         "format": "date-time",
@@ -21585,6 +21802,9 @@
                       },
                       "locale": {
                         "type": "string"
+                      },
+                      "note": {
+                        "type": ["string", "null"]
                       },
                       "package": {
                         "additionalProperties": false,
@@ -21605,6 +21825,10 @@
                         },
                         "required": ["id", "version", "digest"],
                         "type": "object"
+                      },
+                      "previousReviewRunId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
                       },
                       "reviewerId": {
                         "format": "uuid",
@@ -21664,6 +21888,11 @@
                       "deadlineAt",
                       "deadlineTimeZone",
                       "sourceMetadataDeadline",
+                      "note",
+                      "createHandoverTask",
+                      "autoTransitionStatus",
+                      "autoVersionOnApproval",
+                      "previousReviewRunId",
                       "executionAvailable"
                     ],
                     "type": "object"
@@ -21672,8 +21901,96 @@
                     "pattern": "^[a-f0-9]{64}$",
                     "type": "string"
                   },
+                  "approvalNote": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionHistoryId": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionLabel": {
+                    "type": ["string", "null"]
+                  },
                   "assistantKind": {
                     "const": "document_review"
+                  },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
+                  "automationOutcomes": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvalVersionOutcome": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "handoverTaskSkipped": {
+                            "type": "boolean"
+                          },
+                          "renewedReviewDueAt": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "renewedValidUntil": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "startStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "startStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "validUntilPrecedesNextReview": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "startStatusOutcome",
+                          "startStatusKey",
+                          "decisionStatusOutcome",
+                          "decisionStatusKey",
+                          "handoverTaskSkipped",
+                          "renewedReviewDueAt",
+                          "renewedValidUntil",
+                          "validUntilPrecedesNextReview",
+                          "approvalVersionOutcome"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "canApprove": {
                     "type": "boolean"
@@ -21687,7 +22004,18 @@
                   "canStop": {
                     "type": "boolean"
                   },
+                  "createHandoverTask": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
                   "currentSourceRevision": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedAt": {
+                    "format": "date-time",
                     "type": ["string", "null"]
                   },
                   "decision": {
@@ -21695,6 +22023,9 @@
                     "type": ["string", "null"]
                   },
                   "decisionReason": {
+                    "type": ["string", "null"]
+                  },
+                  "documentTitle": {
                     "type": ["string", "null"]
                   },
                   "expectedStatusEditRevision": {
@@ -21710,13 +22041,43 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
                   "reasonCode": {
                     "type": ["string", "null"]
+                  },
+                  "requesterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewSnapshotId": {
+                    "type": ["string", "null"]
+                  },
+                  "reviewState": {
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "changes_requested",
+                      "expired",
+                      "invalidated",
+                      "stopped",
+                      "failed"
+                    ],
+                    "type": "string"
                   },
                   "reviewTaskAvailable": {
                     "type": "boolean"
                   },
                   "reviewTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewerId": {
                     "format": "uuid",
                     "type": "string"
                   },
@@ -21790,6 +22151,9 @@
                   "sourceAvailable": {
                     "type": "boolean"
                   },
+                  "sourceChangedSinceStart": {
+                    "type": "boolean"
+                  },
                   "waitId": {
                     "type": "string"
                   }
@@ -21814,7 +22178,25 @@
                   "canRequestChanges",
                   "canRetry",
                   "canStop",
-                  "reasonCode"
+                  "reasonCode",
+                  "documentTitle",
+                  "requesterId",
+                  "reviewerId",
+                  "note",
+                  "approvalNote",
+                  "reviewState",
+                  "reviewSnapshotId",
+                  "approvedVersionId",
+                  "approvedVersionHistoryId",
+                  "approvedVersionLabel",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "createHandoverTask",
+                  "automationOutcomes",
+                  "sourceChangedSinceStart",
+                  "previousReviewRunId",
+                  "createdAt",
+                  "decidedAt"
                 ],
                 "type": "object"
               },
@@ -28429,9 +28811,18 @@
                         "maxProperties": 128,
                         "type": "object"
                       },
+                      "autoTransitionStatus": {
+                        "type": "boolean"
+                      },
+                      "autoVersionOnApproval": {
+                        "type": "boolean"
+                      },
                       "clientVersion": {
                         "minimum": 1,
                         "type": "integer"
+                      },
+                      "createHandoverTask": {
+                        "type": "boolean"
                       },
                       "deadlineAt": {
                         "format": "date-time",
@@ -28449,6 +28840,9 @@
                       },
                       "locale": {
                         "type": "string"
+                      },
+                      "note": {
+                        "type": ["string", "null"]
                       },
                       "package": {
                         "additionalProperties": false,
@@ -28469,6 +28863,10 @@
                         },
                         "required": ["id", "version", "digest"],
                         "type": "object"
+                      },
+                      "previousReviewRunId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
                       },
                       "reviewerId": {
                         "format": "uuid",
@@ -28528,6 +28926,11 @@
                       "deadlineAt",
                       "deadlineTimeZone",
                       "sourceMetadataDeadline",
+                      "note",
+                      "createHandoverTask",
+                      "autoTransitionStatus",
+                      "autoVersionOnApproval",
+                      "previousReviewRunId",
                       "executionAvailable"
                     ],
                     "type": "object"
@@ -28536,8 +28939,96 @@
                     "pattern": "^[a-f0-9]{64}$",
                     "type": "string"
                   },
+                  "approvalNote": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionHistoryId": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionLabel": {
+                    "type": ["string", "null"]
+                  },
                   "assistantKind": {
                     "const": "document_review"
+                  },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
+                  "automationOutcomes": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvalVersionOutcome": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "handoverTaskSkipped": {
+                            "type": "boolean"
+                          },
+                          "renewedReviewDueAt": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "renewedValidUntil": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "startStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "startStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "validUntilPrecedesNextReview": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "startStatusOutcome",
+                          "startStatusKey",
+                          "decisionStatusOutcome",
+                          "decisionStatusKey",
+                          "handoverTaskSkipped",
+                          "renewedReviewDueAt",
+                          "renewedValidUntil",
+                          "validUntilPrecedesNextReview",
+                          "approvalVersionOutcome"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "canApprove": {
                     "type": "boolean"
@@ -28551,7 +29042,18 @@
                   "canStop": {
                     "type": "boolean"
                   },
+                  "createHandoverTask": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
                   "currentSourceRevision": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedAt": {
+                    "format": "date-time",
                     "type": ["string", "null"]
                   },
                   "decision": {
@@ -28559,6 +29061,9 @@
                     "type": ["string", "null"]
                   },
                   "decisionReason": {
+                    "type": ["string", "null"]
+                  },
+                  "documentTitle": {
                     "type": ["string", "null"]
                   },
                   "expectedStatusEditRevision": {
@@ -28574,13 +29079,43 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
                   "reasonCode": {
                     "type": ["string", "null"]
+                  },
+                  "requesterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewSnapshotId": {
+                    "type": ["string", "null"]
+                  },
+                  "reviewState": {
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "changes_requested",
+                      "expired",
+                      "invalidated",
+                      "stopped",
+                      "failed"
+                    ],
+                    "type": "string"
                   },
                   "reviewTaskAvailable": {
                     "type": "boolean"
                   },
                   "reviewTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewerId": {
                     "format": "uuid",
                     "type": "string"
                   },
@@ -28654,6 +29189,9 @@
                   "sourceAvailable": {
                     "type": "boolean"
                   },
+                  "sourceChangedSinceStart": {
+                    "type": "boolean"
+                  },
                   "waitId": {
                     "type": "string"
                   }
@@ -28678,7 +29216,25 @@
                   "canRequestChanges",
                   "canRetry",
                   "canStop",
-                  "reasonCode"
+                  "reasonCode",
+                  "documentTitle",
+                  "requesterId",
+                  "reviewerId",
+                  "note",
+                  "approvalNote",
+                  "reviewState",
+                  "reviewSnapshotId",
+                  "approvedVersionId",
+                  "approvedVersionHistoryId",
+                  "approvedVersionLabel",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "createHandoverTask",
+                  "automationOutcomes",
+                  "sourceChangedSinceStart",
+                  "previousReviewRunId",
+                  "createdAt",
+                  "decidedAt"
                 ],
                 "type": "object"
               },
@@ -107834,6 +108390,19 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "auto_transition_status": {
+            "type": ["boolean", "null"]
+          },
+          "auto_version_on_approval": {
+            "type": ["boolean", "null"]
+          },
+          "create_handover_task": {
+            "type": ["boolean", "null"]
+          },
+          "destination_database_id": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -107850,6 +108419,41 @@
             "maxLength": 160,
             "minLength": 1,
             "type": "string"
+          },
+          "lead_days": {
+            "maximum": 90,
+            "minimum": 1,
+            "type": ["integer", "null"]
+          },
+          "renew_valid_until": {
+            "type": ["boolean", "null"]
+          },
+          "renewal_interval": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 3650,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "enum": ["days", "weeks", "months"],
+                    "type": "string"
+                  }
+                },
+                "required": ["amount", "unit"],
+                "type": "object"
+              }
+            ]
+          },
+          "reviewer_override_id": {
+            "format": "uuid",
+            "type": ["string", "null"]
           },
           "workspace_id": {
             "format": "uuid",
@@ -107869,7 +108473,20 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
+          "autoTransitionStatus": {
+            "type": "boolean"
+          },
+          "autoVersionOnApproval": {
+            "type": "boolean"
+          },
           "blockedReason": {
+            "type": ["string", "null"]
+          },
+          "createHandoverTask": {
+            "type": "boolean"
+          },
+          "destinationDatabaseId": {
+            "format": "uuid",
             "type": ["string", "null"]
           },
           "enabled": {
@@ -107879,7 +108496,8 @@
             "type": "string"
           },
           "leadDays": {
-            "minimum": 0,
+            "maximum": 90,
+            "minimum": 1,
             "type": "integer"
           },
           "metadataRevision": {
@@ -107897,7 +108515,37 @@
           "ready": {
             "type": "boolean"
           },
+          "renewValidUntil": {
+            "type": "boolean"
+          },
+          "renewalInterval": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 3650,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "enum": ["days", "weeks", "months"],
+                    "type": "string"
+                  }
+                },
+                "required": ["amount", "unit"],
+                "type": "object"
+              }
+            ]
+          },
           "responsibleId": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "reviewerOverrideId": {
             "format": "uuid",
             "type": ["string", "null"]
           },
@@ -107923,6 +108571,13 @@
           "processDeadline",
           "zone",
           "leadDays",
+          "renewalInterval",
+          "renewValidUntil",
+          "destinationDatabaseId",
+          "reviewerOverrideId",
+          "autoTransitionStatus",
+          "autoVersionOnApproval",
+          "createHandoverTask",
           "ready",
           "blockedReason",
           "runId"
@@ -107961,7 +108616,20 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
+          "autoTransitionStatus": {
+            "type": "boolean"
+          },
+          "autoVersionOnApproval": {
+            "type": "boolean"
+          },
           "blockedReason": {
+            "type": ["string", "null"]
+          },
+          "createHandoverTask": {
+            "type": "boolean"
+          },
+          "destinationDatabaseId": {
+            "format": "uuid",
             "type": ["string", "null"]
           },
           "enabled": {
@@ -107971,7 +108639,8 @@
             "type": "string"
           },
           "leadDays": {
-            "minimum": 0,
+            "maximum": 90,
+            "minimum": 1,
             "type": "integer"
           },
           "metadataRevision": {
@@ -107989,7 +108658,37 @@
           "ready": {
             "type": "boolean"
           },
+          "renewValidUntil": {
+            "type": "boolean"
+          },
+          "renewalInterval": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 3650,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "enum": ["days", "weeks", "months"],
+                    "type": "string"
+                  }
+                },
+                "required": ["amount", "unit"],
+                "type": "object"
+              }
+            ]
+          },
           "responsibleId": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "reviewerOverrideId": {
             "format": "uuid",
             "type": ["string", "null"]
           },
@@ -108015,6 +108714,13 @@
           "processDeadline",
           "zone",
           "leadDays",
+          "renewalInterval",
+          "renewValidUntil",
+          "destinationDatabaseId",
+          "reviewerOverrideId",
+          "autoTransitionStatus",
+          "autoVersionOnApproval",
+          "createHandoverTask",
           "ready",
           "blockedReason",
           "runId"
@@ -116064,6 +116770,1136 @@
       "requiredScope": "write:docs",
       "targetType": "document",
       "title": "Document Reference Insert"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Lists formal document reviews in a workspace (filtered by role assigned_to_me/requested_by_me/all, lifecycle states, and search) or for a single document by workspace-local `external_id` (mutually exclusive with role/states/search and additionally requires `read:docs` scope plus live document Read). Read-only; `role=all` requires Workspace Manager+.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": ["string", "null"]
+          },
+          "limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": ["integer", "null"]
+          },
+          "offset": {
+            "maximum": 100000,
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "role": {
+            "enum": ["assigned_to_me", "requested_by_me", "all", null],
+            "type": ["string", "null"]
+          },
+          "search": {
+            "maxLength": 256,
+            "type": ["string", "null"]
+          },
+          "states": {
+            "items": {
+              "enum": [
+                "pending",
+                "approved",
+                "changes_requested",
+                "expired",
+                "invalidated",
+                "stopped",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": ["array", "null"]
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id"],
+        "type": "object"
+      },
+      "name": "document_review_list",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "activeReview": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "acceptedPlan": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "actorId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "answers": {
+                        "additionalProperties": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "taskReferences",
+                                "document",
+                                "text",
+                                "boolean",
+                                "choice",
+                                "choices",
+                                "date",
+                                "dateTime",
+                                "members",
+                                "databaseDestination",
+                                "rowTemplate",
+                                "row",
+                                "rowSelection",
+                                "folder"
+                              ],
+                              "type": "string"
+                            },
+                            "value": {}
+                          },
+                          "required": ["kind", "value"],
+                          "type": "object"
+                        },
+                        "maxProperties": 128,
+                        "type": "object"
+                      },
+                      "autoTransitionStatus": {
+                        "type": "boolean"
+                      },
+                      "autoVersionOnApproval": {
+                        "type": "boolean"
+                      },
+                      "clientVersion": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "createHandoverTask": {
+                        "type": "boolean"
+                      },
+                      "deadlineAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "deadlineTimeZone": {
+                        "type": "string"
+                      },
+                      "destinationDatabaseId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "executionAvailable": {
+                        "type": "boolean"
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": ["string", "null"]
+                      },
+                      "package": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "digest": {
+                            "pattern": "^[a-f0-9]{64}$",
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "version": {
+                            "maxLength": 64,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "version", "digest"],
+                        "type": "object"
+                      },
+                      "previousReviewRunId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
+                      },
+                      "reviewerId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "sourceDocumentId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "sourceExternalId": {
+                        "type": "string"
+                      },
+                      "sourceMetadataDeadline": {
+                        "format": "date-time",
+                        "type": ["string", "null"]
+                      },
+                      "sourceRevision": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "databaseId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "taskId": {
+                            "format": "uuid",
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["databaseId", "taskId"],
+                        "type": "object"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "workspaceId": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "actorId",
+                      "workspaceId",
+                      "target",
+                      "package",
+                      "answers",
+                      "locale",
+                      "clientVersion",
+                      "sourceDocumentId",
+                      "sourceExternalId",
+                      "sourceRevision",
+                      "reviewerId",
+                      "destinationDatabaseId",
+                      "title",
+                      "deadlineAt",
+                      "deadlineTimeZone",
+                      "sourceMetadataDeadline",
+                      "note",
+                      "createHandoverTask",
+                      "autoTransitionStatus",
+                      "autoVersionOnApproval",
+                      "previousReviewRunId",
+                      "executionAvailable"
+                    ],
+                    "type": "object"
+                  },
+                  "acceptedPlanDigest": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "approvalNote": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionHistoryId": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionLabel": {
+                    "type": ["string", "null"]
+                  },
+                  "assistantKind": {
+                    "const": "document_review"
+                  },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
+                  "automationOutcomes": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvalVersionOutcome": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "handoverTaskSkipped": {
+                            "type": "boolean"
+                          },
+                          "renewedReviewDueAt": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "renewedValidUntil": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "startStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "startStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "validUntilPrecedesNextReview": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "startStatusOutcome",
+                          "startStatusKey",
+                          "decisionStatusOutcome",
+                          "decisionStatusKey",
+                          "handoverTaskSkipped",
+                          "renewedReviewDueAt",
+                          "renewedValidUntil",
+                          "validUntilPrecedesNextReview",
+                          "approvalVersionOutcome"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "canApprove": {
+                    "type": "boolean"
+                  },
+                  "canRequestChanges": {
+                    "type": "boolean"
+                  },
+                  "canRetry": {
+                    "type": "boolean"
+                  },
+                  "canStop": {
+                    "type": "boolean"
+                  },
+                  "createHandoverTask": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "currentSourceRevision": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedAt": {
+                    "format": "date-time",
+                    "type": ["string", "null"]
+                  },
+                  "decision": {
+                    "enum": ["approve", "request_changes", null],
+                    "type": ["string", "null"]
+                  },
+                  "decisionReason": {
+                    "type": ["string", "null"]
+                  },
+                  "documentTitle": {
+                    "type": ["string", "null"]
+                  },
+                  "expectedStatusEditRevision": {
+                    "type": ["integer", "null"]
+                  },
+                  "expectedTaskEditRevision": {
+                    "type": ["integer", "null"]
+                  },
+                  "followUpTaskAvailable": {
+                    "type": "boolean"
+                  },
+                  "followUpTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "reasonCode": {
+                    "type": ["string", "null"]
+                  },
+                  "requesterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewSnapshotId": {
+                    "type": ["string", "null"]
+                  },
+                  "reviewState": {
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "changes_requested",
+                      "expired",
+                      "invalidated",
+                      "stopped",
+                      "failed"
+                    ],
+                    "type": "string"
+                  },
+                  "reviewTaskAvailable": {
+                    "type": "boolean"
+                  },
+                  "reviewTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewerId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "run": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attemptCount": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "automationId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
+                      },
+                      "deadLetter": {
+                        "type": "boolean"
+                      },
+                      "errorCode": {
+                        "type": ["string", "null"]
+                      },
+                      "errorMessage": {
+                        "type": ["string", "null"]
+                      },
+                      "finishedAt": {
+                        "format": "date-time",
+                        "type": ["string", "null"]
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "queuedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "startedAt": {
+                        "format": "date-time",
+                        "type": ["string", "null"]
+                      },
+                      "status": {
+                        "enum": [
+                          "queued",
+                          "running",
+                          "succeeded",
+                          "failed",
+                          "dead_letter",
+                          "skipped"
+                        ],
+                        "type": "string"
+                      },
+                      "workspaceId": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "workspaceId",
+                      "automationId",
+                      "status",
+                      "attemptCount",
+                      "errorCode",
+                      "errorMessage",
+                      "deadLetter",
+                      "queuedAt",
+                      "startedAt",
+                      "finishedAt"
+                    ],
+                    "type": "object"
+                  },
+                  "sourceAvailable": {
+                    "type": "boolean"
+                  },
+                  "sourceChangedSinceStart": {
+                    "type": "boolean"
+                  },
+                  "waitId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assistantKind",
+                  "run",
+                  "acceptedPlan",
+                  "acceptedPlanDigest",
+                  "waitId",
+                  "expectedTaskEditRevision",
+                  "expectedStatusEditRevision",
+                  "sourceAvailable",
+                  "currentSourceRevision",
+                  "reviewTaskId",
+                  "followUpTaskId",
+                  "reviewTaskAvailable",
+                  "followUpTaskAvailable",
+                  "decision",
+                  "decisionReason",
+                  "canApprove",
+                  "canRequestChanges",
+                  "canRetry",
+                  "canStop",
+                  "reasonCode",
+                  "documentTitle",
+                  "requesterId",
+                  "reviewerId",
+                  "note",
+                  "approvalNote",
+                  "reviewState",
+                  "reviewSnapshotId",
+                  "approvedVersionId",
+                  "approvedVersionHistoryId",
+                  "approvedVersionLabel",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "createHandoverTask",
+                  "automationOutcomes",
+                  "sourceChangedSinceStart",
+                  "previousReviewRunId",
+                  "createdAt",
+                  "decidedAt"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "acceptedPlan": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "actorId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "answers": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "taskReferences",
+                              "document",
+                              "text",
+                              "boolean",
+                              "choice",
+                              "choices",
+                              "date",
+                              "dateTime",
+                              "members",
+                              "databaseDestination",
+                              "rowTemplate",
+                              "row",
+                              "rowSelection",
+                              "folder"
+                            ],
+                            "type": "string"
+                          },
+                          "value": {}
+                        },
+                        "required": ["kind", "value"],
+                        "type": "object"
+                      },
+                      "maxProperties": 128,
+                      "type": "object"
+                    },
+                    "autoTransitionStatus": {
+                      "type": "boolean"
+                    },
+                    "autoVersionOnApproval": {
+                      "type": "boolean"
+                    },
+                    "clientVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "createHandoverTask": {
+                      "type": "boolean"
+                    },
+                    "deadlineAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "deadlineTimeZone": {
+                      "type": "string"
+                    },
+                    "destinationDatabaseId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "executionAvailable": {
+                      "type": "boolean"
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    },
+                    "package": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "digest": {
+                          "pattern": "^[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "version": {
+                          "maxLength": 64,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "version", "digest"],
+                      "type": "object"
+                    },
+                    "previousReviewRunId": {
+                      "format": "uuid",
+                      "type": ["string", "null"]
+                    },
+                    "reviewerId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "sourceDocumentId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "sourceExternalId": {
+                      "type": "string"
+                    },
+                    "sourceMetadataDeadline": {
+                      "format": "date-time",
+                      "type": ["string", "null"]
+                    },
+                    "sourceRevision": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "databaseId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "taskId": {
+                          "format": "uuid",
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["databaseId", "taskId"],
+                      "type": "object"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "workspaceId": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "actorId",
+                    "workspaceId",
+                    "target",
+                    "package",
+                    "answers",
+                    "locale",
+                    "clientVersion",
+                    "sourceDocumentId",
+                    "sourceExternalId",
+                    "sourceRevision",
+                    "reviewerId",
+                    "destinationDatabaseId",
+                    "title",
+                    "deadlineAt",
+                    "deadlineTimeZone",
+                    "sourceMetadataDeadline",
+                    "note",
+                    "createHandoverTask",
+                    "autoTransitionStatus",
+                    "autoVersionOnApproval",
+                    "previousReviewRunId",
+                    "executionAvailable"
+                  ],
+                  "type": "object"
+                },
+                "acceptedPlanDigest": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "approvalNote": {
+                  "type": ["string", "null"]
+                },
+                "approvedVersionHistoryId": {
+                  "type": ["string", "null"]
+                },
+                "approvedVersionId": {
+                  "format": "uuid",
+                  "type": ["string", "null"]
+                },
+                "approvedVersionLabel": {
+                  "type": ["string", "null"]
+                },
+                "assistantKind": {
+                  "const": "document_review"
+                },
+                "autoTransitionStatus": {
+                  "type": "boolean"
+                },
+                "autoVersionOnApproval": {
+                  "type": "boolean"
+                },
+                "automationOutcomes": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "approvalVersionOutcome": {
+                          "type": ["string", "null"]
+                        },
+                        "decisionStatusKey": {
+                          "type": ["string", "null"]
+                        },
+                        "decisionStatusOutcome": {
+                          "enum": [
+                            "transitioned",
+                            "already_in_target",
+                            "schema_not_applicable",
+                            "edge_unavailable",
+                            "validation_blocked",
+                            null
+                          ],
+                          "type": ["string", "null"]
+                        },
+                        "handoverTaskSkipped": {
+                          "type": "boolean"
+                        },
+                        "renewedReviewDueAt": {
+                          "format": "date-time",
+                          "type": ["string", "null"]
+                        },
+                        "renewedValidUntil": {
+                          "format": "date-time",
+                          "type": ["string", "null"]
+                        },
+                        "startStatusKey": {
+                          "type": ["string", "null"]
+                        },
+                        "startStatusOutcome": {
+                          "enum": [
+                            "transitioned",
+                            "already_in_target",
+                            "schema_not_applicable",
+                            "edge_unavailable",
+                            "validation_blocked",
+                            null
+                          ],
+                          "type": ["string", "null"]
+                        },
+                        "validUntilPrecedesNextReview": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "startStatusOutcome",
+                        "startStatusKey",
+                        "decisionStatusOutcome",
+                        "decisionStatusKey",
+                        "handoverTaskSkipped",
+                        "renewedReviewDueAt",
+                        "renewedValidUntil",
+                        "validUntilPrecedesNextReview",
+                        "approvalVersionOutcome"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "canApprove": {
+                  "type": "boolean"
+                },
+                "canRequestChanges": {
+                  "type": "boolean"
+                },
+                "canRetry": {
+                  "type": "boolean"
+                },
+                "canStop": {
+                  "type": "boolean"
+                },
+                "createHandoverTask": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "currentSourceRevision": {
+                  "type": ["string", "null"]
+                },
+                "decidedAt": {
+                  "format": "date-time",
+                  "type": ["string", "null"]
+                },
+                "decision": {
+                  "enum": ["approve", "request_changes", null],
+                  "type": ["string", "null"]
+                },
+                "decisionReason": {
+                  "type": ["string", "null"]
+                },
+                "documentTitle": {
+                  "type": ["string", "null"]
+                },
+                "expectedStatusEditRevision": {
+                  "type": ["integer", "null"]
+                },
+                "expectedTaskEditRevision": {
+                  "type": ["integer", "null"]
+                },
+                "followUpTaskAvailable": {
+                  "type": "boolean"
+                },
+                "followUpTaskId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "note": {
+                  "type": ["string", "null"]
+                },
+                "previousReviewRunId": {
+                  "format": "uuid",
+                  "type": ["string", "null"]
+                },
+                "reasonCode": {
+                  "type": ["string", "null"]
+                },
+                "requesterId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "reviewSnapshotId": {
+                  "type": ["string", "null"]
+                },
+                "reviewState": {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "changes_requested",
+                    "expired",
+                    "invalidated",
+                    "stopped",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                "reviewTaskAvailable": {
+                  "type": "boolean"
+                },
+                "reviewTaskId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "reviewerId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "run": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "attemptCount": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "automationId": {
+                      "format": "uuid",
+                      "type": ["string", "null"]
+                    },
+                    "deadLetter": {
+                      "type": "boolean"
+                    },
+                    "errorCode": {
+                      "type": ["string", "null"]
+                    },
+                    "errorMessage": {
+                      "type": ["string", "null"]
+                    },
+                    "finishedAt": {
+                      "format": "date-time",
+                      "type": ["string", "null"]
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "queuedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "format": "date-time",
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "enum": [
+                        "queued",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "dead_letter",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "workspaceId": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "workspaceId",
+                    "automationId",
+                    "status",
+                    "attemptCount",
+                    "errorCode",
+                    "errorMessage",
+                    "deadLetter",
+                    "queuedAt",
+                    "startedAt",
+                    "finishedAt"
+                  ],
+                  "type": "object"
+                },
+                "sourceAvailable": {
+                  "type": "boolean"
+                },
+                "sourceChangedSinceStart": {
+                  "type": "boolean"
+                },
+                "waitId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "assistantKind",
+                "run",
+                "acceptedPlan",
+                "acceptedPlanDigest",
+                "waitId",
+                "expectedTaskEditRevision",
+                "expectedStatusEditRevision",
+                "sourceAvailable",
+                "currentSourceRevision",
+                "reviewTaskId",
+                "followUpTaskId",
+                "reviewTaskAvailable",
+                "followUpTaskAvailable",
+                "decision",
+                "decisionReason",
+                "canApprove",
+                "canRequestChanges",
+                "canRetry",
+                "canStop",
+                "reasonCode",
+                "documentTitle",
+                "requesterId",
+                "reviewerId",
+                "note",
+                "approvalNote",
+                "reviewState",
+                "reviewSnapshotId",
+                "approvedVersionId",
+                "approvedVersionHistoryId",
+                "approvedVersionLabel",
+                "autoTransitionStatus",
+                "autoVersionOnApproval",
+                "createHandoverTask",
+                "automationOutcomes",
+                "sourceChangedSinceStart",
+                "previousReviewRunId",
+                "createdAt",
+                "decidedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "totalCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeReview",
+          "items",
+          "totalCount",
+          "hasMore"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:databases",
+      "targetType": "document_review",
+      "title": "Document Review List"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Runs read-only pre-flight diagnostics for requesting a formal document review on an existing document identified by workspace-local `external_id` (title, reviewer read/decide permissions, missing required metadata count, unresolved comment count, active review run, status schema capability, and suggested reviewer/deadline). Requires `read:docs` scope and document Read.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reviewer_id": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "external_id"],
+        "type": "object"
+      },
+      "name": "document_review_preflight",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "activeReviewRunId": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "activeStatusSchemaKey": {
+            "type": ["string", "null"]
+          },
+          "canCreateNamedVersion": {
+            "type": "boolean"
+          },
+          "documentTitle": {
+            "type": "string"
+          },
+          "missingRequiredMetadataCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reviewerCanDecide": {
+            "type": ["boolean", "null"]
+          },
+          "reviewerCanRead": {
+            "type": ["boolean", "null"]
+          },
+          "suggestedDeadlineAt": {
+            "format": "date-time",
+            "type": ["string", "null"]
+          },
+          "suggestedReviewerId": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "supportsAutoStatusTransition": {
+            "type": "boolean"
+          },
+          "unresolvedCommentCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "documentTitle",
+          "reviewerCanRead",
+          "reviewerCanDecide",
+          "missingRequiredMetadataCount",
+          "unresolvedCommentCount",
+          "activeReviewRunId",
+          "activeStatusSchemaKey",
+          "supportsAutoStatusTransition",
+          "canCreateNamedVersion",
+          "suggestedReviewerId",
+          "suggestedDeadlineAt"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:docs",
+      "targetType": "document_review",
+      "title": "Document Review Preflight"
     },
     {
       "access": "read",
@@ -153550,6 +155386,10 @@
           "DatabaseTaskSummary": {
             "additionalProperties": false,
             "properties": {
+              "activeDocumentReviewRunId": {
+                "format": "uuid",
+                "type": ["string", "null"]
+              },
               "assignees": {
                 "items": {
                   "additionalProperties": false,
@@ -153615,6 +155455,10 @@
                 "type": ["string", "null"]
               },
               "descriptionPreview": {
+                "type": ["string", "null"]
+              },
+              "documentReviewRole": {
+                "enum": ["review", "follow_up", null],
                 "type": ["string", "null"]
               },
               "due": {
@@ -153705,7 +155549,9 @@
               "hasPriority",
               "isSubtask",
               "hasDependencies",
-              "blockers"
+              "blockers",
+              "activeDocumentReviewRunId",
+              "documentReviewRole"
             ],
             "type": "object"
           },

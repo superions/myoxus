@@ -568,6 +568,11 @@ pub struct DocumentReviewStartInput {
   pub previous_review_run_id: Option<WorkspaceAutomationRunId>,
 }
 
+/// Maximum UTF-8 byte length of an optional reviewer note on approval or review request.
+pub const DOCUMENT_REVIEW_NOTE_MAX_BYTES: usize = 8192;
+/// Maximum UTF-8 byte length of a mandatory change reason on `RequestChanges`.
+pub const DOCUMENT_REVIEW_CHANGE_REASON_MAX_BYTES: usize = 65536;
+
 /// Formal business decision committed on an accepted document review run.
 ///
 /// Serializes in canonical tagged form (`{"kind":"approve"}` /
@@ -584,6 +589,41 @@ pub enum DocumentReviewDecision {
   RequestChanges {
     reason: String,
   },
+}
+
+impl DocumentReviewDecision {
+  /// Normalize and validate user-supplied decision text across all write layers.
+  ///
+  /// Approval notes are trimmed with whitespace-only notes collapsed to `None`
+  /// (preserving canonical `{"kind":"approve"}` serialization) and bounded to
+  /// `DOCUMENT_REVIEW_NOTE_MAX_BYTES`. Change reasons must remain non-empty and
+  /// bounded to `DOCUMENT_REVIEW_CHANGE_REASON_MAX_BYTES`.
+  pub fn normalize(self) -> Result<Self, &'static str> {
+    match self {
+      Self::Approve { note } => {
+        let normalized = match note {
+          Some(raw) => {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+              None
+            } else if trimmed.len() > DOCUMENT_REVIEW_NOTE_MAX_BYTES {
+              return Err("review approval note exceeds native bound");
+            } else {
+              Some(trimmed.to_owned())
+            }
+          }
+          None => None,
+        };
+        Ok(Self::Approve { note: normalized })
+      }
+      Self::RequestChanges { reason } => {
+        if reason.trim().is_empty() || reason.len() > DOCUMENT_REVIEW_CHANGE_REASON_MAX_BYTES {
+          return Err("review changes require a bounded reason");
+        }
+        Ok(Self::RequestChanges { reason })
+      }
+    }
+  }
 }
 
 impl<'de> Deserialize<'de> for DocumentReviewDecision {
@@ -720,6 +760,8 @@ pub struct DocumentReviewAutomationOutcomes {
   pub renewed_review_due_at: Option<DateTime<Utc>>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub renewed_valid_until: Option<DateTime<Utc>>,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub valid_until_precedes_next_review: bool,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub approval_version_outcome: Option<String>,
 }
@@ -755,12 +797,26 @@ pub enum DocumentReviewListRole {
   All,
 }
 
+/// Effective document-read scope for live document-title search in `list_document_reviews`.
+/// Prevents search queries from probing live titles of unreadable or denied documents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DocumentReviewTitleSearchScope {
+  /// External workspace members may only match live titles of docs with an explicit grant.
+  #[default]
+  ExplicitGrantOnly,
+  /// Standard workspace members (`Reader`..`Manager`) match workspace docs unless explicitly denied (`None`).
+  WorkspaceUnlessDenied,
+  /// Workspace `Admin`/`Owner` can read all live workspace documents.
+  WorkspaceAll,
+}
+
 /// Filter criteria for `list_document_reviews`.
 #[derive(Debug, Clone, Default)]
 pub struct DocumentReviewListFilter {
   pub role: Option<DocumentReviewListRole>,
   pub states: Vec<DocumentReviewLifecycleState>,
   pub search: Option<String>,
+  pub title_search_scope: DocumentReviewTitleSearchScope,
 }
 
 /// Paginated repository projection for document review discovery queries.
@@ -1410,5 +1466,44 @@ mod tests {
     assert!(roundtrip.auto_transition_status);
     assert!(roundtrip.auto_version_on_approval);
     assert_eq!(roundtrip.previous_review_run_id, v11.previous_review_run_id);
+  }
+
+  #[test]
+  fn document_review_decision_normalize_trims_and_bounds_notes() {
+    assert_eq!(
+      DocumentReviewDecision::Approve {
+        note: Some("   \n\t ".into())
+      }
+      .normalize(),
+      Ok(DocumentReviewDecision::Approve { note: None })
+    );
+    assert_eq!(
+      DocumentReviewDecision::Approve {
+        note: Some("  LGTM  ".into())
+      }
+      .normalize(),
+      Ok(DocumentReviewDecision::Approve {
+        note: Some("LGTM".into())
+      })
+    );
+    assert!(
+      DocumentReviewDecision::Approve {
+        note: Some("x".repeat(DOCUMENT_REVIEW_NOTE_MAX_BYTES + 1))
+      }
+      .normalize()
+      .is_err()
+    );
+    assert!(
+      DocumentReviewDecision::RequestChanges { reason: "   ".into() }
+        .normalize()
+        .is_err()
+    );
+    assert!(
+      DocumentReviewDecision::RequestChanges {
+        reason: "x".repeat(DOCUMENT_REVIEW_CHANGE_REASON_MAX_BYTES + 1)
+      }
+      .normalize()
+      .is_err()
+    );
   }
 }

@@ -265,7 +265,7 @@ export function StorageTab({
       <Stack component="section">
         <Group justify="space-between" align="flex-start">
           <SettingsHeadingGroup>
-            <SettingsSectionHeading level={3}>
+            <SettingsSectionHeading level={2}>
               {i18n.t("admin.git-sync.storage.usage.title")}
             </SettingsSectionHeading>
           </SettingsHeadingGroup>
@@ -319,7 +319,7 @@ export function StorageTab({
 
       <Stack component="section">
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {i18n.t("admin.git-sync.storage.title")}
           </SettingsSectionHeading>
           <SettingsSectionDescription>

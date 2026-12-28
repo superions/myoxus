@@ -56,6 +56,11 @@ pub const ERR_AUTOMATION_IDEMPOTENCY_CONFLICT: &str = "MIX_AUTOMATION_IDEMPOTENC
 pub const ERR_AUTOMATION_WEBHOOK_FAILED: &str = "MIX_AUTOMATION_WEBHOOK_FAILED";
 pub const ERR_AUTOMATION_RUN_FAILED: &str = "MIX_AUTOMATION_RUN_FAILED";
 pub const ERR_AUTOMATION_RUN_NOT_RETRYABLE: &str = "MIX_AUTOMATION_RUN_NOT_RETRYABLE";
+pub const ERR_REVIEW_REVIEWER_NO_DOC_ACCESS: &str = "MIX_REVIEW_REVIEWER_NO_DOC_ACCESS";
+pub const ERR_REVIEW_REVIEWER_CANNOT_DECIDE: &str = "MIX_REVIEW_REVIEWER_CANNOT_DECIDE";
+pub const ERR_REVIEW_DEADLINE_NOT_FUTURE: &str = "MIX_REVIEW_DEADLINE_NOT_FUTURE";
+pub const ERR_REVIEW_SOURCE_UNAVAILABLE: &str = "MIX_REVIEW_SOURCE_UNAVAILABLE";
+pub const ERR_REVIEW_TITLE_REQUIRED: &str = "MIX_REVIEW_TITLE_REQUIRED";
 
 pub type WorkspaceAutomationResult<T> = Result<T, WorkspaceAutomationServiceError>;
 
@@ -141,6 +146,7 @@ pub struct WorkspaceAutomationService {
   audit: AuditRecorder,
   queue: Option<Arc<dyn WorkQueuePort>>,
   webhook: Option<Arc<dyn WorkspaceAutomationWebhookPort>>,
+  review_preflight: Option<review::DocumentReviewPreflightCollaborators>,
   limits: WorkspaceAutomationLimits,
 }
 
@@ -170,8 +176,26 @@ impl WorkspaceAutomationService {
       audit,
       queue,
       webhook,
+      review_preflight: None,
       limits,
     }
+  }
+
+  /// Attach read-only metadata policy, metadata projection, and comment
+  /// collaborators used by `document_review_preflight` to surface live readiness
+  /// diagnostics without introducing circular service ownership.
+  pub fn with_document_review_preflight(
+    mut self,
+    metadata_policy: crate::document_metadata_policy::DocumentMetadataPolicyService,
+    metadata_reader: Arc<dyn crate::document_metadata::DocumentMetadataProjectionReader>,
+    comments: Option<crate::comment::CommentService>,
+  ) -> Self {
+    self.review_preflight = Some(review::DocumentReviewPreflightCollaborators {
+      metadata_policy,
+      metadata_reader,
+      comments,
+    });
+    self
   }
 
   /// Native collaborators are cloned into callbacks, with no WorkspaceService

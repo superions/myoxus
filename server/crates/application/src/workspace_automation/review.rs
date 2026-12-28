@@ -64,6 +64,23 @@ pub(crate) fn derive_review_lifecycle_state(
 fn invalid() -> WorkspaceAutomationServiceError {
   WorkspaceAutomationServiceError::new(ERR_AUTOMATION_ACTION_INVALID, "Document review input unavailable")
 }
+
+/// Optional read-only collaborators used by `document_review_preflight`.
+#[derive(Clone)]
+pub struct DocumentReviewPreflightCollaborators {
+  pub metadata_policy: crate::document_metadata_policy::DocumentMetadataPolicyService,
+  pub metadata_reader: Arc<dyn crate::document_metadata::DocumentMetadataProjectionReader>,
+  pub comments: Option<crate::comment::CommentService>,
+}
+
+/// Paginated application-level projection for document review discovery queries.
+#[derive(Debug, Clone)]
+pub struct DocumentReviewConnection {
+  pub active_review: Option<DocumentReviewView>,
+  pub items: Vec<DocumentReviewView>,
+  pub total_count: i64,
+  pub has_more: bool,
+}
 impl WorkspaceAutomationService {
   /// A source-deadline cycle owns stable native identities even if preferences,
   /// metadata or a losing retry proposal changes before its receipt is returned.
@@ -218,14 +235,178 @@ impl WorkspaceAutomationService {
           all_day: false,
           time_zone: zone.into(),
         }),
+        // Keep metadata-scheduled reviews aligned with ScheduleTarget::DocumentReview's
+        // persisted `false` flags until DRV10-05 threads schedule options through.
+        AssistantInputTarget::AutoTransitionStatus
+        | AssistantInputTarget::AutoVersionOnApproval
+        | AssistantInputTarget::CreateHandoverTask => AssistantValue::Boolean(false),
         _ => continue,
       };
       answers.insert(input.id.clone(), value);
     }
     self
-      .prepare_document_review(actor, workspace, target, package, answers, locale, 1)
+      .prepare_document_review(actor, workspace, target, package, answers, locale, 1, None)
       .await
       .map_err(|_| "reviewPrerequisitesUnavailable")
+  }
+  /// Read-only pre-flight diagnostics for requesting a formal document review.
+  /// Never creates a task, run, or metadata write, and enforces live ACL checks.
+  #[instrument(skip_all, fields(%actor, %workspace, %doc_id, reviewer = ?reviewer_id))]
+  pub async fn document_review_preflight(
+    &self,
+    actor: UserId,
+    workspace: WorkspaceId,
+    doc_id: myoxus_domain::ids::DocId,
+    reviewer_id: Option<UserId>,
+  ) -> WorkspaceAutomationResult<DocumentReviewPreflight> {
+    let workspace_role = self
+      .permission
+      .get_effective_workspace_role(actor, workspace)
+      .await
+      .map_err(|_| runtime::unavailable())?;
+    if !workspace_role.is_some_and(|role| role.can(WorkspaceAction::Read)) {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_FORBIDDEN,
+        "Document review preflight unavailable",
+      ));
+    }
+    if reviewer_id.is_some_and(|reviewer| reviewer != actor)
+      && !workspace_role.is_some_and(|role| role.can(WorkspaceAction::UsersRead))
+    {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_FORBIDDEN,
+        "Document review preflight unavailable",
+      ));
+    }
+    let actor_doc_role = self
+      .permission
+      .get_effective_doc_role(actor, workspace, doc_id)
+      .await
+      .map_err(|_| runtime::unavailable())?;
+    if !actor_doc_role.can(DocAction::Read) {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_FORBIDDEN,
+        "Document review preflight unavailable",
+      ));
+    }
+    let document = self
+      .doc_service
+      .get_doc_metadata(doc_id)
+      .await
+      .map_err(|_| runtime::unavailable())?
+      .filter(|doc| {
+        doc.workspace_id == Some(workspace) && doc.deleted_at.is_none() && !doc.blocked && !doc.is_workspace_root
+      })
+      .ok_or_else(|| {
+        WorkspaceAutomationServiceError::new(ERR_REVIEW_SOURCE_UNAVAILABLE, "Document review source unavailable")
+      })?;
+    let active_review_run_id = self
+      .repo
+      .list_document_reviews_for_document(workspace, doc_id, PageRequest { limit: 1, offset: 0 })
+      .await?
+      .active_review
+      .map(|run| run.id);
+
+    let (
+      missing_required_metadata_count,
+      active_status_schema_key,
+      supports_auto_status_transition,
+      suggested_reviewer_id,
+      suggested_deadline_at,
+    ) = if let Some(collab) = &self.review_preflight {
+      let policy = collab
+        .metadata_policy
+        .load_policy(doc_id, workspace)
+        .await
+        .map_err(|_| runtime::unavailable())?;
+      let projection = collab
+        .metadata_reader
+        .projection(doc_id, workspace)
+        .await
+        .map_err(|_| runtime::unavailable())?;
+      let validation = crate::document_metadata::DocumentMetadataValidationService::new().validate(
+        &policy.definitions,
+        &projection,
+        crate::document_metadata_policy::DocumentMetadataAction::TransitionStatus,
+      );
+      let schema_key = policy.active_status_schema.as_ref().map(|schema| schema.key.clone());
+      let supports_auto = matches!(schema_key.as_deref(), Some("review" | "controlled"));
+      let now = Utc::now();
+      let suggested_reviewer = projection
+        .fields
+        .iter()
+        .find(|field| field.key == "responsible")
+        .and_then(|field| field.user_id)
+        .filter(|uid| *uid != actor);
+      let review_due = projection
+        .fields
+        .iter()
+        .find(|field| field.key == "reviewDueAt")
+        .and_then(|field| field.timestamp_value);
+      let valid_until = projection
+        .fields
+        .iter()
+        .find(|field| field.key == "validUntil")
+        .and_then(|field| field.timestamp_value);
+      let suggested_deadline = review_due.into_iter().chain(valid_until).filter(|ts| *ts > now).min();
+      (
+        validation.missing_required_metadata_fields.len() as i64,
+        schema_key,
+        supports_auto,
+        suggested_reviewer,
+        suggested_deadline,
+      )
+    } else {
+      (0, None, false, None, None)
+    };
+
+    let unresolved_comment_count = match self
+      .review_preflight
+      .as_ref()
+      .and_then(|collab| collab.comments.as_ref())
+    {
+      Some(comments) => comments
+        .count_unresolved_threads_for_doc(doc_id)
+        .await
+        .map_err(|_| runtime::unavailable())?,
+      None => 0,
+    };
+
+    let (reviewer_can_read, reviewer_can_decide) = if let Some(reviewer) = reviewer_id {
+      let reviewer_role = self
+        .permission
+        .get_effective_workspace_role(reviewer, workspace)
+        .await
+        .map_err(|_| runtime::unavailable())?;
+      let is_active_member = reviewer_role.is_some();
+      let can_decide = reviewer_role.is_some_and(|role| role.can(WorkspaceAction::CreateDoc));
+      let can_read = is_active_member
+        && self
+          .permission
+          .get_effective_doc_role(reviewer, workspace, doc_id)
+          .await
+          .map_err(|_| runtime::unavailable())?
+          .can(DocAction::Read);
+      (Some(can_read), Some(can_decide))
+    } else {
+      (None, None)
+    };
+
+    let can_create_named_version = actor_doc_role.can(DocAction::Update);
+
+    Ok(DocumentReviewPreflight {
+      document_title: document.title,
+      reviewer_can_read,
+      reviewer_can_decide,
+      missing_required_metadata_count,
+      unresolved_comment_count,
+      active_review_run_id,
+      active_status_schema_key,
+      supports_auto_status_transition,
+      can_create_named_version,
+      suggested_reviewer_id,
+      suggested_deadline_at,
+    })
   }
   #[instrument(skip_all)]
   #[allow(clippy::too_many_arguments)]
@@ -238,6 +419,7 @@ impl WorkspaceAutomationService {
     answers: BTreeMap<String, AssistantValue>,
     locale: &str,
     client_version: u32,
+    previous_review_run_id: Option<WorkspaceAutomationRunId>,
   ) -> WorkspaceAutomationResult<PreparedDocumentReview> {
     let native = self.context_actions()?.ok_or_else(runtime::unavailable)?;
     let mut plan = native
@@ -255,6 +437,21 @@ impl WorkspaceAutomationService {
       )
       .await
       .map_err(review_database_error)?;
+    if let Some(prev_run_id) = previous_review_run_id {
+      let prev_run = self.repo.get_run(prev_run_id).await?.ok_or_else(invalid)?;
+      if !matches!(prev_run.origin, WorkspaceAutomationRunOrigin::DocumentReview { .. }) {
+        return Err(invalid());
+      }
+      let prev_review = prev_run
+        .accepted
+        .as_ref()
+        .and_then(|accepted| accepted.document_review.as_ref())
+        .ok_or_else(invalid)?;
+      if prev_run.workspace_id != workspace || prev_review.plan.source_document_id != plan.source_document_id {
+        return Err(invalid());
+      }
+      plan.previous_review_run_id = Some(prev_run_id);
+    }
     plan.execution_available &= self.limits.enabled && self.runtime.is_some();
     compile_review_definition(&plan, self.review_policy()?)?;
     Ok(plan)
@@ -274,18 +471,36 @@ impl WorkspaceAutomationService {
     target: ContextDocumentTarget,
     input: DocumentReviewStartInput,
   ) -> WorkspaceAutomationResult<DocumentReviewView> {
-    let fingerprint = hex::encode(Sha256::digest(
-      serde_json::to_vec(&(
-        actor,
-        workspace,
-        &target,
-        &input.package,
-        &input.answers,
-        &input.locale,
-        input.client_version,
+    // Preserve the exact 7-tuple fingerprint when `previous_review_run_id` is
+    // absent so idempotent retries of already-persisted 1.0.0 runs match.
+    let fingerprint = if let Some(prev_id) = input.previous_review_run_id {
+      hex::encode(Sha256::digest(
+        serde_json::to_vec(&(
+          actor,
+          workspace,
+          &target,
+          &input.package,
+          &input.answers,
+          &input.locale,
+          input.client_version,
+          prev_id,
+        ))
+        .map_err(|_| invalid())?,
       ))
-      .map_err(|_| invalid())?,
-    ));
+    } else {
+      hex::encode(Sha256::digest(
+        serde_json::to_vec(&(
+          actor,
+          workspace,
+          &target,
+          &input.package,
+          &input.answers,
+          &input.locale,
+          input.client_version,
+        ))
+        .map_err(|_| invalid())?,
+      ))
+    };
     // Receipt first: a retired package, lost reply, or deleted result cannot
     // reinterpret an accepted request or allocate another Task.
     let run = if let Some(run) = self
@@ -315,6 +530,7 @@ impl WorkspaceAutomationService {
           input.answers,
           &input.locale,
           input.client_version,
+          input.previous_review_run_id,
         )
         .await?;
       if !plan.execution_available || document_review_digest(&plan)? != input.plan_digest {
@@ -406,12 +622,141 @@ impl WorkspaceAutomationService {
       None => Ok(None),
     }
   }
+  /// Paginated document-scoped review history plus current active review.
+  /// Enforces live workspace read and document `DocAction::Read` authorization.
+  #[instrument(skip_all, fields(%actor, %workspace, %doc_id))]
+  pub async fn list_document_reviews_for_document(
+    &self,
+    actor: UserId,
+    workspace: WorkspaceId,
+    doc_id: myoxus_domain::ids::DocId,
+    page: PageRequest,
+  ) -> WorkspaceAutomationResult<DocumentReviewConnection> {
+    let role = self
+      .permission
+      .get_effective_workspace_role(actor, workspace)
+      .await
+      .map_err(|_| runtime::unavailable())?;
+    if !role.is_some_and(|role| role.can(WorkspaceAction::Read)) {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_FORBIDDEN,
+        "Document reviews unavailable",
+      ));
+    }
+    if !self
+      .permission
+      .get_effective_doc_role(actor, workspace, doc_id)
+      .await
+      .map_err(|_| runtime::unavailable())?
+      .can(DocAction::Read)
+    {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_FORBIDDEN,
+        "Document reviews unavailable",
+      ));
+    }
+    let exists = self
+      .doc_service
+      .get_doc_metadata(doc_id)
+      .await
+      .map_err(|_| runtime::unavailable())?
+      .is_some_and(|doc| doc.workspace_id == Some(workspace));
+    if !exists {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_REVIEW_SOURCE_UNAVAILABLE,
+        "Document review source unavailable",
+      ));
+    }
+    let raw = self
+      .repo
+      .list_document_reviews_for_document(workspace, doc_id, page)
+      .await?;
+    let active_review = match raw.active_review {
+      Some(run) => Some(self.review_view_with_access(actor, run, true).await?),
+      None => None,
+    };
+    let mut items = Vec::with_capacity(raw.items.len());
+    for run in raw.items {
+      items.push(self.review_view_with_access(actor, run, true).await?);
+    }
+    Ok(DocumentReviewConnection {
+      active_review,
+      items,
+      total_count: raw.total_count,
+      has_more: raw.has_more,
+    })
+  }
+  /// Workspace-scoped review discovery filtered by role perspective, lifecycle state,
+  /// and optional title search. `AssignedToMe`/`RequestedByMe` are scoped strictly
+  /// to `actor`; `All` requires `WorkspaceRole::Manager` or higher.
+  #[instrument(skip_all, fields(%actor, %workspace))]
+  pub async fn list_document_reviews(
+    &self,
+    actor: UserId,
+    workspace: WorkspaceId,
+    mut filter: DocumentReviewListFilter,
+    page: PageRequest,
+  ) -> WorkspaceAutomationResult<DocumentReviewConnection> {
+    let role = self
+      .permission
+      .get_effective_workspace_role(actor, workspace)
+      .await
+      .map_err(|_| runtime::unavailable())?;
+    if !role.is_some_and(|role| role.can(WorkspaceAction::Read)) {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_FORBIDDEN,
+        "Document reviews unavailable",
+      ));
+    }
+    let effective_role = filter.role.unwrap_or(DocumentReviewListRole::AssignedToMe);
+    if effective_role == DocumentReviewListRole::All
+      && !role.is_some_and(|role| role >= myoxus_domain::entities::WorkspaceRole::Manager)
+    {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_FORBIDDEN,
+        "Workspace manager role required to view all reviews",
+      ));
+    }
+    if let Some(search) = filter.search.as_deref()
+      && search.chars().count() > 256
+    {
+      return Err(WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_ACTION_INVALID,
+        "Document review search exceeds maximum length of 256 characters",
+      ));
+    }
+    filter.role = Some(effective_role);
+    filter.title_search_scope = match role {
+      Some(myoxus_domain::entities::WorkspaceRole::Owner | myoxus_domain::entities::WorkspaceRole::Admin) => {
+        myoxus_domain::workspace_automation::DocumentReviewTitleSearchScope::WorkspaceAll
+      }
+      Some(myoxus_domain::entities::WorkspaceRole::External) | None => {
+        myoxus_domain::workspace_automation::DocumentReviewTitleSearchScope::ExplicitGrantOnly
+      }
+      Some(_) => myoxus_domain::workspace_automation::DocumentReviewTitleSearchScope::WorkspaceUnlessDenied,
+    };
+    let raw = self.repo.list_document_reviews(workspace, actor, &filter, page).await?;
+    let mut items = Vec::with_capacity(raw.items.len());
+    for run in raw.items {
+      items.push(self.review_view_with_access(actor, run, false).await?);
+    }
+    Ok(DocumentReviewConnection {
+      active_review: None,
+      items,
+      total_count: raw.total_count,
+      has_more: raw.has_more,
+    })
+  }
   #[instrument(skip_all)]
   pub async fn decide_document_review(
     &self,
     actor: UserId,
-    input: DocumentReviewDecisionInput,
+    mut input: DocumentReviewDecisionInput,
   ) -> WorkspaceAutomationResult<DocumentReviewView> {
+    input.decision = input
+      .decision
+      .normalize()
+      .map_err(|message| WorkspaceAutomationServiceError::new(ERR_AUTOMATION_ACTION_INVALID, message))?;
     let run = self.repo.get_run(input.run_id).await?.ok_or_else(invalid)?;
     let view = self.review_view(actor, run).await?;
     if let Some(receipt) = self.repo.document_review_decision(view.run.id).await? {
@@ -437,13 +782,15 @@ impl WorkspaceAutomationService {
     {
       return Err(invalid());
     }
-    if matches!(&input.decision,DocumentReviewDecision::RequestChanges{reason} if reason.trim().is_empty() || reason.len()>65536)
-    {
-      return Err(invalid());
-    }
     self
       .editing
-      .decide_document_review(actor, input, view.accepted.destination_database_id, view.review_task_id)
+      .decide_document_review(
+        actor,
+        input,
+        view.accepted.destination_database_id,
+        view.review_task_id,
+        view.accepted.create_handover_task,
+      )
       .await
       .map_err(review_database_error)?;
     self
@@ -481,6 +828,14 @@ impl WorkspaceAutomationService {
     actor: UserId,
     run: WorkspaceAutomationRun,
   ) -> WorkspaceAutomationResult<DocumentReviewView> {
+    self.review_view_with_access(actor, run, false).await
+  }
+  async fn review_view_with_access(
+    &self,
+    actor: UserId,
+    run: WorkspaceAutomationRun,
+    allow_doc_reader: bool,
+  ) -> WorkspaceAutomationResult<DocumentReviewView> {
     let accepted = run
       .accepted
       .as_ref()
@@ -500,7 +855,7 @@ impl WorkspaceAutomationService {
     }
     let reviewer = actor == plan.reviewer_id;
     let manager = role.is_some_and(|role| role >= myoxus_domain::entities::WorkspaceRole::Manager);
-    if actor != plan.actor_id && !reviewer && !manager {
+    if !allow_doc_reader && actor != plan.actor_id && !reviewer && !manager {
       return Err(WorkspaceAutomationServiceError::new(
         ERR_AUTOMATION_FORBIDDEN,
         "Review unavailable",
@@ -694,14 +1049,19 @@ fn review_database_error(error: crate::database::DatabaseServiceError) -> Worksp
   if error.is_retryable_storage_failure() {
     runtime::unavailable()
   } else {
-    WorkspaceAutomationServiceError::new(
-      if error.code == crate::database::ERR_FORBIDDEN {
-        ERR_AUTOMATION_FORBIDDEN
-      } else {
-        ERR_AUTOMATION_RUN_NOT_RETRYABLE
-      },
-      "Review native admission unavailable",
-    )
+    match error.code {
+      ERR_REVIEW_REVIEWER_NO_DOC_ACCESS
+      | ERR_REVIEW_REVIEWER_CANNOT_DECIDE
+      | ERR_REVIEW_DEADLINE_NOT_FUTURE
+      | ERR_REVIEW_SOURCE_UNAVAILABLE
+      | ERR_REVIEW_TITLE_REQUIRED => WorkspaceAutomationServiceError::new(error.code, error.message),
+      code if code == crate::database::ERR_FORBIDDEN => {
+        WorkspaceAutomationServiceError::new(ERR_AUTOMATION_FORBIDDEN, error.message)
+      }
+      _ => {
+        WorkspaceAutomationServiceError::new(ERR_AUTOMATION_RUN_NOT_RETRYABLE, "Review native admission unavailable")
+      }
+    }
   }
 }
 
@@ -934,10 +1294,26 @@ pub fn review_effect_component(
   Ok((component.clone(), branch(&workflow.source.source.nodes, &node.id, None)))
 }
 
+fn localized_follow_up_title(locale: &str, branch: &str, doc_title: &str) -> String {
+  let clean_title = doc_title.trim();
+  match (branch, locale) {
+    ("requestChanges", "de") => format!("Dokument überarbeiten: {clean_title}"),
+    ("requestChanges", "fr") => format!("Réviser le document : {clean_title}"),
+    ("requestChanges", "es") => format!("Revisar el documento: {clean_title}"),
+    ("requestChanges", _) => format!("Revise document: {clean_title}"),
+    ("approve", "de") => format!("Nach Freigabe fortfahren: {clean_title}"),
+    ("approve", "fr") => format!("Poursuivre après approbation : {clean_title}"),
+    ("approve", "es") => format!("Continuar tras aprobación: {clean_title}"),
+    ("approve", _) => format!("Continue after approval: {clean_title}"),
+    _ => clean_title.to_owned(),
+  }
+}
+
 pub(crate) async fn execute_review_task(
   repo: &Arc<dyn WorkspaceAutomationRepository>,
   editing: &crate::database::DatabaseEditingService,
   schema: &Arc<dyn DatabaseDefinitionRepository>,
+  doc_service: &DocService,
   invocation: runtime::AutomationEffectInvocation,
   run: &WorkspaceAutomationRun,
 ) -> WorkspaceAutomationResult<runtime::AutomationEffectResult> {
@@ -960,18 +1336,7 @@ pub(crate) async fn execute_review_task(
       return Err(invalid());
     }
   }
-  let definition = schema
-    .get_database(review.plan.destination_database_id)
-    .await?
-    .filter(|record| {
-      record.database.workspace_id == run.workspace_id
-        && record.database.deleted_at.is_none()
-        && record
-          .managed_schema
-          .as_ref()
-          .is_some_and(|managed| managed.readiness == DatabaseManagedSchemaReadiness::Ready)
-    })
-    .ok_or_else(invalid)?;
+  let skip_handover = branch.as_deref() == Some("approve") && !review.plan.create_handover_task;
   if let Some(effect) = repo
     .get_effect(run.id, &invocation.node_key, &invocation.effect_key)
     .await?
@@ -980,6 +1345,12 @@ pub(crate) async fn execute_review_task(
       return Err(invalid());
     }
     if let Some(result) = effect.result_json {
+      if skip_handover && result.get("skipped").and_then(serde_json::Value::as_bool) == Some(true) {
+        return Ok(runtime::AutomationEffectResult {
+          action_id: effect.action_id,
+          result,
+        });
+      }
       let row = editing
         .task_capture_receipt(review.plan.actor_id, run.workspace_id, effect.action_id)
         .await
@@ -994,6 +1365,41 @@ pub(crate) async fn execute_review_task(
       });
     }
   }
+  if skip_handover {
+    let effect = repo
+      .reserve_effect(
+        run.id,
+        &invocation.node_key,
+        &invocation.effect_key,
+        &invocation.input_fingerprint,
+        invocation.claim,
+        None,
+      )
+      .await?;
+    let result = repo
+      .acknowledge_skipped_review_handover(AutomationEffectFence {
+        run_id: run.id,
+        action_id: effect.action_id,
+        claim: invocation.claim,
+      })
+      .await?;
+    return Ok(runtime::AutomationEffectResult {
+      action_id: effect.action_id,
+      result,
+    });
+  }
+  let definition = schema
+    .get_database(review.plan.destination_database_id)
+    .await?
+    .filter(|record| {
+      record.database.workspace_id == run.workspace_id
+        && record.database.deleted_at.is_none()
+        && record
+          .managed_schema
+          .as_ref()
+          .is_some_and(|managed| managed.readiness == DatabaseManagedSchemaReadiness::Ready)
+    })
+    .ok_or_else(invalid)?;
   let effect = repo
     .reserve_effect(
       run.id,
@@ -1040,6 +1446,7 @@ pub(crate) async fn execute_review_task(
   };
   let mut title = None;
   let mut cells = Vec::new();
+  let mut has_description_cell = false;
   for (target, binding) in inputs {
     let value = bound(binding)?;
     match (target, value) {
@@ -1078,8 +1485,53 @@ pub(crate) async fn execute_review_task(
           .ok_or_else(invalid)?;
         let value = crate::database::editing::task_description_value(field, value).map_err(review_database_error)?;
         cells.push((field.id, value));
+        has_description_cell = true;
       }
       _ => return Err(invalid()),
+    }
+  }
+  // Embed the document title into generated follow-up tasks so reviewers and
+  // requesters can identify the target document directly from task lists.
+  if let Some(branch_key) = branch.as_deref() {
+    let doc_title = doc_service
+      .get_doc_metadata(review.plan.source_document_id)
+      .await
+      .ok()
+      .flatten()
+      .map(|doc| doc.title)
+      .filter(|t| !t.trim().is_empty())
+      .unwrap_or_else(|| review.plan.title.clone());
+    if !doc_title.trim().is_empty() {
+      title = Some(localized_follow_up_title(&review.plan.locale, branch_key, &doc_title));
+    }
+  }
+  // Populate structured context into task.description when available:
+  // - Initial review task carries the requester's optional reviewer note.
+  // - Post-approval handover task carries the reviewer's optional approval note.
+  if !has_description_cell {
+    let extra_description = match branch.as_deref() {
+      None => review.plan.note.as_deref(),
+      Some("approve") => match decision.as_ref().map(|receipt| &receipt.decision) {
+        Some(DocumentReviewDecision::Approve { note }) => note.as_deref(),
+        _ => None,
+      },
+      _ => None,
+    };
+    if let Some(text) = extra_description.filter(|t| !t.trim().is_empty())
+      && let Some(role) = definition
+        .field_roles
+        .iter()
+        .find(|role| role.role_key == "task.description")
+      && let Some(field) = definition.fields.iter().find(|field| field.id == role.field_id)
+      && let Ok(value) = crate::database::editing::task_description_value(field, text.to_owned())
+      && crate::database::editing::rules::validate_cell_value(
+        field,
+        &value,
+        &crate::database::DatabaseLimits::default(),
+      )
+      .is_ok()
+    {
+      cells.push((field.id, value));
     }
   }
   editing
@@ -1113,4 +1565,136 @@ pub(crate) async fn execute_review_task(
     action_id: receipt.action_id,
     result: receipt.result_json.ok_or_else(runtime::unavailable)?,
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use chrono::Duration;
+  use myoxus_domain::feature_bundle::FeatureBundlePin;
+
+  fn load_review_plan(package_yaml: &str, workflow_yaml: &str) -> PreparedDocumentReview {
+    let source: AssistantPackageSource = yaml_serde::from_str(package_yaml).expect("parse package yaml");
+    let workflow_source: AssistantWorkflowSource = yaml_serde::from_str(workflow_yaml).expect("parse workflow yaml");
+    let workflow_bytes = workflow_yaml.as_bytes().to_vec();
+    let workflow_digest = hex::encode(Sha256::digest(&workflow_bytes));
+    let deadline = Utc::now() + Duration::days(3);
+    let doc_id = Uuid::new_v4();
+    let reviewer_id = Uuid::new_v4();
+    let dest_id = Uuid::new_v4();
+    let mut answers = BTreeMap::new();
+    answers.insert("document".into(), AssistantValue::Document(doc_id));
+    answers.insert("reviewer".into(), AssistantValue::Members(vec![reviewer_id]));
+    answers.insert("destination".into(), AssistantValue::DatabaseDestination(dest_id));
+    answers.insert("title".into(), AssistantValue::Text("Review Policy".into()));
+    answers.insert(
+      "deadline".into(),
+      AssistantValue::DateTime(DatabaseDateTimeValue {
+        start: deadline,
+        end: None,
+        all_day: false,
+        time_zone: "UTC".into(),
+      }),
+    );
+    PreparedDocumentReview {
+      actor_id: Uuid::new_v4(),
+      workspace_id: Uuid::new_v4(),
+      package: AssistantPackageIdentity {
+        id: source.id.clone(),
+        version: source.version.clone(),
+        digest: hex::encode(Sha256::digest(package_yaml.as_bytes())),
+      },
+      answers,
+      locale: "de".into(),
+      client_version: 1,
+      target: ContextDocumentTarget {
+        database_id: dest_id,
+        task_id: None,
+      },
+      source_document_id: doc_id,
+      source_external_id: "doc-ext".into(),
+      source_revision: "rev-1".into(),
+      reviewer_id,
+      destination_database_id: dest_id,
+      title: "Review Policy".into(),
+      deadline_at: deadline,
+      deadline_time_zone: "UTC".into(),
+      source_metadata_deadline: None,
+      note: None,
+      create_handover_task: source.version == "1.0.0",
+      auto_transition_status: source.version != "1.0.0",
+      auto_version_on_approval: source.version != "1.0.0",
+      previous_review_run_id: None,
+      workflow: AssistantResolvedWorkflow {
+        identity: AssistantWorkflowIdentity {
+          id: workflow_source.id.clone(),
+          version: workflow_source.version.clone(),
+          digest: workflow_digest,
+        },
+        binding_version: 1,
+        source: workflow_source,
+        source_bytes: workflow_bytes,
+        bundle: FeatureBundlePin {
+          id: "myoxus.features.base".into(),
+          version: "1.0.52".into(),
+          sha256: "a".repeat(64),
+        },
+      },
+      components: source.components,
+      execution_available: true,
+    }
+  }
+
+  #[test]
+  fn compile_review_definition_admits_both_1_0_0_and_1_1_0_assets() {
+    let policy = AutomationExecutionPolicy {
+      max_actions_per_run: 25,
+      max_retry_attempts: 5,
+      webhook_timeout_seconds: 10,
+    };
+    let v10 = load_review_plan(
+      include_str!("../../../../templates/assistants/myoxus.assistant.document-review/1.0.0.yaml"),
+      include_str!("../../../../templates/workflows/myoxus.workflow.document_review/1.0.0.yaml"),
+    );
+    let v11 = load_review_plan(
+      include_str!("../../../../templates/assistants/myoxus.assistant.document-review/1.1.0.yaml"),
+      include_str!("../../../../templates/workflows/myoxus.workflow.document_review/1.1.0.yaml"),
+    );
+    let def10 = compile_review_definition(&v10, policy.clone()).expect("1.0.0 workflow compiles");
+    let def11 = compile_review_definition(&v11, policy).expect("1.1.0 workflow compiles");
+    assert_eq!(review_wait(&def10).unwrap().0, "review-decision");
+    assert_eq!(review_wait(&def11).unwrap().0, "review-decision");
+    assert_eq!(
+      review_effect_component(&def11, "action:0").unwrap(),
+      ("review-task".into(), None)
+    );
+    assert_eq!(
+      review_effect_component(&def11, "action:3").unwrap(),
+      ("handover".into(), Some("approve".into()))
+    );
+    assert_eq!(
+      review_effect_component(&def11, "action:4").unwrap(),
+      ("revision".into(), Some("requestChanges".into()))
+    );
+  }
+
+  #[test]
+  fn localized_follow_up_title_embeds_document_title_across_supported_locales() {
+    assert_eq!(
+      localized_follow_up_title("en", "requestChanges", "Security Guide"),
+      "Revise document: Security Guide"
+    );
+    assert_eq!(
+      localized_follow_up_title("de", "requestChanges", "Sicherheitsleitfaden"),
+      "Dokument überarbeiten: Sicherheitsleitfaden"
+    );
+    assert_eq!(
+      localized_follow_up_title("fr", "approve", "Guide"),
+      "Poursuivre après approbation : Guide"
+    );
+    assert_eq!(
+      localized_follow_up_title("es", "approve", "Guía"),
+      "Continuar tras aprobación: Guía"
+    );
+  }
 }

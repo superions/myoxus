@@ -348,7 +348,7 @@ export function ThemeGallery({
           data-testid={`theme-gallery-section-${section.id}`}
         >
           <SettingsToolbar justify="space-between">
-            <SettingsSectionHeading level={3}>
+            <SettingsSectionHeading level={2}>
               {i18n.t(`admin.design.gallery.section.${section.id}` as never)}
             </SettingsSectionHeading>
             <Badge tone="neutral">{section.themes.length}</Badge>
@@ -398,6 +398,7 @@ function ThemeCard({
 
   return (
     <AuthoringPreviewCard
+      aria-label={title}
       data-myoxus-ui-role="button:preview-card"
       data-authoring-preview-kind="theme-card"
       data-testid={`theme-gallery-card-${theme.slug}`}

@@ -33,10 +33,13 @@ export function formatLocalizedByteSize(
     return null;
   }
   const safeBytes = Math.max(0, bytes);
-  if (safeBytes === 0) return "0 B";
-  const unitIndex = Math.min(
-    BYTE_UNITS.length - 1,
-    Math.floor(Math.log(safeBytes) / Math.log(1024)),
+  if (safeBytes < 1) return "0 B";
+  const unitIndex = Math.max(
+    0,
+    Math.min(
+      BYTE_UNITS.length - 1,
+      Math.floor(Math.log(safeBytes) / Math.log(1024)),
+    ),
   );
   const value = safeBytes / 1024 ** unitIndex;
   const maxFractionDigits =

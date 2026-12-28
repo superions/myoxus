@@ -339,6 +339,51 @@ function normalizeDisplayTokens(tokens: readonly string[]): string {
   return normalizeKeybinding(mapped.join("+"));
 }
 
+export interface RegisteredShortcutSummary {
+  readonly id: string;
+  readonly label?: { readonly title?: string | null };
+  readonly keyBinding?: { readonly binding?: string | null } | null;
+}
+
+/**
+ * Filters static `Allgemein` shortcuts that are already managed in the live
+ * `Anpassbare Tastenkürzel` section.
+ *
+ * - Commands with empty titles (e.g. context-scoped `affine:share-private-link:*`)
+ *   are excluded from `CustomizableHotkeysSection` and must therefore never suppress
+ *   their static reference row.
+ * - Static rows owned by a live registered command ID are always omitted regardless
+ *   of active preset (e.g. Obsidian) or custom rebinding/clearing so stale default
+ *   bindings never resurface and contradict the live row above.
+ */
+export function filterStaticGeneralShortcuts(
+  shortcuts: Readonly<Record<string, string[]>>,
+  ownedCommandIdByLabel: ReadonlyMap<string, string>,
+  registeredCommands: readonly RegisteredShortcutSummary[],
+): Record<string, string[]> {
+  const renderedCommands = registeredCommands.filter((cmd) =>
+    Boolean(cmd.label?.title?.trim()),
+  );
+  const renderedCommandIds = new Set(renderedCommands.map((cmd) => cmd.id));
+  const renderedBindings = new Set(
+    renderedCommands
+      .map((cmd) => cmd.keyBinding?.binding)
+      .filter((binding): binding is string => Boolean(binding))
+      .map((binding) => normalizeKeybinding(binding)),
+  );
+
+  return Object.fromEntries(
+    Object.entries(shortcuts).filter(([label, keys]) => {
+      const owningCommandId = ownedCommandIdByLabel.get(label);
+      if (owningCommandId && renderedCommandIds.has(owningCommandId)) {
+        return false;
+      }
+      const normalized = normalizeDisplayTokens(keys);
+      return !normalized || !renderedBindings.has(normalized);
+    }),
+  );
+}
+
 export const Shortcuts = () => {
   const t = useI18n();
   const revision = useLiveData(MyoxusCommandRegistry.revision$);
@@ -350,20 +395,32 @@ export const Shortcuts = () => {
   // Deduplicate static general shortcuts already rendered as live rows in Customizable Hotkeys.
   const deduplicatedGeneral = useMemo<ShortcutsInfo>(() => {
     void revision;
-    const registeredBindings = new Set(
-      MyoxusCommandRegistry.getAll()
-        .map((cmd) => cmd.keyBinding?.binding)
-        .filter((binding): binding is string => Boolean(binding))
-        .map((binding) => normalizeKeybinding(binding)),
-    );
-    const filtered = Object.fromEntries(
-      Object.entries(general.shortcuts).filter(([, keys]) => {
-        const normalized = normalizeDisplayTokens(keys);
-        return !normalized || !registeredBindings.has(normalized);
-      }),
+    const ownedCommandIdByLabel = new Map<string, string>([
+      [
+        t["com.myoxus.keyboardShortcuts.quickSearch"](),
+        "myoxus:show-quick-search",
+      ],
+      [t["com.myoxus.keyboardShortcuts.newPage"](), "myoxus:new-page"],
+      [
+        t["com.myoxus.keyboardShortcuts.expandOrCollapseSidebar"](),
+        "myoxus:toggle-left-sidebar",
+      ],
+      [
+        t["com.myoxus.keyboardShortcuts.goBack"](),
+        "myoxus:shortcut-history-go-back",
+      ],
+      [
+        t["com.myoxus.keyboardShortcuts.goForward"](),
+        "myoxus:shortcut-history-go-forward",
+      ],
+    ]);
+    const filtered = filterStaticGeneralShortcuts(
+      general.shortcuts,
+      ownedCommandIdByLabel,
+      MyoxusCommandRegistry.getAll(),
     );
     return { ...general, shortcuts: filtered };
-  }, [general, revision]);
+  }, [general, revision, t]);
 
   return (
     <SettingsPage

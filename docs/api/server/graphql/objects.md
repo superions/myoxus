@@ -3785,12 +3785,14 @@ Permission-safe metadata for an optional Row content document or a DocumentLink 
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `activeDocumentReviewRunId`<br>`ID` | Run ID of an active formal document review whose review task is this row. |
 | `assignees`<br>\[[DatabaseTaskAssignee](./objects.md#databasetaskassignee)!\]! |  |
 | `blockers`<br>[DatabaseTaskBlockerCounts](./objects.md#databasetaskblockercounts) | Null when this summary producer does not project blocker counts. |
 | `canEdit`<br>`Boolean`! |  |
 | `databaseId`<br>`ID`! |  |
 | `deletedAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `descriptionPreview`<br>`String` |  |
+| `documentReviewRole`<br>[DocumentReviewTaskRole](./enums.md#documentreviewtaskrole) | Role of this row in a formal document review (\`REVIEW\` or \`FOLLOW\_UP\`). |
 | `due`<br>[DatabaseDateTimeCellValueType](./objects.md#databasedatetimecellvaluetype) |  |
 | `editRevision`<br>`Int`! |  |
 | `hasAssignees`<br>`Boolean`! |  |
@@ -4706,40 +4708,115 @@ Persisted overrides. Nullable fields intentionally inherit defaults.
 | --- | --- |
 | `acceptedDescriptor`<br>[AssistantPackage](./objects.md#assistantpackage) |  |
 | `acceptedPlan`<br>[PreparedDocumentReview](./objects.md#prepareddocumentreview)! |  |
+| `approvalNote`<br>`String` |  |
+| `approvedVersionHistoryId`<br>`String` |  |
+| `approvedVersionId`<br>`ID` |  |
+| `approvedVersionLabel`<br>`String` |  |
+| `autoTransitionStatus`<br>`Boolean`! |  |
+| `autoVersionOnApproval`<br>`Boolean`! |  |
+| `automationOutcomes`<br>[DocumentReviewAutomationOutcomes](./objects.md#documentreviewautomationoutcomes) |  |
 | `canApprove`<br>`Boolean`! |  |
 | `canRequestChanges`<br>`Boolean`! |  |
 | `canRetry`<br>`Boolean`! |  |
 | `canStop`<br>`Boolean`! |  |
+| `createHandoverTask`<br>`Boolean`! |  |
+| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `currentSourceRevision`<br>`String` |  |
+| `decidedAt`<br>[DateTime](./scalars.md#datetime) |  |
 | `decision`<br>[DocumentReviewDecisionKind](./enums.md#documentreviewdecisionkind) |  |
+| `documentTitle`<br>`String` |  |
 | `expectedStatusEditRevision`<br>`Int` |  |
 | `expectedTaskEditRevision`<br>`Int` |  |
 | `followUpTaskAvailable`<br>`Boolean`! |  |
 | `followUpTaskId`<br>`ID`! |  |
+| `note`<br>`String` |  |
+| `previousReviewRunId`<br>`ID` |  |
 | `reason`<br>`String` |  |
 | `reasonCode`<br>`String` |  |
+| `requesterId`<br>`ID`! |  |
+| `reviewSnapshotId`<br>`String` |  |
+| `reviewState`<br>[DocumentReviewLifecycleState](./enums.md#documentreviewlifecyclestate)! |  |
 | `reviewTaskAvailable`<br>`Boolean`! |  |
 | `reviewTaskId`<br>`ID`! |  |
+| `reviewerId`<br>`ID`! |  |
 | `run`<br>[WorkspaceAutomationRunType](./objects.md#workspaceautomationruntype)! |  |
 | `sourceAvailable`<br>`Boolean`! |  |
+| `sourceChangedSinceStart`<br>`Boolean`! |  |
 | `waitId`<br>`String`! |  |
+
+## DocumentReviewAutomationOutcomes
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `approvalVersionOutcome`<br>`String` |  |
+| `decisionStatusKey`<br>`String` |  |
+| `decisionStatusOutcome`<br>[DocumentReviewStatusTransitionOutcome](./enums.md#documentreviewstatustransitionoutcome) |  |
+| `handoverTaskSkipped`<br>`Boolean`! |  |
+| `renewedReviewDueAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `renewedValidUntil`<br>[DateTime](./scalars.md#datetime) |  |
+| `startStatusKey`<br>`String` |  |
+| `startStatusOutcome`<br>[DocumentReviewStatusTransitionOutcome](./enums.md#documentreviewstatustransitionoutcome) |  |
+| `validUntilPrecedesNextReview`<br>`Boolean`! |  |
+
+## DocumentReviewConnection
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `activeReview`<br>[DocumentReview](./objects.md#documentreview) |  |
+| `hasMore`<br>`Boolean`! |  |
+| `items`<br>\[[DocumentReview](./objects.md#documentreview)!\]! |  |
+| `totalCount`<br>`Int`! |  |
 
 ## DocumentReviewPlanningType
 
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `autoTransitionStatus`<br>`Boolean`! |  |
+| `autoVersionOnApproval`<br>`Boolean`! |  |
 | `blockedReason`<br>`String` |  |
+| `createHandoverTask`<br>`Boolean`! |  |
+| `destinationDatabaseId`<br>`ID` |  |
 | `enabled`<br>`Boolean`! |  |
 | `leadDays`<br>`Int`! |  |
 | `metadataRevision`<br>`Int`! |  |
 | `nextStart`<br>[DateTime](./scalars.md#datetime) |  |
 | `processDeadline`<br>[DateTime](./scalars.md#datetime) |  |
 | `ready`<br>`Boolean`! |  |
+| `renewValidUntil`<br>`Boolean`! |  |
+| `renewalInterval`<br>[DocumentReviewRenewalIntervalType](./objects.md#documentreviewrenewalintervaltype) |  |
 | `responsibleId`<br>`ID` |  |
+| `reviewerOverrideId`<br>`ID` |  |
 | `runId`<br>`ID` |  |
 | `sourceDeadline`<br>[DateTime](./scalars.md#datetime) |  |
 | `zone`<br>`String`! |  |
+
+## DocumentReviewPreflight
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `activeReviewRunId`<br>`ID` |  |
+| `activeStatusSchemaKey`<br>`String` |  |
+| `canCreateNamedVersion`<br>`Boolean`! |  |
+| `documentTitle`<br>`String`! |  |
+| `missingRequiredMetadataCount`<br>`Int`! |  |
+| `reviewerCanDecide`<br>`Boolean` |  |
+| `reviewerCanRead`<br>`Boolean` |  |
+| `suggestedDeadlineAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `suggestedReviewerId`<br>`ID` |  |
+| `supportsAutoStatusTransition`<br>`Boolean`! |  |
+| `unresolvedCommentCount`<br>`Int`! |  |
+
+## DocumentReviewRenewalIntervalType
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `amount`<br>`Int`! |  |
+| `unit`<br>[RecurrenceRelativeUnit](./enums.md#recurrencerelativeunit)! |  |
 
 ## DocumentStatusSchemaType
 
@@ -6493,14 +6570,19 @@ Server admission facts stay native. The client confirms the digest and declared 
 | Field and return type | Arguments and description |
 | --- | --- |
 | `answers`<br>\[[AssistantNamedValue](./objects.md#assistantnamedvalue)!\]! |  |
+| `autoTransitionStatus`<br>`Boolean`! |  |
+| `autoVersionOnApproval`<br>`Boolean`! |  |
 | `clientVersion`<br>`Int`! |  |
+| `createHandoverTask`<br>`Boolean`! |  |
 | `deadlineAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `deadlineTimeZone`<br>`String`! |  |
 | `destinationDatabaseId`<br>`ID`! |  |
 | `executionAvailable`<br>`Boolean`! |  |
 | `locale`<br>`String`! |  |
+| `note`<br>`String` |  |
 | `package`<br>[AssistantPackageIdentity](./objects.md#assistantpackageidentity)! |  |
 | `planDigest`<br>`String`! |  |
+| `previousReviewRunId`<br>`ID` |  |
 | `reviewerId`<br>`ID`! |  |
 | `sourceDocumentId`<br>`ID`! |  |
 | `sourceExternalId`<br>`String`! |  |
@@ -9463,7 +9545,10 @@ A workspace template policy as exposed via GraphQL.
 | `documentLinks`<br>[DocumentLinksResult](./objects.md#documentlinksresult)! | `input`: [DocumentLinksInput](./inputs.md#documentlinksinput)! |
 | `documentReview`<br>[DocumentReview](./objects.md#documentreview) | `runId`: `ID`! |
 | `documentReviewForTask`<br>[DocumentReview](./objects.md#documentreview) | `databaseId`: `ID`!<br>`rowId`: `ID`! |
+| `documentReviewPreflight`<br>[DocumentReviewPreflight](./objects.md#documentreviewpreflight)! | `docId`: `ID`!<br>`reviewerId`: `ID` |
 | `documentReviewRequest`<br>[DocumentReview](./objects.md#documentreview) | `requestId`: `ID`! |
+| `documentReviews`<br>[DocumentReviewConnection](./objects.md#documentreviewconnection)! | `filter`: [DocumentReviewListFilterInput](./inputs.md#documentreviewlistfilterinput)<br>`limit`: `Int`<br>`offset`: `Int` |
+| `documentReviewsForDocument`<br>[DocumentReviewConnection](./objects.md#documentreviewconnection)! | `docId`: `ID`!<br>`limit`: `Int`<br>`offset`: `Int` |
 | `documentSnippets`<br>\[[WorkspaceDocumentSnippetType](./objects.md#workspacedocumentsnippettype)!\]! | `docIds`: \[`ID`!\]!<br><br>Batch list snippets without loading document leaves or scheduling indexing. |
 | `documentUnlinkedMentions`<br>\[[DocumentUnlinkedMention](./objects.md#documentunlinkedmention)!\]! | `docId`: `String`!<br>`limit`: `Int`<br><br>ACL-safe unlinked mentions of a document's title and aliases in other readable workspace docs. |
 | `documentWorkspaceTagAssignments`<br>\[[WorkspaceTagDocumentAssignment](./objects.md#workspacetagdocumentassignment)!\]! | `externalIds`: \[`ID`!\]!<br><br>Ordered SQL assignments for at most 200 external document keys. Null means missing or forbidden; an empty array is a confirmed empty assignment. |

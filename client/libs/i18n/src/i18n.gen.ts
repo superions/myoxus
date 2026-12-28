@@ -637,6 +637,8 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.category.cache"](): string;
   /** Config */
   ["admin.audit-log.category.config"](): string;
+  /** Database */
+  ["admin.audit-log.category.database"](): string;
   /** Document */
   ["admin.audit-log.category.document"](): string;
   /** Document versions */
@@ -657,6 +659,8 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.category.user"](): string;
   /** Workspace */
   ["admin.audit-log.category.workspace"](): string;
+  /** Workspace automation */
+  ["admin.audit-log.category.workspace_automation"](): string;
   /** Actor */
   ["admin.audit-log.col.actor"](): string;
   /** Category */
@@ -703,6 +707,16 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.empty"](): string;
   /** Configuration changed */
   ["admin.audit-log.event-key.config__update"](): string;
+  /** Database cell cleared */
+  ["admin.audit-log.event-key.database__cell__clear"](): string;
+  /** Database cell updated */
+  ["admin.audit-log.event-key.database__cell__update"](): string;
+  /** Database row created */
+  ["admin.audit-log.event-key.database__row__create"](): string;
+  /** Database row deleted */
+  ["admin.audit-log.event-key.database__row__delete"](): string;
+  /** Database row permanently deleted */
+  ["admin.audit-log.event-key.database__row__delete__overwrite"](): string;
   /** Document permanently deleted */
   ["admin.audit-log.event-key.document__delete_permanent"](): string;
   /** Document branding logo deleted */
@@ -735,30 +749,64 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.event-key.mcp__blob__upload"](): string;
   /** MCP document created */
   ["admin.audit-log.event-key.mcp__doc__create"](): string;
+  /** MCP document image inserted */
+  ["admin.audit-log.event-key.mcp__doc__image__insert"](): string;
+  /** MCP document imported */
+  ["admin.audit-log.event-key.mcp__doc__import"](): string;
   /** MCP document metadata changed */
   ["admin.audit-log.event-key.mcp__doc__metadata__update"](): string;
   /** MCP document patched */
   ["admin.audit-log.event-key.mcp__doc__patch"](): string;
+  /** MCP document publication updated */
+  ["admin.audit-log.event-key.mcp__doc__publication__update"](): string;
+  /** MCP document reference inserted */
+  ["admin.audit-log.event-key.mcp__doc__reference__insert"](): string;
+  /** MCP document restored */
+  ["admin.audit-log.event-key.mcp__doc__restore"](): string;
   /** MCP document moved to trash */
   ["admin.audit-log.event-key.mcp__doc__trash"](): string;
   /** MCP document updated */
   ["admin.audit-log.event-key.mcp__doc__update"](): string;
   /** MCP document version created */
   ["admin.audit-log.event-key.mcp__doc_version__create"](): string;
+  /** MCP document tags updated */
+  ["admin.audit-log.event-key.mcp__document_tags__set"](): string;
   /** MCP folder created */
   ["admin.audit-log.event-key.mcp__folder__create"](): string;
   /** MCP folder deleted */
   ["admin.audit-log.event-key.mcp__folder__delete"](): string;
+  /** MCP folder path ensured */
+  ["admin.audit-log.event-key.mcp__folder__path__ensure"](): string;
   /** MCP folder updated */
   ["admin.audit-log.event-key.mcp__folder__update"](): string;
   /** MCP folder entry created */
   ["admin.audit-log.event-key.mcp__folder_entry__create"](): string;
   /** MCP folder entry deleted */
   ["admin.audit-log.event-key.mcp__folder_entry__delete"](): string;
+  /** MCP folder entry placed */
+  ["admin.audit-log.event-key.mcp__folder_entry__place"](): string;
   /** MCP folder entry updated */
   ["admin.audit-log.event-key.mcp__folder_entry__update"](): string;
+  /** MCP folder overview created */
+  ["admin.audit-log.event-key.mcp__folder_overview__create"](): string;
+  /** MCP folder overview deleted */
+  ["admin.audit-log.event-key.mcp__folder_overview__delete"](): string;
   /** MCP permission denied */
   ["admin.audit-log.event-key.mcp__permission__denied"](): string;
+  /** MCP workspace tag archived */
+  ["admin.audit-log.event-key.mcp__workspace_tag__archive"](): string;
+  /** MCP workspace tag created */
+  ["admin.audit-log.event-key.mcp__workspace_tag__create"](): string;
+  /** MCP workspace tag permanently deleted */
+  ["admin.audit-log.event-key.mcp__workspace_tag__delete_permanently"](): string;
+  /** MCP workspace tag description updated */
+  ["admin.audit-log.event-key.mcp__workspace_tag__description__update"](): string;
+  /** MCP workspace tag color changed */
+  ["admin.audit-log.event-key.mcp__workspace_tag__recolor"](): string;
+  /** MCP workspace tag renamed */
+  ["admin.audit-log.event-key.mcp__workspace_tag__rename"](): string;
+  /** MCP workspace tag restored */
+  ["admin.audit-log.event-key.mcp__workspace_tag__restore"](): string;
   /** Organization member assigned */
   ["admin.audit-log.event-key.organization__member__assign"](): string;
   /** Organization policy changed */
@@ -807,6 +855,8 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.event-key.template__publish"](): string;
   /** Template unassigned */
   ["admin.audit-log.event-key.template__unassign"](): string;
+  /** Administrator role updated */
+  ["admin.audit-log.event-key.user__admin-role-set"](): string;
   /** User created */
   ["admin.audit-log.event-key.user__create"](): string;
   /** User deleted */
@@ -825,6 +875,12 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.event-key.workspace__member__remove"](): string;
   /** Workspace changed */
   ["admin.audit-log.event-key.workspace__update"](): string;
+  /** Workspace automation run succeeded */
+  ["admin.audit-log.event-key.workspace_automation__run__succeeded"](): string;
+  /** Workspace content operation queued */
+  ["admin.audit-log.event-key.workspace_content__queued"](): string;
+  /** Workspace content operation succeeded */
+  ["admin.audit-log.event-key.workspace_content__succeeded"](): string;
   /** Blob count */
   ["admin.audit-log.field.blobCount"](): string;
   /** Email */
@@ -889,16 +945,32 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.filter.target.placeholder"](): string;
   /** All target types */
   ["admin.audit-log.filter.targetType.all"](): string;
+  /** Blob */
+  ["admin.audit-log.filter.targetType.blob"](): string;
   /** Configuration */
   ["admin.audit-log.filter.targetType.config"](): string;
+  /** Database */
+  ["admin.audit-log.filter.targetType.database"](): string;
+  /** Database row */
+  ["admin.audit-log.filter.targetType.database_row"](): string;
   /** Document */
   ["admin.audit-log.filter.targetType.document"](): string;
+  /** Document metadata */
+  ["admin.audit-log.filter.targetType.document_metadata"](): string;
   /** Document attribute policy */
   ["admin.audit-log.filter.targetType.document_metadata_policy"](): string;
+  /** Document tag */
+  ["admin.audit-log.filter.targetType.document_tag"](): string;
   /** Document version */
   ["admin.audit-log.filter.targetType.document_version"](): string;
   /** Document versioning settings */
   ["admin.audit-log.filter.targetType.document_versioning_settings"](): string;
+  /** Folder */
+  ["admin.audit-log.filter.targetType.folder"](): string;
+  /** Folder entry */
+  ["admin.audit-log.filter.targetType.folder_entry"](): string;
+  /** Folder overview */
+  ["admin.audit-log.filter.targetType.folder_overview"](): string;
   /** Target type */
   ["admin.audit-log.filter.targetType.label"](): string;
   /** MCP API key */
@@ -917,6 +989,12 @@ export interface MyoxusI18nFunctions {
   ["admin.audit-log.filter.targetType.user"](): string;
   /** Workspace */
   ["admin.audit-log.filter.targetType.workspace"](): string;
+  /** Workspace automation run */
+  ["admin.audit-log.filter.targetType.workspace_automation_run"](): string;
+  /** Workspace content operation */
+  ["admin.audit-log.filter.targetType.workspace_content_operation"](): string;
+  /** Workspace tag */
+  ["admin.audit-log.filter.targetType.workspace_tag"](): string;
   /** Preset unit filter */
   ["admin.audit-log.filter.targetUnit.preset"](): string;
   /** Forensic filters */
@@ -6371,6 +6449,14 @@ export interface MyoxusI18nFunctions {
   ["admin.security.saml.metadata-url"](): string;
   /** Requested NameID format */
   ["admin.security.saml.name-id-format"](): string;
+  /** Email address (emailAddress) */
+  ["admin.security.saml.name-id-format.email-address"](): string;
+  /** Persistent (persistent) */
+  ["admin.security.saml.name-id-format.persistent"](): string;
+  /** Transient (transient) */
+  ["admin.security.saml.name-id-format.transient"](): string;
+  /** Unspecified (unspecified) */
+  ["admin.security.saml.name-id-format.unspecified"](): string;
   /** Remove certificate */
   ["admin.security.saml.remove-cert"](): string;
   /** Remove SAML memberships that are missing from the assertion groups */
@@ -6703,6 +6789,12 @@ export interface MyoxusI18nFunctions {
   ["admin.storage.dir.free-space"](): string;
   /** Directory Name */
   ["admin.storage.dir.name"](): string;
+  /** Blob Storage */
+  ["admin.storage.dir.name.blob-storage"](): string;
+  /** Git Sync */
+  ["admin.storage.dir.name.git-sync"](): string;
+  /** Logs */
+  ["admin.storage.dir.name.logs"](): string;
   /** Path */
   ["admin.storage.dir.path"](): string;
   /** Size */
@@ -7433,7 +7525,7 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.catalog.filter.label"](): string;
   /** No templates match the selected filters */
   ["admin.templates.catalog.filter.no-results"](): string;
-  /** Search this page */
+  /** Search templates */
   ["admin.templates.catalog.filter.page-search"](): string;
   /** All Sources */
   ["admin.templates.catalog.filter.source.all"](): string;
@@ -8547,7 +8639,7 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.columns.personal"](): string;
   /** Shared */
   ["admin.workspaces.columns.shared"](): string;
-  /** shared pages */
+  /** shared documents */
   ["admin.workspaces.columns.shared-pages"](): string;
   /** User-owned */
   ["admin.workspaces.columns.user-owned"](): string;
@@ -8631,19 +8723,19 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.flags.enable-doc-embedding-filter"](): string;
   /** Allow Workspace Sharing */
   ["admin.workspaces.flags.enable-sharing"](): string;
-  /** Allow pages in this workspace to be shared publicly */
+  /** Allow documents in this workspace to be shared publicly */
   ["admin.workspaces.flags.enable-sharing-desc"](): string;
   /** Enable sharing */
   ["admin.workspaces.flags.enable-sharing-filter"](): string;
   /** Enable URL Preview */
   ["admin.workspaces.flags.enable-url-preview"](): string;
-  /** Allow URL previews in shared pages */
+  /** Allow URL previews in shared documents */
   ["admin.workspaces.flags.enable-url-preview-desc"](): string;
   /** Enable URL preview */
   ["admin.workspaces.flags.enable-url-preview-filter"](): string;
   /** Public */
   ["admin.workspaces.flags.public"](): string;
-  /** Allow public access to workspace pages */
+  /** Allow public access to workspace documents */
   ["admin.workspaces.flags.public-desc"](): string;
   /** Public */
   ["admin.workspaces.flags.public-filter"](): string;
@@ -8775,7 +8867,7 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.metrics.blob-size"](): string;
   /** Members */
   ["admin.workspaces.metrics.members"](): string;
-  /** Shared Pages */
+  /** Shared documents */
   ["admin.workspaces.metrics.shared-pages"](): string;
   /** Snapshot Count */
   ["admin.workspaces.metrics.snapshot-count"](): string;
@@ -8887,7 +8979,7 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.sort.created-time"](): string;
   /** Member count */
   ["admin.workspaces.sort.member-count"](): string;
-  /** Public pages */
+  /** Public documents */
   ["admin.workspaces.sort.public-pages"](): string;
   /** Snapshot count */
   ["admin.workspaces.sort.snapshot-count"](): string;
@@ -8927,7 +9019,7 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.templates.mode-manual-update-desc"](): string;
   /** Seed Once */
   ["admin.workspaces.templates.mode-seed-once"](): string;
-  /** Create pages once, then hands-off */
+  /** Create documents once, then hands-off */
   ["admin.workspaces.templates.mode-seed-once-desc"](): string;
   /** New Provisioning Mode */
   ["admin.workspaces.templates.new-mode-label"](): string;

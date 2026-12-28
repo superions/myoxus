@@ -1739,6 +1739,8 @@ fragment DatabaseTaskSummary on DatabaseTaskSummary {
   hasPriority
   isSubtask
   hasDependencies
+  activeDocumentReviewRunId
+  documentReviewRole
 }
 
 query databaseTasks($workspaceId: String!, $input: DatabaseTasksInput!, $first: Int, $after: String) {

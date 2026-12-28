@@ -20,6 +20,11 @@ fn context_permission_error(message: &str) -> DatabaseServiceError {
   error.code = crate::database::ERR_FORBIDDEN;
   error
 }
+fn review_error(code: &'static str, message: &str) -> DatabaseServiceError {
+  let mut error = invalid(message);
+  error.code = code;
+  error
+}
 
 pub fn context_documents_digest(plan: &AssistantPreparedContextDocuments) -> String {
   hex::encode(Sha256::digest(
@@ -522,6 +527,44 @@ impl AssistantPackageService {
     if primaries.next().is_some() {
       return Err(invalid("review requires exactly one native primary action"));
     }
+    // Map missing/empty required review answers to distinct MIX_REVIEW_* codes
+    // BEFORE `normalize_answers` collapses them into generic `input <id> is required`.
+    let raw_value = |target: AssistantInputTarget| {
+      inputs.get(&target).and_then(|binding| match binding {
+        AssistantValueBinding::Input { input } => answers.get(input),
+        _ => None,
+      })
+    };
+    if !matches!(
+      raw_value(AssistantInputTarget::SourceDocument),
+      Some(AssistantValue::Document(_))
+    ) {
+      return Err(review_error(
+        crate::workspace_automation::ERR_REVIEW_SOURCE_UNAVAILABLE,
+        "select an existing document",
+      ));
+    }
+    if !matches!(raw_value(AssistantInputTarget::Reviewer), Some(AssistantValue::Members(ids)) if ids.len() == 1) {
+      return Err(review_error(
+        crate::workspace_automation::ERR_REVIEW_REVIEWER_CANNOT_DECIDE,
+        "select exactly one reviewer",
+      ));
+    }
+    if !matches!(raw_value(AssistantInputTarget::Title), Some(AssistantValue::Text(t)) if !t.trim().is_empty()) {
+      return Err(review_error(
+        crate::workspace_automation::ERR_REVIEW_TITLE_REQUIRED,
+        "review title is required",
+      ));
+    }
+    if !matches!(
+      raw_value(AssistantInputTarget::Deadline),
+      Some(AssistantValue::DateTime(date)) if !date.all_day && date.end.is_none() && date.start > chrono::Utc::now()
+    ) {
+      return Err(review_error(
+        crate::workspace_automation::ERR_REVIEW_DEADLINE_NOT_FUTURE,
+        "review deadline must be a future point in time",
+      ));
+    }
     let mut answers = normalize_answers(source, answers).map_err(invalid)?;
     let value = |target| {
       inputs.get(&target).and_then(|binding| match binding {
@@ -531,23 +574,31 @@ impl AssistantPackageService {
     };
     let document_id = match value(AssistantInputTarget::SourceDocument) {
       Some(AssistantValue::Document(id)) => *id,
-      _ => return Err(invalid("select an existing document")),
+      _ => {
+        return Err(review_error(
+          crate::workspace_automation::ERR_REVIEW_SOURCE_UNAVAILABLE,
+          "select an existing document",
+        ));
+      }
     };
     let reviewer_id = match value(AssistantInputTarget::Reviewer) {
       Some(AssistantValue::Members(ids)) if ids.len() == 1 => ids[0],
-      _ => return Err(invalid("select exactly one reviewer")),
+      _ => {
+        return Err(review_error(
+          crate::workspace_automation::ERR_REVIEW_REVIEWER_CANNOT_DECIDE,
+          "select exactly one reviewer",
+        ));
+      }
     };
-    if !self
-      .workspace_store
-      .has_accepted_member(workspace, reviewer_id)
-      .await
-      .map_err(|error| match error {
-        crate::auth::AuthError::Storage(message) => DatabaseServiceError::from(RepositoryError::Storage(message)),
-        _ => invalid("reviewer unavailable"),
-      })?
-    {
-      return Err(invalid("reviewer must be an accepted workspace member"));
-    }
+    let title = match value(AssistantInputTarget::Title) {
+      Some(AssistantValue::Text(title)) if !title.trim().is_empty() => title.clone(),
+      _ => {
+        return Err(review_error(
+          crate::workspace_automation::ERR_REVIEW_TITLE_REQUIRED,
+          "review title is required",
+        ));
+      }
+    };
     let (deadline_at, deadline_time_zone) = match value(AssistantInputTarget::Deadline) {
       Some(AssistantValue::DateTime(date))
         if !date.all_day && date.end.is_none() && date.start > chrono::Utc::now() =>
@@ -555,12 +606,66 @@ impl AssistantPackageService {
         crate::database::definition::rules::validate_time_zone(&date.time_zone)?;
         (date.start, date.time_zone.clone())
       }
-      _ => return Err(invalid("review deadline must be a future point in time")),
+      _ => {
+        return Err(review_error(
+          crate::workspace_automation::ERR_REVIEW_DEADLINE_NOT_FUTURE,
+          "review deadline must be a future point in time",
+        ));
+      }
     };
-    let title = match value(AssistantInputTarget::Title) {
-      Some(AssistantValue::Text(title)) if !title.trim().is_empty() => title.clone(),
-      _ => return Err(invalid("review title is required")),
+    let note = match value(AssistantInputTarget::Description) {
+      None => None,
+      Some(AssistantValue::Text(raw)) => {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() {
+          None
+        } else if trimmed.len() > myoxus_domain::workspace_automation::DOCUMENT_REVIEW_NOTE_MAX_BYTES {
+          return Err(invalid("review note exceeds native bound"));
+        } else {
+          Some(trimmed.to_owned())
+        }
+      }
+      Some(_) => return Err(invalid("review note must be text")),
     };
+    // Preserve legacy 1.0.0 behavior (handover enabled) when the package does
+    // not declare a `CreateHandoverTask` input; 1.1.0 packages default to false.
+    let create_handover_task = if inputs.contains_key(&AssistantInputTarget::CreateHandoverTask) {
+      match value(AssistantInputTarget::CreateHandoverTask) {
+        Some(AssistantValue::Boolean(flag)) => *flag,
+        None => false,
+        Some(_) => return Err(invalid("createHandoverTask must be boolean")),
+      }
+    } else {
+      true
+    };
+    let auto_transition_status = match value(AssistantInputTarget::AutoTransitionStatus) {
+      Some(AssistantValue::Boolean(flag)) => *flag,
+      None => false,
+      Some(_) => return Err(invalid("autoTransitionStatus must be boolean")),
+    };
+    let auto_version_on_approval = match value(AssistantInputTarget::AutoVersionOnApproval) {
+      Some(AssistantValue::Boolean(flag)) => *flag,
+      None => false,
+      Some(_) => return Err(invalid("autoVersionOnApproval must be boolean")),
+    };
+    // Enforce live active workspace membership + CreateDoc authority in one
+    // canonical permission query so disabled users and storage errors cannot be masked.
+    let reviewer_role = permission
+      .get_effective_workspace_role(reviewer_id, workspace)
+      .await
+      .map_err(|error| match error {
+        crate::auth::AuthError::Storage(message) => DatabaseServiceError::from(RepositoryError::Storage(message)),
+        _ => review_error(
+          crate::workspace_automation::ERR_REVIEW_REVIEWER_CANNOT_DECIDE,
+          "reviewer unavailable",
+        ),
+      })?;
+    if !reviewer_role.is_some_and(|role| role.can(myoxus_domain::permission::WorkspaceAction::CreateDoc)) {
+      return Err(review_error(
+        crate::workspace_automation::ERR_REVIEW_REVIEWER_CANNOT_DECIDE,
+        "reviewer lacks workspace permission to decide on reviews",
+      ));
+    }
     let destination_database_id = match value(AssistantInputTarget::Destination) {
       Some(AssistantValue::DatabaseDestination(id)) => *id,
       None => {
@@ -584,28 +689,76 @@ impl AssistantPackageService {
         },
       )
       .await?;
+    // Pre-validate optional reviewer note against the destination container's
+    // `task.description` field limits before acceptance so task creation never fails post-accept.
+    if let Some(note_text) = note.as_deref() {
+      let destination_record = self.definition.get_database(actor, destination_database_id).await?;
+      if let Some(role) = destination_record
+        .field_roles
+        .iter()
+        .find(|role| role.role_key == "task.description")
+        && let Some(field) = destination_record.fields.iter().find(|field| field.id == role.field_id)
+      {
+        let cell_value = crate::database::editing::task_description_value(field, note_text.to_owned())?;
+        crate::database::editing::rules::validate_cell_value(
+          field,
+          &cell_value,
+          &crate::database::DatabaseLimits::default(),
+        )?;
+      }
+    }
     let document = documents
       .get_doc_metadata(document_id)
       .await
       .map_err(|error| match error {
         crate::auth::AuthError::Storage(message) => DatabaseServiceError::from(RepositoryError::Storage(message)),
-        _ => invalid("review source unavailable"),
+        _ => review_error(
+          crate::workspace_automation::ERR_REVIEW_SOURCE_UNAVAILABLE,
+          "review source unavailable",
+        ),
       })?
       .filter(|doc| {
         doc.workspace_id == Some(workspace) && doc.deleted_at.is_none() && !doc.blocked && !doc.is_workspace_root
       })
-      .ok_or_else(|| invalid("review source unavailable"))?;
+      .ok_or_else(|| {
+        review_error(
+          crate::workspace_automation::ERR_REVIEW_SOURCE_UNAVAILABLE,
+          "review source unavailable",
+        )
+      })?;
     // Use the canonical permission owner; no reviewer or requester access is granted.
     if !permission
       .get_effective_doc_role(actor, workspace, document_id)
       .await
       .map_err(|error| match error {
         crate::auth::AuthError::Storage(message) => DatabaseServiceError::from(RepositoryError::Storage(message)),
-        _ => invalid("review source authority unavailable"),
+        _ => review_error(
+          crate::workspace_automation::ERR_REVIEW_SOURCE_UNAVAILABLE,
+          "review source authority unavailable",
+        ),
       })?
       .can(myoxus_domain::permission::DocAction::Read)
     {
-      return Err(invalid("review source permission denied"));
+      return Err(context_permission_error("review source permission denied"));
+    }
+    // Enforce live reviewer document-read access up front (closing the manual vs.
+    // metadata pre-flight parity gap).
+    if !permission
+      .get_effective_doc_role(reviewer_id, workspace, document_id)
+      .await
+      .map_err(|error| match error {
+        crate::auth::AuthError::Storage(message) => DatabaseServiceError::from(RepositoryError::Storage(message)),
+        _ => review_error(
+          crate::workspace_automation::ERR_REVIEW_REVIEWER_NO_DOC_ACCESS,
+          "reviewer document access unavailable",
+        ),
+      })?
+      .can(myoxus_domain::permission::DocAction::Read)
+    {
+      return Err(review_error(
+        crate::workspace_automation::ERR_REVIEW_REVIEWER_NO_DOC_ACCESS,
+        "reviewer does not have read access to the document",
+      ));
     }
     let source_revision = crate::doc::canonical_yjs_revision(
       &documents
@@ -613,10 +766,18 @@ impl AssistantPackageService {
         .await
         .map_err(|error| match error {
           crate::auth::AuthError::Storage(message) => DatabaseServiceError::from(RepositoryError::Storage(message)),
-          _ => invalid("review source unavailable"),
+          _ => review_error(
+            crate::workspace_automation::ERR_REVIEW_SOURCE_UNAVAILABLE,
+            "review source unavailable",
+          ),
         })?,
     )
-    .map_err(|_| invalid("review source revision unavailable"))?;
+    .map_err(|_| {
+      review_error(
+        crate::workspace_automation::ERR_REVIEW_SOURCE_UNAVAILABLE,
+        "review source revision unavailable",
+      )
+    })?;
     let workflow = self
       .packages
       .workflow(identity)
@@ -649,10 +810,10 @@ impl AssistantPackageService {
       deadline_at,
       deadline_time_zone,
       source_metadata_deadline: None,
-      note: None,
-      create_handover_task: true,
-      auto_transition_status: false,
-      auto_version_on_approval: false,
+      note,
+      create_handover_task,
+      auto_transition_status,
+      auto_version_on_approval,
       previous_review_run_id: None,
       workflow,
       components: source.components.clone(),

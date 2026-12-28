@@ -260,11 +260,7 @@ export function ScimSettingsTab({ appConfig }: ScimSettingsTabProps) {
           <SettingsDefinitionItem
             label={i18n.t("admin.security.scim.endpoint-label")}
             mono
-          >
-            <Group gap="xs" wrap="nowrap">
-              <Text size="sm" data-testid="scim-endpoint-url">
-                {scimBaseUrl}
-              </Text>
+            action={
               <Button
                 size="compact"
                 variant="plain"
@@ -284,7 +280,11 @@ export function ScimSettingsTab({ appConfig }: ScimSettingsTabProps) {
                     : "admin.actions.copy",
                 )}
               </Button>
-            </Group>
+            }
+          >
+            <Text size="sm" data-testid="scim-endpoint-url">
+              {scimBaseUrl}
+            </Text>
           </SettingsDefinitionItem>
         </SettingsDefinitionList>
 

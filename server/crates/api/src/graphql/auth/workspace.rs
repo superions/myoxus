@@ -1053,6 +1053,38 @@ impl WorkspaceType {
     super::database::document_review_for_task(ctx, self.id, database_id, row_id).await
   }
 
+  #[graphql(complexity = 50)]
+  async fn document_review_preflight(
+    &self,
+    ctx: &Context<'_>,
+    doc_id: ID,
+    reviewer_id: Option<ID>,
+  ) -> Result<super::database::DocumentReviewPreflightObjectType> {
+    super::database::document_review_preflight(ctx, self.id, doc_id, reviewer_id).await
+  }
+
+  #[graphql(complexity = 50)]
+  async fn document_reviews_for_document(
+    &self,
+    ctx: &Context<'_>,
+    doc_id: ID,
+    limit: Option<i32>,
+    offset: Option<i32>,
+  ) -> Result<super::database::DocumentReviewConnectionObjectType> {
+    super::database::document_reviews_for_document(ctx, self.id, doc_id, limit, offset).await
+  }
+
+  #[graphql(complexity = 50)]
+  async fn document_reviews(
+    &self,
+    ctx: &Context<'_>,
+    filter: Option<super::database::DocumentReviewListFilterInput>,
+    limit: Option<i32>,
+    offset: Option<i32>,
+  ) -> Result<super::database::DocumentReviewConnectionObjectType> {
+    super::database::document_reviews(ctx, self.id, filter, limit, offset).await
+  }
+
   #[graphql(complexity = "5 * child_complexity")]
   async fn database_starter_templates(&self, ctx: &Context<'_>) -> Result<Vec<DatabaseStarterTemplateObjectType>> {
     list_database_starter_templates(ctx, self.id).await

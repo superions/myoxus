@@ -134,6 +134,9 @@ pub enum AssistantInputTargetType {
   TaskAssignee,
   TaskStatusGroup,
   TaskBlockedOnly,
+  AutoTransitionStatus,
+  AutoVersionOnApproval,
+  CreateHandoverTask,
 }
 impl From<package::AssistantInputTarget> for AssistantInputTargetType {
   fn from(value: package::AssistantInputTarget) -> Self {
@@ -179,6 +182,9 @@ impl From<package::AssistantInputTarget> for AssistantInputTargetType {
       package::AssistantInputTarget::TaskAssignee => Self::TaskAssignee,
       package::AssistantInputTarget::TaskStatusGroup => Self::TaskStatusGroup,
       package::AssistantInputTarget::TaskBlockedOnly => Self::TaskBlockedOnly,
+      package::AssistantInputTarget::AutoTransitionStatus => Self::AutoTransitionStatus,
+      package::AssistantInputTarget::AutoVersionOnApproval => Self::AutoVersionOnApproval,
+      package::AssistantInputTarget::CreateHandoverTask => Self::CreateHandoverTask,
     }
   }
 }

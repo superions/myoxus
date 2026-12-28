@@ -361,7 +361,7 @@ Important write ACLs:
 
 <!-- BEGIN GENERATED MCP TOOL CATALOG (build/scripts/docs/generate-server-api.sh) -->
 
-The active Rust `TOOL_REGISTRY` exposes **281 tools** (128 read, 153 write) across **16 canonical OAuth scopes**. This table and tool index are generated automatically from `server/crates/contracts/inventory/mcp_tools.json` by `build/scripts/docs/generate-server-api.sh`.
+The active Rust `TOOL_REGISTRY` exposes **283 tools** (130 read, 153 write) across **16 canonical OAuth scopes**. This table and tool index are generated automatically from `server/crates/contracts/inventory/mcp_tools.json` by `build/scripts/docs/generate-server-api.sh`.
 
 <!-- prettier-ignore -->
 | Domain | Tools | Read / Write | Required scopes |
@@ -372,6 +372,7 @@ The active Rust `TOOL_REGISTRY` exposes **281 tools** (128 read, 153 write) acro
 | **Databases & Tasks** | 63 | 23R / 40W | `read:databases`, `read:templates`, `write:databases` |
 | **Diagrams & Presentations** | 11 | 8R / 3W | `read:docs`, `read:workspaces`, `write:docs` |
 | **Document Graph & Discovery** | 2 | 2R / 0W | `read:docs`, `read:document_graph` |
+| **Document Review** | 2 | 2R / 0W | `read:databases`, `read:docs` |
 | **Documents & Versions** | 31 | 12R / 19W | `read:docs`, `write:docs` |
 | **Folders & Structure** | 14 | 4R / 10W | `read:docs`, `write:docs` |
 | **Git Sync & OKF** | 11 | 7R / 4W | `read:docs`, `read:workspaces`, `write:docs`, `write:workspaces` |
@@ -421,6 +422,12 @@ The active Rust `TOOL_REGISTRY` exposes **281 tools** (128 read, 153 write) acro
 <summary><strong>Document Graph & Discovery</strong> (2 tools)</summary>
 
 - **Read (2):** `document_graph_read`, `document_unlinked_mentions`
+
+</details>
+<details>
+<summary><strong>Document Review</strong> (2 tools)</summary>
+
+- **Read (2):** `document_review_list`, `document_review_preflight`
 
 </details>
 <details>

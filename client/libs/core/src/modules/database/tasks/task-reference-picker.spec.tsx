@@ -111,6 +111,8 @@ function setup() {
     hasPriority: false,
     isSubtask: null,
     hasDependencies: null,
+    activeDocumentReviewRunId: null,
+    documentReviewRole: null,
   };
   fixture.rows = [task];
   fixture.inventory.mockClear();

@@ -25,19 +25,19 @@ export const DEFAULT_SAML_NAME_ID_FORMAT =
 export const SAML_NAME_ID_FORMAT_OPTIONS = [
   {
     value: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
-    label: "Email address (emailAddress)",
+    labelKey: "admin.security.saml.name-id-format.email-address",
   },
   {
     value: "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
-    label: "Persistent (persistent)",
+    labelKey: "admin.security.saml.name-id-format.persistent",
   },
   {
     value: "urn:oasis:names:tc:SAML:2.0:nameid-format:transient",
-    label: "Transient (transient)",
+    labelKey: "admin.security.saml.name-id-format.transient",
   },
   {
     value: "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
-    label: "Unspecified (unspecified)",
+    labelKey: "admin.security.saml.name-id-format.unspecified",
   },
 ] as const;
 

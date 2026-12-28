@@ -908,7 +908,7 @@ export function SystemPage() {
     return (
       <Stack component="section" data-testid={`system-section-${section.id}`}>
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {section.id === "overview"
               ? i18n.t("admin.system.overview.eyebrow")
               : i18n.t(section.titleKey)}

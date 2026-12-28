@@ -1,0 +1,376 @@
+formatVersion: 1
+id: myoxus.assistant.document-review
+version: 1.1.0
+name:
+  en: Request review
+  de: Überprüfung anfordern
+  fr: Demander une relecture
+  es: Solicitar revisión
+description:
+  en: Ask one person to review an existing document by an explicit deadline. Optionally
+    transition document status, capture a pinned version on approval, and create a
+    handover task. Access is not granted automatically.
+  de: Bitte eine Person, ein bestehendes Dokument bis zu einem ausdrücklich gewählten
+    Zeitpunkt zu überprüfen. Optional werden Dokumentstatus aktualisiert, bei Freigabe
+    eine angepinnte Version erzeugt und eine Übergabeaufgabe erstellt. Zugriff wird nicht
+    automatisch gewährt.
+  fr: Demandez à une personne de relire un document existant avant une échéance explicite.
+    Transition du statut du document, création d’une version épinglée à l’approbation et
+    tâche de transmission optionnelles. Aucun accès n’est accordé automatiquement.
+  es: Pide a una persona que revise un documento existente antes de un plazo explícito.
+    Opcionalmente actualiza el estado del documento, crea una versión fijada al aprobar y
+    genera una tarea de entrega. No se concede acceso automáticamente.
+contexts:
+  - taskContainerAssistance
+inputs:
+  - id: document
+    target: sourceDocument
+    label:
+      en: Document
+      de: Dokument
+      fr: Document
+      es: Documento
+    description: null
+    valueType: document
+    required: true
+    default: null
+    choices: []
+    visibleWhen: null
+  - id: reviewer
+    target: reviewer
+    label:
+      en: Reviewer
+      de: Prüfende Person
+      fr: Personne chargée de la relecture
+      es: Persona revisora
+    description: null
+    valueType: members
+    required: true
+    default: null
+    choices: []
+    visibleWhen: null
+  - id: destination
+    target: destination
+    label:
+      en: Task destination
+      de: Aufgabenziel
+      fr: Destination des tâches
+      es: Destino de tareas
+    description:
+      en: Workspace Tasks is the default. Choose another ready native Project only if
+        intended.
+      de: Workspace-Aufgaben sind das Standardziel. Wähle nur bei Bedarf ein anderes bereites
+        natives Projekt.
+      fr: Les tâches de l’espace sont la destination par défaut. Choisissez un autre projet
+        natif prêt uniquement si vous le souhaitez.
+      es: Las tareas del espacio son el destino predeterminado. Elige otro proyecto nativo
+        preparado solo si lo deseas.
+    valueType: databaseDestination
+    required: false
+    default: null
+    choices: []
+    visibleWhen: null
+  - id: title
+    target: title
+    label:
+      en: Review task title
+      de: Titel der Prüfaufgabe
+      fr: Titre de la tâche de relecture
+      es: Título de la tarea de revisión
+    description: null
+    valueType: text
+    required: true
+    default: null
+    choices: []
+    visibleWhen: null
+  - id: deadline
+    target: deadline
+    label:
+      en: Review deadline
+      de: Prüffrist
+      fr: Échéance de la relecture
+      es: Plazo de revisión
+    description:
+      en: Choose a future date and time. The confirmed deadline is fixed for this process.
+      de: Wähle ein zukünftiges Datum mit Uhrzeit. Die bestätigte Frist bleibt für diesen
+        Prozess fest.
+      fr: Choisissez une date et une heure futures. L’échéance confirmée reste fixe pour ce
+        processus.
+      es: Elige una fecha y hora futuras. El plazo confirmado queda fijo para este proceso.
+    valueType: dateTime
+    required: true
+    default: null
+    choices: []
+    visibleWhen: null
+  - id: note
+    target: description
+    label:
+      en: Note for reviewer
+      de: Hinweis für die prüfende Person
+      fr: Note pour la personne chargée de la relecture
+      es: Nota para la persona revisora
+    description:
+      en: Optional context or focus areas shown in the review task and decision banner.
+      de: Optionaler Kontext oder Prüfschwerpunkte für die Prüfaufgabe und das Prüfbanner.
+      fr: Contexte facultatif ou points d’attention affichés dans la tâche et la bannière de
+        relecture.
+      es: Contexto opcional o puntos clave mostrados en la tarea y el banner de revisión.
+    valueType: text
+    required: false
+    default: null
+    choices: []
+    visibleWhen: null
+  - id: autoTransitionStatus
+    target: autoTransitionStatus
+    label:
+      en: Transition document status automatically
+      de: Dokumentstatus automatisch umstellen
+      fr: Faire évoluer automatiquement le statut du document
+      es: Cambiar el estado del documento automáticamente
+    description:
+      en: Move the document status along the workspace review schema on start and decision.
+      de: Stellt den Dokumentstatus bei Start und Entscheidung entlang des Prüfschemas um.
+      fr: Fait évoluer le statut du document selon le schéma de relecture au démarrage et à la
+        décision.
+      es: Actualiza el estado del documento según el esquema de revisión al iniciar y decidir.
+    valueType: boolean
+    required: false
+    default:
+      kind: boolean
+      value: true
+    choices: []
+    visibleWhen: null
+  - id: autoVersionOnApproval
+    target: autoVersionOnApproval
+    label:
+      en: Create pinned version on approval
+      de: Bei Freigabe angepinnte Version erstellen
+      fr: Créer une version épinglée lors de l’approbation
+      es: Crear versión fijada al aprobar
+    description:
+      en: Capture and pin a named document version when the review is approved.
+      de: Erstellt und pinnt eine benannte Dokumentversion bei Freigabe.
+      fr: Capture et épingle une version nommée du document lors de l’approbation.
+      es: Captura y fija una versión con nombre del documento al aprobar la revisión.
+    valueType: boolean
+    required: false
+    default:
+      kind: boolean
+      value: true
+    choices: []
+    visibleWhen: null
+  - id: createHandoverTask
+    target: createHandoverTask
+    label:
+      en: Create handover task on approval
+      de: Übergabeaufgabe bei Freigabe anlegen
+      fr: Créer une tâche de transmission à l’approbation
+      es: Crear tarea de entrega al aprobar
+    description:
+      en: Create a follow-up task assigned to you after the document is approved.
+      de: Legt nach einer Freigabe eine Folgeaufgabe für dich an.
+      fr: Crée une tâche de suivi qui vous est attribuée après l’approbation du document.
+      es: Crea una tarea de seguimiento asignada a ti tras aprobar el documento.
+    valueType: boolean
+    required: false
+    default:
+      kind: boolean
+      value: false
+    choices: []
+    visibleWhen: null
+components:
+  - id: request-review
+    action:
+      kind: requestDocumentReview
+      inputs:
+        sourceDocument:
+          kind: input
+          input: document
+        reviewer:
+          kind: input
+          input: reviewer
+        destination:
+          kind: input
+          input: destination
+        title:
+          kind: input
+          input: title
+        deadline:
+          kind: input
+          input: deadline
+        description:
+          kind: input
+          input: note
+        autoTransitionStatus:
+          kind: input
+          input: autoTransitionStatus
+        autoVersionOnApproval:
+          kind: input
+          input: autoVersionOnApproval
+        createHandoverTask:
+          kind: input
+          input: createHandoverTask
+  - id: review-task
+    action:
+      kind: createTaskFromDocument
+      inputs:
+        sourceDocument:
+          kind: input
+          input: document
+        assignees:
+          kind: input
+          input: reviewer
+        destination:
+          kind: input
+          input: destination
+        title:
+          kind: input
+          input: title
+        due:
+          kind: input
+          input: deadline
+  - id: handover
+    action:
+      kind: createTaskFromDocument
+      inputs:
+        sourceDocument:
+          kind: input
+          input: document
+        assignees:
+          kind: context
+          value: requester
+        destination:
+          kind: input
+          input: destination
+        title:
+          kind: localizedText
+          value:
+            en: Continue after document approval
+            de: Nach Dokumentfreigabe fortfahren
+            fr: Poursuivre après l’approbation du document
+            es: Continuar tras la aprobación del documento
+  - id: revision
+    action:
+      kind: createTaskFromDocument
+      inputs:
+        sourceDocument:
+          kind: input
+          input: document
+        assignees:
+          kind: context
+          value: requester
+        destination:
+          kind: input
+          input: destination
+        title:
+          kind: localizedText
+          value:
+            en: Revise the document
+            de: Dokument überarbeiten
+            fr: Réviser le document
+            es: Revisar el documento
+        description:
+          kind: result
+          component: decision
+          value: reason
+presentation:
+  steps:
+    - id: details
+      title:
+        en: Request review
+        de: Überprüfung anfordern
+        fr: Demander une relecture
+        es: Solicitar revisión
+      groups:
+        - id: request
+          title: null
+          role: content
+          controls:
+            - kind: input
+              input: document
+              control: document
+            - kind: input
+              input: reviewer
+              control: members
+            - kind: input
+              input: destination
+              control: destination
+            - kind: input
+              input: title
+              control: text
+            - kind: input
+              input: deadline
+              control: dateTime
+            - kind: input
+              input: note
+              control: multiline
+            - kind: input
+              input: autoTransitionStatus
+              control: toggle
+            - kind: input
+              input: autoVersionOnApproval
+              control: toggle
+            - kind: input
+              input: createHandoverTask
+              control: toggle
+          visibleWhen: null
+      actions:
+        - id: cancel
+          label:
+            en: Cancel
+            de: Abbrechen
+            fr: Annuler
+            es: Cancelar
+          action: cancel
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+        - id: prepare
+          label:
+            en: Review request
+            de: Anfrage überprüfen
+            fr: Vérifier la demande
+            es: Revisar solicitud
+          action: prepareDocumentReview
+          component: null
+          targetStep: null
+          dialog: confirm
+          visibleWhen: null
+  dialogs:
+    - id: confirm
+      title:
+        en: Review request
+        de: Anfrage überprüfen
+        fr: Vérifier la demande
+        es: Revisar solicitud
+      groups:
+        - id: plan
+          title: null
+          role: review
+          controls:
+            - kind: documentReview
+          visibleWhen: null
+      actions:
+        - id: back
+          label:
+            en: Back to editing
+            de: Zurück zur Bearbeitung
+            fr: Revenir à la modification
+            es: Volver a editar
+          action: cancel
+          component: null
+          targetStep: null
+          dialog: null
+          visibleWhen: null
+        - id: request
+          label:
+            en: Request review
+            de: Überprüfung anfordern
+            fr: Demander une relecture
+            es: Solicitar revisión
+          action: requestDocumentReview
+          component: request-review
+          targetStep: null
+          dialog: null
+          visibleWhen: null

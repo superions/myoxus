@@ -11,7 +11,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use myoxus_domain::assistant_package::{AssistantPackageIdentity, AssistantValue, ContextDocumentTarget};
 use myoxus_domain::database::{DatabaseRichTextValue, DatabaseRowRecord};
-use myoxus_domain::workspace_automation::{DocumentReviewDecision, TaskCorrectionOutcome};
+use myoxus_domain::workspace_automation::{DocumentReviewDecision, DocumentReviewListFilter, TaskCorrectionOutcome};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -260,6 +260,7 @@ pub enum AssistantExecuteInput {
     locale: String,
     client_version: u32,
     plan_digest: String,
+    previous_review_run_id: Option<Uuid>,
   },
   DecideDocumentReview {
     workspace_id: Uuid,
@@ -363,6 +364,7 @@ pub trait McpPhase6DatabaseServices: Send + Sync {
     answers: BTreeMap<String, AssistantValue>,
     locale: String,
     client_version: u32,
+    previous_review_run_id: Option<Uuid>,
   ) -> McpPhase6DatabaseResult<Value>;
 
   /// Execute a write action for a non-`project_creation` assistant (`start`, `decide`, `confirm_corrections`, `configure`).
@@ -392,4 +394,24 @@ pub trait McpPhase6DatabaseServices: Send + Sync {
     request_id: Option<Uuid>,
     run_id: Option<Uuid>,
   ) -> McpPhase6DatabaseResult<Option<Value>>;
+
+  /// List document reviews for a workspace (role/state/search filtered) or for a single document.
+  async fn document_review_list(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Option<Uuid>,
+    filter: DocumentReviewListFilter,
+    limit: i64,
+    offset: i64,
+  ) -> McpPhase6DatabaseResult<Value>;
+
+  /// Read-only pre-flight diagnostics for requesting a document review.
+  async fn document_review_preflight(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    reviewer_id: Option<Uuid>,
+  ) -> McpPhase6DatabaseResult<Value>;
 }

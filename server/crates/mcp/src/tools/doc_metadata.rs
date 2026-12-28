@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use myoxus_application::doc::{DocumentCustomProperty, DocumentCustomPropertyValueType};
 use myoxus_application::document_metadata::DocumentMetadataValidationService;
-use myoxus_application::document_metadata::review::{LEAD_DAYS, ReviewPlanningView};
+use myoxus_application::document_metadata::review::ReviewPlanningView;
 use myoxus_application::document_metadata_policy::DocumentStatusTransitionRequest;
 use myoxus_application::mcp::McpDocumentOperations;
 use myoxus_application::mcp::phase4::{McpCustomPropertiesUpdateRequest, validate_okf_declarations_patch};
@@ -541,6 +541,30 @@ pub(super) async fn doc_review_planning_configure(
   state: &McpToolState,
 ) -> Result<Value, (i32, String)> {
   require_mcp_scope(auth, "write:docs")?;
+  const ALLOWED_ARGS: &[&str] = &[
+    "workspace_id",
+    "external_id",
+    "enabled",
+    "expected_metadata_revision",
+    "lead_days",
+    "renewal_interval",
+    "renew_valid_until",
+    "destination_database_id",
+    "reviewer_override_id",
+    "auto_transition_status",
+    "auto_version_on_approval",
+    "create_handover_task",
+    "idempotency_key",
+  ];
+  let obj = params
+    .as_object()
+    .ok_or_else(|| (-32602, "parameters must be a JSON object".to_string()))?;
+  if let Some(unknown) = obj.keys().find(|key| !ALLOWED_ARGS.contains(&key.as_str())) {
+    return Err((
+      -32602,
+      format!("Unknown parameter for doc_review_planning_configure: {unknown}"),
+    ));
+  }
   let workspace_id = parse_uuid(params, "workspace_id")?;
   check_workspace_membership(&state.workspace_service, auth.user_id, workspace_id).await?;
   let external_id = required_string(params, "external_id")?;
@@ -563,12 +587,87 @@ pub(super) async fn doc_review_planning_configure(
         "Missing or invalid required parameter: expected_metadata_revision (must be integer >= 0)".to_string(),
       )
     })?;
+  let lead_days = match params.get("lead_days") {
+    None | Some(Value::Null) => None,
+    Some(value) => Some(
+      value
+        .as_u64()
+        .and_then(|v| u32::try_from(v).ok())
+        .filter(|v| (1..=90).contains(v))
+        .ok_or_else(|| (-32602, "lead_days must be an integer between 1 and 90".to_string()))?,
+    ),
+  };
+  let renewal_interval = match params.get("renewal_interval") {
+    None | Some(Value::Null) => None,
+    Some(Value::Object(obj)) => {
+      if let Some(unknown) = obj.keys().find(|key| !matches!(key.as_str(), "amount" | "unit")) {
+        return Err((-32602, format!("Unknown field in renewal_interval: {unknown}")));
+      }
+      let amount = obj
+        .get("amount")
+        .and_then(Value::as_u64)
+        .and_then(|v| u32::try_from(v).ok())
+        .and_then(std::num::NonZeroU32::new)
+        .filter(|v| v.get() <= 3650)
+        .ok_or_else(|| (-32602, "renewal_interval.amount must be between 1 and 3650".to_string()))?;
+      let unit = match obj.get("unit").and_then(Value::as_str) {
+        Some("days") => myoxus_domain::scheduling::RelativeUnit::Days,
+        Some("weeks") => myoxus_domain::scheduling::RelativeUnit::Weeks,
+        Some("months") => myoxus_domain::scheduling::RelativeUnit::Months,
+        _ => {
+          return Err((
+            -32602,
+            "renewal_interval.unit must be days, weeks, or months".to_string(),
+          ));
+        }
+      };
+      Some(myoxus_domain::scheduling::RelativeInterval { amount, unit })
+    }
+    Some(_) => return Err((-32602, "renewal_interval must be an object or null".to_string())),
+  };
+  let parse_opt_bool = |key: &str| -> Result<Option<bool>, (i32, String)> {
+    match params.get(key) {
+      None | Some(Value::Null) => Ok(None),
+      Some(Value::Bool(b)) => Ok(Some(*b)),
+      Some(_) => Err((-32602, format!("{key} must be a boolean or null"))),
+    }
+  };
+  let parse_opt_uuid = |key: &str| -> Result<Option<Uuid>, (i32, String)> {
+    match params.get(key) {
+      None | Some(Value::Null) => Ok(None),
+      Some(Value::String(s)) => Uuid::parse_str(s)
+        .map(Some)
+        .map_err(|_| (-32602, format!("{key} must be a valid UUID"))),
+      Some(_) => Err((-32602, format!("{key} must be a UUID string or null"))),
+    }
+  };
+  let renew_valid_until = parse_opt_bool("renew_valid_until")?;
+  let destination_database_id = parse_opt_uuid("destination_database_id")?;
+  let reviewer_override_id = parse_opt_uuid("reviewer_override_id")?;
+  let auto_transition_status = parse_opt_bool("auto_transition_status")?;
+  let auto_version_on_approval = parse_opt_bool("auto_version_on_approval")?;
+  let create_handover_task = parse_opt_bool("create_handover_task")?;
 
   let semantic = json!({
     "workspace_id": workspace_id,
     "external_id": resolved.external_id,
     "enabled": enabled,
     "expected_metadata_revision": expected_metadata_revision,
+    "lead_days": lead_days,
+    "renewal_interval": renewal_interval.map(|i| json!({
+      "amount": i.amount.get(),
+      "unit": match i.unit {
+        myoxus_domain::scheduling::RelativeUnit::Days => "days",
+        myoxus_domain::scheduling::RelativeUnit::Weeks => "weeks",
+        myoxus_domain::scheduling::RelativeUnit::Months => "months",
+      }
+    })),
+    "renew_valid_until": renew_valid_until,
+    "destination_database_id": destination_database_id,
+    "reviewer_override_id": reviewer_override_id,
+    "auto_transition_status": auto_transition_status,
+    "auto_version_on_approval": auto_version_on_approval,
+    "create_handover_task": create_handover_task,
   });
 
   let guard =
@@ -580,9 +679,26 @@ pub(super) async fn doc_review_planning_configure(
     };
 
   let services = phase4_services(state)?;
+  let options = myoxus_application::document_metadata::review::ReviewPlanningConfigInput {
+    lead_days,
+    renewal_interval,
+    renew_valid_until,
+    destination_database_id,
+    reviewer_override_id,
+    auto_transition_status,
+    auto_version_on_approval,
+    create_handover_task,
+  };
   let outcome = async {
     let view = services
-      .review_planning_configure(auth.user_id, workspace_id, doc_id, enabled, expected_metadata_revision)
+      .review_planning_configure(
+        auth.user_id,
+        workspace_id,
+        doc_id,
+        enabled,
+        expected_metadata_revision,
+        options,
+      )
       .await
       .map_err(map_phase4_error)?;
     Ok(with_internal_document_identity(
@@ -673,6 +789,16 @@ fn parse_custom_property_input(value: &Value) -> Result<DocumentCustomProperty, 
 }
 
 fn review_planning_json(external_id: &str, view: ReviewPlanningView) -> Value {
+  let renewal_interval = view.renewal_interval.map(|interval| {
+    json!({
+      "amount": interval.amount.get(),
+      "unit": match interval.unit {
+        myoxus_domain::scheduling::RelativeUnit::Days => "days",
+        myoxus_domain::scheduling::RelativeUnit::Weeks => "weeks",
+        myoxus_domain::scheduling::RelativeUnit::Months => "months",
+      }
+    })
+  });
   json!({
     "externalId": external_id,
     "enabled": view.enabled,
@@ -682,7 +808,14 @@ fn review_planning_json(external_id: &str, view: ReviewPlanningView) -> Value {
     "nextStart": view.next_start.map(|dt| dt.to_rfc3339()),
     "processDeadline": view.process_deadline.map(|dt| dt.to_rfc3339()),
     "zone": view.zone,
-    "leadDays": LEAD_DAYS,
+    "leadDays": view.lead_days,
+    "renewalInterval": renewal_interval,
+    "renewValidUntil": view.renew_valid_until,
+    "destinationDatabaseId": view.destination_database_id.map(|id| id.to_string()),
+    "reviewerOverrideId": view.reviewer_override_id.map(|id| id.to_string()),
+    "autoTransitionStatus": view.auto_transition_status,
+    "autoVersionOnApproval": view.auto_version_on_approval,
+    "createHandoverTask": view.create_handover_task,
     "ready": view.ready,
     "blockedReason": view.blocked_reason,
     "runId": view.run_id.map(|id| id.to_string()),

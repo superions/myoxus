@@ -365,7 +365,7 @@ describe("AuditLogPage", () => {
       data: { admin: { adminAuditLog: mockEntries, adminAuditLogCount: 3 } },
     });
     renderAuditLogPage();
-    expect(screen.getByText("1-3 / 3")).toBeTruthy();
+    expect(screen.getByText("1–3 / 3")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });

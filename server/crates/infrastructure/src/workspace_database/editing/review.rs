@@ -7,8 +7,12 @@ impl PgDatabaseRepository {
   pub(in crate::workspace_database) async fn persist_document_review_decision(
     &self,
     actor: UserId,
-    input: DocumentReviewDecisionInput,
+    mut input: DocumentReviewDecisionInput,
   ) -> RepoResult<(DocumentReviewDecisionReceipt, Option<DatabaseCellWriteOutcome>)> {
+    input.decision = input
+      .decision
+      .normalize()
+      .map_err(|message| RepositoryError::Validation(message.into()))?;
     let mut tx = self.begin_write().await?;
     let value: Value = sqlx::query_scalar(
       "SELECT accepted_json FROM workspace_automation_runs WHERE id=$1 AND origin_kind='document_review'",
@@ -136,12 +140,6 @@ impl PgDatabaseRepository {
     .map_err(review_source_error)?;
     if revision != review.plan.source_revision {
       return Err(RepositoryError::Validation("review source revision changed".into()));
-    }
-    if matches!(&input.decision,DocumentReviewDecision::RequestChanges{reason} if reason.trim().is_empty()||reason.len()>65536)
-    {
-      return Err(RepositoryError::Validation(
-        "review changes require a bounded reason".into(),
-      ));
     }
     // Sample acceptance only after all native locks and revision checks: time
     // spent waiting for a writer must not backdate a decision past its deadline.

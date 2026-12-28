@@ -484,6 +484,7 @@ function WorkspacePanelContent({
               </Button>
             ) : null}
             <IconButton
+              size="custom"
               icon={<CloseIcon aria-hidden />}
               aria-label={i18n.t("admin.common.close")}
               tooltip={i18n.t("admin.common.close")}

@@ -1,6 +1,7 @@
 import { useI18n } from "@myoxus/i18n";
 import {
   Badge,
+  Box,
   MetricCard,
   SettingsDefinitionItem,
   SettingsDefinitionList,
@@ -91,7 +92,16 @@ export function OverviewTab() {
           {distributions.map(({ name, buckets }) => {
             const title = i18n.t(`admin.documents.overview.${name}.title`);
             return (
-              <Stack component="section" key={name}>
+              <Box
+                component="section"
+                key={name}
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(0, 1fr)",
+                  gridTemplateRows: "subgrid",
+                  gridRow: "span 2",
+                }}
+              >
                 <SettingsDetailHeader
                   headingLevel={3}
                   title={title}
@@ -111,7 +121,7 @@ export function OverviewTab() {
                         {buckets.map((bucket) => (
                           <TableRow key={bucket.key ?? "__unset"}>
                             <TableCell>{bucketLabel(i18n, bucket)}</TableCell>
-                            <TableCell>
+                            <TableCell ta="right" tabular>
                               {numberFormatter.format(bucket.count)}
                             </TableCell>
                           </TableRow>
@@ -120,7 +130,7 @@ export function OverviewTab() {
                     </Table>
                   </TableScrollContainer>
                 )}
-              </Stack>
+              </Box>
             );
           })}
         </SimpleGrid>

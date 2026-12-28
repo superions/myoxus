@@ -3,6 +3,7 @@
 
 import { useI18n } from "@myoxus/i18n";
 import {
+  SettingsField,
   SettingsHeadingGroup,
   SettingsNotice,
   SettingsSectionDescription,
@@ -251,44 +252,62 @@ function MimePolicyField({
     }
   };
 
+  const inputId = `mime-chip-input-${fieldPath.replaceAll("/", "-")}`;
+  const descriptionNode =
+    desc || (disabled && provenance) ? (
+      <Stack gap="2xs">
+        {desc ? <span>{desc}</span> : null}
+        {disabled && provenance ? (
+          <SettingsStatusText>
+            {i18n.t("admin.config.provenance.read-only", {
+              source: provenance,
+            })}
+          </SettingsStatusText>
+        ) : null}
+      </Stack>
+    ) : undefined;
+
   return (
-    <Stack data-testid={"mime-chip-input-" + fieldPath}>
-      <TagsInput
-        label={label}
-        description={desc}
-        value={chips}
-        data-testid={"input-" + fieldPath}
-        placeholder={placeholder}
-        disabled={disabled}
-        removeLabel={removeLabel}
-        acceptValueOnBlur={false}
-        data={suggestions}
-        searchValue={inputValue}
-        onSearchChange={handleSearchChange}
-        onKeyDown={handleKeyDown}
-        error={draftError ?? error}
-        isDuplicate={(candidate, values) =>
-          values.some(
-            (item) =>
-              normalizeMimePattern(item) === normalizeMimePattern(candidate),
-          )
-        }
-        onChange={handleChange}
-      />
-      {conflictItems.length > 0 ? (
-        <SettingsNotice
-          tone="error"
-          data-testid={"conflict-warning-" + fieldPath}
-        >
-          {conflictMessage}
-        </SettingsNotice>
-      ) : null}
-      {disabled && provenance ? (
-        <SettingsStatusText>
-          {i18n.t("admin.config.provenance.read-only", { source: provenance })}
-        </SettingsStatusText>
-      ) : null}
-    </Stack>
+    <SettingsField
+      label={label}
+      labelFor={inputId}
+      description={descriptionNode}
+      disabled={disabled}
+      data-testid={"mime-chip-input-" + fieldPath}
+    >
+      <Stack gap="xs">
+        <TagsInput
+          id={inputId}
+          aria-label={label}
+          value={chips}
+          data-testid={"input-" + fieldPath}
+          placeholder={placeholder}
+          disabled={disabled}
+          removeLabel={removeLabel}
+          acceptValueOnBlur={false}
+          data={suggestions}
+          searchValue={inputValue}
+          onSearchChange={handleSearchChange}
+          onKeyDown={handleKeyDown}
+          error={draftError ?? error}
+          isDuplicate={(candidate, values) =>
+            values.some(
+              (item) =>
+                normalizeMimePattern(item) === normalizeMimePattern(candidate),
+            )
+          }
+          onChange={handleChange}
+        />
+        {conflictItems.length > 0 ? (
+          <SettingsNotice
+            tone="error"
+            data-testid={"conflict-warning-" + fieldPath}
+          >
+            {conflictMessage}
+          </SettingsNotice>
+        ) : null}
+      </Stack>
+    </SettingsField>
   );
 }
 
@@ -350,7 +369,7 @@ export function MimePolicySection({
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.git-sync.mime-policy")}
         </SettingsSectionHeading>
         <SettingsSectionDescription>

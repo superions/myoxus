@@ -365,6 +365,9 @@ pub trait WorkspaceAutomationRepository: Send + Sync {
     run: WorkspaceAutomationRunId,
     artifacts: &DocumentReviewArtifactsPatch,
   ) -> RepoResult<()>;
+  /// Acknowledge the optional post-approval handover effect without creating a
+  /// task when `create_handover_task` is disabled on the accepted plan.
+  async fn acknowledge_skipped_review_handover(&self, fence: AutomationEffectFence) -> RepoResult<Value>;
   /// Validate a committed native intent; delivery never accepts a caller timestamp as authority.
   async fn validate_workflow_signal(&self, signal: &WorkflowSignalEnvelope) -> RepoResult<()>;
   /// Change only a queued/running Run whose status differs. Terminal native

@@ -319,6 +319,8 @@ pub trait CommentStore: Send + Sync {
     take: i64,
     thread_filter: Option<(CommentThreadFilter, Uuid)>,
   ) -> AuthResult<Vec<Comment>>;
+  /// Count open (unresolved), non-deleted top-level comment threads for a document.
+  async fn count_unresolved_threads(&self, doc_id: Uuid) -> AuthResult<i64>;
   /// Return the edit history for a comment, paginated.
   async fn list_comment_edit_history(
     &self,
@@ -1004,6 +1006,13 @@ impl CommentService {
     Ok(resolved)
   }
 
+  /// Count open (unresolved), non-deleted top-level comment threads for a document.
+  /// Callers must already have enforced document read authorization.
+  #[instrument(skip(self), fields(%doc_id))]
+  pub async fn count_unresolved_threads_for_doc(&self, doc_id: Uuid) -> AuthResult<i64> {
+    self.store.count_unresolved_threads(doc_id).await
+  }
+
   /// Return top-level comment threads for a document, optionally filtered.
   ///
   /// Checks `CommentsRead` permission, applies the [`CommentThreadFilter`],
@@ -1390,6 +1399,22 @@ impl CommentStore for InMemoryCommentStore {
     )
   }
 
+  async fn count_unresolved_threads(&self, doc_id: Uuid) -> AuthResult<i64> {
+    let count = self
+      .comments
+      .lock()
+      .map_err(|e| AuthError::Storage(format!("comment lock poisoned: {e}")))?
+      .values()
+      .filter(|comment| {
+        comment.doc_id == doc_id
+          && comment.parent_comment_id.is_none()
+          && comment.deleted_at.is_none()
+          && !comment.resolved
+      })
+      .count();
+    Ok(count as i64)
+  }
+
   async fn list_comment_edit_history(
     &self,
     comment_id: Uuid,
@@ -1683,6 +1708,22 @@ mod tests {
           .take(take.clamp(1, 200) as usize)
           .collect(),
       )
+    }
+
+    async fn count_unresolved_threads(&self, doc_id: Uuid) -> AuthResult<i64> {
+      let count = self
+        .comments
+        .lock()
+        .await
+        .values()
+        .filter(|comment| {
+          comment.doc_id == doc_id
+            && comment.parent_comment_id.is_none()
+            && comment.deleted_at.is_none()
+            && !comment.resolved
+        })
+        .count();
+      Ok(count as i64)
     }
 
     async fn list_comment_edit_history(

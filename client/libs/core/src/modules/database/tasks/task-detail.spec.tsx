@@ -503,6 +503,8 @@ function fixture(
     hasPriority: false,
     isSubtask: null,
     hasDependencies: null,
+    activeDocumentReviewRunId: null,
+    documentReviewRole: null,
   });
   const childRow = (id: string, title: string): DatabaseRowRecord => ({
     ...canonical,

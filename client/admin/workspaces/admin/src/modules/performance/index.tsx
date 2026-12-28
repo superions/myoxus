@@ -868,7 +868,7 @@ function CacheTuningStatusSection() {
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.performance.cache-tuning-status")}
         </SettingsSectionHeading>
       </SettingsHeadingGroup>
@@ -1047,7 +1047,7 @@ function DocCacheFlushSection() {
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.performance.doc-cache-flush")}
         </SettingsSectionHeading>
       </SettingsHeadingGroup>
@@ -1233,7 +1233,7 @@ export function PerformancePage() {
     return (
       <Stack key={sectionKey} component="section">
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {i18n.t(section.titleKey)}
           </SettingsSectionHeading>
         </SettingsHeadingGroup>
@@ -1389,7 +1389,7 @@ export function PerformancePage() {
   const renderMaintenanceSection = () => (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.performance.maintenance")}
         </SettingsSectionHeading>
       </SettingsHeadingGroup>

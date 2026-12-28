@@ -1509,6 +1509,11 @@ async fn run(
     workspace_store.clone(),
     assistant_packages.clone(),
     Arc::new(state.auth().clone()),
+  )
+  .with_document_review_preflight(
+    document_metadata_policy_service.clone(),
+    Arc::new(document_metadata_service.clone()),
+    Some(state.comment().clone()),
   );
   let workspace_automation_runtime = Arc::new(
     myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(

@@ -3213,7 +3213,7 @@
     },
     {
       "template_id": "daily-weekly",
-      "version": "1.1.0",
+      "version": "1.1.1",
       "title": "Daily / Weekly",
       "description": "Teamrunde mit einer Zeile pro Arbeitsbereichsmitglied, übergreifenden Themen und gemeinsamen Vereinbarungen.",
       "category": "meeting",

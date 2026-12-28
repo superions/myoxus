@@ -927,6 +927,11 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("database_row_reminder_set", database_phase6::row_reminder_set);
   bind!("database_row_reminder_delete", database_phase6::row_reminder_delete);
   bind!("database_assistant_execute", database_assistants::execute);
+  bind!("document_review_list", database_assistants::document_review_list);
+  bind!(
+    "document_review_preflight",
+    database_assistants::document_review_preflight
+  );
   // Phase 6 (MCP-FC-21): Calendar & Automations
   bind!("calendar_event_get", calendar::get);
   bind!("calendar_free_busy", calendar::free_busy);

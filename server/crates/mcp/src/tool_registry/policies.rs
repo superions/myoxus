@@ -1097,6 +1097,8 @@ pub(super) fn policy(name: &str) -> Option<ToolPolicy> {
     | "workspace_tasks_list" => read("read:databases", DATABASE, "database"),
     "database_starter_templates_list" => read("read:templates", DATABASE, "database"),
     "task_recurrence_list" => read("read:databases", PHASE6_DATABASE, "database"),
+    "document_review_list" => read("read:databases", PHASE6_DATABASE, "document_review"),
+    "document_review_preflight" => read("read:docs", PHASE6_DATABASE, "document_review"),
     "database_row_reminder_list" => read("read:databases", DATABASE, "database_row"),
     "database_rows_bulk_update" => write(
       "write:databases",

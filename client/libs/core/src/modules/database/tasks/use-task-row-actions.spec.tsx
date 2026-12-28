@@ -305,6 +305,8 @@ function makeTaskRow(
     descriptionPreview: null,
     isSubtask: false,
     hasDependencies: false,
+    activeDocumentReviewRunId: null,
+    documentReviewRole: null,
     hasAssignees: false,
     hasDue: true,
     hasPriority: false,

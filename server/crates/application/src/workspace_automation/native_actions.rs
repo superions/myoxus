@@ -466,8 +466,15 @@ impl WorkspaceAutomationNativeExecutor for WorkspaceAutomationNativeActions {
           )
           .await
         } else if accepted.document_review.is_some() {
-          super::review::execute_review_task(&self.repo, &self.editing, &self.database_schema_repo, invocation, &run)
-            .await
+          super::review::execute_review_task(
+            &self.repo,
+            &self.editing,
+            &self.database_schema_repo,
+            &self.doc_service,
+            invocation,
+            &run,
+          )
+          .await
         } else {
           self
             .context_documents

@@ -139,6 +139,13 @@ fn review_planning_output_schema() -> Value {
       "processDeadline",
       "zone",
       "leadDays",
+      "renewalInterval",
+      "renewValidUntil",
+      "destinationDatabaseId",
+      "reviewerOverrideId",
+      "autoTransitionStatus",
+      "autoVersionOnApproval",
+      "createHandoverTask",
       "ready",
       "blockedReason",
       "runId"
@@ -152,7 +159,27 @@ fn review_planning_output_schema() -> Value {
       "nextStart": { "type": ["string", "null"], "format": "date-time" },
       "processDeadline": { "type": ["string", "null"], "format": "date-time" },
       "zone": { "type": "string" },
-      "leadDays": { "type": "integer", "minimum": 0 },
+      "leadDays": { "type": "integer", "minimum": 1, "maximum": 90 },
+      "renewalInterval": {
+        "anyOf": [
+          { "type": "null" },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["amount", "unit"],
+            "properties": {
+              "amount": { "type": "integer", "minimum": 1, "maximum": 3650 },
+              "unit": { "type": "string", "enum": ["days", "weeks", "months"] }
+            }
+          }
+        ]
+      },
+      "renewValidUntil": { "type": "boolean" },
+      "destinationDatabaseId": { "type": ["string", "null"], "format": "uuid" },
+      "reviewerOverrideId": { "type": ["string", "null"], "format": "uuid" },
+      "autoTransitionStatus": { "type": "boolean" },
+      "autoVersionOnApproval": { "type": "boolean" },
+      "createHandoverTask": { "type": "boolean" },
       "ready": { "type": "boolean" },
       "blockedReason": { "type": ["string", "null"] },
       "runId": { "type": ["string", "null"], "format": "uuid" }
@@ -339,6 +366,27 @@ pub(super) fn tools() -> Vec<Value> {
           "external_id": { "type": "string", "minLength": 1 },
           "enabled": { "type": "boolean" },
           "expected_metadata_revision": { "type": "integer", "minimum": 0 },
+          "lead_days": { "type": ["integer", "null"], "minimum": 1, "maximum": 90 },
+          "renewal_interval": {
+            "anyOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["amount", "unit"],
+                "properties": {
+                  "amount": { "type": "integer", "minimum": 1, "maximum": 3650 },
+                  "unit": { "type": "string", "enum": ["days", "weeks", "months"] }
+                }
+              }
+            ]
+          },
+          "renew_valid_until": { "type": ["boolean", "null"] },
+          "destination_database_id": { "type": ["string", "null"], "format": "uuid" },
+          "reviewer_override_id": { "type": ["string", "null"], "format": "uuid" },
+          "auto_transition_status": { "type": ["boolean", "null"] },
+          "auto_version_on_approval": { "type": ["boolean", "null"] },
+          "create_handover_task": { "type": ["boolean", "null"] },
           "idempotency_key": idempotency_key_input_schema()
         }
       }

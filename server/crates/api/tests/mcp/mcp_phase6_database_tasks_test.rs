@@ -1457,10 +1457,66 @@ async fn inv_mcp_phase6_workspace_tasks_recurrence_reminders_assistants_and_copi
     }
   }
 
-  // Also test document_review prepare when present in the active feature bundle.
+  // Also test document_review preflight, prepare, start, and list (DRV10-03).
   if let Some(review_pkg) = pkgs.iter().find(|p| p["assistantKind"] == "document_review") {
     let doc_id = helpers::create_doc(&pool, workspace_id, owner).await;
+    let doc_external_id: String = sqlx::query_scalar("SELECT external_id FROM docs WHERE id = $1")
+      .bind(doc_id)
+      .fetch_one(&pool)
+      .await
+      .expect("doc external_id");
+    let preflight = structured_ok(
+      &mcp_tool_call(
+        &app,
+        &token,
+        "document_review_preflight",
+        json!({
+          "workspace_id": workspace_id,
+          "external_id": doc_external_id,
+          "reviewer_id": owner
+        }),
+      )
+      .await,
+      "document_review_preflight",
+    );
+    assert_eq!(preflight["reviewerCanRead"], true);
+    assert_eq!(preflight["reviewerCanDecide"], true);
+    assert!(preflight["activeReviewRunId"].is_null());
+
+    // Scope & ACL enforcement on document_review_preflight.
+    let (_, db_only_token) = create_mcp_key(&state, owner, &["read:databases"]).await;
+    assert_is_tool_error(
+      &mcp_tool_call(
+        &app,
+        &db_only_token,
+        "document_review_preflight",
+        json!({ "workspace_id": workspace_id, "external_id": doc_external_id }),
+      )
+      .await,
+      "document_review_preflight(missing read:docs scope)",
+    );
+    let (_, outsider_docs_token) = create_mcp_key(&state, outsider, &["read:docs", "read:databases"]).await;
+    assert_is_tool_error(
+      &mcp_tool_call(
+        &app,
+        &outsider_docs_token,
+        "document_review_preflight",
+        json!({ "workspace_id": workspace_id, "external_id": doc_external_id }),
+      )
+      .await,
+      "document_review_preflight(outsider)",
+    );
+
     let deadline = (Utc::now() + Duration::days(7)).to_rfc3339();
+    let review_answers = json!({
+      "document": { "kind": "document", "value": doc_id },
+      "reviewer": { "kind": "members", "value": [owner] },
+      "destination": { "kind": "databaseDestination", "value": db_b_id },
+      "title": { "kind": "text", "value": "Review Spec Document" },
+      "deadline": { "kind": "dateTime", "value": { "start": deadline, "end": null, "allDay": false, "timeZone": "UTC" } },
+      "note": { "kind": "text", "value": "Check section 3" },
+      "createHandoverTask": { "kind": "boolean", "value": false }
+    });
     let review_prepared = structured_ok(
       &mcp_tool_call(
         &app,
@@ -1471,13 +1527,7 @@ async fn inv_mcp_phase6_workspace_tasks_recurrence_reminders_assistants_and_copi
           "assistant_kind": "document_review",
           "target": { "database_id": db_b_id },
           "identity": review_pkg["identity"],
-          "answers": {
-            "document": { "kind": "document", "value": doc_id },
-            "reviewer": { "kind": "members", "value": [owner] },
-            "destination": { "kind": "databaseDestination", "value": db_b_id },
-            "title": { "kind": "text", "value": "Review Spec Document" },
-            "deadline": { "kind": "dateTime", "value": { "start": deadline, "end": null, "allDay": false, "timeZone": "UTC" } }
-          },
+          "answers": review_answers,
           "locale": "en",
           "client_version": 1
         }),
@@ -1487,6 +1537,116 @@ async fn inv_mcp_phase6_workspace_tasks_recurrence_reminders_assistants_and_copi
     );
     assert_eq!(review_prepared["assistantKind"], "document_review");
     assert_eq!(review_prepared["plan"]["title"], "Review Spec Document");
+    assert_eq!(review_prepared["plan"]["note"], "Check section 3");
+    assert_eq!(review_prepared["plan"]["createHandoverTask"], false);
+
+    let review_req_id = Uuid::new_v4();
+    let started = structured_ok(
+      &mcp_tool_call(
+        &app,
+        &token,
+        "database_assistant_execute",
+        json!({
+          "workspace_id": workspace_id,
+          "assistant_kind": "document_review",
+          "action": "start",
+          "target": { "database_id": db_b_id },
+          "request_id": review_req_id,
+          "identity": review_pkg["identity"],
+          "answers": review_answers,
+          "locale": "en",
+          "client_version": 1,
+          "plan_digest": review_prepared["planDigest"],
+          "idempotency_key": format!("p6-doc-rev-start-{}", Uuid::new_v4().simple())
+        }),
+      )
+      .await,
+      "database_assistant_execute(document_review/start)",
+    );
+    assert_eq!(started["assistantKind"], "document_review");
+    let run_id = started["result"]["run"]["id"].as_str().expect("review run id");
+    assert_eq!(started["result"]["reviewState"], "pending");
+    assert_eq!(started["result"]["note"], "Check section 3");
+    assert_eq!(started["result"]["createHandoverTask"], false);
+
+    // document_review_list: single-document via external_id and workspace-wide role=all.
+    let by_doc = structured_ok(
+      &mcp_tool_call(
+        &app,
+        &token,
+        "document_review_list",
+        json!({
+          "workspace_id": workspace_id,
+          "external_id": doc_external_id,
+          "limit": 10,
+          "offset": 0
+        }),
+      )
+      .await,
+      "document_review_list(by external_id)",
+    );
+    assert_eq!(by_doc["totalCount"], 1);
+    assert_eq!(by_doc["activeReview"]["run"]["id"], run_id);
+    assert_eq!(by_doc["items"][0]["reviewState"], "pending");
+
+    let by_ws = structured_ok(
+      &mcp_tool_call(
+        &app,
+        &token,
+        "document_review_list",
+        json!({
+          "workspace_id": workspace_id,
+          "role": "all",
+          "states": ["pending"],
+          "limit": 10,
+          "offset": 0
+        }),
+      )
+      .await,
+      "document_review_list(role=all)",
+    );
+    assert_eq!(by_ws["totalCount"], 1);
+    assert_eq!(by_ws["items"][0]["run"]["id"], run_id);
+
+    // document_review_list with external_id enforces dual read:docs scope & rejects conflicting filters.
+    assert_is_tool_error(
+      &mcp_tool_call(
+        &app,
+        &db_only_token,
+        "document_review_list",
+        json!({ "workspace_id": workspace_id, "external_id": doc_external_id }),
+      )
+      .await,
+      "document_review_list(external_id missing read:docs)",
+    );
+    assert_is_tool_error(
+      &mcp_tool_call(
+        &app,
+        &token,
+        "document_review_list",
+        json!({ "workspace_id": workspace_id, "external_id": doc_external_id, "role": "all" }),
+      )
+      .await,
+      "document_review_list(external_id with role filter)",
+    );
+
+    // Non-member cannot list document reviews.
+    assert_is_tool_error(
+      &mcp_tool_call(
+        &app,
+        &outsider_docs_token,
+        "document_review_list",
+        json!({ "workspace_id": workspace_id, "role": "assigned_to_me" }),
+      )
+      .await,
+      "document_review_list(outsider)",
+    );
+
+    sqlx::query("DELETE FROM sayiir_workflow_snapshots WHERE instance_id = $1")
+      .bind(run_id)
+      .execute(&pool)
+      .await
+      .ok();
   }
 
   // 7. Copilot native_read: database_list, database_get, database_query + isolation.

@@ -6585,6 +6585,26 @@
         },
         "configureDocumentReviewPlanning": {
           "args": {
+            "autoTransitionStatus": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean"
+            },
+            "autoVersionOnApproval": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean"
+            },
+            "createHandoverTask": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean"
+            },
+            "destinationDatabaseId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID"
+            },
             "docId": {
               "deprecated": false,
               "hasDefault": false,
@@ -6599,6 +6619,26 @@
               "deprecated": false,
               "hasDefault": false,
               "type": "Int!"
+            },
+            "leadDays": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            },
+            "renewValidUntil": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean"
+            },
+            "renewalInterval": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "DocumentReviewRenewalIntervalInput"
+            },
+            "reviewerOverrideId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID"
             },
             "workspaceId": {
               "deprecated": false,
@@ -12102,11 +12142,23 @@
         },
         {
           "deprecated": false,
+          "name": "AutoTransitionStatus"
+        },
+        {
+          "deprecated": false,
+          "name": "AutoVersionOnApproval"
+        },
+        {
+          "deprecated": false,
           "name": "ComplexityPreset"
         },
         {
           "deprecated": false,
           "name": "CopyDescription"
+        },
+        {
+          "deprecated": false,
+          "name": "CreateHandoverTask"
         },
         {
           "deprecated": false,
@@ -23301,6 +23353,10 @@
     },
     "DatabaseTaskSummary": {
       "fields": {
+        "activeDocumentReviewRunId": {
+          "deprecated": false,
+          "type": "ID"
+        },
         "assignees": {
           "deprecated": false,
           "type": "[DatabaseTaskAssignee!]!"
@@ -23324,6 +23380,10 @@
         "descriptionPreview": {
           "deprecated": false,
           "type": "String"
+        },
+        "documentReviewRole": {
+          "deprecated": false,
+          "type": "DocumentReviewTaskRole"
         },
         "due": {
           "deprecated": false,
@@ -24288,6 +24348,11 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "Int!"
+        },
+        "note": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
         },
         "reason": {
           "deprecated": false,
@@ -26911,6 +26976,34 @@
           "deprecated": false,
           "type": "PreparedDocumentReview!"
         },
+        "approvalNote": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "approvedVersionHistoryId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "approvedVersionId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "approvedVersionLabel": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "autoTransitionStatus": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "autoVersionOnApproval": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "automationOutcomes": {
+          "deprecated": false,
+          "type": "DocumentReviewAutomationOutcomes"
+        },
         "canApprove": {
           "deprecated": false,
           "type": "Boolean!"
@@ -26927,13 +27020,29 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "createHandoverTask": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "createdAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
         "currentSourceRevision": {
           "deprecated": false,
           "type": "String"
         },
+        "decidedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
         "decision": {
           "deprecated": false,
           "type": "DocumentReviewDecisionKind"
+        },
+        "documentTitle": {
+          "deprecated": false,
+          "type": "String"
         },
         "expectedStatusEditRevision": {
           "deprecated": false,
@@ -26951,6 +27060,14 @@
           "deprecated": false,
           "type": "ID!"
         },
+        "note": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "previousReviewRunId": {
+          "deprecated": false,
+          "type": "ID"
+        },
         "reason": {
           "deprecated": false,
           "type": "String"
@@ -26959,11 +27076,27 @@
           "deprecated": false,
           "type": "String"
         },
+        "requesterId": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "reviewSnapshotId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "reviewState": {
+          "deprecated": false,
+          "type": "DocumentReviewLifecycleState!"
+        },
         "reviewTaskAvailable": {
           "deprecated": false,
           "type": "Boolean!"
         },
         "reviewTaskId": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "reviewerId": {
           "deprecated": false,
           "type": "ID!"
         },
@@ -26975,9 +27108,77 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "sourceChangedSinceStart": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "waitId": {
           "deprecated": false,
           "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewAutomationOutcomes": {
+      "fields": {
+        "approvalVersionOutcome": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "decisionStatusKey": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "decisionStatusOutcome": {
+          "deprecated": false,
+          "type": "DocumentReviewStatusTransitionOutcome"
+        },
+        "handoverTaskSkipped": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "renewedReviewDueAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "renewedValidUntil": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "startStatusKey": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "startStatusOutcome": {
+          "deprecated": false,
+          "type": "DocumentReviewStatusTransitionOutcome"
+        },
+        "validUntilPrecedesNextReview": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewConnection": {
+      "fields": {
+        "activeReview": {
+          "deprecated": false,
+          "type": "DocumentReview"
+        },
+        "hasMore": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "items": {
+          "deprecated": false,
+          "type": "[DocumentReview!]!"
+        },
+        "totalCount": {
+          "deprecated": false,
+          "type": "Int!"
         }
       },
       "kind": "OBJECT",
@@ -26997,11 +27198,100 @@
         }
       ]
     },
+    "DocumentReviewLifecycleState": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "Approved"
+        },
+        {
+          "deprecated": false,
+          "name": "ChangesRequested"
+        },
+        {
+          "deprecated": false,
+          "name": "Expired"
+        },
+        {
+          "deprecated": false,
+          "name": "Failed"
+        },
+        {
+          "deprecated": false,
+          "name": "Invalidated"
+        },
+        {
+          "deprecated": false,
+          "name": "Pending"
+        },
+        {
+          "deprecated": false,
+          "name": "Stopped"
+        }
+      ]
+    },
+    "DocumentReviewListFilterInput": {
+      "fields": {
+        "role": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DocumentReviewListRole"
+        },
+        "search": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "states": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[DocumentReviewLifecycleState!]"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewListRole": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "All"
+        },
+        {
+          "deprecated": false,
+          "name": "AssignedToMe"
+        },
+        {
+          "deprecated": false,
+          "name": "RequestedByMe"
+        }
+      ]
+    },
     "DocumentReviewPlanningType": {
       "fields": {
+        "autoTransitionStatus": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "autoVersionOnApproval": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "blockedReason": {
           "deprecated": false,
           "type": "String"
+        },
+        "createHandoverTask": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "destinationDatabaseId": {
+          "deprecated": false,
+          "type": "ID"
         },
         "enabled": {
           "deprecated": false,
@@ -27027,7 +27317,19 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "renewValidUntil": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "renewalInterval": {
+          "deprecated": false,
+          "type": "DocumentReviewRenewalIntervalType"
+        },
         "responsibleId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "reviewerOverrideId": {
           "deprecated": false,
           "type": "ID"
         },
@@ -27047,6 +27349,86 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "DocumentReviewPreflight": {
+      "fields": {
+        "activeReviewRunId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "activeStatusSchemaKey": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "canCreateNamedVersion": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "documentTitle": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "missingRequiredMetadataCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "reviewerCanDecide": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
+        "reviewerCanRead": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
+        "suggestedDeadlineAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "suggestedReviewerId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "supportsAutoStatusTransition": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "unresolvedCommentCount": {
+          "deprecated": false,
+          "type": "Int!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewRenewalIntervalInput": {
+      "fields": {
+        "amount": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "unit": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "RecurrenceRelativeUnit!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewRenewalIntervalType": {
+      "fields": {
+        "amount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "unit": {
+          "deprecated": false,
+          "type": "RecurrenceRelativeUnit!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "DocumentReviewRunInput": {
       "fields": {
         "runId": {
@@ -27057,6 +27439,46 @@
       },
       "kind": "INPUT_OBJECT",
       "scope": "public"
+    },
+    "DocumentReviewStatusTransitionOutcome": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "AlreadyInTarget"
+        },
+        {
+          "deprecated": false,
+          "name": "EdgeUnavailable"
+        },
+        {
+          "deprecated": false,
+          "name": "SchemaNotApplicable"
+        },
+        {
+          "deprecated": false,
+          "name": "Transitioned"
+        },
+        {
+          "deprecated": false,
+          "name": "ValidationBlocked"
+        }
+      ]
+    },
+    "DocumentReviewTaskRole": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "FOLLOW_UP"
+        },
+        {
+          "deprecated": false,
+          "name": "REVIEW"
+        }
+      ]
     },
     "DocumentStatusSchemaType": {
       "fields": {
@@ -35842,6 +36264,11 @@
           "hasDefault": false,
           "type": "String!"
         },
+        "previousReviewRunId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
         "target": {
           "deprecated": false,
           "hasDefault": false,
@@ -36044,9 +36471,21 @@
           "deprecated": false,
           "type": "[AssistantNamedValue!]!"
         },
+        "autoTransitionStatus": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "autoVersionOnApproval": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "clientVersion": {
           "deprecated": false,
           "type": "Int!"
+        },
+        "createHandoverTask": {
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "deadlineAt": {
           "deprecated": false,
@@ -36068,6 +36507,10 @@
           "deprecated": false,
           "type": "String!"
         },
+        "note": {
+          "deprecated": false,
+          "type": "String"
+        },
         "package": {
           "deprecated": false,
           "type": "AssistantPackageIdentity!"
@@ -36075,6 +36518,10 @@
         "planDigest": {
           "deprecated": false,
           "type": "String!"
+        },
+        "previousReviewRunId": {
+          "deprecated": false,
+          "type": "ID"
         },
         "reviewerId": {
           "deprecated": false,
@@ -39870,6 +40317,11 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String!"
+        },
+        "previousReviewRunId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
         },
         "requestId": {
           "deprecated": false,
@@ -52027,6 +52479,22 @@
           "deprecated": false,
           "type": "DocumentReview"
         },
+        "documentReviewPreflight": {
+          "args": {
+            "docId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "reviewerId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID"
+            }
+          },
+          "deprecated": false,
+          "type": "DocumentReviewPreflight!"
+        },
         "documentReviewRequest": {
           "args": {
             "requestId": {
@@ -52037,6 +52505,48 @@
           },
           "deprecated": false,
           "type": "DocumentReview"
+        },
+        "documentReviews": {
+          "args": {
+            "filter": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "DocumentReviewListFilterInput"
+            },
+            "limit": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            },
+            "offset": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            }
+          },
+          "deprecated": false,
+          "type": "DocumentReviewConnection!"
+        },
+        "documentReviewsForDocument": {
+          "args": {
+            "docId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "limit": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            },
+            "offset": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            }
+          },
+          "deprecated": false,
+          "type": "DocumentReviewConnection!"
         },
         "documentSnippets": {
           "args": {

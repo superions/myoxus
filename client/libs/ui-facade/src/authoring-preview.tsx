@@ -6,6 +6,7 @@ import { Card as MantineCard } from "@mantine/core";
 import { joinClassName } from "./helpers/class-name";
 import { type SelectableCardRowProps, SelectableCardRow } from "./card";
 import { DoneIcon } from "@myoxus/icons/react";
+import { MyoxusText } from "./typography";
 import { type PropsWithChildren, type AnchorHTMLAttributes } from "react";
 
 export function AuthoringPreviewSurface({
@@ -183,14 +184,29 @@ export function AuthoringPreviewTitle({
   "data-testid": dataTestId,
 }: RoleBoxProps) {
   return (
-    <h2
+    <MyoxusText
+      component="span"
+      typographySlot="card-title"
+      tone="inherit"
       className={joinClassName("myoxus-authoring-preview-title", className)}
       data-myoxus-ui-role="authoring-preview-title"
       data-testid={dataTestId}
-      style={style}
+      style={{
+        fontFamily:
+          "var(--authoring-typography-h2-family, var(--myoxus-typography-h2-family))",
+        fontSize:
+          "var(--authoring-typography-h2-size, var(--myoxus-typography-h2-size))",
+        fontWeight:
+          "var(--authoring-typography-h2-weight, var(--myoxus-typography-h2-weight))",
+        lineHeight:
+          "var(--authoring-typography-h2-line-height, var(--myoxus-typography-h2-line-height))",
+        letterSpacing:
+          "var(--authoring-typography-h2-letter-spacing, var(--myoxus-typography-h2-letter-spacing))",
+        ...style,
+      }}
     >
       {children}
-    </h2>
+    </MyoxusText>
   );
 }
 

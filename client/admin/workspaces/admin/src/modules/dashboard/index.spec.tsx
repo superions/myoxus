@@ -33,12 +33,14 @@ vi.mock("@myoxus/ui-facade/charts", async (importOriginal) => {
       data,
       series,
       connectNulls,
+      withLegend,
       withYAxis,
       yAxisProps,
     }: {
       data: unknown;
       series: unknown;
       connectNulls?: boolean;
+      withLegend?: boolean;
       withYAxis?: boolean;
       yAxisProps?: {
         width?: number;
@@ -51,6 +53,7 @@ vi.mock("@myoxus/ui-facade/charts", async (importOriginal) => {
         data-points={JSON.stringify(data)}
         data-series={JSON.stringify(series)}
         data-connect-nulls={String(connectNulls)}
+        data-with-legend={String(Boolean(withLegend))}
         data-with-y-axis={String(Boolean(withYAxis))}
         data-y-axis-width={String(yAxisProps?.width ?? "")}
         data-y-axis-allow-decimals={String(yAxisProps?.allowDecimals ?? "")}
@@ -254,9 +257,11 @@ describe("DashboardPage", () => {
     const charts = screen.getAllByTestId("mantine-area-chart");
     expect(charts).toHaveLength(2);
     expect(charts[0].getAttribute("data-connect-nulls")).toBe("false");
+    expect(charts[0].getAttribute("data-with-legend")).toBe("false");
     expect(charts[0].getAttribute("data-with-y-axis")).toBe("true");
     expect(charts[0].getAttribute("data-y-axis-width")).toBe("72");
     expect(charts[0].getAttribute("data-y-axis-allow-decimals")).toBe("false");
+    expect(charts[1].getAttribute("data-with-legend")).toBe("true");
     expect(charts[1].getAttribute("data-with-y-axis")).toBe("true");
     expect(charts[1].getAttribute("data-y-axis-width")).toBe("72");
     expect(charts[1].getAttribute("data-y-axis-sample")).toBe("2.0\u00a0KB");
@@ -283,6 +288,63 @@ describe("DashboardPage", () => {
         .getByRole("progressbar", { name: "Active: 2" })
         .getAttribute("aria-valuemax"),
     ).toBe("10");
+  });
+
+  test("decouples uptime, error-rate, and throughput tones from isolated max-latency spikes", () => {
+    useQueryMock.mockReturnValue({
+      data: {
+        admin: {
+          adminDashboard: {
+            ...dashboardData.admin.adminDashboard,
+            runtime: {
+              ...dashboardData.admin.adminDashboard.runtime,
+              processUptimeSeconds: 3600,
+              requestErrorRate: 0,
+              requestThroughputRps: 0.81,
+              requestLatencyAvgMs: 50,
+              requestLatencyMaxMs: 8000,
+            },
+          },
+        },
+      },
+      isValidating: false,
+    });
+    renderDashboard();
+
+    const heroCards = Array.from(
+      screen
+        .getByTestId("dashboard-hero-kpis")
+        .querySelectorAll('[data-myoxus-ui-role="metric-card"]'),
+    );
+    expect(heroCards[0]?.textContent).toContain("stable");
+    expect(heroCards[0]?.textContent).not.toContain("critical");
+    expect(heroCards[1]?.textContent).toContain("stable");
+    expect(heroCards[1]?.textContent).not.toContain("critical");
+
+    const rpsBar = screen.getByRole("progressbar", {
+      name: "Requests/s: 0.81",
+    });
+    expect(
+      rpsBar.querySelector(
+        '[data-myoxus-ui-role="dashboard-signal-fill:info"]',
+      ),
+    ).not.toBeNull();
+    const avgBar = screen.getByRole("progressbar", {
+      name: "Avg latency: 50\u00a0ms",
+    });
+    expect(
+      avgBar.querySelector(
+        '[data-myoxus-ui-role="dashboard-signal-fill:info"]',
+      ),
+    ).not.toBeNull();
+    const maxBar = screen.getByRole("progressbar", {
+      name: "Max latency: 8,000\u00a0ms",
+    });
+    expect(
+      maxBar.querySelector(
+        '[data-myoxus-ui-role="dashboard-signal-fill:error"]',
+      ),
+    ).not.toBeNull();
   });
 
   test("storage series align by date and retain missing samples instead of invented zero values", () => {

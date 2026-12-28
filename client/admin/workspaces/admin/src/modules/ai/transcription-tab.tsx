@@ -249,7 +249,7 @@ export function TranscriptionTab({
     <FormFieldset variant="unstyled" disabled={saving}>
       <Stack>
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {i18n.t("admin.transcription.title")}
           </SettingsSectionHeading>
           <SettingsSectionDescription>

@@ -6,8 +6,8 @@
 use serde_json::{Value, json};
 
 use super::database::{
-  assistant_answers_schema, assistant_identity_schema, assistant_target_input_schema, schedule_window_schema,
-  task_container_outcome_schemas, with_definitions,
+  assistant_answers_schema, assistant_identity_schema, assistant_target_input_schema, document_review_outcome_schema,
+  schedule_window_schema, task_container_outcome_schemas, with_definitions,
 };
 
 fn uuid_schema() -> Value {
@@ -324,7 +324,7 @@ fn local_defs() -> Value {
     "DatabaseTaskSummary": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["workspaceId", "databaseId", "rowId", "projectTitle", "title", "descriptionPreview", "editRevision", "updatedAt", "deletedAt", "status", "assignees", "due", "priority", "canEdit", "hasAssignees", "hasDue", "hasPriority", "isSubtask", "hasDependencies", "blockers"],
+      "required": ["workspaceId", "databaseId", "rowId", "projectTitle", "title", "descriptionPreview", "editRevision", "updatedAt", "deletedAt", "status", "assignees", "due", "priority", "canEdit", "hasAssignees", "hasDue", "hasPriority", "isSubtask", "hasDependencies", "blockers", "activeDocumentReviewRunId", "documentReviewRole"],
       "properties": {
         "workspaceId": uuid,
         "databaseId": uuid,
@@ -356,6 +356,8 @@ fn local_defs() -> Value {
         "hasPriority": { "type": "boolean" },
         "isSubtask": { "type": ["boolean", "null"] },
         "hasDependencies": { "type": ["boolean", "null"] },
+        "activeDocumentReviewRunId": nullable_uuid,
+        "documentReviewRole": { "type": ["string", "null"], "enum": ["review", "follow_up", null] },
         "blockers": {
           "anyOf": [
             { "type": "null" },
@@ -1071,7 +1073,9 @@ pub(super) fn tools() -> Vec<Value> {
           "proposal_digest": { "type": ["string", "null"], "minLength": 1, "maxLength": 128 },
           "outcome": { "type": ["string", "null"], "enum": ["apply", "decline", null] },
           "decision": { "type": ["string", "null"], "enum": ["approve", "request_changes", null] },
-          "reason": { "type": ["string", "null"], "maxLength": 4096 },
+          "reason": { "type": ["string", "null"], "maxLength": 65536 },
+          "note": { "type": ["string", "null"], "maxLength": 8192 },
+          "previous_review_run_id": nullable_uuid,
           "expected_document_revision": { "type": ["string", "null"], "minLength": 1, "maxLength": 256 },
           "expected_task_edit_revision": { "type": ["integer", "null"], "minimum": 0, "maximum": i64::MAX },
           "expected_status_edit_revision": { "type": ["integer", "null"], "minimum": 0, "maximum": i64::MAX },
@@ -1079,6 +1083,45 @@ pub(super) fn tools() -> Vec<Value> {
           "expected_execution_revision": { "type": ["integer", "null"], "minimum": 0, "maximum": i64::MAX },
           "enabled": { "type": ["boolean", "null"] },
           "idempotency_key": idem
+        }
+      })
+    }),
+    json!({
+      "name": "document_review_list",
+      "description": "Lists formal document reviews in a workspace (filtered by role assigned_to_me/requested_by_me/all, lifecycle states, and search) or for a single document by workspace-local `external_id` (mutually exclusive with role/states/search and additionally requires `read:docs` scope plus live document Read). Read-only; `role=all` requires Workspace Manager+.",
+      "inputSchema": json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workspace_id"],
+        "properties": {
+          "workspace_id": uuid,
+          "external_id": { "type": ["string", "null"], "minLength": 1, "maxLength": 256 },
+          "role": { "type": ["string", "null"], "enum": ["assigned_to_me", "requested_by_me", "all", null] },
+          "states": {
+            "type": ["array", "null"],
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "enum": ["pending", "approved", "changes_requested", "expired", "invalidated", "stopped", "failed"]
+            }
+          },
+          "search": { "type": ["string", "null"], "maxLength": 256 },
+          "limit": { "type": ["integer", "null"], "minimum": 1, "maximum": 100 },
+          "offset": { "type": ["integer", "null"], "minimum": 0, "maximum": 100000 }
+        }
+      })
+    }),
+    json!({
+      "name": "document_review_preflight",
+      "description": "Runs read-only pre-flight diagnostics for requesting a formal document review on an existing document identified by workspace-local `external_id` (title, reviewer read/decide permissions, missing required metadata count, unresolved comment count, active review run, status schema capability, and suggested reviewer/deadline). Requires `read:docs` scope and document Read.",
+      "inputSchema": json!({
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["workspace_id", "external_id"],
+        "properties": {
+          "workspace_id": uuid,
+          "external_id": { "type": "string", "minLength": 1, "maxLength": 256 },
+          "reviewer_id": nullable_uuid
         }
       })
     }),
@@ -1373,6 +1416,42 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         "assistantKind": { "type": "string", "enum": ["document_review", "task_handover", "task_maintenance", "task_preparation", "context_documents"] },
         "action": { "type": "string", "enum": ["start", "decide", "confirm_corrections", "configure"] },
         "result": { "anyOf": task_container_outcome_schemas() }
+      }
+    }),
+    "document_review_list" => json!({
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["workspaceId", "activeReview", "items", "totalCount", "hasMore"],
+      "properties": {
+        "workspaceId": uuid,
+        "activeReview": { "anyOf": [{ "type": "null" }, document_review_outcome_schema()] },
+        "items": { "type": "array", "items": document_review_outcome_schema() },
+        "totalCount": { "type": "integer", "minimum": 0 },
+        "hasMore": { "type": "boolean" }
+      }
+    }),
+    "document_review_preflight" => json!({
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "workspaceId", "documentTitle", "reviewerCanRead", "reviewerCanDecide",
+        "missingRequiredMetadataCount", "unresolvedCommentCount", "activeReviewRunId",
+        "activeStatusSchemaKey", "supportsAutoStatusTransition", "canCreateNamedVersion",
+        "suggestedReviewerId", "suggestedDeadlineAt"
+      ],
+      "properties": {
+        "workspaceId": uuid,
+        "documentTitle": { "type": "string" },
+        "reviewerCanRead": { "type": ["boolean", "null"] },
+        "reviewerCanDecide": { "type": ["boolean", "null"] },
+        "missingRequiredMetadataCount": { "type": "integer", "minimum": 0 },
+        "unresolvedCommentCount": { "type": "integer", "minimum": 0 },
+        "activeReviewRunId": nullable_uuid,
+        "activeStatusSchemaKey": { "type": ["string", "null"] },
+        "supportsAutoStatusTransition": { "type": "boolean" },
+        "canCreateNamedVersion": { "type": "boolean" },
+        "suggestedReviewerId": nullable_uuid,
+        "suggestedDeadlineAt": { "type": ["string", "null"], "format": "date-time" }
       }
     }),
     _ => return None,

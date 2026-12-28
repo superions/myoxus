@@ -114,6 +114,9 @@ export class UnusedBlobs extends Entity {
           this.total$.setValue(data.total);
         }),
         catchErrorInto(this.loadError$, (error) => {
+          if (isUnusedBlobsNotCurrentError(error)) {
+            return;
+          }
           console.warn("[workspace-storage] unused blob scan failed", {
             workspaceId: this.workspaceService.workspace.id,
             error,

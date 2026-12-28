@@ -216,7 +216,7 @@ export function BlobGcContent(props: BlobGcTabProps) {
       {/* Section 1: storage.gc.* policy controls */}
       <Stack component="section">
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {i18n.t("admin.storage.gc.settings-heading")}
           </SettingsSectionHeading>
           <SettingsSectionDescription>
@@ -279,7 +279,7 @@ export function BlobGcContent(props: BlobGcTabProps) {
       <Stack component="section" data-testid="blob-gc-overview-section">
         <Group justify="space-between" align="flex-start" wrap="wrap">
           <SettingsHeadingGroup>
-            <SettingsSectionHeading level={3}>
+            <SettingsSectionHeading level={2}>
               {i18n.t("admin.storage.gc.overview-heading")}
             </SettingsSectionHeading>
             <SettingsSectionDescription>
@@ -476,7 +476,7 @@ export function BlobGcContent(props: BlobGcTabProps) {
       {/* Section 3: Last Audited Run */}
       <Stack component="section" data-testid="blob-gc-last-run-section">
         <SettingsHeadingGroup>
-          <SettingsSectionHeading level={3}>
+          <SettingsSectionHeading level={2}>
             {i18n.t("admin.storage.gc.last-run-heading")}
           </SettingsSectionHeading>
         </SettingsHeadingGroup>

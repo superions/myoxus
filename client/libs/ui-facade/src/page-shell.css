@@ -441,3 +441,30 @@ fieldset:disabled
 [data-myoxus-ui-role="settings-inline-action-slot"] {
   --myoxus-button-height: calc(2.25rem * var(--mantine-scale, 1));
 }
+
+/* Align paired stacked SettingsField controls to a shared top edge inside
+   multi-column SimpleGrid forms when sibling descriptions differ in wrapped
+   line count, without bottom-pushing single-line inputs beside taller
+   CheckboxGroups, wrapped TagsInputs, or inline validation feedback. */
+.mantine-SimpleGrid-root:has(
+    > [data-myoxus-ui-role="settings-field"][data-layout="stacked"]
+  )
+  > * {
+  grid-row: span 2;
+  align-self: start;
+}
+
+.mantine-SimpleGrid-root
+  > [data-myoxus-ui-role="settings-field"][data-layout="stacked"] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: subgrid;
+  grid-row: span 2;
+  align-self: stretch;
+}
+
+.mantine-SimpleGrid-root
+  > [data-myoxus-ui-role="settings-field"][data-layout="stacked"]
+  > [data-myoxus-ui-role="settings-field-control"] {
+  align-self: start;
+}

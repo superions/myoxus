@@ -5706,6 +5706,8 @@ export type DatabaseTaskSummaryFragment = {
   hasPriority: boolean;
   isSubtask: boolean | null;
   hasDependencies: boolean | null;
+  activeDocumentReviewRunId: string | null;
+  documentReviewRole: Types.DocumentReviewTaskRole | null;
   status: DatabaseStatusOptionFragment | null;
   assignees: Array<{ id: string; name: string }>;
   due: {
@@ -6896,9 +6898,19 @@ export type DocumentReviewPlanningFieldsFragment = {
   processDeadline: string | null;
   zone: string;
   leadDays: number;
+  renewValidUntil: boolean;
+  destinationDatabaseId: string | null;
+  reviewerOverrideId: string | null;
+  autoTransitionStatus: boolean;
+  autoVersionOnApproval: boolean;
+  createHandoverTask: boolean;
   ready: boolean;
   blockedReason: string | null;
   runId: string | null;
+  renewalInterval: {
+    amount: number;
+    unit: Types.RecurrenceRelativeUnit;
+  } | null;
 };
 
 export type DocumentReviewPlanningQueryVariables = Exact<{
@@ -6915,6 +6927,14 @@ export type ConfigureDocumentReviewPlanningMutationVariables = Exact<{
   docId: string;
   enabled: boolean;
   expectedMetadataRevision: number;
+  leadDays?: number | null | undefined;
+  renewalInterval?: Types.DocumentReviewRenewalIntervalInput | null | undefined;
+  renewValidUntil?: boolean | null | undefined;
+  destinationDatabaseId?: string | null | undefined;
+  reviewerOverrideId?: string | null | undefined;
+  autoTransitionStatus?: boolean | null | undefined;
+  autoVersionOnApproval?: boolean | null | undefined;
+  createHandoverTask?: boolean | null | undefined;
 }>;
 
 export interface ConfigureDocumentReviewPlanningMutation {
@@ -6934,9 +6954,27 @@ export type PreparedDocumentReviewFragmentFragment = {
   title: string;
   deadlineAt: string;
   deadlineTimeZone: string;
+  sourceMetadataDeadline: string | null;
+  note: string | null;
+  createHandoverTask: boolean;
+  autoTransitionStatus: boolean;
+  autoVersionOnApproval: boolean;
+  previousReviewRunId: string | null;
   target: { databaseId: string; taskId: string | null };
   package: AssistantPackageIdentityFragmentFragment;
   answers: Array<{ input: string; value: AssistantValueFragmentFragment }>;
+};
+
+export type DocumentReviewAutomationOutcomesFragmentFragment = {
+  startStatusOutcome: Types.DocumentReviewStatusTransitionOutcome | null;
+  startStatusKey: string | null;
+  decisionStatusOutcome: Types.DocumentReviewStatusTransitionOutcome | null;
+  decisionStatusKey: string | null;
+  handoverTaskSkipped: boolean;
+  renewedReviewDueAt: string | null;
+  renewedValidUntil: string | null;
+  validUntilPrecedesNextReview: boolean;
+  approvalVersionOutcome: string | null;
 };
 
 export type DocumentReviewFragmentFragment = {
@@ -6956,9 +6994,48 @@ export type DocumentReviewFragmentFragment = {
   canRetry: boolean;
   canStop: boolean;
   reasonCode: string | null;
+  documentTitle: string | null;
+  requesterId: string;
+  reviewerId: string;
+  note: string | null;
+  approvalNote: string | null;
+  reviewState: Types.DocumentReviewLifecycleState;
+  reviewSnapshotId: string | null;
+  approvedVersionId: string | null;
+  approvedVersionHistoryId: string | null;
+  approvedVersionLabel: string | null;
+  autoTransitionStatus: boolean;
+  autoVersionOnApproval: boolean;
+  createHandoverTask: boolean;
+  sourceChangedSinceStart: boolean;
+  previousReviewRunId: string | null;
+  createdAt: string;
+  decidedAt: string | null;
   run: WorkspaceAutomationRunFragment;
   acceptedPlan: PreparedDocumentReviewFragmentFragment;
   acceptedDescriptor: AssistantPackageFragmentFragment | null;
+  automationOutcomes: DocumentReviewAutomationOutcomesFragmentFragment | null;
+};
+
+export type DocumentReviewPreflightFragmentFragment = {
+  documentTitle: string;
+  reviewerCanRead: boolean | null;
+  reviewerCanDecide: boolean | null;
+  missingRequiredMetadataCount: number;
+  unresolvedCommentCount: number;
+  activeReviewRunId: string | null;
+  activeStatusSchemaKey: string | null;
+  supportsAutoStatusTransition: boolean;
+  canCreateNamedVersion: boolean;
+  suggestedReviewerId: string | null;
+  suggestedDeadlineAt: string | null;
+};
+
+export type DocumentReviewConnectionFragmentFragment = {
+  totalCount: number;
+  hasMore: boolean;
+  activeReview: DocumentReviewFragmentFragment | null;
+  items: Array<DocumentReviewFragmentFragment>;
 };
 
 export type PrepareDocumentReviewQueryVariables = Exact<{
@@ -6971,6 +7048,50 @@ export interface PrepareDocumentReviewQuery {
   workspace: {
     id: string;
     prepareDocumentReview: PreparedDocumentReviewFragmentFragment;
+  } | null;
+}
+
+export type DocumentReviewPreflightQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  reviewerId?: string | null | undefined;
+}>;
+
+export interface DocumentReviewPreflightQuery {
+  currentUser: { id: string } | null;
+  workspace: {
+    id: string;
+    documentReviewPreflight: DocumentReviewPreflightFragmentFragment;
+  } | null;
+}
+
+export type DocumentReviewsForDocumentQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+  limit?: number | null | undefined;
+  offset?: number | null | undefined;
+}>;
+
+export interface DocumentReviewsForDocumentQuery {
+  currentUser: { id: string } | null;
+  workspace: {
+    id: string;
+    documentReviewsForDocument: DocumentReviewConnectionFragmentFragment;
+  } | null;
+}
+
+export type DocumentReviewsQueryVariables = Exact<{
+  workspaceId: string;
+  filter?: Types.DocumentReviewListFilterInput | null | undefined;
+  limit?: number | null | undefined;
+  offset?: number | null | undefined;
+}>;
+
+export interface DocumentReviewsQuery {
+  currentUser: { id: string } | null;
+  workspace: {
+    id: string;
+    documentReviews: DocumentReviewConnectionFragmentFragment;
   } | null;
 }
 

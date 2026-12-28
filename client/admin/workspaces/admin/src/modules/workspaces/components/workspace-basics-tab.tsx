@@ -26,7 +26,6 @@ import {
   SettingsSection,
   SettingsSectionHeading,
   SettingsSwitchRow,
-  SimpleGrid,
   Stack,
 } from "@myoxus/ui-facade";
 import type { Dispatch, ReactNode, SetStateAction } from "react";
@@ -84,88 +83,84 @@ export function WorkspaceBasicsTab({
           onChange={(value) => setFlags((prev) => ({ ...prev, name: value }))}
           placeholder={i18n.t("admin.workspaces.panel.name-placeholder")}
         />
-        <SimpleGrid cols={2}>
-          <SettingsDefinitionList>
-            <SettingsDefinitionItem
-              mono
-              label={i18n.t("admin.workspaces.columns.id")}
-            >
-              <Group align="center" wrap="nowrap" flex={1} miw={0}>
-                <MyoxusText
-                  component="span"
-                  typographySlot="monospace"
-                  truncate="end"
-                  flex={1}
-                  miw={0}
-                  title={workspace.id}
-                >
-                  {workspace.id}
-                </MyoxusText>
-                <CopyButton value={workspace.id} timeout={2000}>
-                  {({ copied, copy }) => (
-                    <IconButton
-                      data-testid="workspace-copy-id"
-                      tooltip={
-                        copied
-                          ? i18n.t("admin.actions.copied")
-                          : i18n.t("admin.actions.copy")
-                      }
-                      onClick={copy}
-                    >
-                      {copied ? (
-                        <Check aria-hidden="true" />
-                      ) : (
-                        <Copy aria-hidden="true" />
-                      )}
-                    </IconButton>
-                  )}
-                </CopyButton>
-              </Group>
-            </SettingsDefinitionItem>
-            <SettingsDefinitionItem
-              label={i18n.t("admin.workspaces.columns.owner")}
-            >
-              {owner}
-            </SettingsDefinitionItem>
-            <SettingsDefinitionItem
-              label={i18n.t("admin.workspaces.list.created")}
-            >
-              {formatAdminDateTime(i18n.language, workspace.createdAt)}
-            </SettingsDefinitionItem>
-            <SettingsDefinitionItem
-              label={i18n.t("admin.workspaces.metrics.members")}
-            >
-              {workspace.memberCount}
-            </SettingsDefinitionItem>
-            <SettingsDefinitionItem
-              label={i18n.t("admin.workspaces.metrics.shared-pages")}
-            >
-              {workspace.publicPageCount}
-            </SettingsDefinitionItem>
-          </SettingsDefinitionList>
-          <SettingsDefinitionList>
-            <SettingsDefinitionItem
-              label={i18n.t("admin.workspaces.metrics.snapshot-size")}
-            >
-              {formatBytes(workspace.snapshotSize, i18n.language)}
-            </SettingsDefinitionItem>
-            <SettingsDefinitionItem
-              label={i18n.t("admin.workspaces.metrics.snapshot-count")}
-            >
-              {workspace.snapshotCount}
-            </SettingsDefinitionItem>
-            <SettingsDefinitionItem
-              label={i18n.t("admin.workspaces.metrics.blob-size")}
-            >
-              {formatBytes(workspace.blobSize, i18n.language)}
-            </SettingsDefinitionItem>
-            <SettingsDefinitionItem
-              label={i18n.t("admin.workspaces.metrics.blob-count")}
-            >
-              {workspace.blobCount}
-            </SettingsDefinitionItem>
-          </SettingsDefinitionList>
-        </SimpleGrid>
+        <SettingsDefinitionList>
+          <SettingsDefinitionItem
+            mono
+            label={i18n.t("admin.workspaces.columns.id")}
+          >
+            <Group align="center" wrap="nowrap" flex={1} miw={0}>
+              <MyoxusText
+                component="span"
+                typographySlot="monospace"
+                truncate="end"
+                flex={1}
+                miw={0}
+                title={workspace.id}
+              >
+                {workspace.id}
+              </MyoxusText>
+              <CopyButton value={workspace.id} timeout={2000}>
+                {({ copied, copy }) => (
+                  <IconButton
+                    data-testid="workspace-copy-id"
+                    tooltip={
+                      copied
+                        ? i18n.t("admin.actions.copied")
+                        : i18n.t("admin.actions.copy")
+                    }
+                    onClick={copy}
+                  >
+                    {copied ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Copy aria-hidden="true" />
+                    )}
+                  </IconButton>
+                )}
+              </CopyButton>
+            </Group>
+          </SettingsDefinitionItem>
+          <SettingsDefinitionItem
+            label={i18n.t("admin.workspaces.columns.owner")}
+          >
+            {owner}
+          </SettingsDefinitionItem>
+          <SettingsDefinitionItem
+            label={i18n.t("admin.workspaces.list.created")}
+          >
+            {formatAdminDateTime(i18n.language, workspace.createdAt)}
+          </SettingsDefinitionItem>
+          <SettingsDefinitionItem
+            label={i18n.t("admin.workspaces.metrics.members")}
+          >
+            {workspace.memberCount}
+          </SettingsDefinitionItem>
+          <SettingsDefinitionItem
+            label={i18n.t("admin.workspaces.metrics.shared-pages")}
+          >
+            {workspace.publicPageCount}
+          </SettingsDefinitionItem>
+          <SettingsDefinitionItem
+            label={i18n.t("admin.workspaces.metrics.snapshot-size")}
+          >
+            {formatBytes(workspace.snapshotSize, i18n.language)}
+          </SettingsDefinitionItem>
+          <SettingsDefinitionItem
+            label={i18n.t("admin.workspaces.metrics.snapshot-count")}
+          >
+            {workspace.snapshotCount}
+          </SettingsDefinitionItem>
+          <SettingsDefinitionItem
+            label={i18n.t("admin.workspaces.metrics.blob-size")}
+          >
+            {formatBytes(workspace.blobSize, i18n.language)}
+          </SettingsDefinitionItem>
+          <SettingsDefinitionItem
+            label={i18n.t("admin.workspaces.metrics.blob-count")}
+          >
+            {workspace.blobCount}
+          </SettingsDefinitionItem>
+        </SettingsDefinitionList>
       </Stack>
 
       <Divider space="none" />

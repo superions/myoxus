@@ -85,6 +85,22 @@ type ConfigTabProps = {
 // Provider Tab — the server's canonical storage backend
 // ---------------------------------------------------------------------------
 
+const SERVER_DIRECTORY_LABEL_KEYS: Record<string, string> = {
+  "blob storage": "admin.storage.dir.name.blob-storage",
+  logs: "admin.storage.dir.name.logs",
+  "git sync": "admin.storage.dir.name.git-sync",
+};
+
+function resolveServerDirectoryLabel(
+  i18n: { t: (key: string) => string },
+  rawName: string,
+): string {
+  const key = SERVER_DIRECTORY_LABEL_KEYS[rawName.trim().toLowerCase()];
+  if (!key) return rawName;
+  const translated = i18n.t(key);
+  return translated === key ? rawName : translated;
+}
+
 const STORAGE_BACKEND_LABEL_KEYS: Record<string, string> = {
   local: "admin.storage.backend.local",
   s3: "admin.storage.backend.s3",
@@ -203,7 +219,7 @@ function ProvidersTab(props: ConfigTabProps) {
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.storage.section.providers")}
         </SettingsSectionHeading>
         <SettingsSectionDescription>
@@ -304,7 +320,7 @@ function PathsTab(props: ConfigTabProps) {
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.storage.tab.paths")}
         </SettingsSectionHeading>
         <SettingsSectionDescription>
@@ -385,7 +401,7 @@ function LimitsTab(props: ConfigTabProps) {
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.storage.tab.limits")}
         </SettingsSectionHeading>
         <SettingsSectionDescription>
@@ -477,7 +493,7 @@ export function DirectoriesTab() {
   return (
     <Stack component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.storage.section.directories")}
         </SettingsSectionHeading>
         <SettingsSectionDescription>
@@ -530,7 +546,9 @@ export function DirectoriesTab() {
             <TableBody>
               {directories.map((dir) => (
                 <TableRow key={dir.name} data-testid={`dir-row-${dir.name}`}>
-                  <TableCell>{dir.name}</TableCell>
+                  <TableCell>
+                    {resolveServerDirectoryLabel(i18n, dir.name)}
+                  </TableCell>
                   <TableCell mono muted truncate>
                     {dir.path}
                   </TableCell>

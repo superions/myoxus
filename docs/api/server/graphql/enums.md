@@ -268,8 +268,11 @@ Sort options for the admin workspace list. Uses \`PascalCase\` serialization to 
 | --- | --- |
 | `Assignees` |  |
 | `AssistanceMode` |  |
+| `AutoTransitionStatus` |  |
+| `AutoVersionOnApproval` |  |
 | `ComplexityPreset` |  |
 | `CopyDescription` |  |
+| `CreateHandoverTask` |  |
 | `Deadline` |  |
 | `DefaultCurrency` |  |
 | `Description` |  |
@@ -1327,6 +1330,47 @@ Technical ownership classification projected from \`docs.doc\_kind\`.
 | --- | --- |
 | `Approve` |  |
 | `RequestChanges` |  |
+
+## DocumentReviewLifecycleState
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Approved` |  |
+| `ChangesRequested` |  |
+| `Expired` |  |
+| `Failed` |  |
+| `Invalidated` |  |
+| `Pending` |  |
+| `Stopped` |  |
+
+## DocumentReviewListRole
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `All` |  |
+| `AssignedToMe` |  |
+| `RequestedByMe` |  |
+
+## DocumentReviewStatusTransitionOutcome
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `AlreadyInTarget` |  |
+| `EdgeUnavailable` |  |
+| `SchemaNotApplicable` |  |
+| `Transitioned` |  |
+| `ValidationBlocked` |  |
+
+## DocumentReviewTaskRole
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `FOLLOW_UP` |  |
+| `REVIEW` |  |
 
 ## DocumentTextRunKindType
 

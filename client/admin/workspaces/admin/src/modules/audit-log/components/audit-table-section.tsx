@@ -46,6 +46,7 @@ export function AuditPaginatedTable({
   "data-testid"?: string;
 }) {
   const i18n = useI18n();
+  const numberFormatter = new Intl.NumberFormat(i18n.language || undefined);
   const rangeStart = entryCount === 0 || totalCount === 0 ? 0 : offset + 1;
   const rangeEnd =
     entryCount === 0 ? 0 : Math.min(offset + entryCount, totalCount);
@@ -71,7 +72,7 @@ export function AuditPaginatedTable({
       )}
       <ListPaginationBar
         mode="pages"
-        summary={`${rangeStart}-${rangeEnd} / ${totalCount}`}
+        summary={`${numberFormatter.format(rangeStart)}–${numberFormatter.format(rangeEnd)} / ${numberFormatter.format(totalCount)}`}
         totalCount={totalCount}
         pageNum={pageNum}
         countPerPage={pageSize}

@@ -1026,7 +1026,7 @@ export function AiPage() {
                       data-testid="copilot-search-overview"
                     >
                       <SettingsHeadingGroup>
-                        <SettingsSectionHeading level={3}>
+                        <SettingsSectionHeading level={2}>
                           {i18n.t("admin.ai.search-overview.title")}
                         </SettingsSectionHeading>
                       </SettingsHeadingGroup>
@@ -1096,7 +1096,7 @@ export function AiPage() {
                     </Stack>
                     <Stack key={copilotVersionKey} component="section">
                       <SettingsHeadingGroup>
-                        <SettingsSectionHeading level={3}>
+                        <SettingsSectionHeading level={2}>
                           {i18n.t("admin.ai.global.title")}
                         </SettingsSectionHeading>
                         <SettingsSectionDescription>
@@ -1219,7 +1219,7 @@ export function AiPage() {
 
                     <Stack component="section">
                       <SettingsHeadingGroup>
-                        <SettingsSectionHeading level={3}>
+                        <SettingsSectionHeading level={2}>
                           {i18n.t("admin.ai.provider.group.cloud")}
                         </SettingsSectionHeading>
                         <SettingsSectionDescription>
@@ -1261,7 +1261,7 @@ export function AiPage() {
 
                     <Stack component="section">
                       <SettingsHeadingGroup>
-                        <SettingsSectionHeading level={3}>
+                        <SettingsSectionHeading level={2}>
                           {i18n.t("admin.ai.provider.group.local")}
                         </SettingsSectionHeading>
                         <SettingsSectionDescription>
@@ -1298,7 +1298,7 @@ export function AiPage() {
                     <Stack component="section">
                       <Group justify="space-between" align="flex-start">
                         <SettingsHeadingGroup>
-                          <SettingsSectionHeading level={3}>
+                          <SettingsSectionHeading level={2}>
                             {i18n.t("admin.ai.provider.group.custom")}
                           </SettingsSectionHeading>
                           <SettingsSectionDescription>
@@ -1350,7 +1350,7 @@ export function AiPage() {
 
                     <Stack component="section">
                       <SettingsHeadingGroup>
-                        <SettingsSectionHeading level={3}>
+                        <SettingsSectionHeading level={2}>
                           {i18n.t("admin.ai.section.embedding-api")}
                         </SettingsSectionHeading>
                         <SettingsSectionDescription>
@@ -1375,7 +1375,7 @@ export function AiPage() {
 
                     <Stack component="section">
                       <SettingsHeadingGroup>
-                        <SettingsSectionHeading level={3}>
+                        <SettingsSectionHeading level={2}>
                           {i18n.t("admin.ai.section.storage")}
                         </SettingsSectionHeading>
                         <SettingsSectionDescription>
@@ -1531,7 +1531,7 @@ export function AiPage() {
                     <FormFieldset variant="unstyled" disabled={saving}>
                       <Stack component="section">
                         <SettingsHeadingGroup>
-                          <SettingsSectionHeading level={3}>
+                          <SettingsSectionHeading level={2}>
                             {i18n.t(AI_TAB_LABEL_KEYS[section.module])}
                           </SettingsSectionHeading>
                           <SettingsSectionDescription>

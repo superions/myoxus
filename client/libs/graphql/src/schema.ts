@@ -449,8 +449,11 @@ export enum AssistantInputControlKind {
 export enum AssistantInputTarget {
   Assignees = "Assignees",
   AssistanceMode = "AssistanceMode",
+  AutoTransitionStatus = "AutoTransitionStatus",
+  AutoVersionOnApproval = "AutoVersionOnApproval",
   ComplexityPreset = "ComplexityPreset",
   CopyDescription = "CopyDescription",
+  CreateHandoverTask = "CreateHandoverTask",
   Deadline = "Deadline",
   DefaultCurrency = "DefaultCurrency",
   Description = "Description",
@@ -2440,6 +2443,7 @@ export interface DecideDocumentReviewInput {
   expectedDocumentRevision: Scalars["String"]["input"];
   expectedStatusEditRevision: Scalars["Int"]["input"];
   expectedTaskEditRevision: Scalars["Int"]["input"];
+  note?: InputMaybe<Scalars["String"]["input"]>;
   reason?: InputMaybe<Scalars["String"]["input"]>;
   requestId: Scalars["ID"]["input"];
   runId: Scalars["ID"]["input"];
@@ -2720,8 +2724,48 @@ export enum DocumentReviewDecisionKind {
   RequestChanges = "RequestChanges",
 }
 
+export enum DocumentReviewLifecycleState {
+  Approved = "Approved",
+  ChangesRequested = "ChangesRequested",
+  Expired = "Expired",
+  Failed = "Failed",
+  Invalidated = "Invalidated",
+  Pending = "Pending",
+  Stopped = "Stopped",
+}
+
+export interface DocumentReviewListFilterInput {
+  role?: InputMaybe<DocumentReviewListRole>;
+  search?: InputMaybe<Scalars["String"]["input"]>;
+  states?: InputMaybe<Array<DocumentReviewLifecycleState>>;
+}
+
+export enum DocumentReviewListRole {
+  All = "All",
+  AssignedToMe = "AssignedToMe",
+  RequestedByMe = "RequestedByMe",
+}
+
+export interface DocumentReviewRenewalIntervalInput {
+  amount: Scalars["Int"]["input"];
+  unit: RecurrenceRelativeUnit;
+}
+
 export interface DocumentReviewRunInput {
   runId: Scalars["ID"]["input"];
+}
+
+export enum DocumentReviewStatusTransitionOutcome {
+  AlreadyInTarget = "AlreadyInTarget",
+  EdgeUnavailable = "EdgeUnavailable",
+  SchemaNotApplicable = "SchemaNotApplicable",
+  Transitioned = "Transitioned",
+  ValidationBlocked = "ValidationBlocked",
+}
+
+export enum DocumentReviewTaskRole {
+  FOLLOW_UP = "FOLLOW_UP",
+  REVIEW = "REVIEW",
 }
 
 export enum DocumentTextRunKindType {
@@ -3388,6 +3432,7 @@ export interface PrepareDocumentReviewInput {
   clientVersion: Scalars["Int"]["input"];
   identity: AssistantPackageIdentityInput;
   locale: Scalars["String"]["input"];
+  previousReviewRunId?: InputMaybe<Scalars["ID"]["input"]>;
   target: ContextDocumentTargetInput;
 }
 
@@ -3916,6 +3961,7 @@ export interface StartDocumentReviewInput {
   identity: AssistantPackageIdentityInput;
   locale: Scalars["String"]["input"];
   planDigest: Scalars["String"]["input"];
+  previousReviewRunId?: InputMaybe<Scalars["ID"]["input"]>;
   requestId: Scalars["ID"]["input"];
   target: ContextDocumentTargetInput;
   workspaceId: Scalars["ID"]["input"];

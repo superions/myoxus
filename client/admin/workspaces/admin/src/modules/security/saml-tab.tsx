@@ -482,11 +482,7 @@ export function SamlSettingsTab({
           <SettingsDefinitionItem
             label={i18n.t("admin.security.saml.sp-entity-id")}
             mono
-          >
-            <Group gap="xs" wrap="nowrap">
-              <Text size="sm" data-testid="saml-effective-sp-entity-id">
-                {effectiveSpEntityId}
-              </Text>
+            action={
               <Button
                 size="compact"
                 variant="plain"
@@ -507,16 +503,16 @@ export function SamlSettingsTab({
                     : "admin.actions.copy",
                 )}
               </Button>
-            </Group>
+            }
+          >
+            <Text size="sm" data-testid="saml-effective-sp-entity-id">
+              {effectiveSpEntityId}
+            </Text>
           </SettingsDefinitionItem>
           <SettingsDefinitionItem
             label={i18n.t("admin.security.saml.acs-url")}
             mono
-          >
-            <Group gap="xs" wrap="nowrap">
-              <Text size="sm" data-testid="saml-acs-url">
-                {acsUrl}
-              </Text>
+            action={
               <Button
                 size="compact"
                 variant="plain"
@@ -535,16 +531,16 @@ export function SamlSettingsTab({
                     : "admin.actions.copy",
                 )}
               </Button>
-            </Group>
+            }
+          >
+            <Text size="sm" data-testid="saml-acs-url">
+              {acsUrl}
+            </Text>
           </SettingsDefinitionItem>
           <SettingsDefinitionItem
             label={i18n.t("admin.security.saml.metadata-url")}
             mono
-          >
-            <Group gap="xs" wrap="nowrap">
-              <Text size="sm" data-testid="saml-metadata-url">
-                {metadataUrl}
-              </Text>
+            action={
               <Button
                 size="compact"
                 variant="plain"
@@ -563,7 +559,11 @@ export function SamlSettingsTab({
                     : "admin.actions.copy",
                 )}
               </Button>
-            </Group>
+            }
+          >
+            <Text size="sm" data-testid="saml-metadata-url">
+              {metadataUrl}
+            </Text>
           </SettingsDefinitionItem>
         </SettingsDefinitionList>
       </SettingsSection>
@@ -717,6 +717,7 @@ export function SamlSettingsTab({
             >
               <Select
                 id="saml-name-id-format"
+                block
                 value={draft.nameIdFormat}
                 onChange={(value) => {
                   if (value) {
@@ -726,7 +727,7 @@ export function SamlSettingsTab({
                 error={fieldErrors["auth.saml.name_id_format"]}
                 data={SAML_NAME_ID_FORMAT_OPTIONS.map((option) => ({
                   value: option.value,
-                  label: option.label,
+                  label: i18n.t(option.labelKey),
                 }))}
                 data-testid="saml-name-id-format-select"
               />

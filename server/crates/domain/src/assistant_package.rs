@@ -165,6 +165,9 @@ pub enum AssistantInputTarget {
   TaskAssignee,
   TaskStatusGroup,
   TaskBlockedOnly,
+  AutoTransitionStatus,
+  AutoVersionOnApproval,
+  CreateHandoverTask,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

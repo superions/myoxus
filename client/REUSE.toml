@@ -3064,6 +3064,7 @@ path = [
   "libs/core/src/modules/database/assistance/context-documents.tsx",
   "libs/core/src/modules/database/assistance/context-recovery-menu.tsx",
   "libs/core/src/modules/database/assistance/context.ts",
+  "libs/core/src/modules/database/assistance/document-review-client.ts",
   "libs/core/src/modules/database/assistance/document-review.tsx",
   "libs/core/src/modules/database/assistance/task-container-target.ts",
   "libs/core/src/modules/database/assistance/task-handover.tsx",

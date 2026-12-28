@@ -555,6 +555,19 @@ fn wire_database_services(
     )),
     assistants.clone(),
     Arc::new(state.auth().clone()),
+  )
+  .with_document_review_preflight(
+    state.document_metadata_policy_service().unwrap_or_else(|| {
+      myoxus_application::document_metadata_policy::DocumentMetadataPolicyService::new(Arc::new(
+        PgDocumentMetadataPolicyRepository::new(pool.clone()),
+      ))
+    }),
+    Arc::new(state.document_metadata_service().unwrap_or_else(|| {
+      myoxus_application::document_metadata::DocumentMetadataService::new(Arc::new(
+        myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone()),
+      ))
+    })),
+    Some(state.comment().clone()),
   );
   let runtime = Arc::new(
     myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(

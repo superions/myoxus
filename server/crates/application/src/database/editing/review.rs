@@ -26,10 +26,15 @@ impl DatabaseEditingService {
   pub(crate) async fn decide_document_review(
     &self,
     actor: UserId,
-    input: DocumentReviewDecisionInput,
+    mut input: DocumentReviewDecisionInput,
     database: DatabaseId,
     row: DatabaseRowId,
+    create_handover_task: bool,
   ) -> DatabaseResult<DocumentReviewDecisionReceipt> {
+    input.decision = input
+      .decision
+      .normalize()
+      .map_err(|message| DatabaseServiceError::new(ERR_FIELD_INVALID, message))?;
     let record = access::get_database(&self.permission, &self.schema_repo, actor, database).await?;
     access::assert_workspace(
       &self.permission,
@@ -38,20 +43,36 @@ impl DatabaseEditingService {
       WorkspaceAction::CreateDoc,
     )
     .await?;
-    if let DocumentReviewDecision::RequestChanges { reason } = &input.decision {
-      let field_id = record
-        .field_roles
-        .iter()
-        .find(|role| role.role_key == "task.description")
-        .map(|role| role.field_id)
-        .ok_or_else(|| DatabaseServiceError::new(ERR_FIELD_INVALID, "native Task description field unavailable"))?;
-      let field = record
-        .fields
-        .iter()
-        .find(|field| field.id == field_id)
-        .ok_or_else(|| DatabaseServiceError::new(ERR_FIELD_INVALID, "native Task description field unavailable"))?;
-      let value = task_description_value(field, reason.clone())?;
-      rules::validate_cell_value(field, &value, &self.limits)?;
+    match &input.decision {
+      DocumentReviewDecision::RequestChanges { reason } => {
+        let field_id = record
+          .field_roles
+          .iter()
+          .find(|role| role.role_key == "task.description")
+          .map(|role| role.field_id)
+          .ok_or_else(|| DatabaseServiceError::new(ERR_FIELD_INVALID, "native Task description field unavailable"))?;
+        let field = record
+          .fields
+          .iter()
+          .find(|field| field.id == field_id)
+          .ok_or_else(|| DatabaseServiceError::new(ERR_FIELD_INVALID, "native Task description field unavailable"))?;
+        let value = task_description_value(field, reason.clone())?;
+        rules::validate_cell_value(field, &value, &self.limits)?;
+      }
+      DocumentReviewDecision::Approve { note: Some(text) } if create_handover_task => {
+        // Only validate against task.description when a handover task will actually
+        // be created and the container exposes a description field (matching execute_review_task).
+        if let Some(role) = record
+          .field_roles
+          .iter()
+          .find(|role| role.role_key == "task.description")
+          && let Some(field) = record.fields.iter().find(|field| field.id == role.field_id)
+        {
+          let value = task_description_value(field, text.clone())?;
+          rules::validate_cell_value(field, &value, &self.limits)?;
+        }
+      }
+      DocumentReviewDecision::Approve { .. } => {}
     }
     let status_field_id = record
       .field_roles

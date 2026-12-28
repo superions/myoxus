@@ -1102,6 +1102,13 @@ impl Services {
       workspace_store.clone(),
       assistant_packages.clone(),
       Arc::new(auth_service.clone()),
+    )
+    .with_document_review_preflight(
+      myoxus_application::document_metadata_policy::DocumentMetadataPolicyService::new(Arc::new(
+        myoxus_infrastructure::document_metadata_policy::PgDocumentMetadataPolicyRepository::new(pool.clone()),
+      )),
+      document_metadata_service.clone(),
+      None,
     );
     let automation_runtime = Arc::new(
       myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(

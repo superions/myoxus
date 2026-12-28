@@ -5,6 +5,20 @@ fragment PreparedDocumentReviewFragment on PreparedDocumentReview {
   locale clientVersion executionAvailable planDigest
   sourceDocumentId sourceExternalId sourceRevision reviewerId
   destinationDatabaseId title deadlineAt deadlineTimeZone
+  sourceMetadataDeadline note createHandoverTask autoTransitionStatus
+  autoVersionOnApproval previousReviewRunId
+}
+
+fragment DocumentReviewAutomationOutcomesFragment on DocumentReviewAutomationOutcomes {
+  startStatusOutcome
+  startStatusKey
+  decisionStatusOutcome
+  decisionStatusKey
+  handoverTaskSkipped
+  renewedReviewDueAt
+  renewedValidUntil
+  validUntilPrecedesNextReview
+  approvalVersionOutcome
 }
 
 fragment DocumentReviewFragment on DocumentReview {
@@ -15,12 +29,59 @@ fragment DocumentReviewFragment on DocumentReview {
   sourceAvailable currentSourceRevision
   reviewTaskId followUpTaskId reviewTaskAvailable followUpTaskAvailable
   decision reason canApprove canRequestChanges canRetry canStop reasonCode
+  documentTitle requesterId reviewerId note approvalNote reviewState
+  reviewSnapshotId approvedVersionId approvedVersionHistoryId approvedVersionLabel
+  autoTransitionStatus autoVersionOnApproval createHandoverTask
+  automationOutcomes { ...DocumentReviewAutomationOutcomesFragment }
+  sourceChangedSinceStart previousReviewRunId createdAt decidedAt
+}
+
+fragment DocumentReviewPreflightFragment on DocumentReviewPreflight {
+  documentTitle
+  reviewerCanRead
+  reviewerCanDecide
+  missingRequiredMetadataCount
+  unresolvedCommentCount
+  activeReviewRunId
+  activeStatusSchemaKey
+  supportsAutoStatusTransition
+  canCreateNamedVersion
+  suggestedReviewerId
+  suggestedDeadlineAt
+}
+
+fragment DocumentReviewConnectionFragment on DocumentReviewConnection {
+  activeReview { ...DocumentReviewFragment }
+  items { ...DocumentReviewFragment }
+  totalCount
+  hasMore
 }
 
 query prepareDocumentReview($workspaceId: String!, $input: PrepareDocumentReviewInput!) {
   currentUser { id }
   workspace(id: $workspaceId) {
     id prepareDocumentReview(input: $input) { ...PreparedDocumentReviewFragment }
+  }
+}
+
+query documentReviewPreflight($workspaceId: String!, $docId: ID!, $reviewerId: ID) {
+  currentUser { id }
+  workspace(id: $workspaceId) {
+    id documentReviewPreflight(docId: $docId, reviewerId: $reviewerId) { ...DocumentReviewPreflightFragment }
+  }
+}
+
+query documentReviewsForDocument($workspaceId: String!, $docId: ID!, $limit: Int, $offset: Int) {
+  currentUser { id }
+  workspace(id: $workspaceId) {
+    id documentReviewsForDocument(docId: $docId, limit: $limit, offset: $offset) { ...DocumentReviewConnectionFragment }
+  }
+}
+
+query documentReviews($workspaceId: String!, $filter: DocumentReviewListFilterInput, $limit: Int, $offset: Int) {
+  currentUser { id }
+  workspace(id: $workspaceId) {
+    id documentReviews(filter: $filter, limit: $limit, offset: $offset) { ...DocumentReviewConnectionFragment }
   }
 }
 

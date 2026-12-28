@@ -556,7 +556,7 @@ const ConfigTab = memo(function ConfigTab({
   return (
     <Stack component="section" data-testid={`security-tab-${module}`}>
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t(titleKey)}
         </SettingsSectionHeading>
         <SettingsSectionDescription>
@@ -1623,7 +1623,7 @@ function OidcProviderSection({
               data-testid="oidc-group-directory"
             >
               <SettingsHeadingGroup>
-                <SettingsSectionHeading level={4}>
+                <SettingsSectionHeading level={3}>
                   {i18n.t("admin.security.oauth.directory-title")}
                 </SettingsSectionHeading>
                 <SettingsSectionDescription>
@@ -2044,7 +2044,7 @@ const OAuthSettingsTab = memo(function OAuthSettingsTab({
   return (
     <Stack data-testid="security-tab-oauth" component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.security.oauth.title")}
         </SettingsSectionHeading>
         <SettingsSectionDescription>
@@ -2170,7 +2170,7 @@ function GlobalTlsTrust() {
   return (
     <Stack id="global-tls" data-testid="global-tls" component="section">
       <SettingsHeadingGroup>
-        <SettingsSectionHeading level={3}>
+        <SettingsSectionHeading level={2}>
           {i18n.t("admin.security.tls.title")}
         </SettingsSectionHeading>
         <SettingsSectionDescription>
@@ -2342,69 +2342,81 @@ export function SecurityPage() {
       title={i18n.t("admin.security.title")}
       routeAnchor="admin-route-security"
       actions={
-        <MetricStack
+        <Group
+          gap="lg"
+          align="flex-start"
+          wrap="wrap"
           data-testid="security-status-summary"
-          rows={[
-            {
-              label: i18n.t("admin.security.summary.signup"),
-              value: signupSummaryValue,
-            },
-            {
-              label: i18n.t("admin.security.oauth.title"),
-              value: hasLoadedSummaryConfig ? (
-                <Badge tone={configuredOauthCount > 0 ? "success" : "neutral"}>
-                  {new Intl.NumberFormat(i18n.language).format(
-                    configuredOauthCount,
-                  )}
-                </Badge>
-              ) : (
-                "—"
-              ),
-            },
-            {
-              label: i18n.t("admin.security.tab.saml"),
-              value: hasLoadedSummaryConfig ? (
-                <Badge tone={samlEnabled ? "success" : "neutral"}>
-                  {i18n.t(
-                    samlEnabled
-                      ? "admin.common.active"
-                      : "admin.common.disabled",
-                  )}
-                </Badge>
-              ) : (
-                "—"
-              ),
-            },
-            {
-              label: i18n.t("admin.security.tab.scim"),
-              value: hasLoadedSummaryConfig ? (
-                <Badge tone={scimEnabled ? "success" : "neutral"}>
-                  {i18n.t(
-                    scimEnabled
-                      ? "admin.common.active"
-                      : "admin.common.disabled",
-                  )}
-                </Badge>
-              ) : (
-                "—"
-              ),
-            },
-            {
-              label: i18n.t("admin.security.tab.captcha"),
-              value: hasLoadedSummaryConfig ? (
-                <Badge tone={captchaEnabled ? "success" : "neutral"}>
-                  {i18n.t(
-                    captchaEnabled
-                      ? "admin.common.active"
-                      : "admin.common.disabled",
-                  )}
-                </Badge>
-              ) : (
-                "—"
-              ),
-            },
-          ]}
-        />
+        >
+          <MetricStack
+            rows={[
+              {
+                label: i18n.t("admin.security.summary.signup"),
+                value: signupSummaryValue,
+              },
+              {
+                label: i18n.t("admin.security.oauth.title"),
+                value: hasLoadedSummaryConfig ? (
+                  <Badge
+                    tone={configuredOauthCount > 0 ? "success" : "neutral"}
+                  >
+                    {new Intl.NumberFormat(i18n.language).format(
+                      configuredOauthCount,
+                    )}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+              },
+              {
+                label: i18n.t("admin.security.tab.saml"),
+                value: hasLoadedSummaryConfig ? (
+                  <Badge tone={samlEnabled ? "success" : "neutral"}>
+                    {i18n.t(
+                      samlEnabled
+                        ? "admin.common.active"
+                        : "admin.common.disabled",
+                    )}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+              },
+            ]}
+          />
+          <MetricStack
+            rows={[
+              {
+                label: i18n.t("admin.security.tab.scim"),
+                value: hasLoadedSummaryConfig ? (
+                  <Badge tone={scimEnabled ? "success" : "neutral"}>
+                    {i18n.t(
+                      scimEnabled
+                        ? "admin.common.active"
+                        : "admin.common.disabled",
+                    )}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+              },
+              {
+                label: i18n.t("admin.security.tab.captcha"),
+                value: hasLoadedSummaryConfig ? (
+                  <Badge tone={captchaEnabled ? "success" : "neutral"}>
+                    {i18n.t(
+                      captchaEnabled
+                        ? "admin.common.active"
+                        : "admin.common.disabled",
+                    )}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+              },
+            ]}
+          />
+        </Group>
       }
     >
       <Tabs

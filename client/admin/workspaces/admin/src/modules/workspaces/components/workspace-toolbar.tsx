@@ -302,7 +302,7 @@ export function WorkspaceToolbar({
                 </MenuItem>
               ))}
             >
-              <Button variant="secondary" disabled={disabled}>
+              <Button variant="secondary" size="large" disabled={disabled}>
                 {i18n.t("admin.workspaces.toolbar.type-label", {
                   label:
                     typeOptions.find((o) => o.value === typeFilter)?.label ??
@@ -319,6 +319,7 @@ export function WorkspaceToolbar({
               <PopoverTarget>
                 <Button
                   variant="secondary"
+                  size="large"
                   prefix={<FilterIcon aria-hidden />}
                   suffix={
                     secondaryFilterCount ? (
@@ -422,6 +423,7 @@ export function WorkspaceToolbar({
               ))}
             >
               <IconButton
+                size="large"
                 icon={<SortIcon aria-hidden />}
                 tooltip={i18n.t("admin.workspaces.toolbar.sort-label", {
                   label: selectedSortLabel,
@@ -436,6 +438,7 @@ export function WorkspaceToolbar({
             {hasFilters ? (
               <Button
                 variant="plain"
+                size="large"
                 disabled={disabled}
                 data-testid="workspace-filters-reset"
                 onClick={() => {

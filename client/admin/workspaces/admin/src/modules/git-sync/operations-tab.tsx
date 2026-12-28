@@ -202,7 +202,7 @@ export function OperationsTab({
       {OPERATION_GROUPS.map((group) => (
         <Stack key={group.key} component="section">
           <SettingsHeadingGroup>
-            <SettingsSectionHeading level={3}>
+            <SettingsSectionHeading level={2}>
               {i18n.t(group.titleKey)}
             </SettingsSectionHeading>
             <SettingsSectionDescription>

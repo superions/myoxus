@@ -668,10 +668,37 @@ fn task_projection_ctes_with_roles(projects_sql: &str, row_filter: &str, roles_p
         COALESCE(r.due ->> 'allDay' = 'true', false) AS all_day,
         CASE WHEN r.due ->> 'allDay' = 'true' AND pg_input_is_valid(r.due ->> 'start', 'timestamp with time zone')
           AND EXISTS (SELECT 1 FROM pg_timezone_names zone WHERE zone.name = r.due ->> 'timeZone')
-          THEN ((r.due ->> 'start')::timestamptz AT TIME ZONE (r.due ->> 'timeZone'))::date END AS due_day
+          THEN ((r.due ->> 'start')::timestamptz AT TIME ZONE (r.due ->> 'timeZone'))::date END AS due_day,
+        rev_task.id AS active_document_review_run_id,
+        CASE WHEN rev_task.id IS NOT NULL THEN 'review'
+          WHEN rev_follow.id IS NOT NULL THEN 'follow_up' END AS document_review_role
       FROM role_cells r
       LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(r.status_config -> 'options') WHERE value ->> 'id' = r.status_id) status_option ON true
       LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(r.priority_config -> 'options') WHERE value ->> 'id' = r.priority_id) priority_option ON true
+      LEFT JOIN LATERAL (
+        SELECT run.id
+        FROM workspace_automation_runs run
+        WHERE run.origin_kind = 'document_review'
+          AND run.workspace_id = r.workspace_id
+          AND run.review_task_id = r.id
+          AND run.status IN ('queued', 'running')
+          AND run.review_outcome_json IS NULL
+          AND run.review_invalid_reason IS NULL
+          AND run.review_expired_at IS NULL
+          AND (run.review_deadline_at IS NULL OR run.review_deadline_at > now())
+        ORDER BY run.queued_at DESC, run.id DESC
+        LIMIT 1
+      ) rev_task ON true
+      LEFT JOIN LATERAL (
+        SELECT run.id
+        FROM workspace_automation_runs run
+        WHERE run.origin_kind = 'document_review'
+          AND run.workspace_id = r.workspace_id
+          AND run.review_follow_up_id = r.id
+          AND run.review_outcome_json IS NOT NULL
+        ORDER BY run.queued_at DESC, run.id DESC
+        LIMIT 1
+      ) rev_follow ON true
     )
   "#
   )
@@ -685,6 +712,8 @@ fn task_summary_sql() -> &'static str {
         'updatedAt', p.updated_at, 'deletedAt', p.deleted_at, 'status', p.status,
         'due', p.due, 'priority', p.priority, 'canEdit', false,
         'hasAssignees', p.has_assignees, 'hasDue', p.has_due, 'hasPriority', p.has_priority,
+        'activeDocumentReviewRunId', p.active_document_review_run_id,
+        'documentReviewRole', p.document_review_role,
         'assignees', (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', u.id, 'name', u.name) ORDER BY lower(u.name), u.id), '[]'::jsonb)
           FROM users u JOIN workspace_effective_roles m ON m.user_id = u.id AND m.workspace_id = $1
           WHERE u.status = 'active' AND p.assignee_ids @> jsonb_build_array(u.id::text))
