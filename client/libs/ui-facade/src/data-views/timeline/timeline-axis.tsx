@@ -19,7 +19,7 @@ export function TimelineAxis({
 }) {
   return (
     <Box className="timeline-period-axis">
-      <Group gap={4} wrap="nowrap">
+      <Group gap="0.25rem" wrap="nowrap">
         <TimelineObjectLabel
           object={{ kind: "period", id: period.id }}
           label={period.label}

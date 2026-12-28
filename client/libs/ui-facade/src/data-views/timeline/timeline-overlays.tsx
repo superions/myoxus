@@ -242,7 +242,7 @@ export function TimelineMoveHandle({
     a.targetPeriodId === b.targetPeriodId;
   const currentIndex = current ? slots.findIndex((i) => same(i, current)) : -1;
   return (
-    <Group gap={4} wrap="nowrap">
+    <Group gap="0.25rem" wrap="nowrap">
       <Tooltip
         label={
           current
@@ -513,7 +513,7 @@ export function TimelineObjectActions({
     props.sections.some((s) => s.id === object.id && s.implicit);
   if (implicit) return null;
   return (
-    <Group gap={4} wrap="nowrap">
+    <Group gap="0.25rem" wrap="nowrap">
       <TimelineMoveHandle object={object} props={props} />
       {props.comments ? (
         <Popover

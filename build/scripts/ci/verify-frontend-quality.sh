@@ -10,6 +10,9 @@ cd "$REPO_ROOT"
 echo "==> Vanilla Extract cut-over guard"
 yarn frontend:no-vanilla-extract:check
 
+echo "==> No hardcoded UI pixel values guard"
+yarn frontend:no-hardcoded-px:check
+
 echo "==> Web/Admin UI framework graph guards"
 yarn frontend:ui-framework-graph:final-check
 yarn frontend:admin-ui-dependency-graph:check

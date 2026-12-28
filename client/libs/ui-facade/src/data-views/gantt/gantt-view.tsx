@@ -1270,7 +1270,7 @@ export function GanttView({
         </PrimaryScrollArea>
       </Box>
       {diagnostics.length > 0 && (
-        <Stack gap={4}>
+        <Stack gap="0.25rem">
           {diagnostics.map((diagnostic) => (
             <Text c="dimmed" key={diagnostic.id} size="xs">
               {diagnostic.message}

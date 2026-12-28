@@ -8,6 +8,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
+  SettingHeader,
+  SettingsDetailHeader,
   SettingsPanelTitle,
   SettingsSection,
   SettingsSidebarTitle,
@@ -128,5 +130,55 @@ describe("SettingsSection", () => {
     expect(elevatedBar.className).toContain("mantine-Paper-root");
     expect(elevatedBar.style.position).toBe("sticky");
     expect(screen.getByText("Unsaved changes")).not.toBeNull();
+  });
+
+  test("SettingHeader promotes h1 to section-title while preserving italic subtitle", () => {
+    render(
+      <MyoxusUIProvider>
+        <SettingHeader
+          title="Appearance"
+          subtitle="Customize theme and colors."
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const title = screen.getByRole("heading", { level: 1, name: "Appearance" });
+    expect(title.style.getPropertyValue("--title-fz")).toContain(
+      "--mantine-font-size-section-title",
+    );
+    const subtitle = screen.getByText("Customize theme and colors.");
+    expect(subtitle.dataset.myoxusUiRole).toBe("settings-description");
+    expect(subtitle.style.fontStyle).toBe("italic");
+  });
+
+  test("SettingsDetailHeader renders flush unframed by default and opts into framed Paper", () => {
+    const { rerender } = render(
+      <MyoxusUIProvider>
+        <SettingsDetailHeader
+          title="Overview"
+          headingLevel={2}
+          data-testid="detail-header"
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const unframed = screen.getByTestId("detail-header");
+    expect(unframed.dataset.framed).toBe("false");
+    expect(unframed.className).not.toContain("mantine-Paper-root");
+
+    rerender(
+      <MyoxusUIProvider>
+        <SettingsDetailHeader
+          title="Overview"
+          headingLevel={2}
+          framed
+          data-testid="detail-header"
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const framed = screen.getByTestId("detail-header");
+    expect(framed.dataset.framed).toBe("true");
+    expect(framed.className).toContain("mantine-Paper-root");
   });
 });

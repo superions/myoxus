@@ -352,8 +352,8 @@ describe("Surface list facade primitive", () => {
     );
 
     const previewAction = screen.getByTestId("preview-action");
-    expect(previewAction.getAttribute("style")).toContain("62px");
-    expect(previewAction.getAttribute("style")).toContain("194px");
+    expect(previewAction.getAttribute("style")).toContain("3.875rem");
+    expect(previewAction.getAttribute("style")).toContain("12.125rem");
     expect(previewAction.getAttribute("style")).toContain("position: relative");
     expect(
       screen.getByTestId("preview-overlay").parentElement?.dataset,
@@ -364,7 +364,7 @@ describe("Surface list facade primitive", () => {
       screen
         .getByTestId("preview-overlay")
         .parentElement?.getAttribute("style"),
-    ).toContain("-6px");
+    ).toContain("-0.375rem");
   });
 
   test("exposes shared row composition roles for product list migrations", () => {

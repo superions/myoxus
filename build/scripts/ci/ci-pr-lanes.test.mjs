@@ -311,6 +311,10 @@ test("source checks retain Facade and test-quality boundaries without product su
       file.startsWith("client/"),
     );
     assert.equal(
+      checks.some((check) => check.id === "no-hardcoded-px"),
+      file.startsWith("client/"),
+    );
+    assert.equal(
       checks.some((check) => check.id === "test-quality"),
       false,
     );

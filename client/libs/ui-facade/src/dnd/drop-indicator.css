@@ -3,7 +3,7 @@
   right: 0;
   height: 2px;
   background: var(--myoxus-dnd-indicator-color);
-  border-radius: 999px;
+  border-radius: var(--mantine-radius-xl);
   pointer-events: none;
 }
 
@@ -29,7 +29,7 @@
   position: absolute;
   pointer-events: none;
   background: var(--myoxus-primary-color);
-  border-radius: 999px;
+  border-radius: var(--mantine-radius-xl);
 }
 
 .myoxus-dnd-edge-line[data-no-terminal="true"]::before,

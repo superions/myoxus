@@ -52,7 +52,30 @@ describe("Settings summary & definition numeric zero preservation", () => {
     expect(definitionValues[0]?.textContent).toBe("0");
     expect(definitionValues[1]?.textContent).toBe("0");
     expect((definitionValues[0] as HTMLElement).style.alignItems).toBe(
-      "flex-start",
+      "center",
     );
+  });
+
+  test("renders SettingsDefinitionItem optional right-aligned action slot", () => {
+    render(
+      <MyoxusUIProvider>
+        <SettingsDefinitionList data-testid="definition-action-list">
+          <SettingsDefinitionItem
+            label="ACS URL"
+            mono
+            action={<button type="button">Copy</button>}
+          >
+            https://myoxus.local/api/saml/acs
+          </SettingsDefinitionItem>
+        </SettingsDefinitionList>
+      </MyoxusUIProvider>,
+    );
+
+    const list = screen.getByTestId("definition-action-list");
+    const actionSlot = list.querySelector(
+      '[data-myoxus-ui-role="settings-definition-action"]',
+    );
+    expect(actionSlot).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Copy" })).not.toBeNull();
   });
 });

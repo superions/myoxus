@@ -60,8 +60,7 @@ export const AboutMyoxus = () => {
             <img
               src={MyoxusWordmark}
               alt={`${appName} logo`}
-              width={168}
-              height={95}
+              style={{ width: "10.5rem", height: "auto" }}
               loading="eager"
               decoding="async"
             />

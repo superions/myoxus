@@ -112,6 +112,7 @@ export function SettingsDetailHeader({
   leading,
   actions,
   divider = true,
+  framed = false,
   headingLevel = 5,
   "data-testid": dataTestId,
 }: {
@@ -120,21 +121,21 @@ export function SettingsDetailHeader({
   leading?: ReactNode;
   actions?: ReactNode;
   divider?: boolean;
+  /** Opt into a bordered card header; defaults to flush unframed alignment (`px={0}`). */
+  framed?: boolean;
   headingLevel?: SettingsHeadingLevel;
   "data-testid"?: string;
 }) {
   // Detail panels need the same title/action hierarchy in Admin, Web settings
   // and future drawers. Keeping this chrome in the Facade prevents route-local
   // header CSS from drifting in color, spacing or button hierarchy.
-  return (
-    <Paper
-      data-testid={dataTestId}
-      data-myoxus-ui-role="settings-detail-header"
-      data-divider={divider ? "true" : "false"}
-    >
+  const content = (
+    <>
       <Group
         align="flex-start"
-        p="sm"
+        px={framed ? "sm" : 0}
+        pt={framed ? "sm" : 0}
+        pb={framed ? "sm" : divider ? "sm" : 0}
         wrap="wrap"
         data-myoxus-ui-role="settings-detail-header-main"
       >
@@ -161,7 +162,32 @@ export function SettingsDetailHeader({
         ) : null}
       </Group>
       {divider ? <Divider /> : null}
-    </Paper>
+    </>
+  );
+
+  if (framed) {
+    return (
+      <Paper
+        withBorder
+        data-testid={dataTestId}
+        data-myoxus-ui-role="settings-detail-header"
+        data-divider={divider ? "true" : "false"}
+        data-framed="true"
+      >
+        {content}
+      </Paper>
+    );
+  }
+
+  return (
+    <Box
+      data-testid={dataTestId}
+      data-myoxus-ui-role="settings-detail-header"
+      data-divider={divider ? "true" : "false"}
+      data-framed="false"
+    >
+      {content}
+    </Box>
   );
 }
 
@@ -423,11 +449,11 @@ export function SettingsSidebarRoot({
         background: cssVar("backgroundSecondaryColor"),
         flex: "0 0 auto",
         height: "100%",
-        maxWidth: "242px",
+        maxWidth: "15rem",
         minHeight: 0,
         overflow: "hidden",
         padding: "var(--mantine-spacing-lg) var(--mantine-spacing-md)",
-        width: "242px",
+        width: "15rem",
         ...style,
       }}
     >

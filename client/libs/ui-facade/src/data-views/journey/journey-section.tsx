@@ -449,7 +449,7 @@ export function JourneySection({
                   </Box>
                 </Tooltip>
               </Box>
-              <Group gap={4} wrap="nowrap">
+              <Group gap="0.25rem" wrap="nowrap">
                 <Badge
                   variant="light"
                   aria-label={labels.stepCount(section.steps.length)}

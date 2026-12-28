@@ -58,6 +58,7 @@ import {
   Switch,
   Table,
   Tabs,
+  TagsInput,
   Text,
   Textarea,
   TextInput,
@@ -143,6 +144,10 @@ function myoxusNotificationScale(
 const MYOXUS_SURFACE_PRIMARY = cssVar("backgroundPrimaryColor");
 const MYOXUS_SURFACE_HOVER = cssVar("hoverColor");
 const MYOXUS_BORDER = cssVar("borderColor");
+// Neutral control borders (unchecked checkboxes, disabled/unchecked switch
+// tracks) need stronger non-text contrast against light surfaces than subtle
+// layout hairline dividers while staying server-theme-projected in both modes.
+const MYOXUS_CONTROL_BORDER = `color-mix(in srgb, ${MYOXUS_BORDER} 45%, ${cssVar("textSecondaryColor")})`;
 const MYOXUS_TEXT_PRIMARY = cssVar("textPrimaryColor");
 const MYOXUS_TEXT_SECONDARY = cssVar("textSecondaryColor");
 const MYOXUS_TEXT_MUTED = cssVar("placeholderColor");
@@ -877,7 +882,7 @@ export const myoxusMantineTheme = createTheme({
           ? MYOXUS_ERROR
           : selected
             ? "var(--checkbox-color)"
-            : MYOXUS_BORDER;
+            : MYOXUS_CONTROL_BORDER;
         return {
           description: controlDescriptionStyle,
           error: controlErrorStyle,
@@ -1302,11 +1307,40 @@ export const myoxusMantineTheme = createTheme({
       classNames: {
         label: "myoxus-mantine-switch-label",
       },
-      styles: {
+      styles: (_theme, props) => ({
         description: controlDescriptionStyle,
         error: controlErrorStyle,
         label: controlChoiceLabelStyle,
+        track: props.disabled
+          ? {
+              background: props.checked
+                ? `color-mix(in srgb, ${MYOXUS_BUTTON_PRIMARY_BG} 36%, ${MYOXUS_DISABLED_BG})`
+                : `color-mix(in srgb, ${MYOXUS_BORDER} 70%, ${MYOXUS_DISABLED_BG})`,
+              border: `calc(var(--mantine-scale) * 1px) solid ${MYOXUS_CONTROL_BORDER}`,
+              boxSizing: "border-box",
+            }
+          : undefined,
+        thumb: props.disabled
+          ? {
+              background: MYOXUS_SURFACE_PRIMARY,
+              border: `calc(var(--mantine-scale) * 1px) solid ${MYOXUS_CONTROL_BORDER}`,
+              boxSizing: "border-box",
+            }
+          : undefined,
+      }),
+    }),
+    TagsInput: TagsInput.extend({
+      defaultProps: {
+        radius: "md",
       },
+      styles: (_theme, props) => ({
+        description: controlDescriptionStyle,
+        dropdown: controlDropdownStyle,
+        error: controlErrorStyle,
+        input: controlInputStyleFor(props.error),
+        label: controlLabelStyle,
+        option: controlOptionStyle,
+      }),
     }),
     Tabs: Tabs.extend({
       defaultProps: {

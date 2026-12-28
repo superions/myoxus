@@ -40,7 +40,7 @@ export function renderTooltipLabel(content: ReactNode, shortcut?: string[]) {
       style={{
         display: "inline-flex",
         alignItems: "center",
-        gap: 8,
+        gap: "var(--mantine-spacing-sm)",
       }}
     >
       <span>{content}</span>

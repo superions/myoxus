@@ -80,8 +80,7 @@ export function SignInButton() {
         <BrandAssetImage
           slot="productMark"
           alt="Myoxus Product Mark"
-          width={28}
-          height={28}
+          style={{ width: "1.75rem", height: "1.75rem" }}
         />
         <Stack gap="2xs" align="flex-start">
           <MyoxusText typographySlot="body-small" tone="primary">

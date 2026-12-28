@@ -5,7 +5,7 @@
 .timeline-time-axis {
   position: sticky;
   top: 0;
-  height: 40px;
+  height: 2.5rem;
   z-index: 2;
   background: var(--mantine-color-body);
   border-bottom: 1px solid var(--mantine-color-default-border);
@@ -13,7 +13,7 @@
 .timeline-time-axis > .timeline-time-tick {
   white-space: nowrap;
   position: absolute;
-  top: 8px;
+  top: var(--mantine-spacing-sm);
   transform: translateX(-50%);
 }
 .timeline-time-tick[data-edge="start"] {
@@ -67,7 +67,7 @@
 }
 .timeline-period-axis {
   position: relative;
-  padding-block-end: 16px;
+  padding-block-end: var(--mantine-spacing-lg);
 }
 .timeline-period-axis::after {
   content: "";
@@ -82,14 +82,14 @@
 }
 .timeline-event-stack {
   position: relative;
-  padding-block-start: 16px;
+  padding-block-start: var(--mantine-spacing-lg);
 }
 .timeline-event-stack::before {
   content: "";
   position: absolute;
   inset-block-start: 0;
-  inset-inline-start: 16px;
-  block-size: 16px;
+  inset-inline-start: var(--mantine-spacing-lg);
+  block-size: var(--mantine-spacing-lg);
   border-inline-start: 1px solid var(--mantine-color-default-border);
 }
 [data-myoxus-ui-role="timeline-view"][data-direction="TD"]
@@ -110,7 +110,7 @@
 [data-myoxus-ui-role="timeline-view"][data-direction="TD"]
   .timeline-period-axis {
   padding-block-end: 0;
-  padding-inline-end: 16px;
+  padding-inline-end: var(--mantine-spacing-lg);
 }
 [data-myoxus-ui-role="timeline-view"][data-direction="TD"]
   .timeline-period-axis::after {
@@ -134,7 +134,7 @@
 [data-myoxus-ui-role="timeline-view"][data-direction="TD"]
   .timeline-event-stack::before {
   inset-inline-start: calc(-1 * var(--timeline-anchor-gap));
-  inset-block-start: 16px;
+  inset-block-start: var(--mantine-spacing-lg);
   width: var(--timeline-anchor-gap);
   height: 0;
   border-inline-start: 0;

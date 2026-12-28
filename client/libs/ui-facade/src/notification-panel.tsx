@@ -55,9 +55,9 @@ export function NotificationPanelRoot({
       {...props}
       component="section"
       className={className}
-      mah={isRoute ? undefined : "448px"}
+      mah={isRoute ? undefined : "28rem"}
       p={0}
-      w={mobile || isRoute ? "100%" : "360px"}
+      w={mobile || isRoute ? "100%" : "22.5rem"}
       withBorder={false}
       style={{
         display: "flex",
@@ -186,7 +186,7 @@ export function NotificationPanelEmpty({
   title: ReactNode;
 }) {
   return (
-    <Center mih={"184px"} px="xl" py="xl">
+    <Center mih="11.5rem" px="xl" py="xl">
       <MantineEmptyState
         align="center"
         color="myoxus"
@@ -323,12 +323,12 @@ export function NotificationPanelItemSkeleton() {
         >
           <Skeleton
             variant="text"
-            width={"200px"}
+            width="12.5rem"
             data-myoxus-ui-role="notification-panel-skeleton-title"
           />
           <Skeleton
             variant="text"
-            width={`calc(200px / 2)`}
+            width="6.25rem"
             data-myoxus-ui-role="notification-panel-skeleton-date"
           />
         </Stack>

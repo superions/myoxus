@@ -39,6 +39,7 @@ node --test build/scripts/ci/test-with-github-token.mjs
 node build/scripts/ci/test-publish-electron-release.mjs
 node --test build/scripts/ci/test-publish-distribution-overview.mjs
 node --test build/scripts/ci/test-no-direct-product-svg.mjs
+node --test build/scripts/ci/test-no-hardcoded-px.mjs
 
 echo "==> Checking workflow script references"
 bash build/scripts/ci/verify-workflow-script-references.sh

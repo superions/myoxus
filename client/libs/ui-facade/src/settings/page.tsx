@@ -206,7 +206,7 @@ export function SettingHeader({
     >
       <MyoxusTitle
         order={1}
-        typographySlot="card-title"
+        typographySlot="section-title"
         data-myoxus-ui-role="settings-page-title"
       >
         {title}

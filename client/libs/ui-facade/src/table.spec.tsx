@@ -11,6 +11,7 @@ import {
   Highlight,
   ListPaginationBar,
   Mark,
+  Pagination,
   PillsInput,
   Table,
   TableBody,
@@ -88,6 +89,50 @@ describe("facade table", () => {
     expect(screen.getByText("Showing 1-20 of 45")).toBeInstanceOf(HTMLElement);
     fireEvent.click(screen.getByRole("button", { name: "2" }));
     expect(onPageChange).toHaveBeenCalledWith(20, 1);
+  });
+
+  test("Pagination resolves localized default ARIA labels while honoring explicit overrides", () => {
+    const { rerender } = render(
+      <MyoxusUIProvider>
+        <Pagination
+          totalCount={60}
+          countPerPage={20}
+          pageNum={1}
+          withEdges
+          onPageChange={vi.fn()}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Previous page" }),
+    ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Next page" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "First page" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Last page" })).not.toBeNull();
+
+    rerender(
+      <MyoxusUIProvider>
+        <Pagination
+          totalCount={60}
+          countPerPage={20}
+          pageNum={1}
+          withEdges
+          previousLabel="Custom previous"
+          nextLabel="Custom next"
+          firstLabel="Custom first"
+          lastLabel="Custom last"
+          onPageChange={vi.fn()}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      screen.getByRole("button", { name: "Custom previous" }),
+    ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Custom next" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Custom first" })).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Custom last" })).not.toBeNull();
   });
 
   test("ListPaginationBar supports step/cursor mode without totalCount", () => {

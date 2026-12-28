@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 .myoxus-ui-safe-area[data-top] {
-  padding-top: calc(var(--myoxus-ui-safe-area-top-offset, 0px) + 12px);
+  padding-top: calc(
+    var(--myoxus-ui-safe-area-top-offset, 0px) +
+      var(--mantine-spacing-md, 0.75rem)
+  );
 }
 
 .myoxus-ui-safe-area[data-bottom] {
@@ -10,7 +13,8 @@
 
 .myoxus-ui-safe-area[data-standalone][data-top] {
   padding-top: calc(
-    env(safe-area-inset-top, 12px) + var(--myoxus-ui-safe-area-top-offset, 0px)
+    env(safe-area-inset-top, 0.75rem) +
+      var(--myoxus-ui-safe-area-top-offset, 0px)
   );
 }
 

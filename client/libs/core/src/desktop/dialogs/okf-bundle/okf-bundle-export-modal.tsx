@@ -344,10 +344,10 @@ export function OkfBundleExportModal({
               </UI.Group>
               <UI.Divider />
               <UI.SimpleGrid cols={{ base: 2, sm: 4 }} spacing="md">
-                <UI.Skeleton height={40} variant="rectangular" />
-                <UI.Skeleton height={40} variant="rectangular" />
-                <UI.Skeleton height={40} variant="rectangular" />
-                <UI.Skeleton height={40} variant="rectangular" />
+                <UI.Skeleton height="2.5rem" variant="rectangular" />
+                <UI.Skeleton height="2.5rem" variant="rectangular" />
+                <UI.Skeleton height="2.5rem" variant="rectangular" />
+                <UI.Skeleton height="2.5rem" variant="rectangular" />
               </UI.SimpleGrid>
             </UI.Stack>
           </UI.Card>

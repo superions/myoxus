@@ -607,7 +607,7 @@ export const McpServerSettingPanel = () => {
           name={t["com.myoxus.integration.mcp-server.name"]()}
           desc={t["com.myoxus.integration.mcp-server.desc"]()}
         />
-        <Skeleton height={48} />
+        <Skeleton height="3rem" />
       </Stack>
     );
   }

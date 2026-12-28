@@ -62,6 +62,8 @@ export interface DatePickerProps {
   showWeekNumbers?: boolean;
   monthNames?: string;
   todayLabel?: string;
+  previousLabel?: string;
+  nextLabel?: string;
   showTodayLink?: boolean;
   customDayRenderer?: (cell: DateCell) => ReactNode;
   dayButtonProps?: (cell: DateCell) => DatePickerDayButtonProps;
@@ -403,7 +405,9 @@ export function DatePicker({
   firstDayOfWeek: configuredFirstDayOfWeek,
   weekDays,
   monthNames = defaultMonthNames(),
-  todayLabel = "Today",
+  todayLabel,
+  previousLabel,
+  nextLabel,
   showWeekNumbers,
   customDayRenderer,
   dayButtonProps,
@@ -413,6 +417,10 @@ export function DatePicker({
   monthHeaderCellClassName,
   monthBodyCellClassName,
 }: DatePickerProps) {
+  const t = useI18n();
+  const resolvedTodayLabel = todayLabel ?? t.t("com.myoxus.today");
+  const resolvedPreviousLabel = previousLabel ?? t.t("common.previous-month");
+  const resolvedNextLabel = nextLabel ?? t.t("common.next-month");
   const selected = useMemo(
     () => (value ? parseDatePickerValue(value, format) : null),
     [format, value],
@@ -593,13 +601,13 @@ export function DatePicker({
           nextIcon={
             <ArrowRightSmallIcon data-testid="date-picker-next-month" />
           }
-          nextLabel="Next month"
+          nextLabel={resolvedNextLabel}
           onChange={handleMantineChange}
           onDateChange={handleMantineCursorChange}
           previousIcon={
             <ArrowLeftSmallIcon data-testid="date-picker-prev-month" />
           }
-          previousLabel="Previous month"
+          previousLabel={resolvedPreviousLabel}
           renderDay={renderDay}
           value={selected?.format(datePickerFormat) ?? null}
           weekdayFormat={weekdayFormat}
@@ -616,7 +624,7 @@ export function DatePicker({
           size="default"
           variant="plain"
         >
-          {todayLabel}
+          {resolvedTodayLabel}
         </Button>
       ) : null}
     </Stack>
@@ -649,8 +657,8 @@ export function MiniCalendar({
   numberOfDays = 7,
   firstDayOfWeek: configuredFirstDayOfWeek,
   monthLabelFormat = "dd",
-  previousLabel = "Previous period",
-  nextLabel = "Next period",
+  previousLabel,
+  nextLabel,
   previousTestId = "mini-calendar-prev",
   nextTestId = "mini-calendar-next",
   dayTestId = "mini-calendar-day",
@@ -661,6 +669,9 @@ export function MiniCalendar({
   className,
   ...attrs
 }: MiniCalendarProps) {
+  const t = useI18n();
+  const resolvedPreviousLabel = previousLabel ?? t.t("common.previous");
+  const resolvedNextLabel = nextLabel ?? t.t("common.next");
   const selected = useMemo(
     () => parseDatePickerValue(value, format).startOf("day"),
     [format, value],
@@ -748,7 +759,7 @@ export function MiniCalendar({
       locale={mantineLocale}
       monthLabelFormat={monthLabelFormat}
       nextControlProps={{
-        "aria-label": nextLabel,
+        "aria-label": resolvedNextLabel,
         "data-myoxus-ui-role": "button:calendar-mini-next",
         "data-testid": nextTestId,
       }}
@@ -759,7 +770,7 @@ export function MiniCalendar({
       onNext={() => shiftSelectedDate(1)}
       onPrevious={() => shiftSelectedDate(-1)}
       previousControlProps={{
-        "aria-label": previousLabel,
+        "aria-label": resolvedPreviousLabel,
         "data-myoxus-ui-role": "button:calendar-mini-previous",
         "data-testid": previousTestId,
       }}
@@ -799,6 +810,7 @@ export const WeekDatePicker = forwardRef<HTMLDivElement, WeekDatePickerProps>(
     },
     ref,
   ) {
+    const t = useI18n();
     const [cursor, setCursor] = useState(() =>
       value ? parseDatePickerValue(value) : dayjs(),
     );
@@ -870,11 +882,11 @@ export const WeekDatePicker = forwardRef<HTMLDivElement, WeekDatePickerProps>(
         <IconButton
           icon={<ArrowLeftSmallIcon />}
           data-testid="week-picker-prev"
-          aria-label="Previous week"
+          aria-label={t.t("com.myoxus.lastWeek")}
           onClick={() => moveCursor(-1)}
         />
         <SegmentedControl
-          aria-label="Week days"
+          aria-label={t.t("com.myoxus.integration.calendar.view.week")}
           data={dayOptions}
           data-myoxus-ui-role="calendar-week-row"
           flex={1}
@@ -888,7 +900,7 @@ export const WeekDatePicker = forwardRef<HTMLDivElement, WeekDatePickerProps>(
         <IconButton
           icon={<ArrowRightSmallIcon />}
           data-testid="week-picker-next"
-          aria-label="Next week"
+          aria-label={t.t("com.myoxus.nextWeek")}
           onClick={() => moveCursor(1)}
         />
       </Group>

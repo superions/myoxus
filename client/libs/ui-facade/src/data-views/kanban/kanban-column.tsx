@@ -485,7 +485,7 @@ export function KanbanColumn({
                 </Box>
               </Tooltip>
             </Box>
-            <Group gap={4} wrap="nowrap">
+            <Group gap="0.25rem" wrap="nowrap">
               <Badge
                 variant="light"
                 aria-label={labels.cardCount(column.cards.length)}

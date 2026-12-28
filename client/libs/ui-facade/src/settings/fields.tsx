@@ -32,8 +32,14 @@ import {
 
 import { withImplicitControlName } from "../helpers/accessibility";
 import type { RoleBoxProps } from "../helpers/ui-role";
+import {
+  SurfaceListItem,
+  SurfaceListItemMain,
+  SurfaceListMeta,
+} from "../surface-list";
 import { MyoxusText } from "../typography";
 import { SettingsSection, type SettingsSectionProps } from "./page";
+import { SettingsListItemMeta, SettingsListItemTitle } from "./status";
 import { settingsControlMaxWidth } from "./tokens";
 
 export const SettingWrapper = SettingsSection;
@@ -102,7 +108,7 @@ export function SettingsRow({
       aria-disabled={disabled || undefined}
     >
       <Stack
-        flex="1 1 0"
+        flex="1 1 12rem"
         gap={"var(--mantine-spacing-2xs)"}
         miw={0}
         data-myoxus-ui-role="settings-row-copy"
@@ -349,6 +355,138 @@ export function SettingsControlList({
     >
       {children}
     </Stack>
+  );
+}
+
+export type SettingsListItemProps = {
+  /** Optional leading avatar or icon aligned vertically with row copy. */
+  leading?: ReactNode;
+  /** Primary item label rendered through `SettingsListItemTitle`. */
+  title: ReactNode;
+  /** Optional native title attribute (e.g. full User-Agent on truncated/parsed titles). */
+  titleTooltip?: string;
+  /** Optional secondary metadata lines rendered beneath the title. */
+  meta?: ReactNode;
+  /** Optional status badge cluster rendered before trailing actions. */
+  badge?: ReactNode;
+  /** Optional trailing action controls (buttons/menus) kept on one right-aligned cluster. */
+  actions?: ReactNode;
+  /** Truncate the primary title with an ellipsis on narrow widths. Defaults to `true`. */
+  truncateTitle?: boolean;
+  className?: string;
+  style?: CSSProperties;
+  "data-testid"?: string;
+  "data-myoxus-ui-role"?: string;
+};
+
+/**
+ * Canonical settings list row modeled on `Workspace -> Mitglieder`.
+ * Use inside `SettingsControlList` for narrow settings-modal inventories
+ * (passkeys, active sessions, connected accounts) instead of wide tables.
+ */
+export function SettingsListItem({
+  leading,
+  title,
+  titleTooltip,
+  meta,
+  badge,
+  actions,
+  truncateTitle = true,
+  className,
+  style,
+  "data-testid": dataTestId,
+  "data-myoxus-ui-role": uiRole = "settings-list-item",
+}: SettingsListItemProps) {
+  return (
+    <SurfaceListItem
+      component="div"
+      appearance="row"
+      density="compact"
+      layout="row"
+      alignItems="center"
+      justifyContent="space-between"
+      className={className}
+      style={style}
+      data-testid={dataTestId}
+      data-myoxus-ui-role={uiRole}
+    >
+      {leading}
+      <SurfaceListItemMain compact grow>
+        <SettingsListItemTitle truncate={truncateTitle} title={titleTooltip}>
+          {title}
+        </SettingsListItemTitle>
+        {meta ? (
+          typeof meta === "string" || typeof meta === "number" ? (
+            <SettingsListItemMeta>{meta}</SettingsListItemMeta>
+          ) : (
+            meta
+          )
+        ) : null}
+      </SurfaceListItemMain>
+      {badge || actions ? (
+        <SurfaceListMeta layout="row-cluster">
+          {badge}
+          {actions}
+        </SurfaceListMeta>
+      ) : null}
+    </SurfaceListItem>
+  );
+}
+
+export type SettingsInlineActionRowProps = PropsWithChildren<{
+  /** Trailing action button(s) sized (`size="sm"`) to match the primary input height. */
+  action: ReactNode;
+  align?: "center" | "flex-end";
+  className?: string;
+  style?: CSSProperties;
+  "data-testid"?: string;
+  "data-myoxus-ui-role"?: string;
+  "aria-label"?: string;
+}>;
+
+/**
+ * Canonical full-width input + trailing action row for settings cards
+ * (e.g. Passkey registration, Alias addition). Expands the primary control
+ * across the remaining width so placeholders never clip against the button.
+ */
+export function SettingsInlineActionRow({
+  children,
+  action,
+  align = "center",
+  className,
+  style,
+  "data-testid": dataTestId,
+  "data-myoxus-ui-role": uiRole = "settings-inline-action-row",
+  "aria-label": ariaLabel,
+}: SettingsInlineActionRowProps) {
+  return (
+    <Group
+      align={align}
+      gap="sm"
+      wrap="nowrap"
+      className={className}
+      style={{ minWidth: 0, width: "100%", ...style }}
+      role={ariaLabel ? "group" : undefined}
+      aria-label={ariaLabel}
+      data-testid={dataTestId}
+      data-myoxus-ui-role={uiRole}
+    >
+      <Box
+        flex="1 1 auto"
+        miw={0}
+        data-myoxus-ui-role="settings-inline-action-control"
+      >
+        {children}
+      </Box>
+      <Group
+        gap="xs"
+        wrap="nowrap"
+        style={{ flexShrink: 0 }}
+        data-myoxus-ui-role="settings-inline-action-slot"
+      >
+        {action}
+      </Group>
+    </Group>
   );
 }
 

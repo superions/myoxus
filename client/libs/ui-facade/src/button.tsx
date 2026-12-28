@@ -378,6 +378,7 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
         }
       : disabledButtonToneStyles()
     : toneStyles;
+  const isLinkVariant = variant === "link";
   const isSidebarVariant = semanticVariant === "sidebar";
   const controlHeight = isSidebarVariant
     ? SIDEBAR_BUTTON_HEIGHT
@@ -482,11 +483,13 @@ export const MyoxusButton = forwardRef(function MyoxusButton(
           flexShrink: block ? undefined : 0,
           justifyContent:
             justifyContent ?? (isSidebarVariant ? "flex-start" : undefined),
-          paddingInline: isSidebarVariant
-            ? "var(--mantine-spacing-sm)"
-            : semanticSize === "extraLarge"
-              ? "var(--mantine-spacing-lg)"
-              : "var(--mantine-spacing-md)",
+          paddingInline: isLinkVariant
+            ? 0
+            : isSidebarVariant
+              ? "var(--mantine-spacing-sm)"
+              : semanticSize === "extraLarge"
+                ? "var(--mantine-spacing-lg)"
+                : "var(--mantine-spacing-md)",
           ...(isSidebarVariant ? SIDEBAR_BUTTON_TYPOGRAPHY : undefined),
           textTransform,
           minWidth: block ? undefined : "max-content",

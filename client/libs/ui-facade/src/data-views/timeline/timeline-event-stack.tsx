@@ -30,7 +30,7 @@ export function TimelineEventStack({
               .findIndex((e) => e.id === event.id)}
           />
           <Card padding="sm" withBorder data-timeline-event-id={event.id}>
-            <Group gap={4} wrap="nowrap">
+            <Group gap="0.25rem" wrap="nowrap">
               <TimelineObjectLabel
                 object={{ kind: "event", id: event.id }}
                 label={event.label}

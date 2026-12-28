@@ -194,8 +194,8 @@ function renderEndpointMarker(style: PointStyle, color: string) {
       return (
         <Box
           style={{
-            width: 8,
-            height: 8,
+            width: "0.5rem",
+            height: "0.5rem",
             borderRadius: "50%",
             backgroundColor: color,
             flexShrink: 0,
@@ -206,8 +206,8 @@ function renderEndpointMarker(style: PointStyle, color: string) {
       return (
         <Box
           style={{
-            width: 8,
-            height: 8,
+            width: "0.5rem",
+            height: "0.5rem",
             backgroundColor: color,
             transform: "rotate(45deg)",
             flexShrink: 0,
@@ -220,9 +220,9 @@ function renderEndpointMarker(style: PointStyle, color: string) {
           style={{
             width: 0,
             height: 0,
-            borderTop: "5px solid transparent",
-            borderBottom: "5px solid transparent",
-            borderLeft: `8px solid ${color}`,
+            borderTop: "0.3125rem solid transparent",
+            borderBottom: "0.3125rem solid transparent",
+            borderLeft: `0.5rem solid ${color}`,
             flexShrink: 0,
           }}
         />
@@ -231,8 +231,8 @@ function renderEndpointMarker(style: PointStyle, color: string) {
       return (
         <Box
           style={{
-            width: 7,
-            height: 7,
+            width: "0.4375rem",
+            height: "0.4375rem",
             borderTop: `2px solid ${color}`,
             borderRight: `2px solid ${color}`,
             transform: "rotate(45deg)",
@@ -867,7 +867,7 @@ export const EditorSettings = () => {
     currentShape === ShapeType.Ellipse
       ? "50%"
       : currentShape === "roundedRect"
-        ? "12px"
+        ? "var(--mantine-radius-xl)"
         : "2px";
 
   const edgelessToolSections: readonly SettingSectionSpec[] = [
@@ -1380,8 +1380,8 @@ export const EditorSettings = () => {
             >
               <Box
                 style={{
-                  width: 28,
-                  height: 22,
+                  width: "1.75rem",
+                  height: "1.375rem",
                   borderRadius: "var(--mantine-radius-xs)",
                   border: `1px solid ${cssVar("borderColor")}`,
                   backgroundColor: cssVar("backgroundPrimaryColor"),
@@ -1435,8 +1435,8 @@ export const EditorSettings = () => {
               {renderEndpointMarker(connector.rearEndpointStyle, connColor.css)}
               <Box
                 style={{
-                  width: 28,
-                  height: 22,
+                  width: "1.75rem",
+                  height: "1.375rem",
                   borderRadius: "var(--mantine-radius-xs)",
                   border: `1px solid ${cssVar("borderColor")}`,
                   backgroundColor: cssVar("backgroundPrimaryColor"),
@@ -1724,7 +1724,7 @@ export const EditorSettings = () => {
               {mindmap.layoutType === 2 ? (
                 <Box
                   px="xs"
-                  py={4}
+                  py="0.25rem"
                   style={{
                     backgroundColor: cssVar("backgroundPrimaryColor"),
                     border: `1px solid ${cssVar("borderColor")}`,
@@ -1740,7 +1740,7 @@ export const EditorSettings = () => {
               ) : null}
               <Box
                 px="sm"
-                py={6}
+                py="0.375rem"
                 style={{
                   backgroundColor: cssVar("backgroundPrimaryColor"),
                   border: `2px solid ${cssVar("primaryColor")}`,

@@ -637,16 +637,28 @@ describe("facade menu primitives", () => {
     expect(subDropdown?.getAttribute("data-fixed")).toBe("true");
   });
 
-  test("places and directs submenu disclosure on the preferred opening side", async () => {
+  test("places and directs submenu disclosure on the preferred opening side with per-level gutter", async () => {
     renderWithProvider(
       <Menu
         items={
-          <MenuSub
-            subContentOptions={{ side: "left" }}
-            items={<MenuItem>Calendar</MenuItem>}
-          >
-            Tools
-          </MenuSub>
+          <>
+            <MenuItem prefixIcon={<span data-testid="sibling-icon" />}>
+              Rename
+            </MenuItem>
+            <MenuSub
+              subContentOptions={{ side: "left" }}
+              triggerOptions={{
+                prefixIcon: <span data-testid="sub-icon" />,
+              }}
+              items={
+                <MenuItem prefixIcon={<span data-testid="child-icon" />}>
+                  Calendar
+                </MenuItem>
+              }
+            >
+              Tools
+            </MenuSub>
+          </>
         }
       >
         <MenuTrigger>Open tools</MenuTrigger>
@@ -663,10 +675,33 @@ describe("facade menu primitives", () => {
 
     expect(disclosure?.dataset.menuSubSide).toBe("left");
     expect(disclosure?.getAttribute("style")).toContain("rotate(180deg)");
-    expect(disclosure?.closest('[data-position="right"]')).not.toBeNull();
+    expect(disclosure?.closest('[data-position="left"]')).not.toBeNull();
     expect(
       submenuTrigger.querySelector(
-        '[data-position="left"] [data-myoxus-ui-role="menu-sub-disclosure-icon"]',
+        '[data-position="right"] [data-myoxus-ui-role="menu-sub-disclosure-icon"]',
+      ),
+    ).toBeNull();
+    expect(
+      submenuTrigger.querySelector(
+        '[data-myoxus-ui-role="menu-sub-right-spacer"]',
+      ),
+    ).not.toBeNull();
+
+    // Sibling MenuItem at the same dropdown level reserves the leading gutter.
+    const siblingItem = await screen.findByRole("menuitem", { name: "Rename" });
+    expect(
+      siblingItem.querySelector(
+        '[data-position="left"] [data-myoxus-ui-role="menu-left-disclosure-gutter"]',
+      ),
+    ).not.toBeNull();
+
+    // Opening the child submenu resets the per-level store so child items are
+    // not spuriously indented when the child dropdown has no left submenus.
+    fireEvent.mouseEnter(submenuTrigger);
+    const childItem = await screen.findByRole("menuitem", { name: "Calendar" });
+    expect(
+      childItem.querySelector(
+        '[data-myoxus-ui-role="menu-left-disclosure-gutter"]',
       ),
     ).toBeNull();
   });
@@ -701,10 +736,10 @@ describe("facade menu primitives", () => {
         '[data-myoxus-ui-role="menu-sub-disclosure-icon"]',
       );
       expect(disclosure?.dataset.menuSubSide).toBe("left");
-      expect(disclosure?.closest('[data-position="right"]')).not.toBeNull();
+      expect(disclosure?.closest('[data-position="left"]')).not.toBeNull();
       expect(
         trigger.querySelector(
-          '[data-position="left"] [data-myoxus-ui-role="menu-sub-disclosure-icon"]',
+          '[data-position="right"] [data-myoxus-ui-role="menu-sub-disclosure-icon"]',
         ),
       ).toBeNull();
     }
@@ -718,6 +753,11 @@ describe("facade menu primitives", () => {
     expect(explicitDisclosure?.dataset.menuSubSide).toBe("right");
     expect(
       explicitDisclosure?.closest('[data-position="right"]'),
+    ).not.toBeNull();
+    expect(
+      explicitTrigger.querySelector(
+        '[data-position="left"] [data-myoxus-ui-role="menu-left-disclosure-gutter"]',
+      ),
     ).not.toBeNull();
   });
 

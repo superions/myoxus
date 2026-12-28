@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 
 .myoxus-ui-resize-panel {
-  --myoxus-ui-resize-panel-width: 256px;
+  --myoxus-ui-resize-panel-width: 16rem;
   --myoxus-ui-resize-handle-offset: 0px;
   --myoxus-ui-resize-handle-vertical-padding: 0px;
   --myoxus-ui-resize-panel-transition: 300ms;
@@ -50,7 +50,7 @@
   bottom: var(--myoxus-ui-resize-handle-vertical-padding);
   z-index: 1;
   display: flex;
-  width: 8px;
+  width: var(--mantine-spacing-sm);
   justify-content: center;
   cursor: col-resize;
   background-color: transparent;
@@ -74,7 +74,7 @@
   opacity: 1;
 }
 
-@media (max-width: 600px) {
+@media (max-width: 37.5em) {
   .myoxus-ui-resize-panel-handle {
     display: none;
   }
@@ -91,6 +91,6 @@
 
 .myoxus-ui-resize-panel-handle[data-resizing="true"]
   .myoxus-ui-resize-panel-handle-inner {
-  width: 4px;
-  border-radius: 4px;
+  width: 0.25rem;
+  border-radius: var(--mantine-radius-sm);
 }

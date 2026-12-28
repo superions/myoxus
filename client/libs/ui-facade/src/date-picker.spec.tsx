@@ -70,6 +70,10 @@ describe("facade date picker semantics", () => {
     expect(
       screen.getByRole("button", { name: "Today" }).dataset.myoxusUiRole,
     ).toBe("button:calendar-today-link");
+    expect(
+      screen.getByRole("button", { name: "Previous month" }),
+    ).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Next month" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Today" }).className).toContain(
       "mantine-UnstyledButton-root",
     );

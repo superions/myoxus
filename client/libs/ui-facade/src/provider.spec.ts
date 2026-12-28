@@ -438,13 +438,36 @@ describe("Myoxus Mantine provider theme bridge", () => {
       "--mantine-font-size-body-small",
     );
 
-    const checkboxLabelStyle = mergedTheme.components.Checkbox.styles(
+    const checkboxStyles = mergedTheme.components.Checkbox.styles(
       mergedTheme,
       {},
-    ).label;
-    expect(checkboxLabelStyle.fontSize).toContain("--mantine-font-size-body");
-    expect(checkboxLabelStyle.fontWeight).toContain(
+    );
+    expect(checkboxStyles.label.fontSize).toContain("--mantine-font-size-body");
+    expect(checkboxStyles.label.fontWeight).toContain(
       "--mantine-font-weight-body",
+    );
+    expect(checkboxStyles.input.borderColor).toContain("color-mix(");
+    expect(checkboxStyles.input.borderColor).toContain("--myoxus-border-color");
+
+    const disabledSwitchStyles = mergedTheme.components.Switch.styles(
+      mergedTheme,
+      { disabled: true },
+    );
+    expect(disabledSwitchStyles.track?.border).toContain("color-mix(");
+    expect(disabledSwitchStyles.thumb?.border).toContain("color-mix(");
+
+    const tagsInputStyles = mergedTheme.components.TagsInput.styles(
+      mergedTheme,
+      {},
+    );
+    expect(tagsInputStyles.input.background).toContain(
+      "--myoxus-background-primary-color",
+    );
+    expect(tagsInputStyles.input.borderColor).toContain(
+      "--myoxus-border-color",
+    );
+    expect(tagsInputStyles.label.fontWeight).toContain(
+      "--mantine-font-weight-link",
     );
 
     expect(mergedTheme.components.Modal.styles.title.fontFamily).toContain(

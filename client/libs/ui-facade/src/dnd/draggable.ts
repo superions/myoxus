@@ -211,8 +211,8 @@ export const useDraggable = <D extends DNDData = DNDData>(
                 return centerUnderPointer(...args);
               } else if (previewPosition === "pointer-outside") {
                 return pointerOutsideOfPreview({
-                  x: "8px",
-                  y: "4px",
+                  x: "0.5rem",
+                  y: "0.25rem",
                 })(...args);
               } else {
                 return preserveOffsetOnSource({
@@ -245,8 +245,8 @@ export const useDraggable = <D extends DNDData = DNDData>(
                 return centerUnderPointer(...args);
               } else if (previewPosition === "pointer-outside") {
                 return pointerOutsideOfPreview({
-                  x: "8px",
-                  y: "4px",
+                  x: "0.5rem",
+                  y: "0.25rem",
                 })(...args);
               } else {
                 return preserveOffsetOnSource({

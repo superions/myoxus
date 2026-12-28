@@ -106,6 +106,7 @@ export function prChecks(files, base, deleted = []) {
   if (files.some((file) => frontend.test(file))) {
     for (const [id, script, flag] of [
       ["no-vanilla-extract", "verify-no-vanilla-extract.mjs", "--check"],
+      ["no-hardcoded-px", "verify-frontend-no-hardcoded-px.mjs", "--check"],
       [
         "ui-facade-boundary",
         "verify-ui-framework-dependency-graph.mjs",

@@ -121,7 +121,8 @@ export function SettingsSwitchRow({
       <Group
         align={description ? "flex-start" : "center"}
         justify="space-between"
-        p="sm"
+        px={0}
+        py="xs"
         wrap="nowrap"
         data-myoxus-ui-role="settings-switch-row-content"
       >

@@ -289,9 +289,9 @@ export function BlobManagementPanel() {
         cols={{ base: 1, sm: 2, md: 3 }}
         data-testid="workspace-storage-unused-blobs-loading"
       >
-        <Skeleton height={160} />
-        <Skeleton height={160} />
-        <Skeleton height={160} />
+        <Skeleton height="10rem" />
+        <Skeleton height="10rem" />
+        <Skeleton height="10rem" />
       </SimpleGrid>
     );
   }

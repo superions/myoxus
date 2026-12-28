@@ -28,7 +28,7 @@ import {
  */
 export const shellPanelSizes = {
   navigationExpanded: "15.5rem",
-  navigationCollapsed: "57px",
+  navigationCollapsed: "3.5625rem",
   detailMax: "24rem",
 } as const;
 

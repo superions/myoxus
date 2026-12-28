@@ -40,7 +40,7 @@ type OnboardingVariant = "default" | "config";
  */
 const ONBOARDING_PANEL_STYLE: CSSProperties = {
   background: cssVar("backgroundOverlayPanelColor"),
-  backdropFilter: `blur(12px)`,
+  backdropFilter: "blur(0.75rem)",
   borderColor: cssVar("borderColor"),
 };
 

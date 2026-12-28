@@ -236,13 +236,28 @@ describe("Facade Input", () => {
       open = async () => ({ sRGBHex: "#123456" });
     };
     try {
-      render(
+      const { rerender } = render(
         <MyoxusUIProvider>
           <ColorInput label="Primary" value="#1e96eb" onChange={() => {}} />
         </MyoxusUIProvider>,
       );
 
       expect(screen.getByRole("button", { name: "Pick color" })).not.toBeNull();
+
+      rerender(
+        <MyoxusUIProvider>
+          <ColorInput
+            label="Primary"
+            value="#1e96eb"
+            eyeDropperButtonProps={{ "aria-label": "Sample color" }}
+            onChange={() => {}}
+          />
+        </MyoxusUIProvider>,
+      );
+
+      expect(
+        screen.getByRole("button", { name: "Sample color" }),
+      ).not.toBeNull();
     } finally {
       if (previousEyeDropper === undefined) {
         delete (window as { EyeDropper?: unknown }).EyeDropper;

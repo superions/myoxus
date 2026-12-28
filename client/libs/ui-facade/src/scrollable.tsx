@@ -141,7 +141,7 @@ export const Scrollable = {
             maxHeight === "floating"
               ? "calc(var(--myoxus-popover-available-height, 100dvh) - var(--mantine-spacing-md) * 2)"
               : maxHeight === "selector"
-                ? "400px"
+                ? "25rem"
                 : maxHeight === "popover"
                   ? "calc(100dvh - var(--mantine-spacing-xl) * 8)"
                   : maxHeight

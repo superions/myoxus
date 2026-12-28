@@ -249,9 +249,9 @@ export function SettingsSkeleton() {
       gap={"var(--mantine-spacing-md)"}
       data-myoxus-ui-role="settings-skeleton"
     >
-      <Skeleton height={28} variant="rectangular" />
-      <Skeleton height={96} variant="rectangular" />
-      <Skeleton height={96} variant="rectangular" />
+      <Skeleton height="1.75rem" variant="rectangular" />
+      <Skeleton height="6rem" variant="rectangular" />
+      <Skeleton height="6rem" variant="rectangular" />
     </Stack>
   );
 }
@@ -267,12 +267,12 @@ export function WorkspaceListSkeleton() {
       data-myoxus-ui-role="settings-skeleton"
     >
       {Array.from({ length: 5 }, (_, index) => (
-        <Skeleton key={index} height={30} variant="rectangular" />
+        <Skeleton key={index} height="1.875rem" variant="rectangular" />
       ))}
     </Stack>
   );
 }
 
 export function WorkspaceListItemSkeleton() {
-  return <Skeleton height={30} variant="rectangular" />;
+  return <Skeleton height="1.875rem" variant="rectangular" />;
 }

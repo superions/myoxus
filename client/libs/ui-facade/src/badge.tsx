@@ -527,9 +527,12 @@ export function StatusDot({
     >
       <Box
         component="span"
+        data-myoxus-ui-role="status-dot-indicator"
+        data-status-tone={tone}
         style={{
-          width: "var(--mantine-spacing-xs)",
-          height: "var(--mantine-spacing-xs)",
+          width: "calc(var(--mantine-spacing-xs) + var(--mantine-spacing-2xs))",
+          height:
+            "calc(var(--mantine-spacing-xs) + var(--mantine-spacing-2xs))",
           borderRadius: "var(--mantine-radius-xl)",
           background: `var(--myoxus-ui-status-dot-dot-color, ${color})`,
           flex: "0 0 auto",

@@ -9,10 +9,10 @@ import { Skeleton } from "./feedback";
 export type EditorPreviewSize = "default" | "flow" | "mindmap" | "note";
 
 const editorPreviewHeightBySize: Record<EditorPreviewSize, string> = {
-  default: "180px",
-  flow: "456px",
-  mindmap: "320px",
-  note: "240px",
+  default: "11.25rem",
+  flow: "28.5rem",
+  mindmap: "20rem",
+  note: "15rem",
 };
 
 export function EditorPreviewFrame({

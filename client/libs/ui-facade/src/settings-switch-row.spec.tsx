@@ -90,10 +90,11 @@ describe("SettingsSwitchRow", () => {
     const row = screen.getByTestId("version-check-row");
     expect(row.dataset.myoxusUiRole).toBe("settings-switch-row");
     expect(row.className).toContain("mantine-Stack-root");
-    expect(
-      row.querySelector('[data-myoxus-ui-role="settings-switch-row-content"]')
-        ?.className,
-    ).toContain("mantine-Group-root");
+    const content = row.querySelector<HTMLElement>(
+      '[data-myoxus-ui-role="settings-switch-row-content"]',
+    );
+    expect(content?.className).toContain("mantine-Group-root");
+    expect(content?.style.paddingInline).toMatch(/^0(?:px|rem)?$/);
     expect(
       row.querySelector('[data-myoxus-ui-role="settings-switch-row-divider"]')
         ?.className,

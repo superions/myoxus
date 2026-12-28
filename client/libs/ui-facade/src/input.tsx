@@ -490,6 +490,7 @@ export const ColorInput = forwardRef(function ColorInput(
   }: ColorInputProps,
   ref: ForwardedRef<HTMLInputElement>,
 ) {
+  const i18n = useI18n();
   const handleKeyDown = createInputKeyDownHandler(onKeyDown, onEnter);
   const resolvedSize =
     size === "extraLarge" ? "lg" : size === "large" ? "md" : "sm";
@@ -541,7 +542,7 @@ export const ColorInput = forwardRef(function ColorInput(
           eyeDropperButtonProps?.["aria-label"] ??
           (eyeDropperButtonProps?.["aria-labelledby"]
             ? undefined
-            : "Pick color"),
+            : i18n.t("common.pick-color")),
       }}
       leftSection={preFix}
       onChange={(nextValue) => {
@@ -635,7 +636,7 @@ const cellInputStyle: CSSProperties = {
   resize: "none",
   minHeight: 0,
   paddingBlock: "1px 2px",
-  paddingInline: "6px",
+  paddingInline: "0.375rem",
 };
 
 export const Textarea = forwardRef(function Textarea(

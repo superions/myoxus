@@ -283,6 +283,39 @@
       "replacement_notes": "frontend-quality subguard."
     },
     {
+      "id": "frontend.no-hardcoded-px",
+      "tier": "fast",
+      "owner_domain": "client-shared",
+      "command": "yarn frontend:no-hardcoded-px:check",
+      "cwd": ".",
+      "current_workflows": ["frontend-quality.yml"],
+      "replaces_scripts": [],
+      "blocking_mode": "blocking",
+      "default_gate": true,
+      "default_inclusion_reason": "Desktop UI chrome across UI Facade, Shared Core, Web, and Admin must use Mantine tokens and fluid relative units rather than hardcoded pixel values.",
+      "estimated_cost_center": "zero-dependency Node source scan",
+      "cheaper_layer_candidate": "none; single-pass static scan",
+      "removal_or_quarantine_candidate": "keep",
+      "changed_path_selectors": [
+        "client/admin/workspaces/admin/src/**",
+        "client/web/workspaces/web/src/**",
+        "client/libs/core/src/**",
+        "client/libs/ui-facade/src/**",
+        "build/scripts/ci/verify-frontend-no-hardcoded-px.mjs"
+      ],
+      "required_services": [],
+      "expected_artifacts": [],
+      "timeout_seconds": 60,
+      "execution_class": "light-parallel",
+      "parallelism_rule": "parallel-safe",
+      "cleanup_isolation_rule": "read-only source validation",
+      "quality_budget": {
+        "new_skip": 0
+      },
+      "documentation_output_target": "docs/test/client/frontend-release-gate.md",
+      "replacement_notes": "PX10 permanent monotonic zero-hardcoded-px ratchet across UI chrome."
+    },
+    {
       "id": "frontend.ui-framework-graph",
       "tier": "fast",
       "owner_domain": "client-shared",
@@ -1042,6 +1075,18 @@
       "paths": ["tests/client/shared/kit/**"],
       "select_suites": ["playwright.shared-kit.typecheck"],
       "reason": "Shared Playwright kit changes need a cheap package compile contract because all browser suites import it."
+    },
+    {
+      "id": "frontend-no-hardcoded-px",
+      "paths": [
+        "client/admin/workspaces/admin/src/**",
+        "client/web/workspaces/web/src/**",
+        "client/libs/core/src/**",
+        "client/libs/ui-facade/src/**",
+        "build/scripts/ci/verify-frontend-no-hardcoded-px.mjs"
+      ],
+      "select_suites": ["frontend.no-hardcoded-px"],
+      "reason": "Desktop UI chrome changes must stay within the monotonic no-hardcoded-px ceiling without introducing raw pixel layout values."
     },
     {
       "id": "ui-facade-client",

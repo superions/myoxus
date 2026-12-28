@@ -55,6 +55,8 @@
     "branding:brand-identity-fallback:check": "node build/scripts/branding/export-brand-identity-fallback.mjs --check",
     "frontend:no-vanilla-extract:report": "node build/scripts/ci/verify-no-vanilla-extract.mjs --report",
     "frontend:no-vanilla-extract:check": "node build/scripts/ci/verify-no-vanilla-extract.mjs --check",
+    "frontend:no-hardcoded-px:report": "node build/scripts/ci/verify-frontend-no-hardcoded-px.mjs --report",
+    "frontend:no-hardcoded-px:check": "node build/scripts/ci/verify-frontend-no-hardcoded-px.mjs --check",
     "frontend:ui-framework-graph:report": "node build/scripts/ci/verify-ui-framework-dependency-graph.mjs --report",
     "frontend:ui-framework-graph:check": "node build/scripts/ci/verify-ui-framework-dependency-graph.mjs --check",
     "frontend:ui-framework-graph:final-check": "node build/scripts/ci/verify-ui-framework-dependency-graph.mjs --final-check",

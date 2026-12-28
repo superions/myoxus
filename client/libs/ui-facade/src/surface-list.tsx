@@ -1054,7 +1054,7 @@ export function SurfaceListAction({
     display: "flex",
     flex: mediaPreview ? "0 0 auto" : "1 1 auto",
     gap: "calc(var(--mantine-spacing-2xs) + var(--mantine-spacing-xs))",
-    height: mediaPreview ? "62px" : undefined,
+    height: mediaPreview ? "3.875rem" : undefined,
     minWidth: 0,
     overflow: mediaPreview ? "hidden" : undefined,
     padding: mediaPreview ? 0 : undefined,
@@ -1062,9 +1062,9 @@ export function SurfaceListAction({
     textAlign: "start",
     width:
       mediaPreview === "image"
-        ? "62px"
+        ? "3.875rem"
         : mediaPreview === "file"
-          ? "194px"
+          ? "12.125rem"
           : undefined,
     ...style,
   };
@@ -1076,8 +1076,8 @@ export function SurfaceListAction({
           data-myoxus-ui-role="surface-list-action-overlay-action"
           style={{
             position: "absolute",
-            right: "-6px",
-            top: "-6px",
+            right: "-0.375rem",
+            top: "-0.375rem",
           }}
         >
           {overlayAction}

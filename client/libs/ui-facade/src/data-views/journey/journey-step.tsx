@@ -503,7 +503,7 @@ export function JourneyStep({
         ) : null}
       </Group>
       {step.actors.some(Boolean) ? (
-        <Group gap={4} mt="xs">
+        <Group gap="0.25rem" mt="xs">
           {step.actors.filter(Boolean).map((actor, index) => (
             <Badge
               key={index}

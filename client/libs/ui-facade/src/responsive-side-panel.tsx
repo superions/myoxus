@@ -62,7 +62,7 @@ export function ResponsiveSidePanel({
   side,
   breakpoint,
   drawerOnNarrow = true,
-  drawerSize = "min(88vw, 360px)",
+  drawerSize = "min(88vw, 22.5rem)",
   drawerTitle,
   withDrawerCloseButton = false,
   closeOnFirstNarrowOpen,

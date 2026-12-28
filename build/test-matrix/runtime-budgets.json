@@ -409,6 +409,16 @@
       "notes": "C-06 measured this in the explicit subguard/wrapper comparison run."
     },
     {
+      "suite_id": "frontend.no-hardcoded-px",
+      "baseline_ms": 600,
+      "warn_budget_ms": 2000,
+      "strict_budget_ms": 5000,
+      "cost_center": "Zero-dependency Node static scan for disallowed UI pixel values across UI Facade, Core, Web, and Admin",
+      "decision": "keep fast changed-path subguard with monotonic MAX_FINDINGS ratchet",
+      "source_artifact": "local dev-02 baseline measurement during PX10-01 on 2026-12-28",
+      "notes": "Single-pass source scan (<1s); enforces the standing no-hardcoded-px policy across desktop UI chrome while preserving documented renderer/hairline exceptions."
+    },
+    {
       "suite_id": "frontend.ui-framework-graph",
       "baseline_ms": 3466,
       "warn_budget_ms": 8000,

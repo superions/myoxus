@@ -25175,10 +25175,22 @@ export interface MyoxusI18nFunctions {
   ["common.first-page"](): string;
   /** Hide */
   ["common.hide"](): string;
+  /** Last page */
+  ["common.last-page"](): string;
   /** Next */
   ["common.next"](): string;
+  /** Next month */
+  ["common.next-month"](): string;
+  /** Next page */
+  ["common.next-page"](): string;
+  /** Pick color */
+  ["common.pick-color"](): string;
   /** Previous */
   ["common.previous"](): string;
+  /** Previous month */
+  ["common.previous-month"](): string;
+  /** Previous page */
+  ["common.previous-page"](): string;
   /** Saving… */
   ["common.saving"](): string;
   /** Show */

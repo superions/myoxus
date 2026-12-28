@@ -42,8 +42,8 @@ export function StorageMeter({
   if (loading && usedLabel === null) {
     return (
       <Stack gap="xs" data-testid={testId}>
-        <Skeleton height={16} width="45%" />
-        <Skeleton height={8} width="100%" />
+        <Skeleton height="1rem" width="45%" />
+        <Skeleton height="0.5rem" width="100%" />
       </Stack>
     );
   }

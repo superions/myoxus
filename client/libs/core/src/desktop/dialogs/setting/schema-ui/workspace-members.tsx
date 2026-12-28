@@ -176,9 +176,9 @@ function dedupeEmails(emails: readonly string[]): string[] {
 /** Loading skeleton fallback for the workspace members list. */
 export const MemberListFallback = () => (
   <Stack gap="xs">
-    <Skeleton height={44} />
-    <Skeleton height={44} />
-    <Skeleton height={44} />
+    <Skeleton height="2.75rem" />
+    <Skeleton height="2.75rem" />
+    <Skeleton height="2.75rem" />
   </Stack>
 );
 

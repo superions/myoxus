@@ -532,10 +532,10 @@ export const IconPicker = ({
       bg={cssVar("backgroundOverlayPanelColor")}
       c={cssVar("textPrimaryColor")}
       className={joinClassName("myoxus-icon-picker", className)}
-      h={"400px"}
+      h="25rem"
       maw="100%"
       style={style}
-      w={"400px"}
+      w="25rem"
     >
       <Stack gap={0} h="100%">
         <Stack gap="sm" px="md" pt="md">
@@ -839,7 +839,7 @@ export const IconAndNameEditorContent = ({
 export const IconAndNameEditorMenu = ({
   open,
   onOpenChange,
-  width = 300,
+  width = "18.75rem",
   icon: initialIcon,
   name: initialName,
   onIconChange,

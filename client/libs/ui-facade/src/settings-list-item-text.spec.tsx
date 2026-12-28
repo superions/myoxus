@@ -8,6 +8,10 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test } from "vitest";
 
 import {
+  Button,
+  Input,
+  SettingsInlineActionRow,
+  SettingsListItem,
   SettingsListItemMeta,
   SettingsListItemTitle,
   SettingsSectionDescription,
@@ -106,5 +110,41 @@ describe("Settings list item text roles", () => {
       screen.getByText("Verwaltet Organisationseinheiten.").dataset
         .myoxusUiRole,
     ).toBe("settings-section-description");
+  });
+
+  test("SettingsListItem and SettingsInlineActionRow expose canonical settings list and inline add primitives", () => {
+    render(
+      <MyoxusUIProvider>
+        <SettingsInlineActionRow
+          data-testid="passkey-add-row"
+          action={<Button size="sm">Add passkey</Button>}
+        >
+          <Input placeholder="Passkey name" />
+        </SettingsInlineActionRow>
+        <SettingsListItem
+          data-testid="session-row"
+          title="Chrome · macOS"
+          titleTooltip="Mozilla/5.0 (Macintosh; Intel Mac OS X)"
+          meta="127.0.0.1 · Active now"
+          badge={<span>Current</span>}
+          actions={<Button size="sm">Revoke</Button>}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.getByTestId("passkey-add-row").dataset.myoxusUiRole).toBe(
+      "settings-inline-action-row",
+    );
+    expect(screen.getByPlaceholderText("Passkey name")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Add passkey" })).not.toBeNull();
+
+    const row = screen.getByTestId("session-row");
+    expect(row.dataset.myoxusUiRole).toBe("settings-list-item");
+    expect(screen.getByText("Chrome · macOS").getAttribute("title")).toBe(
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X)",
+    );
+    expect(screen.getByText("127.0.0.1 · Active now")).not.toBeNull();
+    expect(screen.getByText("Current")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Revoke" })).not.toBeNull();
   });
 });

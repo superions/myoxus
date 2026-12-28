@@ -10,6 +10,7 @@ import {
   Table as MantineTable,
   Pagination as MantinePagination,
 } from "@mantine/core";
+import { useI18n } from "@myoxus/i18n";
 import { cssVar, cssTypographyVar } from "@myoxus/theme";
 import { Button } from "./button";
 import { MyoxusText } from "./typography";
@@ -186,6 +187,8 @@ export function Pagination({
   withEdges = false,
   previousLabel,
   nextLabel,
+  firstLabel,
+  lastLabel,
 }: {
   totalCount: number;
   pageNum?: number;
@@ -195,7 +198,10 @@ export function Pagination({
   withEdges?: boolean;
   previousLabel?: string;
   nextLabel?: string;
+  firstLabel?: string;
+  lastLabel?: string;
 }) {
+  const t = useI18n();
   const total = Math.max(1, Math.ceil(totalCount / countPerPage));
   return (
     <MantinePagination
@@ -205,16 +211,18 @@ export function Pagination({
       withEdges={withEdges}
       getControlProps={(control) => {
         if (control === "previous") {
-          return { "aria-label": previousLabel || "Previous page" };
+          return {
+            "aria-label": previousLabel || t.t("common.previous-page"),
+          };
         }
         if (control === "next") {
-          return { "aria-label": nextLabel || "Next page" };
+          return { "aria-label": nextLabel || t.t("common.next-page") };
         }
         if (control === "first") {
-          return { "aria-label": "First page" };
+          return { "aria-label": firstLabel || t.t("common.first-page") };
         }
         if (control === "last") {
-          return { "aria-label": "Last page" };
+          return { "aria-label": lastLabel || t.t("common.last-page") };
         }
         return {};
       }}

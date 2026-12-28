@@ -99,9 +99,7 @@ describe("facade scrollable container", () => {
       "[data-myoxus-ui-role='settings-scroll-viewport']",
     );
     expect(scrollAreaRoot?.style.height).toBe("");
-    expect(scrollAreaRoot?.style.maxHeight).toBe(
-      "calc(25rem * var(--mantine-scale))",
-    );
+    expect(scrollAreaRoot?.style.maxHeight).toBe("25rem");
     expect(
       scrollAreaRoot
         ?.querySelector(".mantine-ScrollArea-viewport")

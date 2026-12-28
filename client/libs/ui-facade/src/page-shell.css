@@ -399,3 +399,27 @@ fieldset:disabled
   .myoxus-mantine-segmented-control-label {
   color: var(--mantine-color-disabled-color);
 }
+
+/* Boost semantic StatusDot indicator saturation in Dark Mode so green/amber/red
+   status dots remain unmistakably distinct against dark surfaces without adding
+   raw hex literals outside the server-owned theme projection. */
+:is(html[data-theme="dark"], [data-mantine-color-scheme="dark"])
+  [data-myoxus-ui-role="status-dot-indicator"]:not(
+    [data-status-tone="neutral"]
+  ) {
+  filter: saturate(1.9) contrast(1.08);
+}
+
+/* Single Select controls inside SettingsRow should use the canonical widened
+   settingsControlMaxWidth budget (18.5rem) instead of shrinking to the browser
+   input's intrinsic ~20ch width and clipping localized options. */
+[data-myoxus-ui-role="settings-row-control"]:has(
+  > .mantine-Select-root:only-child
+) {
+  flex: 0 1 18.5rem;
+  width: 18.5rem;
+}
+
+[data-myoxus-ui-role="settings-row-control"] > .mantine-Select-root:only-child {
+  width: 100%;
+}

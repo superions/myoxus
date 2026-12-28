@@ -21,6 +21,8 @@ import {
   useState,
   useMemo,
   useEffect,
+  useLayoutEffect,
+  useSyncExternalStore,
   type KeyboardEvent as ReactKeyboardEvent,
   useImperativeHandle,
   type KeyboardEventHandler,
@@ -361,11 +363,63 @@ export type MenuScrollableSectionProps = HTMLAttributes<HTMLDivElement> &
     maxHeight?: "compact" | "default" | CSSProperties["maxHeight"];
   };
 
+type LeftSubmenuStore = {
+  register: (token: symbol) => void;
+  unregister: (token: symbol) => void;
+  subscribe: (listener: () => void) => () => void;
+  getSnapshot: () => boolean;
+};
+
+function createLeftSubmenuStore(): LeftSubmenuStore {
+  const tokens = new Set<symbol>();
+  const listeners = new Set<() => void>();
+  let hasLeft = false;
+  const emit = () => {
+    const next = tokens.size > 0;
+    if (next === hasLeft) return;
+    hasLeft = next;
+    for (const listener of listeners) listener();
+  };
+  return {
+    register(token) {
+      tokens.add(token);
+      emit();
+    },
+    unregister(token) {
+      tokens.delete(token);
+      emit();
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+    getSnapshot() {
+      return hasLeft;
+    },
+  };
+}
+
+const EMPTY_LEFT_SUBMENU_STORE: LeftSubmenuStore = {
+  register() {},
+  unregister() {},
+  subscribe() {
+    return () => {};
+  },
+  getSnapshot() {
+    return false;
+  },
+};
+
 type MenuRuntimeContext = {
   kind: "dropdown" | "context" | "standalone";
   close?: () => void;
   preferredSubmenuSide?: Extract<MenuSide, "left" | "right">;
   submenuFloatingStrategy?: MantineCoreMenuProps["floatingStrategy"];
+  /** Per-dropdown-level store tracking whether any sibling MenuSub renders a
+   * left-side disclosure triangle so sibling MenuItems align their leading icons. */
+  leftSubmenuStore?: LeftSubmenuStore;
 };
 
 const MenuRuntimeContext = createContext<MenuRuntimeContext>({
@@ -540,6 +594,26 @@ const menuIconBaseStyle: CSSProperties = {
   alignItems: "center",
   justifyContent: "center",
   fontSize: menuIconSize,
+};
+
+const menuLeftDisclosureBoxStyle: CSSProperties = {
+  width: menuDisclosureIconSize,
+  height: menuDisclosureIconSize,
+  display: "inline-flex",
+  flex: "0 0 auto",
+  alignItems: "center",
+  justifyContent: "center",
+};
+
+const menuLeftDisclosureSectionStyle: CSSProperties = {
+  display: "inline-flex",
+  flex: "0 0 auto",
+  alignItems: "center",
+  gap: "var(--mantine-spacing-xs)",
+};
+
+const menuSubRightSpacerStyle: CSSProperties = {
+  display: "none",
 };
 
 const standaloneMenuSeparatorStyle: CSSProperties = {
@@ -1265,12 +1339,14 @@ export const Menu = forwardRef(function Menu(
   const finalOpen = open ?? innerOpen;
   const preferredPosition = menuPosition(side, align);
   const [resolvedPosition, setResolvedPosition] = useState(preferredPosition);
+  const leftSubmenuStore = useMemo(createLeftSubmenuStore, []);
   const menuRuntimeContextValue = useMemo<MenuRuntimeContext>(
     () => ({
       kind: "dropdown",
       preferredSubmenuSide: submenuSideForParentPosition(resolvedPosition),
+      leftSubmenuStore,
     }),
-    [resolvedPosition],
+    [leftSubmenuStore, resolvedPosition],
   );
 
   useEffect(() => {
@@ -1485,7 +1561,14 @@ export function MenuItem({
 }: MenuItemProps) {
   const menuContext = useContext(MenuRuntimeContext);
   const standalone = menuContext.kind !== "dropdown";
-  const { leftSection, rightSection } = menuItemSections({
+  const leftSubmenuStore =
+    menuContext.leftSubmenuStore ?? EMPTY_LEFT_SUBMENU_STORE;
+  const hasLeftSubmenu = useSyncExternalStore(
+    leftSubmenuStore.subscribe,
+    leftSubmenuStore.getSnapshot,
+    leftSubmenuStore.getSnapshot,
+  );
+  const { leftSection: itemLeftSection, rightSection } = menuItemSections({
     prefix,
     prefixIcon,
     prefixIconClassName,
@@ -1496,6 +1579,27 @@ export function MenuItem({
     selected,
     standalone,
   });
+  const leftSection =
+    !standalone && hasLeftSubmenu ? (
+      itemLeftSection ? (
+        <span style={menuLeftDisclosureSectionStyle}>
+          <span
+            aria-hidden="true"
+            style={menuLeftDisclosureBoxStyle}
+            data-myoxus-ui-role="menu-left-disclosure-gutter"
+          />
+          {itemLeftSection}
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          style={menuLeftDisclosureBoxStyle}
+          data-myoxus-ui-role="menu-left-disclosure-gutter"
+        />
+      )
+    ) : (
+      itemLeftSection
+    );
   const itemStyle = standalone
     ? standaloneMenuItemStyle({
         type,
@@ -1883,8 +1987,42 @@ export function MenuSub({
       standalone,
     });
   const opensToLeft = resolvedPosition.startsWith("left");
+  const leftSubmenuToken = useRef<symbol | null>(null);
+  if (!leftSubmenuToken.current) {
+    leftSubmenuToken.current = Symbol("left-submenu");
+  }
+  const registersLeftDisclosure =
+    !standalone && !inlineOnNarrow && opensToLeft && !suffixIcon;
+  useLayoutEffect(() => {
+    const store = menuContext.leftSubmenuStore;
+    const token = leftSubmenuToken.current!;
+    if (!store || !registersLeftDisclosure) return;
+    store.register(token);
+    return () => {
+      store.unregister(token);
+    };
+  }, [menuContext.leftSubmenuStore, registersLeftDisclosure]);
+  const parentLeftSubmenuStore =
+    menuContext.leftSubmenuStore ?? EMPTY_LEFT_SUBMENU_STORE;
+  const parentHasLeftSubmenu = useSyncExternalStore(
+    parentLeftSubmenuStore.subscribe,
+    parentLeftSubmenuStore.getSnapshot,
+    parentLeftSubmenuStore.getSnapshot,
+  );
+  const childLeftSubmenuStore = useMemo(createLeftSubmenuStore, []);
+  const childMenuContext = useMemo<MenuRuntimeContext>(
+    () => ({
+      ...menuContext,
+      preferredSubmenuSide: opensToLeft ? "left" : "right",
+      leftSubmenuStore: childLeftSubmenuStore,
+    }),
+    [childLeftSubmenuStore, menuContext, opensToLeft],
+  );
   const disclosureIcon = suffixIcon ? null : (
-    <span style={menuIconBaseStyle}>
+    <span
+      style={opensToLeft ? menuLeftDisclosureBoxStyle : menuIconBaseStyle}
+      data-position={standalone ? (opensToLeft ? "left" : "right") : undefined}
+    >
       <DisclosureTriangleIcon
         aria-hidden="true"
         style={{
@@ -1897,11 +2035,49 @@ export function MenuSub({
       />
     </span>
   );
-  // Keep every row's leading icon aligned on one vertical column; place the
-  // submenu disclosure triangle in rightSection (rotated left when opening
-  // leftward) so right-edge submenus never shift sibling icons inward.
-  const leftSection = itemLeftSection;
-  const rightSection = (
+  // Option A: left-opening submenus place ◀ in leftSection on the opening edge,
+  // while sibling rows reserve a uniform leading disclosure gutter per dropdown
+  // level so leading icons align vertically without indenting child submenus.
+  const leftSection =
+    opensToLeft && disclosureIcon ? (
+      itemLeftSection ? (
+        <span style={menuLeftDisclosureSectionStyle}>
+          {disclosureIcon}
+          {itemLeftSection}
+        </span>
+      ) : (
+        disclosureIcon
+      )
+    ) : !standalone && parentHasLeftSubmenu ? (
+      itemLeftSection ? (
+        <span style={menuLeftDisclosureSectionStyle}>
+          <span
+            aria-hidden="true"
+            style={menuLeftDisclosureBoxStyle}
+            data-myoxus-ui-role="menu-left-disclosure-gutter"
+          />
+          {itemLeftSection}
+        </span>
+      ) : (
+        <span
+          aria-hidden="true"
+          style={menuLeftDisclosureBoxStyle}
+          data-myoxus-ui-role="menu-left-disclosure-gutter"
+        />
+      )
+    ) : (
+      itemLeftSection
+    );
+  const rightSection = opensToLeft ? (
+    (itemRightSection ??
+    (!standalone ? (
+      <span
+        aria-hidden="true"
+        style={menuSubRightSpacerStyle}
+        data-myoxus-ui-role="menu-sub-right-spacer"
+      />
+    ) : undefined))
+  ) : (
     <>
       {itemRightSection}
       {disclosureIcon}
@@ -2004,7 +2180,9 @@ export function MenuSub({
           onKeyDown={subContentDomOptions.onKeyDown}
           data-myoxus-ui-role="menu-sub-content"
         >
-          {items}
+          <MenuRuntimeContext.Provider value={childMenuContext}>
+            {items}
+          </MenuRuntimeContext.Provider>
         </MantineMenu.Sub.Dropdown>
       </MantineMenu.Sub>
     );
@@ -2379,6 +2557,7 @@ export function ContextMenu({
   }, [onOpenChange]);
   const preferredPosition = menuPosition(side ?? "bottom", align ?? "start");
   const [resolvedPosition, setResolvedPosition] = useState(preferredPosition);
+  const leftSubmenuStore = useMemo(createLeftSubmenuStore, []);
   const menuRuntimeContextValue = useMemo<MenuRuntimeContext>(
     () => ({
       kind: "dropdown",
@@ -2388,8 +2567,9 @@ export function ContextMenu({
       // would clip position: absolute submenus inside the scroll box unless
       // nested MantineMenu.Sub dropdowns also float with fixed positioning.
       submenuFloatingStrategy: "fixed",
+      leftSubmenuStore,
     }),
-    [close, resolvedPosition],
+    [close, leftSubmenuStore, resolvedPosition],
   );
 
   useEffect(() => {

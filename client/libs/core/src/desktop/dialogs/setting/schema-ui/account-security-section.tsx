@@ -507,7 +507,7 @@ export function AccountSecuritySection() {
             </Button>
           </SettingsRow>
 
-          <TableScrollContainer minWidth={380}>
+          <TableScrollContainer minWidth="23.75rem">
             <Table data-testid="active-sessions-table">
               <TableHeader>
                 <TableRow>
@@ -589,7 +589,7 @@ export function AccountSecuritySection() {
         open={setupOpen}
         onOpenChange={setSetupOpen}
         title={i18n["com.myoxus.settings.security.mfa.setup.title"]()}
-        width={460}
+        width="28.75rem"
       >
         {setupPayload ? (
           <Stack gap="md">
@@ -604,7 +604,7 @@ export function AccountSecuritySection() {
                 ]()}
               />
             </Center>
-            <Stack gap={4}>
+            <Stack gap="0.25rem">
               <MyoxusText typographySlot="caption" tone="secondary">
                 {i18n["com.myoxus.settings.security.mfa.setup.manual-secret"]()}
               </MyoxusText>
@@ -655,7 +655,7 @@ export function AccountSecuritySection() {
           }
         }}
         title={i18n["com.myoxus.settings.security.mfa.recovery.title"]()}
-        width={460}
+        width="28.75rem"
       >
         {recoveryCodes ? (
           <Stack gap="md" data-testid="mfa-recovery-codes-modal">

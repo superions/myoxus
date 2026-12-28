@@ -5,8 +5,10 @@
  * Compact settings summaries and semantic fact displays.
  */
 import {
+  Box,
   Card as MantineCard,
   DataList as MantineDataList,
+  Group,
   Stat as MantineStat,
 } from "@mantine/core";
 import { cssTypographyVar, cssVar } from "@myoxus/theme";
@@ -93,13 +95,17 @@ export function SettingsDefinitionList({
 export function SettingsDefinitionItem({
   label,
   children,
+  action,
   mono = false,
   "data-myoxus-ui-role": uiRole,
 }: PropsWithChildren<{
   label: ReactNode;
+  /** Optional right-aligned control slot (e.g. copy/edit button) aligned into one vertical column. */
+  action?: ReactNode;
   mono?: boolean;
   "data-myoxus-ui-role"?: string;
 }>) {
+  const valueContent = preserveNumericZeroChildren(children);
   return (
     <MantineDataList.Item>
       <MantineDataList.ItemLabel
@@ -113,9 +119,9 @@ export function SettingsDefinitionItem({
       <MantineDataList.ItemValue
         miw={0}
         style={{
-          alignItems: "flex-start",
+          alignItems: "center",
           display: "flex",
-          flexWrap: "wrap",
+          flexWrap: action ? "nowrap" : "wrap",
           gap: "var(--mantine-spacing-xs)",
           overflowWrap: "anywhere",
           ...(mono
@@ -139,7 +145,34 @@ export function SettingsDefinitionItem({
             : "settings-definition-value")
         }
       >
-        {preserveNumericZeroChildren(children)}
+        {action ? (
+          <>
+            <Box
+              flex="1 1 auto"
+              miw={0}
+              style={{
+                alignItems: "center",
+                display: "flex",
+                flexWrap: "wrap",
+                gap: "var(--mantine-spacing-xs)",
+                overflowWrap: "anywhere",
+              }}
+            >
+              {valueContent}
+            </Box>
+            <Group
+              gap="xs"
+              ms="auto"
+              wrap="nowrap"
+              style={{ flexShrink: 0 }}
+              data-myoxus-ui-role="settings-definition-action"
+            >
+              {action}
+            </Group>
+          </>
+        ) : (
+          valueContent
+        )}
       </MantineDataList.ItemValue>
     </MantineDataList.Item>
   );

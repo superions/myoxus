@@ -8,7 +8,7 @@
 .myoxus-authoring-preview-card {
   position: relative;
   display: flex;
-  min-height: 140px;
+  min-height: 8.75rem;
   flex-direction: column;
   gap: var(--mantine-spacing-sm);
   border-radius: var(--mantine-radius-xl);
