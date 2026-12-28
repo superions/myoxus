@@ -25,13 +25,21 @@ export function consumeDatabaseCreationIntent(searchParams: URLSearchParams) {
       ? ProjectStructurePreset.TasksOnly
       : undefined;
   if (initialStructurePreset) remainingSearchParams.delete("structurePreset");
+  const rawFolderId =
+    intent === "database" ? searchParams.get("folder")?.trim() : undefined;
+  const initialFolderId = rawFolderId ? rawFolderId : undefined;
+  if (intent === "database" && searchParams.has("folder")) {
+    remainingSearchParams.delete("folder");
+  }
   return {
     intent,
     initialStructurePreset,
+    initialFolderId,
     remainingSearchParams,
   } satisfies {
     intent: CreationIntent;
     initialStructurePreset?: ProjectStructurePreset;
+    initialFolderId?: string;
     remainingSearchParams: URLSearchParams;
   };
 }
@@ -66,6 +74,7 @@ export function categoryForIntent(intent: CreationIntent) {
 
 export function createInitialCreationState(
   defaultTitle: string,
+  initialFolderId: string | null = null,
 ): CreationAssistantState {
   return {
     step: 0,
@@ -73,7 +82,7 @@ export function createInitialCreationState(
     templateId: null,
     title: defaultTitle,
     description: "",
-    folderId: null,
+    folderId: initialFolderId,
     includeSampleRows: false,
   };
 }

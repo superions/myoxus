@@ -768,7 +768,7 @@ export const DiagramsPage = () => {
           </Stack>
 
           <Stack gap="sm" w="100%" data-myoxus-ui-role="recent-diagrams">
-            <MyoxusTitle order={3} typographySlot="section-title">
+            <MyoxusTitle order={2} typographySlot="section-title">
               {t["com.myoxus.diagrams.catalog.recent"]()}
             </MyoxusTitle>
             {recentDiagrams.length ? (

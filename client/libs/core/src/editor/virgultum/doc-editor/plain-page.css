@@ -249,11 +249,7 @@
   justify-content: center;
   flex: 0 0 auto;
   user-select: none;
-  background: color-mix(
-    in srgb,
-    var(--myoxus-text-primary-color) 7%,
-    transparent
-  );
+  background: transparent;
   border-radius: var(--mantine-radius-sm);
 }
 [data-callout-icon][hidden] {
@@ -524,6 +520,10 @@
   border-radius: var(--mantine-radius-md);
   position: relative;
   width: max-content;
+}
+[data-full-width-layout="true"] [data-page-table] [data-table-frame],
+[data-full-width-layout="true"] [data-page-table] [data-table-frame] table {
+  min-width: 100%;
 }
 [data-template-source-preview="true"] [data-page-table] [data-table-scroll-pad],
 [data-template-source-preview="true"] [data-page-table] [data-table-frame],

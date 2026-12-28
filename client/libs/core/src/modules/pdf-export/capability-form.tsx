@@ -25,13 +25,15 @@ import {
 } from "@myoxus/ui-facade";
 import type { ReactNode } from "react";
 
-import type {
-  DocumentBrandingProfile,
-  PdfExportDialogFormValue,
-  PdfExportSettings,
-  PdfTemplateCapabilities,
-  PdfTemplateInputsSchemaProperty,
-  PdfTemplateOption,
+import {
+  formatPdfImageQualityOption,
+  formatPdfLocaleOption,
+  type DocumentBrandingProfile,
+  type PdfExportDialogFormValue,
+  type PdfExportSettings,
+  type PdfTemplateCapabilities,
+  type PdfTemplateInputsSchemaProperty,
+  type PdfTemplateOption,
 } from "./types";
 
 type FieldConfig = {
@@ -458,6 +460,12 @@ export function PdfCapabilityForm({
   };
 
   const optionLabel = (field: FieldConfig, option: string) => {
+    if (field.key === "locale") {
+      return formatPdfLocaleOption(option, t);
+    }
+    if (field.key === "imageQuality") {
+      return formatPdfImageQualityOption(option, t);
+    }
     if (field.key === "complianceProfile") {
       switch (option) {
         case "standard":
@@ -489,10 +497,12 @@ export function PdfCapabilityForm({
     if (field.key === "tocBehavior") {
       switch (option) {
         case "off":
+        case "never":
           return t.t("com.myoxus.pdf-export.dialog.option.toc.off");
         case "auto":
           return t.t("com.myoxus.pdf-export.dialog.option.toc.auto");
         case "force":
+        case "always":
           return t.t("com.myoxus.pdf-export.dialog.option.toc.force");
       }
     }
@@ -544,10 +554,9 @@ export function PdfCapabilityForm({
   const primaryFields = ["colorVariant", "paperSize", "orientation"].flatMap(
     (key) => standardFields.filter((field) => field.key === key),
   );
+  // Every primary field renders once above the fold; never duplicate colorVariant inside details.
   const detailFields = standardFields.filter(
-    (field) =>
-      !primaryKeys.has(field.key) ||
-      (field.key === "colorVariant" && field.values(ctx).includes("accent")),
+    (field) => !primaryKeys.has(field.key),
   );
   const advancedField = fields.find((field) => field.kind === "json");
   const renderTypedInputs = () => {
@@ -624,12 +633,7 @@ export function PdfCapabilityForm({
       ) : null}
       <SettingsFieldGroup>
         {primaryFields.map((field) => {
-          const available = field.values(ctx);
-          const choices =
-            field.key === "colorVariant" &&
-            available.some((choice) => choice === "brand" || choice === "mono")
-              ? available.filter((choice) => choice !== "accent")
-              : available;
+          const choices = field.values(ctx);
           const current = String(value[field.key] ?? "");
           const validationError = validationErrors[field.key];
           if (field.key === "colorVariant") {
@@ -654,8 +658,8 @@ export function PdfCapabilityForm({
                         value={choice}
                         selected={current === choice}
                       >
-                        <Group justify="space-between" wrap="nowrap">
-                          <Group gap="sm" wrap="nowrap">
+                        <Group justify="space-between" gap="xs" wrap="nowrap">
+                          <Group gap="xs" wrap="nowrap" miw={0}>
                             {choice === "mono" ? (
                               <PrinterIcon aria-hidden />
                             ) : (
@@ -665,7 +669,7 @@ export function PdfCapabilityForm({
                               {optionLabel(field, choice)}
                             </MyoxusText>
                           </Group>
-                          <Group gap="xs" aria-hidden>
+                          <Group gap="2xs" wrap="nowrap" aria-hidden>
                             {(choice === "mono"
                               ? [
                                   cssVar("textPrimaryColor"),
@@ -681,7 +685,7 @@ export function PdfCapabilityForm({
                               <ColorSwatch
                                 key={color}
                                 color={color}
-                                size="1em"
+                                size="0.85em"
                               />
                             ))}
                           </Group>

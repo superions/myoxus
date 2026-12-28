@@ -239,7 +239,6 @@ describe("workspace page header facade contract", () => {
     const menuFreeHeaders = [
       "client/libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
       "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
-      "client/libs/core/src/desktop/pages/workspace/overview/index.tsx",
       "client/libs/core/src/modules/tag/view/tag-detail-header.tsx",
       "client/libs/core/src/desktop/pages/workspace/workspace-trash.tsx",
     ];
@@ -248,14 +247,6 @@ describe("workspace page header facade contract", () => {
         "HeaderMenuButton",
       );
     }
-
-    const overview = readRepoFile(
-      "client/libs/core/src/desktop/pages/workspace/overview/index.tsx",
-    );
-    expect(
-      overview,
-      "OKF bundle export/import belong in the folder context menu, never in the overview header",
-    ).not.toMatch(/okf-bundle-export|okf-bundle-import/);
 
     const journal = readRepoFile(
       "client/libs/core/src/desktop/pages/workspace/journals/journal-workbench-header.tsx",
@@ -593,5 +584,47 @@ describe("workspace page header facade contract", () => {
         expect(source, `${sourcePath} must contain ${token}`).toContain(token);
       }
     }
+  });
+
+  test("unifies catalog heading hierarchy and header primary-vs-secondary CTA rules", () => {
+    const headerPrimitive = readRepoFile(
+      "client/libs/ui-facade/src/shell/workbench-header.tsx",
+    );
+    expect(headerPrimitive).toContain("order={props.order ?? 1}");
+
+    const diagramsSource = readRepoFile(
+      "client/libs/core/src/desktop/pages/workspace/diagrams/index.tsx",
+    );
+    expect(
+      diagramsSource.match(
+        /<MyoxusTitle order=\{2\} typographySlot="section-title">/g,
+      ),
+    ).toHaveLength(2);
+    expect(diagramsSource).not.toContain(
+      '<MyoxusTitle order={3} typographySlot="section-title">',
+    );
+
+    const databasesSource = readRepoFile(
+      "client/libs/core/src/desktop/pages/workspace/databases/index.tsx",
+    );
+    expect(databasesSource).toContain(
+      'variant={isTrulyEmpty ? "secondary" : "primary"}',
+    );
+
+    const tagsSource = readRepoFile(
+      "client/libs/core/src/modules/tag/view/catalog-page.tsx",
+    );
+    expect(tagsSource).toContain('return isEmpty ? "secondary" : "primary";');
+
+    const collectionsSource = readRepoFile(
+      "client/libs/core/src/desktop/pages/workspace/all-collection/collections-catalog-page.tsx",
+    );
+    expect(collectionsSource).toContain('variant="primary"');
+    expect(collectionsSource).toContain("showAction={false}");
+
+    const templatesSource = readRepoFile(
+      "client/libs/core/src/modules/template-doc/view/catalog-page.tsx",
+    );
+    expect(templatesSource).toContain('variant="primary"');
   });
 });

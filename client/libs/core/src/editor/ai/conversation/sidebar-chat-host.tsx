@@ -187,8 +187,10 @@ export function SidebarChatHost({ editor, onLoad }: SidebarChatHostProps) {
     <Stack
       ref={rootRef}
       flex="1 1 auto"
+      h="100%"
       mih={0}
       gap={0}
+      style={{ overflow: "hidden" }}
       data-myoxus-ui-role="sidebar-chat-host"
     >
       <Group justify="flex-end" p="xs" flex="0 0 auto">

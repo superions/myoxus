@@ -20,10 +20,10 @@ export function DocumentInfoSection({
       gap="xs"
     >
       <MyoxusText
-        component="em"
+        component="div"
         data-myoxus-ui-role="sidebar-section-header"
-        italic
-        typographySlot="body"
+        tone="secondary"
+        typographySlot="body-strong"
       >
         {title}
       </MyoxusText>

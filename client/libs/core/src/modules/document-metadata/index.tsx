@@ -25,6 +25,7 @@ import {
   DisclosureCard,
   DisclosureCardIndicator,
   DisclosureCardTrigger,
+  Divider,
   FormSelect,
   Grid,
   Group,
@@ -34,6 +35,7 @@ import {
   Popover,
   PopoverContent,
   PopoverTarget,
+  Scrollable,
   SettingsNotice,
   Stack,
   Table,
@@ -1750,40 +1752,122 @@ export function DocumentMetadataDetails({
           </TabsTrigger>
         </TabsList>
         <TabsContent layout="stack" value="edit">
-          <MyoxusText
-            component="p"
-            tone="secondary"
-            typographySlot="body-small"
-          >
-            {t["com.myoxus.document-metadata.description"]()}
-          </MyoxusText>
-          {model ? <IssueList /> : null}
-          {model ? (
-            <DocumentInfoSection
-              testId="document-info-section-metadata"
-              title={t["com.myoxus.document-metadata.section.metadata"]()}
-            >
-              <Grid align="center">{renderFields(PROPERTY_METADATA_KEYS)}</Grid>
-            </DocumentInfoSection>
-          ) : null}
-          {editTabFooter}
-          {actions}
+          {dialog ? (
+            <>
+              <Scrollable.Viewport
+                autosize
+                maxHeight="min(32rem, calc(100dvh - 18rem))"
+                offsetScrollbars="y"
+                scrollbars="y"
+                data-myoxus-ui-role="document-info-edit-scroll"
+              >
+                <Stack gap="md" pb="xs" pe="xs">
+                  <MyoxusText
+                    component="p"
+                    tone="secondary"
+                    typographySlot="body-small"
+                  >
+                    {t["com.myoxus.document-metadata.description"]()}
+                  </MyoxusText>
+                  {model ? <IssueList /> : null}
+                  {model ? (
+                    <DocumentInfoSection
+                      testId="document-info-section-metadata"
+                      title={t[
+                        "com.myoxus.document-metadata.section.metadata"
+                      ]()}
+                    >
+                      <Grid align="center">
+                        {renderFields(PROPERTY_METADATA_KEYS)}
+                      </Grid>
+                    </DocumentInfoSection>
+                  ) : null}
+                  {editTabFooter}
+                </Stack>
+              </Scrollable.Viewport>
+              <Divider />
+              <Box data-myoxus-ui-role="document-info-edit-footer">
+                {actions}
+              </Box>
+            </>
+          ) : (
+            <>
+              <MyoxusText
+                component="p"
+                tone="secondary"
+                typographySlot="body-small"
+              >
+                {t["com.myoxus.document-metadata.description"]()}
+              </MyoxusText>
+              {model ? <IssueList /> : null}
+              {model ? (
+                <DocumentInfoSection
+                  testId="document-info-section-metadata"
+                  title={t["com.myoxus.document-metadata.section.metadata"]()}
+                >
+                  <Grid align="center">
+                    {renderFields(PROPERTY_METADATA_KEYS)}
+                  </Grid>
+                </DocumentInfoSection>
+              ) : null}
+              {editTabFooter}
+              {actions}
+            </>
+          )}
         </TabsContent>
         <TabsContent layout="stack" value="information">
-          {model ? (
+          {dialog ? (
+            <Scrollable.Viewport
+              autosize
+              maxHeight="min(36rem, calc(100dvh - 14rem))"
+              offsetScrollbars="y"
+              scrollbars="y"
+              data-myoxus-ui-role="document-info-information-scroll"
+            >
+              <Stack gap="md" pe="xs">
+                {model ? (
+                  <InformationSection compact={false} model={model} />
+                ) : null}
+              </Stack>
+            </Scrollable.Viewport>
+          ) : model ? (
             <InformationSection compact={layout === "embedded"} model={model} />
           ) : null}
         </TabsContent>
         <TabsContent layout="stack" value="system">
-          {model ? (
-            <PresentationSection
-              compact={layout === "embedded"}
-              model={model}
-            />
-          ) : null}
-          {model ? (
-            <SystemFactsSection compact={layout === "embedded"} model={model} />
-          ) : null}
+          {dialog ? (
+            <Scrollable.Viewport
+              autosize
+              maxHeight="min(36rem, calc(100dvh - 14rem))"
+              offsetScrollbars="y"
+              scrollbars="y"
+              data-myoxus-ui-role="document-info-system-scroll"
+            >
+              <Stack gap="md" pe="xs">
+                {model ? (
+                  <PresentationSection compact={false} model={model} />
+                ) : null}
+                {model ? (
+                  <SystemFactsSection compact={false} model={model} />
+                ) : null}
+              </Stack>
+            </Scrollable.Viewport>
+          ) : (
+            <>
+              {model ? (
+                <PresentationSection
+                  compact={layout === "embedded"}
+                  model={model}
+                />
+              ) : null}
+              {model ? (
+                <SystemFactsSection
+                  compact={layout === "embedded"}
+                  model={model}
+                />
+              ) : null}
+            </>
+          )}
         </TabsContent>
       </Tabs>
     </Stack>

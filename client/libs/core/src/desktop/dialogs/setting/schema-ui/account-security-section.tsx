@@ -29,25 +29,21 @@ import {
   Center,
   Checkbox,
   ConfirmModal,
-  Divider,
   Group,
   Input,
   Modal,
   MyoxusText,
   notify,
   Paper,
+  SettingsControlList,
+  SettingsInlineActionRow,
+  SettingsListItem,
   SettingsNotice,
+  SettingsPage,
   SettingsRow,
   SettingsSection,
   SimpleGrid,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableScrollContainer,
 } from "@myoxus/ui-facade";
 import { useCallback, useEffect, useState } from "react";
 
@@ -55,6 +51,54 @@ type SecuritySnapshot = GetAccountSecurityQuery;
 type PasskeyItem = NonNullable<
   SecuritySnapshot["currentUser"]
 >["passkeys"][number];
+
+/**
+ * Parses a raw HTTP User-Agent string into a concise human-readable client/OS
+ * label (e.g. `"Chrome · macOS"`, `"Myoxus Desktop · Linux"`) while preserving
+ * the full raw string for native tooltip inspection.
+ */
+export function formatSessionClientLabel(
+  userAgent: string | null | undefined,
+  unknownLabel: string,
+): string {
+  const raw = userAgent?.trim();
+  if (!raw) return unknownLabel;
+
+  let client: string | null = null;
+  if (/Myoxus|Electron/i.test(raw)) {
+    client = "Myoxus Desktop";
+  } else if (/Edg(?:A|iOS)?\//i.test(raw)) {
+    client = "Edge";
+  } else if (/OPR\/|Opera/i.test(raw)) {
+    client = "Opera";
+  } else if (/Firefox\/|FxiOS\//i.test(raw)) {
+    client = "Firefox";
+  } else if (/Chrome\/|CriOS\/|Chromium\//i.test(raw)) {
+    client = "Chrome";
+  } else if (/Safari\//i.test(raw) && !/Chrome|Chromium/i.test(raw)) {
+    client = "Safari";
+  } else if (/curl\//i.test(raw)) {
+    client = "curl";
+  }
+
+  let os: string | null = null;
+  if (/iPhone|iPad|iPod/i.test(raw)) {
+    os = "iOS";
+  } else if (/Android/i.test(raw)) {
+    os = "Android";
+  } else if (/Macintosh|Mac OS X/i.test(raw)) {
+    os = "macOS";
+  } else if (/Windows/i.test(raw)) {
+    os = "Windows";
+  } else if (/Linux|X11/i.test(raw)) {
+    os = "Linux";
+  }
+
+  if (client && os) return `${client} · ${os}`;
+  if (client) return client;
+  if (os) return os;
+  return raw;
+}
 
 function downloadRecoveryCodesFile(codes: string[]) {
   const blob = new Blob(
@@ -326,15 +370,26 @@ export function AccountSecuritySection() {
   }, [gqlSvc, i18n, reload, revokingOthers]);
 
   return (
-    <SettingsSection
+    <SettingsPage
       title={i18n["com.myoxus.settings.security.title"]()}
-      data-testid="account-security-section"
+      subtitle={i18n["com.myoxus.settings.security.subtitle"]()}
+      testId="account-security-section"
     >
-      <Stack gap="md">
-        {/* 1. Local TOTP MFA */}
+      {/* 1. Local TOTP MFA */}
+      <SettingsSection
+        title={i18n["com.myoxus.settings.security.mfa.title"]()}
+        description={i18n["com.myoxus.settings.security.mfa.desc"]()}
+        data-testid="account-mfa-section"
+      >
         <SettingsRow
-          name={i18n["com.myoxus.settings.security.mfa.title"]()}
-          desc={i18n["com.myoxus.settings.security.mfa.desc"]()}
+          name={i18n["com.myoxus.settings.security.mfa.status-label"]()}
+          desc={
+            user?.mfaEnabled
+              ? i18n["com.myoxus.settings.security.mfa.recovery-remaining"]({
+                  count: String(user.mfaRecoveryCodesRemaining),
+                })
+              : undefined
+          }
         >
           <Group gap="xs" wrap="wrap" justify="flex-end">
             <Badge
@@ -352,11 +407,6 @@ export function AccountSecuritySection() {
             ) : null}
             {user?.mfaEnabled ? (
               <>
-                <MyoxusText typographySlot="caption" tone="secondary">
-                  {i18n["com.myoxus.settings.security.mfa.recovery-remaining"]({
-                    count: String(user.mfaRecoveryCodesRemaining),
-                  })}
-                </MyoxusText>
                 <Button
                   variant="secondary"
                   data-testid="mfa-regenerate-button"
@@ -391,27 +441,18 @@ export function AccountSecuritySection() {
             )}
           </Group>
         </SettingsRow>
+      </SettingsSection>
 
-        <Divider />
-
-        {/* 2. Passkeys (WebAuthn) */}
-        <Stack gap="xs" data-testid="account-passkeys-section">
-          <SettingsRow
-            name={i18n["com.myoxus.settings.security.passkeys.title"]()}
-            desc={i18n["com.myoxus.settings.security.passkeys.desc"]()}
-          />
-          <Group gap="xs" wrap="nowrap">
-            <Input
-              value={newPasskeyLabel}
-              placeholder={i18n[
-                "com.myoxus.settings.security.passkeys.label-placeholder"
-              ]()}
-              maxLength={100}
-              disabled={!passkeysSupported || registeringPasskey}
-              data-testid="passkey-label-input"
-              onChange={setNewPasskeyLabel}
-            />
+      {/* 2. Passkeys (WebAuthn) */}
+      <SettingsSection
+        title={i18n["com.myoxus.settings.security.passkeys.title"]()}
+        description={i18n["com.myoxus.settings.security.passkeys.desc"]()}
+        data-testid="account-passkeys-section"
+      >
+        <SettingsInlineActionRow
+          action={
             <Button
+              size="large"
               variant="secondary"
               loading={registeringPasskey}
               disabled={!passkeysSupported || loading}
@@ -420,169 +461,135 @@ export function AccountSecuritySection() {
             >
               {i18n["com.myoxus.settings.security.passkeys.add"]()}
             </Button>
-          </Group>
+          }
+        >
+          <Input
+            block
+            value={newPasskeyLabel}
+            aria-label={i18n[
+              "com.myoxus.settings.security.passkeys.label-placeholder"
+            ]()}
+            placeholder={i18n[
+              "com.myoxus.settings.security.passkeys.label-placeholder"
+            ]()}
+            maxLength={100}
+            disabled={!passkeysSupported || registeringPasskey}
+            data-testid="passkey-label-input"
+            onChange={setNewPasskeyLabel}
+            onEnter={onAddPasskey}
+          />
+        </SettingsInlineActionRow>
 
-          {!passkeysSupported ? (
-            <SettingsNotice tone="info">
-              {i18n["com.myoxus.settings.security.passkeys.unsupported"]()}
-            </SettingsNotice>
-          ) : null}
+        {!passkeysSupported ? (
+          <SettingsNotice tone="info">
+            {i18n["com.myoxus.settings.security.passkeys.unsupported"]()}
+          </SettingsNotice>
+        ) : null}
 
-          {user && user.passkeys.length > 0 ? (
-            <Stack gap="xs">
-              {user.passkeys.map((pk) => (
-                <Paper
-                  key={pk.id}
-                  withBorder
-                  p="sm"
-                  radius="md"
-                  data-testid={`passkey-row-${pk.id}`}
-                >
-                  <Group justify="space-between" align="center" wrap="nowrap">
-                    <Stack gap={2}>
-                      <MyoxusText typographySlot="card-title">
-                        {pk.label}
-                      </MyoxusText>
-                      <MyoxusText typographySlot="caption" tone="secondary">
-                        {pk.lastUsedAt
-                          ? i18n[
-                              "com.myoxus.settings.security.passkeys.last-used"
-                            ]({
-                              date: formatTimestamp(
-                                i18n.language,
-                                pk.lastUsedAt,
-                              ),
-                            })
-                          : i18n[
-                              "com.myoxus.settings.security.passkeys.never-used"
-                            ]()}
-                      </MyoxusText>
-                    </Stack>
-                    <Group gap="xs" wrap="nowrap">
-                      <Button
-                        variant="secondary"
-                        data-testid={`rename-passkey-${pk.id}`}
-                        onClick={() => {
-                          setRenamingPasskey(pk);
-                          setRenameDraft(pk.label);
-                        }}
-                      >
-                        {i18n["com.myoxus.settings.security.passkeys.rename"]()}
-                      </Button>
-                      <Button
-                        variant="error"
-                        data-testid={`remove-passkey-${pk.id}`}
-                        onClick={() => setRemovingPasskey(pk)}
-                      >
-                        {i18n["com.myoxus.settings.security.passkeys.remove"]()}
-                      </Button>
-                    </Group>
+        {user && user.passkeys.length > 0 ? (
+          <SettingsControlList>
+            {user.passkeys.map((pk) => (
+              <SettingsListItem
+                key={pk.id}
+                data-testid={`passkey-row-${pk.id}`}
+                title={pk.label}
+                meta={
+                  pk.lastUsedAt
+                    ? i18n["com.myoxus.settings.security.passkeys.last-used"]({
+                        date: formatTimestamp(i18n.language, pk.lastUsedAt),
+                      })
+                    : i18n["com.myoxus.settings.security.passkeys.never-used"]()
+                }
+                actions={
+                  <Group gap="xs" wrap="nowrap">
+                    <Button
+                      variant="secondary"
+                      data-testid={`rename-passkey-${pk.id}`}
+                      onClick={() => {
+                        setRenamingPasskey(pk);
+                        setRenameDraft(pk.label);
+                      }}
+                    >
+                      {i18n["com.myoxus.settings.security.passkeys.rename"]()}
+                    </Button>
+                    <Button
+                      variant="error"
+                      data-testid={`remove-passkey-${pk.id}`}
+                      onClick={() => setRemovingPasskey(pk)}
+                    >
+                      {i18n["com.myoxus.settings.security.passkeys.remove"]()}
+                    </Button>
                   </Group>
-                </Paper>
-              ))}
-            </Stack>
-          ) : (
-            <MyoxusText typographySlot="body-small" tone="secondary">
-              {i18n["com.myoxus.settings.security.passkeys.empty"]()}
-            </MyoxusText>
-          )}
-        </Stack>
+                }
+              />
+            ))}
+          </SettingsControlList>
+        ) : (
+          <MyoxusText typographySlot="body-small" tone="secondary">
+            {i18n["com.myoxus.settings.security.passkeys.empty"]()}
+          </MyoxusText>
+        )}
+      </SettingsSection>
 
-        <Divider />
-
-        {/* 3. Active Sessions */}
-        <Stack gap="xs" data-testid="account-active-sessions-section">
-          <SettingsRow
-            name={i18n["com.myoxus.settings.security.sessions.title"]()}
-            desc={i18n["com.myoxus.settings.security.sessions.desc"]()}
+      {/* 3. Active Sessions */}
+      <SettingsSection
+        title={i18n["com.myoxus.settings.security.sessions.title"]()}
+        description={i18n["com.myoxus.settings.security.sessions.desc"]()}
+        actions={
+          <Button
+            variant="secondary"
+            loading={revokingOthers}
+            disabled={loading || otherSessionCount === 0}
+            data-testid="revoke-other-sessions-button"
+            onClick={onRevokeOtherSessions}
           >
-            <Button
-              variant="secondary"
-              loading={revokingOthers}
-              disabled={loading || otherSessionCount === 0}
-              data-testid="revoke-other-sessions-button"
-              onClick={onRevokeOtherSessions}
-            >
-              {i18n["com.myoxus.settings.security.sessions.revoke-others"]()}
-            </Button>
-          </SettingsRow>
-
-          <TableScrollContainer minWidth="23.75rem">
-            <Table data-testid="active-sessions-table">
-              <TableHeader>
-                <TableRow>
-                  <TableHead>
-                    {i18n["com.myoxus.settings.security.sessions.col.device"]()}
-                  </TableHead>
-                  <TableHead>
-                    {i18n[
-                      "com.myoxus.settings.security.sessions.col.created"
-                    ]()}
-                  </TableHead>
-                  <TableHead>
-                    {i18n[
-                      "com.myoxus.settings.security.sessions.col.actions"
-                    ]()}
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {sessions.map((session) => (
-                  <TableRow
-                    key={session.id}
-                    data-testid={`active-session-row-${session.id}`}
-                  >
-                    <TableCell>
-                      <Stack gap={2}>
-                        <Group gap="xs" wrap="wrap">
-                          <MyoxusText typographySlot="body-small">
-                            {session.userAgent ||
-                              i18n[
-                                "com.myoxus.settings.security.sessions.unknown-device"
-                              ]()}
-                          </MyoxusText>
-                          {session.isCurrent ? (
-                            <Badge tone="success">
-                              {i18n[
-                                "com.myoxus.settings.security.sessions.current"
-                              ]()}
-                            </Badge>
-                          ) : null}
-                        </Group>
-                        <MyoxusText typographySlot="caption" tone="secondary">
-                          {`${i18n["com.myoxus.settings.security.sessions.col.ip"]()}: ${session.ipAddress || "—"}`}
-                        </MyoxusText>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Stack gap={2}>
-                        <MyoxusText typographySlot="caption" tone="secondary">
-                          {formatTimestamp(i18n.language, session.createdAt)}
-                        </MyoxusText>
-                        <MyoxusText typographySlot="caption" tone="secondary">
-                          {`${i18n["com.myoxus.settings.security.sessions.col.expires"]()}: ${formatTimestamp(i18n.language, session.expiresAt)}`}
-                        </MyoxusText>
-                      </Stack>
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        variant={session.isCurrent ? "error" : "secondary"}
-                        loading={revokingSessionId === session.id}
-                        data-testid={`revoke-session-${session.id}`}
-                        onClick={() =>
-                          onRevokeSession(session.id, session.isCurrent)
-                        }
-                      >
-                        {i18n["com.myoxus.settings.security.sessions.revoke"]()}
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </TableScrollContainer>
-        </Stack>
-      </Stack>
+            {i18n["com.myoxus.settings.security.sessions.revoke-others"]()}
+          </Button>
+        }
+        data-testid="account-active-sessions-section"
+      >
+        <SettingsControlList data-testid="active-sessions-list">
+          {sessions.map((session) => {
+            const clientLabel = formatSessionClientLabel(
+              session.userAgent,
+              i18n["com.myoxus.settings.security.sessions.unknown-device"](),
+            );
+            const sessionMeta = [
+              session.ipAddress || "—",
+              formatTimestamp(i18n.language, session.createdAt),
+              `${i18n["com.myoxus.settings.security.sessions.col.expires"]()}: ${formatTimestamp(i18n.language, session.expiresAt)}`,
+            ].join(" · ");
+            return (
+              <SettingsListItem
+                key={session.id}
+                data-testid={`active-session-row-${session.id}`}
+                title={clientLabel}
+                titleTooltip={session.userAgent || undefined}
+                meta={sessionMeta}
+                badge={
+                  session.isCurrent ? (
+                    <Badge tone="success">
+                      {i18n["com.myoxus.settings.security.sessions.current"]()}
+                    </Badge>
+                  ) : undefined
+                }
+                actions={
+                  !session.isCurrent ? (
+                    <Button
+                      variant="secondary"
+                      loading={revokingSessionId === session.id}
+                      data-testid={`revoke-session-${session.id}`}
+                      onClick={() => onRevokeSession(session.id, false)}
+                    >
+                      {i18n["com.myoxus.settings.security.sessions.revoke"]()}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            );
+          })}
+        </SettingsControlList>
+      </SettingsSection>
 
       {/* Modal: TOTP Enrollment with Client-Local QR SVG */}
       <Modal
@@ -790,6 +797,6 @@ export function AccountSecuritySection() {
             : ""}
         </MyoxusText>
       </ConfirmModal>
-    </SettingsSection>
+    </SettingsPage>
   );
 }

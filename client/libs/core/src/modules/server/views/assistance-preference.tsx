@@ -29,6 +29,8 @@ type Props = {
   workspaceId?: string;
   projectId?: string;
   menu?: boolean;
+  /** When wrapped in a titled SettingsSection card, label the select with Mode instead of repeating the section heading. */
+  useModeLabel?: boolean;
 };
 
 /** Personal settings render native contextual inheritance. Remount on owner or
@@ -48,6 +50,7 @@ function AssistancePreferenceSession({
   workspaceId,
   projectId,
   menu,
+  useModeLabel,
 }: Props) {
   const t = useI18n();
   const revision = useLiveData(service.assistanceRevision$);
@@ -155,7 +158,11 @@ function AssistancePreferenceSession({
   return (
     <Stack>
       <FormSelect
-        label={t["com.myoxus.assistance.title"]()}
+        label={
+          useModeLabel
+            ? t["com.myoxus.assistance.mode"]()
+            : t["com.myoxus.assistance.title"]()
+        }
         description={t["com.myoxus.assistance.description"]()}
         data={options}
         value={value}

@@ -32,6 +32,7 @@ import {
   DocumentStatusBarSurface,
   Group,
   IconButton,
+  MyoxusSegmentedControl,
   MyoxusText,
   StatusDot,
 } from "@myoxus/ui-facade";
@@ -345,23 +346,21 @@ export function DocumentStatusBar({
     workbench.activeView$.value?.showTool("links");
   }, [workbench]);
 
-  const [readingTooltipSuppressed, setReadingTooltipSuppressed] =
-    useState(false);
   const [focusTooltipSuppressed, setFocusTooltipSuppressed] = useState(false);
 
-  const handleToggleReadingMode = useCallback(
-    (event: ReactMouseEvent<HTMLButtonElement>) => {
-      if (event.detail > 0) {
-        setReadingTooltipSuppressed(true);
+  const handleSelectReadingMode = useCallback(
+    (nextMode: string) => {
+      const nextReading = nextMode === "reading";
+      if (typeof editor.setReadingMode === "function") {
+        editor.setReadingMode(nextReading);
+        return;
       }
-      editor.toggleReadingMode();
+      if (nextReading !== readingMode) {
+        editor.toggleReadingMode();
+      }
     },
-    [editor],
+    [editor, readingMode],
   );
-
-  const clearReadingTooltipSuppression = useCallback(() => {
-    setReadingTooltipSuppressed(false);
-  }, []);
 
   const handleTogglePageWidth = useCallback(() => {
     void doc.setPageWidth(isFullWidth ? "standard" : "fullWidth");
@@ -474,27 +473,36 @@ export function DocumentStatusBar({
           wrap="nowrap"
         >
           {!permissionReadonly ? (
-            <Button
-              size="compact"
-              variant={readingMode ? "secondary" : "plain"}
-              prefix={readingMode ? <EyeIcon /> : <EditIcon />}
-              tooltip={
-                readingMode
-                  ? t["com.myoxus.editor.reading-mode.toggle-to-editing"]()
-                  : t["com.myoxus.editor.reading-mode.toggle-to-reading"]()
-              }
-              tooltipOptions={{ disabled: readingTooltipSuppressed }}
-              onClick={handleToggleReadingMode}
-              onPointerLeave={clearReadingTooltipSuppression}
-              onMouseLeave={clearReadingTooltipSuppression}
-              onBlur={clearReadingTooltipSuppression}
-              aria-pressed={readingMode}
-              data-testid="document-status-reading-mode"
-            >
-              {readingMode
-                ? t["com.myoxus.editor.reading-mode.label"]()
-                : t["com.myoxus.editor.editing-mode.label"]()}
-            </Button>
+            <MyoxusSegmentedControl
+              layout="inline"
+              size="xs"
+              testId="document-status-reading-mode"
+              aria-label={t["com.myoxus.editor.reading-mode.label"]()}
+              value={readingMode ? "reading" : "editing"}
+              onChange={handleSelectReadingMode}
+              data={[
+                {
+                  value: "editing",
+                  testId: "document-status-mode-editing",
+                  label: (
+                    <Group align="center" gap="2xs" wrap="nowrap">
+                      <EditIcon aria-hidden />
+                      <span>{t["com.myoxus.editor.editing-mode.short"]()}</span>
+                    </Group>
+                  ),
+                },
+                {
+                  value: "reading",
+                  testId: "document-status-mode-reading",
+                  label: (
+                    <Group align="center" gap="2xs" wrap="nowrap">
+                      <EyeIcon aria-hidden />
+                      <span>{t["com.myoxus.editor.reading-mode.short"]()}</span>
+                    </Group>
+                  ),
+                },
+              ]}
+            />
           ) : null}
           {!permissionReadonly ? (
             <Button
@@ -518,6 +526,7 @@ export function DocumentStatusBar({
             size="xs"
             variant={focusMode ? "soft" : "plain"}
             aria-pressed={focusMode}
+            data-myoxus-ui-role="document-status-focus-toggle"
             aria-label={
               focusMode
                 ? t["com.myoxus.editor.focus-mode.exit"]()

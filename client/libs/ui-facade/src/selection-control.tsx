@@ -28,6 +28,7 @@ export type MyoxusSegmentedControlProps = {
   onChange: (value: string) => void;
   testId?: string;
   layout?: "settings" | "fluid" | "sidebar" | "inline";
+  size?: "xs" | "sm";
   "aria-label"?: string;
   "data-myoxus-ui-role"?: string;
 };
@@ -39,6 +40,7 @@ export function MyoxusSegmentedControl({
   onChange,
   testId,
   layout = "settings",
+  size,
   "aria-label": ariaLabel,
   "data-myoxus-ui-role": uiRole,
 }: MyoxusSegmentedControlProps) {
@@ -50,6 +52,7 @@ export function MyoxusSegmentedControl({
   return (
     <SegmentedControl
       disabled={disabled}
+      size={size}
       data-testid={testId}
       aria-label={ariaLabel}
       data-myoxus-ui-role={

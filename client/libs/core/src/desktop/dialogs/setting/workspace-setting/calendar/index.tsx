@@ -8,10 +8,8 @@ import {
   Button,
   ColorInput,
   ColorSwatch,
+  FormSelect,
   Input,
-  Menu,
-  MenuItem,
-  MenuTrigger,
   notify,
   SettingHeader,
   SettingRow,
@@ -201,13 +199,25 @@ export const WorkspaceCalendarSettings = ({
     [handleDeleteTag, openConfirmModal, t, tags],
   );
 
-  const reminderLabel =
-    REMINDER_OPTIONS.find((o) => o.value === reminderOffset)?.label ??
-    t["com.myoxus.common.reminder.none"]();
+  const REMINDER_NONE_VALUE = "none";
+  const WRITEBACK_DISABLED_VALUE = "";
 
-  const writebackLabel =
-    allSubscriptions.find((s) => s.id === writebackId)?.label ??
-    t["com.myoxus.settings.workspace.calendar.writeback.disabled"]();
+  const reminderSelectData = REMINDER_OPTIONS.map((opt) => ({
+    value: opt.value === null ? REMINDER_NONE_VALUE : String(opt.value),
+    label: opt.label,
+  }));
+
+  const writebackSelectData = [
+    {
+      value: WRITEBACK_DISABLED_VALUE,
+      label: t["com.myoxus.settings.workspace.calendar.writeback.disabled"](),
+    },
+    ...allSubscriptions.map((sub) => ({
+      value: sub.id,
+      label: sub.label,
+    })),
+  ];
+
   const settingsDirty =
     (settings?.defaultReminderOffsetMinutes ?? null) !== reminderOffset ||
     (settings?.writebackSubscriptionId ?? null) !== writebackId;
@@ -228,50 +238,34 @@ export const WorkspaceCalendarSettings = ({
           name={t["com.myoxus.settings.workspace.calendar.reminder"]()}
           desc={t["com.myoxus.settings.workspace.calendar.reminder.desc"]()}
         >
-          <Menu
-            items={REMINDER_OPTIONS.map((opt) => (
-              <MenuItem
-                key={String(opt.value)}
-                selected={reminderOffset === opt.value}
-                onSelect={() => setReminderOffset(opt.value)}
-              >
-                {opt.label}
-              </MenuItem>
-            ))}
-          >
-            <MenuTrigger>{reminderLabel}</MenuTrigger>
-          </Menu>
+          <FormSelect
+            data-testid="workspace-calendar-reminder-select"
+            value={
+              reminderOffset === null
+                ? REMINDER_NONE_VALUE
+                : String(reminderOffset)
+            }
+            data={reminderSelectData}
+            onChange={(next) =>
+              setReminderOffset(
+                next === REMINDER_NONE_VALUE ? null : Number(next),
+              )
+            }
+          />
         </SettingRow>
 
         <SettingRow
           name={t["com.myoxus.settings.workspace.calendar.writeback"]()}
           desc={t["com.myoxus.settings.workspace.calendar.writeback.desc"]()}
         >
-          <Menu
-            items={
-              <>
-                <MenuItem
-                  selected={writebackId === null}
-                  onSelect={() => setWritebackId(null)}
-                >
-                  {t[
-                    "com.myoxus.settings.workspace.calendar.writeback.disabled"
-                  ]()}
-                </MenuItem>
-                {allSubscriptions.map((sub) => (
-                  <MenuItem
-                    key={sub.id}
-                    selected={writebackId === sub.id}
-                    onSelect={() => setWritebackId(sub.id)}
-                  >
-                    {sub.label}
-                  </MenuItem>
-                ))}
-              </>
+          <FormSelect
+            data-testid="workspace-calendar-writeback-select"
+            value={writebackId ?? WRITEBACK_DISABLED_VALUE}
+            data={writebackSelectData}
+            onChange={(next) =>
+              setWritebackId(next === WRITEBACK_DISABLED_VALUE ? null : next)
             }
-          >
-            <MenuTrigger>{writebackLabel}</MenuTrigger>
-          </Menu>
+          />
         </SettingRow>
 
         {settingsDirty || savingSettings ? (
@@ -322,15 +316,15 @@ export const WorkspaceCalendarSettings = ({
                   />
                 </Box>
                 <Button
+                  size="large"
                   onClick={() => handleSaveEdit(tag.id).catch(() => undefined)}
-                  data-myoxus-ui-role="button:compact"
                   variant="plain"
                 >
                   {t["com.myoxus.settings.workspace.calendar.tags.save"]()}
                 </Button>
                 <Button
+                  size="large"
                   onClick={() => setEditingTagId(null)}
-                  data-myoxus-ui-role="button:compact"
                   variant="plain"
                 >
                   {t["com.myoxus.settings.workspace.calendar.tags.cancel"]()}
@@ -395,9 +389,10 @@ export const WorkspaceCalendarSettings = ({
               />
             </Box>
             <Button
+              size="large"
               onClick={() => handleCreateTag().catch(() => undefined)}
               disabled={savingTag || !newTagName.trim()}
-              data-myoxus-ui-role="button:compact"
+              data-testid="workspace-calendar-tags-create"
               variant="primary"
             >
               {t["com.myoxus.settings.workspace.calendar.tags.create"]()}

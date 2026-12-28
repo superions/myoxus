@@ -652,20 +652,23 @@ export const IconButton = forwardRef(function IconButton(
     !disabled && isFilledIconButton
       ? actionIconMantineCssVariables(buttonToneStyles(iconSemanticVariant))
       : undefined;
-  const iconToneStyles = disabled
-    ? isPlainIconButton
-      ? {
-          background: "transparent",
-          borderColor: "transparent",
-          color: cssVar("iconColor"),
-          opacity: 0.38,
-        }
-      : undefined
-    : isFilledIconButton
-      ? undefined
-      : isSoftIconButton
+  const iconToneStyles:
+    (CSSProperties & Record<`--${string}`, string | undefined>) | undefined =
+    disabled
+      ? isPlainIconButton
+        ? {
+            background: "transparent",
+            borderColor: "transparent",
+            color: cssVar("iconColor"),
+            opacity: 0.38,
+          }
+        : undefined
+      : isFilledIconButton || isSoftIconButton
         ? undefined
-        : { color: cssVar("iconColor") };
+        : {
+            "--ai-color": `var(--myoxus-icon-button-color, ${cssVar("iconColor")})`,
+            "--ai-hover-color": `var(--myoxus-icon-button-hover-color, var(--myoxus-icon-button-color, ${cssVar("iconColor")}))`,
+          };
   const defaultUiRole = `button:icon-only:${iconButtonRoleSize(pxSize, style)}`;
   const iconSize =
     size === "extraLarge"
@@ -703,8 +706,8 @@ export const IconButton = forwardRef(function IconButton(
       data-myoxus-ui-role={uiRole ?? defaultUiRole}
       style={{
         ...filledIconVariables,
-        ...(style as CSSProperties | undefined),
         ...iconToneStyles,
+        ...(style as CSSProperties | undefined),
         fontWeight: cssTypographyVar("body-small", "weight", "400"),
         lineHeight: "1",
       }}

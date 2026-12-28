@@ -12901,6 +12901,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.document-links.outgoing.empty.description"](): string;
   /** No outgoing links yet */
   ["com.myoxus.document-links.outgoing.empty.title"](): string;
+  /** Incoming */
+  ["com.myoxus.document-links.tab.incoming"](): string;
+  /** Mentions */
+  ["com.myoxus.document-links.tab.mentions"](): string;
+  /** Outgoing */
+  ["com.myoxus.document-links.tab.outgoing"](): string;
   /** Links & references */
   ["com.myoxus.document-links.title"](): string;
   /** Unlinked */
@@ -14095,6 +14101,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.edgeless-note-header.open-in-page"](): string;
   /** Editing mode */
   ["com.myoxus.editor.editing-mode.label"](): string;
+  /** Edit */
+  ["com.myoxus.editor.editing-mode.short"](): string;
   /** Assignees */
   ["com.myoxus.editor.embed.assignees"](): string;
   /** Add a description alias (leave empty to use document content) */
@@ -17025,6 +17033,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.presentation.previous"](): string;
   /** Reading mode */
   ["com.myoxus.editor.reading-mode.label"](): string;
+  /** Read */
+  ["com.myoxus.editor.reading-mode.short"](): string;
   /** Switch to editing view */
   ["com.myoxus.editor.reading-mode.toggle-to-editing"](): string;
   /** Switch to reading view */
@@ -20655,6 +20665,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.pdf-export.dialog.option.footer.none"](): string;
   /** Page number only */
   ["com.myoxus.pdf-export.dialog.option.footer.page-only"](): string;
+  /** High */
+  ["com.myoxus.pdf-export.dialog.option.image-quality.high"](): string;
+  /** Lossless */
+  ["com.myoxus.pdf-export.dialog.option.image-quality.lossless"](): string;
+  /** Low */
+  ["com.myoxus.pdf-export.dialog.option.image-quality.low"](): string;
+  /** Medium */
+  ["com.myoxus.pdf-export.dialog.option.image-quality.med"](): string;
   /** Landscape */
   ["com.myoxus.pdf-export.dialog.option.orientation.landscape"](): string;
   /** Portrait */
@@ -21333,6 +21351,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.account.avatar.upload-success"](): string;
   /** Failed to update user name. */
   ["com.myoxus.settings.account.name.update-failed"](): string;
+  /** Credentials */
+  ["com.myoxus.settings.account.section.credentials"](): string;
+  /** Profile */
+  ["com.myoxus.settings.account.section.profile"](): string;
   /** Appearance */
   ["com.myoxus.settings.appearance"](): string;
   /** Customise the appearance of the client. */
@@ -21831,6 +21853,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.security.mfa.setup.secret-copied"](): string;
   /** Set up authenticator app */
   ["com.myoxus.settings.security.mfa.setup.title"](): string;
+  /** Authenticator app */
+  ["com.myoxus.settings.security.mfa.status-label"](): string;
   /** Not enabled */
   ["com.myoxus.settings.security.mfa.status.disabled"](): string;
   /** Enabled */
@@ -21885,6 +21909,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.security.sessions.title"](): string;
   /** Unknown client */
   ["com.myoxus.settings.security.sessions.unknown-device"](): string;
+  /** Protect your account with two-factor authentication, passkeys, and active session management. */
+  ["com.myoxus.settings.security.subtitle"](): string;
   /** Security */
   ["com.myoxus.settings.security.title"](): string;
   /** Sign in / Sign up */
@@ -22449,6 +22475,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.pdf-export.template.default"](): string;
   /** No PDF templates are assigned. */
   ["com.myoxus.settings.workspace.pdf-export.template.empty"](): string;
+  /** {{slug}} · v{{version}} · Schema {{schemaVersion}} */
+  ["com.myoxus.settings.workspace.pdf-export.template.meta"](options: { readonly ["slug"]: string; readonly ["version"]: string; readonly ["schemaVersion"]: string; }): string;
   /** Disabled */
   ["com.myoxus.settings.workspace.pdf-export.value.disabled"](): string;
   /** Enabled */

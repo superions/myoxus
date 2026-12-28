@@ -68,7 +68,7 @@ export function WorkbenchHeaderTitle({
       className={className}
       data-myoxus-ui-role={uiRole}
       lineClamp={lineClamp ?? 1}
-      order={props.order ?? 3}
+      order={props.order ?? 1}
       tone={props.tone ?? "secondary"}
       typographySlot={props.typographySlot ?? "body"}
       fallbackSlot={props.fallbackSlot ?? "body"}

@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, test, vi } from "vitest";
 
 import {
@@ -109,5 +109,70 @@ describe("PDF capability form rendering", () => {
     expect(
       screen.queryByRole("textbox", { name: "Advanced typed inputs" }),
     ).toBeNull();
+  });
+
+  test("renders colorVariant once and localizes locale and image quality options", async () => {
+    const richTemplate: PdfTemplateOption = {
+      ...minimalTemplate,
+      capabilities: {
+        language: { kind: "enum", values: ["de", "en"], default: "de" },
+        colorVariant: {
+          kind: "enum",
+          values: ["mono", "accent", "brand"],
+          default: "brand",
+        },
+      },
+    };
+    render(
+      <MyoxusUIProvider>
+        <PdfCapabilityForm
+          template={richTemplate}
+          settings={settings}
+          brandingProfile={brandingProfile}
+          value={{ locale: "de", imageQuality: "high", colorVariant: "brand" }}
+          onChange={vi.fn()}
+          validationErrors={{}}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.getAllByText("Document color treatment")).toHaveLength(1);
+    expect(
+      screen.getByRole("radio", { name: "Accent highlights" }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
+    expect(
+      await screen.findByRole("combobox", { name: "Locale" }),
+    ).toHaveProperty("value", "German");
+    expect(screen.getAllByText("Document color treatment")).toHaveLength(1);
+    expect(
+      screen.getByRole("combobox", { name: "Image quality" }),
+    ).toHaveProperty("value", "High");
+  });
+
+  test("keeps regional locale variants such as es and es-MX distinct", async () => {
+    const regionalTemplate: PdfTemplateOption = {
+      ...minimalTemplate,
+      capabilities: {
+        language: { kind: "enum", values: ["es", "es-MX"], default: "es-MX" },
+      },
+    };
+    render(
+      <MyoxusUIProvider>
+        <PdfCapabilityForm
+          template={regionalTemplate}
+          settings={settings}
+          brandingProfile={brandingProfile}
+          value={{ locale: "es-MX" }}
+          onChange={vi.fn()}
+          validationErrors={{}}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Advanced options" }));
+    const localeInput = await screen.findByRole("combobox", { name: "Locale" });
+    expect((localeInput as HTMLInputElement).value).not.toBe("Spanish");
+    expect((localeInput as HTMLInputElement).value).toContain("Spanish");
   });
 });

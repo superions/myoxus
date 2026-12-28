@@ -476,7 +476,7 @@ export function DocumentPropertiesPanel({
         ) : null}
 
         {!readonly ? (
-          <Group wrap="nowrap">
+          <Group align="center" wrap="nowrap">
             <Box miw={0} flex={1}>
               <MyoxusTextInput
                 aria-label={t[
@@ -494,6 +494,7 @@ export function DocumentPropertiesPanel({
               />
             </Box>
             <Button
+              size="large"
               type="button"
               variant="secondary"
               disabled={saving || !aliasInput.trim()}

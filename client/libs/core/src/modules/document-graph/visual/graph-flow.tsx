@@ -70,9 +70,12 @@ import type {
 } from "../model";
 import {
   computeGraphFramingTarget,
+  computeGraphOverviewLabelScale,
   GRAPH_MIN_ZOOM,
+  type GraphDotLabelCandidate,
   type GraphPosition,
   layoutDocumentGraph,
+  selectVisibleDotLabelIds,
 } from "./graph-layout";
 
 export type GraphColorBy = "none" | "tag" | "status" | "type";
@@ -110,6 +113,8 @@ type DocumentNodeData = {
   mountHoverPreview: boolean;
   isLandmark: boolean;
   isActiveNeighbor: boolean;
+  showLabel: boolean;
+  compact: boolean;
   dimmed: boolean;
   colorBy: GraphColorBy;
   displayMode: "cards" | "dots";
@@ -128,6 +133,8 @@ type DatabaseNodeData = {
   isHovered: boolean;
   isLandmark: boolean;
   isActiveNeighbor: boolean;
+  showLabel: boolean;
+  compact: boolean;
   dimmed: boolean;
   displayMode: "cards" | "dots";
   databaseLabel: string;
@@ -267,7 +274,7 @@ const DOT_LABEL_CAPSULE_STYLE: CSSProperties = {
   transform:
     "translateX(-50%) scale(var(--myoxus-graph-overview-label-scale, 1))",
   transformOrigin: "top center",
-  maxWidth: "14rem",
+  maxWidth: "11.5rem",
   whiteSpace: "nowrap",
   pointerEvents: "none",
   backgroundColor:
@@ -275,11 +282,19 @@ const DOT_LABEL_CAPSULE_STYLE: CSSProperties = {
   border: "1px solid var(--myoxus-border-color)",
   borderRadius: "var(--mantine-radius-sm)",
 };
+const COMPACT_DOT_LABEL_CAPSULE_STYLE: CSSProperties = {
+  ...DOT_LABEL_CAPSULE_STYLE,
+  maxWidth: "8.5rem",
+};
 const DOT_LABEL_CAPSULE_ACTIVE_STYLE: CSSProperties = {
   ...DOT_LABEL_CAPSULE_STYLE,
   borderColor: PRIMARY_COLOR_VAR,
 };
-const FIT_VIEW_OPTIONS = { maxZoom: 1.05, padding: 0.12 } as const;
+const COMPACT_DOT_LABEL_CAPSULE_ACTIVE_STYLE: CSSProperties = {
+  ...COMPACT_DOT_LABEL_CAPSULE_STYLE,
+  borderColor: PRIMARY_COLOR_VAR,
+};
+const FIT_VIEW_OPTIONS = { maxZoom: 1.05, padding: 0.16 } as const;
 const PRO_OPTIONS = { hideAttribution: true } as const;
 
 const TYPE_COLOR_ROLES: readonly TagColorRole[] = [
@@ -547,6 +562,11 @@ function DocumentGraphFlowInner({
   getNodeCenterRef.current = getNodeCenter;
 
   const activeHighlightNodeId = hoveredNodeId ?? selectedNodeId ?? null;
+  // Quantize zoom in 0.1 increments so panning never triggers label culling
+  // re-renders while zooming progressively reveals non-overlapping labels.
+  const quantizedZoom = useViewportStore((state) =>
+    Math.max(GRAPH_MIN_ZOOM, Math.round(state.transform[2] * 10) / 10),
+  );
 
   const computedNodes = useMemo(
     () =>
@@ -566,6 +586,7 @@ function DocumentGraphFlowInner({
         colorBy,
         compact,
         displayMode: effectiveDisplayMode,
+        quantizedZoom,
         nodeTagsByDocId,
         labels,
       }),
@@ -582,6 +603,7 @@ function DocumentGraphFlowInner({
       labels,
       landmarkNodeIds,
       nodeTagsByDocId,
+      quantizedZoom,
       rawStructure.adjacency,
       rawStructure.degreeById,
       selectedNodeId,
@@ -1003,9 +1025,10 @@ function DocumentGraphFlowInner({
       style={CANVAS_CONTAINER_STYLE}
       data-myoxus-ui-role="document-graph-visual-canvas"
     >
-      {!compact ? (
-        <GraphOverviewLabelScaleSync containerRef={canvasContainerRef} />
-      ) : null}
+      <GraphOverviewLabelScaleSync
+        containerRef={canvasContainerRef}
+        compact={compact}
+      />
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -1146,15 +1169,14 @@ function DocumentGraphFlowInner({
  */
 function GraphOverviewLabelScaleSync({
   containerRef,
+  compact,
 }: {
   containerRef: RefObject<HTMLDivElement | null>;
+  compact: boolean;
 }) {
-  const scale = useViewportStore((state) => {
-    const zoom = state.transform[2];
-    if (zoom >= GRAPH_LOD_LABEL_ZOOM_THRESHOLD) return 1;
-    const compensated = Math.min(2.1, 0.85 / Math.max(0.25, zoom));
-    return Math.round(compensated * 20) / 20;
-  });
+  const scale = useViewportStore((state) =>
+    computeGraphOverviewLabelScale(state.transform[2], compact),
+  );
 
   useLayoutEffect(() => {
     containerRef.current?.style.setProperty(
@@ -1186,28 +1208,32 @@ function GraphZoomPercentBadge() {
 
 function GraphDotLabel({
   label,
-  alwaysVisible,
+  visible,
   highlighted,
   emphasized,
+  compact,
 }: {
   label: string;
-  alwaysVisible: boolean;
+  visible: boolean;
   highlighted: boolean;
   emphasized: boolean;
+  compact: boolean;
 }) {
-  const showAllLabels = useViewportStore(
-    (state) => state.transform[2] >= GRAPH_LOD_LABEL_ZOOM_THRESHOLD,
-  );
-  if (!alwaysVisible && !showAllLabels) {
+  if (!visible) {
     return null;
   }
+  const capsuleStyle = compact
+    ? highlighted
+      ? COMPACT_DOT_LABEL_CAPSULE_ACTIVE_STYLE
+      : COMPACT_DOT_LABEL_CAPSULE_STYLE
+    : highlighted
+      ? DOT_LABEL_CAPSULE_ACTIVE_STYLE
+      : DOT_LABEL_CAPSULE_STYLE;
   return (
     <Box
       px="xs"
       py={2}
-      style={
-        highlighted ? DOT_LABEL_CAPSULE_ACTIVE_STYLE : DOT_LABEL_CAPSULE_STYLE
-      }
+      style={capsuleStyle}
       data-myoxus-ui-role="document-graph-node-label"
     >
       <MyoxusText
@@ -1276,12 +1302,6 @@ function GraphDocumentNode({ data }: { data: DocumentNodeData }) {
     const dotSize = data.isFocused
       ? Math.max(18, computeGraphDotDiameter(data.relationDegree))
       : computeGraphDotDiameter(data.relationDegree);
-    const alwaysShowLabel =
-      data.isLandmark ||
-      data.isFocused ||
-      data.selected ||
-      data.isHovered ||
-      data.isActiveNeighbor;
 
     const swatch = (
       <ColorSwatch
@@ -1323,9 +1343,10 @@ function GraphDocumentNode({ data }: { data: DocumentNodeData }) {
         )}
         <GraphDotLabel
           label={node.label}
-          alwaysVisible={alwaysShowLabel}
+          visible={data.showLabel}
           highlighted={highlighted}
           emphasized={data.isLandmark}
+          compact={data.compact}
         />
       </Box>
     );
@@ -1424,11 +1445,6 @@ function GraphDatabaseNode({ data }: { data: DatabaseNodeData }) {
   const highlighted = data.selected || data.isHovered;
 
   if (data.displayMode === "dots") {
-    const alwaysShowLabel =
-      data.isLandmark ||
-      data.selected ||
-      data.isHovered ||
-      data.isActiveNeighbor;
     return (
       <Box
         opacity={data.dimmed ? DIMMED_ELEMENT_OPACITY : 1}
@@ -1448,9 +1464,10 @@ function GraphDatabaseNode({ data }: { data: DatabaseNodeData }) {
         </Box>
         <GraphDotLabel
           label={data.database.title}
-          alwaysVisible={alwaysShowLabel}
+          visible={data.showLabel}
           highlighted={highlighted}
           emphasized={data.isLandmark}
+          compact={data.compact}
         />
       </Box>
     );
@@ -1744,6 +1761,7 @@ function buildFlowNodes({
   compact,
   degreeById,
   displayMode,
+  quantizedZoom,
   draggedPositions,
   focusedNodeKey,
   graph,
@@ -1769,6 +1787,7 @@ function buildFlowNodes({
   colorBy: GraphColorBy;
   compact: boolean;
   displayMode: "cards" | "dots";
+  quantizedZoom: number;
   nodeTagsByDocId: ReadonlyMap<string, readonly GraphNodeTagInfo[]> | undefined;
   labels: GraphFlowProps["labels"];
 }): Node<GraphNodeData>[] {
@@ -1784,6 +1803,75 @@ function buildFlowNodes({
       activeLabelNeighborIds.add(neighborId);
     }
   }
+
+  const visibleDotLabelIds = (() => {
+    if (displayMode !== "dots") return new Set<string>();
+    const candidates: GraphDotLabelCandidate[] = [];
+    for (const node of graph.nodes) {
+      const id = documentNodeId(node.key);
+      const relationDegree = degreeById.get(id) ?? 0;
+      const selected =
+        selection?.kind === "document" && selection.id === node.key;
+      const isFocused = focusedNodeKey === id;
+      const isHovered = hoveredNodeId === id;
+      const isLandmark = landmarkNodeIds.has(id);
+      const isActiveNeighbor = activeLabelNeighborIds.has(id);
+      const position = draggedPositions.get(id) ??
+        baseLayout.get(id) ?? { x: 0, y: 0 };
+      const priority = isHovered
+        ? 4_000
+        : isFocused || selected
+          ? 3_000 + relationDegree
+          : isLandmark
+            ? 2_000 + relationDegree
+            : isActiveNeighbor
+              ? 1_000 + relationDegree
+              : relationDegree;
+      candidates.push({
+        id,
+        position,
+        label: node.label,
+        priority,
+        eligibleAtAnyZoom:
+          isHovered || isFocused || selected || isLandmark || isActiveNeighbor,
+        alwaysKeep: isHovered || isFocused || selected,
+      });
+    }
+    for (const [index, database] of graph.databases.entries()) {
+      const id = databaseNodeId(database.id);
+      const relationDegree = degreeById.get(id) ?? database.references.length;
+      const selected =
+        selection?.kind === "database" && selection.id === database.id;
+      const isHovered = hoveredNodeId === id;
+      const isLandmark = landmarkNodeIds.has(id);
+      const isActiveNeighbor = activeLabelNeighborIds.has(id);
+      const position = draggedPositions.get(id) ??
+        baseLayout.get(id) ?? { x: 0, y: index * 140 };
+      const priority = isHovered
+        ? 4_000
+        : selected
+          ? 3_000 + relationDegree
+          : isLandmark
+            ? 2_000 + relationDegree
+            : isActiveNeighbor
+              ? 1_000 + relationDegree
+              : relationDegree;
+      candidates.push({
+        id,
+        position,
+        label: database.title,
+        priority,
+        eligibleAtAnyZoom:
+          isHovered || selected || isLandmark || isActiveNeighbor,
+        alwaysKeep: isHovered || selected,
+      });
+    }
+    return selectVisibleDotLabelIds(candidates, {
+      zoom: quantizedZoom,
+      compact,
+      lodZoomThreshold: GRAPH_LOD_LABEL_ZOOM_THRESHOLD,
+    });
+  })();
 
   const nodeStyle =
     displayMode === "dots"
@@ -1819,6 +1907,8 @@ function buildFlowNodes({
         mountHoverPreview: activePreviewNodeId === id,
         isLandmark,
         isActiveNeighbor: activeLabelNeighborIds.has(id),
+        showLabel: visibleDotLabelIds.has(id),
+        compact,
         dimmed,
         colorBy,
         displayMode,
@@ -1858,6 +1948,8 @@ function buildFlowNodes({
           isHovered,
           isLandmark,
           isActiveNeighbor: activeLabelNeighborIds.has(id),
+          showLabel: visibleDotLabelIds.has(id),
+          compact,
           dimmed,
           displayMode,
           databaseLabel: labels.database,

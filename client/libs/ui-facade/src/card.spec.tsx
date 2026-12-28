@@ -61,6 +61,7 @@ import {
   SurfaceListSpacer,
   SurfaceListText,
   ToolbarSurface,
+  WorkbenchHeaderTitle,
 } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
@@ -985,6 +986,22 @@ describe("Surface chrome facade primitives", () => {
     expect(screen.getByTestId("filled-card-content").style.flexDirection).toBe(
       "column",
     );
+  });
+
+  test("WorkbenchHeaderTitle defaults to semantic h1 and honors explicit order overrides", () => {
+    render(
+      <MyoxusUIProvider>
+        <WorkbenchHeaderTitle>Catalog title</WorkbenchHeaderTitle>
+        <WorkbenchHeaderTitle order={2}>Nested title</WorkbenchHeaderTitle>
+      </MyoxusUIProvider>,
+    );
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Catalog title" }),
+    ).toBeDefined();
+    expect(
+      screen.getByRole("heading", { level: 2, name: "Nested title" }),
+    ).toBeDefined();
   });
 
   test("FloatingActionTrigger chooses the wide action on desktop", () => {

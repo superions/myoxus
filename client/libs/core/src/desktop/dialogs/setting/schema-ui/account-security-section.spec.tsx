@@ -12,7 +12,10 @@ import {
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
-import { AccountSecuritySection } from "./account-security-section";
+import {
+  AccountSecuritySection,
+  formatSessionClientLabel,
+} from "./account-security-section";
 
 const gqlMock = vi.hoisted(() => vi.fn());
 const authMock = vi.hoisted(() => ({
@@ -67,7 +70,8 @@ const initialSnapshot = {
   activeSessions: [
     {
       id: "sess-1",
-      userAgent: "Chrome/134",
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36",
       ipAddress: "198.51.100.1",
       createdAt: "2026-12-23T10:00:00Z",
       expiresAt: "2027-01-23T10:00:00Z",
@@ -75,7 +79,8 @@ const initialSnapshot = {
     },
     {
       id: "sess-2",
-      userAgent: "Firefox/135",
+      userAgent:
+        "Mozilla/5.0 (X11; Linux x86_64; rv:135.0) Gecko/20100101 Firefox/135.0",
       ipAddress: "198.51.100.2",
       createdAt: "2026-12-23T09:00:00Z",
       expiresAt: "2027-01-23T09:00:00Z",
@@ -135,9 +140,29 @@ describe("AccountSecuritySection", () => {
         "Work YubiKey",
       ),
     );
+    const currentRow = screen.getByTestId("active-session-row-sess-1");
+    expect(currentRow.textContent).toContain("Chrome · macOS");
     expect(
-      screen.getByTestId("active-session-row-sess-2").textContent,
-    ).toContain("Firefox/135");
+      currentRow.querySelector(
+        `[title="${initialSnapshot.activeSessions[0].userAgent}"]`,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByTestId("revoke-session-sess-1")).toBeNull();
+
+    const otherRow = screen.getByTestId("active-session-row-sess-2");
+    expect(otherRow.textContent).toContain("Firefox · Linux");
+    expect(
+      otherRow.querySelector(
+        `[title="${initialSnapshot.activeSessions[1].userAgent}"]`,
+      ),
+    ).toBeTruthy();
+    expect(screen.getByTestId("revoke-session-sess-2")).toBeTruthy();
+    expect(
+      formatSessionClientLabel(
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X) Myoxus/1.0 Electron/35",
+        "Unknown",
+      ),
+    ).toBe("Myoxus Desktop · macOS");
 
     // 1. TOTP setup opens local QR SVG + secret -> confirm -> recovery codes gated by checkbox
     fireEvent.click(screen.getByTestId("mfa-setup-button"));

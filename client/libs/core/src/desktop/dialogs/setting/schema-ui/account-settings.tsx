@@ -33,7 +33,6 @@ import {
 } from "@myoxus/ui-facade";
 import { useEffect, useState } from "react";
 
-import { AccountSecuritySection } from "./account-security-section";
 import {
   SchemaSettingsSection,
   type SettingSectionSpec,
@@ -287,7 +286,7 @@ export function AccountSetting() {
 
   const profileSection: SettingSectionSpec = {
     id: "account-profile",
-    title: i18n["com.myoxus.settings.profile.name"](),
+    title: i18n["com.myoxus.settings.account.section.profile"](),
     fields: [
       { kind: "custom", id: "avatar-name", render: () => <AvatarAndName /> },
     ],
@@ -295,7 +294,7 @@ export function AccountSetting() {
 
   const credentialsSection: SettingSectionSpec = {
     id: "account-credentials",
-    title: undefined,
+    title: i18n["com.myoxus.settings.account.section.credentials"](),
     fields: [
       {
         kind: "action",
@@ -359,13 +358,11 @@ export function AccountSetting() {
     >
       <SchemaSettingsSection section={profileSection} />
 
-      <SettingsSection>
-        <AssistancePreference service={preferences} />
+      <SettingsSection title={i18n["com.myoxus.assistance.title"]()}>
+        <AssistancePreference service={preferences} useModeLabel />
       </SettingsSection>
 
       <SchemaSettingsSection section={credentialsSection} />
-
-      <AccountSecuritySection />
 
       <SettingsSection title={i18n["Storage"]()}>
         <AccountStorageMeter />

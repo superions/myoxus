@@ -108,11 +108,15 @@ describe("PDF export dialog", () => {
     await user.keyboard("{Enter}");
     expect(screen.getByRole("combobox", { name: "Locale" })).toHaveProperty(
       "value",
-      "de",
+      "German",
     );
+    expect(
+      screen.getByRole("combobox", { name: "Image quality" }),
+    ).toHaveProperty("value", "High");
     expect(
       screen.getByRole("combobox", { name: "Table of contents" }),
     ).toHaveProperty("value", "Automatic");
+    expect(screen.getByTestId("pdf-export-dialog-footer")).toBeTruthy();
     mocks.runServerPdfExport.mockResolvedValueOnce({
       unmappedFontFamilies: [],
     });

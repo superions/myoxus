@@ -2,6 +2,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { WorkspaceQuotaService } from "@myoxus/core/modules/quota";
+import {
+  formatLocalizedByteSize,
+  formatStorageQuotaLimit,
+} from "@myoxus/core/modules/quota/utils/quota-display";
 import { UserQuotaService } from "@myoxus/core/modules/server";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
@@ -86,9 +90,12 @@ export function StorageMeter({
 
 /** Server-backed technical storage meter for the authenticated user account. */
 export function AccountStorageMeter() {
+  const t = useI18n();
   const quota = useService(UserQuotaService).quota;
-  const usedLabel = useLiveData(quota.usedFormatted$);
-  const maxLabel = useLiveData(quota.maxFormatted$);
+  const usedBytes = useLiveData(quota.used$);
+  const maxBytes = useLiveData(quota.max$);
+  const usedFallback = useLiveData(quota.usedFormatted$);
+  const maxFallback = useLiveData(quota.maxFormatted$);
   const percent = useLiveData(quota.percent$);
   const loading = useLiveData(quota.isRevalidating$);
   const error = Boolean(useLiveData(quota.error$));
@@ -96,6 +103,15 @@ export function AccountStorageMeter() {
   useEffect(() => {
     quota.revalidate();
   }, [quota]);
+
+  const usedLabel =
+    usedBytes !== null && usedBytes !== undefined
+      ? formatLocalizedByteSize(usedBytes, t.language)
+      : usedFallback;
+  const maxLabel =
+    maxBytes !== null && maxBytes !== undefined
+      ? formatStorageQuotaLimit(maxBytes, t.language)
+      : maxFallback;
 
   return (
     <StorageMeter
@@ -111,9 +127,12 @@ export function AccountStorageMeter() {
 
 /** Server-backed technical storage meter for the active workspace. */
 export function WorkspaceStorageMeter() {
+  const t = useI18n();
   const quota = useService(WorkspaceQuotaService).quota;
-  const usedLabel = useLiveData(quota.usedFormatted$);
-  const maxLabel = useLiveData(quota.maxFormatted$);
+  const usedBytes = useLiveData(quota.used$);
+  const maxBytes = useLiveData(quota.max$);
+  const usedFallback = useLiveData(quota.usedFormatted$);
+  const maxFallback = useLiveData(quota.maxFormatted$);
   const percent = useLiveData(quota.percent$);
   const loading = useLiveData(quota.isRevalidating$);
   const error = Boolean(useLiveData(quota.error$));
@@ -121,6 +140,15 @@ export function WorkspaceStorageMeter() {
   useEffect(() => {
     quota.revalidate();
   }, [quota]);
+
+  const usedLabel =
+    usedBytes !== null && usedBytes !== undefined
+      ? formatLocalizedByteSize(usedBytes, t.language)
+      : usedFallback;
+  const maxLabel =
+    maxBytes !== null && maxBytes !== undefined
+      ? formatStorageQuotaLimit(maxBytes, t.language)
+      : maxFallback;
 
   return (
     <StorageMeter

@@ -27,6 +27,7 @@ export type UserSettingTab =
   | "editor"
   | "journal"
   | "account"
+  | "security"
   | "meetings";
 
 export type WorkspaceSettingTab =

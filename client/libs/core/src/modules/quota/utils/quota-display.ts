@@ -19,11 +19,45 @@ export function isUnlimitedStorageQuota(value: number | null | undefined) {
   );
 }
 
-export function formatStorageQuotaLimit(value: number | null | undefined) {
+const BYTE_UNITS = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
+
+/**
+ * Formats a byte count using the active UI locale's decimal separator via
+ * `Intl.NumberFormat` (e.g. `"7,24 MB"` in German, `"7.24 MB"` in English).
+ */
+export function formatLocalizedByteSize(
+  bytes: number | null | undefined,
+  locale?: string,
+): string | null {
+  if (bytes === null || bytes === undefined || !Number.isFinite(bytes)) {
+    return null;
+  }
+  const safeBytes = Math.max(0, bytes);
+  if (safeBytes === 0) return "0 B";
+  const unitIndex = Math.min(
+    BYTE_UNITS.length - 1,
+    Math.floor(Math.log(safeBytes) / Math.log(1024)),
+  );
+  const value = safeBytes / 1024 ** unitIndex;
+  const maxFractionDigits =
+    unitIndex === 0 ? 0 : value < 10 ? 2 : value < 100 ? 1 : 0;
+  const formatted = new Intl.NumberFormat(locale || undefined, {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: maxFractionDigits,
+  }).format(value);
+  return `${formatted} ${BYTE_UNITS[unitIndex]}`;
+}
+
+export function formatStorageQuotaLimit(
+  value: number | null | undefined,
+  locale?: string,
+) {
   if (value === null || value === undefined || isUnlimitedStorageQuota(value)) {
     return null;
   }
-  return formatByteSize(value);
+  return locale
+    ? formatLocalizedByteSize(value, locale)
+    : formatByteSize(value);
 }
 
 export function computeStorageQuotaPercent(

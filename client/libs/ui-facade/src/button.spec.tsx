@@ -210,6 +210,28 @@ describe("facade button accessible names", () => {
     expect(disabledIcon.style.color).toBe("");
   });
 
+  test("plain IconButton drives resting and hover color through Mantine --ai-color variables instead of inline color", () => {
+    render(
+      <MyoxusUIProvider>
+        <IconButton
+          data-testid="icon-plain"
+          variant="plain"
+          aria-label="Focus mode"
+          icon={<svg aria-hidden="true" />}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    const plainIcon = screen.getByTestId("icon-plain");
+    expect(plainIcon.style.color).toBe("");
+    expect(plainIcon.style.getPropertyValue("--ai-color")).toContain(
+      "--myoxus-icon-button-color",
+    );
+    expect(plainIcon.style.getPropertyValue("--ai-hover-color")).toContain(
+      "--myoxus-icon-button-hover-color",
+    );
+  });
+
   test("tooltipOptions.disabled resets Mantine open state cleanly so pointer-click toggles do not pop back on blur", async () => {
     function ToggleButton() {
       const [reading, setReading] = useState(false);

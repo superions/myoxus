@@ -28,9 +28,132 @@ export type GraphFramingTarget = {
   estimatedTargetZoom: number;
 };
 
+export type GraphDotLabelCandidate = {
+  id: string;
+  position: GraphPosition;
+  label: string;
+  priority: number;
+  eligibleAtAnyZoom: boolean;
+  alwaysKeep?: boolean;
+};
+
 export const GRAPH_MIN_ZOOM = 0.15;
 export const GRAPH_PRIMARY_CLUSTER_MIN_ZOOM = 0.45;
 export const GRAPH_PRIMARY_CLUSTER_MIN_SHARE = 0.5;
+export const GRAPH_OVERVIEW_LABEL_LOD_ZOOM = 0.55;
+
+/**
+ * Shared screen-space scale factor for dot label capsules across zoom levels:
+ * - below the LOD threshold on full graphs, gently boosts up to 1.35x so
+ *   overview landmark pills remain readable without ballooning;
+ * - above 1x zoom on both compact and full graphs, attenuates sub-linearly
+ *   (`1 / sqrt(zoom)`, floored at 0.65x) so zooming in increases relative
+ *   clearance between adjacent capsules and progressively reveals more labels.
+ */
+export function computeGraphOverviewLabelScale(
+  zoom: number,
+  compact = false,
+): number {
+  if (zoom > 1) {
+    const attenuated = Math.max(0.65, 1 / Math.sqrt(zoom));
+    return Math.round(attenuated * 20) / 20;
+  }
+  if (compact || zoom >= GRAPH_OVERVIEW_LABEL_LOD_ZOOM) return 1;
+  const compensated = Math.min(1.35, 0.72 / Math.max(0.35, zoom));
+  return Math.round(compensated * 20) / 20;
+}
+
+/**
+ * Deterministic zoom-adaptive greedy spatial culling for dot-mode label
+ * capsules. Higher-priority anchors (hovered, focused, selected, landmarks,
+ * active neighbors) claim screen-space capsule rectangles first so dense Local
+ * and Global graphs never collapse into overlapping white label pills.
+ */
+export function selectVisibleDotLabelIds(
+  candidates: readonly GraphDotLabelCandidate[],
+  options: {
+    zoom: number;
+    compact?: boolean;
+    lodZoomThreshold?: number;
+  },
+): Set<string> {
+  const zoom = Math.max(GRAPH_MIN_ZOOM, options.zoom);
+  const compact = Boolean(options.compact);
+  const lodZoomThreshold =
+    options.lodZoomThreshold ?? GRAPH_OVERVIEW_LABEL_LOD_ZOOM;
+  const showNonAnchorLabels = zoom >= lodZoomThreshold;
+  const scale = computeGraphOverviewLabelScale(zoom, compact);
+  // Label capsules render inside ReactFlow's `.react-flow__viewport` (which
+  // applies `scale(zoom)`) and apply their own CSS `scale(labelScale)`, so
+  // true rendered screen-space dimensions scale by `scale * zoom`.
+  const effectiveScale = scale * zoom;
+  // World-space capsule geometry matches DOT_LABEL_CAPSULE_STYLE (rem * 16px):
+  // 8.5rem (136px) in compact Local Graph, 11.5rem (184px) in full Global Graph.
+  const maxCapsuleWidth = (compact ? 136 : 184) * effectiveScale;
+  const capsuleHeight = 22 * effectiveScale;
+  const padX = 6;
+  const padY = 4;
+  // Dot hit target is 28x28 world units; capsule hangs 6 world units below it.
+  const dotCenterOffsetX = 14;
+  const labelTopOffsetY = 34;
+
+  const ordered = candidates
+    .filter(
+      (candidate) =>
+        candidate.alwaysKeep ||
+        candidate.eligibleAtAnyZoom ||
+        showNonAnchorLabels,
+    )
+    .sort(
+      (left, right) =>
+        (right.alwaysKeep ? 1 : 0) - (left.alwaysKeep ? 1 : 0) ||
+        right.priority - left.priority ||
+        left.id.localeCompare(right.id),
+    );
+
+  const visible = new Set<string>();
+  const acceptedRects: Array<{
+    left: number;
+    right: number;
+    top: number;
+    bottom: number;
+  }> = [];
+
+  for (const candidate of ordered) {
+    const estimatedWidth = Math.min(
+      maxCapsuleWidth,
+      Math.max(44, candidate.label.trim().length * 6.8 + 18) * effectiveScale,
+    );
+    const centerX = (candidate.position.x + dotCenterOffsetX) * zoom;
+    const top = (candidate.position.y + labelTopOffsetY) * zoom;
+    const rect = {
+      left: centerX - estimatedWidth / 2 - padX,
+      right: centerX + estimatedWidth / 2 + padX,
+      top: top - padY,
+      bottom: top + capsuleHeight + padY,
+    };
+
+    if (!candidate.alwaysKeep) {
+      const collides = acceptedRects.some(
+        (existing) =>
+          !(
+            rect.right <= existing.left ||
+            rect.left >= existing.right ||
+            rect.bottom <= existing.top ||
+            rect.top >= existing.bottom
+          ),
+      );
+      if (collides) {
+        continue;
+      }
+    }
+
+    visible.add(candidate.id);
+    acceptedRects.push(rect);
+  }
+
+  return visible;
+}
 
 const GOLDEN_ANGLE = Math.PI * (3 - Math.sqrt(5));
 const DEG_TO_RAD = Math.PI / 180;
@@ -247,18 +370,22 @@ export function computeGraphFramingTarget(
         viewport,
         padding,
       );
-      const estimatedTargetZoom = clampZoom(
-        Math.max(rawPrimaryZoom, GRAPH_PRIMARY_CLUSTER_MIN_ZOOM),
-        minZoom,
-        maxZoom,
-      );
-      return {
-        mode: "primary-cluster",
-        nodeIds: primaryIds,
-        bounds: primaryBounds,
-        estimatedFullZoom,
-        estimatedTargetZoom,
-      };
+      // Frame the primary cluster only when it genuinely fits above the minimum
+      // readable zoom and meaningfully improves over full-graph fit; never
+      // inflate zoom past rawPrimaryZoom and crop large connected clusters.
+      if (
+        rawPrimaryZoom >= GRAPH_PRIMARY_CLUSTER_MIN_ZOOM &&
+        rawPrimaryZoom > rawFullZoom * 1.15
+      ) {
+        const estimatedTargetZoom = clampZoom(rawPrimaryZoom, minZoom, maxZoom);
+        return {
+          mode: "primary-cluster",
+          nodeIds: primaryIds,
+          bounds: primaryBounds,
+          estimatedFullZoom,
+          estimatedTargetZoom,
+        };
+      }
     }
   }
 

@@ -81,6 +81,7 @@ export type DatabaseCreationAssistantProps = {
   projectRetention?: ProjectCreationRetentionSlot;
   intent: CreationIntent;
   initialStructurePreset?: ProjectStructurePreset;
+  initialFolderId?: string | null;
   templates: readonly DatabaseStarterTemplateFragment[];
   templatesLoading: boolean;
   templatesError: boolean;
@@ -449,6 +450,7 @@ export function DatabaseCreationAssistant(
 
 function GenericDatabaseCreationAssistant({
   open,
+  initialFolderId,
   templates,
   templatesLoading,
   templatesError,
@@ -463,8 +465,16 @@ function GenericDatabaseCreationAssistant({
   const intent = "database" as const;
   const t = useI18n();
   const defaultTitle = t["com.myoxus.database.create.database-title"]();
+  const resolvedInitialFolderId =
+    initialFolderId &&
+    folders.some((folder) => folder.value === initialFolderId)
+      ? initialFolderId
+      : null;
+  const resolvedInitialFolderIdRef = useRef(resolvedInitialFolderId);
+  resolvedInitialFolderIdRef.current = resolvedInitialFolderId;
+  const folderEditedRef = useRef(false);
   const [state, setState] = useState(() =>
-    createInitialCreationState(defaultTitle),
+    createInitialCreationState(defaultTitle, resolvedInitialFolderId),
   );
   const [titleError, setTitleError] = useState<string | null>(null);
   const [descriptionError, setDescriptionError] = useState<string | null>(null);
@@ -487,7 +497,13 @@ function GenericDatabaseCreationAssistant({
 
   useEffect(() => {
     if (!open) return;
-    setState(createInitialCreationState(defaultTitle));
+    folderEditedRef.current = false;
+    setState(
+      createInitialCreationState(
+        defaultTitle,
+        resolvedInitialFolderIdRef.current,
+      ),
+    );
     setTitleError(null);
     setDescriptionError(null);
     setCreationError(null);
@@ -496,6 +512,15 @@ function GenericDatabaseCreationAssistant({
     setSubmitting(false);
     submittingRef.current = false;
   }, [defaultTitle, intent, open]);
+
+  useEffect(() => {
+    if (!open || !resolvedInitialFolderId || folderEditedRef.current) return;
+    setState((current) =>
+      current.folderId === null
+        ? { ...current, folderId: resolvedInitialFolderId }
+        : current,
+    );
+  }, [open, resolvedInitialFolderId]);
 
   useEffect(() => {
     if (!open || templatesLoading || templatesError) return;
@@ -511,7 +536,12 @@ function GenericDatabaseCreationAssistant({
   }, [intentTemplates, open, templatesError, templatesLoading]);
 
   const updateState = useCallback((next: CreationAssistantState) => {
-    setState(next);
+    setState((current) => {
+      if (next.folderId !== current.folderId) {
+        folderEditedRef.current = true;
+      }
+      return next;
+    });
     if (next.title.trim()) setTitleError(null);
     if (next.description.trim()) setDescriptionError(null);
     setCreationError(null);

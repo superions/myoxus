@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useGuard } from "@myoxus/core/components/guard";
+import { useCreatePresentation } from "@myoxus/core/components/page-list/use-create-presentation";
+import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
+import { useCreatePageInFolder } from "@myoxus/core/components/structure-tree/nodes/folder/use-create-page-in-folder";
+import { WorkspaceContentOperationMenuItems } from "@myoxus/core/components/workspace-content-operation/menu-items";
 import { WorkspaceDBService } from "@myoxus/core/modules/db";
+import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { DocsService } from "@myoxus/core/modules/doc";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
+import { FavoriteService } from "@myoxus/core/modules/favorite";
 import { OrganizeService } from "@myoxus/core/modules/organize";
 import { TagService } from "@myoxus/core/modules/tag";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
@@ -17,10 +23,12 @@ import {
   ViewIcon,
   ViewTitle,
   WorkbenchLink,
+  WorkbenchService,
 } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import {
   createOverviewDocumentMutation,
+  deleteFolderMutation,
   deleteOverviewDocumentMutation,
   setOverviewPublicationMutation,
   workspaceOverviewSettingsQuery,
@@ -28,15 +36,28 @@ import {
 } from "@myoxus/graphql";
 import {
   ChevronRightIcon,
+  DatabaseIcon,
   DeleteIcon,
   EditIcon,
+  ExportIcon,
+  FavoritedIcon,
+  FavoriteIcon,
   FolderIcon,
   GlobeIcon,
+  ImportIcon,
+  PageIcon,
   PlusIcon,
+  PresentationIcon,
   SettingsIcon,
+  TableIcon,
 } from "@myoxus/icons/react";
 import { useI18n } from "@myoxus/i18n";
-import { LiveData, useLiveData, useServices } from "@myoxus/infra";
+import {
+  LiveData,
+  useLiveData,
+  useServiceOptional,
+  useServices,
+} from "@myoxus/infra";
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Badge,
@@ -45,9 +66,15 @@ import {
   EmptyState,
   Grid,
   Group,
+  HeaderMenuButton,
   IconButton,
+  Input,
   ListPaginationBar,
   Loading,
+  MenuItem,
+  MenuPanel,
+  MenuSeparator,
+  MenuSub,
   NavLink,
   Modal,
   MyoxusText,
@@ -93,11 +120,10 @@ function openInNewTab(url: string) {
  * Workspace and folder overview route (`/overview` and `/overview?folder=<id>`).
  *
  * Keeps `WorkbenchHeaderFrame`'s centered title/breadcrumb path visually
- * balanced by placing only compact icon actions (public status and, for
- * workspace admins, overview configuration) in the right slot, passing
- * `configureButton` as `returnFocusRef`. OKF bundle export/import intentionally
- * live in the sidebar folder context menu (and Workspace Settings / Import
- * dialogs), never in the overview header.
+ * balanced by placing secondary actions (folder creation/management, Configure,
+ * cross-workspace folder transfers, and OKF bundle export/import) inside a
+ * single `HeaderMenuButton` alongside the quiet public-status icon, passing
+ * `headerMenuButton` as `returnFocusRef` to every launched modal.
  */
 export const WorkspaceOverview = () => {
   const t = useI18n();
@@ -112,6 +138,8 @@ export const WorkspaceOverview = () => {
     tagService,
     organizeService,
     docsService,
+    favoriteService,
+    workbenchService,
   } = useServices({
     WorkspaceService,
     WorkspaceServerService,
@@ -121,6 +149,8 @@ export const WorkspaceOverview = () => {
     TagService,
     OrganizeService,
     DocsService,
+    FavoriteService,
+    WorkbenchService,
   });
   const [params, setParams] = useSearchParams();
   const requestedOffset = Number(params.get("offset") ?? 0);
@@ -131,6 +161,8 @@ export const WorkspaceOverview = () => {
   const folderId = params.get("folder");
   const workspace = workspaceService.workspace;
   const isLocalWorkspace = workspace.flavour === "local";
+  const workspaceDialogService = useServiceOptional(WorkspaceDialogService);
+  const canCreateDoc = useGuard("Workspace_CreateDoc");
   const server = useLiveData(workspaceServerService.server$);
   const account = useLiveData(server?.account$);
   const metadataState = useLiveData(
@@ -275,12 +307,59 @@ export const WorkspaceOverview = () => {
       ? Boolean(canOrganize)
       : Boolean(canEditRootSettings);
   const isCloudOffline = !isLocalWorkspace && read.offline;
+  const canOrganizeFolder = isLocalWorkspace || Boolean(canOrganize);
+  const canCreateInFolder = isLocalWorkspace || Boolean(canCreateDoc);
+
+  const activeFolderNode$ = useMemo(
+    () => (folderId ? organizeService.folderTree.folderNode$(folderId) : null),
+    [folderId, organizeService],
+  );
+  const activeFolderNode = useLiveData(activeFolderNode$);
+  const activeFolderType$ = useMemo(
+    () => activeFolderNode?.type$ ?? null,
+    [activeFolderNode],
+  );
+  const activeFolderType = useLiveData(activeFolderType$);
+  const validFolderNode =
+    activeFolderType === "folder" ? activeFolderNode : null;
+  const validatedFolderId = validFolderNode && folderId ? folderId : null;
+  const activeFolderName$ = useMemo(
+    () => validFolderNode?.name$ ?? null,
+    [validFolderNode],
+  );
+  const activeFolderName = useLiveData(activeFolderName$);
+  const folderFavorite$ = useMemo(
+    () =>
+      validatedFolderId
+        ? favoriteService.favoriteList.isFavorite$("folder", validatedFolderId)
+        : null,
+    [favoriteService, validatedFolderId],
+  );
+  const isFolderFavorite = useLiveData(folderFavorite$);
+
+  const createPageInFolder = useCreatePageInFolder();
+  const { create: createWorkbook, pending: creatingWorkbook } =
+    useCreateWorkbook(validatedFolderId ?? undefined);
+  const { create: createPresentation, pending: creatingPresentation } =
+    useCreatePresentation({ folder: validFolderNode ?? undefined });
+
+  const [folderNameModal, setFolderNameModal] = useState<{
+    open: boolean;
+    mode: "root-folder" | "subfolder" | "rename";
+    draft: string;
+  }>({ open: false, mode: "root-folder", draft: "" });
+
+  useEffect(() => {
+    setFolderNameModal((current) =>
+      current.open ? { ...current, open: false } : current,
+    );
+  }, [folderId, workspace.id]);
 
   const number = useMemo(() => new Intl.NumberFormat(t.language), [t.language]);
   const overviewPath = (id?: string) =>
     id ? `/overview?${new URLSearchParams({ folder: id })}` : "/overview";
 
-  const configureButton = useRef<HTMLButtonElement>(null);
+  const headerMenuButton = useRef<HTMLButtonElement>(null);
   const configurationId = useRef(0);
   const routeKey = JSON.stringify([
     server?.id,
@@ -321,29 +400,35 @@ export const WorkspaceOverview = () => {
     [account, isLocalWorkspace, server, workspace.id],
   );
 
+  const updateOverviewSettingsRevision = useCallback(
+    async (overviewRevision: number) => {
+      if (!settingsCacheKey) return;
+      await mutate<WorkspaceOverviewSettingsQuery>(
+        settingsCacheKey,
+        (cached) =>
+          cached?.workspace?.overviewSettings
+            ? {
+                workspace: {
+                  ...cached.workspace,
+                  overviewSettings: {
+                    ...cached.workspace.overviewSettings,
+                    revision: overviewRevision,
+                  },
+                },
+              }
+            : cached,
+        { revalidate: false },
+      );
+    },
+    [mutate, settingsCacheKey],
+  );
+
   const syncOverviewRevision = useCallback(
     async (overviewRevision: number) => {
-      if (settingsCacheKey) {
-        await mutate<WorkspaceOverviewSettingsQuery>(
-          settingsCacheKey,
-          (cached) =>
-            cached?.workspace?.overviewSettings
-              ? {
-                  workspace: {
-                    ...cached.workspace,
-                    overviewSettings: {
-                      ...cached.workspace.overviewSettings,
-                      revision: overviewRevision,
-                    },
-                  },
-                }
-              : cached,
-          { revalidate: false },
-        );
-      }
+      await updateOverviewSettingsRevision(overviewRevision);
       await read.refresh();
     },
-    [mutate, read, settingsCacheKey],
+    [read, updateOverviewSettingsRevision],
   );
 
   const handleCreateOverview = useCallback(async () => {
@@ -605,62 +690,538 @@ export const WorkspaceOverview = () => {
     canEditOverview,
   );
 
+  const handleSyncFolderDocs = useCallback(() => {
+    if (
+      !workspaceDialogService ||
+      !canOrganizeFolder ||
+      !validFolderNode ||
+      !validatedFolderId
+    ) {
+      return;
+    }
+    const initialChildren = validFolderNode.sortedChildren$.value;
+    const existingIds = initialChildren
+      .filter((child) => child.type$.value === "doc")
+      .map((child) => child.data$.value)
+      .filter((id): id is string => {
+        if (!id) return false;
+        if (typeof docsService.resolveDocKind === "function") {
+          return docsService.resolveDocKind(id) === "content";
+        }
+        return true;
+      });
+    workspaceDialogService.open(
+      "doc-selector",
+      { init: existingIds, returnFocusRef: headerMenuButton },
+      (selectedIds) => {
+        if (selectedIds === undefined) return;
+        if (validFolderNode.type$.value !== "folder") {
+          notify.error({
+            title: t["com.myoxus.common.operation-failed"](),
+          });
+          return;
+        }
+        const prevSet = new Set(existingIds);
+        const nextSet = new Set(selectedIds);
+        try {
+          for (const id of nextSet) {
+            if (!prevSet.has(id)) {
+              validFolderNode.createLink(
+                "doc",
+                id,
+                validFolderNode.indexAt("after"),
+              );
+            }
+          }
+          const currentChildren = validFolderNode.sortedChildren$.value;
+          for (const child of currentChildren) {
+            const childId = child.data$.value;
+            if (
+              child.type$.value === "doc" &&
+              child.info$.value?.parentId === validatedFolderId &&
+              childId &&
+              prevSet.has(childId) &&
+              !nextSet.has(childId)
+            ) {
+              child.delete();
+            }
+          }
+        } catch {
+          notify.error({
+            title: t["com.myoxus.common.operation-failed"](),
+          });
+        }
+      },
+    );
+  }, [
+    canOrganizeFolder,
+    docsService,
+    t,
+    validFolderNode,
+    validatedFolderId,
+    workspaceDialogService,
+  ]);
+
+  const handleSubmitFolderName = useCallback(() => {
+    if (!folderNameModal.open || !canOrganizeFolder) return;
+    const trimmed = folderNameModal.draft.trim();
+    if (!trimmed) return;
+    try {
+      if (folderNameModal.mode === "root-folder") {
+        const root = organizeService.folderTree.rootFolder;
+        root.createFolder(trimmed, root.indexAt("before"));
+      } else if (folderNameModal.mode === "subfolder") {
+        if (!validFolderNode || validFolderNode.type$.value !== "folder") {
+          throw new Error("Folder unavailable");
+        }
+        validFolderNode.createFolder(
+          trimmed,
+          validFolderNode.indexAt("before"),
+        );
+      } else if (folderNameModal.mode === "rename") {
+        if (!validFolderNode || validFolderNode.type$.value !== "folder") {
+          throw new Error("Folder unavailable");
+        }
+        validFolderNode.rename(trimmed);
+      }
+      setFolderNameModal((current) => ({ ...current, open: false }));
+    } catch {
+      notify.error({
+        title: t["com.myoxus.common.operation-failed"](),
+      });
+      setFolderNameModal((current) => ({ ...current, open: false }));
+    }
+  }, [canOrganizeFolder, folderNameModal, organizeService, t, validFolderNode]);
+
+  const currentFolderName =
+    (validFolderNode ? activeFolderName : undefined) || page?.folder?.name;
+  const activeFolderLabel = currentFolderName || t["Untitled"]();
+
+  const handleDeleteFolder = useCallback(() => {
+    if (!canOrganizeFolder || !validFolderNode || !validatedFolderId) return;
+    const folderLabel = activeFolderLabel;
+    const notifyDeleted = () => {
+      notify({
+        title: t["com.myoxus.rootAppSidebar.organize.delete.notify-title"]({
+          name: folderLabel,
+        }),
+        message:
+          t["com.myoxus.rootAppSidebar.organize.delete.notify-message"](),
+      });
+    };
+    openConfirmModal({
+      title: t["com.myoxus.rootAppSidebar.organize.delete.notify-title"]({
+        name: folderLabel,
+      }),
+      description:
+        t["com.myoxus.rootAppSidebar.organize.delete.notify-message"](),
+      confirmText: t["Delete"](),
+      cancelText: t["Cancel"](),
+      confirmButtonOptions: { variant: "error" },
+      returnFocusRef: headerMenuButton,
+      onConfirm: async () => {
+        if (isLocalWorkspace) {
+          try {
+            if (validFolderNode.type$.value !== "folder") {
+              throw new Error("Folder unavailable");
+            }
+            const boundOverviewIds =
+              validFolderNode.store.subtreeOverviewDocIds(validatedFolderId);
+            validFolderNode.delete();
+            if (boundOverviewIds.length > 0) {
+              docsService.deleteLocalOverviewDocs(boundOverviewIds);
+            }
+            workbenchService.workbench.open("/overview", { at: "active" });
+            notifyDeleted();
+          } catch {
+            notify.error({
+              title: t["com.myoxus.common.operation-failed"](),
+            });
+          }
+          return;
+        }
+        if (navigator.onLine && server) {
+          try {
+            const result = await server.gql({
+              query: deleteFolderMutation,
+              variables: {
+                workspaceId: workspace.id,
+                folderId: validatedFolderId,
+              },
+            });
+            await updateOverviewSettingsRevision(
+              result.deleteFolder.overviewRevision,
+            );
+            workbenchService.workbench.open("/overview", { at: "active" });
+            notifyDeleted();
+          } catch {
+            notify.error({
+              title: t["com.myoxus.common.operation-failed"](),
+            });
+          }
+          return;
+        }
+        try {
+          if (validFolderNode.type$.value !== "folder") {
+            throw new Error("Folder unavailable");
+          }
+          validFolderNode.delete();
+          workbenchService.workbench.open("/overview", { at: "active" });
+          notifyDeleted();
+        } catch {
+          notify.error({
+            title: t["com.myoxus.common.operation-failed"](),
+          });
+        }
+      },
+    });
+  }, [
+    activeFolderLabel,
+    canOrganizeFolder,
+    docsService,
+    isLocalWorkspace,
+    openConfirmModal,
+    server,
+    t,
+    updateOverviewSettingsRevision,
+    validFolderNode,
+    validatedFolderId,
+    workbenchService,
+    workspace.id,
+  ]);
+
+  const isFolderOverview = Boolean(validFolderNode && validatedFolderId);
+  const canCreateNewDocInFolder = canOrganizeFolder && canCreateInFolder;
+  const canCreateNewDatabaseInFolder =
+    !isLocalWorkspace && canOrganizeFolder && canCreateInFolder;
+  const hasNewSubmenuItems =
+    isFolderOverview &&
+    (canCreateNewDocInFolder ||
+      (canOrganizeFolder && Boolean(createWorkbook)) ||
+      (canOrganizeFolder && Boolean(createPresentation)) ||
+      canCreateNewDatabaseInFolder);
+  const hasFolderCreateGroup = isFolderOverview && canOrganizeFolder;
+  const hasRootCreateGroup =
+    (!folderId || activeFolderType === "workspace-root") && canOrganizeFolder;
+  const hasCreateGroup = hasFolderCreateGroup || hasRootCreateGroup;
+  const hasConfigureItem = !isLocalWorkspace && Boolean(canEditRootSettings);
+  const hasFolderFavoriteItem = isFolderOverview;
+  const hasFolderRenameItem = isFolderOverview && canOrganizeFolder;
+  const hasManageGroup =
+    hasConfigureItem || hasFolderFavoriteItem || hasFolderRenameItem;
+  const hasOkfGroup = !isLocalWorkspace && Boolean(workspaceDialogService);
+  const hasDeleteGroup = isFolderOverview && canOrganizeFolder;
+  const hasHeaderMenuItems =
+    hasCreateGroup || hasManageGroup || hasOkfGroup || hasDeleteGroup;
+
   return (
     <>
       <ViewTitle
-        title={page?.folder?.name ?? t["com.myoxus.workspace-overview.title"]()}
+        title={currentFolderName ?? t["com.myoxus.workspace-overview.title"]()}
       />
       <ViewIcon icon="home" />
       <ViewHeader>
         <WorkbenchHeaderFrame
           right={
-            !isLocalWorkspace ? (
+            !isLocalWorkspace || hasHeaderMenuItems ? (
               <Group gap="xs" wrap="nowrap">
-                <IconButton
-                  aria-label={
-                    publicAvailable
-                      ? t["com.myoxus.workspace-overview.public-status.open"]()
-                      : status
-                  }
-                  icon={<GlobeIcon aria-hidden="true" />}
-                  tooltip={
-                    publicAvailable
-                      ? t["com.myoxus.workspace-overview.public-status.open"]()
-                      : status
-                  }
-                  disabled={!publicAvailable}
-                  variant={publicAvailable ? "soft" : "plain"}
-                  onClick={() => {
-                    if (publicAvailable) openInNewTab(publicAvailable);
-                  }}
-                />
-                {canEditRootSettings ? (
+                {!isLocalWorkspace ? (
                   <IconButton
-                    ref={configureButton}
-                    data-testid="workspace-overview-configure"
-                    aria-label={t[
-                      "com.myoxus.workspace-overview.configuration.open"
-                    ]()}
-                    tooltip={t[
-                      "com.myoxus.workspace-overview.configuration.open"
-                    ]()}
-                    icon={<SettingsIcon aria-hidden="true" />}
-                    variant="plain"
-                    disabled={!page || isCloudOffline}
+                    aria-label={
+                      publicAvailable
+                        ? t[
+                            "com.myoxus.workspace-overview.public-status.open"
+                          ]()
+                        : status
+                    }
+                    icon={<GlobeIcon aria-hidden="true" />}
+                    tooltip={
+                      publicAvailable
+                        ? t[
+                            "com.myoxus.workspace-overview.public-status.open"
+                          ]()
+                        : status
+                    }
+                    disabled={!publicAvailable}
+                    variant={publicAvailable ? "soft" : "plain"}
                     onClick={() => {
-                      if (!page || isCloudOffline) return;
-                      setConfiguration({
-                        id: ++configurationId.current,
-                        routeKey,
-                        folderId: page.folder?.id,
-                        title:
-                          page.folder?.name ||
-                          name ||
-                          workspace.meta.name ||
-                          t["Untitled"](),
-                        open: true,
-                      });
+                      if (publicAvailable) openInNewTab(publicAvailable);
                     }}
+                  />
+                ) : null}
+                {hasHeaderMenuItems ? (
+                  <HeaderMenuButton
+                    ref={headerMenuButton}
+                    ariaLabel={t["com.myoxus.common.open-menu"]()}
+                    data-testid="workspace-overview-header-menu-trigger"
+                    items={
+                      <MenuPanel>
+                        {hasFolderCreateGroup &&
+                        validFolderNode &&
+                        validatedFolderId ? (
+                          <>
+                            {hasNewSubmenuItems ? (
+                              <MenuSub
+                                triggerOptions={{
+                                  prefixIcon: <PlusIcon />,
+                                  "data-testid": "workspace-overview-new-menu",
+                                }}
+                                items={
+                                  <>
+                                    {canCreateNewDocInFolder ? (
+                                      <MenuItem
+                                        data-testid="workspace-overview-new-doc"
+                                        prefixIcon={<PageIcon />}
+                                        onSelect={() => {
+                                          createPageInFolder(validFolderNode);
+                                        }}
+                                      >
+                                        {t["com.myoxus.common.kind.document"]()}
+                                      </MenuItem>
+                                    ) : null}
+                                    {canOrganizeFolder && createWorkbook ? (
+                                      <MenuItem
+                                        data-testid="workspace-overview-new-workbook"
+                                        prefixIcon={<TableIcon />}
+                                        disabled={
+                                          isCloudOffline || creatingWorkbook
+                                        }
+                                        onSelect={() => {
+                                          void createWorkbook();
+                                        }}
+                                      >
+                                        {t["com.myoxus.workbook.noun"]()}
+                                      </MenuItem>
+                                    ) : null}
+                                    {canOrganizeFolder && createPresentation ? (
+                                      <MenuItem
+                                        data-testid="workspace-overview-new-presentation"
+                                        prefixIcon={<PresentationIcon />}
+                                        disabled={creatingPresentation}
+                                        onSelect={() => {
+                                          void createPresentation();
+                                        }}
+                                      >
+                                        {t[
+                                          "com.myoxus.sidebar.frame.presentation"
+                                        ]()}
+                                      </MenuItem>
+                                    ) : null}
+                                    {canCreateNewDatabaseInFolder ? (
+                                      <MenuItem
+                                        data-testid="workspace-overview-new-database"
+                                        prefixIcon={<DatabaseIcon />}
+                                        disabled={isCloudOffline}
+                                        onSelect={() => {
+                                          workbenchService.workbench.open(
+                                            `/databases?${new URLSearchParams({
+                                              create: "database",
+                                              folder: validatedFolderId,
+                                            }).toString()}`,
+                                            { at: "active" },
+                                          );
+                                        }}
+                                      >
+                                        {t["com.myoxus.common.kind.database"]()}
+                                      </MenuItem>
+                                    ) : null}
+                                  </>
+                                }
+                              >
+                                {t["com.myoxus.quicksearch.group.creation"]()}
+                              </MenuSub>
+                            ) : null}
+                            <MenuItem
+                              data-testid="workspace-overview-create-subfolder"
+                              prefixIcon={<FolderIcon />}
+                              onSelect={() => {
+                                setFolderNameModal({
+                                  open: true,
+                                  mode: "subfolder",
+                                  draft: "",
+                                });
+                              }}
+                            >
+                              {t[
+                                "com.myoxus.rootAppSidebar.organize.folder.create-subfolder"
+                              ]()}
+                            </MenuItem>
+                            {workspaceDialogService ? (
+                              <MenuItem
+                                data-testid="workspace-overview-add-docs"
+                                prefixIcon={<PageIcon />}
+                                onSelect={handleSyncFolderDocs}
+                              >
+                                {t["com.myoxus.collection.addPages"]()}
+                              </MenuItem>
+                            ) : null}
+                          </>
+                        ) : null}
+                        {hasRootCreateGroup ? (
+                          <MenuItem
+                            data-testid="workspace-overview-create-folder"
+                            prefixIcon={<FolderIcon />}
+                            onSelect={() => {
+                              setFolderNameModal({
+                                open: true,
+                                mode: "root-folder",
+                                draft: "",
+                              });
+                            }}
+                          >
+                            {t[
+                              "com.myoxus.rootAppSidebar.organize.empty.new-folders-button"
+                            ]()}
+                          </MenuItem>
+                        ) : null}
+                        {hasCreateGroup && hasManageGroup ? (
+                          <MenuSeparator />
+                        ) : null}
+                        {hasConfigureItem ? (
+                          <MenuItem
+                            data-testid="workspace-overview-configure"
+                            prefixIcon={<SettingsIcon />}
+                            disabled={!page || isCloudOffline}
+                            onSelect={() => {
+                              if (!page || isCloudOffline) return;
+                              setConfiguration({
+                                id: ++configurationId.current,
+                                routeKey,
+                                folderId: page.folder?.id,
+                                title:
+                                  currentFolderName ||
+                                  name ||
+                                  workspace.meta.name ||
+                                  t["Untitled"](),
+                                open: true,
+                              });
+                            }}
+                          >
+                            {t[
+                              "com.myoxus.workspace-overview.configuration.open"
+                            ]()}
+                          </MenuItem>
+                        ) : null}
+                        {hasFolderFavoriteItem && validatedFolderId ? (
+                          <MenuItem
+                            data-testid="workspace-overview-toggle-favorite"
+                            prefixIcon={
+                              isFolderFavorite ? (
+                                <FavoritedIcon />
+                              ) : (
+                                <FavoriteIcon />
+                              )
+                            }
+                            onSelect={() => {
+                              favoriteService.favoriteList.toggle(
+                                "folder",
+                                validatedFolderId,
+                              );
+                            }}
+                          >
+                            {isFolderFavorite
+                              ? t[
+                                  "com.myoxus.rootAppSidebar.organize.folder-rm-favorite"
+                                ]()
+                              : t[
+                                  "com.myoxus.rootAppSidebar.organize.folder-add-favorite"
+                                ]()}
+                          </MenuItem>
+                        ) : null}
+                        {hasFolderRenameItem ? (
+                          <MenuItem
+                            data-testid="workspace-overview-rename-folder"
+                            prefixIcon={<EditIcon />}
+                            onSelect={() => {
+                              setFolderNameModal({
+                                open: true,
+                                mode: "rename",
+                                draft: activeFolderLabel,
+                              });
+                            }}
+                          >
+                            {t["Rename"]()}
+                          </MenuItem>
+                        ) : null}
+                        {!isLocalWorkspace &&
+                        !isCloudOffline &&
+                        isFolderOverview &&
+                        validatedFolderId &&
+                        workspaceDialogService ? (
+                          <WorkspaceContentOperationMenuItems
+                            selection={{
+                              type: "folder",
+                              folderId: validatedFolderId,
+                              label: activeFolderLabel,
+                            }}
+                            withSeparator={hasCreateGroup || hasManageGroup}
+                          />
+                        ) : null}
+                        {hasOkfGroup && (hasCreateGroup || hasManageGroup) ? (
+                          <MenuSeparator />
+                        ) : null}
+                        {hasOkfGroup && workspaceDialogService ? (
+                          <>
+                            <MenuItem
+                              data-testid="workspace-overview-export-okf"
+                              prefixIcon={<ExportIcon />}
+                              disabled={!page || isCloudOffline}
+                              onSelect={() => {
+                                if (!page || isCloudOffline) return;
+                                workspaceDialogService.open(
+                                  "okf-bundle-export",
+                                  {
+                                    folderId: page.folder?.id ?? null,
+                                    allowScopeSelection: !page.folder,
+                                    returnFocusRef: headerMenuButton,
+                                  },
+                                );
+                              }}
+                            >
+                              {t["com.myoxus.okf-bundle.export.action"]()}
+                            </MenuItem>
+                            {canCreateDoc && canOrganize ? (
+                              <MenuItem
+                                data-testid="workspace-overview-import-okf"
+                                prefixIcon={<ImportIcon />}
+                                disabled={!page || isCloudOffline}
+                                onSelect={() => {
+                                  if (!page || isCloudOffline) return;
+                                  workspaceDialogService.open(
+                                    "okf-bundle-import",
+                                    {
+                                      targetFolderId: page.folder?.id ?? null,
+                                      returnFocusRef: headerMenuButton,
+                                    },
+                                    (result) => {
+                                      if (result?.imported) {
+                                        void read.refresh();
+                                      }
+                                    },
+                                  );
+                                }}
+                              >
+                                {t["com.myoxus.okf-bundle.import.action"]()}
+                              </MenuItem>
+                            ) : null}
+                          </>
+                        ) : null}
+                        {hasDeleteGroup &&
+                        (hasCreateGroup || hasManageGroup || hasOkfGroup) ? (
+                          <MenuSeparator />
+                        ) : null}
+                        {hasDeleteGroup ? (
+                          <MenuItem
+                            data-testid="workspace-overview-delete-folder"
+                            prefixIcon={<DeleteIcon />}
+                            type="danger"
+                            onSelect={handleDeleteFolder}
+                          >
+                            {t["Delete"]()}
+                          </MenuItem>
+                        ) : null}
+                      </MenuPanel>
+                    }
                   />
                 ) : null}
               </Group>
@@ -669,7 +1230,7 @@ export const WorkspaceOverview = () => {
           title={
             <WorkbenchHeaderContextPath
               current={
-                page?.folder?.name ?? t["com.myoxus.workspace-overview.title"]()
+                currentFolderName ?? t["com.myoxus.workspace-overview.title"]()
               }
               parents={
                 page?.folder
@@ -705,7 +1266,7 @@ export const WorkspaceOverview = () => {
           open={activeConfiguration.open}
           folderId={activeConfiguration.folderId}
           scopeTitle={activeConfiguration.title}
-          returnFocusRef={configureButton}
+          returnFocusRef={headerMenuButton}
           onOpenChange={(open) =>
             setConfiguration((current) =>
               current?.id === activeConfiguration.id
@@ -750,7 +1311,7 @@ export const WorkspaceOverview = () => {
                 ) : null}
               </Group>
               <MyoxusTitle order={1}>
-                {page?.folder?.name || name || workspace.meta.name}
+                {currentFolderName || name || workspace.meta.name}
               </MyoxusTitle>
               {!isLocalWorkspace && (!folderId || (page && !page.folder)) ? (
                 <Group align="flex-start" wrap="nowrap">
@@ -1032,6 +1593,72 @@ export const WorkspaceOverview = () => {
           </Stack>
         </PageContentRail>
       </ViewBody>
+      <Modal
+        open={folderNameModal.open}
+        onOpenChange={(open) => {
+          if (!open) {
+            setFolderNameModal((current) => ({ ...current, open: false }));
+          }
+        }}
+        returnFocusRef={headerMenuButton}
+        title={
+          folderNameModal.mode === "rename"
+            ? t["Rename"]()
+            : folderNameModal.mode === "subfolder"
+              ? t[
+                  "com.myoxus.rootAppSidebar.organize.folder.create-subfolder"
+                ]()
+              : t[
+                  "com.myoxus.rootAppSidebar.organize.empty.new-folders-button"
+                ]()
+        }
+      >
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            handleSubmitFolderName();
+          }}
+        >
+          <Stack>
+            <Input
+              autoFocus
+              data-autofocus
+              block
+              data-testid="workspace-overview-folder-name-input"
+              label={t[
+                "com.myoxus.editor.template-variable.folder_name.label"
+              ]()}
+              placeholder={t[
+                "com.myoxus.rootAppSidebar.organize.new-folders"
+              ]()}
+              value={folderNameModal.draft}
+              onChange={(value) =>
+                setFolderNameModal((current) => ({ ...current, draft: value }))
+              }
+            />
+            <Group justify="flex-end">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() =>
+                  setFolderNameModal((current) => ({ ...current, open: false }))
+                }
+              >
+                {t["Cancel"]()}
+              </Button>
+              <Button
+                type="submit"
+                disabled={!folderNameModal.draft.trim()}
+                data-testid="workspace-overview-folder-name-submit"
+              >
+                {folderNameModal.mode === "rename"
+                  ? t["Save"]()
+                  : t["Create"]()}
+              </Button>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
       {!isLocalWorkspace ? (
         <Modal
           open={editing}

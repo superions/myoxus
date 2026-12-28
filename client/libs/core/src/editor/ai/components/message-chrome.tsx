@@ -254,9 +254,10 @@ export function ChatConversationLayout({
     <Stack
       gap={0}
       flex="1 1 auto"
-      h={independent ? "100%" : undefined}
+      h="100%"
       w="100%"
       mih={0}
+      style={{ overflow: "hidden" }}
       inert={!independent && open}
       opacity={!independent && open ? 0 : undefined}
       justify={independent ? "center" : undefined}
@@ -267,7 +268,15 @@ export function ChatConversationLayout({
   );
   if (!independent) {
     return (
-      <Box pos="relative" display="flex" flex="1 1 auto" w="100%" mih={0}>
+      <Box
+        pos="relative"
+        display="flex"
+        flex="1 1 auto"
+        h="100%"
+        w="100%"
+        mih={0}
+        style={{ overflow: "hidden" }}
+      >
         {main}
         {open ? (
           <Box pos="absolute" inset={0}>

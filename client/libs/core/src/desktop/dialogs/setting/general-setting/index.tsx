@@ -11,6 +11,7 @@ import {
   MeetingIcon,
   NotificationIcon,
   PenIcon,
+  ShieldIcon,
   TodayIcon,
 } from "@myoxus/icons/react";
 import { useLiveData, useServices } from "@myoxus/infra";
@@ -45,7 +46,19 @@ export const useGeneralSettingList = (): GeneralSettingList => {
   }, [userFeatureService]);
 
   return useMemo(() => {
-    const items: GeneralSettingList = [
+    const items: GeneralSettingList = [];
+
+    // Mount dedicated Security tab directly beneath the user profile item when authenticated.
+    if (isSignedIn) {
+      items.push({
+        key: "security",
+        title: t["com.myoxus.settings.security.title"](),
+        icon: <ShieldIcon />,
+        testId: "security-panel-trigger",
+      });
+    }
+
+    items.push(
       {
         key: "appearance",
         title: t["com.myoxus.settings.appearance"](),
@@ -76,7 +89,7 @@ export const useGeneralSettingList = (): GeneralSettingList => {
         icon: <TodayIcon />,
         testId: "journal-panel-trigger",
       },
-    ];
+    );
 
     if (isSignedIn) {
       items.push({

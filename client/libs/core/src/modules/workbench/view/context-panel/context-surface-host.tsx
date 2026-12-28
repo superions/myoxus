@@ -222,9 +222,9 @@ function WorkbenchToolCard({
     <Flex
       ref={cardRef}
       direction="column"
-      flex={boundedExpanded ? "1 0 auto" : "0 0 auto"}
+      flex={boundedExpanded ? "1 1 13rem" : "0 0 auto"}
       mah={boundedExpanded ? boundedMaxHeight : undefined}
-      mih={boundedExpanded ? 0 : undefined}
+      mih={boundedExpanded ? "min(13rem, 100cqh)" : undefined}
       data-myoxus-ui-role="workbench-tool-dnd-target"
     >
       <Card

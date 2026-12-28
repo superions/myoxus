@@ -81,6 +81,10 @@ export function DocumentLinksSidecard() {
                   TAB_BACKLINKS,
                   "document-links-sidecard-tab-backlinks",
                   tabLabel(
+                    t["com.myoxus.document-links.tab.incoming"](),
+                    backlinkCount,
+                  ),
+                  tabLabel(
                     t["com.myoxus.page-properties.backlinks"](),
                     backlinkCount,
                   ),
@@ -88,6 +92,10 @@ export function DocumentLinksSidecard() {
                 [
                   TAB_OUTGOING,
                   "document-links-sidecard-tab-outgoing",
+                  tabLabel(
+                    t["com.myoxus.document-links.tab.outgoing"](),
+                    outgoingCount,
+                  ),
                   tabLabel(
                     t["com.myoxus.page-properties.outgoing-links"](),
                     outgoingCount,
@@ -97,27 +105,30 @@ export function DocumentLinksSidecard() {
                   TAB_UNLINKED,
                   "document-links-sidecard-tab-unlinked",
                   tabLabel(
+                    t["com.myoxus.document-links.tab.mentions"](),
+                    unlinked.count,
+                  ),
+                  tabLabel(
                     t["com.myoxus.document-links.unlinked"](),
                     unlinked.count,
                   ),
                 ],
               ] as const
-            ).map(([tabValue, testId, label]) => (
+            ).map(([tabValue, testId, label, tooltipLabel]) => (
               <Tooltip
                 key={tabValue}
-                content={label}
+                content={tooltipLabel}
                 events={{ hover: true, focus: true, touch: false }}
               >
                 <TabsTrigger
-                  grow
-                  truncate
                   value={tabValue}
                   variant="panel"
                   data-testid={testId}
                   style={{
+                    flex: "0 1 auto",
                     justifyContent: "center",
                     minWidth: 0,
-                    paddingInline: "var(--mantine-spacing-2xs)",
+                    paddingInline: "var(--mantine-spacing-xs)",
                     whiteSpace: "nowrap",
                   }}
                 >
@@ -125,7 +136,6 @@ export function DocumentLinksSidecard() {
                     component="span"
                     tone="inherit"
                     typographySlot="label-compact"
-                    truncate
                     style={{ display: "block" }}
                   >
                     {label}

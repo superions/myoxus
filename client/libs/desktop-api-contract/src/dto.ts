@@ -422,6 +422,7 @@ export type DesktopUserSettingTab =
   | "editor"
   | "journal"
   | "account"
+  | "security"
   | "meetings";
 
 export type DesktopWorkspaceSettingTab = `workspace:${

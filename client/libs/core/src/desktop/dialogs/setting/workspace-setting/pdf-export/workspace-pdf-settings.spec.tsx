@@ -25,6 +25,11 @@ vi.mock("@myoxus/i18n", () => {
       "PDF Export admin module",
     "com.myoxus.settings.workspace.pdf-export.template.default":
       "Workspace default",
+    "com.myoxus.settings.workspace.pdf-export.template.meta":
+      "{{slug}} · v{{version}} · Schema {{schemaVersion}}",
+    "com.myoxus.sidebar.pdf-exports.template.default": "Default",
+    "com.myoxus.locale.option.de": "German",
+    "com.myoxus.pdf-export.dialog.option.image-quality.high": "High",
     "com.myoxus.settings.workspace.pdf-export.capability.cover": "Cover",
     "com.myoxus.settings.workspace.pdf-export.capability.toc": "TOC",
     "com.myoxus.settings.workspace.pdf-export.capability.locales":
@@ -42,15 +47,20 @@ vi.mock("@myoxus/i18n", () => {
     "com.myoxus.settings.workspace.pdf-export.error.label": "Load error",
     Retry: "Retry",
   };
+  const translate = (key: string, params?: Record<string, string>) => {
+    let text = translations[key] ?? key;
+    for (const [name, value] of Object.entries(params ?? {})) {
+      text = text.replace(`{{${name}}}`, value);
+    }
+    return text;
+  };
   const t = new Proxy(
-    {},
+    { language: "en", t: translate },
     {
-      get: (_target, key: string) => (params?: Record<string, string>) => {
-        let text = translations[key] ?? key;
-        for (const [name, value] of Object.entries(params ?? {})) {
-          text = text.replace(`{{${name}}}`, value);
-        }
-        return text;
+      get: (target, key: string) => {
+        if (key === "language") return target.language;
+        if (key === "t") return target.t;
+        return (params?: Record<string, string>) => translate(key, params);
       },
     },
   );
@@ -122,6 +132,18 @@ vi.mock("../../primitives", () => ({
       </header>
       {children}
     </main>
+  ),
+  SettingsRow: ({
+    children,
+    name,
+  }: {
+    children?: ReactNode;
+    name: ReactNode;
+  }) => (
+    <div data-myoxus-ui-role="settings-row">
+      <span>{name}</span>
+      <div>{children}</div>
+    </div>
   ),
   SettingsSection: ({
     children,
@@ -300,14 +322,16 @@ describe("Workspace PDF export settings", () => {
     const cards = screen.getAllByRole("article");
     expect(cards).toHaveLength(2);
     expect(cards[0].textContent).toBe(
-      "Defaultdefault · v1.0.0 · schema 2.0CoverTOC2 localesWorkspace default",
+      "Defaultdefault · v1.0.0 · Schema 2.0CoverTOC2 localesWorkspace default",
     );
     expect(cards[1].textContent).toBe(
-      "Reportreport · v2.0.0 · schema 2.0No optional capabilities",
+      "Reportreport · v2.0.0 · Schema 2.0No optional capabilities",
     );
     expect(
-      screen.getByText("Confidential board pack").closest("dd")?.textContent,
-    ).toBe("Confidential board pack");
+      screen
+        .getByText("Confidential board pack")
+        .closest('[data-myoxus-ui-role="settings-row"]')?.textContent,
+    ).toContain("Confidential board pack");
     expect(screen.queryByText("Interstate")).toBeNull();
     expect(
       screen
@@ -320,7 +344,7 @@ describe("Workspace PDF export settings", () => {
         .getAllByRole("definition")
         .slice(-6)
         .map((node) => node.textContent),
-    ).toEqual(["Default", "A4", "de", "sRGB v4", "high", "Enabled"]);
+    ).toEqual(["Default", "A4", "German", "sRGB v4", "High", "Enabled"]);
     expect(gql).toHaveBeenCalledWith(
       expect.objectContaining({ variables: { workspaceId: "ws-1" } }),
     );

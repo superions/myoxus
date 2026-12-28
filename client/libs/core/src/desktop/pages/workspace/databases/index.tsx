@@ -264,8 +264,10 @@ export const DatabasesPage = () => {
   );
   const [creationStructurePreset, setCreationStructurePreset] =
     useState<ProjectStructurePreset>();
-  const organizerRoot = useService(OrganizeService).folderTree.rootFolder;
-  const organizerRootChildren = useLiveData(organizerRoot.sortedChildren$);
+  const [creationFolderId, setCreationFolderId] = useState<string | null>(null);
+  const organizerFolderTree = useService(OrganizeService).folderTree;
+  const organizerRoot = organizerFolderTree.rootFolder;
+  const organizerFolderRows = useLiveData(organizerFolderTree.allFolderRows$);
 
   const routeStatus =
     availability.status === "available"
@@ -292,6 +294,7 @@ export const DatabasesPage = () => {
       replaceHistory: true,
     });
     setCreationStructurePreset(creationRequest.initialStructurePreset);
+    setCreationFolderId(creationRequest.initialFolderId ?? null);
     setCreationIntent(creationRequest.intent);
   }, [routeStatus, searchParams, workbench]);
   const databases =
@@ -302,11 +305,11 @@ export const DatabasesPage = () => {
   const starterTemplates =
     starterTemplatesData?.workspace?.databaseStarterTemplates ?? [];
   const organizerFolders = useMemo(() => {
-    // Reading the live root children here keeps the flattened selector current;
-    // the actual hierarchy and link mutations remain owned by OrganizeService.
-    void organizerRootChildren;
+    // Reading live folder rows keeps nested subfolders (depth >= 2) and renames
+    // current; actual hierarchy and link mutations remain owned by OrganizeService.
+    void organizerFolderRows;
     return collectWorkspaceFolderOptions(organizerRoot);
-  }, [organizerRoot, organizerRootChildren]);
+  }, [organizerFolderRows, organizerRoot]);
 
   const openDatabase = useCallback(
     (databaseId: string, viewId?: string | null, setupRequestId?: string) => {
@@ -333,6 +336,7 @@ export const DatabasesPage = () => {
 
   const openTemplateCreation = useCallback((intent: CreationIntent) => {
     setCreationStructurePreset(undefined);
+    setCreationFolderId(null);
     setCreationIntent(intent);
   }, []);
 
@@ -569,13 +573,17 @@ export const DatabasesPage = () => {
           intent={creationIntent}
           projectRetention={projectCreationRetention}
           initialStructurePreset={creationStructurePreset}
+          initialFolderId={creationFolderId}
           templates={starterTemplates}
           templatesLoading={starterTemplatesLoading}
           templatesError={Boolean(starterTemplatesError)}
           folders={organizerFolders}
           creating={createDatabaseFromTemplate.isMutating}
           onOpenChange={(open) => {
-            if (!open) setCreationIntent(null);
+            if (!open) {
+              setCreationIntent(null);
+              setCreationFolderId(null);
+            }
           }}
           onRetryTemplates={() => void retryStarterTemplates()}
           onCreate={onCreateFromTemplate}

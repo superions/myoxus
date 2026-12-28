@@ -5,10 +5,12 @@ import { describe, expect, test } from "vitest";
 
 import {
   computeGraphFramingTarget,
+  computeGraphOverviewLabelScale,
   findConnectedComponents,
   GRAPH_MIN_ZOOM,
   GRAPH_PRIMARY_CLUSTER_MIN_ZOOM,
   layoutDocumentGraph,
+  selectVisibleDotLabelIds,
 } from "./graph-layout";
 
 describe("layoutDocumentGraph", () => {
@@ -364,5 +366,110 @@ describe("layoutDocumentGraph", () => {
       GRAPH_PRIMARY_CLUSTER_MIN_ZOOM,
     );
     expect(framing.nodeIds).toHaveLength(24);
+  });
+
+  test("falls back to full-graph framing instead of forcibly inflating zoom and cropping large connected clusters", () => {
+    const primaryNodes = Array.from({ length: 110 }, (_, idx) => ({
+      id: `doc:p${String(idx).padStart(3, "0")}`,
+      kind: "document" as const,
+    }));
+    const edges = primaryNodes.slice(1).map((node, idx) => ({
+      source: primaryNodes[Math.floor(idx / 3)]!.id,
+      target: node.id,
+    }));
+    const positions = new Map<string, { x: number; y: number }>();
+    primaryNodes.forEach((node, idx) => {
+      const col = idx % 11;
+      const row = Math.floor(idx / 11);
+      positions.set(node.id, { x: col * 240, y: row * 200 });
+    });
+
+    const framing = computeGraphFramingTarget(
+      primaryNodes,
+      edges,
+      positions,
+      { width: 1000, height: 680 },
+      { compactNodes: true, minZoom: GRAPH_MIN_ZOOM },
+    );
+
+    expect(framing.mode).toBe("full");
+    expect(framing.nodeIds).toHaveLength(110);
+    expect(framing.estimatedTargetZoom).toBeLessThan(
+      GRAPH_PRIMARY_CLUSTER_MIN_ZOOM,
+    );
+  });
+
+  test("culls colliding true screen-space dot label capsules across zoom levels and reveals more labels on zoom", () => {
+    const denseCandidates = Array.from({ length: 24 }, (_, idx) => ({
+      id: `doc:${String(idx).padStart(2, "0")}`,
+      position: {
+        x: Math.cos((idx / 24) * Math.PI * 2) * 140,
+        y: Math.sin((idx / 24) * Math.PI * 2) * 140,
+      },
+      label: `Network Service Node ${idx}`,
+      priority: idx === 0 ? 3_000 : 1_000 + (24 - idx),
+      eligibleAtAnyZoom: true,
+      alwaysKeep: idx === 0,
+    }));
+
+    const assertNoScreenSpaceOverlap = (
+      visibleIds: Set<string>,
+      zoom: number,
+      compact: boolean,
+    ) => {
+      const scale = computeGraphOverviewLabelScale(zoom, compact);
+      const effectiveScale = scale * zoom;
+      const maxWidth = (compact ? 136 : 184) * effectiveScale;
+      const height = 22 * effectiveScale;
+      const rects = denseCandidates
+        .filter((candidate) => visibleIds.has(candidate.id))
+        .map((candidate) => {
+          const width = Math.min(
+            maxWidth,
+            Math.max(44, candidate.label.trim().length * 6.8 + 18) *
+              effectiveScale,
+          );
+          const centerX = (candidate.position.x + 14) * zoom;
+          const top = (candidate.position.y + 34) * zoom;
+          return {
+            left: centerX - width / 2,
+            right: centerX + width / 2,
+            top,
+            bottom: top + height,
+          };
+        });
+      for (let i = 0; i < rects.length; i += 1) {
+        for (let j = i + 1; j < rects.length; j += 1) {
+          const a = rects[i];
+          const b = rects[j];
+          const overlaps =
+            a.right > b.left &&
+            a.left < b.right &&
+            a.bottom > b.top &&
+            a.top < b.bottom;
+          expect(overlaps).toBe(false);
+        }
+      }
+    };
+
+    const lowZoom = selectVisibleDotLabelIds(denseCandidates, {
+      zoom: 0.55,
+      compact: true,
+    });
+    const highZoom = selectVisibleDotLabelIds(denseCandidates, {
+      zoom: 1.8,
+      compact: true,
+    });
+    const overviewZoom = selectVisibleDotLabelIds(denseCandidates, {
+      zoom: 0.3,
+      compact: false,
+    });
+
+    expect(lowZoom.has("doc:00")).toBe(true);
+    expect(lowZoom.size).toBeLessThan(denseCandidates.length);
+    expect(highZoom.size).toBeGreaterThan(lowZoom.size);
+    assertNoScreenSpaceOverlap(lowZoom, 0.55, true);
+    assertNoScreenSpaceOverlap(highZoom, 1.8, true);
+    assertNoScreenSpaceOverlap(overviewZoom, 0.3, false);
   });
 });

@@ -1333,7 +1333,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/callout/callout-block-styles.ts",
-          "sha256": "b8c89c02abce694256046ee5e328aa82a964f50dcb1bf4e7979f9e1b7e4548fd",
+          "sha256": "21305209e924aa5a421cee98d399eb1fa5eee5b1285236fdc08844f9da80f11a",
           "originalPath": "blocksuite/affine/blocks/callout/src/callout-block-styles.ts",
           "originalGitBlob": "d91eb467cdc13481589564e5571934e2f6e097c5"
         },

@@ -28,7 +28,7 @@ export const calloutBlockStyles = `
     block-size: 1lh;
     line-height: 1;
     position: relative;
-    background: color-mix(in srgb, var(--myoxus-text-primary-color) 7%, transparent);
+    background: transparent;
     border-radius: var(--mantine-radius-sm);
   }
 

@@ -55,6 +55,7 @@ describe("Database creation assistant model", () => {
     );
 
     expect(consumed?.intent).toBe("project");
+    expect(consumed?.initialFolderId).toBeUndefined();
     expect(consumed?.remainingSearchParams.toString()).toBe("scope=favorites");
     expect(
       consumeDatabaseCreationIntent(consumed!.remainingSearchParams),
@@ -62,6 +63,22 @@ describe("Database creation assistant model", () => {
     expect(
       consumeDatabaseCreationIntent(new URLSearchParams("create=unknown")),
     ).toBeNull();
+
+    const withFolder = consumeDatabaseCreationIntent(
+      new URLSearchParams("create=database&folder=folder-42&scope=all"),
+    );
+    expect(withFolder?.intent).toBe("database");
+    expect(withFolder?.initialFolderId).toBe("folder-42");
+    expect(withFolder?.remainingSearchParams.toString()).toBe("scope=all");
+
+    const projectWithFolder = consumeDatabaseCreationIntent(
+      new URLSearchParams("create=project&folder=folder-42"),
+    );
+    expect(projectWithFolder?.intent).toBe("project");
+    expect(projectWithFolder?.initialFolderId).toBeUndefined();
+    expect(projectWithFolder?.remainingSearchParams.toString()).toBe(
+      "folder=folder-42",
+    );
   });
 
   test("filters the injected server catalog by immutable entry intent", () => {
@@ -84,6 +101,9 @@ describe("Database creation assistant model", () => {
       folderId: null,
       includeSampleRows: false,
     });
+    expect(createInitialCreationState("Database", "folder-42").folderId).toBe(
+      "folder-42",
+    );
   });
 
   test("validates trimmed details and normalizes the mutation payload", () => {

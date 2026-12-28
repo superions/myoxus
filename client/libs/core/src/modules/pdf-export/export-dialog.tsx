@@ -16,10 +16,12 @@ import { I18n, useI18n } from "@myoxus/i18n";
 import { useService } from "@myoxus/infra";
 import {
   Button,
+  Divider,
   Group,
   Modal,
   MyoxusText,
   Progress,
+  Scrollable,
   SettingsNotice,
   Stack,
   Accordion,
@@ -409,152 +411,176 @@ export function PdfExportDialog({
       persistent={busy}
       title={title}
       width="xl"
-      scrollable
       contentOptions={{ "data-testid": "pdf-export-dialog" }}
     >
-      <Stack gap="lg" data-myoxus-ui-role="pdf-export-dialog-content">
-        {stage === "options" ? (
-          <>
-            <Group align="flex-start" wrap="nowrap">
-              <PdfTemplatePreviewThumbnail
-                key={selectedTemplate.id}
-                templateId={selectedTemplate.id}
-                templateName={selectedTemplateName}
-                loadPreviewPdf={() => loadTemplatePreviewPdf(selectedTemplate)}
-              />
-              <Stack flex={1} gap="xs">
+      <Stack gap="md" data-myoxus-ui-role="pdf-export-dialog-content">
+        <Scrollable.Viewport
+          autosize
+          maxHeight="min(36rem, calc(100dvh - 14rem))"
+          offsetScrollbars="y"
+          scrollbars="y"
+          data-testid="pdf-export-dialog-scroll"
+        >
+          <Stack gap="lg">
+            {stage === "options" ? (
+              <>
+                <Group align="flex-start" wrap="nowrap">
+                  <PdfTemplatePreviewThumbnail
+                    key={selectedTemplate.id}
+                    templateId={selectedTemplate.id}
+                    templateName={selectedTemplateName}
+                    loadPreviewPdf={() =>
+                      loadTemplatePreviewPdf(selectedTemplate)
+                    }
+                  />
+                  <Stack flex={1} gap="xs">
+                    <MyoxusText typographySlot="section">
+                      {options.docTitle}
+                    </MyoxusText>
+                    <MyoxusText tone="secondary">
+                      {selectedTemplateName}
+                    </MyoxusText>
+                  </Stack>
+                </Group>
+                {hasTemplateChoice ? (
+                  <Accordion variant="default">
+                    <AccordionItem value="template">
+                      <AccordionControl>
+                        {selectedTemplateName}
+                      </AccordionControl>
+                      <AccordionPanel>
+                        <PdfTemplatePicker
+                          templates={options.bootstrap.availablePdfTemplates}
+                          selectedTemplateId={selectedTemplate.id}
+                          loadPreviewPdf={loadTemplatePreviewPdf}
+                          onSelect={(template) => {
+                            const defaults = createDefaultPdfExportFormValue(
+                              template,
+                              options.bootstrap.pdfExportSettings,
+                              options.bootstrap.documentBrandingProfile,
+                            );
+                            setSelectedTemplate(template);
+                            setFormValue((current) => ({
+                              ...initialFormValue(
+                                options,
+                                template,
+                                t.language,
+                              ),
+                              paperSize: (
+                                template.capabilities.paperSize?.values ?? [
+                                  "A4",
+                                  "Letter",
+                                  "A3",
+                                  "A5",
+                                ]
+                              ).includes(current.paperSize ?? "")
+                                ? current.paperSize
+                                : defaults.paperSize,
+                              orientation: current.orientation,
+                              complianceProfile: current.complianceProfile,
+                              colorVariant:
+                                template.capabilities.colorVariant?.values?.includes(
+                                  current.colorVariant ?? "",
+                                )
+                                  ? current.colorVariant
+                                  : defaults.colorVariant,
+                            }));
+                          }}
+                        />
+                      </AccordionPanel>
+                    </AccordionItem>
+                  </Accordion>
+                ) : null}
+              </>
+            ) : null}
+
+            {stage === "options" ? (
+              <>
+                {documentMetadataIssues.length > 0 ? (
+                  <SettingsNotice
+                    role={exportBlockedByDocumentMetadata ? "alert" : "note"}
+                    tone={exportBlockedByDocumentMetadata ? "error" : "warning"}
+                    title={
+                      exportBlockedByDocumentMetadata
+                        ? t.t(
+                            "com.myoxus.pdf-export.dialog.document-metadata.blocked",
+                          )
+                        : t.t(
+                            "com.myoxus.pdf-export.dialog.document-metadata.warnings",
+                          )
+                    }
+                  >
+                    <Stack gap="xs">
+                      {documentMetadataIssues.map((issue) => (
+                        <MyoxusText
+                          key={`${issue.code}-${issue.key ?? "document"}`}
+                        >
+                          {issue.message}
+                        </MyoxusText>
+                      ))}
+                    </Stack>
+                  </SettingsNotice>
+                ) : null}
+                <PdfCapabilityForm
+                  template={selectedTemplate}
+                  settings={options.bootstrap.pdfExportSettings}
+                  brandingProfile={options.bootstrap.documentBrandingProfile}
+                  value={formValue}
+                  onChange={setFormValue}
+                  validationErrors={validationErrors}
+                  beforeFields={
+                    <PdfDocumentVersionPicker
+                      documentMetadata={options.bootstrap.documentMetadata}
+                      settings={options.bootstrap.documentVersioningSettings}
+                      versions={options.bootstrap.documentVersions}
+                      value={selectedDocumentVersion}
+                      onChange={setSelectedDocumentVersion}
+                    />
+                  }
+                />
+              </>
+            ) : null}
+
+            {stage === "progress" ? (
+              <Stack gap="md" aria-live="polite">
                 <MyoxusText typographySlot="section">
-                  {options.docTitle}
+                  {renderError
+                    ? t.t("com.myoxus.pdf-export.dialog.progress.failed")
+                    : progressLabel(progress, t)}
                 </MyoxusText>
-                <MyoxusText tone="secondary">{selectedTemplateName}</MyoxusText>
-              </Stack>
-            </Group>
-            {hasTemplateChoice ? (
-              <Accordion variant="default">
-                <AccordionItem value="template">
-                  <AccordionControl>{selectedTemplateName}</AccordionControl>
-                  <AccordionPanel>
-                    <PdfTemplatePicker
-                      templates={options.bootstrap.availablePdfTemplates}
-                      selectedTemplateId={selectedTemplate.id}
-                      loadPreviewPdf={loadTemplatePreviewPdf}
-                      onSelect={(template) => {
-                        const defaults = createDefaultPdfExportFormValue(
-                          template,
-                          options.bootstrap.pdfExportSettings,
-                          options.bootstrap.documentBrandingProfile,
-                        );
-                        setSelectedTemplate(template);
-                        setFormValue((current) => ({
-                          ...initialFormValue(options, template, t.language),
-                          paperSize: (
-                            template.capabilities.paperSize?.values ?? [
-                              "A4",
-                              "Letter",
-                              "A3",
-                              "A5",
-                            ]
-                          ).includes(current.paperSize ?? "")
-                            ? current.paperSize
-                            : defaults.paperSize,
-                          orientation: current.orientation,
-                          complianceProfile: current.complianceProfile,
-                          colorVariant:
-                            template.capabilities.colorVariant?.values?.includes(
-                              current.colorVariant ?? "",
-                            )
-                              ? current.colorVariant
-                              : defaults.colorVariant,
-                        }));
+                {!renderError ? (
+                  <Progress
+                    ariaLabel={progressLabel(progress, t)}
+                    value={progressPercent(progress)}
+                  />
+                ) : null}
+                {transportError ? (
+                  <SettingsNotice tone="error" role="alert">
+                    {transportError}
+                  </SettingsNotice>
+                ) : null}
+                {renderError ? (
+                  <SettingsNotice tone="error" role="alert">
+                    <PdfExportErrorDisplay
+                      copied={clipboard.copied}
+                      error={renderError}
+                      onCopyDetails={(details) => {
+                        clipboard.copy(details);
                       }}
                     />
-                  </AccordionPanel>
-                </AccordionItem>
-              </Accordion>
-            ) : null}
-          </>
-        ) : null}
-
-        {stage === "options" ? (
-          <>
-            {documentMetadataIssues.length > 0 ? (
-              <SettingsNotice
-                role={exportBlockedByDocumentMetadata ? "alert" : "note"}
-                tone={exportBlockedByDocumentMetadata ? "error" : "warning"}
-                title={
-                  exportBlockedByDocumentMetadata
-                    ? t.t(
-                        "com.myoxus.pdf-export.dialog.document-metadata.blocked",
-                      )
-                    : t.t(
-                        "com.myoxus.pdf-export.dialog.document-metadata.warnings",
-                      )
-                }
-              >
-                <Stack gap="xs">
-                  {documentMetadataIssues.map((issue) => (
-                    <MyoxusText
-                      key={`${issue.code}-${issue.key ?? "document"}`}
-                    >
-                      {issue.message}
-                    </MyoxusText>
-                  ))}
-                </Stack>
-              </SettingsNotice>
-            ) : null}
-            <PdfCapabilityForm
-              template={selectedTemplate}
-              settings={options.bootstrap.pdfExportSettings}
-              brandingProfile={options.bootstrap.documentBrandingProfile}
-              value={formValue}
-              onChange={setFormValue}
-              validationErrors={validationErrors}
-              beforeFields={
-                <PdfDocumentVersionPicker
-                  documentMetadata={options.bootstrap.documentMetadata}
-                  settings={options.bootstrap.documentVersioningSettings}
-                  versions={options.bootstrap.documentVersions}
-                  value={selectedDocumentVersion}
-                  onChange={setSelectedDocumentVersion}
-                />
-              }
-            />
-          </>
-        ) : null}
-
-        {stage === "progress" ? (
-          <Stack gap="md" aria-live="polite">
-            <MyoxusText typographySlot="section">
-              {renderError
-                ? t.t("com.myoxus.pdf-export.dialog.progress.failed")
-                : progressLabel(progress, t)}
-            </MyoxusText>
-            {!renderError ? (
-              <Progress
-                ariaLabel={progressLabel(progress, t)}
-                value={progressPercent(progress)}
-              />
-            ) : null}
-            {transportError ? (
-              <SettingsNotice tone="error" role="alert">
-                {transportError}
-              </SettingsNotice>
-            ) : null}
-            {renderError ? (
-              <SettingsNotice tone="error" role="alert">
-                <PdfExportErrorDisplay
-                  copied={clipboard.copied}
-                  error={renderError}
-                  onCopyDetails={(details) => {
-                    clipboard.copy(details);
-                  }}
-                />
-              </SettingsNotice>
+                  </SettingsNotice>
+                ) : null}
+              </Stack>
             ) : null}
           </Stack>
-        ) : null}
+        </Scrollable.Viewport>
 
-        <Group justify="flex-end" wrap="wrap">
+        <Divider />
+        <Group
+          justify="flex-end"
+          wrap="wrap"
+          data-testid="pdf-export-dialog-footer"
+        >
           {stage === "options" ? (
             <>
               <Button variant="secondary" onClick={() => close(null)}>

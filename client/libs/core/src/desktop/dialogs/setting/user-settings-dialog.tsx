@@ -16,6 +16,7 @@ import {
   type SettingsDialogRenderProps,
 } from "./dialog-frame";
 import { GeneralSetting } from "./general-setting";
+import { AccountSecuritySection } from "./schema-ui/account-security-section";
 import { UserSettingsSidebar } from "./setting-sidebar";
 
 const UserSettingsContent = ({
@@ -25,6 +26,9 @@ const UserSettingsContent = ({
 
   if (activeTab === "account") {
     return loginStatus === "authenticated" ? <AccountSetting /> : null;
+  }
+  if (activeTab === "security") {
+    return loginStatus === "authenticated" ? <AccountSecuritySection /> : null;
   }
   return <GeneralSetting activeTab={activeTab} />;
 };

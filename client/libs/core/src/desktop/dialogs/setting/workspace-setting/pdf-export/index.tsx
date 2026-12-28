@@ -1,4 +1,7 @@
 import {
+  formatPdfImageQualityOption,
+  formatPdfLocaleOption,
+  resolvePdfTemplateDisplayName,
   type PdfTemplateOption,
   type WorkspacePdfExportSettingsBootstrap,
   workspacePdfExportSettingsQuery,
@@ -26,6 +29,7 @@ import {
   SettingsListItemTitle,
   SettingsNotice,
   SettingsPage,
+  SettingsRow,
   SettingsSection,
   Stack,
   SurfaceListItem,
@@ -86,7 +90,7 @@ function brandBlobUrl(workspaceId: string, blobKey: string) {
   return `/api/workspaces/${encodeURIComponent(workspaceId)}/blobs/${blobKey}`;
 }
 
-function LogoSlot({
+function LogoBrandingRow({
   label,
   workspaceId,
   blobKey,
@@ -98,22 +102,7 @@ function LogoSlot({
   t: I18n;
 }) {
   return (
-    <SurfaceListItem
-      component="div"
-      alignItems="center"
-      density="compact"
-      justifyContent="space-between"
-      layout="row"
-      data-myoxus-ui-role="pdf-settings-logo-card"
-    >
-      <SurfaceListItemMain compact grow>
-        <SettingsListItemTitle>{label}</SettingsListItemTitle>
-        {!blobKey ? (
-          <SettingsListItemMeta>
-            {t["com.myoxus.settings.workspace.pdf-export.logo.empty"]()}
-          </SettingsListItemMeta>
-        ) : null}
-      </SurfaceListItemMain>
+    <SettingsRow name={label} data-myoxus-ui-role="pdf-settings-logo-row">
       {blobKey ? (
         <MediaPreviewFrame data-testid={`pdf-logo-preview:${label}`}>
           <MediaPreviewImage
@@ -121,12 +110,16 @@ function LogoSlot({
             src={brandBlobUrl(workspaceId, blobKey)}
           />
         </MediaPreviewFrame>
-      ) : null}
-    </SurfaceListItem>
+      ) : (
+        <MyoxusText component="span" tone="secondary" typographySlot="body">
+          {t["com.myoxus.settings.workspace.pdf-export.logo.empty"]()}
+        </MyoxusText>
+      )}
+    </SettingsRow>
   );
 }
 
-function ColorValue({
+function ColorBrandingRow({
   label,
   value,
   t,
@@ -136,8 +129,8 @@ function ColorValue({
   t: I18n;
 }) {
   return (
-    <SettingsDefinitionItem label={label}>
-      <Group>
+    <SettingsRow name={label}>
+      <Group gap="xs" wrap="nowrap">
         {value ? (
           <ColorSwatch
             aria-label={label}
@@ -145,11 +138,37 @@ function ColorValue({
             size="calc(var(--mantine-spacing-lg) + var(--mantine-spacing-2xs))"
           />
         ) : null}
-        <MyoxusText component="span" typographySlot="body">
+        <MyoxusText
+          component="span"
+          tone={value ? "primary" : "secondary"}
+          typographySlot="body"
+        >
           {displayValue(value, t)}
         </MyoxusText>
       </Group>
-    </SettingsDefinitionItem>
+    </SettingsRow>
+  );
+}
+
+function TextBrandingRow({
+  label,
+  value,
+  t,
+}: {
+  label: string;
+  value?: string | null;
+  t: I18n;
+}) {
+  return (
+    <SettingsRow name={label}>
+      <MyoxusText
+        component="span"
+        tone={value ? "primary" : "secondary"}
+        typographySlot="body"
+      >
+        {displayValue(value, t)}
+      </MyoxusText>
+    </SettingsRow>
   );
 }
 
@@ -179,6 +198,10 @@ function TemplateCard({
   t: I18n;
 }) {
   const tags = capabilityTags(template, t);
+  const displayName = resolvePdfTemplateDisplayName(
+    template,
+    t["com.myoxus.sidebar.pdf-exports.template.default"](),
+  );
   return (
     <SurfaceListItem
       component="article"
@@ -189,10 +212,13 @@ function TemplateCard({
       data-myoxus-ui-role="pdf-settings-template-card"
     >
       <SurfaceListItemMain grow>
-        <SettingsListItemTitle>{template.name}</SettingsListItemTitle>
+        <SettingsListItemTitle>{displayName}</SettingsListItemTitle>
         <SettingsListItemMeta>
-          {template.slug} · v{template.version} · schema{" "}
-          {template.schemaVersion}
+          {t["com.myoxus.settings.workspace.pdf-export.template.meta"]({
+            slug: template.slug,
+            version: template.version,
+            schemaVersion: template.schemaVersion,
+          })}
         </SettingsListItemMeta>
         <Group>
           {tags.length > 0 ? (
@@ -371,47 +397,39 @@ export function WorkspacePdfExportSettingsView({
               "com.myoxus.settings.workspace.pdf-export.section.branding"
             ]()}
           >
-            <SettingsControlList>
-              <LogoSlot
-                label={t[
-                  "com.myoxus.settings.workspace.pdf-export.logo.large"
-                ]()}
-                t={t}
-                workspaceId={workspaceId}
-                blobKey={bootstrap.documentBrandingProfile.logoLargeBlob}
-              />
-              <LogoSlot
-                label={t[
-                  "com.myoxus.settings.workspace.pdf-export.logo.small"
-                ]()}
-                t={t}
-                workspaceId={workspaceId}
-                blobKey={bootstrap.documentBrandingProfile.logoSmallBlob}
-              />
-            </SettingsControlList>
-            <SettingsDefinitionList>
-              <ValueCard
-                label={t[
-                  "com.myoxus.settings.workspace.pdf-export.field.footer"
-                ]()}
-                t={t}
-                value={bootstrap.documentBrandingProfile.footerText}
-              />
-              <ColorValue
-                label={t[
-                  "com.myoxus.settings.workspace.pdf-export.field.primary-color"
-                ]()}
-                t={t}
-                value={bootstrap.documentBrandingProfile.brandColorPrimary}
-              />
-              <ColorValue
-                label={t[
-                  "com.myoxus.settings.workspace.pdf-export.field.accent-color"
-                ]()}
-                t={t}
-                value={bootstrap.documentBrandingProfile.brandColorAccent}
-              />
-            </SettingsDefinitionList>
+            <LogoBrandingRow
+              label={t["com.myoxus.settings.workspace.pdf-export.logo.large"]()}
+              t={t}
+              workspaceId={workspaceId}
+              blobKey={bootstrap.documentBrandingProfile.logoLargeBlob}
+            />
+            <LogoBrandingRow
+              label={t["com.myoxus.settings.workspace.pdf-export.logo.small"]()}
+              t={t}
+              workspaceId={workspaceId}
+              blobKey={bootstrap.documentBrandingProfile.logoSmallBlob}
+            />
+            <TextBrandingRow
+              label={t[
+                "com.myoxus.settings.workspace.pdf-export.field.footer"
+              ]()}
+              t={t}
+              value={bootstrap.documentBrandingProfile.footerText}
+            />
+            <ColorBrandingRow
+              label={t[
+                "com.myoxus.settings.workspace.pdf-export.field.primary-color"
+              ]()}
+              t={t}
+              value={bootstrap.documentBrandingProfile.brandColorPrimary}
+            />
+            <ColorBrandingRow
+              label={t[
+                "com.myoxus.settings.workspace.pdf-export.field.accent-color"
+              ]()}
+              t={t}
+              value={bootstrap.documentBrandingProfile.brandColorAccent}
+            />
           </SettingsSection>
 
           <SettingsSection
@@ -425,7 +443,14 @@ export function WorkspacePdfExportSettingsView({
                   "com.myoxus.settings.workspace.pdf-export.field.default-template"
                 ]()}
                 t={t}
-                value={defaultTemplate?.name ?? null}
+                value={
+                  defaultTemplate
+                    ? resolvePdfTemplateDisplayName(
+                        defaultTemplate,
+                        t["com.myoxus.sidebar.pdf-exports.template.default"](),
+                      )
+                    : null
+                }
               />
               <ValueCard
                 label={t[
@@ -439,7 +464,14 @@ export function WorkspacePdfExportSettingsView({
                   "com.myoxus.settings.workspace.pdf-export.field.locale"
                 ]()}
                 t={t}
-                value={bootstrap.pdfExportSettings.defaultLocale}
+                value={
+                  bootstrap.pdfExportSettings.defaultLocale
+                    ? formatPdfLocaleOption(
+                        bootstrap.pdfExportSettings.defaultLocale,
+                        t,
+                      )
+                    : null
+                }
               />
               <ValueCard
                 label={t[
@@ -453,7 +485,14 @@ export function WorkspacePdfExportSettingsView({
                   "com.myoxus.settings.workspace.pdf-export.field.image-quality"
                 ]()}
                 t={t}
-                value={bootstrap.pdfExportSettings.defaultImageQuality}
+                value={
+                  bootstrap.pdfExportSettings.defaultImageQuality
+                    ? formatPdfImageQualityOption(
+                        bootstrap.pdfExportSettings.defaultImageQuality,
+                        t,
+                      )
+                    : null
+                }
               />
               <ValueCard
                 label={t[

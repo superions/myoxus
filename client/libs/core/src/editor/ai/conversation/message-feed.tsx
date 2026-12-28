@@ -563,71 +563,73 @@ export function ConversationFeed({
           </Stack>
         ) : (
           <>
-            <Scrollable.Viewport
-              fill
-              scrollbars="y"
-              ref={viewportRef}
-              onScroll={handleScroll}
-            >
-              <Box p="sm">
-                <ChatConversation
-                  loading={loadingSession}
-                  empty={messages.length === 0}
-                >
-                  {messages.map((msg, idx) => {
-                    const isLast = idx === messages.length - 1;
-                    if (msg.role === "user") {
+            <Box flex="1 1 0%" mih={0} style={{ overflow: "hidden" }}>
+              <Scrollable.Viewport
+                fill
+                scrollbars="y"
+                ref={viewportRef}
+                onScroll={handleScroll}
+              >
+                <Box p="sm">
+                  <ChatConversation
+                    loading={loadingSession}
+                    empty={messages.length === 0}
+                  >
+                    {messages.map((msg, idx) => {
+                      const isLast = idx === messages.length - 1;
+                      if (msg.role === "user") {
+                        return (
+                          <ChatUserMessage
+                            key={msg.id}
+                            avatarUrl={msg.avatarUrl}
+                            name={msg.userName}
+                            text={msg.content}
+                            images={msg.attachments}
+                          />
+                        );
+                      }
                       return (
-                        <ChatUserMessage
+                        <AssistantReply
                           key={msg.id}
-                          avatarUrl={msg.avatarUrl}
-                          name={msg.userName}
-                          text={msg.content}
-                          images={msg.attachments}
+                          item={msg}
+                          status={isLast && !preAckError ? status : "success"}
+                          error={isLast && !preAckError ? error : null}
+                          sessionId={session?.sessionId}
+                          host={host}
+                          pageBridge={pageBridge}
+                          independentMode={independentMode}
+                          docDisplayConfig={docDisplayConfig}
+                          peekViewService={peekViewService}
+                          notificationService={notificationService}
+                          onOpenDoc={onOpenDoc}
+                          retry={
+                            isLast
+                              ? () => void store.retryLastTurn(msg.id)
+                              : undefined
+                          }
                         />
                       );
-                    }
-                    return (
-                      <AssistantReply
-                        key={msg.id}
-                        item={msg}
-                        status={isLast && !preAckError ? status : "success"}
-                        error={isLast && !preAckError ? error : null}
-                        sessionId={session?.sessionId}
-                        host={host}
-                        pageBridge={pageBridge}
-                        independentMode={independentMode}
-                        docDisplayConfig={docDisplayConfig}
-                        peekViewService={peekViewService}
-                        notificationService={notificationService}
-                        onOpenDoc={onOpenDoc}
-                        retry={
-                          isLast
-                            ? () => void store.retryLastTurn(msg.id)
-                            : undefined
-                        }
-                      />
-                    );
-                  })}
-                  {preAckFailureBanner}
-                  {showClearAction &&
-                  messages.length > 0 &&
-                  status !== "loading" &&
-                  status !== "transmitting" ? (
-                    <Group justify="flex-end" align="center">
-                      <Button
-                        variant="plain"
-                        prefix={<DeleteIcon />}
-                        data-testid="chat-panel-clear"
-                        onClick={() => void store.clearActiveHistory(t)}
-                      >
-                        {t["Delete"]()}
-                      </Button>
-                    </Group>
-                  ) : null}
-                </ChatConversation>
-              </Box>
-            </Scrollable.Viewport>
+                    })}
+                    {preAckFailureBanner}
+                    {showClearAction &&
+                    messages.length > 0 &&
+                    status !== "loading" &&
+                    status !== "transmitting" ? (
+                      <Group justify="flex-end" align="center">
+                        <Button
+                          variant="plain"
+                          prefix={<DeleteIcon />}
+                          data-testid="chat-panel-clear"
+                          onClick={() => void store.clearActiveHistory(t)}
+                        >
+                          {t["Delete"]()}
+                        </Button>
+                      </Group>
+                    ) : null}
+                  </ChatConversation>
+                </Box>
+              </Scrollable.Viewport>
+            </Box>
             {showScrollDown ? (
               <ChatScrollToLatest onClick={scrollToBottom} />
             ) : null}

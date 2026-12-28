@@ -209,6 +209,7 @@ describe("DocumentStatusBar", () => {
     services.set(EditorService, {
       editor: {
         readingMode$,
+        setReadingMode: (reading: boolean) => readingMode$.next(reading),
         toggleReadingMode: () => readingMode$.next(!readingMode$.value),
       },
     });
@@ -253,6 +254,14 @@ describe("DocumentStatusBar", () => {
       "document-status-bar-metrics",
     );
     expect(rightGroup.dataset.myoxusUiRole).toBe("document-status-bar-actions");
+    const focusButton = rendered.getByTestId("document-status-focus-mode");
+    expect(focusButton.dataset.myoxusUiRole).toBe(
+      "document-status-focus-toggle",
+    );
+    expect(focusButton.style.color).toBe("");
+    expect(focusButton.style.getPropertyValue("--ai-color")).toContain(
+      "--myoxus-icon-button-color",
+    );
     expect(rendered.getByTestId("document-status-words").textContent).toContain(
       '"count":"5"',
     );
@@ -264,34 +273,33 @@ describe("DocumentStatusBar", () => {
     expect(openContextPanel).toHaveBeenCalledOnce();
     expect(showTool).toHaveBeenCalledWith("links");
 
-    const readingModeButton = rendered.getByTestId(
+    const readingModeControl = rendered.getByTestId(
       "document-status-reading-mode",
     );
-    expect(readingModeButton.textContent).toContain(
-      "com.myoxus.editor.editing-mode.label",
+    const editSegment = rendered.getByTestId("document-status-mode-editing");
+    const readSegment = rendered.getByTestId("document-status-mode-reading");
+    expect(readingModeControl.textContent).toContain(
+      "com.myoxus.editor.editing-mode.short",
     );
-    fireEvent.mouseEnter(readingModeButton);
-    expect(
-      await rendered.findByText(
-        "com.myoxus.editor.reading-mode.toggle-to-reading",
-      ),
-    ).toBeInstanceOf(HTMLElement);
-    fireEvent.click(readingModeButton, { detail: 1 });
+    expect(readingModeControl.textContent).toContain(
+      "com.myoxus.editor.reading-mode.short",
+    );
+    expect(editSegment.dataset.active).toBe("true");
+    expect(readSegment.dataset.active).toBe("false");
+
+    fireEvent.click(readSegment);
     expect(readingMode$.value).toBe(true);
-    expect(readingModeButton.textContent).toContain(
-      "com.myoxus.editor.reading-mode.label",
-    );
-    // Tooltip dismisses on pointer click and re-enables cleanly on leave + re-enter.
-    expect(
-      rendered.queryByText("com.myoxus.editor.reading-mode.toggle-to-editing"),
-    ).toBeNull();
-    fireEvent.mouseLeave(readingModeButton);
-    fireEvent.mouseEnter(readingModeButton);
-    expect(
-      await rendered.findByText(
-        "com.myoxus.editor.reading-mode.toggle-to-editing",
-      ),
-    ).toBeInstanceOf(HTMLElement);
+    expect(editSegment.dataset.active).toBe("false");
+    expect(readSegment.dataset.active).toBe("true");
+
+    // Clicking the already active segment keeps the current mode without flipping.
+    fireEvent.click(readSegment);
+    expect(readingMode$.value).toBe(true);
+
+    fireEvent.click(editSegment);
+    expect(readingMode$.value).toBe(false);
+    expect(editSegment.dataset.active).toBe("true");
+    expect(readSegment.dataset.active).toBe("false");
 
     fireEvent.click(rendered.getByTestId("document-status-page-width"));
     expect(setPageWidth).toHaveBeenCalledWith("fullWidth");

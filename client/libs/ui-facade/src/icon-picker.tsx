@@ -20,6 +20,7 @@ import { useI18n } from "@myoxus/i18n";
 import { SearchIcon } from "@myoxus/icons/react";
 import { cssVar } from "@myoxus/theme";
 import {
+  type CSSProperties,
   type HTMLAttributes,
   type ReactNode,
   startTransition,
@@ -589,7 +590,11 @@ export interface IconEditorProps {
 }
 
 export type IconEditorTriggerVariant =
-  "default" | "subtle" | "document-title" | "document-title-placeholder";
+  | "default"
+  | "subtle"
+  | "plain"
+  | "document-title"
+  | "document-title-placeholder";
 
 const iconEditorTriggerVariantClassName: Record<
   IconEditorTriggerVariant,
@@ -597,6 +602,7 @@ const iconEditorTriggerVariantClassName: Record<
 > = {
   default: undefined,
   subtle: undefined,
+  plain: "myoxus-icon-name-editor__trigger--plain",
   "document-title": "myoxus-icon-name-editor__trigger--document-title",
   "document-title-placeholder":
     "myoxus-icon-name-editor__trigger--document-title myoxus-icon-name-editor__trigger--document-title-placeholder",
@@ -619,6 +625,7 @@ function getIconEditorTriggerVisualProps(
   const isDocumentTitle = variant === "document-title";
   const isDocumentTitlePlaceholder = variant === "document-title-placeholder";
   const isDocumentTitleVariant = isDocumentTitle || isDocumentTitlePlaceholder;
+  const isPlain = variant === "plain";
 
   return {
     iconSize: isDocumentTitleVariant
@@ -628,9 +635,16 @@ function getIconEditorTriggerVisualProps(
     size: isDocumentTitleVariant
       ? "calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm))"
       : "md",
+    style: isPlain
+      ? ({
+          "--ai-bg": "transparent",
+          "--ai-bd": "none",
+          "--ai-hover": "var(--myoxus-hover-color)",
+        } as CSSProperties)
+      : undefined,
     variant: isDocumentTitlePlaceholder
       ? "light"
-      : isDocumentTitle || variant === "subtle"
+      : isDocumentTitle || variant === "subtle" || isPlain
         ? "subtle"
         : "default",
   } as const;
@@ -640,6 +654,7 @@ export function IconEditorTriggerFrame({
   children,
   className,
   iconType,
+  style,
   variant = "default",
   ...props
 }: HTMLAttributes<HTMLSpanElement> & {
@@ -657,6 +672,11 @@ export function IconEditorTriggerFrame({
       data-myoxus-ui-role="icon-editor-trigger-frame"
       radius={triggerVisualProps.radius}
       size={triggerVisualProps.size}
+      style={
+        triggerVisualProps.style
+          ? { ...triggerVisualProps.style, ...style }
+          : style
+      }
       variant={triggerVisualProps.variant}
     >
       {children}
@@ -784,6 +804,7 @@ export const IconEditor = ({
           onClick={() => setIsPickerOpen((open) => !open)}
           radius={triggerVisualProps.radius}
           size={triggerVisualProps.size}
+          style={triggerVisualProps.style}
           type="button"
           variant={triggerVisualProps.variant}
         >

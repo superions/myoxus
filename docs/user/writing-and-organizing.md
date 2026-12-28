@@ -132,8 +132,7 @@ contained documents and subfolders):
   sorting.
 - Folder overviews inherit workspace register defaults until customized.
 - Overviews support **Public publishing** (for a workspace or folder landing
-  page) and register configuration directly from their header; **OKF v0.3 bundle
-  export and import** live in the folder context menu in the sidebar.
+  page) and **OKF v0.3 bundle export/import** directly from their header menu.
 
 ## Collections, Tags and Daily Journals
 

@@ -89,7 +89,7 @@ export function PageCallout({
           <IconEditor
             icon={icon}
             closeAfterSelect
-            triggerVariant="subtle"
+            triggerVariant="plain"
             onIconChange={(next) => {
               if (writable()) {
                 model.store.captureSync();

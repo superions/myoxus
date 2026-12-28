@@ -141,9 +141,8 @@ verbindet:
 - Ordner-Übersichten erben die Einstellungen des Arbeitsbereichs, bis sie
   gezielt angepasst werden.
 - Übersichtsseiten unterstützen **öffentliche Veröffentlichung** (als
-  Einstiegsseite) und die Register-Konfiguration über die Titelzeile;
-  **OKF-v0.3-Bundle-Export und -Import** stehen im Ordner-Kontextmenü der
-  Seitenleiste bereit.
+  Einstiegsseite) sowie **OKF-v0.3-Bundle-Export und -Import** direkt über das
+  Kopfmenü.
 
 ## Sammlungen, Tags und Tagesjournale
 

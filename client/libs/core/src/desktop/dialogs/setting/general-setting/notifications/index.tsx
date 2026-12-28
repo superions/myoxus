@@ -9,10 +9,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   notify,
-  SettingHeader,
-  SettingRow,
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
   SettingsStatusText,
-  SettingWrapper,
   Switch,
 } from "../../primitives";
 
@@ -86,16 +86,15 @@ export const NotificationSettings = () => {
   );
 
   return (
-    <>
-      <SettingHeader
-        title={t["com.myoxus.setting.notifications.header.title"]()}
-        subtitle={t["com.myoxus.setting.notifications.header.description"]()}
-      />
-
-      <SettingWrapper
+    <SettingsPage
+      title={t["com.myoxus.setting.notifications.header.title"]()}
+      subtitle={t["com.myoxus.setting.notifications.header.description"]()}
+      testId="settings-page-notifications"
+    >
+      <SettingsSection
         title={t["com.myoxus.setting.notifications.in-app.title"]()}
       >
-        <SettingRow
+        <SettingsRow
           name={t["com.myoxus.setting.notifications.created-documents.title"]()}
           desc={t[
             "com.myoxus.setting.notifications.created-documents.subtitle"
@@ -115,17 +114,17 @@ export const NotificationSettings = () => {
               updateToggle("notifyCreatedDocuments", checked)
             }
           />
-        </SettingRow>
-      </SettingWrapper>
+        </SettingsRow>
+      </SettingsSection>
 
-      <SettingWrapper
+      <SettingsSection
         title={t["com.myoxus.setting.notifications.email.title"]()}
       >
         {!values && errorMessage ? (
           <SettingsStatusText tone="error">{errorMessage}</SettingsStatusText>
         ) : null}
 
-        <SettingRow
+        <SettingsRow
           name={t["com.myoxus.setting.notifications.email.mention.title"]()}
           desc={t["com.myoxus.setting.notifications.email.mention.subtitle"]()}
         >
@@ -135,9 +134,9 @@ export const NotificationSettings = () => {
             disabled={controlsDisabled}
             onChange={(checked) => updateToggle("receiveMentionEmail", checked)}
           />
-        </SettingRow>
+        </SettingsRow>
 
-        <SettingRow
+        <SettingsRow
           name={t["com.myoxus.setting.notifications.email.invites.title"]()}
           desc={t["com.myoxus.setting.notifications.email.invites.subtitle"]()}
         >
@@ -149,9 +148,9 @@ export const NotificationSettings = () => {
               updateToggle("receiveInvitationEmail", checked)
             }
           />
-        </SettingRow>
+        </SettingsRow>
 
-        <SettingRow
+        <SettingsRow
           name={t["com.myoxus.setting.notifications.email.comments.title"]()}
           desc={t["com.myoxus.setting.notifications.email.comments.subtitle"]()}
         >
@@ -161,8 +160,8 @@ export const NotificationSettings = () => {
             disabled={controlsDisabled}
             onChange={(checked) => updateToggle("receiveCommentEmail", checked)}
           />
-        </SettingRow>
-      </SettingWrapper>
-    </>
+        </SettingsRow>
+      </SettingsSection>
+    </SettingsPage>
   );
 };

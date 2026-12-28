@@ -29,16 +29,37 @@
   flex-shrink: 0;
 }
 
-@container document-status-bar (width < 40rem) {
+.myoxus-document-status-bar-surface
+  [data-myoxus-ui-role="document-status-focus-toggle"]:not(
+    [aria-pressed="true"]
+  ) {
+  --myoxus-icon-button-color: var(--myoxus-text-secondary-color);
+  --myoxus-icon-button-hover-color: var(--myoxus-text-primary-color);
+}
+
+.myoxus-document-status-bar-surface
+  [data-testid="document-status-reading-mode"]
+  svg {
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+@container document-status-bar (width < 56rem) {
   .myoxus-document-status-bar-surface
     [data-testid="document-status-characters"] {
     display: none;
   }
 }
 
-@container document-status-bar (width < 32rem) {
+@container document-status-bar (width < 48rem) {
   .myoxus-document-status-bar-surface
     [data-testid="document-status-reading-time"] {
+    display: none;
+  }
+}
+
+@container document-status-bar (width < 40rem) {
+  .myoxus-document-status-bar-surface [data-testid="document-status-words"] {
     display: none;
   }
 }

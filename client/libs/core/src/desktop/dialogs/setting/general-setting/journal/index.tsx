@@ -20,9 +20,9 @@ import {
 import {
   FormSelect,
   notify,
-  SettingHeader,
-  SettingRow,
-  SettingWrapper,
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
   Stack,
   Switch,
 } from "../../primitives";
@@ -78,21 +78,21 @@ export function JournalSettings() {
   );
 
   return (
-    <Stack data-myoxus-ui-role="journal-settings-page">
-      <SettingHeader
-        title={t["com.myoxus.settings.journal"]()}
-        subtitle={t["com.myoxus.settings.journal.subtitle"]()}
-      />
-      <SettingWrapper
+    <SettingsPage
+      title={t["com.myoxus.settings.journal"]()}
+      subtitle={t["com.myoxus.settings.journal.subtitle"]()}
+      testId="journal-settings-page"
+    >
+      <SettingsSection
         title={t["com.myoxus.settings.journal.calendar-section"]()}
       >
-        <SettingRow
+        <SettingsRow
           name={t["com.myoxus.common.calendar.show-weeks"]()}
           desc={t["com.myoxus.common.calendar.show-weeks.desc"]()}
         >
           <Switch checked={showCalendarWeeks} onChange={handleShowKwChange} />
-        </SettingRow>
-        <SettingRow
+        </SettingsRow>
+        <SettingsRow
           name={t["com.myoxus.common.week.first-day"]()}
           desc={t["com.myoxus.common.week.first-day.desc"]()}
         >
@@ -110,15 +110,15 @@ export function JournalSettings() {
               },
             ]}
           />
-        </SettingRow>
-      </SettingWrapper>
-      <SettingWrapper title={t["com.myoxus.integration.calendar.name"]()}>
+        </SettingsRow>
+      </SettingsSection>
+      <SettingsSection title={t["com.myoxus.integration.calendar.name"]()}>
         <Stack data-myoxus-ui-role="journal-calendar-integration-stack">
           <CalendarAccountsSettings embedded />
           {isCloudWorkspace ? <CalendarSettingPanel /> : null}
         </Stack>
-      </SettingWrapper>
+      </SettingsSection>
       <WorkspaceCalendarSettings showHeader={false} />
-    </Stack>
+    </SettingsPage>
   );
 }
