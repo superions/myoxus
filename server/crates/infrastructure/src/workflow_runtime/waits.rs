@@ -152,7 +152,13 @@ impl WaitArbitrator for NativeWaitArbitrator {
       let wait: String = row.try_get("review_wait_id").map_err(|_| unavailable_wait())?;
       let deadline: chrono::DateTime<chrono::Utc> =
         row.try_get("review_deadline_at").map_err(|_| unavailable_wait())?;
-      if signal_name != review.wait_id || wait != review.wait_id || deadline != review.plan.deadline_at {
+      // PostgreSQL `timestamptz` stores microsecond precision, whereas
+      // `accepted_json` can preserve sub-microsecond nanoseconds from RFC3339
+      // manual inputs; compare at PostgreSQL's microsecond resolution.
+      if signal_name != review.wait_id
+        || wait != review.wait_id
+        || deadline.timestamp_micros() != review.plan.deadline_at.timestamp_micros()
+      {
         return Err(unavailable_wait());
       }
       if row

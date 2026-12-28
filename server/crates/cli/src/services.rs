@@ -893,7 +893,7 @@ impl Services {
       DocService::new_with_decoder_concurrency(doc_store, decoder_concurrency).map_err(anyhow::Error::msg)?;
 
     let document_metadata_repo = Arc::new(PgDocumentMetadataRepository::new(pool.clone()));
-    let document_metadata_service = Arc::new(DocumentMetadataService::new(document_metadata_repo));
+    let document_metadata_service = Arc::new(DocumentMetadataService::new(document_metadata_repo.clone()));
     let document_metadata_policy_repo: Arc<dyn DocumentMetadataPolicyRepository> =
       Arc::new(PgDocumentMetadataPolicyRepository::new(pool.clone()));
     let database_repo = Arc::new(PgDatabaseRepository::new(
@@ -1102,14 +1102,36 @@ impl Services {
       workspace_store.clone(),
       assistant_packages.clone(),
       Arc::new(auth_service.clone()),
-    )
-    .with_document_review_preflight(
-      myoxus_application::document_metadata_policy::DocumentMetadataPolicyService::new(Arc::new(
-        myoxus_infrastructure::document_metadata_policy::PgDocumentMetadataPolicyRepository::new(pool.clone()),
-      )),
-      document_metadata_service.clone(),
-      None,
     );
+    let cli_metadata_policy_repo: Arc<dyn myoxus_domain::repositories::DocumentMetadataPolicyRepository> =
+      Arc::new(myoxus_infrastructure::document_metadata_policy::PgDocumentMetadataPolicyRepository::new(pool.clone()));
+    let cli_metadata_policy_service = myoxus_application::document_metadata_policy::DocumentMetadataPolicyService::new(
+      cli_metadata_policy_repo.clone(),
+    );
+    let cli_version_repo: Arc<dyn myoxus_domain::repositories::DocumentVersionRepository> =
+      Arc::new(myoxus_infrastructure::document_version::PgDocumentVersionRepository::new(pool.clone()));
+    let workspace_automation = workspace_automation
+      .with_document_review_preflight(
+        cli_metadata_policy_service.clone(),
+        document_metadata_service.clone(),
+        None,
+      )
+      .with_document_review_automations(
+        cli_metadata_policy_service,
+        myoxus_application::document_metadata_policy::DocumentStatusTransitionService::with_versioning(
+          cli_metadata_policy_repo,
+          Arc::new(doc_service.clone()),
+          cli_version_repo.clone(),
+          (*document_metadata_service).clone(),
+        )
+        .with_audit_recorder(audit_recorder.clone()),
+        myoxus_application::document_version::DocumentVersionCreateService::new(
+          Arc::new(doc_service.clone()),
+          cli_version_repo.clone(),
+        ),
+        cli_version_repo,
+        document_metadata_repo.clone(),
+      );
     let automation_runtime = Arc::new(
       myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(
         pool.clone(),

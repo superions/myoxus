@@ -1514,6 +1514,22 @@ async fn run(
     document_metadata_policy_service.clone(),
     Arc::new(document_metadata_service.clone()),
     Some(state.comment().clone()),
+  )
+  .with_document_review_automations(
+    document_metadata_policy_service.clone(),
+    myoxus_application::document_metadata_policy::DocumentStatusTransitionService::with_versioning(
+      document_metadata_policy_repo.clone(),
+      Arc::new(state.doc().clone()),
+      document_version_repo.clone(),
+      document_metadata_service.clone(),
+    )
+    .with_audit_recorder(state.audit_recorder().clone()),
+    myoxus_application::document_version::DocumentVersionCreateService::new(
+      Arc::new(state.doc().clone()),
+      document_version_repo.clone(),
+    ),
+    document_version_repo.clone(),
+    document_metadata_repo.clone(),
   );
   let workspace_automation_runtime = Arc::new(
     myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(

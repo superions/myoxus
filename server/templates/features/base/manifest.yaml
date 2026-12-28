@@ -1,6 +1,6 @@
 formatVersion: 1
 id: myoxus.features.base
-version: 1.0.53
+version: 1.0.54
 capabilities:
   artwork: 1
   assistant: 1
@@ -201,9 +201,6 @@ components:
         de: Wähle bestehende Aufgaben und eine Frist. Nach Abschluss aller Voraussetzungen entsteht eine Übergabeaufgabe mit dem Originaldokument.
         fr: Choisissez des tâches existantes et une échéance. Une fois tous les prérequis terminés, créez une transmission liée au document d’origine.
         es: Elige tareas existentes y un plazo. Tras completar todos los requisitos previos, crea una entrega vinculada al documento original.
-  - id: document.task-content-agenda.1.0.0
-    kind: documentTemplate
-    path: documents/task-content-agenda/1.0.0.zip
   - id: workflow.task-maintenance.1.0.0
     kind: workflow
     path: workflows/myoxus.workflow.task_maintenance/1.0.0.yaml
@@ -334,9 +331,6 @@ components:
   - id: document.research-note.1.0.0
     kind: documentTemplate
     path: documents/research-note/1.0.0.zip
-  - id: document.team-wiki-home.1.0.0
-    kind: documentTemplate
-    path: documents/team-wiki-home/1.0.0.zip
   - id: document.team-wiki-home.1.1.0
     kind: documentTemplate
     path: documents/team-wiki-home/1.1.0.zip
@@ -352,24 +346,12 @@ components:
   - id: workflow.workspace_team_wiki.1.0.0
     kind: workflow
     path: workflows/myoxus.workflow.workspace_team_wiki/1.0.0.yaml
-  - id: document.explore-welcome.1.0.0
-    kind: documentTemplate
-    path: documents/explore-welcome/1.0.0.zip
   - id: document.explore-welcome.1.0.1
     kind: documentTemplate
     path: documents/explore-welcome/1.0.1.zip
-  - id: document.explore-diagrams.1.0.0
-    kind: documentTemplate
-    path: documents/explore-diagrams/1.0.0.zip
-  - id: document.explore-diagrams.1.0.1
-    kind: documentTemplate
-    path: documents/explore-diagrams/1.0.1.zip
   - id: document.explore-diagrams.1.0.2
     kind: documentTemplate
     path: documents/explore-diagrams/1.0.2.zip
-  - id: document.explore-report.1.0.0
-    kind: documentTemplate
-    path: documents/explore-report/1.0.0.zip
   - id: document.explore-report.1.0.1
     kind: documentTemplate
     path: documents/explore-report/1.0.1.zip
@@ -394,246 +376,12 @@ components:
   - id: document.welcome-myoxus.1.3.0
     kind: documentTemplate
     path: documents/welcome-myoxus/1.3.0.zip
-  - id: document.meeting-templates-myoxus.1.4.0
-    kind: documentTemplate
-    path: documents/meeting-templates-myoxus/1.4.0.zip
-  - id: document.handover.1.2.0
-    kind: documentTemplate
-    path: documents/handover/1.2.0.zip
-  - id: document.project-status.1.2.0
-    kind: documentTemplate
-    path: documents/project-status/1.2.0.zip
-  - id: document.one-on-one.1.2.0
-    kind: documentTemplate
-    path: documents/one-on-one/1.2.0.zip
-  - id: document.business-daily.1.3.0
-    kind: documentTemplate
-    path: documents/business-daily/1.3.0.zip
-  - id: document.architecture-decision.1.2.0
-    kind: documentTemplate
-    path: documents/architecture-decision/1.2.0.zip
-  - id: document.eisenhower.1.3.0
-    kind: documentTemplate
-    path: documents/eisenhower/1.3.0.zip
-  - id: document.meeting-agenda.1.4.0
-    kind: documentTemplate
-    path: documents/meeting-agenda/1.4.0.zip
-  - id: document.time-blocking.1.3.0
-    kind: documentTemplate
-    path: documents/time-blocking/1.3.0.zip
-  - id: document.personal-journal.1.3.0
-    kind: documentTemplate
-    path: documents/personal-journal/1.3.0.zip
-  - id: document.gtd-weekly-review.1.3.0
-    kind: documentTemplate
-    path: documents/gtd-weekly-review/1.3.0.zip
-  - id: document.incident-report.1.2.0
-    kind: documentTemplate
-    path: documents/incident-report/1.2.0.zip
-  - id: document.rollout-rollback.1.2.0
-    kind: documentTemplate
-    path: documents/rollout-rollback/1.2.0.zip
-  - id: document.agile-standup.1.4.0
-    kind: documentTemplate
-    path: documents/agile-standup/1.4.0.zip
-  - id: document.agile-retro.1.4.0
-    kind: documentTemplate
-    path: documents/agile-retro/1.4.0.zip
   - id: document.using-tasks-myoxus.1.0.0
     kind: documentTemplate
     path: documents/using-tasks-myoxus/1.0.0.zip
-  - id: document.block-checklist.1.0.1
-    kind: documentTemplate
-    path: documents/block-checklist/1.0.1.zip
-  - id: document.block-conversation-note.1.0.0
-    kind: documentTemplate
-    path: documents/block-conversation-note/1.0.0.zip
-  - id: document.block-daci.1.0.0
-    kind: documentTemplate
-    path: documents/block-daci/1.0.0.zip
-  - id: document.block-options-comparison.1.0.0
-    kind: documentTemplate
-    path: documents/block-options-comparison/1.0.0.zip
-  - id: document.block-raci-customer-service.1.0.0
-    kind: documentTemplate
-    path: documents/block-raci-customer-service/1.0.0.zip
-  - id: document.block-risk-matrix.1.0.0
-    kind: documentTemplate
-    path: documents/block-risk-matrix/1.0.0.zip
-  - id: document.block-phone-note.1.0.0
-    kind: documentTemplate
-    path: documents/block-phone-note/1.0.0.zip
-  - id: document.block-callback.1.0.0
-    kind: documentTemplate
-    path: documents/block-callback/1.0.0.zip
-  - id: document.block-agenda-item.1.0.0
-    kind: documentTemplate
-    path: documents/block-agenda-item/1.0.0.zip
-  - id: document.block-minutes-item.1.0.0
-    kind: documentTemplate
-    path: documents/block-minutes-item/1.0.0.zip
-  - id: document.block-meeting-close.1.0.0
-    kind: documentTemplate
-    path: documents/block-meeting-close/1.0.0.zip
-  - id: document.block-next-meeting.1.0.0
-    kind: documentTemplate
-    path: documents/block-next-meeting/1.0.0.zip
-  - id: document.block-standup.1.0.0
-    kind: documentTemplate
-    path: documents/block-standup/1.0.0.zip
-  - id: document.block-retro-prompt.1.0.0
-    kind: documentTemplate
-    path: documents/block-retro-prompt/1.0.0.zip
-  - id: document.block-selection-must.1.0.0
-    kind: documentTemplate
-    path: documents/block-selection-must/1.0.0.zip
-  - id: document.block-selection-weighted.1.0.0
-    kind: documentTemplate
-    path: documents/block-selection-weighted/1.0.0.zip
-  - id: document.block-selection-pairwise.1.0.0
-    kind: documentTemplate
-    path: documents/block-selection-pairwise/1.0.0.zip
-  - id: document.block-risk.1.0.0
-    kind: documentTemplate
-    path: documents/block-risk/1.0.0.zip
-  - id: document.block-assumption.1.0.0
-    kind: documentTemplate
-    path: documents/block-assumption/1.0.0.zip
-  - id: document.block-project-brief.1.0.0
-    kind: documentTemplate
-    path: documents/block-project-brief/1.0.0.zip
-  - id: document.block-milestone.1.0.0
-    kind: documentTemplate
-    path: documents/block-milestone/1.0.0.zip
-  - id: document.block-status-update.1.0.0
-    kind: documentTemplate
-    path: documents/block-status-update/1.0.0.zip
-  - id: document.block-change-request.1.0.0
-    kind: documentTemplate
-    path: documents/block-change-request/1.0.0.zip
-  - id: document.block-dependency.1.0.0
-    kind: documentTemplate
-    path: documents/block-dependency/1.0.0.zip
-  - id: document.block-check-record.1.0.0
-    kind: documentTemplate
-    path: documents/block-check-record/1.0.0.zip
-  - id: document.block-deviation.1.0.0
-    kind: documentTemplate
-    path: documents/block-deviation/1.0.0.zip
-  - id: document.block-corrective-action.1.0.0
-    kind: documentTemplate
-    path: documents/block-corrective-action/1.0.0.zip
-  - id: document.block-approval-record.1.0.0
-    kind: documentTemplate
-    path: documents/block-approval-record/1.0.0.zip
-  - id: document.block-peer-check.1.0.0
-    kind: documentTemplate
-    path: documents/block-peer-check/1.0.0.zip
-  - id: document.block-event-log.1.0.0
-    kind: documentTemplate
-    path: documents/block-event-log/1.0.0.zip
-  - id: document.block-cause-analysis.1.0.0
-    kind: documentTemplate
-    path: documents/block-cause-analysis/1.0.0.zip
-  - id: document.block-process-step.1.0.0
-    kind: documentTemplate
-    path: documents/block-process-step/1.0.0.zip
-  - id: document.block-source-note.1.0.0
-    kind: documentTemplate
-    path: documents/block-source-note/1.0.0.zip
-  - id: document.block-change-note.1.0.0
-    kind: documentTemplate
-    path: documents/block-change-note/1.0.0.zip
-  - id: document.block-weekly-review.1.0.0
-    kind: documentTemplate
-    path: documents/block-weekly-review/1.0.0.zip
-  - id: document.block-raci.1.0.0
-    kind: documentTemplate
-    path: documents/block-raci/1.0.0.zip
-  - id: document.block-technical-profile.1.0.0
-    kind: documentTemplate
-    path: documents/block-technical-profile/1.0.0.zip
-  - id: document.block-interface-contract.1.0.0
-    kind: documentTemplate
-    path: documents/block-interface-contract/1.0.0.zip
-  - id: document.block-madr-rationale.1.0.1
-    kind: documentTemplate
-    path: documents/block-madr-rationale/1.0.1.zip
-  - id: document.block-work-package.1.0.1
-    kind: documentTemplate
-    path: documents/block-work-package/1.0.1.zip
-  - id: document.block-architecture-comparison.1.0.2
-    kind: documentTemplate
-    path: documents/block-architecture-comparison/1.0.2.zip
-  - id: document.block-confirmation.1.0.1
-    kind: documentTemplate
-    path: documents/block-confirmation/1.0.1.zip
-  - id: document.block-conversation-prep.1.0.1
-    kind: documentTemplate
-    path: documents/block-conversation-prep/1.0.1.zip
-  - id: document.block-daily-focus.1.0.1
-    kind: documentTemplate
-    path: documents/block-daily-focus/1.0.1.zip
-  - id: document.block-decision-brief.1.0.1
-    kind: documentTemplate
-    path: documents/block-decision-brief/1.0.1.zip
-  - id: document.block-decision.1.0.2
-    kind: documentTemplate
-    path: documents/block-decision/1.0.2.zip
-  - id: document.block-definition.1.0.1
-    kind: documentTemplate
-    path: documents/block-definition/1.0.1.zip
-  - id: document.block-faq.1.0.1
-    kind: documentTemplate
-    path: documents/block-faq/1.0.1.zip
-  - id: document.block-follow-up-question.1.0.1
-    kind: documentTemplate
-    path: documents/block-follow-up-question/1.0.1.zip
-  - id: document.block-follow-up.1.0.1
-    kind: documentTemplate
-    path: documents/block-follow-up/1.0.1.zip
-  - id: document.block-handover.1.0.1
-    kind: documentTemplate
-    path: documents/block-handover/1.0.1.zip
-  - id: document.block-how-to.1.0.1
-    kind: documentTemplate
-    path: documents/block-how-to/1.0.1.zip
-  - id: document.block-immediate-action.1.0.1
-    kind: documentTemplate
-    path: documents/block-immediate-action/1.0.1.zip
-  - id: document.block-incident.1.0.1
-    kind: documentTemplate
-    path: documents/block-incident/1.0.1.zip
-  - id: document.block-note-close.1.0.1
-    kind: documentTemplate
-    path: documents/block-note-close/1.0.1.zip
-  - id: document.block-open-question.1.0.1
-    kind: documentTemplate
-    path: documents/block-open-question/1.0.1.zip
-  - id: document.block-post-incident-review.1.0.1
-    kind: documentTemplate
-    path: documents/block-post-incident-review/1.0.1.zip
-  - id: document.block-recovery-check.1.0.1
-    kind: documentTemplate
-    path: documents/block-recovery-check/1.0.1.zip
-  - id: document.block-rollback-steps.1.0.1
-    kind: documentTemplate
-    path: documents/block-rollback-steps/1.0.1.zip
-  - id: document.block-rollout-steps.1.0.1
-    kind: documentTemplate
-    path: documents/block-rollout-steps/1.0.1.zip
-  - id: document.block-short-message.1.0.1
-    kind: documentTemplate
-    path: documents/block-short-message/1.0.1.zip
-  - id: document.block-technical-acceptance.1.0.1
-    kind: documentTemplate
-    path: documents/block-technical-acceptance/1.0.1.zip
   - id: document.agile-retro.1.5.0
     kind: documentTemplate
     path: documents/agile-retro/1.5.0.zip
-  - id: document.daily-weekly.1.1.0
-    kind: documentTemplate
-    path: documents/daily-weekly/1.1.0.zip
   - id: document.daily-weekly.1.1.1
     kind: documentTemplate
     path: documents/daily-weekly/1.1.1.zip
@@ -859,9 +607,6 @@ components:
   - id: document.block-page-report.1.0.0
     kind: documentTemplate
     path: documents/block-page-report/1.0.0.zip
-  - id: document.block-technical-profile.1.1.0
-    kind: documentTemplate
-    path: documents/block-technical-profile/1.1.0.zip
   - id: document.block-technical-profile.1.2.0
     kind: documentTemplate
     path: documents/block-technical-profile/1.2.0.zip
@@ -883,18 +628,9 @@ components:
   - id: presentation.myoxus-clean-16x9.1.0.0
     kind: presentationTemplate
     path: presentations/myoxus-clean-16x9/1.0.0.zip
-  - id: presentation.myoxus-clean-16x9.1.0.1
-    kind: presentationTemplate
-    path: presentations/myoxus-clean-16x9/1.0.1.zip
   - id: presentation.myoxus-clean-16x9.1.0.3
     kind: presentationTemplate
     path: presentations/myoxus-clean-16x9/1.0.3.zip
-  - id: presentation.myoxus-executive-16x9.1.0.0
-    kind: presentationTemplate
-    path: presentations/myoxus-executive-16x9/1.0.0.zip
-  - id: presentation.myoxus-executive-16x9.1.0.1
-    kind: presentationTemplate
-    path: presentations/myoxus-executive-16x9/1.0.1.zip
   - id: presentation.myoxus-executive-16x9.1.0.3
     kind: presentationTemplate
     path: presentations/myoxus-executive-16x9/1.0.3.zip
@@ -907,9 +643,6 @@ components:
   - id: presentation.myoxus-split-studio-16x9.1.0.1
     kind: presentationTemplate
     path: presentations/myoxus-split-studio-16x9/1.0.1.zip
-  - id: diagram.myoxus-mermaid-templates.1.0.1
-    kind: diagramTemplate
-    path: diagrams/myoxus-mermaid-templates/1.0.1.zip
   - id: diagram.myoxus-mermaid-templates.1.0.2
     kind: diagramTemplate
     path: diagrams/myoxus-mermaid-templates/1.0.2.zip

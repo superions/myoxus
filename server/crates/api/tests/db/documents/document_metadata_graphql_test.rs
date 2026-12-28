@@ -1241,3 +1241,1008 @@ async fn inv_docmeta_gql06_native_subsystem_fields_roundtrip_and_bump_freshness(
 
   crate::helpers::cleanup_users(&pool, &[owner_id]).await;
 }
+
+/// DRV10-04: Starting a review on a `review`-schema document captures an immediate
+/// diffable review-start snapshot and transitions status `draft -> in_review`;
+/// approving transitions `in_review -> approved`, creates and pins exactly ONE
+/// named version (even with `creates_version = 'required'`), and honors
+/// `createHandoverTask = false`; requesting changes transitions `in_review -> in_revision`
+/// and creates a document-titled revision follow-up task.
+#[test]
+fn document_review_stage2_snapshot_status_transitions_and_pinned_single_version() {
+  crate::helpers::block_on_large_stack("drv10-04-stage2-review", || async {
+    use futures_util::FutureExt;
+    use myoxus_application::{
+      doc::document_fragment_from_markdown, workspace_automation::runtime::WorkspaceAutomationRuntime,
+    };
+    use myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime;
+    use std::{panic::AssertUnwindSafe, sync::Arc, time::Duration as StdDuration};
+
+    let (_, pool, auth, state) = crate::helpers::setup_app_with_template_registry_and_sql_notifications_state().await;
+    let (requester, requester_session) = crate::helpers::seed_user(&pool, &auth, "drv10-04-req").await;
+    let (reviewer, reviewer_session) = crate::helpers::seed_user(&pool, &auth, "drv10-04-rev").await;
+    let workspace = crate::helpers::create_workspace(&pool, requester).await;
+    sqlx::query(
+      "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at) \
+       VALUES ($1, $2, 'Collaborator', 'Accepted', now())",
+    )
+    .bind(workspace)
+    .bind(reviewer)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let automation = state.workspace_automation_service().unwrap().as_ref().clone();
+    let runtime = Arc::new(GlirulusWorkspaceAutomationRuntime::new(
+      pool.clone(),
+      automation.native_executor(),
+    ));
+    let state = state.with_workspace_automation_service(Arc::new(automation.with_runtime(runtime.clone())));
+    runtime.readiness().await.unwrap();
+    runtime.start().await.unwrap();
+    let app = myoxus_api::build_router_for_integration_tests(state.clone());
+    let mut runs: Vec<Uuid> = Vec::new();
+
+    let result = AssertUnwindSafe(async {
+      state
+        .workspace()
+        .seed_root_doc(workspace, requester, yjs::create_initial_workspace_doc("DRV10-04"))
+        .await
+        .unwrap();
+
+      // Enable the built-in `review` status schema and its default `draft` status on the workspace.
+      let (review_schema_id, review_draft_status_id): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT s.id, v.id \
+         FROM document_status_schema s \
+         JOIN document_status_value v ON v.schema_id = s.id \
+         WHERE s.key = 'review' AND v.key = 'draft'",
+      )
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      sqlx::query(
+        "INSERT INTO document_workspace_settings (workspace_id, status_schema_id, default_status_id, updated_by) \
+         VALUES ($1, $2, $3, $4) \
+         ON CONFLICT (workspace_id) DO UPDATE \
+           SET status_schema_id = EXCLUDED.status_schema_id, \
+               default_status_id = EXCLUDED.default_status_id, \
+               updated_by = EXCLUDED.updated_by",
+      )
+      .bind(workspace)
+      .bind(review_schema_id)
+      .bind(review_draft_status_id)
+      .bind(requester)
+      .execute(&pool)
+      .await
+      .unwrap();
+
+      let doc_a = state
+        .doc()
+        .create_page_lifecycle(
+          workspace,
+          requester,
+          Some("Release SOP".into()),
+          Some(document_fragment_from_markdown("Step 1: Verify canary health.").unwrap()),
+        )
+        .await
+        .unwrap();
+      let doc_b = state
+        .doc()
+        .create_page_lifecycle(
+          workspace,
+          requester,
+          Some("Incident Runbook".into()),
+          Some(document_fragment_from_markdown("Step 1: Isolate affected nodes.").unwrap()),
+        )
+        .await
+        .unwrap();
+
+      let dest_db: Uuid = sqlx::query_scalar(
+        "SELECT id FROM workspace_databases WHERE workspace_id = $1 AND system_role = 'workspace_tasks'",
+      )
+      .bind(workspace)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+
+      let pkg_res = crate::helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": "query($w:String!){ workspace(id:$w){ assistantPackages(context:TaskContainerAssistance){ identity{ id version digest } } } }",
+          "variables": { "w": workspace }
+        }),
+      )
+      .await;
+      let review_identity = pkg_res["data"]["workspace"]["assistantPackages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["identity"]["id"] == "myoxus.assistant.document-review")
+        .expect("document-review assistant package")["identity"]
+        .clone();
+      assert_eq!(review_identity["version"], "1.1.0");
+
+      let deadline = (Utc::now() + Duration::days(5)).to_rfc3339();
+      let make_answers = |doc_id: Uuid, title: &str, create_handover: bool| {
+        json!({
+          "document": { "kind": "document", "value": doc_id },
+          "reviewer": { "kind": "members", "value": [reviewer] },
+          "destination": { "kind": "databaseDestination", "value": dest_db },
+          "title": { "kind": "text", "value": title },
+          "deadline": { "kind": "dateTime", "value": { "start": deadline, "end": null, "allDay": false, "timeZone": "UTC" } },
+          "autoTransitionStatus": { "kind": "boolean", "value": true },
+          "autoVersionOnApproval": { "kind": "boolean", "value": true },
+          "createHandoverTask": { "kind": "boolean", "value": create_handover }
+        })
+      };
+
+      const PREPARE: &str = "query($w:String!,$input:PrepareDocumentReviewInput!){ workspace(id:$w){ prepareDocumentReview(input:$input){ planDigest executionAvailable autoTransitionStatus autoVersionOnApproval createHandoverTask } } }";
+      const START: &str = "mutation($input:StartDocumentReviewInput!){ startDocumentReview(input:$input){ run{ id status } waitId reviewSnapshotId reviewState reviewTaskAvailable followUpTaskAvailable } }";
+      const READ: &str = "query($w:String!,$runId:ID!){ workspace(id:$w){ documentReview(runId:$runId){ run{ id status } waitId expectedTaskEditRevision expectedStatusEditRevision currentSourceRevision reviewTaskAvailable followUpTaskAvailable reviewState reviewSnapshotId approvedVersionId approvedVersionHistoryId approvedVersionLabel approvalNote followUpTaskId automationOutcomes{ startStatusOutcome startStatusKey decisionStatusOutcome decisionStatusKey handoverTaskSkipped approvalVersionOutcome } } } }";
+      const DECIDE: &str = "mutation($input:DecideDocumentReviewInput!){ decideDocumentReview(input:$input){ run{ id status } reviewState approvalNote } }";
+
+      // ── Scenario 1: Approve (snapshot + draft->in_review->approved + single pinned version + skip handover)
+      let answers_a = make_answers(doc_a.document.id, "Review Release SOP", false);
+      let prep_a = crate::helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": PREPARE,
+          "variables": {
+            "w": workspace,
+            "input": {
+              "target": { "databaseId": dest_db },
+              "identity": review_identity,
+              "answers": answers_a,
+              "locale": "en",
+              "clientVersion": 1
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(prep_a.get("errors").is_none(), "{prep_a}");
+      let digest_a = prep_a["data"]["workspace"]["prepareDocumentReview"]["planDigest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+      let start_a = crate::helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": START,
+          "variables": {
+            "input": {
+              "workspaceId": workspace,
+              "target": { "databaseId": dest_db },
+              "requestId": Uuid::new_v4(),
+              "identity": review_identity,
+              "answers": answers_a,
+              "locale": "en",
+              "clientVersion": 1,
+              "planDigest": digest_a
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(start_a.get("errors").is_none(), "{start_a}");
+      let run_a_id = Uuid::parse_str(start_a["data"]["startDocumentReview"]["run"]["id"].as_str().unwrap()).unwrap();
+      runs.push(run_a_id);
+      let snap_a_id: i64 = start_a["data"]["startDocumentReview"]["reviewSnapshotId"]
+        .as_str()
+        .expect("immediate review-start snapshot ID")
+        .parse()
+        .unwrap();
+      let snap_a_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM doc_histories WHERE id = $1 AND doc_id = $2)")
+          .bind(snap_a_id)
+          .bind(doc_a.document.id)
+          .fetch_one(&pool)
+          .await
+          .unwrap();
+      assert!(snap_a_exists, "reviewSnapshotId must point to a real diffable doc_histories row");
+
+      // Wait for Glirulus action:0 (review task + draft->in_review transition).
+      let ready_a = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = crate::helpers::gql(
+            &app,
+            reviewer_session,
+            json!({ "query": READ, "variables": { "w": workspace, "runId": run_a_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["reviewTaskAvailable"] == true {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("review task A did not become available");
+      assert_eq!(ready_a["automationOutcomes"]["startStatusOutcome"], "Transitioned");
+      assert_eq!(ready_a["automationOutcomes"]["startStatusKey"], "in_review");
+      let doc_a_status_start: String = sqlx::query_scalar(
+        "SELECT v.key FROM docs d JOIN document_status_value v ON v.id = d.status_id WHERE d.id = $1",
+      )
+      .bind(doc_a.document.id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(doc_a_status_start, "in_review");
+
+      // Approve with optional approval note.
+      let decide_a = crate::helpers::gql(
+        &app,
+        reviewer_session,
+        json!({
+          "query": DECIDE,
+          "variables": {
+            "input": {
+              "runId": run_a_id,
+              "waitId": ready_a["waitId"],
+              "requestId": Uuid::new_v4(),
+              "expectedDocumentRevision": ready_a["currentSourceRevision"],
+              "expectedTaskEditRevision": ready_a["expectedTaskEditRevision"],
+              "expectedStatusEditRevision": ready_a["expectedStatusEditRevision"],
+              "decision": "Approve",
+              "note": "Verified compliance checklist"
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(decide_a.get("errors").is_none(), "{decide_a}");
+
+      // Deliver the committed transactional outbox signal (mirrors outbox worker).
+      let sig_a_row: (Uuid, Value) = sqlx::query_as(
+        "SELECT id, payload FROM outbox_events \
+         WHERE event_type = 'workspace_automation_signal' AND processed_at IS NULL \
+           AND payload->'key'->>'runId' = $1",
+      )
+      .bind(run_a_id.to_string())
+      .fetch_one(&pool)
+      .await
+      .expect("committed outbox signal for review A");
+      let sig_a: myoxus_domain::workspace_automation::WorkflowSignalEnvelope =
+        serde_json::from_value(sig_a_row.1).unwrap();
+      state
+        .workspace_automation_service()
+        .unwrap()
+        .deliver_workflow_signal(sig_a)
+        .await
+        .unwrap();
+      sqlx::query("UPDATE outbox_events SET processed_at = now() WHERE id = $1")
+        .bind(sig_a_row.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+      let done_a = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = crate::helpers::gql(
+            &app,
+            requester_session,
+            json!({ "query": READ, "variables": { "w": workspace, "runId": run_a_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["run"]["status"] == "Succeeded" {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("approve workflow A did not succeed");
+      assert_eq!(done_a["reviewState"], "Approved");
+      assert_eq!(done_a["approvalNote"], "Verified compliance checklist");
+      assert_eq!(done_a["followUpTaskAvailable"], false);
+      assert_eq!(done_a["automationOutcomes"]["decisionStatusOutcome"], "Transitioned");
+      assert_eq!(done_a["automationOutcomes"]["decisionStatusKey"], "approved");
+      assert_eq!(done_a["automationOutcomes"]["handoverTaskSkipped"], true);
+      assert_eq!(done_a["automationOutcomes"]["approvalVersionOutcome"], "created_and_pinned");
+      assert!(done_a["approvedVersionId"].is_string());
+      assert!(done_a["approvedVersionHistoryId"].is_string());
+      assert!(done_a["approvedVersionLabel"].is_string());
+
+      let doc_a_status_end: String = sqlx::query_scalar(
+        "SELECT v.key FROM docs d JOIN document_status_value v ON v.id = d.status_id WHERE d.id = $1",
+      )
+      .bind(doc_a.document.id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(doc_a_status_end, "approved");
+
+      let (ver_count, all_pinned): (i64, Option<bool>) = sqlx::query_as(
+        "SELECT count(*), bool_and(is_pinned) FROM document_version WHERE doc_id = $1",
+      )
+      .bind(doc_a.document.id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(ver_count, 1, "single-version invariant: must create exactly ONE version on approval");
+      assert_eq!(all_pinned, Some(true), "approved version must be pinned");
+
+      // ── Scenario 2: RequestChanges (draft->in_review->in_revision + document-titled revision task)
+      let answers_b = make_answers(doc_b.document.id, "Review Incident Runbook", false);
+      let prep_b = crate::helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": PREPARE,
+          "variables": {
+            "w": workspace,
+            "input": {
+              "target": { "databaseId": dest_db },
+              "identity": review_identity,
+              "answers": answers_b,
+              "locale": "en",
+              "clientVersion": 1
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(prep_b.get("errors").is_none(), "{prep_b}");
+      let digest_b = prep_b["data"]["workspace"]["prepareDocumentReview"]["planDigest"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+      let start_b = crate::helpers::gql(
+        &app,
+        requester_session,
+        json!({
+          "query": START,
+          "variables": {
+            "input": {
+              "workspaceId": workspace,
+              "target": { "databaseId": dest_db },
+              "requestId": Uuid::new_v4(),
+              "identity": review_identity,
+              "answers": answers_b,
+              "locale": "en",
+              "clientVersion": 1,
+              "planDigest": digest_b
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(start_b.get("errors").is_none(), "{start_b}");
+      let run_b_id = Uuid::parse_str(start_b["data"]["startDocumentReview"]["run"]["id"].as_str().unwrap()).unwrap();
+      runs.push(run_b_id);
+
+      let ready_b = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = crate::helpers::gql(
+            &app,
+            reviewer_session,
+            json!({ "query": READ, "variables": { "w": workspace, "runId": run_b_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["reviewTaskAvailable"] == true {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("review task B did not become available");
+      assert_eq!(ready_b["automationOutcomes"]["startStatusKey"], "in_review");
+
+      let decide_b = crate::helpers::gql(
+        &app,
+        reviewer_session,
+        json!({
+          "query": DECIDE,
+          "variables": {
+            "input": {
+              "runId": run_b_id,
+              "waitId": ready_b["waitId"],
+              "requestId": Uuid::new_v4(),
+              "expectedDocumentRevision": ready_b["currentSourceRevision"],
+              "expectedTaskEditRevision": ready_b["expectedTaskEditRevision"],
+              "expectedStatusEditRevision": ready_b["expectedStatusEditRevision"],
+              "decision": "RequestChanges",
+              "reason": "Add rollback criteria"
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(decide_b.get("errors").is_none(), "{decide_b}");
+
+      let sig_b_row: (Uuid, Value) = sqlx::query_as(
+        "SELECT id, payload FROM outbox_events \
+         WHERE event_type = 'workspace_automation_signal' AND processed_at IS NULL \
+           AND payload->'key'->>'runId' = $1",
+      )
+      .bind(run_b_id.to_string())
+      .fetch_one(&pool)
+      .await
+      .expect("committed outbox signal for review B");
+      let sig_b: myoxus_domain::workspace_automation::WorkflowSignalEnvelope =
+        serde_json::from_value(sig_b_row.1).unwrap();
+      state
+        .workspace_automation_service()
+        .unwrap()
+        .deliver_workflow_signal(sig_b)
+        .await
+        .unwrap();
+      sqlx::query("UPDATE outbox_events SET processed_at = now() WHERE id = $1")
+        .bind(sig_b_row.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+      let done_b = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = crate::helpers::gql(
+            &app,
+            requester_session,
+            json!({ "query": READ, "variables": { "w": workspace, "runId": run_b_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["run"]["status"] == "Succeeded" {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("requestChanges workflow B did not succeed");
+      assert_eq!(done_b["reviewState"], "ChangesRequested");
+      assert_eq!(done_b["followUpTaskAvailable"], true);
+      assert_eq!(done_b["automationOutcomes"]["decisionStatusOutcome"], "Transitioned");
+      assert_eq!(done_b["automationOutcomes"]["decisionStatusKey"], "in_revision");
+
+      let doc_b_status_end: String = sqlx::query_scalar(
+        "SELECT v.key FROM docs d JOIN document_status_value v ON v.id = d.status_id WHERE d.id = $1",
+      )
+      .bind(doc_b.document.id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(doc_b_status_end, "in_revision");
+
+      let follow_up_id = Uuid::parse_str(done_b["followUpTaskId"].as_str().unwrap()).unwrap();
+      let follow_up_title: String = sqlx::query_scalar("SELECT title FROM workspace_database_rows WHERE id = $1")
+        .bind(follow_up_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert!(
+        follow_up_title.contains("Incident Runbook"),
+        "revision task title must embed document title: {follow_up_title}"
+      );
+    })
+    .catch_unwind()
+    .await;
+
+    let shutdown = runtime.shutdown(StdDuration::from_secs(30)).await;
+    for run in &runs {
+      sqlx::query("DELETE FROM sayiir_workflow_snapshots WHERE instance_id = $1")
+        .bind(run.to_string())
+        .execute(&pool)
+        .await
+        .ok();
+    }
+    crate::helpers::cleanup_workspaces(&pool, &[workspace]).await;
+    crate::helpers::cleanup_users(&pool, &[requester, reviewer]).await;
+    if let Err(panic) = result {
+      std::panic::resume_unwind(panic);
+    }
+    shutdown.expect("DRV10-04 runtime shutdown");
+  });
+}
+
+#[test]
+fn document_review_recurring_planning_lead_days_override_and_auto_renewal() {
+  crate::helpers::block_on_large_stack("drv10-05-recurring-renewal", || async {
+    use chrono::SubsecRound;
+    use futures_util::FutureExt;
+    use myoxus_application::{
+      doc::document_fragment_from_markdown, document_metadata::review::ReviewPlanningCapabilities,
+      workspace_automation::runtime::WorkspaceAutomationRuntime,
+    };
+    use myoxus_domain::workspace_automation::WorkflowSignalEnvelope;
+    use myoxus_infrastructure::{
+      document_metadata::PgDocumentMetadataRepository, scheduling::PgSchedulingRepository,
+      workflow_runtime::GlirulusWorkspaceAutomationRuntime,
+    };
+    use std::{panic::AssertUnwindSafe, sync::Arc, time::Duration as StdDuration};
+
+    let (_, pool, auth, state) =
+      crate::helpers::setup_app_with_template_registry_sql_notifications_and_audit_state().await;
+    let (owner, owner_session) = crate::helpers::seed_user(&pool, &auth, "drv10-05-owner").await;
+    let (override_reviewer, reviewer_session) = crate::helpers::seed_user(&pool, &auth, "drv10-05-reviewer").await;
+    let workspace = crate::helpers::create_workspace(&pool, owner).await;
+    sqlx::query(
+      "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at) \
+       VALUES ($1, $2, 'Collaborator', 'Accepted', now())",
+    )
+    .bind(workspace)
+    .bind(override_reviewer)
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let automation = state.workspace_automation_service().unwrap();
+    let runtime = Arc::new(GlirulusWorkspaceAutomationRuntime::new(
+      pool.clone(),
+      automation.native_executor(),
+    ));
+    runtime.readiness().await.unwrap();
+    runtime.start().await.unwrap();
+    let automation_with_runtime = Arc::new((*automation).clone().with_runtime(runtime.clone()));
+    let metadata = state
+      .document_metadata_service()
+      .unwrap()
+      .with_review_planning(ReviewPlanningCapabilities {
+        repo: Arc::new(PgDocumentMetadataRepository::new(pool.clone())),
+        packages: state.assistant_packages().unwrap(),
+        automations: automation_with_runtime.clone(),
+        auth: Arc::new(state.auth().clone()),
+        defaults: state.user_preference_defaults().await,
+      });
+    let state_with_runtime = state
+      .clone()
+      .with_workspace_automation_service(automation_with_runtime.clone())
+      .with_document_metadata_service(metadata.clone());
+    let app = myoxus_api::build_router_for_integration_tests(state_with_runtime.clone());
+    let scheduler = PgSchedulingRepository::new(pool.clone(), runtime.clone())
+      .with_document_review_source(Arc::new(metadata.clone()));
+
+    let mut runs: Vec<Uuid> = Vec::new();
+    let result = AssertUnwindSafe(async {
+      state_with_runtime
+        .workspace()
+        .seed_root_doc(workspace, owner, yjs::create_initial_workspace_doc("DRV10-05"))
+        .await
+        .unwrap();
+
+      let (review_schema_id, draft_status_id): (Uuid, Uuid) = sqlx::query_as(
+        "SELECT s.id, v.id FROM document_status_schema s \
+         JOIN document_status_value v ON v.schema_id = s.id \
+         WHERE s.key = 'review' AND v.key = 'draft'",
+      )
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      sqlx::query(
+        "INSERT INTO document_workspace_settings (workspace_id, status_schema_id, default_status_id) \
+         VALUES ($1, $2, $3) \
+         ON CONFLICT (workspace_id) DO UPDATE SET status_schema_id = $2, default_status_id = $3",
+      )
+      .bind(workspace)
+      .bind(review_schema_id)
+      .bind(draft_status_id)
+      .execute(&pool)
+      .await
+      .unwrap();
+
+      // --- Scenario 1: Custom leadDays (7), reviewerOverrideId, and closed-loop 6-month renewal ---
+      let doc_a = state_with_runtime
+        .doc()
+        .create_page_lifecycle(
+          workspace,
+          owner,
+          Some("ISO Quality Handbook".into()),
+          Some(document_fragment_from_markdown("Quality policy clause 1.").unwrap()),
+        )
+        .await
+        .unwrap();
+      let now = Utc::now().trunc_subsecs(6);
+      let initial_due = (now + Duration::days(10)).trunc_subsecs(6);
+      let first_plan = metadata.review_planning(doc_a.document.id, workspace).await.unwrap();
+      let set_res = crate::helpers::gql_with_headers(
+        &app,
+        owner_session,
+        json!({
+          "query": "mutation($ws:ID!,$doc:ID!,$input:SetDocumentMetadataInput!){ setDocumentMetadata(workspaceId:$ws,docId:$doc,input:$input){ metadata{ metadataRevision } } }",
+          "variables": {
+            "ws": workspace,
+            "doc": doc_a.document.external_id,
+            "input": {
+              "expectedMetadataRevision": first_plan.metadata_revision,
+              "reviewDueAt": initial_due,
+              "responsibleUserId": owner
+            }
+          }
+        }),
+        &[("x-myoxus-client-format", "myoxus-native")],
+      )
+      .await;
+      assert!(set_res.get("errors").is_none(), "{set_res}");
+      let rev_a = set_res["data"]["setDocumentMetadata"]["metadata"]["metadataRevision"]
+        .as_i64()
+        .unwrap();
+
+      let cfg_res = crate::helpers::gql_with_headers(
+        &app,
+        owner_session,
+        json!({
+          "query": "mutation($ws:ID!,$doc:ID!,$rev:Int!,$override:ID){ \
+            configureDocumentReviewPlanning(\
+              workspaceId:$ws,docId:$doc,enabled:true,expectedMetadataRevision:$rev,\
+              leadDays:7,renewalInterval:{amount:6,unit:Months},renewValidUntil:false,\
+              reviewerOverrideId:$override,autoTransitionStatus:true,autoVersionOnApproval:true,createHandoverTask:false\
+            ){ enabled ready blockedReason leadDays reviewerOverrideId nextStart sourceDeadline } }",
+          "variables": {
+            "ws": workspace,
+            "doc": doc_a.document.external_id,
+            "rev": rev_a,
+            "override": override_reviewer
+          }
+        }),
+        &[("x-myoxus-client-format", "myoxus-native")],
+      )
+      .await;
+      assert!(cfg_res.get("errors").is_none(), "{cfg_res}");
+      let cfg = &cfg_res["data"]["configureDocumentReviewPlanning"];
+      assert_eq!(cfg["enabled"], true);
+      assert_eq!(cfg["ready"], true);
+      assert_eq!(cfg["leadDays"], 7);
+      assert_eq!(cfg["reviewerOverrideId"], override_reviewer.to_string());
+
+      // Must NOT fire at -10d (default 14d would have fired!); MUST fire at -7d.
+      let schedule_a = myoxus_domain::scheduling::document_review_schedule_id(doc_a.document.id);
+      scheduler.dispatch_due(now, 50).await.unwrap();
+      let early_occ: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduling_occurrences WHERE schedule_id = $1")
+        .bind(schedule_a)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(early_occ, 0, "leadDays=7 must not admit 10 days before due date");
+
+      let trigger_at = initial_due - Duration::days(7) + Duration::seconds(1);
+      scheduler.dispatch_due(trigger_at, 50).await.unwrap();
+      let admitted_occ: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduling_occurrences WHERE schedule_id = $1")
+        .bind(schedule_a)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(admitted_occ, 1, "leadDays=7 must admit at -7 days");
+
+      let slot_a = myoxus_domain::scheduling::document_review_occurrence_id(doc_a.document.id, initial_due);
+      let run_a_id = Uuid::new_v5(&slot_a, b"run");
+      runs.push(run_a_id);
+
+      const READ_REVIEW: &str = "query($w:String!,$runId:ID!){ workspace(id:$w){ documentReview(runId:$runId){ \
+        run{ id status } reviewState reviewerId canApprove waitId currentSourceRevision \
+        expectedTaskEditRevision expectedStatusEditRevision reviewTaskId reviewSnapshotId \
+        approvedVersionId approvedVersionLabel \
+        automationOutcomes{ startStatusOutcome decisionStatusOutcome handoverTaskSkipped renewedReviewDueAt renewedValidUntil validUntilPrecedesNextReview approvalVersionOutcome } \
+      } } }";
+
+      // Drive initial Glirulus workflow execution until review task & in_review transition are parked.
+      let ready_a = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = crate::helpers::gql(
+            &app,
+            reviewer_session,
+            json!({ "query": READ_REVIEW, "variables": { "w": workspace, "runId": run_a_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["canApprove"] == true {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("scheduled review A did not reach canApprove for override reviewer");
+      assert_eq!(ready_a["reviewerId"], override_reviewer.to_string());
+      assert_eq!(ready_a["automationOutcomes"]["startStatusOutcome"], "Transitioned");
+
+      // Override reviewer approves -> Glirulus executes Approve branch (status, pinned version, closed-loop renewal).
+      let decide_res = crate::helpers::gql(
+        &app,
+        reviewer_session,
+        json!({
+          "query": "mutation($input:DecideDocumentReviewInput!){ decideDocumentReview(input:$input){ reviewState } }",
+          "variables": {
+            "input": {
+              "runId": run_a_id,
+              "waitId": ready_a["waitId"],
+              "requestId": Uuid::new_v4(),
+              "decision": "Approve",
+              "note": "Verified for next 6-month cycle.",
+              "expectedDocumentRevision": ready_a["currentSourceRevision"],
+              "expectedTaskEditRevision": ready_a["expectedTaskEditRevision"],
+              "expectedStatusEditRevision": ready_a["expectedStatusEditRevision"]
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(decide_res.get("errors").is_none(), "{decide_res}");
+
+      let sig_a_row: (Uuid, Value) = sqlx::query_as(
+        "SELECT id, payload FROM outbox_events \
+         WHERE event_type = 'workspace_automation_signal' AND processed_at IS NULL \
+           AND payload->'key'->>'runId' = $1 \
+         ORDER BY created_at ASC LIMIT 1",
+      )
+      .bind(run_a_id.to_string())
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      let sig_a: WorkflowSignalEnvelope = serde_json::from_value(sig_a_row.1).unwrap();
+      automation_with_runtime.deliver_workflow_signal(sig_a).await.unwrap();
+      sqlx::query("UPDATE outbox_events SET processed_at = now() WHERE id = $1")
+        .bind(sig_a_row.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+      let done_a = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = crate::helpers::gql(
+            &app,
+            owner_session,
+            json!({ "query": READ_REVIEW, "variables": { "w": workspace, "runId": run_a_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["run"]["status"] == "Succeeded" {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("scheduled review A did not finish after approval");
+      assert_eq!(done_a["reviewState"], "Approved");
+      assert_eq!(done_a["automationOutcomes"]["decisionStatusOutcome"], "Transitioned");
+      assert_eq!(done_a["automationOutcomes"]["handoverTaskSkipped"], true);
+      assert_eq!(done_a["automationOutcomes"]["validUntilPrecedesNextReview"], false);
+      assert!(done_a["automationOutcomes"]["renewedValidUntil"].is_null());
+      let renewed_due_str = done_a["automationOutcomes"]["renewedReviewDueAt"]
+        .as_str()
+        .expect("renewedReviewDueAt must be recorded on approval");
+      let renewed_due = DateTime::parse_from_rfc3339(renewed_due_str)
+        .unwrap()
+        .with_timezone(&Utc);
+      assert!(
+        renewed_due > initial_due + Duration::days(170) && renewed_due < initial_due + Duration::days(190),
+        "expected ~6-month renewal from initial_due={initial_due}, got {renewed_due}"
+      );
+
+      // Verify docs.review_due_at, rearmed scheduling_schedules, and audit event.
+      let persisted_due: Option<DateTime<Utc>> =
+        sqlx::query_scalar("SELECT review_due_at FROM docs WHERE id = $1")
+          .bind(doc_a.document.id)
+          .fetch_one(&pool)
+          .await
+          .unwrap();
+      assert_eq!(
+        persisted_due.map(|d| d.timestamp_micros()),
+        Some(renewed_due.timestamp_micros())
+      );
+
+      let next_plan = metadata.review_planning(doc_a.document.id, workspace).await.unwrap();
+      assert!(next_plan.ready, "next cycle must be immediately armed and ready: {next_plan:?}");
+      assert_eq!(next_plan.blocked_reason, None);
+      assert_eq!(
+        next_plan.source_deadline.map(|d| d.timestamp_micros()),
+        Some(renewed_due.timestamp_micros())
+      );
+      let expected_next_start = renewed_due - Duration::days(7);
+      assert_eq!(
+        next_plan.next_start.map(|d| d.timestamp_micros()),
+        Some(expected_next_start.timestamp_micros()),
+        "next_start must reflect configured leadDays=7"
+      );
+
+      let audit_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_audit_log WHERE event_key = 'document_metadata.review_cycle_renewed' AND target_id = $1",
+      )
+      .bind(doc_a.document.id.to_string())
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(audit_count, 1, "must record document_metadata.review_cycle_renewed audit event");
+
+      // --- Scenario 2: Driving valid_until with renewValidUntil = false surfaces validUntilPrecedesNextReview ---
+      let doc_b = state_with_runtime
+        .doc()
+        .create_page_lifecycle(
+          workspace,
+          owner,
+          Some("Certificate Validity Policy".into()),
+          Some(document_fragment_from_markdown("Legal validity expires on schedule.").unwrap()),
+        )
+        .await
+        .unwrap();
+      let valid_until_b = (now + Duration::days(5)).trunc_subsecs(6);
+      let first_b = metadata.review_planning(doc_b.document.id, workspace).await.unwrap();
+      let set_b = crate::helpers::gql_with_headers(
+        &app,
+        owner_session,
+        json!({
+          "query": "mutation($ws:ID!,$doc:ID!,$input:SetDocumentMetadataInput!){ setDocumentMetadata(workspaceId:$ws,docId:$doc,input:$input){ metadata{ metadataRevision } } }",
+          "variables": {
+            "ws": workspace,
+            "doc": doc_b.document.external_id,
+            "input": {
+              "expectedMetadataRevision": first_b.metadata_revision,
+              "validUntil": valid_until_b,
+              "responsibleUserId": owner
+            }
+          }
+        }),
+        &[("x-myoxus-client-format", "myoxus-native")],
+      )
+      .await;
+      assert!(set_b.get("errors").is_none(), "{set_b}");
+      let rev_b = set_b["data"]["setDocumentMetadata"]["metadata"]["metadataRevision"]
+        .as_i64()
+        .unwrap();
+
+      let cfg_b = crate::helpers::gql_with_headers(
+        &app,
+        owner_session,
+        json!({
+          "query": "mutation($ws:ID!,$doc:ID!,$rev:Int!){ \
+            configureDocumentReviewPlanning(\
+              workspaceId:$ws,docId:$doc,enabled:true,expectedMetadataRevision:$rev,\
+              leadDays:10,renewalInterval:{amount:3,unit:Months},renewValidUntil:false,\
+              autoTransitionStatus:false,autoVersionOnApproval:false,createHandoverTask:false\
+            ){ enabled ready } }",
+          "variables": { "ws": workspace, "doc": doc_b.document.external_id, "rev": rev_b }
+        }),
+        &[("x-myoxus-client-format", "myoxus-native")],
+      )
+      .await;
+      assert!(cfg_b.get("errors").is_none(), "{cfg_b}");
+      let schedule_b = myoxus_domain::scheduling::document_review_schedule_id(doc_b.document.id);
+      scheduler.dispatch_due(now, 50).await.unwrap();
+      let occ_b: i64 = sqlx::query_scalar("SELECT count(*) FROM scheduling_occurrences WHERE schedule_id = $1")
+        .bind(schedule_b)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(occ_b, 1, "doc_b must admit at -5d with leadDays=10");
+      let slot_b = myoxus_domain::scheduling::document_review_occurrence_id(doc_b.document.id, valid_until_b);
+      let run_b_id = Uuid::new_v5(&slot_b, b"run");
+      runs.push(run_b_id);
+
+      let ready_b = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = crate::helpers::gql(
+            &app,
+            owner_session,
+            json!({ "query": READ_REVIEW, "variables": { "w": workspace, "runId": run_b_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["canApprove"] == true {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("scheduled review B did not reach canApprove");
+
+      let dec_b = crate::helpers::gql(
+        &app,
+        owner_session,
+        json!({
+          "query": "mutation($input:DecideDocumentReviewInput!){ decideDocumentReview(input:$input){ reviewState } }",
+          "variables": {
+            "input": {
+              "runId": run_b_id,
+              "waitId": ready_b["waitId"],
+              "requestId": Uuid::new_v4(),
+              "decision": "Approve",
+              "expectedDocumentRevision": ready_b["currentSourceRevision"],
+              "expectedTaskEditRevision": ready_b["expectedTaskEditRevision"],
+              "expectedStatusEditRevision": ready_b["expectedStatusEditRevision"]
+            }
+          }
+        }),
+      )
+      .await;
+      assert!(dec_b.get("errors").is_none(), "{dec_b}");
+      let sig_b_row: (Uuid, Value) = sqlx::query_as(
+        "SELECT id, payload FROM outbox_events \
+         WHERE event_type = 'workspace_automation_signal' AND processed_at IS NULL \
+           AND payload->'key'->>'runId' = $1 \
+         ORDER BY created_at ASC LIMIT 1",
+      )
+      .bind(run_b_id.to_string())
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      let sig_b: WorkflowSignalEnvelope = serde_json::from_value(sig_b_row.1).unwrap();
+      automation_with_runtime.deliver_workflow_signal(sig_b).await.unwrap();
+      sqlx::query("UPDATE outbox_events SET processed_at = now() WHERE id = $1")
+        .bind(sig_b_row.0)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+      let done_b = tokio::time::timeout(StdDuration::from_secs(30), async {
+        loop {
+          let r = crate::helpers::gql(
+            &app,
+            owner_session,
+            json!({ "query": READ_REVIEW, "variables": { "w": workspace, "runId": run_b_id } }),
+          )
+          .await;
+          assert!(r.get("errors").is_none(), "{r}");
+          let v = &r["data"]["workspace"]["documentReview"];
+          if v["run"]["status"] == "Succeeded" {
+            return v.clone();
+          }
+          tokio::time::sleep(StdDuration::from_millis(50)).await;
+        }
+      })
+      .await
+      .expect("scheduled review B did not finish");
+      assert_eq!(done_b["automationOutcomes"]["validUntilPrecedesNextReview"], true);
+      assert!(done_b["automationOutcomes"]["renewedValidUntil"].is_null());
+
+      // valid_until must NOT have been silently extended, and review_planning must warn explicitly.
+      let persisted_vu_b: Option<DateTime<Utc>> =
+        sqlx::query_scalar("SELECT valid_until FROM docs WHERE id = $1")
+          .bind(doc_b.document.id)
+          .fetch_one(&pool)
+          .await
+          .unwrap();
+      assert_eq!(
+        persisted_vu_b.map(|d| d.timestamp_micros()),
+        Some(valid_until_b.timestamp_micros()),
+        "valid_until must not be silently extended when renewValidUntil=false"
+      );
+      let plan_b_after = metadata.review_planning(doc_b.document.id, workspace).await.unwrap();
+      assert_eq!(plan_b_after.ready, false);
+      assert_eq!(
+        plan_b_after.blocked_reason.as_deref(),
+        Some("validUntilPrecedesNextReview"),
+        "planning must surface validUntilPrecedesNextReview instead of cycleAlreadyAccepted"
+      );
+    })
+    .catch_unwind()
+    .await;
+
+    let shutdown = runtime.shutdown(StdDuration::from_secs(30)).await;
+    for run in &runs {
+      sqlx::query("DELETE FROM sayiir_workflow_snapshots WHERE instance_id = $1")
+        .bind(run.to_string())
+        .execute(&pool)
+        .await
+        .ok();
+    }
+    sqlx::query("DELETE FROM admin_audit_log WHERE actor_user_id IN ($1, $2)")
+      .bind(owner)
+      .bind(override_reviewer)
+      .execute(&pool)
+      .await
+      .ok();
+    crate::helpers::cleanup_workspaces(&pool, &[workspace]).await;
+    crate::helpers::cleanup_users(&pool, &[owner, override_reviewer]).await;
+    if let Err(panic) = result {
+      std::panic::resume_unwind(panic);
+    }
+    shutdown.expect("DRV10-05 runtime shutdown");
+  });
+}

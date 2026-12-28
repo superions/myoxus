@@ -555,20 +555,44 @@ fn wire_database_services(
     )),
     assistants.clone(),
     Arc::new(state.auth().clone()),
-  )
-  .with_document_review_preflight(
-    state.document_metadata_policy_service().unwrap_or_else(|| {
-      myoxus_application::document_metadata_policy::DocumentMetadataPolicyService::new(Arc::new(
-        PgDocumentMetadataPolicyRepository::new(pool.clone()),
-      ))
-    }),
-    Arc::new(state.document_metadata_service().unwrap_or_else(|| {
-      myoxus_application::document_metadata::DocumentMetadataService::new(Arc::new(
-        myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone()),
-      ))
-    })),
-    Some(state.comment().clone()),
   );
+  let helper_policy_repo: Arc<dyn myoxus_domain::repositories::DocumentMetadataPolicyRepository> = state
+    .document_metadata_policy_repo()
+    .unwrap_or_else(|| Arc::new(PgDocumentMetadataPolicyRepository::new(pool.clone())));
+  let helper_policy_service = state.document_metadata_policy_service().unwrap_or_else(|| {
+    myoxus_application::document_metadata_policy::DocumentMetadataPolicyService::new(helper_policy_repo.clone())
+  });
+  let helper_metadata_service = state.document_metadata_service().unwrap_or_else(|| {
+    myoxus_application::document_metadata::DocumentMetadataService::new(Arc::new(
+      myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone()),
+    ))
+  });
+  let helper_version_repo: Arc<dyn myoxus_domain::repositories::DocumentVersionRepository> =
+    state.document_version_repo().unwrap_or_else(|| {
+      Arc::new(myoxus_infrastructure::document_version::PgDocumentVersionRepository::new(pool.clone()))
+    });
+  let automation_service = automation_service
+    .with_document_review_preflight(
+      helper_policy_service.clone(),
+      Arc::new(helper_metadata_service.clone()),
+      Some(state.comment().clone()),
+    )
+    .with_document_review_automations(
+      helper_policy_service,
+      myoxus_application::document_metadata_policy::DocumentStatusTransitionService::with_versioning(
+        helper_policy_repo,
+        Arc::new(state.doc().clone()),
+        helper_version_repo.clone(),
+        helper_metadata_service,
+      )
+      .with_audit_recorder(state.audit_recorder().clone()),
+      myoxus_application::document_version::DocumentVersionCreateService::new(
+        Arc::new(state.doc().clone()),
+        helper_version_repo.clone(),
+      ),
+      helper_version_repo,
+      Arc::new(myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone())),
+    );
   let runtime = Arc::new(
     myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(
       pool.clone(),
@@ -992,6 +1016,23 @@ pub async fn setup_app_with_template_registry_and_sql_notifications_state()
     Some(notifications),
   )
   .await
+}
+
+/// Same as [`setup_app_with_template_registry_and_sql_notifications_state`] with
+/// a real [`PgAuditLogStore`] attached before wiring database/automation services.
+pub async fn setup_app_with_template_registry_sql_notifications_and_audit_state()
+-> (axum::Router, PgPool, Arc<SqlxAuthStore>, ApiState) {
+  let (_, pool, auth, state) = setup_app_with_template_registry_and_sql_notifications_state().await;
+  let audit_recorder = myoxus_application::audit::AuditRecorder::new(Arc::new(PgAuditLogStore::new(pool.clone())));
+  let template_registry = state.template_registry().cloned();
+  let state = wire_database_services(
+    state.with_audit_recorder(audit_recorder),
+    &pool,
+    None,
+    template_registry,
+  );
+  let router = myoxus_api::build_router_for_integration_tests(state.clone());
+  (router, pool, auth, state)
 }
 
 /// Durable Task consumer with the real SQL store and an owned mail capture port.

@@ -446,6 +446,38 @@ impl DocHistoryStore for SqlxDocStore {
     unreachable!("the last history attempt returns its result")
   }
 
+  #[instrument(skip(self), fields(%workspace_id, %doc_id, %request_key))]
+  async fn find_captured_version(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    request_key: Uuid,
+  ) -> Result<Option<myoxus_domain::entities::DocumentVersion>, myoxus_application::doc::history::HistoryCaptureError>
+  {
+    use crate::document_version::PgDocumentVersionRepository;
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    let version_id: Option<Uuid> = sqlx::query_scalar(
+      "SELECT version_id
+       FROM document_history_capture_request
+       WHERE actor_id = $1 AND workspace_id = $2 AND doc_id = $3 AND request_key = $4",
+    )
+    .bind(actor_id)
+    .bind(workspace_id)
+    .bind(doc_id)
+    .bind(request_key)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?
+    .flatten();
+    let version = match version_id {
+      Some(id) => PgDocumentVersionRepository::get_in_tx(&mut tx, id).await?,
+      None => None,
+    };
+    tx.commit().await.map_err(Self::map_db_err)?;
+    Ok(version)
+  }
+
   #[instrument(skip(self, request), fields(workspace_id = %request.workspace_id, doc_id = %request.doc_id, history_id = request.history_id))]
   async fn name_history(
     &self,

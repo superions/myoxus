@@ -176,6 +176,26 @@ impl AssistantPackageCatalog {
     }
     Ok(source)
   }
+  /// Resolve an enabled package's retained historical definition for already
+  /// consented standing schedules (e.g., `1.0.0` document-review schedules that
+  /// predate a `1.1.0` offering bump) without opening retired versions to fresh
+  /// manual requests.
+  pub fn retained_offered_source(
+    &self,
+    identity: &AssistantPackageIdentity,
+    context: AssistantPackageContext,
+  ) -> Result<&AssistantPackageSource, String> {
+    let source = self.inventory.get(identity)?;
+    if !source.contexts.contains(&context)
+      || !self
+        .entries
+        .iter()
+        .any(|entry| entry.enabled && entry.id == identity.id)
+    {
+      return Err("assistant package is not an enabled offering for this schedule".into());
+    }
+    Ok(source)
+  }
   /// Resolve a fresh manual source only from the currently offered projection.
   /// The digest names the document archive; it grants no Registry/document rights.
   pub(crate) fn document_source(
@@ -373,6 +393,19 @@ pub fn validate_assistant_selection(
 }
 
 impl AssistantPackageService {
+  /// Resolve input definitions for an enabled package's retained version so
+  /// pre-existing standing schedules (`1.0.0` or `1.1.0`) prepare faithfully.
+  pub(crate) fn retained_inputs(
+    &self,
+    identity: &AssistantPackageIdentity,
+    context: AssistantPackageContext,
+  ) -> Option<&[AssistantInput]> {
+    self
+      .packages
+      .retained_offered_source(identity, context)
+      .ok()
+      .map(|source| source.inputs.as_slice())
+  }
   /// A current source selection does not grant access to its workspace Library.
   pub fn document_source(
     &self,

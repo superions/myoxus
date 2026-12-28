@@ -73,6 +73,27 @@ pub struct DocumentReviewPreflightCollaborators {
   pub comments: Option<crate::comment::CommentService>,
 }
 
+/// Stage-2 collaborators for document review lifecycle automations:
+/// review-start snapshot capture, schema-aware status transitions, pinned
+/// approval version creation, and closed-loop recurring review renewal.
+#[derive(Clone)]
+pub struct DocumentReviewAutomationCollaborators {
+  pub metadata_policy: crate::document_metadata_policy::DocumentMetadataPolicyService,
+  pub status_transition: crate::document_metadata_policy::DocumentStatusTransitionService,
+  pub version_create: crate::document_version::DocumentVersionCreateService,
+  pub version_repo: Arc<dyn myoxus_domain::repositories::DocumentVersionRepository>,
+  pub review_planning_repo: Arc<dyn crate::document_metadata::review::DocumentReviewPlanningRepository>,
+}
+
+/// Schedule-derived options threaded into `prepare_metadata_document_review`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ScheduledDocumentReviewOptions {
+  pub destination_database_id: Option<Uuid>,
+  pub auto_transition_status: bool,
+  pub auto_version_on_approval: bool,
+  pub create_handover_task: bool,
+}
+
 /// Paginated application-level projection for document review discovery queries.
 #[derive(Debug, Clone)]
 pub struct DocumentReviewConnection {
@@ -176,6 +197,7 @@ impl WorkspaceAutomationService {
     zone: &str,
     locale: &str,
     package: &AssistantPackageIdentity,
+    options: ScheduledDocumentReviewOptions,
   ) -> Result<PreparedDocumentReview, &'static str> {
     self
       .assert_metadata_review_authority(actor, workspace, document)
@@ -205,16 +227,27 @@ impl WorkspaceAutomationService {
       .context_actions()
       .map_err(|_| "formalReviewUnavailable")?
       .ok_or("formalReviewUnavailable")?;
-    let target = native
+    let target = if let Some(database_id) = options.destination_database_id {
+      let candidate = ContextDocumentTarget {
+        database_id,
+        task_id: None,
+      };
+      native
+        .packages
+        .context_document_context(actor, workspace, &candidate)
+        .await
+        .map_err(|_| "reviewDestinationUnavailable")?;
+      candidate
+    } else {
+      native
+        .packages
+        .metadata_review_target(actor, workspace)
+        .await
+        .map_err(|_| "reviewDestinationUnavailable")?
+    };
+    let inputs = native
       .packages
-      .metadata_review_target(actor, workspace)
-      .await
-      .map_err(|_| "reviewDestinationUnavailable")?;
-    let descriptor = native
-      .packages
-      .list(AssistantPackageContext::TaskContainerAssistance)
-      .into_iter()
-      .find(|descriptor| &descriptor.identity == package)
+      .retained_inputs(package, AssistantPackageContext::TaskContainerAssistance)
       .ok_or("formalReviewSourceUnavailable")?;
     let source = self
       .doc_service
@@ -223,7 +256,7 @@ impl WorkspaceAutomationService {
       .map_err(|_| "reviewSourceUnavailable")?
       .ok_or("reviewSourceUnavailable")?;
     let mut answers = BTreeMap::new();
-    for input in &descriptor.inputs {
+    for input in inputs {
       let value = match input.target {
         AssistantInputTarget::SourceDocument => AssistantValue::Document(document),
         AssistantInputTarget::Reviewer => AssistantValue::Members(vec![reviewer]),
@@ -235,17 +268,15 @@ impl WorkspaceAutomationService {
           all_day: false,
           time_zone: zone.into(),
         }),
-        // Keep metadata-scheduled reviews aligned with ScheduleTarget::DocumentReview's
-        // persisted `false` flags until DRV10-05 threads schedule options through.
-        AssistantInputTarget::AutoTransitionStatus
-        | AssistantInputTarget::AutoVersionOnApproval
-        | AssistantInputTarget::CreateHandoverTask => AssistantValue::Boolean(false),
+        AssistantInputTarget::AutoTransitionStatus => AssistantValue::Boolean(options.auto_transition_status),
+        AssistantInputTarget::AutoVersionOnApproval => AssistantValue::Boolean(options.auto_version_on_approval),
+        AssistantInputTarget::CreateHandoverTask => AssistantValue::Boolean(options.create_handover_task),
         _ => continue,
       };
       answers.insert(input.id.clone(), value);
     }
     self
-      .prepare_document_review(actor, workspace, target, package, answers, locale, 1, None)
+      .prepare_document_review_inner(actor, workspace, target, package, answers, locale, 1, None, true)
       .await
       .map_err(|_| "reviewPrerequisitesUnavailable")
   }
@@ -421,10 +452,38 @@ impl WorkspaceAutomationService {
     client_version: u32,
     previous_review_run_id: Option<WorkspaceAutomationRunId>,
   ) -> WorkspaceAutomationResult<PreparedDocumentReview> {
+    self
+      .prepare_document_review_inner(
+        actor,
+        workspace,
+        target,
+        identity,
+        answers,
+        locale,
+        client_version,
+        previous_review_run_id,
+        false,
+      )
+      .await
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  async fn prepare_document_review_inner(
+    &self,
+    actor: UserId,
+    workspace: WorkspaceId,
+    target: ContextDocumentTarget,
+    identity: &AssistantPackageIdentity,
+    answers: BTreeMap<String, AssistantValue>,
+    locale: &str,
+    client_version: u32,
+    previous_review_run_id: Option<WorkspaceAutomationRunId>,
+    allow_retained: bool,
+  ) -> WorkspaceAutomationResult<PreparedDocumentReview> {
     let native = self.context_actions()?.ok_or_else(runtime::unavailable)?;
     let mut plan = native
       .packages
-      .prepare_document_review(
+      .prepare_document_review_with_retention(
         actor,
         workspace,
         target,
@@ -434,6 +493,7 @@ impl WorkspaceAutomationService {
         client_version,
         &self.doc_service,
         &self.permission,
+        allow_retained,
       )
       .await
       .map_err(review_database_error)?;
@@ -503,7 +563,7 @@ impl WorkspaceAutomationService {
     };
     // Receipt first: a retired package, lost reply, or deleted result cannot
     // reinterpret an accepted request or allocate another Task.
-    let run = if let Some(run) = self
+    let mut run = if let Some(run) = self
       .repo
       .get_document_review_request(actor, workspace, input.request_id)
       .await?
@@ -572,12 +632,60 @@ impl WorkspaceAutomationService {
       run.status,
       WorkspaceAutomationRunStatus::Queued | WorkspaceAutomationRunStatus::Running
     ) {
+      // Capture the unnamed review-start snapshot immediately after acceptance
+      // while the run is active so the review diff baseline has minimal race
+      // window; transient failures defer to the fenced initial workflow effect.
+      if let Err(error) = self.ensure_review_start_snapshot(run.id).await {
+        warn!(run_id = %run.id, %error, "immediate review-start snapshot capture deferred to initial workflow effect");
+      } else if let Some(refreshed) = self.repo.get_run(run.id).await? {
+        run = refreshed;
+      }
       let accepted = run.accepted.clone().ok_or_else(runtime::unavailable)?;
       let runtime = self.runtime.as_ref().ok_or_else(runtime::unavailable)?;
       runtime.register_definition(accepted.definition.clone()).await?;
       runtime.ensure_started(accepted).await?;
     }
     self.review_view(actor, run).await
+  }
+
+  /// Idempotently capture and persist the unnamed review-start history snapshot
+  /// for an active, uninvalidated `document_review` run whose source revision
+  /// still matches the accepted plan.
+  #[instrument(skip_all, fields(%run_id))]
+  pub async fn ensure_review_start_snapshot(&self, run_id: Uuid) -> WorkspaceAutomationResult<Option<i64>> {
+    let Some(automations) = self.review_automations.as_ref() else {
+      return Ok(None);
+    };
+    let Some(run) = self.repo.get_run(run_id).await? else {
+      return Ok(None);
+    };
+    if !matches!(
+      run.status,
+      WorkspaceAutomationRunStatus::Queued | WorkspaceAutomationRunStatus::Running
+    ) {
+      return Ok(None);
+    }
+    let artifacts = run.review_artifacts.as_ref();
+    if artifacts.is_some_and(|a| a.invalid_reason.is_some() || a.expired_at.is_some()) {
+      return Ok(None);
+    }
+    let Some(review) = run.accepted.as_ref().and_then(|a| a.document_review.as_ref()) else {
+      return Ok(None);
+    };
+    let existing = artifacts.and_then(|a| a.review_snapshot_history_id);
+    capture_review_start_snapshot(
+      &self.repo,
+      &self.doc_service,
+      automations,
+      run.id,
+      run.workspace_id,
+      review.plan.source_document_id,
+      &review.plan.source_external_id,
+      &review.plan.source_revision,
+      review.plan.actor_id,
+      existing,
+    )
+    .await
   }
   #[instrument(skip_all)]
   pub async fn get_document_review(
@@ -1309,11 +1417,301 @@ fn localized_follow_up_title(locale: &str, branch: &str, doc_title: &str) -> Str
   }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReviewTransitionPhase {
+  Start,
+  Approve,
+  RequestChanges,
+}
+
+async fn live_review_source_matches_plan(
+  doc_service: &DocService,
+  workspace_id: WorkspaceId,
+  doc_id: myoxus_domain::ids::DocId,
+  expected_external_id: &str,
+  expected_source_revision: &str,
+) -> WorkspaceAutomationResult<bool> {
+  let meta = doc_service
+    .get_doc_metadata(doc_id)
+    .await
+    .map_err(|_| runtime::unavailable())?;
+  let available = meta.is_some_and(|doc| {
+    doc.workspace_id == Some(workspace_id)
+      && doc.deleted_at.is_none()
+      && !doc.blocked
+      && !doc.is_workspace_root
+      && doc.external_id == expected_external_id
+  });
+  if !available {
+    return Ok(false);
+  }
+  let payload = match doc_service.load_full_doc_consistent(workspace_id, doc_id).await {
+    Ok(payload) => payload,
+    Err(crate::auth::AuthError::NotFound(_)) => return Ok(false),
+    Err(_) => return Err(runtime::unavailable()),
+  };
+  let live_revision = crate::doc::canonical_yjs_revision(&payload).map_err(|_| runtime::unavailable())?;
+  Ok(live_revision == expected_source_revision)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn capture_review_start_snapshot(
+  repo: &Arc<dyn WorkspaceAutomationRepository>,
+  doc_service: &DocService,
+  automations: &DocumentReviewAutomationCollaborators,
+  run_id: Uuid,
+  workspace_id: WorkspaceId,
+  doc_id: myoxus_domain::ids::DocId,
+  expected_external_id: &str,
+  expected_source_revision: &str,
+  actor_id: UserId,
+  existing_snapshot_id: Option<i64>,
+) -> WorkspaceAutomationResult<Option<i64>> {
+  if existing_snapshot_id.is_some() {
+    return Ok(existing_snapshot_id);
+  }
+  // Never capture post-edit, trashed, blocked, or retargeted document content
+  // as the review-start baseline; terminal source unavailability falls through
+  // to `create_task_from_source_with_effect` so the run fails cleanly as Stale.
+  if !live_review_source_matches_plan(
+    doc_service,
+    workspace_id,
+    doc_id,
+    expected_external_id,
+    expected_source_revision,
+  )
+  .await?
+  {
+    return Ok(None);
+  }
+  let request_key = Uuid::new_v5(&run_id, b"review-start-snapshot");
+  let saved = automations
+    .version_create
+    .save_current(crate::document_version::DocumentHistorySaveRequest {
+      doc_id,
+      workspace_id,
+      actor_id,
+      request_key,
+      name: None,
+      description: None,
+    })
+    .await
+    .map_err(|err| {
+      WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_RUN_FAILED,
+        format!("review-start snapshot capture failed: {err}"),
+      )
+    })?;
+  repo
+    .record_document_review_artifacts(
+      run_id,
+      &DocumentReviewArtifactsPatch {
+        review_snapshot_history_id: Some(saved.history_id),
+        ..Default::default()
+      },
+    )
+    .await?;
+  Ok(Some(saved.history_id))
+}
+
+async fn actor_can_mutate_document_metadata(
+  permission: &PermissionService,
+  actor_id: UserId,
+  workspace_id: WorkspaceId,
+  doc_id: myoxus_domain::ids::DocId,
+) -> WorkspaceAutomationResult<bool> {
+  let ws_role = permission
+    .get_effective_workspace_role(actor_id, workspace_id)
+    .await
+    .map_err(|_| runtime::unavailable())?;
+  if ws_role.is_none() {
+    return Ok(false);
+  }
+  let doc_role = permission
+    .get_effective_doc_role(actor_id, workspace_id, doc_id)
+    .await
+    .map_err(|_| runtime::unavailable())?;
+  Ok(doc_role.can(DocAction::Update) && doc_role.can(DocAction::PropertiesUpdate))
+}
+
+async fn resolve_actor_transition_roles(
+  permission: &PermissionService,
+  actor_id: UserId,
+  workspace_id: WorkspaceId,
+  doc_id: myoxus_domain::ids::DocId,
+) -> WorkspaceAutomationResult<Vec<String>> {
+  let mut roles = Vec::new();
+  if let Some(ws_role) = permission
+    .get_effective_workspace_role(actor_id, workspace_id)
+    .await
+    .map_err(|_| runtime::unavailable())?
+  {
+    let canonical = format!("{ws_role:?}");
+    let lower = canonical.to_ascii_lowercase();
+    roles.push(canonical);
+    if !roles.contains(&lower) {
+      roles.push(lower);
+    }
+  }
+  let doc_role = permission
+    .get_effective_doc_role(actor_id, workspace_id, doc_id)
+    .await
+    .map_err(|_| runtime::unavailable())?;
+  if doc_role != myoxus_domain::entities::DocRole::None {
+    let canonical = format!("{doc_role:?}");
+    let lower = canonical.to_ascii_lowercase();
+    if !roles.contains(&canonical) {
+      roles.push(canonical);
+    }
+    if !roles.contains(&lower) {
+      roles.push(lower);
+    }
+  }
+  Ok(roles)
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn attempt_review_status_transition(
+  automations: &DocumentReviewAutomationCollaborators,
+  permission: &PermissionService,
+  workspace_id: WorkspaceId,
+  doc_id: myoxus_domain::ids::DocId,
+  actor_id: UserId,
+  phase: ReviewTransitionPhase,
+  request_version: bool,
+  version_idempotency: Option<(Uuid, Vec<u8>)>,
+) -> WorkspaceAutomationResult<(
+  DocumentReviewStatusTransitionOutcome,
+  Option<String>,
+  Option<myoxus_domain::entities::DocumentVersion>,
+)> {
+  let policy = automations
+    .metadata_policy
+    .load_policy(doc_id, workspace_id)
+    .await
+    .map_err(|err| {
+      WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_RUN_FAILED,
+        format!("document review status policy lookup failed: {err}"),
+      )
+    })?;
+  let Some(schema) = policy.active_status_schema.as_ref() else {
+    return Ok((DocumentReviewStatusTransitionOutcome::SchemaNotApplicable, None, None));
+  };
+  let target_keys: &[&str] = match (schema.key.as_str(), phase) {
+    ("review", ReviewTransitionPhase::Start) => &["in_review"],
+    ("review", ReviewTransitionPhase::Approve) => &["approved"],
+    ("review", ReviewTransitionPhase::RequestChanges) => &["in_revision"],
+    ("controlled", ReviewTransitionPhase::Start) => &["technical_review", "approval_pending"],
+    ("controlled", ReviewTransitionPhase::Approve) => &["released"],
+    ("controlled", ReviewTransitionPhase::RequestChanges) => &["under_revision"],
+    _ => {
+      return Ok((DocumentReviewStatusTransitionOutcome::SchemaNotApplicable, None, None));
+    }
+  };
+  let Some(current_status_id) = automations
+    .metadata_policy
+    .persisted_status_id(doc_id)
+    .await
+    .map_err(|err| {
+      WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_RUN_FAILED,
+        format!("document review persisted status lookup failed: {err}"),
+      )
+    })?
+  else {
+    return Ok((DocumentReviewStatusTransitionOutcome::EdgeUnavailable, None, None));
+  };
+  if let Some(current_status) = policy.status_values.iter().find(|v| v.id == current_status_id)
+    && target_keys.contains(&current_status.key.as_str())
+  {
+    return Ok((
+      DocumentReviewStatusTransitionOutcome::AlreadyInTarget,
+      Some(current_status.key.clone()),
+      None,
+    ));
+  }
+  let transitions = automations
+    .metadata_policy
+    .list_status_transitions(&schema.key)
+    .await
+    .map_err(|err| {
+      WorkspaceAutomationServiceError::new(
+        ERR_AUTOMATION_RUN_FAILED,
+        format!("document review status transitions lookup failed: {err}"),
+      )
+    })?;
+  let selected_target = target_keys.iter().find_map(|key| {
+    let target = policy.status_values.iter().find(|v| v.key == *key)?;
+    transitions
+      .iter()
+      .any(|edge| edge.from_status_id == current_status_id && edge.to_status_id == target.id)
+      .then_some(target)
+  });
+  let Some(target) = selected_target else {
+    return Ok((DocumentReviewStatusTransitionOutcome::EdgeUnavailable, None, None));
+  };
+  // Enforce live document metadata/update authority before mutating status or
+  // creating transition versions (matching GraphQL/MCP transition ACL).
+  if !actor_can_mutate_document_metadata(permission, actor_id, workspace_id, doc_id).await? {
+    return Ok((
+      DocumentReviewStatusTransitionOutcome::ValidationBlocked,
+      Some(target.key.clone()),
+      None,
+    ));
+  }
+  let actor_roles = resolve_actor_transition_roles(permission, actor_id, workspace_id, doc_id).await?;
+  let version_event =
+    matches!(phase, ReviewTransitionPhase::Approve).then_some(myoxus_domain::entities::DocumentVersionEvent::Publish);
+  match automations
+    .status_transition
+    .transition_with_outcome_idempotent(
+      crate::document_metadata_policy::DocumentStatusTransitionRequest {
+        doc_id,
+        workspace_id,
+        from_status_id: current_status_id,
+        to_status_id: target.id,
+        actor_id: Some(actor_id),
+        actor_roles,
+        create_version: request_version,
+        audit_actor: Some(AuditActor::user(actor_id, None)),
+      },
+      version_idempotency,
+      version_event,
+    )
+    .await
+  {
+    Ok(outcome) if outcome.validation.valid() => Ok((
+      DocumentReviewStatusTransitionOutcome::Transitioned,
+      Some(target.key.clone()),
+      outcome.created_version,
+    )),
+    Ok(_) => Ok((
+      DocumentReviewStatusTransitionOutcome::ValidationBlocked,
+      Some(target.key.clone()),
+      None,
+    )),
+    Err(crate::document_metadata_policy::DocumentMetadataPolicyServiceError::TransitionBlocked) => Ok((
+      DocumentReviewStatusTransitionOutcome::EdgeUnavailable,
+      Some(target.key.clone()),
+      None,
+    )),
+    Err(err) => Err(WorkspaceAutomationServiceError::new(
+      ERR_AUTOMATION_RUN_FAILED,
+      format!("document review status transition failed: {err}"),
+    )),
+  }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn execute_review_task(
   repo: &Arc<dyn WorkspaceAutomationRepository>,
   editing: &crate::database::DatabaseEditingService,
   schema: &Arc<dyn DatabaseDefinitionRepository>,
   doc_service: &DocService,
+  permission: &PermissionService,
+  audit: &AuditRecorder,
+  review_automations: Option<&DocumentReviewAutomationCollaborators>,
   invocation: runtime::AutomationEffectInvocation,
   run: &WorkspaceAutomationRun,
 ) -> WorkspaceAutomationResult<runtime::AutomationEffectResult> {
@@ -1365,17 +1763,388 @@ pub(crate) async fn execute_review_task(
       });
     }
   }
+
+  // Validate destination readiness and acquire the fenced effect reservation
+  // BEFORE executing any Stage-2 document mutations so stale workers, stopped/
+  // expired/invalidated runs, or deleted destinations can never mutate status
+  // or capture versions.
+  let definition = if skip_handover {
+    None
+  } else {
+    Some(
+      schema
+        .get_database(review.plan.destination_database_id)
+        .await?
+        .filter(|record| {
+          record.database.workspace_id == run.workspace_id
+            && record.database.deleted_at.is_none()
+            && record
+              .managed_schema
+              .as_ref()
+              .is_some_and(|managed| managed.readiness == DatabaseManagedSchemaReadiness::Ready)
+        })
+        .ok_or_else(invalid)?,
+    )
+  };
+  let effect = repo
+    .reserve_effect(
+      run.id,
+      &invocation.node_key,
+      &invocation.effect_key,
+      &invocation.input_fingerprint,
+      invocation.claim,
+      None,
+    )
+    .await?;
+
+  // Stage-2 review automations execute idempotently after `reserve_effect`
+  // fencing and before committing the Glirulus effect receipt so transient
+  // failures retry safely without duplicating versions, transitions, or tasks.
+  let mut artifacts = run.review_artifacts.clone().unwrap_or_default();
+  let mut outcomes = artifacts.automation_outcomes.clone().unwrap_or_default();
+  match branch.as_deref() {
+    None => {
+      if let Some(automations) = review_automations {
+        // Verify live source availability and revision still match the accepted
+        // plan before capturing a start snapshot or moving the document to
+        // `in_review`. Unavailable/trashed/blocked/edited sources skip Stage-2
+        // mutations and let `create_task_from_source_with_effect` fail cleanly as Stale.
+        if live_review_source_matches_plan(
+          doc_service,
+          run.workspace_id,
+          review.plan.source_document_id,
+          &review.plan.source_external_id,
+          &review.plan.source_revision,
+        )
+        .await?
+        {
+          let captured = capture_review_start_snapshot(
+            repo,
+            doc_service,
+            automations,
+            run.id,
+            run.workspace_id,
+            review.plan.source_document_id,
+            &review.plan.source_external_id,
+            &review.plan.source_revision,
+            review.plan.actor_id,
+            artifacts.review_snapshot_history_id,
+          )
+          .await?;
+          artifacts.review_snapshot_history_id = captured;
+          if review.plan.auto_transition_status && outcomes.start_status_outcome.is_none() {
+            let (outcome, target_key, _) = attempt_review_status_transition(
+              automations,
+              permission,
+              run.workspace_id,
+              review.plan.source_document_id,
+              review.plan.actor_id,
+              ReviewTransitionPhase::Start,
+              false,
+              None,
+            )
+            .await?;
+            outcomes.start_status_outcome = Some(outcome);
+            outcomes.start_status_key = target_key;
+            repo
+              .record_document_review_artifacts(
+                run.id,
+                &DocumentReviewArtifactsPatch {
+                  automation_outcomes: Some(outcomes.clone()),
+                  ..Default::default()
+                },
+              )
+              .await?;
+          }
+        }
+      }
+    }
+    Some("approve") => {
+      if let Some(automations) = review_automations {
+        let approval_ver_key = Uuid::new_v5(&run.id, b"review-approved-version");
+        let approval_ver_fp =
+          Sha256::digest(format!("document_review:{}:approved_version", run.id).as_bytes()).to_vec();
+        let reviewer_can_mutate = actor_can_mutate_document_metadata(
+          permission,
+          review.plan.reviewer_id,
+          run.workspace_id,
+          review.plan.source_document_id,
+        )
+        .await?;
+
+        if review.plan.auto_transition_status && outcomes.decision_status_outcome.is_none() {
+          let (mut outcome, target_key, mut created_version) = attempt_review_status_transition(
+            automations,
+            permission,
+            run.workspace_id,
+            review.plan.source_document_id,
+            review.plan.reviewer_id,
+            ReviewTransitionPhase::Approve,
+            review.plan.auto_version_on_approval && artifacts.approved_version_id.is_none(),
+            Some((approval_ver_key, approval_ver_fp.clone())),
+          )
+          .await?;
+          // Recover a transition-created version if a prior attempt committed
+          // the transition & version before crashing prior to recording artifacts.
+          if outcome == DocumentReviewStatusTransitionOutcome::AlreadyInTarget
+            && created_version.is_none()
+            && artifacts.approved_version_id.is_none()
+            && let Some(recovered) = automations
+              .version_create
+              .find_idempotent(
+                review.plan.reviewer_id,
+                run.workspace_id,
+                review.plan.source_document_id,
+                approval_ver_key,
+              )
+              .await
+              .map_err(|err| {
+                WorkspaceAutomationServiceError::new(
+                  ERR_AUTOMATION_RUN_FAILED,
+                  format!("document review approval version lookup failed: {err}"),
+                )
+              })?
+          {
+            outcome = DocumentReviewStatusTransitionOutcome::Transitioned;
+            created_version = Some(recovered);
+          }
+          outcomes.decision_status_outcome = Some(outcome);
+          outcomes.decision_status_key = target_key;
+          let mut patch = DocumentReviewArtifactsPatch {
+            automation_outcomes: Some(outcomes.clone()),
+            ..Default::default()
+          };
+          if let Some(version) = created_version {
+            if review.plan.auto_version_on_approval && reviewer_can_mutate {
+              automations.version_repo.pin(version.id).await?;
+              outcomes.approval_version_outcome = Some("created_and_pinned".to_string());
+            } else {
+              outcomes.approval_version_outcome = Some("created_by_transition".to_string());
+            }
+            artifacts.approved_version_id = Some(version.id);
+            artifacts.approved_version_history_id = Some(version.doc_history_id);
+            artifacts.approved_version_label = Some(version.label.clone());
+            patch.approved_version_id = Some(version.id);
+            patch.approved_version_history_id = Some(version.doc_history_id);
+            patch.approved_version_label = Some(version.label);
+            patch.automation_outcomes = Some(outcomes.clone());
+          }
+          repo.record_document_review_artifacts(run.id, &patch).await?;
+        }
+
+        if review.plan.auto_version_on_approval {
+          if let Some(existing_id) = artifacts.approved_version_id {
+            // Idempotent pin guarantee on retry after a partial crash.
+            if reviewer_can_mutate {
+              automations.version_repo.pin(existing_id).await?;
+              if outcomes.approval_version_outcome.as_deref() != Some("created_and_pinned") {
+                outcomes.approval_version_outcome = Some("created_and_pinned".to_string());
+                repo
+                  .record_document_review_artifacts(
+                    run.id,
+                    &DocumentReviewArtifactsPatch {
+                      automation_outcomes: Some(outcomes.clone()),
+                      ..Default::default()
+                    },
+                  )
+                  .await?;
+              }
+            }
+          } else if !reviewer_can_mutate {
+            if outcomes.approval_version_outcome.is_none() {
+              outcomes.approval_version_outcome = Some("permission_blocked".to_string());
+              repo
+                .record_document_review_artifacts(
+                  run.id,
+                  &DocumentReviewArtifactsPatch {
+                    automation_outcomes: Some(outcomes.clone()),
+                    ..Default::default()
+                  },
+                )
+                .await?;
+            }
+          } else {
+            let approval_desc = match decision.as_ref().map(|r| &r.decision) {
+              Some(DocumentReviewDecision::Approve { note: Some(note) }) if !note.trim().is_empty() => {
+                Some(format!("Approved in document review: {}", note.trim()))
+              }
+              _ => Some("Approved in document review".to_string()),
+            };
+            let version = automations
+              .version_create
+              .create_idempotent(
+                crate::document_version::DocumentVersionCreateRequest {
+                  doc_id: review.plan.source_document_id,
+                  workspace_id: run.workspace_id,
+                  actor_id: review.plan.reviewer_id,
+                  requested_label: None,
+                  description: approval_desc,
+                  event: myoxus_domain::entities::DocumentVersionEvent::Publish,
+                  kind: myoxus_domain::entities::DocumentVersionKind::Published,
+                },
+                approval_ver_key,
+                approval_ver_fp,
+              )
+              .await
+              .map_err(|err| {
+                WorkspaceAutomationServiceError::new(
+                  ERR_AUTOMATION_RUN_FAILED,
+                  format!("document review approval version capture failed: {err}"),
+                )
+              })?;
+            automations.version_repo.pin(version.id).await?;
+            outcomes.approval_version_outcome = Some("created_and_pinned".to_string());
+            artifacts.approved_version_id = Some(version.id);
+            artifacts.approved_version_history_id = Some(version.doc_history_id);
+            artifacts.approved_version_label = Some(version.label.clone());
+            repo
+              .record_document_review_artifacts(
+                run.id,
+                &DocumentReviewArtifactsPatch {
+                  approved_version_id: Some(version.id),
+                  approved_version_history_id: Some(version.doc_history_id),
+                  approved_version_label: Some(version.label),
+                  automation_outcomes: Some(outcomes.clone()),
+                  ..Default::default()
+                },
+              )
+              .await?;
+          }
+        }
+
+        // Closed-loop auto-renewal on Approval: if the document has an active
+        // recurring review schedule (`renewal_interval = Some(_)`), advance
+        // `docs.review_due_at` (and optionally `docs.valid_until`), rearm the
+        // schedule immediately, and emit `document_metadata.review_cycle_renewed`.
+        if outcomes.renewed_review_due_at.is_none()
+          && let Some(receipt) = decision.as_ref()
+        {
+          let planning_state = match automations
+            .review_planning_repo
+            .read_review_planning(review.plan.source_document_id, run.workspace_id)
+            .await
+          {
+            Ok(state) => Some(state),
+            Err(RepositoryError::NotFound(_)) => None,
+            Err(error) => return Err(error.into()),
+          };
+          if let Some(schedule) = planning_state.as_ref().and_then(|state| state.schedule.as_ref())
+            && schedule.lifecycle == myoxus_domain::scheduling::ScheduleLifecycle::Active
+            && let myoxus_domain::scheduling::ScheduleTarget::DocumentReview {
+              enabled: true,
+              confirmed_by,
+              renewal_interval: Some(_),
+              ..
+            } = schedule.target
+          {
+            let renewal_actor = if reviewer_can_mutate {
+              Some(review.plan.reviewer_id)
+            } else if actor_can_mutate_document_metadata(
+              permission,
+              confirmed_by,
+              run.workspace_id,
+              review.plan.source_document_id,
+            )
+            .await?
+            {
+              Some(confirmed_by)
+            } else {
+              None
+            };
+            if let Some(renewal_actor) = renewal_actor
+              && let Some(renewal) = automations
+                .review_planning_repo
+                .renew_review_cycle(
+                  review.plan.source_document_id,
+                  run.workspace_id,
+                  renewal_actor,
+                  review.plan.reviewer_id,
+                  receipt.accepted_at,
+                  review.plan.source_metadata_deadline,
+                )
+                .await?
+            {
+              if renewal.applied {
+                audit
+                  .record(AuditEvent::mutation(
+                    "document_metadata.review_cycle_renewed",
+                    AuditCategory::DocumentVersion,
+                    Some(AuditTarget::entity("document", review.plan.source_document_id, None)),
+                    AuditActor::user(renewal_actor, None),
+                    None,
+                    Some(serde_json::json!({
+                      "workspaceId": run.workspace_id.to_string(),
+                      "reviewRunId": run.id.to_string(),
+                      "approvedBy": review.plan.reviewer_id.to_string(),
+                      "renewedReviewDueAt": renewal.renewed_review_due_at.to_rfc3339(),
+                      "renewedValidUntil": renewal.renewed_valid_until.map(|value| value.to_rfc3339()),
+                      "validUntilPrecedesNextReview": renewal.valid_until_precedes_next_review,
+                    })),
+                  ))
+                  .await;
+              }
+              outcomes.renewed_review_due_at = Some(renewal.renewed_review_due_at);
+              outcomes.renewed_valid_until = renewal.renewed_valid_until;
+              outcomes.valid_until_precedes_next_review = renewal.valid_until_precedes_next_review;
+              repo
+                .record_document_review_artifacts(
+                  run.id,
+                  &DocumentReviewArtifactsPatch {
+                    automation_outcomes: Some(outcomes.clone()),
+                    ..Default::default()
+                  },
+                )
+                .await?;
+            }
+          }
+        }
+      }
+      if skip_handover && !outcomes.handover_task_skipped {
+        outcomes.handover_task_skipped = true;
+        repo
+          .record_document_review_artifacts(
+            run.id,
+            &DocumentReviewArtifactsPatch {
+              automation_outcomes: Some(outcomes.clone()),
+              ..Default::default()
+            },
+          )
+          .await?;
+      }
+    }
+    Some("requestChanges") => {
+      if let Some(automations) = review_automations
+        && review.plan.auto_transition_status
+        && outcomes.decision_status_outcome.is_none()
+      {
+        let (outcome, target_key, _) = attempt_review_status_transition(
+          automations,
+          permission,
+          run.workspace_id,
+          review.plan.source_document_id,
+          review.plan.reviewer_id,
+          ReviewTransitionPhase::RequestChanges,
+          false,
+          None,
+        )
+        .await?;
+        outcomes.decision_status_outcome = Some(outcome);
+        outcomes.decision_status_key = target_key;
+        repo
+          .record_document_review_artifacts(
+            run.id,
+            &DocumentReviewArtifactsPatch {
+              automation_outcomes: Some(outcomes.clone()),
+              ..Default::default()
+            },
+          )
+          .await?;
+      }
+    }
+    Some(_) => {}
+  }
+
   if skip_handover {
-    let effect = repo
-      .reserve_effect(
-        run.id,
-        &invocation.node_key,
-        &invocation.effect_key,
-        &invocation.input_fingerprint,
-        invocation.claim,
-        None,
-      )
-      .await?;
     let result = repo
       .acknowledge_skipped_review_handover(AutomationEffectFence {
         run_id: run.id,
@@ -1388,28 +2157,7 @@ pub(crate) async fn execute_review_task(
       result,
     });
   }
-  let definition = schema
-    .get_database(review.plan.destination_database_id)
-    .await?
-    .filter(|record| {
-      record.database.workspace_id == run.workspace_id
-        && record.database.deleted_at.is_none()
-        && record
-          .managed_schema
-          .as_ref()
-          .is_some_and(|managed| managed.readiness == DatabaseManagedSchemaReadiness::Ready)
-    })
-    .ok_or_else(invalid)?;
-  let effect = repo
-    .reserve_effect(
-      run.id,
-      &invocation.node_key,
-      &invocation.effect_key,
-      &invocation.input_fingerprint,
-      invocation.claim,
-      None,
-    )
-    .await?;
+  let definition = definition.ok_or_else(invalid)?;
   let component = review
     .plan
     .components

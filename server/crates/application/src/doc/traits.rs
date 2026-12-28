@@ -1400,6 +1400,17 @@ pub trait DocHistoryStore: Send + Sync {
   ) -> Result<crate::doc::history::HistoryNameCommit, crate::doc::history::HistoryCaptureError> {
     Err(AuthError::Storage("history naming is not configured".into()).into())
   }
+  /// Look up a previously committed named version by its idempotency request key
+  /// without creating any new history or version rows.
+  async fn find_captured_version(
+    &self,
+    _actor_id: Uuid,
+    _workspace_id: Uuid,
+    _doc_id: Uuid,
+    _request_key: Uuid,
+  ) -> Result<Option<myoxus_domain::entities::DocumentVersion>, crate::doc::history::HistoryCaptureError> {
+    Ok(None)
+  }
   /// Persist a history snapshot entry for a document.
   ///
   /// Inserts a row into `doc_histories` containing the full merged Yjs binary

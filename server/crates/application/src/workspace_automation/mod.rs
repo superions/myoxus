@@ -146,7 +146,10 @@ pub struct WorkspaceAutomationService {
   audit: AuditRecorder,
   queue: Option<Arc<dyn WorkQueuePort>>,
   webhook: Option<Arc<dyn WorkspaceAutomationWebhookPort>>,
+  /// Read-only collaborators for `document_review_preflight`.
   review_preflight: Option<review::DocumentReviewPreflightCollaborators>,
+  /// Stage-2 document review automation collaborators (snapshots, status transitions, pinned versions).
+  review_automations: Option<review::DocumentReviewAutomationCollaborators>,
   limits: WorkspaceAutomationLimits,
 }
 
@@ -177,6 +180,7 @@ impl WorkspaceAutomationService {
       queue,
       webhook,
       review_preflight: None,
+      review_automations: None,
       limits,
     }
   }
@@ -194,6 +198,28 @@ impl WorkspaceAutomationService {
       metadata_policy,
       metadata_reader,
       comments,
+    });
+    self
+  }
+
+  /// Attach document metadata policy, status transition, version capture,
+  /// pinning, and recurring review-planning collaborators used by formal
+  /// document review Stage-2 automations (review-start snapshots, schema-aware
+  /// status transitions, pinned approval versions, and post-approval renewal).
+  pub fn with_document_review_automations(
+    mut self,
+    metadata_policy: crate::document_metadata_policy::DocumentMetadataPolicyService,
+    status_transition: crate::document_metadata_policy::DocumentStatusTransitionService,
+    version_create: crate::document_version::DocumentVersionCreateService,
+    version_repo: Arc<dyn myoxus_domain::repositories::DocumentVersionRepository>,
+    review_planning_repo: Arc<dyn crate::document_metadata::review::DocumentReviewPlanningRepository>,
+  ) -> Self {
+    self.review_automations = Some(review::DocumentReviewAutomationCollaborators {
+      metadata_policy,
+      status_transition,
+      version_create,
+      version_repo,
+      review_planning_repo,
     });
     self
   }
@@ -366,7 +392,7 @@ impl WorkspaceAutomationService {
     self
   }
   pub fn native_executor(&self) -> Arc<dyn runtime::WorkspaceAutomationNativeExecutor> {
-    Arc::new(native_actions::WorkspaceAutomationNativeActions::new(
+    let mut actions = native_actions::WorkspaceAutomationNativeActions::new(
       self.repo.clone(),
       self.database_schema_repo.clone(),
       self.database_row_repo.clone(),
@@ -376,7 +402,11 @@ impl WorkspaceAutomationService {
       self.editing.clone(),
       self.audit.clone(),
       self.context_documents.clone(),
-    ))
+    );
+    if let Some(review_automations) = &self.review_automations {
+      actions = actions.with_document_review_automations(review_automations.clone());
+    }
+    Arc::new(actions)
   }
 
   pub fn limits(&self) -> &WorkspaceAutomationLimits {

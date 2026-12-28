@@ -51,17 +51,32 @@ impl PgSchedulingRepository {
       package,
       locale,
       effective_deadline: Some(expected_deadline),
+      destination_database_id,
+      reviewer_override_id,
+      auto_transition_status,
+      auto_version_on_approval,
+      create_handover_task,
       ..
     } = &plan.target
     else {
       return Err(blocked("reviewPreparedInputMismatch"));
     };
+    // Preserve legacy 1.0.0 package defaults where Stage-2 automation flags did
+    // not exist and handover task creation was always enabled.
+    let is_legacy_v1 = package.version == "1.0.0";
+    let expected_handover = if is_legacy_v1 { true } else { *create_handover_task };
+    let expected_auto_status = !is_legacy_v1 && *auto_transition_status;
+    let expected_auto_version = !is_legacy_v1 && *auto_version_on_approval;
     if *document_id != document
       || *confirmed_by != actor
       || *expected_deadline != deadline
       || review.plan.package != *package
       || review.plan.locale != *locale
       || review.plan.deadline_time_zone != String::from(plan.zone)
+      || destination_database_id.is_some_and(|expected| review.plan.destination_database_id != expected)
+      || review.plan.create_handover_task != expected_handover
+      || review.plan.auto_transition_status != expected_auto_status
+      || review.plan.auto_version_on_approval != expected_auto_version
     {
       return Err(blocked("reviewPreparedInputMismatch"));
     }
@@ -140,7 +155,8 @@ impl PgSchedulingRepository {
       return Err(blocked("reviewSourceUnavailable"));
     }
     let metadata = crate::document_metadata::review::metadata_in(&mut tx, document, plan.workspace_id).await?;
-    if metadata.deadline() != Some(deadline) || metadata.responsible_id != Some(review.plan.reviewer_id) {
+    let effective_reviewer = (*reviewer_override_id).or(metadata.responsible_id);
+    if metadata.deadline() != Some(deadline) || effective_reviewer != Some(review.plan.reviewer_id) {
       return Err(blocked("reviewMetadataChanged"));
     }
     lock_reviewer(&mut tx, review.plan.reviewer_id, plan.workspace_id).await?;
@@ -195,6 +211,7 @@ impl PgSchedulingRepository {
       .map_err(storage)?;
     sqlx::query("UPDATE scheduling_schedules SET next_nominal=NULL,next_due_at=NULL,next_admission_at=NULL,blocked_reason='cycleAlreadyAccepted',updated_at=clock_timestamp() WHERE id=$1").bind(plan.id).execute(&mut *tx).await.map_err(storage)?;
     tx.commit().await.map_err(storage)?;
+    source.after_document_review_admitted(run.id).await;
     Ok(Some(1))
   }
 }

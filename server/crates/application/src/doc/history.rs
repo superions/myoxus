@@ -434,6 +434,20 @@ impl DocHistoryService {
     self.store.name_history(request).await
   }
 
+  /// Look up an already-committed named version for an idempotent capture key.
+  pub async fn find_captured_version(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    request_key: Uuid,
+  ) -> Result<Option<myoxus_domain::entities::DocumentVersion>, HistoryCaptureError> {
+    self
+      .store
+      .find_captured_version(actor_id, workspace_id, doc_id, request_key)
+      .await
+  }
+
   /// Returns the history versions for a document.
   #[instrument(skip(self))]
   pub async fn list_history(

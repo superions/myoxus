@@ -41,6 +41,15 @@ pub trait DocumentVersionHistoryPort: Send + Sync {
     let _ = request;
     Err(crate::auth::AuthError::Storage("history naming is not configured".into()).into())
   }
+  async fn find_captured_version(
+    &self,
+    _actor_id: Uuid,
+    _workspace_id: Uuid,
+    _doc_id: Uuid,
+    _request_key: Uuid,
+  ) -> Result<Option<DocumentVersion>, HistoryCaptureError> {
+    Ok(None)
+  }
 }
 
 #[async_trait]
@@ -61,6 +70,18 @@ impl DocumentVersionHistoryPort for DocService {
   }
   async fn name_history(&self, request: HistoryNameRequest) -> Result<HistoryNameCommit, HistoryCaptureError> {
     self.history.name_history(request).await
+  }
+  async fn find_captured_version(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    request_key: Uuid,
+  ) -> Result<Option<DocumentVersion>, HistoryCaptureError> {
+    self
+      .history
+      .find_captured_version(actor_id, workspace_id, doc_id, request_key)
+      .await
   }
 }
 

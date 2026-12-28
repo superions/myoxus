@@ -491,8 +491,11 @@ impl AssistantPackageService {
 impl AssistantPackageService {
   /// Resolve one authored review form. Native document loading and revision
   /// capture remain with DocService; this never allocates a Task or a Run.
+  /// `allow_retained = true` is strictly reserved for already-consented
+  /// standing schedules so persisted `1.0.0` schedules keep firing after
+  /// `current` advances to `1.1.0`.
   #[allow(clippy::too_many_arguments)]
-  pub(crate) async fn prepare_document_review(
+  pub(crate) async fn prepare_document_review_with_retention(
     &self,
     actor: UserId,
     workspace: WorkspaceId,
@@ -503,6 +506,7 @@ impl AssistantPackageService {
     client_version: u32,
     documents: &crate::doc::DocService,
     permission: &crate::permission::PermissionService,
+    allow_retained: bool,
   ) -> DatabaseResult<myoxus_domain::workspace_automation::PreparedDocumentReview> {
     if !matches!(locale, "en" | "de" | "fr" | "es") || client_version == 0 {
       return Err(invalid(
@@ -510,10 +514,17 @@ impl AssistantPackageService {
       ));
     }
     self.context_document_context(actor, workspace, &target).await?;
-    let source = self
-      .packages
-      .offered_source(identity, AssistantPackageContext::TaskContainerAssistance)
-      .map_err(invalid)?;
+    let source = if allow_retained {
+      self
+        .packages
+        .retained_offered_source(identity, AssistantPackageContext::TaskContainerAssistance)
+        .map_err(invalid)?
+    } else {
+      self
+        .packages
+        .offered_source(identity, AssistantPackageContext::TaskContainerAssistance)
+        .map_err(invalid)?
+    };
     let mut primaries = source
       .components
       .iter()

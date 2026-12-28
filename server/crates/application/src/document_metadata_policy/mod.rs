@@ -269,6 +269,21 @@ impl DocumentMetadataPolicyService {
     Ok(None)
   }
 
+  /// Return the document's currently persisted status ID without synthesizing
+  /// a schema default, so callers inspecting transition preconditions match the
+  /// exact state checked by [`DocumentStatusTransitionService`].
+  pub async fn persisted_status_id(&self, doc_id: Uuid) -> Result<Option<Uuid>, DocumentMetadataPolicyServiceError> {
+    Ok(self.repo.get_metadata_state(doc_id).await?.and_then(|s| s.status_id))
+  }
+
+  /// List configured status transition edges for the given status schema key.
+  pub async fn list_status_transitions(
+    &self,
+    schema_key: &str,
+  ) -> Result<Vec<DocumentStatusTransition>, DocumentMetadataPolicyServiceError> {
+    Ok(self.repo.list_status_transitions(schema_key).await?)
+  }
+
   #[instrument(skip(self), err)]
   pub async fn load_policy(
     &self,
@@ -520,6 +535,12 @@ pub struct DocumentStatusTransitionService {
 }
 
 #[derive(Debug, Clone)]
+pub struct DocumentStatusTransitionOutcome {
+  pub validation: DocumentMetadataValidation,
+  pub created_version: Option<DocumentVersion>,
+}
+
+#[derive(Debug, Clone)]
 pub struct DocumentStatusTransitionRequest {
   pub doc_id: Uuid,
   pub workspace_id: Uuid,
@@ -608,6 +629,25 @@ impl DocumentStatusTransitionService {
     &self,
     request: DocumentStatusTransitionRequest,
   ) -> Result<DocumentMetadataValidation, DocumentMetadataPolicyServiceError> {
+    Ok(
+      self
+        .transition_with_outcome_idempotent(request, None, None)
+        .await?
+        .validation,
+    )
+  }
+
+  /// Execute a status transition and return both validation results and any
+  /// newly captured document version (using optional idempotency credentials
+  /// and version event override so automated workflows stay idempotent and
+  /// compatible with `semver_manual` version policies).
+  #[instrument(skip(self, request, version_idempotency), fields(doc_id = %request.doc_id, workspace_id = %request.workspace_id), err)]
+  pub async fn transition_with_outcome_idempotent(
+    &self,
+    request: DocumentStatusTransitionRequest,
+    version_idempotency: Option<(Uuid, Vec<u8>)>,
+    version_event: Option<DocumentVersionEvent>,
+  ) -> Result<DocumentStatusTransitionOutcome, DocumentMetadataPolicyServiceError> {
     let Some(transition) = self
       .repo
       .get_transition(request.from_status_id, request.to_status_id)
@@ -648,9 +688,12 @@ impl DocumentStatusTransitionService {
     );
     validation.blocked_actions = dedupe(validation.blocked_actions);
 
+    let mut created_version = None;
     if validation.valid() {
-      let created_version = if should_create_transition_version(&transition, request.create_version) {
-        self.create_transition_version(&request, &transition).await?
+      created_version = if should_create_transition_version(&transition, request.create_version) {
+        self
+          .create_transition_version(&request, &transition, version_idempotency, version_event)
+          .await?
       } else {
         None
       };
@@ -699,13 +742,18 @@ impl DocumentStatusTransitionService {
         "document status transition blocked by validation"
       );
     }
-    Ok(validation)
+    Ok(DocumentStatusTransitionOutcome {
+      validation,
+      created_version,
+    })
   }
 
   async fn create_transition_version(
     &self,
     request: &DocumentStatusTransitionRequest,
     transition: &DocumentStatusTransition,
+    version_idempotency: Option<(Uuid, Vec<u8>)>,
+    version_event: Option<DocumentVersionEvent>,
   ) -> Result<Option<DocumentVersion>, DocumentMetadataPolicyServiceError> {
     let Some(versioning) = &self.versioning else {
       return Err(DocumentMetadataPolicyServiceError::TransitionBlocked);
@@ -713,19 +761,24 @@ impl DocumentStatusTransitionService {
     let actor_id = request
       .actor_id
       .ok_or(DocumentMetadataPolicyServiceError::TransitionBlocked)?;
-    let version = versioning
-      .create_service
-      .create(DocumentVersionCreateRequest {
-        doc_id: request.doc_id,
-        workspace_id: request.workspace_id,
-        actor_id,
-        requested_label: None,
-        description: Some("Created by document status transition".to_string()),
-        event: DocumentVersionEvent::Manual,
-        kind: transition.sets_version_kind.unwrap_or(DocumentVersionKind::Milestone),
-      })
-      .await
-      .map_err(|err| DocumentMetadataPolicyServiceError::VersionCreate(err.to_string()))?;
+    let create_req = DocumentVersionCreateRequest {
+      doc_id: request.doc_id,
+      workspace_id: request.workspace_id,
+      actor_id,
+      requested_label: None,
+      description: Some("Created by document status transition".to_string()),
+      event: version_event.unwrap_or(DocumentVersionEvent::Manual),
+      kind: transition.sets_version_kind.unwrap_or(DocumentVersionKind::Milestone),
+    };
+    let version = if let Some((request_key, fingerprint)) = version_idempotency {
+      versioning
+        .create_service
+        .create_idempotent(create_req, request_key, fingerprint)
+        .await
+    } else {
+      versioning.create_service.create(create_req).await
+    }
+    .map_err(|err| DocumentMetadataPolicyServiceError::VersionCreate(err.to_string()))?;
     Ok(Some(version))
   }
 }

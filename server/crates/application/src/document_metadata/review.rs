@@ -13,7 +13,21 @@ use myoxus_domain::scheduling::{AdmissionZone, ScheduleTarget, ScheduledPlan};
 
 pub mod admission;
 
-pub const LEAD_DAYS: i64 = 14;
+/// Default lead time in days when a review schedule does not specify a custom `lead_days`.
+pub const LEAD_DAYS: i64 = myoxus_domain::scheduling::DEFAULT_DOCUMENT_REVIEW_LEAD_DAYS as i64;
+
+/// Result of a transactional post-approval review-cycle renewal on `docs` and
+/// `scheduling_schedules`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewCycleRenewalOutcome {
+  pub renewed_review_due_at: DateTime<Utc>,
+  pub renewed_valid_until: Option<DateTime<Utc>>,
+  pub valid_until_precedes_next_review: bool,
+  /// `true` when this call actually mutated `docs` and rearmed `scheduling_schedules`;
+  /// `false` on crash-recovery replay where `docs` was already updated before
+  /// run automation outcomes were recorded.
+  pub applied: bool,
+}
 
 #[derive(Debug, Clone)]
 pub struct ReviewMetadata {
@@ -95,6 +109,20 @@ pub trait DocumentReviewPlanningRepository: Send + Sync {
     target: Option<ScheduleTarget>,
     zone: AdmissionZone,
   ) -> Result<(), RepositoryError>;
+  /// Advance `docs.review_due_at` (and optionally `docs.valid_until` when it was
+  /// the driving deadline and `renew_valid_until == true`), bump `metadata_revision`,
+  /// and immediately rearm `scheduling_schedules` inside one canonical transaction.
+  /// Returns `Ok(None)` when the document has no active recurring review schedule
+  /// or its deadline was already manually moved further into the future.
+  async fn renew_review_cycle(
+    &self,
+    document: Uuid,
+    workspace: Uuid,
+    actor: Uuid,
+    approved_by: Uuid,
+    decision_accepted_at: DateTime<Utc>,
+    source_metadata_deadline: Option<DateTime<Utc>>,
+  ) -> Result<Option<ReviewCycleRenewalOutcome>, RepositoryError>;
 }
 
 #[derive(Clone)]
@@ -153,21 +181,26 @@ impl DocumentMetadataService {
           auto_version_on_approval,
           create_handover_task,
           ..
-        } => (
-          *enabled,
-          Some(*confirmed_by),
-          Some(package),
-          locale.as_str(),
-          String::from(plan.zone),
-          (*lead_days).clamp(1, 90),
-          *renewal_interval,
-          *renew_valid_until,
-          *destination_database_id,
-          *reviewer_override_id,
-          *auto_transition_status,
-          *auto_version_on_approval,
-          *create_handover_task,
-        ),
+        } => {
+          // Legacy 1.0.0 schedules always create a handover task and have no
+          // Stage-2 status/version automation inputs.
+          let is_legacy_v1 = package.version == "1.0.0";
+          (
+            *enabled,
+            Some(*confirmed_by),
+            Some(package),
+            locale.as_str(),
+            String::from(plan.zone),
+            (*lead_days).clamp(1, 90),
+            *renewal_interval,
+            *renew_valid_until,
+            *destination_database_id,
+            *reviewer_override_id,
+            !is_legacy_v1 && *auto_transition_status,
+            !is_legacy_v1 && *auto_version_on_approval,
+            if is_legacy_v1 { true } else { *create_handover_task },
+          )
+        }
         _ => return Err(RepositoryError::Validation("document Review target mismatch".into()).into()),
       },
       None => (
@@ -187,8 +220,10 @@ impl DocumentMetadataService {
       ),
     };
     let deadline = state.metadata.deadline();
+    let effective_reviewer = reviewer_override_id.or(state.metadata.responsible_id);
     let now = Utc::now();
     let overdue = deadline.is_some_and(|deadline| deadline <= now);
+    let lead_duration = Duration::days(i64::from(lead_days));
     let process_deadline = deadline.and_then(|deadline| {
       if state.cycle_accepted {
         return (state.accepted_source_deadline == Some(deadline))
@@ -197,21 +232,31 @@ impl DocumentMetadataService {
           .filter(|process| *process != deadline);
       }
       if overdue {
-        now.checked_add_signed(Duration::days(LEAD_DAYS))
+        now.checked_add_signed(lead_duration)
       } else {
         Some(deadline)
       }
     });
+    let valid_until_blocks_renewal = renewal_interval.is_some()
+      && !renew_valid_until
+      && matches!(
+        (state.metadata.valid_until, state.metadata.review_due_at),
+        (Some(valid_until), Some(review_due_at)) if valid_until < review_due_at
+      );
     let mut blocked = if !enabled {
       Some("notEnabled")
     } else if !state.metadata.available {
       Some("documentUnavailable")
     } else if deadline.is_none() {
       Some("missingDeadline")
-    } else if state.metadata.responsible_id.is_none() {
+    } else if effective_reviewer.is_none() {
       Some("missingResponsible")
     } else if state.cycle_accepted {
-      Some("cycleAlreadyAccepted")
+      if valid_until_blocks_renewal {
+        Some("validUntilPrecedesNextReview")
+      } else {
+        Some("cycleAlreadyAccepted")
+      }
     } else if state.previous_pending {
       Some("previousReviewPending")
     } else {
@@ -219,11 +264,26 @@ impl DocumentMetadataService {
     };
     if blocked.is_none() {
       if let (Some(actor), Some(package), Some(reviewer), Some(process)) =
-        (actor, package, state.metadata.responsible_id, process_deadline)
+        (actor, package, effective_reviewer, process_deadline)
       {
         match capabilities
           .automations
-          .prepare_metadata_document_review(actor, workspace, document, reviewer, process, &zone, locale, package)
+          .prepare_metadata_document_review(
+            actor,
+            workspace,
+            document,
+            reviewer,
+            process,
+            &zone,
+            locale,
+            package,
+            crate::workspace_automation::review::ScheduledDocumentReviewOptions {
+              destination_database_id,
+              auto_transition_status,
+              auto_version_on_approval,
+              create_handover_task,
+            },
+          )
           .await
         {
           Ok(plan) if plan.execution_available => {}
@@ -236,7 +296,7 @@ impl DocumentMetadataService {
     }
     let next_start = if (blocked.is_none() || blocked == Some("notEnabled"))
       && state.metadata.available
-      && state.metadata.responsible_id.is_some()
+      && effective_reviewer.is_some()
     {
       if enabled {
         state
@@ -246,7 +306,7 @@ impl DocumentMetadataService {
           .map(|start| start.max(now))
       } else {
         deadline
-          .and_then(|deadline| deadline.checked_sub_signed(Duration::days(LEAD_DAYS)))
+          .and_then(|deadline| deadline.checked_sub_signed(lead_duration))
           .map(|start| start.max(now))
       }
     } else {

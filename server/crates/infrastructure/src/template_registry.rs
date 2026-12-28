@@ -662,6 +662,89 @@ impl SqlxTemplateRegistryStore {
       query.push_bind(created_before);
     }
   }
+
+  /// Synchronize catalog-entry display metadata (`title`, `description`,
+  /// `category`, `tags`) from the newly published revision's manifest inside
+  /// the publication transaction so catalog listings reflect the active
+  /// revision's copy without overwriting fields omitted from the manifest.
+  async fn sync_catalog_entry_metadata_from_manifest(
+    tx: &mut sqlx::Transaction<'_, Postgres>,
+    template_id: TemplateCatalogEntryId,
+    manifest: Option<&serde_json::Value>,
+  ) -> AuthResult<()> {
+    let Some(manifest) = manifest else {
+      return Ok(());
+    };
+    let patch = extract_catalog_metadata_from_manifest(manifest);
+    if patch.title.is_none() && patch.description.is_none() && patch.category.is_none() && patch.tags.is_none() {
+      return Ok(());
+    }
+    sqlx::query(
+      r#"
+      UPDATE template_catalog_entries
+      SET title = COALESCE($2, title),
+          description = COALESCE($3, description),
+          category = COALESCE($4, category),
+          tags = COALESCE($5, tags),
+          updated_at = now()
+      WHERE id = $1
+        AND (
+          title IS DISTINCT FROM COALESCE($2, title)
+          OR description IS DISTINCT FROM COALESCE($3, description)
+          OR category IS DISTINCT FROM COALESCE($4, category)
+          OR tags IS DISTINCT FROM COALESCE($5, tags)
+        )
+      "#,
+    )
+    .bind(template_id)
+    .bind(patch.title.as_deref())
+    .bind(patch.description.as_deref())
+    .bind(patch.category.as_deref())
+    .bind(patch.tags.as_deref())
+    .execute(&mut **tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(())
+  }
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct CatalogMetadataPatch {
+  title: Option<String>,
+  description: Option<String>,
+  category: Option<String>,
+  tags: Option<Vec<String>>,
+}
+
+fn extract_catalog_metadata_from_manifest(manifest: &serde_json::Value) -> CatalogMetadataPatch {
+  let non_empty = |key: &str| {
+    manifest
+      .get(key)
+      .and_then(serde_json::Value::as_str)
+      .map(str::trim)
+      .filter(|value| !value.is_empty())
+      .map(str::to_string)
+  };
+  let description = manifest
+    .get("description")
+    .and_then(serde_json::Value::as_str)
+    .map(|value| value.trim().to_string());
+  let tags = manifest.get("tags").and_then(serde_json::Value::as_array).map(|items| {
+    items
+      .iter()
+      .filter_map(serde_json::Value::as_str)
+      .map(str::trim)
+      .filter(|value| !value.is_empty())
+      .map(str::to_string)
+      .collect::<Vec<_>>()
+  });
+
+  CatalogMetadataPatch {
+    title: non_empty("title"),
+    description,
+    category: non_empty("category"),
+    tags,
+  }
 }
 
 // ─── TemplateRegistryStore impl ──────────────────────────────────────────────
@@ -727,6 +810,7 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
     .execute(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;
+    Self::sync_catalog_entry_metadata_from_manifest(&mut tx, template_id, revision.manifest.as_ref()).await?;
     tx.commit().await.map_err(Self::map_db_err)?;
     Ok(revision)
   }
@@ -911,6 +995,7 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
           .execute(&mut *tx)
           .await
           .map_err(Self::map_db_err)?;
+          Self::sync_catalog_entry_metadata_from_manifest(&mut tx, entry.template_id, target.manifest.as_ref()).await?;
           report.current.push(entry.template_id);
         }
       } else {
@@ -3763,5 +3848,33 @@ mod tests {
     let json = serde_json::to_value(sqlx::types::Json(&warnings)).unwrap();
     let back: sqlx::types::Json<Vec<NormalizationWarning>> = serde_json::from_value(json).unwrap();
     assert_eq!(back.0, warnings);
+  }
+
+  #[test]
+  fn extract_catalog_metadata_from_manifest_reads_non_empty_fields_only() {
+    let manifest = serde_json::json!({
+      "title": "Daily / Weekly",
+      "description": "Teamrunde mit einer Zeile pro Arbeitsbereichsmitglied.",
+      "category": "meeting",
+      "tags": ["meeting", "weekly", "  "]
+    });
+    let extracted = extract_catalog_metadata_from_manifest(&manifest);
+    assert_eq!(extracted.title.as_deref(), Some("Daily / Weekly"));
+    assert_eq!(
+      extracted.description.as_deref(),
+      Some("Teamrunde mit einer Zeile pro Arbeitsbereichsmitglied.")
+    );
+    assert_eq!(extracted.category.as_deref(), Some("meeting"));
+    assert_eq!(
+      extracted.tags.as_deref(),
+      Some(&["meeting".to_string(), "weekly".to_string()][..])
+    );
+
+    let blank = serde_json::json!({ "title": "   ", "category": "" });
+    let blank_extracted = extract_catalog_metadata_from_manifest(&blank);
+    assert_eq!(blank_extracted.title, None);
+    assert_eq!(blank_extracted.description, None);
+    assert_eq!(blank_extracted.category, None);
+    assert_eq!(blank_extracted.tags, None);
   }
 }

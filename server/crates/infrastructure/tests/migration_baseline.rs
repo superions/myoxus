@@ -1121,6 +1121,13 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "document review follow up index",
       sha384(include_bytes!("../migrations/1150_document_review_follow_up_index.sql")),
     ),
+    (
+      1151,
+      "document review status transitions",
+      sha384(include_bytes!(
+        "../migrations/1151_document_review_status_transitions.sql"
+      )),
+    ),
   ]
 }
 

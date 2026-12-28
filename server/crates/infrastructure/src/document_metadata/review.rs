@@ -2,9 +2,9 @@
 //! Metadata and standing consent share the document lock before timing locks.
 use super::*;
 use myoxus_application::document_metadata::review::{
-  DocumentReviewPlanningRepository, LEAD_DAYS, ReviewMetadata, ReviewPlanningState,
+  DocumentReviewPlanningRepository, ReviewCycleRenewalOutcome, ReviewMetadata, ReviewPlanningState,
 };
-use myoxus_domain::scheduling::{AdmissionZone, ScheduleTarget, ScheduleValue};
+use myoxus_domain::scheduling::{AdmissionZone, ScheduleLifecycle, ScheduleTarget, ScheduleValue};
 
 fn codec_error(_: serde_json::Error) -> RepositoryError {
   RepositoryError::Storage("document Review timing codec unavailable".into())
@@ -50,6 +50,10 @@ pub(super) async fn rearm_in(conn: &mut PgConnection, document: Uuid, workspace:
     document_id,
     enabled,
     effective_deadline,
+    lead_days,
+    renewal_interval,
+    renew_valid_until,
+    reviewer_override_id,
     ..
   } = &mut plan.target
   else {
@@ -77,6 +81,12 @@ pub(super) async fn rearm_in(conn: &mut PgConnection, document: Uuid, workspace:
   } else {
     false
   };
+  let valid_until_blocks_renewal = renewal_interval.is_some()
+    && !*renew_valid_until
+    && matches!(
+      (metadata.valid_until, metadata.review_due_at),
+      (Some(valid_until), Some(review_due_at)) if valid_until < review_due_at
+    );
   let blocked = if !*enabled {
     Some("notEnabled")
   } else if !metadata.available {
@@ -84,8 +94,12 @@ pub(super) async fn rearm_in(conn: &mut PgConnection, document: Uuid, workspace:
   } else if deadline.is_none() {
     Some("missingDeadline")
   } else if consumed {
-    Some("cycleAlreadyAccepted")
-  } else if metadata.responsible_id.is_none() {
+    if valid_until_blocks_renewal {
+      Some("validUntilPrecedesNextReview")
+    } else {
+      Some("cycleAlreadyAccepted")
+    }
+  } else if reviewer_override_id.is_none() && metadata.responsible_id.is_none() {
     Some("missingResponsible")
   } else {
     None
@@ -98,10 +112,11 @@ pub(super) async fn rearm_in(conn: &mut PgConnection, document: Uuid, workspace:
     .map(serde_json::to_value)
     .transpose()
     .map_err(codec_error)?;
+  let effective_lead_days = i64::from((*lead_days).clamp(1, 90));
   let admission = due
     .map(|due| {
       due
-        .checked_sub_signed(chrono::Duration::days(LEAD_DAYS))
+        .checked_sub_signed(chrono::Duration::days(effective_lead_days))
         .ok_or_else(|| RepositoryError::Validation("document Review deadline outside supported range".into()))
     })
     .transpose()?;
@@ -199,6 +214,9 @@ impl DocumentReviewPlanningRepository for PgDocumentMetadataRepository {
       (
         Some(ScheduleTarget::DocumentReview {
           enabled: true,
+          confirmed_by: prev_confirmed_by,
+          package: prev_package,
+          locale: prev_locale,
           lead_days: prev_lead,
           renewal_interval: prev_renewal,
           renew_valid_until: prev_renew_valid,
@@ -211,6 +229,9 @@ impl DocumentReviewPlanningRepository for PgDocumentMetadataRepository {
         }),
         Some(ScheduleTarget::DocumentReview {
           enabled: true,
+          confirmed_by,
+          package,
+          locale,
           lead_days,
           renewal_interval,
           renew_valid_until,
@@ -222,7 +243,10 @@ impl DocumentReviewPlanningRepository for PgDocumentMetadataRepository {
           ..
         }),
       ) => {
-        prev_lead == lead_days
+        prev_confirmed_by == confirmed_by
+          && prev_package == package
+          && prev_locale == locale
+          && prev_lead == lead_days
           && prev_renewal == renewal_interval
           && prev_renew_valid == renew_valid_until
           && prev_dest == destination_database_id
@@ -263,5 +287,200 @@ impl DocumentReviewPlanningRepository for PgDocumentMetadataRepository {
     sqlx::query("UPDATE docs SET metadata_revision=metadata_revision+1,metadata_updated_at=clock_timestamp(),metadata_updated_by=$2 WHERE id=$1").bind(document).bind(actor).execute(&mut *tx).await.map_err(db_error)?;
     tx.commit().await.map_err(db_error)?;
     Ok(())
+  }
+
+  #[instrument(skip_all, fields(%document, %workspace, %actor, %approved_by))]
+  async fn renew_review_cycle(
+    &self,
+    document: Uuid,
+    workspace: Uuid,
+    actor: Uuid,
+    approved_by: Uuid,
+    decision_accepted_at: chrono::DateTime<chrono::Utc>,
+    source_metadata_deadline: Option<chrono::DateTime<chrono::Utc>>,
+  ) -> RepoResult<Option<ReviewCycleRenewalOutcome>> {
+    let mut tx = self.pool.begin().await.map_err(db_error)?;
+    // Canonical lock order: Authority → Doc → Schedule (matching
+    // `configure_review_planning` and `admit_document_review`).
+    match crate::workflow_runtime::effects::lock_runtime_authority(&mut tx, actor, workspace, false).await {
+      Ok(()) => {}
+      Err(RepositoryError::Validation(_)) => {
+        tx.commit().await.map_err(db_error)?;
+        return Ok(None);
+      }
+      Err(error) => return Err(error),
+    }
+    let present: Option<Uuid> = sqlx::query_scalar(
+      "SELECT id FROM docs WHERE id=$1 AND workspace_id=$2 AND deleted_at IS NULL AND NOT blocked AND NOT is_workspace_root FOR UPDATE",
+    )
+    .bind(document)
+    .bind(workspace)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    if present.is_none() {
+      tx.commit().await.map_err(db_error)?;
+      return Ok(None);
+    }
+    match reject_guide_content_write_locked(&mut tx, document).await {
+      Ok(()) => {}
+      Err(crate::doc::MutationWriteError::Operation(myoxus_application::auth::AuthError::ActionForbidden)) => {
+        tx.commit().await.map_err(db_error)?;
+        return Ok(None);
+      }
+      Err(error) => return Err(RepositoryError::Storage(error.to_string())),
+    }
+    let metadata = metadata_in(&mut tx, document, workspace).await?;
+    let Some(schedule_row) = sqlx::query(
+      "SELECT * FROM scheduling_schedules WHERE id=$1 AND workspace_id=$2 AND target_json->>'kind'='document_review' FOR UPDATE",
+    )
+    .bind(schedule_id(document))
+    .bind(workspace)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(db_error)?
+    else {
+      tx.commit().await.map_err(db_error)?;
+      return Ok(None);
+    };
+    let plan = crate::scheduling::PgSchedulingRepository::map_plan(schedule_row)?;
+    if plan.lifecycle != ScheduleLifecycle::Active {
+      tx.commit().await.map_err(db_error)?;
+      return Ok(None);
+    }
+    let ScheduleTarget::DocumentReview {
+      document_id,
+      enabled: true,
+      confirmed_by,
+      renewal_interval: Some(interval),
+      renew_valid_until,
+      ..
+    } = plan.target
+    else {
+      tx.commit().await.map_err(db_error)?;
+      return Ok(None);
+    };
+    if document_id != document {
+      return Err(RepositoryError::Validation(
+        "document Review timing identity mismatch".into(),
+      ));
+    }
+    // Verify under the schedule row lock that `actor` still represents either
+    // the approving reviewer or the locked schedule's `confirmed_by`.
+    if actor != approved_by && actor != confirmed_by {
+      tx.commit().await.map_err(db_error)?;
+      return Ok(None);
+    }
+    // Anchor from the still-future source metadata deadline so early approvals
+    // preserve cadence; otherwise advance from the approval timestamp.
+    let anchor = source_metadata_deadline
+      .filter(|deadline| *deadline > decision_accepted_at)
+      .unwrap_or(decision_accepted_at);
+    let local_anchor = anchor.with_timezone(&plan.zone.timezone()).naive_local();
+    let next_review_due_at =
+      myoxus_application::scheduling::relative_after(ScheduleValue::LocalDateTime(local_anchor), interval, plan.zone)
+        .map_err(|_| RepositoryError::Validation("document Review renewal exceeds supported calendar range".into()))?
+        .due_at;
+
+    // Advance `valid_until` ONLY when explicitly opted in AND `valid_until` was
+    // the driving deadline for this review cycle.
+    let valid_until_was_driving = match source_metadata_deadline {
+      Some(src) => metadata
+        .valid_until
+        .is_some_and(|vu| vu.timestamp_micros() == src.timestamp_micros()),
+      None => metadata.valid_until.is_some() && metadata.deadline() == metadata.valid_until,
+    };
+    let should_advance_review_due = metadata
+      .review_due_at
+      .is_none_or(|current| current < next_review_due_at);
+    let should_advance_valid_until =
+      renew_valid_until && valid_until_was_driving && metadata.valid_until.is_some_and(|vu| vu < next_review_due_at);
+
+    // Never regress a deadline that an editor already moved strictly further out
+    // unless `valid_until` itself was the driving deadline opted into renewal.
+    if !should_advance_review_due
+      && !should_advance_valid_until
+      && metadata
+        .review_due_at
+        .is_some_and(|current| current > next_review_due_at)
+    {
+      // Also check crash-recovery replay where `valid_until` was just renewed
+      // to `next_review_due_at` while `review_due_at` stayed at a later date.
+      if renew_valid_until
+        && metadata
+          .valid_until
+          .is_some_and(|vu| vu.timestamp_micros() == next_review_due_at.timestamp_micros())
+      {
+        rearm_in(&mut tx, document, workspace).await?;
+        tx.commit().await.map_err(db_error)?;
+        let effective_review_due = metadata.review_due_at.unwrap_or(next_review_due_at);
+        return Ok(Some(ReviewCycleRenewalOutcome {
+          renewed_review_due_at: effective_review_due,
+          renewed_valid_until: Some(next_review_due_at),
+          valid_until_precedes_next_review: next_review_due_at < effective_review_due,
+          applied: false,
+        }));
+      }
+      tx.commit().await.map_err(db_error)?;
+      return Ok(None);
+    }
+
+    // Crash-recovery replay: if a prior attempt already updated `docs` to
+    // `next_review_due_at` and committed before recording run outcomes, return
+    // the exact persisted renewal facts without double-bumping metadata_revision.
+    if !should_advance_review_due && !should_advance_valid_until {
+      rearm_in(&mut tx, document, workspace).await?;
+      tx.commit().await.map_err(db_error)?;
+      let renewed_valid_until = (renew_valid_until
+        && metadata
+          .valid_until
+          .is_some_and(|vu| vu.timestamp_micros() == next_review_due_at.timestamp_micros()))
+      .then_some(next_review_due_at);
+      let valid_until_precedes_next_review = metadata.valid_until.is_some_and(|vu| vu < next_review_due_at);
+      return Ok(Some(ReviewCycleRenewalOutcome {
+        renewed_review_due_at: next_review_due_at,
+        renewed_valid_until,
+        valid_until_precedes_next_review,
+        applied: false,
+      }));
+    }
+
+    sqlx::query(
+      "UPDATE docs
+       SET review_due_at = CASE WHEN $2 THEN $3 ELSE review_due_at END,
+           valid_until = CASE WHEN $4 THEN $3 ELSE valid_until END,
+           metadata_revision = metadata_revision + 1,
+           metadata_updated_at = clock_timestamp(),
+           metadata_updated_by = $5
+       WHERE id = $1 AND workspace_id = $6",
+    )
+    .bind(document)
+    .bind(should_advance_review_due)
+    .bind(next_review_due_at)
+    .bind(should_advance_valid_until)
+    .bind(actor)
+    .bind(workspace)
+    .execute(&mut *tx)
+    .await
+    .map_err(db_error)?;
+    rearm_in(&mut tx, document, workspace).await?;
+    tx.commit().await.map_err(db_error)?;
+
+    let final_review_due = if should_advance_review_due {
+      next_review_due_at
+    } else {
+      metadata.review_due_at.unwrap_or(next_review_due_at)
+    };
+    let final_valid_until = if should_advance_valid_until {
+      Some(next_review_due_at)
+    } else {
+      metadata.valid_until
+    };
+    Ok(Some(ReviewCycleRenewalOutcome {
+      renewed_review_due_at: final_review_due,
+      renewed_valid_until: should_advance_valid_until.then_some(next_review_due_at),
+      valid_until_precedes_next_review: final_valid_until.is_some_and(|vu| vu < final_review_due),
+      applied: true,
+    }))
   }
 }

@@ -12,10 +12,22 @@ pub trait ScheduledDocumentReviewSource: Send + Sync {
     plan: &ScheduledPlan,
     now: DateTime<Utc>,
   ) -> Result<AcceptedAutomationRun, &'static str>;
+
+  /// Post-commit hook invoked after a scheduled document review run is durably
+  /// admitted, allowing immediate capture of the review-start history snapshot.
+  async fn after_document_review_admitted(&self, _run_id: Uuid) {}
 }
 
 #[async_trait]
 impl ScheduledDocumentReviewSource for DocumentMetadataService {
+  async fn after_document_review_admitted(&self, run_id: Uuid) {
+    if let Some(capabilities) = self.reviews.as_ref()
+      && let Err(error) = capabilities.automations.ensure_review_start_snapshot(run_id).await
+    {
+      tracing::warn!(%run_id, %error, "post-admission review-start snapshot capture deferred to initial workflow effect");
+    }
+  }
+
   #[instrument(skip_all,fields(schedule_id=%plan.id))]
   async fn prepare_document_review(
     &self,
@@ -29,6 +41,12 @@ impl ScheduledDocumentReviewSource for DocumentMetadataService {
       package,
       locale,
       effective_deadline: Some(deadline),
+      lead_days,
+      destination_database_id,
+      reviewer_override_id,
+      auto_transition_status,
+      auto_version_on_approval,
+      create_handover_task,
       ..
     } = &plan.target
     else {
@@ -55,14 +73,17 @@ impl ScheduledDocumentReviewSource for DocumentMetadataService {
     if current.previous_pending && !current.cycle_accepted {
       return Err("previousReviewPending");
     }
-    let reviewer = current.metadata.responsible_id.ok_or("missingResponsible")?;
+    let reviewer = (*reviewer_override_id)
+      .or(current.metadata.responsible_id)
+      .ok_or("missingResponsible")?;
+    let effective_lead_days = i64::from((*lead_days).clamp(1, 90));
     // PostgreSQL/engine comparison uses microseconds. Keep the source instant,
     // but freeze an expired source's separate future process deadline once.
     let process = if *deadline > now {
       *deadline
     } else {
       now
-        .checked_add_signed(Duration::days(LEAD_DAYS))
+        .checked_add_signed(Duration::days(effective_lead_days))
         .ok_or("reviewDeadlineOutOfRange")?
         .trunc_subsecs(6)
     };
@@ -77,6 +98,12 @@ impl ScheduledDocumentReviewSource for DocumentMetadataService {
         &String::from(plan.zone),
         locale,
         package,
+        crate::workspace_automation::review::ScheduledDocumentReviewOptions {
+          destination_database_id: *destination_database_id,
+          auto_transition_status: *auto_transition_status,
+          auto_version_on_approval: *auto_version_on_approval,
+          create_handover_task: *create_handover_task,
+        },
       )
       .await?;
     if !prepared.execution_available {

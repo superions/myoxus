@@ -179,6 +179,24 @@ impl DocumentVersionCreateService {
     }
   }
 
+  /// Look up a previously committed named version by its idempotency request key
+  /// without creating any new history or version records.
+  #[instrument(skip_all, fields(%doc_id, %workspace_id, %request_key))]
+  pub async fn find_idempotent(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    request_key: Uuid,
+  ) -> Result<Option<DocumentVersion>, DocumentVersionCreateError> {
+    Ok(
+      self
+        .history
+        .find_captured_version(actor_id, workspace_id, doc_id, request_key)
+        .await?,
+    )
+  }
+
   /// Daily callers may skip unchanged content, but comparison and capture are
   /// indivisible at the history store. Explicit saves always create a checkpoint.
   pub async fn capture(

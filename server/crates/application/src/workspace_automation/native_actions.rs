@@ -18,6 +18,7 @@ pub struct WorkspaceAutomationNativeActions {
   editing: Arc<crate::database::DatabaseEditingService>,
   audit: AuditRecorder,
   context_documents: Option<crate::feature_bundle::FeatureInput<super::workflows::ContextDocumentActions>>,
+  review_automations: Option<super::review::DocumentReviewAutomationCollaborators>,
 }
 impl WorkspaceAutomationNativeActions {
   #[allow(clippy::too_many_arguments)]
@@ -42,7 +43,17 @@ impl WorkspaceAutomationNativeActions {
       editing,
       audit,
       context_documents,
+      review_automations: None,
     }
+  }
+
+  /// Attach Stage-2 document review automation collaborators (snapshots, status transitions, pinned versions).
+  pub fn with_document_review_automations(
+    mut self,
+    review_automations: super::review::DocumentReviewAutomationCollaborators,
+  ) -> Self {
+    self.review_automations = Some(review_automations);
+    self
   }
   async fn assert_actor(
     &self,
@@ -471,6 +482,9 @@ impl WorkspaceAutomationNativeExecutor for WorkspaceAutomationNativeActions {
             &self.editing,
             &self.database_schema_repo,
             &self.doc_service,
+            &self.permission,
+            &self.audit,
+            self.review_automations.as_ref(),
             invocation,
             &run,
           )

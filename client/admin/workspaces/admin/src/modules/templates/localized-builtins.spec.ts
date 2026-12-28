@@ -230,8 +230,12 @@ describe("localized builtin template display", () => {
       }
     }
 
-    expect(topCategories.has("reports")).toBe(true);
+    expect(topCategories.has("business")).toBe(true);
+    expect(topCategories.has("building-blocks")).toBe(true);
     expect(diagramItemCategories.size).toBeGreaterThan(0);
+
+    // Keep legacy "reports" category translation guarded for existing persisted catalogs.
+    topCategories.add("reports");
 
     const locales: Array<[string, Record<string, string>]> = [
       ["en", enJson as Record<string, string>],
