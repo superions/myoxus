@@ -433,7 +433,9 @@ export function MemberOptions({
       >
         <IconButton
           icon={<MoreVerticalIcon />}
-          aria-label={t["Members"]()}
+          aria-label={t["com.myoxus.member.actions"]({
+            name: member.name || member.email,
+          })}
           disabled={!show}
         />
       </Menu>

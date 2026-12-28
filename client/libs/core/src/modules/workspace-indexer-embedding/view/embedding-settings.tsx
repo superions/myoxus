@@ -233,7 +233,7 @@ const EmbeddingCloud: React.FC<{ disabled: boolean }> = ({ disabled }) => {
         <Upload fileChange={handleAttachmentUpload} disabled={disabled}>
           <Button
             data-testid="workspace-embedding-setting-upload-button"
-            variant="primary"
+            variant="secondary"
             disabled={disabled}
           >
             {t[
@@ -263,7 +263,7 @@ const EmbeddingCloud: React.FC<{ disabled: boolean }> = ({ disabled }) => {
       >
         <Button
           data-testid="workspace-embedding-setting-ignore-docs-button"
-          variant="primary"
+          variant="secondary"
           onClick={handleSelectDoc}
           disabled={disabled}
         >

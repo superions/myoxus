@@ -300,6 +300,9 @@ pub struct WorkspaceAutomationRun {
   pub queued_at: DateTime<Utc>,
   pub started_at: Option<DateTime<Utc>>,
   pub finished_at: Option<DateTime<Utc>>,
+  /// Populated for `document_review` runs from the review lifecycle projection
+  /// columns on `workspace_automation_runs`.
+  pub review_artifacts: Option<DocumentReviewRunArtifacts>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -495,6 +498,18 @@ pub struct AutomationExecutionPolicy {
   pub webhook_timeout_seconds: u64,
 }
 
+fn default_true() -> bool {
+  true
+}
+
+fn is_true(value: &bool) -> bool {
+  *value
+}
+
+fn is_false(value: &bool) -> bool {
+  !*value
+}
+
 /// Read-only native review facts. The full merged Yjs revision includes deletions;
 /// neither a sequence number nor a state vector is an approval precondition.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -519,6 +534,22 @@ pub struct PreparedDocumentReview {
   /// Deployed manual Reviews omit it and retain their accepted JSON shape.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub source_metadata_deadline: Option<DateTime<Utc>>,
+  /// Optional reviewer context note supplied by the requester.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub note: Option<String>,
+  /// Whether approval creates a handover follow-up task. Defaults to `true` so
+  /// already-accepted `1.0.0` runs retain their exact behavior and plan digest.
+  #[serde(default = "default_true", skip_serializing_if = "is_true")]
+  pub create_handover_task: bool,
+  /// Whether review lifecycle events automatically transition compatible document statuses.
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub auto_transition_status: bool,
+  /// Whether approval captures and pins a named document version.
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub auto_version_on_approval: bool,
+  /// Optional previous review run ID when this round re-submits after changes or invalidation.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub previous_review_run_id: Option<WorkspaceAutomationRunId>,
   pub workflow: crate::assistant_package::AssistantResolvedWorkflow,
   pub components: Vec<crate::assistant_package::AssistantComponent>,
   pub execution_available: bool,
@@ -533,13 +564,271 @@ pub struct DocumentReviewStartInput {
   pub locale: String,
   pub client_version: u32,
   pub plan_digest: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub previous_review_run_id: Option<WorkspaceAutomationRunId>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+/// Formal business decision committed on an accepted document review run.
+///
+/// Serializes in canonical tagged form (`{"kind":"approve"}` /
+/// `{"kind":"approve","note":"..."}` / `{"kind":"requestChanges","reason":"..."}`)
+/// so `1.0.0` approval rows remain byte-compatible while deserializing both
+/// canonical tagged payloads and legacy unit/object `"Approve"` / `{"Approve":{...}}` shapes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
 pub enum DocumentReviewDecision {
-  Approve,
-  RequestChanges { reason: String },
+  Approve {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    note: Option<String>,
+  },
+  RequestChanges {
+    reason: String,
+  },
+}
+
+impl<'de> Deserialize<'de> for DocumentReviewDecision {
+  fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+  where
+    D: serde::Deserializer<'de>,
+  {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct ApprovePayload {
+      #[serde(default)]
+      note: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    struct RequestChangesPayload {
+      reason: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
+    enum TaggedDecision {
+      Approve {
+        #[serde(default)]
+        note: Option<String>,
+      },
+      RequestChanges {
+        reason: String,
+      },
+    }
+
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    match raw {
+      serde_json::Value::String(value) if value == "Approve" || value == "approve" => Ok(Self::Approve { note: None }),
+      serde_json::Value::Object(ref map) if map.contains_key("kind") => {
+        let tagged: TaggedDecision = serde_json::from_value(raw).map_err(serde::de::Error::custom)?;
+        Ok(match tagged {
+          TaggedDecision::Approve { note } => Self::Approve { note },
+          TaggedDecision::RequestChanges { reason } => Self::RequestChanges { reason },
+        })
+      }
+      serde_json::Value::Object(mut map) if map.len() == 1 && map.contains_key("Approve") => {
+        let inner = map.remove("Approve").unwrap_or(serde_json::Value::Null);
+        if inner.is_null() {
+          Ok(Self::Approve { note: None })
+        } else {
+          let payload: ApprovePayload = serde_json::from_value(inner).map_err(serde::de::Error::custom)?;
+          Ok(Self::Approve { note: payload.note })
+        }
+      }
+      serde_json::Value::Object(mut map) if map.len() == 1 && map.contains_key("RequestChanges") => {
+        let inner = map.remove("RequestChanges").unwrap_or(serde_json::Value::Null);
+        let payload: RequestChangesPayload = serde_json::from_value(inner).map_err(serde::de::Error::custom)?;
+        Ok(Self::RequestChanges { reason: payload.reason })
+      }
+      _ => Err(serde::de::Error::custom(
+        "expected document review decision ('Approve', {'Approve':{...}}, or {'kind':'approve'|'requestChanges',...})",
+      )),
+    }
+  }
+}
+
+/// Authoritative server-projected lifecycle state of a document review run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentReviewLifecycleState {
+  Pending,
+  Approved,
+  ChangesRequested,
+  Expired,
+  Invalidated,
+  Stopped,
+  Failed,
+}
+
+impl DocumentReviewLifecycleState {
+  pub fn as_str(self) -> &'static str {
+    match self {
+      Self::Pending => "pending",
+      Self::Approved => "approved",
+      Self::ChangesRequested => "changes_requested",
+      Self::Expired => "expired",
+      Self::Invalidated => "invalidated",
+      Self::Stopped => "stopped",
+      Self::Failed => "failed",
+    }
+  }
+}
+
+impl std::str::FromStr for DocumentReviewLifecycleState {
+  type Err = ();
+
+  fn from_str(value: &str) -> Result<Self, Self::Err> {
+    match value {
+      "pending" => Ok(Self::Pending),
+      "approved" => Ok(Self::Approved),
+      "changes_requested" => Ok(Self::ChangesRequested),
+      "expired" => Ok(Self::Expired),
+      "invalidated" => Ok(Self::Invalidated),
+      "stopped" => Ok(Self::Stopped),
+      "failed" => Ok(Self::Failed),
+      _ => Err(()),
+    }
+  }
+}
+
+/// Outcome of an automatic document status transition attempted during a review.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentReviewStatusTransitionOutcome {
+  Transitioned,
+  AlreadyInTarget,
+  SchemaNotApplicable,
+  EdgeUnavailable,
+  ValidationBlocked,
+}
+
+/// Persisted structured summary of automatic side effects executed during a review.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocumentReviewAutomationOutcomes {
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_status_outcome: Option<DocumentReviewStatusTransitionOutcome>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub start_status_key: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub decision_status_outcome: Option<DocumentReviewStatusTransitionOutcome>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub decision_status_key: Option<String>,
+  #[serde(default, skip_serializing_if = "is_false")]
+  pub handover_task_skipped: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub renewed_review_due_at: Option<DateTime<Utc>>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub renewed_valid_until: Option<DateTime<Utc>>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub approval_version_outcome: Option<String>,
+}
+
+/// Review-specific projection columns stored directly on `workspace_automation_runs`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocumentReviewRunArtifacts {
+  pub invalid_reason: Option<String>,
+  pub expired_at: Option<DateTime<Utc>>,
+  pub review_snapshot_history_id: Option<i64>,
+  pub approved_version_id: Option<uuid::Uuid>,
+  pub approved_version_history_id: Option<i64>,
+  pub approved_version_label: Option<String>,
+  pub automation_outcomes: Option<DocumentReviewAutomationOutcomes>,
+}
+
+/// Partial update persisted onto `workspace_automation_runs` review artifact columns.
+#[derive(Debug, Clone, Default)]
+pub struct DocumentReviewArtifactsPatch {
+  pub review_snapshot_history_id: Option<i64>,
+  pub approved_version_id: Option<uuid::Uuid>,
+  pub approved_version_history_id: Option<i64>,
+  pub approved_version_label: Option<String>,
+  pub automation_outcomes: Option<DocumentReviewAutomationOutcomes>,
+}
+
+/// Perspective filter for workspace-scoped document review listings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentReviewListRole {
+  AssignedToMe,
+  RequestedByMe,
+  All,
+}
+
+/// Filter criteria for `list_document_reviews`.
+#[derive(Debug, Clone, Default)]
+pub struct DocumentReviewListFilter {
+  pub role: Option<DocumentReviewListRole>,
+  pub states: Vec<DocumentReviewLifecycleState>,
+  pub search: Option<String>,
+}
+
+/// Paginated repository projection for document review discovery queries.
+#[derive(Debug, Clone)]
+pub struct DocumentReviewListPage {
+  pub active_review: Option<WorkspaceAutomationRun>,
+  pub items: Vec<WorkspaceAutomationRun>,
+  pub total_count: i64,
+  pub has_more: bool,
+}
+
+/// Read-only pre-flight diagnostics for requesting a document review.
+#[derive(Debug, Clone)]
+pub struct DocumentReviewPreflight {
+  pub document_title: String,
+  pub reviewer_can_read: Option<bool>,
+  pub reviewer_can_decide: Option<bool>,
+  pub missing_required_metadata_count: i64,
+  pub unresolved_comment_count: i64,
+  pub active_review_run_id: Option<WorkspaceAutomationRunId>,
+  pub active_status_schema_key: Option<String>,
+  pub supports_auto_status_transition: bool,
+  pub can_create_named_version: bool,
+  pub suggested_reviewer_id: Option<UserId>,
+  pub suggested_deadline_at: Option<DateTime<Utc>>,
+}
+
+/// Lifecycle notification categories emitted for formal document reviews.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentReviewNotificationKind {
+  Requested,
+  Reminder,
+  Approved,
+  ChangesRequested,
+  Expired,
+  Invalidated,
+}
+
+/// Transactional outbox payload emitted for `OutboxEventType::DocumentReviewNotification`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct DocumentReviewNotificationIntent {
+  pub kind: DocumentReviewNotificationKind,
+  pub run_id: WorkspaceAutomationRunId,
+  pub workspace_id: WorkspaceId,
+  pub doc_id: DocId,
+  pub source_external_id: String,
+  pub recipient_id: UserId,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub actor_id: Option<UserId>,
+  pub deadline_at: DateTime<Utc>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub reminder_slot: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub reason_code: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub note: Option<String>,
+  pub idempotency_key: String,
+}
+
+/// Lightweight task-row annotation indicating whether a task belongs to an active
+/// formal document review or its generated follow-up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DocumentReviewTaskRole {
+  Review,
+  FollowUp,
 }
 
 /// A decision is a native command, never an unrestricted engine signal.
@@ -575,6 +864,15 @@ pub struct DocumentReviewView {
   pub can_request_changes: bool,
   pub can_stop: bool,
   pub reason_code: Option<String>,
+  pub document_title: Option<String>,
+  pub review_state: DocumentReviewLifecycleState,
+  pub review_snapshot_history_id: Option<i64>,
+  pub approved_version_id: Option<uuid::Uuid>,
+  pub approved_version_history_id: Option<i64>,
+  pub approved_version_label: Option<String>,
+  pub automation_outcomes: Option<DocumentReviewAutomationOutcomes>,
+  pub source_changed_since_start: bool,
+  pub decided_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -986,4 +1284,131 @@ pub enum WorkspaceSetupStageResult {
     result: WorkspaceSetupResult,
   },
   Complete,
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use uuid::Uuid;
+
+  #[test]
+  fn document_review_decision_accepts_legacy_and_v1_1_payloads() {
+    // Legacy 1.0.0 tagged approve
+    let decoded: DocumentReviewDecision =
+      serde_json::from_str(r#"{"kind":"approve"}"#).expect("decode 1.0.0 tagged approve");
+    assert_eq!(decoded, DocumentReviewDecision::Approve { note: None });
+    assert_eq!(serde_json::to_string(&decoded).unwrap(), r#"{"kind":"approve"}"#);
+
+    // 1.1.0 tagged approve with optional note
+    let with_note: DocumentReviewDecision =
+      serde_json::from_str(r#"{"kind":"approve","note":"Looks good"}"#).expect("decode approve with note");
+    assert_eq!(
+      with_note,
+      DocumentReviewDecision::Approve {
+        note: Some("Looks good".into())
+      }
+    );
+    assert_eq!(
+      serde_json::to_string(&with_note).unwrap(),
+      r#"{"kind":"approve","note":"Looks good"}"#
+    );
+
+    // Legacy unit string and externally tagged forms
+    assert_eq!(
+      serde_json::from_str::<DocumentReviewDecision>(r#""Approve""#).unwrap(),
+      DocumentReviewDecision::Approve { note: None }
+    );
+    assert_eq!(
+      serde_json::from_str::<DocumentReviewDecision>(r#"{"Approve":{"note":"Checked"}}"#).unwrap(),
+      DocumentReviewDecision::Approve {
+        note: Some("Checked".into())
+      }
+    );
+    assert_eq!(
+      serde_json::from_str::<DocumentReviewDecision>(r#"{"kind":"requestChanges","reason":"Fix section 2"}"#).unwrap(),
+      DocumentReviewDecision::RequestChanges {
+        reason: "Fix section 2".into()
+      }
+    );
+
+    // Unknown fields must still be rejected
+    assert!(serde_json::from_str::<DocumentReviewDecision>(r#"{"kind":"approve","extra":1}"#).is_err());
+  }
+
+  #[test]
+  fn legacy_1_0_0_prepared_document_review_deserializes_with_compatible_defaults() {
+    let legacy = serde_json::json!({
+      "actorId": Uuid::new_v4(),
+      "workspaceId": Uuid::new_v4(),
+      "package": {
+        "id": "myoxus.assistant.document-review",
+        "version": "1.0.0",
+        "digest": "sha256:legacy"
+      },
+      "answers": {},
+      "locale": "de-DE",
+      "clientVersion": 1,
+      "target": {
+        "databaseId": Uuid::new_v4(),
+        "taskId": null
+      },
+      "sourceDocumentId": Uuid::new_v4(),
+      "sourceExternalId": "doc-ext-1",
+      "sourceRevision": "sha256:abc",
+      "reviewerId": Uuid::new_v4(),
+      "destinationDatabaseId": Uuid::new_v4(),
+      "title": "Review handbook",
+      "deadlineAt": "2026-12-31T10:00:00Z",
+      "deadlineTimeZone": "Europe/Berlin",
+      "workflow": {
+        "identity": {
+          "id": "myoxus.workflow.document_review",
+          "version": "1.0.0",
+          "digest": "sha256:def"
+        },
+        "bindingVersion": 1,
+        "source": {
+          "formatVersion": 1,
+          "id": "myoxus.workflow.document_review",
+          "version": "1.0.0",
+          "capabilityVersions": {},
+          "nodes": []
+        },
+        "sourceBytes": [],
+        "bundle": {
+          "id": "myoxus.features.base",
+          "version": "1.0.51",
+          "sha256": "sha256:bundle"
+        }
+      },
+      "components": [],
+      "executionAvailable": true
+    });
+    let plan: PreparedDocumentReview =
+      serde_json::from_value(legacy.clone()).expect("decode legacy 1.0.0 PreparedDocumentReview");
+    assert!(plan.note.is_none());
+    assert!(plan.create_handover_task);
+    assert!(!plan.auto_transition_status);
+    assert!(!plan.auto_version_on_approval);
+    assert!(plan.previous_review_run_id.is_none());
+
+    // Re-serializing a 1.0.0-default plan preserves exact 1.0.0 JSON keys (no digest drift).
+    let reencoded = serde_json::to_value(&plan).unwrap();
+    assert_eq!(reencoded, legacy);
+
+    // Non-default 1.1.0 options round-trip cleanly.
+    let mut v11 = plan;
+    v11.note = Some("Please verify security chapter".into());
+    v11.create_handover_task = false;
+    v11.auto_transition_status = true;
+    v11.auto_version_on_approval = true;
+    v11.previous_review_run_id = Some(Uuid::new_v4());
+    let roundtrip: PreparedDocumentReview =
+      serde_json::from_value(serde_json::to_value(&v11).unwrap()).expect("roundtrip 1.1.0 PreparedDocumentReview");
+    assert_eq!(roundtrip.note.as_deref(), Some("Please verify security chapter"));
+    assert!(!roundtrip.create_handover_task);
+    assert!(roundtrip.auto_transition_status);
+    assert!(roundtrip.auto_version_on_approval);
+    assert_eq!(roundtrip.previous_review_run_id, v11.previous_review_run_id);
+  }
 }

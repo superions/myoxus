@@ -57,6 +57,8 @@ impl SqlxOutboxRepository {
       "git_rotation_due" => OutboxEventType::GitRotationDue,
       "registered_job_due" => OutboxEventType::RegisteredJobDue,
       "mcp_api_key_created" => OutboxEventType::McpApiKeyCreated,
+      "document_review_notification" => OutboxEventType::DocumentReviewNotification,
+      "document_review_reminder_due" => OutboxEventType::DocumentReviewReminderDue,
       _ => {
         return Err(RepositoryError::Validation(format!(
           "unknown outbox event type: {raw_event_type}"
@@ -467,6 +469,8 @@ impl OutboxRepository for SqlxOutboxRepository {
       OutboxEventType::GitRotationDue => "git_rotation_due",
       OutboxEventType::RegisteredJobDue => "registered_job_due",
       OutboxEventType::McpApiKeyCreated => "mcp_api_key_created",
+      OutboxEventType::DocumentReviewNotification => "document_review_notification",
+      OutboxEventType::DocumentReviewReminderDue => "document_review_reminder_due",
     };
     let row = sqlx::query(
       r#"

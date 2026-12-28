@@ -46,7 +46,6 @@ import {
   MyoxusText,
   SettingsNotice,
   SettingsPage,
-  SettingsField,
   SettingsRow,
   SettingsToolbar,
   SettingWrapper,
@@ -263,8 +262,9 @@ function HeaderVisibilitySettings({
     >
       {HEADER_METADATA_KEYS.map((key) => {
         const definition = definitionByKey.get(key);
-        const fallback = t[HEADER_METADATA_LABEL_KEYS[key]]();
-        const label = definition?.label?.trim() || fallback;
+        const label = definition
+          ? attributeLabel(t, definition)
+          : t[HEADER_METADATA_LABEL_KEYS[key]]();
         const serverVisible = Boolean(
           definition?.enabled && definition.visibleInHeader,
         );
@@ -535,9 +535,8 @@ function HistoryAutomationSettings({
             ]()}
           </SettingsNotice>
         ) : null}
-        <SettingsField
-          inline
-          label={t[
+        <SettingsRow
+          name={t[
             "com.myoxus.settings.workspace.documents.history.field.automatic"
           ]()}
         >
@@ -562,52 +561,49 @@ function HistoryAutomationSettings({
               }))
             }
           />
-        </SettingsField>
-        <SettingsField
-          inline
-          label={t[
+        </SettingsRow>
+        <SettingsRow
+          name={t[
             "com.myoxus.settings.workspace.documents.history.field.interval"
           ]()}
         >
-          <Stack>
-            <MyoxusSelect
-              aria-label={t[
-                "com.myoxus.settings.workspace.documents.history.field.interval"
-              ]()}
-              block
-              data={[
-                {
-                  value: "inherit",
-                  label: t[
-                    "com.myoxus.settings.workspace.documents.history.mode.inherit"
-                  ]({
-                    value: String(
-                      draft.effectiveEditCaptureIntervalMs / 60_000,
-                    ),
-                  }),
-                },
-                {
-                  value: "custom",
-                  label:
-                    t[
-                      "com.myoxus.settings.workspace.documents.history.mode.custom"
-                    ](),
-                },
-              ]}
-              value={
-                draft.editCaptureIntervalMs === null ? "inherit" : "custom"
-              }
-              onChange={(value) =>
-                setDraft((current) => ({
-                  ...current,
-                  editCaptureIntervalMs:
-                    value === "inherit"
-                      ? null
-                      : current.effectiveEditCaptureIntervalMs,
-                }))
-              }
-            />
-            {draft.editCaptureIntervalMs !== null ? (
+          {draft.editCaptureIntervalMs !== null ? (
+            <Stack gap="xs" w="18.5rem" maw="100%">
+              <MyoxusSelect
+                aria-label={t[
+                  "com.myoxus.settings.workspace.documents.history.field.interval"
+                ]()}
+                block
+                data={[
+                  {
+                    value: "inherit",
+                    label: t[
+                      "com.myoxus.settings.workspace.documents.history.mode.inherit"
+                    ]({
+                      value: String(
+                        draft.effectiveEditCaptureIntervalMs / 60_000,
+                      ),
+                    }),
+                  },
+                  {
+                    value: "custom",
+                    label:
+                      t[
+                        "com.myoxus.settings.workspace.documents.history.mode.custom"
+                      ](),
+                  },
+                ]}
+                value="custom"
+                onChange={(value) =>
+                  setDraft((current) => ({
+                    ...current,
+                    editCaptureIntervalMs:
+                      value === "inherit"
+                        ? null
+                        : current.effectiveEditCaptureIntervalMs,
+                  }))
+                }
+              />
               <NumberInput
                 aria-label={t[
                   "com.myoxus.settings.workspace.documents.history.field.interval"
@@ -633,9 +629,45 @@ function HistoryAutomationSettings({
                   }))
                 }
               />
-            ) : null}
-          </Stack>
-        </SettingsField>
+            </Stack>
+          ) : (
+            <MyoxusSelect
+              aria-label={t[
+                "com.myoxus.settings.workspace.documents.history.field.interval"
+              ]()}
+              block
+              data={[
+                {
+                  value: "inherit",
+                  label: t[
+                    "com.myoxus.settings.workspace.documents.history.mode.inherit"
+                  ]({
+                    value: String(
+                      draft.effectiveEditCaptureIntervalMs / 60_000,
+                    ),
+                  }),
+                },
+                {
+                  value: "custom",
+                  label:
+                    t[
+                      "com.myoxus.settings.workspace.documents.history.mode.custom"
+                    ](),
+                },
+              ]}
+              value="inherit"
+              onChange={(value) =>
+                setDraft((current) => ({
+                  ...current,
+                  editCaptureIntervalMs:
+                    value === "inherit"
+                      ? null
+                      : current.effectiveEditCaptureIntervalMs,
+                }))
+              }
+            />
+          )}
+        </SettingsRow>
       </SettingWrapper>
 
       <SettingWrapper
@@ -643,9 +675,8 @@ function HistoryAutomationSettings({
           "com.myoxus.settings.workspace.documents.history.section.events"
         ]()}
       >
-        <SettingsField
-          inline
-          label={t[
+        <SettingsRow
+          name={t[
             "com.myoxus.settings.workspace.documents.history.field.named-enabled"
           ]()}
         >
@@ -670,10 +701,9 @@ function HistoryAutomationSettings({
               }))
             }
           />
-        </SettingsField>
-        <SettingsField
-          inline
-          label={t[
+        </SettingsRow>
+        <SettingsRow
+          name={t[
             "com.myoxus.settings.workspace.documents.history.field.triggers"
           ]()}
         >
@@ -708,7 +738,7 @@ function HistoryAutomationSettings({
               }))
             }
           />
-        </SettingsField>
+        </SettingsRow>
         <SettingsRow
           name={t[
             "com.myoxus.settings.workspace.documents.history.field.publish"
@@ -764,13 +794,61 @@ function HistoryAutomationSettings({
             variant="pill"
           />
         </SettingsRow>
-        <SettingsField
-          inline
-          label={t[
+        <SettingsRow
+          name={t[
             "com.myoxus.settings.workspace.documents.history.field.retention"
           ]()}
         >
-          <Stack>
+          {draft.retentionCount !== null ? (
+            <Stack gap="xs" w="18.5rem" maw="100%">
+              <MyoxusSelect
+                aria-label={t[
+                  "com.myoxus.settings.workspace.documents.history.field.retention"
+                ]()}
+                block
+                data={[
+                  {
+                    value: "inherit",
+                    label: t[
+                      "com.myoxus.settings.workspace.documents.history.mode.inherit"
+                    ]({ value: String(draft.effectiveRetentionCount) }),
+                  },
+                  {
+                    value: "custom",
+                    label:
+                      t[
+                        "com.myoxus.settings.workspace.documents.history.mode.custom"
+                      ](),
+                  },
+                ]}
+                value="custom"
+                onChange={(value) =>
+                  setDraft((current) => ({
+                    ...current,
+                    retentionCount:
+                      value === "inherit"
+                        ? null
+                        : current.effectiveRetentionCount,
+                  }))
+                }
+              />
+              <NumberInput
+                aria-label={t[
+                  "com.myoxus.settings.workspace.documents.history.field.retention"
+                ]()}
+                min={1}
+                max={50}
+                value={draft.retentionCount}
+                onChange={(value) =>
+                  setDraft((current) => ({
+                    ...current,
+                    retentionCount:
+                      typeof value === "number" ? Math.round(value) : null,
+                  }))
+                }
+              />
+            </Stack>
+          ) : (
             <MyoxusSelect
               aria-label={t[
                 "com.myoxus.settings.workspace.documents.history.field.retention"
@@ -791,7 +869,7 @@ function HistoryAutomationSettings({
                     ](),
                 },
               ]}
-              value={draft.retentionCount === null ? "inherit" : "custom"}
+              value="inherit"
               onChange={(value) =>
                 setDraft((current) => ({
                   ...current,
@@ -802,25 +880,8 @@ function HistoryAutomationSettings({
                 }))
               }
             />
-            {draft.retentionCount !== null ? (
-              <NumberInput
-                aria-label={t[
-                  "com.myoxus.settings.workspace.documents.history.field.retention"
-                ]()}
-                min={1}
-                max={50}
-                value={draft.retentionCount}
-                onChange={(value) =>
-                  setDraft((current) => ({
-                    ...current,
-                    retentionCount:
-                      typeof value === "number" ? Math.round(value) : null,
-                  }))
-                }
-              />
-            ) : null}
-          </Stack>
-        </SettingsField>
+          )}
+        </SettingsRow>
         <SettingsNotice>
           {t[
             "com.myoxus.settings.workspace.documents.history.retention-help"

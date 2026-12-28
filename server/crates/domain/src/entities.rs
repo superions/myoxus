@@ -688,6 +688,8 @@ pub enum OutboxEventType {
   WorkspaceAutomationSignal,
   TaskRecurrenceDue,
   McpApiKeyCreated,
+  DocumentReviewNotification,
+  DocumentReviewReminderDue,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -10,6 +10,57 @@ pub fn document_review_digest(plan: &PreparedDocumentReview) -> WorkspaceAutomat
     serde_json::to_vec(plan).map_err(|_| runtime::unavailable())?,
   )))
 }
+
+/// Derive the authoritative user-facing lifecycle state of a document review run
+/// from persisted decisions, terminal artifacts/status, and live checks for
+/// in-flight runs. Persisted terminal facts take precedence over live probes so
+/// stopped, failed, or previously expired runs stay immutable and match SQL
+/// classification in `list_document_reviews`.
+pub(crate) fn derive_review_lifecycle_state(
+  run: &WorkspaceAutomationRun,
+  decision: Option<&DocumentReviewDecision>,
+  artifacts: &DocumentReviewRunArtifacts,
+  reason_code: Option<&str>,
+  deadline_at: chrono::DateTime<Utc>,
+) -> DocumentReviewLifecycleState {
+  if let Some(decision) = decision {
+    return match decision {
+      DocumentReviewDecision::Approve { .. } => DocumentReviewLifecycleState::Approved,
+      DocumentReviewDecision::RequestChanges { .. } => DocumentReviewLifecycleState::ChangesRequested,
+    };
+  }
+  if artifacts.invalid_reason.is_some() {
+    return DocumentReviewLifecycleState::Invalidated;
+  }
+  if artifacts.expired_at.is_some() {
+    return DocumentReviewLifecycleState::Expired;
+  }
+  match run.status {
+    WorkspaceAutomationRunStatus::Skipped => DocumentReviewLifecycleState::Stopped,
+    WorkspaceAutomationRunStatus::Failed | WorkspaceAutomationRunStatus::DeadLetter => {
+      DocumentReviewLifecycleState::Failed
+    }
+    WorkspaceAutomationRunStatus::Queued | WorkspaceAutomationRunStatus::Running => {
+      if matches!(
+        reason_code,
+        Some(
+          "DOCUMENT_REVIEW_SOURCE_CHANGED"
+            | "DOCUMENT_REVIEW_TASK_REASSIGNED"
+            | "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION"
+            | "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE"
+            | "DOCUMENT_REVIEW_TASK_UNAVAILABLE"
+        )
+      ) {
+        DocumentReviewLifecycleState::Invalidated
+      } else if reason_code == Some("DOCUMENT_REVIEW_EXPIRED") || deadline_at <= Utc::now() {
+        DocumentReviewLifecycleState::Expired
+      } else {
+        DocumentReviewLifecycleState::Pending
+      }
+    }
+    WorkspaceAutomationRunStatus::Succeeded => DocumentReviewLifecycleState::Pending,
+  }
+}
 fn invalid() -> WorkspaceAutomationServiceError {
   WorkspaceAutomationServiceError::new(ERR_AUTOMATION_ACTION_INVALID, "Document review input unavailable")
 }
@@ -518,6 +569,7 @@ impl WorkspaceAutomationService {
       .get_doc_metadata(plan.source_document_id)
       .await
       .map_err(|_| runtime::unavailable())?;
+    let document_title = doc.as_ref().map(|d| d.title.clone());
     let source_available = doc.is_some_and(|doc| {
       doc.workspace_id == Some(run.workspace_id)
         && doc.deleted_at.is_none()
@@ -562,6 +614,31 @@ impl WorkspaceAutomationService {
         run.status,
         WorkspaceAutomationRunStatus::Queued | WorkspaceAutomationRunStatus::Running
       );
+    let source_changed_since_start =
+      source_available && current_source_revision.as_deref() != Some(plan.source_revision.as_str());
+    let artifacts = run.review_artifacts.clone().unwrap_or_default();
+    let reason_code = if !source_available {
+      Some("DOCUMENT_REVIEW_SOURCE_UNAVAILABLE".into())
+    } else if !ready || (task_acknowledged && task.is_none()) {
+      Some("DOCUMENT_REVIEW_TASK_UNAVAILABLE".into())
+    } else if task_acknowledged && decision.is_none() && !assigned {
+      Some("DOCUMENT_REVIEW_TASK_REASSIGNED".into())
+    } else if task_acknowledged && decision.is_none() && !incomplete {
+      Some("DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION".into())
+    } else if decision.is_none() && plan.deadline_at <= Utc::now() {
+      Some("DOCUMENT_REVIEW_EXPIRED".into())
+    } else if source_changed_since_start {
+      Some("DOCUMENT_REVIEW_SOURCE_CHANGED".into())
+    } else {
+      artifacts.invalid_reason.clone().or_else(|| run.error_code.clone())
+    };
+    let review_state = derive_review_lifecycle_state(
+      &run,
+      decision.as_ref().map(|receipt| &receipt.decision),
+      &artifacts,
+      reason_code.as_deref(),
+      plan.deadline_at,
+    );
     Ok(DocumentReviewView {
       wait_id: accepted.wait_id.clone(),
       expected_task_edit_revision: task.as_ref().map(|task| task.row.edit_revision),
@@ -599,21 +676,16 @@ impl WorkspaceAutomationService {
           run.status,
           WorkspaceAutomationRunStatus::Queued | WorkspaceAutomationRunStatus::Running
         ),
-      reason_code: if !source_available {
-        Some("DOCUMENT_REVIEW_SOURCE_UNAVAILABLE".into())
-      } else if !ready || (task_acknowledged && task.is_none()) {
-        Some("DOCUMENT_REVIEW_TASK_UNAVAILABLE".into())
-      } else if task_acknowledged && decision.is_none() && !assigned {
-        Some("DOCUMENT_REVIEW_TASK_REASSIGNED".into())
-      } else if task_acknowledged && decision.is_none() && !incomplete {
-        Some("DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION".into())
-      } else if decision.is_none() && plan.deadline_at <= Utc::now() {
-        Some("DOCUMENT_REVIEW_EXPIRED".into())
-      } else if current_source_revision.as_deref() != Some(plan.source_revision.as_str()) {
-        Some("DOCUMENT_REVIEW_SOURCE_CHANGED".into())
-      } else {
-        run.error_code.clone()
-      },
+      reason_code,
+      document_title: document_title.filter(|_| source_available),
+      review_state,
+      review_snapshot_history_id: artifacts.review_snapshot_history_id,
+      approved_version_id: artifacts.approved_version_id,
+      approved_version_history_id: artifacts.approved_version_history_id,
+      approved_version_label: artifacts.approved_version_label,
+      automation_outcomes: artifacts.automation_outcomes,
+      source_changed_since_start,
+      decided_at: decision.as_ref().map(|receipt| receipt.accepted_at),
       run,
     })
   }
@@ -876,7 +948,7 @@ pub(crate) async fn execute_review_task(
   if let Some(branch) = branch.as_deref() {
     let receipt = decision.as_ref().ok_or_else(invalid)?;
     let outcome = match receipt.decision {
-      DocumentReviewDecision::Approve => "approve",
+      DocumentReviewDecision::Approve { .. } => "approve",
       DocumentReviewDecision::RequestChanges { .. } => "requestChanges",
     };
     let signal = invocation.signal.as_ref().ok_or_else(invalid)?;

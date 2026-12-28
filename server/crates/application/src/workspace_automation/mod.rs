@@ -966,6 +966,7 @@ impl WorkspaceAutomationService {
           queued_at: now,
           started_at: None,
           finished_at: Some(now),
+          review_artifacts: None,
         };
         let (run, created) = self.repo.create_run_if_absent(run).await?;
         if created {
@@ -995,6 +996,7 @@ impl WorkspaceAutomationService {
         queued_at: Utc::now(),
         started_at: None,
         finished_at: None,
+        review_artifacts: None,
       };
       let (run, created) = self.repo.create_run_if_absent(run).await?;
       if matches!(

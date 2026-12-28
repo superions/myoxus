@@ -1,6 +1,5 @@
 import type { useI18n } from "@myoxus/i18n";
 import { SettingsIcon } from "@myoxus/icons/react";
-import { getDeviceSettings, updateDeviceSettings } from "@myoxus/infra";
 import { track } from "@myoxus/track";
 import type { MyoxusThemeContextValue } from "@myoxus/ui-facade/provider";
 
@@ -103,61 +102,6 @@ export function registerMyoxusSettingsCommands({
           value: settings$.value.fullWidthLayout ? "off" : "on",
         });
         updateSettings("fullWidthLayout", !settings$.value.fullWidthLayout);
-      },
-    }),
-  );
-
-  unsubs.push(
-    registerMyoxusCommand({
-      id: `affine:change-noise-background-on-the-sidebar`,
-      label: () =>
-        `${t["com.myoxus.cmdk.noise-background-on-the-sidebar.to"]()} ${t[
-          userPreferencesService.userPreferences$.value?.effectiveValues
-            .noisyBackground
-            ? "com.myoxus.cmdk.switch-state.off"
-            : "com.myoxus.cmdk.switch-state.on"
-        ]()}`,
-      category: "myoxus:settings",
-      icon: <SettingsIcon />,
-      preconditionStrategy: () => BUILD_CONFIG.isElectron,
-      run() {
-        track.$.cmdk.settings.changeAppSetting({
-          key: "enableNoisyBackground",
-          value: userPreferencesService.userPreferences$.value?.effectiveValues
-            .noisyBackground
-            ? "off"
-            : "on",
-        });
-
-        const current =
-          userPreferencesService.userPreferences$.value?.effectiveValues
-            .noisyBackground ?? true;
-        void userPreferencesService.update({ noisyBackground: !current });
-      },
-    }),
-  );
-
-  unsubs.push(
-    registerMyoxusCommand({
-      id: `affine:change-translucent-ui-on-the-sidebar`,
-      label: () =>
-        `${t["com.myoxus.cmdk.translucent-ui-on-the-sidebar.to"]()} ${t[
-          getDeviceSettings().enableBlurBackground
-            ? "com.myoxus.cmdk.switch-state.off"
-            : "com.myoxus.cmdk.switch-state.on"
-        ]()}`,
-      category: "myoxus:settings",
-      icon: <SettingsIcon />,
-      preconditionStrategy: () =>
-        BUILD_CONFIG.isElectron && environment.isMacOs,
-      run() {
-        track.$.cmdk.settings.changeAppSetting({
-          key: "enableBlurBackground",
-          value: getDeviceSettings().enableBlurBackground ? "off" : "on",
-        });
-        updateDeviceSettings((prev) => ({
-          enableBlurBackground: !prev.enableBlurBackground,
-        }));
       },
     }),
   );

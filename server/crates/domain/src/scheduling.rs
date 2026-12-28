@@ -227,6 +227,18 @@ pub enum CalculationError {
   DateOutOfRange,
 }
 
+fn default_document_review_lead_days() -> u32 {
+  DEFAULT_DOCUMENT_REVIEW_LEAD_DAYS
+}
+
+fn is_false(value: &bool) -> bool {
+  !*value
+}
+
+/// Default lookahead days before a document metadata deadline when starting a
+/// scheduled formal document review.
+pub const DEFAULT_DOCUMENT_REVIEW_LEAD_DAYS: u32 = 14;
+
 /// Closed native destinations only. Recipe data belongs to the Task series,
 /// not to a second authoring model on the timing definition.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -278,6 +290,37 @@ pub enum ScheduleTarget {
     locale: String,
     /// Derived input, refreshed only with the canonical metadata transaction.
     effective_deadline: Option<DateTime<Utc>>,
+    /// Days before `effective_deadline` when the formal review is admitted.
+    /// Defaults to 14 for legacy 1.0.0 schedules.
+    #[serde(default = "default_document_review_lead_days")]
+    lead_days: u32,
+    /// Optional closed-loop renewal interval applied to `review_due_at` on approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    renewal_interval: Option<RelativeInterval>,
+    /// Explicit opt-in to also advance `valid_until` when it was the driving deadline.
+    /// Defaults to false so legal expiry dates are never extended silently.
+    #[serde(default, skip_serializing_if = "is_false")]
+    renew_valid_until: bool,
+    /// Optional explicit destination task database overriding the workspace default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    destination_database_id: Option<crate::ids::DatabaseId>,
+    /// Optional explicit reviewer overriding document `responsible_user_id`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    reviewer_override_id: Option<crate::ids::UserId>,
+    /// Whether review start/decision automatically transitions compatible document statuses.
+    #[serde(default, skip_serializing_if = "is_false")]
+    auto_transition_status: bool,
+    /// Whether approval automatically captures and pins a named document version.
+    #[serde(default, skip_serializing_if = "is_false")]
+    auto_version_on_approval: bool,
+    /// Whether approval creates a handover follow-up task.
+    #[serde(default, skip_serializing_if = "is_false")]
+    create_handover_task: bool,
+  },
+  /// One-shot pre-deadline reminder tied to a specific accepted document review run.
+  DocumentReviewReminder {
+    run_id: crate::ids::WorkspaceAutomationRunId,
+    slot: String,
   },
 }
 
@@ -359,6 +402,12 @@ pub fn document_review_occurrence_id(document: uuid::Uuid, deadline: DateTime<Ut
   )
 }
 
+/// Deterministic schedule identity for a one-shot pre-deadline review reminder slot
+/// (e.g. `"48h"` or `"24h"`).
+pub fn document_review_reminder_schedule_id(run_id: crate::ids::WorkspaceAutomationRunId, slot: &str) -> uuid::Uuid {
+  uuid::Uuid::new_v5(&run_id, format!("document-review-reminder:{slot}").as_bytes())
+}
+
 pub fn task_occurrence_id(schedule: uuid::Uuid, nominal: ScheduleValue, cause: Option<uuid::Uuid>) -> uuid::Uuid {
   cause.map_or_else(
     || occurrence_id(schedule, nominal),
@@ -373,5 +422,113 @@ pub fn task_run_id(occurrence: uuid::Uuid, generation: i64) -> uuid::Uuid {
     uuid::Uuid::new_v5(&occurrence, b"run")
   } else {
     uuid::Uuid::new_v5(&occurrence, format!("run:{generation}").as_bytes())
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::assistant_package::AssistantPackageIdentity;
+  use std::num::NonZeroU32;
+  use uuid::Uuid;
+
+  #[test]
+  fn legacy_1_0_0_document_review_schedule_target_deserializes_with_defaults() {
+    let doc_id = Uuid::new_v4();
+    let actor_id = Uuid::new_v4();
+    let legacy = serde_json::json!({
+      "kind": "document_review",
+      "document_id": doc_id,
+      "enabled": true,
+      "confirmed_by": actor_id,
+      "package": {
+        "id": "myoxus.assistant.document-review",
+        "version": "1.0.0",
+        "digest": "sha256:legacy"
+      },
+      "locale": "de-DE",
+      "effective_deadline": "2026-12-31T10:00:00Z"
+    });
+    let target: ScheduleTarget = serde_json::from_value(legacy).expect("decode legacy 1.0.0 schedule target");
+    match target {
+      ScheduleTarget::DocumentReview {
+        document_id,
+        enabled,
+        confirmed_by,
+        lead_days,
+        renewal_interval,
+        renew_valid_until,
+        destination_database_id,
+        reviewer_override_id,
+        auto_transition_status,
+        auto_version_on_approval,
+        create_handover_task,
+        ..
+      } => {
+        assert_eq!(document_id, doc_id);
+        assert!(enabled);
+        assert_eq!(confirmed_by, actor_id);
+        assert_eq!(lead_days, DEFAULT_DOCUMENT_REVIEW_LEAD_DAYS);
+        assert!(renewal_interval.is_none());
+        assert!(!renew_valid_until);
+        assert!(destination_database_id.is_none());
+        assert!(reviewer_override_id.is_none());
+        assert!(!auto_transition_status);
+        assert!(!auto_version_on_approval);
+        assert!(!create_handover_task);
+      }
+      other => panic!("unexpected variant: {other:?}"),
+    }
+  }
+
+  #[test]
+  fn document_review_schedule_target_extended_and_reminder_round_trip() {
+    let target = ScheduleTarget::DocumentReview {
+      document_id: Uuid::new_v4(),
+      enabled: true,
+      confirmed_by: Uuid::new_v4(),
+      package: AssistantPackageIdentity {
+        id: "myoxus.assistant.document-review".into(),
+        version: "1.1.0".into(),
+        digest: "sha256:v11".into(),
+      },
+      locale: "en".into(),
+      effective_deadline: None,
+      lead_days: 7,
+      renewal_interval: Some(RelativeInterval {
+        amount: NonZeroU32::new(6).unwrap(),
+        unit: RelativeUnit::Months,
+      }),
+      renew_valid_until: true,
+      destination_database_id: Some(Uuid::new_v4()),
+      reviewer_override_id: Some(Uuid::new_v4()),
+      auto_transition_status: true,
+      auto_version_on_approval: true,
+      create_handover_task: true,
+    };
+    let encoded = serde_json::to_value(&target).expect("serialize extended schedule target");
+    let decoded: ScheduleTarget = serde_json::from_value(encoded).expect("deserialize extended schedule target");
+    assert_eq!(decoded, target);
+
+    let run_id = Uuid::new_v4();
+    let reminder = ScheduleTarget::DocumentReviewReminder {
+      run_id,
+      slot: "48h".into(),
+    };
+    let encoded_reminder = serde_json::to_value(&reminder).expect("serialize reminder target");
+    assert_eq!(encoded_reminder["kind"], "document_review_reminder");
+    assert_eq!(encoded_reminder["slot"], "48h");
+    assert_eq!(
+      serde_json::from_value::<ScheduleTarget>(encoded_reminder).unwrap(),
+      reminder
+    );
+    assert_eq!(
+      document_review_reminder_schedule_id(run_id, "48h"),
+      document_review_reminder_schedule_id(run_id, "48h")
+    );
+    assert_ne!(
+      document_review_reminder_schedule_id(run_id, "48h"),
+      document_review_reminder_schedule_id(run_id, "24h")
+    );
   }
 }

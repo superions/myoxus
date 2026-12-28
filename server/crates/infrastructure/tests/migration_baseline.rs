@@ -1111,6 +1111,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "glirulus 2 1 schema",
       sha384(include_bytes!("../migrations/1148_glirulus_2_1_schema.sql")),
     ),
+    (
+      1149,
+      "document review v1 production",
+      sha384(include_bytes!("../migrations/1149_document_review_v1_production.sql")),
+    ),
   ]
 }
 
@@ -1479,6 +1484,40 @@ async fn assert_forward_schema(pool: &PgPool) {
       Some("myoxus-runtime-schema:2;glirulus:2.1.0".to_string()),
     )
   );
+  let document_review_v1_schema: (i64, bool, bool, bool, String, String) = sqlx::query_as(
+    "SELECT
+       (SELECT count(*) FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='workspace_automation_runs'
+          AND column_name IN (
+            'review_source_doc_id',
+            'review_reviewer_id',
+            'review_snapshot_history_id',
+            'review_approved_version_id',
+            'review_approved_version_history_id',
+            'review_approved_version_label',
+            'review_automation_outcomes_json'
+          )),
+       to_regclass('public.workspace_automation_review_source_doc') IS NOT NULL,
+       to_regclass('public.workspace_automation_review_reviewer_queue') IS NOT NULL,
+       to_regclass('public.workspace_automation_review_requester_queue') IS NOT NULL,
+       (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.scheduling_schedules'::regclass
+          AND conname='scheduling_target_shape' AND convalidated),
+       (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.outbox_events'::regclass
+          AND conname='chk_outbox_events_event_type' AND convalidated)",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1149 document review production schema");
+  assert_eq!(document_review_v1_schema.0, 7);
+  assert!(document_review_v1_schema.1);
+  assert!(document_review_v1_schema.2);
+  assert!(document_review_v1_schema.3);
+  assert!(document_review_v1_schema.4.contains("'document_review_reminder'"));
+  assert!(document_review_v1_schema.5.contains("'document_review_notification'"));
+  assert!(document_review_v1_schema.5.contains("'document_review_reminder_due'"));
+  assert!(document_review_v1_schema.5.contains("'mcp_api_key_created'"));
   let import_selected_format_def: String = sqlx::query_scalar(
     "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'workspace_imports_selected_format_check' AND convalidated",
   )

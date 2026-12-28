@@ -29,6 +29,7 @@ impl ScheduledDocumentReviewSource for DocumentMetadataService {
       package,
       locale,
       effective_deadline: Some(deadline),
+      ..
     } = &plan.target
     else {
       return Err("reviewTargetUnavailable");

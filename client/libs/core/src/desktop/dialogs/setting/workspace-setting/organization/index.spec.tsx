@@ -453,9 +453,9 @@ describe("WorkspaceOrganizationSettings", () => {
     ];
     rootDecisionRef.current = "Denied";
     render(<WorkspaceOrganizationSettings />);
-    expect(
-      screen.getByText(/policy\.denied/).closest("dd")?.textContent,
-    ).toContain("policy.denied");
+    const row = screen.getByText(/policy\.denied/).closest("article");
+    expect(row?.textContent).toContain("create-project.policy-root");
+    expect(row?.textContent).toContain("policy.denied");
   });
 
   test("ORG-G-T05: workspace links render clear names instead of raw UUID labels", () => {

@@ -189,7 +189,7 @@ impl PgDatabaseRepository {
       )
       .await?;
     let outcome_key = match receipt.decision {
-      DocumentReviewDecision::Approve => "approve",
+      DocumentReviewDecision::Approve { .. } => "approve",
       DocumentReviewDecision::RequestChanges { .. } => "requestChanges",
     };
     let signal = WorkflowSignalEnvelope {

@@ -20,6 +20,7 @@ type KeyboardShortcutsI18NKeys =
   | "select"
   | "text"
   | "shape"
+  | "space"
   | "image"
   | "connector"
   | "pen"
@@ -128,7 +129,6 @@ export const useMacEdgelessKeyboardShortcuts = (): ShortcutMap => {
       [t("pen")]: ["P"],
       [t("hand")]: ["H"],
       [t("note")]: ["N"],
-      [t("switch")]: ["⌥", "S"],
       [t("group")]: ["⌘", "G"],
       [t("unGroup")]: ["⌘", "⇧", "G"],
     }),
@@ -155,7 +155,6 @@ export const useWinEdgelessKeyboardShortcuts = (): ShortcutMap => {
       [t("pen")]: ["P"],
       [t("hand")]: ["H"],
       [t("note")]: ["N"],
-      [t("switch")]: ["Alt", "S"],
       [t("group")]: ["Ctrl", "G"],
       [t("unGroup")]: ["Ctrl", "Shift", "G"],
     }),
@@ -176,7 +175,6 @@ export const useMacPageKeyboardShortcuts = (): ShortcutMap => {
       [t("inlineCode")]: ["⌘", "E"],
       [t("codeBlock")]: ["⌘", "⌥", "C"],
       [t("link")]: ["⌘", "K"],
-      [t("quickSearch")]: ["⌘", "K"],
       [t("bodyText")]: ["⌘", "⌥", "0"],
       [tH("1")]: ["⌘", "⌥", "1"],
       [tH("2")]: ["⌘", "⌥", "2"],
@@ -187,9 +185,7 @@ export const useMacPageKeyboardShortcuts = (): ShortcutMap => {
       [t("increaseIndent")]: ["Tab"],
       [t("reduceIndent")]: ["⇧", "Tab"],
       [t("alignLeft")]: ["⌘", "⇧", "L"],
-      [t("alignCenter")]: ["⌘", "⇧", "E"],
       [t("alignRight")]: ["⌘", "⇧", "R"],
-      [t("switch")]: ["⌥", "S"],
       // not implement yet
       // [t('moveUp')]: ['⌘', '⌥', '↑'],
       // [t('moveDown')]: ['⌘', '⌥', '↓'],
@@ -209,7 +205,7 @@ export const useMacMarkdownShortcuts = (): ShortcutMap => {
       [t("strikethrough")]: ["~~Text~~"],
       [t("divider")]: ["***"],
       [t("inlineCode")]: ["`Text`"],
-      [t("codeBlock")]: ["``` Space"],
+      [t("codeBlock")]: [`\`\`\` ${t("space")}`],
       [tH("1")]: ["# Text"],
       [tH("2")]: ["## Text"],
       [tH("3")]: ["### Text"],
@@ -235,7 +231,6 @@ export const useWinPageKeyboardShortcuts = (): ShortcutMap => {
       [t("inlineCode")]: ["Ctrl", "E"],
       [t("codeBlock")]: ["Ctrl", "Alt", "C"],
       [t("link")]: ["Ctrl", "K"],
-      [t("quickSearch")]: ["Ctrl", "K"],
       [t("bodyText")]: ["Ctrl", "Shift", "0"],
       [tH("1")]: ["Ctrl", "Shift", "1"],
       [tH("2")]: ["Ctrl", "Shift", "2"],
@@ -246,9 +241,7 @@ export const useWinPageKeyboardShortcuts = (): ShortcutMap => {
       [t("increaseIndent")]: ["Tab"],
       [t("reduceIndent")]: ["Shift", "Tab"],
       [t("alignLeft")]: ["Ctrl", "Shift", "L"],
-      [t("alignCenter")]: ["Ctrl", "Shift", "E"],
       [t("alignRight")]: ["Ctrl", "Shift", "R"],
-      [t("switch")]: ["Alt", "S"],
       // not implement yet
       // [t('moveUp')]: ['Ctrl', 'Alt', '↑'],
       // [t('moveDown')]: ['Ctrl', 'Alt', '↓'],
@@ -267,7 +260,7 @@ export const useWinMarkdownShortcuts = (): ShortcutMap => {
       [t("strikethrough")]: ["~~Text~~"],
       [t("divider")]: ["***"],
       [t("inlineCode")]: ["`Text`"],
-      [t("codeBlock")]: ["``` Text"],
+      [t("codeBlock")]: [`\`\`\` ${t("space")}`],
       [tH("1")]: ["# Text"],
       [tH("2")]: ["## Text"],
       [tH("3")]: ["### Text"],

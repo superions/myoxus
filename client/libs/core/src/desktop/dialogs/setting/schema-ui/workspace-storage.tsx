@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
+import { isUnusedBlobsNotCurrentError } from "@myoxus/core/modules/blob-management/entity/unused-blobs";
 import { BlobManagementService } from "@myoxus/core/modules/blob-management/services";
 import { DesktopApiService } from "@myoxus/core/modules/desktop-api";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
+import { formatLocalizedByteSize } from "@myoxus/core/modules/quota/utils/quota-display";
 import { exportWorkspaceLabels } from "@myoxus/core/modules/tag/export";
 import {
   type Workspace,
@@ -21,7 +23,6 @@ import {
   Button,
   Checkbox,
   downloadBlob,
-  ErrorMessage,
   Group,
   MediaPreviewFrame,
   MediaPreviewIcon,
@@ -32,8 +33,10 @@ import {
   SettingsControlEmpty,
   SettingsListItemMeta,
   SettingsListItemTitle,
+  SettingsNotice,
   SettingsPage,
   SettingsSection,
+  SettingsToolbar,
   SimpleGrid,
   Skeleton,
   Stack,
@@ -42,7 +45,6 @@ import {
   useConfirmModal,
   useDisposable,
 } from "@myoxus/ui-facade";
-import { formatByteSize } from "@virgultum/core/primitives/utils";
 import { getAttachmentFileIconRC } from "@virgultum/editor/components/icons";
 import {
   type MouseEvent,
@@ -84,6 +86,7 @@ export const StorageProgress = () => <WorkspaceStorageMeter />;
 export const WorkspaceQuotaPanel = () => <StorageProgress />;
 
 function BlobPreview({ blobRecord }: { blobRecord: ListedBlobRecord }) {
+  const i18n = useI18n();
   const unusedBlobs = useService(BlobManagementService).unusedBlobs;
   const { data: hydrated } = useDisposable(
     (abortSignal) => unusedBlobs.hydrateBlob(blobRecord, abortSignal),
@@ -113,7 +116,7 @@ function BlobPreview({ blobRecord }: { blobRecord: ListedBlobRecord }) {
         <SettingsListItemTitle truncate>{blobRecord.key}</SettingsListItemTitle>
         <SettingsListItemMeta>
           {hydrated?.type ? `${hydrated.type} · ` : ""}
-          {formatByteSize(blobRecord.size)}
+          {formatLocalizedByteSize(blobRecord.size, i18n.language)}
         </SettingsListItemMeta>
       </Stack>
     </Stack>
@@ -268,18 +271,49 @@ export function BlobManagementPanel() {
     });
   }, [i18n, openConfirmModal, pageNum, selectedBlobs, unused]);
 
+  const handleRetry = useCallback(() => {
+    setScanTimedOut(false);
+    unused.revalidate({
+      offset: pageNum * PAGE_SIZE,
+      first: PAGE_SIZE,
+    });
+  }, [pageNum, unused]);
+
   const showLoadError = Boolean(loadError) || scanTimedOut;
 
   if (showLoadError) {
+    const isFreshnessFence = isUnusedBlobsNotCurrentError(loadError);
     return (
-      <ErrorMessage
-        data-testid="workspace-storage-unused-blobs-error"
-        role="alert"
+      <SettingsNotice
+        data-testid={
+          isFreshnessFence
+            ? "workspace-storage-unused-blobs-not-current"
+            : "workspace-storage-unused-blobs-error"
+        }
+        role={isFreshnessFence ? "status" : "alert"}
+        tone={isFreshnessFence ? "warning" : "error"}
       >
-        {loadError
-          ? UserFriendlyError.fromAny(loadError).message
-          : i18n["com.myoxus.settings.common.load-error"]()}
-      </ErrorMessage>
+        <Stack gap="sm">
+          <MyoxusText typographySlot="body-small">
+            {isFreshnessFence
+              ? i18n[
+                  "com.myoxus.settings.workspace.storage.unused-blobs.not-current"
+                ]()
+              : loadError
+                ? UserFriendlyError.fromAny(loadError).message
+                : i18n["com.myoxus.settings.common.load-error"]()}
+          </MyoxusText>
+          <SettingsToolbar justify="flex-start">
+            <Button
+              data-testid="workspace-storage-unused-blobs-retry"
+              onClick={handleRetry}
+              variant="secondary"
+            >
+              {i18n["com.myoxus.error.retry"]()}
+            </Button>
+          </SettingsToolbar>
+        </Stack>
+      </SettingsNotice>
     );
   }
 

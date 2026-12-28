@@ -51,6 +51,7 @@ impl PgSchedulingRepository {
       package,
       locale,
       effective_deadline: Some(expected_deadline),
+      ..
     } = &plan.target
     else {
       return Err(blocked("reviewPreparedInputMismatch"));

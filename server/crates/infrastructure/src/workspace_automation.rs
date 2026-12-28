@@ -430,6 +430,30 @@ impl PgWorkspaceAutomationRepository {
       queued_at: row.try_get("queued_at").map_err(Self::storage_error)?,
       started_at: row.try_get("started_at").map_err(Self::storage_error)?,
       finished_at: row.try_get("finished_at").map_err(Self::storage_error)?,
+      review_artifacts: if row.try_get::<String, _>("origin_kind").map_err(Self::storage_error)? == "document_review" {
+        let outcomes_raw: Option<serde_json::Value> = row
+          .try_get("review_automation_outcomes_json")
+          .map_err(Self::storage_error)?;
+        let automation_outcomes = outcomes_raw
+          .map(serde_json::from_value)
+          .transpose()
+          .map_err(Self::storage_error)?;
+        Some(myoxus_domain::workspace_automation::DocumentReviewRunArtifacts {
+          invalid_reason: row.try_get("review_invalid_reason").map_err(Self::storage_error)?,
+          expired_at: row.try_get("review_expired_at").map_err(Self::storage_error)?,
+          review_snapshot_history_id: row.try_get("review_snapshot_history_id").map_err(Self::storage_error)?,
+          approved_version_id: row.try_get("review_approved_version_id").map_err(Self::storage_error)?,
+          approved_version_history_id: row
+            .try_get("review_approved_version_history_id")
+            .map_err(Self::storage_error)?,
+          approved_version_label: row
+            .try_get("review_approved_version_label")
+            .map_err(Self::storage_error)?,
+          automation_outcomes,
+        })
+      } else {
+        None
+      },
     })
   }
 
@@ -957,6 +981,260 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
       .map(serde_json::from_value)
       .transpose()
       .map_err(Self::storage_error)
+  }
+
+  async fn list_document_reviews_for_document(
+    &self,
+    workspace: uuid::Uuid,
+    doc_id: uuid::Uuid,
+    page: PageRequest,
+  ) -> RepoResult<myoxus_domain::workspace_automation::DocumentReviewListPage> {
+    let limit = page.limit.clamp(1, 100);
+    let offset = page.offset.max(0);
+    let active_review = sqlx::query(
+      "SELECT * FROM workspace_automation_runs
+       WHERE origin_kind='document_review'
+         AND workspace_id=$1
+         AND review_source_doc_id=$2
+         AND status IN ('queued','running')
+         AND review_outcome_json IS NULL
+         AND review_invalid_reason IS NULL
+         AND review_expired_at IS NULL
+         AND (review_deadline_at IS NULL OR review_deadline_at > now())
+       ORDER BY queued_at DESC, id DESC
+       LIMIT 1",
+    )
+    .bind(workspace)
+    .bind(doc_id)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::storage_error)?
+    .map(Self::map_run)
+    .transpose()?;
+    let total_count: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM workspace_automation_runs
+       WHERE origin_kind='document_review'
+         AND workspace_id=$1
+         AND review_source_doc_id=$2",
+    )
+    .bind(workspace)
+    .bind(doc_id)
+    .fetch_one(&self.pool)
+    .await
+    .map_err(Self::storage_error)?;
+    let rows = sqlx::query(
+      "SELECT * FROM workspace_automation_runs
+       WHERE origin_kind='document_review'
+         AND workspace_id=$1
+         AND review_source_doc_id=$2
+       ORDER BY queued_at DESC, id DESC
+       LIMIT $3 OFFSET $4",
+    )
+    .bind(workspace)
+    .bind(doc_id)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::storage_error)?;
+    let items = rows.into_iter().map(Self::map_run).collect::<RepoResult<Vec<_>>>()?;
+    let has_more = offset.saturating_add(items.len() as i64) < total_count;
+    Ok(myoxus_domain::workspace_automation::DocumentReviewListPage {
+      active_review,
+      items,
+      total_count,
+      has_more,
+    })
+  }
+
+  async fn list_document_reviews(
+    &self,
+    workspace: uuid::Uuid,
+    actor: uuid::Uuid,
+    filter: &myoxus_domain::workspace_automation::DocumentReviewListFilter,
+    page: PageRequest,
+  ) -> RepoResult<myoxus_domain::workspace_automation::DocumentReviewListPage> {
+    use myoxus_domain::workspace_automation::{DocumentReviewLifecycleState, DocumentReviewListRole};
+
+    let limit = page.limit.clamp(1, 100);
+    let offset = page.offset.max(0);
+    let role_mode = match filter.role.unwrap_or(DocumentReviewListRole::AssignedToMe) {
+      DocumentReviewListRole::AssignedToMe => "assigned",
+      DocumentReviewListRole::RequestedByMe => "requested",
+      DocumentReviewListRole::All => "all",
+    };
+    let states: Vec<&'static str> = filter.states.iter().map(|state| state.as_str()).collect();
+    let search_pattern = filter
+      .search
+      .as_deref()
+      .map(str::trim)
+      .filter(|value| !value.is_empty())
+      .map(|value| {
+        let escaped = value.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        format!("%{escaped}%")
+      });
+    // Capture one consistent cutoff timestamp so count, filter, and sort see
+    // the exact same live-expiry boundary across both queries.
+    let now = chrono::Utc::now();
+    // Derive the exact lifecycle classification in SQL via a static CTE so
+    // pagination totals and ordering (pending soonest-deadline-first, terminal
+    // newest-first) stay consistent without dynamic SQL string construction.
+    let total_count: i64 = sqlx::query_scalar(
+      "WITH classified AS (
+         SELECT
+           CASE
+             WHEN r.review_outcome_json IS NOT NULL THEN
+               CASE
+                 WHEN COALESCE(r.review_outcome_json->'decision'->>'kind', '') = 'approve'
+                   OR r.review_outcome_json->'decision' IN ('\"Approve\"'::jsonb, '\"approve\"'::jsonb)
+                   OR (jsonb_typeof(r.review_outcome_json->'decision') = 'object'
+                     AND r.review_outcome_json->'decision' ? 'Approve')
+                 THEN 'approved'
+                 ELSE 'changes_requested'
+               END
+             WHEN r.review_invalid_reason IS NOT NULL THEN 'invalidated'
+             WHEN r.review_expired_at IS NOT NULL
+               OR (r.status IN ('queued','running') AND r.review_deadline_at <= $6)
+             THEN 'expired'
+             WHEN r.status = 'skipped' THEN 'stopped'
+             WHEN r.status IN ('failed','dead_letter') THEN 'failed'
+             ELSE 'pending'
+           END AS review_state
+         FROM workspace_automation_runs r
+         LEFT JOIN docs d ON d.id = r.review_source_doc_id AND d.workspace_id = r.workspace_id
+         WHERE r.origin_kind = 'document_review'
+           AND r.workspace_id = $1
+           AND (
+             $3 = 'all'
+             OR ($3 = 'assigned' AND r.review_reviewer_id = $2)
+             OR ($3 = 'requested' AND r.review_actor_id = $2)
+           )
+           AND (
+             $5::text IS NULL
+             OR COALESCE(d.title, '') ILIKE $5 ESCAPE '\\'
+             OR COALESCE(r.accepted_json #>> '{documentReview,plan,title}', '') ILIKE $5 ESCAPE '\\'
+           )
+       )
+       SELECT count(*)
+       FROM classified
+       WHERE cardinality($4::text[]) = 0 OR review_state = ANY($4::text[])",
+    )
+    .bind(workspace)
+    .bind(actor)
+    .bind(role_mode)
+    .bind(&states)
+    .bind(&search_pattern)
+    .bind(now)
+    .fetch_one(&self.pool)
+    .await
+    .map_err(Self::storage_error)?;
+
+    let pending_label = DocumentReviewLifecycleState::Pending.as_str();
+    let rows = sqlx::query(
+      "WITH classified AS (
+         SELECT
+           r.*,
+           CASE
+             WHEN r.review_outcome_json IS NOT NULL THEN
+               CASE
+                 WHEN COALESCE(r.review_outcome_json->'decision'->>'kind', '') = 'approve'
+                   OR r.review_outcome_json->'decision' IN ('\"Approve\"'::jsonb, '\"approve\"'::jsonb)
+                   OR (jsonb_typeof(r.review_outcome_json->'decision') = 'object'
+                     AND r.review_outcome_json->'decision' ? 'Approve')
+                 THEN 'approved'
+                 ELSE 'changes_requested'
+               END
+             WHEN r.review_invalid_reason IS NOT NULL THEN 'invalidated'
+             WHEN r.review_expired_at IS NOT NULL
+               OR (r.status IN ('queued','running') AND r.review_deadline_at <= $6)
+             THEN 'expired'
+             WHEN r.status = 'skipped' THEN 'stopped'
+             WHEN r.status IN ('failed','dead_letter') THEN 'failed'
+             ELSE 'pending'
+           END AS review_state
+         FROM workspace_automation_runs r
+         LEFT JOIN docs d ON d.id = r.review_source_doc_id AND d.workspace_id = r.workspace_id
+         WHERE r.origin_kind = 'document_review'
+           AND r.workspace_id = $1
+           AND (
+             $3 = 'all'
+             OR ($3 = 'assigned' AND r.review_reviewer_id = $2)
+             OR ($3 = 'requested' AND r.review_actor_id = $2)
+           )
+           AND (
+             $5::text IS NULL
+             OR COALESCE(d.title, '') ILIKE $5 ESCAPE '\\'
+             OR COALESCE(r.accepted_json #>> '{documentReview,plan,title}', '') ILIKE $5 ESCAPE '\\'
+           )
+       )
+       SELECT *
+       FROM classified
+       WHERE cardinality($4::text[]) = 0 OR review_state = ANY($4::text[])
+       ORDER BY
+         CASE WHEN review_state = $7 THEN 0 ELSE 1 END ASC,
+         CASE WHEN review_state = $7 THEN review_deadline_at END ASC NULLS LAST,
+         queued_at DESC,
+         id DESC
+       LIMIT $8 OFFSET $9",
+    )
+    .bind(workspace)
+    .bind(actor)
+    .bind(role_mode)
+    .bind(&states)
+    .bind(&search_pattern)
+    .bind(now)
+    .bind(pending_label)
+    .bind(limit)
+    .bind(offset)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::storage_error)?;
+    let items = rows.into_iter().map(Self::map_run).collect::<RepoResult<Vec<_>>>()?;
+    let has_more = offset.saturating_add(items.len() as i64) < total_count;
+    Ok(myoxus_domain::workspace_automation::DocumentReviewListPage {
+      active_review: None,
+      items,
+      total_count,
+      has_more,
+    })
+  }
+
+  async fn record_document_review_artifacts(
+    &self,
+    run: uuid::Uuid,
+    artifacts: &myoxus_domain::workspace_automation::DocumentReviewArtifactsPatch,
+  ) -> RepoResult<()> {
+    let outcomes_json = artifacts
+      .automation_outcomes
+      .as_ref()
+      .map(serde_json::to_value)
+      .transpose()
+      .map_err(Self::storage_error)?;
+    let result = sqlx::query(
+      "UPDATE workspace_automation_runs
+       SET review_snapshot_history_id = COALESCE(review_snapshot_history_id, $2),
+           review_approved_version_id = COALESCE(review_approved_version_id, $3),
+           review_approved_version_history_id = COALESCE(review_approved_version_history_id, $4),
+           review_approved_version_label = COALESCE(review_approved_version_label, $5),
+           review_automation_outcomes_json = CASE
+             WHEN $6::jsonb IS NULL THEN review_automation_outcomes_json
+             ELSE COALESCE(review_automation_outcomes_json, '{}'::jsonb) || $6::jsonb
+           END
+       WHERE id = $1 AND origin_kind = 'document_review'",
+    )
+    .bind(run)
+    .bind(artifacts.review_snapshot_history_id)
+    .bind(artifacts.approved_version_id)
+    .bind(artifacts.approved_version_history_id)
+    .bind(artifacts.approved_version_label.as_deref())
+    .bind(outcomes_json)
+    .execute(&self.pool)
+    .await
+    .map_err(Self::storage_error)?;
+    if result.rows_affected() != 1 {
+      return Err(RepositoryError::NotFound("workspace_automation_run"));
+    }
+    Ok(())
   }
   async fn validate_workflow_signal(
     &self,

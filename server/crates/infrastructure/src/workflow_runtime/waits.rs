@@ -176,7 +176,7 @@ impl WaitArbitrator for NativeWaitArbitrator {
           return Err(unavailable_wait());
         }
         let outcome_key = match receipt.decision {
-          DocumentReviewDecision::Approve => "approve",
+          DocumentReviewDecision::Approve { .. } => "approve",
           DocumentReviewDecision::RequestChanges { .. } => "requestChanges",
         };
         let signal = WorkflowSignalEnvelope {

@@ -24,6 +24,31 @@ interface HydratedBlobRecord extends ListedBlobRecord, Disposable {
 
 const UNUSED_BLOBS_INDEX_TIMEOUT_MS = 8_000;
 
+export const UNUSED_BLOBS_NOT_CURRENT_CODE = "UNUSED_BLOBS_NOT_CURRENT";
+
+/**
+ * Fail-closed freshness error thrown when the server reports that workspace
+ * document attachment usage projection is still catching up.
+ */
+export class UnusedBlobsNotCurrentError extends Error {
+  readonly code = UNUSED_BLOBS_NOT_CURRENT_CODE;
+
+  constructor() {
+    super("Document attachment usage is not current");
+    this.name = "UnusedBlobsNotCurrentError";
+  }
+}
+
+export function isUnusedBlobsNotCurrentError(error: unknown): boolean {
+  return (
+    error instanceof UnusedBlobsNotCurrentError ||
+    (typeof error === "object" &&
+      error !== null &&
+      "code" in error &&
+      (error as { code?: unknown }).code === UNUSED_BLOBS_NOT_CURRENT_CODE)
+  );
+}
+
 async function withTimeout<T>(
   run: (signal: AbortSignal) => Promise<T>,
   parentSignal: AbortSignal | undefined,
@@ -95,6 +120,7 @@ export class UnusedBlobs extends Entity {
           });
         }),
         onStart(() => {
+          this.loadError$.setValue(null);
           this.unusedBlobs$.setValue([]);
           this.isLoading$.setValue(true);
         }),
@@ -173,8 +199,7 @@ export class UnusedBlobs extends Entity {
       context: { signal },
     });
     const page = result.workspace?.unusedBlobs;
-    if (!page?.ready)
-      throw new Error("Document attachment usage is not current");
+    if (!page?.ready) throw new UnusedBlobsNotCurrentError();
     return {
       total: page.total,
       items: page.items.map((b) => ({

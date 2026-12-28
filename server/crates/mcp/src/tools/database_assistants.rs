@@ -631,12 +631,12 @@ fn parse_execute_input(
       let decision_raw = required_string(params, "decision")?;
       let reason = parse_optional_string(params, "reason")?;
       let decision = match (decision_raw.as_str(), reason) {
-        ("approve", None) => DocumentReviewDecision::Approve,
+        ("approve", None) => DocumentReviewDecision::Approve { note: None },
         ("request_changes", Some(reason)) => DocumentReviewDecision::RequestChanges { reason },
         _ => {
           return Err((
             -32602,
-            "decision must be approve (no reason) or request_changes (with reason)".into(),
+            "decision must be approve (without reason) or request_changes (with reason)".into(),
           ));
         }
       };

@@ -71,6 +71,7 @@ vi.mock("@myoxus/i18n", () => {
     "com.myoxus.document-metadata.field.status": "Status",
     "com.myoxus.document-metadata.field.document-type": "Document type",
     "com.myoxus.document-metadata.field.classification": "Classification",
+    "com.myoxus.document-metadata.field.language": "Language",
     "com.myoxus.document-metadata.field.version": "Version",
     Retry: "Retry",
   };
@@ -746,12 +747,12 @@ describe("Workspace document settings", () => {
     expect(onSetHeaderVisibilityOverride).toHaveBeenCalledWith("status", true);
   });
 
-  test("uses the full canonical header catalog for additional configured fields", async () => {
+  test("uses the full canonical header catalog and localized labels over raw server seed labels", async () => {
     const onChange = vi.fn();
     const extra = {
       ...definitions[0],
       key: "language",
-      label: "Language",
+      label: "Raw Server Seed Language",
       visibleInHeader: true,
     };
     render(
@@ -767,6 +768,7 @@ describe("Workspace document settings", () => {
       />,
     );
     await screen.findByRole("heading", { name: "Documents" });
+    expect(screen.queryByText("Raw Server Seed Language")).toBeNull();
     fireEvent.click(screen.getByLabelText("Show Language above the document"));
     expect(onChange).toHaveBeenCalledWith("language", true);
   });

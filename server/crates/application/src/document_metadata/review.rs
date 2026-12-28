@@ -257,6 +257,14 @@ impl DocumentMetadataService {
         package,
         locale: capabilities.packages.default_locale().into(),
         effective_deadline: None,
+        lead_days: myoxus_domain::scheduling::DEFAULT_DOCUMENT_REVIEW_LEAD_DAYS,
+        renewal_interval: None,
+        renew_valid_until: false,
+        destination_database_id: None,
+        reviewer_override_id: None,
+        auto_transition_status: false,
+        auto_version_on_approval: false,
+        create_handover_task: false,
       })
     } else {
       None

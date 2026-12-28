@@ -19533,8 +19533,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.keyboardShortcuts.pen"](): string;
   /** Myoxus default */
   ["com.myoxus.keyboardShortcuts.preset.default"](): string;
-  /** Choose between Myoxus defaults or an Obsidian-compatible keymap (Mod+O quick switcher, Mod+P command palette, Mod+E reading mode, Mod+G graph, Alt+D today's journal). */
-  ["com.myoxus.keyboardShortcuts.preset.description"](): string;
+  /** Choose between Myoxus defaults or an Obsidian-compatible keymap ({{quickSwitcher}} quick switcher, {{commandPalette}} command palette, {{readingMode}} reading mode, {{graph}} graph, {{todayJournal}} today's journal). */
+  ["com.myoxus.keyboardShortcuts.preset.description"](options: { readonly ["quickSwitcher"]: string; readonly ["commandPalette"]: string; readonly ["readingMode"]: string; readonly ["graph"]: string; readonly ["todayJournal"]: string; }): string;
   /** Obsidian-compatible */
   ["com.myoxus.keyboardShortcuts.preset.obsidian"](): string;
   /** Keymap preset */
@@ -19551,6 +19551,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.keyboardShortcuts.selectAll"](): string;
   /** Shape */
   ["com.myoxus.keyboardShortcuts.shape"](): string;
+  /** Space */
+  ["com.myoxus.keyboardShortcuts.space"](): string;
   /** Strikethrough */
   ["com.myoxus.keyboardShortcuts.strikethrough"](): string;
   /** Check keyboard shortcuts quickly */
@@ -19743,6 +19745,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.media-lightbox.copy-to-clipboard"](): string;
   /** Rotate */
   ["com.myoxus.media-lightbox.rotate"](): string;
+  /** Actions for {{name}} */
+  ["com.myoxus.member.actions"](options: { readonly ["name"]: string; }): string;
   /** Approve */
   ["com.myoxus.member.approve"](): string;
   /** You have approved the {{name}}’s request to join this workspace */
@@ -22123,6 +22127,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.documents.warning.locked-overrides"](options: { readonly ["count"]: string; }): string;
   /** Experiments */
   ["com.myoxus.settings.workspace.experimental-features"](): string;
+  /** Before enabling experimental features */
+  ["com.myoxus.settings.workspace.experimental-features.disclaimer.title"](): string;
   /** To provide detailed control over which edgeless blocks are visible in page mode. */
   ["com.myoxus.settings.workspace.experimental-features.enable-advanced-block-visibility.description"](): string;
   /** Advanced block visibility control */
@@ -22363,7 +22369,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.organization.members.title"](): string;
   /** Organisation unit */
   ["com.myoxus.settings.workspace.organization.members.unit-label"](): string;
-  /** Select an organisation unit */
+  /** Select organisation unit */
   ["com.myoxus.settings.workspace.organization.members.unit-placeholder"](): string;
   /** Unknown user */
   ["com.myoxus.settings.workspace.organization.members.unknown-user"](): string;
@@ -22583,6 +22589,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.storage.unused-blobs.delete.warning"](): string;
   /** No unused blobs */
   ["com.myoxus.settings.workspace.storage.unused-blobs.empty"](): string;
+  /** Document attachment usage is currently being refreshed. Unused blobs stay protected until the scan catches up. */
+  ["com.myoxus.settings.workspace.storage.unused-blobs.not-current"](): string;
   /** Selected */
   ["com.myoxus.settings.workspace.storage.unused-blobs.selected"](): string;
   /** Template for journal */

@@ -812,17 +812,19 @@ export function WorkspaceSettingDetail({
         />
 
         {server && workspace.flavour !== "local" ? (
-          <SettingsSection>
+          <SettingsSection title={i18n["com.myoxus.assistance.title"]()}>
             <AssistancePreference
               service={server.scope.get(UserPreferencesService)}
               workspaceId={workspace.id}
+              useModeLabel
             />
           </SettingsSection>
         ) : workspace.flavour === "local" && canUseLocalWorkspaces() ? (
-          <SettingsSection>
+          <SettingsSection title={i18n["com.myoxus.assistance.title"]()}>
             <LocalAssistancePreference
               state={globalState}
               workspaceId={workspace.id}
+              useModeLabel
             />
           </SettingsSection>
         ) : null}

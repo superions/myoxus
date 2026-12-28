@@ -192,9 +192,12 @@ function AssistancePreferenceSession({
 export function LocalAssistancePreference({
   state,
   workspaceId,
+  useModeLabel,
 }: {
   state: GlobalState;
   workspaceId: string;
+  /** When wrapped in a titled SettingsSection card, label the select with Mode instead of repeating the section heading. */
+  useModeLabel?: boolean;
 }) {
   const t = useI18n();
   const key = localWorkspaceAssistanceKey(workspaceId);
@@ -226,7 +229,11 @@ export function LocalAssistancePreference({
   }, [state, key]);
   return (
     <FormSelect
-      label={t["com.myoxus.assistance.title"]()}
+      label={
+        useModeLabel
+          ? t["com.myoxus.assistance.mode"]()
+          : t["com.myoxus.assistance.title"]()
+      }
       description={t["com.myoxus.assistance.description"]()}
       value={mode}
       disabled={saving}

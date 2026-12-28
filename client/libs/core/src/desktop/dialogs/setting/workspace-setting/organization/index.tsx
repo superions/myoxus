@@ -41,8 +41,6 @@ import {
   Input,
   SettingsControlEmpty,
   SettingsControlList,
-  SettingsDefinitionItem,
-  SettingsDefinitionList,
   SettingsListItemMeta,
   SettingsListItemTitle,
   SettingsPage,
@@ -626,37 +624,44 @@ export const WorkspaceOrganizationSettings = () => {
           "com.myoxus.settings.workspace.organization.create-project.title"
         ]()}
       >
-        <SettingsDefinitionList>
-          <SettingsDefinitionItem
-            label={t[
+        <SettingsControlList
+          data-myoxus-ui-role="settings-organization-list"
+          role="list"
+        >
+          <OrganizationListItem
+            inList
+            name={t[
               "com.myoxus.settings.workspace.organization.create-project.policy-root"
             ]()}
-          >
-            <OrganizationStatus
-              tone={rootDecision.tone}
-              label={rootDecision.label}
-            />
-          </SettingsDefinitionItem>
-          <SettingsDefinitionItem
-            label={t[
+            trailing={
+              <OrganizationStatus
+                tone={rootDecision.tone}
+                label={rootDecision.label}
+              />
+            }
+          />
+          <OrganizationListItem
+            inList
+            name={t[
               "com.myoxus.settings.workspace.organization.create-project.policy-unit"
             ]()}
-          >
-            {projectUnit ? (
-              <OrganizationStatus
-                tone={unitDecision.tone}
-                label={unitDecision.label}
-              />
-            ) : (
-              <OrganizationStatus
-                tone="neutral"
-                label={t[
-                  "com.myoxus.settings.workspace.organization.status.empty"
-                ]()}
-              />
-            )}
-          </SettingsDefinitionItem>
-        </SettingsDefinitionList>
+            trailing={
+              projectUnit ? (
+                <OrganizationStatus
+                  tone={unitDecision.tone}
+                  label={unitDecision.label}
+                />
+              ) : (
+                <OrganizationStatus
+                  tone="neutral"
+                  label={t[
+                    "com.myoxus.settings.workspace.organization.status.empty"
+                  ]()}
+                />
+              )
+            }
+          />
+        </SettingsControlList>
         <Stack>
           <FormRow
             label={t[

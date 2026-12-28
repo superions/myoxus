@@ -465,6 +465,7 @@ impl McpPhase6DatabaseServices for ApiMcpPhase6DatabaseServices {
               locale,
               client_version,
               plan_digest,
+              previous_review_run_id: None,
             },
           )
           .await
@@ -1401,7 +1402,7 @@ fn project_document_review_view(view: DocumentReviewView) -> McpPhase6DatabaseRe
     .map_err(map_automation_error)?;
   let (decision, decision_reason) = match view.decision {
     None => (None, None),
-    Some(DocumentReviewDecision::Approve) => (Some("approve"), None),
+    Some(DocumentReviewDecision::Approve { note }) => (Some("approve"), note),
     Some(DocumentReviewDecision::RequestChanges { reason }) => (Some("request_changes"), Some(reason)),
   };
   Ok(json!({

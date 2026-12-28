@@ -173,6 +173,8 @@ pub async fn process_outbox_batch(
       myoxus_domain::entities::OutboxEventType::GitRotationDue => "git_rotation_due",
       myoxus_domain::entities::OutboxEventType::RegisteredJobDue => "registered_job_due",
       myoxus_domain::entities::OutboxEventType::McpApiKeyCreated => "mcp_api_key_created",
+      myoxus_domain::entities::OutboxEventType::DocumentReviewNotification => "document_review_notification",
+      myoxus_domain::entities::OutboxEventType::DocumentReviewReminderDue => "document_review_reminder_due",
     };
     let payload = row.payload;
 
@@ -332,6 +334,12 @@ pub async fn process_outbox_batch(
         crate::mcp_api_key_notification::enqueue_mcp_api_key_created_notification(redis_queue, event_id, &payload)
           .await?;
         outbox.mark_event_processed(event_id, chrono::Utc::now()).await?;
+        continue;
+      }
+      "document_review_notification" | "document_review_reminder_due" => {
+        // Delivery worker wiring lands in DRV10-06; leave unprocessed so no
+        // committed outbox intent is dropped before consumers are attached.
+        tracing::debug!(%event_id, event_type, "document review outbox consumer pending DRV10-06");
         continue;
       }
       "invite" => {

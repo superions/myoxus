@@ -131,7 +131,7 @@ fn map_document_review(value: automation::DocumentReviewView) -> Result<Document
     .map_err(crate::graphql::auth::workspace_automation::map_workspace_automation_error)?;
   let (decision, reason) = match value.decision {
     None => (None, None),
-    Some(automation::DocumentReviewDecision::Approve) => (Some(DocumentReviewDecisionKindType::Approve), None),
+    Some(automation::DocumentReviewDecision::Approve { note }) => (Some(DocumentReviewDecisionKindType::Approve), note),
     Some(automation::DocumentReviewDecision::RequestChanges { reason }) => {
       (Some(DocumentReviewDecisionKindType::RequestChanges), Some(reason))
     }
@@ -206,6 +206,7 @@ pub(crate) async fn start_document_review(
         locale: input.locale,
         client_version: review_client_version(input.client_version)?,
         plan_digest: input.plan_digest,
+        previous_review_run_id: None,
       },
     )
     .await
@@ -269,7 +270,7 @@ pub(crate) async fn decide_document_review(
 ) -> Result<DocumentReviewObjectType> {
   let (state, session) = require_session(ctx).await?;
   let decision = match (input.decision, input.reason) {
-    (DocumentReviewDecisionKindType::Approve, None) => automation::DocumentReviewDecision::Approve,
+    (DocumentReviewDecisionKindType::Approve, None) => automation::DocumentReviewDecision::Approve { note: None },
     (DocumentReviewDecisionKindType::RequestChanges, Some(reason)) => {
       automation::DocumentReviewDecision::RequestChanges { reason }
     }

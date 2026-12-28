@@ -133,7 +133,11 @@ const ExperimentalDisclaimerGate = ({ onAccept }: { onAccept: () => void }) => {
       ]()}
       testId="settings-page-experimental"
     >
-      <SettingsSection>
+      <SettingsSection
+        title={t[
+          "com.myoxus.settings.workspace.experimental-features.disclaimer.title"
+        ]()}
+      >
         <Stack data-testid="experimental-prompt">
           <SettingsNotice
             tone="warning"

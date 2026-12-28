@@ -342,6 +342,29 @@ pub trait WorkspaceAutomationRepository: Send + Sync {
     &self,
     run: WorkspaceAutomationRunId,
   ) -> RepoResult<Option<DocumentReviewDecisionReceipt>>;
+  /// Paginated document-scoped review history (newest first) plus current active review.
+  async fn list_document_reviews_for_document(
+    &self,
+    workspace: WorkspaceId,
+    doc_id: DocId,
+    page: PageRequest,
+  ) -> RepoResult<DocumentReviewListPage>;
+  /// Workspace-scoped review discovery filtered by role perspective, lifecycle state,
+  /// and optional document title search (pending soonest-deadline-first, terminal newest-first).
+  async fn list_document_reviews(
+    &self,
+    workspace: WorkspaceId,
+    actor: UserId,
+    filter: &DocumentReviewListFilter,
+    page: PageRequest,
+  ) -> RepoResult<DocumentReviewListPage>;
+  /// Idempotently persist review snapshot, approved version, and automation outcome
+  /// projections onto an accepted `document_review` run.
+  async fn record_document_review_artifacts(
+    &self,
+    run: WorkspaceAutomationRunId,
+    artifacts: &DocumentReviewArtifactsPatch,
+  ) -> RepoResult<()>;
   /// Validate a committed native intent; delivery never accepts a caller timestamp as authority.
   async fn validate_workflow_signal(&self, signal: &WorkflowSignalEnvelope) -> RepoResult<()>;
   /// Change only a queued/running Run whose status differs. Terminal native

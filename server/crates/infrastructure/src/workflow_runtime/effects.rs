@@ -370,7 +370,7 @@ pub(crate) async fn lock_runtime_execution(
       )
       .map_err(storage)?;
       let expected = match decision.decision {
-        myoxus_domain::workspace_automation::DocumentReviewDecision::Approve => "approve",
+        myoxus_domain::workspace_automation::DocumentReviewDecision::Approve { .. } => "approve",
         myoxus_domain::workspace_automation::DocumentReviewDecision::RequestChanges { .. } => "requestChanges",
       };
       if branch != expected

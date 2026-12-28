@@ -3,6 +3,7 @@ import {
   keyboardEventToBinding,
   type KeymapPreset,
   MyoxusCommandRegistry,
+  normalizeKeybinding,
 } from "@myoxus/core/commands";
 import { fuzzyMatchText } from "@myoxus/core/utils/fuzzy-match";
 import { useI18n } from "@myoxus/i18n";
@@ -29,43 +30,51 @@ import {
   MyoxusSegmentedControl,
   MyoxusText,
   SearchInput,
-  SettingHeader,
-  SettingRow,
   SettingsListItemTitle,
-  SettingWrapper,
+  SettingsPage,
+  SettingsSection,
   SurfaceList,
   SurfaceListItem,
   SurfaceListItemMain,
 } from "../../primitives";
 
-const ShortcutGroupSection = ({ group }: { group: ShortcutsInfo }) => (
-  <SettingWrapper title={group.title}>
-    <SurfaceList label={group.title} data-testid="keyboard-shortcut-list">
-      {Object.entries(group.shortcuts).map(([actionLabel, keys]) => (
-        <SurfaceListItem
-          key={actionLabel}
-          component="li"
-          alignItems="center"
-          appearance="row"
-          density="compact"
-          justifyContent="space-between"
-          layout="row"
-        >
-          <SurfaceListItemMain grow compact>
-            <SettingsListItemTitle>{actionLabel}</SettingsListItemTitle>
-          </SurfaceListItemMain>
-          <BadgeList>
-            {keys.map((keyCombo) => (
-              <BadgeListItem key={keyCombo}>
-                <Badge>{keyCombo}</Badge>
-              </BadgeListItem>
-            ))}
-          </BadgeList>
-        </SurfaceListItem>
-      ))}
-    </SurfaceList>
-  </SettingWrapper>
-);
+const formatPresetHintToken = (binding: string) => {
+  const tokens = formatBindingTokens(binding);
+  return environment.isMacOs ? tokens.join("") : tokens.join("+");
+};
+
+const ShortcutGroupSection = ({ group }: { group: ShortcutsInfo }) => {
+  const entries = Object.entries(group.shortcuts);
+  if (entries.length === 0) return null;
+  return (
+    <SettingsSection title={group.title}>
+      <SurfaceList label={group.title} data-testid="keyboard-shortcut-list">
+        {entries.map(([actionLabel, keys]) => (
+          <SurfaceListItem
+            key={actionLabel}
+            component="li"
+            alignItems="center"
+            appearance="row"
+            density="compact"
+            justifyContent="space-between"
+            layout="row"
+          >
+            <SurfaceListItemMain grow compact>
+              <SettingsListItemTitle>{actionLabel}</SettingsListItemTitle>
+            </SurfaceListItemMain>
+            <BadgeList>
+              {keys.map((keyCombo) => (
+                <BadgeListItem key={keyCombo}>
+                  <Badge>{keyCombo}</Badge>
+                </BadgeListItem>
+              ))}
+            </BadgeList>
+          </SurfaceListItem>
+        ))}
+      </SurfaceList>
+    </SettingsSection>
+  );
+};
 
 function CustomizableHotkeysSection() {
   const t = useI18n();
@@ -137,31 +146,40 @@ function CustomizableHotkeysSection() {
   );
 
   const hasAnyOverrides = Object.keys(overrides).length > 0;
+  const presetDescription = useMemo(
+    () =>
+      t["com.myoxus.keyboardShortcuts.preset.description"]({
+        quickSwitcher: formatPresetHintToken("$mod+O"),
+        commandPalette: formatPresetHintToken("$mod+P"),
+        readingMode: formatPresetHintToken("$mod+E"),
+        graph: formatPresetHintToken("$mod+G"),
+        todayJournal: formatPresetHintToken("Alt+KeyD"),
+      }),
+    [t],
+  );
 
   return (
     <>
-      <SettingWrapper>
-        <SettingRow
-          name={t["com.myoxus.keyboardShortcuts.preset.title"]()}
-          desc={t["com.myoxus.keyboardShortcuts.preset.description"]()}
-          spreadCol={false}
-        >
-          <MyoxusSegmentedControl
-            layout="inline"
-            data={presetData}
-            value={preset}
-            onChange={(next) => {
-              if (next === "default" || next === "obsidian") {
-                MyoxusCommandRegistry.setPreset(next as KeymapPreset);
-              }
-            }}
-            testId="keymap-preset-control"
-          />
-        </SettingRow>
-      </SettingWrapper>
+      <SettingsSection
+        title={t["com.myoxus.keyboardShortcuts.preset.title"]()}
+        description={presetDescription}
+        data-testid="keymap-preset-section"
+      >
+        <MyoxusSegmentedControl
+          layout="inline"
+          data={presetData}
+          value={preset}
+          onChange={(next) => {
+            if (next === "default" || next === "obsidian") {
+              MyoxusCommandRegistry.setPreset(next as KeymapPreset);
+            }
+          }}
+          testId="keymap-preset-control"
+        />
+      </SettingsSection>
 
       {commands.length > 0 || filterQuery.trim() ? (
-        <SettingWrapper
+        <SettingsSection
           title={t["com.myoxus.keyboardShortcuts.custom.title"]()}
         >
           <Group justify="space-between" wrap="nowrap" mb="xs">
@@ -304,31 +322,60 @@ function CustomizableHotkeysSection() {
               );
             })}
           </SurfaceList>
-        </SettingWrapper>
+        </SettingsSection>
       ) : null}
     </>
   );
 }
 
+function normalizeDisplayTokens(tokens: readonly string[]): string {
+  const mapped = tokens.map((token) => {
+    if (token === "⌘") return "$mod";
+    if (token === "Ctrl") return "$mod";
+    if (token === "⌥") return "Alt";
+    if (token === "⇧") return "Shift";
+    return token;
+  });
+  return normalizeKeybinding(mapped.join("+"));
+}
+
 export const Shortcuts = () => {
   const t = useI18n();
+  const revision = useLiveData(MyoxusCommandRegistry.revision$);
   const general = useGeneralShortcuts();
   const page = usePageShortcuts();
   const edgeless = useEdgelessShortcuts();
   const markdown = useMarkdownShortcuts();
 
+  // Deduplicate static general shortcuts already rendered as live rows in Customizable Hotkeys.
+  const deduplicatedGeneral = useMemo<ShortcutsInfo>(() => {
+    void revision;
+    const registeredBindings = new Set(
+      MyoxusCommandRegistry.getAll()
+        .map((cmd) => cmd.keyBinding?.binding)
+        .filter((binding): binding is string => Boolean(binding))
+        .map((binding) => normalizeKeybinding(binding)),
+    );
+    const filtered = Object.fromEntries(
+      Object.entries(general.shortcuts).filter(([, keys]) => {
+        const normalized = normalizeDisplayTokens(keys);
+        return !normalized || !registeredBindings.has(normalized);
+      }),
+    );
+    return { ...general, shortcuts: filtered };
+  }, [general, revision]);
+
   return (
-    <>
-      <SettingHeader
-        title={t["com.myoxus.keyboardShortcuts.title"]()}
-        subtitle={t["com.myoxus.keyboardShortcuts.subtitle"]()}
-        data-testid="keyboard-shortcuts-title"
-      />
+    <SettingsPage
+      title={t["com.myoxus.keyboardShortcuts.title"]()}
+      subtitle={t["com.myoxus.keyboardShortcuts.subtitle"]()}
+      testId="keyboard-shortcuts-title"
+    >
       <CustomizableHotkeysSection />
-      <ShortcutGroupSection group={general} />
+      <ShortcutGroupSection group={deduplicatedGeneral} />
       <ShortcutGroupSection group={page} />
       <ShortcutGroupSection group={edgeless} />
       <ShortcutGroupSection group={markdown} />
-    </>
+    </SettingsPage>
   );
 };
