@@ -13,15 +13,15 @@ import {
   templateDeltaText,
   templateVariableRanges,
   buildTemplateVariables,
-  optionalProjectTemplateVariableNames,
-  optionalPreparationTemplateVariableNames,
-  optionalProjectTemplateVariables,
-  optionalPreparationTemplateVariables,
+  allOptionalTemplateVariableNames,
+  allOptionalTemplateVariables,
   type TemplateDateInput,
 } from "../../doc/services/template-variables";
 import {
   expandAndApplyTemplateUnits,
+  MEETING_PARTICIPANTS_REPEAT_SOURCE,
   MEMBER_REPEAT_SOURCE,
+  validateOptionalRepeatRecords,
   validateTemplateRepeats,
   type TemplateVariables,
   type TemplateVariable,
@@ -83,24 +83,32 @@ export async function prepareTemplateValues(
   } = options;
   // Optional context scalars are also valid in ordinary Library/local
   // copies. Explicit setup strings win, including intentionally empty ones.
-  for (const name of [
-    ...optionalProjectTemplateVariableNames,
-    ...optionalPreparationTemplateVariableNames,
-  ]) {
+  // `meeting.participants` may be supplied either as a scalar string summary
+  // or as a record collection for repeat expansion.
+  for (const name of allOptionalTemplateVariableNames) {
     if (!Object.hasOwn(variables, name)) continue;
     const value = variables[name];
+    if (name === MEETING_PARTICIPANTS_REPEAT_SOURCE && Array.isArray(value)) {
+      validateOptionalRepeatRecords(value);
+      continue;
+    }
     if (
       typeof value !== "string" ||
       new TextEncoder().encode(value).length > TEMPLATE_INPUT_MAX_BYTES
     )
       throw new TemplateInstantiationError("invalid-syntax");
   }
-  const resolved = {
-    ...optionalProjectTemplateVariables(),
-    ...optionalPreparationTemplateVariables(),
+  const resolved: Record<string, TemplateVariable> = {
+    ...allOptionalTemplateVariables(),
     ...variables,
     ...formatTemplateInputs(inputs, regionalPreferences),
   };
+  if (
+    requested.has(MEETING_PARTICIPANTS_REPEAT_SOURCE) &&
+    !Object.hasOwn(variables, MEETING_PARTICIPANTS_REPEAT_SOURCE)
+  ) {
+    resolved[MEETING_PARTICIPANTS_REPEAT_SOURCE] = [];
+  }
   const workspace = owner.store.templateWorkspaceContext;
   const parentId = creationContext.parentDocId;
   const parent =
@@ -179,6 +187,8 @@ export async function prepareTemplateValues(
     );
     // Member transport/ACL failures retain their own reason. Only invalid
     // repeat data is a repeat error; both precede native body writes.
+    validateTemplateRepeats(repeats, resolved);
+  } else {
     validateTemplateRepeats(repeats, resolved);
   }
   if (

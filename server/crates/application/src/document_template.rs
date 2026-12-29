@@ -98,26 +98,42 @@ const MAX_TEMPLATE_VARIABLE_VALUE_BYTES: usize = 8 * 1024;
 const MAX_TEMPLATE_VARIABLE_LIST_ITEMS: usize = 500;
 const USER_DOCUMENT_TEMPLATE_STATE: &str = "managed";
 
-/// Optional literal Project context. Ordinary manual application leaves these
-/// values empty; only an explicit caller supplies them. Navigation never selects
-/// a Project or infers people, dates or assignments for a document.
-const OPTIONAL_PROJECT_TEMPLATE_VARIABLES: [&str; 6] = [
-  "project.title",
-  "project.goal",
-  "project.scope",
-  "project.start_date",
-  "project.end_date",
-  "project.people",
-];
-
-const OPTIONAL_PREPARATION_TEMPLATE_VARIABLES: [&str; 4] = [
-  "preparation.title",
-  "preparation.date",
-  "preparation.people",
-  "preparation.notes",
-];
 fn optional_known_variable(name: &str) -> bool {
-  OPTIONAL_PROJECT_TEMPLATE_VARIABLES.contains(&name) || OPTIONAL_PREPARATION_TEMPLATE_VARIABLES.contains(&name)
+  yjs::is_optional_template_variable(name)
+}
+
+/// Canonical localized default document title for a meeting protocol (MSA10-04).
+///
+/// Formats:
+/// - `de`: `Protokoll zum Termin {meeting_title} {formatted_date}`
+/// - `en`: `Protocol for {meeting_title} {formatted_date}`
+/// - `fr`: `Compte rendu de la réunion {meeting_title} {formatted_date}`
+/// - `es`: `Acta de la reunión {meeting_title} {formatted_date}`
+pub fn format_protocol_title(locale: &str, meeting_title: &str, formatted_date: &str) -> String {
+  let lang = locale
+    .trim()
+    .split(['-', '_'])
+    .next()
+    .unwrap_or("en")
+    .to_ascii_lowercase();
+  let title = meeting_title.trim();
+  let date = formatted_date.trim();
+  let suffix = match (title.is_empty(), date.is_empty()) {
+    (false, false) => format!("{title} {date}"),
+    (false, true) => title.to_string(),
+    (true, false) => date.to_string(),
+    (true, true) => String::new(),
+  };
+  match (lang.as_str(), suffix.is_empty()) {
+    ("de", false) => format!("Protokoll zum Termin {suffix}"),
+    ("de", true) => "Protokoll zum Termin".to_string(),
+    ("fr", false) => format!("Compte rendu de la réunion {suffix}"),
+    ("fr", true) => "Compte rendu de la réunion".to_string(),
+    ("es", false) => format!("Acta de la reunión {suffix}"),
+    ("es", true) => "Acta de la reunión".to_string(),
+    (_, false) => format!("Protocol for {suffix}"),
+    (_, true) => "Protocol".to_string(),
+  }
 }
 
 fn template_body_without_title(snapshot: &[u8]) -> Result<Vec<u8>, DocumentTemplateError> {
@@ -281,6 +297,7 @@ pub(crate) struct PreparedDocumentTemplateContent {
   pending_creation: BTreeSet<String>,
   variables: HashMap<String, yjs::NativeTemplateVariable>,
   regional: Option<EffectiveUserPreferences>,
+  prepend_blocks: Vec<yjs::DocumentFragmentBlock>,
 }
 
 #[derive(Debug, Clone)]
@@ -312,6 +329,21 @@ impl PreparedDocumentTemplateInstantiation {
 
   pub fn semantic_context_parent_id(&self) -> Option<Uuid> {
     self.content.context_parent_id
+  }
+
+  /// Attach validated semantic blocks to prepend to the top of the instantiated
+  /// document after template substitution (reusable by assistants for
+  /// `myoxus:event`, `myoxus:embed-synced-doc`, or task cards).
+  pub fn with_prepend_blocks(mut self, blocks: Vec<yjs::DocumentFragmentBlock>) -> Result<Self, DocumentTemplateError> {
+    yjs::validate_prepend_blocks(&blocks).map_err(|_| DocumentTemplateError::InvalidVariables)?;
+    self.content.prepend_blocks = blocks;
+    Ok(self)
+  }
+
+  /// Return `true` when the prepared template snapshot already contains a live
+  /// `myoxus:event` block (optionally matching a specific `event_id`).
+  pub fn has_event_block(&self, event_id: Option<&str>) -> Result<bool, DocumentTemplateError> {
+    yjs::snapshot_has_event_block(&self.content.snapshot, event_id).map_err(|_| DocumentTemplateError::Content)
   }
 }
 
@@ -623,13 +655,29 @@ pub struct DocumentTemplateService {
   account: Option<Arc<dyn DocumentTemplateAccount>>,
 }
 
-pub(crate) struct PreparedRegistryDocumentTemplate {
+pub struct PreparedRegistryDocumentTemplate {
   pub source_revision_id: Uuid,
   pub source_content_digest: String,
   pub source_revision_digest: String,
   pub locale: String,
   pub title: String,
   content: PreparedDocumentTemplateContent,
+}
+
+impl PreparedRegistryDocumentTemplate {
+  /// Attach validated semantic blocks to prepend to the instantiated Registry
+  /// document after template substitution.
+  pub fn with_prepend_blocks(mut self, blocks: Vec<yjs::DocumentFragmentBlock>) -> Result<Self, DocumentTemplateError> {
+    yjs::validate_prepend_blocks(&blocks).map_err(|_| DocumentTemplateError::InvalidVariables)?;
+    self.content.prepend_blocks = blocks;
+    Ok(self)
+  }
+
+  /// Return `true` when the prepared Registry snapshot already contains a live
+  /// `myoxus:event` block.
+  pub fn has_event_block(&self, event_id: Option<&str>) -> Result<bool, DocumentTemplateError> {
+    yjs::snapshot_has_event_block(&self.content.snapshot, event_id).map_err(|_| DocumentTemplateError::Content)
+  }
 }
 
 impl DocumentTemplateService {
@@ -769,12 +817,17 @@ impl DocumentTemplateService {
       }
     }
     let mut values = HashMap::new();
-    for name in OPTIONAL_PROJECT_TEMPLATE_VARIABLES
-      .into_iter()
-      .chain(OPTIONAL_PREPARATION_TEMPLATE_VARIABLES)
-    {
+    for name in yjs::optional_template_variable_names() {
       if requested.contains(name) {
-        values.insert(name.to_owned(), DocumentTemplateVariable::String(String::new()));
+        let default_value = if yjs::REPEAT_SOURCES
+          .iter()
+          .any(|spec| spec.source == name && spec.optional_empty_prototype)
+        {
+          DocumentTemplateVariable::Records(Vec::new())
+        } else {
+          DocumentTemplateVariable::String(String::new())
+        };
+        values.insert(name.to_owned(), default_value);
       }
     }
     let workspace = self.workspace_context.as_ref();
@@ -1829,6 +1882,10 @@ impl DocumentTemplateService {
       .ok_or(DocumentTemplateError::InvalidVariables)?;
     content.snapshot = yjs::bind_native_template_references(&content.snapshot, content.reference_targets.as_ref())
       .map_err(|_| DocumentTemplateError::InvalidVariables)?;
+    if !content.prepend_blocks.is_empty() {
+      content.snapshot = yjs::prepend_blocks_to_snapshot(&content.snapshot, &content.prepend_blocks)
+        .map_err(|_| DocumentTemplateError::Content)?;
+    }
     Ok((title, content.snapshot))
   }
 
@@ -2230,6 +2287,7 @@ impl DocumentTemplateService {
       pending_creation,
       variables: native_variables,
       regional,
+      prepend_blocks: Vec::new(),
     })
   }
 
@@ -3020,5 +3078,31 @@ mod tests {
       detect_required_template_variables(&content),
       vec!["owner_name".to_string(), "project.name".to_string()]
     );
+  }
+
+  #[test]
+  fn format_protocol_title_localizes_cleanly_across_de_en_fr_es() {
+    assert_eq!(
+      format_protocol_title("de-DE", "Architektur-Sync", "29.12.2026"),
+      "Protokoll zum Termin Architektur-Sync 29.12.2026"
+    );
+    assert_eq!(
+      format_protocol_title("en-US", "Architecture Sync", "Dec 29, 2026"),
+      "Protocol for Architecture Sync Dec 29, 2026"
+    );
+    assert_eq!(
+      format_protocol_title("fr_FR", "Revue d’architecture", "29/12/2026"),
+      "Compte rendu de la réunion Revue d’architecture 29/12/2026"
+    );
+    assert_eq!(
+      format_protocol_title("es-ES", "Revisión de arquitectura", "29/12/2026"),
+      "Acta de la reunión Revisión de arquitectura 29/12/2026"
+    );
+    assert_eq!(
+      format_protocol_title("de", "  ", "29.12.2026"),
+      "Protokoll zum Termin 29.12.2026"
+    );
+    assert_eq!(format_protocol_title("en", "", ""), "Protocol");
+    assert!(!format_protocol_title("de", "Planung", "01.05.2026").contains("Terminjournal"));
   }
 }

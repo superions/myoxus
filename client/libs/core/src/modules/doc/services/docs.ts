@@ -76,9 +76,8 @@ import { WorkbookReader } from "../../workbook/reader";
 import { FetchService } from "../../server/services/fetch";
 import { GuardService } from "../../permissions/services/guard";
 import {
+  allOptionalTemplateVariableNames,
   templateVariableCapabilities,
-  optionalProjectTemplateVariableNames,
-  optionalPreparationTemplateVariableNames,
   type TemplateDateInput,
   replaceTemplateVariables,
   templateVariableRanges,
@@ -2110,8 +2109,7 @@ export class DocsService extends Service {
         "document.created_at.datetime",
       ]);
       const localFacts = new Set([
-        ...optionalProjectTemplateVariableNames,
-        ...optionalPreparationTemplateVariableNames,
+        ...allOptionalTemplateVariableNames,
         "date",
         "date_long",
         "weekday",
@@ -2165,7 +2163,12 @@ export class DocsService extends Service {
             );
             signal.throwIfAborted();
             if (name === MEMBER_REPEAT_SOURCE)
-              validateTemplateRepeats(inspection.repeats, values);
+              validateTemplateRepeats(
+                inspection.repeats.filter(
+                  (repeat) => repeat.spec.source === MEMBER_REPEAT_SOURCE,
+                ),
+                values,
+              );
             else if (typeof values[name] !== "string" || !values[name].trim())
               throw new TemplateInstantiationError("empty-field");
             statuses.set(name, "available");
@@ -2203,9 +2206,13 @@ export class DocsService extends Service {
           )
             continue;
           const name = range.name;
-          if (name.startsWith("member.") && unit.scoped) {
+          if (
+            unit.repeatSpec &&
+            name.startsWith(`${unit.repeatSpec.alias}.`) &&
+            unit.scoped
+          ) {
             const reason =
-              reasons.get(MEMBER_REPEAT_SOURCE) ??
+              reasons.get(unit.repeatSpec.source) ??
               (inspection.diagnostics.some(
                 (d) =>
                   d.reason === "repeat-invalid" &&

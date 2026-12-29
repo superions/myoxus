@@ -17783,6 +17783,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.template-variable.availability.all"](): string;
   /** Explicit document context */
   ["com.myoxus.editor.template-variable.availability.context"](): string;
+  /** Optional meeting context; empty when omitted */
+  ["com.myoxus.editor.template-variable.availability.optional-meeting-context"](): string;
   /** Optional preparation context; empty when omitted */
   ["com.myoxus.editor.template-variable.availability.optional-preparation-context"](): string;
   /** Optional Project context; empty when omitted */
@@ -17819,6 +17821,32 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.template-variable.insert"](): string;
   /** ISO date */
   ["com.myoxus.editor.template-variable.iso.label"](): string;
+  /** Meeting date */
+  ["com.myoxus.editor.template-variable.meeting.date.label"](): string;
+  /** Meeting long date */
+  ["com.myoxus.editor.template-variable.meeting.date_long.label"](): string;
+  /** Meeting duration */
+  ["com.myoxus.editor.template-variable.meeting.duration.label"](): string;
+  /** Meeting end time */
+  ["com.myoxus.editor.template-variable.meeting.end_time.label"](): string;
+  /** Meeting location */
+  ["com.myoxus.editor.template-variable.meeting.location.label"](): string;
+  /** Meeting notes */
+  ["com.myoxus.editor.template-variable.meeting.notes.label"](): string;
+  /** Meeting organizer email */
+  ["com.myoxus.editor.template-variable.meeting.organizer.email.label"](): string;
+  /** Meeting organizer name */
+  ["com.myoxus.editor.template-variable.meeting.organizer.name.label"](): string;
+  /** Meeting participants summary */
+  ["com.myoxus.editor.template-variable.meeting.participants.label"](): string;
+  /** Meeting start time */
+  ["com.myoxus.editor.template-variable.meeting.start_time.label"](): string;
+  /** Meeting time range */
+  ["com.myoxus.editor.template-variable.meeting.time_range.label"](): string;
+  /** Meeting title */
+  ["com.myoxus.editor.template-variable.meeting.title.label"](): string;
+  /** Meeting weekday */
+  ["com.myoxus.editor.template-variable.meeting.weekday.label"](): string;
   /** Month and year */
   ["com.myoxus.editor.template-variable.month.label"](): string;
   /** Organization name */
@@ -17861,6 +17889,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.template-variable.source.document-creator"](): string;
   /** Explicit destination folder */
   ["com.myoxus.editor.template-variable.source.explicit-destination-folder"](): string;
+  /** Explicit meeting scheduling values; empty outside a meeting context */
+  ["com.myoxus.editor.template-variable.source.explicit-meeting"](): string;
   /** Explicit parent page */
   ["com.myoxus.editor.template-variable.source.explicit-parent-page"](): string;
   /** Explicit preparation values; no inferred attendance or date */

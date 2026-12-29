@@ -2599,3 +2599,164 @@ test("callout title and body participate in inspection, input prompts, substitut
     ),
   ).toBe(true);
 });
+
+test("MSA10-04: meeting.participants repeat expands populated records, formats scalar summary, and keeps 1 editable empty prototype when omitted manually", async () => {
+  const f = setup();
+  const source = f.stores.get("source")!;
+  const note = source.root!.children[0]!;
+  for (const child of Array.from(note.children)) {
+    source.deleteBlock(child);
+  }
+  const participantBinding = {
+    source: "meeting.participants",
+    alias: "participant",
+  };
+  source.addBlock(
+    "myoxus:paragraph",
+    {
+      text: new Text("{{meeting.title}} — {{meeting.participants}}"),
+    },
+    note,
+  );
+  source.addBlock(
+    "myoxus:list",
+    {
+      type: "bulleted",
+      repeat: participantBinding,
+      text: new Text("{{participant.name}} ({{participant.role}})"),
+    },
+    note,
+  );
+  source.addBlock(
+    "myoxus:table",
+    {
+      columns: {
+        name: { columnId: "name", order: "a0" },
+        email: { columnId: "email", order: "a1" },
+        role: { columnId: "role", order: "a2" },
+      },
+      rows: {
+        header: { rowId: "header", order: "a0" },
+        proto: { rowId: "proto", order: "a1", repeat: participantBinding },
+      },
+      cells: {
+        "header:name": { text: new Text("Name") },
+        "header:email": { text: new Text("Email") },
+        "header:role": { text: new Text("Role") },
+        "proto:name": { text: new Text("{{participant.name}}") },
+        "proto:email": { text: new Text("{{participant.email}}") },
+        "proto:role": { text: new Text("{{participant.role}}") },
+      },
+    },
+    note,
+  );
+
+  // Check template recognizes meeting.* and participant.* cleanly as available
+  const checked = await f.service.checkTemplate(
+    "source",
+    new AbortController().signal,
+  );
+  expect(checked.diagnostics.every((d) => d.status === "available")).toBe(true);
+
+  // 1. Manual 1-click application without meeting context keeps 1 editable prototype row/item
+  await f.apply();
+  const manualTarget = f.stores.get("target")!;
+  const manualLists = manualTarget.getModelsByFlavour("myoxus:list");
+  expect(manualLists).toHaveLength(1);
+  expect(
+    (manualLists[0]!.props as Record<string, unknown>).repeat,
+  ).toBeUndefined();
+  expect(manualLists[0]!.text?.toString()).toBe(" ()");
+  const manualTable = manualTarget.getModelsByFlavour(
+    "myoxus:table",
+  )[0] as TableBlockModel;
+  expect(Object.keys(manualTable.props.rows)).toHaveLength(2);
+  expect(
+    Object.values(manualTable.props.rows).every(
+      (row) => row.repeat === undefined,
+    ),
+  ).toBe(true);
+
+  // 2. Populated meeting context expands participants AND fills scalar summary
+  const f2 = setup();
+  const source2 = f2.stores.get("source")!;
+  const note2 = source2.root!.children[0]!;
+  for (const child of Array.from(note2.children)) {
+    source2.deleteBlock(child);
+  }
+  source2.addBlock(
+    "myoxus:paragraph",
+    { text: new Text("{{meeting.title}}: {{meeting.participants}}") },
+    note2,
+  );
+  source2.addBlock(
+    "myoxus:list",
+    {
+      type: "bulleted",
+      repeat: participantBinding,
+      text: new Text(
+        "{{participant.name}} <{{participant.email}}> [{{participant.role}}]",
+      ),
+    },
+    note2,
+  );
+  await f2.service.applyTemplate({
+    creationContext: {},
+    sourceDocId: "source",
+    targetDocId: "target",
+    regionalPreferences: preferences,
+    variables: {
+      "meeting.title": "Architecture Sync",
+      "meeting.participants": [
+        { name: "Ada", email: "ada@example.test", role: "Organizer" },
+        { name: "Bea", email: "bea@example.test", role: "" },
+      ],
+    },
+  });
+  const target2 = f2.stores.get("target")!;
+  const para = target2.getModelsByFlavour("myoxus:paragraph")[0]!;
+  expect(para.text?.toString()).toBe("Architecture Sync: Ada, Bea");
+  const lists = target2.getModelsByFlavour("myoxus:list");
+  expect(lists.map((l) => l.text?.toString())).toEqual([
+    "Ada <ada@example.test> [Organizer]",
+    "Bea <bea@example.test> []",
+  ]);
+
+  // 3. Plain non-repeat list with children containing {{meeting.participants}} succeeds on manual apply,
+  //    and malformed meeting.participants arrays reject before mutating the target.
+  const f3 = setup();
+  const source3 = f3.stores.get("source")!;
+  const note3 = source3.root!.children[0]!;
+  for (const child of Array.from(note3.children)) {
+    source3.deleteBlock(child);
+  }
+  const plainListId = source3.addBlock(
+    "myoxus:list",
+    { type: "bulleted", text: new Text("{{meeting.participants}}") },
+    note3,
+  );
+  source3.addBlock(
+    "myoxus:paragraph",
+    { text: new Text("Nested note") },
+    source3.getModelById(plainListId)!,
+  );
+  await expect(
+    f3.service.applyTemplate({
+      creationContext: {},
+      sourceDocId: "source",
+      targetDocId: "target",
+      regionalPreferences: preferences,
+      variables: {
+        "meeting.participants": [null as unknown as Record<string, string>],
+      },
+    }),
+  ).rejects.toMatchObject({ reason: "repeat-invalid" });
+  expect(f3.body()).toBe("Original content");
+
+  await f3.apply();
+  const target3 = f3.stores.get("target")!;
+  const target3Lists = target3.getModelsByFlavour("myoxus:list");
+  expect(target3Lists).toHaveLength(1);
+  expect(target3Lists[0]!.text?.toString()).toBe("");
+  expect(target3Lists[0]!.children).toHaveLength(1);
+});

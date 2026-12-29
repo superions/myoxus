@@ -5,6 +5,7 @@ import { describe, expect, test } from "vitest";
 
 import {
   buildTemplateVariables,
+  optionalMeetingTemplateVariableNames,
   optionalProjectTemplateVariableNames,
   optionalPreparationTemplateVariableNames,
   findUnresolvedTemplateVariables,
@@ -202,4 +203,25 @@ test("native preparation defaults are empty literals and never infer an applicat
       variables,
     ),
   ).toBe(" /  / {{preparation.unknown}}");
+});
+
+test("optional meeting context defaults are empty literals and explicit values substitute cleanly", () => {
+  const variables = buildTemplateVariables("2026-07-15", germanPreferences);
+  for (const name of optionalMeetingTemplateVariableNames) {
+    expect(variables[name]).toBe("");
+  }
+  const rendered = replaceTemplateVariables(
+    "{{meeting.title}} · {{meeting.time_range}} · {{meeting.location}} · {{meeting.organizer.name}} · {{meeting.participants}} · {{meeting.unknown}}",
+    {
+      ...variables,
+      "meeting.title": "Architektur-Sync",
+      "meeting.time_range": "09:00–10:00",
+      "meeting.location": "Raum A",
+      "meeting.organizer.name": "Ada",
+      "meeting.participants": "Ada, Bea",
+    },
+  );
+  expect(rendered).toBe(
+    "Architektur-Sync · 09:00–10:00 · Raum A · Ada · Ada, Bea · {{meeting.unknown}}",
+  );
 });

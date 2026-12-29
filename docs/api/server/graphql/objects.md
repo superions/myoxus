@@ -1618,6 +1618,20 @@ One authentication method in the server-owned setup diagnosis.
 | `supported`<br>`Boolean`! |  |
 | `usable`<br>`Boolean`! |  |
 
+## AvailabilityBusyBlock
+
+One busy block inside a member's availability timeline (MSA10-03).
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `end`<br>[DateTime](./scalars.md#datetime)! |  |
+| `eventId`<br>`ID` | Present ONLY for \`WORKSPACE\_EVENT\` blocks in the queried workspace. |
+| `sourceKind`<br>[AvailabilityBusySource](./enums.md#availabilitybusysource)! |  |
+| `start`<br>[DateTime](./scalars.md#datetime)! |  |
+| `tentative`<br>`Boolean`! |  |
+| `title`<br>`String` | Present ONLY for \`WORKSPACE\_EVENT\` blocks in the queried workspace. |
+
 ## BlobNotFoundDataType
 
 <!-- prettier-ignore -->
@@ -1925,6 +1939,17 @@ A user-defined label assignable to native calendar events.
 | `id`<br>`ID`! |  |
 | `minutesBefore`<br>`Int`! |  |
 | `scheduledFor`<br>[DateTime](./scalars.md#datetime)! |  |
+
+## CalendarSchedulingAvailabilityResult
+
+Combined availability + deterministic slot-suggestion query result (MSA10-03).
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `members`<br>\[[MemberAvailability](./objects.md#memberavailability)!\]! |  |
+| `suggestedSlots`<br>\[[SuggestedMeetingSlot](./objects.md#suggestedmeetingslot)!\]! |  |
+| `truncatedMembersCount`<br>`Int`! |  |
 
 ## CalendarSubscriptionObjectType
 
@@ -5654,6 +5679,20 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `id`<br>`ID`! |  |
 | `name`<br>`String`! |  |
 
+## MemberAvailability
+
+Per-member availability breakdown returned by \`calendarSchedulingAvailability\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `avatarUrl`<br>`String` |  |
+| `busyBlocks`<br>\[[AvailabilityBusyBlock](./objects.md#availabilitybusyblock)!\]! |  |
+| `coverage`<br>[AvailabilityCoverage](./enums.md#availabilitycoverage)! |  |
+| `email`<br>`String`! |  |
+| `name`<br>`String` |  |
+| `userId`<br>`ID`! |  |
+
 ## MemberNotFoundInSpaceDataType
 
 <!-- prettier-ignore -->
@@ -6829,8 +6868,9 @@ Minimal public user profile exposed in invitation and document-share contexts.
 | `calendarEvent`<br>[CalendarEventType](./objects.md#calendareventtype) | `eventId`: `String`!<br>`workspaceId`: `String`!<br><br>Resolve one calendar event inside an explicitly authorized workspace. Event blocks store only the stable event/workspace identifiers. A dedicated lookup keeps their rendering independent from whichever date range the Journal currently has in its client cache. |
 | `calendarEventTags`<br>\[[CalendarEventTagType](./objects.md#calendareventtagtype)!\]! | `workspaceId`: `String`!<br><br>List all event tags for the workspace. |
 | `calendarEvents`<br>\[[CalendarEventType](./objects.md#calendareventtype)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`workspaceId`: `String`! |
-| `calendarFreeBusy`<br>\[[UserFreeBusy](./objects.md#userfreebusy)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`userIds`: \[`String`!\]!<br>`workspaceId`: `String`! |
+| `calendarFreeBusy`<br>\[[UserFreeBusy](./objects.md#userfreebusy)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`userIds`: \[`String`!\]!<br>`workspaceId`: `String`!<br><br>Returns true per-user busy periods for workspace members. Caller must hold workspace read and member-list access, and every requested user must be an active member of that workspace. |
 | `calendarProviders`<br>\[`String`!\]! |  |
+| `calendarSchedulingAvailability`<br>[CalendarSchedulingAvailabilityResult](./objects.md#calendarschedulingavailabilityresult)! | `input`: [CalendarSchedulingAvailabilityInput](./inputs.md#calendarschedulingavailabilityinput)!<br><br>Returns privacy-hardened per-member availability across the current workspace, other active Myoxus workspaces (anonymized), and opted-in external calendar accounts (anonymized), plus deterministic slot suggestions in the same read-only pass. |
 | `clientUpdateControl`<br>[ClientUpdateControlV1](./objects.md#clientupdatecontrolv1)! | Public, cache-free projection of the server-owned Browser Web update policy. A malformed or unavailable value fails closed with a stable transport code; persistence details are intentionally kept out of the client-visible error. |
 | `commentEditHistory`<br>\[[CommentEditHistoryType](./objects.md#commentedithistorytype)!\]! | `commentId`: `String`!<br>`docId`: `String`!<br>`skip`: `Int`<br>`take`: `Int`<br>`workspaceId`: `String`! |
 | `commentReplies`<br>\[[CommentType](./objects.md#commenttype)!\]! | `docId`: `String`!<br>`parentCommentId`: `String`!<br>`skip`: `Int`<br>`take`: `Int`<br>`workspaceId`: `String`! |
@@ -7387,6 +7427,19 @@ A single event in a Copilot streaming response.
 | `status`<br>[SubscriptionStatusType](./enums.md#subscriptionstatustype)! |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `variant`<br>[SubscriptionVariantType](./enums.md#subscriptionvarianttype) |  |
+
+## SuggestedMeetingSlot
+
+Deterministic suggested meeting slot computed during the availability scan.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `availableCount`<br>`Int`! |  |
+| `conflictingUserIds`<br>\[`ID`!\]! |  |
+| `end`<br>[DateTime](./scalars.md#datetime)! |  |
+| `start`<br>[DateTime](./scalars.md#datetime)! |  |
+| `totalCount`<br>`Int`! |  |
 
 ## TaskContentFinding
 

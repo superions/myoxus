@@ -270,7 +270,10 @@ pub(super) async fn authorize_fragment(
           *fid = canonical;
         }
       }
-      B::Event { event_id } => {
+      B::Event {
+        event_id,
+        workspace_id: _,
+      } => {
         let event_uuid = Uuid::parse_str(event_id.trim()).map_err(|_| {
           (
             -32602,

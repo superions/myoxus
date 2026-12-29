@@ -776,6 +776,8 @@ pub fn occurrence_event(master: &CalendarEvent, instance: &CalendarEventInstance
       "description",
       "location",
       "status",
+      "transp",
+      "transparency",
       "allDay",
       "sourceRecurrence",
       "originalTimezone",

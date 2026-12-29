@@ -3142,6 +3142,12 @@ type ApiQueryRoot {
   ): [UserFreeBusy!]!
   calendarProviders: [String!]!
   """
+  Privacy-hardened per-member availability + deterministic slot suggestions (MSA10-03).
+  """
+  calendarSchedulingAvailability(
+    input: CalendarSchedulingAvailabilityInput!
+  ): CalendarSchedulingAvailabilityResult!
+  """
   Caller-scoped: project-creation policy gate. `unitId=null` queries
   the root-policy.
   """
@@ -4099,6 +4105,43 @@ enum AutoVersionTriggerType {
   on_publish
 }
 
+"""
+One busy block inside a member's availability timeline (MSA10-03).
+"""
+type AvailabilityBusyBlock {
+  end: DateTime!
+  """
+  Present ONLY for `WORKSPACE_EVENT` blocks in the queried workspace.
+  """
+  eventId: ID
+  sourceKind: AvailabilityBusySource!
+  start: DateTime!
+  tentative: Boolean!
+  """
+  Present ONLY for `WORKSPACE_EVENT` blocks in the queried workspace.
+  """
+  title: String
+}
+
+"""
+Origin category for a member's availability busy block (MSA10-03).
+"""
+enum AvailabilityBusySource {
+  EXTERNAL_CALENDAR
+  OTHER_WORKSPACE
+  WORKSPACE_EVENT
+}
+
+"""
+Honest per-member availability coverage indicator without leaking external
+calendar account names, providers, or counts (MSA10-03).
+"""
+enum AvailabilityCoverage {
+  MYOXUS_AND_EXTERNAL
+  MYOXUS_ONLY_EXTERNAL_PRIVATE
+  MYOXUS_ONLY_NO_EXTERNAL
+}
+
 input BindCalcRangeInput {
   area: WorkbookRangeInput!
   name: String
@@ -4725,6 +4768,54 @@ enum CalendarRsvpStatus {
   Attendee is tentatively accepting.
   """
   Tentative
+}
+
+"""
+Input parameters for `calendarSchedulingAvailability` (MSA10-03).
+"""
+input CalendarSchedulingAvailabilityInput {
+  allMembers: Boolean! = false
+  """
+  Meeting duration in minutes (`5..=480`) to compute slot suggestions in the same pass.
+  """
+  durationMinutes: Int
+  """
+  Exclude this workspace event when rescheduling it.
+  """
+  excludeEventId: String
+  from: DateTime!
+  """
+  Whether Saturday and Sunday are eligible for suggested slots (default `false`).
+  """
+  includeWeekends: Boolean! = false
+  """
+  Maximum slot suggestions to return (`1..=10`, default `5`).
+  """
+  maxSuggestions: Int
+  """
+  Pinned IANA time zone for working-hours boundaries (defaults to UTC).
+  """
+  timezone: String
+  to: DateTime!
+  userIds: [String!]
+  """
+  Working-hours end in local minutes since midnight (default `1080` = `18:00`).
+  """
+  workingHoursEndMinute: Int
+  """
+  Working-hours start in local minutes since midnight (default `480` = `08:00`).
+  """
+  workingHoursStartMinute: Int
+  workspaceId: String!
+}
+
+"""
+Combined availability + deterministic slot-suggestion query result (MSA10-03).
+"""
+type CalendarSchedulingAvailabilityResult {
+  members: [MemberAvailability!]!
+  suggestedSlots: [SuggestedMeetingSlot!]!
+  truncatedMembersCount: Int!
 }
 
 """
@@ -10578,6 +10669,18 @@ type ManagerUserSearchResult {
   name: String!
 }
 
+"""
+Per-member availability breakdown returned by `calendarSchedulingAvailability`.
+"""
+type MemberAvailability {
+  avatarUrl: String
+  busyBlocks: [AvailabilityBusyBlock!]!
+  coverage: AvailabilityCoverage!
+  email: String!
+  name: String
+  userId: ID!
+}
+
 type MemberNotFoundInSpaceDataType {
   spaceId: String!
 }
@@ -12697,6 +12800,11 @@ type QueryRoot {
     to: DateTime!
     workspaceId: String!
   ): [CalendarEventType!]!
+  """
+  Returns true per-user busy periods for workspace members.
+  Caller must hold workspace read and member-list access, and every
+  requested user must be an active member of that workspace.
+  """
   calendarFreeBusy(
     from: DateTime!
     to: DateTime!
@@ -12704,6 +12812,15 @@ type QueryRoot {
     workspaceId: String!
   ): [UserFreeBusy!]!
   calendarProviders: [String!]!
+  """
+  Returns privacy-hardened per-member availability across the current
+  workspace, other active Myoxus workspaces (anonymized), and opted-in
+  external calendar accounts (anonymized), plus deterministic slot
+  suggestions in the same read-only pass.
+  """
+  calendarSchedulingAvailability(
+    input: CalendarSchedulingAvailabilityInput!
+  ): CalendarSchedulingAvailabilityResult!
   """
   Public, cache-free projection of the server-owned Browser Web update policy.
 
@@ -13991,6 +14108,17 @@ type SubscriptionType {
 enum SubscriptionVariantType {
   EA
   Onetime
+}
+
+"""
+Deterministic suggested meeting slot computed during the availability scan.
+"""
+type SuggestedMeetingSlot {
+  availableCount: Int!
+  conflictingUserIds: [ID!]!
+  end: DateTime!
+  start: DateTime!
+  totalCount: Int!
 }
 
 type TaskContentFinding {

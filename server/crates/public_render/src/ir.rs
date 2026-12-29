@@ -3004,6 +3004,7 @@ mod phase5_rich_block_tests {
             },
             DocumentFragmentBlock::Event {
               event_id: "00000000-0000-0000-0000-000000000042".to_string(),
+              workspace_id: None,
             },
           ],
         },

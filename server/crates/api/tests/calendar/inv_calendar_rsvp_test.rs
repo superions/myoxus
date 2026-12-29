@@ -272,3 +272,313 @@ fn inv_cal_h03_imip_token_roundtrip_and_tamper_rejection() {
     "tampered token must be rejected"
   );
 }
+
+/// MSA10-03: standalone `CalendarAvailabilityService` combines current-workspace,
+/// anonymized other-workspace, and opted-in (`workspace_id IS NULL`) external
+/// busy blocks, excludes `share_free_busy = false` accounts and `TRANSPARENT`
+/// events, reports honest per-member coverage, and computes deterministic slot
+/// suggestions honoring `exclude_event_id`.
+#[tokio::test]
+async fn msa10_03_availability_combines_sources_anonymizes_and_suggests_slots() {
+  use myoxus_application::calendar::{CalendarAvailabilityService, SchedulingAvailabilityRequest};
+  use myoxus_domain::repositories::{AvailabilityBusySource, AvailabilityCoverage};
+
+  let pool = helpers::setup_pool().await;
+
+  let ws_main = Uuid::new_v4();
+  let ws_other = Uuid::new_v4();
+  let owner_a = Uuid::new_v4();
+  let member_b = Uuid::new_v4();
+  let member_c = Uuid::new_v4();
+
+  for (uid, name) in [(owner_a, "Owner A"), (member_b, "Member B"), (member_c, "Member C")] {
+    sqlx::query("INSERT INTO users (id, email, name, status) VALUES ($1, $2, $3, 'active')")
+      .bind(uid)
+      .bind(format!("avail-{uid}@example.test"))
+      .bind(name)
+      .execute(&pool)
+      .await
+      .expect("seed user");
+  }
+
+  // Main workspace: owner_a (owner), member_b + member_c (accepted collaborators)
+  sqlx::query("INSERT INTO workspaces (id, owner_user_id, name, public) VALUES ($1, $2, 'Main WS', false)")
+    .bind(ws_main)
+    .bind(owner_a)
+    .execute(&pool)
+    .await
+    .expect("seed main workspace");
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at) \
+     VALUES ($1, $2, 'Owner', 'Accepted', now())",
+  )
+  .bind(ws_main)
+  .bind(owner_a)
+  .execute(&pool)
+  .await
+  .expect("seed main workspace owner membership");
+  for member in [member_b, member_c] {
+    helpers::add_workspace_member(&pool, ws_main, member).await;
+  }
+
+  // Second active workspace where member_b is owner (owner_a is NOT a member)
+  sqlx::query("INSERT INTO workspaces (id, owner_user_id, name, public) VALUES ($1, $2, 'Secret WS', false)")
+    .bind(ws_other)
+    .bind(member_b)
+    .execute(&pool)
+    .await
+    .expect("seed other workspace");
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at) \
+     VALUES ($1, $2, 'Owner', 'Accepted', now())",
+  )
+  .bind(ws_other)
+  .bind(member_b)
+  .execute(&pool)
+  .await
+  .expect("seed other workspace owner membership");
+
+  // Monday 2032-06-07 08:00..18:00 UTC
+  let from: chrono::DateTime<Utc> = "2032-06-07T08:00:00Z".parse().unwrap();
+  let to: chrono::DateTime<Utc> = "2032-06-07T18:00:00Z".parse().unwrap();
+
+  // Source 1: current-workspace event (09:00..10:00) for owner_a + member_b; member_c declined!
+  let event_ws = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO calendar_events (id, origin, workspace_id, starts_at, ends_at, title, all_members, payload) \
+     VALUES ($1, 'native', $2, $3, $4, 'Reschedulable Sync', false, '{}'::jsonb)",
+  )
+  .bind(event_ws)
+  .bind(ws_main)
+  .bind("2032-06-07T09:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .bind("2032-06-07T10:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .execute(&pool)
+  .await
+  .expect("seed ws event");
+
+  for (uid, status, org) in [
+    (owner_a, "accepted", true),
+    (member_b, "accepted", false),
+    (member_c, "declined", false),
+  ] {
+    sqlx::query(
+      "INSERT INTO calendar_event_participants (id, event_id, user_id, email, response_status, is_organizer) \
+       VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(event_ws)
+    .bind(uid)
+    .bind(format!("avail-{uid}@example.test"))
+    .bind(status)
+    .bind(org)
+    .execute(&pool)
+    .await
+    .expect("seed ws participant");
+  }
+
+  // Source 2: native event in ws_other (08:00..09:00) where member_b participates (all_members=true)
+  let event_other = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO calendar_events (id, origin, workspace_id, starts_at, ends_at, title, all_members, payload) \
+     VALUES ($1, 'native', $2, $3, $4, 'Secret Board Prep', true, '{\"status\":\"tentative\"}'::jsonb)",
+  )
+  .bind(event_other)
+  .bind(ws_other)
+  .bind("2032-06-07T08:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .bind("2032-06-07T09:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .execute(&pool)
+  .await
+  .expect("seed other ws event");
+
+  // Source 3: member_b opted-in personal external account (workspace_id IS NULL, share_free_busy = true)
+  let acc_b = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO calendar_accounts (id, user_id, provider, remote_account_id, config, share_free_busy) \
+     VALUES ($1, $2, 'caldav', $3, '{}'::jsonb, true)",
+  )
+  .bind(acc_b)
+  .bind(member_b)
+  .bind(format!("acc-b-{acc_b}"))
+  .execute(&pool)
+  .await
+  .expect("seed shared external account");
+
+  let ext_busy_b = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO calendar_events (id, origin, account_id, workspace_id, remote_event_id, starts_at, ends_at, title, payload) \
+     VALUES ($1, 'external', $2, NULL, $3, $4, $5, 'Private Doctor', '{\"transp\":\"OPAQUE\"}'::jsonb)",
+  )
+  .bind(ext_busy_b)
+  .bind(acc_b)
+  .bind(format!("ext-busy-{ext_busy_b}"))
+  .bind("2032-06-07T10:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .bind("2032-06-07T11:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .execute(&pool)
+  .await
+  .expect("seed external opaque event");
+
+  // Transparent event on the same opted-in account MUST be ignored
+  let ext_free_b = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO calendar_events (id, origin, account_id, workspace_id, remote_event_id, starts_at, ends_at, title, payload) \
+     VALUES ($1, 'external', $2, NULL, $3, $4, $5, 'Free Birthday', '{\"transp\":\"TRANSPARENT\"}'::jsonb)",
+  )
+  .bind(ext_free_b)
+  .bind(acc_b)
+  .bind(format!("ext-free-{ext_free_b}"))
+  .bind("2032-06-07T11:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .bind("2032-06-07T12:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .execute(&pool)
+  .await
+  .expect("seed external transparent event");
+
+  // member_c has a private external account (share_free_busy = false) -> must be excluded!
+  let acc_c = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO calendar_accounts (id, user_id, provider, remote_account_id, config, share_free_busy) \
+     VALUES ($1, $2, 'google', $3, '{}'::jsonb, false)",
+  )
+  .bind(acc_c)
+  .bind(member_c)
+  .bind(format!("acc-c-{acc_c}"))
+  .execute(&pool)
+  .await
+  .expect("seed private external account");
+
+  let ext_priv_c = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO calendar_events (id, origin, account_id, workspace_id, remote_event_id, starts_at, ends_at, title, payload) \
+     VALUES ($1, 'external', $2, NULL, $3, $4, $5, 'Private Therapy', '{}'::jsonb)",
+  )
+  .bind(ext_priv_c)
+  .bind(acc_c)
+  .bind(format!("ext-priv-{ext_priv_c}"))
+  .bind("2032-06-07T11:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .bind("2032-06-07T12:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .execute(&pool)
+  .await
+  .expect("seed private external event");
+
+  let svc = CalendarAvailabilityService::new(Arc::new(SqlxCalendarRepository::new(pool.clone())));
+  let res = svc
+    .query(SchedulingAvailabilityRequest {
+      workspace_id: ws_main,
+      user_ids: vec![owner_a, member_b, member_c],
+      all_members: false,
+      from,
+      to,
+      exclude_event_id: None,
+      duration_minutes: Some(60),
+      timezone: Some("UTC".into()),
+      working_hours_start_minute: Some(8 * 60),
+      working_hours_end_minute: Some(18 * 60),
+      include_weekends: false,
+      max_suggestions: Some(3),
+    })
+    .await
+    .expect("availability query succeeds");
+
+  assert_eq!(res.members.len(), 3);
+  assert_eq!(res.truncated_members_count, 0);
+
+  // owner_a: MYOXUS_ONLY_NO_EXTERNAL, 1 WorkspaceEvent with title & event_id
+  let a = &res.members[0];
+  assert_eq!(a.coverage, AvailabilityCoverage::MyoxusOnlyNoExternal);
+  assert_eq!(a.busy_blocks.len(), 1);
+  assert_eq!(a.busy_blocks[0].source_kind, AvailabilityBusySource::WorkspaceEvent);
+  assert_eq!(a.busy_blocks[0].title.as_deref(), Some("Reschedulable Sync"));
+  assert_eq!(a.busy_blocks[0].event_id, Some(event_ws));
+
+  // member_b: MYOXUS_AND_EXTERNAL, 3 blocks (OtherWorkspace 08-09, WorkspaceEvent 09-10, ExternalCalendar 10-11)
+  let b = &res.members[1];
+  assert_eq!(b.coverage, AvailabilityCoverage::MyoxusAndExternal);
+  assert_eq!(
+    b.busy_blocks.len(),
+    3,
+    "transparent event must be ignored: {:?}",
+    b.busy_blocks
+  );
+  assert_eq!(b.busy_blocks[0].source_kind, AvailabilityBusySource::OtherWorkspace);
+  assert_eq!(b.busy_blocks[0].title, None);
+  assert_eq!(b.busy_blocks[0].event_id, None);
+  assert!(b.busy_blocks[0].tentative);
+  assert_eq!(b.busy_blocks[1].source_kind, AvailabilityBusySource::WorkspaceEvent);
+  assert_eq!(b.busy_blocks[1].title.as_deref(), Some("Reschedulable Sync"));
+  assert_eq!(b.busy_blocks[2].source_kind, AvailabilityBusySource::ExternalCalendar);
+  assert_eq!(b.busy_blocks[2].title, None);
+  assert_eq!(b.busy_blocks[2].event_id, None);
+
+  // member_c: MYOXUS_ONLY_EXTERNAL_PRIVATE, 0 blocks (declined ws event + private external excluded)
+  let c = &res.members[2];
+  assert_eq!(c.coverage, AvailabilityCoverage::MyoxusOnlyExternalPrivate);
+  assert!(
+    c.busy_blocks.is_empty(),
+    "declined & private external events must be excluded"
+  );
+
+  // First conflict-free 60m slot is 11:00..12:00 UTC (08-11 blocked by member_b across all 3 sources)
+  assert_eq!(res.suggested_slots.len(), 3);
+  assert_eq!(
+    res.suggested_slots[0].start,
+    "2032-06-07T11:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap()
+  );
+  assert_eq!(
+    res.suggested_slots[0].end,
+    "2032-06-07T12:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap()
+  );
+  assert_eq!(res.suggested_slots[0].available_count, 3);
+  assert!(res.suggested_slots[0].conflicting_user_ids.is_empty());
+
+  // Excluding `event_ws` when rescheduling opens 09:00..10:00 UTC immediately!
+  let res_reschedule = svc
+    .query(SchedulingAvailabilityRequest {
+      workspace_id: ws_main,
+      user_ids: vec![owner_a, member_b, member_c],
+      all_members: false,
+      from,
+      to,
+      exclude_event_id: Some(event_ws),
+      duration_minutes: Some(60),
+      timezone: Some("UTC".into()),
+      working_hours_start_minute: Some(8 * 60),
+      working_hours_end_minute: Some(18 * 60),
+      include_weekends: false,
+      max_suggestions: Some(2),
+    })
+    .await
+    .expect("reschedule availability succeeds");
+  assert_eq!(
+    res_reschedule.suggested_slots[0].start,
+    "2032-06-07T09:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap()
+  );
+
+  // Cleanup in reverse FK order
+  for eid in [ext_busy_b, ext_free_b, ext_priv_c, event_other, event_ws] {
+    sqlx::query("DELETE FROM calendar_events WHERE id = $1")
+      .bind(eid)
+      .execute(&pool)
+      .await
+      .expect("cleanup event");
+  }
+  for aid in [acc_b, acc_c] {
+    sqlx::query("DELETE FROM calendar_accounts WHERE id = $1")
+      .bind(aid)
+      .execute(&pool)
+      .await
+      .expect("cleanup account");
+  }
+  for wid in [ws_main, ws_other] {
+    sqlx::query("DELETE FROM workspaces WHERE id = $1")
+      .bind(wid)
+      .execute(&pool)
+      .await
+      .expect("cleanup workspace");
+  }
+  for uid in [owner_a, member_b, member_c] {
+    sqlx::query("DELETE FROM users WHERE id = $1")
+      .bind(uid)
+      .execute(&pool)
+      .await
+      .expect("cleanup user");
+  }
+}

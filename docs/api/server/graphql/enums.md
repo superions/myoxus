@@ -416,6 +416,28 @@ Sort options for the admin workspace list. Uses \`PascalCase\` serialization to 
 | `on_pdf_export` |  |
 | `on_publish` |  |
 
+## AvailabilityBusySource
+
+Origin category for a member's availability busy block (MSA10-03).
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `EXTERNAL_CALENDAR` |  |
+| `OTHER_WORKSPACE` |  |
+| `WORKSPACE_EVENT` |  |
+
+## AvailabilityCoverage
+
+Honest per-member availability coverage indicator without leaking external calendar account names, providers, or counts (MSA10-03).
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `MYOXUS_AND_EXTERNAL` |  |
+| `MYOXUS_ONLY_EXTERNAL_PRIVATE` |  |
+| `MYOXUS_ONLY_NO_EXTERNAL` |  |
+
 ## BlobUploadMethod
 
 Upload strategy negotiated by \`createBlobUploadInit\`.

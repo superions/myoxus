@@ -866,6 +866,60 @@ pub struct CalendarNativeSplitRules {
   pub tail: Option<crate::scheduling::calendar::ConfirmedCalendarRecurrence>,
 }
 
+/// Origin category for an availability busy block.
+///
+/// Only [`AvailabilityBusySource::WorkspaceEvent`] may expose event titles
+/// and event identifiers; foreign workspaces and opted-in external calendars
+/// are strictly anonymized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AvailabilityBusySource {
+  WorkspaceEvent,
+  OtherWorkspace,
+  ExternalCalendar,
+}
+
+/// Honest per-member availability coverage indicator without leaking external
+/// account names, providers, or counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum AvailabilityCoverage {
+  MyoxusAndExternal,
+  MyoxusOnlyNoExternal,
+  MyoxusOnlyExternalPrivate,
+}
+
+/// One busy interval for a workspace member inside a queried scheduling window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvailabilityBusyBlock {
+  pub start: DateTime<Utc>,
+  pub end: DateTime<Utc>,
+  pub source_kind: AvailabilityBusySource,
+  pub tentative: bool,
+  /// Present ONLY when `source_kind == AvailabilityBusySource::WorkspaceEvent`.
+  pub title: Option<String>,
+  /// Present ONLY when `source_kind == AvailabilityBusySource::WorkspaceEvent`.
+  pub event_id: Option<CalendarEventId>,
+}
+
+/// Per-member availability row returned by [`CalendarRepository::load_scheduling_availability`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvailabilityMember {
+  pub user_id: UserId,
+  pub name: Option<String>,
+  pub email: String,
+  pub avatar_url: Option<String>,
+  pub coverage: AvailabilityCoverage,
+  pub busy_blocks: Vec<AvailabilityBusyBlock>,
+}
+
+/// Result of a single read-only scheduling availability scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AvailabilitySnapshot {
+  pub members: Vec<AvailabilityMember>,
+  /// Number of active workspace members omitted when `all_members` exceeded
+  /// the bounded per-row member cap.
+  pub truncated_members_count: u32,
+}
+
 /// Persistence operations for Calendar's existing sources and projections.
 #[async_trait]
 pub trait CalendarRepository: Send + Sync {
@@ -1235,6 +1289,31 @@ pub trait CalendarRepository: Send + Sync {
   ) -> RepoResult<()> {
     Err(RepositoryError::Storage(
       "Calendar protocol link persistence unavailable".into(),
+    ))
+  }
+
+  /// Read-only per-member availability scan across current workspace events,
+  /// other active Myoxus workspaces (anonymized), and opted-in external
+  /// calendar accounts (`share_free_busy = true`, anonymized).
+  ///
+  /// When `all_members` is `true`, resolves active members of `workspace_id`
+  /// bounded to `max_members` and reports overflow in `truncated_members_count`.
+  /// When `all_members` is `false`, validates every requested `user_id` is an
+  /// active member of `workspace_id` and returns
+  /// `RepositoryError::Validation("participant_not_member")` otherwise.
+  #[allow(clippy::too_many_arguments)]
+  async fn load_scheduling_availability(
+    &self,
+    _workspace_id: WorkspaceId,
+    _user_ids: &[UserId],
+    _all_members: bool,
+    _from: DateTime<Utc>,
+    _to: DateTime<Utc>,
+    _exclude_event_id: Option<CalendarEventId>,
+    _max_members: usize,
+  ) -> RepoResult<AvailabilitySnapshot> {
+    Err(RepositoryError::Storage(
+      "Calendar availability query unavailable".into(),
     ))
   }
 

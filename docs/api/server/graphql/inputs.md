@@ -562,6 +562,26 @@ Bulk position rewrite — used by Kanban DnD and list reorder.
 | `minutesBefore` | `Int`! |  |  |
 | `scheduledFor` | [DateTime](./scalars.md#datetime)! |  |  |
 
+## CalendarSchedulingAvailabilityInput
+
+Input parameters for \`calendarSchedulingAvailability\` (MSA10-03).
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `allMembers` | `Boolean`! |  = false |  |
+| `durationMinutes` | `Int` |  | Meeting duration in minutes (\`5..=480\`) to compute slot suggestions in the same pass. |
+| `excludeEventId` | `String` |  | Exclude this workspace event when rescheduling it. |
+| `from` | [DateTime](./scalars.md#datetime)! |  |  |
+| `includeWeekends` | `Boolean`! |  = false | Whether Saturday and Sunday are eligible for suggested slots (default \`false\`). |
+| `maxSuggestions` | `Int` |  | Maximum slot suggestions to return (\`1..=10\`, default \`5\`). |
+| `timezone` | `String` |  | Pinned IANA time zone for working-hours boundaries (defaults to UTC). |
+| `to` | [DateTime](./scalars.md#datetime)! |  |  |
+| `userIds` | \[`String`!\] |  |  |
+| `workingHoursEndMinute` | `Int` |  | Working-hours end in local minutes since midnight (default \`1080\` = \`18:00\`). |
+| `workingHoursStartMinute` | `Int` |  | Working-hours start in local minutes since midnight (default \`480\` = \`08:00\`). |
+| `workspaceId` | `String`! |  |  |
+
 ## ClearDatabaseCellValueInput
 
 <!-- prettier-ignore -->

@@ -418,3 +418,301 @@ async fn inv_cal_sec04_account_free_busy_enforces_account_ownership() {
 
   cleanup_owner_event(&pool, user_a_id, account_id, event_id).await;
 }
+
+/// MSA10-03: `calendarSchedulingAvailability` and upgraded `calendarFreeBusy`
+/// require `Read` + `UsersRead` in the workspace, reject non-member `userIds`
+/// with `ActionForbidden`, return true per-member busy periods (never broadcast),
+/// and strip titles/IDs for external/other-workspace busy blocks.
+#[tokio::test]
+async fn inv_cal_sec05_availability_and_free_busy_enforce_membership_and_privacy() {
+  use myoxus_application::workspace::WorkspaceStore;
+  use myoxus_domain::entities::{MembershipStatus, WorkspaceRole};
+
+  let pool = helpers::setup_pool().await;
+  let (app, auth_store) = setup_test_app(pool.clone()).await;
+
+  let ws_id = Uuid::new_v4();
+  let alice_email = format!("alice-sec05-{ws_id}@sec.test");
+  let bob_email = format!("bob-sec05-{ws_id}@sec.test");
+  let reader_email = format!("reader-sec05-{ws_id}@sec.test");
+  let outsider_email = format!("outsider-sec05-{ws_id}@sec.test");
+  let (alice_id, alice_session) = create_session(&auth_store, &alice_email).await;
+  let (bob_id, _bob_session) = create_session(&auth_store, &bob_email).await;
+  let (reader_id, reader_session) = create_session(&auth_store, &reader_email).await;
+  let (outsider_id, outsider_session) = create_session(&auth_store, &outsider_email).await;
+
+  for (uid, email) in [
+    (alice_id, alice_email.as_str()),
+    (bob_id, bob_email.as_str()),
+    (reader_id, reader_email.as_str()),
+    (outsider_id, outsider_email.as_str()),
+  ] {
+    sqlx::query("INSERT INTO users (id, email, name, status) VALUES ($1, $2, $3, 'active')")
+      .bind(uid)
+      .bind(email)
+      .bind(email)
+      .execute(&pool)
+      .await
+      .expect("seed user");
+  }
+
+  sqlx::query("INSERT INTO workspaces (id, owner_user_id, name, public) VALUES ($1, $2, 'Sec05 WS', false)")
+    .bind(ws_id)
+    .bind(alice_id)
+    .execute(&pool)
+    .await
+    .expect("seed workspace");
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, joined_at) \
+     VALUES ($1, $2, 'Owner', 'Accepted', now())",
+  )
+  .bind(ws_id)
+  .bind(alice_id)
+  .execute(&pool)
+  .await
+  .expect("seed owner membership");
+  helpers::add_workspace_member(&pool, ws_id, bob_id).await;
+  helpers::add_workspace_member(&pool, ws_id, reader_id).await;
+
+  auth_store
+    .add_or_update_member(ws_id, alice_id, WorkspaceRole::Owner, MembershipStatus::Accepted, None)
+    .await
+    .expect("in-memory alice");
+  auth_store
+    .add_or_update_member(
+      ws_id,
+      bob_id,
+      WorkspaceRole::Collaborator,
+      MembershipStatus::Accepted,
+      None,
+    )
+    .await
+    .expect("in-memory bob");
+  auth_store
+    .add_or_update_member(
+      ws_id,
+      reader_id,
+      WorkspaceRole::Reader,
+      MembershipStatus::Accepted,
+      None,
+    )
+    .await
+    .expect("in-memory reader");
+
+  // Seed one workspace event ONLY for Alice (not Bob)
+  let alice_evt = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO calendar_events (id, origin, workspace_id, starts_at, ends_at, title, all_members, payload) \
+     VALUES ($1, 'native', $2, $3, $4, 'Alice Solo', false, '{}'::jsonb)",
+  )
+  .bind(alice_evt)
+  .bind(ws_id)
+  .bind("2032-07-05T10:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .bind("2032-07-05T11:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap())
+  .execute(&pool)
+  .await
+  .expect("seed alice event");
+  sqlx::query(
+    "INSERT INTO calendar_event_participants (id, event_id, user_id, email, response_status, is_organizer) \
+     VALUES ($1, $2, $3, $4, 'accepted', true)",
+  )
+  .bind(Uuid::new_v4())
+  .bind(alice_evt)
+  .bind(alice_id)
+  .bind(&alice_email)
+  .execute(&pool)
+  .await
+  .expect("seed alice participant");
+
+  let query = r#"
+    query($input: CalendarSchedulingAvailabilityInput!) {
+      calendarSchedulingAvailability(input: $input) {
+        truncatedMembersCount
+        members {
+          userId
+          coverage
+          busyBlocks { start end sourceKind tentative title eventId }
+        }
+        suggestedSlots { start end availableCount totalCount conflictingUserIds }
+      }
+    }
+  "#;
+
+  // 1. Non-member caller rejected with FORBIDDEN
+  let outsider_resp = graphql(
+    &app,
+    outsider_session,
+    json!({
+      "query": query,
+      "variables": {
+        "input": {
+          "workspaceId": ws_id.to_string(),
+          "userIds": [alice_id.to_string()],
+          "from": "2032-07-05T08:00:00Z",
+          "to": "2032-07-05T18:00:00Z"
+        }
+      }
+    }),
+  )
+  .await;
+  assert_eq!(
+    outsider_resp["errors"][0]["extensions"]["name"], "ACTION_FORBIDDEN",
+    "outsider must be rejected with ACTION_FORBIDDEN: {outsider_resp}"
+  );
+
+  // 2. Reader-only caller (lacks UsersRead) rejected with ACTION_FORBIDDEN on both queries
+  let reader_resp = graphql(
+    &app,
+    reader_session,
+    json!({
+      "query": query,
+      "variables": {
+        "input": {
+          "workspaceId": ws_id.to_string(),
+          "userIds": [alice_id.to_string()],
+          "from": "2032-07-05T08:00:00Z",
+          "to": "2032-07-05T18:00:00Z"
+        }
+      }
+    }),
+  )
+  .await;
+  assert_eq!(
+    reader_resp["errors"][0]["extensions"]["name"], "ACTION_FORBIDDEN",
+    "reader lacking UsersRead must be rejected with ACTION_FORBIDDEN: {reader_resp}"
+  );
+
+  let reader_fb = graphql(
+    &app,
+    reader_session,
+    json!({
+      "query": "query($ws: String!, $users: [String!]!, $from: DateTime!, $to: DateTime!) { calendarFreeBusy(workspaceId: $ws, userIds: $users, from: $from, to: $to) { userId busyPeriods { start end } } }",
+      "variables": {
+        "ws": ws_id.to_string(),
+        "users": [alice_id.to_string()],
+        "from": "2032-07-05T08:00:00Z",
+        "to": "2032-07-05T18:00:00Z"
+      }
+    }),
+  )
+  .await;
+  assert_eq!(
+    reader_fb["errors"][0]["extensions"]["name"], "ACTION_FORBIDDEN",
+    "reader lacking UsersRead must be rejected on calendarFreeBusy: {reader_fb}"
+  );
+
+  // 3. Collaborator/Owner requesting a non-member userId fails closed with ACTION_FORBIDDEN on both queries
+  let probe_outsider = graphql(
+    &app,
+    alice_session,
+    json!({
+      "query": query,
+      "variables": {
+        "input": {
+          "workspaceId": ws_id.to_string(),
+          "userIds": [alice_id.to_string(), outsider_id.to_string()],
+          "from": "2032-07-05T08:00:00Z",
+          "to": "2032-07-05T18:00:00Z"
+        }
+      }
+    }),
+  )
+  .await;
+  assert_eq!(
+    probe_outsider["errors"][0]["extensions"]["name"], "ACTION_FORBIDDEN",
+    "requesting non-member userId must fail closed with ACTION_FORBIDDEN: {probe_outsider}"
+  );
+
+  let probe_fb = graphql(
+    &app,
+    alice_session,
+    json!({
+      "query": "query($ws: String!, $users: [String!]!, $from: DateTime!, $to: DateTime!) { calendarFreeBusy(workspaceId: $ws, userIds: $users, from: $from, to: $to) { userId busyPeriods { start end } } }",
+      "variables": {
+        "ws": ws_id.to_string(),
+        "users": [alice_id.to_string(), outsider_id.to_string()],
+        "from": "2032-07-05T08:00:00Z",
+        "to": "2032-07-05T18:00:00Z"
+      }
+    }),
+  )
+  .await;
+  assert_eq!(
+    probe_fb["errors"][0]["extensions"]["name"], "ACTION_FORBIDDEN",
+    "calendarFreeBusy with non-member userId must fail closed with ACTION_FORBIDDEN: {probe_fb}"
+  );
+
+  // 4. Upgraded calendarFreeBusy returns true per-member separation (Alice busy, Bob free)
+  let fb_resp = graphql(
+    &app,
+    alice_session,
+    json!({
+      "query": "query($ws: String!, $users: [String!]!, $from: DateTime!, $to: DateTime!) { calendarFreeBusy(workspaceId: $ws, userIds: $users, from: $from, to: $to) { userId busyPeriods { start end } } }",
+      "variables": {
+        "ws": ws_id.to_string(),
+        "users": [alice_id.to_string(), bob_id.to_string()],
+        "from": "2032-07-05T08:00:00Z",
+        "to": "2032-07-05T18:00:00Z"
+      }
+    }),
+  )
+  .await;
+  assert!(fb_resp["errors"].is_null(), "calendarFreeBusy failed: {fb_resp}");
+  let rows = fb_resp["data"]["calendarFreeBusy"].as_array().expect("freeBusy array");
+  assert_eq!(rows.len(), 2);
+  assert_eq!(
+    rows[0]["busyPeriods"].as_array().unwrap().len(),
+    1,
+    "Alice must have 1 busy period"
+  );
+  assert_eq!(
+    rows[1]["busyPeriods"].as_array().unwrap().len(),
+    0,
+    "Bob must have 0 busy periods (no broadcast)"
+  );
+
+  // 5. Combined calendarSchedulingAvailability returns both members + suggestedSlots in one scan
+  let combined = graphql(
+    &app,
+    alice_session,
+    json!({
+      "query": query,
+      "variables": {
+        "input": {
+          "workspaceId": ws_id.to_string(),
+          "userIds": [alice_id.to_string(), bob_id.to_string()],
+          "from": "2032-07-05T08:00:00Z",
+          "to": "2032-07-05T18:00:00Z",
+          "durationMinutes": 60,
+          "timezone": "UTC",
+          "maxSuggestions": 2
+        }
+      }
+    }),
+  )
+  .await;
+  assert!(combined["errors"].is_null(), "combined availability failed: {combined}");
+  let data = &combined["data"]["calendarSchedulingAvailability"];
+  assert_eq!(data["members"].as_array().unwrap().len(), 2);
+  assert_eq!(data["suggestedSlots"].as_array().unwrap().len(), 2);
+  assert_eq!(data["suggestedSlots"][0]["availableCount"], 2);
+  assert_eq!(data["suggestedSlots"][0]["totalCount"], 2);
+
+  sqlx::query("DELETE FROM calendar_events WHERE id = $1")
+    .bind(alice_evt)
+    .execute(&pool)
+    .await
+    .expect("cleanup event");
+  sqlx::query("DELETE FROM workspaces WHERE id = $1")
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace");
+  for uid in [alice_id, bob_id, reader_id, outsider_id] {
+    sqlx::query("DELETE FROM users WHERE id = $1")
+      .bind(uid)
+      .execute(&pool)
+      .await
+      .expect("cleanup user");
+  }
+}

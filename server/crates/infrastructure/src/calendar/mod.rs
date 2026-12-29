@@ -4,6 +4,7 @@
 //! against PostgreSQL. It covers calendar accounts, subscriptions, events,
 //! participants, reminders, and workspace-level calendar associations.
 
+mod availability;
 mod lifecycle;
 mod mail_delivery;
 mod mail_intent;
@@ -2793,6 +2794,30 @@ impl CalendarRepository for SqlxCalendarRepository {
     .map_err(Self::map_db_err)?;
     tx.commit().await.map_err(Self::map_db_err)?;
     Ok(())
+  }
+
+  #[instrument(skip(self, user_ids))]
+  async fn load_scheduling_availability(
+    &self,
+    workspace_id: Uuid,
+    user_ids: &[Uuid],
+    all_members: bool,
+    from: DateTime<Utc>,
+    to: DateTime<Utc>,
+    exclude_event_id: Option<Uuid>,
+    max_members: usize,
+  ) -> RepoResult<myoxus_domain::repositories::AvailabilitySnapshot> {
+    availability::load_scheduling_availability_in(
+      &self.pool,
+      workspace_id,
+      user_ids,
+      all_members,
+      from,
+      to,
+      exclude_event_id,
+      max_members,
+    )
+    .await
   }
 
   // ── Workspace calendar settings (P-JCAL-SERVER-01-B) ────────────────────

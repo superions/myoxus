@@ -672,6 +672,15 @@ impl ApiQueryRoot {
     auth::QueryRoot.workspace_calendar_series(ctx, workspace_id).await
   }
 
+  /// Privacy-hardened per-member availability + deterministic slot suggestions (MSA10-03).
+  async fn calendar_scheduling_availability(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::CalendarSchedulingAvailabilityInput,
+  ) -> Result<auth::CalendarSchedulingAvailabilityResultGql> {
+    auth::QueryRoot.calendar_scheduling_availability(ctx, input).await
+  }
+
   /// Query free/busy information for workspace members (P90-CAL-H-07).
   async fn calendar_free_busy(
     &self,

@@ -22,9 +22,10 @@ use myoxus_domain::repositories::{SearchSortBy, SortDirection};
 
 use super::calendar::{
   CalendarAccountType, CalendarCalDAVProviderPresetObjectType, CalendarEventTagType, CalendarEventType,
-  CalendarFreeBusyPeriod, CalendarProviderType, UserFreeBusy, WorkspaceCalendarSettingsType, WorkspaceCalendarType,
+  CalendarFreeBusyPeriod, CalendarProviderType, CalendarSchedulingAvailabilityInput,
+  CalendarSchedulingAvailabilityResultGql, UserFreeBusy, WorkspaceCalendarSettingsType, WorkspaceCalendarType,
   map_calendar_account, map_calendar_event_for_workspace, map_calendar_event_tag, map_calendar_events_for_workspace,
-  map_workspace_calendar, map_workspace_calendar_settings,
+  map_scheduling_availability_result, map_workspace_calendar, map_workspace_calendar_settings,
 };
 use super::{
   ClientUpdateControlType, CommentEditHistoryType, CommentThreadFilterType, CommentType, CredentialsRequirementType,
@@ -779,12 +780,72 @@ impl QueryRoot {
     map_calendar_events_for_workspace(&state, workspace, events).await
   }
 
-  /// Query free/busy information for workspace members within a time range
-  /// (P90-CAL-H-07).
-  ///
-  /// Returns per-user busy periods derived from `calendar_event_instances`.
-  /// Only non-cancelled instances are included.  The caller must be a member
-  /// of the workspace to access its calendar data.
+  /// Returns privacy-hardened per-member availability across the current
+  /// workspace, other active Myoxus workspaces (anonymized), and opted-in
+  /// external calendar accounts (anonymized), plus deterministic slot
+  /// suggestions in the same read-only pass.
+  #[instrument(skip_all)]
+  pub(crate) async fn calendar_scheduling_availability(
+    &self,
+    ctx: &Context<'_>,
+    input: CalendarSchedulingAvailabilityInput,
+  ) -> Result<CalendarSchedulingAvailabilityResultGql> {
+    let (state, snapshot) = require_session(ctx).await?;
+    let workspace_uuid = Uuid::parse_str(&input.workspace_id)
+      .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspace id".to_string())))?;
+    let access = state
+      .permission_service()
+      .resolve_workspace_access(snapshot.user.id, workspace_uuid)
+      .await
+      .map_err(map_gql_error)?;
+    if !access.can(WorkspaceAction::Read) || !access.can(WorkspaceAction::UsersRead) {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
+
+    let user_ids: Vec<Uuid> = input
+      .user_ids
+      .unwrap_or_default()
+      .iter()
+      .map(|id| {
+        Uuid::parse_str(id).map_err(|_| map_gql_error(AuthError::InvalidInput(format!("invalid user id: {id}"))))
+      })
+      .collect::<Result<Vec<_>>>()?;
+    let exclude_event_id = input
+      .exclude_event_id
+      .as_deref()
+      .map(Uuid::parse_str)
+      .transpose()
+      .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid excludeEventId".to_string())))?;
+
+    let calendar = state
+      .calendar()
+      .ok_or_else(|| map_gql_error(AuthError::Storage("calendar service is not configured".to_string())))?;
+
+    let result = calendar
+      .availability_service()
+      .query(myoxus_application::calendar::SchedulingAvailabilityRequest {
+        workspace_id: workspace_uuid,
+        user_ids,
+        all_members: input.all_members,
+        from: input.from,
+        to: input.to,
+        exclude_event_id,
+        duration_minutes: input.duration_minutes,
+        timezone: input.timezone,
+        working_hours_start_minute: input.working_hours_start_minute,
+        working_hours_end_minute: input.working_hours_end_minute,
+        include_weekends: input.include_weekends,
+        max_suggestions: input.max_suggestions,
+      })
+      .await
+      .map_err(map_gql_error)?;
+
+    Ok(map_scheduling_availability_result(result))
+  }
+
+  /// Returns true per-user busy periods for workspace members.
+  /// Caller must hold workspace read and member-list access, and every
+  /// requested user must be an active member of that workspace.
   #[instrument(skip_all)]
   pub(crate) async fn calendar_free_busy(
     &self,
@@ -802,19 +863,15 @@ impl QueryRoot {
     let (state, snapshot) = require_session(ctx).await?;
     let workspace_uuid = Uuid::parse_str(&workspace_id)
       .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspace id".to_string())))?;
-    state
+    let access = state
       .permission_service()
-      .assert(
-        &WorkspaceResource {
-          user_id: snapshot.user.id,
-          workspace_id: workspace_uuid,
-        },
-        WorkspaceAction::SettingsRead,
-      )
+      .resolve_workspace_access(snapshot.user.id, workspace_uuid)
       .await
       .map_err(map_gql_error)?;
+    if !access.can(WorkspaceAction::Read) || !access.can(WorkspaceAction::UsersRead) {
+      return Err(map_gql_error(AuthError::ActionForbidden));
+    }
 
-    // Parse requested user IDs.
     let requested_user_ids: Vec<Uuid> = user_ids
       .iter()
       .map(|id| {
@@ -822,38 +879,73 @@ impl QueryRoot {
       })
       .collect::<Result<Vec<_>>>()?;
 
+    if requested_user_ids.is_empty() {
+      return Ok(Vec::new());
+    }
+
     let calendar = state
       .calendar()
       .ok_or_else(|| map_gql_error(AuthError::Storage("calendar service is not configured".to_string())))?;
 
-    // Query all non-cancelled instances for the workspace in the time range.
-    let instances = calendar
-      .free_busy(workspace_uuid, from, to)
+    // Preserve backward-compatible `to == from` empty window while still
+    // validating active workspace membership for every requested user.
+    let (query_to, zero_window) = if to == from {
+      let end = from
+        .checked_add_signed(chrono::Duration::seconds(1))
+        .ok_or_else(|| map_gql_error(AuthError::InvalidInput("invalid timestamp range".to_string())))?;
+      (end, true)
+    } else {
+      (to, false)
+    };
+
+    let availability = calendar
+      .availability_service()
+      .query(myoxus_application::calendar::SchedulingAvailabilityRequest {
+        workspace_id: workspace_uuid,
+        user_ids: requested_user_ids.clone(),
+        all_members: false,
+        from,
+        to: query_to,
+        exclude_event_id: None,
+        duration_minutes: None,
+        timezone: None,
+        working_hours_start_minute: None,
+        working_hours_end_minute: None,
+        include_weekends: false,
+        max_suggestions: None,
+      })
       .await
       .map_err(map_gql_error)?;
 
-    // Group by user_id via the parent event's account.  Since instances don't
-    // carry user_id directly, we return workspace-level aggregated busy times
-    // and map them to each requested user (treat workspace calendar as shared).
-    // This is a v1 approach — a finer-grained per-user free/busy requires
-    // per-user calendar account linkage which is tracked as a future work item.
-    let busy_periods: Vec<CalendarFreeBusyPeriod> = instances
+    let by_user: std::collections::HashMap<Uuid, Vec<CalendarFreeBusyPeriod>> = availability
+      .members
       .into_iter()
-      .map(|inst| CalendarFreeBusyPeriod {
-        start: inst.instance_start,
-        end: inst.instance_end,
+      .map(|member| {
+        let periods = if zero_window {
+          Vec::new()
+        } else {
+          member
+            .busy_blocks
+            .into_iter()
+            .map(|block| CalendarFreeBusyPeriod {
+              start: block.start,
+              end: block.end,
+            })
+            .collect()
+        };
+        (member.user_id, periods)
       })
       .collect();
 
-    let result = requested_user_ids
-      .into_iter()
-      .map(|uid| UserFreeBusy {
-        user_id: async_graphql::ID::from(uid.to_string()),
-        busy_periods: busy_periods.clone(),
-      })
-      .collect();
-
-    Ok(result)
+    Ok(
+      requested_user_ids
+        .into_iter()
+        .map(|uid| UserFreeBusy {
+          user_id: async_graphql::ID::from(uid.to_string()),
+          busy_periods: by_user.get(&uid).cloned().unwrap_or_default(),
+        })
+        .collect(),
+    )
   }
 
   // ── Native-calendar queries (P-JCAL-SERVER-03-C) ────────────────────────

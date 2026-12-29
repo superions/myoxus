@@ -824,6 +824,164 @@ pub struct UserFreeBusy {
   pub busy_periods: Vec<CalendarFreeBusyPeriod>,
 }
 
+/// Origin category for a member's availability busy block (MSA10-03).
+#[derive(Debug, Enum, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[graphql(name = "AvailabilityBusySource")]
+pub enum AvailabilityBusySourceGql {
+  WorkspaceEvent,
+  OtherWorkspace,
+  ExternalCalendar,
+}
+
+/// Honest per-member availability coverage indicator without leaking external
+/// calendar account names, providers, or counts (MSA10-03).
+#[derive(Debug, Enum, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[graphql(name = "AvailabilityCoverage")]
+pub enum AvailabilityCoverageGql {
+  MyoxusAndExternal,
+  MyoxusOnlyNoExternal,
+  MyoxusOnlyExternalPrivate,
+}
+
+/// One busy block inside a member's availability timeline (MSA10-03).
+#[derive(SimpleObject, Clone)]
+#[graphql(name = "AvailabilityBusyBlock")]
+pub struct AvailabilityBusyBlockGql {
+  pub start: DateTime<Utc>,
+  pub end: DateTime<Utc>,
+  pub source_kind: AvailabilityBusySourceGql,
+  pub tentative: bool,
+  /// Present ONLY for `WORKSPACE_EVENT` blocks in the queried workspace.
+  pub title: Option<String>,
+  /// Present ONLY for `WORKSPACE_EVENT` blocks in the queried workspace.
+  pub event_id: Option<ID>,
+}
+
+/// Per-member availability breakdown returned by `calendarSchedulingAvailability`.
+#[derive(SimpleObject, Clone)]
+#[graphql(name = "MemberAvailability")]
+pub struct MemberAvailabilityGql {
+  pub user_id: ID,
+  pub name: Option<String>,
+  pub email: String,
+  pub avatar_url: Option<String>,
+  pub coverage: AvailabilityCoverageGql,
+  pub busy_blocks: Vec<AvailabilityBusyBlockGql>,
+}
+
+/// Deterministic suggested meeting slot computed during the availability scan.
+#[derive(SimpleObject, Clone)]
+#[graphql(name = "SuggestedMeetingSlot")]
+pub struct SuggestedMeetingSlotGql {
+  pub start: DateTime<Utc>,
+  pub end: DateTime<Utc>,
+  pub available_count: i32,
+  pub total_count: i32,
+  pub conflicting_user_ids: Vec<ID>,
+}
+
+/// Combined availability + deterministic slot-suggestion query result (MSA10-03).
+#[derive(SimpleObject, Clone)]
+#[graphql(name = "CalendarSchedulingAvailabilityResult")]
+pub struct CalendarSchedulingAvailabilityResultGql {
+  pub members: Vec<MemberAvailabilityGql>,
+  pub truncated_members_count: i32,
+  pub suggested_slots: Vec<SuggestedMeetingSlotGql>,
+}
+
+/// Input parameters for `calendarSchedulingAvailability` (MSA10-03).
+#[derive(InputObject, Clone)]
+#[graphql(name = "CalendarSchedulingAvailabilityInput")]
+pub struct CalendarSchedulingAvailabilityInput {
+  pub workspace_id: String,
+  pub user_ids: Option<Vec<String>>,
+  #[graphql(default = false)]
+  pub all_members: bool,
+  pub from: DateTime<Utc>,
+  pub to: DateTime<Utc>,
+  /// Exclude this workspace event when rescheduling it.
+  pub exclude_event_id: Option<String>,
+  /// Meeting duration in minutes (`5..=480`) to compute slot suggestions in the same pass.
+  pub duration_minutes: Option<i32>,
+  /// Pinned IANA time zone for working-hours boundaries (defaults to UTC).
+  pub timezone: Option<String>,
+  /// Working-hours start in local minutes since midnight (default `480` = `08:00`).
+  pub working_hours_start_minute: Option<i32>,
+  /// Working-hours end in local minutes since midnight (default `1080` = `18:00`).
+  pub working_hours_end_minute: Option<i32>,
+  /// Whether Saturday and Sunday are eligible for suggested slots (default `false`).
+  #[graphql(default = false)]
+  pub include_weekends: bool,
+  /// Maximum slot suggestions to return (`1..=10`, default `5`).
+  pub max_suggestions: Option<i32>,
+}
+
+pub(crate) fn map_scheduling_availability_result(
+  result: myoxus_application::calendar::SchedulingAvailabilityResult,
+) -> CalendarSchedulingAvailabilityResultGql {
+  CalendarSchedulingAvailabilityResultGql {
+    members: result
+      .members
+      .into_iter()
+      .map(|member| MemberAvailabilityGql {
+        user_id: ID::from(member.user_id.to_string()),
+        name: member.name,
+        email: member.email,
+        avatar_url: member.avatar_url,
+        coverage: match member.coverage {
+          myoxus_domain::repositories::AvailabilityCoverage::MyoxusAndExternal => {
+            AvailabilityCoverageGql::MyoxusAndExternal
+          }
+          myoxus_domain::repositories::AvailabilityCoverage::MyoxusOnlyNoExternal => {
+            AvailabilityCoverageGql::MyoxusOnlyNoExternal
+          }
+          myoxus_domain::repositories::AvailabilityCoverage::MyoxusOnlyExternalPrivate => {
+            AvailabilityCoverageGql::MyoxusOnlyExternalPrivate
+          }
+        },
+        busy_blocks: member
+          .busy_blocks
+          .into_iter()
+          .map(|block| AvailabilityBusyBlockGql {
+            start: block.start,
+            end: block.end,
+            source_kind: match block.source_kind {
+              myoxus_domain::repositories::AvailabilityBusySource::WorkspaceEvent => {
+                AvailabilityBusySourceGql::WorkspaceEvent
+              }
+              myoxus_domain::repositories::AvailabilityBusySource::OtherWorkspace => {
+                AvailabilityBusySourceGql::OtherWorkspace
+              }
+              myoxus_domain::repositories::AvailabilityBusySource::ExternalCalendar => {
+                AvailabilityBusySourceGql::ExternalCalendar
+              }
+            },
+            tentative: block.tentative,
+            title: block.title,
+            event_id: block.event_id.map(|id| ID::from(id.to_string())),
+          })
+          .collect(),
+      })
+      .collect(),
+    truncated_members_count: result.truncated_members_count as i32,
+    suggested_slots: result
+      .suggested_slots
+      .into_iter()
+      .map(|slot| SuggestedMeetingSlotGql {
+        start: slot.start,
+        end: slot.end,
+        available_count: slot.available_count as i32,
+        total_count: slot.total_count as i32,
+        conflicting_user_ids: slot
+          .conflicting_user_ids
+          .into_iter()
+          .map(|uid| ID::from(uid.to_string()))
+          .collect(),
+      })
+      .collect(),
+  }
+}
+
 // --- Helper functions ---
 
 pub(crate) fn map_calendar_provider(provider: &str) -> CalendarProviderType {

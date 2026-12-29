@@ -279,6 +279,8 @@ pub enum DocumentFragmentBlock {
   /// Native calendar event card block (`myoxus:event`).
   Event {
     event_id: String,
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    workspace_id: Option<String>,
   },
 }
 
@@ -950,6 +952,92 @@ pub enum DocumentMutationError {
   MoveCycle,
   #[error("block properties are invalid for this block")]
   InvalidBlockProperties,
+}
+
+/// Validate semantic blocks intended for `prepend_blocks_to_snapshot`.
+pub fn validate_prepend_blocks(blocks: &[DocumentFragmentBlock]) -> Result<(), DocumentMutationError> {
+  if blocks.is_empty() {
+    return Ok(());
+  }
+  validate_mutation_fragment(&DocumentMutation::PrependBlocks {
+    fragment: DocumentFragment {
+      schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_owned(),
+      blocks: blocks.to_vec(),
+    },
+  })
+}
+
+/// Prepend semantic blocks to the top of an existing canonical Yjs snapshot
+/// without re-running template variable expansion on the prepended fragment.
+pub fn prepend_blocks_to_snapshot(
+  snapshot: &[u8],
+  blocks: &[DocumentFragmentBlock],
+) -> Result<Vec<u8>, DocumentMutationError> {
+  if blocks.is_empty() {
+    return Ok(snapshot.to_vec());
+  }
+  let output = apply_document_mutation(
+    snapshot,
+    &DocumentMutation::PrependBlocks {
+      fragment: DocumentFragment {
+        schema_version: DOCUMENT_FRAGMENT_SCHEMA.to_owned(),
+        blocks: blocks.to_vec(),
+      },
+    },
+  )?;
+  Ok(output.state)
+}
+
+/// Return `true` when the live document tree in `snapshot` already contains a
+/// `myoxus:event` block (optionally filtered to a specific `event_id`).
+pub fn snapshot_has_event_block(snapshot: &[u8], event_id: Option<&str>) -> Result<bool, DocumentMutationError> {
+  if snapshot.is_empty() {
+    return Ok(false);
+  }
+  let doc = yrs::Doc::with_options(yrs::Options {
+    offset_kind: yrs::OffsetKind::Bytes,
+    ..Default::default()
+  });
+  let blocks = doc.get_or_insert_map("blocks");
+  let update = Update::decode_v1(snapshot).map_err(|_| DocumentMutationError::InvalidDocument)?;
+  doc
+    .transact_mut()
+    .apply_update(update)
+    .map_err(|_| DocumentMutationError::InvalidDocument)?;
+  let txn = doc.transact();
+  let mut stack = Vec::new();
+  for (_, value) in blocks.iter(&txn) {
+    let yrs::Out::YMap(block) = value else { continue };
+    if structure::flavour(&block, &txn) == "myoxus:page"
+      && let Some(children) = block_array(&block, &txn, "children")
+    {
+      stack.extend(array_string_values(&children, &txn));
+      break;
+    }
+  }
+  let mut visited = HashSet::new();
+  while let Some(id) = stack.pop() {
+    if !visited.insert(id.clone()) {
+      continue;
+    }
+    let Some(yrs::Out::YMap(block)) = blocks.get(&txn, id.as_str()) else {
+      continue;
+    };
+    if structure::flavour(&block, &txn) == "myoxus:event" {
+      match event_id {
+        None => return Ok(true),
+        Some(expected) => {
+          if block_string(&block, &txn, "eventId").as_deref() == Some(expected) {
+            return Ok(true);
+          }
+        }
+      }
+    }
+    if let Some(children) = block_array(&block, &txn, "children") {
+      stack.extend(array_string_values(&children, &txn));
+    }
+  }
+  Ok(false)
 }
 
 /// Apply one semantic operation and return the minimal Yjs v1 delta.
@@ -2006,10 +2094,16 @@ fn validate_fragment_blocks(
           add_text(t)?;
         }
       }
-      DocumentFragmentBlock::Event { event_id } => {
+      DocumentFragmentBlock::Event { event_id, workspace_id } => {
         add_text(event_id)?;
         if event_id.trim().is_empty() || event_id.len() > 256 {
           return Err(DocumentMutationError::InvalidFragment);
+        }
+        if let Some(ws_id) = workspace_id {
+          add_text(ws_id)?;
+          if ws_id.trim().is_empty() || ws_id.len() > 256 {
+            return Err(DocumentMutationError::InvalidFragment);
+          }
         }
       }
       _ => {}
@@ -3676,13 +3770,16 @@ fn create_fragment_block(
       let native_query = crate::json_to_yjs_any(&query).map_err(|_| DocumentMutationError::InvalidFragment)?;
       block.insert(txn, "prop:query", native_query);
     }
-    DocumentFragmentBlock::Event { event_id } => {
+    DocumentFragmentBlock::Event { event_id, workspace_id } => {
       if event_id.trim().is_empty() {
         return Err(DocumentMutationError::InvalidFragment);
       }
       let (block, _) = create_yjs_block(blocks, txn, &id, "myoxus:event");
       block.insert(txn, "sys:version", 1.0);
       block.insert(txn, "prop:eventId", event_id.as_str());
+      if let Some(ws_id) = workspace_id.as_deref() {
+        block.insert(txn, "prop:workspaceId", ws_id);
+      }
     }
   }
   if let Some((_, _, properties)) = fragment_properties(fragment) {
@@ -3793,7 +3890,7 @@ fn block_string(block: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<St
     })
 }
 
-fn block_array(block: &yrs::MapRef, txn: &yrs::TransactionMut<'_>, key: &str) -> Option<yrs::ArrayRef> {
+fn block_array(block: &yrs::MapRef, txn: &impl ReadTxn, key: &str) -> Option<yrs::ArrayRef> {
   block
     .get(txn, &format!("sys:{key}"))
     .or_else(|| block.get(txn, key))
@@ -3803,7 +3900,7 @@ fn block_array(block: &yrs::MapRef, txn: &yrs::TransactionMut<'_>, key: &str) ->
     })
 }
 
-fn array_string_values(array: &yrs::ArrayRef, txn: &yrs::TransactionMut<'_>) -> Vec<String> {
+fn array_string_values(array: &yrs::ArrayRef, txn: &impl ReadTxn) -> Vec<String> {
   array
     .iter(txn)
     .filter_map(|value| match value {
@@ -5998,6 +6095,7 @@ mod tests {
             },
             DocumentFragmentBlock::Event {
               event_id: event_uuid.clone(),
+              workspace_id: None,
             },
           ],
         },

@@ -373,6 +373,7 @@ fn fragment_blocks_from_ir(
     }],
     Block::Event { event_id, .. } => vec![DocumentFragmentBlock::Event {
       event_id: event_id.clone(),
+      workspace_id: None,
     }],
     Block::Divider { .. } => vec![DocumentFragmentBlock::Divider],
     Block::Image { asset, .. } => vec![DocumentFragmentBlock::Image {

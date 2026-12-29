@@ -3176,3 +3176,178 @@ fn workspace_collection_decoder_preserves_rules_and_rejects_duplicate_ids() {
       .contains("not unique")
   );
 }
+
+#[test]
+fn prepend_blocks_to_snapshot_prepends_live_event_block_with_workspace_id() {
+  let snapshot = markdown_to_yjs("Protocol for Sync 2026-12-29", "## Agenda\n\n- Topic A").expect("base snapshot");
+  assert!(!snapshot_has_event_block(&snapshot, None).expect("no event block initially"));
+
+  let ws_id = Uuid::new_v4().to_string();
+  let evt_id = Uuid::new_v4().to_string();
+  let prepended = prepend_blocks_to_snapshot(
+    &snapshot,
+    &[DocumentFragmentBlock::Event {
+      event_id: evt_id.clone(),
+      workspace_id: Some(ws_id.clone()),
+    }],
+  )
+  .expect("prepend event block");
+
+  assert!(snapshot_has_event_block(&prepended, None).expect("has event block"));
+  assert!(snapshot_has_event_block(&prepended, Some(&evt_id)).expect("matches event_id"));
+  assert!(!snapshot_has_event_block(&prepended, Some("other-event")).expect("different event_id"));
+
+  let doc = Doc::new();
+  doc
+    .transact_mut()
+    .apply_update(Update::decode_v1(&prepended).expect("decode"))
+    .expect("apply");
+  let blocks = doc.get_or_insert_map("blocks");
+  let txn = doc.transact();
+  let note = blocks
+    .iter(&txn)
+    .find_map(|(_, v)| match v {
+      yrs::Out::YMap(m) if block_string(&m, &txn, "flavour").as_deref() == Some("myoxus:note") => Some(m),
+      _ => None,
+    })
+    .expect("note root");
+  let yrs::Out::YArray(children) = note.get(&txn, "sys:children").expect("children") else {
+    panic!("children array");
+  };
+  let first_id = children.get(&txn, 0).expect("first child").to_string(&txn);
+  let yrs::Out::YMap(first) = blocks.get(&txn, first_id.as_str()).expect("first block") else {
+    panic!("first block map");
+  };
+  assert_eq!(block_string(&first, &txn, "flavour").as_deref(), Some("myoxus:event"));
+  assert_eq!(
+    block_string(&first, &txn, "prop:eventId").as_deref(),
+    Some(evt_id.as_str())
+  );
+  assert_eq!(
+    block_string(&first, &txn, "prop:workspaceId").as_deref(),
+    Some(ws_id.as_str())
+  );
+
+  // Untrusted JSON deserialization must ignore `workspaceId` (server-internal only).
+  let decoded: DocumentFragmentBlock = serde_json::from_value(serde_json::json!({
+    "kind": "event",
+    "eventId": evt_id,
+    "workspaceId": "forged-workspace"
+  }))
+  .expect("deserialize event block");
+  assert!(matches!(
+    decoded,
+    DocumentFragmentBlock::Event { workspace_id: None, .. }
+  ));
+
+  // Unprefixed `eventId` in a second `myoxus:note` is also detected.
+  let multi = Doc::new();
+  {
+    let blocks = multi.get_or_insert_map("blocks");
+    let mut txn = multi.transact_mut();
+    let page = blocks.insert(&mut txn, "page", yrs::MapPrelim::default());
+    page.insert(&mut txn, "sys:flavour", "myoxus:page");
+    let page_children = page.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    page_children.push_back(&mut txn, "note1");
+    page_children.push_back(&mut txn, "note2");
+    let note1 = blocks.insert(&mut txn, "note1", yrs::MapPrelim::default());
+    note1.insert(&mut txn, "sys:flavour", "myoxus:note");
+    note1.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    let note2 = blocks.insert(&mut txn, "note2", yrs::MapPrelim::default());
+    note2.insert(&mut txn, "sys:flavour", "myoxus:note");
+    let note2_children = note2.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    note2_children.push_back(&mut txn, "evt2");
+    let evt = blocks.insert(&mut txn, "evt2", yrs::MapPrelim::default());
+    evt.insert(&mut txn, "sys:flavour", "myoxus:event");
+    evt.insert(&mut txn, "eventId", "unprefixed-evt");
+  }
+  let multi_bytes = multi.transact().encode_state_as_update_v1(&yrs::StateVector::default());
+  assert!(snapshot_has_event_block(&multi_bytes, Some("unprefixed-evt")).expect("second note event"));
+}
+
+#[test]
+fn empty_json_array_for_meeting_participants_works_as_scalar_and_repeat_and_enforces_bounds() {
+  let snapshot = markdown_to_yjs("Sync", "Attendees: {{meeting.participants}}").expect("snapshot");
+  let vars = HashMap::from([(
+    "meeting.participants".to_string(),
+    NativeTemplateVariable::StringList(vec![]),
+  )]);
+  let rendered = instantiate_native_template(&snapshot, &vars).expect("empty json array as scalar");
+  assert!(
+    extract_text_from_yjs(&rendered.snapshot)
+      .expect("extract")
+      .markdown
+      .contains("Attendees:")
+  );
+  assert!(rendered.unresolved_variables.is_empty());
+
+  // Empty JSON array (`StringList(vec![])`) also triggers optional empty-prototype repeat mode.
+  let repeat_doc = Doc::new();
+  {
+    let blocks = repeat_doc.get_or_insert_map("blocks");
+    let mut txn = repeat_doc.transact_mut();
+    let page = blocks.insert(&mut txn, "page", yrs::MapPrelim::default());
+    page.insert(&mut txn, "sys:flavour", "myoxus:page");
+    let page_children = page.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    page_children.push_back(&mut txn, "note");
+    let note = blocks.insert(&mut txn, "note", yrs::MapPrelim::default());
+    note.insert(&mut txn, "sys:flavour", "myoxus:note");
+    let note_children = note.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    note_children.push_back(&mut txn, "item");
+    let item = blocks.insert(&mut txn, "item", yrs::MapPrelim::default());
+    item.insert(&mut txn, "sys:flavour", "myoxus:list");
+    item.insert(&mut txn, "prop:type", "bulleted");
+    item.insert(&mut txn, "prop:text", yrs::TextPrelim::new("{{participant.name}}"));
+    item.insert(
+      &mut txn,
+      "prop:repeat",
+      Any::Map(Arc::new(HashMap::from([
+        ("source".to_string(), Any::String("meeting.participants".into())),
+        ("alias".to_string(), Any::String("participant".into())),
+      ]))),
+    );
+  }
+  let repeat_snapshot = repeat_doc
+    .transact()
+    .encode_state_as_update_v1(&yrs::StateVector::default());
+  let repeat_rendered = instantiate_native_template(&repeat_snapshot, &vars).expect("empty json array as repeat");
+  assert!(repeat_rendered.unresolved_variables.is_empty());
+
+  // Scalar Records must still enforce record-entry limits (>500 records rejected).
+  let oversized = HashMap::from([(
+    "meeting.participants".to_string(),
+    NativeTemplateVariable::Records(
+      (0..501)
+        .map(|i| HashMap::from([("name".to_string(), format!("User {i}"))]))
+        .collect(),
+    ),
+  )]);
+  assert!(instantiate_native_template(&snapshot, &oversized).is_err());
+}
+
+#[test]
+fn optional_template_variable_registry_includes_project_preparation_and_meeting() {
+  for required in [
+    "project.title",
+    "preparation.notes",
+    "meeting.title",
+    "meeting.date",
+    "meeting.date_long",
+    "meeting.weekday",
+    "meeting.start_time",
+    "meeting.end_time",
+    "meeting.time_range",
+    "meeting.duration",
+    "meeting.location",
+    "meeting.organizer.name",
+    "meeting.organizer.email",
+    "meeting.participants",
+    "meeting.notes",
+  ] {
+    assert!(
+      is_optional_template_variable(required),
+      "missing optional var {required}"
+    );
+  }
+  assert!(!is_optional_template_variable("meeting.unknown"));
+}

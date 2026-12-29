@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 723 |
-| [Input objects](./inputs.md) | 369 |
-| [Enums](./enums.md) | 244 |
+| [Objects](./objects.md) | 727 |
+| [Input objects](./inputs.md) | 370 |
+| [Enums](./enums.md) | 246 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -199,6 +199,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [AuditTargetType](./objects.md#audittargettype) | Objects |
 | [AuthMethodCapabilityType](./objects.md#authmethodcapabilitytype) | Objects |
 | [AutoVersionTriggerType](./enums.md#autoversiontriggertype) | Enums |
+| [AvailabilityBusyBlock](./objects.md#availabilitybusyblock) | Objects |
+| [AvailabilityBusySource](./enums.md#availabilitybusysource) | Enums |
+| [AvailabilityCoverage](./enums.md#availabilitycoverage) | Enums |
 | [BindCalcRangeInput](./inputs.md#bindcalcrangeinput) | Input objects |
 | [BlobNotFoundDataType](./objects.md#blobnotfounddatatype) | Objects |
 | [BlobUploadInitType](./objects.md#blobuploadinittype) | Objects |
@@ -245,6 +248,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CalendarReminderStatusResult](./objects.md#calendarreminderstatusresult) | Objects |
 | [CalendarReminderType](./objects.md#calendarremindertype) | Objects |
 | [CalendarRsvpStatus](./enums.md#calendarrsvpstatus) | Enums |
+| [CalendarSchedulingAvailabilityInput](./inputs.md#calendarschedulingavailabilityinput) | Input objects |
+| [CalendarSchedulingAvailabilityResult](./objects.md#calendarschedulingavailabilityresult) | Objects |
 | [CalendarSourceLinkRelation](./enums.md#calendarsourcelinkrelation) | Enums |
 | [CalendarSubscriptionObjectType](./objects.md#calendarsubscriptionobjecttype) | Objects |
 | [CalendarTimingAction](./enums.md#calendartimingaction) | Enums |
@@ -804,6 +809,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [LogRotation](./enums.md#logrotation) | Enums |
 | [ManageUserInput](./inputs.md#manageuserinput) | Input objects |
 | [ManagerUserSearchResult](./objects.md#managerusersearchresult) | Objects |
+| [MemberAvailability](./objects.md#memberavailability) | Objects |
 | [MemberNotFoundInSpaceDataType](./objects.md#membernotfoundinspacedatatype) | Objects |
 | [MentionDocInput](./inputs.md#mentiondocinput) | Input objects |
 | [MentionInput](./inputs.md#mentioninput) | Input objects |
@@ -1035,6 +1041,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [SubscriptionStatusType](./enums.md#subscriptionstatustype) | Enums |
 | [SubscriptionType](./objects.md#subscriptiontype) | Objects |
 | [SubscriptionVariantType](./enums.md#subscriptionvarianttype) | Enums |
+| [SuggestedMeetingSlot](./objects.md#suggestedmeetingslot) | Objects |
 | [TaskContentFinding](./objects.md#taskcontentfinding) | Objects |
 | [TaskContentFindingKind](./enums.md#taskcontentfindingkind) | Enums |
 | [TaskCorrectionConfirmation](./objects.md#taskcorrectionconfirmation) | Objects |

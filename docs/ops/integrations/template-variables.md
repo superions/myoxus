@@ -25,7 +25,7 @@ its source changes later.
 - [Native input data](#native-input-data)
 - [Automatic values in Web/core](#automatic-values-in-webcore)
 - [MCP automatic and caller-authored values](#mcp-automatic-and-caller-authored-values)
-- [Native repetition for workspace members](#native-repetition-for-workspace-members)
+- [Native repetition for workspace members and meeting participants](#native-repetition-for-workspace-members-and-meeting-participants)
 - [Web/core versus server/MCP](#webcore-versus-servermcp)
 - [Failure, concurrency and privacy](#failure-concurrency-and-privacy)
 - [Troubleshooting](#troubleshooting)
@@ -536,7 +536,37 @@ the original result without rewriting it after profile, date or preference
 changes. Its semantic payload contains authored inputs and stable identities,
 not their resolved presentation.
 
-## Native repetition for workspace members
+## Native repetition for workspace members and meeting participants
+
+Myoxus uses a declarative repeat-source table shared between server Yjs
+instantiation (`server/crates/yjs/src/native_template_repeat.rs`) and Core
+(`client/libs/core/src/modules/doc/services/template-repeat.ts`):
+
+| Binding (`source` / `alias`)                               | Scoped fields                                               | Behavior when omitted during manual use                                                                                                                 |
+| ---------------------------------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `{ source: "workspace.members", alias: "member" }`         | `member.name`, `member.email`                               | Required accepted-member inventory (fails if empty or unavailable)                                                                                      |
+| `{ source: "meeting.participants", alias: "participant" }` | `participant.name`, `participant.email`, `participant.role` | Optional: preserves one editable empty prototype item/row (`repeat` stripped, scoped tokens cleared to `""`) so 1-click manual template use never fails |
+
+`meeting.participants` can also be used as a scalar token
+(`{{meeting.participants}}`), which formats the participant list as a readable
+comma-separated summary when records are supplied (or `""` during manual use).
+Optional meeting context variables (`meeting.title`, `meeting.date`,
+`meeting.date_long`, `meeting.weekday`, `meeting.start_time`,
+`meeting.end_time`, `meeting.time_range`, `meeting.duration`,
+`meeting.location`, `meeting.organizer.name`, `meeting.organizer.email`,
+`meeting.participants`, `meeting.notes`) belong to the same table-driven
+optional context registry as `project.*` and `preparation.*`: they resolve to
+`""` when omitted outside a meeting context, and are recognized by both
+**Insert variable** and **Check template**.
+
+Server-side template instantiation (`DocumentTemplateService`) also supports a
+generic `prepend_blocks: Vec<DocumentFragmentBlock>` hook applied after variable
+and repeat substitution (used for prepending live `myoxus:event` blocks to
+meeting protocols without double-expanding template syntax, and reusable by
+future assistants). Default server-generated protocol titles use the canonical
+localized formatter (`Protokoll zum Termin <Name> <Datum>` in DE,
+`Protocol for <Name> <Datum>` in EN, `Compte rendu de la réunion <Name> <Datum>`
+in FR, and `Acta de la reunión <Name> <Datum>` in ES).
 
 In a writable document created with **Create new template**, select exactly
 one paragraph or list item and open **Repeat for → Workspace members** in its
@@ -587,11 +617,14 @@ members. For example, the existing variables argument accepts:
 Collections allow at most 500 records, 100 fields per record, 128 UTF-8 bytes
 per field name and 8 KiB per string value. Field names consist of dot-separated
 segments beginning with an ASCII letter and followed by letters, digits,
-underscores or hyphens. Only `member.name` and `member.email` are currently
-supported scoped fields. Introspection reports the actionable top-level
-requirement `workspace.members`, not independent `member.*` inputs. Existing
-scalar and exact-list string-array inputs remain supported; `[]` remains a
-legacy string array but is invalid when supplied to a repeat.
+underscores or hyphens. Scoped fields are declared per repeat source (`member.name`
+and `member.email` for `workspace.members`; `participant.name`, `participant.email`
+and `participant.role` for `meeting.participants`). Introspection reports the
+actionable top-level source (`workspace.members` or `meeting.participants`), not
+independent `member.*` or `participant.*` inputs. Existing scalar and exact-list
+string-array inputs remain supported; `[]` remains a legacy string array (invalid
+for required `workspace.members` repeats, and treated as the empty-prototype /
+empty-summary fallback for optional `meeting.participants`).
 
 Each record generates one ordinary native unit, in accepted-member order for
 automatic resolution or caller-array order for explicit MCP records. Inline marks, punctuation, list checked/type
@@ -603,30 +636,35 @@ snapshots and copy/paste retain bindings on source templates. A custom source
 is immediately available through the workspace Library; use the Registry flow
 only when an administrator intends to distribute a shared catalog template.
 
-Unknown bindings, unsupported units, missing parents/rows/fields, empty or
-over-limit collections, denied member reads and fetch failures abort the whole
-application. `member.*` outside its binding and direct scalar
-`{{workspace.members}}` are invalid. Web uses the existing target trash/restore
-boundary described below; MCP validates the local expanded snapshot before
-publication, including the normal document-ingress byte/decoder limits, and
+Unknown bindings, unsupported units, missing parents/rows/fields, over-limit
+collections, empty `workspace.members` collections, denied member reads and fetch
+failures abort the whole application. `member.*` / `participant.*` outside their
+matching repeat binding and direct scalar `{{workspace.members}}` are invalid;
+`meeting.participants` is optional (keeping one editable empty prototype row/item
+with `repeat` stripped when empty, and formatting a comma-separated summary when
+used as scalar `{{meeting.participants}}`). Web uses the existing target
+trash/restore boundary described below; MCP validates the local expanded snapshot
+before publication, including the normal document-ingress byte/decoder limits, and
 retains lifecycle compensation. No partial success is returned. Repeat failure
-feedback does not contain member data or source identities. Inserted member
-information is ordinary document content and therefore inherits document
-sharing, publication, export and retention rules.
+feedback does not contain member data or source identities. Inserted member or
+participant information is ordinary document content and therefore inherits
+document sharing, publication, export and retention rules.
 
 ## Web/core versus server/MCP
 
-| Value family                                      | Web/Core template action                                     | Server/MCP template instantiation                                                      |
-| ------------------------------------------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| Existing date names                               | Generated from the application date and regional preferences | Omitted: server application instant and account preferences; explicit: caller-authored |
-| `calendar.iso_week_year`                          | ISO year paired with the effective application day's `week`  | ISO year of the captured server application day; caller values rejected                |
-| `workspace.name`                                  | Current workspace projection                                 | Omitted: current workspace; explicit: caller-authored                                  |
-| `creator.name`, `creator.email`                   | Authoritative target creator matched to accepted members     | Omitted: actual committed target creator; explicit: caller-authored                    |
-| `actor.name`, `actor.email`                       | Authenticated applying account, not original creator         | Same authenticated self-account resolution; caller values rejected                     |
-| `document.created_at.*`                           | Authoritative target creation instant                        | Omitted: actual committed target creation instant; explicit: caller-authored           |
-| `organization_name`, `organization_unit_name`     | Automatically resolved, server-backed only                   | Automatically resolved; caller values rejected                                         |
-| `parent_page_title`, `folder_name`, `folder.path` | Explicit creation context / unique existing target placement | Explicit readable parent / preflighted destination; caller values rejected             |
-| `workspace.members`                               | Accepted-member record collection, resolved once before copy | Omitted: bounded accepted-member lookup; explicit: literal ordered caller records      |
+| Value family                                      | Web/Core template action                                               | Server/MCP template instantiation                                                      |
+| ------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Existing date names                               | Generated from the application date and regional preferences           | Omitted: server application instant and account preferences; explicit: caller-authored |
+| `calendar.iso_week_year`                          | ISO year paired with the effective application day's `week`            | ISO year of the captured server application day; caller values rejected                |
+| `workspace.name`                                  | Current workspace projection                                           | Omitted: current workspace; explicit: caller-authored                                  |
+| `creator.name`, `creator.email`                   | Authoritative target creator matched to accepted members               | Omitted: actual committed target creator; explicit: caller-authored                    |
+| `actor.name`, `actor.email`                       | Authenticated applying account, not original creator                   | Same authenticated self-account resolution; caller values rejected                     |
+| `document.created_at.*`                           | Authoritative target creation instant                                  | Omitted: actual committed target creation instant; explicit: caller-authored           |
+| `organization_name`, `organization_unit_name`     | Automatically resolved, server-backed only                             | Automatically resolved; caller values rejected                                         |
+| `parent_page_title`, `folder_name`, `folder.path` | Explicit creation context / unique existing target placement           | Explicit readable parent / preflighted destination; caller values rejected             |
+| `workspace.members`                               | Accepted-member record collection, resolved once before copy           | Omitted: bounded accepted-member lookup; explicit: literal ordered caller records      |
+| `meeting.*` (optional context scalars)            | Omitted outside an assistant: `""`; explicit: caller string            | Omitted: `""`; explicit: authoritative assistant or caller-authored string             |
+| `meeting.participants`                            | Omitted: empty prototype (`[]`) / `""` scalar; explicit records/string | Omitted: empty prototype (`[]`) / `""` scalar; explicit records or summary string      |
 
 Do not interpret caller-supplied server/MCP values as server-attested identity
 or timestamps. Omitted automatic values use authoritative resolution;

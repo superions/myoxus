@@ -25,6 +25,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `calendarEvents`<br>\[[CalendarEventType](./objects.md#calendareventtype)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`workspaceId`: `String`! |
 | `calendarFreeBusy`<br>\[[UserFreeBusy](./objects.md#userfreebusy)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`userIds`: \[`String`!\]!<br>`workspaceId`: `String`! |
 | `calendarProviders`<br>\[`String`!\]! |  |
+| `calendarSchedulingAvailability`<br>[CalendarSchedulingAvailabilityResult](./objects.md#calendarschedulingavailabilityresult)! | `input`: [CalendarSchedulingAvailabilityInput](./inputs.md#calendarschedulingavailabilityinput)!<br><br>Privacy-hardened per-member availability + deterministic slot suggestions (MSA10-03). |
 | `canCreateOrganizationProject`<br>[ProjectCreationDecisionEnum](./enums.md#projectcreationdecisionenum)! | `unitId`: `ID`<br><br>Caller-scoped: project-creation policy gate. \`unitId=null\` queries the root-policy. |
 | `canCreateWorkspaceInOrganizationUnit`<br>`Boolean`! | `unitId`: `ID`!<br><br>Caller-scoped: workspace-creation policy gate for a specific OU. |
 | `clientUpdateControl`<br>[ClientUpdateControlV1](./objects.md#clientupdatecontrolv1)! | Public, cache-free Browser Web update policy. |

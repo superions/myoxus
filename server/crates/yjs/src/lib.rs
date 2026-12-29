@@ -79,7 +79,7 @@ pub use document_mutation::{
   DocumentMutation, DocumentMutationError, DocumentMutationOutput, DocumentTableAppearance, DocumentTableAxis,
   DocumentTableAxisChange, DocumentTableCoordinateProperties, DocumentTableDensity, DocumentTableProperties,
   DocumentTextField, DocumentTextFormatting, DocumentTextLinkChange, DocumentTextRangeUnit, DocumentTextSegment,
-  apply_document_mutation,
+  apply_document_mutation, prepend_blocks_to_snapshot, snapshot_has_event_block, validate_prepend_blocks,
 };
 pub use mermaid_gc::{
   MANAGED_MERMAID_GFX_ROLES, MermaidOrphanPruneError, MermaidOrphanPruneResult, prune_orphaned_mermaid_surface_elements,
@@ -114,6 +114,7 @@ pub use materialization::{
 pub use native_template_references::{
   NativeTemplateReferenceTargets, bind_native_template_references, inspect_native_template_references,
 };
+pub use native_template_repeat::{REPEAT_SOURCES, RepeatSourceSpec};
 pub use portable_snapshot::{PortableSnapshotBlock, snapshot_blocks_to_yjs, snapshot_rich_text_plain_text};
 pub use references::{
   DocumentReferenceExtraction, DocumentReferenceLinkKind, DocumentReferenceOccurrence, NativeReferencePosition,
@@ -128,7 +129,9 @@ pub use resource_rewrite::{
 };
 pub use template_instantiation::{
   NativeTemplateDiagnostic, NativeTemplateFieldInspection, NativeTemplateInspection, NativeTemplateInstantiation,
-  NativeTemplateVariable, inspect_native_template, instantiate_native_template,
+  NativeTemplateVariable, OPTIONAL_TEMPLATE_VARIABLE_NAMESPACES, OptionalTemplateVariableNamespace,
+  inspect_native_template, instantiate_native_template, is_optional_template_variable,
+  optional_template_variable_names,
 };
 pub use workspace_root::{
   ImportedWorkspacePage, RootLabelReconciliation, RootMetadataProjectionState, RootPageMetadataMutation,

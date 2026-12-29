@@ -1,21 +1,93 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-//! Native repeat units within the existing template instantiation transaction.
-//! No member lookup or persistence belongs here. The caller owns authorization
-//! and supplies records; all mutations affect only the captured, local snapshot.
+//! Declarative native repeat units within the existing template instantiation
+//! transaction (MSA10-04).
+//!
+//! No member/participant lookup or persistence belongs here. The caller owns
+//! authorization and supplies records; all mutations affect only the captured,
+//! local snapshot.
 
 use super::*;
 use yrs::{MapRef, TextRef, TransactionMut};
 
-const SOURCE: &str = "workspace.members";
+/// Declarative specification for one supported native repeat collection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RepeatSourceSpec {
+  pub source: &'static str,
+  pub alias: &'static str,
+  pub allowed_fields: &'static [&'static str],
+  /// When `true`, omitting records or supplying an empty record list during
+  /// non-assistant manual instantiation preserves one editable empty prototype
+  /// row/item (with `prop:repeat` stripped and scoped tokens cleared to `""`),
+  /// and allows referencing `{{<source>}}` directly as a formatted scalar
+  /// summary string.
+  pub optional_empty_prototype: bool,
+  /// When `true`, every referenced field in every record must be non-empty.
+  /// When `false`, optional per-record fields (e.g. `participant.role`) may be
+  /// empty or omitted without aborting instantiation.
+  pub require_non_empty_fields: bool,
+}
+
+/// Canonical repeat-source table shared across inspection, validation, copy,
+/// and instantiation.
+pub const REPEAT_SOURCES: &[RepeatSourceSpec] = &[
+  RepeatSourceSpec {
+    source: "workspace.members",
+    alias: "member",
+    allowed_fields: &["name", "email"],
+    optional_empty_prototype: false,
+    require_non_empty_fields: true,
+  },
+  RepeatSourceSpec {
+    source: "meeting.participants",
+    alias: "participant",
+    allowed_fields: &["name", "email", "role"],
+    optional_empty_prototype: true,
+    require_non_empty_fields: false,
+  },
+];
+
 const INVALID: &str = "invalid native template repeat collection or binding";
 type Handled = HashSet<(String, String)>;
+pub(super) type ScopedUnits = HashMap<(String, String), &'static RepeatSourceSpec>;
 type Chunks = Vec<(String, Attrs)>;
-type RepeatTextUnit = (Vec<(String, Chunks)>, BTreeSet<String>);
+type RepeatTextUnit = (&'static RepeatSourceSpec, Vec<(String, Chunks)>, BTreeSet<String>);
+
+pub(super) fn repeat_source_by_name(source: &str) -> Option<&'static RepeatSourceSpec> {
+  REPEAT_SOURCES.iter().find(|spec| spec.source == source)
+}
+
+pub(super) fn is_any_repeat_alias_token(name: &str) -> bool {
+  REPEAT_SOURCES
+    .iter()
+    .any(|spec| name.strip_prefix(spec.alias).is_some_and(|rest| rest.starts_with('.')))
+}
+
+pub(super) fn allows_scalar_summary(name: &str) -> bool {
+  repeat_source_by_name(name).is_some_and(|spec| spec.optional_empty_prototype)
+}
+
+pub(super) fn token_violates_repeat_scope(name: &str, active: Option<&'static RepeatSourceSpec>) -> bool {
+  if let Some(spec) = repeat_source_by_name(name)
+    && !spec.optional_empty_prototype
+  {
+    return true;
+  }
+  for spec in REPEAT_SOURCES {
+    if let Some(field) = name.strip_prefix(spec.alias).and_then(|rest| rest.strip_prefix('.')) {
+      return match active {
+        Some(unit_spec) if unit_spec == spec => !spec.allowed_fields.contains(&field),
+        _ => true,
+      };
+    }
+  }
+  false
+}
 
 struct Unit {
   block_id: String,
   block: MapRef,
   row: Option<String>,
+  spec: &'static RepeatSourceSpec,
   texts: Vec<(String, Chunks)>,
   fields: BTreeSet<String>,
 }
@@ -65,27 +137,29 @@ fn chunks<T: ReadTxn>(text: &TextRef, txn: &T) -> Result<Chunks, String> {
     .collect()
 }
 
-fn binding(value: serde_json::Value) -> Result<(), String> {
-  if value.get("source").and_then(|v| v.as_str()) != Some(SOURCE)
-    || value.get("alias").and_then(|v| v.as_str()) != Some("member")
-  {
-    return Err(INVALID.into());
-  }
-  Ok(())
+fn binding(value: serde_json::Value) -> Result<&'static RepeatSourceSpec, String> {
+  let source = value.get("source").and_then(|v| v.as_str()).ok_or(INVALID)?;
+  let alias = value.get("alias").and_then(|v| v.as_str()).ok_or(INVALID)?;
+  REPEAT_SOURCES
+    .iter()
+    .find(|spec| spec.source == source && spec.alias == alias)
+    .ok_or_else(|| INVALID.into())
 }
 
 fn fields(
+  spec: &'static RepeatSourceSpec,
   texts: &[(String, Chunks)],
   variables: &HashMap<String, NativeTemplateVariable>,
   unresolved: &mut BTreeSet<String>,
 ) -> Result<BTreeSet<String>, String> {
   let mut names = BTreeSet::new();
   for (_, text) in texts {
-    rewrite_native_template_chunks(text, "myoxus:paragraph", &HashMap::new(), &mut names, true)?;
+    rewrite_native_template_chunks(text, "myoxus:paragraph", &HashMap::new(), &mut names, Some(spec))?;
   }
+  let alias_prefix = format!("{}.", spec.alias);
   let fields = names
     .iter()
-    .filter_map(|name| name.strip_prefix("member.").map(str::to_owned))
+    .filter_map(|name| name.strip_prefix(&alias_prefix).map(str::to_owned))
     .collect::<BTreeSet<_>>();
   if fields.is_empty() {
     return Err(INVALID.into());
@@ -93,19 +167,22 @@ fn fields(
   unresolved.extend(
     names
       .into_iter()
-      .filter(|name| !name.starts_with("member.") && !variables.contains_key(name)),
+      .filter(|name| !name.starts_with(&alias_prefix) && !variables.contains_key(name)),
   );
   Ok(fields)
 }
 
-fn records(variables: &HashMap<String, NativeTemplateVariable>) -> Result<Option<&[HashMap<String, String>]>, String> {
-  let Some(value) = variables.get(SOURCE) else {
-    return Ok(None);
-  };
-  let NativeTemplateVariable::Records(records) = value else {
-    return Err(INVALID.into());
-  };
-  if records.is_empty() || records.len() > 500 {
+enum ResolvedRepeatCollection<'a> {
+  /// Introspection mode: caller omitted the collection.
+  Omitted,
+  /// Optional empty prototype fallback: keep one editable copy with `""` values.
+  EmptyPrototype,
+  /// Explicit records to expand one-for-one.
+  Records(&'a [HashMap<String, String>]),
+}
+
+pub(super) fn validate_record_entries(records: &[HashMap<String, String>]) -> Result<(), String> {
+  if records.len() > 500 {
     return Err(INVALID.into());
   }
   for record in records {
@@ -125,7 +202,35 @@ fn records(variables: &HashMap<String, NativeTemplateVariable>) -> Result<Option
       }
     }
   }
-  Ok(Some(records))
+  Ok(())
+}
+
+fn records_for_source<'a>(
+  spec: &'static RepeatSourceSpec,
+  variables: &'a HashMap<String, NativeTemplateVariable>,
+) -> Result<ResolvedRepeatCollection<'a>, String> {
+  let Some(value) = variables.get(spec.source) else {
+    return Ok(ResolvedRepeatCollection::Omitted);
+  };
+  match value {
+    NativeTemplateVariable::Records(records) => {
+      if records.is_empty() {
+        if spec.optional_empty_prototype {
+          return Ok(ResolvedRepeatCollection::EmptyPrototype);
+        }
+        return Err(INVALID.into());
+      }
+      validate_record_entries(records)?;
+      Ok(ResolvedRepeatCollection::Records(records))
+    }
+    NativeTemplateVariable::String(s) if spec.optional_empty_prototype && s.is_empty() => {
+      Ok(ResolvedRepeatCollection::EmptyPrototype)
+    }
+    NativeTemplateVariable::StringList(values) if spec.optional_empty_prototype && values.is_empty() => {
+      Ok(ResolvedRepeatCollection::EmptyPrototype)
+    }
+    _ => Err(INVALID.into()),
+  }
 }
 
 fn write(text: &TextRef, txn: &mut TransactionMut<'_>, chunks: Chunks) {
@@ -157,7 +262,7 @@ fn repeat_text_unit(
   else {
     return Ok(None);
   };
-  binding(yjs_out_to_json(value, txn))?;
+  let spec = binding(yjs_out_to_json(value, txn))?;
   if !matches!(flavour, "myoxus:paragraph" | "myoxus:list") || has_children {
     return Err(INVALID.into());
   }
@@ -165,8 +270,8 @@ fn repeat_text_unit(
     return Err(INVALID.into());
   };
   let texts = vec![("prop:text".into(), chunks(&text, txn)?)];
-  let fields = fields(&texts, variables, unresolved)?;
-  Ok(Some((texts, fields)))
+  let fields = fields(spec, &texts, variables, unresolved)?;
+  Ok(Some((spec, texts, fields)))
 }
 
 pub(crate) fn validate_copied_repeat(
@@ -216,7 +321,7 @@ fn collect(
         let flavour = block_string(&block, &txn, "flavour")
           .map(|value| resolve_flavour(&value).to_owned())
           .unwrap_or_default();
-        if let Some((texts, fields)) = repeat_text_unit(
+        if let Some((spec, texts, fields)) = repeat_text_unit(
           &block,
           &txn,
           &flavour,
@@ -228,6 +333,7 @@ fn collect(
             block_id: block_id.to_string(),
             block: block.clone(),
             row: None,
+            spec,
             texts,
             fields,
           });
@@ -258,7 +364,7 @@ fn collect(
             &flavour,
             &HashMap::new(),
             &mut BTreeSet::new(),
-            false,
+            None,
           )?;
         }
         if repeat_rows.is_empty() {
@@ -303,7 +409,10 @@ fn collect(
                 .map(|value| yjs_out_to_json(value, &txn))
                 .unwrap_or_default()
             };
-            binding(serde_json::json!({ "source": value("repeat.source"), "alias": value("repeat.alias") }))?;
+            let spec = binding(serde_json::json!({
+              "source": value("repeat.source"),
+              "alias": value("repeat.alias")
+            }))?;
             if rows
               .iter()
               .position(|(_, id)| id == &row)
@@ -321,11 +430,12 @@ fn collect(
               };
               texts.push((key, chunks(text, &txn)?));
             }
-            let fields = fields(&texts, variables, unresolved)?;
+            let fields = fields(spec, &texts, variables, unresolved)?;
             units.push(Unit {
               block_id: block_id.to_string(),
               block: block.clone(),
               row: Some(row.clone()),
+              spec,
               texts,
               fields,
             });
@@ -382,18 +492,16 @@ pub(super) fn inspect(
   doc: &Doc,
   blocks: &MapRef,
   unresolved: &mut BTreeSet<String>,
-) -> (Handled, Vec<NativeTemplateDiagnostic>) {
+) -> (ScopedUnits, Vec<NativeTemplateDiagnostic>) {
   let (units, _, _, diagnostics) = collect(doc, blocks, &HashMap::new(), unresolved);
-  let mut handled = Handled::new();
-  if !units.is_empty() {
-    unresolved.insert(SOURCE.into());
-  }
+  let mut scoped = ScopedUnits::new();
   for unit in units {
+    unresolved.insert(unit.spec.source.into());
     for (key, _) in unit.texts {
-      handled.insert((unit.block_id.clone(), key));
+      scoped.insert((unit.block_id.clone(), key), unit.spec);
     }
   }
-  (handled, diagnostics)
+  (scoped, diagnostics)
 }
 
 pub(super) fn expand(
@@ -407,14 +515,21 @@ pub(super) fn expand(
     return Err(INVALID.into());
   }
   // Preflight every prototype before any expansion. Missing records mean
-  // introspection; explicitly supplied empty/string arrays fail validation.
-  let records = if units.is_empty() { None } else { records(variables)? };
+  // introspection; empty collections either fail (`workspace.members`) or keep
+  // one editable empty prototype (`meeting.participants`).
+  let mut resolved_by_source: HashMap<&'static str, ResolvedRepeatCollection<'_>> = HashMap::new();
   for unit in &units {
     if parents.get(&unit.block_id).is_none_or(|parents| parents.len() != 1) {
       return Err(INVALID.into());
     }
-    if let Some(records) = records {
-      for record in records {
+    if !resolved_by_source.contains_key(unit.spec.source) {
+      let collection = records_for_source(unit.spec, variables)?;
+      resolved_by_source.insert(unit.spec.source, collection);
+    }
+    if let Some(ResolvedRepeatCollection::Records(records)) = resolved_by_source.get(unit.spec.source)
+      && unit.spec.require_non_empty_fields
+    {
+      for record in *records {
         if unit
           .fields
           .iter()
@@ -425,35 +540,57 @@ pub(super) fn expand(
       }
     }
   }
+
   let mut handled = Handled::new();
-  if records.is_none() {
-    if !units.is_empty() {
-      unresolved.insert(SOURCE.to_string());
-    }
-    for unit in units {
-      for (key, _) in unit.texts {
-        handled.insert((unit.block_id.clone(), key));
+  let mut units_to_expand = Vec::new();
+  for unit in units {
+    match resolved_by_source.get(unit.spec.source) {
+      Some(ResolvedRepeatCollection::Omitted) => {
+        unresolved.insert(unit.spec.source.to_string());
+        for (key, _) in &unit.texts {
+          handled.insert((unit.block_id.clone(), key.clone()));
+        }
       }
+      Some(ResolvedRepeatCollection::EmptyPrototype | ResolvedRepeatCollection::Records(_)) => {
+        units_to_expand.push(unit);
+      }
+      None => {}
     }
+  }
+  if units_to_expand.is_empty() {
     return Ok(handled);
   }
+
+  let empty_prototype_record = [HashMap::<String, String>::new()];
   let mut txn = doc.transact_mut();
-  for unit in units {
+  let mut expanded_table_ids = HashSet::new();
+
+  for unit in units_to_expand {
+    let records: &[HashMap<String, String>] = match resolved_by_source.get(unit.spec.source) {
+      Some(ResolvedRepeatCollection::Records(records)) => records,
+      Some(ResolvedRepeatCollection::EmptyPrototype) => &empty_prototype_record,
+      _ => continue,
+    };
+
     let mut new_rows = Vec::new();
-    for record in records.unwrap_or_default() {
+    for record in records {
       let mut field_ids = HashMap::new();
-      // Do not clone the entire member collection once per member. Only
-      // ordinary substitution values participate in this unit's scope.
+      // Preserve global variables (scalar summaries for optional repeat sources
+      // included) while binding this unit's alias fields.
       let mut scoped = variables
         .iter()
-        .filter(|(_, value)| !matches!(value, NativeTemplateVariable::Records(_)))
+        .filter(|(key, value)| {
+          !matches!(value, NativeTemplateVariable::Records(_)) || allows_scalar_summary(key.as_str())
+        })
         .map(|(key, value)| (key.clone(), value.clone()))
         .collect::<HashMap<_, _>>();
-      scoped.extend(
-        record
-          .iter()
-          .map(|(key, value)| (format!("member.{key}"), NativeTemplateVariable::String(value.clone()))),
-      );
+      for &allowed_field in unit.spec.allowed_fields {
+        let value = record.get(allowed_field).cloned().unwrap_or_default();
+        scoped.insert(
+          format!("{}.{allowed_field}", unit.spec.alias),
+          NativeTemplateVariable::String(value),
+        );
+      }
       let id = Uuid::new_v4().to_string();
       let target = if let Some(row) = &unit.row {
         let row_prefix = format!("prop:rows.{row}.");
@@ -511,7 +648,7 @@ pub(super) fn expand(
           &text,
           &mut txn,
           crate::document_field::content::remap_chunks(
-            &rewrite_native_template_chunks(chunks, "myoxus:paragraph", &scoped, unresolved, true)?,
+            &rewrite_native_template_chunks(chunks, "myoxus:paragraph", &scoped, unresolved, Some(unit.spec))?,
             &mut field_ids,
           )
           .map_err(str::to_owned)?,
@@ -539,6 +676,7 @@ pub(super) fn expand(
       let (_, rows) = tables.get_mut(&unit.block_id).ok_or(INVALID)?;
       let index = rows.iter().position(|id| id == &row).ok_or(INVALID)?;
       rows.splice(index..=index, new_rows);
+      expanded_table_ids.insert(unit.block_id.clone());
     } else {
       let parent = &parents.get(&unit.block_id).ok_or(INVALID)?[0];
       let position = parent
@@ -549,7 +687,10 @@ pub(super) fn expand(
       blocks.remove(&mut txn, &unit.block_id);
     }
   }
-  for (_, (table, rows)) in tables {
+  for (table_id, (table, rows)) in tables {
+    if !expanded_table_ids.contains(&table_id) {
+      continue;
+    }
     // Preserve the complete relative order, including unbound rows. These
     // fractional keys also support native insertions after MCP decimal orders.
     for (index, row) in rows.into_iter().enumerate() {
@@ -564,8 +705,11 @@ mod tests {
   use super::*;
   use serde_json::json;
 
+  const MEMBER_SOURCE: &str = "workspace.members";
+  const PARTICIPANT_SOURCE: &str = "meeting.participants";
+
   fn source() -> Vec<PortableSnapshotBlock> {
-    let repeat = json!({"source": SOURCE, "alias": "member"});
+    let repeat = json!({"source": MEMBER_SOURCE, "alias": "member"});
     let text =
       |value: &str| json!({"$virgultum:internal:text$": true, "delta": [{"insert":value,"attributes":{"bold":true}}]});
     serde_json::from_value(json!([
@@ -585,7 +729,7 @@ mod tests {
     HashMap::from([
       ("title".into(), NativeTemplateVariable::String("Agenda".into())),
       (
-        SOURCE.into(),
+        MEMBER_SOURCE.into(),
         NativeTemplateVariable::Records(vec![
           HashMap::from([
             ("name".into(), "Ada {{literal}}".into()),
@@ -625,7 +769,7 @@ mod tests {
       instantiate_native_template(&snapshot, &HashMap::new())
         .expect("introspection")
         .unresolved_variables,
-      vec!["title", SOURCE]
+      vec!["title", MEMBER_SOURCE]
     );
     let result = instantiate_native_template(&snapshot, &variables()).expect("instantiate records");
     assert!(result.unresolved_variables.is_empty());
@@ -778,10 +922,108 @@ mod tests {
   }
 
   #[test]
+  fn meeting_participants_repeat_supports_records_scalar_summary_and_empty_prototype() {
+    let repeat = json!({"source": PARTICIPANT_SOURCE, "alias": "participant"});
+    let text = |value: &str| json!({"$virgultum:internal:text$": true, "delta": [{"insert": value}]});
+    let blocks: Vec<PortableSnapshotBlock> = serde_json::from_value(json!([
+      {"id":"page", "flavour":"myoxus:page", "children":["note"], "props":{"title":"{{meeting.title}}"}},
+      {"id":"note", "flavour":"myoxus:note", "children":["summary","item","table"]},
+      {"id":"summary", "flavour":"myoxus:paragraph", "props":{"text":text("Attendees: {{meeting.participants}}")}},
+      {"id":"item", "flavour":"myoxus:list", "props":{"type":"bulleted","repeat":repeat,"text":text("{{participant.name}} ({{participant.role}})")}},
+      {"id":"table", "flavour":"myoxus:table", "props":{
+        "columns":{"name":{"columnId":"name","order":"a0"},"email":{"columnId":"email","order":"a1"},"role":{"columnId":"role","order":"a2"}},
+        "rows":{"header":{"rowId":"header","order":"a0"},"r":{"rowId":"r","order":"a1","repeat":repeat}},
+        "cells":{
+          "header:name":{"text":text("Name")},
+          "header:email":{"text":text("Email")},
+          "header:role":{"text":text("Role")},
+          "r:name":{"text":text("{{participant.name}}")},
+          "r:email":{"text":text("{{participant.email}}")},
+          "r:role":{"text":text("{{participant.role}}")}
+        }
+      }}
+    ]))
+    .expect("meeting repeat snapshot");
+    let snapshot = snapshot_blocks_to_yjs(&blocks).expect("encode meeting snapshot");
+
+    // Inspection discovers meeting.title and meeting.participants with zero repeat-invalid errors.
+    let inspection = inspect_native_template(&snapshot).expect("inspect meeting template");
+    assert!(
+      inspection.diagnostics.iter().all(|d| d.reason == "variable"),
+      "unexpected diagnostics: {:?}",
+      inspection.diagnostics
+    );
+    assert_eq!(
+      inspection.required_variables,
+      vec!["meeting.participants", "meeting.title"]
+    );
+
+    // 1. Populated records expand rows/items AND format scalar summary {{meeting.participants}}.
+    let vars = HashMap::from([
+      (
+        "meeting.title".into(),
+        NativeTemplateVariable::String("Sprint Review".into()),
+      ),
+      (
+        PARTICIPANT_SOURCE.into(),
+        NativeTemplateVariable::Records(vec![
+          HashMap::from([
+            ("name".into(), "Ada".into()),
+            ("email".into(), "ada@example.test".into()),
+            ("role".into(), "Organizer".into()),
+          ]),
+          HashMap::from([
+            ("name".into(), "Bea".into()),
+            ("email".into(), "bea@example.test".into()),
+            ("role".into(), "".into()),
+          ]),
+        ]),
+      ),
+    ]);
+    let populated = instantiate_native_template(&snapshot, &vars).expect("populated meeting instantiation");
+    assert!(populated.unresolved_variables.is_empty());
+    let md = extract_text_from_yjs(&populated.snapshot).expect("markdown").markdown;
+    assert!(md.contains("Attendees: Ada, Bea"), "scalar summary missing: {md}");
+    assert!(md.contains("Ada (Organizer)"), "first participant missing: {md}");
+    assert!(md.contains("Bea ()"), "second participant missing: {md}");
+    assert!(md.contains("ada@example.test"), "table email missing: {md}");
+
+    // 2. Manual 1-click empty fallback (`Records(vec![])`) keeps one editable prototype row/item
+    //    with prop:repeat stripped and scoped tokens cleared cleanly.
+    let empty_vars = HashMap::from([
+      ("meeting.title".into(), NativeTemplateVariable::String("Manual".into())),
+      (PARTICIPANT_SOURCE.into(), NativeTemplateVariable::Records(vec![])),
+    ]);
+    let manual = instantiate_native_template(&snapshot, &empty_vars).expect("manual empty fallback");
+    assert!(manual.unresolved_variables.is_empty());
+    let doc = Doc::new();
+    doc
+      .transact_mut()
+      .apply_update(Update::decode_v1(&manual.snapshot).expect("decode manual"))
+      .expect("apply manual");
+    let map = doc.get_or_insert_map("blocks");
+    let txn = doc.transact();
+    let Some(yrs::Out::YMap(note)) = map.get(&txn, "note") else {
+      panic!("note missing");
+    };
+    let Some(yrs::Out::YArray(children)) = note.get(&txn, "sys:children") else {
+      panic!("children missing");
+    };
+    // summary + 1 editable empty prototype item + table = 3 children
+    assert_eq!(children.len(&txn), 3);
+    let Some(yrs::Out::YMap(table)) = map.get(&txn, "table") else {
+      panic!("table missing");
+    };
+    assert!(!table.keys(&txn).any(|k| k.contains(".repeat")));
+    assert_eq!(ordered_native_table_rows(&table, &txn).len(), 2); // header + 1 editable empty row
+  }
+
+  #[test]
   fn repeat_preflight_rejects_invalid_scopes_structure_and_collections_without_changing_source() {
     for case in [
       "source",
       "alias",
+      "cross-alias",
       "unbound",
       "child",
       "unsupported",
@@ -801,6 +1043,7 @@ mod tests {
       match case {
         "source" => blocks[2].props["repeat"]["source"] = json!("unknown"),
         "alias" => blocks[2].props["repeat"]["alias"] = json!("other"),
+        "cross-alias" => blocks[2].props["text"] = json!("{{participant.name}}"),
         "unbound" => {
           blocks[2].props.remove("repeat");
         }
@@ -812,10 +1055,10 @@ mod tests {
           blocks[4].props["cells"].as_object_mut().unwrap().remove("r:name");
         }
         "legacy-empty" => {
-          vars.insert(SOURCE.into(), NativeTemplateVariable::StringList(vec![]));
+          vars.insert(MEMBER_SOURCE.into(), NativeTemplateVariable::StringList(vec![]));
         }
         other => {
-          let NativeTemplateVariable::Records(records) = vars.get_mut(SOURCE).unwrap() else {
+          let NativeTemplateVariable::Records(records) = vars.get_mut(MEMBER_SOURCE).unwrap() else {
             unreachable!()
           };
           match other {

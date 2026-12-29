@@ -10192,6 +10192,17 @@
           "deprecated": false,
           "type": "[String!]!"
         },
+        "calendarSchedulingAvailability": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CalendarSchedulingAvailabilityInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarSchedulingAvailabilityResult!"
+        },
         "canCreateOrganizationProject": {
           "args": {
             "unitId": {
@@ -13300,6 +13311,72 @@
         }
       ]
     },
+    "AvailabilityBusyBlock": {
+      "fields": {
+        "end": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "eventId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "sourceKind": {
+          "deprecated": false,
+          "type": "AvailabilityBusySource!"
+        },
+        "start": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "tentative": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "title": {
+          "deprecated": false,
+          "type": "String"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AvailabilityBusySource": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "EXTERNAL_CALENDAR"
+        },
+        {
+          "deprecated": false,
+          "name": "OTHER_WORKSPACE"
+        },
+        {
+          "deprecated": false,
+          "name": "WORKSPACE_EVENT"
+        }
+      ]
+    },
+    "AvailabilityCoverage": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "MYOXUS_AND_EXTERNAL"
+        },
+        {
+          "deprecated": false,
+          "name": "MYOXUS_ONLY_EXTERNAL_PRIVATE"
+        },
+        {
+          "deprecated": false,
+          "name": "MYOXUS_ONLY_NO_EXTERNAL"
+        }
+      ]
+    },
     "BindCalcRangeInput": {
       "fields": {
         "area": {
@@ -14623,6 +14700,90 @@
           "name": "Tentative"
         }
       ]
+    },
+    "CalendarSchedulingAvailabilityInput": {
+      "fields": {
+        "allMembers": {
+          "deprecated": false,
+          "hasDefault": true,
+          "type": "Boolean!"
+        },
+        "durationMinutes": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int"
+        },
+        "excludeEventId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "from": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime!"
+        },
+        "includeWeekends": {
+          "deprecated": false,
+          "hasDefault": true,
+          "type": "Boolean!"
+        },
+        "maxSuggestions": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int"
+        },
+        "timezone": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "to": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime!"
+        },
+        "userIds": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[String!]"
+        },
+        "workingHoursEndMinute": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int"
+        },
+        "workingHoursStartMinute": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "CalendarSchedulingAvailabilityResult": {
+      "fields": {
+        "members": {
+          "deprecated": false,
+          "type": "[MemberAvailability!]!"
+        },
+        "suggestedSlots": {
+          "deprecated": false,
+          "type": "[SuggestedMeetingSlot!]!"
+        },
+        "truncatedMembersCount": {
+          "deprecated": false,
+          "type": "Int!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
     },
     "CalendarSourceLinkRelation": {
       "kind": "ENUM",
@@ -31433,6 +31594,36 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "MemberAvailability": {
+      "fields": {
+        "avatarUrl": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "busyBlocks": {
+          "deprecated": false,
+          "type": "[AvailabilityBusyBlock!]!"
+        },
+        "coverage": {
+          "deprecated": false,
+          "type": "AvailabilityCoverage!"
+        },
+        "email": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "name": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "userId": {
+          "deprecated": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "MemberNotFoundInSpaceDataType": {
       "fields": {
         "spaceId": {
@@ -37730,6 +37921,17 @@
           "deprecated": false,
           "type": "[String!]!"
         },
+        "calendarSchedulingAvailability": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CalendarSchedulingAvailabilityInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarSchedulingAvailabilityResult!"
+        },
         "clientUpdateControl": {
           "deprecated": false,
           "type": "ClientUpdateControlV1!"
@@ -40868,6 +41070,32 @@
           "name": "Onetime"
         }
       ]
+    },
+    "SuggestedMeetingSlot": {
+      "fields": {
+        "availableCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "conflictingUserIds": {
+          "deprecated": false,
+          "type": "[ID!]!"
+        },
+        "end": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "start": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "totalCount": {
+          "deprecated": false,
+          "type": "Int!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
     },
     "TaskContentFinding": {
       "fields": {

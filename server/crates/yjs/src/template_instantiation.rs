@@ -16,6 +16,88 @@ use super::native_template_references::inspect_native_template_references;
 use super::references::resolve_flavour;
 use super::{document_field, native_template_references, native_template_repeat, native_text_protection};
 
+/// Declarative namespace of optional template context variables that resolve to
+/// empty string `""` when instantiated outside an explicit assistant context.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OptionalTemplateVariableNamespace {
+  pub namespace: &'static str,
+  pub variables: &'static [&'static str],
+}
+
+/// Canonical table-driven optional context variable registry shared by Yjs
+/// inspection/instantiation and `DocumentTemplateService`. Future assistant
+/// namespaces (`decision.*`, `review.*`, etc.) only append an entry here.
+pub const OPTIONAL_TEMPLATE_VARIABLE_NAMESPACES: &[OptionalTemplateVariableNamespace] = &[
+  OptionalTemplateVariableNamespace {
+    namespace: "project",
+    variables: &[
+      "project.title",
+      "project.goal",
+      "project.scope",
+      "project.start_date",
+      "project.end_date",
+      "project.people",
+    ],
+  },
+  OptionalTemplateVariableNamespace {
+    namespace: "preparation",
+    variables: &[
+      "preparation.title",
+      "preparation.date",
+      "preparation.people",
+      "preparation.notes",
+    ],
+  },
+  OptionalTemplateVariableNamespace {
+    namespace: "meeting",
+    variables: &[
+      "meeting.title",
+      "meeting.date",
+      "meeting.date_long",
+      "meeting.weekday",
+      "meeting.start_time",
+      "meeting.end_time",
+      "meeting.time_range",
+      "meeting.duration",
+      "meeting.location",
+      "meeting.organizer.name",
+      "meeting.organizer.email",
+      "meeting.participants",
+      "meeting.notes",
+    ],
+  },
+];
+
+/// Iterate over every declared optional context variable name in table order.
+pub fn optional_template_variable_names() -> impl Iterator<Item = &'static str> {
+  OPTIONAL_TEMPLATE_VARIABLE_NAMESPACES
+    .iter()
+    .flat_map(|entry| entry.variables.iter().copied())
+}
+
+/// Return `true` when `name` is a declared optional assistant context variable.
+pub fn is_optional_template_variable(name: &str) -> bool {
+  OPTIONAL_TEMPLATE_VARIABLE_NAMESPACES
+    .iter()
+    .any(|entry| entry.variables.contains(&name))
+}
+
+/// Format a `meeting.participants` record collection as a readable scalar
+/// summary (`"Name 1, Name 2"`) when referenced as `{{meeting.participants}}`.
+pub(crate) fn format_records_scalar_summary(records: &[HashMap<String, String>]) -> String {
+  records
+    .iter()
+    .filter_map(|record| {
+      record
+        .get("name")
+        .map(|s| s.trim())
+        .filter(|s| !s.is_empty())
+        .or_else(|| record.get("email").map(|s| s.trim()).filter(|s| !s.is_empty()))
+    })
+    .collect::<Vec<_>>()
+    .join(", ")
+}
+
 /// One bounded value supplied while instantiating a native document template.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NativeTemplateVariable {
@@ -153,7 +235,7 @@ pub fn inspect_native_template(document_update: &[u8]) -> Result<NativeTemplateI
             | ("myoxus:paragraph" | "myoxus:list" | "myoxus:callout", "text")
             | ("myoxus:table", "cell")
         );
-        if valid && substituted && !name.starts_with("member.") {
+        if valid && substituted && !native_template_repeat::is_any_repeat_alias_token(name) {
           required.insert(name.to_string());
         }
         let valid = valid
@@ -162,10 +244,9 @@ pub fn inspect_native_template(document_update: &[u8]) -> Result<NativeTemplateI
             .all(|part| part.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
           && !text[..start].ends_with('{')
           && !text[end..].starts_with('}');
-        let repeat_invalid = name == "workspace.members"
-          || (name.starts_with("member.")
-            && (!scoped.contains(&(block_id.to_string(), property.to_string()))
-              || !matches!(name, "member.name" | "member.email")));
+        let scoped_key = if property == "text" { "prop:text" } else { property };
+        let unit_spec = scoped.get(&(block_id.to_string(), scoped_key.to_string())).copied();
+        let repeat_invalid = native_template_repeat::token_violates_repeat_scope(name, unit_spec);
         diagnostics.push(NativeTemplateDiagnostic {
           block_id: block_id.to_string(),
           kind: kind.into(),
@@ -352,7 +433,7 @@ pub fn instantiate_native_template(
           .ok_or_else(|| "string-list variable list parent is missing".to_string())?;
         list_expansions.push((block_id.clone(), block.clone(), parent, values));
       }
-      let rewritten = rewrite_native_template_chunks(&chunks, &flavour, variables, &mut unresolved, false)?;
+      let rewritten = rewrite_native_template_chunks(&chunks, &flavour, variables, &mut unresolved, None)?;
       if rewritten != chunks {
         rewrites.push((text, rewritten));
       }
@@ -436,7 +517,7 @@ pub(crate) fn rewrite_native_template_chunks(
   flavour: &str,
   variables: &HashMap<String, NativeTemplateVariable>,
   unresolved: &mut BTreeSet<String>,
-  scoped: bool,
+  scoped: Option<&'static native_template_repeat::RepeatSourceSpec>,
 ) -> Result<Vec<(String, Attrs)>, String> {
   let text = chunks.iter().map(|(value, _)| value.as_str()).collect::<String>();
   let mut ranges = Vec::with_capacity(chunks.len());
@@ -451,9 +532,7 @@ pub(crate) fn rewrite_native_template_chunks(
   let discoverable = native_template_discovery_text(chunks);
   for (start, placeholder_end, key, valid) in native_template_tokens(&discoverable) {
     append_template_literal(&text, consumed, start, &ranges, &mut output);
-    if key == "workspace.members"
-      || (key.starts_with("member.") && (!scoped || !matches!(key, "member.name" | "member.email")))
-    {
+    if native_template_repeat::token_violates_repeat_scope(key, scoped) {
       return Err("invalid native template repeat scope".into());
     }
     if !valid {
@@ -462,14 +541,24 @@ pub(crate) fn rewrite_native_template_chunks(
       let replacement = match value {
         NativeTemplateVariable::String(value) => value.clone(),
         NativeTemplateVariable::StringList(values) => {
-          if flavour != "myoxus:list" || text.get(start..placeholder_end) != Some(text.trim()) {
+          if values.is_empty() && native_template_repeat::allows_scalar_summary(key) {
+            String::new()
+          } else if flavour != "myoxus:list" || text.get(start..placeholder_end) != Some(text.trim()) {
             return Err(format!(
               "string-list variable '{key}' requires an exact list placeholder"
             ));
+          } else {
+            values.first().cloned().unwrap_or_default()
           }
-          values.first().cloned().unwrap_or_default()
         }
-        NativeTemplateVariable::Records(_) => return Err("record collection requires a native repeat binding".into()),
+        NativeTemplateVariable::Records(records) => {
+          if native_template_repeat::allows_scalar_summary(key) {
+            native_template_repeat::validate_record_entries(records)?;
+            format_records_scalar_summary(records)
+          } else {
+            return Err("record collection requires a native repeat binding".into());
+          }
+        }
       };
       let attrs = ranges
         .iter()

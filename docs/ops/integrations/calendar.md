@@ -15,6 +15,8 @@ Calendar pending-write queue.
 - [Troubleshooting](#troubleshooting)
 - [Manual sync trigger](#manual-sync-trigger)
 - [Monitoring](#monitoring)
+- [Free/busy sharing privacy](#freebusy-sharing-privacy)
+- [Calendar mail delivery](#calendar-mail-delivery)
 
 </details>
 
@@ -178,6 +180,18 @@ Monitor `calendar_sync_state` outcomes and correlate the account ID with
 structured API logs. The current Admin/general metrics projections do not
 expose CalDAV or Google Calendar queue depth, and the server does not export
 dedicated CalDAV duration, processed-event, or error-counter series.
+
+## Free/busy sharing privacy
+
+Linked CalDAV and Google Calendar accounts default to
+`calendar_accounts.share_free_busy = false`. Personal external events (including
+accounts not attached to any workspace) are excluded from workspace scheduling
+availability unless the owning user explicitly opts in via Personal Settings
+(`updateCalendarAccountFreeBusy`). When enabled, scheduling availability
+queries (`calendarSchedulingAvailability` and `calendarFreeBusy`) run inside a
+read-only transaction, exclude `TRANSPARENT`/cancelled entries, and expose only
+anonymized busy intervals without titles, event IDs, provider names, or account
+counts.
 
 ## Calendar mail delivery
 

@@ -8,8 +8,12 @@
 //! [`CalendarReminderDispatcher`] uses the Redis worker queue to schedule and
 //! deliver calendar reminders, with at-least-once semantics.
 
+pub mod availability;
 pub mod mail;
 pub mod merge;
+pub use availability::{
+  CalendarAvailabilityService, SchedulingAvailabilityRequest, SchedulingAvailabilityResult, SuggestedMeetingSlot,
+};
 pub use merge::{FieldConflict, MergeResult, merge_calendar_events};
 
 pub mod native;
@@ -571,6 +575,10 @@ impl CalendarService {
       .await
       .map_err(|e| AuthError::Storage(e.to_string()))?
       .ok_or_else(|| AuthError::Storage("event disappeared after RSVP update".to_string()))
+  }
+
+  pub fn availability_service(&self) -> CalendarAvailabilityService {
+    CalendarAvailabilityService::new(self.repo.clone())
   }
 
   /// Project free/busy for a workspace within bounded `[from, to)`.

@@ -71,15 +71,46 @@ const actorSource = editorMessage(
   "Authenticated applying account, not the document creator",
 );
 
+/**
+ * Declarative registry of optional assistant context variable namespaces.
+ * Ordinary manual application leaves these empty (`""`); assistants supply
+ * explicit values without route/location inference.
+ */
+export const optionalTemplateContextNamespaces = {
+  project: [
+    "project.title",
+    "project.goal",
+    "project.scope",
+    "project.start_date",
+    "project.end_date",
+    "project.people",
+  ],
+  preparation: [
+    "preparation.title",
+    "preparation.date",
+    "preparation.people",
+    "preparation.notes",
+  ],
+  meeting: [
+    "meeting.title",
+    "meeting.date",
+    "meeting.date_long",
+    "meeting.weekday",
+    "meeting.start_time",
+    "meeting.end_time",
+    "meeting.time_range",
+    "meeting.duration",
+    "meeting.location",
+    "meeting.organizer.name",
+    "meeting.organizer.email",
+    "meeting.participants",
+    "meeting.notes",
+  ],
+} as const;
+
 /** Optional literal setup context. Absence is empty, never a route lookup. */
-export const optionalProjectTemplateVariableNames = [
-  "project.title",
-  "project.goal",
-  "project.scope",
-  "project.start_date",
-  "project.end_date",
-  "project.people",
-] as const;
+export const optionalProjectTemplateVariableNames =
+  optionalTemplateContextNamespaces.project;
 
 export const optionalProjectTemplateVariables = (): Record<string, string> =>
   Object.fromEntries(
@@ -87,12 +118,8 @@ export const optionalProjectTemplateVariables = (): Record<string, string> =>
   );
 
 /** Explicit contextual preparation facts; ordinary copies leave them empty. */
-export const optionalPreparationTemplateVariableNames = [
-  "preparation.title",
-  "preparation.date",
-  "preparation.people",
-  "preparation.notes",
-] as const;
+export const optionalPreparationTemplateVariableNames =
+  optionalTemplateContextNamespaces.preparation;
 
 export const optionalPreparationTemplateVariables = (): Record<
   string,
@@ -102,6 +129,23 @@ export const optionalPreparationTemplateVariables = (): Record<
     optionalPreparationTemplateVariableNames.map((name) => [name, ""]),
   );
 
+/** Explicit meeting scheduling facts; manual copies leave them empty. */
+export const optionalMeetingTemplateVariableNames =
+  optionalTemplateContextNamespaces.meeting;
+
+export const optionalMeetingTemplateVariables = (): Record<string, string> =>
+  Object.fromEntries(
+    optionalMeetingTemplateVariableNames.map((name) => [name, ""]),
+  );
+
+export const allOptionalTemplateVariableNames: readonly string[] =
+  Object.values(optionalTemplateContextNamespaces).flat();
+
+export const allOptionalTemplateVariables = (): Record<string, string> =>
+  Object.fromEntries(
+    allOptionalTemplateVariableNames.map((name) => [name, ""]),
+  );
+
 const preparationSource = editorMessage(
   "com.myoxus.editor.template-variable.source.explicit-preparation",
   "Explicit preparation values; no inferred attendance or date",
@@ -109,6 +153,15 @@ const preparationSource = editorMessage(
 const optionalPreparationContext = editorMessage(
   "com.myoxus.editor.template-variable.availability.optional-preparation-context",
   "Optional preparation context; empty when omitted",
+);
+
+const meetingSource = editorMessage(
+  "com.myoxus.editor.template-variable.source.explicit-meeting",
+  "Explicit meeting scheduling values; empty outside a meeting context",
+);
+const optionalMeetingContext = editorMessage(
+  "com.myoxus.editor.template-variable.availability.optional-meeting-context",
+  "Optional meeting context; empty when omitted",
 );
 
 const projectSource = editorMessage(
@@ -421,6 +474,103 @@ export const templateVariableCapabilities = [
     preparationSource,
     optionalPreparationContext,
   ),
+  ...(
+    [
+      [
+        "meeting.title",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.title.label",
+          "Meeting title",
+        ),
+      ],
+      [
+        "meeting.date",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.date.label",
+          "Meeting date",
+        ),
+      ],
+      [
+        "meeting.date_long",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.date_long.label",
+          "Meeting long date",
+        ),
+      ],
+      [
+        "meeting.weekday",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.weekday.label",
+          "Meeting weekday",
+        ),
+      ],
+      [
+        "meeting.start_time",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.start_time.label",
+          "Meeting start time",
+        ),
+      ],
+      [
+        "meeting.end_time",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.end_time.label",
+          "Meeting end time",
+        ),
+      ],
+      [
+        "meeting.time_range",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.time_range.label",
+          "Meeting time range",
+        ),
+      ],
+      [
+        "meeting.duration",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.duration.label",
+          "Meeting duration",
+        ),
+      ],
+      [
+        "meeting.location",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.location.label",
+          "Meeting location",
+        ),
+      ],
+      [
+        "meeting.organizer.name",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.organizer.name.label",
+          "Meeting organizer name",
+        ),
+      ],
+      [
+        "meeting.organizer.email",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.organizer.email.label",
+          "Meeting organizer email",
+        ),
+      ],
+      [
+        "meeting.participants",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.participants.label",
+          "Meeting participants summary",
+        ),
+      ],
+      [
+        "meeting.notes",
+        editorMessage(
+          "com.myoxus.editor.template-variable.meeting.notes.label",
+          "Meeting notes",
+        ),
+      ],
+    ] as const
+  ).map(([name, label]) =>
+    capability(name, "context", label, meetingSource, optionalMeetingContext),
+  ),
 ] as const satisfies readonly MyoxusTemplateVariableCapability[];
 
 /** Embedded delta values occupy one native offset even without printable text. */
@@ -556,8 +706,7 @@ export const buildTemplateVariables = (
     }).format(date);
 
   return {
-    ...optionalProjectTemplateVariables(),
-    ...optionalPreparationTemplateVariables(),
+    ...allOptionalTemplateVariables(),
     date: formatRegionalDate(date, preferences),
     date_long: format({ dateStyle: "long" }),
     weekday: format({ weekday: "long" }),

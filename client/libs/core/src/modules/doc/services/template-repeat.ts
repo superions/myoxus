@@ -29,6 +29,80 @@ export type TemplateVariables = Readonly<Record<string, TemplateVariable>>;
 type Snapshot = NonNullable<ReturnType<Transformer["sliceToSnapshot"]>>;
 
 export const MEMBER_REPEAT_SOURCE = "workspace.members";
+export const MEETING_PARTICIPANTS_REPEAT_SOURCE = "meeting.participants";
+
+export interface RepeatSourceSpec {
+  readonly source: string;
+  readonly alias: string;
+  readonly allowedFields: readonly string[];
+  /**
+   * When true, omitting the collection during manual non-assistant use
+   * preserves one editable empty prototype row/item (with `repeat` removed and
+   * scoped tokens cleared to `""`) and allows scalar `{{<source>}}` summaries.
+   */
+  readonly optionalEmptyPrototype: boolean;
+  /**
+   * When true, every referenced field in every record must be non-empty.
+   */
+  readonly requireNonEmptyFields: boolean;
+}
+
+/** Declarative repeat-source table matching `server/crates/yjs/src/native_template_repeat.rs`. */
+export const REPEAT_SOURCES: readonly RepeatSourceSpec[] = [
+  {
+    source: MEMBER_REPEAT_SOURCE,
+    alias: "member",
+    allowedFields: ["name", "email"],
+    optionalEmptyPrototype: false,
+    requireNonEmptyFields: true,
+  },
+  {
+    source: MEETING_PARTICIPANTS_REPEAT_SOURCE,
+    alias: "participant",
+    allowedFields: ["name", "email", "role"],
+    optionalEmptyPrototype: true,
+    requireNonEmptyFields: false,
+  },
+];
+
+const repeatSourceByName = (source: string) =>
+  REPEAT_SOURCES.find((spec) => spec.source === source);
+
+const repeatSourceForBinding = (
+  binding: unknown,
+): RepeatSourceSpec | undefined => {
+  if (
+    !binding ||
+    typeof binding !== "object" ||
+    !("source" in binding) ||
+    !("alias" in binding)
+  )
+    return undefined;
+  return REPEAT_SOURCES.find(
+    (spec) => spec.source === binding.source && spec.alias === binding.alias,
+  );
+};
+
+export const isAnyRepeatAliasToken = (name: string) =>
+  REPEAT_SOURCES.some((spec) => name.startsWith(`${spec.alias}.`));
+
+export const tokenViolatesRepeatScope = (
+  name: string,
+  activeSpec?: RepeatSourceSpec,
+): boolean => {
+  const bySource = repeatSourceByName(name);
+  if (bySource && !bySource.optionalEmptyPrototype) return true;
+  for (const spec of REPEAT_SOURCES) {
+    const prefix = `${spec.alias}.`;
+    if (name.startsWith(prefix)) {
+      if (!activeSpec || activeSpec.source !== spec.source) return true;
+      const field = name.slice(prefix.length);
+      return !spec.allowedFields.includes(field);
+    }
+  }
+  return false;
+};
+
 const FIELD_NAME = /^[a-z][a-z0-9_-]*(?:\.[a-z][a-z0-9_-]*)*$/i;
 const bytes = (value: string) => new TextEncoder().encode(value).length;
 const compareTableOrder = (
@@ -50,12 +124,12 @@ const invalid = (): never => {
   throw new TemplateInstantiationError("repeat-invalid");
 };
 
-/** Same ingress bounds as the server; never truncate a member inventory. */
-export function templateRecordCollection(
+function validateRecordArray(
   value: TemplateVariable | undefined,
+  allowEmpty: boolean,
 ): readonly TemplateRecord[] {
-  if (!Array.isArray(value) || !value.length || value.length > 500)
-    return invalid();
+  if (!Array.isArray(value) || value.length > 500) return invalid();
+  if (!allowEmpty && !value.length) return invalid();
   for (const record of value) {
     if (!record || typeof record !== "object" || Array.isArray(record))
       return invalid();
@@ -74,34 +148,48 @@ export function templateRecordCollection(
   return value as readonly TemplateRecord[];
 }
 
-export function memberRepeatFields(
+/** Same ingress bounds as the server; never truncate a member inventory. */
+export function templateRecordCollection(
+  value: TemplateVariable | undefined,
+): readonly TemplateRecord[] {
+  return validateRecordArray(value, false);
+}
+
+export interface RepeatUnitBinding {
+  readonly spec: RepeatSourceSpec;
+  readonly fields: Set<string>;
+}
+
+export function resolveRepeatUnitBinding(
   binding: unknown,
   texts: readonly string[],
   collect = false,
-): Set<string> {
-  if (
-    !binding ||
-    typeof binding !== "object" ||
-    !("source" in binding) ||
-    !("alias" in binding) ||
-    binding.source !== MEMBER_REPEAT_SOURCE ||
-    binding.alias !== "member"
-  )
-    return invalid();
+): RepeatUnitBinding {
+  const spec = repeatSourceForBinding(binding);
+  if (!spec) return invalid();
+  const prefix = `${spec.alias}.`;
   const fields = new Set<string>();
   for (const text of texts) {
     for (const { name } of templateVariableRanges(
       text,
       collect ? () => {} : undefined,
     )) {
-      if (name.startsWith("member.")) {
-        if (name !== "member.name" && name !== "member.email") return invalid();
-        fields.add(name.slice("member.".length));
+      if (tokenViolatesRepeatScope(name, spec)) return invalid();
+      if (name.startsWith(prefix)) {
+        fields.add(name.slice(prefix.length));
       }
     }
   }
   if (!fields.size) return invalid();
-  return fields;
+  return { spec, fields };
+}
+
+export function memberRepeatFields(
+  binding: unknown,
+  texts: readonly string[],
+  collect = false,
+): Set<string> {
+  return resolveRepeatUnitBinding(binding, texts, collect).fields;
 }
 
 export type TemplateTextLocation = {
@@ -113,6 +201,7 @@ export type TemplateTextLocation = {
 export type TemplateTextUnit = TemplateTextLocation & {
   text: string;
   scoped: boolean;
+  repeatSpec?: RepeatSourceSpec;
 };
 export type TemplateNativeDiagnostic = TemplateTextLocation & {
   reason: "invalid-syntax" | "repeat-invalid";
@@ -140,7 +229,7 @@ export function inspectTemplateSnapshot(
   titleBlockId = "",
 ) {
   const required = new Set<string>();
-  const repeats: Set<string>[] = [];
+  const repeats: RepeatUnitBinding[] = [];
   const units: TemplateTextUnit[] = [];
   const diagnostics: TemplateNativeDiagnostic[] = [];
   const nativeFields: TemplateNativeFieldInspection[] = [];
@@ -259,36 +348,38 @@ export function inspectTemplateSnapshot(
       a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     )) {
       const name = range.name;
-      if (
-        name === MEMBER_REPEAT_SOURCE ||
-        (name.startsWith("member.") && !unit.scoped)
-      ) {
+      if (tokenViolatesRepeatScope(name, unit.repeatSpec)) {
         report(unit, "repeat-invalid", range.start, range.length);
       }
-      if (!name.startsWith("member.")) required.add(name);
+      if (!isAnyRepeatAliasToken(name)) required.add(name);
     }
   };
   const unit = (
     binding: unknown,
     locations: (TemplateTextLocation & { text: string })[],
   ) => {
+    let resolvedSpec: RepeatSourceSpec | undefined;
     if (binding !== undefined) {
       try {
-        repeats.push(
-          memberRepeatFields(
-            binding,
-            locations.map((unit) => unit.text),
-            collect,
-          ),
+        const resolved = resolveRepeatUnitBinding(
+          binding,
+          locations.map((unit) => unit.text),
+          collect,
         );
-        required.add(MEMBER_REPEAT_SOURCE);
+        repeats.push(resolved);
+        resolvedSpec = resolved.spec;
+        required.add(resolved.spec.source);
       } catch (error) {
         if (!(error instanceof TemplateInstantiationError)) throw error;
         report(locations[0], "repeat-invalid", 0, locations[0].text.length);
       }
     }
     locations.forEach((location) =>
-      read({ ...location, scoped: binding !== undefined }),
+      read({
+        ...location,
+        scoped: resolvedSpec !== undefined,
+        repeatSpec: resolvedSpec,
+      }),
     );
   };
   const walk = (blocks: Snapshot["content"], parent: string | undefined) => {
@@ -413,31 +504,69 @@ export function inspectTemplateSnapshot(
   return { required, repeats, units, diagnostics, nativeFields };
 }
 
+function resolveRecordsForSpec(
+  spec: RepeatSourceSpec,
+  raw: TemplateVariable | undefined,
+): readonly TemplateRecord[] {
+  if (spec.optionalEmptyPrototype) {
+    if (raw === undefined || raw === "") {
+      return [];
+    }
+    return validateRecordArray(raw, true);
+  }
+  return validateRecordArray(raw, false);
+}
+
 export function validateTemplateRepeats(
-  repeats: readonly ReadonlySet<string>[],
+  repeats: readonly RepeatUnitBinding[],
   variables: TemplateVariables,
 ) {
   if (!repeats.length) return;
-  const records = templateRecordCollection(variables[MEMBER_REPEAT_SOURCE]);
-  for (const fields of repeats)
-    for (const record of records)
-      for (const field of fields) {
-        if (!Object.hasOwn(record, field) || !record[field].trim()) invalid();
+  for (const unit of repeats) {
+    const records = resolveRecordsForSpec(
+      unit.spec,
+      variables[unit.spec.source],
+    );
+    if (unit.spec.requireNonEmptyFields) {
+      for (const record of records) {
+        for (const field of unit.fields) {
+          if (!Object.hasOwn(record, field) || !record[field].trim()) invalid();
+        }
       }
+    }
+  }
 }
+
+export const validateOptionalRepeatRecords = (
+  value: TemplateVariable | undefined,
+): readonly TemplateRecord[] => validateRecordArray(value, true);
 
 export const scalarTemplateVariables = (
   variables: TemplateVariables,
-): Record<string, string> =>
-  Object.fromEntries(
-    Object.entries(variables).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string",
-    ),
-  );
+): Record<string, string> => {
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(variables)) {
+    if (typeof value === "string") {
+      result[key] = value;
+      continue;
+    }
+    const spec = repeatSourceByName(key);
+    if (spec?.optionalEmptyPrototype && Array.isArray(value)) {
+      const records = validateRecordArray(value, true);
+      result[key] = records
+        .map((record) =>
+          (record.name?.trim() || record.email?.trim() || "").trim(),
+        )
+        .filter(Boolean)
+        .join(", ");
+    }
+  }
+  return result;
+};
 
 /** The existing operation owns the write/rollback fence. Copy precedes creation
  * metadata, then each native text is substituted once with global AND scoped
- * values; brace-bearing member data can never become a second expression.
+ * values; brace-bearing data can never become a second expression.
  */
 export function expandAndApplyTemplateUnits(
   doc: Store,
@@ -445,13 +574,22 @@ export function expandAndApplyTemplateUnits(
   apply: (text: unknown, values: Readonly<Record<string, string>>) => void,
 ) {
   const globals = scalarTemplateVariables(variables);
-  const scopes = () =>
-    templateRecordCollection(variables[MEMBER_REPEAT_SOURCE]).map((record) => ({
-      ...globals,
-      ...Object.fromEntries(
-        Object.entries(record).map(([key, value]) => [`member.${key}`, value]),
-      ),
-    }));
+  const scopesFor = (spec: RepeatSourceSpec): Record<string, string>[] => {
+    const records = resolveRecordsForSpec(spec, variables[spec.source]);
+    const effectiveRecords: readonly TemplateRecord[] =
+      records.length > 0
+        ? records
+        : spec.optionalEmptyPrototype
+          ? [{}]
+          : invalid();
+    return effectiveRecords.map((record) => {
+      const scoped: Record<string, string> = { ...globals };
+      for (const field of spec.allowedFields) {
+        scoped[`${spec.alias}.${field}`] = record[field] ?? "";
+      }
+      return scoped;
+    });
+  };
   // Validate positional header constraints before the first target mutation.
   // Snapshot preflight owns the normal path; this second guard protects direct
   // callers and a copied target that changed before expansion.
@@ -472,7 +610,9 @@ export function expandAndApplyTemplateUnits(
   for (const model of doc.getAllModels()) {
     const modelProps = model.props as Record<string, unknown>;
     if (modelProps.repeat !== undefined) {
-      memberRepeatFields(modelProps.repeat, [model.text?.toString() ?? ""]);
+      const { spec } = resolveRepeatUnitBinding(modelProps.repeat, [
+        model.text?.toString() ?? "",
+      ]);
       const parent = doc.getParent(model);
       if (
         !parent ||
@@ -482,7 +622,7 @@ export function expandAndApplyTemplateUnits(
         invalid();
       let index = parent!.children.indexOf(model);
       if (index < 0) invalid();
-      for (const values of scopes()) {
+      for (const values of scopesFor(spec)) {
         const props = Object.fromEntries(
           model.keys.map((key) => [key, modelProps[key]]),
         );
@@ -513,7 +653,7 @@ export function expandAndApplyTemplateUnits(
             continue;
           }
           expanded = true;
-          memberRepeatFields(
+          const { spec } = resolveRepeatUnitBinding(
             row.repeat,
             columns.map(
               (column) =>
@@ -521,7 +661,7 @@ export function expandAndApplyTemplateUnits(
                 "",
             ),
           );
-          for (const values of scopes()) {
+          for (const values of scopesFor(spec)) {
             const fieldIds = new Map<string, string>();
             const rowId = nanoid();
             const clone: TableRow = { ...row, rowId };
@@ -581,6 +721,8 @@ export function expandAndApplyTemplateUnits(
     const list = listKey ? variables[listKey] : undefined;
     if (
       model.flavour === "myoxus:list" &&
+      listKey !== undefined &&
+      !repeatSourceByName(listKey) &&
       Array.isArray(list) &&
       list.every((value) => typeof value === "string")
     ) {
