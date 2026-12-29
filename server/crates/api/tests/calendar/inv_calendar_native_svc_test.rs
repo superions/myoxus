@@ -10,8 +10,10 @@
 
 use std::sync::Arc;
 
-use chrono::Utc;
+use crate::helpers;
+use chrono::{DateTime, Duration, Utc};
 use myoxus_domain::timezone::IanaZone;
+use sqlx::PgPool;
 use uuid::Uuid;
 
 use myoxus_application::auth::{AuthError, AuthUser, InMemoryAuthStore};
@@ -1549,4 +1551,1010 @@ async fn msa10_02_native_participants_organizer_location_reminders_and_split_pro
       .await
       .expect("cleanup extra user");
   }
+}
+
+/// Helper: create a managed workspace template document containing `meeting.*`
+/// variables and a `meeting.participants` repeat list item.
+async fn seed_meeting_protocol_template(
+  state: &myoxus_api::state::ApiState,
+  pool: &PgPool,
+  workspace_id: Uuid,
+  actor_id: Uuid,
+  include_mandatory_input: bool,
+) -> (Uuid, String) {
+  use yrs::{Array, Map, ReadTxn, Transact};
+  let doc = yrs::Doc::with_options(yrs::Options {
+    offset_kind: yrs::OffsetKind::Bytes,
+    ..Default::default()
+  });
+  {
+    let blocks = doc.get_or_insert_map("blocks");
+    let mut txn = doc.transact_mut();
+    let page = blocks.insert(&mut txn, "page", yrs::MapPrelim::default());
+    page.insert(&mut txn, "sys:flavour", "myoxus:page");
+    page.insert(&mut txn, "prop:title", yrs::TextPrelim::new("Meeting Template"));
+    let page_children = page.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    page_children.push_back(&mut txn, "note");
+
+    let note = blocks.insert(&mut txn, "note", yrs::MapPrelim::default());
+    note.insert(&mut txn, "sys:flavour", "myoxus:note");
+    let note_children = note.insert(&mut txn, "sys:children", yrs::ArrayPrelim::default());
+    note_children.push_back(&mut txn, "p1");
+    note_children.push_back(&mut txn, "p2");
+    note_children.push_back(&mut txn, "part");
+
+    let p1 = blocks.insert(&mut txn, "p1", yrs::MapPrelim::default());
+    p1.insert(&mut txn, "sys:flavour", "myoxus:paragraph");
+    let body = if include_mandatory_input {
+      "Topic: {{meeting.title}} | {{input.secret_code}}"
+    } else {
+      "Topic: {{meeting.title}} | Date: {{meeting.date}} | Loc: {{meeting.location}} | Notes: {{meeting.notes}} | Who: {{meeting.participants}}"
+    };
+    p1.insert(&mut txn, "prop:text", yrs::TextPrelim::new(body));
+
+    let p2 = blocks.insert(&mut txn, "p2", yrs::MapPrelim::default());
+    p2.insert(&mut txn, "sys:flavour", "myoxus:paragraph");
+    p2.insert(
+      &mut txn,
+      "prop:text",
+      yrs::TextPrelim::new("Organizer: {{meeting.organizer.name}} <{{meeting.organizer.email}}>"),
+    );
+
+    let part = blocks.insert(&mut txn, "part", yrs::MapPrelim::default());
+    part.insert(&mut txn, "sys:flavour", "myoxus:list");
+    part.insert(&mut txn, "prop:type", "bulleted");
+    part.insert(
+      &mut txn,
+      "prop:text",
+      yrs::TextPrelim::new("{{participant.name}} ({{participant.role}})"),
+    );
+    part.insert(
+      &mut txn,
+      "prop:repeat",
+      yrs::Any::Map(Arc::new(std::collections::HashMap::from([
+        ("source".to_string(), yrs::Any::String("meeting.participants".into())),
+        ("alias".to_string(), yrs::Any::String("participant".into())),
+      ]))),
+    );
+  }
+  let snapshot = doc.transact().encode_state_as_update_v1(&yrs::StateVector::default());
+  let (created, _) = state
+    .doc()
+    .create_page_from_snapshot_with_sync_updates(workspace_id, actor_id, Some("Meeting Template".into()), snapshot)
+    .await
+    .expect("create template page");
+  let _ = pool;
+  state
+    .document_template_service()
+    .expect("document_template_service")
+    .set_template_state_by_external_id(actor_id, workspace_id, &created.external_id, true)
+    .await
+    .expect("mark document template");
+  (created.id, created.external_id)
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL (TEST_DATABASE_URL)"]
+async fn msa10_05_schedule_meeting_atomicity_idempotency_compensation_and_mail() {
+  use myoxus_application::calendar::{
+    ScheduleMeetingCommand, ScheduleMeetingProtocolInput, ScheduleMeetingProtocolScheduleInput,
+  };
+  use myoxus_domain::entities::CalendarProtocolTemplateSource;
+  use myoxus_domain::repositories::NativeParticipantInput;
+  use myoxus_domain::scheduling::{AdmissionZone, RecurrenceRule, RecurrenceSelector, ScheduleValue};
+
+  let (_router, pool, _auth, state) = helpers::setup_app_with_template_registry_and_sql_notifications_state().await;
+  let owner_id = helpers::create_user(&pool, "msa05_owner", false).await;
+  let member_id = helpers::create_user(&pool, "msa05_member", false).await;
+  let outsider_id = helpers::create_user(&pool, "msa05_outsider", false).await;
+  let ws = helpers::create_workspace(&pool, owner_id).await;
+  state
+    .workspace()
+    .seed_root_doc(
+      ws,
+      owner_id,
+      yjs::create_initial_workspace_doc("MSA10-05 Sync Workspace"),
+    )
+    .await
+    .expect("seed workspace root doc");
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, created_at) \
+     VALUES ($1, $2, 'Collaborator', 'Accepted', now()) ON CONFLICT DO NOTHING",
+  )
+  .bind(ws)
+  .bind(member_id)
+  .execute(&pool)
+  .await
+  .expect("add member");
+
+  let (tpl_doc_id, _tpl_ext) = seed_meeting_protocol_template(&state, &pool, ws, owner_id, false).await;
+  let (input_tpl_id, _) = seed_meeting_protocol_template(&state, &pool, ws, owner_id, true).await;
+
+  let scheduling = state
+    .meeting_scheduling_service()
+    .expect("meeting_scheduling_service wired");
+
+  let occ1: DateTime<Utc> = "2033-06-06T09:00:00Z".parse().unwrap();
+  let occ2: DateTime<Utc> = "2033-06-13T09:00:00Z".parse().unwrap();
+  let rule = RecurrenceRule {
+    selector: RecurrenceSelector::Weekly {
+      weekdays: vec![chrono::Weekday::Mon],
+    },
+    interval: std::num::NonZeroU32::new(1).unwrap(),
+    start: ScheduleValue::LocalDateTime("2033-06-06T09:00:00".parse().unwrap()),
+    end: None,
+    zone: AdmissionZone::try_from("UTC".to_owned()).unwrap(),
+  };
+
+  // 1. Recurring advance schedule MUST reject templates with mandatory {{input.*}}.
+  let bad_schedule_err = scheduling
+    .schedule_meeting(
+      owner_id,
+      ws,
+      ScheduleMeetingCommand {
+        idempotency_key: format!("msa05-bad-tpl-{}", Uuid::new_v4()),
+        title: "Invalid Input Template Series".into(),
+        starts_at: occ1,
+        ends_at: occ1 + Duration::minutes(45),
+        all_day: false,
+        location: None,
+        tag_id: None,
+        description_delta: None,
+        all_members: false,
+        participants: None,
+        recurrence: Some(rule.clone()),
+        reminders: Some(vec![]),
+        protocol: None,
+        protocol_schedule: Some(ScheduleMeetingProtocolScheduleInput {
+          lead_minutes: 10080,
+          template_source: CalendarProtocolTemplateSource::WorkspaceDoc { doc_id: input_tpl_id },
+          folder_id: None,
+          new_folder_name: None,
+          locale: Some("de".into()),
+          title_pattern: None,
+        }),
+      },
+    )
+    .await
+    .expect_err("mandatory {{input.*}} template must be rejected for background advance schedule");
+  assert!(matches!(bad_schedule_err, AuthError::InvalidInput(_)));
+
+  // 2. Synchronous idempotent scheduleMeeting with immediate protocol, new folder,
+  //    member + external guest, 2 reminders, and 1-week advance schedule.
+  let idem_key = format!("msa05-sync-{}", Uuid::new_v4());
+  let cmd = ScheduleMeetingCommand {
+    idempotency_key: idem_key.clone(),
+    title: "Architektur-Sync".into(),
+    starts_at: occ1,
+    ends_at: occ1 + Duration::minutes(60),
+    all_day: false,
+    location: Some("Raum A / https://meet.example.test/arch".into()),
+    tag_id: None,
+    description_delta: Some(serde_json::json!([{ "insert": "Agenda: API & Security\n" }])),
+    all_members: false,
+    participants: Some(vec![
+      NativeParticipantInput {
+        user_id: Some(member_id),
+        email: None,
+        display_name: None,
+      },
+      NativeParticipantInput {
+        user_id: None,
+        email: Some("external-guest@example.invalid".into()),
+        display_name: Some("Gast Extern".into()),
+      },
+    ]),
+    recurrence: Some(rule.clone()),
+    reminders: Some(vec![
+      ReminderInput {
+        minutes_before: 15,
+        channel: "in_app".into(),
+      },
+      ReminderInput {
+        minutes_before: 60,
+        channel: "email".into(),
+      },
+    ]),
+    protocol: Some(ScheduleMeetingProtocolInput {
+      template_source: CalendarProtocolTemplateSource::WorkspaceDoc { doc_id: tpl_doc_id },
+      title_override: None,
+      folder_id: None,
+      new_folder_name: Some("Besprechungsprotokolle".into()),
+      locale: Some("de".into()),
+      extra_inputs: Default::default(),
+      shared_series_protocol: false,
+    }),
+    protocol_schedule: Some(ScheduleMeetingProtocolScheduleInput {
+      lead_minutes: 10080,
+      template_source: CalendarProtocolTemplateSource::WorkspaceDoc { doc_id: tpl_doc_id },
+      folder_id: None,
+      new_folder_name: None,
+      locale: Some("de".into()),
+      title_pattern: None,
+    }),
+  };
+
+  let scheduled = scheduling
+    .schedule_meeting(owner_id, ws, cmd.clone())
+    .await
+    .expect("schedule_meeting succeeds synchronously");
+  let proto_ext = scheduled
+    .protocol_external_id
+    .clone()
+    .expect("protocol_external_id returned");
+  let folder_id = scheduled.folder_id.clone().expect("created folder_id returned");
+  assert_eq!(scheduled.event.reminders.len(), 2);
+
+  // Verify created protocol doc content: embedded myoxus:event + meeting.* + meeting.participants + DE title.
+  let (proto_doc_id, proto_title): (Uuid, Option<String>) =
+    sqlx::query_as("SELECT id, title FROM docs WHERE workspace_id = $1 AND external_id = $2 AND deleted_at IS NULL")
+      .bind(ws)
+      .bind(&proto_ext)
+      .fetch_one(&pool)
+      .await
+      .expect("protocol doc row");
+  assert_eq!(
+    proto_title.as_deref(),
+    Some("Protokoll zum Termin Architektur-Sync 06.06.2033")
+  );
+  let snapshot = state
+    .doc()
+    .load_full_doc(ws, proto_doc_id)
+    .await
+    .expect("load snapshot");
+  assert!(
+    yjs::snapshot_has_event_block(&snapshot, Some(&scheduled.event.id.to_string())).expect("event block check"),
+    "protocol snapshot must embed live myoxus:event block pointing to reserved event_id"
+  );
+  let md = yjs::extract_text_from_yjs(&snapshot)
+    .expect("extract markdown")
+    .markdown;
+  assert!(md.contains("Architektur-Sync"), "meeting.title rendered: {md}");
+  assert!(
+    md.contains("Raum A / https://meet.example.test/arch"),
+    "meeting.location rendered: {md}"
+  );
+  assert!(
+    md.contains("Agenda: API & Security"),
+    "meeting.notes extracted from description_delta: {md}"
+  );
+  assert!(md.contains("Gast Extern"), "meeting.participants rendered: {md}");
+
+  // Verify `minutes_for` link carries occurrence_start = occ1.
+  let linked: (Uuid, Option<DateTime<Utc>>) = sqlx::query_as(
+    "SELECT source_doc_id, occurrence_start FROM calendar_event_source_links \
+     WHERE event_id = $1 AND relation = 'minutes_for'",
+  )
+  .bind(scheduled.event.id)
+  .fetch_one(&pool)
+  .await
+  .expect("minutes_for link");
+  assert_eq!(linked, (proto_doc_id, Some(occ1)));
+
+  // Verify iTIP invitation outbox delivers protocol URL ONLY for member, NEVER for external guest.
+  let outbox_rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
+    "SELECT id, payload \
+       FROM outbox_events \
+      WHERE event_type = 'calendar_mail' AND aggregate_id = $1 \
+      ORDER BY created_at ASC",
+  )
+  .bind(scheduled.event.id.to_string())
+  .fetch_all(&pool)
+  .await
+  .expect("calendar_mail outbox");
+  assert_eq!(outbox_rows.len(), 2);
+  let mail_adapter = Arc::new(
+    myoxus_infrastructure::mail::TestMailAdapter::new_with_templates(concat!(
+      env!("CARGO_MANIFEST_DIR"),
+      "/../../templates/mail"
+    ))
+    .expect("mail templates"),
+  );
+  let mail_dispatcher = myoxus_application::calendar::mail::CalendarSchedulingMailDispatcher::new(
+    Arc::new(SqlxCalendarRepository::new(pool.clone())),
+    Arc::new(myoxus_infrastructure::auth::SqlxAuthStore::from_pool(pool.clone())),
+    Arc::new(myoxus_infrastructure::workspace::SqlxWorkspaceStore::new(
+      pool.clone(),
+      helpers::database_starter_catalog(),
+    )),
+    mail_adapter.clone(),
+    true,
+    "Myoxus <noreply@example.test>".into(),
+    myoxus_infrastructure::caldav::ical_serializer::calendar_event_to_scheduling,
+    myoxus_infrastructure::caldav::ical_serializer::normalize_scheduling_mailbox,
+  );
+  for (intent_id, mut payload) in outbox_rows {
+    payload["intentId"] = serde_json::json!(intent_id);
+    let intent = myoxus_application::calendar::mail::CalendarSchedulingMailIntent::from_payload(&payload)
+      .expect("decode calendar mail intent");
+    mail_dispatcher.dispatch(&intent).await.expect("dispatch invitation");
+  }
+  let sent_mails = mail_adapter.sent_mails.lock().expect("sent mails").clone();
+  assert_eq!(sent_mails.len(), 2, "member + external guest invitations sent");
+  let expected_path = format!("/workspace/{ws}/{proto_ext}");
+  for sent in &sent_mails {
+    if sent.to == "external-guest@example.invalid" {
+      assert!(
+        !sent.body.contains(&expected_path),
+        "external guest must never receive protocol URL in rendered email"
+      );
+    } else {
+      assert!(
+        sent.body.contains(&expected_path),
+        "workspace member must receive protocol URL in rendered email: {}",
+        sent.body
+      );
+    }
+  }
+
+  // Verify occurrence 1 was pre-consumed so next_admission_at points to occ2 - 1 week.
+  let sched_readback = scheduling
+    .get_protocol_schedule(owner_id, ws, scheduled.event.id)
+    .await
+    .expect("read protocol schedule")
+    .expect("protocol schedule exists");
+  assert_eq!(sched_readback.lead_minutes, 10080);
+  assert_eq!(sched_readback.folder_id.as_deref(), Some(folder_id.as_str()));
+  assert_eq!(sched_readback.next_admission_at, Some(occ2 - Duration::days(7)));
+  assert!(sched_readback.blocked_reason.is_none());
+
+  // 3. Idempotent replay with identical key + params returns exact same event & protocol.
+  let replay = scheduling
+    .schedule_meeting(owner_id, ws, cmd.clone())
+    .await
+    .expect("idempotent replay succeeds");
+  assert_eq!(replay.event.id, scheduled.event.id);
+  assert_eq!(replay.protocol_external_id.as_deref(), Some(proto_ext.as_str()));
+
+  // 4. Replay with same key + mutated title fails closed.
+  let mut conflicting = cmd.clone();
+  conflicting.title = "Mutated Title".into();
+  let conflict_err = scheduling
+    .schedule_meeting(owner_id, ws, conflicting)
+    .await
+    .expect_err("conflicting idempotency replay must fail");
+  assert!(matches!(conflict_err, AuthError::InvalidInput(_)));
+
+  // 5. Upfront validation (M3): invalid tag_id fails BEFORE creating any doc or folder.
+  let docs_before: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM docs WHERE workspace_id = $1 AND deleted_at IS NULL")
+    .bind(ws)
+    .fetch_one(&pool)
+    .await
+    .expect("docs count before");
+  let mut failing = cmd.clone();
+  failing.idempotency_key = format!("msa05-badtag-{}", Uuid::new_v4());
+  failing.tag_id = Some(Uuid::new_v4()); // non-existent / foreign tag_id
+  failing.protocol.as_mut().unwrap().new_folder_name = Some("Never Created Folder".into());
+  failing.protocol.as_mut().unwrap().folder_id = None;
+  let fail_err = scheduling
+    .schedule_meeting(owner_id, ws, failing)
+    .await
+    .expect_err("invalid tag_id must fail before creating protocol or folder");
+  assert!(matches!(fail_err, AuthError::InvalidInput(_)));
+  let docs_after: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM docs WHERE workspace_id = $1 AND deleted_at IS NULL")
+    .bind(ws)
+    .fetch_one(&pool)
+    .await
+    .expect("docs count after");
+  assert_eq!(
+    docs_after, docs_before,
+    "failed scheduleMeeting must not leave any live protocol doc"
+  );
+
+  // 5b. Concurrent/duplicate event_id protection (C1): a conflicting non-override
+  //     insert_native_event with an already-committed ID must return Conflict
+  //     (never silently overwrite the committed row).
+  use myoxus_domain::repositories::CalendarRepository;
+  let repo = SqlxCalendarRepository::new(pool.clone());
+  let dup_err = repo
+    .insert_native_event(&myoxus_domain::repositories::NativeEventInput {
+      id: Some(scheduled.event.id),
+      workspace_id: ws,
+      title: Some("Overwrite Attempt".into()),
+      description_delta: None,
+      location: None,
+      starts_at: occ1,
+      ends_at: occ1 + Duration::minutes(30),
+      all_day: false,
+      all_members: false,
+      tag_id: None,
+      source_doc_id: None,
+      source_anchor: None,
+      source_relation: None,
+      source_occurrence_start: None,
+      recurrence_parent_id: None,
+      recurrence_ical_id: None,
+      imported_recurrence: None,
+      recurrence: None,
+      actor_id: Some(owner_id),
+      participants: None,
+      reminders: vec![],
+      protocol_schedule: None,
+      mark_initial_protocol_occurrence: None,
+      schedule_idempotency_meta: None,
+    })
+    .await
+    .expect_err("duplicate non-override insert_native_event must conflict");
+  assert!(matches!(
+    dup_err,
+    myoxus_domain::repositories::RepositoryError::Conflict(_)
+  ));
+  let preserved_title: Option<String> = sqlx::query_scalar("SELECT title FROM calendar_events WHERE id = $1")
+    .bind(scheduled.event.id)
+    .fetch_one(&pool)
+    .await
+    .expect("preserved title");
+  assert_eq!(preserved_title.as_deref(), Some("Architektur-Sync"));
+
+  // 5c. Brace-bearing meeting title (H6) + single ongoing shared series protocol (M7):
+  //     preserves literal `{{...}}` without double-expanding or failing and links
+  //     with `occurrence_start IS NULL`.
+  let mut shared_cmd = cmd;
+  shared_cmd.idempotency_key = format!("msa05-shared-{}", Uuid::new_v4());
+  shared_cmd.title = "Sprint {{Q3}} & {{meeting.date}}".into();
+  shared_cmd.protocol_schedule = None;
+  {
+    let p = shared_cmd.protocol.as_mut().unwrap();
+    p.new_folder_name = None;
+    p.folder_id = Some(folder_id.clone());
+    p.shared_series_protocol = true;
+  }
+  let shared_res = scheduling
+    .schedule_meeting(owner_id, ws, shared_cmd)
+    .await
+    .expect("brace-bearing title + sharedSeriesProtocol must succeed");
+  let shared_ext = shared_res
+    .protocol_external_id
+    .as_deref()
+    .expect("shared protocol external_id");
+  let (shared_doc_id, shared_title): (Uuid, Option<String>) =
+    sqlx::query_as("SELECT id, title FROM docs WHERE workspace_id = $1 AND external_id = $2 AND deleted_at IS NULL")
+      .bind(ws)
+      .bind(shared_ext)
+      .fetch_one(&pool)
+      .await
+      .expect("shared protocol doc row");
+  assert_eq!(
+    shared_title.as_deref(),
+    Some("Protokoll zum Termin Sprint {{Q3}} & {{meeting.date}} 06.06.2033"),
+    "brace-bearing title must remain literal without failing or double-expanding"
+  );
+  let shared_occ: Option<DateTime<Utc>> = sqlx::query_scalar(
+    "SELECT occurrence_start FROM calendar_event_source_links \
+     WHERE event_id = $1 AND source_doc_id = $2 AND relation = 'minutes_for'",
+  )
+  .bind(shared_res.event.id)
+  .bind(shared_doc_id)
+  .fetch_one(&pool)
+  .await
+  .expect("shared minutes_for link");
+  assert_eq!(
+    shared_occ, None,
+    "sharedSeriesProtocol must link with occurrence_start IS NULL"
+  );
+
+  // Also ensure outsider_id fails closed before creating any doc.
+  let mut outsider_cmd = ScheduleMeetingCommand {
+    idempotency_key: format!("msa05-outsider-{}", Uuid::new_v4()),
+    title: "Forbidden".into(),
+    starts_at: occ1,
+    ends_at: occ1 + Duration::minutes(30),
+    all_day: false,
+    location: None,
+    tag_id: None,
+    description_delta: None,
+    all_members: false,
+    participants: Some(vec![NativeParticipantInput {
+      user_id: Some(outsider_id),
+      email: None,
+      display_name: None,
+    }]),
+    recurrence: None,
+    reminders: Some(vec![]),
+    protocol: None,
+    protocol_schedule: None,
+  };
+  let outsider_err = scheduling
+    .schedule_meeting(owner_id, ws, outsider_cmd.clone())
+    .await
+    .expect_err("non-member participant must be rejected");
+  assert!(matches!(outsider_err, AuthError::ActionForbidden));
+  outsider_cmd.participants = None;
+  let no_perm_err = scheduling
+    .schedule_meeting(outsider_id, ws, outsider_cmd)
+    .await
+    .expect_err("outsider caller must be rejected");
+  assert!(matches!(no_perm_err, AuthError::ActionForbidden));
+
+  cleanup(&pool, ws, owner_id).await;
+  for user in [member_id, outsider_id] {
+    sqlx::query("DELETE FROM users WHERE id = $1")
+      .bind(user)
+      .execute(&pool)
+      .await
+      .expect("cleanup extra user");
+  }
+}
+
+#[tokio::test]
+#[ignore = "requires PostgreSQL (TEST_DATABASE_URL)"]
+async fn msa10_05_glirulus_calendar_protocol_advance_moves_exdate_pause_split_and_no_recreate() {
+  Box::pin(msa10_05_glirulus_calendar_protocol_body()).await;
+}
+
+async fn msa10_05_glirulus_calendar_protocol_body() {
+  use chrono::Datelike;
+  use myoxus_application::calendar::{
+    ScheduleMeetingCommand, ScheduleMeetingProtocolInput, ScheduleMeetingProtocolScheduleInput,
+  };
+  use myoxus_domain::entities::CalendarProtocolTemplateSource;
+  use myoxus_domain::repositories::NativeParticipantInput;
+  use myoxus_domain::scheduling::{AdmissionZone, RecurrenceRule, RecurrenceSelector, ScheduleValue};
+
+  let (_router, pool, _auth, state) = helpers::setup_app_with_template_registry_and_sql_notifications_state().await;
+  let owner_id = helpers::create_user(&pool, "msa05g_owner", false).await;
+  let member_id = helpers::create_user(&pool, "msa05g_member", false).await;
+  let ws = helpers::create_workspace(&pool, owner_id).await;
+  state
+    .workspace()
+    .seed_root_doc(
+      ws,
+      owner_id,
+      yjs::create_initial_workspace_doc("MSA10-05 Glirulus Workspace"),
+    )
+    .await
+    .expect("seed workspace root doc");
+  sqlx::query(
+    "INSERT INTO workspace_memberships (workspace_id, user_id, role, status, created_at) \
+     VALUES ($1, $2, 'Collaborator', 'Accepted', now()) ON CONFLICT DO NOTHING",
+  )
+  .bind(ws)
+  .bind(member_id)
+  .execute(&pool)
+  .await
+  .expect("add member");
+
+  let (tpl_doc_id, tpl_ext) = seed_meeting_protocol_template(&state, &pool, ws, owner_id, false).await;
+
+  // Build Glirulus runtime with `optional_automations_enabled = false` to prove
+  // internal `calendar_protocol` runs even when optional automations are disabled.
+  let automation = state
+    .workspace_automation_service()
+    .expect("workspace_automation_service wired");
+  let runtime = Arc::new(
+    myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(
+      pool.clone(),
+      automation.native_executor(),
+    )
+    .with_optional_automations_enabled(false),
+  );
+  runtime.start().await.expect("start Glirulus worker");
+  let scheduler = myoxus_infrastructure::scheduling::PgSchedulingRepository::new(pool.clone(), runtime.clone());
+
+  let scheduling = state.meeting_scheduling_service().expect("meeting_scheduling_service");
+  let native = state.native_event_service().expect("native_event_service");
+
+  let occ1: DateTime<Utc> = "2034-07-03T10:00:00Z".parse().unwrap();
+  let occ2 = occ1 + Duration::days(7);
+  let occ3 = occ1 + Duration::days(14);
+  let occ4 = occ1 + Duration::days(21);
+  let occ5 = occ1 + Duration::days(28);
+  let occ6 = occ1 + Duration::days(35);
+  let rule = RecurrenceRule {
+    selector: RecurrenceSelector::Weekly {
+      weekdays: vec![chrono::Weekday::Mon],
+    },
+    interval: std::num::NonZeroU32::new(1).unwrap(),
+    start: ScheduleValue::LocalDateTime("2034-07-03T10:00:00".parse().unwrap()),
+    end: None,
+    zone: AdmissionZone::try_from("UTC".to_owned()).unwrap(),
+  };
+
+  let scheduled = scheduling
+    .schedule_meeting(
+      owner_id,
+      ws,
+      ScheduleMeetingCommand {
+        idempotency_key: format!("msa05g-{}", Uuid::new_v4()),
+        title: "Wochen-Sync".into(),
+        starts_at: occ1,
+        ends_at: occ1 + Duration::minutes(60),
+        all_day: false,
+        location: Some("Raum B".into()),
+        tag_id: None,
+        description_delta: None,
+        all_members: false,
+        participants: Some(vec![NativeParticipantInput {
+          user_id: Some(member_id),
+          email: None,
+          display_name: None,
+        }]),
+        recurrence: Some(rule),
+        reminders: Some(vec![]),
+        protocol: Some(ScheduleMeetingProtocolInput {
+          template_source: CalendarProtocolTemplateSource::WorkspaceDoc { doc_id: tpl_doc_id },
+          title_override: None,
+          folder_id: None,
+          new_folder_name: None,
+          locale: Some("de".into()),
+          extra_inputs: Default::default(),
+          shared_series_protocol: false,
+        }),
+        protocol_schedule: Some(ScheduleMeetingProtocolScheduleInput {
+          lead_minutes: 10080, // 1 week
+          template_source: CalendarProtocolTemplateSource::WorkspaceDoc { doc_id: tpl_doc_id },
+          folder_id: None,
+          new_folder_name: None,
+          locale: Some("de".into()),
+          title_pattern: None,
+        }),
+      },
+    )
+    .await
+    .expect("schedule weekly series");
+  let master_id = scheduled.event.id;
+
+  // Helper to wait for a Glirulus `calendar_protocol` run to reach `succeeded`.
+  async fn wait_protocol_runs(pool: &PgPool, workspace_id: Uuid, expected_succeeded: i64) {
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(15);
+    loop {
+      let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM workspace_automation_runs \
+          WHERE workspace_id = $1 AND origin_kind = 'calendar_protocol' AND status = 'succeeded'",
+      )
+      .bind(workspace_id)
+      .fetch_one(pool)
+      .await
+      .expect("count succeeded runs");
+      if count >= expected_succeeded {
+        return;
+      }
+      if tokio::time::Instant::now() >= deadline {
+        let rows: Vec<(String, Option<String>)> = sqlx::query_as(
+          "SELECT status, error_message FROM workspace_automation_runs \
+            WHERE workspace_id = $1 AND origin_kind = 'calendar_protocol'",
+        )
+        .bind(workspace_id)
+        .fetch_all(pool)
+        .await
+        .unwrap_or_default();
+        panic!("timed out waiting for {expected_succeeded} succeeded calendar_protocol runs; current={rows:?}");
+      }
+      tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+  }
+
+  // 1. Advance admission for occ2 at `occ2 - 1w` -> Glirulus creates occ2 protocol + notifications.
+  let report = scheduler
+    .dispatch_due(occ2 - Duration::days(7), 50)
+    .await
+    .expect("dispatch occ2");
+  assert!(report.admitted >= 1, "occ2 must be admitted at occ2 - 1w");
+  wait_protocol_runs(&pool, ws, 1).await;
+
+  let occ2_doc_id: Uuid = sqlx::query_scalar(
+    "SELECT source_doc_id FROM calendar_event_source_links \
+      WHERE event_id = $1 AND relation = 'minutes_for' AND occurrence_start = $2",
+  )
+  .bind(master_id)
+  .bind(occ2)
+  .fetch_one(&pool)
+  .await
+  .expect("occ2 minutes_for link");
+  let occ2_title: String = sqlx::query_scalar("SELECT title FROM docs WHERE id = $1")
+    .bind(occ2_doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("occ2 doc title");
+  assert_eq!(occ2_title, "Protokoll zum Termin Wochen-Sync 10.07.2034");
+
+  // Verify idempotent `calendar_protocol_ready` notifications for both owner and member.
+  let notif_count: i64 = sqlx::query_scalar(
+    "SELECT COUNT(*) FROM notifications \
+      WHERE notification_type = 'calendar_protocol_ready' \
+        AND payload->>'workspaceId' = $1 \
+        AND user_id IN ($2, $3)",
+  )
+  .bind(ws.to_string())
+  .bind(owner_id)
+  .bind(member_id)
+  .fetch_one(&pool)
+  .await
+  .expect("count calendar_protocol_ready notifications");
+  assert_eq!(
+    notif_count, 2,
+    "both active participants must receive calendar_protocol_ready"
+  );
+
+  // 2. Deleted-protocol non-recreation: delete occ2 protocol & dispatch again -> never recreated.
+  state
+    .doc()
+    .trash_page(ws, occ2_doc_id, owner_id)
+    .await
+    .expect("trash occ2 protocol");
+  let _ = scheduler
+    .dispatch_due(occ2 - Duration::days(6), 50)
+    .await
+    .expect("re-dispatch after delete");
+  let runs_after_delete: i64 = sqlx::query_scalar(
+    "SELECT COUNT(*) FROM workspace_automation_runs \
+      WHERE workspace_id = $1 AND origin_kind = 'calendar_protocol'",
+  )
+  .bind(ws)
+  .fetch_one(&pool)
+  .await
+  .expect("count workspace runs after delete");
+  assert_eq!(runs_after_delete, 1, "deleted protocol must never be recreated");
+
+  // 3. RECURRENCE-ID move on occ3: move occ3 2 days later with overridden title.
+  let occ3_moved = occ3 + Duration::days(2);
+  native
+    .update(
+      master_id,
+      ws,
+      owner_id,
+      UpdateScope::This { instance_start: occ3 },
+      NativeEventUpdate {
+        title: Some(Some("Wochen-Sync (Verschoben)".into())),
+        starts_at: Some(occ3_moved),
+        ends_at: Some(occ3_moved + Duration::minutes(60)),
+        ..Default::default()
+      },
+    )
+    .await
+    .expect("move occ3");
+  let sched_after_move = scheduling
+    .get_protocol_schedule(owner_id, ws, master_id)
+    .await
+    .expect("schedule after move")
+    .expect("schedule present");
+  assert_eq!(
+    sched_after_move.next_admission_at,
+    Some(occ3_moved - Duration::days(7)),
+    "moved occurrence must shift next_admission_at to moved_start - lead_minutes"
+  );
+  let report_occ3 = scheduler
+    .dispatch_due(occ3_moved - Duration::days(7), 50)
+    .await
+    .expect("dispatch moved occ3");
+  assert!(report_occ3.admitted >= 1);
+  wait_protocol_runs(&pool, ws, 2).await;
+  let occ3_doc_id: Uuid = sqlx::query_scalar(
+    "SELECT source_doc_id FROM calendar_event_source_links \
+      WHERE event_id = $1 AND relation = 'minutes_for' AND occurrence_start = $2",
+  )
+  .bind(master_id)
+  .bind(occ3)
+  .fetch_one(&pool)
+  .await
+  .expect("occ3 minutes_for link");
+  let occ3_title: String = sqlx::query_scalar("SELECT title FROM docs WHERE id = $1")
+    .bind(occ3_doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("occ3 doc title");
+  assert_eq!(
+    occ3_title, "Protokoll zum Termin Wochen-Sync (Verschoben) 19.07.2034",
+    "moved occurrence must use overridden title & moved date"
+  );
+
+  // 4. EXDATE skip: delete occ4 -> cursor skips directly to occ5!
+  native
+    .delete(master_id, ws, owner_id, DeleteScope::This { instance_start: occ4 })
+    .await
+    .expect("delete occ4");
+  let sched_after_exdate = scheduling
+    .get_protocol_schedule(owner_id, ws, master_id)
+    .await
+    .expect("schedule after exdate")
+    .expect("schedule present");
+  assert_eq!(
+    sched_after_exdate.next_admission_at,
+    Some(occ5 - Duration::days(7)),
+    "EXDATE-cancelled occ4 must be skipped"
+  );
+
+  // 5. Pause -> no admission while paused; Resume -> no backfill of paused window.
+  let timing_before_pause = state
+    .calendar()
+    .expect("calendar svc")
+    .recurrence(master_id)
+    .await
+    .expect("timing")
+    .expect("timing exists");
+  native
+    .control_recurrence(
+      master_id,
+      ws,
+      owner_id,
+      timing_before_pause.revision,
+      myoxus_domain::scheduling::calendar::CalendarTimingChange::Pause,
+    )
+    .await
+    .expect("pause series");
+  let _ = scheduler.dispatch_due(occ5, 50).await.expect("dispatch while paused");
+  let runs_while_paused: i64 = sqlx::query_scalar(
+    "SELECT COUNT(*) FROM workspace_automation_runs \
+      WHERE workspace_id = $1 AND origin_kind = 'calendar_protocol'",
+  )
+  .bind(ws)
+  .fetch_one(&pool)
+  .await
+  .expect("count runs while paused");
+  assert_eq!(runs_while_paused, 2, "paused series must not admit protocols");
+  let timing_paused = state
+    .calendar()
+    .expect("calendar svc")
+    .recurrence(master_id)
+    .await
+    .expect("timing paused")
+    .expect("timing exists");
+  native
+    .control_recurrence(
+      master_id,
+      ws,
+      owner_id,
+      timing_paused.revision,
+      myoxus_domain::scheduling::calendar::CalendarTimingChange::Resume,
+    )
+    .await
+    .expect("resume series");
+
+  // 6. ThisAndFuture split at occ6 -> tail inherits protocol schedule cleanly!
+  let tail = native
+    .update(
+      master_id,
+      ws,
+      owner_id,
+      UpdateScope::ThisAndFuture { instance_start: occ6 },
+      NativeEventUpdate {
+        title: Some(Some("Wochen-Sync V2".into())),
+        ..Default::default()
+      },
+    )
+    .await
+    .expect("ThisAndFuture split");
+  let tail_schedule = scheduling
+    .get_protocol_schedule(owner_id, ws, tail.id)
+    .await
+    .expect("tail schedule")
+    .expect("tail must inherit protocol schedule on ThisAndFuture split");
+  assert_eq!(tail_schedule.lead_minutes, 10080);
+  assert_eq!(tail_schedule.next_admission_at, Some(occ6 - Duration::days(7)));
+
+  // 6b. Adopting an existing historical recurring series (H5) must NEVER backfill
+  //     past occurrences: next_admission_at starts at the first upcoming slot.
+  let hist_start = (Utc::now() - Duration::days(21))
+    .date_naive()
+    .and_hms_opt(10, 0, 0)
+    .unwrap()
+    .and_utc();
+  let hist_rule = RecurrenceRule {
+    selector: RecurrenceSelector::Weekly {
+      weekdays: vec![hist_start.weekday()],
+    },
+    interval: std::num::NonZeroU32::new(1).unwrap(),
+    start: ScheduleValue::LocalDateTime(hist_start.naive_utc()),
+    end: None,
+    zone: AdmissionZone::try_from("UTC".to_owned()).unwrap(),
+  };
+  let hist_event = native
+    .create(
+      ws,
+      owner_id,
+      myoxus_application::calendar::NativeCreateInput {
+        id: None,
+        imported_recurrence: None,
+        recurrence: Some(hist_rule),
+        title: Some("Historical Weekly".into()),
+        description_delta: None,
+        location: None,
+        starts_at: hist_start,
+        ends_at: hist_start + Duration::minutes(60),
+        all_day: false,
+        all_members: false,
+        tag_id: None,
+        source_doc_id: None,
+        source_anchor: None,
+        source_relation: None,
+        source_occurrence_start: None,
+        participants: None,
+        reminders: Some(vec![]),
+      },
+    )
+    .await
+    .expect("create historical weekly");
+  scheduling
+    .configure_event_protocol_schedule(
+      owner_id,
+      ws,
+      myoxus_application::calendar::ConfigureEventProtocolScheduleCommand {
+        event_id: hist_event.id,
+        schedule: Some(ScheduleMeetingProtocolScheduleInput {
+          lead_minutes: 60,
+          template_source: CalendarProtocolTemplateSource::WorkspaceDoc { doc_id: tpl_doc_id },
+          folder_id: None,
+          new_folder_name: None,
+          locale: Some("de".into()),
+          title_pattern: Some("Protokoll {{title}} ({{date}})".into()),
+        }),
+      },
+    )
+    .await
+    .expect("configure schedule on historical series");
+  let hist_sched = scheduling
+    .get_protocol_schedule(owner_id, ws, hist_event.id)
+    .await
+    .expect("read historical schedule")
+    .expect("historical schedule present");
+  assert!(
+    hist_sched
+      .next_admission_at
+      .is_some_and(|at| at >= Utc::now() - Duration::minutes(120)),
+    "adopting historical series must skip past occurrences instead of backfilling: {:?}",
+    hist_sched.next_admission_at
+  );
+
+  // 7. Revoked template -> blocked_reason recorded WITHOUT consuming occ6 slot!
+  state
+    .document_template_service()
+    .expect("document_template_service")
+    .set_template_state_by_external_id(owner_id, ws, &tpl_ext, false)
+    .await
+    .expect("unmark template");
+  let report_blocked = scheduler
+    .dispatch_due(occ6 - Duration::days(7), 50)
+    .await
+    .expect("dispatch with revoked template");
+  assert!(report_blocked.blocked >= 1);
+  let tail_blocked = scheduling
+    .get_protocol_schedule(owner_id, ws, tail.id)
+    .await
+    .expect("tail blocked schedule")
+    .expect("tail schedule present");
+  assert_eq!(
+    tail_blocked.blocked_reason.as_deref(),
+    Some("calendarProtocolTemplateUnavailable")
+  );
+  let consumed_occ6: i64 =
+    sqlx::query_scalar("SELECT COUNT(*) FROM scheduling_occurrences WHERE schedule_id = $1 AND nominal_due_at = $2")
+      .bind(tail_blocked.id)
+      .bind(occ6)
+      .fetch_one(&pool)
+      .await
+      .expect("count occ6 receipts");
+  assert_eq!(
+    consumed_occ6, 0,
+    "blocked admission must NOT consume the occurrence slot"
+  );
+
+  // 7b. Permanent template deletion (`ON DELETE SET NULL`, H4): readback still
+  //     succeeds cleanly with `template_doc_id = None` and `blocked_reason` intact.
+  sqlx::query("DELETE FROM docs WHERE id = $1")
+    .bind(tpl_doc_id)
+    .execute(&pool)
+    .await
+    .expect("permanently delete template doc");
+  let tail_after_perm_delete = scheduling
+    .get_protocol_schedule(owner_id, ws, tail.id)
+    .await
+    .expect("readback must succeed after ON DELETE SET NULL")
+    .expect("schedule row remains present");
+  assert_eq!(tail_after_perm_delete.template_doc_id, None);
+  assert_eq!(tail_after_perm_delete.template_doc_external_id, None);
+  assert_eq!(
+    tail_after_perm_delete.blocked_reason.as_deref(),
+    Some("calendarProtocolTemplateUnavailable")
+  );
+
+  runtime
+    .shutdown(std::time::Duration::from_secs(5))
+    .await
+    .expect("shutdown Glirulus worker");
+  cleanup(&pool, ws, owner_id).await;
+  sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(member_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup member");
 }

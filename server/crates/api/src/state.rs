@@ -2209,6 +2209,53 @@ impl ApiState {
     ))
   }
 
+  /// Shared meeting protocol owner reused by synchronous `scheduleMeeting`,
+  /// `createEventProtocol`, and Glirulus recurring `calendar_protocol` runs.
+  pub fn meeting_protocol_service(&self) -> Option<Arc<myoxus_application::calendar::MeetingProtocolService>> {
+    let pool = self.metrics_pool()?;
+    let document_templates = self.document_template_service()?;
+    let calendar_repo: Arc<dyn myoxus_domain::repositories::CalendarRepository> = Arc::new(
+      myoxus_infrastructure::calendar::SqlxCalendarRepository::new(pool.clone()),
+    );
+    let auth_store: Arc<dyn myoxus_application::auth::AuthStore> =
+      Arc::new(myoxus_infrastructure::auth::SqlxAuthStore::from_pool(pool));
+    let mut svc = myoxus_application::calendar::MeetingProtocolService::new(
+      calendar_repo,
+      document_templates,
+      auth_store,
+      self.permission_service(),
+    )
+    .with_organizer(Arc::new(myoxus_application::organizer::OrganizerService::new(
+      self.doc().clone(),
+    )))
+    .with_workspace_service(self.workspace().clone())
+    .with_notification_service(self.notification_service())
+    .with_default_locale(self.config.i18n.default_locale.clone());
+    if let Some(registry) = self.template_registry() {
+      svc = svc.with_template_registry(Arc::new(registry.clone()));
+    }
+    Some(Arc::new(svc))
+  }
+
+  /// Synchronous direct meeting scheduling and protocol-schedule service.
+  pub fn meeting_scheduling_service(&self) -> Option<Arc<myoxus_application::calendar::MeetingSchedulingService>> {
+    let pool = self.metrics_pool()?;
+    let native_events = self.native_event_service()?;
+    let protocols = self.meeting_protocol_service()?;
+    let calendar_repo: Arc<dyn myoxus_domain::repositories::CalendarRepository> = Arc::new(
+      myoxus_infrastructure::calendar::SqlxCalendarRepository::new(pool.clone()),
+    );
+    let auth_store: Arc<dyn myoxus_application::auth::AuthStore> =
+      Arc::new(myoxus_infrastructure::auth::SqlxAuthStore::from_pool(pool));
+    Some(Arc::new(myoxus_application::calendar::MeetingSchedulingService::new(
+      native_events,
+      calendar_repo,
+      protocols,
+      self.permission_service(),
+      auth_store,
+    )))
+  }
+
   /// One live defaults projection shared by account UI and server operations.
   pub async fn user_preference_defaults(&self) -> myoxus_application::auth::UserPreferenceDefaults {
     let config = self.effective_config().await;

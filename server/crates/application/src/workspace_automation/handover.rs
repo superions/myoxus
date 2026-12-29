@@ -243,6 +243,7 @@ impl WorkspaceAutomationService {
         .repo
         .accept_task_handover(AcceptedAutomationRun {
           recurring_task: None,
+          calendar_protocol: None,
           workspace_setup: None,
           run_id: Uuid::new_v4(),
           automation_id: None,

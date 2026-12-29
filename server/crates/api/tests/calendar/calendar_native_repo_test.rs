@@ -134,6 +134,9 @@ async fn inv_cal_native01_insert_native_has_null_identity() {
     reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
+    protocol_schedule: None,
+    mark_initial_protocol_occurrence: None,
+    schedule_idempotency_meta: None,
   };
   let event = repo.insert_native_event(&input).await.expect("insert_native_event");
 
@@ -309,6 +312,9 @@ async fn inv_cal_all_members01_no_participants_row_when_all_members() {
     reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
+    protocol_schedule: None,
+    mark_initial_protocol_occurrence: None,
+    schedule_idempotency_meta: None,
   };
   let event = repo.insert_native_event(&input).await.expect("insert_native_event");
 
@@ -375,6 +381,9 @@ async fn authored_calendar_mail_has_stable_uid_sequence_and_atomic_cancellation(
       reminders: Vec::new(),
       recurrence_parent_id: None,
       recurrence_ical_id: None,
+      protocol_schedule: None,
+      mark_initial_protocol_occurrence: None,
+      schedule_idempotency_meta: None,
     })
     .await
     .expect("authored create");
@@ -516,6 +525,9 @@ async fn calendar_mail_worker_delivers_mime_and_suppresses_replay_and_opt_out(po
     reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
+    protocol_schedule: None,
+    mark_initial_protocol_occurrence: None,
+    schedule_idempotency_meta: None,
   };
   let event = repo.insert_native_event(&input).await.expect("event");
   let (id, mut payload): (Uuid, serde_json::Value) =
@@ -694,6 +706,9 @@ async fn native_occurrence_save_is_atomic_and_suppresses_duplicate_mail(pool: sq
     reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
+    protocol_schedule: None,
+    mark_initial_protocol_occurrence: None,
+    schedule_idempotency_meta: None,
   };
   let master = repo.insert_native_event(&input).await.expect("master");
   input.recurrence_parent_id = Some(master.id);
@@ -831,6 +846,9 @@ async fn scheduling_smtp_session_guard_releases_after_cancel_failure_and_complet
     reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
+    protocol_schedule: None,
+    mark_initial_protocol_occurrence: None,
+    schedule_idempotency_meta: None,
   };
   let event = repo.insert_native_event(&input).await.expect("authored event");
   let (id, mut payload): (Uuid, serde_json::Value) =

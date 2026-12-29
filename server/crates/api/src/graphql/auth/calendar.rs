@@ -272,6 +272,32 @@ impl CalendarEventType {
   async fn protocol_external_id(&self) -> &Option<ID> {
     &self.protocol_external_id
   }
+  /// Recurring advance meeting protocol schedule for a native recurring master,
+  /// or `null` if none is configured.
+  async fn protocol_schedule(&self, ctx: &Context<'_>) -> Result<Option<CalendarProtocolScheduleType>> {
+    if self.origin != CalendarEventOriginGql::Native || self.recurrence_parent_id.is_some() {
+      return Ok(None);
+    }
+    let Some(workspace_id_str) = self.workspace_id.as_deref() else {
+      return Ok(None);
+    };
+    let (state, session) = require_session(ctx).await?;
+    let workspace_id = Uuid::parse_str(workspace_id_str)
+      .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspace id".into())))?;
+    let Some(scheduling) = state.meeting_scheduling_service() else {
+      return Ok(None);
+    };
+    let id = Uuid::parse_str(self.id.as_str())
+      .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid event id".into())))?;
+    let Some(schedule) = scheduling
+      .get_protocol_schedule(session.user.id, workspace_id, id)
+      .await
+      .map_err(map_gql_error)?
+    else {
+      return Ok(None);
+    };
+    Ok(Some(map_calendar_protocol_schedule(schedule)))
+  }
   /// Deprecated same-value alias for `sourceExternalId`.
   #[graphql(deprecation = "use sourceExternalId")]
   async fn source_doc_id(&self) -> &Option<ID> {
@@ -730,6 +756,160 @@ pub struct UpdateWorkspaceEventInput {
   /// Omit to leave reminders unchanged; pass `null` or an empty list to clear
   /// them; pass a list to replace the complete reminder set atomically.
   pub reminders: MaybeUndefined<Option<Vec<NativeReminderInput>>>,
+}
+
+/// Template source kind for direct or recurring meeting protocol creation (MSA10-05).
+#[derive(Debug, Enum, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[graphql(name = "CalendarProtocolTemplateSourceKind")]
+pub enum CalendarProtocolTemplateSourceKindGql {
+  RegistryRevision,
+  WorkspaceDoc,
+}
+
+/// Recurring advance protocol schedule readback on a native recurring master event.
+#[derive(SimpleObject)]
+#[graphql(name = "CalendarProtocolSchedule")]
+pub struct CalendarProtocolScheduleType {
+  pub id: ID,
+  pub lead_minutes: i32,
+  pub template_source_kind: CalendarProtocolTemplateSourceKindGql,
+  pub template_revision_id: Option<ID>,
+  pub template_doc_external_id: Option<ID>,
+  pub folder_id: Option<String>,
+  pub locale: String,
+  pub title_pattern: Option<String>,
+  pub next_admission_at: Option<DateTime<Utc>>,
+  pub blocked_reason: Option<String>,
+}
+
+pub(crate) fn map_calendar_protocol_schedule(
+  schedule: myoxus_domain::entities::CalendarProtocolSchedule,
+) -> CalendarProtocolScheduleType {
+  let template_source_kind = match schedule.template_source_kind.as_str() {
+    "registry_revision" => CalendarProtocolTemplateSourceKindGql::RegistryRevision,
+    _ => CalendarProtocolTemplateSourceKindGql::WorkspaceDoc,
+  };
+  CalendarProtocolScheduleType {
+    id: ID(schedule.id.to_string()),
+    lead_minutes: schedule.lead_minutes,
+    template_source_kind,
+    template_revision_id: schedule.template_revision_id.map(|id| ID(id.to_string())),
+    template_doc_external_id: schedule.template_doc_external_id.map(ID),
+    folder_id: schedule.folder_id,
+    locale: schedule.locale,
+    title_pattern: schedule.title_pattern,
+    next_admission_at: schedule.next_admission_at,
+    blocked_reason: schedule.blocked_reason,
+  }
+}
+
+/// Key/value input for one-shot `input.*` variables when instantiating a
+/// meeting protocol immediately.
+#[derive(InputObject)]
+#[graphql(name = "ProtocolTemplateVariableInput")]
+pub struct ProtocolTemplateVariableInput {
+  pub key: String,
+  pub value: String,
+}
+
+/// Immediate protocol creation options inside `ScheduleMeetingInput`.
+#[derive(InputObject)]
+#[graphql(name = "ScheduleMeetingProtocolInput")]
+pub struct ScheduleMeetingProtocolInputGql {
+  pub template_source_kind: CalendarProtocolTemplateSourceKindGql,
+  pub template_revision_id: Option<ID>,
+  pub template_doc_external_id: Option<ID>,
+  pub title_override: Option<String>,
+  pub folder_id: Option<String>,
+  pub new_folder_name: Option<String>,
+  pub locale: Option<String>,
+  pub extra_inputs: Option<Vec<ProtocolTemplateVariableInput>>,
+  /// When `true` on a recurring series (without `protocolSchedule`), creates
+  /// one ongoing series protocol (`occurrence_start IS NULL`) shared across all
+  /// occurrences instead of binding the protocol to occurrence 1.
+  pub shared_series_protocol: Option<bool>,
+}
+
+/// Recurring advance protocol generation options inside `ScheduleMeetingInput`
+/// or `ConfigureEventProtocolScheduleInput`.
+#[derive(InputObject)]
+#[graphql(name = "ScheduleMeetingProtocolScheduleInput")]
+pub struct ScheduleMeetingProtocolScheduleInputGql {
+  pub lead_minutes: i32,
+  pub template_source_kind: CalendarProtocolTemplateSourceKindGql,
+  pub template_revision_id: Option<ID>,
+  pub template_doc_external_id: Option<ID>,
+  pub folder_id: Option<String>,
+  pub new_folder_name: Option<String>,
+  pub locale: Option<String>,
+  pub title_pattern: Option<String>,
+}
+
+/// Synchronous, idempotent direct meeting scheduling input (`scheduleMeeting`).
+#[derive(InputObject)]
+#[graphql(name = "ScheduleMeetingInput")]
+pub struct ScheduleMeetingInput {
+  pub workspace_id: ID,
+  pub idempotency_key: String,
+  pub title: String,
+  pub starts_at: DateTime<Utc>,
+  pub ends_at: DateTime<Utc>,
+  pub all_day: Option<bool>,
+  pub location: Option<String>,
+  pub tag_id: Option<ID>,
+  pub description_delta: Option<Json<Value>>,
+  pub all_members: Option<bool>,
+  pub participants: Option<Vec<NativeParticipantInputGql>>,
+  pub recurrence: Option<super::recurrence::FixedRecurrenceInput>,
+  pub reminders: Option<Vec<NativeReminderInput>>,
+  pub protocol: Option<ScheduleMeetingProtocolInputGql>,
+  pub protocol_schedule: Option<ScheduleMeetingProtocolScheduleInputGql>,
+}
+
+/// Result of synchronous `scheduleMeeting`.
+#[derive(SimpleObject)]
+#[graphql(name = "ScheduleMeetingResult")]
+pub struct ScheduleMeetingResult {
+  pub event: CalendarEventType,
+  pub protocol_external_id: Option<ID>,
+  pub folder_id: Option<String>,
+}
+
+/// Input for 1-click template protocol creation on an existing native event.
+#[derive(InputObject)]
+#[graphql(name = "CreateEventProtocolInput")]
+pub struct CreateEventProtocolInput {
+  pub workspace_id: ID,
+  pub event_id: ID,
+  pub occurrence_start: Option<DateTime<Utc>>,
+  pub template_source_kind: CalendarProtocolTemplateSourceKindGql,
+  pub template_revision_id: Option<ID>,
+  pub template_doc_external_id: Option<ID>,
+  pub title_override: Option<String>,
+  pub folder_id: Option<String>,
+  pub new_folder_name: Option<String>,
+  pub locale: Option<String>,
+  pub extra_inputs: Option<Vec<ProtocolTemplateVariableInput>>,
+}
+
+/// Result of `createEventProtocol`.
+#[derive(SimpleObject)]
+#[graphql(name = "CreateEventProtocolResult")]
+pub struct CreateEventProtocolResult {
+  pub event: CalendarEventType,
+  pub protocol_external_id: ID,
+  pub folder_id: Option<String>,
+}
+
+/// Input for configuring or removing recurring advance protocol generation on
+/// an existing native recurring master event.
+#[derive(InputObject)]
+#[graphql(name = "ConfigureEventProtocolScheduleInput")]
+pub struct ConfigureEventProtocolScheduleInput {
+  pub workspace_id: ID,
+  pub event_id: ID,
+  /// Pass `null` or omit to remove the recurring advance protocol schedule.
+  pub schedule: Option<ScheduleMeetingProtocolScheduleInputGql>,
 }
 
 /// Input for creating a workspace event tag.

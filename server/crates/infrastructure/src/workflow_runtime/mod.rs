@@ -204,6 +204,15 @@ impl GlirulusWorkspaceAutomationRuntime {
     self.create_initial_snapshot_in(tx, run).await.map(|_| ())
   }
 
+  pub(crate) async fn create_calendar_protocol_snapshot_in(
+    &self,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    run: &AcceptedAutomationRun,
+  ) -> RuntimeResult<()> {
+    myoxus_application::workspace_automation::calendar_protocol::validate(run)?;
+    self.create_initial_snapshot_in(tx, run).await.map(|_| ())
+  }
+
   async fn create_initial_snapshot_in(
     &self,
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -295,7 +304,7 @@ impl GlirulusWorkspaceAutomationRuntime {
     }
     sqlx::query("SELECT r.accepted_json,r.execution_generation,r.claim_owner,r.origin_kind,r.confirmed_actor_id,r.confirmed_request_id,r.review_wait_id,r.review_deadline_at,r.review_outcome_json,r.review_invalid_reason,r.review_expired_at,r.task_handover_state,r.task_correction_outcome_json,r.task_maintenance_invalid_reason,u.personal_config,u.execution_revision,p.automation_run_id,a.node_key,a.effect_key,a.input_fingerprint,a.reserved_id,a.expected_edit_revision,a.webhook_delivery_json FROM workspace_automations u,workspace_automation_runs r,workspace_starter_applications p,workspace_automation_actions a LIMIT 0")
       .execute(&self.pool).await.map_err(|_| unavailable())?;
-    let rows = sqlx::query("SELECT id,accepted_json FROM workspace_automation_runs WHERE accepted_json IS NOT NULL AND status IN ('queued','running') AND ($1 OR origin_kind='recurring_task') AND (origin_kind<>'workspace_setup' OR EXISTS(SELECT 1 FROM workspace_starter_applications root WHERE root.automation_run_id=workspace_automation_runs.id AND root.assistance_saved_at IS NOT NULL))")
+    let rows = sqlx::query("SELECT id,accepted_json FROM workspace_automation_runs WHERE accepted_json IS NOT NULL AND status IN ('queued','running') AND ($1 OR origin_kind IN ('recurring_task','calendar_protocol')) AND (origin_kind<>'workspace_setup' OR EXISTS(SELECT 1 FROM workspace_starter_applications root WHERE root.automation_run_id=workspace_automation_runs.id AND root.assistance_saved_at IS NOT NULL))")
       .bind(self.optional_automations_enabled)
       .fetch_all(&self.pool).await.map_err(|_| unavailable())?;
     for row in rows {
@@ -356,7 +365,10 @@ impl GlirulusWorkspaceAutomationRuntime {
     }
     let recurring = definition
       .capability_versions
-      .contains_key(myoxus_application::workspace_automation::recurring_task::CAPABILITY);
+      .contains_key(myoxus_application::workspace_automation::recurring_task::CAPABILITY)
+      || definition
+        .capability_versions
+        .contains_key(myoxus_application::workspace_automation::calendar_protocol::CAPABILITY);
     if recurring
       && (definition.workflow.is_some()
         || !definition.actions.is_empty()
@@ -688,7 +700,7 @@ impl GlirulusWorkspaceAutomationRuntime {
          FROM workspace_automation_runs r
          LEFT JOIN sayiir_workflow_snapshots s ON s.instance_id=r.runtime_instance_id
         WHERE r.status IN ('queued','running')
-          AND ($2 OR r.origin_kind='recurring_task')
+          AND ($2 OR r.origin_kind IN ('recurring_task','calendar_protocol'))
           AND (r.origin_kind<>'workspace_setup' OR EXISTS(SELECT 1 FROM workspace_starter_applications root WHERE root.automation_run_id=r.id AND root.assistance_saved_at IS NOT NULL))
           AND (s.instance_id IS NULL OR s.status IN ('Completed','Failed','Cancelled'))
           AND ($1::uuid IS NULL OR r.id>$1)
@@ -837,6 +849,9 @@ impl WorkspaceAutomationRuntime for GlirulusWorkspaceAutomationRuntime {
       && !definition
         .capability_versions
         .contains_key(myoxus_application::workspace_automation::recurring_task::CAPABILITY)
+      && !definition
+        .capability_versions
+        .contains_key(myoxus_application::workspace_automation::calendar_protocol::CAPABILITY)
     {
       return Err(unavailable());
     }

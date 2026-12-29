@@ -203,9 +203,17 @@ pub(crate) async fn lock_runtime_execution(
     crate::scheduling::lock_task_effect(tx, &accepted).await?;
     return Ok(accepted);
   }
+  if accepted.calendar_protocol.is_some() {
+    if node_key != "action:0" {
+      return Err(stale());
+    }
+    crate::scheduling::calendar_protocols::lock_protocol_effect(tx, &accepted).await?;
+    return Ok(accepted);
+  }
   if let Some(origin) = &accepted.workspace_setup {
     if accepted.automation_id.is_some()
       || accepted.trigger.is_some()
+      || accepted.calendar_protocol.is_some()
       || accepted.confirmed_request.is_some()
       || accepted.document_review.is_some()
       || accepted.task_handover.is_some()

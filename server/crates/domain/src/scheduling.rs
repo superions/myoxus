@@ -262,6 +262,14 @@ pub enum ScheduleTarget {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     source_fingerprint: Option<String>,
   },
+  /// Advance meeting protocol generation for a native recurring Calendar series.
+  /// References `calendar_protocol_definitions(id)` and its current source.
+  CalendarProtocol {
+    definition_id: uuid::Uuid,
+    event_id: uuid::Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_fingerprint: Option<String>,
+  },
   /// A personal native DateTime reminder; target/ACL/Task validation and the
   /// notification envelope remain with the Database capability.
   DatabaseReminder {
@@ -413,6 +421,22 @@ pub fn task_occurrence_id(schedule: uuid::Uuid, nominal: ScheduleValue, cause: O
     || occurrence_id(schedule, nominal),
     |member| uuid::Uuid::new_v5(&schedule, format!("after-completion:{member}").as_bytes()),
   )
+}
+
+/// Deterministic occurrence identity for a recurring advance calendar protocol
+/// slot (keyed by definition ID and original nominal occurrence instant).
+pub fn calendar_protocol_occurrence_id(definition_id: uuid::Uuid, original_key: DateTime<Utc>) -> uuid::Uuid {
+  occurrence_id(definition_id, ScheduleValue::LocalDateTime(original_key.naive_utc()))
+}
+
+/// Deterministic Glirulus automation run identity for a calendar protocol slot.
+pub fn calendar_protocol_run_id(occurrence: uuid::Uuid, generation: i64) -> uuid::Uuid {
+  task_run_id(occurrence, generation)
+}
+
+/// Deterministic reserved document UUID for a Glirulus-generated meeting protocol.
+pub fn calendar_protocol_doc_id(occurrence: uuid::Uuid) -> uuid::Uuid {
+  uuid::Uuid::new_v5(&occurrence, b"protocol-doc")
 }
 
 /// Operator-confirmed generations may replace unstarted dispatches, never the

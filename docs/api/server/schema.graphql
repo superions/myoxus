@@ -2380,6 +2380,13 @@ type ApiMutationRoot {
     reviewerOverrideId: ID
     workspaceId: ID!
   ): DocumentReviewPlanningType!
+  """
+  Configure or remove recurring advance protocol generation for a native
+  recurring master event (MSA10-05).
+  """
+  configureEventProtocolSchedule(
+    input: ConfigureEventProtocolScheduleInput!
+  ): CalendarEventType!
   configureTaskMaintenance(
     input: ConfigureTaskPreparationInput!
   ): TaskPreparationConfiguration!
@@ -2455,6 +2462,13 @@ type ApiMutationRoot {
     label: String!
     workspaceId: ID!
   ): DocumentVersionType!
+  """
+  Create a prefilled protocol document from a template for an existing
+  native calendar event or recurrence occurrence (MSA10-05).
+  """
+  createEventProtocol(
+    input: CreateEventProtocolInput!
+  ): CreateEventProtocolResult!
   """
   Create a workspace event tag (INV-CAL-TAG-01).
   """
@@ -2850,6 +2864,11 @@ type ApiMutationRoot {
   saveDatabaseViewUserState(
     input: SaveDatabaseViewUserStateInput!
   ): DatabaseViewType!
+  """
+  Synchronously schedule a native meeting with optional immediate protocol
+  creation and optional recurring advance protocol schedule (MSA10-05).
+  """
+  scheduleMeeting(input: ScheduleMeetingInput!): ScheduleMeetingResult!
   sendChangeEmail(callbackUrl: String!, email: String): Boolean!
   sendChangePasswordEmail(callbackUrl: String, email: String): Boolean!
   sendSetPasswordEmail(callbackUrl: String, email: String): Boolean!
@@ -4654,6 +4673,11 @@ type CalendarEventType {
   """
   protocolExternalId: ID
   """
+  Recurring advance meeting protocol schedule for a native recurring master,
+  or `null` if none is configured.
+  """
+  protocolSchedule: CalendarProtocolSchedule
+  """
   Native masters reference one canonical timing definition. Imported source
   remains inspectable but cannot be authored through the native rule form.
   """
@@ -4708,6 +4732,30 @@ input CalendarParticipantInput {
   isOrganizer: Boolean
   responseStatus: String
   userId: String
+}
+
+"""
+Recurring advance protocol schedule readback on a native recurring master event.
+"""
+type CalendarProtocolSchedule {
+  blockedReason: String
+  folderId: String
+  id: ID!
+  leadMinutes: Int!
+  locale: String!
+  nextAdmissionAt: DateTime
+  templateDocExternalId: ID
+  templateRevisionId: ID
+  templateSourceKind: CalendarProtocolTemplateSourceKind!
+  titlePattern: String
+}
+
+"""
+Template source kind for direct or recurring meeting protocol creation (MSA10-05).
+"""
+enum CalendarProtocolTemplateSourceKind {
+  REGISTRY_REVISION
+  WORKSPACE_DOC
 }
 
 type CalendarProviderRequestErrorDataType {
@@ -5103,6 +5151,19 @@ type ConfigChangelogEntryType {
   id: ID!
   newValue: JSON!
   oldValue: JSON
+}
+
+"""
+Input for configuring or removing recurring advance protocol generation on
+an existing native recurring master event.
+"""
+input ConfigureEventProtocolScheduleInput {
+  eventId: ID!
+  """
+  Pass `null` or omit to remove the recurring advance protocol schedule.
+  """
+  schedule: ScheduleMeetingProtocolScheduleInput
+  workspaceId: ID!
 }
 
 input ConfigureGitTokenRotationInput {
@@ -5701,6 +5762,32 @@ input CreateDatabaseViewInput {
   icon: DatabaseViewIconInput
   name: String!
   viewKind: DatabaseViewKind!
+}
+
+"""
+Input for 1-click template protocol creation on an existing native event.
+"""
+input CreateEventProtocolInput {
+  eventId: ID!
+  extraInputs: [ProtocolTemplateVariableInput!]
+  folderId: String
+  locale: String
+  newFolderName: String
+  occurrenceStart: DateTime
+  templateDocExternalId: ID
+  templateRevisionId: ID
+  templateSourceKind: CalendarProtocolTemplateSourceKind!
+  titleOverride: String
+  workspaceId: ID!
+}
+
+"""
+Result of `createEventProtocol`.
+"""
+type CreateEventProtocolResult {
+  event: CalendarEventType!
+  folderId: String
+  protocolExternalId: ID!
 }
 
 """
@@ -10825,6 +10912,13 @@ type MutationRoot {
     sourceSizeBytes: Int!
     workspaceImportId: ID!
   ): WorkspaceImportType!
+  """
+  Configure or remove recurring advance protocol generation for a native
+  recurring master event (MSA10-05).
+  """
+  configureEventProtocolSchedule(
+    input: ConfigureEventProtocolScheduleInput!
+  ): CalendarEventType!
   configureTaskMaintenance(
     input: ConfigureTaskPreparationInput!
   ): TaskPreparationConfiguration!
@@ -10886,6 +10980,13 @@ type MutationRoot {
     input: CreateDatabaseTaskFromSourceInput!
   ): DatabaseTaskCaptureResult!
   createDatabaseView(input: CreateDatabaseViewInput!): DatabaseViewType!
+  """
+  Create a prefilled protocol document from a template for an existing
+  native calendar event or recurrence occurrence (MSA10-05).
+  """
+  createEventProtocol(
+    input: CreateEventProtocolInput!
+  ): CreateEventProtocolResult!
   """
   Create a workspace event tag.
 
@@ -11184,6 +11285,11 @@ type MutationRoot {
   saveDatabaseViewUserState(
     input: SaveDatabaseViewUserStateInput!
   ): DatabaseViewType!
+  """
+  Synchronously schedule a native meeting with optional immediate protocol
+  creation and optional recurring advance protocol schedule (MSA10-05).
+  """
+  scheduleMeeting(input: ScheduleMeetingInput!): ScheduleMeetingResult!
   sendChangeEmail(callbackUrl: String!, email: String): Boolean!
   sendChangePasswordEmail(callbackUrl: String, email: String): Boolean!
   sendSetPasswordEmail(callbackUrl: String, email: String): Boolean!
@@ -12732,6 +12838,15 @@ input PromoteDatabaseRowContentDocumentInput {
 }
 
 """
+Key/value input for one-shot `input.*` variables when instantiating a
+meeting protocol immediately.
+"""
+input ProtocolTemplateVariableInput {
+  key: String!
+  value: String!
+}
+
+"""
 Provisioning mode for a workspace template policy.
 """
 enum ProvisioningModeType {
@@ -13374,6 +13489,71 @@ type SavedSetupResolution {
   project: ResolvedSavedAssistantSelection
   setup: ResolvedSavedAssistantSelection
   unavailable: Boolean!
+}
+
+"""
+Synchronous, idempotent direct meeting scheduling input (`scheduleMeeting`).
+"""
+input ScheduleMeetingInput {
+  allDay: Boolean
+  allMembers: Boolean
+  descriptionDelta: JSON
+  endsAt: DateTime!
+  idempotencyKey: String!
+  location: String
+  participants: [NativeParticipantInput!]
+  protocol: ScheduleMeetingProtocolInput
+  protocolSchedule: ScheduleMeetingProtocolScheduleInput
+  recurrence: FixedRecurrenceInput
+  reminders: [NativeReminderInput!]
+  startsAt: DateTime!
+  tagId: ID
+  title: String!
+  workspaceId: ID!
+}
+
+"""
+Immediate protocol creation options inside `ScheduleMeetingInput`.
+"""
+input ScheduleMeetingProtocolInput {
+  extraInputs: [ProtocolTemplateVariableInput!]
+  folderId: String
+  locale: String
+  newFolderName: String
+  """
+  When `true` on a recurring series (without `protocolSchedule`), creates
+  one ongoing series protocol (`occurrence_start IS NULL`) shared across all
+  occurrences instead of binding the protocol to occurrence 1.
+  """
+  sharedSeriesProtocol: Boolean
+  templateDocExternalId: ID
+  templateRevisionId: ID
+  templateSourceKind: CalendarProtocolTemplateSourceKind!
+  titleOverride: String
+}
+
+"""
+Recurring advance protocol generation options inside `ScheduleMeetingInput`
+or `ConfigureEventProtocolScheduleInput`.
+"""
+input ScheduleMeetingProtocolScheduleInput {
+  folderId: String
+  leadMinutes: Int!
+  locale: String
+  newFolderName: String
+  templateDocExternalId: ID
+  templateRevisionId: ID
+  templateSourceKind: CalendarProtocolTemplateSourceKind!
+  titlePattern: String
+}
+
+"""
+Result of synchronous `scheduleMeeting`.
+"""
+type ScheduleMeetingResult {
+  event: CalendarEventType!
+  folderId: String
+  protocolExternalId: ID
 }
 
 schema {
@@ -16387,6 +16567,7 @@ input WorkspaceAutomationNotifyWebhookActionInput {
 Product origin, without exposing accepted workflow inputs or private fingerprints.
 """
 enum WorkspaceAutomationRunOrigin {
+  CalendarProtocol
   ConfirmedRequest
   DocumentReview
   RecurringTask

@@ -1869,6 +1869,7 @@ A user-defined label assignable to native calendar events.
 | `origin`<br>[CalendarEventOrigin](./enums.md#calendareventorigin)! |  |
 | `participants`<br>\[[CalendarEventParticipantType](./objects.md#calendareventparticipanttype)!\]! |  |
 | `protocolExternalId`<br>`ID` | Workspace-local external key of the linked meeting protocol (\`minutes\_for\`), or \`null\` when absent, trashed, or deleted. |
+| `protocolSchedule`<br>[CalendarProtocolSchedule](./objects.md#calendarprotocolschedule) | Recurring advance meeting protocol schedule for a native recurring master, or \`null\` if none is configured. |
 | `recurrence`<br>[CalendarRecurrence](./objects.md#calendarrecurrence) | Native masters reference one canonical timing definition. Imported source remains inspectable but cannot be authored through the native rule form. |
 | `recurrenceId`<br>[DateTime](./scalars.md#datetime) | Original exception key, independent of the displayed/moved start. |
 | `recurrenceParentId`<br>`ID` |  |
@@ -1897,6 +1898,24 @@ A user-defined label assignable to native calendar events.
 | `errors`<br>\[`String`!\]! | Per-event error messages for skipped events. |
 | `importedCount`<br>`Int`! | Number of VEVENTs successfully imported as native events. |
 | `skippedCount`<br>`Int`! | Number of VEVENTs skipped due to validation or parse errors. |
+
+## CalendarProtocolSchedule
+
+Recurring advance protocol schedule readback on a native recurring master event.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `blockedReason`<br>`String` |  |
+| `folderId`<br>`String` |  |
+| `id`<br>`ID`! |  |
+| `leadMinutes`<br>`Int`! |  |
+| `locale`<br>`String`! |  |
+| `nextAdmissionAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `templateDocExternalId`<br>`ID` |  |
+| `templateRevisionId`<br>`ID` |  |
+| `templateSourceKind`<br>[CalendarProtocolTemplateSourceKind](./enums.md#calendarprotocoltemplatesourcekind)! |  |
+| `titlePattern`<br>`String` |  |
 
 ## CalendarProviderRequestErrorDataType
 
@@ -2487,6 +2506,17 @@ Edge wrapper for paginated workspace file results.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `node`<br>[CopilotWorkspaceFile](./objects.md#copilotworkspacefile)! |  |
+
+## CreateEventProtocolResult
+
+Result of \`createEventProtocol\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `event`<br>[CalendarEventType](./objects.md#calendareventtype)! |  |
+| `folderId`<br>`String` |  |
+| `protocolExternalId`<br>`ID`! |  |
 
 ## CreatedApiKeyType
 
@@ -5745,6 +5775,7 @@ Per-member availability breakdown returned by \`calendarSchedulingAvailability\`
 | `clearDatabaseCellValue`<br>[DatabaseCellRevisionType](./objects.md#databasecellrevisiontype)! | `input`: [ClearDatabaseCellValueInput](./inputs.md#cleardatabasecellvalueinput)! |
 | `completeBlobUpload`<br>`String`! | `key`: `String`!<br>`parts`: \[[BlobUploadPartInput](./inputs.md#blobuploadpartinput)!\]<br>`uploadId`: `String`<br>`workspaceId`: `String`! |
 | `completeWorkspaceImportUpload`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `sourceHash`: `String`!<br>`sourceSizeBytes`: `Int`!<br>`workspaceImportId`: `ID`! |
+| `configureEventProtocolSchedule`<br>[CalendarEventType](./objects.md#calendareventtype)! | `input`: [ConfigureEventProtocolScheduleInput](./inputs.md#configureeventprotocolscheduleinput)!<br><br>Configure or remove recurring advance protocol generation for a native recurring master event (MSA10-05). |
 | `configureTaskMaintenance`<br>[TaskPreparationConfiguration](./objects.md#taskpreparationconfiguration)! | `input`: [ConfigureTaskPreparationInput](./inputs.md#configuretaskpreparationinput)! |
 | `configureTaskPreparation`<br>[TaskPreparationConfiguration](./objects.md#taskpreparationconfiguration)! | `input`: [ConfigureTaskPreparationInput](./inputs.md#configuretaskpreparationinput)! |
 | `configureTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [ConfigureTaskRecurrenceInput](./inputs.md#configuretaskrecurrenceinput)! |
@@ -5765,6 +5796,7 @@ Per-member availability breakdown returned by \`calendarSchedulingAvailability\`
 | `createDatabaseRowTemplate`<br>[DatabaseRowTemplateBinding](./objects.md#databaserowtemplatebinding)! | `input`: [CreateDatabaseRowTemplateInput](./inputs.md#createdatabaserowtemplateinput)! |
 | `createDatabaseTaskFromSource`<br>[DatabaseTaskCaptureResult](./objects.md#databasetaskcaptureresult)! | `input`: [CreateDatabaseTaskFromSourceInput](./inputs.md#createdatabasetaskfromsourceinput)! |
 | `createDatabaseView`<br>[DatabaseViewType](./objects.md#databaseviewtype)! | `input`: [CreateDatabaseViewInput](./inputs.md#createdatabaseviewinput)! |
+| `createEventProtocol`<br>[CreateEventProtocolResult](./objects.md#createeventprotocolresult)! | `input`: [CreateEventProtocolInput](./inputs.md#createeventprotocolinput)!<br><br>Create a prefilled protocol document from a template for an existing native calendar event or recurrence occurrence (MSA10-05). |
 | `createEventTag`<br>[CalendarEventTagType](./objects.md#calendareventtagtype)! | `input`: [CreateEventTagInput](./inputs.md#createeventtaginput)!<br><br>Create a workspace event tag. Enforces workspace write permission (INV-CAL-TAG-01). |
 | `createInviteLink`<br>[InviteLink](./objects.md#invitelink)! | `expireTime`: [WorkspaceInviteLinkExpireTime](./enums.md#workspaceinvitelinkexpiretime)!<br>`workspaceId`: `String`! |
 | `createOverviewDocument`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`workspaceId`: `String`!<br><br>Create an exclusive \`doc\_kind = 'overview'\` document bound to the workspace root (\`folderId = null\`, requires \`SettingsUpdate\`) or an Organizer folder (\`folderId != null\`, requires \`OrganizeUpdate\`). |
@@ -5868,6 +5900,7 @@ Per-member availability breakdown returned by \`calendarSchedulingAvailability\`
 | `saveAssistantSetup`<br>[UserPreferencesType](./objects.md#userpreferencestype)! | `expectedUserId`: `ID`!<br>`input`: [SaveAssistantSetupInput](./inputs.md#saveassistantsetupinput)! |
 | `saveDatabaseCsvMappingTemplate`<br>[DatabaseCsvMappingTemplate](./objects.md#databasecsvmappingtemplate)! | `input`: [SaveDatabaseCsvMappingTemplateInput](./inputs.md#savedatabasecsvmappingtemplateinput)! |
 | `saveDatabaseViewUserState`<br>[DatabaseViewType](./objects.md#databaseviewtype)! | `input`: [SaveDatabaseViewUserStateInput](./inputs.md#savedatabaseviewuserstateinput)! |
+| `scheduleMeeting`<br>[ScheduleMeetingResult](./objects.md#schedulemeetingresult)! | `input`: [ScheduleMeetingInput](./inputs.md#schedulemeetinginput)!<br><br>Synchronously schedule a native meeting with optional immediate protocol creation and optional recurring advance protocol schedule (MSA10-05). |
 | `sendChangeEmail`<br>`Boolean`! | `callbackUrl`: `String`!<br>`email`: `String` |
 | `sendChangePasswordEmail`<br>`Boolean`! | `callbackUrl`: `String`<br>`email`: `String` |
 | `sendSetPasswordEmail`<br>`Boolean`! | `callbackUrl`: `String`<br>`email`: `String` |
@@ -7110,6 +7143,17 @@ An API / personal access token including the plaintext secret (shown once on cre
 | `project`<br>[ResolvedSavedAssistantSelection](./objects.md#resolvedsavedassistantselection) |  |
 | `setup`<br>[ResolvedSavedAssistantSelection](./objects.md#resolvedsavedassistantselection) |  |
 | `unavailable`<br>`Boolean`! |  |
+
+## ScheduleMeetingResult
+
+Result of synchronous \`scheduleMeeting\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `event`<br>[CalendarEventType](./objects.md#calendareventtype)! |  |
+| `folderId`<br>`String` |  |
+| `protocolExternalId`<br>`ID` |  |
 
 ## SearchAggregateType
 

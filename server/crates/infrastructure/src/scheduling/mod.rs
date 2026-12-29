@@ -16,6 +16,7 @@ use uuid::Uuid;
 use crate::workflow_runtime::GlirulusWorkspaceAutomationRuntime;
 
 pub mod calendar;
+pub mod calendar_protocols;
 pub mod database_reminders;
 pub mod git_cron;
 pub(crate) mod git_polling;
@@ -192,7 +193,7 @@ impl PgSchedulingRepository {
   /// its pending slot or prevents existing outbox delivery on the next tick.
   #[tracing::instrument(skip_all)]
   pub async fn dispatch_due(&self, now: DateTime<Utc>, limit: i64) -> RepoResult<AdmissionReport> {
-    let rows = sqlx::query("SELECT id,generation,revision FROM scheduling_schedules s WHERE target_json->>'kind' IN ('recurring_task','document_review','document_review_reminder','calendar_reminder','database_reminder','git_cron','git_polling','git_rotation','registered_job') AND (lifecycle='active' OR (lifecycle='paused' AND EXISTS(SELECT 1 FROM task_recurrence_members m WHERE m.id=s.next_cause_member_id AND m.series_id=s.id AND m.advance_kind='skip'))) AND next_admission_at<=$1 ORDER BY next_admission_at,id LIMIT $2")
+    let rows = sqlx::query("SELECT id,generation,revision FROM scheduling_schedules s WHERE target_json->>'kind' IN ('recurring_task','document_review','document_review_reminder','calendar_reminder','calendar_protocol','database_reminder','git_cron','git_polling','git_rotation','registered_job') AND (lifecycle='active' OR (lifecycle='paused' AND EXISTS(SELECT 1 FROM task_recurrence_members m WHERE m.id=s.next_cause_member_id AND m.series_id=s.id AND m.advance_kind='skip'))) AND next_admission_at<=$1 ORDER BY next_admission_at,id LIMIT $2")
       .bind(now).bind(limit.clamp(1,50)).fetch_all(&self.pool).await.map_err(storage)?;
     let started = tokio::time::Instant::now();
     let mut report = AdmissionReport::default();
@@ -286,6 +287,9 @@ impl PgSchedulingRepository {
     if observed.get::<serde_json::Value, _>("target_json")["kind"] == "calendar_reminder" {
       return self.admit_calendar_reminder(id, generation, revision, now).await;
     }
+    if observed.get::<serde_json::Value, _>("target_json")["kind"] == "calendar_protocol" {
+      return self.admit_calendar_protocol(id, generation, revision, now).await;
+    }
     if observed.get::<serde_json::Value, _>("target_json")["kind"] == "database_reminder" {
       return self.admit_database_reminder(id, generation, revision, now).await;
     }
@@ -348,6 +352,7 @@ impl PgSchedulingRepository {
         .map_err(|_| blocked("taskRuntimeUnavailable"))?;
       accepted.push(AcceptedAutomationRun {
         recurring_task: Some(task),
+        calendar_protocol: None,
         run_id: task_run_id(occurrence, generation),
         workspace_id: plan.workspace_id,
         actor_id: Some(actor),

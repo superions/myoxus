@@ -761,6 +761,55 @@ impl TemplateRegistryService {
     Ok(captured)
   }
 
+  /// Capture a workspace-eligible Registry document template revision by ID
+  /// for direct or scheduled meeting protocol instantiation (MSA10-05).
+  pub(crate) async fn capture_workspace_protocol_revision(
+    &self,
+    workspace_id: WorkspaceId,
+    revision_id: TemplateRevisionId,
+    locale: &str,
+    allow_deprecated: bool,
+  ) -> AuthResult<CapturedRegistryDocumentRevision> {
+    let revision = self
+      .store
+      .get_revision(revision_id)
+      .await?
+      .ok_or_else(|| AuthError::NotFound("document template revision".into()))?;
+    let entry = self
+      .store
+      .get_catalog_entry(revision.template_id)
+      .await?
+      .ok_or_else(|| AuthError::NotFound("document template source".into()))?;
+    if entry.status != TemplateStatus::Active
+      || entry.source != TemplateSource::Bundle
+      || revision_is_guide(&revision)
+      || revision_is_presentation(&revision)
+      || revision_is_diagram(&revision)
+    {
+      return Err(AuthError::InvalidInput(
+        "document template revision is not an eligible document template".into(),
+      ));
+    }
+    let policies = self.store.list_policies_for_workspace(workspace_id).await?;
+    let Some(policy) = policies.into_iter().find(|p| p.template_id == entry.id && p.is_enabled) else {
+      return Err(AuthError::NotFound("document template revision".into()));
+    };
+    if policy.selection_mode == SelectionMode::PinnedRevision && policy.selected_revision_id != Some(revision_id) {
+      return Err(AuthError::NotFound("document template revision".into()));
+    }
+    let state_allowed = revision.state == RevisionState::Published
+      || (revision.state == RevisionState::Deprecated
+        && (allow_deprecated
+          || (policy.selection_mode == SelectionMode::PinnedRevision
+            && policy.selected_revision_id == Some(revision_id))));
+    if !state_allowed {
+      return Err(AuthError::InvalidInput(
+        "document template revision is not published for this workspace".into(),
+      ));
+    }
+    self.capture_revision_content(&revision, locale, None).await
+  }
+
   pub(super) async fn capture_revision_content(
     &self,
     revision: &TemplateRevision,

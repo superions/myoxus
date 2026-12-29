@@ -198,7 +198,7 @@ impl NativeEventService {
     Ok(Some(trimmed.to_string()))
   }
 
-  fn validate_reminder_inputs(inputs: &[NativeEventReminderInput]) -> AuthResult<()> {
+  pub(crate) fn validate_reminder_inputs(inputs: &[NativeEventReminderInput]) -> AuthResult<()> {
     if inputs.len() > myoxus_domain::scheduling::CalculationBudget::default().results {
       return Err(AuthError::InvalidInput(
         "too many calendar reminders on a single event".to_string(),
@@ -255,7 +255,9 @@ impl NativeEventService {
     Ok(trimmed.to_string())
   }
 
-  fn normalize_participant_inputs(inputs: Vec<NativeParticipantInput>) -> AuthResult<Vec<NativeParticipantInput>> {
+  pub(crate) fn normalize_participant_inputs(
+    inputs: Vec<NativeParticipantInput>,
+  ) -> AuthResult<Vec<NativeParticipantInput>> {
     if inputs.len() > 200 {
       return Err(AuthError::InvalidInput(
         "calendar event supports at most 200 explicit participants".to_string(),
@@ -396,7 +398,9 @@ impl NativeEventService {
     user_id: Uuid,
     input: NativeCreateInput,
   ) -> AuthResult<CalendarEvent> {
-    self.create_with_parent(workspace_id, user_id, input, None).await
+    self
+      .create_with_parent(workspace_id, user_id, input, None, None, None, None)
+      .await
   }
 
   /// Imported exceptions can bind only to a uniquely identified master created
@@ -481,7 +485,9 @@ impl NativeEventService {
         }
         None
       };
-      let result = self.create_with_parent(workspace_id, user_id, input, parent).await;
+      let result = self
+        .create_with_parent(workspace_id, user_id, input, parent, None, None, None)
+        .await;
       if parent.is_none()
         && let Ok(event) = &result
       {
@@ -492,12 +498,42 @@ impl NativeEventService {
     Ok(results)
   }
 
+  /// Create a native calendar event together with an optional recurring
+  /// advance protocol schedule and idempotency metadata in one repository
+  /// transaction (used by [`super::MeetingSchedulingService::schedule_meeting`]).
+  #[instrument(skip(self, input, protocol_schedule, schedule_idempotency_meta), fields(%workspace_id, %user_id))]
+  pub async fn create_native_event_for_schedule(
+    &self,
+    workspace_id: WorkspaceId,
+    user_id: Uuid,
+    input: NativeCreateInput,
+    protocol_schedule: Option<myoxus_domain::entities::CalendarProtocolScheduleConfig>,
+    mark_initial_protocol_occurrence: Option<DateTime<Utc>>,
+    schedule_idempotency_meta: Option<Value>,
+  ) -> AuthResult<CalendarEvent> {
+    self
+      .create_with_parent(
+        workspace_id,
+        user_id,
+        input,
+        None,
+        protocol_schedule,
+        mark_initial_protocol_occurrence,
+        schedule_idempotency_meta,
+      )
+      .await
+  }
+
+  #[allow(clippy::too_many_arguments)]
   async fn create_with_parent(
     &self,
     workspace_id: WorkspaceId,
     user_id: Uuid,
     mut input: NativeCreateInput,
     parent: Option<(Uuid, DateTime<Utc>)>,
+    protocol_schedule: Option<myoxus_domain::entities::CalendarProtocolScheduleConfig>,
+    mark_initial_protocol_occurrence: Option<DateTime<Utc>>,
+    schedule_idempotency_meta: Option<Value>,
   ) -> AuthResult<CalendarEvent> {
     self.assert_write_access(workspace_id, user_id).await?;
     if input.recurrence.is_some() && input.imported_recurrence.is_some() {
@@ -556,6 +592,9 @@ impl NativeEventService {
       reminders,
       recurrence_parent_id: parent.map(|(id, _)| id),
       recurrence_ical_id: parent.map(|(_, key)| key.format("%Y%m%dT%H%M%SZ").to_string()),
+      protocol_schedule,
+      mark_initial_protocol_occurrence,
+      schedule_idempotency_meta,
     };
     let event = self
       .repo
@@ -772,6 +811,9 @@ impl NativeEventService {
           reminders: override_reminders,
           recurrence_parent_id: Some(event_id),
           recurrence_ical_id: Some(instance_start.format("%Y%m%dT%H%M%SZ").to_string()),
+          protocol_schedule: None,
+          mark_initial_protocol_occurrence: None,
+          schedule_idempotency_meta: None,
         };
         self
           .repo

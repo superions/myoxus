@@ -19,6 +19,7 @@ pub struct WorkspaceAutomationNativeActions {
   audit: AuditRecorder,
   context_documents: Option<crate::feature_bundle::FeatureInput<super::workflows::ContextDocumentActions>>,
   review_automations: Option<super::review::DocumentReviewAutomationCollaborators>,
+  calendar_protocols: Option<Arc<crate::calendar::protocol::MeetingProtocolService>>,
 }
 impl WorkspaceAutomationNativeActions {
   #[allow(clippy::too_many_arguments)]
@@ -44,6 +45,7 @@ impl WorkspaceAutomationNativeActions {
       audit,
       context_documents,
       review_automations: None,
+      calendar_protocols: None,
     }
   }
 
@@ -53,6 +55,15 @@ impl WorkspaceAutomationNativeActions {
     review_automations: super::review::DocumentReviewAutomationCollaborators,
   ) -> Self {
     self.review_automations = Some(review_automations);
+    self
+  }
+
+  /// Attach the shared meeting protocol service for Glirulus `calendar_protocol` runs.
+  pub fn with_calendar_protocols(
+    mut self,
+    calendar_protocols: Arc<crate::calendar::protocol::MeetingProtocolService>,
+  ) -> Self {
+    self.calendar_protocols = Some(calendar_protocols);
     self
   }
   async fn assert_actor(
@@ -448,6 +459,10 @@ impl WorkspaceAutomationNativeExecutor for WorkspaceAutomationNativeActions {
       }
       if accepted.recurring_task.is_some() {
         return super::recurring_task::execute(&self.repo, &self.editing, invocation, &run).await;
+      }
+      if accepted.calendar_protocol.is_some() {
+        let protocols = self.calendar_protocols.as_ref().ok_or_else(unavailable)?;
+        return super::calendar_protocol::execute(&self.repo, protocols, invocation, &run).await;
       }
       if accepted.workspace_setup.is_some()
         || accepted.confirmed_request.is_some()

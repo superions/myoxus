@@ -596,12 +596,15 @@ export class CalendarIntegration extends Entity {
       status: null,
       title: event.title,
       description: null,
-      location: null,
+      location: event.location,
+      protocolExternalId: event.protocolExternalId,
       startAtUtc: event.startsAt,
       endAtUtc: event.endsAt,
       originalTimezone: null,
       allDay: event.allDay,
+      allMembers: event.allMembers,
       tagId: event.tagId,
+      participants: event.participants,
       reminders: event.reminders,
     };
   }

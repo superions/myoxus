@@ -1531,6 +1531,11 @@ async fn run(
     document_version_repo.clone(),
     document_metadata_repo.clone(),
   );
+  let workspace_automation_service = if let Some(meeting_protocols) = state.meeting_protocol_service() {
+    workspace_automation_service.with_calendar_protocols(meeting_protocols)
+  } else {
+    workspace_automation_service
+  };
   let workspace_automation_runtime = Arc::new(
     myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(
       pool.clone(),

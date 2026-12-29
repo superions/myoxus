@@ -20,10 +20,13 @@ use crate::graphql::utils::{map_gql_error, require_session};
 
 use super::super::calendar::{
   CalendarAccountObjectType, CalendarEventInput, CalendarEventInstanceType, CalendarEventTagType, CalendarEventType,
-  CalendarIcsImportResult, CalendarProviderType, CalendarReminderStatusResult, CalendarRsvpStatus, ConflictResolution,
-  CreateEventTagInput, CreateWorkspaceEventInput, InstanceEditScope, LinkCalDAVAccountInput, LinkCalendarAccountInput,
-  NativeEventScope, UpdateCalendarAccountInput, UpdateCalendarEventInstanceInput, UpdateCalendarEventInstanceResult,
-  UpdateEventTagInput, UpdateWorkspaceCalendarSettingsInput, UpdateWorkspaceCalendarsInput, UpdateWorkspaceEventInput,
+  CalendarIcsImportResult, CalendarProtocolTemplateSourceKindGql, CalendarProviderType, CalendarReminderStatusResult,
+  CalendarRsvpStatus, ConfigureEventProtocolScheduleInput, ConflictResolution, CreateEventProtocolInput,
+  CreateEventProtocolResult, CreateEventTagInput, CreateWorkspaceEventInput, InstanceEditScope, LinkCalDAVAccountInput,
+  LinkCalendarAccountInput, NativeEventScope, ProtocolTemplateVariableInput, ScheduleMeetingInput,
+  ScheduleMeetingProtocolScheduleInputGql, ScheduleMeetingResult, UpdateCalendarAccountInput,
+  UpdateCalendarEventInstanceInput, UpdateCalendarEventInstanceResult, UpdateEventTagInput,
+  UpdateWorkspaceCalendarSettingsInput, UpdateWorkspaceCalendarsInput, UpdateWorkspaceEventInput,
   WorkspaceCalendarObjectType, WorkspaceCalendarSettingsType, map_calendar_account_object,
   map_calendar_event_for_workspace, map_calendar_event_from_owner, map_calendar_event_tag,
   map_workspace_calendar_object, map_workspace_calendar_settings, parse_subscription_id,
@@ -1285,4 +1288,297 @@ pub(super) async fn import_workspace_calendar_ics(
     skipped_count,
     errors,
   })
+}
+
+async fn resolve_protocol_template_source(
+  state: &crate::state::ApiState,
+  actor_id: Uuid,
+  workspace_id: Uuid,
+  kind: CalendarProtocolTemplateSourceKindGql,
+  revision_id: Option<async_graphql::ID>,
+  doc_external_id: Option<async_graphql::ID>,
+) -> Result<myoxus_domain::entities::CalendarProtocolTemplateSource> {
+  // Enforce workspace write + template catalog visibility BEFORE resolving any
+  // document key so non-members or External users cannot probe document existence
+  // across workspaces (`LRN-20261026-CATALOG-ACCESS`).
+  state
+    .permission_service()
+    .assert(
+      &WorkspaceResource {
+        user_id: actor_id,
+        workspace_id,
+      },
+      WorkspaceAction::CreateDoc,
+    )
+    .await
+    .map_err(map_gql_error)?;
+  state
+    .permission_service()
+    .assert_template_catalog_read(actor_id, workspace_id)
+    .await
+    .map_err(map_gql_error)?;
+
+  match kind {
+    CalendarProtocolTemplateSourceKindGql::RegistryRevision => {
+      if doc_external_id.is_some() {
+        return Err(map_gql_error(AuthError::InvalidInput(
+          "templateDocExternalId must be omitted for REGISTRY_REVISION".to_string(),
+        )));
+      }
+      let rev_str = revision_id.ok_or_else(|| {
+        map_gql_error(AuthError::InvalidInput(
+          "templateRevisionId is required for REGISTRY_REVISION".to_string(),
+        ))
+      })?;
+      let revision_id = Uuid::parse_str(rev_str.as_str())
+        .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid templateRevisionId".to_string())))?;
+      Ok(myoxus_domain::entities::CalendarProtocolTemplateSource::RegistryRevision { revision_id })
+    }
+    CalendarProtocolTemplateSourceKindGql::WorkspaceDoc => {
+      if revision_id.is_some() {
+        return Err(map_gql_error(AuthError::InvalidInput(
+          "templateRevisionId must be omitted for WORKSPACE_DOC".to_string(),
+        )));
+      }
+      let ext_id = doc_external_id.ok_or_else(|| {
+        map_gql_error(AuthError::InvalidInput(
+          "templateDocExternalId is required for WORKSPACE_DOC".to_string(),
+        ))
+      })?;
+      let doc_id = crate::graphql::utils::resolve_doc_id(state, workspace_id, ext_id.as_str()).await?;
+      Ok(myoxus_domain::entities::CalendarProtocolTemplateSource::WorkspaceDoc { doc_id })
+    }
+  }
+}
+
+fn map_extra_inputs(
+  items: Option<Vec<ProtocolTemplateVariableInput>>,
+) -> Result<std::collections::BTreeMap<String, String>> {
+  let mut out = std::collections::BTreeMap::new();
+  if let Some(items) = items {
+    if items.len() > 100 {
+      return Err(map_gql_error(AuthError::InvalidInput(
+        "at most 100 extra template variables allowed".to_string(),
+      )));
+    }
+    for item in items {
+      out.insert(item.key, item.value);
+    }
+  }
+  Ok(out)
+}
+
+async fn map_protocol_schedule_input(
+  state: &crate::state::ApiState,
+  actor_id: Uuid,
+  workspace_id: Uuid,
+  input: ScheduleMeetingProtocolScheduleInputGql,
+) -> Result<myoxus_application::calendar::ScheduleMeetingProtocolScheduleInput> {
+  let template_source = resolve_protocol_template_source(
+    state,
+    actor_id,
+    workspace_id,
+    input.template_source_kind,
+    input.template_revision_id,
+    input.template_doc_external_id,
+  )
+  .await?;
+  Ok(myoxus_application::calendar::ScheduleMeetingProtocolScheduleInput {
+    lead_minutes: input.lead_minutes,
+    template_source,
+    folder_id: input.folder_id,
+    new_folder_name: input.new_folder_name,
+    locale: input.locale,
+    title_pattern: input.title_pattern,
+  })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn schedule_meeting(ctx: &Context<'_>, input: ScheduleMeetingInput) -> Result<ScheduleMeetingResult> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let workspace_id = Uuid::parse_str(input.workspace_id.as_str())
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspaceId".to_string())))?;
+  state
+    .permission_service()
+    .assert(
+      &WorkspaceResource {
+        user_id: snapshot.user.id,
+        workspace_id,
+      },
+      WorkspaceAction::CreateDoc,
+    )
+    .await
+    .map_err(map_gql_error)?;
+  let scheduling = state
+    .meeting_scheduling_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("meeting scheduling service unavailable".to_string())))?;
+
+  let tag_id = input
+    .tag_id
+    .as_ref()
+    .map(|id| Uuid::parse_str(id.as_str()))
+    .transpose()
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid tagId".to_string())))?;
+  let recurrence = input
+    .recurrence
+    .map(super::super::recurrence::parse_calendar_rule)
+    .transpose()?;
+  let participants = input.participants.map(parse_native_participant_inputs).transpose()?;
+  let reminders = input.reminders.map(|list| {
+    list
+      .into_iter()
+      .map(|r| NativeSvcReminderInput {
+        minutes_before: r.minutes_before,
+        channel: r.channel.unwrap_or_else(|| "in_app".to_string()),
+      })
+      .collect()
+  });
+
+  let protocol = match input.protocol {
+    Some(proto) => Some(myoxus_application::calendar::ScheduleMeetingProtocolInput {
+      template_source: resolve_protocol_template_source(
+        &state,
+        snapshot.user.id,
+        workspace_id,
+        proto.template_source_kind,
+        proto.template_revision_id,
+        proto.template_doc_external_id,
+      )
+      .await?,
+      title_override: proto.title_override,
+      folder_id: proto.folder_id,
+      new_folder_name: proto.new_folder_name,
+      locale: proto.locale,
+      extra_inputs: map_extra_inputs(proto.extra_inputs)?,
+      shared_series_protocol: proto.shared_series_protocol.unwrap_or(false),
+    }),
+    None => None,
+  };
+  let protocol_schedule = match input.protocol_schedule {
+    Some(sched) => Some(map_protocol_schedule_input(&state, snapshot.user.id, workspace_id, sched).await?),
+    None => None,
+  };
+
+  let result = scheduling
+    .schedule_meeting(
+      snapshot.user.id,
+      workspace_id,
+      myoxus_application::calendar::ScheduleMeetingCommand {
+        idempotency_key: input.idempotency_key,
+        title: input.title,
+        starts_at: input.starts_at,
+        ends_at: input.ends_at,
+        all_day: input.all_day.unwrap_or(false),
+        location: input.location,
+        tag_id,
+        description_delta: input.description_delta.map(|j| j.0),
+        all_members: input.all_members.unwrap_or(false),
+        participants,
+        recurrence,
+        reminders,
+        protocol,
+        protocol_schedule,
+      },
+    )
+    .await
+    .map_err(map_gql_error)?;
+
+  let event_gql = map_calendar_event_for_workspace(&state, workspace_id, result.event).await?;
+  Ok(ScheduleMeetingResult {
+    event: event_gql,
+    protocol_external_id: result.protocol_external_id.map(async_graphql::ID),
+    folder_id: result.folder_id,
+  })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn create_event_protocol(
+  ctx: &Context<'_>,
+  input: CreateEventProtocolInput,
+) -> Result<CreateEventProtocolResult> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let workspace_id = Uuid::parse_str(input.workspace_id.as_str())
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspaceId".to_string())))?;
+  let event_id = Uuid::parse_str(input.event_id.as_str())
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid eventId".to_string())))?;
+  let scheduling = state
+    .meeting_scheduling_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("meeting scheduling service unavailable".to_string())))?;
+
+  let template_source = resolve_protocol_template_source(
+    &state,
+    snapshot.user.id,
+    workspace_id,
+    input.template_source_kind,
+    input.template_revision_id,
+    input.template_doc_external_id,
+  )
+  .await?;
+
+  let result = scheduling
+    .create_event_protocol(
+      snapshot.user.id,
+      workspace_id,
+      myoxus_application::calendar::CreateEventProtocolCommand {
+        event_id,
+        occurrence_start: input.occurrence_start,
+        template_source,
+        title_override: input.title_override,
+        folder_id: input.folder_id,
+        new_folder_name: input.new_folder_name,
+        locale: input.locale,
+        extra_inputs: map_extra_inputs(input.extra_inputs)?,
+      },
+    )
+    .await
+    .map_err(map_gql_error)?;
+
+  let event_gql = map_calendar_event_for_workspace(&state, workspace_id, result.event).await?;
+  Ok(CreateEventProtocolResult {
+    event: event_gql,
+    protocol_external_id: async_graphql::ID(result.protocol_external_id),
+    folder_id: result.folder_id,
+  })
+}
+
+#[instrument(skip_all)]
+pub(super) async fn configure_event_protocol_schedule(
+  ctx: &Context<'_>,
+  input: ConfigureEventProtocolScheduleInput,
+) -> Result<CalendarEventType> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let workspace_id = Uuid::parse_str(input.workspace_id.as_str())
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspaceId".to_string())))?;
+  let event_id = Uuid::parse_str(input.event_id.as_str())
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid eventId".to_string())))?;
+  state
+    .permission_service()
+    .assert(
+      &WorkspaceResource {
+        user_id: snapshot.user.id,
+        workspace_id,
+      },
+      WorkspaceAction::CreateDoc,
+    )
+    .await
+    .map_err(map_gql_error)?;
+  let scheduling = state
+    .meeting_scheduling_service()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("meeting scheduling service unavailable".to_string())))?;
+
+  let schedule = match input.schedule {
+    Some(sched) => Some(map_protocol_schedule_input(&state, snapshot.user.id, workspace_id, sched).await?),
+    None => None,
+  };
+
+  let event = scheduling
+    .configure_event_protocol_schedule(
+      snapshot.user.id,
+      workspace_id,
+      myoxus_application::calendar::ConfigureEventProtocolScheduleCommand { event_id, schedule },
+    )
+    .await
+    .map_err(map_gql_error)?;
+
+  map_calendar_event_for_workspace(&state, workspace_id, event).await
 }

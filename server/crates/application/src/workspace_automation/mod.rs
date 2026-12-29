@@ -8,6 +8,7 @@
 //! the Database mutation services: write paths emit typed events, and this
 //! service decides whether and how automations react.
 
+pub mod calendar_protocol;
 pub mod handover;
 pub mod maintenance;
 mod native_actions;
@@ -150,6 +151,8 @@ pub struct WorkspaceAutomationService {
   review_preflight: Option<review::DocumentReviewPreflightCollaborators>,
   /// Stage-2 document review automation collaborators (snapshots, status transitions, pinned versions).
   review_automations: Option<review::DocumentReviewAutomationCollaborators>,
+  /// Shared meeting protocol service executing Glirulus `calendar_protocol` runs.
+  calendar_protocols: Option<Arc<crate::calendar::protocol::MeetingProtocolService>>,
   limits: WorkspaceAutomationLimits,
 }
 
@@ -181,6 +184,7 @@ impl WorkspaceAutomationService {
       webhook,
       review_preflight: None,
       review_automations: None,
+      calendar_protocols: None,
       limits,
     }
   }
@@ -330,6 +334,7 @@ impl WorkspaceAutomationService {
         | myoxus_domain::workspace_automation::WorkspaceAutomationRunOrigin::TaskHandover { .. }
         | myoxus_domain::workspace_automation::WorkspaceAutomationRunOrigin::TaskMaintenance { .. }
         | myoxus_domain::workspace_automation::WorkspaceAutomationRunOrigin::RecurringTask { .. }
+        | myoxus_domain::workspace_automation::WorkspaceAutomationRunOrigin::CalendarProtocol { .. }
     ) && run.accepted.as_ref().and_then(|accepted| accepted.actor_id) == Some(actor))
       || run
         .accepted
@@ -391,6 +396,14 @@ impl WorkspaceAutomationService {
     self.runtime = Some(runtime);
     self
   }
+
+  /// Attach the shared [`crate::calendar::protocol::MeetingProtocolService`]
+  /// so Glirulus `calendar_protocol` runs can generate advance meeting protocols.
+  pub fn with_calendar_protocols(mut self, protocols: Arc<crate::calendar::protocol::MeetingProtocolService>) -> Self {
+    self.calendar_protocols = Some(protocols);
+    self
+  }
+
   pub fn native_executor(&self) -> Arc<dyn runtime::WorkspaceAutomationNativeExecutor> {
     let mut actions = native_actions::WorkspaceAutomationNativeActions::new(
       self.repo.clone(),
@@ -405,6 +418,9 @@ impl WorkspaceAutomationService {
     );
     if let Some(review_automations) = &self.review_automations {
       actions = actions.with_document_review_automations(review_automations.clone());
+    }
+    if let Some(calendar_protocols) = &self.calendar_protocols {
+      actions = actions.with_calendar_protocols(calendar_protocols.clone());
     }
     Arc::new(actions)
   }
@@ -974,6 +990,7 @@ impl WorkspaceAutomationService {
       };
       let accepted = AcceptedAutomationRun {
         recurring_task: None,
+        calendar_protocol: None,
         workspace_setup: None,
         run_id,
         automation_id: Some(automation.id),

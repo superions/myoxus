@@ -6649,6 +6649,17 @@
           "deprecated": false,
           "type": "DocumentReviewPlanningType!"
         },
+        "configureEventProtocolSchedule": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ConfigureEventProtocolScheduleInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarEventType!"
+        },
         "configureTaskMaintenance": {
           "args": {
             "input": {
@@ -7011,6 +7022,17 @@
           },
           "deprecated": false,
           "type": "DocumentVersionType!"
+        },
+        "createEventProtocol": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CreateEventProtocolInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CreateEventProtocolResult!"
         },
         "createEventTag": {
           "args": {
@@ -8956,6 +8978,17 @@
           },
           "deprecated": false,
           "type": "DatabaseViewType!"
+        },
+        "scheduleMeeting": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ScheduleMeetingInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "ScheduleMeetingResult!"
         },
         "sendChangeEmail": {
           "args": {
@@ -14437,6 +14470,10 @@
           "deprecated": false,
           "type": "ID"
         },
+        "protocolSchedule": {
+          "deprecated": false,
+          "type": "CalendarProtocolSchedule"
+        },
         "recurrence": {
           "deprecated": false,
           "type": "CalendarRecurrence"
@@ -14547,6 +14584,66 @@
       },
       "kind": "INPUT_OBJECT",
       "scope": "public"
+    },
+    "CalendarProtocolSchedule": {
+      "fields": {
+        "blockedReason": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "folderId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "id": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "leadMinutes": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "locale": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "nextAdmissionAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "templateDocExternalId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "templateRevisionId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "templateSourceKind": {
+          "deprecated": false,
+          "type": "CalendarProtocolTemplateSourceKind!"
+        },
+        "titlePattern": {
+          "deprecated": false,
+          "type": "String"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "CalendarProtocolTemplateSourceKind": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "REGISTRY_REVISION"
+        },
+        {
+          "deprecated": false,
+          "name": "WORKSPACE_DOC"
+        }
+      ]
     },
     "CalendarProviderRequestErrorDataType": {
       "fields": {
@@ -15379,6 +15476,27 @@
         }
       },
       "kind": "OBJECT",
+      "scope": "public"
+    },
+    "ConfigureEventProtocolScheduleInput": {
+      "fields": {
+        "eventId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        },
+        "schedule": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ScheduleMeetingProtocolScheduleInput"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
       "scope": "public"
     },
     "ConfigureGitTokenRotationInput": {
@@ -16928,6 +17046,85 @@
         }
       },
       "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "CreateEventProtocolInput": {
+      "fields": {
+        "eventId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        },
+        "extraInputs": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[ProtocolTemplateVariableInput!]"
+        },
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "locale": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "newFolderName": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "occurrenceStart": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime"
+        },
+        "templateDocExternalId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateRevisionId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateSourceKind": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarProtocolTemplateSourceKind!"
+        },
+        "titleOverride": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "CreateEventProtocolResult": {
+      "fields": {
+        "event": {
+          "deprecated": false,
+          "type": "CalendarEventType!"
+        },
+        "folderId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "OBJECT",
       "scope": "public"
     },
     "CreateEventTagInput": {
@@ -32057,6 +32254,17 @@
           "deprecated": false,
           "type": "WorkspaceImportType!"
         },
+        "configureEventProtocolSchedule": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ConfigureEventProtocolScheduleInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarEventType!"
+        },
         "configureTaskMaintenance": {
           "args": {
             "input": {
@@ -32341,6 +32549,17 @@
           },
           "deprecated": false,
           "type": "DatabaseViewType!"
+        },
+        "createEventProtocol": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CreateEventProtocolInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CreateEventProtocolResult!"
         },
         "createEventTag": {
           "args": {
@@ -33691,6 +33910,17 @@
           },
           "deprecated": false,
           "type": "DatabaseViewType!"
+        },
+        "scheduleMeeting": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ScheduleMeetingInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "ScheduleMeetingResult!"
         },
         "sendChangeEmail": {
           "args": {
@@ -37698,6 +37928,22 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
+    "ProtocolTemplateVariableInput": {
+      "fields": {
+        "key": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "value": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
     "ProvisioningModeType": {
       "kind": "ENUM",
       "scope": "public",
@@ -39453,6 +39699,202 @@
         "unavailable": {
           "deprecated": false,
           "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "ScheduleMeetingInput": {
+      "fields": {
+        "allDay": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "allMembers": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "descriptionDelta": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "JSON"
+        },
+        "endsAt": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime!"
+        },
+        "idempotencyKey": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "location": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "participants": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[NativeParticipantInput!]"
+        },
+        "protocol": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ScheduleMeetingProtocolInput"
+        },
+        "protocolSchedule": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ScheduleMeetingProtocolScheduleInput"
+        },
+        "recurrence": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "FixedRecurrenceInput"
+        },
+        "reminders": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[NativeReminderInput!]"
+        },
+        "startsAt": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime!"
+        },
+        "tagId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "title": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "ScheduleMeetingProtocolInput": {
+      "fields": {
+        "extraInputs": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[ProtocolTemplateVariableInput!]"
+        },
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "locale": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "newFolderName": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "sharedSeriesProtocol": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "templateDocExternalId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateRevisionId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateSourceKind": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarProtocolTemplateSourceKind!"
+        },
+        "titleOverride": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "ScheduleMeetingProtocolScheduleInput": {
+      "fields": {
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "leadMinutes": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "locale": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "newFolderName": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "templateDocExternalId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateRevisionId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateSourceKind": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarProtocolTemplateSourceKind!"
+        },
+        "titlePattern": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "ScheduleMeetingResult": {
+      "fields": {
+        "event": {
+          "deprecated": false,
+          "type": "CalendarEventType!"
+        },
+        "folderId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID"
         }
       },
       "kind": "OBJECT",
@@ -47766,6 +48208,10 @@
       "kind": "ENUM",
       "scope": "public",
       "values": [
+        {
+          "deprecated": false,
+          "name": "CalendarProtocol"
+        },
         {
           "deprecated": false,
           "name": "ConfirmedRequest"

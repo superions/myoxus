@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 727 |
-| [Input objects](./inputs.md) | 370 |
-| [Enums](./enums.md) | 246 |
+| [Objects](./objects.md) | 730 |
+| [Input objects](./inputs.md) | 376 |
+| [Enums](./enums.md) | 247 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -241,6 +241,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CalendarFreeBusyPeriod](./objects.md#calendarfreebusyperiod) | Objects |
 | [CalendarIcsImportResult](./objects.md#calendaricsimportresult) | Objects |
 | [CalendarParticipantInput](./inputs.md#calendarparticipantinput) | Input objects |
+| [CalendarProtocolSchedule](./objects.md#calendarprotocolschedule) | Objects |
+| [CalendarProtocolTemplateSourceKind](./enums.md#calendarprotocoltemplatesourcekind) | Enums |
 | [CalendarProviderRequestErrorDataType](./objects.md#calendarproviderrequesterrordatatype) | Objects |
 | [CalendarProviderType](./enums.md#calendarprovidertype) | Enums |
 | [CalendarRecurrence](./objects.md#calendarrecurrence) | Objects |
@@ -275,6 +277,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CommentUpdateInput](./inputs.md#commentupdateinput) | Input objects |
 | [CompletionRecurrenceInput](./inputs.md#completionrecurrenceinput) | Input objects |
 | [ConfigChangelogEntryType](./objects.md#configchangelogentrytype) | Objects |
+| [ConfigureEventProtocolScheduleInput](./inputs.md#configureeventprotocolscheduleinput) | Input objects |
 | [ConfigureGitTokenRotationInput](./inputs.md#configuregittokenrotationinput) | Input objects |
 | [ConfigureTaskPreparationInput](./inputs.md#configuretaskpreparationinput) | Input objects |
 | [ConfigureTaskRecurrenceInput](./inputs.md#configuretaskrecurrenceinput) | Input objects |
@@ -332,6 +335,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CreateDatabaseRowTemplateInput](./inputs.md#createdatabaserowtemplateinput) | Input objects |
 | [CreateDatabaseTaskFromSourceInput](./inputs.md#createdatabasetaskfromsourceinput) | Input objects |
 | [CreateDatabaseViewInput](./inputs.md#createdatabaseviewinput) | Input objects |
+| [CreateEventProtocolInput](./inputs.md#createeventprotocolinput) | Input objects |
+| [CreateEventProtocolResult](./objects.md#createeventprotocolresult) | Objects |
 | [CreateEventTagInput](./inputs.md#createeventtaginput) | Input objects |
 | [CreateOrganizationProjectInput](./inputs.md#createorganizationprojectinput) | Input objects |
 | [CreateProjectInput](./inputs.md#createprojectinput) | Input objects |
@@ -920,6 +925,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [ProjectSetupStatus](./enums.md#projectsetupstatus) | Enums |
 | [ProjectStructurePreset](./enums.md#projectstructurepreset) | Enums |
 | [PromoteDatabaseRowContentDocumentInput](./inputs.md#promotedatabaserowcontentdocumentinput) | Input objects |
+| [ProtocolTemplateVariableInput](./inputs.md#protocoltemplatevariableinput) | Input objects |
 | [ProvisioningModeType](./enums.md#provisioningmodetype) | Enums |
 | [PublicDocMode](./enums.md#publicdocmode) | Enums |
 | [PublicUserType](./objects.md#publicusertype) | Objects |
@@ -978,6 +984,10 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [SavedSetupDatabaseSource](./objects.md#savedsetupdatabasesource) | Objects |
 | [SavedSetupDocumentSource](./objects.md#savedsetupdocumentsource) | Objects |
 | [SavedSetupResolution](./objects.md#savedsetupresolution) | Objects |
+| [ScheduleMeetingInput](./inputs.md#schedulemeetinginput) | Input objects |
+| [ScheduleMeetingProtocolInput](./inputs.md#schedulemeetingprotocolinput) | Input objects |
+| [ScheduleMeetingProtocolScheduleInput](./inputs.md#schedulemeetingprotocolscheduleinput) | Input objects |
+| [ScheduleMeetingResult](./objects.md#schedulemeetingresult) | Objects |
 | [SearchAggregateType](./objects.md#searchaggregatetype) | Objects |
 | [SearchDocObjectType](./objects.md#searchdocobjecttype) | Objects |
 | [SearchDocType](./objects.md#searchdoctype) | Objects |

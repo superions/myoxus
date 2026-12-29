@@ -13,6 +13,7 @@ query calendarAccounts {
       lastError
       refreshIntervalMinutes
       calendarsCount
+      shareFreeBusy
       createdAt
       updatedAt
       calendars {
@@ -43,11 +44,21 @@ query calendarEvents($workspaceId: String!, $from: DateTime!, $to: DateTime!) {
         title
         description
         location
+        protocolExternalId
         startAtUtc
         endAtUtc
         originalTimezone
         allDay
+        allMembers
         tagId
+        participants {
+          id
+          userId
+          email
+          displayName
+          responseStatus
+          isOrganizer
+        }
         reminders {
           id
           channel

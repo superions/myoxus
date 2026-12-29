@@ -2587,6 +2587,36 @@ impl ApiMutationRoot {
     auth::MutationRoot.create_workspace_event(ctx, input).await
   }
 
+  /// Synchronously schedule a native meeting with optional immediate protocol
+  /// creation and optional recurring advance protocol schedule (MSA10-05).
+  async fn schedule_meeting(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::ScheduleMeetingInput,
+  ) -> Result<auth::ScheduleMeetingResult> {
+    auth::MutationRoot.schedule_meeting(ctx, input).await
+  }
+
+  /// Create a prefilled protocol document from a template for an existing
+  /// native calendar event or recurrence occurrence (MSA10-05).
+  async fn create_event_protocol(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::CreateEventProtocolInput,
+  ) -> Result<auth::CreateEventProtocolResult> {
+    auth::MutationRoot.create_event_protocol(ctx, input).await
+  }
+
+  /// Configure or remove recurring advance protocol generation for a native
+  /// recurring master event (MSA10-05).
+  async fn configure_event_protocol_schedule(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::ConfigureEventProtocolScheduleInput,
+  ) -> Result<auth::CalendarEventType> {
+    auth::MutationRoot.configure_event_protocol_schedule(ctx, input).await
+  }
+
   /// Update a workspace-native calendar event.
   ///
   /// `scope=All` edits the master; `scope=This` creates an EXDATE+override.

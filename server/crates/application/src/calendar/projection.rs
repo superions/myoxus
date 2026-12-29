@@ -109,6 +109,20 @@ pub fn next_reminder_instance(
   exceptions: &[CalendarEventInstance],
   consumed: &BTreeSet<DateTime<Utc>>,
 ) -> Result<Option<CalendarEventInstance>, CalculationError> {
+  next_reminder_instance_not_before(event, timing, exceptions, consumed, None)
+}
+
+/// Same as [`next_reminder_instance`], optionally ignoring unconsumed
+/// occurrences whose displayed `starts_at` is strictly before
+/// `min_shown_start` (used by recurring advance protocol schedules so adopting
+/// an existing historical series never backfills past occurrences).
+pub fn next_reminder_instance_not_before(
+  event: &CalendarEvent,
+  timing: &CalendarTiming,
+  exceptions: &[CalendarEventInstance],
+  consumed: &BTreeSet<DateTime<Utc>>,
+  min_shown_start: Option<DateTime<Utc>>,
+) -> Result<Option<CalendarEventInstance>, CalculationError> {
   use std::{cell::RefCell, collections::BTreeMap};
   if event.payload["status"]
     .as_str()
@@ -152,6 +166,9 @@ pub fn next_reminder_instance(
     if shown.ends_at < shown.starts_at {
       return Err(CalculationError::InvalidRule);
     }
+    if min_shown_start.is_some_and(|cutoff| shown.starts_at < cutoff) {
+      return Ok(false);
+    }
     let mut best = best.borrow_mut();
     if best.as_ref().is_none_or(|current| {
       let current_start = occurrence_event(event, current).starts_at;
@@ -159,7 +176,7 @@ pub fn next_reminder_instance(
     }) {
       *best = Some(candidate)
     }
-    Ok(())
+    Ok(true)
   };
   // Master EXDATE can substitute a detached source child, so original-rule
   // membership is checked before exclusions. All eligibility is collected in
@@ -199,7 +216,7 @@ pub fn next_reminder_instance(
             *failure.borrow_mut() = Some(CalculationError::DateOutOfRange);
             return true;
           };
-          if let Err(error) = consider(CalendarEventInstance {
+          match consider(CalendarEventInstance {
             id: Uuid::new_v5(&event.id, key.to_rfc3339().as_bytes()),
             event_id: event.id,
             instance_start: key,
@@ -209,10 +226,13 @@ pub fn next_reminder_instance(
             override_payload: None,
             created_at: Utc::now(),
           }) {
-            *failure.borrow_mut() = Some(error);
-            return true;
+            Ok(true) => natural.set(true),
+            Ok(false) => {}
+            Err(error) => {
+              *failure.borrow_mut() = Some(error);
+              return true;
+            }
           }
-          natural.set(true);
         }
       }
     }

@@ -50,6 +50,7 @@ pub fn validate(run: &AcceptedAutomationRun) -> RuntimeResult<&AcceptedRecurring
   if run.automation_id.is_some()
     || run.trigger.is_some()
     || run.actor_id.is_none()
+    || run.calendar_protocol.is_some()
     || run.workspace_setup.is_some()
     || run.confirmed_request.is_some()
     || run.document_review.is_some()

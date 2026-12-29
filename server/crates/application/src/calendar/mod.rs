@@ -18,9 +18,16 @@ pub use merge::{FieldConflict, MergeResult, merge_calendar_events};
 
 pub mod native;
 pub mod projection;
+pub mod protocol;
 pub use native::{
   CalendarBroadcastPort, DeleteScope, EventOverlap, NativeCreateInput, NativeEventService, NullCalendarBroadcast,
   ReminderInput, UpdateScope,
+};
+pub use protocol::{
+  ConfigureEventProtocolScheduleCommand, CreateEventProtocolCommand, CreateProtocolForEventCommand,
+  CreatedEventProtocol, CreatedEventProtocolResult, MeetingParticipantSnapshot, MeetingProtocolEventFacts,
+  MeetingProtocolService, MeetingSchedulingService, SCHEDULE_META_PAYLOAD_KEY, ScheduleMeetingCommand,
+  ScheduleMeetingProtocolInput, ScheduleMeetingProtocolScheduleInput, ScheduledMeetingResult,
 };
 
 use std::sync::Arc;
@@ -1230,6 +1237,7 @@ impl CalendarService {
     if let Some(obj) = new_payload.as_object_mut() {
       obj.insert("rrule".to_string(), serde_json::json!(split_rule.tail));
       obj.remove("recurrenceId");
+      obj.remove(SCHEDULE_META_PAYLOAD_KEY);
     }
 
     let tail_id = uuid::Uuid::new_v4();

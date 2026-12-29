@@ -38,7 +38,8 @@ pub(super) async fn refresh_reminders_in(
   tx: &mut sqlx::Transaction<'_, Postgres>,
   event: &CalendarEvent,
 ) -> RepoResult<()> {
-  crate::scheduling::reminders::refresh_event_in(tx, event.id).await
+  crate::scheduling::reminders::refresh_event_in(tx, event.id).await?;
+  crate::scheduling::calendar_protocols::refresh_event_in(tx, event.id).await
 }
 
 pub(super) async fn control(

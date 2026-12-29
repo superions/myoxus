@@ -799,6 +799,16 @@ pub struct NativeEventInput {
   /// iCal RECURRENCE-ID value (e.g. `"20260501T090000Z"`) for override instances.
   /// Stored in `payload.recurrenceId` so the iCal serializer emits RECURRENCE-ID.
   pub recurrence_ical_id: Option<String>,
+  /// Optional recurring advance protocol definition created atomically with
+  /// the native master event (used by `scheduleMeeting`).
+  pub protocol_schedule: Option<crate::entities::CalendarProtocolScheduleConfig>,
+  /// Optional initial occurrence start key to mark consumed in
+  /// `scheduling_occurrences` when the first protocol was created synchronously
+  /// alongside the master event (so Glirulus starts cleanly at occurrence 2).
+  pub mark_initial_protocol_occurrence: Option<DateTime<Utc>>,
+  /// Internal idempotency metadata stored in `payload._myoxusScheduleMeta` for
+  /// `scheduleMeeting` retry/conflict detection (never exported to iCalendar).
+  pub schedule_idempotency_meta: Option<Value>,
 }
 
 /// Partial-update DTO for a workspace-native calendar event.
@@ -1290,6 +1300,74 @@ pub trait CalendarRepository: Send + Sync {
     Err(RepositoryError::Storage(
       "Calendar protocol link persistence unavailable".into(),
     ))
+  }
+
+  /// Read the recurring advance meeting protocol schedule for a native master
+  /// event, joined with its paired `scheduling_schedules` cursor state.
+  async fn get_calendar_protocol_schedule(
+    &self,
+    _event_id: CalendarEventId,
+  ) -> RepoResult<Option<CalendarProtocolSchedule>> {
+    Ok(None)
+  }
+
+  /// Create or update the recurring advance protocol schedule for a native
+  /// recurring master event and refresh its paired `scheduling_schedules`
+  /// cursor in one transaction.
+  async fn upsert_calendar_protocol_schedule(
+    &self,
+    _event_id: CalendarEventId,
+    _workspace_id: WorkspaceId,
+    _confirmed_by: UserId,
+    _config: &CalendarProtocolScheduleConfig,
+    _mark_initial_occurrence: Option<DateTime<Utc>>,
+  ) -> RepoResult<CalendarProtocolSchedule> {
+    Err(RepositoryError::Storage(
+      "Calendar protocol schedule persistence unavailable".into(),
+    ))
+  }
+
+  /// Remove the recurring advance protocol schedule (and paired
+  /// `scheduling_schedules` row via trigger) for a native master event.
+  async fn delete_calendar_protocol_schedule(&self, _event_id: CalendarEventId) -> RepoResult<bool> {
+    Err(RepositoryError::Storage(
+      "Calendar protocol schedule deletion unavailable".into(),
+    ))
+  }
+
+  /// Atomically link a Glirulus-generated protocol document (`minutes_for`) to
+  /// its calendar event/occurrence and acknowledge the runtime effect fence.
+  async fn acknowledge_calendar_protocol_effect_and_link(
+    &self,
+    _event_id: CalendarEventId,
+    _doc_id: DocId,
+    _occurrence_start: Option<DateTime<Utc>>,
+    _actor_id: UserId,
+    _fence: AutomationEffectFence,
+    _result_json: Value,
+  ) -> RepoResult<()> {
+    Err(RepositoryError::Storage(
+      "Calendar protocol effect acknowledgement unavailable".into(),
+    ))
+  }
+
+  /// Look up a detached `This` override child event matching
+  /// `(master_id, original_key)` (canonical `RECURRENCE-ID`).
+  async fn find_detached_child_event(
+    &self,
+    _master_id: CalendarEventId,
+    _original_key: DateTime<Utc>,
+  ) -> RepoResult<Option<CalendarEvent>> {
+    Ok(None)
+  }
+
+  /// Check whether a calendar event tag exists inside `workspace_id`.
+  async fn check_workspace_tag_exists(
+    &self,
+    _workspace_id: WorkspaceId,
+    _tag_id: CalendarEventTagId,
+  ) -> RepoResult<bool> {
+    Ok(true)
   }
 
   /// Read-only per-member availability scan across current workspace events,

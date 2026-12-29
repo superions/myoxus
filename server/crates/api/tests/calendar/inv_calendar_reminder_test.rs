@@ -532,6 +532,9 @@ async fn interrupted_reminder_fanout_reclaims_pending_claim_and_preserves_receip
       reminders: Vec::new(),
       recurrence_parent_id: None,
       recurrence_ical_id: None,
+      protocol_schedule: None,
+      mark_initial_protocol_occurrence: None,
+      schedule_idempotency_meta: None,
     })
     .await
     .expect("authored event");
@@ -810,6 +813,9 @@ async fn msa10_02_reminder_contexts_gate_protocol_links_to_active_workspace_memb
       reminders: Vec::new(),
       recurrence_parent_id: None,
       recurrence_ical_id: None,
+      protocol_schedule: None,
+      mark_initial_protocol_occurrence: None,
+      schedule_idempotency_meta: None,
     })
     .await
     .expect("insert event");

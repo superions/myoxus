@@ -601,6 +601,18 @@ export enum AutoVersionTriggerType {
   on_publish = "on_publish",
 }
 
+export enum AvailabilityBusySource {
+  EXTERNAL_CALENDAR = "EXTERNAL_CALENDAR",
+  OTHER_WORKSPACE = "OTHER_WORKSPACE",
+  WORKSPACE_EVENT = "WORKSPACE_EVENT",
+}
+
+export enum AvailabilityCoverage {
+  MYOXUS_AND_EXTERNAL = "MYOXUS_AND_EXTERNAL",
+  MYOXUS_ONLY_EXTERNAL_PRIVATE = "MYOXUS_ONLY_EXTERNAL_PRIVATE",
+  MYOXUS_ONLY_NO_EXTERNAL = "MYOXUS_ONLY_NO_EXTERNAL",
+}
+
 export interface BindCalcRangeInput {
   area: WorkbookRangeInput;
   name?: InputMaybe<Scalars["String"]["input"]>;
@@ -737,6 +749,11 @@ export interface CalendarParticipantInput {
   userId?: InputMaybe<Scalars["String"]["input"]>;
 }
 
+export enum CalendarProtocolTemplateSourceKind {
+  REGISTRY_REVISION = "REGISTRY_REVISION",
+  WORKSPACE_DOC = "WORKSPACE_DOC",
+}
+
 export enum CalendarProviderType {
   CalDAV = "CalDAV",
   Google = "Google",
@@ -753,6 +770,27 @@ export enum CalendarRsvpStatus {
   Declined = "Declined",
   NeedsAction = "NeedsAction",
   Tentative = "Tentative",
+}
+
+export interface CalendarSchedulingAvailabilityInput {
+  allMembers?: Scalars["Boolean"]["input"];
+  durationMinutes?: InputMaybe<Scalars["Int"]["input"]>;
+  excludeEventId?: InputMaybe<Scalars["String"]["input"]>;
+  from: Scalars["DateTime"]["input"];
+  includeWeekends?: Scalars["Boolean"]["input"];
+  maxSuggestions?: InputMaybe<Scalars["Int"]["input"]>;
+  timezone?: InputMaybe<Scalars["String"]["input"]>;
+  to: Scalars["DateTime"]["input"];
+  userIds?: InputMaybe<Array<Scalars["String"]["input"]>>;
+  workingHoursEndMinute?: InputMaybe<Scalars["Int"]["input"]>;
+  workingHoursStartMinute?: InputMaybe<Scalars["Int"]["input"]>;
+  workspaceId: Scalars["String"]["input"];
+}
+
+export enum CalendarSourceLinkRelation {
+  AGENDA_FOR = "AGENDA_FOR",
+  CREATED_FROM = "CREATED_FROM",
+  MINUTES_FOR = "MINUTES_FOR",
 }
 
 export enum CalendarTimingAction {
@@ -826,6 +864,12 @@ export interface CompletionRecurrenceInput {
   amount: Scalars["Int"]["input"];
   unit: RecurrenceRelativeUnit;
   zone: Scalars["String"]["input"];
+}
+
+export interface ConfigureEventProtocolScheduleInput {
+  eventId: Scalars["ID"]["input"];
+  schedule?: InputMaybe<ScheduleMeetingProtocolScheduleInput>;
+  workspaceId: Scalars["ID"]["input"];
 }
 
 export interface ConfigureGitTokenRotationInput {
@@ -1002,6 +1046,20 @@ export interface CreateDatabaseViewInput {
   viewKind: DatabaseViewKind;
 }
 
+export interface CreateEventProtocolInput {
+  eventId: Scalars["ID"]["input"];
+  extraInputs?: InputMaybe<Array<ProtocolTemplateVariableInput>>;
+  folderId?: InputMaybe<Scalars["String"]["input"]>;
+  locale?: InputMaybe<Scalars["String"]["input"]>;
+  newFolderName?: InputMaybe<Scalars["String"]["input"]>;
+  occurrenceStart?: InputMaybe<Scalars["DateTime"]["input"]>;
+  templateDocExternalId?: InputMaybe<Scalars["ID"]["input"]>;
+  templateRevisionId?: InputMaybe<Scalars["ID"]["input"]>;
+  templateSourceKind: CalendarProtocolTemplateSourceKind;
+  titleOverride?: InputMaybe<Scalars["String"]["input"]>;
+  workspaceId: Scalars["ID"]["input"];
+}
+
 export interface CreateEventTagInput {
   color: Scalars["String"]["input"];
   name: Scalars["String"]["input"];
@@ -1052,6 +1110,8 @@ export interface CreateWorkspaceEventInput {
   allMembers?: InputMaybe<Scalars["Boolean"]["input"]>;
   descriptionDelta?: InputMaybe<Scalars["JSON"]["input"]>;
   endsAt: Scalars["DateTime"]["input"];
+  location?: InputMaybe<Scalars["String"]["input"]>;
+  participants?: InputMaybe<Array<NativeParticipantInput>>;
   recurrence?: InputMaybe<FixedRecurrenceInput>;
   reminders?: InputMaybe<Array<NativeReminderInput>>;
   sourceBlockId?: InputMaybe<Scalars["String"]["input"]>;
@@ -1059,6 +1119,7 @@ export interface CreateWorkspaceEventInput {
   sourceEndOffset?: InputMaybe<Scalars["Int"]["input"]>;
   sourceExternalId?: InputMaybe<Scalars["String"]["input"]>;
   sourceKind?: InputMaybe<Scalars["String"]["input"]>;
+  sourceRelation?: InputMaybe<CalendarSourceLinkRelation>;
   sourceStartOffset?: InputMaybe<Scalars["Int"]["input"]>;
   startsAt: Scalars["DateTime"]["input"];
   tagId?: InputMaybe<Scalars["String"]["input"]>;
@@ -3277,6 +3338,12 @@ export enum NativeEventScope {
   ThisAndFuture = "ThisAndFuture",
 }
 
+export interface NativeParticipantInput {
+  displayName?: InputMaybe<Scalars["String"]["input"]>;
+  email?: InputMaybe<Scalars["String"]["input"]>;
+  userId?: InputMaybe<Scalars["String"]["input"]>;
+}
+
 export interface NativeReminderInput {
   channel?: InputMaybe<Scalars["String"]["input"]>;
   minutesBefore: Scalars["Int"]["input"];
@@ -3555,6 +3622,11 @@ export interface PromoteDatabaseRowContentDocumentInput {
   rowId: Scalars["ID"]["input"];
 }
 
+export interface ProtocolTemplateVariableInput {
+  key: Scalars["String"]["input"];
+  value: Scalars["String"]["input"];
+}
+
 export enum ProvisioningModeType {
   ManagedUntilLocalEdit = "ManagedUntilLocalEdit",
   ManualUpdate = "ManualUpdate",
@@ -3776,6 +3848,47 @@ export enum SavedSetupClearReason {
   SourceUnavailable = "SourceUnavailable",
   ValueUnavailable = "ValueUnavailable",
   WorkflowUnavailable = "WorkflowUnavailable",
+}
+
+export interface ScheduleMeetingInput {
+  allDay?: InputMaybe<Scalars["Boolean"]["input"]>;
+  allMembers?: InputMaybe<Scalars["Boolean"]["input"]>;
+  descriptionDelta?: InputMaybe<Scalars["JSON"]["input"]>;
+  endsAt: Scalars["DateTime"]["input"];
+  idempotencyKey: Scalars["String"]["input"];
+  location?: InputMaybe<Scalars["String"]["input"]>;
+  participants?: InputMaybe<Array<NativeParticipantInput>>;
+  protocol?: InputMaybe<ScheduleMeetingProtocolInput>;
+  protocolSchedule?: InputMaybe<ScheduleMeetingProtocolScheduleInput>;
+  recurrence?: InputMaybe<FixedRecurrenceInput>;
+  reminders?: InputMaybe<Array<NativeReminderInput>>;
+  startsAt: Scalars["DateTime"]["input"];
+  tagId?: InputMaybe<Scalars["ID"]["input"]>;
+  title: Scalars["String"]["input"];
+  workspaceId: Scalars["ID"]["input"];
+}
+
+export interface ScheduleMeetingProtocolInput {
+  extraInputs?: InputMaybe<Array<ProtocolTemplateVariableInput>>;
+  folderId?: InputMaybe<Scalars["String"]["input"]>;
+  locale?: InputMaybe<Scalars["String"]["input"]>;
+  newFolderName?: InputMaybe<Scalars["String"]["input"]>;
+  sharedSeriesProtocol?: InputMaybe<Scalars["Boolean"]["input"]>;
+  templateDocExternalId?: InputMaybe<Scalars["ID"]["input"]>;
+  templateRevisionId?: InputMaybe<Scalars["ID"]["input"]>;
+  templateSourceKind: CalendarProtocolTemplateSourceKind;
+  titleOverride?: InputMaybe<Scalars["String"]["input"]>;
+}
+
+export interface ScheduleMeetingProtocolScheduleInput {
+  folderId?: InputMaybe<Scalars["String"]["input"]>;
+  leadMinutes: Scalars["Int"]["input"];
+  locale?: InputMaybe<Scalars["String"]["input"]>;
+  newFolderName?: InputMaybe<Scalars["String"]["input"]>;
+  templateDocExternalId?: InputMaybe<Scalars["ID"]["input"]>;
+  templateRevisionId?: InputMaybe<Scalars["ID"]["input"]>;
+  templateSourceKind: CalendarProtocolTemplateSourceKind;
+  titlePattern?: InputMaybe<Scalars["String"]["input"]>;
 }
 
 export interface SearchDocsInput {
@@ -4471,6 +4584,8 @@ export interface UpdateWorkspaceEventInput {
   allMembers?: InputMaybe<Scalars["Boolean"]["input"]>;
   descriptionDelta?: InputMaybe<Scalars["JSON"]["input"]>;
   endsAt?: InputMaybe<Scalars["DateTime"]["input"]>;
+  location?: InputMaybe<Scalars["String"]["input"]>;
+  participants?: InputMaybe<Array<NativeParticipantInput>>;
   recurrence?: InputMaybe<FixedRecurrenceInput>;
   reminders?: InputMaybe<Array<NativeReminderInput>>;
   sourceBlockId?: InputMaybe<Scalars["String"]["input"]>;
@@ -4478,6 +4593,7 @@ export interface UpdateWorkspaceEventInput {
   sourceEndOffset?: InputMaybe<Scalars["Int"]["input"]>;
   sourceExternalId?: InputMaybe<Scalars["String"]["input"]>;
   sourceKind?: InputMaybe<Scalars["String"]["input"]>;
+  sourceRelation?: InputMaybe<CalendarSourceLinkRelation>;
   sourceStartOffset?: InputMaybe<Scalars["Int"]["input"]>;
   startsAt?: InputMaybe<Scalars["DateTime"]["input"]>;
   tagId?: InputMaybe<Scalars["String"]["input"]>;
@@ -5613,6 +5729,7 @@ export interface WorkspaceAutomationNotifyWebhookActionInput {
 }
 
 export enum WorkspaceAutomationRunOrigin {
+  CalendarProtocol = "CalendarProtocol",
   ConfirmedRequest = "ConfirmedRequest",
   DocumentReview = "DocumentReview",
   RecurringTask = "RecurringTask",

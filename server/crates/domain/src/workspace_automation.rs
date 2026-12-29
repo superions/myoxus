@@ -9,8 +9,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::database::DatabaseCellValueData;
 use crate::ids::{
-  DatabaseFieldId, DatabaseId, DatabaseRowId, DocId, UserId, WorkspaceAutomationActionId, WorkspaceAutomationId,
-  WorkspaceAutomationRunId, WorkspaceId,
+  CalendarEventId, DatabaseFieldId, DatabaseId, DatabaseRowId, DocId, UserId, WorkspaceAutomationActionId,
+  WorkspaceAutomationId, WorkspaceAutomationRunId, WorkspaceId,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -254,6 +254,11 @@ pub enum WorkspaceAutomationRunOrigin {
     schedule_id: uuid::Uuid,
     occurrence_id: uuid::Uuid,
   },
+  CalendarProtocol {
+    definition_id: uuid::Uuid,
+    event_id: CalendarEventId,
+    occurrence_id: uuid::Uuid,
+  },
   WorkspaceSetup {
     request_id: uuid::Uuid,
     fingerprint: String,
@@ -373,6 +378,8 @@ pub struct AcceptedAutomationRun {
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub recurring_task: Option<AcceptedRecurringTask>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub calendar_protocol: Option<AcceptedCalendarProtocol>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
   pub workspace_setup: Option<AcceptedWorkspaceSetupRequest>,
   pub run_id: WorkspaceAutomationRunId,
   pub automation_id: Option<WorkspaceAutomationId>,
@@ -411,6 +418,34 @@ pub struct AcceptedRecurringTask {
   pub database_id: DatabaseId,
   pub title: String,
   pub cells: Vec<WorkspaceAutomationCellInput>,
+}
+
+/// An admitted advance meeting protocol creation for one recurring calendar
+/// occurrence. The slot receipt and reserved document ID guarantee a deleted
+/// protocol is never recreated.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AcceptedCalendarProtocol {
+  pub definition_id: uuid::Uuid,
+  pub event_id: CalendarEventId,
+  pub target_event_id: CalendarEventId,
+  pub occurrence_id: uuid::Uuid,
+  pub scheduling_generation: i64,
+  pub original_key: DateTime<Utc>,
+  pub actual_starts_at: DateTime<Utc>,
+  pub actual_ends_at: DateTime<Utc>,
+  pub all_day: bool,
+  pub doc_id: DocId,
+  pub template_source_kind: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub template_revision_id: Option<uuid::Uuid>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub template_doc_id: Option<DocId>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub folder_id: Option<String>,
+  pub locale: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub title_pattern: Option<String>,
 }
 /// Private, versioned engine continuation. Native receipts, never this JSON,
 /// authorize identities and writes; result bindings are checked at consumption.

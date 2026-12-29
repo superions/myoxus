@@ -141,6 +141,23 @@ fn template_body_without_title(snapshot: &[u8]) -> Result<Vec<u8>, DocumentTempl
   yjs::merge_updates(vec![snapshot.to_vec(), update]).map_err(|_| DocumentTemplateError::Content)
 }
 
+fn is_recurring_protocol_auto_resolvable(name: &str, has_folder: bool) -> bool {
+  regional::is_date_value(name)
+    || is_creation_value(name)
+    || optional_known_variable(name)
+    || matches!(
+      name,
+      "workspace.name"
+        | "workspace.members"
+        | "meeting.participants"
+        | "actor.name"
+        | "actor.email"
+        | "organization_name"
+        | "organization_unit_name"
+    )
+    || (has_folder && matches!(name, "folder_name" | "folder.path"))
+}
+
 fn is_creation_value(name: &str) -> bool {
   matches!(
     name,
@@ -298,6 +315,10 @@ pub(crate) struct PreparedDocumentTemplateContent {
   variables: HashMap<String, yjs::NativeTemplateVariable>,
   regional: Option<EffectiveUserPreferences>,
   prepend_blocks: Vec<yjs::DocumentFragmentBlock>,
+  /// Optional literal document title applied AFTER template variable
+  /// substitution so brace-bearing titles (e.g. `Sprint {{Q3}} Review`) are
+  /// preserved verbatim without failing or double-expanding.
+  literal_title: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1386,6 +1407,228 @@ impl DocumentTemplateService {
     })
   }
 
+  /// Preflight a workspace-doc or Registry-revision template for direct or
+  /// scheduled meeting protocol instantiation (MSA10-05).
+  ///
+  /// Enforces `assert_template_catalog_read` and `WorkspaceAction::CreateDoc`,
+  /// optionally rejects templates requiring mandatory manual `{{input.*}}`
+  /// prompts (background recurring series), and supports optional Organizer
+  /// folder placement (`folder_id = None` creates an unfiled workspace page).
+  #[instrument(skip(self, registry, final_title, variables), fields(%actor_id, %workspace_id), err)]
+  #[allow(clippy::too_many_arguments)]
+  pub async fn preflight_instantiate_for_protocol(
+    &self,
+    registry: Option<&crate::template_registry::TemplateRegistryService>,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    source: &myoxus_domain::entities::CalendarProtocolTemplateSource,
+    locale: &str,
+    folder_id: Option<&str>,
+    pending_new_folder_name: Option<&str>,
+    final_title: Option<&str>,
+    variables: &HashMap<String, DocumentTemplateVariable>,
+    reject_mandatory_inputs: bool,
+    allow_deprecated_revision: bool,
+  ) -> Result<PreparedDocumentTemplateInstantiation, DocumentTemplateError> {
+    self
+      .metadata
+      .as_ref()
+      .ok_or(DocumentTemplateError::MutationUnavailable)?;
+    let placement = self
+      .placement
+      .as_ref()
+      .ok_or(DocumentTemplateError::MutationUnavailable)?;
+    validate_template_variables(variables)?;
+    if [
+      "organization_name",
+      "organization_unit_name",
+      "parent_page_title",
+      "folder_name",
+      "actor.name",
+      "actor.email",
+      "folder.path",
+      "calendar.iso_week_year",
+    ]
+    .iter()
+    .any(|key| variables.contains_key(*key))
+    {
+      return Err(DocumentTemplateError::InvalidVariables);
+    }
+
+    self
+      .permission
+      .assert_template_catalog_read(actor_id, workspace_id)
+      .await
+      .map_err(map_auth_error)?;
+    self.assert_workspace_create(actor_id, workspace_id).await?;
+
+    let (source_id, source_external_id, source_snapshot) = match source {
+      myoxus_domain::entities::CalendarProtocolTemplateSource::WorkspaceDoc { doc_id } => {
+        let candidate = self
+          .repo
+          .get_candidate(workspace_id, *doc_id)
+          .await?
+          .ok_or(DocumentTemplateError::NotFound)?;
+        let snapshot = self
+          .docs
+          .load_full_doc(workspace_id, *doc_id)
+          .await
+          .map_err(|_| DocumentTemplateError::Content)?;
+        (*doc_id, candidate.external_id, snapshot)
+      }
+      myoxus_domain::entities::CalendarProtocolTemplateSource::RegistryRevision { revision_id } => {
+        let registry = registry.ok_or(DocumentTemplateError::MutationUnavailable)?;
+        let captured = registry
+          .capture_workspace_protocol_revision(workspace_id, *revision_id, locale, allow_deprecated_revision)
+          .await
+          .map_err(map_auth_error)?;
+        (
+          captured.revision_id,
+          format!("registry:{revision_id}"),
+          captured.snapshot,
+        )
+      }
+    };
+
+    let literal_title = final_title
+      .map(str::trim)
+      .map(|t| {
+        if t.is_empty() || t.chars().count() > 1024 {
+          Err(DocumentTemplateError::InvalidVariables)
+        } else {
+          Ok(t.to_string())
+        }
+      })
+      .transpose()?;
+
+    let pending_folder_preview = if folder_id.is_none() {
+      pending_new_folder_name.map(required_template_text).transpose()?
+    } else {
+      None
+    };
+    let has_folder = folder_id.is_some() || pending_folder_preview.is_some();
+
+    if reject_mandatory_inputs {
+      let inspect_target = if literal_title.is_some() {
+        template_body_without_title(&source_snapshot)?
+      } else {
+        source_snapshot.clone()
+      };
+      let inspection = yjs::inspect_native_template(&inspect_target).map_err(|_| DocumentTemplateError::Content)?;
+      if inspection
+        .required_variables
+        .iter()
+        .any(|name| !is_recurring_protocol_auto_resolvable(name, has_folder))
+      {
+        return Err(DocumentTemplateError::InvalidVariables);
+      }
+    }
+
+    let destination = match folder_id {
+      Some(fid) => {
+        placement
+          .resolve_destination(workspace_id, &DocumentTemplateFolderSelector::Id(fid.to_string()))
+          .await?
+      }
+      None => DocumentTemplateDestination {
+        folder_id: String::new(),
+        path: Vec::new(),
+      },
+    };
+    let dest_folder_arg = (!destination.folder_id.is_empty()).then_some(destination.folder_id.as_str());
+
+    let mut effective_variables = variables.clone();
+    if let Some(preview_name) = pending_folder_preview {
+      // Dry-run preflight for a not-yet-created top-level Organizer folder:
+      // bind preview folder facts owned by this service without persisting the folder first.
+      effective_variables.insert(
+        "folder_name".into(),
+        DocumentTemplateVariable::String(preview_name.clone()),
+      );
+      effective_variables.insert("folder.path".into(), DocumentTemplateVariable::String(preview_name));
+    }
+
+    let preflight_snapshot = if literal_title.is_some() {
+      template_body_without_title(&source_snapshot)?
+    } else {
+      source_snapshot
+    };
+    let mut content = self
+      .preflight_instantiation_content(
+        actor_id,
+        workspace_id,
+        source_id,
+        preflight_snapshot,
+        None,
+        &effective_variables,
+        dest_folder_arg,
+        None,
+        literal_title.is_some(),
+      )
+      .await?;
+    content.literal_title = literal_title;
+    Ok(PreparedDocumentTemplateInstantiation {
+      source_external_id,
+      destination,
+      content,
+    })
+  }
+
+  /// Read-only validation that a workspace or Registry template is readable in
+  /// `workspace_id` and has zero unresolvable non-automatic template variables
+  /// (used before persisting a recurring advance protocol schedule).
+  #[instrument(skip(self, registry), fields(%actor_id, %workspace_id), err)]
+  #[allow(clippy::too_many_arguments)]
+  pub async fn validate_protocol_template_for_recurring(
+    &self,
+    registry: Option<&crate::template_registry::TemplateRegistryService>,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    source: &myoxus_domain::entities::CalendarProtocolTemplateSource,
+    locale: &str,
+    has_folder: bool,
+    allow_deprecated_revision: bool,
+  ) -> Result<(), DocumentTemplateError> {
+    self
+      .permission
+      .assert_template_catalog_read(actor_id, workspace_id)
+      .await
+      .map_err(map_auth_error)?;
+    self.assert_workspace_create(actor_id, workspace_id).await?;
+    let snapshot = match source {
+      myoxus_domain::entities::CalendarProtocolTemplateSource::WorkspaceDoc { doc_id } => {
+        self
+          .repo
+          .get_candidate(workspace_id, *doc_id)
+          .await?
+          .ok_or(DocumentTemplateError::NotFound)?;
+        self
+          .docs
+          .load_full_doc(workspace_id, *doc_id)
+          .await
+          .map_err(|_| DocumentTemplateError::Content)?
+      }
+      myoxus_domain::entities::CalendarProtocolTemplateSource::RegistryRevision { revision_id } => {
+        let registry = registry.ok_or(DocumentTemplateError::MutationUnavailable)?;
+        registry
+          .capture_workspace_protocol_revision(workspace_id, *revision_id, locale, allow_deprecated_revision)
+          .await
+          .map_err(map_auth_error)?
+          .snapshot
+      }
+    };
+    let body = template_body_without_title(&snapshot)?;
+    let inspection = yjs::inspect_native_template(&body).map_err(|_| DocumentTemplateError::Content)?;
+    if inspection
+      .required_variables
+      .iter()
+      .any(|name| !is_recurring_protocol_auto_resolvable(name, has_folder))
+    {
+      return Err(DocumentTemplateError::InvalidVariables);
+    }
+    Ok(())
+  }
+
   pub(crate) async fn preflight_project_placement(
     &self,
     actor_id: Uuid,
@@ -1812,6 +2055,7 @@ impl DocumentTemplateService {
             admission,
           },
         }),
+        None,
       )
       .await?;
     Ok(())
@@ -2288,6 +2532,7 @@ impl DocumentTemplateService {
       variables: native_variables,
       regional,
       prepend_blocks: Vec::new(),
+      literal_title: None,
     })
   }
 
@@ -2496,7 +2741,82 @@ impl DocumentTemplateService {
       .assert_template_catalog_read(actor_id, workspace_id)
       .await
       .map_err(map_auth_error)?;
-    self.instantiate_prepared(actor_id, workspace_id, prepared, None).await
+    self
+      .instantiate_prepared(actor_id, workspace_id, prepared, None, None)
+      .await
+  }
+
+  /// Instantiate a prepared document template using an optional preallocated
+  /// document UUID (e.g. a Glirulus `calendar_protocol` reserved document ID).
+  #[instrument(skip(self, prepared), fields(%actor_id, %workspace_id, ?reserved_doc_id), err)]
+  pub async fn instantiate_with_reserved_id(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    prepared: PreparedDocumentTemplateInstantiation,
+    reserved_doc_id: Option<Uuid>,
+  ) -> Result<InstantiatedDocumentTemplate, DocumentTemplateError> {
+    self
+      .permission
+      .assert_template_catalog_read(actor_id, workspace_id)
+      .await
+      .map_err(map_auth_error)?;
+    self
+      .instantiate_prepared(actor_id, workspace_id, prepared, None, reserved_doc_id)
+      .await
+  }
+
+  /// Look up an existing live document by reserved ID in `workspace_id`
+  /// (used by Glirulus `calendar_protocol` crash/retry adoption so a protocol
+  /// created before an ACK failure is linked idempotently instead of hitting
+  /// a PK collision on `docs.id`).
+  pub async fn find_live_reserved_doc(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+  ) -> Result<Option<(Uuid, String)>, DocumentTemplateError> {
+    let doc = self
+      .docs
+      .get_doc_metadata(doc_id)
+      .await
+      .map_err(|_| DocumentTemplateError::Lifecycle)?;
+    Ok(
+      doc
+        .filter(|d| d.workspace_id == Some(workspace_id) && d.deleted_at.is_none() && !d.blocked)
+        .map(|d| (d.id, d.external_id)),
+    )
+  }
+
+  /// Compensate a freshly instantiated document (clearing template state,
+  /// removing any Organizer entry, and moving the page to trash) when a caller's
+  /// subsequent atomic write fails (e.g. `scheduleMeeting` event rollback).
+  #[instrument(skip(self), fields(%actor_id, %workspace_id, %doc_id))]
+  pub async fn compensate_created_document(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    entry_id: Option<&str>,
+    reason: &str,
+  ) -> DocumentTemplateError {
+    let Some(metadata) = self.metadata.as_ref() else {
+      return DocumentTemplateError::CompensationFailed;
+    };
+    let Some(placement) = self.placement.as_ref() else {
+      return DocumentTemplateError::CompensationFailed;
+    };
+    let entry_arg = entry_id.filter(|id| !id.is_empty());
+    self
+      .compensate_instantiation(
+        actor_id,
+        workspace_id,
+        doc_id,
+        entry_arg,
+        metadata.as_ref(),
+        placement.as_ref(),
+        reason,
+      )
+      .await
   }
 
   async fn instantiate_prepared(
@@ -2505,6 +2825,7 @@ impl DocumentTemplateService {
     workspace_id: Uuid,
     mut prepared: PreparedDocumentTemplateInstantiation,
     reserved: Option<ReservedDocumentInstantiation>,
+    reserved_doc_id: Option<Uuid>,
   ) -> Result<InstantiatedDocumentTemplate, DocumentTemplateError> {
     if reserved.is_none() {
       prepared.content.snapshot = yjs::bind_native_template_references(&prepared.content.snapshot, None)
@@ -2529,14 +2850,37 @@ impl DocumentTemplateService {
         .await?
     } else {
       let committed_at = chrono::Utc::now();
+      let literal_title = prepared.content.literal_title.clone();
       let (title, snapshot) = self
-        .finalize_creation_content(actor_id, workspace_id, prepared.content, committed_at, None)
+        .finalize_creation_content(
+          actor_id,
+          workspace_id,
+          prepared.content,
+          committed_at,
+          literal_title.as_deref(),
+        )
         .await?;
-      let committed = self
-        .docs
-        .create_page_from_snapshot_at(workspace_id, actor_id, Some(title), snapshot, None, committed_at)
-        .await
-        .map_err(|_| DocumentTemplateError::Lifecycle)?;
+      let committed = if let Some(doc_id) = reserved_doc_id {
+        self
+          .docs
+          .create_page_from_snapshot_with_id_at(
+            workspace_id,
+            doc_id,
+            actor_id,
+            Some(title),
+            snapshot,
+            None,
+            committed_at,
+          )
+          .await
+          .map_err(|_| DocumentTemplateError::Lifecycle)?
+      } else {
+        self
+          .docs
+          .create_page_from_snapshot_at(workspace_id, actor_id, Some(title), snapshot, None, committed_at)
+          .await
+          .map_err(|_| DocumentTemplateError::Lifecycle)?
+      };
       let doc_id = committed.0.id;
       let external_id = committed.0.external_id.clone();
       let (document_revision, root_revision) = (committed.1.document_sequence, committed.1.workspace_root_sequence);
@@ -2567,26 +2911,30 @@ impl DocumentTemplateService {
             .await,
         );
       }
-      let entry_id = Uuid::new_v4().to_string();
-      if let Err(error) = placement
-        .create_entry(actor_id, workspace_id, &entry_id, &prepared.destination, &external_id)
-        .await
-      {
-        return Err(
-          self
-            .compensate_instantiation(
-              actor_id,
-              workspace_id,
-              doc_id,
-              Some(&entry_id),
-              metadata.as_ref(),
-              placement.as_ref(),
-              error,
-            )
-            .await,
-        );
+      if prepared.destination.folder_id.is_empty() {
+        String::new()
+      } else {
+        let entry_id = Uuid::new_v4().to_string();
+        if let Err(error) = placement
+          .create_entry(actor_id, workspace_id, &entry_id, &prepared.destination, &external_id)
+          .await
+        {
+          return Err(
+            self
+              .compensate_instantiation(
+                actor_id,
+                workspace_id,
+                doc_id,
+                Some(&entry_id),
+                metadata.as_ref(),
+                placement.as_ref(),
+                error,
+              )
+              .await,
+          );
+        }
+        entry_id
       }
-      entry_id
     };
     Ok(InstantiatedDocumentTemplate {
       doc_id,

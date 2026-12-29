@@ -3475,16 +3475,38 @@ export interface CalendarEventQuery {
     origin: Types.CalendarEventOrigin;
     workspaceId: string | null;
     title: string | null;
+    location: string | null;
     startsAt: string;
     endsAt: string;
     allDay: boolean;
     allMembers: boolean;
     tagId: string | null;
     sourceExternalId: string | null;
+    protocolExternalId: string | null;
     descriptionDelta: any;
     recurrenceParentId: string | null;
     recurrenceId: string | null;
     recurrence: CalendarRecurrenceFieldsFragment | null;
+    protocolSchedule: {
+      id: string;
+      leadMinutes: number;
+      templateSourceKind: Types.CalendarProtocolTemplateSourceKind;
+      templateRevisionId: string | null;
+      templateDocExternalId: string | null;
+      folderId: string | null;
+      locale: string;
+      titlePattern: string | null;
+      nextAdmissionAt: string | null;
+      blockedReason: string | null;
+    } | null;
+    participants: Array<{
+      id: string;
+      userId: string | null;
+      email: string;
+      displayName: string | null;
+      responseStatus: string;
+      isOrganizer: boolean;
+    }>;
     reminders: Array<{
       id: string;
       channel: string;
@@ -3508,16 +3530,38 @@ export interface ControlWorkspaceEventRecurrenceMutation {
     origin: Types.CalendarEventOrigin;
     workspaceId: string | null;
     title: string | null;
+    location: string | null;
     startsAt: string;
     endsAt: string;
     allDay: boolean;
     allMembers: boolean;
     tagId: string | null;
     sourceExternalId: string | null;
+    protocolExternalId: string | null;
     descriptionDelta: any;
     recurrenceParentId: string | null;
     recurrenceId: string | null;
     recurrence: CalendarRecurrenceFieldsFragment | null;
+    protocolSchedule: {
+      id: string;
+      leadMinutes: number;
+      templateSourceKind: Types.CalendarProtocolTemplateSourceKind;
+      templateRevisionId: string | null;
+      templateDocExternalId: string | null;
+      folderId: string | null;
+      locale: string;
+      titlePattern: string | null;
+      nextAdmissionAt: string | null;
+      blockedReason: string | null;
+    } | null;
+    participants: Array<{
+      id: string;
+      userId: string | null;
+      email: string;
+      displayName: string | null;
+      responseStatus: string;
+      isOrganizer: boolean;
+    }>;
     reminders: Array<{
       id: string;
       channel: string;
@@ -3553,16 +3597,38 @@ export interface CreateWorkspaceEventMutation {
     origin: Types.CalendarEventOrigin;
     workspaceId: string | null;
     title: string | null;
+    location: string | null;
     startsAt: string;
     endsAt: string;
     allDay: boolean;
     allMembers: boolean;
     tagId: string | null;
     sourceExternalId: string | null;
+    protocolExternalId: string | null;
     descriptionDelta: any;
     recurrenceParentId: string | null;
     recurrenceId: string | null;
     recurrence: CalendarRecurrenceFieldsFragment | null;
+    protocolSchedule: {
+      id: string;
+      leadMinutes: number;
+      templateSourceKind: Types.CalendarProtocolTemplateSourceKind;
+      templateRevisionId: string | null;
+      templateDocExternalId: string | null;
+      folderId: string | null;
+      locale: string;
+      titlePattern: string | null;
+      nextAdmissionAt: string | null;
+      blockedReason: string | null;
+    } | null;
+    participants: Array<{
+      id: string;
+      userId: string | null;
+      email: string;
+      displayName: string | null;
+      responseStatus: string;
+      isOrganizer: boolean;
+    }>;
     reminders: Array<{
       id: string;
       channel: string;
@@ -3672,16 +3738,38 @@ export interface UpdateWorkspaceEventMutation {
     origin: Types.CalendarEventOrigin;
     workspaceId: string | null;
     title: string | null;
+    location: string | null;
     startsAt: string;
     endsAt: string;
     allDay: boolean;
     allMembers: boolean;
     tagId: string | null;
     sourceExternalId: string | null;
+    protocolExternalId: string | null;
     descriptionDelta: any;
     recurrenceParentId: string | null;
     recurrenceId: string | null;
     recurrence: CalendarRecurrenceFieldsFragment | null;
+    protocolSchedule: {
+      id: string;
+      leadMinutes: number;
+      templateSourceKind: Types.CalendarProtocolTemplateSourceKind;
+      templateRevisionId: string | null;
+      templateDocExternalId: string | null;
+      folderId: string | null;
+      locale: string;
+      titlePattern: string | null;
+      nextAdmissionAt: string | null;
+      blockedReason: string | null;
+    } | null;
+    participants: Array<{
+      id: string;
+      userId: string | null;
+      email: string;
+      displayName: string | null;
+      responseStatus: string;
+      isOrganizer: boolean;
+    }>;
     reminders: Array<{
       id: string;
       channel: string;
@@ -9024,6 +9112,7 @@ export interface CalendarAccountsQuery {
       lastError: string | null;
       refreshIntervalMinutes: number;
       calendarsCount: number;
+      shareFreeBusy: boolean;
       createdAt: string;
       updatedAt: string;
       calendars: Array<{
@@ -9060,11 +9149,21 @@ export interface CalendarEventsQuery {
         title: string | null;
         description: string | null;
         location: string | null;
+        protocolExternalId: string | null;
         startAtUtc: string;
         endAtUtc: string;
         originalTimezone: string | null;
         allDay: boolean;
+        allMembers: boolean;
         tagId: string | null;
+        participants: Array<{
+          id: string;
+          userId: string | null;
+          email: string;
+          displayName: string | null;
+          responseStatus: string;
+          isOrganizer: boolean;
+        }>;
         reminders: Array<{
           id: string;
           channel: string;

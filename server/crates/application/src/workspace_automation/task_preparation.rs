@@ -571,6 +571,9 @@ fn task_preparation_run_trigger(
     || accepted.document_review.is_some()
     || accepted.task_handover.is_some()
     || accepted.confirmed_request.is_some()
+    || accepted.recurring_task.is_some()
+    || accepted.calendar_protocol.is_some()
+    || accepted.workspace_setup.is_some()
     || accepted.definition.actions.len() != 1
     || accepted.definition.actions[0].position != 0
     || !matches!(

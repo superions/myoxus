@@ -1993,7 +1993,7 @@ export const calendarEventQuery: GraphQLQuery<
   id: "calendarEventQuery",
   op: "calendarEvent",
   kind: "query",
-  query: `query calendarEvent($workspaceId: String!, $eventId: String!) { calendarEvent(workspaceId: $workspaceId, eventId: $eventId) { id origin workspaceId title startsAt endsAt allDay allMembers tagId sourceExternalId descriptionDelta recurrenceParentId recurrenceId recurrence { ...CalendarRecurrenceFields } reminders { id channel minutesBefore scheduledFor deliveredAt } } }
+  query: `query calendarEvent($workspaceId: String!, $eventId: String!) { calendarEvent(workspaceId: $workspaceId, eventId: $eventId) { id origin workspaceId title location startsAt endsAt allDay allMembers tagId sourceExternalId protocolExternalId descriptionDelta recurrenceParentId recurrenceId recurrence { ...CalendarRecurrenceFields } protocolSchedule { id leadMinutes templateSourceKind templateRevisionId templateDocExternalId folderId locale titlePattern nextAdmissionAt blockedReason } participants { id userId email displayName responseStatus isOrganizer } reminders { id channel minutesBefore scheduledFor deliveredAt } } }
 ${_f_CalendarRecurrenceFields}
 ${_f_RecurrenceRuleFields}
 ${_f_RecurrenceValueFields}`,
@@ -2006,7 +2006,7 @@ export const controlWorkspaceEventRecurrenceMutation: GraphQLQuery<
   id: "controlWorkspaceEventRecurrenceMutation",
   op: "controlWorkspaceEventRecurrence",
   kind: "mutation",
-  query: `mutation controlWorkspaceEventRecurrence($workspaceId: String!, $eventId: String!, $expectedRevision: Int!, $action: CalendarTimingAction!) { controlWorkspaceEventRecurrence( workspaceId: $workspaceId eventId: $eventId expectedRevision: $expectedRevision action: $action ) { id origin workspaceId title startsAt endsAt allDay allMembers tagId sourceExternalId descriptionDelta recurrenceParentId recurrenceId recurrence { ...CalendarRecurrenceFields } reminders { id channel minutesBefore scheduledFor deliveredAt } } }
+  query: `mutation controlWorkspaceEventRecurrence($workspaceId: String!, $eventId: String!, $expectedRevision: Int!, $action: CalendarTimingAction!) { controlWorkspaceEventRecurrence( workspaceId: $workspaceId eventId: $eventId expectedRevision: $expectedRevision action: $action ) { id origin workspaceId title location startsAt endsAt allDay allMembers tagId sourceExternalId protocolExternalId descriptionDelta recurrenceParentId recurrenceId recurrence { ...CalendarRecurrenceFields } protocolSchedule { id leadMinutes templateSourceKind templateRevisionId templateDocExternalId folderId locale titlePattern nextAdmissionAt blockedReason } participants { id userId email displayName responseStatus isOrganizer } reminders { id channel minutesBefore scheduledFor deliveredAt } } }
 ${_f_CalendarRecurrenceFields}
 ${_f_RecurrenceRuleFields}
 ${_f_RecurrenceValueFields}`,
@@ -2029,7 +2029,7 @@ export const createWorkspaceEventMutation: GraphQLQuery<
   id: "createWorkspaceEventMutation",
   op: "createWorkspaceEvent",
   kind: "mutation",
-  query: `mutation createWorkspaceEvent($input: CreateWorkspaceEventInput!) { createWorkspaceEvent(input: $input) { id origin workspaceId title startsAt endsAt allDay allMembers tagId sourceExternalId descriptionDelta recurrenceParentId recurrenceId recurrence { ...CalendarRecurrenceFields } reminders { id channel minutesBefore scheduledFor deliveredAt } } }
+  query: `mutation createWorkspaceEvent($input: CreateWorkspaceEventInput!) { createWorkspaceEvent(input: $input) { id origin workspaceId title location startsAt endsAt allDay allMembers tagId sourceExternalId protocolExternalId descriptionDelta recurrenceParentId recurrenceId recurrence { ...CalendarRecurrenceFields } protocolSchedule { id leadMinutes templateSourceKind templateRevisionId templateDocExternalId folderId locale titlePattern nextAdmissionAt blockedReason } participants { id userId email displayName responseStatus isOrganizer } reminders { id channel minutesBefore scheduledFor deliveredAt } } }
 ${_f_CalendarRecurrenceFields}
 ${_f_RecurrenceRuleFields}
 ${_f_RecurrenceValueFields}`,
@@ -2102,7 +2102,7 @@ export const updateWorkspaceEventMutation: GraphQLQuery<
   id: "updateWorkspaceEventMutation",
   op: "updateWorkspaceEvent",
   kind: "mutation",
-  query: `mutation updateWorkspaceEvent($eventId: String!, $workspaceId: String!, $scope: NativeEventScope!, $instanceStart: DateTime, $input: UpdateWorkspaceEventInput!) { updateWorkspaceEvent( eventId: $eventId workspaceId: $workspaceId scope: $scope instanceStart: $instanceStart input: $input ) { id origin workspaceId title startsAt endsAt allDay allMembers tagId sourceExternalId descriptionDelta recurrenceParentId recurrenceId recurrence { ...CalendarRecurrenceFields } reminders { id channel minutesBefore scheduledFor deliveredAt } } }
+  query: `mutation updateWorkspaceEvent($eventId: String!, $workspaceId: String!, $scope: NativeEventScope!, $instanceStart: DateTime, $input: UpdateWorkspaceEventInput!) { updateWorkspaceEvent( eventId: $eventId workspaceId: $workspaceId scope: $scope instanceStart: $instanceStart input: $input ) { id origin workspaceId title location startsAt endsAt allDay allMembers tagId sourceExternalId protocolExternalId descriptionDelta recurrenceParentId recurrenceId recurrence { ...CalendarRecurrenceFields } protocolSchedule { id leadMinutes templateSourceKind templateRevisionId templateDocExternalId folderId locale titlePattern nextAdmissionAt blockedReason } participants { id userId email displayName responseStatus isOrganizer } reminders { id channel minutesBefore scheduledFor deliveredAt } } }
 ${_f_CalendarRecurrenceFields}
 ${_f_RecurrenceRuleFields}
 ${_f_RecurrenceValueFields}`,
@@ -5326,7 +5326,7 @@ export const calendarAccountsQuery: GraphQLQuery<
   id: "calendarAccountsQuery",
   op: "calendarAccounts",
   kind: "query",
-  query: `query calendarAccounts { currentUser { calendarAccounts { id provider providerAccountId displayName email status lastError refreshIntervalMinutes calendarsCount createdAt updatedAt calendars { id accountId provider externalCalendarId displayName timezone color enabled lastSyncAt } } } }`,
+  query: `query calendarAccounts { currentUser { calendarAccounts { id provider providerAccountId displayName email status lastError refreshIntervalMinutes calendarsCount shareFreeBusy createdAt updatedAt calendars { id accountId provider externalCalendarId displayName timezone color enabled lastSyncAt } } } }`,
 };
 
 export const calendarEventsQuery: GraphQLQuery<
@@ -5336,7 +5336,7 @@ export const calendarEventsQuery: GraphQLQuery<
   id: "calendarEventsQuery",
   op: "calendarEvents",
   kind: "query",
-  query: `query calendarEvents($workspaceId: String!, $from: DateTime!, $to: DateTime!) { workspace(id: $workspaceId) { calendars { id events(from: $from, to: $to) { id subscriptionId externalEventId recurrenceId status title description location startAtUtc endAtUtc originalTimezone allDay tagId reminders { id channel minutesBefore scheduledFor deliveredAt } } } } }`,
+  query: `query calendarEvents($workspaceId: String!, $from: DateTime!, $to: DateTime!) { workspace(id: $workspaceId) { calendars { id events(from: $from, to: $to) { id subscriptionId externalEventId recurrenceId status title description location protocolExternalId startAtUtc endAtUtc originalTimezone allDay allMembers tagId participants { id userId email displayName responseStatus isOrganizer } reminders { id channel minutesBefore scheduledFor deliveredAt } } } } }`,
 };
 
 export const calendarProvidersQuery: GraphQLQuery<

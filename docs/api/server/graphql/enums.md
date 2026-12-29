@@ -469,6 +469,16 @@ Origin discriminator for a calendar event.
 | `External` |  |
 | `Native` |  |
 
+## CalendarProtocolTemplateSourceKind
+
+Template source kind for direct or recurring meeting protocol creation (MSA10-05).
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `REGISTRY_REVISION` |  |
+| `WORKSPACE_DOC` |  |
+
 ## CalendarProviderType
 
 <!-- prettier-ignore -->
@@ -2659,6 +2669,7 @@ Product origin, without exposing accepted workflow inputs or private fingerprint
 <!-- prettier-ignore -->
 | Value | Description |
 | --- | --- |
+| `CalendarProtocol` |  |
 | `ConfirmedRequest` |  |
 | `DocumentReview` |  |
 | `RecurringTask` |  |

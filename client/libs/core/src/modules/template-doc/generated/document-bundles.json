@@ -13,43 +13,43 @@
   "entries": [
     {
       "template_id": "agile-retro",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "title": "Retro · {{date}}",
       "description": "Erfahrungen auswerten, eine Veränderung vereinbaren und ihre Wirkung später prüfen.",
       "category": "review-sprint",
       "tags": ["meeting", "retro"],
       "locale": "de",
       "kind": "page",
-      "checksum": "00462de56f501b831a6d73d18625492b81ea383c2efdac8f3fadcaa78595c11a",
+      "checksum": "8293a5534733b9e70f4a5cc4d771ecd091649b1537791aa532e0600c6f7ce4fe",
       "title_policy": "template",
       "purpose": "template",
       "defaultLocale": "de",
       "contents": {
         "de": {
           "kind": "yjs",
-          "asset": "payloads/00462de56f501b831a6d73d18625492b81ea383c2efdac8f3fadcaa78595c11a.yjs",
-          "sha256": "00462de56f501b831a6d73d18625492b81ea383c2efdac8f3fadcaa78595c11a",
+          "asset": "payloads/8293a5534733b9e70f4a5cc4d771ecd091649b1537791aa532e0600c6f7ce4fe.yjs",
+          "sha256": "8293a5534733b9e70f4a5cc4d771ecd091649b1537791aa532e0600c6f7ce4fe",
           "title": "Retro · {{date}}",
           "description": "Erfahrungen auswerten, eine Veränderung vereinbaren und ihre Wirkung später prüfen."
         },
         "en": {
           "kind": "yjs",
-          "asset": "payloads/ae00716fd64dec1841577ebf51e9711dac69f9a6be3c79d0951790d8db57643c.yjs",
-          "sha256": "ae00716fd64dec1841577ebf51e9711dac69f9a6be3c79d0951790d8db57643c",
+          "asset": "payloads/5e6466b97e840ba950a99d1f3ec9b8d37961e1ca6fe2f7f80bd00a33136f467a.yjs",
+          "sha256": "5e6466b97e840ba950a99d1f3ec9b8d37961e1ca6fe2f7f80bd00a33136f467a",
           "title": "Retro · {{date}}",
           "description": "Review experience, agree on one change and check its effect later."
         },
         "fr": {
           "kind": "yjs",
-          "asset": "payloads/ffc8f6acffbd3127f3e5b6c727df8257ca7fcc010fe17ae32cb633f580a6e119.yjs",
-          "sha256": "ffc8f6acffbd3127f3e5b6c727df8257ca7fcc010fe17ae32cb633f580a6e119",
+          "asset": "payloads/0f9b81c3d0f2ad41c44b35dc64630ec4be0791b373b26fd74f488e92fb2a1ade.yjs",
+          "sha256": "0f9b81c3d0f2ad41c44b35dc64630ec4be0791b373b26fd74f488e92fb2a1ade",
           "title": "Rétro · {{date}}",
           "description": "Tirer les leçons de l’expérience, convenir d’un changement et en évaluer les effets."
         },
         "es": {
           "kind": "yjs",
-          "asset": "payloads/b4794a9c4963605b33a3e6ce9cf8024734649b585661e3174769261f62fca48b.yjs",
-          "sha256": "b4794a9c4963605b33a3e6ce9cf8024734649b585661e3174769261f62fca48b",
+          "asset": "payloads/ee9a7ac8a32f6b277eefe42eb0e78989d20129019809cb013e8353451d66ebe8.yjs",
+          "sha256": "ee9a7ac8a32f6b277eefe42eb0e78989d20129019809cb013e8353451d66ebe8",
           "title": "Retro · {{date}}",
           "description": "Aprender de la experiencia, acordar un cambio y evaluar su efecto después."
         }
@@ -57,43 +57,43 @@
     },
     {
       "template_id": "agile-standup",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "title": "Daily · {{date}}",
       "description": "Fortschritt, Tagesvorhaben und Hindernisse kurz abstimmen und konkrete Hilfe vereinbaren.",
       "category": "journal-daily",
       "tags": ["journal", "daily"],
       "locale": "de",
       "kind": "page",
-      "checksum": "6cf64a10cdeeb53a34a2764116f03ad876ca2da95b648ae34092d6e0db042afc",
+      "checksum": "ba05d4920aa5800eee2680e93c443490e53e96127b46ff95b7ec1cc34dd92b2a",
       "title_policy": "template",
       "purpose": "template",
       "defaultLocale": "de",
       "contents": {
         "de": {
           "kind": "yjs",
-          "asset": "payloads/6cf64a10cdeeb53a34a2764116f03ad876ca2da95b648ae34092d6e0db042afc.yjs",
-          "sha256": "6cf64a10cdeeb53a34a2764116f03ad876ca2da95b648ae34092d6e0db042afc",
+          "asset": "payloads/ba05d4920aa5800eee2680e93c443490e53e96127b46ff95b7ec1cc34dd92b2a.yjs",
+          "sha256": "ba05d4920aa5800eee2680e93c443490e53e96127b46ff95b7ec1cc34dd92b2a",
           "title": "Daily · {{date}}",
           "description": "Fortschritt, Tagesvorhaben und Hindernisse kurz abstimmen und konkrete Hilfe vereinbaren."
         },
         "en": {
           "kind": "yjs",
-          "asset": "payloads/57a19e716c5dcfe13e491239f469aa17f2b994dbba08ade41c77ecc51f9fb3d6.yjs",
-          "sha256": "57a19e716c5dcfe13e491239f469aa17f2b994dbba08ade41c77ecc51f9fb3d6",
+          "asset": "payloads/ef62c40435f67dc874be7f1844deb260205a3f47c12f23e874231fc0262e5f84.yjs",
+          "sha256": "ef62c40435f67dc874be7f1844deb260205a3f47c12f23e874231fc0262e5f84",
           "title": "Daily · {{date}}",
           "description": "Briefly share progress, plans and blockers, then agree on concrete support."
         },
         "fr": {
           "kind": "yjs",
-          "asset": "payloads/16aa894a207ce5eeb0dbc8b37f0f12f73bc8aaa343fb7526aaf93ffc7b37e54f.yjs",
-          "sha256": "16aa894a207ce5eeb0dbc8b37f0f12f73bc8aaa343fb7526aaf93ffc7b37e54f",
+          "asset": "payloads/df29c0b948b5e42b9a132bc875cadb4fac14be510cdd4a09609c1e74d0e760ba.yjs",
+          "sha256": "df29c0b948b5e42b9a132bc875cadb4fac14be510cdd4a09609c1e74d0e760ba",
           "title": "Daily · {{date}}",
           "description": "Faire un point bref sur les progrès, priorités et obstacles, puis convenir d’une aide concrète."
         },
         "es": {
           "kind": "yjs",
-          "asset": "payloads/edc47dd976ca330522025298ee8569181986aa7ce33d42a70ebab43c3d2b8dab.yjs",
-          "sha256": "edc47dd976ca330522025298ee8569181986aa7ce33d42a70ebab43c3d2b8dab",
+          "asset": "payloads/21bcbebeefcc9f0cfa6d669d12f6af8b85ad8cdde38003ccd8ff31e28ad0e866.yjs",
+          "sha256": "21bcbebeefcc9f0cfa6d669d12f6af8b85ad8cdde38003ccd8ff31e28ad0e866",
           "title": "Daily · {{date}}",
           "description": "Compartir brevemente avances, planes y obstáculos, y acordar apoyo concreto."
         }
@@ -3873,43 +3873,43 @@
     },
     {
       "template_id": "meeting-agenda",
-      "version": "1.5.0",
+      "version": "1.6.0",
       "title": "Agenda",
       "description": "Themen vorbereiten, Ergebnisse festhalten und nächste Schritte mit Personen und Terminen vereinbaren.",
       "category": "meeting",
       "tags": ["meeting", "protocol"],
       "locale": "de",
       "kind": "page",
-      "checksum": "4b7c8a657bd266f8e2b237a9877225be4e9bcc974af70ebc12770d9b8822d208",
+      "checksum": "90496e6dc53609656b9f014b147617952906bd9a09c7d27ad9456d10073f1955",
       "title_policy": "template",
       "purpose": "template",
       "defaultLocale": "de",
       "contents": {
         "de": {
           "kind": "yjs",
-          "asset": "payloads/4b7c8a657bd266f8e2b237a9877225be4e9bcc974af70ebc12770d9b8822d208.yjs",
-          "sha256": "4b7c8a657bd266f8e2b237a9877225be4e9bcc974af70ebc12770d9b8822d208",
+          "asset": "payloads/90496e6dc53609656b9f014b147617952906bd9a09c7d27ad9456d10073f1955.yjs",
+          "sha256": "90496e6dc53609656b9f014b147617952906bd9a09c7d27ad9456d10073f1955",
           "title": "Agenda",
           "description": "Themen vorbereiten, Ergebnisse festhalten und nächste Schritte mit Personen und Terminen vereinbaren."
         },
         "en": {
           "kind": "yjs",
-          "asset": "payloads/5804e9ef3c595e6f2d99ff9a4ce06eb05f243b2eb095fa9bf0d62af4b79f7305.yjs",
-          "sha256": "5804e9ef3c595e6f2d99ff9a4ce06eb05f243b2eb095fa9bf0d62af4b79f7305",
+          "asset": "payloads/b446987606bd28f2d0a8c2bc1b3f3cbd588f93ba9dac85c658ffae026d1d2e2a.yjs",
+          "sha256": "b446987606bd28f2d0a8c2bc1b3f3cbd588f93ba9dac85c658ffae026d1d2e2a",
           "title": "Agenda",
           "description": "Prepare topics, record outcomes and agree on next actions, owners and dates."
         },
         "fr": {
           "kind": "yjs",
-          "asset": "payloads/05c265acc13772a180a9f08d3ebf50e83d30f6df9cbe04128f4dc6bf65984394.yjs",
-          "sha256": "05c265acc13772a180a9f08d3ebf50e83d30f6df9cbe04128f4dc6bf65984394",
+          "asset": "payloads/65966472cc1ccdcaaaf4aa3bbc3deabd5e5a1b8ca7b16c41195453ad4d30419f.yjs",
+          "sha256": "65966472cc1ccdcaaaf4aa3bbc3deabd5e5a1b8ca7b16c41195453ad4d30419f",
           "title": "Ordre du jour",
           "description": "Préparer les sujets, consigner les résultats et convenir des actions, responsables et échéances."
         },
         "es": {
           "kind": "yjs",
-          "asset": "payloads/d2b12c315541d0d89eb3a035457c3c2c42077eda25cd3cfdfc456b69e5900a64.yjs",
-          "sha256": "d2b12c315541d0d89eb3a035457c3c2c42077eda25cd3cfdfc456b69e5900a64",
+          "asset": "payloads/2de28acfbc95a4fab9fb75f61e865883eb3aaa763aea8839717393e557cf151c.yjs",
+          "sha256": "2de28acfbc95a4fab9fb75f61e865883eb3aaa763aea8839717393e557cf151c",
           "title": "Agenda",
           "description": "Preparar temas, recoger resultados y acordar acciones, responsables y fechas."
         }
@@ -3917,43 +3917,43 @@
     },
     {
       "template_id": "meeting-focus",
-      "version": "1.4.0",
+      "version": "1.5.0",
       "title": "Fokus",
       "description": "Zwölf Themen mit Ergebnissen, Teilnehmenden und verbindlicher Nachbereitung.",
       "category": "meeting",
       "tags": ["meeting", "protocol"],
       "locale": "de",
       "kind": "page",
-      "checksum": "3688be956cf297f44afdf48c35cefc527b767eeafe685d1ce9135652f95e1e9b",
+      "checksum": "2975c06a18dd71382b18ae06c20cb25ef09dc792a7f8d28b53a509843571a5c9",
       "title_policy": "template",
       "purpose": "template",
       "defaultLocale": "de",
       "contents": {
         "de": {
           "kind": "yjs",
-          "asset": "payloads/3688be956cf297f44afdf48c35cefc527b767eeafe685d1ce9135652f95e1e9b.yjs",
-          "sha256": "3688be956cf297f44afdf48c35cefc527b767eeafe685d1ce9135652f95e1e9b",
+          "asset": "payloads/2975c06a18dd71382b18ae06c20cb25ef09dc792a7f8d28b53a509843571a5c9.yjs",
+          "sha256": "2975c06a18dd71382b18ae06c20cb25ef09dc792a7f8d28b53a509843571a5c9",
           "title": "Fokus",
           "description": "Zwölf Themen mit Ergebnissen, Teilnehmenden und verbindlicher Nachbereitung."
         },
         "en": {
           "kind": "yjs",
-          "asset": "payloads/0eff22ad0fbbf5f8023e3258446bc0c4d3041fa2449f7f3adf31e1f5d17a48ca.yjs",
-          "sha256": "0eff22ad0fbbf5f8023e3258446bc0c4d3041fa2449f7f3adf31e1f5d17a48ca",
+          "asset": "payloads/3ccda149e8d78aab9a1083be3c65d8be682713e4f34fdc99e05bb3619c2d873b.yjs",
+          "sha256": "3ccda149e8d78aab9a1083be3c65d8be682713e4f34fdc99e05bb3619c2d873b",
           "title": "Focus",
           "description": "Twelve topics with outcomes, participants and clear follow-up actions."
         },
         "fr": {
           "kind": "yjs",
-          "asset": "payloads/dc2b3673753ff5cd96b3a48506398d7299219f2b05469d385529501020a294af.yjs",
-          "sha256": "dc2b3673753ff5cd96b3a48506398d7299219f2b05469d385529501020a294af",
+          "asset": "payloads/7b3bfd59bc4d11cddb5716d221e1f86f9cfe5893b69c02823bf6738179bf265f.yjs",
+          "sha256": "7b3bfd59bc4d11cddb5716d221e1f86f9cfe5893b69c02823bf6738179bf265f",
           "title": "Focus",
           "description": "Douze sujets avec résultats, participants et actions de suivi claires."
         },
         "es": {
           "kind": "yjs",
-          "asset": "payloads/0580a0fb73957ec16a6999db2a7e216696323459b09c78da3e9615a0239fb4fb.yjs",
-          "sha256": "0580a0fb73957ec16a6999db2a7e216696323459b09c78da3e9615a0239fb4fb",
+          "asset": "payloads/d098d915279b0caddfc878ec13b768ce750ec1e09611320bdb606c6bbd755a4a.yjs",
+          "sha256": "d098d915279b0caddfc878ec13b768ce750ec1e09611320bdb606c6bbd755a4a",
           "title": "Focus",
           "description": "Doce temas con resultados, participantes y acciones de seguimiento claras."
         }
@@ -3961,43 +3961,43 @@
     },
     {
       "template_id": "meeting-register",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "title": "Register",
       "description": "Zehn Protokollpunkte mit Thema, Art, ausführlichem Inhalt und Verantwortung.",
       "category": "meeting",
       "tags": ["meeting", "protocol"],
       "locale": "de",
       "kind": "page",
-      "checksum": "397541cf2daec53a4248d351727f28b34fd6c196e5fd6c32702566d2ce377fef",
+      "checksum": "98982d11ffcea1f117ce545344e75db0f85cb4f8f709480e3b59c5477d3a087f",
       "title_policy": "template",
       "purpose": "template",
       "defaultLocale": "de",
       "contents": {
         "de": {
           "kind": "yjs",
-          "asset": "payloads/397541cf2daec53a4248d351727f28b34fd6c196e5fd6c32702566d2ce377fef.yjs",
-          "sha256": "397541cf2daec53a4248d351727f28b34fd6c196e5fd6c32702566d2ce377fef",
+          "asset": "payloads/98982d11ffcea1f117ce545344e75db0f85cb4f8f709480e3b59c5477d3a087f.yjs",
+          "sha256": "98982d11ffcea1f117ce545344e75db0f85cb4f8f709480e3b59c5477d3a087f",
           "title": "Register",
           "description": "Zehn Protokollpunkte mit Thema, Art, ausführlichem Inhalt und Verantwortung."
         },
         "en": {
           "kind": "yjs",
-          "asset": "payloads/43ee42491ffe41571fdc18ecc1eec3d77546459ff3aee2a81c4e9227854aa849.yjs",
-          "sha256": "43ee42491ffe41571fdc18ecc1eec3d77546459ff3aee2a81c4e9227854aa849",
+          "asset": "payloads/c233a18419aad16bcd008f12c0b9b2b09016f885ca296056877b08340fc96053.yjs",
+          "sha256": "c233a18419aad16bcd008f12c0b9b2b09016f885ca296056877b08340fc96053",
           "title": "Register",
           "description": "Ten meeting items with topic, type, detailed content and ownership."
         },
         "fr": {
           "kind": "yjs",
-          "asset": "payloads/df049cdc021532d2434cc8344a0eea3d9ec5aa991ec589d4b54a51cfd90a337a.yjs",
-          "sha256": "df049cdc021532d2434cc8344a0eea3d9ec5aa991ec589d4b54a51cfd90a337a",
+          "asset": "payloads/3ab93166f2d7ae06a409415bcea510e3ae957cb315e3d5129d9135483b57b46e.yjs",
+          "sha256": "3ab93166f2d7ae06a409415bcea510e3ae957cb315e3d5129d9135483b57b46e",
           "title": "Registre",
           "description": "Dix points de réunion avec sujet, type, contenu détaillé et responsable."
         },
         "es": {
           "kind": "yjs",
-          "asset": "payloads/275cc3638f223dcac0273f3ba799e4376a63a7555ab0987ec1f1033a75b9c1e6.yjs",
-          "sha256": "275cc3638f223dcac0273f3ba799e4376a63a7555ab0987ec1f1033a75b9c1e6",
+          "asset": "payloads/12bba80fdec149ad048da0116961c4e84a7a95b00aec23452d2c6b51ecd44fcd.yjs",
+          "sha256": "12bba80fdec149ad048da0116961c4e84a7a95b00aec23452d2c6b51ecd44fcd",
           "title": "Registro",
           "description": "Diez puntos de reunión con tema, tipo, contenido detallado y responsable."
         }
@@ -4049,7 +4049,7 @@
     },
     {
       "template_id": "one-on-one",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "title": "1:1 · {{date}}",
       "description": "Beiden Personen Raum für ihre Themen geben und gemeinsame Vereinbarungen festhalten.",
       "locale": "de",
@@ -4058,34 +4058,34 @@
       "title_policy": "template",
       "category": "meeting",
       "tags": ["meeting", "one-on-one"],
-      "checksum": "f8123816dea27f10c33b387700ad7cf978db0d658fad40d469c54e762789db45",
+      "checksum": "4b7c3ebe0b743d446d8d577e8851b78fe3afb896b65f834f77b8b4f18446b321",
       "defaultLocale": "de",
       "contents": {
         "de": {
           "kind": "yjs",
-          "asset": "payloads/f8123816dea27f10c33b387700ad7cf978db0d658fad40d469c54e762789db45.yjs",
-          "sha256": "f8123816dea27f10c33b387700ad7cf978db0d658fad40d469c54e762789db45",
+          "asset": "payloads/4b7c3ebe0b743d446d8d577e8851b78fe3afb896b65f834f77b8b4f18446b321.yjs",
+          "sha256": "4b7c3ebe0b743d446d8d577e8851b78fe3afb896b65f834f77b8b4f18446b321",
           "title": "1:1 · {{date}}",
           "description": "Beiden Personen Raum für ihre Themen geben und gemeinsame Vereinbarungen festhalten."
         },
         "en": {
           "kind": "yjs",
-          "asset": "payloads/f130e1720980326b2114fc865523cb5d449501c72c5ea56873ffd97b4415537f.yjs",
-          "sha256": "f130e1720980326b2114fc865523cb5d449501c72c5ea56873ffd97b4415537f",
+          "asset": "payloads/ba5b62f45360553223e3fe534089666b3c90008dc2ecb4fdaf58741f06cb5553.yjs",
+          "sha256": "ba5b62f45360553223e3fe534089666b3c90008dc2ecb4fdaf58741f06cb5553",
           "title": "1:1 · {{date}}",
           "description": "Give both people space for their topics and record shared agreements."
         },
         "fr": {
           "kind": "yjs",
-          "asset": "payloads/06d427adcf5bee5c270e9c96fc8cca4e97008b84a1c8ad780a70c6a77c2e1fb0.yjs",
-          "sha256": "06d427adcf5bee5c270e9c96fc8cca4e97008b84a1c8ad780a70c6a77c2e1fb0",
+          "asset": "payloads/8a29c119ed2cfa052dddb3fa78b5d2154eb7d8c0376438c1bf0279abd63e61d1.yjs",
+          "sha256": "8a29c119ed2cfa052dddb3fa78b5d2154eb7d8c0376438c1bf0279abd63e61d1",
           "title": "1:1 · {{date}}",
           "description": "Donner à chacun un espace pour ses sujets et consigner les engagements communs."
         },
         "es": {
           "kind": "yjs",
-          "asset": "payloads/8fe018e65cd1260c39e04ba53276af4edd27f3213e5900c002ac0a076a01aca5.yjs",
-          "sha256": "8fe018e65cd1260c39e04ba53276af4edd27f3213e5900c002ac0a076a01aca5",
+          "asset": "payloads/f501f8563f00931f2a630598ba0b48255f340211d47d6aa9969bcf1a6c59c8bb.yjs",
+          "sha256": "f501f8563f00931f2a630598ba0b48255f340211d47d6aa9969bcf1a6c59c8bb",
           "title": "1:1 · {{date}}",
           "description": "Dar espacio a los temas de ambas personas y recoger acuerdos comunes."
         }

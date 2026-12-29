@@ -188,6 +188,7 @@ pub fn effect_input_fingerprint(
     }
     Some(workflow) => workflow.stages.get(position as usize).is_some(),
     None if run.recurring_task.is_some() => position == 0 && super::recurring_task::validate(run).is_ok(),
+    None if run.calendar_protocol.is_some() => position == 0 && super::calendar_protocol::validate(run).is_ok(),
     None => run.definition.actions.iter().any(|action| action.position == position),
   };
   if !exists {

@@ -201,6 +201,7 @@ fn run_row(run: WorkspaceAutomationRun, job_id: Option<String>) -> RunRow {
   let (origin, request_id) = match &run.origin {
     WorkspaceAutomationRunOrigin::Rule => ("rule", String::new()),
     WorkspaceAutomationRunOrigin::RecurringTask { .. } => ("recurring_task", String::new()),
+    WorkspaceAutomationRunOrigin::CalendarProtocol { .. } => ("calendar_protocol", String::new()),
     WorkspaceAutomationRunOrigin::WorkspaceSetup { request_id, .. } => ("workspace_setup", request_id.to_string()),
     WorkspaceAutomationRunOrigin::ConfirmedContextDocuments { request_id, .. } => {
       ("confirmed_request", request_id.to_string())

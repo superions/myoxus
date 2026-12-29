@@ -9,17 +9,31 @@ use myoxus_domain::{
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
-struct Source {
-  event: CalendarEvent,
-  timing: Option<CalendarTiming>,
-  parent_timing: Option<CalendarTiming>,
-  parent_cancelled: bool,
-  exceptions: Vec<CalendarEventInstance>,
-  child_ids: BTreeMap<DateTime<Utc>, Uuid>,
-  fingerprint: String,
+pub(super) struct Source {
+  pub(super) event: CalendarEvent,
+  pub(super) timing: Option<CalendarTiming>,
+  pub(super) parent_timing: Option<CalendarTiming>,
+  pub(super) parent_cancelled: bool,
+  pub(super) exceptions: Vec<CalendarEventInstance>,
+  pub(super) child_ids: BTreeMap<DateTime<Utc>, Uuid>,
+  pub(super) fingerprint: String,
 }
 
 async fn source_in(conn: &mut PgConnection, event: Uuid) -> RepoResult<Option<Source>> {
+  load_source_in(conn, event, true).await
+}
+
+/// Shared calendar source/exception/timing loader reused by both reminder
+/// admission (`exclude_native_children_as_cancelled = true`, since native `This`
+/// children own their own reminders) and recurring advance protocol admission
+/// (`exclude_native_children_as_cancelled = false`, since moved `RECURRENCE-ID`
+/// children still inherit the master's advance protocol definition with their
+/// overridden start/end/title/location).
+pub(super) async fn load_source_in(
+  conn: &mut PgConnection,
+  event: Uuid,
+  exclude_native_children_as_cancelled: bool,
+) -> RepoResult<Option<Source>> {
   let root: Option<Uuid> =
     sqlx::query_scalar("SELECT COALESCE(recurrence_parent_id,id) FROM calendar_events WHERE id=$1")
       .bind(event)
@@ -93,7 +107,9 @@ async fn source_in(conn: &mut PgConnection, event: Uuid) -> RepoResult<Option<So
     // Native This edits snapshot their own effective reminder set (including
     // an explicit empty set). Their one-shot definitions own delivery; inheriting
     // the master's definition again would produce a duplicate reminder.
-    let owns_reminders = child.origin == myoxus_domain::entities::CalendarEventOrigin::Native;
+    // Advance protocol definitions, however, still fire for moved native children.
+    let owns_reminders =
+      exclude_native_children_as_cancelled && child.origin == myoxus_domain::entities::CalendarEventOrigin::Native;
     exceptions.insert(
       key,
       CalendarEventInstance {

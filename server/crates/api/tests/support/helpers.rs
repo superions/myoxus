@@ -593,6 +593,11 @@ fn wire_database_services(
       helper_version_repo,
       Arc::new(myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone())),
     );
+  let automation_service = if let Some(meeting_protocols) = state.meeting_protocol_service() {
+    automation_service.with_calendar_protocols(meeting_protocols)
+  } else {
+    automation_service
+  };
   let runtime = Arc::new(
     myoxus_infrastructure::workflow_runtime::GlirulusWorkspaceAutomationRuntime::new(
       pool.clone(),

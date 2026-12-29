@@ -150,6 +150,7 @@ impl WorkspaceAutomationService {
       task_maintenance: None,
       personal_rule: None,
       recurring_task: None,
+      calendar_protocol: None,
       definition,
     })
   }
@@ -600,6 +601,7 @@ impl WorkspaceAutomationService {
       let wait_id = review_wait(&definition)?.0.to_string();
       let accepted = AcceptedAutomationRun {
         recurring_task: None,
+        calendar_protocol: None,
         workspace_setup: None,
         run_id: Uuid::new_v4(),
         automation_id: None,

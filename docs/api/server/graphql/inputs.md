@@ -642,6 +642,17 @@ Input for updating the body of an existing comment.
 | `unit` | [RecurrenceRelativeUnit](./enums.md#recurrencerelativeunit)! |  |  |
 | `zone` | `String`! |  |  |
 
+## ConfigureEventProtocolScheduleInput
+
+Input for configuring or removing recurring advance protocol generation on an existing native recurring master event.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `eventId` | `ID`! |  |  |
+| `schedule` | [ScheduleMeetingProtocolScheduleInput](./inputs.md#schedulemeetingprotocolscheduleinput) |  | Pass \`null\` or omit to remove the recurring advance protocol schedule. |
+| `workspaceId` | `ID`! |  |  |
+
 ## ConfigureGitTokenRotationInput
 
 <!-- prettier-ignore -->
@@ -856,6 +867,25 @@ Input for creating a new Copilot chat session.
 | `icon` | [DatabaseViewIconInput](./inputs.md#databaseviewiconinput) |  |  |
 | `name` | `String`! |  |  |
 | `viewKind` | [DatabaseViewKind](./enums.md#databaseviewkind)! |  |  |
+
+## CreateEventProtocolInput
+
+Input for 1-click template protocol creation on an existing native event.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `eventId` | `ID`! |  |  |
+| `extraInputs` | \[[ProtocolTemplateVariableInput](./inputs.md#protocoltemplatevariableinput)!\] |  |  |
+| `folderId` | `String` |  |  |
+| `locale` | `String` |  |  |
+| `newFolderName` | `String` |  |  |
+| `occurrenceStart` | [DateTime](./scalars.md#datetime) |  |  |
+| `templateDocExternalId` | `ID` |  |  |
+| `templateRevisionId` | `ID` |  |  |
+| `templateSourceKind` | [CalendarProtocolTemplateSourceKind](./enums.md#calendarprotocoltemplatesourcekind)! |  |  |
+| `titleOverride` | `String` |  |  |
+| `workspaceId` | `ID`! |  |  |
 
 ## CreateEventTagInput
 
@@ -2428,6 +2458,16 @@ Cursor-based pagination input compatible with the Relay connection spec.
 | `expectedEditRevision` | `Int`! |  |  |
 | `rowId` | `ID`! |  |  |
 
+## ProtocolTemplateVariableInput
+
+Key/value input for one-shot \`input.\*\` variables when instantiating a meeting protocol immediately.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `key` | `String`! |  |  |
+| `value` | `String`! |  |  |
+
 ## QueryChatHistoriesInput
 
 Filter/pagination parameters for Copilot chat history queries.
@@ -2686,6 +2726,62 @@ Input for resolving a non-Markdown Git Sync file conflict. File conflicts are bi
 | --- | --- | --- | --- |
 | `answers` | [JSON](./scalars.md#json)! |  |  |
 | `identity` | [AssistantPackageIdentityInput](./inputs.md#assistantpackageidentityinput)! |  |  |
+
+## ScheduleMeetingInput
+
+Synchronous, idempotent direct meeting scheduling input (\`scheduleMeeting\`).
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `allDay` | `Boolean` |  |  |
+| `allMembers` | `Boolean` |  |  |
+| `descriptionDelta` | [JSON](./scalars.md#json) |  |  |
+| `endsAt` | [DateTime](./scalars.md#datetime)! |  |  |
+| `idempotencyKey` | `String`! |  |  |
+| `location` | `String` |  |  |
+| `participants` | \[[NativeParticipantInput](./inputs.md#nativeparticipantinput)!\] |  |  |
+| `protocol` | [ScheduleMeetingProtocolInput](./inputs.md#schedulemeetingprotocolinput) |  |  |
+| `protocolSchedule` | [ScheduleMeetingProtocolScheduleInput](./inputs.md#schedulemeetingprotocolscheduleinput) |  |  |
+| `recurrence` | [FixedRecurrenceInput](./inputs.md#fixedrecurrenceinput) |  |  |
+| `reminders` | \[[NativeReminderInput](./inputs.md#nativereminderinput)!\] |  |  |
+| `startsAt` | [DateTime](./scalars.md#datetime)! |  |  |
+| `tagId` | `ID` |  |  |
+| `title` | `String`! |  |  |
+| `workspaceId` | `ID`! |  |  |
+
+## ScheduleMeetingProtocolInput
+
+Immediate protocol creation options inside \`ScheduleMeetingInput\`.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `extraInputs` | \[[ProtocolTemplateVariableInput](./inputs.md#protocoltemplatevariableinput)!\] |  |  |
+| `folderId` | `String` |  |  |
+| `locale` | `String` |  |  |
+| `newFolderName` | `String` |  |  |
+| `sharedSeriesProtocol` | `Boolean` |  | When \`true\` on a recurring series (without \`protocolSchedule\`), creates one ongoing series protocol (\`occurrence\_start IS NULL\`) shared across all occurrences instead of binding the protocol to occurrence 1. |
+| `templateDocExternalId` | `ID` |  |  |
+| `templateRevisionId` | `ID` |  |  |
+| `templateSourceKind` | [CalendarProtocolTemplateSourceKind](./enums.md#calendarprotocoltemplatesourcekind)! |  |  |
+| `titleOverride` | `String` |  |  |
+
+## ScheduleMeetingProtocolScheduleInput
+
+Recurring advance protocol generation options inside \`ScheduleMeetingInput\` or \`ConfigureEventProtocolScheduleInput\`.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `folderId` | `String` |  |  |
+| `leadMinutes` | `Int`! |  |  |
+| `locale` | `String` |  |  |
+| `newFolderName` | `String` |  |  |
+| `templateDocExternalId` | `ID` |  |  |
+| `templateRevisionId` | `ID` |  |  |
+| `templateSourceKind` | [CalendarProtocolTemplateSourceKind](./enums.md#calendarprotocoltemplatesourcekind)! |  |  |
+| `titlePattern` | `String` |  |  |
 
 ## SearchDocsInput
 

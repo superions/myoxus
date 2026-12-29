@@ -299,6 +299,7 @@ impl PgWorkspaceAutomationRepository {
       || accepted.automation_id.is_some()
       || accepted.trigger.is_some()
       || accepted.recurring_task.is_some()
+      || accepted.calendar_protocol.is_some()
       || accepted.workspace_setup.is_some()
       || accepted.task_handover.is_some()
       || accepted.task_maintenance.is_some()
@@ -471,6 +472,30 @@ impl PgWorkspaceAutomationRepository {
           myoxus_domain::workspace_automation::WorkspaceAutomationRunOrigin::RecurringTask {
             schedule_id: task.schedule_id,
             occurrence_id: task.occurrence_id,
+          }
+        }
+        "calendar_protocol" => {
+          let protocol = accepted
+            .as_ref()
+            .and_then(|run| run.calendar_protocol.as_ref())
+            .ok_or_else(|| RepositoryError::Validation("calendar protocol acceptance unavailable".into()))?;
+          if row
+            .try_get::<Option<Uuid>, _>("scheduling_occurrence_id")
+            .map_err(Self::storage_error)?
+            != Some(protocol.occurrence_id)
+            || accepted.as_ref().and_then(|run| run.actor_id)
+              != row
+                .try_get::<Option<uuid::Uuid>, _>("confirmed_actor_id")
+                .map_err(Self::storage_error)?
+          {
+            return Err(RepositoryError::Validation(
+              "calendar protocol acceptance mismatch".into(),
+            ));
+          }
+          myoxus_domain::workspace_automation::WorkspaceAutomationRunOrigin::CalendarProtocol {
+            definition_id: protocol.definition_id,
+            event_id: protocol.event_id,
+            occurrence_id: protocol.occurrence_id,
           }
         }
         "task_maintenance" => {
@@ -935,6 +960,9 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
       || accepted.confirmed_request.is_some()
       || accepted.document_review.is_some()
       || accepted.task_handover.is_some()
+      || accepted.recurring_task.is_some()
+      || accepted.calendar_protocol.is_some()
+      || accepted.workspace_setup.is_some()
       || maintenance.plan.proposal.patches.is_empty()
     {
       return Err(RepositoryError::Validation("correction acceptance mismatch".into()));
@@ -1050,6 +1078,9 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
       || accepted.trigger.is_some()
       || accepted.confirmed_request.is_some()
       || accepted.document_review.is_some()
+      || accepted.recurring_task.is_some()
+      || accepted.calendar_protocol.is_some()
+      || accepted.workspace_setup.is_some()
     {
       return Err(RepositoryError::Validation("handover acceptance mismatch".into()));
     }
@@ -1807,6 +1838,12 @@ impl WorkspaceAutomationRepository for PgWorkspaceAutomationRepository {
         return Err(RepositoryError::Validation("invalid recurring Task effect".into()));
       }
       reserved = task.row_id;
+    } else if let Some(protocol) = &accepted.calendar_protocol {
+      myoxus_application::workspace_automation::calendar_protocol::validate(&accepted).map_err(Self::storage_error)?;
+      if node_key != "action:0" {
+        return Err(RepositoryError::Validation("invalid calendar protocol effect".into()));
+      }
+      reserved = protocol.doc_id;
     } else if accepted.task_maintenance.is_some() {
       myoxus_application::workspace_automation::maintenance::maintenance_effect_kind(&accepted.definition, node_key)
         .map_err(Self::storage_error)?;

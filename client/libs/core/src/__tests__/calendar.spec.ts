@@ -36,11 +36,14 @@ function makeEvent(id: string, startAtUtc: string, endAtUtc: string) {
     title: "Test Event " + id,
     description: null,
     location: null,
+    protocolExternalId: null,
     startAtUtc,
     endAtUtc,
     originalTimezone: null,
     allDay: false,
+    allMembers: false,
     tagId: null,
+    participants: [],
     reminders: [],
   };
 }

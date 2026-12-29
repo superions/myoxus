@@ -299,6 +299,7 @@ impl SqlxWorkspaceStore {
       use myoxus_domain::workspace_automation::*;
       let run = AcceptedAutomationRun {
         recurring_task: None,
+        calendar_protocol: None,
         workspace_setup: Some(AcceptedWorkspaceSetupRequest {
           request_id: receipt.request_id,
           fingerprint: receipt.fingerprint.clone(),

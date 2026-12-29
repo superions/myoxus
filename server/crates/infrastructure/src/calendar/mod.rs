@@ -76,7 +76,9 @@ impl CalendarPendingWriteGuard for PgCalendarPendingWriteGuard {
     .fetch_one(&mut *tx)
     .await
     .map_err(SqlxCalendarRepository::map_db_err)?;
+    let mut parent_to_refresh = None;
     if let Some(event) = mail_intent::load_event(&mut tx, event_id).await? {
+      parent_to_refresh = event.recurrence_parent_id;
       mail_intent::enqueue(&mut tx, &event, "calendar-cancellation", None).await?;
     }
     let deleted = sqlx::query("DELETE FROM calendar_events WHERE id = $1")
@@ -86,6 +88,10 @@ impl CalendarPendingWriteGuard for PgCalendarPendingWriteGuard {
       .map_err(SqlxCalendarRepository::map_db_err)?;
     if deleted.rows_affected() != 1 {
       return Err(RepositoryError::NotFound("calendar_event"));
+    }
+    if let Some(parent_id) = parent_to_refresh {
+      crate::scheduling::reminders::refresh_event_in(&mut tx, parent_id).await?;
+      crate::scheduling::calendar_protocols::refresh_event_in(&mut tx, parent_id).await?;
     }
     tx.commit().await.map_err(SqlxCalendarRepository::map_db_err)?;
     Ok(SqlxCalendarRepository::map_pending_write(row))
@@ -102,7 +108,9 @@ impl CalendarPendingWriteGuard for PgCalendarPendingWriteGuard {
       .as_mut()
       .ok_or_else(|| RepositoryError::Storage("calendar pending-write guard already released".to_string()))?;
     let mut tx = connection.begin().await.map_err(SqlxCalendarRepository::map_db_err)?;
+    let mut parent_to_refresh = None;
     if let Some(event) = mail_intent::load_event(&mut tx, event_id).await? {
+      parent_to_refresh = event.recurrence_parent_id;
       mail_intent::enqueue(&mut tx, &event, "calendar-cancellation", None).await?;
     }
     sqlx::query("DELETE FROM calendar_events WHERE id = $1")
@@ -110,6 +118,10 @@ impl CalendarPendingWriteGuard for PgCalendarPendingWriteGuard {
       .execute(&mut *tx)
       .await
       .map_err(SqlxCalendarRepository::map_db_err)?;
+    if let Some(parent_id) = parent_to_refresh {
+      crate::scheduling::reminders::refresh_event_in(&mut tx, parent_id).await?;
+      crate::scheduling::calendar_protocols::refresh_event_in(&mut tx, parent_id).await?;
+    }
     tx.commit().await.map_err(SqlxCalendarRepository::map_db_err)?;
     Ok(())
   }
@@ -1433,6 +1445,10 @@ impl CalendarRepository for SqlxCalendarRepository {
       .await
       .map_err(Self::map_db_err)?;
       projection::reproject_cached_in(&mut tx, tail.id).await?;
+      if tail.origin == CalendarEventOrigin::Native {
+        crate::scheduling::calendar_protocols::inherit_split_in(&mut tx, original.id, tail.id, command.split_at)
+          .await?;
+      }
       Some(
         mail_intent::load_event(&mut tx, tail.id)
           .await?
@@ -1538,6 +1554,7 @@ impl CalendarRepository for SqlxCalendarRepository {
       .execute(&mut *tx)
       .await
       .map_err(Self::map_db_err)?;
+    lifecycle::refresh_reminders_in(&mut tx, &event).await?;
     mail_intent::enqueue(&mut tx, &event, "calendar-cancellation", Some(instance_start)).await?;
     tx.commit().await.map_err(Self::map_db_err)?;
     Ok(())
@@ -2299,6 +2316,9 @@ impl CalendarRepository for SqlxCalendarRepository {
     if let Some(location) = input.location.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
       payload["location"] = serde_json::json!(location);
     }
+    if let Some(meta) = &input.schedule_idempotency_meta {
+      payload[myoxus_application::calendar::SCHEDULE_META_PAYLOAD_KEY] = meta.clone();
+    }
     if let Some(source) = &input.imported_recurrence {
       if input.recurrence.is_some() {
         return Err(RepositoryError::Validation(
@@ -2313,6 +2333,20 @@ impl CalendarRepository for SqlxCalendarRepository {
       payload["status"] = serde_json::json!(source.status);
     }
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    if let Some(tag_id) = input.tag_id {
+      let valid: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM calendar_event_tags WHERE id = $1 AND workspace_id = $2)")
+          .bind(tag_id)
+          .bind(input.workspace_id)
+          .fetch_one(&mut *tx)
+          .await
+          .map_err(Self::map_db_err)?;
+      if !valid {
+        return Err(RepositoryError::Validation(
+          "Calendar tag is outside the workspace".into(),
+        ));
+      }
+    }
     let mut existing_override = false;
     if let Some(parent) = input.recurrence_parent_id {
       // Serialize overrides with their master and preserve one identity per
@@ -2354,50 +2388,90 @@ impl CalendarRepository for SqlxCalendarRepository {
       .await
       .map_err(Self::map_db_err)?;
     }
-    let clear_override_location = input.recurrence_parent_id.is_some() && input.location.is_none();
-    let row = sqlx::query(
-      r#"
-      INSERT INTO calendar_events (
-        id, origin, workspace_id, title, description_delta,
-        starts_at, ends_at, all_members, tag_id,
-        source_doc_id, recurrence_parent_id, payload, updated_at
+    let row = if input.recurrence_parent_id.is_some() {
+      let clear_override_location = input.location.is_none();
+      sqlx::query(
+        r#"
+        INSERT INTO calendar_events (
+          id, origin, workspace_id, title, description_delta,
+          starts_at, ends_at, all_members, tag_id,
+          source_doc_id, recurrence_parent_id, payload, updated_at
+        )
+        VALUES (
+          $1, 'native', $2, $3, $4,
+          $5, $6, $7, $8,
+          $9, $10, $11, $12
+        )
+        ON CONFLICT (id) DO UPDATE SET
+          title=EXCLUDED.title, description_delta=EXCLUDED.description_delta,
+          starts_at=EXCLUDED.starts_at, ends_at=EXCLUDED.ends_at,
+          all_members=EXCLUDED.all_members, tag_id=EXCLUDED.tag_id,
+          source_doc_id=EXCLUDED.source_doc_id,
+          payload=CASE WHEN $13::boolean THEN (calendar_events.payload || EXCLUDED.payload) - 'location'
+                       ELSE (calendar_events.payload || EXCLUDED.payload) END,
+          updated_at=EXCLUDED.updated_at
+        RETURNING
+          id, origin::text AS origin, account_id, workspace_id, remote_event_id,
+          starts_at, ends_at, title, description_delta, source_doc_id,
+          all_members, tag_id, recurrence_parent_id,
+          payload, updated_at, etag, remote_href
+        "#,
       )
-      VALUES (
-        $1, 'native', $2, $3, $4,
-        $5, $6, $7, $8,
-        $9, $10, $11, $12
+      .bind(id)
+      .bind(input.workspace_id)
+      .bind(&input.title)
+      .bind(&input.description_delta)
+      .bind(input.starts_at)
+      .bind(input.ends_at)
+      .bind(input.all_members)
+      .bind(input.tag_id)
+      .bind(input.source_doc_id)
+      .bind(input.recurrence_parent_id)
+      .bind(&payload)
+      .bind(now)
+      .bind(clear_override_location)
+      .fetch_one(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?
+    } else {
+      // Non-override native inserts must never silently overwrite an existing
+      // committed row (prevents concurrent `scheduleMeeting` TOCTOU races).
+      sqlx::query(
+        r#"
+        INSERT INTO calendar_events (
+          id, origin, workspace_id, title, description_delta,
+          starts_at, ends_at, all_members, tag_id,
+          source_doc_id, recurrence_parent_id, payload, updated_at
+        )
+        VALUES (
+          $1, 'native', $2, $3, $4,
+          $5, $6, $7, $8,
+          $9, NULL, $10, $11
+        )
+        ON CONFLICT (id) DO NOTHING
+        RETURNING
+          id, origin::text AS origin, account_id, workspace_id, remote_event_id,
+          starts_at, ends_at, title, description_delta, source_doc_id,
+          all_members, tag_id, recurrence_parent_id,
+          payload, updated_at, etag, remote_href
+        "#,
       )
-      ON CONFLICT (id) DO UPDATE SET
-        title=EXCLUDED.title, description_delta=EXCLUDED.description_delta,
-        starts_at=EXCLUDED.starts_at, ends_at=EXCLUDED.ends_at,
-        all_members=EXCLUDED.all_members, tag_id=EXCLUDED.tag_id,
-        source_doc_id=EXCLUDED.source_doc_id,
-        payload=CASE WHEN $13::boolean THEN (calendar_events.payload || EXCLUDED.payload) - 'location'
-                     ELSE (calendar_events.payload || EXCLUDED.payload) END,
-        updated_at=EXCLUDED.updated_at
-      RETURNING
-        id, origin::text AS origin, account_id, workspace_id, remote_event_id,
-        starts_at, ends_at, title, description_delta, source_doc_id,
-        all_members, tag_id, recurrence_parent_id,
-        payload, updated_at, etag, remote_href
-      "#,
-    )
-    .bind(id)
-    .bind(input.workspace_id)
-    .bind(&input.title)
-    .bind(&input.description_delta)
-    .bind(input.starts_at)
-    .bind(input.ends_at)
-    .bind(input.all_members)
-    .bind(input.tag_id)
-    .bind(input.source_doc_id)
-    .bind(input.recurrence_parent_id)
-    .bind(&payload)
-    .bind(now)
-    .bind(clear_override_location)
-    .fetch_one(&mut *tx)
-    .await
-    .map_err(Self::map_db_err)?;
+      .bind(id)
+      .bind(input.workspace_id)
+      .bind(&input.title)
+      .bind(&input.description_delta)
+      .bind(input.starts_at)
+      .bind(input.ends_at)
+      .bind(input.all_members)
+      .bind(input.tag_id)
+      .bind(input.source_doc_id)
+      .bind(&payload)
+      .bind(now)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?
+      .ok_or(RepositoryError::Conflict("calendar_event"))?
+    };
     let saved_base = Self::map_event_base(row);
     if let Some(recurrence) = &input.recurrence {
       crate::scheduling::calendar::set_native_in(&mut tx, id, Some(recurrence)).await?;
@@ -2456,6 +2530,20 @@ impl CalendarRepository for SqlxCalendarRepository {
         .collect();
       reminders::replace_in(&mut tx, &saved_base, &built_reminders).await?;
       lifecycle::refresh_reminders_in(&mut tx, &saved_base).await?;
+    }
+    if let Some(protocol_schedule) = &input.protocol_schedule {
+      let confirmed_by = input
+        .actor_id
+        .ok_or_else(|| RepositoryError::Validation("calendar protocol schedule requires an actor".to_string()))?;
+      crate::scheduling::calendar_protocols::upsert_definition_in(
+        &mut tx,
+        id,
+        input.workspace_id,
+        confirmed_by,
+        protocol_schedule,
+        input.mark_initial_protocol_occurrence,
+      )
+      .await?;
     }
     if let Some(event) = mail_intent::load_event(&mut tx, id).await? {
       let kind = if event.recurrence_parent_id.is_some() {
@@ -2951,7 +3039,8 @@ impl CalendarRepository for SqlxCalendarRepository {
   async fn add_event_exdate(&self, event_id: Uuid, instance_start: DateTime<Utc>) -> RepoResult<()> {
     // Append the ISO-8601 timestamp to payload.exdates (a JSON array).
     // No-ops on external events because of the `AND origin = 'native'` guard.
-    sqlx::query(
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    let updated = sqlx::query(
       r#"
       UPDATE calendar_events
          SET payload = jsonb_set(
@@ -2964,9 +3053,123 @@ impl CalendarRepository for SqlxCalendarRepository {
     )
     .bind(event_id)
     .bind(instance_start.to_rfc3339())
-    .execute(&self.pool)
+    .execute(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;
+    if updated.rows_affected() > 0 {
+      crate::scheduling::reminders::refresh_event_in(&mut tx, event_id).await?;
+      crate::scheduling::calendar_protocols::refresh_event_in(&mut tx, event_id).await?;
+    }
+    tx.commit().await.map_err(Self::map_db_err)?;
     Ok(())
+  }
+
+  #[instrument(skip(self))]
+  async fn get_calendar_protocol_schedule(
+    &self,
+    event_id: Uuid,
+  ) -> RepoResult<Option<myoxus_domain::entities::CalendarProtocolSchedule>> {
+    let mut conn = self.pool.acquire().await.map_err(Self::map_db_err)?;
+    crate::scheduling::calendar_protocols::read_schedule_in(&mut conn, event_id).await
+  }
+
+  #[instrument(skip(self, config))]
+  async fn upsert_calendar_protocol_schedule(
+    &self,
+    event_id: Uuid,
+    workspace_id: Uuid,
+    confirmed_by: Uuid,
+    config: &myoxus_domain::entities::CalendarProtocolScheduleConfig,
+    mark_initial_occurrence: Option<DateTime<Utc>>,
+  ) -> RepoResult<myoxus_domain::entities::CalendarProtocolSchedule> {
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    let schedule = crate::scheduling::calendar_protocols::upsert_definition_in(
+      &mut tx,
+      event_id,
+      workspace_id,
+      confirmed_by,
+      config,
+      mark_initial_occurrence,
+    )
+    .await?;
+    tx.commit().await.map_err(Self::map_db_err)?;
+    Ok(schedule)
+  }
+
+  #[instrument(skip(self))]
+  async fn delete_calendar_protocol_schedule(&self, event_id: Uuid) -> RepoResult<bool> {
+    let deleted = sqlx::query("DELETE FROM calendar_protocol_definitions WHERE event_id = $1")
+      .bind(event_id)
+      .execute(&self.pool)
+      .await
+      .map_err(Self::map_db_err)?;
+    Ok(deleted.rows_affected() > 0)
+  }
+
+  #[instrument(skip(self, result_json))]
+  async fn acknowledge_calendar_protocol_effect_and_link(
+    &self,
+    event_id: Uuid,
+    doc_id: Uuid,
+    occurrence_start: Option<DateTime<Utc>>,
+    actor_id: Uuid,
+    fence: myoxus_domain::workspace_automation::AutomationEffectFence,
+    result_json: serde_json::Value,
+  ) -> RepoResult<()> {
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    crate::workflow_runtime::acknowledge_runtime_effect(&mut tx, &fence, result_json).await?;
+    Self::replace_source_link_in(
+      &mut tx,
+      event_id,
+      doc_id,
+      myoxus_domain::entities::CalendarSourceLinkRelation::MinutesFor,
+      None,
+      occurrence_start,
+      Some(actor_id),
+    )
+    .await
+    .map_err(Self::map_db_err)?;
+    tx.commit().await.map_err(Self::map_db_err)?;
+    Ok(())
+  }
+
+  #[instrument(skip(self))]
+  async fn find_detached_child_event(
+    &self,
+    master_id: Uuid,
+    original_key: DateTime<Utc>,
+  ) -> RepoResult<Option<CalendarEvent>> {
+    let rows = sqlx::query(
+      "SELECT *, origin::text AS origin FROM calendar_events \
+        WHERE recurrence_parent_id = $1 \
+        ORDER BY updated_at DESC, id \
+        LIMIT 10001",
+    )
+    .bind(master_id)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    for row in rows {
+      let mut child = Self::map_event_base(row);
+      if let Some(raw_key) = child.payload["recurrenceId"].as_str()
+        && let Ok(parsed) = myoxus_application::calendar::projection::original_key(raw_key)
+        && parsed == original_key
+      {
+        child.participants = self.list_participants(child.id).await?;
+        child.reminders = self.list_reminders(child.id).await?;
+        return Ok(Some(child));
+      }
+    }
+    Ok(None)
+  }
+
+  #[instrument(skip(self))]
+  async fn check_workspace_tag_exists(&self, workspace_id: Uuid, tag_id: Uuid) -> RepoResult<bool> {
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM calendar_event_tags WHERE id = $1 AND workspace_id = $2)")
+      .bind(tag_id)
+      .bind(workspace_id)
+      .fetch_one(&self.pool)
+      .await
+      .map_err(Self::map_db_err)
   }
 }

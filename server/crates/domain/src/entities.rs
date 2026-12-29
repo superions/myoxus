@@ -880,6 +880,61 @@ impl CalendarSourceLinkRelation {
   }
 }
 
+/// Template source backing a recurring advance meeting protocol definition.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum CalendarProtocolTemplateSource {
+  RegistryRevision { revision_id: uuid::Uuid },
+  WorkspaceDoc { doc_id: DocId },
+}
+
+impl CalendarProtocolTemplateSource {
+  pub const fn kind_str(&self) -> &'static str {
+    match self {
+      Self::RegistryRevision { .. } => "registry_revision",
+      Self::WorkspaceDoc { .. } => "workspace_doc",
+    }
+  }
+}
+
+/// Write configuration for a recurring advance meeting protocol schedule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalendarProtocolScheduleConfig {
+  /// Minutes before each occurrence start when the protocol is created (`0..=86400`).
+  pub lead_minutes: i32,
+  pub template_source: CalendarProtocolTemplateSource,
+  pub folder_id: Option<String>,
+  pub locale: String,
+  pub title_pattern: Option<String>,
+}
+
+/// Authoritative recurring advance meeting protocol schedule persisted in
+/// `calendar_protocol_definitions` joined with its paired `scheduling_schedules`
+/// cursor state.
+///
+/// Both `template_revision_id` and `template_doc_id` are optional because
+/// permanent template deletion (`ON DELETE SET NULL`) keeps the schedule row
+/// intact so GraphQL readback can surface `blocked_reason` cleanly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CalendarProtocolSchedule {
+  pub id: uuid::Uuid,
+  pub event_id: CalendarEventId,
+  pub workspace_id: WorkspaceId,
+  pub confirmed_by: Option<UserId>,
+  pub lead_minutes: i32,
+  pub template_source_kind: String,
+  pub template_revision_id: Option<uuid::Uuid>,
+  pub template_doc_id: Option<DocId>,
+  pub template_doc_external_id: Option<String>,
+  pub folder_id: Option<String>,
+  pub locale: String,
+  pub title_pattern: Option<String>,
+  pub next_admission_at: Option<DateTime<Utc>>,
+  pub blocked_reason: Option<String>,
+  pub created_at: DateTime<Utc>,
+  pub updated_at: DateTime<Utc>,
+}
+
 /// Delivery context for a calendar reminder: all data needed by the
 /// [`CalendarReminderDispatcher`] to route notification to the correct channel
 /// without additional round-trips.
