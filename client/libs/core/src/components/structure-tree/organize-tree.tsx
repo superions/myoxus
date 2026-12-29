@@ -2353,6 +2353,11 @@ function UnfiledDocsBranch({
   const journalService = useServiceOptional(JournalService);
   const [collapsed, setCollapsed] = useTreeCollapsed(UNFILED_TREE_PATH);
   const docs = useLiveData(docsService?.list.docs$);
+  const trashDocs = useLiveData(docsService?.list.trashDocs$);
+  const trashDocIds = useMemo(
+    () => (trashDocs ? new Set(trashDocs.map((doc) => doc.id)) : null),
+    [trashDocs],
+  );
   const docKinds$ = useMemo(
     () =>
       docsService && typeof docsService.docKinds$ === "function"
@@ -2399,7 +2404,8 @@ function UnfiledDocsBranch({
     if (journalDates$ && journalDates === undefined) return [];
     const trimmedFilter = filterQuery.trim();
     const candidates = docs.filter((doc) => {
-      if (doc.trash$.value) return false;
+      if (trashDocIds ? trashDocIds.has(doc.id) : doc.trash$.value)
+        return false;
       if (linkedDocIds.has(doc.id)) return false;
       if (docKinds) {
         if (docKinds.get(doc.id) !== "content") return false;
@@ -2410,8 +2416,13 @@ function UnfiledDocsBranch({
         return false;
       }
       if (
-        journalDates?.get(doc.id) ||
-        journalService?.journalDate$(doc.id).value
+        journalDates
+          ? Boolean(journalDates.get(doc.id))
+          : Boolean(
+              typeof journalService?.getJournalDate === "function"
+                ? journalService.getJournalDate(doc.id)
+                : journalService?.journalDate$(doc.id).value,
+            )
       ) {
         return false;
       }
@@ -2441,6 +2452,7 @@ function UnfiledDocsBranch({
     t,
     templateStates,
     templateStates$,
+    trashDocIds,
   ]);
 
   if (unfiledDocs.length === 0) return null;

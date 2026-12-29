@@ -93,13 +93,10 @@ function sameStringArray(previous: string[], current: string[]) {
   );
 }
 
-function sameDocKindMap(
-  previous: Map<string, ResolvedDocKind>,
-  current: Map<string, ResolvedDocKind>,
-) {
+function sameMap<V>(previous: Map<string, V>, current: Map<string, V>) {
   if (previous.size !== current.size) return false;
-  for (const [docId, kind] of current) {
-    if (previous.get(docId) !== kind) return false;
+  for (const [key, value] of current) {
+    if (previous.get(key) !== value || !previous.has(key)) return false;
   }
   return true;
 }
@@ -1157,7 +1154,7 @@ export class DocsStore extends Store {
               docIds.map((docId) => [docId, this.resolveDocKind(docId)]),
             ),
         ),
-        distinctUntilChanged(sameDocKindMap),
+        distinctUntilChanged(sameMap),
       );
     }
 
@@ -1175,7 +1172,7 @@ export class DocsStore extends Store {
             docIds.map((docId) => [docId, this.resolveDocKind(docId)]),
           ),
       ),
-      distinctUntilChanged(sameDocKindMap),
+      distinctUntilChanged(sameMap),
     );
   }
 
@@ -1231,15 +1228,12 @@ export class DocsStore extends Store {
               ),
             ),
         ),
+        distinctUntilChanged(sameMap),
       );
     }
 
     return this.watchDocIds().pipe(
-      distinctUntilChanged(
-        (previous, current) =>
-          previous.length === current.length &&
-          previous.every((id, index) => id === current[index]),
-      ),
+      distinctUntilChanged(sameStringArray),
       switchMap((docIds) =>
         combineLatest([
           observeConfirmedDocumentMetadataIndex(this.documentMetadataCache),
@@ -1265,6 +1259,7 @@ export class DocsStore extends Store {
                 }),
               ),
           ),
+          distinctUntilChanged(sameMap),
         ),
       ),
     );

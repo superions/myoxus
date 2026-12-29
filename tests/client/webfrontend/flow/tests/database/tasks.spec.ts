@@ -254,16 +254,26 @@ function observeErrors(page: Page) {
 }
 
 async function setTaskScope(page: Page, label: "My tasks" | "All") {
-  await page.getByRole("button", { name: /^(My tasks|All)$/ }).click();
-  await page.getByRole("menuitem", { name: label, exact: true }).click();
+  const segmentLabel = label === "My tasks" ? /^Mine$/ : /^All$/;
+  await page
+    .getByTestId("tasks-scope-segmented")
+    .locator("label", { hasText: segmentLabel })
+    .click();
 }
 
 async function setTaskLifecycle(
   page: Page,
   label: "Open work" | "Closed work",
 ) {
-  await page.getByRole("button", { name: /^(Open work|Closed work)$/ }).click();
-  await page.getByRole("menuitem", { name: label, exact: true }).click();
+  await page.getByTestId("tasks-filter-trigger").click();
+  await page
+    .getByTestId(
+      label === "Closed work"
+        ? "tasks-lifecycle-closed"
+        : "tasks-lifecycle-open",
+    )
+    .click();
+  await page.keyboard.press("Escape");
 }
 
 async function openRow(
@@ -275,6 +285,7 @@ async function openRow(
   await page.goto(
     `${FRONTEND}/workspace/${workspaceId}/tasks?scope=Mine&lifecycle=Open&databaseId=${project.database.id}&rowId=${rowId}`,
   );
+  await waitForWorkspaceReady(page);
   const detail = page.getByTestId("context-surface-task-details");
   await expect(detail).toBeVisible();
   return detail;
@@ -377,7 +388,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
       .fill(title);
     await expect(modal.getByText("Assignees", { exact: true })).toBeVisible();
     await modal
-      .locator('[data-testid="member-selector-chip"], [data-empty="true"]')
+      .locator('[data-myoxus-ui-role="task-modal-assignee-picker"] input')
       .first()
       .click();
     await modal.getByRole("textbox", { name: "Title", exact: true }).click();
@@ -390,7 +401,11 @@ test("creates the original Task, edits it across two Projects and preserves clos
     const payload = await (await committed).json();
     expect(payload.errors).toBeUndefined();
     const rowId = payload.data.createDatabaseRow.row.id as string;
+    // TUX-02 keeps focus on `/tasks` capture instead of force-opening Detail;
+    // open the newly created row from the list directly.
+    await page.getByTestId(`task-row-${rowId}`).locator("a").first().click();
     const detail = page.getByTestId("context-surface-task-details");
+    await expect(detail).toBeVisible();
     await detail.getByText(title, { exact: true }).click();
     const input = detail.getByRole("textbox", {
       name: "Title",
@@ -418,9 +433,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
       if (await edit.isVisible()) {
         await edit.click();
       } else {
-        await detail
-          .getByRole("button", { name: "Add property", exact: true })
-          .click();
+        await detail.getByTestId("task-detail-add-field").click();
         await page
           .getByRole("menuitem", { name: progressField.name, exact: true })
           .click();
@@ -454,6 +467,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
     invoking.searchParams.set("search", `${title} · confirmed`);
     invoking.hash = "task-decomposition-context";
     await page.goto(invoking.toString());
+    await waitForWorkspaceReady(page);
     await expect(detail).toBeVisible();
     await detail
       .getByRole("button", { name: "Task actions", exact: true })
@@ -462,9 +476,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
       .getByRole("menuitem", { name: "Add subtask", exact: true })
       .click();
     const section = detail.getByTestId("database-task-relations");
-    await expect(
-      section.getByText("0 of 0 complete", { exact: true }),
-    ).toHaveCount(0);
+    await expect(section.getByTestId("task-children-ratio")).toHaveCount(0);
     const subtaskTitle = "Unassigned child · independent follow-up";
     const subtaskInput = section.getByRole("textbox", {
       name: "Title",
@@ -498,9 +510,9 @@ test("creates the original Task, edits it across two Projects and preserves clos
         (cell) => cell.fieldId === role(second, "task.assignees"),
       )?.value.users ?? [],
     ).toEqual([]);
-    await expect(
-      section.getByText("0 of 1 complete", { exact: true }),
-    ).toBeVisible();
+    const childRatio = section.getByTestId("task-children-ratio");
+    await expect(childRatio).toHaveText("0/1");
+    await expect(childRatio).toHaveAttribute("aria-label", "0 of 1 complete");
     const childOpen = section.getByRole("button", {
       name: subtaskTitle,
       exact: true,
@@ -557,9 +569,8 @@ test("creates the original Task, edits it across two Projects and preserves clos
     await expect(page.getByTestId("context-surface-task-details")).toHaveCount(
       1,
     );
-    await expect(
-      section.getByText("1 of 1 complete", { exact: true }),
-    ).toBeVisible();
+    await expect(childRatio).toHaveText("1/1");
+    await expect(childRatio).toHaveAttribute("aria-label", "1 of 1 complete");
     await expect(section.getByText("0 archived", { exact: true })).toHaveCount(
       0,
     );
@@ -619,6 +630,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
     );
     for (const dependent of [dependentB, dependentC]) {
       await page.goto(blockingURL(dependent.row.id).toString());
+      await waitForWorkspaceReady(page);
       await expect(currentTitle).toContainText(dependent.row.title);
       await detail
         .getByRole("button", { name: "Task actions", exact: true })
@@ -681,8 +693,9 @@ test("creates the original Task, edits it across two Projects and preserves clos
         }))
         .sort((a, b) => a.rowId.localeCompare(b.rowId));
     await expect.poll(blockerCounts).toEqual(expectedCounts(1));
-    await page.getByRole("button", { name: "Filter", exact: true }).click();
-    await page.getByRole("menuitem", { name: "Blocked", exact: true }).click();
+    await page.getByTestId("tasks-filter-trigger").click();
+    await page.getByTestId("tasks-filter-blocked-only").click();
+    await page.keyboard.press("Escape");
     dependencyContext.searchParams.set("blockedOnly", "true");
     await expect
       .poll(() => page.url())
@@ -792,6 +805,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
     ).toEqual(baselineC);
     // Resume the original decomposition/closed/trash journey with its own context.
     await page.goto(invoking.toString());
+    await waitForWorkspaceReady(page);
     await expect(currentTitle).toContainText(`${title} · confirmed`);
 
     // Unassigned children use the normal All/Closed inventory, rather than a
@@ -805,6 +819,7 @@ test("creates the original Task, edits it across two Projects and preserves clos
     ).toBeVisible();
     await expect(page.getByTestId(`task-row-${childId}`)).toHaveCount(0);
     await page.goto(originalTaskURL);
+    await waitForWorkspaceReady(page);
     await expect(detail).toBeVisible();
     await page.getByTestId(`task-row-${rowId}`).getByRole("checkbox").click();
     await expect(page.getByTestId(`task-row-${rowId}`)).toHaveCount(0);
@@ -1658,6 +1673,8 @@ test("Empty Workspace Tasks starts from Home, Tasks and a note, then explicitly 
     await modal.getByRole("button", { name: "Create", exact: true }).click();
     payload = await (await committed).json();
     expect(payload.errors).toBeUndefined();
+    const tasksRow = payload.data.createDatabaseRow.row.id as string;
+    await page.getByTestId(`task-row-${tasksRow}`).locator("a").first().click();
     await expect(
       page.getByTestId("context-surface-task-details"),
     ).toContainText("Tasks without a Project");
@@ -2483,10 +2500,9 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
     await expect(
       taskDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
-    await taskDetail.getByTestId("database-row-action-menu").click();
-    await page
-      .getByRole("menuitem", { name: "Follow task", exact: true })
-      .click();
+    const followToggle = taskDetail.getByTestId("task-follow-toggle");
+    await expect(followToggle).toHaveAttribute("aria-label", "Follow task");
+    await followToggle.click();
     await expect
       .poll(
         async () =>
@@ -2511,9 +2527,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
     if (await assigneesTrigger.isVisible()) {
       await assigneesTrigger.click();
     } else {
-      await taskDetail
-        .getByRole("button", { name: "Add property", exact: true })
-        .click();
+      await taskDetail.getByTestId("task-detail-add-field").click();
       await page
         .getByRole("menuitem", { name: assigneesName, exact: true })
         .click();
@@ -2551,9 +2565,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
     if (await dueTrigger.isVisible()) {
       await dueTrigger.click();
     } else {
-      await taskDetail
-        .getByRole("button", { name: "Add property", exact: true })
-        .click();
+      await taskDetail.getByTestId("task-detail-add-field").click();
       await page.getByRole("menuitem", { name: dueName, exact: true }).click();
     }
     // Native Mantine's current-month day labels use D MMMM YYYY.
@@ -2566,12 +2578,7 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
       name: todayLabel,
       exact: true,
     });
-    if (!(await todayButton.isVisible())) {
-      await taskDetail
-        .getByTestId("task-property-editor")
-        .getByRole("button", { name: dueName, exact: true })
-        .click();
-    }
+    await expect(todayButton).toBeVisible();
     await todayButton.click();
     const dueSaved = page.waitForResponse(
       (response) =>
@@ -2699,9 +2706,14 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
     await expect(
       inboxDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
-    await expect(
-      inboxDetail.getByTestId("database-task-relations"),
-    ).toContainText("1 of 1 complete");
+    const inboxChildRatio = inboxDetail
+      .getByTestId("database-task-relations")
+      .getByTestId("task-children-ratio");
+    await expect(inboxChildRatio).toHaveText("1/1");
+    await expect(inboxChildRatio).toHaveAttribute(
+      "aria-label",
+      "1 of 1 complete",
+    );
     await expect(
       inboxDetail
         .getByTestId("database-task-blocking")
@@ -2737,10 +2749,9 @@ test("checkbox capture recovers one Task/reference through trash and integrates 
     await expect(
       reopenedTaskDetail.getByRole("button", { name: /^Title(?::|$)/ }),
     ).toContainText("Meeting follow-up");
-    await reopenedTaskDetail.getByTestId("database-row-action-menu").click();
-    await page
-      .getByRole("menuitem", { name: "Unfollow task", exact: true })
-      .click();
+    const unfollowToggle = reopenedTaskDetail.getByTestId("task-follow-toggle");
+    await expect(unfollowToggle).toHaveAttribute("aria-label", "Unfollow task");
+    await unfollowToggle.click();
     await expect
       .poll(
         async () =>
@@ -3090,6 +3101,7 @@ test("private source capture has a wider Task audience; readonly creation is den
       state: "Available",
     });
     await page.goto(`${FRONTEND}/workspace/${f.workspaceId}/${docId}`);
+    await waitForWorkspaceReady(page);
     await expect(page.locator(`[data-block-id="${source.id}"]`)).toContainText(
       "Private release instructions",
     );
