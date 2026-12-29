@@ -503,6 +503,7 @@ async function createDoc(
     )
     .first()
     .click();
+  await page.getByTestId("sidebar-new-menu-page").click();
   await expect(page).toHaveURL(/\/workspace\/[^/]+\/(?!all(?:$|\?))[^/?#]+/, {
     timeout: 20_000,
   });

@@ -1,5 +1,8 @@
 import { computed, effect, signal } from "@preact/signals-core";
-import { type CalloutBlockModel } from "@virgultum/core/models";
+import {
+  type CalloutBlockModel,
+  normalizeCalloutAppearance,
+} from "@virgultum/core/models";
 import { EDGELESS_TOP_CONTENTEDITABLE_SELECTOR } from "@virgultum/core/consts";
 import {
   DocModeProvider,
@@ -103,8 +106,17 @@ export class CalloutBlockComponent extends NativeContainerBlock<CalloutBlockMode
         type = props.type$.value;
       const foldable = props.foldable$.value === true,
         defaultOpen = props.defaultOpen$.value !== false;
+      const appearance =
+        normalizeCalloutAppearance(props.appearance$.value) ?? "soft";
+      const storedBackground = props.backgroundColorName$.value;
+      const backgroundColorName =
+        !storedBackground || storedBackground === "default"
+          ? "grey"
+          : storedBackground;
       return {
         type,
+        appearance,
+        backgroundColorName,
         foldable,
         defaultOpen,
         expanded: expanded.value,
@@ -118,7 +130,13 @@ export class CalloutBlockComponent extends NativeContainerBlock<CalloutBlockMode
         applySettings: (value) =>
           writable() &&
           !!type &&
-          model.applySettings(value, { type, foldable, defaultOpen }),
+          model.applySettings(value, {
+            type,
+            foldable,
+            defaultOpen,
+            appearance,
+            backgroundColorName,
+          }),
         focusEditor: () => {
           if (!writable()) return;
           folded.value = { policy: policy.value, open: true };

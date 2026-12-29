@@ -3125,3 +3125,217 @@ office:version="1.3" office:mimetype="application/vnd.oasis.opendocument.text">
     );
   }
 }
+
+#[test]
+fn docx_fidelity_preserves_colors_code_alignment_table_shading_and_callouts() {
+  use wordcraft_doc::props::{Align, Border, Borders, Rgb, TextColor};
+  use wordcraft_doc::{Cell, CharProps, Document, Paragraph, Row, Table, para_block};
+
+  // 1. Word -> Myoxus: foreground colors, inline monospace code, alignments,
+  //    table cell shading & column alignment, and 1x1 shaded left-border callout box.
+  let mut doc = Document::new();
+  doc.body.clear();
+
+  let mut rich = Paragraph::new();
+  rich
+    .insert_text(
+      0,
+      "RedText ",
+      &CharProps {
+        color: Some(TextColor::Rgb(Rgb(198, 34, 34))),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  rich
+    .insert_text(
+      rich.text.len(),
+      "CustomHex ",
+      &CharProps {
+        color: Some(TextColor::Rgb(Rgb(18, 52, 86))),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  rich
+    .insert_text(
+      rich.text.len(),
+      "WhiteOnDark ",
+      &CharProps {
+        color: Some(TextColor::Rgb(Rgb(255, 255, 255))),
+        shading: Some(Rgb(31, 58, 82)),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  rich
+    .insert_text(
+      rich.text.len(),
+      "inline_fn()",
+      &CharProps {
+        font: Some("Consolas".into()),
+        shading: Some(Rgb(228, 228, 231)),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  rich.props.align = Some(Align::Center);
+  doc.body.push(para_block(rich));
+
+  let mut cell_hdr = Cell::empty();
+  cell_hdr.props.shading = Some(Rgb(31, 58, 82));
+  let mut p_hdr = Paragraph::with_text(
+    "Header",
+    CharProps {
+      color: Some(TextColor::Rgb(Rgb(255, 255, 255))),
+      bold: Some(true),
+      ..Default::default()
+    },
+  );
+  p_hdr.props.align = Some(Align::Right);
+  cell_hdr.blocks = vec![para_block(p_hdr)];
+
+  let mut cell_val = Cell::empty();
+  cell_val.props.shading = Some(Rgb(225, 250, 177));
+  let mut p_val = Paragraph::with_text("Done", CharProps::default());
+  p_val.props.align = Some(Align::Right);
+  cell_val.blocks = vec![para_block(p_val)];
+
+  let mut data_table = Table {
+    grid: vec![200.0],
+    ..Default::default()
+  };
+  let mut header_row = Row {
+    cells: vec![cell_hdr],
+    ..Default::default()
+  };
+  header_row.props.header = true;
+  data_table.rows.push(header_row);
+  data_table.rows.push(Row {
+    cells: vec![cell_val],
+    ..Default::default()
+  });
+  doc.body.push(Arc::new(wordcraft_doc::Block::Table(data_table)));
+
+  // Word 1x1 shaded left-border callout box -> native yellow callout.
+  let mut box_cell = Cell::empty();
+  box_cell.props.shading = Some(Rgb(254, 243, 161));
+  box_cell.blocks = vec![
+    para_block(Paragraph::with_text(
+      "Word Box Header",
+      CharProps {
+        bold: Some(true),
+        ..Default::default()
+      },
+    )),
+    para_block(Paragraph::with_text("Word Box Body", CharProps::default())),
+  ];
+  let mut box_table = Table {
+    grid: vec![400.0],
+    ..Default::default()
+  };
+  box_table.props.borders = Some(Borders {
+    left: Some(Border {
+      color: Some(Rgb(182, 124, 4)),
+      ..Border::single(2.5)
+    }),
+    top: Some(Border::default()),
+    right: Some(Border::default()),
+    bottom: Some(Border::default()),
+    ..Default::default()
+  });
+  box_table.rows.push(Row {
+    cells: vec![box_cell],
+    ..Default::default()
+  });
+  doc.body.push(Arc::new(wordcraft_doc::Block::Table(box_table)));
+
+  let bytes = wordcraft_docx::write(&doc).unwrap();
+  let imported = prepare_docx(&bytes, "fidelity.docx").unwrap();
+  let native = yjs::native_snapshot::document_to_export_snapshot(&imported.snapshot, "fidelity", "Fidelity").unwrap();
+  let native_json = serde_json::to_string(&native).unwrap();
+  assert!(
+    native_json.contains("var(--myoxus-text-highlight-foreground-red)"),
+    "canonical red text color must import as semantic token: {native_json}"
+  );
+  assert!(
+    native_json.contains("#123456"),
+    "custom foreground hex color must survive import: {native_json}"
+  );
+  assert!(
+    native_json.contains("#ffffff"),
+    "white text on dark background must survive import: {native_json}"
+  );
+  assert!(
+    native_json.contains(r#""code":true"#),
+    "monospace inline code must import as native code mark: {native_json}"
+  );
+  assert!(
+    native_json.contains(r#""textAlign":"center""#),
+    "centered paragraph alignment must survive import: {native_json}"
+  );
+  assert!(
+    native_json.contains(r#""textAlign":"right""#),
+    "table column right alignment must survive import: {native_json}"
+  );
+  assert!(
+    native_json.contains("#1F3A52") && native_json.contains("--myoxus-text-highlight-green"),
+    "table cell shadings must survive import: {native_json}"
+  );
+  assert!(
+    native_json.contains(r#""flavour":"myoxus:callout""#) && native_json.contains(r#""backgroundColorName":"yellow""#),
+    "Word 1x1 shaded left-border callout box must promote to yellow native callout: {native_json}"
+  );
+
+  // 2. Myoxus -> Word -> Myoxus: Callout outline appearance + default kind title + neon-orange marker.
+  let mut builder = YjsDocumentBuilder::new("Roundtrip Fidelity");
+  let mut orange_marker = YjsTextSegment::plain("OrangeMarker");
+  orange_marker.background = Some("var(--myoxus-sem-text-marker-orange)".into());
+  builder.push_paragraph(&[orange_marker]);
+  let outline_id = builder.push_callout_under("info", "", false, true, None);
+  builder.set_callout_presentation(&outline_id, Some("purple"), Some("outline"));
+  builder.set_container_body(&outline_id, &[YjsTextSegment::plain("Outline body")]);
+  let exported = super::export::encode_test_snapshot(&builder.encode(), &[]);
+  let word = wordcraft_docx::read(&exported.bytes).unwrap();
+  let frame = word
+    .body
+    .iter()
+    .find_map(|block| match &**block {
+      wordcraft_doc::Block::Table(t) if t.props.style.as_deref() == Some(CALLOUT_FRAME_STYLE) => Some(t),
+      _ => None,
+    })
+    .expect("exported outline callout frame");
+  let borders = frame.props.borders.expect("outline borders");
+  assert!(
+    borders.top.is_some_and(|b| b.is_visible())
+      && borders.right.is_some_and(|b| b.is_visible())
+      && borders.bottom.is_some_and(|b| b.is_visible())
+      && borders.left.is_some_and(|b| b.is_visible()),
+    "outline callout must export 4 visible borders"
+  );
+  assert!(
+    frame.rows[0].cells[0].props.shading.is_none(),
+    "outline callout must not fill cell with soft shading"
+  );
+  let header_text = match &*frame.rows[0].cells[0].blocks[0] {
+    wordcraft_doc::Block::Para(p) => p.final_text(),
+    _ => panic!("expected callout header paragraph"),
+  };
+  assert!(
+    header_text.contains("Info"),
+    "typed callout without custom title must export default kind title: {header_text}"
+  );
+
+  let reimported = prepare_docx(&exported.bytes, "roundtrip.docx").unwrap();
+  let reimported_native =
+    yjs::native_snapshot::document_to_export_snapshot(&reimported.snapshot, "roundtrip", "Roundtrip").unwrap();
+  let reimported_json = serde_json::to_string(&reimported_native).unwrap();
+  assert!(
+    reimported_json.contains("var(--myoxus-sem-text-marker-orange)"),
+    "neon-orange must round-trip losslessly: {reimported_json}"
+  );
+  assert!(
+    reimported_json.contains(r#""appearance":"outline""#),
+    "outline callout appearance must round-trip: {reimported_json}"
+  );
+}

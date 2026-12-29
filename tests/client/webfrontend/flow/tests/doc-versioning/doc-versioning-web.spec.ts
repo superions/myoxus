@@ -223,6 +223,7 @@ async function createWorkspacePage(
     '[data-testid="sidebar-new-page-button"]',
     '[data-testid="new-page-button-trigger"]',
   ]);
+  await page.getByTestId("sidebar-new-menu-page").click();
   await page.waitForURL(
     (url) => !url.pathname.endsWith(`/${targetWorkspaceId}/all`),
     { timeout: 20_000 },
@@ -1063,6 +1064,7 @@ test.describe.serial("Document versioning web sidebar", () => {
         "[data-testid=sidebar-new-page-button]",
         "[data-testid=new-page-button-trigger]",
       ]);
+      await page.getByTestId("sidebar-new-menu-page").click();
       await page.waitForURL(
         (url) => !url.pathname.endsWith(`/${historyDocId}`),
       );

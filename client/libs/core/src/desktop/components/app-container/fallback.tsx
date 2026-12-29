@@ -48,16 +48,14 @@ export function AppContainerFallback() {
               miw={0}
               w="100%"
             >
-              {!BUILD_CONFIG.isElectron ? (
-                <SidebarHeaderControls data-myoxus-ui-role="app-sidebar-fallback-header">
-                  <SidebarHeaderMainSlot>
-                    <ShellBrandWordmark
-                      alt="Myoxus"
-                      data-myoxus-ui-role="app-sidebar-brand-logo"
-                    />
-                  </SidebarHeaderMainSlot>
-                </SidebarHeaderControls>
-              ) : null}
+              <SidebarHeaderControls data-myoxus-ui-role="app-sidebar-fallback-header">
+                <SidebarHeaderMainSlot>
+                  <ShellBrandWordmark
+                    alt="Myoxus"
+                    data-myoxus-ui-role="app-sidebar-brand-logo"
+                  />
+                </SidebarHeaderMainSlot>
+              </SidebarHeaderControls>
               <Box
                 aria-busy="true"
                 data-myoxus-ui-role="app-sidebar-fallback-body"

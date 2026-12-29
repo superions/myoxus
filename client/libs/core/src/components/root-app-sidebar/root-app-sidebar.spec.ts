@@ -88,10 +88,12 @@ describe("Workspace navigation", () => {
   });
 
   test("keeps primary routes direct and Library contextual", () => {
+    const header = read("workspace-sidebar-header.tsx");
     const primary = read("primary-navigation.tsx");
     const library = read("library-section.tsx");
 
-    expect(primary).toContain("<AddPageButton />");
+    expect(header).toContain("<AddPageButton />");
+    expect(primary).not.toContain("<AddPageButton />");
     expect(primary).toContain("<AllPagesLink />");
     expect(primary).toContain("export function WorkspaceViewsNavigation");
     expect(primary).toContain("<JournalLink />");

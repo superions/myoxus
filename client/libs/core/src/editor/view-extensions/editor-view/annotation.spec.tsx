@@ -58,7 +58,7 @@ test("native callout title commits on blur, cancels on Escape and becomes non-ed
   expect(screen.getByText("Current title").textContent).toBe("Current title");
 });
 const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
-test("callout settings Escape cancels the type before focus-return blur, while Enter commits", async () => {
+test("callout settings offer visual presets, appearance and colors, and guard custom type Escape/Enter", async () => {
   const applySettings = vi.fn(() => true);
   render(
     <I18nextProvider i18n={getOrCreateI18n()}>
@@ -66,6 +66,8 @@ test("callout settings Escape cancels the type before focus-return blur, while E
         <CalloutTitle
           title="Review"
           type="warning"
+          appearance="soft"
+          backgroundColorName="yellow"
           foldable
           defaultOpen={false}
           readonly={false}
@@ -78,6 +80,33 @@ test("callout settings Escape cancels the type before focus-return blur, while E
   );
   const settings = screen.getByRole("button", { name: "Settings" });
   fireEvent.click(settings);
+  const tipPreset = await screen.findByTestId("callout-preset-tip");
+  expect(screen.queryByRole("textbox", { name: "Callout type" })).toBeNull();
+  fireEvent.click(tipPreset);
+  expect(applySettings).toHaveBeenLastCalledWith({
+    type: "tip",
+    foldable: true,
+    defaultOpen: false,
+    appearance: "soft",
+  });
+  fireEvent.click(screen.getByTestId("callout-appearance-accent"));
+  expect(applySettings).toHaveBeenLastCalledWith({
+    type: "warning",
+    foldable: true,
+    defaultOpen: false,
+    appearance: "accent",
+    backgroundColorName: "yellow",
+  });
+  fireEvent.click(screen.getByTestId("callout-bg-blue"));
+  expect(applySettings).toHaveBeenLastCalledWith({
+    type: "warning",
+    foldable: true,
+    defaultOpen: false,
+    appearance: "soft",
+    backgroundColorName: "blue",
+  });
+  applySettings.mockClear();
+  fireEvent.click(screen.getByTestId("callout-more-types-toggle"));
   const input = await screen.findByRole("textbox", { name: "Callout type" });
   input.focus();
   fireEvent.change(input, { target: { value: "Discarded" } });
@@ -95,6 +124,7 @@ test("callout settings Escape cancels the type before focus-return blur, while E
     type: "CAUTION",
     foldable: true,
     defaultOpen: false,
+    appearance: "soft",
   });
 });
 test("fold toggles are viewer-only and read-only callouts expose no author settings", () => {

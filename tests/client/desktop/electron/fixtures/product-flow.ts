@@ -815,6 +815,11 @@ export async function createElectronDocument(
     '[data-testid="sidebar-new-page-button"]',
     { message: "Electron new-document control must be interactive" },
   );
+  await clickRendererElement(
+    renderer,
+    '[data-testid="sidebar-new-menu-page"]',
+    { message: "Electron new-page menu item must be interactive" },
+  );
   let visibleEditorIds: string[] = [];
   await expect
     .poll(

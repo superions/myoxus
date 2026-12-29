@@ -124,6 +124,7 @@ async function createDisposableDocInUi(
   });
   await waitForWorkspaceReady(page);
   await page.getByTestId("sidebar-new-page-button").click();
+  await page.getByTestId("sidebar-new-menu-page").click();
   await expect(page).toHaveURL(
     new RegExp(`/workspace/${workspaceId}/(?!home$|all$|trash$)[^/?#]+`),
     { timeout: 20_000 },

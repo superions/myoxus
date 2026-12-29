@@ -4,17 +4,20 @@ import { openEditorInfoPanel } from "./setting";
 
 export function getAllPage(page: Page) {
   const newPageButton = page.getByTestId("sidebar-new-page-button");
-  const newPageDropdown = page.getByTestId("sidebar-new-page-menu-trigger");
+  const pageMenuItem = page.getByTestId("sidebar-new-menu-page");
   const edgelessMenuItem = page.getByTestId("sidebar-new-menu-edgeless");
 
   async function clickNewPageButton() {
-    return await newPageButton.click({
+    await newPageButton.click({
+      timeout: 20000,
+    });
+    return await pageMenuItem.click({
       timeout: 20000,
     });
   }
 
   async function clickNewEdgelessDropdown() {
-    await newPageDropdown.click({ timeout: 20000 });
+    await newPageButton.click({ timeout: 20000 });
     await edgelessMenuItem.click({ timeout: 20000 });
   }
 
@@ -37,6 +40,9 @@ export async function waitForAllPagesLoad(page: Page) {
 export async function clickNewPageButton(page: Page, title?: string) {
   await page.getByTestId("sidebar-new-page-button").click({
     // default timeout is 5000ms, but it's not enough for the CI first page load
+    timeout: 20000,
+  });
+  await page.getByTestId("sidebar-new-menu-page").click({
     timeout: 20000,
   });
   await waitForEmptyEditor(page);

@@ -17,6 +17,25 @@ const mocks = vi.hoisted(() => ({
   trackToggle: vi.fn(),
 }));
 
+vi.mock("@myoxus/core/modules/app-sidebar/views", async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import("@myoxus/core/modules/app-sidebar/views")
+    >();
+  return {
+    ...actual,
+    AddPageButton: () => (
+      <button
+        data-myoxus-ui-role="button:sidebar-new-page"
+        data-testid="sidebar-new-page-button"
+        type="button"
+      >
+        New Page
+      </button>
+    ),
+  };
+});
+
 vi.mock("@myoxus/infra", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@myoxus/infra")>();
   return {
@@ -79,9 +98,11 @@ describe("WorkspaceSidebarHeader", () => {
     );
     expect(header).not.toBeNull();
 
+    const compose = screen.getByTestId("sidebar-new-page-button");
     const search = screen.getByTestId("slider-bar-quick-search-button");
     const collapse = screen.getByTestId("app-sidebar-collapse-button");
     const buttons = within(header as HTMLElement).getAllByRole("button");
+    expect(buttons.indexOf(compose)).toBeLessThan(buttons.indexOf(search));
     expect(buttons.indexOf(search)).toBeLessThan(buttons.indexOf(collapse));
 
     await user.click(collapse);

@@ -11,7 +11,10 @@ import {
   SidebarHeaderMainSlot,
 } from "@myoxus/ui-facade";
 
-import { AppSidebarToggle } from "@myoxus/core/modules/app-sidebar/views";
+import {
+  AddPageButton,
+  AppSidebarToggle,
+} from "@myoxus/core/modules/app-sidebar/views";
 import { NotificationButton } from "./sidebar-utilities";
 
 export function WorkspaceSidebarHeader({
@@ -31,7 +34,8 @@ export function WorkspaceSidebarHeader({
           data-myoxus-ui-role="app-sidebar-brand-logo"
         />
       </SidebarHeaderMainSlot>
-      <Group gap="sm" wrap="nowrap">
+      <Group gap="xs" wrap="nowrap">
+        <AddPageButton />
         <IconButton
           aria-label={t["Quick search"]()}
           data-testid="slider-bar-quick-search-button"
@@ -42,7 +46,7 @@ export function WorkspaceSidebarHeader({
           <SearchIcon />
         </IconButton>
         {showNotifications ? <NotificationButton compact /> : null}
-        <AppSidebarToggle />
+        {!BUILD_CONFIG.isElectron ? <AppSidebarToggle /> : null}
       </Group>
     </SidebarHeaderControls>
   );

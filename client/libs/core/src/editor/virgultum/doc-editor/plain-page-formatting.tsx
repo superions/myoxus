@@ -71,6 +71,8 @@ export function PageFormatting({
   );
 
   const tone = controller.labelTone();
+  const activeColor = controller.markValue("color");
+  const activeBackground = controller.markValue("background");
   const alignment = controller.alignment();
   const eyebrow = controller.eyebrowState();
   const run = (key: string, value?: string | null) => () => {
@@ -112,68 +114,114 @@ export function PageFormatting({
     },
   ];
 
+  const REGULAR_HIGHLIGHT_COLORS = [
+    "red",
+    "orange",
+    "yellow",
+    "green",
+    "teal",
+    "blue",
+    "purple",
+    "grey",
+  ] as const;
+
+  const TEXT_MARKER_COLORS = [
+    "yellow",
+    "green",
+    "pink",
+    "orange",
+    "blue",
+  ] as const;
+
   const colorActions: SelectionAction[] = [
     {
       id: "color",
       icon: "TextColorIcon",
       label: t["com.myoxus.editor.toolbar.text-color"](),
+      active: Boolean(activeColor),
       disabled: false,
       control: {
         type: "menu",
         items: [
           {
             id: "default",
+            icon: "ResetIcon",
             label: t["com.myoxus.editor.keyboard.default-color"](),
+            active: !activeColor,
             disabled: false,
             run: run("color", null),
           },
-          ...(
-            [
-              "red",
-              "orange",
-              "yellow",
-              "green",
-              "teal",
-              "blue",
-              "purple",
-              "grey",
-            ] as const
-          ).map((name) => ({
-            id: name,
-            swatch: `var(--myoxus-text-highlight-foreground-${name})`,
-            label: t[`com.myoxus.editor.table.color.${name}`](),
+          {
+            id: "group.fg-regular",
+            label: t["com.myoxus.editor.toolbar.text-color"](),
             disabled: false,
-            run: run(
-              "color",
-              `var(--myoxus-text-highlight-foreground-${name})`,
-            ),
-          })),
+            actions: REGULAR_HIGHLIGHT_COLORS.map((name) => {
+              const value = `var(--myoxus-text-highlight-foreground-${name})`;
+              return {
+                id: name,
+                swatch: value,
+                label: t[`com.myoxus.editor.table.color.${name}`](),
+                active: activeColor === value,
+                disabled: false,
+                run: run("color", value),
+              };
+            }),
+          },
         ],
       },
     },
     {
       id: "background",
       icon: "HighLightLinearIcon",
-      label: t["com.myoxus.editor.toolbar.text-marker"](),
+      label: t["com.myoxus.editor.toolbar.background-color"](),
+      active: Boolean(activeBackground),
       disabled: false,
       control: {
         type: "menu",
         items: [
           {
             id: "default",
+            icon: "ResetIcon",
             disabled: false,
-            label: t["com.myoxus.editor.toolbar.remove-text-marker"](),
+            active: !activeBackground,
+            label: t["com.myoxus.editor.table.color.default"](),
             run: run("background", null),
           },
-          ...(["yellow", "green", "pink", "orange", "blue"] as const).map(
-            (name) => ({
-              id: name,
-              disabled: false,
-              label: t[`com.myoxus.editor.text-marker.${name}`](),
-              swatch: `var(--myoxus-sem-text-marker-${name})`,
-              run: run("background", `var(--myoxus-sem-text-marker-${name})`),
+          {
+            id: "group.bg-regular",
+            label: t["com.myoxus.editor.toolbar.background-color"](),
+            disabled: false,
+            actions: REGULAR_HIGHLIGHT_COLORS.map((name) => {
+              const value =
+                name === "grey"
+                  ? "var(--myoxus-tag-gray)"
+                  : `var(--myoxus-text-highlight-${name})`;
+              return {
+                id: name,
+                disabled: false,
+                active: activeBackground === value,
+                label: t[`com.myoxus.editor.table.color.${name}`](),
+                swatch: value,
+                run: run("background", value),
+              };
             }),
-          ),
+          },
+          {
+            id: "group.bg-marker",
+            label: t["com.myoxus.editor.toolbar.text-marker"](),
+            disabled: false,
+            actions: TEXT_MARKER_COLORS.map((name) => {
+              const value = `var(--myoxus-sem-text-marker-${name})`;
+              return {
+                id: `neon-${name}`,
+                disabled: false,
+                active: activeBackground === value,
+                label: t[`com.myoxus.editor.text-marker.${name}`](),
+                swatch: value,
+                run: run("background", value),
+              };
+            }),
+          },
         ],
       },
     },

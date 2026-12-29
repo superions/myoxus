@@ -5,6 +5,7 @@ import { LockIcon } from "@myoxus/icons/react";
 import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import { Badge, Group, notify, TableScrollContainer } from "@myoxus/ui-facade";
 import { TextAlign, type TableBlockModel } from "@virgultum/core/models";
+import { adaptiveInkForBackground } from "@virgultum/core/styles/text";
 import {
   DefaultEditorI18nService,
   editorMessage,
@@ -1382,6 +1383,7 @@ export default function PageTable({
                       : (liveWidth ?? ColumnMaxWidth),
                   width: fitContainer ? fittedWidth : liveWidth,
                   textAlign: col.textAlign,
+                  color: adaptiveInkForBackground(color),
                   backgroundColor: color?.startsWith("--")
                     ? `var(${color})`
                     : (color ??

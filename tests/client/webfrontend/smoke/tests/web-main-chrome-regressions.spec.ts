@@ -145,6 +145,7 @@ async function createLongRegressionDoc(
   });
   await waitForWorkspaceReady(page, { allDocs: true });
   await page.getByTestId("sidebar-new-page-button").click();
+  await page.getByTestId("sidebar-new-menu-page").click();
   await expect(page).toHaveURL(/\/workspace\/[^/]+\/(?!all(?:$|\?))[^/?#]+/, {
     timeout: 20_000,
   });

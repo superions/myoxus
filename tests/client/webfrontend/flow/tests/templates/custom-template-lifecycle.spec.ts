@@ -421,6 +421,7 @@ test.describe("Custom template lifecycle", () => {
     await expect(page.locator(`a[href$="/${sourceDocId}"]`)).toHaveCount(0);
 
     await page.getByTestId("sidebar-new-page-button").click();
+    await page.getByTestId("sidebar-new-menu-page").click();
     await page.waitForURL(
       (url) => !url.pathname.endsWith(`/${workspaceId}/all`),
     );
@@ -728,6 +729,7 @@ test.describe("Custom template lifecycle", () => {
     await expect(cell).toHaveText("Cell{{date}}?");
 
     await page.getByTestId("sidebar-new-page-button").click();
+    await page.getByTestId("sidebar-new-menu-page").click();
     await page.waitForURL((url) => url.toString() !== sourceUrl);
     await title.fill("Ordinary document");
     await title.click({ button: "right" });

@@ -215,6 +215,7 @@ export async function createDisposableDoc(
     .first();
   await expect(newPageButton).toBeVisible({ timeout: 20_000 });
   await newPageButton.click();
+  await page.getByTestId("sidebar-new-menu-page").click();
   await expect(page).toHaveURL(/\/workspace\/[^/]+\/(?!all(?:$|\?))[^/?#]+/, {
     timeout: 20_000,
   });

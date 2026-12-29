@@ -738,7 +738,7 @@ export function buildPageSlashItems(
     },
     {
       id: "inline-format-highlight",
-      label: t["com.myoxus.editor.toolbar.text-marker"](),
+      label: t["com.myoxus.editor.toolbar.background-color"](),
       icon: "HighLightLinearIcon",
       group: styleGroup,
       groupOrder: 2,
@@ -746,6 +746,7 @@ export function buildPageSlashItems(
       aliases: [
         "highlight",
         "background-color",
+        t["com.myoxus.editor.toolbar.text-marker"](),
         t["com.myoxus.editor.toolbar.background-color"](),
       ],
       subMenu: [
@@ -758,14 +759,34 @@ export function buildPageSlashItems(
           itemOrder: 0,
           runSync: (_s, m, o) => formatWholeLine(m, { background: null }, o),
         },
+        ...TEXT_COLOR_NAMES.map((name, idx) => ({
+          id: `inline-format-background-${name}`,
+          label: t[`com.myoxus.editor.table.color.${name}`](),
+          icon: "HighLightLinearIcon" as const,
+          group: styleGroup,
+          groupOrder: 2,
+          itemOrder: idx + 1,
+          aliases: [name, `background ${name}`, `highlight ${name}`],
+          runSync: (_s: Store, m: BlockModel, o: number) =>
+            formatWholeLine(
+              m,
+              {
+                background:
+                  name === "grey"
+                    ? "var(--myoxus-tag-gray)"
+                    : `var(--myoxus-text-highlight-${name})`,
+              },
+              o,
+            ),
+        })),
         ...HIGHLIGHT_NAMES.map((name, idx) => ({
           id: `inline-format-highlight-${name}`,
           label: t[`com.myoxus.editor.text-marker.${name}`](),
           icon: "HighLightLinearIcon" as const,
           group: styleGroup,
           groupOrder: 2,
-          itemOrder: idx + 1,
-          aliases: [name, `highlight ${name}`],
+          itemOrder: TEXT_COLOR_NAMES.length + idx + 1,
+          aliases: [name, `neon ${name}`, `highlight ${name}`],
           runSync: (_s: Store, m: BlockModel, o: number) =>
             formatWholeLine(
               m,

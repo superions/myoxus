@@ -1007,12 +1007,237 @@ fn callout_frame_cell(table: &wordcraft_doc::Table) -> Option<&wordcraft_doc::Ce
   if visible_rows.next().is_some() || row.cells.len() != 1 {
     return None;
   }
-  let is_callout = table.props.style.as_deref() == Some(CALLOUT_FRAME_STYLE)
+  let cell = &row.cells[0];
+  let is_native_callout = table.props.style.as_deref() == Some(CALLOUT_FRAME_STYLE)
     || matches!(
-      row.cells[0].blocks.first().map(|b| &**b),
+      cell.blocks.first().map(|b| &**b),
       Some(Block::Para(p)) if p.props.style.as_deref() == Some("MyoxusCallout")
     );
-  is_callout.then_some(&row.cells[0])
+  let is_word_callout_box = !is_native_callout
+    && cell
+      .props
+      .shading
+      .is_some_and(|rgb| rgb != wordcraft_doc::Rgb(255, 255, 255))
+    && table.props.borders.as_ref().is_some_and(|b| {
+      b.left.is_some_and(|l| l.is_visible() && l.width >= 1.5) && b.right.is_none_or(|r| !r.is_visible())
+    })
+    && cell.blocks.iter().all(|b| matches!(&**b, Block::Para(_)));
+  (is_native_callout || is_word_callout_box).then_some(cell)
+}
+
+fn is_dark_rgb(rgb: wordcraft_doc::Rgb) -> bool {
+  let lin = |c: u8| {
+    let v = f64::from(c) / 255.0;
+    if v <= 0.03928 {
+      v / 12.92
+    } else {
+      ((v + 0.055) / 1.055).powf(2.4)
+    }
+  };
+  let lum = 0.2126 * lin(rgb.0) + 0.7152 * lin(rgb.1) + 0.0722 * lin(rgb.2);
+  lum <= 0.179
+}
+
+fn is_monospace_font(font: &str) -> bool {
+  let lower = font.trim().to_ascii_lowercase();
+  matches!(
+    lower.as_str(),
+    "jetbrains mono"
+      | "consolas"
+      | "courier new"
+      | "courier"
+      | "menlo"
+      | "monaco"
+      | "fira code"
+      | "fira mono"
+      | "source code pro"
+      | "dejavu sans mono"
+      | "liberation mono"
+      | "cascadia code"
+      | "cascadia mono"
+      | "sf mono"
+      | "ubuntu mono"
+      | "roboto mono"
+      | "ibm plex mono"
+      | "inconsolata"
+      | "monospace"
+  )
+}
+
+fn is_neutral_code_pill_shading(rgb: wordcraft_doc::Rgb) -> bool {
+  matches!(
+    rgb,
+    wordcraft_doc::Rgb(228, 228, 231)
+      | wordcraft_doc::Rgb(243, 244, 246)
+      | wordcraft_doc::Rgb(244, 244, 245)
+      | wordcraft_doc::Rgb(238, 238, 238)
+      | wordcraft_doc::Rgb(240, 240, 240)
+      | wordcraft_doc::Rgb(229, 231, 235)
+      | wordcraft_doc::Rgb(245, 245, 245)
+  )
+}
+
+fn map_imported_background_color(color: wordcraft_doc::Rgb) -> String {
+  match color {
+    wordcraft_doc::Rgb(255, 255, 0) | wordcraft_doc::Rgb(245, 255, 0) => "var(--myoxus-sem-text-marker-yellow)".into(),
+    wordcraft_doc::Rgb(0, 255, 0) | wordcraft_doc::Rgb(99, 255, 0) => "var(--myoxus-sem-text-marker-green)".into(),
+    wordcraft_doc::Rgb(255, 0, 255) | wordcraft_doc::Rgb(255, 79, 216) => "var(--myoxus-sem-text-marker-pink)".into(),
+    wordcraft_doc::Rgb(0, 255, 255) | wordcraft_doc::Rgb(0, 223, 255) => "var(--myoxus-sem-text-marker-blue)".into(),
+    wordcraft_doc::Rgb(255, 157, 0) => "var(--myoxus-sem-text-marker-orange)".into(),
+    // Canonical Myoxus light-mode highlight tokens round-trip back to semantic CSS vars.
+    wordcraft_doc::Rgb(254, 213, 213) => "var(--myoxus-text-highlight-red)".into(),
+    wordcraft_doc::Rgb(254, 223, 187) => "var(--myoxus-text-highlight-orange)".into(),
+    wordcraft_doc::Rgb(254, 243, 161) => "var(--myoxus-text-highlight-yellow)".into(),
+    wordcraft_doc::Rgb(225, 250, 177) => "var(--myoxus-text-highlight-green)".into(),
+    wordcraft_doc::Rgb(173, 248, 233) => "var(--myoxus-text-highlight-teal)".into(),
+    wordcraft_doc::Rgb(204, 226, 254) => "var(--myoxus-text-highlight-blue)".into(),
+    wordcraft_doc::Rgb(237, 221, 255) => "var(--myoxus-text-highlight-purple)".into(),
+    wordcraft_doc::Rgb(234, 236, 239) => "var(--myoxus-text-highlight-grey)".into(),
+    wordcraft_doc::Rgb(227, 226, 224) => "var(--myoxus-tag-gray)".into(),
+    _ => format!("#{}", color.hex()),
+  }
+}
+
+fn map_imported_table_cell_bg(color: wordcraft_doc::Rgb) -> Option<String> {
+  if color == wordcraft_doc::Rgb(255, 255, 255) {
+    return None;
+  }
+  Some(match color {
+    wordcraft_doc::Rgb(254, 213, 213) => "--myoxus-text-highlight-red".into(),
+    wordcraft_doc::Rgb(254, 223, 187) => "--myoxus-text-highlight-orange".into(),
+    wordcraft_doc::Rgb(254, 243, 161) => "--myoxus-text-highlight-yellow".into(),
+    wordcraft_doc::Rgb(225, 250, 177) => "--myoxus-text-highlight-green".into(),
+    wordcraft_doc::Rgb(173, 248, 233) => "--myoxus-text-highlight-teal".into(),
+    wordcraft_doc::Rgb(204, 226, 254) => "--myoxus-text-highlight-blue".into(),
+    wordcraft_doc::Rgb(237, 221, 255) => "--myoxus-text-highlight-purple".into(),
+    wordcraft_doc::Rgb(234, 236, 239) => "--myoxus-text-highlight-grey".into(),
+    wordcraft_doc::Rgb(227, 226, 224) => "--myoxus-tag-gray".into(),
+    _ => format!("#{}", color.hex()),
+  })
+}
+
+fn map_imported_foreground_color(
+  color: wordcraft_doc::props::TextColor,
+  has_dark_bg: bool,
+  is_link: bool,
+) -> Option<String> {
+  let wordcraft_doc::props::TextColor::Rgb(rgb) = color else {
+    return None;
+  };
+  // Default black and Stuttgart light body ink stay theme-adaptive unless
+  // paired with an explicit non-default paint.
+  if matches!(rgb, wordcraft_doc::Rgb(0, 0, 0) | wordcraft_doc::Rgb(31, 35, 48)) {
+    return None;
+  }
+  // White foreground is only legible on an explicit dark run/cell background.
+  if rgb == wordcraft_doc::Rgb(255, 255, 255) {
+    return has_dark_bg.then(|| "#ffffff".into());
+  }
+  // Standard link blue defers to Myoxus's mode-adaptive link token.
+  if is_link
+    && matches!(
+      rgb,
+      wordcraft_doc::Rgb(5, 99, 193)
+        | wordcraft_doc::Rgb(0, 0, 255)
+        | wordcraft_doc::Rgb(31, 58, 82)
+        | wordcraft_doc::Rgb(33, 89, 211)
+    )
+  {
+    return None;
+  }
+  Some(match rgb {
+    wordcraft_doc::Rgb(198, 34, 34) => "var(--myoxus-text-highlight-foreground-red)".into(),
+    wordcraft_doc::Rgb(211, 79, 11) => "var(--myoxus-text-highlight-foreground-orange)".into(),
+    wordcraft_doc::Rgb(182, 124, 4) => "var(--myoxus-text-highlight-foreground-yellow)".into(),
+    wordcraft_doc::Rgb(20, 147, 67) => "var(--myoxus-text-highlight-foreground-green)".into(),
+    wordcraft_doc::Rgb(7, 130, 160) => "var(--myoxus-text-highlight-foreground-teal)".into(),
+    wordcraft_doc::Rgb(33, 89, 211) => "var(--myoxus-text-highlight-foreground-blue)".into(),
+    wordcraft_doc::Rgb(132, 46, 211) => "var(--myoxus-text-highlight-foreground-purple)".into(),
+    wordcraft_doc::Rgb(122, 122, 122) => "var(--myoxus-text-highlight-foreground-grey)".into(),
+    _ => format!("#{}", rgb.hex()),
+  })
+}
+
+fn callout_color_name_from_rgb(rgb: wordcraft_doc::Rgb) -> &'static str {
+  match rgb {
+    wordcraft_doc::Rgb(254, 213, 213) | wordcraft_doc::Rgb(198, 34, 34) | wordcraft_doc::Rgb(244, 204, 204) => "red",
+    wordcraft_doc::Rgb(254, 223, 187) | wordcraft_doc::Rgb(211, 79, 11) | wordcraft_doc::Rgb(252, 228, 214) => "orange",
+    wordcraft_doc::Rgb(254, 243, 161) | wordcraft_doc::Rgb(182, 124, 4) | wordcraft_doc::Rgb(255, 242, 204) => "yellow",
+    wordcraft_doc::Rgb(225, 250, 177) | wordcraft_doc::Rgb(20, 147, 67) | wordcraft_doc::Rgb(226, 239, 218) => "green",
+    wordcraft_doc::Rgb(173, 248, 233) | wordcraft_doc::Rgb(7, 130, 160) | wordcraft_doc::Rgb(208, 224, 227) => "teal",
+    wordcraft_doc::Rgb(204, 226, 254) | wordcraft_doc::Rgb(33, 89, 211) | wordcraft_doc::Rgb(217, 225, 242) => "blue",
+    wordcraft_doc::Rgb(237, 221, 255) | wordcraft_doc::Rgb(132, 46, 211) | wordcraft_doc::Rgb(234, 209, 220) => {
+      "purple"
+    }
+    wordcraft_doc::Rgb(227, 226, 224)
+    | wordcraft_doc::Rgb(234, 236, 239)
+    | wordcraft_doc::Rgb(243, 243, 245)
+    | wordcraft_doc::Rgb(122, 122, 122) => "grey",
+    _ => {
+      let (r, g, b) = (f32::from(rgb.0), f32::from(rgb.1), f32::from(rgb.2));
+      let max = r.max(g).max(b);
+      let min = r.min(g).min(b);
+      if max - min < 18.0 {
+        return "grey";
+      }
+      let hue = if (max - r).abs() < f32::EPSILON {
+        60.0 * (((g - b) / (max - min)).rem_euclid(6.0))
+      } else if (max - g).abs() < f32::EPSILON {
+        60.0 * (((b - r) / (max - min)) + 2.0)
+      } else {
+        60.0 * (((r - g) / (max - min)) + 4.0)
+      };
+      match hue {
+        h if !(20.0..340.0).contains(&h) => "red",
+        h if h < 45.0 => "orange",
+        h if h < 75.0 => "yellow",
+        h if h < 155.0 => "green",
+        h if h < 195.0 => "teal",
+        h if h < 255.0 => "blue",
+        _ => "purple",
+      }
+    }
+  }
+}
+
+fn infer_callout_presentation(para: &Paragraph) -> (Option<&'static str>, Option<&'static str>) {
+  let fill = para
+    .props
+    .shading
+    .filter(|rgb| *rgb != wordcraft_doc::Rgb(255, 255, 255));
+  let borders = para.props.borders.as_ref();
+  let left = borders.and_then(|b| b.left).filter(|l| l.is_visible());
+  let all_four = borders.is_some_and(|b| {
+    b.left.is_some_and(|l| l.is_visible())
+      && b.top.is_some_and(|t| t.is_visible())
+      && b.right.is_some_and(|r| r.is_visible())
+      && b.bottom.is_some_and(|bt| bt.is_visible())
+  });
+  let border_color = left.and_then(|l| l.color);
+  if all_four && fill.is_none() {
+    let color = border_color.map(callout_color_name_from_rgb);
+    return (color, Some("outline"));
+  }
+  if let Some(fill_rgb) = fill {
+    let is_neutral_secondary = fill_rgb == wordcraft_doc::Rgb(243, 243, 245);
+    if is_neutral_secondary && let Some(accent_rgb) = border_color {
+      return (Some(callout_color_name_from_rgb(accent_rgb)), Some("accent"));
+    }
+    return (Some(callout_color_name_from_rgb(fill_rgb)), Some("soft"));
+  }
+  if let Some(accent_rgb) = border_color {
+    return (Some(callout_color_name_from_rgb(accent_rgb)), Some("accent"));
+  }
+  (None, None)
+}
+
+fn align_to_str(align: wordcraft_doc::props::Align) -> Option<&'static str> {
+  match align {
+    wordcraft_doc::props::Align::Center => Some("center"),
+    wordcraft_doc::props::Align::Right => Some("right"),
+    wordcraft_doc::props::Align::Justify | wordcraft_doc::props::Align::Distribute => Some("justify"),
+    wordcraft_doc::props::Align::Left => None,
+  }
 }
 
 fn visible_plain_text(doc: &Document, para: &Paragraph) -> String {
@@ -1066,19 +1291,27 @@ fn visible_plain_text(doc: &Document, para: &Paragraph) -> String {
 }
 
 impl<'a> Mapper<'a> {
-  fn segment(text: &str, props: &wordcraft_doc::resolve::ResolvedChar) -> YjsTextSegment {
+  fn segment(
+    text: &str,
+    props: &wordcraft_doc::resolve::ResolvedChar,
+    is_code_block: bool,
+    container_has_dark_bg: bool,
+  ) -> YjsTextSegment {
     let mut segment = YjsTextSegment::plain(text);
     segment.bold = props.bold;
     segment.italic = props.italic;
     segment.underline = props.underline != Default::default();
     segment.strike = props.strike;
-    segment.background = props.highlight.or(props.shading).map(|color| match color {
-      wordcraft_doc::Rgb(255, 255, 0) => "var(--myoxus-sem-text-marker-yellow)".into(),
-      wordcraft_doc::Rgb(0, 255, 0) => "var(--myoxus-sem-text-marker-green)".into(),
-      wordcraft_doc::Rgb(255, 0, 255) => "var(--myoxus-sem-text-marker-pink)".into(),
-      wordcraft_doc::Rgb(0, 255, 255) => "var(--myoxus-sem-text-marker-blue)".into(),
-      _ => format!("#{}", color.hex()),
+    let inline_code = !is_code_block && is_monospace_font(&props.font);
+    if inline_code {
+      segment.code = true;
+    }
+    let bg_rgb = props.highlight.or_else(|| {
+      props
+        .shading
+        .filter(|rgb| !inline_code || !is_neutral_code_pill_shading(*rgb))
     });
+    segment.background = bg_rgb.map(map_imported_background_color);
     segment.link = props
       .link
       .as_deref()
@@ -1087,6 +1320,10 @@ impl<'a> Mapper<'a> {
           || url::Url::parse(target).is_ok_and(|url| matches!(url.scheme(), "https" | "http" | "mailto"))
       })
       .map(str::to_string);
+    let has_dark_bg = container_has_dark_bg || bg_rgb.is_some_and(is_dark_rgb);
+    if !inline_code {
+      segment.color = map_imported_foreground_color(props.color, has_dark_bg, segment.link.is_some());
+    }
     segment
   }
 
@@ -1477,6 +1714,10 @@ impl<'a> Mapper<'a> {
           let id = self
             .builder
             .push_callout_under("note", "", false, true, parent.as_deref());
+          let (callout_bg, callout_appearance) = infer_callout_presentation(paragraph);
+          self
+            .builder
+            .set_callout_presentation(&id, callout_bg, callout_appearance);
           self.record_bookmarks(block, &id);
           self.builder.set_container_body(&id, &segments);
           self.usable += usize::from(segments.iter().any(|segment| !segment.text.trim().is_empty()));
@@ -1600,10 +1841,13 @@ impl<'a> Mapper<'a> {
           let mut grid_offsets = false;
           let max_table_cells = self.max_blocks.saturating_mul(2).clamp(10_000, 100_000);
           let mut max_cols = 0usize;
+          let mut cell_backgrounds: Vec<(usize, usize, String)> = Vec::new();
+          let mut col_align_votes: Vec<[usize; 3]> = Vec::new();
           for row in &table.rows {
             if row.props.del.is_some() {
               continue;
             }
+            let row_idx = rows.len();
             let first = row.first_grid().min(MAX_IMPORT_TABLE_COLS);
             let mut cells = vec![Vec::new(); first];
             grid_offsets |= row.first_grid() > 0 || row.grid_after() > 0;
@@ -1612,14 +1856,29 @@ impl<'a> Mapper<'a> {
                 grid_offsets = true;
                 break;
               }
+              let col_idx = cells.len();
               merged |= cell.span() > 1 || cell.props.vmerge != wordcraft_doc::props::VMerge::None;
+              if let Some(bg_rgb) = cell.props.shading
+                && let Some(mapped) = map_imported_table_cell_bg(bg_rgb)
+              {
+                cell_backgrounds.push((row_idx, col_idx, mapped));
+              }
+              let cell_dark = cell.props.shading.is_some_and(is_dark_rgb);
               let mut text = Vec::new();
               for block in &cell.blocks {
                 if let Block::Para(p) = &**block {
+                  if col_idx >= col_align_votes.len() {
+                    col_align_votes.resize(col_idx + 1, [0; 3]);
+                  }
+                  match self.source.styles.resolve_para(&p.props).align {
+                    wordcraft_doc::props::Align::Center => col_align_votes[col_idx][1] += 1,
+                    wordcraft_doc::props::Align::Right => col_align_votes[col_idx][2] += 1,
+                    _ => col_align_votes[col_idx][0] += 1,
+                  }
                   if !text.is_empty() {
                     text.push(YjsTextSegment::plain("\n"));
                   }
-                  let (paragraph, images) = self.segments(p)?;
+                  let (paragraph, images) = self.segments_in_context(p, false, cell_dark)?;
                   if images.is_empty() {
                     text.extend(paragraph);
                   } else {
@@ -1676,14 +1935,31 @@ impl<'a> Mapper<'a> {
             }) {
               self.usable += 1;
             }
+            let alignments: Vec<Option<String>> = col_align_votes
+              .into_iter()
+              .map(|[left, center, right]| {
+                if center > left && center >= right {
+                  Some("center".to_string())
+                } else if right > left && right > center {
+                  Some("right".to_string())
+                } else {
+                  None
+                }
+              })
+              .collect();
             let level = self.relative_depth(block_indent(block));
-            if level == 0 {
-              self.builder.push_table_with_header_rows(&rows, header_rows);
+            let table_id = if level == 0 {
+              self
+                .builder
+                .push_table_under(&rows, &alignments, None, Some(header_rows))
             } else {
               let parent = self.builder.parent_at_list_depth(level).map(str::to_owned);
               self
                 .builder
-                .push_table_under(&rows, &[], parent.as_deref(), Some(header_rows));
+                .push_table_under(&rows, &alignments, parent.as_deref(), Some(header_rows))
+            };
+            if let Some(table_id) = table_id {
+              self.builder.set_table_cell_backgrounds(&table_id, &cell_backgrounds);
             }
             for (key, alt) in table_images {
               self.check_block_budget()?;
@@ -1945,9 +2221,8 @@ impl<'a> Mapper<'a> {
     if images.is_empty() {
       self.emit_text(
         &segments,
-        resolved.numbering,
+        &resolved,
         outline_level,
-        &resolved.style,
         checked,
         para.props.indent_left.unwrap_or(0.0),
       );
@@ -1961,9 +2236,8 @@ impl<'a> Mapper<'a> {
           if !emitted_primary {
             self.emit_text(
               &segments[start..end],
-              resolved.numbering,
+              &resolved,
               outline_level,
-              &resolved.style,
               checked,
               para.props.indent_left.unwrap_or(0.0),
             );
@@ -1980,9 +2254,8 @@ impl<'a> Mapper<'a> {
         if !emitted_primary {
           self.emit_text(
             &segments[start..],
-            resolved.numbering,
+            &resolved,
             outline_level,
-            &resolved.style,
             checked,
             para.props.indent_left.unwrap_or(0.0),
           );
@@ -1994,9 +2267,8 @@ impl<'a> Mapper<'a> {
       if !emitted_primary && checked.is_some() {
         self.emit_text(
           &[],
-          resolved.numbering,
+          &resolved,
           outline_level,
-          &resolved.style,
           checked,
           para.props.indent_left.unwrap_or(0.0),
         );
@@ -2011,12 +2283,21 @@ impl<'a> Mapper<'a> {
   fn emit_text(
     &mut self,
     segments: &[YjsTextSegment],
-    numbering: Option<wordcraft_doc::props::NumRef>,
+    resolved: &wordcraft_doc::resolve::ResolvedPara,
     outline: Option<u8>,
-    style: &str,
     checked: Option<bool>,
     indent: f32,
   ) {
+    let numbering = resolved.numbering;
+    let style = resolved.style.as_str();
+    let align = resolved.align;
+    let apply_align = |builder: &mut YjsDocumentBuilder| {
+      if let Some(align_str) = align_to_str(align)
+        && let Some(id) = builder.last_created_block_id()
+      {
+        builder.set_block_text_align(&id, align_str);
+      }
+    };
     if let Some(checked) = checked {
       if numbering.is_some_and(|number| number.num != 0) {
         self.warn("task_numbering_normalized");
@@ -2032,6 +2313,7 @@ impl<'a> Mapper<'a> {
       {
         if level.format == NumFormat::None {
           self.builder.push_paragraph(segments);
+          apply_align(&mut self.builder);
           return;
         }
         let ordered = level.format != NumFormat::Bullet;
@@ -2054,6 +2336,7 @@ impl<'a> Mapper<'a> {
           .push_list_item_with_order(segments, ordered, number.level.min(8) as usize, None, order);
       } else {
         self.builder.push_paragraph(segments);
+        apply_align(&mut self.builder);
       }
     } else if self.relative_depth(indent) > 0 {
       let parent = self
@@ -2069,32 +2352,49 @@ impl<'a> Mapper<'a> {
           parent.as_deref(),
         );
       }
+      apply_align(&mut self.builder);
     } else if let Some(level) = outline.filter(|level| *level < 6) {
       self.builder.push_heading(level + 1, segments);
+      apply_align(&mut self.builder);
     } else if matches!(style, "Quote" | "IntenseQuote") {
       self.builder.push_quote(segments);
+      apply_align(&mut self.builder);
     } else {
       if outline.is_some_and(|level| level >= 6) {
         self.warn("heading_level_normalized");
       }
       self.builder.push_paragraph(segments);
+      apply_align(&mut self.builder);
     }
   }
 
   fn segments(&mut self, para: &Paragraph) -> Result<ParagraphSegments, ImportError> {
-    self.segments_with_task(para, false)
+    self.segments_in_context(para, false, false)
   }
 
   fn segments_with_task(&mut self, para: &Paragraph, task: bool) -> Result<ParagraphSegments, ImportError> {
+    self.segments_in_context(para, task, false)
+  }
+
+  fn segments_in_context(
+    &mut self,
+    para: &Paragraph,
+    task: bool,
+    container_has_dark_bg: bool,
+  ) -> Result<ParagraphSegments, ImportError> {
     let mut result = Vec::new();
     let mut pictures = Vec::new();
     let mut checkbox_depth = 0usize;
     let mut strip_note_ref_separator = false;
     let mut field_hidden_stack: Vec<bool> = Vec::new();
     let mut objects = para.objects_with_offsets().peekable();
+    let is_code_block = para.props.style.as_deref() == Some("MyoxusCode");
+    let para_dark_bg = container_has_dark_bg || para.props.shading.is_some_and(is_dark_rgb);
     fn push_text_slice(
       slice: &str,
       resolved: &wordcraft_doc::resolve::ResolvedChar,
+      is_code_block: bool,
+      para_dark_bg: bool,
       strip_note_ref_separator: &mut bool,
       out: &mut Vec<YjsTextSegment>,
     ) {
@@ -2106,7 +2406,7 @@ impl<'a> Mapper<'a> {
         }
       }
       if !text.is_empty() {
-        out.push(Mapper::segment(text, resolved));
+        out.push(Mapper::segment(text, resolved, is_code_block, para_dark_bg));
       }
     }
     for (range, props) in para.run_ranges() {
@@ -2151,6 +2451,8 @@ impl<'a> Mapper<'a> {
           push_text_slice(
             &text[start..offset],
             &resolved,
+            is_code_block,
+            para_dark_bg,
             &mut strip_note_ref_separator,
             &mut result,
           );
@@ -2194,7 +2496,12 @@ impl<'a> Mapper<'a> {
           {
             // Decorative callout art returns to readable inline text, never an
             // extra native image child that would change the content hierarchy.
-            result.push(Self::segment(alt.trim_start_matches("Callout icon: "), &resolved));
+            result.push(Self::segment(
+              alt.trim_start_matches("Callout icon: "),
+              &resolved,
+              false,
+              para_dark_bg,
+            ));
             self.warn("callout_icon_normalized");
           }
           Some(InlineObject::BookmarkStart { .. } | InlineObject::BookmarkEnd { .. }) => {}
@@ -2397,7 +2704,14 @@ impl<'a> Mapper<'a> {
         start = offset + character.len_utf8();
       }
       if start < text.len() && checkbox_depth == 0 && !field_hidden_stack.iter().any(|hidden| *hidden) {
-        push_text_slice(&text[start..], &resolved, &mut strip_note_ref_separator, &mut result);
+        push_text_slice(
+          &text[start..],
+          &resolved,
+          is_code_block,
+          para_dark_bg,
+          &mut strip_note_ref_separator,
+          &mut result,
+        );
       }
     }
     if checkbox_depth > 0 {
@@ -2421,6 +2735,11 @@ fn expand_callout_frames(
       && let Some(cell) = callout_frame_cell(table)
     {
       let mut content = cell.blocks.clone();
+      let is_native_callout = table.props.style.as_deref() == Some(CALLOUT_FRAME_STYLE)
+        || matches!(
+          content.first().map(|b| &**b),
+          Some(Block::Para(p)) if p.props.style.as_deref() == Some("MyoxusCallout")
+        );
       // Rejoin the exported title/body pair before decoding native hierarchy.
       if let [first, second, ..] = content.as_slice()
         && let (Block::Para(header), Block::Para(body)) = (&**first, &**second)
@@ -2433,6 +2752,32 @@ fn expand_callout_frames(
           .map_err(|_| ImportError::Conversion)?;
         header.append(body.clone());
         content.splice(0..2, [wordcraft_doc::para_block(header)]);
+      }
+      // Preserve callout frame fill & border metadata on the lead MyoxusCallout
+      // paragraph so round-trip and Word shaded callout boxes keep their visual role.
+      if let Some(first) = content.first_mut()
+        && let Block::Para(header) = std::sync::Arc::make_mut(first)
+      {
+        if !is_native_callout {
+          header.props.style = Some("MyoxusCallout".into());
+        }
+        if header.props.shading.is_none() {
+          header.props.shading = cell.props.shading;
+        }
+        if header.props.borders.is_none() {
+          header.props.borders = table.props.borders;
+        }
+      }
+      // For Word 1x1 callout boxes, subsequent paragraphs inside the box are
+      // children of the callout rather than sibling root paragraphs.
+      if !is_native_callout {
+        for child in content.iter_mut().skip(1) {
+          if let Block::Para(p) = std::sync::Arc::make_mut(child)
+            && p.props.indent_left.unwrap_or(0.0) == 0.0
+          {
+            p.props.indent_left = Some(CONTENT_INDENT);
+          }
+        }
       }
       // ODT `craft-flow` tables drop `table.props.indent`; restore at least one
       // `CONTENT_INDENT` step on child tables (nested callouts or data tables)

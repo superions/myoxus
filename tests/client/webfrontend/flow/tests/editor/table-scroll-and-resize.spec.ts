@@ -83,6 +83,7 @@ test.describe("Wide table horizontal scrolling and rightmost column resize", () 
     await page.goto(`${frontend}/workspace/${workspaceId}/all`);
     await waitForWorkspaceReady(page, { allDocs: true });
     await page.getByTestId("sidebar-new-page-button").click();
+    await page.getByTestId("sidebar-new-menu-page").click();
     await page.waitForURL((url) => !url.pathname.endsWith("/all"));
     const docId = new URL(page.url()).pathname.split("/").at(-1)!;
 

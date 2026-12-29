@@ -617,15 +617,27 @@ impl Encoder {
   }
 
   fn span_props(&self, span: &NativeTextSpan, link: Option<String>) -> CharProps {
-    // Native markers normalize to Word's fixed highlighter palette. Ordinary
-    // authored backgrounds retain their exact colour as character shading.
+    // Native fluorescent markers with an exact Word highlighter match use
+    // `w:highlight`; orange (absent from Word's 16-color enum) and ordinary
+    // authored backgrounds preserve their exact colour as character shading.
     let highlight = match span.background.as_deref().map(str::trim) {
-      Some("var(--myoxus-sem-text-marker-yellow)" | "var(--myoxus-sem-text-marker-orange)") => Some(Highlight::Yellow),
+      Some("var(--myoxus-sem-text-marker-yellow)") => Some(Highlight::Yellow),
       Some("var(--myoxus-sem-text-marker-green)") => Some(Highlight::BrightGreen),
       Some("var(--myoxus-sem-text-marker-pink)") => Some(Highlight::Pink),
       Some("var(--myoxus-sem-text-marker-blue)") => Some(Highlight::Turquoise),
       _ => None,
     };
+    let shading = span
+      .background
+      .as_deref()
+      .filter(|_| highlight.is_none())
+      .and_then(|color| {
+        if color.trim() == "var(--myoxus-sem-text-marker-orange)" {
+          self.color(color).or(Some(Rgb(255, 157, 0)))
+        } else {
+          self.color(color)
+        }
+      });
     CharProps {
       bold: span.bold.then_some(true),
       italic: span.italic.then_some(true),
@@ -644,11 +656,7 @@ impl Encoder {
             .map(TextColor::Rgb)
         }),
       highlight,
-      shading: span
-        .background
-        .as_deref()
-        .filter(|_| highlight.is_none())
-        .and_then(|color| self.color(color)),
+      shading,
       link,
       ..Default::default()
     }
@@ -1583,9 +1591,21 @@ impl Encoder {
           let mut paragraph = self.paragraph(block_id, text)?.styled("MyoxusCallout");
           let has_body = !paragraph.final_text().is_empty();
           let mut header_end = None;
-          let (fill, rule) = self.callout_colors(block_id);
-          if let Some(title) = native_callout.title.as_ref().filter(|t| !t.is_empty()) {
-            self.warn("callout_title_normalized");
+          let (fill, rule, appearance) = self.callout_colors(block_id);
+          let authored_title = native_callout.title.as_ref().filter(|t| !t.trim().is_empty()).cloned();
+          let display_title = authored_title.clone().or_else(|| {
+            let kind = native_callout.kind.as_deref()?.trim();
+            if kind.is_empty() {
+              return None;
+            }
+            let mut chars = kind.chars();
+            let first = chars.next()?;
+            Some(format!("{}{}", first.to_uppercase(), chars.as_str()))
+          });
+          if let Some(title) = display_title.as_ref() {
+            if authored_title.is_some() {
+              self.warn("callout_title_normalized");
+            }
             let label = if !has_body { title.clone() } else { format!("{title}\n") };
             header_end = has_body.then_some(label.len());
             paragraph
@@ -1599,12 +1619,7 @@ impl Encoder {
               )
               .map_err(|_| ImportError::Conversion)?;
           }
-          let icon_len = self.callout_icon(
-            &mut paragraph,
-            block_id,
-            fill,
-            native_callout.title.as_ref().is_some_and(|title| !title.is_empty()),
-          )?;
+          let icon_len = self.callout_icon(&mut paragraph, block_id, fill, display_title.is_some())?;
           header_end = header_end.map(|end| end + icon_len);
 
           let frame_indent = self.indent + self.list_level as f32 * super::CONTENT_INDENT;
@@ -1619,7 +1634,7 @@ impl Encoder {
             self.push(paragraph);
             self.push(body);
           } else {
-            if native_callout.title.as_ref().is_some_and(|title| !title.is_empty()) && !children.is_empty() {
+            if display_title.is_some() && !children.is_empty() {
               paragraph.props.keep_next = Some(true);
               paragraph.props.keep_lines = Some(true);
             }
@@ -1631,7 +1646,7 @@ impl Encoder {
           self.blocks(children, depth + 1)?;
           (self.indent, self.list_level) = (indent, list_level);
           self.frame_inset = frame_inset;
-          self.finish_callout_frame(frame_start, frame_indent, frame_width, fill, rule);
+          self.finish_callout_frame(frame_start, frame_indent, frame_width, fill, rule, appearance);
         }
         Block::FootnoteDefinition {
           block_id,
@@ -2204,17 +2219,17 @@ mod figure_tests {
       })
       .collect::<Vec<_>>();
     assert_eq!(marker_paragraphs.len(), 5);
-    for (p, expected) in marker_paragraphs.iter().zip([
-      Highlight::Yellow,
-      Highlight::BrightGreen,
-      Highlight::Pink,
-      Highlight::Yellow,
-      Highlight::Turquoise,
+    for (p, (expected_hl, expected_shd)) in marker_paragraphs.iter().zip([
+      (Some(Highlight::Yellow), None),
+      (Some(Highlight::BrightGreen), None),
+      (Some(Highlight::Pink), None),
+      (None, Rgb::parse("#ff9d00")),
+      (Some(Highlight::Turquoise), None),
     ]) {
       assert!(
         p.run_ranges()
           .filter(|(range, _)| p.text[range.clone()].chars().any(|c| c != '\u{fffc}'))
-          .all(|(_, props)| props.highlight == Some(expected) && props.shading.is_none())
+          .all(|(_, props)| props.highlight == expected_hl && props.shading == expected_shd)
       );
     }
     let background = word

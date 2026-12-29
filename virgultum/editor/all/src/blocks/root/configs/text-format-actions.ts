@@ -351,7 +351,7 @@ export function createInlineFormatGroup(): ToolbarActionGroup {
 
 /** Builds foreground/background text highlight controls. */
 export function createHighlightActionGroup(
-  includeRegularBackgrounds = false,
+  includeRegularBackgrounds = true,
 ): ToolbarActionGroup {
   const foregroundEntries = () =>
     Object.entries(editorTextColorLabels).map(([name, label]) => ({
@@ -361,48 +361,103 @@ export function createHighlightActionGroup(
       swatch: `var(--myoxus-text-highlight-foreground-${name})`,
     }));
 
-  const backgroundEntries = () =>
+  const regularBackgroundEntries = () =>
     editorBackgroundColors
-      .filter(
-        (entry) => includeRegularBackgrounds || entry.name.startsWith("neon-"),
-      )
+      .filter((entry) => !entry.name.startsWith("neon-"))
+      .map((entry) => ({
+        id: entry.name,
+        label: entry.label,
+        value: entry.background,
+        swatch: entry.background,
+      }));
+
+  const markerBackgroundEntries = () =>
+    editorBackgroundColors
+      .filter((entry) => entry.name.startsWith("neon-"))
       .map((entry) => ({
         id: includeRegularBackgrounds
           ? entry.name
           : entry.name.replace("neon-", ""),
         label: entry.label,
         value: entry.background,
-        swatch: entry.emphasis,
+        swatch: entry.background,
       }));
 
   const buildMenu = (ctx: ToolbarContext, channel: "color" | "background") => {
     const resetOption = {
       id: "default",
+      icon: "ResetIcon" as const,
       label:
         channel === "color"
           ? editorMessage(
               "com.myoxus.editor.keyboard.default-color",
               "Default Color",
             )
-          : editorMessage(
-              "com.myoxus.editor.toolbar.remove-text-marker",
-              "Remove highlight",
-            ),
-      value: null as string | null,
-      swatch: undefined as string | undefined,
+          : editorMessage("com.myoxus.editor.table.color.default", "Default"),
+      run: () => applyTextHighlight(ctx, { [channel]: null }),
     };
-    const choices =
-      channel === "color" ? foregroundEntries() : backgroundEntries();
+
+    if (channel === "color") {
+      return {
+        type: "menu" as const,
+        items: [
+          resetOption,
+          ...foregroundEntries().map((choice) => ({
+            id: choice.id,
+            swatch: choice.swatch,
+            label: choice.label,
+            run: () => applyTextHighlight(ctx, { color: choice.value }),
+          })),
+        ],
+      };
+    }
+
+    if (includeRegularBackgrounds) {
+      return {
+        type: "menu" as const,
+        items: [
+          resetOption,
+          {
+            id: "group.bg-regular",
+            label: editorMessage(
+              "com.myoxus.editor.toolbar.background-color",
+              "Background Color",
+            ),
+            actions: regularBackgroundEntries().map((choice) => ({
+              id: choice.id,
+              swatch: choice.swatch,
+              label: choice.label,
+              run: () => applyTextHighlight(ctx, { background: choice.value }),
+            })),
+          },
+          {
+            id: "group.bg-marker",
+            label: editorMessage(
+              "com.myoxus.editor.toolbar.text-marker",
+              "Text highlight",
+            ),
+            actions: markerBackgroundEntries().map((choice) => ({
+              id: choice.id,
+              swatch: choice.swatch,
+              label: choice.label,
+              run: () => applyTextHighlight(ctx, { background: choice.value }),
+            })),
+          },
+        ],
+      };
+    }
 
     return {
       type: "menu" as const,
-      items: [resetOption, ...choices].map((choice) => ({
-        id: choice.id,
-        icon: choice.id === "default" ? ("ResetIcon" as const) : undefined,
-        swatch: choice.swatch,
-        label: choice.label,
-        run: () => applyTextHighlight(ctx, { [channel]: choice.value }),
-      })),
+      items: [
+        resetOption,
+        ...markerBackgroundEntries().map((choice) => ({
+          id: choice.id,
+          swatch: choice.swatch,
+          label: choice.label,
+          run: () => applyTextHighlight(ctx, { background: choice.value }),
+        })),
+      ],
     };
   };
 
@@ -425,8 +480,8 @@ export function createHighlightActionGroup(
         score: 1,
         icon: "HighLightLinearIcon",
         label: editorMessage(
-          "com.myoxus.editor.toolbar.text-marker",
-          "Text highlight",
+          "com.myoxus.editor.toolbar.background-color",
+          "Background Color",
         ),
         control: (ctx) => buildMenu(ctx, "background"),
       },

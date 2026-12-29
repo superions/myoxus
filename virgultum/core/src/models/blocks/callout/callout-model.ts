@@ -118,7 +118,13 @@ export const CalloutBlockSchema = defineBlockSchema({
   toModel: () => new CalloutBlockModel(),
 });
 
-type Settings = { type: string; foldable: boolean; defaultOpen: boolean };
+type Settings = {
+  type: string;
+  foldable: boolean;
+  defaultOpen: boolean;
+  appearance?: CalloutAppearance;
+  backgroundColorName?: string;
+};
 export class CalloutBlockModel extends BlockModel<CalloutProps> {
   private get editable() {
     return (
@@ -144,30 +150,55 @@ export class CalloutBlockModel extends BlockModel<CalloutProps> {
     return true;
   }
   applySettings(value: Settings, base: Settings) {
+    const currentAppearance =
+      normalizeCalloutAppearance(this.props.appearance) ?? "soft";
+    const currentBackground =
+      !this.props.backgroundColorName ||
+      this.props.backgroundColorName === "default"
+        ? "grey"
+        : this.props.backgroundColorName;
     if (
       !this.editable ||
       this.props.type !== base.type ||
       (this.props.foldable === true) !== base.foldable ||
       (this.props.defaultOpen !== false) !== base.defaultOpen ||
+      (base.appearance !== undefined &&
+        currentAppearance !== base.appearance) ||
+      (base.backgroundColorName !== undefined &&
+        currentBackground !== base.backgroundColorName) ||
       !/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(value.type)
     )
       return false;
+    const nextAppearance = value.appearance ?? currentAppearance;
+    const typeChanged = value.type !== base.type;
+    const presentation = calloutPresentation(value.type);
+    const nextBackground =
+      value.backgroundColorName ??
+      (typeChanged ? presentation.background : currentBackground);
+    const appearanceChanged =
+      value.appearance !== undefined && nextAppearance !== currentAppearance;
+    const backgroundChanged =
+      typeChanged ||
+      (value.backgroundColorName !== undefined &&
+        nextBackground !== currentBackground);
     if (
-      value.type === base.type &&
+      !typeChanged &&
       value.foldable === base.foldable &&
-      value.defaultOpen === base.defaultOpen
+      value.defaultOpen === base.defaultOpen &&
+      !appearanceChanged &&
+      !backgroundChanged
     )
       return true;
-    const presentation = calloutPresentation(value.type);
     this.store.captureSync();
     this.store.updateBlock(this, {
-      ...value,
-      ...(value.type !== base.type
-        ? {
-            icon: { type: "emoji", unicode: presentation.icon },
-            backgroundColorName: presentation.background,
-          }
+      type: value.type,
+      foldable: value.foldable,
+      defaultOpen: value.defaultOpen,
+      ...(typeChanged
+        ? { icon: { type: "emoji", unicode: presentation.icon } }
         : {}),
+      ...(backgroundChanged ? { backgroundColorName: nextBackground } : {}),
+      ...(appearanceChanged ? { appearance: nextAppearance } : {}),
     });
     this.store.captureSync();
     return true;

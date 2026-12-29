@@ -223,6 +223,7 @@ async function createWorkspacePage(
     '[data-testid="sidebar-new-page-button"]',
     '[data-testid="new-page-button-trigger"]',
   ]);
+  await page.getByTestId("sidebar-new-menu-page").click();
   await page.waitForURL(
     (url) => !url.pathname.endsWith(`/${targetWorkspaceId}/all`),
     {

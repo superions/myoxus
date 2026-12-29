@@ -74,6 +74,7 @@ test("Page cards consume fresh excerpts and private SVG reads preserve the revis
   await page.goto(listing);
   await waitForWorkspaceReady(page, { allDocs: true });
   await page.getByTestId("sidebar-new-page-button").click();
+  await page.getByTestId("sidebar-new-menu-page").click();
   const title = `Preview journey ${Date.now()}`;
   await page.locator("[data-page-title]").first().fill(title);
   docId = new URL(page.url()).pathname.split("/").at(-1)!;

@@ -452,9 +452,9 @@ export const RootAppSidebar = memo(
             onOpenWorkspaceSettings={openPreferences}
             onSelectWorkspace={switchWorkspace}
           />
-          <SidebarNavSectionDivider />
-          <PrimaryNavigation />
         </SidebarNavSection>
+        <SidebarNavSectionDivider />
+        <PrimaryNavigation />
       </SidebarNavPinned>
     );
 

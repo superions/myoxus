@@ -1910,6 +1910,7 @@ async function captureDocument(page: Page, f: CaptureFixture, title: string) {
   await page.goto(`${FRONTEND}/workspace/${f.workspaceId}/all`);
   await waitForWorkspaceReady(page, { allDocs: true });
   await page.getByTestId("sidebar-new-page-button").click();
+  await page.getByTestId("sidebar-new-menu-page").click();
   await expect(page.locator("[data-page-renderer]")).toBeVisible();
   await page.locator("[data-page-title]").fill(title);
   await page.keyboard.press("Enter");

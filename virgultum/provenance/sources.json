@@ -1339,7 +1339,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/callout/callout-block.ts",
-          "sha256": "a112fa83e49b12e31977d266af4f0d9b8ea72f5e6369c89c32e218028b992977",
+          "sha256": "5f55bce235a62b5b421b18a7dcdd0457151083e9142d50d9ce3faca28e50277a",
           "originalPath": "blocksuite/affine/blocks/callout/src/callout-block.ts",
           "originalGitBlob": "b25090bf5e27f935200e464a9dfb30523fb43c84"
         },
@@ -3097,7 +3097,7 @@
         },
         {
           "path": "virgultum/core/src/models/blocks/callout/callout-model.ts",
-          "sha256": "300a71f72189456e4c7de519c44ec1705a64dbf6ab86a8f2df729e20ea5db8d5",
+          "sha256": "dcb372f5d113530787493c4a1e0e62a9023020ff784ad2407707c46357b73a8a",
           "originalPath": "blocksuite/affine/model/src/blocks/callout/callout-model.ts",
           "originalGitBlob": "9ff1e3c4010db70fdeb0708c9494accf871b39ac"
         },
@@ -4885,7 +4885,7 @@
         },
         {
           "path": "virgultum/core/src/styles/text.ts",
-          "sha256": "906857ef96cd2c6bb0e87a39cd22318a1bcceb85623ae711fb36c4657fffc445",
+          "sha256": "135eac492096c4110121b06d81b3d8393321cbfbd116e38cdcf4ba686c6e8420",
           "originalPath": "blocksuite/affine/shared/src/styles/text.ts",
           "originalGitBlob": "cfcc28033777007c83e1457ea3dcf378a6422437"
         },
@@ -8104,7 +8104,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/callout/react-host.ts",
-          "sha256": "999c17b3dd0d4dcc3cecd71580a91c0893dc4d1d927bea55c872c662b4804e76"
+          "sha256": "d84a6fe68fc6999ca8589f52dcb9bca6fb42166c7699671dfdd16cc46580d242"
         },
         {
           "path": "virgultum/content/src/blocks/code/code-toolbar/controller.ts",
@@ -8936,7 +8936,7 @@
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/configs/text-format-actions.ts",
-          "sha256": "72755d3e23dc9b468fd3036ffbfc3f67433f789b19f8eddb1b96e36e191f9432"
+          "sha256": "517b80740f9ddce2d94420d1f0fedf0192c0754115f0399db47baa9bbd676e23"
         },
         {
           "path": "virgultum/editor/all/src/blocks/root/edgeless/configs/toolbar/align-actions.ts",

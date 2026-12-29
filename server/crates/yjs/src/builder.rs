@@ -409,6 +409,44 @@ impl YjsDocumentBuilder {
     }
   }
 
+  /// Apply an authored horizontal text alignment on a paragraph, heading or quote block.
+  pub fn set_block_text_align(&mut self, id: &str, align: &str) {
+    if !matches!(align, "left" | "center" | "right" | "justify") {
+      return;
+    }
+    let mut txn = self.doc.transact_mut();
+    if let Some(yrs::Out::YMap(block)) = self.blocks.get(&txn, id) {
+      block.insert(&mut txn, "prop:textAlign", align);
+    }
+  }
+
+  /// Override the visual background role and surface appearance of an imported callout block.
+  pub fn set_callout_presentation(&mut self, id: &str, background_color_name: Option<&str>, appearance: Option<&str>) {
+    let mut txn = self.doc.transact_mut();
+    if let Some(yrs::Out::YMap(block)) = self.blocks.get(&txn, id) {
+      if let Some(name) = background_color_name.filter(|v| !v.is_empty()) {
+        block.insert(&mut txn, "prop:backgroundColorName", name);
+      }
+      if let Some(mode @ ("soft" | "accent" | "outline")) = appearance {
+        block.insert(&mut txn, "prop:appearance", mode);
+      }
+    }
+  }
+
+  /// Persist per-cell background paints (`--myoxus-*` token or `#RRGGBB`) on an imported table block.
+  pub fn set_table_cell_backgrounds(&mut self, table_id: &str, backgrounds: &[(usize, usize, String)]) {
+    if backgrounds.is_empty() {
+      return;
+    }
+    let mut txn = self.doc.transact_mut();
+    if let Some(yrs::Out::YMap(block)) = self.blocks.get(&txn, table_id) {
+      for (row_index, column_index, color) in backgrounds {
+        let key = format!("prop:cells.row-{row_index:04}:col-{column_index:04}.backgroundColor");
+        block.insert(&mut txn, key.as_str(), color.as_str());
+      }
+    }
+  }
+
   pub(crate) fn push_synced_doc_under(
     &mut self,
     reference: &MarkdownDocumentReference,
@@ -703,6 +741,9 @@ impl YjsDocumentBuilder {
       inserted
     };
     if inserted {
+      if parent_id.is_none() {
+        self.list_parent_ids.clear();
+      }
       self.block_count += 1;
       Some(id)
     } else {

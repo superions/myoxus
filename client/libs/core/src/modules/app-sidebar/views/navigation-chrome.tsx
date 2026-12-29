@@ -6,7 +6,6 @@ import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { usePageHelper } from "@myoxus/core/editor/virgultum/page-list/utils";
-import { EditorSettingService } from "@myoxus/core/modules/editor-setting";
 import {
   type TemplateCategoryFilter,
   TemplateDocService,
@@ -26,14 +25,13 @@ import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
 import { inferOpenMode } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
 import {
-  ChevronDownIcon,
   DiagramIcon,
   EdgelessIcon,
+  EditIcon,
   PageIcon,
   PresentationIcon,
-  TableIcon,
-  PlusIcon,
   SidebarIcon,
+  TableIcon,
   TemplateIcon,
 } from "@myoxus/icons/react";
 import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
@@ -54,6 +52,7 @@ import {
   type SVGAttributes,
   useCallback,
   useMemo,
+  useState,
 } from "react";
 import type { To } from "react-router";
 
@@ -197,7 +196,7 @@ export function AppSidebar({
       surface="navigation"
     >
       <SidebarNavFrame testId="app-sidebar">
-        {!BUILD_CONFIG.isElectron ? header : null}
+        {header}
         <UI.Box
           data-myoxus-ui-role="app-sidebar-container"
           data-testid="sliderBar-inner"
@@ -228,16 +227,14 @@ function SidebarSkeletonShell({ keepOpen }: { keepOpen?: boolean }) {
       surface="navigation"
     >
       <SidebarNavFrame>
-        {!BUILD_CONFIG.isElectron ? (
-          <UI.SidebarHeaderControls data-myoxus-ui-role="app-sidebar-fallback-header">
-            <UI.SidebarHeaderMainSlot>
-              <ShellBrandWordmark
-                alt="Myoxus"
-                data-myoxus-ui-role="app-sidebar-brand-logo"
-              />
-            </UI.SidebarHeaderMainSlot>
-          </UI.SidebarHeaderControls>
-        ) : null}
+        <UI.SidebarHeaderControls data-myoxus-ui-role="app-sidebar-fallback-header">
+          <UI.SidebarHeaderMainSlot>
+            <ShellBrandWordmark
+              alt="Myoxus"
+              data-myoxus-ui-role="app-sidebar-brand-logo"
+            />
+          </UI.SidebarHeaderMainSlot>
+        </UI.SidebarHeaderControls>
         <UI.Box
           aria-busy="true"
           data-myoxus-ui-role="app-sidebar-fallback-body"
@@ -354,22 +351,19 @@ export const MenuLinkItem = forwardRef<HTMLElement, MenuLinkItemProps>(
   },
 );
 
-/** Primary sidebar creation action supporting direct creation or mode/template menu. */
+/** Compact sidebar-header compose trigger opening the workspace creation menu. */
 export function AddPageButton(props: AddPageButtonProps) {
   const copy = useI18n();
   const workspace = useService(WorkspaceService).workspace;
   const templates = useService(TemplateDocService);
   const workbench = useService(WorkbenchService).workbench;
-  const editorSettings = useService(EditorSettingService);
   const regionalPreferences = useRegionalPreferences();
   const templateAction = useTemplateApplicationAction("sidebar");
   const workbook = useCreateWorkbook();
   const presentation = useCreatePresentation();
   const pageHelper = usePageHelper(workspace.docCollection);
+  const [menuOpen, setMenuOpen] = useState(false);
 
-  const defaultMode = useLiveData(
-    editorSettings.editorSetting.settings$.selector((s) => s.newDocDefaultMode),
-  );
   const pageTemplateEnabled = useLiveData(
     templates.setting.enablePageTemplate$,
   );
@@ -399,14 +393,6 @@ export function AddPageButton(props: AddPageButtonProps) {
       templateAction,
       workbench,
     ],
-  );
-
-  const onDirectCreate = useAsyncCallback(
-    async (event?: MouseEvent) => {
-      if (!(await createDocument(event))) return;
-      track.$.navigationPanel.$.createDoc();
-    },
-    [createDocument],
   );
 
   const onModeCreate = useAsyncCallback(
@@ -441,6 +427,7 @@ export function AddPageButton(props: AddPageButtonProps) {
 
   const busy =
     templateAction.pending || workbook.pending || presentation.pending;
+  const label = copy["New Page"]();
 
   const menuItems = (
     <>
@@ -521,56 +508,32 @@ export function AddPageButton(props: AddPageButtonProps) {
     </>
   );
 
-  if (defaultMode !== "ask") {
-    return (
-      <UI.SplitMenuButton
-        ref={assignTriggerRef}
-        aria-busy={busy}
-        actionIcon={<PlusIcon />}
-        actionTestId="sidebar-new-page-button"
-        className={props.className}
-        data-myoxus-ui-role="button:sidebar-new-page"
-        disabled={busy}
-        fluid
-        label={copy["New Page"]()}
-        menuAriaLabel={copy["com.myoxus.common.open-menu"]()}
-        menuContentOptions={{
-          align: "start",
-          panelWidth: "display",
-          side: "bottom",
-        }}
-        menuItems={menuItems}
-        menuTestId="sidebar-new-page-menu-trigger"
-        onActionAuxClick={onDirectCreate}
-        onClick={onDirectCreate}
-        style={props.style}
-        variant="sidebar"
-      />
-    );
-  }
-
   return (
     <UI.Menu
-      contentOptions={{ align: "start", panelWidth: "display", side: "bottom" }}
+      contentOptions={{
+        align: "start",
+        panelWidth: "comfortable",
+        side: "bottom",
+      }}
       items={menuItems}
+      rootOptions={{ onOpenChange: setMenuOpen, open: menuOpen }}
+      title={label}
     >
-      <UI.Button
+      <UI.IconButton
         ref={assignTriggerRef}
         aria-busy={busy}
-        aria-label={busy ? copy["Loading"]() : undefined}
-        block
+        aria-label={busy ? copy["Loading"]() : label}
         className={props.className}
-        data-myoxus-ui-role="button:sidebar-new-page-menu"
-        data-testid="sidebar-new-page-with-ask-button"
+        data-myoxus-ui-role="button:sidebar-new-page"
+        data-testid="sidebar-new-page-button"
         disabled={busy}
-        justifyContent="flex-start"
-        prefix={<PlusIcon />}
         style={props.style}
-        suffix={<ChevronDownIcon aria-hidden />}
-        variant="sidebar"
+        tooltip={label}
+        tooltipOptions={{ opened: menuOpen ? false : undefined }}
+        variant={menuOpen ? "primary" : "soft"}
       >
-        {copy["New Page"]()}
-      </UI.Button>
+        <EditIcon />
+      </UI.IconButton>
     </UI.Menu>
   );
 }

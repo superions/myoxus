@@ -226,6 +226,7 @@ test("client clipboard and document Markdown retain canonical annotation bodies"
     await waitForWorkspaceReady(page, { allDocs: true });
     await context.grantPermissions(["clipboard-write"]);
     await page.getByTestId("sidebar-new-page-button").click();
+    await page.getByTestId("sidebar-new-menu-page").click();
     await expect(page.locator("[data-page-renderer]")).toBeVisible();
     await page.locator("[data-page-title]").fill("Precise target");
     await page.keyboard.press("Enter");
@@ -298,6 +299,7 @@ test("client clipboard and document Markdown retain canonical annotation bodies"
     for (const withHtml of [false, true]) {
       const previousUrl = page.url();
       await page.getByTestId("sidebar-new-page-button").click();
+      await page.getByTestId("sidebar-new-menu-page").click();
       await expect(page).not.toHaveURL(previousUrl);
       await expect(page.locator("[data-page-renderer]")).toBeVisible();
       await expect(page.locator("[data-page-annotation]")).toHaveCount(0);

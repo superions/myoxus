@@ -419,37 +419,43 @@ export function PageContextMenu({
                 items: [
                   {
                     id: "page-ctx-color-default",
+                    icon: "ResetIcon",
                     label: t["com.myoxus.editor.keyboard.default-color"](),
                     disabled: false,
                     run: formatMark("color", null),
                   },
-                  ...(
-                    [
-                      "red",
-                      "orange",
-                      "yellow",
-                      "green",
-                      "teal",
-                      "blue",
-                      "purple",
-                      "grey",
-                    ] as const
-                  ).map((name) => ({
-                    id: `page-ctx-color-${name}`,
-                    label: t[TEXT_COLOR_KEYS[name]](),
-                    swatch: `var(--myoxus-text-highlight-foreground-${name})`,
+                  {
+                    id: "page-ctx-color-regular",
+                    label: t["com.myoxus.editor.toolbar.text-color"](),
                     disabled: false,
-                    run: formatMark(
-                      "color",
-                      `var(--myoxus-text-highlight-foreground-${name})`,
-                    ),
-                  })),
+                    actions: (
+                      [
+                        "red",
+                        "orange",
+                        "yellow",
+                        "green",
+                        "teal",
+                        "blue",
+                        "purple",
+                        "grey",
+                      ] as const
+                    ).map((name) => ({
+                      id: `page-ctx-color-${name}`,
+                      label: t[TEXT_COLOR_KEYS[name]](),
+                      swatch: `var(--myoxus-text-highlight-foreground-${name})`,
+                      disabled: false,
+                      run: formatMark(
+                        "color",
+                        `var(--myoxus-text-highlight-foreground-${name})`,
+                      ),
+                    })),
+                  },
                 ],
               },
             },
             {
               id: "page-ctx-text-marker",
-              label: t["com.myoxus.editor.toolbar.text-marker"](),
+              label: t["com.myoxus.editor.toolbar.background-color"](),
               icon: "HighLightLinearIcon",
               disabled: false,
               control: {
@@ -457,22 +463,57 @@ export function PageContextMenu({
                 items: [
                   {
                     id: "page-ctx-marker-clear",
-                    label: t["com.myoxus.editor.toolbar.remove-text-marker"](),
+                    icon: "ResetIcon",
+                    label: t["com.myoxus.editor.table.color.default"](),
                     disabled: false,
                     run: formatMark("background", null),
                   },
-                  ...(
-                    ["yellow", "green", "pink", "orange", "blue"] as const
-                  ).map((name) => ({
-                    id: `page-ctx-marker-${name}`,
-                    label: t[TEXT_MARKER_KEYS[name]](),
-                    swatch: `var(--myoxus-sem-text-marker-${name})`,
+                  {
+                    id: "page-ctx-bg-regular",
+                    label: t["com.myoxus.editor.toolbar.background-color"](),
                     disabled: false,
-                    run: formatMark(
-                      "background",
-                      `var(--myoxus-sem-text-marker-${name})`,
-                    ),
-                  })),
+                    actions: (
+                      [
+                        "red",
+                        "orange",
+                        "yellow",
+                        "green",
+                        "teal",
+                        "blue",
+                        "purple",
+                        "grey",
+                      ] as const
+                    ).map((name) => {
+                      const value =
+                        name === "grey"
+                          ? "var(--myoxus-tag-gray)"
+                          : `var(--myoxus-text-highlight-${name})`;
+                      return {
+                        id: `page-ctx-bg-${name}`,
+                        label: t[TEXT_COLOR_KEYS[name]](),
+                        swatch: value,
+                        disabled: false,
+                        run: formatMark("background", value),
+                      };
+                    }),
+                  },
+                  {
+                    id: "page-ctx-bg-marker",
+                    label: t["com.myoxus.editor.toolbar.text-marker"](),
+                    disabled: false,
+                    actions: (
+                      ["yellow", "green", "pink", "orange", "blue"] as const
+                    ).map((name) => ({
+                      id: `page-ctx-marker-${name}`,
+                      label: t[TEXT_MARKER_KEYS[name]](),
+                      swatch: `var(--myoxus-sem-text-marker-${name})`,
+                      disabled: false,
+                      run: formatMark(
+                        "background",
+                        `var(--myoxus-sem-text-marker-${name})`,
+                      ),
+                    })),
+                  },
                 ],
               },
             },

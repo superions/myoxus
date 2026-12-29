@@ -8,11 +8,13 @@ import {
   IconButton,
   ColorSwatch,
   Menu,
+  MenuScrollableSection,
   MenuSectionLabel,
   MenuTrigger,
   MenuItem,
   MenuSeparator,
   MenuSub,
+  SimpleGrid,
   Tooltip,
   MyoxusText,
 } from "@myoxus/ui-facade";
@@ -123,6 +125,37 @@ type ActionsProps = {
     afterAction?: () => void,
   ) => ReactNode;
 };
+
+function isSwatchGridGroup(action: SelectionAction): boolean {
+  return Boolean(
+    !action.control &&
+    action.actions &&
+    action.actions.length >= 4 &&
+    action.actions.every(
+      (item) => Boolean(item.swatch) && !item.control && !item.actions?.length,
+    ),
+  );
+}
+
+function countFlatMenuVisualRows(items: readonly SelectionAction[]): number {
+  let rows = 0;
+  for (const item of items) {
+    if (item.control?.type === "menu") return -1;
+    if (!item.control && item.actions?.length) {
+      if (isSwatchGridGroup(item)) {
+        rows += Math.ceil(item.actions.length / 2) + (item.label ? 1 : 0);
+      } else {
+        const nested = countFlatMenuVisualRows(item.actions);
+        if (nested < 0) return -1;
+        rows += nested + (item.label ? 1 : 0);
+      }
+    } else {
+      rows += 1;
+    }
+  }
+  return rows;
+}
+
 export function SelectionActions({
   actions,
   menu = false,
@@ -154,13 +187,27 @@ export function SelectionActions({
           return (
             <Fragment key={action.id}>
               {menu && index > 0 ? <MenuSeparator /> : groupDivider}
+              {menu && action.label ? (
+                <MenuSectionLabel>{action.label}</MenuSectionLabel>
+              ) : null}
               {menu ? (
-                <SelectionActions
-                  actions={action.actions}
-                  menu
-                  afterAction={afterAction}
-                  renderControl={renderControl}
-                />
+                isSwatchGridGroup(action) ? (
+                  <SimpleGrid cols={2} spacing="2xs">
+                    <SelectionActions
+                      actions={action.actions}
+                      menu
+                      afterAction={afterAction}
+                      renderControl={renderControl}
+                    />
+                  </SimpleGrid>
+                ) : (
+                  <SelectionActions
+                    actions={action.actions}
+                    menu
+                    afterAction={afterAction}
+                    renderControl={renderControl}
+                  />
+                )
               ) : action.actions.length === 1 ? (
                 <SelectionActions
                   actions={action.actions}
@@ -181,7 +228,8 @@ export function SelectionActions({
         }
         const c = action.control;
         if (c?.type === "menu") {
-          const items = (
+          const visualRows = countFlatMenuVisualRows(c.items);
+          const rawItems = (
             <SelectionActions
               actions={c.items}
               menu
@@ -190,6 +238,20 @@ export function SelectionActions({
               afterAction={c.onClose ? undefined : afterAction}
               renderControl={renderControl}
             />
+          );
+          const items =
+            visualRows > 12 ? (
+              <MenuScrollableSection maxHeight="min(28rem, calc(100dvh - 6rem))">
+                {rawItems}
+              </MenuScrollableSection>
+            ) : (
+              rawItems
+            );
+          const hasNamedChildGroup = c.items.some(
+            (item) =>
+              !item.control &&
+              Boolean(item.actions?.length) &&
+              Boolean(item.label),
           );
           return menu ? (
             <MenuSub
@@ -227,7 +289,9 @@ export function SelectionActions({
                 }}
                 items={
                   <>
-                    <MenuSectionLabel>{action.label}</MenuSectionLabel>
+                    {!hasNamedChildGroup ? (
+                      <MenuSectionLabel>{action.label}</MenuSectionLabel>
+                    ) : null}
                     {items}
                   </>
                 }

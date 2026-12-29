@@ -407,9 +407,14 @@ export class PageInteraction {
           continue;
         }
         if (target === "callout") {
+          const presentation = calloutPresentation("note");
           const calloutId = this.page.addBlock(
             "myoxus:callout",
-            { type: "note" },
+            {
+              type: "note",
+              icon: { type: "emoji", unicode: presentation.icon },
+              backgroundColorName: presentation.background,
+            },
             parent,
             idx,
           );
@@ -1734,6 +1739,32 @@ export class PageInteraction {
         });
   }
   /** Read just the selected runs; mixed tones must not select a menu option. */
+  markValue(key: "color" | "background"): string | null {
+    const range = this.current && resolveBookmark(this.page, this.current);
+    if (!range) return null;
+    const parts = segments(this.lines(), range);
+    if (!parts.length) return null;
+    const collapsed = parts.length === 1 && parts[0].from === parts[0].to;
+    if (collapsed && this.marks && key in this.marks) {
+      const value = this.marks[key];
+      return typeof value === "string" ? value : null;
+    }
+    const values = new Set<string | null>();
+    for (const { line, from: rawFrom, to: rawTo } of parts) {
+      const from = collapsed ? Math.max(0, rawFrom - 1) : rawFrom;
+      const to = collapsed ? from + 1 : rawTo;
+      let pos = 0;
+      for (const run of line.text.toDelta()) {
+        const start = pos;
+        pos += run.insert.length;
+        if (pos > from && start < to) {
+          const value = run.attributes?.[key];
+          values.add(typeof value === "string" ? value : null);
+        }
+      }
+    }
+    return values.size === 1 ? (values.values().next().value ?? null) : null;
+  }
   labelTone(): string | null {
     const range = this.current && resolveBookmark(this.page, this.current);
     if (!range) return null;

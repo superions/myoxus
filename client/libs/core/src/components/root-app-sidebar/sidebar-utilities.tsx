@@ -134,11 +134,13 @@ export function NotificationButton(props: { compact?: boolean }) {
       count={unreadTotal}
       data-myoxus-ui-role="sidebar-notification-indicator"
       style={
-        unreadTotal >= 10
-          ? { marginInlineEnd: "var(--mantine-spacing-sm)" }
-          : unreadTotal > 0
-            ? { marginInlineEnd: "var(--mantine-spacing-xs)" }
-            : undefined
+        !BUILD_CONFIG.isElectron
+          ? unreadTotal >= 10
+            ? { marginInlineEnd: "var(--mantine-spacing-md)" }
+            : unreadTotal > 0
+              ? { marginInlineEnd: "var(--mantine-spacing-sm)" }
+              : undefined
+          : undefined
       }
     >
       {dropdown}

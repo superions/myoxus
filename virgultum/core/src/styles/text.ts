@@ -83,6 +83,64 @@ function normalizeInlineFontFamily(raw: unknown): string | undefined {
   return JSON.stringify(trimmed);
 }
 
+function parseLiteralRgb(
+  value: string | null | undefined,
+): [number, number, number] | null {
+  if (!value) return null;
+  const trimmed = value.trim();
+  if (trimmed.startsWith("#")) {
+    const hex = trimmed.slice(1);
+    if (/^[0-9a-fA-F]{3}$/.test(hex)) {
+      return [
+        parseInt(hex[0] + hex[0], 16),
+        parseInt(hex[1] + hex[1], 16),
+        parseInt(hex[2] + hex[2], 16),
+      ];
+    }
+    if (/^[0-9a-fA-F]{6}$/.test(hex)) {
+      return [
+        parseInt(hex.slice(0, 2), 16),
+        parseInt(hex.slice(2, 4), 16),
+        parseInt(hex.slice(4, 6), 16),
+      ];
+    }
+    return null;
+  }
+  const rgbMatch =
+    /^rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*([\d.]+))?\s*\)$/.exec(
+      trimmed,
+    );
+  if (!rgbMatch) return null;
+  if (rgbMatch[4] !== undefined && Number(rgbMatch[4]) < 0.5) return null;
+  return [
+    Math.min(255, Number(rgbMatch[1])),
+    Math.min(255, Number(rgbMatch[2])),
+    Math.min(255, Number(rgbMatch[3])),
+  ];
+}
+
+/**
+ * Computes readable foreground ink for literal hex/rgb background paints (such
+ * as imported Word highlights or cell shadings) so text never turns invisible
+ * on bright fills in Dark Mode or dark fills in Light Mode. Theme CSS tokens
+ * return `undefined` so they continue inheriting mode-adaptive typography.
+ */
+export function adaptiveInkForBackground(
+  value: string | null | undefined,
+): string | undefined {
+  const rgb = parseLiteralRgb(value);
+  if (!rgb) return undefined;
+  const linearize = (channel: number) => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance =
+    0.2126 * linearize(rgb[0]) +
+    0.7152 * linearize(rgb[1]) +
+    0.0722 * linearize(rgb[2]);
+  return luminance > 0.179 ? "var(--myoxus-sem-text-marker-ink)" : "#ffffff";
+}
+
 export function myoxusTextStyles(
   props: MyoxusTextAttributes,
   override?: Readonly<StyleInfo>,
@@ -134,15 +192,17 @@ export function myoxusTextStyles(
     "line-height": inlineFontSize ? "1.28" : undefined,
     "font-family": inlineFontFamily,
     "background-color": props.background ? props.background : undefined,
-    // Neon fills stay bright in both modes; only their default ink is fixed.
-    // Authored text colors still win, and historical pastel fills keep inheriting.
+    // Neon fills stay bright in both modes, and imported literal hex/rgb fills
+    // (e.g. Word highlights/shadings) require WCAG-safe adaptive ink in both
+    // Light and Dark themes. Authored text colors still win, and semantic
+    // CSS-variable fills continue inheriting mode-adaptive foreground ink.
     color:
       props.color ||
       (/^var\(--myoxus-sem-text-marker-(yellow|green|pink|orange|blue)\)$/.test(
         props.background ?? "",
       )
         ? "var(--myoxus-sem-text-marker-ink)"
-        : undefined),
+        : adaptiveInkForBackground(props.background)),
     "text-decoration": textDecorations.length > 0 ? textDecorations : "none",
     ...inlineCodeStyle,
     ...myoxusLabelToneStyles(props.labelTone),

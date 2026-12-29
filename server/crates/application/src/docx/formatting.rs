@@ -162,11 +162,16 @@ impl Encoder {
     (width * scale, height * scale)
   }
 
-  pub(super) fn callout_colors(&self, id: &str) -> (Option<Rgb>, Option<Rgb>) {
+  pub(super) fn callout_colors(&self, id: &str) -> (Option<Rgb>, Option<Rgb>, &'static str) {
     let name = self
       .property(id, "backgroundColorName")
       .and_then(serde_json::Value::as_str)
       .unwrap_or("grey");
+    let appearance = match self.property(id, "appearance").and_then(serde_json::Value::as_str) {
+      Some("accent") => "accent",
+      Some("outline") => "outline",
+      _ => "soft",
+    };
     let fill_key = if name == "grey" || name == "default" {
       "--myoxus-tag-gray".into()
     } else if let Some(marker) = name.strip_prefix("neon-") {
@@ -174,17 +179,15 @@ impl Encoder {
     } else {
       format!("--myoxus-text-highlight-{name}")
     };
-    let fill = if self.property(id, "appearance").and_then(serde_json::Value::as_str) == Some("accent") {
-      self.color("--myoxus-background-secondary-color")
-    } else {
-      self.color(&fill_key)
+    let fill = match appearance {
+      "accent" => self.color("--myoxus-background-secondary-color"),
+      "outline" => None,
+      _ => self.color(&fill_key),
     };
-    (
-      fill,
-      self
-        .color(&format!("--myoxus-text-highlight-foreground-{name}"))
-        .or(fill),
-    )
+    let emphasis = self
+      .color(&format!("--myoxus-text-highlight-foreground-{name}"))
+      .or_else(|| self.color(&fill_key));
+    (fill, emphasis, appearance)
   }
 
   pub(super) fn callout_icon(
@@ -335,6 +338,7 @@ impl Encoder {
     width: f32,
     fill: Option<Rgb>,
     rule: Option<Rgb>,
+    appearance: &str,
   ) {
     let mut blocks = self.document.body.split_off(start);
     // Titles/icons are inserted before this pass; headings and transparent
@@ -386,16 +390,31 @@ impl Encoder {
     table.props.fixed = true;
     table.props.indent = Some(indent);
     table.props.cell_margins = Some([CALLOUT_PADDING_PT; 4]);
-    table.props.borders = Some(Borders {
-      left: Some(Border {
+    table.props.borders = Some(if appearance == "outline" {
+      let side = Border {
         color: rule,
-        ..Border::single(2.0)
-      }),
-      top: Some(none),
-      right: Some(none),
-      bottom: Some(none),
-      between: Some(none),
-      inside_v: Some(none),
+        ..Border::single(1.0)
+      };
+      Borders {
+        left: Some(side),
+        top: Some(side),
+        right: Some(side),
+        bottom: Some(side),
+        between: Some(none),
+        inside_v: Some(none),
+      }
+    } else {
+      Borders {
+        left: Some(Border {
+          color: rule,
+          ..Border::single(if appearance == "accent" { 2.5 } else { 2.0 })
+        }),
+        top: Some(none),
+        right: Some(none),
+        bottom: Some(none),
+        between: Some(none),
+        inside_v: Some(none),
+      }
     });
     table.rows.push(wordcraft_doc::Row {
       cells: vec![cell],

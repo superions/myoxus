@@ -17,7 +17,8 @@ export async function clickSideBarUseAvatar(page: Page) {
 }
 
 export async function clickNewPageButton(page: Page) {
-  return page.getByTestId("sidebar-new-page-button").click();
+  await page.getByTestId("sidebar-new-page-button").click();
+  return page.getByTestId("sidebar-new-menu-page").click();
 }
 
 export async function openRightSideBar(

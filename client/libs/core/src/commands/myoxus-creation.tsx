@@ -3,8 +3,11 @@ import {
   CalendarClockIcon,
   DatabaseIcon,
   DatabaseTableViewIcon,
+  EdgelessIcon,
+  FileSpreadsheetIcon,
   ImportIcon,
   JournalIcon,
+  PageIcon,
   PlusIcon,
 } from "@myoxus/icons/react";
 import { track } from "@myoxus/track";
@@ -18,6 +21,7 @@ import { registerMyoxusCommand } from "./registry";
 export const CURATED_WORKSPACE_COMMAND_IDS = [
   "myoxus:new-page",
   "myoxus:new-edgeless-page",
+  "myoxus:new-workbook",
   "myoxus:today-journal",
   "myoxus:schedule-meeting",
   "myoxus:new-database",
@@ -28,7 +32,9 @@ export const CURATED_WORKSPACE_COMMAND_IDS = [
 export function registerMyoxusCreationCommands({
   canCreateDatabase,
   canCreateDocument,
+  canCreateWorkbook = false,
   canScheduleMeeting = false,
+  createWorkbook,
   pageHelper,
   t,
   globalDialogService,
@@ -40,7 +46,9 @@ export function registerMyoxusCreationCommands({
 }: {
   canCreateDatabase: boolean;
   canCreateDocument: boolean;
+  canCreateWorkbook?: boolean;
   canScheduleMeeting?: boolean;
+  createWorkbook?: () => Promise<boolean>;
   t: ReturnType<typeof useI18n>;
   pageHelper: ReturnType<typeof usePageHelper>;
   globalDialogService: GlobalDialogService;
@@ -56,7 +64,7 @@ export function registerMyoxusCreationCommands({
       id: "myoxus:new-page",
       category: "myoxus:creation",
       label: t["New Page"](),
-      icon: <PlusIcon />,
+      icon: <PageIcon />,
       preconditionStrategy: () => canCreateDocument,
       keyBinding: BUILD_CONFIG.isElectron
         ? {
@@ -76,7 +84,7 @@ export function registerMyoxusCreationCommands({
     registerMyoxusCommand({
       id: "myoxus:new-edgeless-page",
       category: "myoxus:creation",
-      icon: <PlusIcon />,
+      icon: <EdgelessIcon />,
       label: t["com.myoxus.cmdk.new-edgeless-page"](),
       preconditionStrategy: () => canCreateDocument,
       run() {
@@ -85,6 +93,19 @@ export function registerMyoxusCreationCommands({
         });
 
         pageHelper.createEdgeless();
+      },
+    }),
+  );
+
+  unsubs.push(
+    registerMyoxusCommand({
+      id: "myoxus:new-workbook",
+      category: "myoxus:creation",
+      icon: <FileSpreadsheetIcon />,
+      label: t["com.myoxus.workbook.new"](),
+      preconditionStrategy: () => Boolean(canCreateWorkbook && createWorkbook),
+      run() {
+        void createWorkbook?.();
       },
     }),
   );

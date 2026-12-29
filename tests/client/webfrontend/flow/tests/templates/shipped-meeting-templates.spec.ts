@@ -318,6 +318,7 @@ test.describe("Shipped meeting templates", () => {
     )) {
       const entry = catalog.get(expected.slug)!;
       await page.getByTestId("sidebar-new-page-button").click();
+      await page.getByTestId("sidebar-new-menu-page").click();
       await expect(page.getByTestId("template-docs-button")).toBeVisible();
       const targetUrl = page.url();
 

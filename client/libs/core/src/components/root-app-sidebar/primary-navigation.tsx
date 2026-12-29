@@ -2,10 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { allDocsNavigationTo } from "@myoxus/core/modules/all-docs/navigation";
-import {
-  AddPageButton,
-  MenuLinkItem,
-} from "@myoxus/core/modules/app-sidebar/views";
+import { MenuLinkItem } from "@myoxus/core/modules/app-sidebar/views";
 import { canUseServerBackedDatabases } from "@myoxus/core/modules/database/availability";
 import { useDatabasePrefetch } from "@myoxus/core/modules/database/shared/prefetch";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
@@ -160,7 +157,6 @@ export function PrimaryNavigation() {
   const location = useLiveData(workbench.location$);
   return (
     <SidebarNavSection data-myoxus-ui-role="sidebar-primary-navigation">
-      <AddPageButton />
       <MenuLinkItem
         active={location.pathname === "/home"}
         icon={<HomeIcon />}
