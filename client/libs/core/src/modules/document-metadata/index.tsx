@@ -69,7 +69,11 @@ import {
   transitionDocumentStatus,
 } from "./api";
 import { DocumentMetadataCacheService } from "./services/document-metadata-cache";
-import { DocumentReviewPlanningAction } from "./review-planning";
+import {
+  DocumentReviewPanel,
+  type DocumentReviewRequestPrefill,
+} from "./document-review-panel";
+import type { HistoryMode } from "@myoxus/core/modules/doc-versioning/history-navigation";
 import type {
   CanonicalMetadataKey,
   DocumentMetadataModel,
@@ -96,8 +100,17 @@ export interface DocumentMetadataEditorProps {
   readonly?: boolean;
   showSummary?: boolean;
   detailsLayout?: DocumentMetadataDetailsLayout;
+  /** Optional initial tab when rendered in tabbed dialog/embedded layouts. */
+  initialTab?: DocInfoTab;
   /** Optional footer slot rendered inside the Edit tab (e.g. Aliases & imported properties). */
   editTabFooter?: ReactNode;
+  /** Opens a sibling document-review request flow (zero nested modals inside DocInfoDialog). */
+  onRequestReview?: (prefill?: DocumentReviewRequestPrefill) => void;
+  /** Opens document history on a specific version/snapshot from the Review & approval tab. */
+  onOpenHistory?: (
+    selection: { snapshotId: string; versionId?: string | null },
+    mode: HistoryMode,
+  ) => void;
   canConfigureWorkspaceDefaults?: boolean;
   onConfigureWorkspaceDefaults?: () => void;
   canOpenGlobalPolicy?: boolean;
@@ -123,6 +136,8 @@ export interface DocumentMetadataViewProps extends DocumentMetadataEditorProps {
 export type DocumentMetadataDetailsLayout =
   "editor" | "embedded" | "dialog" | "context";
 
+export type DocInfoTab = "edit" | "information" | "review" | "system";
+
 export interface DocumentMetadataDetailsProps {
   /**
    * `editor` keeps the document-width panel chrome used in desktop/editor
@@ -130,8 +145,14 @@ export interface DocumentMetadataDetailsProps {
    * spacing. `dialog` keeps the content open and lets the modal own the width.
    */
   layout?: DocumentMetadataDetailsLayout;
+  initialTab?: DocInfoTab;
   /** Optional footer slot rendered inside the tabbed dialog's Edit tab. */
   editTabFooter?: ReactNode;
+  onRequestReview?: (prefill?: DocumentReviewRequestPrefill) => void;
+  onOpenHistory?: (
+    selection: { snapshotId: string; versionId?: string | null },
+    mode: HistoryMode,
+  ) => void;
 }
 
 type I18nApi = ReturnType<typeof useI18n>;
@@ -1267,9 +1288,12 @@ export function DocumentMetadataEditorView({
   detailsLayout,
   docId,
   editTabFooter,
+  initialTab,
   metadataCache,
   headerVisibilityOverrides,
   onOpenGlobalPolicy,
+  onOpenHistory,
+  onRequestReview,
   onConfigureWorkspaceDefaults,
   onSetHeaderVisibilityOverride,
   readonly,
@@ -1295,7 +1319,10 @@ export function DocumentMetadataEditorView({
       {showSummary ? <DocumentMetadataSummary /> : null}
       <DocumentMetadataDetails
         editTabFooter={editTabFooter}
+        initialTab={initialTab}
         layout={detailsLayout}
+        onOpenHistory={onOpenHistory}
+        onRequestReview={onRequestReview}
       />
     </DocumentMetadataProviderView>
   );
@@ -1627,7 +1654,10 @@ export function DocumentMetadataSummary({
 
 export function DocumentMetadataDetails({
   editTabFooter,
+  initialTab,
   layout = "editor",
+  onOpenHistory,
+  onRequestReview,
 }: DocumentMetadataDetailsProps = {}) {
   const t = useI18n();
   const contentId = useId();
@@ -1648,6 +1678,31 @@ export function DocumentMetadataDetails({
   } = useDocumentMetadataContext();
   const [expanded, setExpanded] = useState(false);
   const [moreExpanded, setMoreExpanded] = useState(false);
+  const [activeTab, setActiveTab] = useState<DocInfoTab>(
+    initialTab ?? "information",
+  );
+  const [focusFieldKey, setFocusFieldKey] =
+    useState<CanonicalMetadataKey | null>(null);
+  const editTabRef = useRef<HTMLDivElement>(null);
+  const jumpToMetadataField = useCallback((fieldKey: CanonicalMetadataKey) => {
+    setActiveTab("edit");
+    setFocusFieldKey(fieldKey);
+  }, []);
+  useEffect(() => {
+    if (activeTab !== "edit" || !focusFieldKey) return;
+    const raf = requestAnimationFrame(() => {
+      const container = editTabRef.current?.querySelector(
+        `[data-testid="document-metadata-field-${focusFieldKey}"]`,
+      );
+      const focusable = container?.querySelector<HTMLElement>(
+        'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      );
+      focusable?.scrollIntoView({ block: "nearest" });
+      focusable?.focus();
+      setFocusFieldKey(null);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activeTab, focusFieldKey]);
   const visibleFields = model
     ? PROPERTY_METADATA_KEYS.filter(
         (key) => definitionMap(model.definitions).get(key)?.visibleInProperties,
@@ -1680,14 +1735,6 @@ export function DocumentMetadataDetails({
       justify="flex-end"
       wrap="wrap"
     >
-      {model ? (
-        <DocumentReviewPlanningAction
-          docId={docId}
-          model={model}
-          readonly={readonly}
-          onChanged={load}
-        />
-      ) : null}
       <Button
         data-myoxus-ui-role="button:compact"
         disabled={loading}
@@ -1736,7 +1783,11 @@ export function DocumentMetadataDetails({
   const tabbedBody = (
     <Stack data-expanded data-myoxus-ui-role="editor-card-body" id={contentId}>
       {loadState}
-      <Tabs data-testid="document-info-tabs" defaultValue="information">
+      <Tabs
+        data-testid="document-info-tabs"
+        value={activeTab}
+        onValueChange={(value) => setActiveTab(value as DocInfoTab)}
+      >
         <TabsList>
           <TabsTrigger data-testid="document-info-tab-edit" value="edit">
             {t["Edit"]()}
@@ -1746,6 +1797,9 @@ export function DocumentMetadataDetails({
             value="information"
           >
             {t["com.myoxus.document-metadata.tab.information"]()}
+          </TabsTrigger>
+          <TabsTrigger data-testid="document-info-tab-review" value="review">
+            {t["com.myoxus.document-review.panel.tab"]()}
           </TabsTrigger>
           <TabsTrigger data-testid="document-info-tab-system" value="system">
             {t["com.myoxus.document-metadata.section.system"]()}
@@ -1761,7 +1815,7 @@ export function DocumentMetadataDetails({
                 scrollbars="y"
                 data-myoxus-ui-role="document-info-edit-scroll"
               >
-                <Stack gap="md" pb="xs" pe="xs">
+                <Stack ref={editTabRef} gap="md" pb="xs" pe="xs">
                   <MyoxusText
                     component="p"
                     tone="secondary"
@@ -1791,7 +1845,7 @@ export function DocumentMetadataDetails({
               </Box>
             </>
           ) : (
-            <>
+            <Stack ref={editTabRef} gap="md">
               <MyoxusText
                 component="p"
                 tone="secondary"
@@ -1812,7 +1866,7 @@ export function DocumentMetadataDetails({
               ) : null}
               {editTabFooter}
               {actions}
-            </>
+            </Stack>
           )}
         </TabsContent>
         <TabsContent layout="stack" value="information">
@@ -1832,6 +1886,43 @@ export function DocumentMetadataDetails({
             </Scrollable.Viewport>
           ) : model ? (
             <InformationSection compact={layout === "embedded"} model={model} />
+          ) : null}
+        </TabsContent>
+        <TabsContent layout="stack" value="review">
+          {activeTab === "review" ? (
+            dialog ? (
+              <Scrollable.Viewport
+                autosize
+                maxHeight="min(36rem, calc(100dvh - 14rem))"
+                offsetScrollbars="y"
+                scrollbars="y"
+                data-myoxus-ui-role="document-info-review-scroll"
+              >
+                <Stack gap="md" pe="xs">
+                  {model ? (
+                    <DocumentReviewPanel
+                      docId={docId}
+                      model={model}
+                      readonly={readonly}
+                      onMetadataChanged={load}
+                      onJumpToMetadataField={jumpToMetadataField}
+                      onRequestReview={onRequestReview}
+                      onOpenHistory={onOpenHistory}
+                    />
+                  ) : null}
+                </Stack>
+              </Scrollable.Viewport>
+            ) : model ? (
+              <DocumentReviewPanel
+                docId={docId}
+                model={model}
+                readonly={readonly}
+                onMetadataChanged={load}
+                onJumpToMetadataField={jumpToMetadataField}
+                onRequestReview={onRequestReview}
+                onOpenHistory={onOpenHistory}
+              />
+            ) : null
           ) : null}
         </TabsContent>
         <TabsContent layout="stack" value="system">
@@ -2075,5 +2166,9 @@ export function DocumentMetadataEditor(props: DocumentMetadataEditorProps) {
 }
 
 export { DocumentMetadataCacheService } from "./services/document-metadata-cache";
+export {
+  DocumentReviewSidebarCard,
+  type DocumentReviewRequestPrefill,
+} from "./document-review-panel";
 export { SYSTEM_LIST_METADATA_KEYS } from "./utils";
 export { shouldShowDocumentMetadata } from "./visibility";

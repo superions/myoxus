@@ -72,6 +72,7 @@ async fn calendar_domain_model_persists_events_participants_and_reminders() {
       refresh_token_ciphertext: Some("enc-refresh".to_string()),
       expires_at: Some(now + Duration::hours(1)),
       config: serde_json::json!({"timezone":"Europe/Berlin"}),
+      share_free_busy: false,
       created_at: now,
       updated_at: now,
     })

@@ -855,6 +855,16 @@ impl MutationRoot {
     calendar::update_calendar_account(ctx, account_id, refresh_interval_minutes, input).await
   }
 
+  /// Update anonymized external calendar free/busy sharing on a self-owned account.
+  pub(crate) async fn update_calendar_account_free_busy(
+    &self,
+    ctx: &Context<'_>,
+    account_id: async_graphql::ID,
+    share_free_busy: bool,
+  ) -> Result<CalendarAccountObjectType> {
+    calendar::update_calendar_account_free_busy(ctx, account_id, share_free_busy).await
+  }
+
   /// Update the RSVP status of the current user for a calendar event (P90-CAL-H-04).
   ///
   /// `eventId` — the local UUID of the `calendar_events` row.

@@ -33,6 +33,7 @@ afterEach(cleanup);
 const jumpToPageComment = vi.hoisted(() => vi.fn());
 const jumpToPageBlock = vi.hoisted(() => vi.fn());
 const jumpToDatabaseRow = vi.hoisted(() => vi.fn());
+const jumpToDocumentReviews = vi.hoisted(() => vi.fn());
 const jumpToPage = vi.hoisted(() => vi.fn());
 const jumpToWorkspaceSettings = vi.hoisted(() => vi.fn());
 const readNotification = vi.hoisted(() => vi.fn(async () => undefined));
@@ -139,6 +140,7 @@ vi.mock("@myoxus/infra", async (importOriginal) => {
 vi.mock("../hooks/use-navigate-helper", () => ({
   useNavigateHelper: () => ({
     jumpToDatabaseRow,
+    jumpToDocumentReviews,
     jumpToPage,
     jumpToPageComment,
     jumpToPageBlock,
@@ -1027,15 +1029,178 @@ describe("Access-change, shared-document, and general notifications", () => {
         NotificationType.CommentReply,
         NotificationType.WorkspaceContentMoved,
         NotificationType.DocumentShared,
+        NotificationType.DocumentReviewRequested,
+        NotificationType.DocumentReviewApproved,
+        NotificationType.DocumentReviewChangesRequested,
+        NotificationType.DocumentReviewAttentionRequired,
       ]),
     );
     expect(remindersCall?.types).toEqual(
       expect.arrayContaining([
         NotificationType.DatabaseRowReminder,
         NotificationType.CalendarReminder,
+        NotificationType.DocumentReviewReminder,
       ]),
     );
   });
+
+  test.each([
+    {
+      type: NotificationType.DocumentReviewRequested,
+      expected: /requested your review of/i,
+      detail: /Check section 2/,
+      note: "Check section 2",
+    },
+    {
+      type: NotificationType.DocumentReviewReminder,
+      expected: /Reminder: review of.*due by/i,
+      detail: null,
+      note: null,
+    },
+    {
+      type: NotificationType.DocumentReviewApproved,
+      expected: /approved/i,
+      detail: /Check section 2/,
+      note: "Check section 2",
+    },
+    {
+      type: NotificationType.DocumentReviewChangesRequested,
+      expected: /requested changes on/i,
+      detail: /Check section 2/,
+      note: "Check section 2",
+    },
+    {
+      type: NotificationType.DocumentReviewAttentionRequired,
+      expected: /requires attention/i,
+      detail: /Document changed during review/i,
+      note: null,
+    },
+  ])(
+    "renders $type notifications and deep-links to the target document",
+    async ({ type, expected, detail, note }) => {
+      feed.notifications$.value = [
+        {
+          ...notification,
+          id: `review-${type}`,
+          type,
+          body: {
+            workspaceId: "ws-review",
+            runId: "run-1",
+            deadlineAt: "2026-07-15T10:00:00Z",
+            reasonCode:
+              type === NotificationType.DocumentReviewAttentionRequired
+                ? "DOCUMENT_REVIEW_SOURCE_CHANGED"
+                : null,
+            note,
+            doc: {
+              id: "doc-review-1",
+              title: "Security Policy",
+              mode: "page",
+            },
+            createdByUser: { name: "Alice" },
+          },
+        } as unknown as Notification,
+      ];
+
+      render(
+        <MyoxusUIProvider>
+          <NotificationList />
+        </MyoxusUIProvider>,
+      );
+
+      const message = screen.getByText(expected);
+      if (detail) {
+        expect(screen.getByText(detail)).not.toBeNull();
+      }
+      expect(screen.queryByText("Unsupported message")).toBeNull();
+
+      fireEvent.click(message);
+      await waitFor(() => {
+        expect(jumpToPageBlock).toHaveBeenCalledWith(
+          "ws-review",
+          "doc-review-1",
+          "page",
+          undefined,
+          undefined,
+        );
+        expect(readNotification).toHaveBeenCalledWith(`review-${type}`);
+      });
+    },
+  );
+
+  test.each([
+    {
+      name: "AttentionRequired with inaccessible doc falls back to Review Hub without leaking details",
+      type: NotificationType.DocumentReviewAttentionRequired,
+      body: {
+        workspaceId: "ws-review",
+        reasonCode: "DOCUMENT_REVIEW_STOPPED",
+        note: "Private note",
+        doc: null,
+        createdByUser: { name: "Hidden Actor" },
+      },
+      expected: /A document review requires attention/i,
+      expectedDetail: /Document review was cancelled/i,
+      expectsHubNav: true,
+    },
+    {
+      name: "non-attention review with inaccessible doc redacts without navigation",
+      type: NotificationType.DocumentReviewRequested,
+      body: {
+        workspaceId: "ws-review",
+        note: "Private note",
+        doc: null,
+        createdByUser: { name: "Hidden Actor" },
+      },
+      expected: /Target unavailable/i,
+      expectedDetail: null,
+      expectsHubNav: false,
+    },
+    {
+      name: "AttentionRequired with revoked workspace redacts without navigation",
+      type: NotificationType.DocumentReviewAttentionRequired,
+      body: {},
+      expected: /Target unavailable/i,
+      expectedDetail: null,
+      expectsHubNav: false,
+    },
+  ])(
+    "enforces redaction and fallback navigation: $name",
+    async ({ type, body, expected, expectedDetail, expectsHubNav }) => {
+      feed.notifications$.value = [
+        {
+          ...notification,
+          id: "review-redacted",
+          type,
+          body,
+        } as unknown as Notification,
+      ];
+
+      render(
+        <MyoxusUIProvider>
+          <NotificationList />
+        </MyoxusUIProvider>,
+      );
+
+      const row = screen.getByText(expected);
+      if (expectedDetail) {
+        expect(screen.getByText(expectedDetail)).not.toBeNull();
+      }
+      expect(screen.queryByText(/Private note/)).toBeNull();
+      expect(screen.queryByText(/Hidden Actor/)).toBeNull();
+
+      fireEvent.click(row);
+      if (expectsHubNav) {
+        await waitFor(() => {
+          expect(jumpToDocumentReviews).toHaveBeenCalledWith("ws-review");
+          expect(readNotification).toHaveBeenCalledWith("review-redacted");
+        });
+      } else {
+        expect(jumpToDocumentReviews).not.toHaveBeenCalled();
+        expect(jumpToPageBlock).not.toHaveBeenCalled();
+      }
+    },
+  );
 
   test("renders regional clock time, unread dot only on unread items, and route-mode framing", () => {
     feed.notifications$.value = [

@@ -1042,3 +1042,178 @@ async fn calendar_settings_upsert_and_query() {
     "queried value must match: {query}"
   );
 }
+
+/// MSA10-02: GraphQL native create/update projects location, participants,
+/// multi-reminders, and workspace-local `protocolExternalId` (returning null
+/// once trashed), while rejecting non-member participants.
+#[test]
+fn msa10_02_graphql_native_event_location_participants_and_protocol_projection() {
+  helpers::block_on_large_stack("msa10-02-gql-native", || async {
+    let pool = setup_pool().await;
+    let store = Arc::new(InMemoryAuthStore::default());
+    let (app, _state) = build_app(pool.clone(), store.clone()).await;
+
+    let (owner_id, owner_session) = create_session(&pool, &store, "msa10-gql-owner").await;
+    let (member_id, _member_session) = create_session(&pool, &store, "msa10-gql-member").await;
+    let (outsider_id, _outsider_session) = create_session(&pool, &store, "msa10-gql-outsider").await;
+    let ws_id = seed_workspace(&pool, &store, owner_id).await;
+    helpers::add_workspace_member(&pool, ws_id, member_id).await;
+    store
+      .add_or_update_member(
+        ws_id,
+        member_id,
+        WorkspaceRole::Collaborator,
+        MembershipStatus::Accepted,
+        None,
+      )
+      .await
+      .expect("add member in auth store");
+
+    let proto_doc_id = helpers::create_doc(&pool, ws_id, owner_id).await;
+    let proto_ext = "msa10-proto-ext-9K2m";
+    sqlx::query("UPDATE docs SET external_id = $1 WHERE id = $2")
+      .bind(proto_ext)
+      .bind(proto_doc_id)
+      .execute(&pool)
+      .await
+      .expect("set protocol external id");
+
+    // Non-member participant userId is rejected cleanly.
+    let bad = gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation($input: CreateWorkspaceEventInput!) {
+          createWorkspaceEvent(input: $input) { id }
+        }"#,
+        "variables": {
+          "input": {
+            "workspaceId": ws_id.to_string(),
+            "title": "Blocked",
+            "startsAt": "2032-06-01T09:00:00Z",
+            "endsAt": "2032-06-01T10:00:00Z",
+            "participants": [{ "userId": outsider_id.to_string() }]
+          }
+        }
+      }),
+    )
+    .await;
+    assert!(bad.get("errors").is_some(), "non-member userId must be rejected: {bad}");
+
+    // Create native event with location, participants, multi-reminders, and MINUTES_FOR protocol link.
+    let created = gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation($input: CreateWorkspaceEventInput!) {
+          createWorkspaceEvent(input: $input) {
+            id
+            location
+            protocolExternalId
+            sourceExternalId
+            participants { userId email isOrganizer responseStatus }
+            reminders { channel minutesBefore }
+          }
+        }"#,
+        "variables": {
+          "input": {
+            "workspaceId": ws_id.to_string(),
+            "title": "Weekly Planning",
+            "location": "Konferenzraum 2",
+            "startsAt": "2032-06-01T09:00:00Z",
+            "endsAt": "2032-06-01T10:00:00Z",
+            "sourceExternalId": proto_ext,
+            "sourceRelation": "MINUTES_FOR",
+            "participants": [
+              { "userId": member_id.to_string() },
+              { "email": "partner@external.invalid", "displayName": "Partner" }
+            ],
+            "reminders": [
+              { "channel": "in_app", "minutesBefore": 15 },
+              { "channel": "email", "minutesBefore": 60 }
+            ]
+          }
+        }
+      }),
+    )
+    .await;
+    assert!(created["errors"].is_null(), "createWorkspaceEvent failed: {created}");
+    let ev = &created["data"]["createWorkspaceEvent"];
+    let event_id = ev["id"].as_str().expect("event id");
+    assert_eq!(ev["location"], "Konferenzraum 2");
+    assert_eq!(ev["protocolExternalId"], proto_ext);
+    assert_eq!(ev["participants"].as_array().unwrap().len(), 3);
+    assert_eq!(ev["reminders"].as_array().unwrap().len(), 2);
+
+    // Update clears location when passed null.
+    let updated = gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"mutation($eventId: String!, $workspaceId: String!, $input: UpdateWorkspaceEventInput!) {
+          updateWorkspaceEvent(eventId: $eventId, workspaceId: $workspaceId, scope: All, input: $input) {
+            id
+            location
+            protocolExternalId
+          }
+        }"#,
+        "variables": {
+          "eventId": event_id,
+          "workspaceId": ws_id.to_string(),
+          "input": { "location": null }
+        }
+      }),
+    )
+    .await;
+    assert!(updated["errors"].is_null(), "updateWorkspaceEvent failed: {updated}");
+    assert!(updated["data"]["updateWorkspaceEvent"]["location"].is_null());
+    assert_eq!(updated["data"]["updateWorkspaceEvent"]["protocolExternalId"], proto_ext);
+
+    // Trashing the protocol doc causes protocolExternalId to project as null (no UUID leak).
+    sqlx::query("UPDATE docs SET deleted_at = now() WHERE id = $1")
+      .bind(proto_doc_id)
+      .execute(&pool)
+      .await
+      .expect("trash protocol doc");
+    let after_trash = gql(
+      &app,
+      owner_session,
+      json!({
+        "query": r#"query($wsId: String!, $from: DateTime!, $to: DateTime!) {
+          calendarEvents(workspaceId: $wsId, from: $from, to: $to) {
+            id
+            location
+            protocolExternalId
+          }
+        }"#,
+        "variables": {
+          "wsId": ws_id.to_string(),
+          "from": "2032-06-01T00:00:00Z",
+          "to": "2032-06-02T00:00:00Z"
+        }
+      }),
+    )
+    .await;
+    assert!(after_trash["errors"].is_null(), "calendarEvents failed: {after_trash}");
+    let row = after_trash["data"]["calendarEvents"]
+      .as_array()
+      .expect("events array")
+      .iter()
+      .find(|item| item["id"] == event_id)
+      .expect("created event present");
+    assert!(row["protocolExternalId"].is_null());
+
+    sqlx::query("DELETE FROM workspaces WHERE id = $1")
+      .bind(ws_id)
+      .execute(&pool)
+      .await
+      .expect("cleanup workspace");
+    for uid in [owner_id, member_id, outsider_id] {
+      sqlx::query("DELETE FROM users WHERE id = $1")
+        .bind(uid)
+        .execute(&pool)
+        .await
+        .expect("cleanup user");
+    }
+  });
+}

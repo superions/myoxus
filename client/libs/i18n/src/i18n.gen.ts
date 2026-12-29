@@ -11885,6 +11885,40 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.review.guard.proceed"](): string;
   /** Active document review */
   ["com.myoxus.database.review.guard.title"](): string;
+  /** Review */
+  ["com.myoxus.database.review.hub.badge"](): string;
+  /** {{count}} document review */
+  ["com.myoxus.database.review.hub.count_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} document reviews */
+  ["com.myoxus.database.review.hub.count_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** Adjust your filters or request a new formal document review. */
+  ["com.myoxus.database.review.hub.empty-description"](): string;
+  /** No matching document reviews */
+  ["com.myoxus.database.review.hub.empty-title"](): string;
+  /** Follow-up round */
+  ["com.myoxus.database.review.hub.followup-round"](): string;
+  /** You do not have permission to view these document reviews. */
+  ["com.myoxus.database.review.hub.forbidden"](): string;
+  /** Document reviews could not be loaded. */
+  ["com.myoxus.database.review.hub.load-failed"](): string;
+  /** Load more reviews */
+  ["com.myoxus.database.review.hub.load-more"](): string;
+  /** {{count}} review awaiting your decision */
+  ["com.myoxus.database.review.hub.pending-badge_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} reviews awaiting your decision */
+  ["com.myoxus.database.review.hub.pending-badge_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** Assigned to me */
+  ["com.myoxus.database.review.hub.role.assigned"](): string;
+  /** Requested by me */
+  ["com.myoxus.database.review.hub.role.requested"](): string;
+  /** Search by document title… */
+  ["com.myoxus.database.review.hub.search-placeholder"](): string;
+  /** Action needed */
+  ["com.myoxus.database.review.hub.state.attention"](): string;
+  /** Open */
+  ["com.myoxus.database.review.hub.state.open"](): string;
+  /** Document reviews */
+  ["com.myoxus.database.review.hub.title"](): string;
   /** Only available when connected to the server */
   ["com.myoxus.database.review.menu.offline-unavailable"](): string;
   /** New review request */
@@ -11909,6 +11943,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.review.reason-code.source-unavailable.description"](): string;
   /** Source document unavailable */
   ["com.myoxus.database.review.reason-code.source-unavailable.title"](): string;
+  /** Document review was cancelled */
+  ["com.myoxus.database.review.reason-code.stopped.title"](): string;
   /** The review task was marked complete or archived manually instead of using the formal decision controls, which invalidated this review. */
   ["com.myoxus.database.review.reason-code.task-completed-outside.description"](): string;
   /** Review task completed outside formal decision */
@@ -13439,10 +13475,24 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.document-properties.value-label"](options: { readonly ["key"]: string; }): string;
   /** Empty */
   ["com.myoxus.document-properties.value-placeholder"](): string;
+  /** Current review */
+  ["com.myoxus.document-review.panel.current-section"](): string;
+  /** Start a formal review to collect approval or change requests for this document. */
+  ["com.myoxus.document-review.panel.empty-description"](): string;
+  /** No active review */
+  ["com.myoxus.document-review.panel.empty-title"](): string;
+  /** No document reviews recorded yet. */
+  ["com.myoxus.document-review.panel.history-empty"](): string;
+  /** Review history */
+  ["com.myoxus.document-review.panel.history-section"](): string;
+  /** Review & approval */
+  ["com.myoxus.document-review.panel.tab"](): string;
   /** This deadline already has a review. Open it to see its status. */
   ["com.myoxus.document-review.planning.accepted"](): string;
   /** The person who enabled planning can no longer start a review. */
   ["com.myoxus.document-review.planning.actor-unavailable"](): string;
+  /** Workspace default task destination */
+  ["com.myoxus.document-review.planning.destination-default"](): string;
   /** The Task destination is unavailable. Repair its setup before starting a review. */
   ["com.myoxus.document-review.planning.destination-unavailable"](): string;
   /** Automatic review planning is disabled. */
@@ -13457,8 +13507,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.document-review.planning.formal-unavailable"](): string;
   /** Lead time */
   ["com.myoxus.document-review.planning.lead"](): string;
+  /** Custom lead time (1–90 days) */
+  ["com.myoxus.document-review.planning.lead-custom-days"](): string;
   /** {{days}} days before the source deadline */
   ["com.myoxus.document-review.planning.lead-days"](options: { readonly ["days"]: string; }): string;
+  /** {{days}} days */
+  ["com.myoxus.document-review.planning.lead-preset"](options: { readonly ["days"]: string; }): string;
   /** Set Review due at or Valid until in the document metadata. */
   ["com.myoxus.document-review.planning.missing-deadline"](): string;
   /** Choose a responsible person in the document metadata. */
@@ -13471,8 +13525,22 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.document-review.planning.process-deadline"](): string;
   /** Ready to start automatically. */
   ["com.myoxus.document-review.planning.ready"](): string;
+  /** Also extend validity end date on approval */
+  ["com.myoxus.document-review.planning.renew-valid-until"](): string;
+  /** Review cycle after approval */
+  ["com.myoxus.document-review.planning.renewal-label"](): string;
+  /** {{months}} months */
+  ["com.myoxus.document-review.planning.renewal-months"](options: { readonly ["months"]: string; }): string;
+  /** One-time */
+  ["com.myoxus.document-review.planning.renewal-once"](): string;
+  /** Use responsible person from metadata */
+  ["com.myoxus.document-review.planning.reviewer-default"](): string;
+  /** Alternate reviewer (optional) */
+  ["com.myoxus.document-review.planning.reviewer-override"](): string;
   /** The responsible person cannot currently review this document. Check membership and editing permissions. */
   ["com.myoxus.document-review.planning.reviewer-unavailable"](): string;
+  /** Set in metadata */
+  ["com.myoxus.document-review.planning.set-in-metadata"](): string;
   /** Source deadline */
   ["com.myoxus.document-review.planning.source-deadline"](): string;
   /** The source document is unavailable. Check its access and location before planning a review. */
@@ -13481,6 +13549,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.document-review.planning.title"](): string;
   /** The review cannot start. Check the document, the responsible person’s access and review availability. */
   ["com.myoxus.document-review.planning.unavailable"](): string;
+  /** Open review details */
+  ["com.myoxus.document-review.sidebar.open-details"](): string;
+  /** Planning incomplete */
+  ["com.myoxus.document-review.sidebar.planning-blocked"](): string;
+  /** Auto-planning active */
+  ["com.myoxus.document-review.sidebar.planning-enabled"](): string;
+  /** Auto-planning off */
+  ["com.myoxus.document-review.sidebar.planning-off"](): string;
   /** Color by */
   ["com.myoxus.documentGraph.color-by.label"](): string;
   /** None */
@@ -20325,6 +20401,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.notification.delete-all"](): string;
   /** This document update is no longer available. */
   ["com.myoxus.notification.document-change-unavailable"](): string;
+  /** A document review requires attention */
+  ["com.myoxus.notification.document-review.attention-generic"](): string;
+  /** Deadline: {{deadline}} */
+  ["com.myoxus.notification.document-review.deadline-meta"](options: { readonly ["deadline"]: string; }): string;
   /** A document was shared with you */
   ["com.myoxus.notification.document-shared-generic"](): string;
   /** No new notifications */
@@ -26188,6 +26268,69 @@ export interface MyoxusTypedTransComponents {
     TypedTransProps<
       { readonly ["username"]: string; readonly ["count"]: string | number | bigint; readonly ["docTitle"]: string; },
       { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{username}}</1> approved <2>{{docTitle}}</2> */
+  ["com.myoxus.notification.document-review.approved"]: ComponentType<
+    TypedTransProps<
+      { readonly ["username"]: string; readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{docTitle}}</1> was approved */
+  ["com.myoxus.notification.document-review.approved-system"]: ComponentType<
+    TypedTransProps<
+      { readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** Document review for <1>{{docTitle}}</1> requires attention */
+  ["com.myoxus.notification.document-review.attention"]: ComponentType<
+    TypedTransProps<
+      { readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{username}}</1> requested changes on <2>{{docTitle}}</2> */
+  ["com.myoxus.notification.document-review.changes-requested"]: ComponentType<
+    TypedTransProps<
+      { readonly ["username"]: string; readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
+    >
+  >;
+  /** Changes were requested on <1>{{docTitle}}</1> */
+  ["com.myoxus.notification.document-review.changes-requested-system"]: ComponentType<
+    TypedTransProps<
+      { readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** Reminder: review of <1>{{docTitle}}</1> is due by {{deadline}} */
+  ["com.myoxus.notification.document-review.reminder"]: ComponentType<
+    TypedTransProps<
+      { readonly ["docTitle"]: string; readonly ["deadline"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** Reminder: your review of <1>{{docTitle}}</1> is still pending */
+  ["com.myoxus.notification.document-review.reminder-no-deadline"]: ComponentType<
+    TypedTransProps<
+      { readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; }
+    >
+  >;
+  /** <1>{{username}}</1> requested your review of <2>{{docTitle}}</2> */
+  ["com.myoxus.notification.document-review.requested"]: ComponentType<
+    TypedTransProps<
+      { readonly ["username"]: string; readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; readonly ["2"]: JSX.Element; }
+    >
+  >;
+  /** Review requested for <1>{{docTitle}}</1> */
+  ["com.myoxus.notification.document-review.requested-system"]: ComponentType<
+    TypedTransProps<
+      { readonly ["docTitle"]: string; },
+      { readonly ["1"]: JSX.Element; }
     >
   >;
   /** <1>{{username}}</1> shared <2>{{docTitle}}</2> with you */

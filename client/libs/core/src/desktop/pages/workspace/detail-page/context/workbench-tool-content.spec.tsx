@@ -53,6 +53,9 @@ vi.mock("@myoxus/core/modules/document-metadata", () => ({
   DocumentMetadataEditorView: ({ docId }: { docId: string }) => (
     <div data-testid="metadata-body">metadata:{docId}</div>
   ),
+  DocumentReviewSidebarCard: ({ docId }: { docId: string }) => (
+    <div data-testid="review-sidebar-body">review:{docId}</div>
+  ),
 }));
 
 vi.mock("@myoxus/core/modules/doc-versioning/versions-sidebar", () => ({

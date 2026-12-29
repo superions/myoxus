@@ -175,6 +175,8 @@ export interface DocumentReviewRequestModalProps {
   onOpenActiveReview?: (runId: string) => void;
   /** Callback invoked immediately after the server confirms review creation. */
   onCreated?: (review: DocumentReviewFragmentFragment) => void;
+  /** Optional exit transition hook for modal hosts coordinating sibling dialogs. */
+  onExitTransitionEnd?: () => void;
   /** Whether closing the modal restores focus to the trigger. Set false during modal-to-modal handoffs. */
   returnFocus?: boolean;
   /** Durable focus target when opened from transient menus. */
@@ -443,6 +445,7 @@ function buildReviewAnswers(
 export function DocumentReviewRequestModal({
   open,
   onOpenChange,
+  onExitTransitionEnd,
   returnFocus,
   returnFocusRef,
   ...props
@@ -469,6 +472,7 @@ export function DocumentReviewRequestModal({
       width="lg"
       scrollable
       persistent={submitting}
+      onExitTransitionEnd={onExitTransitionEnd}
       returnFocus={returnFocus}
       returnFocusRef={returnFocusRef}
       contentOptions={{ "data-testid": "document-review-request-modal" }}
@@ -515,7 +519,11 @@ function DocumentReviewRequestModalBody({
   onSubmittingChange,
 }: Omit<
   DocumentReviewRequestModalProps,
-  "open" | "onOpenChange" | "returnFocus" | "returnFocusRef"
+  | "open"
+  | "onOpenChange"
+  | "onExitTransitionEnd"
+  | "returnFocus"
+  | "returnFocusRef"
 > & {
   onClose: () => void;
   onSubmittingChange: (submitting: boolean) => void;
@@ -680,7 +688,9 @@ function DocumentReviewRequestModalBody({
     destinations.defaultDestination?.databaseId ??
     null;
 
-  const docLookupKey = selectedDoc?.id ?? selectedDoc?.externalId ?? null;
+  // GraphQL `documentMetadata` and `documentReviewPreflight` resolve by
+  // workspace-local `external_id` (`resolve_external_doc_id`), not internal UUID.
+  const docLookupKey = selectedDoc?.externalId ?? selectedDoc?.id ?? null;
   const docExternalId = selectedDoc?.externalId ?? null;
 
   const preflight =

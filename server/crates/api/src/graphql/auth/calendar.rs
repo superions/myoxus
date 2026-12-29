@@ -58,6 +58,7 @@ pub struct CalendarAccountType {
   pub provider: String,
   pub remote_account_id: String,
   pub expires_at: Option<DateTime<Utc>>,
+  pub share_free_busy: bool,
 }
 
 #[derive(SimpleObject)]
@@ -72,6 +73,7 @@ pub struct CalendarAccountObjectType {
   pub last_error: Option<String>,
   pub refresh_interval_minutes: i32,
   pub calendars_count: i32,
+  pub share_free_busy: bool,
   pub created_at: DateTime<Utc>,
   pub updated_at: DateTime<Utc>,
   pub calendars: Vec<CalendarSubscriptionObjectType>,
@@ -149,6 +151,9 @@ pub struct CalendarEventInstanceType {
   pub description: Option<String>,
   /// Location from override_payload if present, otherwise from the parent event.
   pub location: Option<String>,
+  /// Workspace-local external key of the linked meeting protocol (`minutes_for`)
+  /// for this occurrence (or shared series fallback), or `null` if none/deleted.
+  pub protocol_external_id: Option<ID>,
 }
 
 /// A user-facing calendar event (created via GraphQL upsert or synced from a
@@ -165,7 +170,9 @@ pub struct CalendarEventType {
   pub starts_at: DateTime<Utc>,
   pub ends_at: DateTime<Utc>,
   pub title: Option<String>,
+  pub location: Option<String>,
   pub source_external_id: Option<ID>,
+  pub protocol_external_id: Option<ID>,
   pub all_day: bool,
   pub all_members: bool,
   pub tag_id: Option<ID>,
@@ -254,8 +261,16 @@ impl CalendarEventType {
   async fn title(&self) -> &Option<String> {
     &self.title
   }
+  async fn location(&self) -> &Option<String> {
+    &self.location
+  }
   async fn source_external_id(&self) -> &Option<ID> {
     &self.source_external_id
+  }
+  /// Workspace-local external key of the linked meeting protocol (`minutes_for`),
+  /// or `null` when absent, trashed, or deleted.
+  async fn protocol_external_id(&self) -> &Option<ID> {
+    &self.protocol_external_id
   }
   /// Deprecated same-value alias for `sourceExternalId`.
   #[graphql(deprecation = "use sourceExternalId")]
@@ -307,7 +322,7 @@ impl CalendarEventType {
     }
     let event_id = Uuid::parse_str(self.id.as_str())
       .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid event id".to_string())))?;
-    let (state, _snapshot) = require_session(ctx).await?;
+    let (state, snapshot) = require_session(ctx).await?;
     let calendar = state
       .calendar()
       .ok_or_else(|| map_gql_error(AuthError::Storage("calendar service not configured".to_string())))?;
@@ -315,6 +330,32 @@ impl CalendarEventType {
       .list_event_instances(event_id, from, to)
       .await
       .map_err(map_gql_error)?;
+    let protocol_map = if let Some(workspace_uuid) = self
+      .workspace_id
+      .as_ref()
+      .and_then(|id| Uuid::parse_str(id.as_str()).ok())
+      && state
+        .permission_service()
+        .can(
+          &WorkspaceResource {
+            user_id: snapshot.user.id,
+            workspace_id: workspace_uuid,
+          },
+          WorkspaceAction::SettingsRead,
+        )
+        .await
+    {
+      let targets: Vec<(Uuid, Option<Uuid>, Option<DateTime<Utc>>)> = instances
+        .iter()
+        .map(|inst| (event_id, None, Some(inst.instance_start)))
+        .collect();
+      calendar
+        .resolve_protocol_external_ids(workspace_uuid, &targets)
+        .await
+        .map_err(map_gql_error)?
+    } else {
+      std::collections::HashMap::new()
+    };
 
     Ok(
       instances
@@ -333,12 +374,18 @@ impl CalendarEventType {
             .and_then(|p| p.get("description"))
             .and_then(|v| v.as_str())
             .map(ToString::to_string);
-          let override_location = inst
-            .override_payload
-            .as_ref()
-            .and_then(|p| p.get("location"))
-            .and_then(|v| v.as_str())
-            .map(ToString::to_string);
+          let location = match inst.override_payload.as_ref().and_then(|p| p.get("location")) {
+            Some(value) => value
+              .as_str()
+              .map(str::trim)
+              .filter(|v| !v.is_empty())
+              .map(ToString::to_string),
+            None => self.location.clone(),
+          };
+          let protocol_external_id = protocol_map
+            .get(&(event_id, Some(inst.instance_start)))
+            .cloned()
+            .map(ID::from);
           CalendarEventInstanceType {
             id: ID::from(inst.id.to_string()),
             event_id: ID::from(inst.event_id.to_string()),
@@ -348,7 +395,8 @@ impl CalendarEventType {
             is_cancelled: inst.is_cancelled,
             title: override_title.or_else(|| self.title.clone()),
             description: override_description,
-            location: override_location,
+            location,
+            protocol_external_id,
           }
         })
         .collect(),
@@ -367,11 +415,14 @@ pub struct CalendarEventObjectType {
   pub title: Option<String>,
   pub description: Option<String>,
   pub location: Option<String>,
+  pub protocol_external_id: Option<ID>,
   pub start_at_utc: DateTime<Utc>,
   pub end_at_utc: DateTime<Utc>,
   pub original_timezone: Option<String>,
   pub all_day: bool,
+  pub all_members: bool,
   pub tag_id: Option<String>,
+  pub participants: Vec<CalendarEventParticipantType>,
   pub reminders: Vec<CalendarReminderType>,
 }
 
@@ -587,6 +638,37 @@ impl From<CalendarTimingAction> for myoxus_domain::scheduling::calendar::Calenda
   }
 }
 
+/// Caller-supplied participant reference for workspace-native calendar events.
+#[derive(InputObject, Clone)]
+#[graphql(name = "NativeParticipantInput")]
+pub struct NativeParticipantInputGql {
+  /// Active workspace member user ID (resolved server-side).
+  pub user_id: Option<String>,
+  /// External guest email address (used when `userId` is omitted).
+  pub email: Option<String>,
+  /// Optional display name for an external guest.
+  pub display_name: Option<String>,
+}
+
+/// Relation recorded in `calendar_event_source_links` for a workspace document.
+#[derive(Debug, Enum, Copy, Clone, Eq, PartialEq, Serialize, Deserialize)]
+#[graphql(name = "CalendarSourceLinkRelation")]
+pub enum CalendarSourceLinkRelationGql {
+  CreatedFrom,
+  MinutesFor,
+  AgendaFor,
+}
+
+impl From<CalendarSourceLinkRelationGql> for myoxus_domain::entities::CalendarSourceLinkRelation {
+  fn from(value: CalendarSourceLinkRelationGql) -> Self {
+    match value {
+      CalendarSourceLinkRelationGql::CreatedFrom => Self::CreatedFrom,
+      CalendarSourceLinkRelationGql::MinutesFor => Self::MinutesFor,
+      CalendarSourceLinkRelationGql::AgendaFor => Self::AgendaFor,
+    }
+  }
+}
+
 /// Input for creating a workspace-native calendar event.
 #[derive(InputObject)]
 #[graphql(name = "CreateWorkspaceEventInput")]
@@ -595,6 +677,8 @@ pub struct CreateWorkspaceEventInput {
   pub workspace_id: String,
   pub title: Option<String>,
   pub description_delta: Option<Json<Value>>,
+  /// Optional location or meeting link persisted in `payload.location`.
+  pub location: Option<String>,
   pub starts_at: DateTime<Utc>,
   pub ends_at: DateTime<Utc>,
   pub all_day: Option<bool>,
@@ -607,6 +691,10 @@ pub struct CreateWorkspaceEventInput {
   pub source_start_offset: Option<i32>,
   pub source_end_offset: Option<i32>,
   pub source_kind: Option<String>,
+  /// Optional semantic link relation (`CREATED_FROM` when omitted).
+  pub source_relation: Option<CalendarSourceLinkRelationGql>,
+  /// Optional participants (active workspace members and/or external email guests).
+  pub participants: Option<Vec<NativeParticipantInputGql>>,
   pub reminders: Option<Vec<NativeReminderInput>>,
 }
 
@@ -618,6 +706,8 @@ pub struct UpdateWorkspaceEventInput {
   pub title: Option<String>,
   /// Omit to preserve content; an explicit null clears it.
   pub description_delta: MaybeUndefined<Json<Value>>,
+  /// Omit to preserve location; pass `null` or empty string to clear it.
+  pub location: MaybeUndefined<Option<String>>,
   pub starts_at: Option<DateTime<Utc>>,
   pub ends_at: Option<DateTime<Utc>>,
   pub all_day: Option<bool>,
@@ -632,6 +722,11 @@ pub struct UpdateWorkspaceEventInput {
   pub source_start_offset: MaybeUndefined<Option<i32>>,
   pub source_end_offset: MaybeUndefined<Option<i32>>,
   pub source_kind: MaybeUndefined<Option<String>>,
+  /// Optional semantic link relation (`CREATED_FROM` when omitted).
+  pub source_relation: Option<CalendarSourceLinkRelationGql>,
+  /// Omit to preserve participants; pass `null` or empty list to clear explicit
+  /// invitees; pass a list to replace participants atomically while retaining RSVPs.
+  pub participants: MaybeUndefined<Option<Vec<NativeParticipantInputGql>>>,
   /// Omit to leave reminders unchanged; pass `null` or an empty list to clear
   /// them; pass a list to replace the complete reminder set atomically.
   pub reminders: MaybeUndefined<Option<Vec<NativeReminderInput>>>,
@@ -758,6 +853,7 @@ pub(crate) fn map_calendar_account(account: myoxus_domain::entities::CalendarAcc
     provider: account.provider,
     remote_account_id: account.remote_account_id,
     expires_at: account.expires_at,
+    share_free_busy: account.share_free_busy,
   }
 }
 
@@ -817,6 +913,7 @@ pub(crate) fn map_calendar_account_object(
     last_error,
     refresh_interval_minutes: refresh_interval,
     calendars_count: calendars.len() as i32,
+    share_free_busy: account.share_free_busy,
     created_at: account.created_at,
     updated_at: account.updated_at,
     calendars,
@@ -826,11 +923,27 @@ pub(crate) fn map_calendar_account_object(
 pub(crate) fn map_calendar_event(
   event: myoxus_domain::entities::CalendarEvent,
   source_external_id: Option<String>,
+  protocol_external_id: Option<String>,
 ) -> CalendarEventType {
   let origin = match event.origin {
     myoxus_domain::entities::CalendarEventOrigin::Native => CalendarEventOriginGql::Native,
     myoxus_domain::entities::CalendarEventOrigin::External => CalendarEventOriginGql::External,
   };
+  let location = event
+    .location
+    .as_deref()
+    .map(str::trim)
+    .filter(|v| !v.is_empty())
+    .map(ToString::to_string)
+    .or_else(|| {
+      event
+        .payload
+        .get("location")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(ToString::to_string)
+    });
   CalendarEventType {
     id: ID::from(event.id.to_string()),
     origin,
@@ -840,7 +953,9 @@ pub(crate) fn map_calendar_event(
     starts_at: event.starts_at,
     ends_at: event.ends_at,
     title: event.title,
+    location,
     source_external_id: source_external_id.map(ID::from),
+    protocol_external_id: protocol_external_id.map(ID::from),
     all_day: event.all_day,
     all_members: event.all_members,
     tag_id: event.tag_id.map(|id| ID::from(id.to_string())),
@@ -875,8 +990,8 @@ pub(crate) fn map_calendar_event(
   }
 }
 
-/// Project source document keys for a workspace in one batch before mapping
-/// Calendar domain events to their actor-facing GraphQL shape.
+/// Project source document keys and linked protocol keys for a workspace in one
+/// batch before mapping Calendar domain events to their actor-facing GraphQL shape.
 pub(crate) async fn map_calendar_events_for_workspace(
   state: &ApiState,
   workspace_id: Uuid,
@@ -895,14 +1010,39 @@ pub(crate) async fn map_calendar_events_for_workspace(
       .await
       .map_err(map_gql_error)?
   };
+  let protocol_ids = if let Some(calendar) = state.calendar() {
+    let targets: Vec<(Uuid, Option<Uuid>, Option<DateTime<Utc>>)> = events
+      .iter()
+      .map(|event| {
+        let occ = event
+          .payload
+          .get("recurrenceId")
+          .and_then(|v| v.as_str())
+          .and_then(|raw| myoxus_application::calendar::projection::original_key(raw).ok());
+        (event.id, event.recurrence_parent_id, occ)
+      })
+      .collect();
+    calendar
+      .resolve_protocol_external_ids(workspace_id, &targets)
+      .await
+      .map_err(map_gql_error)?
+  } else {
+    std::collections::HashMap::new()
+  };
   Ok(
     events
       .into_iter()
       .map(|event| {
+        let occ = event
+          .payload
+          .get("recurrenceId")
+          .and_then(|v| v.as_str())
+          .and_then(|raw| myoxus_application::calendar::projection::original_key(raw).ok());
         let external_source_doc_id = event
           .source_doc_id
           .and_then(|doc_id| external_ids.get(&doc_id).cloned());
-        map_calendar_event(event, external_source_doc_id)
+        let protocol_external_id = protocol_ids.get(&(event.id, occ)).cloned();
+        map_calendar_event(event, external_source_doc_id, protocol_external_id)
       })
       .collect(),
   )
@@ -921,11 +1061,22 @@ pub(crate) async fn map_calendar_event_for_workspace(
 
 pub(crate) async fn map_calendar_event_from_owner(
   state: &ApiState,
+  user_id: Uuid,
   event: myoxus_domain::entities::CalendarEvent,
 ) -> Result<CalendarEventType> {
   let Some(workspace_id) = event.workspace_id else {
-    return Ok(map_calendar_event(event, None));
+    return Ok(map_calendar_event(event, None, None));
   };
+  let can_read_workspace = state
+    .permission_service()
+    .can(
+      &WorkspaceResource { user_id, workspace_id },
+      WorkspaceAction::SettingsRead,
+    )
+    .await;
+  if !can_read_workspace {
+    return Ok(map_calendar_event(event, None, None));
+  }
   map_calendar_event_for_workspace(state, workspace_id, event).await
 }
 
@@ -951,7 +1102,10 @@ pub(crate) fn map_workspace_calendar_settings(
   }
 }
 
-pub(crate) fn map_calendar_event_object(event: myoxus_domain::entities::CalendarEvent) -> CalendarEventObjectType {
+pub(crate) fn map_calendar_event_object(
+  event: myoxus_domain::entities::CalendarEvent,
+  protocol_external_id: Option<String>,
+) -> CalendarEventObjectType {
   CalendarEventObjectType {
     id: event.id.to_string(),
     subscription_id: event
@@ -976,10 +1130,21 @@ pub(crate) fn map_calendar_event_object(event: myoxus_domain::entities::Calendar
       .and_then(|v| v.as_str())
       .map(ToString::to_string),
     location: event
-      .payload
-      .get("location")
-      .and_then(|v| v.as_str())
-      .map(ToString::to_string),
+      .location
+      .as_deref()
+      .map(str::trim)
+      .filter(|v| !v.is_empty())
+      .map(ToString::to_string)
+      .or_else(|| {
+        event
+          .payload
+          .get("location")
+          .and_then(|v| v.as_str())
+          .map(str::trim)
+          .filter(|v| !v.is_empty())
+          .map(ToString::to_string)
+      }),
+    protocol_external_id: protocol_external_id.map(ID::from),
     start_at_utc: event.starts_at,
     end_at_utc: event.ends_at,
     original_timezone: event
@@ -988,7 +1153,20 @@ pub(crate) fn map_calendar_event_object(event: myoxus_domain::entities::Calendar
       .and_then(|v| v.as_str())
       .map(ToString::to_string),
     all_day: event.all_day,
+    all_members: event.all_members,
     tag_id: event.tag_id.map(|id| id.to_string()),
+    participants: event
+      .participants
+      .into_iter()
+      .map(|p| CalendarEventParticipantType {
+        id: ID::from(p.id.to_string()),
+        user_id: p.user_id.map(|id| ID::from(id.to_string())),
+        email: p.email,
+        display_name: p.display_name,
+        response_status: p.response_status,
+        is_organizer: p.is_organizer,
+      })
+      .collect(),
     reminders: event
       .reminders
       .into_iter()
@@ -1099,17 +1277,43 @@ impl WorkspaceCalendarObjectType {
       .map_err(map_gql_error)?;
     // Nil UUID is the sentinel for the virtual native workspace calendar.
     // Native events have account_id = NULL; CalDAV events filter by their account UUID.
+    let filtered: Vec<_> = events
+      .into_iter()
+      .filter(|e| {
+        if account_id.is_nil() {
+          e.account_id.is_none()
+        } else {
+          e.account_id == Some(account_id)
+        }
+      })
+      .collect();
+    let targets: Vec<(Uuid, Option<Uuid>, Option<DateTime<Utc>>)> = filtered
+      .iter()
+      .map(|event| {
+        let occ = event
+          .payload
+          .get("recurrenceId")
+          .and_then(|v| v.as_str())
+          .and_then(|raw| myoxus_application::calendar::projection::original_key(raw).ok());
+        (event.id, event.recurrence_parent_id, occ)
+      })
+      .collect();
+    let protocol_ids = calendar
+      .resolve_protocol_external_ids(workspace_id, &targets)
+      .await
+      .map_err(map_gql_error)?;
     Ok(
-      events
+      filtered
         .into_iter()
-        .filter(|e| {
-          if account_id.is_nil() {
-            e.account_id.is_none()
-          } else {
-            e.account_id == Some(account_id)
-          }
+        .map(|event| {
+          let occ = event
+            .payload
+            .get("recurrenceId")
+            .and_then(|v| v.as_str())
+            .and_then(|raw| myoxus_application::calendar::projection::original_key(raw).ok());
+          let protocol_external_id = protocol_ids.get(&(event.id, occ)).cloned();
+          map_calendar_event_object(event, protocol_external_id)
         })
-        .map(map_calendar_event_object)
         .collect(),
     )
   }

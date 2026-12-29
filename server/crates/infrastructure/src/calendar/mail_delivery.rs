@@ -293,8 +293,35 @@ pub(super) async fn reminder_contexts(
            r.occurrence_start AS starts_at,
            r.occurrence_end AS ends_at,
            r.occurrence_all_day AS all_day,
-           e.workspace_id,
+           CASE
+             WHEN e.workspace_id IS NOT NULL AND EXISTS (
+               SELECT 1 FROM workspace_effective_roles m
+               WHERE m.workspace_id = e.workspace_id AND m.user_id = u.id
+             ) THEN e.workspace_id
+             ELSE NULL
+           END AS workspace_id,
            CASE WHEN jsonb_typeof(e.payload->'location')='string' THEN e.payload->>'location' END AS location,
+           CASE
+             WHEN e.workspace_id IS NOT NULL AND EXISTS (
+               SELECT 1 FROM workspace_effective_roles m
+               WHERE m.workspace_id = e.workspace_id AND m.user_id = u.id
+             ) THEN (
+               SELECT d.external_id
+               FROM calendar_event_source_links l
+               JOIN docs d ON d.id = l.source_doc_id
+               WHERE l.relation = 'minutes_for'
+                 AND l.event_id IN (e.id, COALESCE(e.recurrence_parent_id, e.id))
+                 AND (l.occurrence_start = r.instance_start OR l.occurrence_start IS NULL)
+                 AND d.workspace_id = e.workspace_id
+                 AND d.deleted_at IS NULL
+                 AND NOT d.blocked
+               ORDER BY
+                 (l.occurrence_start IS NOT NULL) DESC,
+                 (l.event_id = e.id) DESC
+               LIMIT 1
+             )
+             ELSE NULL
+           END AS protocol_external_id,
           u.id AS user_id,
           u.email         AS user_email
       FROM calendar_reminders r
@@ -337,6 +364,7 @@ pub(super) async fn reminder_contexts(
           all_day: row.get("all_day"),
           workspace_id: row.get("workspace_id"),
           location: row.get("location"),
+          protocol_external_id: row.get("protocol_external_id"),
         }
       })
       .collect(),

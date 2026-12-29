@@ -293,6 +293,7 @@ impl McpPhase6CalendarAutomationServices for ApiMcpPhase6CalendarAutomationServi
         continue;
       }
       inputs.push(NativeCreateInput {
+        id: None,
         imported_recurrence: Some(ImportedCalendarSource {
           uid: vevent.uid,
           rrule: vevent.rrule,
@@ -304,6 +305,7 @@ impl McpPhase6CalendarAutomationServices for ApiMcpPhase6CalendarAutomationServi
         recurrence: None,
         title: vevent.summary,
         description_delta: None,
+        location: None,
         starts_at: vevent.starts_at,
         ends_at: vevent.ends_at,
         all_day: vevent.all_day,
@@ -311,6 +313,9 @@ impl McpPhase6CalendarAutomationServices for ApiMcpPhase6CalendarAutomationServi
         tag_id: None,
         source_doc_id: None,
         source_anchor: None,
+        source_relation: None,
+        source_occurrence_start: None,
+        participants: None,
         reminders: Some(vec![]),
       });
     }

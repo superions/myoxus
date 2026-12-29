@@ -93,10 +93,12 @@ async fn setup(
 
 fn make_event_input(_ws_id: Uuid) -> NativeCreateInput {
   NativeCreateInput {
+    id: None,
     imported_recurrence: None,
     recurrence: None,
     title: Some("Broadcast test".to_string()),
     description_delta: None,
+    location: None,
     starts_at: Utc::now() + chrono::Duration::hours(1),
     ends_at: Utc::now() + chrono::Duration::hours(2),
     all_day: false,
@@ -104,6 +106,9 @@ fn make_event_input(_ws_id: Uuid) -> NativeCreateInput {
     tag_id: None,
     source_doc_id: None,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    participants: None,
     reminders: None,
   }
 }

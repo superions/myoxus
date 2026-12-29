@@ -258,6 +258,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `unlinkCalendarAccount`<br>`Boolean`! | `accountId`: `String`! |
 | `unpinDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `id`: `ID`!<br><br>Unpin a named document version. |
 | `updateCalendarAccount`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype) | `accountId`: `String`<br>`input`: [UpdateCalendarAccountInput](./inputs.md#updatecalendaraccountinput)<br>`refreshIntervalMinutes`: `Int` |
+| `updateCalendarAccountFreeBusy`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype)! | `accountId`: `ID`!<br>`shareFreeBusy`: `Boolean`!<br><br>Toggle anonymized external calendar free/busy sharing on one self-owned account. |
 | `updateCalendarEventInstance`<br>[UpdateCalendarEventInstanceResult](./objects.md#updatecalendareventinstanceresult)! | `input`: [UpdateCalendarEventInstanceInput](./inputs.md#updatecalendareventinstanceinput)! |
 | `updateCalendarEventRsvp`<br>[CalendarEventType](./objects.md#calendareventtype)! | `eventId`: `String`!<br>`status`: [CalendarRsvpStatus](./enums.md#calendarrsvpstatus)! |
 | `updateCalendarReminderStatus`<br>[CalendarReminderStatusResult](./objects.md#calendarreminderstatusresult)! | `delivered`: `Boolean`!<br>`reminderId`: `String`!<br>`workspaceId`: `String`! |

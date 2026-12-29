@@ -9436,6 +9436,22 @@
           "deprecated": false,
           "type": "CalendarAccountObjectType"
         },
+        "updateCalendarAccountFreeBusy": {
+          "args": {
+            "accountId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "shareFreeBusy": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarAccountObjectType!"
+        },
         "updateCalendarEventInstance": {
           "args": {
             "input": {
@@ -13963,6 +13979,10 @@
           "deprecated": false,
           "type": "Int!"
         },
+        "shareFreeBusy": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "status": {
           "deprecated": false,
           "type": "String!"
@@ -13992,6 +14012,10 @@
         "remoteAccountId": {
           "deprecated": false,
           "type": "String!"
+        },
+        "shareFreeBusy": {
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "userId": {
           "deprecated": false,
@@ -14118,6 +14142,10 @@
           "deprecated": false,
           "type": "String"
         },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID"
+        },
         "title": {
           "deprecated": false,
           "type": "String"
@@ -14129,6 +14157,10 @@
     "CalendarEventObjectType": {
       "fields": {
         "allDay": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "allMembers": {
           "deprecated": false,
           "type": "Boolean!"
         },
@@ -14155,6 +14187,14 @@
         "originalTimezone": {
           "deprecated": false,
           "type": "String"
+        },
+        "participants": {
+          "deprecated": false,
+          "type": "[CalendarEventParticipantType!]!"
+        },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID"
         },
         "recurrenceId": {
           "deprecated": false,
@@ -14304,6 +14344,10 @@
           "deprecated": false,
           "type": "[CalendarEventInstanceType!]!"
         },
+        "location": {
+          "deprecated": false,
+          "type": "String"
+        },
         "origin": {
           "deprecated": false,
           "type": "CalendarEventOrigin!"
@@ -14311,6 +14355,10 @@
         "participants": {
           "deprecated": false,
           "type": "[CalendarEventParticipantType!]!"
+        },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID"
         },
         "recurrence": {
           "deprecated": false,
@@ -14573,6 +14621,24 @@
         {
           "deprecated": false,
           "name": "Tentative"
+        }
+      ]
+    },
+    "CalendarSourceLinkRelation": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "AGENDA_FOR"
+        },
+        {
+          "deprecated": false,
+          "name": "CREATED_FROM"
+        },
+        {
+          "deprecated": false,
+          "name": "MINUTES_FOR"
         }
       ]
     },
@@ -16896,6 +16962,16 @@
           "hasDefault": false,
           "type": "DateTime!"
         },
+        "location": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "participants": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[NativeParticipantInput!]"
+        },
         "recurrence": {
           "deprecated": false,
           "hasDefault": false,
@@ -16930,6 +17006,11 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String"
+        },
+        "sourceRelation": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarSourceLinkRelation"
         },
         "sourceStartOffset": {
           "deprecated": false,
@@ -33750,6 +33831,22 @@
           "deprecated": false,
           "type": "CalendarAccountObjectType"
         },
+        "updateCalendarAccountFreeBusy": {
+          "args": {
+            "accountId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "shareFreeBusy": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarAccountObjectType!"
+        },
         "updateCalendarEventInstance": {
           "args": {
             "input": {
@@ -34205,6 +34302,27 @@
           "name": "ThisAndFuture"
         }
       ]
+    },
+    "NativeParticipantInput": {
+      "fields": {
+        "displayName": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "email": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "userId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
     },
     "NativeReminderInput": {
       "fields": {
@@ -43832,6 +43950,16 @@
           "hasDefault": false,
           "type": "DateTime"
         },
+        "location": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "participants": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[NativeParticipantInput!]"
+        },
         "recurrence": {
           "deprecated": false,
           "hasDefault": false,
@@ -43866,6 +43994,11 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String"
+        },
+        "sourceRelation": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarSourceLinkRelation"
         },
         "sourceStartOffset": {
           "deprecated": false,

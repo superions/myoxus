@@ -147,10 +147,12 @@ pub(super) async fn create(
     None => None,
   };
   let input = NativeCreateInput {
+    id: None,
     imported_recurrence: None,
     recurrence,
     title: optional_string(params, "title")?,
     description_delta: optional_json(params, "description_delta")?,
+    location: None,
     starts_at,
     ends_at,
     all_day,
@@ -158,6 +160,9 @@ pub(super) async fn create(
     tag_id: optional_uuid(params, "tag_id")?,
     source_doc_id,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    participants: None,
     reminders: parse_create_reminders(params)?,
   };
   let guard = match begin_mcp_idempotency("calendar_event_create", params, auth, state).await? {
@@ -208,6 +213,7 @@ pub(super) async fn update(
     recurrence: None,
     title: optional_string_patch(params, "title")?,
     description_delta: optional_json_patch(params, "description_delta")?,
+    location: None,
     starts_at: optional_timestamp(params, "starts_at")?,
     ends_at: optional_timestamp(params, "ends_at")?,
     all_day: optional_bool(params, "all_day")?,
@@ -215,6 +221,9 @@ pub(super) async fn update(
     tag_id: optional_uuid_patch(params, "tag_id")?,
     source_doc_id,
     source_anchor: None,
+    source_relation: None,
+    actor_id: Some(auth.user_id),
+    participants: None,
     reminders: parse_update_reminders(params)?,
   };
   ensure_update_present(&update)?;
@@ -1414,12 +1423,14 @@ fn parse_delete_scope(params: &Value) -> Result<DeleteScope, (i32, String)> {
 fn ensure_update_present(update: &NativeEventUpdate) -> Result<(), (i32, String)> {
   if update.title.is_none()
     && update.description_delta.is_none()
+    && update.location.is_none()
     && update.starts_at.is_none()
     && update.ends_at.is_none()
     && update.all_day.is_none()
     && update.all_members.is_none()
     && update.tag_id.is_none()
     && update.source_doc_id.is_none()
+    && update.participants.is_none()
     && update.reminders.is_none()
   {
     return Err((

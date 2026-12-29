@@ -17,8 +17,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
 | [Objects](./objects.md) | 723 |
-| [Input objects](./inputs.md) | 368 |
-| [Enums](./enums.md) | 243 |
+| [Input objects](./inputs.md) | 369 |
+| [Enums](./enums.md) | 244 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -245,6 +245,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CalendarReminderStatusResult](./objects.md#calendarreminderstatusresult) | Objects |
 | [CalendarReminderType](./objects.md#calendarremindertype) | Objects |
 | [CalendarRsvpStatus](./enums.md#calendarrsvpstatus) | Enums |
+| [CalendarSourceLinkRelation](./enums.md#calendarsourcelinkrelation) | Enums |
 | [CalendarSubscriptionObjectType](./objects.md#calendarsubscriptionobjecttype) | Objects |
 | [CalendarTimingAction](./enums.md#calendartimingaction) | Enums |
 | [ChatHistoryOrder](./enums.md#chathistoryorder) | Enums |
@@ -812,6 +813,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [MyOrganizationUnitWorkspace](./objects.md#myorganizationunitworkspace) | Objects |
 | [NaiveDate](./scalars.md#naivedate) | Scalars |
 | [NativeEventScope](./enums.md#nativeeventscope) | Enums |
+| [NativeParticipantInput](./inputs.md#nativeparticipantinput) | Input objects |
 | [NativeReminderInput](./inputs.md#nativereminderinput) | Input objects |
 | [NoCopilotProviderAvailableDataType](./objects.md#nocopilotprovideravailabledatatype) | Objects |
 | [NoMoreSeatDataType](./objects.md#nomoreseatdatatype) | Objects |

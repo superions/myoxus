@@ -1089,7 +1089,7 @@ async fn terminal_account_repository_cleanup_guards_and_released_email_are_atomi
     use myoxus_domain::{entities::{CalendarAccount,CopilotJob,CopilotJobState,OrganizationUnitMember,OrganizationUnitRole,OrganizationUnitMemberSource},repositories::{CalendarRepository,CopilotRepository,OrganizationUnitMemberRepository,RepositoryError}};
     let now=Utc::now();
     let calendar=myoxus_infrastructure::calendar::SqlxCalendarRepository::new(pool.clone());
-    let account=CalendarAccount{id:Uuid::new_v4(),user_id:target,provider:"owned".into(),remote_account_id:target.to_string(),access_token_ciphertext:None,refresh_token_ciphertext:None,expires_at:None,config:json!({}),created_at:now,updated_at:now};
+    let account=CalendarAccount{id:Uuid::new_v4(),user_id:target,provider:"owned".into(),remote_account_id:target.to_string(),access_token_ciphertext:None,refresh_token_ciphertext:None,expires_at:None,config:json!({}),share_free_busy:false,created_at:now,updated_at:now};
     assert!(matches!(calendar.upsert_calendar_account(&account).await,Err(RepositoryError::NotFound("user"))));
     let copilot=myoxus_infrastructure::copilot::SqlxCopilotRepository::new(pool.clone());
     let job=CopilotJob{id:Uuid::new_v4(),job_type:"owned".into(),state:CopilotJobState::Pending,workspace_id:Some(ws),user_id:Some(target),payload:json!({}),error_message:None,created_at:now,updated_at:now};

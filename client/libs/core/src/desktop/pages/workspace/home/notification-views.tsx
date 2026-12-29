@@ -30,6 +30,10 @@ const ACTIVITY_TYPES = [
   NotificationType.DatabaseRowAssigned,
   NotificationType.DatabaseTaskChanged,
   NotificationType.DocumentChanged,
+  NotificationType.DocumentReviewApproved,
+  NotificationType.DocumentReviewAttentionRequired,
+  NotificationType.DocumentReviewChangesRequested,
+  NotificationType.DocumentReviewRequested,
   NotificationType.DocumentShared,
   NotificationType.Mention,
   NotificationType.Comment,
@@ -49,6 +53,7 @@ const ACTIVITY_TYPES = [
 const REMINDER_TYPES = [
   NotificationType.DatabaseRowReminder,
   NotificationType.CalendarReminder,
+  NotificationType.DocumentReviewReminder,
 ] as const;
 
 export const DashboardNotificationSection = ({

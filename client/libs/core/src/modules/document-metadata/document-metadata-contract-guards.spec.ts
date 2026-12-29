@@ -511,9 +511,10 @@ describe("document metadata contract guards", () => {
     expect(editor).toContain("<DisclosureCardTrigger");
     expect(editor).toContain("<DisclosureCardIndicator");
     expect(editor).toMatch(/\{tabbed \? \(\s+tabbedBody\s+\) : \(/);
-    expect(editor).toContain('defaultValue="information"');
+    expect(editor).toContain('initialTab ?? "information"');
     expect(editor).toContain('data-testid="document-info-tab-edit"');
     expect(editor).toContain('data-testid="document-info-tab-information"');
+    expect(editor).toContain('data-testid="document-info-tab-review"');
     expect(editor).toContain('data-testid="document-info-tab-system"');
     expect(editor).toContain("function DocumentInfoFactTable");
     expect(editor).toMatch(/<TableHead\s+scope="row"/);

@@ -65,6 +65,7 @@ vi.mock("@myoxus/i18n", async (importOriginal) => {
         "com.myoxus.document-metadata.section.information": () =>
           "Document information",
         "com.myoxus.document-metadata.tab.information": () => "Information",
+        "com.myoxus.document-review.panel.tab": () => "Review & approval",
         "com.myoxus.document-metadata.sidebar.aria-label": () =>
           "Document attributes",
         "com.myoxus.document-metadata.sidebar.description": () =>
@@ -1095,7 +1096,7 @@ describe("DocumentMetadataEditor", () => {
     expect(relativePosition & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
   });
 
-  test("renders the selected three-tab document information structure", async () => {
+  test("renders the selected four-tab document information structure", async () => {
     renderEditor(undefined, { detailsLayout: "dialog", showSummary: false });
 
     await screen.findByTestId("document-metadata-editor");
@@ -1105,6 +1106,7 @@ describe("DocumentMetadataEditor", () => {
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Edit",
       "Information",
+      "Review & approval",
       "System",
     ]);
     expect(screen.getByRole("tab", { selected: true }).textContent).toBe(

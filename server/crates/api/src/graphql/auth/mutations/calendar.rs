@@ -80,6 +80,7 @@ pub(super) async fn link_caldav_account(
           "status": "connected",
           "providerPresetId": input.provider_preset_id,
       }),
+      share_free_busy: false,
       created_at: now,
       updated_at: now,
     })
@@ -306,7 +307,7 @@ pub(super) async fn resolve_calendar_conflict(
       // The local version wins. Return it as-is.
       // (Force-push to remote is handled by the write-through layer.)
       info!(event_id = %event_uuid, user_id = %snapshot.user.id, "conflict resolved: KEEP_LOCAL");
-      map_calendar_event_from_owner(&state, local_event).await
+      map_calendar_event_from_owner(&state, snapshot.user.id, local_event).await
     }
     ConflictResolution::KeepRemote => {
       // We don't have a "remote_version" here because F-02 (conflict
@@ -318,7 +319,7 @@ pub(super) async fn resolve_calendar_conflict(
         user_id = %snapshot.user.id,
         "resolve_calendar_conflict: KEEP_REMOTE requires write-through (F-02); returning local"
       );
-      map_calendar_event_from_owner(&state, local_event).await
+      map_calendar_event_from_owner(&state, snapshot.user.id, local_event).await
     }
     ConflictResolution::MergeAuto => {
       // Attempt a three-way merge.  The `base_version` JSON payload must
@@ -364,7 +365,7 @@ pub(super) async fn resolve_calendar_conflict(
         user_id = %snapshot.user.id,
         "conflict resolved: MERGE_AUTO"
       );
-      map_calendar_event_from_owner(&state, merged).await
+      map_calendar_event_from_owner(&state, snapshot.user.id, merged).await
     }
   }
 }
@@ -383,7 +384,7 @@ pub(super) async fn update_calendar_event_instance(
     .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid event id".to_string())))?;
 
   // Ownership check: caller must own the calendar account the event belongs to.
-  {
+  let event_workspace_id = {
     let event = calendar
       .get_event(event_uuid)
       .await
@@ -399,7 +400,8 @@ pub(super) async fn update_calendar_event_instance(
       warn!(user_id = %snapshot.user.id, event_id = %event_uuid, "update_calendar_event_instance: ownership check failed");
       return Err(map_gql_error(AuthError::ActionForbidden));
     }
-  }
+    event.workspace_id
+  };
 
   match input.scope {
     InstanceEditScope::ThisOnly => {
@@ -407,6 +409,27 @@ pub(super) async fn update_calendar_event_instance(
         .update_event_instance(event_uuid, input.instance_start, input.changes)
         .await
         .map_err(map_gql_error)?;
+      let protocol_external_id = if let Some(workspace_id) = event_workspace_id
+        && state
+          .permission_service()
+          .can(
+            &WorkspaceResource {
+              user_id: snapshot.user.id,
+              workspace_id,
+            },
+            WorkspaceAction::SettingsRead,
+          )
+          .await
+      {
+        calendar
+          .resolve_protocol_external_ids(workspace_id, &[(event_uuid, None, Some(instance.instance_start))])
+          .await
+          .map_err(map_gql_error)?
+          .remove(&(event_uuid, Some(instance.instance_start)))
+          .map(async_graphql::ID::from)
+      } else {
+        None
+      };
       let result_instance = CalendarEventInstanceType {
         id: async_graphql::ID::from(instance.id.to_string()),
         event_id: async_graphql::ID::from(instance.event_id.to_string()),
@@ -431,7 +454,10 @@ pub(super) async fn update_calendar_event_instance(
           .as_ref()
           .and_then(|p| p.get("location"))
           .and_then(|v| v.as_str())
+          .map(str::trim)
+          .filter(|v| !v.is_empty())
           .map(ToString::to_string),
+        protocol_external_id,
       };
       info!(event_id = %event_uuid, "recurring instance updated (THIS_ONLY)");
       Ok(UpdateCalendarEventInstanceResult {
@@ -573,6 +599,54 @@ pub(super) async fn update_calendar_account(
   Ok(Some(map_calendar_account_object(updated, subscriptions)))
 }
 
+/// Toggle anonymized external calendar free/busy sharing for one self-owned
+/// calendar account (`LRN-20261212-CALENDAR-ACCOUNT-OWNERSHIP`).
+#[instrument(skip_all)]
+pub(super) async fn update_calendar_account_free_busy(
+  ctx: &Context<'_>,
+  account_id: async_graphql::ID,
+  share_free_busy: bool,
+) -> Result<CalendarAccountObjectType> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let calendar = state
+    .calendar()
+    .ok_or_else(|| map_gql_error(AuthError::Storage("calendar service is not configured".to_string())))?;
+  let account_uuid = Uuid::parse_str(account_id.as_str())
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid account id".to_string())))?;
+  let updated = calendar
+    .set_account_share_free_busy(account_uuid, snapshot.user.id, share_free_busy)
+    .await
+    .map_err(map_gql_error)?;
+  let subscriptions = calendar
+    .list_account_calendars(updated.id)
+    .await
+    .map_err(map_gql_error)?;
+  Ok(map_calendar_account_object(updated, subscriptions))
+}
+
+fn parse_native_participant_inputs(
+  inputs: Vec<super::super::calendar::NativeParticipantInputGql>,
+) -> Result<Vec<myoxus_domain::repositories::NativeParticipantInput>> {
+  inputs
+    .into_iter()
+    .map(|entry| {
+      let user_id = entry
+        .user_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(Uuid::parse_str)
+        .transpose()
+        .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid participant userId".to_string())))?;
+      Ok(myoxus_domain::repositories::NativeParticipantInput {
+        user_id,
+        email: entry.email,
+        display_name: entry.display_name,
+      })
+    })
+    .collect()
+}
+
 #[instrument(skip_all)]
 pub(super) async fn update_calendar_event_rsvp(
   ctx: &Context<'_>,
@@ -615,7 +689,7 @@ pub(super) async fn update_calendar_event_rsvp(
     user_id = %snapshot.user.id,
     "RSVP updated via GraphQL mutation"
   );
-  map_calendar_event_from_owner(&state, updated).await
+  map_calendar_event_from_owner(&state, snapshot.user.id, updated).await
 }
 
 #[instrument(skip_all)]
@@ -727,7 +801,7 @@ pub(super) async fn control_workspace_event_recurrence(
         })
       }
     })?;
-  map_calendar_event_from_owner(&state, event).await
+  map_calendar_event_from_owner(&state, session.user.id, event).await
 }
 
 #[instrument(skip_all)]
@@ -790,7 +864,9 @@ pub(super) async fn create_workspace_event(
       })
       .collect()
   });
+  let participants = input.participants.map(parse_native_participant_inputs).transpose()?;
   let svc_input = NativeCreateInput {
+    id: None,
     imported_recurrence: None,
     recurrence: input
       .recurrence
@@ -798,6 +874,7 @@ pub(super) async fn create_workspace_event(
       .transpose()?,
     title: input.title,
     description_delta: input.description_delta.map(|j| j.0),
+    location: input.location,
     starts_at: input.starts_at,
     ends_at: input.ends_at,
     all_day: input.all_day.unwrap_or(false),
@@ -805,6 +882,9 @@ pub(super) async fn create_workspace_event(
     tag_id,
     source_doc_id,
     source_anchor,
+    source_relation: input.source_relation.map(Into::into),
+    source_occurrence_start: None,
+    participants,
     reminders,
   };
   let event = native
@@ -902,6 +982,16 @@ pub(super) async fn update_workspace_event(
         .collect(),
     ),
   };
+  let location = match input.location {
+    MaybeUndefined::Undefined => None,
+    MaybeUndefined::Null | MaybeUndefined::Value(None) => Some(None),
+    MaybeUndefined::Value(Some(value)) => Some(Some(value)),
+  };
+  let participants = match input.participants {
+    MaybeUndefined::Undefined => None,
+    MaybeUndefined::Null | MaybeUndefined::Value(None) => Some(Vec::new()),
+    MaybeUndefined::Value(Some(entries)) => Some(parse_native_participant_inputs(entries)?),
+  };
   let repo_update = NativeEventUpdate {
     recurrence: match input.recurrence {
       MaybeUndefined::Undefined => None,
@@ -917,6 +1007,7 @@ pub(super) async fn update_workspace_event(
       MaybeUndefined::Null => Some(None),
       MaybeUndefined::Value(value) => Some(Some(value.0)),
     },
+    location,
     starts_at: input.starts_at,
     ends_at: input.ends_at,
     all_day: input.all_day,
@@ -924,6 +1015,9 @@ pub(super) async fn update_workspace_event(
     tag_id,
     source_doc_id,
     source_anchor,
+    source_relation: input.source_relation.map(Into::into),
+    actor_id: Some(snapshot.user.id),
+    participants,
     reminders,
   };
   let event = native
@@ -1138,6 +1232,7 @@ pub(super) async fn import_workspace_calendar_ics(
       continue;
     }
     let create_input = NativeCreateInput {
+      id: None,
       imported_recurrence: Some(myoxus_domain::scheduling::calendar::ImportedCalendarSource {
         uid: vevent.uid.clone(),
         rrule: vevent.rrule,
@@ -1149,6 +1244,7 @@ pub(super) async fn import_workspace_calendar_ics(
       recurrence: None,
       title: vevent.summary,
       description_delta: None,
+      location: None,
       starts_at: vevent.starts_at,
       ends_at: vevent.ends_at,
       all_day: vevent.all_day,
@@ -1156,6 +1252,9 @@ pub(super) async fn import_workspace_calendar_ics(
       tag_id: None,
       source_doc_id: None,
       source_anchor: None,
+      source_relation: None,
+      source_occurrence_start: None,
+      participants: None,
       reminders: Some(vec![]),
     };
     inputs.push(create_input);

@@ -8,6 +8,11 @@ import {
   ContextDocumentAssistance,
   ContextDocumentAssistanceSubmenu,
 } from "@myoxus/core/modules/database/assistance/context-documents";
+import {
+  DocumentReviewHub,
+  usePendingDocumentReviewCount,
+} from "@myoxus/core/modules/database/assistance/document-review-hub";
+import { DocumentReviewRequestModal } from "@myoxus/core/modules/database/assistance/document-review-request-modal";
 import { taskAssistanceDestination } from "@myoxus/core/modules/database/assistance/task-container-target";
 import { DatabaseWorkbenchContextSurface } from "@myoxus/core/modules/database/workbench-context";
 import { DatabaseAutomationsPanel } from "@myoxus/core/modules/database/workbench-context/database-automations";
@@ -81,12 +86,14 @@ import {
   DatabaseTaskDuePreset,
   DatabaseTaskSort,
   DatabaseStatusGroup,
+  DocumentReviewTaskRole,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
   AllDocsListViewIcon,
   CloseIcon,
   DatabaseKanbanViewIcon,
+  FileClockIcon,
   LayersIcon,
   ListChecksIcon,
   PlusIcon,
@@ -199,16 +206,22 @@ function TasksPage() {
     useService(GuardService).can$("Workspace_CreateDoc"),
   );
   const [params] = useSearchParams();
-  const kanban = params.get("view") === "kanban";
+  const viewMode =
+    params.get("view") === "kanban"
+      ? "kanban"
+      : params.get("view") === "reviews"
+        ? "reviews"
+        : "list";
+  const kanban = viewMode === "kanban";
+  const reviewsView = viewMode === "reviews";
   const [boardFocus, setBoardFocus] =
     useState<KanbanBoardProps["focusRequest"]>();
   const inventoryScroll = useRef<HTMLDivElement>(null);
-  const scrollPositions = useRef({ list: 0, kanban: 0 });
+  const scrollPositions = useRef({ list: 0, kanban: 0, reviews: 0 });
   useEffect(() => {
     if (inventoryScroll.current)
-      inventoryScroll.current.scrollTop =
-        scrollPositions.current[kanban ? "kanban" : "list"];
-  }, [kanban]);
+      inventoryScroll.current.scrollTop = scrollPositions.current[viewMode];
+  }, [viewMode]);
   const publicUserService = useService(PublicUserService);
   const assigneeId = params.get("assigneeId");
   const assignee = useLiveData(publicUserService.publicUser$(assigneeId ?? ""));
@@ -372,9 +385,9 @@ function TasksPage() {
       next.delete("after");
       setParams(next);
     },
-    !kanban,
+    !kanban && !reviewsView,
   );
-  const boardRead = useWorkspaceTaskBoard(input, kanban);
+  const boardRead = useWorkspaceTaskBoard(input, kanban && !reviewsView);
   const {
     page,
     error,
@@ -415,7 +428,11 @@ function TasksPage() {
   const projectsError = destinationsRead.destinationError;
   const retryProjects = destinationsRead.mutate;
   const [creationOpen, setCreationOpen] = useState(false);
+  const [reviewRequestOpen, setReviewRequestOpen] = useState(false);
   const [recurrenceOpen, setRecurrenceOpen] = useState(false);
+  const pendingReviewCount = usePendingDocumentReviewCount(
+    availability.status === "available",
+  );
   const [openedAssistance, setOpenedAssistance] = useState<string | null>(null);
   const assistanceScope = JSON.stringify([
     identity,
@@ -460,6 +477,7 @@ function TasksPage() {
   });
   const [lastCreatedRowId, setLastCreatedRowId] = useState<string | null>(null);
   const creationTrigger = useRef<HTMLButtonElement>(null);
+  const reviewRequestTrigger = useRef<HTMLButtonElement>(null);
   const quickAddInputRef = useRef<HTMLInputElement>(null);
   const [kanbanQuickAddRequest, setKanbanQuickAddRequest] = useState(0);
   const assistanceTrigger = useRef<HTMLButtonElement>(null);
@@ -539,7 +557,11 @@ function TasksPage() {
         );
       },
       onDeletedFocusFallback: () => {
-        (creationTrigger.current ?? searchControl.current)?.focus();
+        (
+          creationTrigger.current ??
+          reviewRequestTrigger.current ??
+          searchControl.current
+        )?.focus();
       },
     },
   );
@@ -615,7 +637,9 @@ function TasksPage() {
         const trigger = detailTrigger.current;
         (trigger?.isConnected
           ? trigger
-          : (creationTrigger.current ?? searchControl.current)
+          : (creationTrigger.current ??
+            reviewRequestTrigger.current ??
+            searchControl.current)
         )?.focus();
       });
     });
@@ -670,11 +694,15 @@ function TasksPage() {
   ]);
   useEffect(() => {
     setCreationOpen(false);
+    setReviewRequestOpen(false);
     setRecurrenceOpen(false);
     setLastCreatedRowId(null);
     setDueFocus(null);
     setReviewFocus(null);
   }, [identity]);
+  useEffect(() => {
+    if (!reviewsView) setReviewRequestOpen(false);
+  }, [reviewsView]);
   useEffect(() => {
     if (
       !canCreate ||
@@ -908,7 +936,9 @@ function TasksPage() {
             !isActiveView ||
             !canCreateTask ||
             availability.status !== "available" ||
+            reviewsView ||
             creationOpen ||
+            reviewRequestOpen ||
             recurrenceOpen
           ) {
             return;
@@ -1308,6 +1338,21 @@ function TasksPage() {
                               statusOptions={page.statusOptions}
                               statusAction={statusAction}
                             />
+                            {row.documentReviewRole ===
+                            DocumentReviewTaskRole.REVIEW ? (
+                              <Badge
+                                fixed
+                                tone={
+                                  row.activeDocumentReviewRunId
+                                    ? "info"
+                                    : "neutral"
+                                }
+                                prefix={<FileClockIcon aria-hidden="true" />}
+                                data-testid={`task-row-review-badge-${row.rowId}`}
+                              >
+                                {t["com.myoxus.database.review.hub.badge"]()}
+                              </Badge>
+                            ) : null}
                             {display.project &&
                             columns.includes(
                               AssistantTaskSummaryValue.Destination,
@@ -1677,35 +1722,91 @@ function TasksPage() {
           <ViewHeader>
             <WorkbenchHeaderFrame
               left={
-                <ViewSwitcher
-                  aria-label={t.switchView()}
-                  value={kanban ? "kanban" : "list"}
-                  items={[
-                    {
-                      value: "list",
-                      label: t["com.myoxus.database.view.list"](),
-                      icon: <AllDocsListViewIcon />,
-                    },
-                    {
-                      value: "kanban",
-                      label: t["com.myoxus.database.view.kanban"](),
-                      icon: <DatabaseKanbanViewIcon />,
-                    },
-                  ]}
-                  onChange={(value) => {
-                    const next = new URLSearchParams(
-                      view.location$.value.search,
-                    );
-                    next.delete("after");
-                    if (value === "kanban") next.set("view", value);
-                    else next.delete("view");
-                    setParams(next);
-                  }}
-                />
+                <Group gap="xs" wrap="nowrap" align="center">
+                  <ViewSwitcher
+                    aria-label={t.switchView()}
+                    value={viewMode}
+                    items={[
+                      {
+                        value: "list",
+                        label: t["com.myoxus.database.view.list"](),
+                        icon: <AllDocsListViewIcon />,
+                        testId: "tasks-view-list",
+                      },
+                      {
+                        value: "kanban",
+                        label: t["com.myoxus.database.view.kanban"](),
+                        icon: <DatabaseKanbanViewIcon />,
+                        testId: "tasks-view-kanban",
+                      },
+                      {
+                        value: "reviews",
+                        label:
+                          pendingReviewCount > 0
+                            ? `${t["com.myoxus.database.review.hub.title"]()} (${pendingReviewCount})`
+                            : t["com.myoxus.database.review.hub.title"](),
+                        icon: <FileClockIcon />,
+                        testId: "tasks-view-reviews",
+                      },
+                    ]}
+                    onChange={(value) => {
+                      const next = new URLSearchParams(
+                        view.location$.value.search,
+                      );
+                      next.delete("after");
+                      if (value === "kanban" || value === "reviews") {
+                        next.set("view", value);
+                      } else {
+                        next.delete("view");
+                      }
+                      setParams(next);
+                    }}
+                  />
+                  {pendingReviewCount > 0
+                    ? (() => {
+                        const pendingLabel =
+                          pendingReviewCount === 1
+                            ? t[
+                                "com.myoxus.database.review.hub.pending-badge_one"
+                              ]({
+                                count: pendingReviewCount,
+                              })
+                            : t[
+                                "com.myoxus.database.review.hub.pending-badge_other"
+                              ]({
+                                count: pendingReviewCount,
+                              });
+                        return (
+                          <Tooltip content={pendingLabel}>
+                            <Badge
+                              component="button"
+                              type="button"
+                              fixed
+                              tone="info"
+                              aria-label={pendingLabel}
+                              data-testid="tasks-reviews-pending-badge"
+                              onClick={() => {
+                                const next = new URLSearchParams(
+                                  view.location$.value.search,
+                                );
+                                next.delete("after");
+                                next.set("view", "reviews");
+                                setParams(next);
+                              }}
+                            >
+                              {pendingReviewCount}
+                            </Badge>
+                          </Tooltip>
+                        );
+                      })()
+                    : null}
+                </Group>
               }
               title={
                 <WorkbenchHeaderTitle>
-                  {t["com.myoxus.database.progress.tasks"]()}
+                  {reviewsView
+                    ? t["com.myoxus.database.review.hub.title"]()
+                    : t["com.myoxus.database.progress.tasks"]()}
                 </WorkbenchHeaderTitle>
               }
               right={
@@ -1713,7 +1814,19 @@ function TasksPage() {
                 assistanceOwner.server &&
                 assistanceOwner.account ? (
                   <Group gap="xs" wrap="nowrap">
-                    {canCreate && allowsCreate ? (
+                    {reviewsView ? (
+                      canCreate ? (
+                        <Button
+                          ref={reviewRequestTrigger}
+                          prefix={<FileClockIcon />}
+                          variant="primary"
+                          onClick={() => setReviewRequestOpen(true)}
+                          data-testid="tasks-request-review"
+                        >
+                          {t["com.myoxus.database.review.request.submit"]()}
+                        </Button>
+                      ) : null
+                    ) : canCreate && allowsCreate ? (
                       <Button
                         ref={creationTrigger}
                         prefix={<PlusIcon />}
@@ -1733,61 +1846,71 @@ function TasksPage() {
                       data-testid="tasks-assistance-menu"
                       items={
                         <MenuPanel panelWidth="display">
-                          <MenuSectionLabel>
-                            {t["com.myoxus.explorer.display-menu.button"]()}
-                          </MenuSectionLabel>
-                          {!kanban ? (
-                            <MenuItem
-                              prefixIcon={<LayersIcon />}
-                              checked={canGroupByDue && display.groupByDue}
-                              disabled={!canGroupByDue}
-                              closeMenuOnClick={false}
-                              onSelect={() =>
-                                toggleGroupByDue(!display.groupByDue)
-                              }
-                              data-testid="tasks-display-group-by-due"
-                            >
-                              {t["com.myoxus.database.tasks.group-by-due"]()}
-                            </MenuItem>
+                          {!reviewsView ? (
+                            <>
+                              <MenuSectionLabel>
+                                {t["com.myoxus.explorer.display-menu.button"]()}
+                              </MenuSectionLabel>
+                              {!kanban ? (
+                                <MenuItem
+                                  prefixIcon={<LayersIcon />}
+                                  checked={canGroupByDue && display.groupByDue}
+                                  disabled={!canGroupByDue}
+                                  closeMenuOnClick={false}
+                                  onSelect={() =>
+                                    toggleGroupByDue(!display.groupByDue)
+                                  }
+                                  data-testid="tasks-display-group-by-due"
+                                >
+                                  {t[
+                                    "com.myoxus.database.tasks.group-by-due"
+                                  ]()}
+                                </MenuItem>
+                              ) : null}
+                              <MenuOptionGroup>
+                                {(
+                                  [
+                                    [
+                                      "project",
+                                      t[
+                                        "com.myoxus.database.template.profile.project"
+                                      ](),
+                                    ],
+                                    [
+                                      "assignees",
+                                      t[
+                                        "com.myoxus.database.property.assignees"
+                                      ](),
+                                    ],
+                                    [
+                                      "priority",
+                                      t[
+                                        "com.myoxus.database.property.priority"
+                                      ](),
+                                    ],
+                                    [
+                                      "description",
+                                      t[
+                                        "com.myoxus.database.tasks.description-preview"
+                                      ](),
+                                    ],
+                                  ] as const
+                                ).map(([field, label]) => (
+                                  <MenuOptionButton
+                                    key={field}
+                                    active={display[field]}
+                                    onClick={() =>
+                                      toggleDisplay(field, !display[field])
+                                    }
+                                    data-testid={`tasks-display-${field}`}
+                                  >
+                                    {label}
+                                  </MenuOptionButton>
+                                ))}
+                              </MenuOptionGroup>
+                              <MenuSeparator />
+                            </>
                           ) : null}
-                          <MenuOptionGroup>
-                            {(
-                              [
-                                [
-                                  "project",
-                                  t[
-                                    "com.myoxus.database.template.profile.project"
-                                  ](),
-                                ],
-                                [
-                                  "assignees",
-                                  t["com.myoxus.database.property.assignees"](),
-                                ],
-                                [
-                                  "priority",
-                                  t["com.myoxus.database.property.priority"](),
-                                ],
-                                [
-                                  "description",
-                                  t[
-                                    "com.myoxus.database.tasks.description-preview"
-                                  ](),
-                                ],
-                              ] as const
-                            ).map(([field, label]) => (
-                              <MenuOptionButton
-                                key={field}
-                                active={display[field]}
-                                onClick={() =>
-                                  toggleDisplay(field, !display[field])
-                                }
-                                data-testid={`tasks-display-${field}`}
-                              >
-                                {label}
-                              </MenuOptionButton>
-                            ))}
-                          </MenuOptionGroup>
-                          <MenuSeparator />
                           <MenuSectionLabel>
                             {t["com.myoxus.common.management"]()}
                           </MenuSectionLabel>
@@ -1887,7 +2010,7 @@ function TasksPage() {
             <Scrollable.Viewport
               ref={inventoryScroll}
               onScroll={(event) => {
-                scrollPositions.current[kanban ? "kanban" : "list"] =
+                scrollPositions.current[viewMode] =
                   event.currentTarget.scrollTop;
               }}
               scrollbars="y"
@@ -1899,382 +2022,397 @@ function TasksPage() {
                 width="wide"
                 data-testid="workspace-tasks"
               >
-                <Stack>
-                  {!live && availability.status === "available" ? (
-                    <Notice
-                      tone="warning"
-                      title={t["com.myoxus.database.realtime.unavailable"]()}
-                    >
-                      <Button
-                        variant="plain"
-                        onClick={() => {
-                          retryLive();
-                          void mutate();
-                        }}
+                {reviewsView ? (
+                  <DocumentReviewHub
+                    onOpenTask={(databaseId, rowId) =>
+                      openTask(databaseId, rowId)
+                    }
+                    onRequestNewReview={
+                      canCreate ? () => setReviewRequestOpen(true) : undefined
+                    }
+                  />
+                ) : (
+                  <Stack>
+                    {!live && availability.status === "available" ? (
+                      <Notice
+                        tone="warning"
+                        title={t["com.myoxus.database.realtime.unavailable"]()}
                       >
-                        {t.Retry()}
-                      </Button>
-                    </Notice>
-                  ) : null}
-                  {statusAction.failed || statusAction.uncertain ? (
-                    <Notice
-                      tone="warning"
-                      title={
-                        statusAction.uncertain
-                          ? statusAction.refreshFailed
-                            ? t[
-                                "com.myoxus.database.tasks.status-refresh-failed"
-                              ]()
-                            : t[
-                                "com.myoxus.database.tasks.status-unconfirmed"
-                              ]()
-                          : t["com.myoxus.common.operation-failed"]()
-                      }
-                    >
-                      {statusAction.uncertain ? (
                         <Button
-                          disabled={Boolean(statusAction.pending)}
-                          onClick={() => void statusAction.recover()}
+                          variant="plain"
+                          onClick={() => {
+                            retryLive();
+                            void mutate();
+                          }}
                         >
-                          {t["com.myoxus.database.conflict.reload"]()}
-                        </Button>
-                      ) : null}
-                    </Notice>
-                  ) : null}
-                  {dueAction.failed || dueAction.uncertain ? (
-                    <Notice
-                      tone="warning"
-                      title={
-                        dueAction.uncertain
-                          ? dueAction.refreshFailed
-                            ? t[
-                                "com.myoxus.database.tasks.due-refresh-failed"
-                              ]()
-                            : t["com.myoxus.database.tasks.due-unconfirmed"]()
-                          : t["com.myoxus.common.operation-failed"]()
-                      }
-                    >
-                      {dueAction.uncertain ? (
-                        <Button
-                          disabled={Boolean(dueAction.pending)}
-                          onClick={() => void dueAction.recover()}
-                        >
-                          {t["com.myoxus.database.conflict.reload"]()}
-                        </Button>
-                      ) : null}
-                    </Notice>
-                  ) : null}
-                  {statusAction.undo ? (
-                    <Notice tone="success">
-                      <Button
-                        disabled={Boolean(
-                          statusAction.pending || statusAction.uncertain,
-                        )}
-                        onClick={() => void statusAction.undoLast()}
-                      >
-                        {t.Undo()}
-                      </Button>
-                    </Notice>
-                  ) : null}
-                  {!descriptor ? (
-                    <Stack>
-                      {availability.status === "available" ? (
-                        <FilterBar>
-                          <Button
-                            ref={recurrenceFallbackTrigger}
-                            prefix={<RefreshCwIcon />}
-                            variant="secondary"
-                            disabled={
-                              !assistanceOwner.server ||
-                              !assistanceOwner.identity
-                            }
-                            onClick={() => {
-                              recurrenceReturnFocusRef.current =
-                                recurrenceFallbackTrigger.current;
-                              setRecurrenceOpen(true);
-                            }}
-                            data-testid="tasks-recurrences-fallback"
-                          >
-                            {t["com.myoxus.recurrence.manage"]()}
-                          </Button>
-                        </FilterBar>
-                      ) : null}
-                      <Notice tone="warning">
-                        <Button onClick={() => void presentation.mutate()}>
                           {t.Retry()}
                         </Button>
                       </Notice>
-                    </Stack>
-                  ) : (
-                    configured.groups.map((group) => (
-                      <Stack key={group.id}>
-                        {group.title ? (
-                          <MyoxusText>
-                            {assistantText(group.title, t.language)}
-                          </MyoxusText>
+                    ) : null}
+                    {statusAction.failed || statusAction.uncertain ? (
+                      <Notice
+                        tone="warning"
+                        title={
+                          statusAction.uncertain
+                            ? statusAction.refreshFailed
+                              ? t[
+                                  "com.myoxus.database.tasks.status-refresh-failed"
+                                ]()
+                              : t[
+                                  "com.myoxus.database.tasks.status-unconfirmed"
+                                ]()
+                            : t["com.myoxus.common.operation-failed"]()
+                        }
+                      >
+                        {statusAction.uncertain ? (
+                          <Button
+                            disabled={Boolean(statusAction.pending)}
+                            onClick={() => void statusAction.recover()}
+                          >
+                            {t["com.myoxus.database.conflict.reload"]()}
+                          </Button>
                         ) : null}
-                        {group.role === AssistantGroupRole.Filters &&
-                        availability.status === "available"
-                          ? (() => {
-                              const removableChip = (
-                                chipKey: string,
-                                label: string,
-                                onRemove: () => void,
-                              ) => (
-                                <FilterChip key={chipKey} active>
-                                  <FilterChipSegment>{label}</FilterChipSegment>
-                                  <IconButton
-                                    aria-label={t["Remove special filter"]()}
-                                    icon={<CloseIcon />}
-                                    onClick={onRemove}
-                                  />
-                                </FilterChip>
-                              );
-                              const activeFilterChips = [
-                                ...(nonDefaultLifecycle && lifecycle
-                                  ? [
-                                      removableChip(
-                                        `lifecycle:${lifecycle}`,
-                                        lifecycleChoices.find(
-                                          (choice) =>
-                                            choice.value === lifecycle,
-                                        )?.label ?? lifecycle,
-                                        () => update("lifecycle"),
-                                      ),
-                                    ]
-                                  : []),
-                                ...Object.entries(additionalFilters).flatMap(
-                                  ([key, filter]) =>
-                                    activeFilters.has(filter)
-                                      ? params
-                                          .getAll(key)
-                                          .filter((value) => {
-                                            if (key === "blockedOnly")
-                                              return value === "true";
-                                            if (key === "due")
-                                              return Boolean(
-                                                due && value === due,
-                                              );
-                                            if (key === "status")
-                                              return Boolean(
-                                                effectiveStatusGroup &&
-                                                value === effectiveStatusGroup,
-                                              );
-                                            return value.length > 0;
-                                          })
-                                          .map((value) =>
-                                            removableChip(
-                                              `${key}:${value}`,
-                                              filterLabel(key, value),
-                                              () => {
-                                                const next =
-                                                  new URLSearchParams(
-                                                    view.location$.value.search,
-                                                  );
-                                                next.delete(key, value);
-                                                next.delete("after");
-                                                setParams(next);
-                                              },
-                                            ),
-                                          )
-                                      : [],
-                                ),
-                              ];
-                              return (
-                                <ListViewToolbar
-                                  data-testid="tasks-filter-bar"
-                                  scope={
-                                    activeFilters.has(
-                                      AssistantTaskFilter.Scope,
-                                    ) && scopeSegmentChoices.length > 0 ? (
-                                      <MyoxusSegmentedControl
-                                        layout="inline"
-                                        testId="tasks-scope-segmented"
-                                        aria-label={t[
-                                          "com.myoxus.database.tasks.scope"
-                                        ]()}
-                                        value={
-                                          scope ??
-                                          defaultScope ??
-                                          scopeSegmentChoices[0]?.value
-                                        }
-                                        data={scopeSegmentChoices}
-                                        onChange={(nextScope) =>
-                                          update(
-                                            "scope",
-                                            nextScope === defaultScope
-                                              ? undefined
-                                              : nextScope,
-                                          )
-                                        }
-                                      />
-                                    ) : undefined
-                                  }
-                                  search={
-                                    activeFilters.has(
-                                      AssistantTaskFilter.Search,
-                                    ) ? (
-                                      <SearchInput
-                                        ref={searchControl}
-                                        aria-label={t[
-                                          "com.myoxus.database.tasks.search"
-                                        ]()}
-                                        placeholder={t[
-                                          "com.myoxus.database.tasks.search"
-                                        ]()}
-                                        value={params.get("search") || ""}
-                                        onChange={(value) =>
-                                          update("search", value)
-                                        }
-                                      />
-                                    ) : undefined
-                                  }
-                                  filters={
-                                    <TaskFilterPopover
-                                      activeFilters={activeFilters}
-                                      activeCount={activePopoverFilterCount}
-                                      lifecycle={lifecycle}
-                                      lifecycleChoices={lifecycleChoices}
-                                      onChangeLifecycle={changeLifecycle}
-                                      due={due}
-                                      onChangeDue={(nextDue) =>
-                                        update("due", nextDue)
-                                      }
-                                      projectIds={projectIds}
-                                      projects={projects}
-                                      destinationsLoading={
-                                        destinationsRead.isLoading
-                                      }
-                                      destinationsLoadingMore={
-                                        destinationsRead.isLoadingMore
-                                      }
-                                      destinationsError={Boolean(
-                                        destinationsRead.error,
-                                      )}
-                                      destinationsNextCursor={
-                                        destinationsRead.nextCursor
-                                      }
-                                      onToggleProject={toggleProjectFilter}
-                                      onClearProjects={() =>
-                                        update("projectId")
-                                      }
-                                      onLoadMoreProjects={() =>
-                                        void destinationsRead.loadMore()
-                                      }
-                                      onRetryProjects={() =>
-                                        void destinationsRead.mutate()
-                                      }
-                                      assigneeId={input.assigneeId}
-                                      onChangeAssignee={(nextAssignee) =>
-                                        update("assigneeId", nextAssignee)
-                                      }
-                                      statusGroup={effectiveStatusGroup}
-                                      onChangeStatusGroup={(nextStatus) =>
-                                        update("status", nextStatus)
-                                      }
-                                      blockedOnly={input.blockedOnly}
-                                      onChangeBlockedOnly={(checked) =>
-                                        update(
-                                          "blockedOnly",
-                                          checked ? "true" : undefined,
-                                        )
-                                      }
-                                      hasActiveFilters={hasActiveFilterParam}
-                                      onReset={resetFilters}
-                                    />
-                                  }
-                                  sort={
-                                    <Select
-                                      contentSized
-                                      aria-label={t[
-                                        "com.myoxus.database.index.sort.label"
-                                      ]()}
-                                      data={[
-                                        {
-                                          value: DatabaseTaskSort.Due,
-                                          label:
-                                            t[
-                                              "com.myoxus.database.property.due"
-                                            ](),
-                                        },
-                                        {
-                                          value: DatabaseTaskSort.Priority,
-                                          label:
-                                            t[
-                                              "com.myoxus.database.tasks.sort-priority"
-                                            ](),
-                                        },
-                                        {
-                                          value: DatabaseTaskSort.Project,
-                                          label:
-                                            t[
-                                              "com.myoxus.database.tasks.sort-project"
-                                            ](),
-                                        },
-                                        {
-                                          value:
-                                            DatabaseTaskSort.PriorityProject,
-                                          label:
-                                            t[
-                                              "com.myoxus.database.tasks.sort-priority-project"
-                                            ](),
-                                        },
-                                      ]}
-                                      value={sort}
-                                      onChange={(value) => {
-                                        if (!value) return;
-                                        update(
-                                          "sort",
-                                          value === DatabaseTaskSort.Due
-                                            ? undefined
-                                            : value,
-                                        );
-                                      }}
-                                    />
-                                  }
-                                  meta={
-                                    isRefreshing ? (
-                                      <Group data-testid="tasks-refreshing">
-                                        <Loading />
-                                      </Group>
-                                    ) : undefined
-                                  }
-                                  activeFilters={
-                                    activeFilterChips.length ? (
-                                      <FilterBar>
-                                        {activeFilterChips}
-                                        <Button
-                                          variant="plain"
-                                          size="sm"
-                                          onClick={resetFilters}
-                                          data-testid="tasks-active-filters-reset"
-                                        >
-                                          {t[
-                                            "com.myoxus.database.view.clear-filters"
-                                          ]()}
-                                        </Button>
-                                      </FilterBar>
-                                    ) : undefined
-                                  }
-                                />
-                              );
-                            })()
-                          : null}
-                        {group.role === AssistantGroupRole.Inventory
-                          ? renderInventory(
-                              group.controls.flatMap((control) =>
-                                control.kind ===
-                                  AssistantControlKind.TaskSummary &&
-                                control.value
-                                  ? [control.value]
-                                  : [],
-                              ),
-                            )
-                          : null}
+                      </Notice>
+                    ) : null}
+                    {dueAction.failed || dueAction.uncertain ? (
+                      <Notice
+                        tone="warning"
+                        title={
+                          dueAction.uncertain
+                            ? dueAction.refreshFailed
+                              ? t[
+                                  "com.myoxus.database.tasks.due-refresh-failed"
+                                ]()
+                              : t["com.myoxus.database.tasks.due-unconfirmed"]()
+                            : t["com.myoxus.common.operation-failed"]()
+                        }
+                      >
+                        {dueAction.uncertain ? (
+                          <Button
+                            disabled={Boolean(dueAction.pending)}
+                            onClick={() => void dueAction.recover()}
+                          >
+                            {t["com.myoxus.database.conflict.reload"]()}
+                          </Button>
+                        ) : null}
+                      </Notice>
+                    ) : null}
+                    {statusAction.undo ? (
+                      <Notice tone="success">
+                        <Button
+                          disabled={Boolean(
+                            statusAction.pending || statusAction.uncertain,
+                          )}
+                          onClick={() => void statusAction.undoLast()}
+                        >
+                          {t.Undo()}
+                        </Button>
+                      </Notice>
+                    ) : null}
+                    {!descriptor ? (
+                      <Stack>
+                        {availability.status === "available" ? (
+                          <FilterBar>
+                            <Button
+                              ref={recurrenceFallbackTrigger}
+                              prefix={<RefreshCwIcon />}
+                              variant="secondary"
+                              disabled={
+                                !assistanceOwner.server ||
+                                !assistanceOwner.identity
+                              }
+                              onClick={() => {
+                                recurrenceReturnFocusRef.current =
+                                  recurrenceFallbackTrigger.current;
+                                setRecurrenceOpen(true);
+                              }}
+                              data-testid="tasks-recurrences-fallback"
+                            >
+                              {t["com.myoxus.recurrence.manage"]()}
+                            </Button>
+                          </FilterBar>
+                        ) : null}
+                        <Notice tone="warning">
+                          <Button onClick={() => void presentation.mutate()}>
+                            {t.Retry()}
+                          </Button>
+                        </Notice>
                       </Stack>
-                    ))
-                  )}
-                </Stack>
+                    ) : (
+                      configured.groups.map((group) => (
+                        <Stack key={group.id}>
+                          {group.title ? (
+                            <MyoxusText>
+                              {assistantText(group.title, t.language)}
+                            </MyoxusText>
+                          ) : null}
+                          {group.role === AssistantGroupRole.Filters &&
+                          availability.status === "available"
+                            ? (() => {
+                                const removableChip = (
+                                  chipKey: string,
+                                  label: string,
+                                  onRemove: () => void,
+                                ) => (
+                                  <FilterChip key={chipKey} active>
+                                    <FilterChipSegment>
+                                      {label}
+                                    </FilterChipSegment>
+                                    <IconButton
+                                      aria-label={t["Remove special filter"]()}
+                                      icon={<CloseIcon />}
+                                      onClick={onRemove}
+                                    />
+                                  </FilterChip>
+                                );
+                                const activeFilterChips = [
+                                  ...(nonDefaultLifecycle && lifecycle
+                                    ? [
+                                        removableChip(
+                                          `lifecycle:${lifecycle}`,
+                                          lifecycleChoices.find(
+                                            (choice) =>
+                                              choice.value === lifecycle,
+                                          )?.label ?? lifecycle,
+                                          () => update("lifecycle"),
+                                        ),
+                                      ]
+                                    : []),
+                                  ...Object.entries(additionalFilters).flatMap(
+                                    ([key, filter]) =>
+                                      activeFilters.has(filter)
+                                        ? params
+                                            .getAll(key)
+                                            .filter((value) => {
+                                              if (key === "blockedOnly")
+                                                return value === "true";
+                                              if (key === "due")
+                                                return Boolean(
+                                                  due && value === due,
+                                                );
+                                              if (key === "status")
+                                                return Boolean(
+                                                  effectiveStatusGroup &&
+                                                  value ===
+                                                    effectiveStatusGroup,
+                                                );
+                                              return value.length > 0;
+                                            })
+                                            .map((value) =>
+                                              removableChip(
+                                                `${key}:${value}`,
+                                                filterLabel(key, value),
+                                                () => {
+                                                  const next =
+                                                    new URLSearchParams(
+                                                      view.location$.value
+                                                        .search,
+                                                    );
+                                                  next.delete(key, value);
+                                                  next.delete("after");
+                                                  setParams(next);
+                                                },
+                                              ),
+                                            )
+                                        : [],
+                                  ),
+                                ];
+                                return (
+                                  <ListViewToolbar
+                                    data-testid="tasks-filter-bar"
+                                    scope={
+                                      activeFilters.has(
+                                        AssistantTaskFilter.Scope,
+                                      ) && scopeSegmentChoices.length > 0 ? (
+                                        <MyoxusSegmentedControl
+                                          layout="inline"
+                                          testId="tasks-scope-segmented"
+                                          aria-label={t[
+                                            "com.myoxus.database.tasks.scope"
+                                          ]()}
+                                          value={
+                                            scope ??
+                                            defaultScope ??
+                                            scopeSegmentChoices[0]?.value
+                                          }
+                                          data={scopeSegmentChoices}
+                                          onChange={(nextScope) =>
+                                            update(
+                                              "scope",
+                                              nextScope === defaultScope
+                                                ? undefined
+                                                : nextScope,
+                                            )
+                                          }
+                                        />
+                                      ) : undefined
+                                    }
+                                    search={
+                                      activeFilters.has(
+                                        AssistantTaskFilter.Search,
+                                      ) ? (
+                                        <SearchInput
+                                          ref={searchControl}
+                                          aria-label={t[
+                                            "com.myoxus.database.tasks.search"
+                                          ]()}
+                                          placeholder={t[
+                                            "com.myoxus.database.tasks.search"
+                                          ]()}
+                                          value={params.get("search") || ""}
+                                          onChange={(value) =>
+                                            update("search", value)
+                                          }
+                                        />
+                                      ) : undefined
+                                    }
+                                    filters={
+                                      <TaskFilterPopover
+                                        activeFilters={activeFilters}
+                                        activeCount={activePopoverFilterCount}
+                                        lifecycle={lifecycle}
+                                        lifecycleChoices={lifecycleChoices}
+                                        onChangeLifecycle={changeLifecycle}
+                                        due={due}
+                                        onChangeDue={(nextDue) =>
+                                          update("due", nextDue)
+                                        }
+                                        projectIds={projectIds}
+                                        projects={projects}
+                                        destinationsLoading={
+                                          destinationsRead.isLoading
+                                        }
+                                        destinationsLoadingMore={
+                                          destinationsRead.isLoadingMore
+                                        }
+                                        destinationsError={Boolean(
+                                          destinationsRead.error,
+                                        )}
+                                        destinationsNextCursor={
+                                          destinationsRead.nextCursor
+                                        }
+                                        onToggleProject={toggleProjectFilter}
+                                        onClearProjects={() =>
+                                          update("projectId")
+                                        }
+                                        onLoadMoreProjects={() =>
+                                          void destinationsRead.loadMore()
+                                        }
+                                        onRetryProjects={() =>
+                                          void destinationsRead.mutate()
+                                        }
+                                        assigneeId={input.assigneeId}
+                                        onChangeAssignee={(nextAssignee) =>
+                                          update("assigneeId", nextAssignee)
+                                        }
+                                        statusGroup={effectiveStatusGroup}
+                                        onChangeStatusGroup={(nextStatus) =>
+                                          update("status", nextStatus)
+                                        }
+                                        blockedOnly={input.blockedOnly}
+                                        onChangeBlockedOnly={(checked) =>
+                                          update(
+                                            "blockedOnly",
+                                            checked ? "true" : undefined,
+                                          )
+                                        }
+                                        hasActiveFilters={hasActiveFilterParam}
+                                        onReset={resetFilters}
+                                      />
+                                    }
+                                    sort={
+                                      <Select
+                                        contentSized
+                                        aria-label={t[
+                                          "com.myoxus.database.index.sort.label"
+                                        ]()}
+                                        data={[
+                                          {
+                                            value: DatabaseTaskSort.Due,
+                                            label:
+                                              t[
+                                                "com.myoxus.database.property.due"
+                                              ](),
+                                          },
+                                          {
+                                            value: DatabaseTaskSort.Priority,
+                                            label:
+                                              t[
+                                                "com.myoxus.database.tasks.sort-priority"
+                                              ](),
+                                          },
+                                          {
+                                            value: DatabaseTaskSort.Project,
+                                            label:
+                                              t[
+                                                "com.myoxus.database.tasks.sort-project"
+                                              ](),
+                                          },
+                                          {
+                                            value:
+                                              DatabaseTaskSort.PriorityProject,
+                                            label:
+                                              t[
+                                                "com.myoxus.database.tasks.sort-priority-project"
+                                              ](),
+                                          },
+                                        ]}
+                                        value={sort}
+                                        onChange={(value) => {
+                                          if (!value) return;
+                                          update(
+                                            "sort",
+                                            value === DatabaseTaskSort.Due
+                                              ? undefined
+                                              : value,
+                                          );
+                                        }}
+                                      />
+                                    }
+                                    meta={
+                                      isRefreshing ? (
+                                        <Group data-testid="tasks-refreshing">
+                                          <Loading />
+                                        </Group>
+                                      ) : undefined
+                                    }
+                                    activeFilters={
+                                      activeFilterChips.length ? (
+                                        <FilterBar>
+                                          {activeFilterChips}
+                                          <Button
+                                            variant="plain"
+                                            size="sm"
+                                            onClick={resetFilters}
+                                            data-testid="tasks-active-filters-reset"
+                                          >
+                                            {t[
+                                              "com.myoxus.database.view.clear-filters"
+                                            ]()}
+                                          </Button>
+                                        </FilterBar>
+                                      ) : undefined
+                                    }
+                                  />
+                                );
+                              })()
+                            : null}
+                          {group.role === AssistantGroupRole.Inventory
+                            ? renderInventory(
+                                group.controls.flatMap((control) =>
+                                  control.kind ===
+                                    AssistantControlKind.TaskSummary &&
+                                  control.value
+                                    ? [control.value]
+                                    : [],
+                                ),
+                              )
+                            : null}
+                        </Stack>
+                      ))
+                    )}
+                  </Stack>
+                )}
               </PageContentRail>
             </Scrollable.Viewport>
           </ViewBody>
@@ -2381,6 +2519,13 @@ function TasksPage() {
                   ],
                 });
               }}
+            />
+          ) : null}
+          {canCreate && availability.status === "available" ? (
+            <DocumentReviewRequestModal
+              open={reviewRequestOpen}
+              onOpenChange={setReviewRequestOpen}
+              returnFocusRef={reviewRequestTrigger}
             />
           ) : null}
         </>

@@ -2482,6 +2482,18 @@ impl ApiMutationRoot {
       .await
   }
 
+  /// Toggle anonymized external calendar free/busy sharing on one self-owned account.
+  async fn update_calendar_account_free_busy(
+    &self,
+    ctx: &Context<'_>,
+    account_id: async_graphql::ID,
+    share_free_busy: bool,
+  ) -> Result<auth::CalendarAccountObjectType> {
+    auth::MutationRoot
+      .update_calendar_account_free_busy(ctx, account_id, share_free_busy)
+      .await
+  }
+
   async fn unlink_calendar_account(&self, ctx: &Context<'_>, account_id: String) -> Result<bool> {
     auth::MutationRoot.unlink_calendar_account(ctx, account_id).await
   }

@@ -116,6 +116,7 @@ import {
   type AssistantAnswers,
 } from "../presentation/values";
 import { classifyDatabaseError } from "../route-state";
+import { openDatabaseDialogAfterMenuClose } from "../view-controls";
 import {
   workspaceAutomationRunStatusLabel,
   workspaceAutomationRunTone,
@@ -686,7 +687,7 @@ export function ContextDocumentAssistance({
           onSelect={() => {
             const open = () => {
               if (identityRef.current !== identity) return;
-              ++runOpenEpoch.current;
+              const epoch = ++runOpenEpoch.current;
               setRunOpenFailed(false);
               const actual =
                 target ??
@@ -700,13 +701,20 @@ export function ContextDocumentAssistance({
               if (isDocumentReview) {
                 reviewReturnFocusRef.current =
                   actual.returnFocusRef?.current ?? actual.opener ?? null;
-                setReviewRequest({
-                  descriptor,
-                  target: {
-                    ...actual,
-                    opener:
-                      actual.returnFocusRef?.current ?? actual.opener ?? null,
-                  },
+                openDatabaseDialogAfterMenuClose(() => {
+                  if (
+                    identityRef.current !== identity ||
+                    epoch !== runOpenEpoch.current
+                  )
+                    return;
+                  setReviewRequest({
+                    descriptor,
+                    target: {
+                      ...actual,
+                      opener:
+                        actual.returnFocusRef?.current ?? actual.opener ?? null,
+                    },
+                  });
                 });
                 return;
               }
@@ -834,6 +842,7 @@ export function ContextDocumentAssistance({
               }
             : undefined
         }
+        initialDestinationDatabaseId={reviewRequest?.target.projectId ?? null}
         returnFocusRef={reviewReturnFocusRef}
         onOpenChange={(open) => {
           if (!open) {

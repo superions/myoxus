@@ -2,16 +2,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useGuard } from "@myoxus/core/components/guard";
+import { DocumentReviewRequestModal } from "@myoxus/core/modules/database/assistance/document-review-request-modal";
 import {
   type DialogComponentProps,
   WorkspaceDialogService,
 } from "@myoxus/core/modules/dialogs";
 import type { WORKSPACE_DIALOG_SCHEMA } from "@myoxus/core/modules/dialogs/constant";
 import { type Doc, DocService, DocsService } from "@myoxus/core/modules/doc";
+import {
+  historySearch,
+  type HistoryMode,
+} from "@myoxus/core/modules/doc-versioning/history-navigation";
 import { DocumentPropertiesPanel } from "@myoxus/core/modules/document-custom-properties";
 import {
   DocumentMetadataCacheService,
   DocumentMetadataEditorView,
+  type DocumentReviewRequestPrefill,
 } from "@myoxus/core/modules/document-metadata";
 import {
   GraphQLService,
@@ -27,7 +33,7 @@ import {
   useServiceOptional,
 } from "@myoxus/infra";
 import { Modal } from "@myoxus/ui-facade";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 interface DialogState {
   activeDoc: Doc | null;
@@ -75,7 +81,15 @@ function useDocumentDialogLifecycle(docId: string | undefined) {
     setState((prev) => ({ ...prev, visible }));
   }, []);
 
-  return { ...state, setVisible };
+  const closeWithoutRestoreFocus = useCallback(() => {
+    setState((prev) => ({
+      ...prev,
+      shouldRestoreFocus: false,
+      visible: false,
+    }));
+  }, []);
+
+  return { ...state, setVisible, closeWithoutRestoreFocus };
 }
 
 function DocumentTitleHeader() {
@@ -95,12 +109,30 @@ export function DocInfoDialog(
   const server = useService(ServerService);
   const userFeatures = useService(UserFeatureService);
   const dialogs = useService(WorkspaceDialogService);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
 
   const allowDocumentUpdate = useGuard("Doc_Update", props.docId);
   const allowWorkspaceDefaults = useGuard("Workspace_Settings_Update");
   const isServerAdmin = Boolean(useLiveData(userFeatures.userFeature.isAdmin$));
-  const { activeDoc, setVisible, shouldRestoreFocus, visible } =
-    useDocumentDialogLifecycle(props.docId);
+  const {
+    activeDoc,
+    setVisible,
+    closeWithoutRestoreFocus,
+    shouldRestoreFocus,
+    visible,
+  } = useDocumentDialogLifecycle(props.docId);
+  const reactiveTitle = useLiveData(activeDoc?.record.title$);
+  const [returnTab, setReturnTab] = useState(props.initialTab);
+  const [reviewRequestPrefill, setReviewRequestPrefill] = useState<
+    DocumentReviewRequestPrefill | null | undefined
+  >(undefined);
+  const reviewRequestOpen = reviewRequestPrefill !== undefined;
+  const closedRef = useRef(false);
+  const closeOnce = useCallback(() => {
+    if (closedRef.current) return;
+    closedRef.current = true;
+    props.close();
+  }, [props]);
 
   useEffect(() => {
     userFeatures.userFeature.revalidate();
@@ -118,10 +150,38 @@ export function DocInfoDialog(
     window.open(target.href, "_blank", "noopener,noreferrer");
   }, [server]);
 
+  const openHistory = useCallback(
+    (
+      selection: { snapshotId: string; versionId?: string | null },
+      mode: HistoryMode,
+    ) => {
+      if (!workbench || !props.docId) return;
+      const search = historySearch("", {
+        selection: {
+          snapshotId: selection.snapshotId,
+          ...(selection.versionId ? { versionId: selection.versionId } : {}),
+        },
+        mode,
+      });
+      closeWithoutRestoreFocus();
+      workbench.open(`/${props.docId}${search}`, { at: "active" });
+    },
+    [workbench, props.docId, closeWithoutRestoreFocus],
+  );
+
+  const handleReviewCreated = useCallback(() => {
+    if (!props.docId) return;
+    void metadataCacheService
+      .hydrateModel(props.docId, { refresh: true })
+      .catch(() => undefined);
+    metadataCacheService.invalidateIndex();
+  }, [metadataCacheService, props.docId]);
+
   if (!activeDoc || !props.docId) {
     return null;
   }
 
+  const docTitle = reactiveTitle || i18n["Untitled"]();
   const readOnlyMode = Boolean(props.readonly) || !allowDocumentUpdate;
   const allowEditingPolicy = !props.readonly;
 
@@ -132,11 +192,13 @@ export function DocInfoDialog(
           "aria-label": i18n["com.myoxus.document-metadata.title"](),
           "data-testid": "document-metadata-dialog",
         }}
-        onExitTransitionEnd={props.close}
+        onExitTransitionEnd={() => {
+          if (!visible) closeOnce();
+        }}
         onOpenChange={setVisible}
-        open={visible}
-        returnFocus={shouldRestoreFocus}
-        returnFocusRef={props.returnFocusRef}
+        open={visible && !reviewRequestOpen}
+        returnFocus={shouldRestoreFocus && !reviewRequestOpen}
+        returnFocusRef={reviewRequestOpen ? undefined : props.returnFocusRef}
         title={<DocumentTitleHeader />}
         width="xl"
       >
@@ -154,13 +216,47 @@ export function DocInfoDialog(
             />
           }
           graphqlService={graphql}
+          initialTab={returnTab}
           metadataCache={metadataCacheService}
           onConfigureWorkspaceDefaults={openWorkspaceDefaults}
           onOpenGlobalPolicy={openAdminPolicy}
+          onOpenHistory={openHistory}
+          onRequestReview={(prefill) => {
+            setReturnTab("review");
+            setReviewRequestPrefill(prefill ?? null);
+          }}
           readonly={readOnlyMode}
           showSummary={false}
         />
       </Modal>
+      <DocumentReviewRequestModal
+        open={visible && reviewRequestOpen}
+        onOpenChange={(open) => {
+          if (!open) setReviewRequestPrefill(undefined);
+        }}
+        onExitTransitionEnd={() => {
+          if (!visible) closeOnce();
+        }}
+        initialDocument={{
+          id: reviewRequestPrefill?.sourceDocumentId ?? null,
+          externalId: props.docId,
+          title: docTitle,
+        }}
+        lockDocument
+        initialReviewerId={reviewRequestPrefill?.reviewerId ?? null}
+        initialDestinationDatabaseId={
+          reviewRequestPrefill?.destinationDatabaseId ?? null
+        }
+        initialNote={reviewRequestPrefill?.note ?? null}
+        initialAutoTransitionStatus={reviewRequestPrefill?.autoTransitionStatus}
+        initialAutoVersionOnApproval={
+          reviewRequestPrefill?.autoVersionOnApproval
+        }
+        initialCreateHandoverTask={reviewRequestPrefill?.createHandoverTask}
+        previousReviewRunId={reviewRequestPrefill?.previousReviewRunId ?? null}
+        onCreated={handleReviewCreated}
+        returnFocus={false}
+      />
     </FrameworkScope>
   );
 }

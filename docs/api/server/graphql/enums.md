@@ -465,6 +465,17 @@ Origin discriminator for a calendar event.
 | `NeedsAction` | Attendee has not yet responded. |
 | `Tentative` | Attendee is tentatively accepting. |
 
+## CalendarSourceLinkRelation
+
+Relation recorded in \`calendar\_event\_source\_links\` for a workspace document.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `AGENDA_FOR` |  |
+| `CREATED_FROM` |  |
+| `MINUTES_FOR` |  |
+
 ## CalendarTimingAction
 
 <!-- prettier-ignore -->

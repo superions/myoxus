@@ -915,6 +915,8 @@ Input for creating a workspace-native calendar event.
 | `allMembers` | `Boolean` |  |  |
 | `descriptionDelta` | [JSON](./scalars.md#json) |  |  |
 | `endsAt` | [DateTime](./scalars.md#datetime)! |  |  |
+| `location` | `String` |  | Optional location or meeting link persisted in \`payload.location\`. |
+| `participants` | \[[NativeParticipantInput](./inputs.md#nativeparticipantinput)!\] |  | Optional participants (active workspace members and/or external email guests). |
 | `recurrence` | [FixedRecurrenceInput](./inputs.md#fixedrecurrenceinput) |  |  |
 | `reminders` | \[[NativeReminderInput](./inputs.md#nativereminderinput)!\] |  |  |
 | `sourceBlockId` | `String` |  |  |
@@ -922,6 +924,7 @@ Input for creating a workspace-native calendar event.
 | `sourceEndOffset` | `Int` |  |  |
 | `sourceExternalId` | `String` |  |  |
 | `sourceKind` | `String` |  |  |
+| `sourceRelation` | [CalendarSourceLinkRelation](./enums.md#calendarsourcelinkrelation) |  | Optional semantic link relation (\`CREATED\_FROM\` when omitted). |
 | `sourceStartOffset` | `Int` |  |  |
 | `startsAt` | [DateTime](./scalars.md#datetime)! |  |  |
 | `tagId` | `String` |  |  |
@@ -2197,6 +2200,17 @@ Input for dispatching an @-mention notification.
 | `userId` | `String`! |  | UUID of the user who was mentioned. |
 | `workspaceId` | `String`! |  | UUID of the workspace where the mention occurred. |
 
+## NativeParticipantInput
+
+Caller-supplied participant reference for workspace-native calendar events.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `displayName` | `String` |  | Optional display name for an external guest. |
+| `email` | `String` |  | External guest email address (used when \`userId\` is omitted). |
+| `userId` | `String` |  | Active workspace member user ID (resolved server-side). |
+
 ## NativeReminderInput
 
 Reminder attached to a native calendar event during creation.
@@ -3378,6 +3392,8 @@ Input for updating a workspace-native calendar event.
 | `allMembers` | `Boolean` |  |  |
 | `descriptionDelta` | [JSON](./scalars.md#json) |  | Omit to preserve content; an explicit null clears it. |
 | `endsAt` | [DateTime](./scalars.md#datetime) |  |  |
+| `location` | `String` |  | Omit to preserve location; pass \`null\` or empty string to clear it. |
+| `participants` | \[[NativeParticipantInput](./inputs.md#nativeparticipantinput)!\] |  | Omit to preserve participants; pass \`null\` or empty list to clear explicit invitees; pass a list to replace participants atomically while retaining RSVPs. |
 | `recurrence` | [FixedRecurrenceInput](./inputs.md#fixedrecurrenceinput) |  |  |
 | `reminders` | \[[NativeReminderInput](./inputs.md#nativereminderinput)!\] |  | Omit to leave reminders unchanged; pass \`null\` or an empty list to clear them; pass a list to replace the complete reminder set atomically. |
 | `sourceBlockId` | `String` |  |  |
@@ -3385,6 +3401,7 @@ Input for updating a workspace-native calendar event.
 | `sourceEndOffset` | `Int` |  |  |
 | `sourceExternalId` | `String` |  | Pass \`null\` to unlink the source doc; omit to leave unchanged. |
 | `sourceKind` | `String` |  |  |
+| `sourceRelation` | [CalendarSourceLinkRelation](./enums.md#calendarsourcelinkrelation) |  | Optional semantic link relation (\`CREATED\_FROM\` when omitted). |
 | `sourceStartOffset` | `Int` |  |  |
 | `startsAt` | [DateTime](./scalars.md#datetime) |  |  |
 | `tagId` | `String` |  | Pass \`null\` to clear the tag; omit to leave unchanged. |

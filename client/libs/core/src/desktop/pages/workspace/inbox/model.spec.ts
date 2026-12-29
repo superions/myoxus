@@ -49,6 +49,7 @@ describe("inbox route contract", () => {
     expect(toInboxFeedFilter("unread", "reminders").types).toEqual([
       NotificationType.CalendarReminder,
       NotificationType.DatabaseRowReminder,
+      NotificationType.DocumentReviewReminder,
     ]);
     expect(
       normalizeInboxSearch(

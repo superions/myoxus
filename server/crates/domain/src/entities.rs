@@ -725,6 +725,9 @@ pub struct CalendarAccount {
   pub refresh_token_ciphertext: Option<String>,
   pub expires_at: Option<DateTime<Utc>>,
   pub config: Value,
+  /// Explicit per-account opt-in for anonymized cross-member free/busy sharing.
+  #[serde(default)]
+  pub share_free_busy: bool,
   pub created_at: DateTime<Utc>,
   pub updated_at: DateTime<Utc>,
 }
@@ -857,6 +860,26 @@ pub struct CalendarReminder {
   pub updated_at: DateTime<Utc>,
 }
 
+/// Semantic relation linking a workspace document to a calendar event in
+/// `calendar_event_source_links`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CalendarSourceLinkRelation {
+  CreatedFrom,
+  MinutesFor,
+  AgendaFor,
+}
+
+impl CalendarSourceLinkRelation {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::CreatedFrom => "created_from",
+      Self::MinutesFor => "minutes_for",
+      Self::AgendaFor => "agenda_for",
+    }
+  }
+}
+
 /// Delivery context for a calendar reminder: all data needed by the
 /// [`CalendarReminderDispatcher`] to route notification to the correct channel
 /// without additional round-trips.
@@ -876,6 +899,9 @@ pub struct CalendarReminderContext {
   pub workspace_id: Option<WorkspaceId>,
   pub all_day: bool,
   pub location: Option<String>,
+  /// Workspace-local external key of the linked meeting protocol (`minutes_for`),
+  /// populated ONLY when `user_id` is an active member of `workspace_id`.
+  pub protocol_external_id: Option<String>,
 }
 
 /// Versioned transport fence for a shared admission. Legacy first-delivery

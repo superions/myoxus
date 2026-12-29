@@ -317,6 +317,42 @@ impl CalendarService {
       .map_err(|e| AuthError::Storage(e.to_string()))
   }
 
+  /// Toggle anonymized external calendar free/busy sharing on an account owned
+  /// strictly by `user_id` (`LRN-20261212-CALENDAR-ACCOUNT-OWNERSHIP`).
+  #[instrument(skip(self))]
+  pub async fn set_account_share_free_busy(
+    &self,
+    account_id: Uuid,
+    user_id: Uuid,
+    share_free_busy: bool,
+  ) -> AuthResult<CalendarAccount> {
+    self
+      .repo
+      .set_calendar_account_share_free_busy(account_id, user_id, share_free_busy)
+      .await
+      .map_err(|error| match error {
+        myoxus_domain::repositories::RepositoryError::NotFound(_) => {
+          AuthError::NotFound("calendar account not found".to_string())
+        }
+        other => AuthError::Storage(other.to_string()),
+      })
+  }
+
+  /// Batch-resolve workspace-local external document keys for `'minutes_for'`
+  /// protocol links across `(event_id, recurrence_parent_id, occurrence_start)` targets.
+  #[instrument(skip(self, targets))]
+  pub async fn resolve_protocol_external_ids(
+    &self,
+    workspace_id: Uuid,
+    targets: &[(Uuid, Option<Uuid>, Option<DateTime<Utc>>)],
+  ) -> AuthResult<std::collections::HashMap<(Uuid, Option<DateTime<Utc>>), String>> {
+    self
+      .repo
+      .resolve_protocol_external_ids(workspace_id, targets)
+      .await
+      .map_err(|error| AuthError::Storage(error.to_string()))
+  }
+
   /// Remove the link between a calendar account and a user.
   #[instrument(skip(self))]
   pub async fn unlink_account(&self, account_id: Uuid, user_id: Uuid) -> AuthResult<()> {
@@ -1252,18 +1288,32 @@ impl CalendarService {
     }
     let mut native_rules = None;
     let mut source_anchor = None;
+    let mut split_actor_id = None;
+    let mut participant_patch = None;
     if let Some((actor, update)) = &native {
       if original.origin != CalendarEventOrigin::Native {
         return Err(AuthError::ActionForbidden);
       }
+      split_actor_id = Some(*actor);
+      participant_patch = update.participants.clone();
       new_event.title = update.title.clone().unwrap_or(new_event.title);
       new_event.description_delta = update.description_delta.clone().unwrap_or(new_event.description_delta);
+      if let Some(location_patch) = &update.location {
+        new_event.location = location_patch.clone();
+        if let Some(obj) = new_event.payload.as_object_mut() {
+          match location_patch {
+            Some(loc) => {
+              obj.insert("location".to_string(), serde_json::json!(loc));
+            }
+            None => {
+              obj.remove("location");
+            }
+          }
+        }
+      }
       new_event.all_day = update.all_day.unwrap_or(original.all_day);
       new_event.payload["allDay"] = serde_json::json!(new_event.all_day);
       new_event.all_members = update.all_members.unwrap_or(original.all_members);
-      if new_event.all_members {
-        new_event.participants.clear();
-      }
       new_event.tag_id = update.tag_id.unwrap_or(original.tag_id);
       new_event.source_doc_id = update.source_doc_id.unwrap_or(original.source_doc_id);
       source_anchor = update.source_anchor.clone();
@@ -1358,9 +1408,17 @@ impl CalendarService {
         tail_ends_before: timing.as_ref().and_then(|timing| timing.ends_before),
         native_rules,
         source_anchor,
+        actor_id: split_actor_id,
+        participant_patch,
       })
       .await
-      .map_err(|error| AuthError::Storage(error.to_string()))?;
+      .map_err(|error| match error {
+        myoxus_domain::repositories::RepositoryError::Validation(msg) if msg == "participant_not_member" => {
+          AuthError::ActionForbidden
+        }
+        myoxus_domain::repositories::RepositoryError::Validation(msg) => AuthError::InvalidInput(msg),
+        other => AuthError::Storage(other.to_string()),
+      })?;
 
     info!(
       original_event_id = %event_id,
@@ -1685,10 +1743,11 @@ impl CalendarReminderDispatcher {
         {
           return Ok(());
         }
-        let url = ctx
-          .workspace_id
-          .map(|workspace| format!("/workspace/{workspace}/journals"))
-          .unwrap_or_default();
+        let url = match (ctx.workspace_id, ctx.protocol_external_id.as_deref()) {
+          (Some(workspace), Some(protocol_ext_id)) => format!("/workspace/{workspace}/{protocol_ext_id}"),
+          (Some(workspace), None) => format!("/workspace/{workspace}/journals"),
+          (None, _) => String::new(),
+        };
         let channel = ctx.reminder.channel.as_str();
         let idempotency_key = format!("calendar_reminder_{}", reminder_id);
 
@@ -1696,7 +1755,7 @@ impl CalendarReminderDispatcher {
           "in_app" | "" => {
             // Default channel: in-app notification.
             if let Some(svc) = &self.notification_service {
-              let payload = serde_json::json!({
+              let mut payload = serde_json::json!({
                 "reminder_id": reminder_id,
                 "eventId":ctx.reminder.event_id,
                 "workspaceId":ctx.workspace_id,
@@ -1704,6 +1763,9 @@ impl CalendarReminderDispatcher {
                 "event_title": ctx.event_title,
                 "starts_at": ctx.starts_at.to_rfc3339(),
               });
+              if let Some(protocol_ext_id) = ctx.protocol_external_id.as_deref() {
+                payload["protocolExternalId"] = serde_json::json!(protocol_ext_id);
+              }
               if let Err(e) = svc
                 .create_notification(
                   ctx.user_id,

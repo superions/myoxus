@@ -2951,6 +2951,13 @@ type ApiMutationRoot {
     input: UpdateCalendarAccountInput
     refreshIntervalMinutes: Int
   ): CalendarAccountObjectType
+  """
+  Toggle anonymized external calendar free/busy sharing on one self-owned account.
+  """
+  updateCalendarAccountFreeBusy(
+    accountId: ID!
+    shareFreeBusy: Boolean!
+  ): CalendarAccountObjectType!
   updateCalendarEventInstance(
     input: UpdateCalendarEventInstanceInput!
   ): UpdateCalendarEventInstanceResult!
@@ -4467,6 +4474,7 @@ type CalendarAccountObjectType {
   provider: CalendarProviderType!
   providerAccountId: String!
   refreshIntervalMinutes: Int!
+  shareFreeBusy: Boolean!
   status: String!
   updatedAt: DateTime!
 }
@@ -4476,6 +4484,7 @@ type CalendarAccountType {
   id: ID!
   provider: String!
   remoteAccountId: String!
+  shareFreeBusy: Boolean!
   userId: ID!
 }
 
@@ -4519,6 +4528,11 @@ type CalendarEventInstanceType {
   """
   location: String
   """
+  Workspace-local external key of the linked meeting protocol (`minutes_for`)
+  for this occurrence (or shared series fallback), or `null` if none/deleted.
+  """
+  protocolExternalId: ID
+  """
   Title from override_payload if present, otherwise from the parent event.
   """
   title: String
@@ -4526,12 +4540,15 @@ type CalendarEventInstanceType {
 
 type CalendarEventObjectType {
   allDay: Boolean!
+  allMembers: Boolean!
   description: String
   endAtUtc: DateTime!
   externalEventId: String!
   id: String!
   location: String
   originalTimezone: String
+  participants: [CalendarEventParticipantType!]!
+  protocolExternalId: ID
   recurrenceId: String
   reminders: [CalendarReminderType!]!
   startAtUtc: DateTime!
@@ -4585,8 +4602,14 @@ type CalendarEventType {
   title/description/location from the provider.
   """
   instances(from: DateTime!, to: DateTime!): [CalendarEventInstanceType!]!
+  location: String
   origin: CalendarEventOrigin!
   participants: [CalendarEventParticipantType!]!
+  """
+  Workspace-local external key of the linked meeting protocol (`minutes_for`),
+  or `null` when absent, trashed, or deleted.
+  """
+  protocolExternalId: ID
   """
   Native masters reference one canonical timing definition. Imported source
   remains inspectable but cannot be authored through the native rule form.
@@ -4702,6 +4725,15 @@ enum CalendarRsvpStatus {
   Attendee is tentatively accepting.
   """
   Tentative
+}
+
+"""
+Relation recorded in `calendar_event_source_links` for a workspace document.
+"""
+enum CalendarSourceLinkRelation {
+  AGENDA_FOR
+  CREATED_FROM
+  MINUTES_FOR
 }
 
 type CalendarSubscriptionObjectType {
@@ -5656,6 +5688,14 @@ input CreateWorkspaceEventInput {
   allMembers: Boolean
   descriptionDelta: JSON
   endsAt: DateTime!
+  """
+  Optional location or meeting link persisted in `payload.location`.
+  """
+  location: String
+  """
+  Optional participants (active workspace members and/or external email guests).
+  """
+  participants: [NativeParticipantInput!]
   recurrence: FixedRecurrenceInput
   reminders: [NativeReminderInput!]
   sourceBlockId: String
@@ -5666,6 +5706,10 @@ input CreateWorkspaceEventInput {
   sourceEndOffset: Int
   sourceExternalId: String
   sourceKind: String
+  """
+  Optional semantic link relation (`CREATED_FROM` when omitted).
+  """
+  sourceRelation: CalendarSourceLinkRelation
   sourceStartOffset: Int
   startsAt: DateTime!
   tagId: String
@@ -11092,6 +11136,13 @@ type MutationRoot {
     input: UpdateCalendarAccountInput
     refreshIntervalMinutes: Int
   ): CalendarAccountObjectType
+  """
+  Update anonymized external calendar free/busy sharing on a self-owned account.
+  """
+  updateCalendarAccountFreeBusy(
+    accountId: ID!
+    shareFreeBusy: Boolean!
+  ): CalendarAccountObjectType!
   updateCalendarEventInstance(
     input: UpdateCalendarEventInstanceInput!
   ): UpdateCalendarEventInstanceResult!
@@ -11236,6 +11287,24 @@ enum NativeEventScope {
   Split / truncate at the addressed original occurrence key.
   """
   ThisAndFuture
+}
+
+"""
+Caller-supplied participant reference for workspace-native calendar events.
+"""
+input NativeParticipantInput {
+  """
+  Optional display name for an external guest.
+  """
+  displayName: String
+  """
+  External guest email address (used when `userId` is omitted).
+  """
+  email: String
+  """
+  Active workspace member user ID (resolved server-side).
+  """
+  userId: String
 }
 
 """
@@ -14955,6 +15024,15 @@ input UpdateWorkspaceEventInput {
   """
   descriptionDelta: JSON
   endsAt: DateTime
+  """
+  Omit to preserve location; pass `null` or empty string to clear it.
+  """
+  location: String
+  """
+  Omit to preserve participants; pass `null` or empty list to clear explicit
+  invitees; pass a list to replace participants atomically while retaining RSVPs.
+  """
+  participants: [NativeParticipantInput!]
   recurrence: FixedRecurrenceInput
   """
   Omit to leave reminders unchanged; pass `null` or an empty list to clear
@@ -14972,6 +15050,10 @@ input UpdateWorkspaceEventInput {
   """
   sourceExternalId: String
   sourceKind: String
+  """
+  Optional semantic link relation (`CREATED_FROM` when omitted).
+  """
+  sourceRelation: CalendarSourceLinkRelation
   sourceStartOffset: Int
   startsAt: DateTime
   """

@@ -511,11 +511,13 @@ async fn interrupted_reminder_fanout_reclaims_pending_claim_and_preserves_receip
   let repo = Arc::new(SqlxCalendarRepository::new(pool.clone()));
   let event = repo
     .insert_native_event(&NativeEventInput {
+      id: None,
       imported_recurrence: None,
       recurrence: None,
       workspace_id: workspace,
       title: Some("Interrupted fanout".into()),
       description_delta: None,
+      location: None,
       starts_at: Utc::now(),
       ends_at: Utc::now() + Duration::hours(1),
       all_day: false,
@@ -523,6 +525,11 @@ async fn interrupted_reminder_fanout_reclaims_pending_claim_and_preserves_receip
       tag_id: None,
       source_doc_id: None,
       source_anchor: None,
+      source_relation: None,
+      source_occurrence_start: None,
+      actor_id: None,
+      participants: None,
+      reminders: Vec::new(),
       recurrence_parent_id: None,
       recurrence_ical_id: None,
     })
@@ -744,6 +751,119 @@ async fn interrupted_reminder_fanout_reclaims_pending_claim_and_preserves_receip
     .process_reminder(empty)
     .await
     .expect("deleted queued reminder");
+}
+
+/// MSA10-02: reminder contexts project the workspace-local `protocol_external_id`
+/// for active workspace members only (preferring per-occurrence match, excluding
+/// trashed/deleted docs) and suppress workspace/protocol links for non-members.
+#[sqlx::test]
+async fn msa10_02_reminder_contexts_gate_protocol_links_to_active_workspace_members(pool: PgPool) {
+  use myoxus_domain::repositories::{CalendarRepository, NativeEventInput};
+  myoxus_infrastructure::migrations::run(&pool)
+    .await
+    .expect("isolated migrations");
+  let owner = helpers::create_user(&pool, "msa10_rem_owner", false).await;
+  let member = helpers::create_user(&pool, "msa10_rem_member", false).await;
+  let outsider = helpers::create_user(&pool, "msa10_rem_outsider", false).await;
+  let workspace = helpers::create_workspace(&pool, owner).await;
+  helpers::add_workspace_member(&pool, workspace, member).await;
+
+  let outsider_email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+    .bind(outsider)
+    .fetch_one(&pool)
+    .await
+    .expect("outsider email");
+
+  let repo = SqlxCalendarRepository::new(pool.clone());
+  let start = Utc::now();
+  let event = repo
+    .insert_native_event(&NativeEventInput {
+      id: None,
+      imported_recurrence: None,
+      recurrence: None,
+      workspace_id: workspace,
+      title: Some("Sprint Review".into()),
+      description_delta: None,
+      location: Some("Room 4".into()),
+      starts_at: start,
+      ends_at: start + Duration::hours(1),
+      all_day: false,
+      all_members: false,
+      tag_id: None,
+      source_doc_id: None,
+      source_anchor: None,
+      source_relation: None,
+      source_occurrence_start: None,
+      actor_id: Some(owner),
+      participants: Some(vec![
+        myoxus_domain::repositories::NativeParticipantInput {
+          user_id: Some(member),
+          email: None,
+          display_name: None,
+        },
+        myoxus_domain::repositories::NativeParticipantInput {
+          user_id: None,
+          email: Some(outsider_email),
+          display_name: Some("External Non-Member".into()),
+        },
+      ]),
+      reminders: Vec::new(),
+      recurrence_parent_id: None,
+      recurrence_ical_id: None,
+    })
+    .await
+    .expect("insert event");
+
+  let proto_doc = helpers::create_doc(&pool, workspace, owner).await;
+  sqlx::query("UPDATE docs SET external_id = 'ext-msa10-proto' WHERE id = $1")
+    .bind(proto_doc)
+    .execute(&pool)
+    .await
+    .expect("set external_id");
+  repo
+    .upsert_event_protocol_link(event.id, proto_doc, None, Some(owner))
+    .await
+    .expect("link protocol");
+
+  let reminder = Uuid::new_v4();
+  replace_reminder(&pool, event.id, reminder, "email", 15).await;
+  let contexts = repo
+    .get_calendar_reminder_contexts(reminder)
+    .await
+    .expect("reminder contexts");
+
+  let member_ctx = contexts.iter().find(|c| c.user_id == member).expect("member context");
+  assert_eq!(member_ctx.workspace_id, Some(workspace));
+  assert_eq!(member_ctx.protocol_external_id.as_deref(), Some("ext-msa10-proto"));
+
+  let outsider_ctx = contexts
+    .iter()
+    .find(|c| c.user_id == outsider)
+    .expect("outsider context");
+  assert_eq!(
+    outsider_ctx.workspace_id, None,
+    "non-member must not receive workspace URL"
+  );
+  assert_eq!(
+    outsider_ctx.protocol_external_id, None,
+    "non-member must never receive protocol external ID"
+  );
+
+  // Trashing the protocol document removes the projected external ID cleanly.
+  sqlx::query("UPDATE docs SET deleted_at = now() WHERE id = $1")
+    .bind(proto_doc)
+    .execute(&pool)
+    .await
+    .expect("trash protocol");
+  let after_trash = repo
+    .get_calendar_reminder_contexts(reminder)
+    .await
+    .expect("contexts after trash");
+  let member_after = after_trash
+    .iter()
+    .find(|c| c.user_id == member)
+    .expect("member context after trash");
+  assert_eq!(member_after.protocol_external_id, None);
 }
 
 async fn wait_for_reminder_waiter(pool: &PgPool, key: &str) {

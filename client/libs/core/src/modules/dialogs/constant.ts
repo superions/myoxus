@@ -134,6 +134,8 @@ export type WORKSPACE_DIALOG_SCHEMA = {
     returnFocusRef?: RefObject<HTMLElement | null>;
     /** Narrow the existing permission checks for read-only editor contexts. */
     readonly?: boolean;
+    /** Optional initial tab when opening directly into review & planning details. */
+    initialTab?: "edit" | "information" | "review" | "system";
   }) => void;
   "doc-selector": (props: {
     init: string[];

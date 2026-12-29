@@ -312,3 +312,109 @@ async fn inv_cal_sec03_delete_instance_requires_membership() {
 
   cleanup_owner_event(&pool, user_a_id, account_id, event_id).await;
 }
+
+/// MSA10-02: `updateCalendarAccountFreeBusy` enforces strict account ownership
+/// (`LRN-20261212-CALENDAR-ACCOUNT-OWNERSHIP`) and persists opt-in state cleanly.
+#[tokio::test]
+async fn inv_cal_sec04_account_free_busy_enforces_account_ownership() {
+  let pool = helpers::setup_pool().await;
+  let (app, auth_store) = setup_test_app(pool.clone()).await;
+
+  let (user_a_id, account_id, event_id) = seed_owner_event(&pool).await;
+  auth_store.insert_user(AuthUser {
+    id: user_a_id,
+    email: format!("owner-{user_a_id}@sec.test"),
+    name: Some("Owner A".to_string()),
+    avatar_url: None,
+    password_hash: Some("hash".to_string()),
+    is_admin: false,
+    disabled: false,
+    email_verified_at: Some(Utc::now()),
+    registered: true,
+  });
+  let session_a = auth_store
+    .create_session(NewSession {
+      id: Uuid::new_v4(),
+      user_id: user_a_id,
+      csrf_token: "csrf-a".to_string(),
+      user_agent: None,
+      ip_address: None,
+      expires_at: Utc::now() + Duration::hours(1),
+      refresh_after: Utc::now() + Duration::minutes(30),
+      created_at: Utc::now(),
+    })
+    .await
+    .expect("owner session")
+    .id;
+  let (_user_b_id, session_b) = create_session(&auth_store, "user-b-sec04@sec.test").await;
+
+  // Foreign user cannot toggle User A's account free/busy opt-in.
+  let foreign = graphql(
+    &app,
+    session_b,
+    json!({
+      "query": "mutation($accountId: ID!, $share: Boolean!) { updateCalendarAccountFreeBusy(accountId: $accountId, shareFreeBusy: $share) { id shareFreeBusy } }",
+      "variables": { "accountId": account_id.to_string(), "share": true }
+    }),
+  )
+  .await;
+  assert!(
+    foreign.get("errors").is_some(),
+    "foreign caller must be rejected on updateCalendarAccountFreeBusy: {foreign}"
+  );
+  let stored_after_foreign: bool = sqlx::query_scalar("SELECT share_free_busy FROM calendar_accounts WHERE id = $1")
+    .bind(account_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read share_free_busy");
+  assert!(
+    !stored_after_foreign,
+    "foreign attempt must leave share_free_busy false"
+  );
+
+  // Owner toggles true -> false cleanly and sees it reflected on account queries.
+  let enabled = graphql(
+    &app,
+    session_a,
+    json!({
+      "query": "mutation($accountId: ID!, $share: Boolean!) { updateCalendarAccountFreeBusy(accountId: $accountId, shareFreeBusy: $share) { id shareFreeBusy } }",
+      "variables": { "accountId": account_id.to_string(), "share": true }
+    }),
+  )
+  .await;
+  assert!(enabled["errors"].is_null(), "owner toggle true failed: {enabled}");
+  assert_eq!(enabled["data"]["updateCalendarAccountFreeBusy"]["shareFreeBusy"], true);
+
+  let queried = graphql(
+    &app,
+    session_a,
+    json!({ "query": "query { calendarAccounts { id shareFreeBusy } }" }),
+  )
+  .await;
+  assert!(queried["errors"].is_null(), "calendarAccounts query failed: {queried}");
+  assert!(
+    queried["data"]["calendarAccounts"]
+      .as_array()
+      .expect("accounts array")
+      .iter()
+      .any(|row| row["id"] == account_id.to_string() && row["shareFreeBusy"] == true),
+    "calendarAccounts must expose updated shareFreeBusy=true: {queried}"
+  );
+
+  let disabled = graphql(
+    &app,
+    session_a,
+    json!({
+      "query": "mutation($accountId: ID!, $share: Boolean!) { updateCalendarAccountFreeBusy(accountId: $accountId, shareFreeBusy: $share) { id shareFreeBusy } }",
+      "variables": { "accountId": account_id.to_string(), "share": false }
+    }),
+  )
+  .await;
+  assert!(disabled["errors"].is_null(), "owner toggle false failed: {disabled}");
+  assert_eq!(
+    disabled["data"]["updateCalendarAccountFreeBusy"]["shareFreeBusy"],
+    false
+  );
+
+  cleanup_owner_event(&pool, user_a_id, account_id, event_id).await;
+}

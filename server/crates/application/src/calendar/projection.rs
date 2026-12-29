@@ -784,6 +784,13 @@ pub fn occurrence_event(master: &CalendarEvent, instance: &CalendarEventInstance
         event.payload[key] = value.clone();
       }
     }
+    if let Some(value) = payload.get("location") {
+      event.location = value
+        .as_str()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(ToString::to_string);
+    }
     if let Some(value) = payload["allDay"].as_bool() {
       event.all_day = value;
     }

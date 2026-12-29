@@ -745,18 +745,34 @@ pub struct CalendarMailDeliveryScope {
   pub sequence: i32,
 }
 
+/// Caller-supplied participant reference for native calendar event writes.
+///
+/// Each entry identifies either an active workspace member via `user_id`
+/// (resolved authoritatively server-side from `workspace_effective_roles` +
+/// `users`) or an external email guest via `email` and optional `display_name`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NativeParticipantInput {
+  pub user_id: Option<UserId>,
+  pub email: Option<String>,
+  pub display_name: Option<String>,
+}
+
 /// Input DTO for creating a workspace-native calendar event.
 ///
 /// Note: `description` and `location` are stored in `payload` JSON, not in
 /// dedicated DB columns. Use `description_delta` for rich-text content.
 #[derive(Debug, Clone)]
 pub struct NativeEventInput {
+  /// Optional caller-reserved event ID (defaults to a fresh UUID v4 when `None`).
+  pub id: Option<CalendarEventId>,
   pub imported_recurrence: Option<crate::scheduling::calendar::ImportedCalendarSource>,
   /// Only masters carry a confirmed native rule; overrides retain their key.
   pub recurrence: Option<crate::scheduling::calendar::ConfirmedCalendarRecurrence>,
   pub workspace_id: WorkspaceId,
   pub title: Option<String>,
   pub description_delta: Option<Value>,
+  /// Optional location or meeting link stored in `payload.location`.
+  pub location: Option<String>,
   pub starts_at: DateTime<Utc>,
   pub ends_at: DateTime<Utc>,
   /// Passed as `payload.allDay` (not a dedicated DB column).
@@ -765,6 +781,20 @@ pub struct NativeEventInput {
   pub tag_id: Option<CalendarEventTagId>,
   pub source_doc_id: Option<DocId>,
   pub source_anchor: Option<CalendarEventSourceAnchor>,
+  /// Relation recorded in `calendar_event_source_links` (`created_from` when `None`).
+  pub source_relation: Option<crate::entities::CalendarSourceLinkRelation>,
+  /// Optional occurrence start timestamp for per-occurrence `'minutes_for'` links.
+  pub source_occurrence_start: Option<DateTime<Utc>>,
+  /// Optional actor attribution for automatic organizer row creation when
+  /// explicit participants or `all_members` scheduling applies.
+  pub actor_id: Option<UserId>,
+  /// Optional caller-supplied participants (workspace members or external email
+  /// guests), resolved and persisted atomically inside `insert_native_event`
+  /// before `mail_intent::enqueue`.
+  pub participants: Option<Vec<NativeParticipantInput>>,
+  /// Optional reminders persisted atomically inside `insert_native_event`
+  /// before `mail_intent::enqueue`.
+  pub reminders: Vec<NativeEventReminderInput>,
   pub recurrence_parent_id: Option<CalendarEventId>,
   /// iCal RECURRENCE-ID value (e.g. `"20260501T090000Z"`) for override instances.
   /// Stored in `payload.recurrenceId` so the iCal serializer emits RECURRENCE-ID.
@@ -780,6 +810,8 @@ pub struct NativeEventUpdate {
   pub recurrence: Option<Option<crate::scheduling::calendar::ConfirmedCalendarRecurrence>>,
   pub title: Option<Option<String>>,
   pub description_delta: Option<Option<Value>>,
+  /// `None` preserves `payload.location`; `Some(None)` clears it; `Some(Some(v))` sets it.
+  pub location: Option<Option<String>>,
   pub starts_at: Option<DateTime<Utc>>,
   pub ends_at: Option<DateTime<Utc>>,
   /// Updates `payload.allDay` (not a dedicated DB column).
@@ -788,6 +820,15 @@ pub struct NativeEventUpdate {
   pub tag_id: Option<Option<CalendarEventTagId>>,
   pub source_doc_id: Option<Option<DocId>>,
   pub source_anchor: Option<Option<CalendarEventSourceAnchor>>,
+  /// Optional link relation for `source_doc_id` writes (`created_from` when `None`).
+  pub source_relation: Option<crate::entities::CalendarSourceLinkRelation>,
+  /// Optional actor attribution used to establish an organizer row if none
+  /// existed before enabling `all_members` or explicit participants.
+  pub actor_id: Option<UserId>,
+  /// Optional full replacement for caller-supplied participants, resolved and
+  /// persisted atomically inside `update_native_event` before `mail_intent::enqueue`
+  /// while preserving existing RSVPs for retained participants.
+  pub participants: Option<Vec<NativeParticipantInput>>,
   /// Optional full replacement for the event's reminders. `None` leaves the
   /// existing rows untouched; `Some(vec![])` clears them atomically.
   pub reminders: Option<Vec<NativeEventReminderInput>>,
@@ -815,6 +856,8 @@ pub struct CalendarSplitWrite {
   pub tail_ends_before: Option<DateTime<Utc>>,
   pub native_rules: Option<CalendarNativeSplitRules>,
   pub source_anchor: Option<Option<CalendarEventSourceAnchor>>,
+  pub actor_id: Option<UserId>,
+  pub participant_patch: Option<Vec<NativeParticipantInput>>,
 }
 
 #[derive(Debug, Clone)]
@@ -1146,6 +1189,54 @@ pub trait CalendarRepository: Send + Sync {
     event_id: CalendarEventId,
     input: &NativeEventUpdate,
   ) -> RepoResult<Option<CalendarEvent>>;
+
+  /// Update the explicit free/busy sharing opt-in flag for a self-owned
+  /// external calendar account (`WHERE id = $1 AND user_id = $2`).
+  async fn set_calendar_account_share_free_busy(
+    &self,
+    _account_id: CalendarAccountId,
+    _user_id: UserId,
+    _share_free_busy: bool,
+  ) -> RepoResult<CalendarAccount> {
+    Err(RepositoryError::Storage(
+      "Calendar account free/busy update unavailable".into(),
+    ))
+  }
+
+  /// Resolve active workspace member contacts (`user_id -> (email, name)`)
+  /// authoritatively from `workspace_effective_roles` + active `users`.
+  async fn resolve_active_workspace_members(
+    &self,
+    _workspace_id: WorkspaceId,
+    _user_ids: &[UserId],
+  ) -> RepoResult<std::collections::HashMap<UserId, (String, Option<String>)>> {
+    Ok(std::collections::HashMap::new())
+  }
+
+  /// Batch-resolve workspace-local external document keys for `'minutes_for'`
+  /// protocol links on `(event_id, recurrence_parent_id, occurrence_start)`
+  /// targets. Deleted, blocked, or foreign-workspace documents are excluded.
+  async fn resolve_protocol_external_ids(
+    &self,
+    _workspace_id: WorkspaceId,
+    _targets: &[(CalendarEventId, Option<CalendarEventId>, Option<DateTime<Utc>>)],
+  ) -> RepoResult<std::collections::HashMap<(CalendarEventId, Option<DateTime<Utc>>), String>> {
+    Ok(std::collections::HashMap::new())
+  }
+
+  /// Record or replace a `'minutes_for'` protocol link for an event or a
+  /// specific recurrence occurrence.
+  async fn upsert_event_protocol_link(
+    &self,
+    _event_id: CalendarEventId,
+    _doc_id: DocId,
+    _occurrence_start: Option<DateTime<Utc>>,
+    _created_by: Option<UserId>,
+  ) -> RepoResult<()> {
+    Err(RepositoryError::Storage(
+      "Calendar protocol link persistence unavailable".into(),
+    ))
+  }
 
   // ── Workspace calendar settings (P-JCAL-SERVER-01-B) ─────────────────
 

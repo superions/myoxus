@@ -15,9 +15,12 @@ import { extractEmojiIcon } from "@myoxus/core/utils/extract-emoji-icon";
 import { UserFriendlyError } from "@myoxus/error";
 import { i18nTime, Trans, useI18n } from "@myoxus/i18n";
 import {
+  AlertTriangleIcon,
   CalendarClockIcon,
+  CheckCircleIcon,
   CollaborationIcon,
   EdgelessIcon,
+  FileClockIcon,
   NotificationIcon,
   PageIcon,
 } from "@myoxus/icons/react";
@@ -1351,11 +1354,251 @@ function renderGeneral(
   return unavailableDescriptor(notification, ctx);
 }
 
+function reviewAttentionSummary(
+  i18n: ReturnType<typeof useI18n>,
+  reasonCode: string | null,
+  reviewEventKind: string | null,
+): string | null {
+  switch (reasonCode) {
+    case "DOCUMENT_REVIEW_SOURCE_CHANGED":
+      return i18n[
+        "com.myoxus.database.review.reason-code.source-changed.title"
+      ]();
+    case "DOCUMENT_REVIEW_EXPIRED":
+      return i18n["com.myoxus.database.review.reason-code.expired.title"]();
+    case "DOCUMENT_REVIEW_TASK_REASSIGNED":
+      return i18n[
+        "com.myoxus.database.review.reason-code.task-reassigned.title"
+      ]();
+    case "DOCUMENT_REVIEW_TASK_COMPLETED_OUTSIDE_DECISION":
+      return i18n[
+        "com.myoxus.database.review.reason-code.task-completed-outside.title"
+      ]();
+    case "DOCUMENT_REVIEW_SOURCE_UNAVAILABLE":
+      return i18n[
+        "com.myoxus.database.review.reason-code.source-unavailable.title"
+      ]();
+    case "DOCUMENT_REVIEW_TASK_UNAVAILABLE":
+      return i18n[
+        "com.myoxus.database.review.reason-code.task-unavailable.title"
+      ]();
+    case "DOCUMENT_REVIEW_STOPPED":
+      return i18n["com.myoxus.database.review.reason-code.stopped.title"]();
+    default:
+      if (reviewEventKind === "expired") {
+        return i18n["com.myoxus.database.review.reason-code.expired.title"]();
+      }
+      return null;
+  }
+}
+
+function renderDocumentReview(
+  notification: Notification,
+  ctx: NotificationRenderContext,
+): RenderedNotificationDescriptor {
+  const body = asRecord(notification.body);
+  const target = parseDocumentTarget(body, ctx.i18n["Untitled"]());
+  const workspaceId = extractWorkspaceInfo(body).id;
+  const actor = extractActor(body);
+  const actorName = nonEmptyString(actor.name);
+  const deadlineRaw = nonEmptyString(body?.deadlineAt);
+  const formattedDeadline =
+    deadlineRaw && !Number.isNaN(Date.parse(deadlineRaw))
+      ? ctx.formatters.formatDateTime(deadlineRaw)
+      : null;
+  const note = nonEmptyString(body?.note);
+  const reasonCode = nonEmptyString(body?.reasonCode);
+  const reviewEventKind = nonEmptyString(body?.reviewEventKind);
+
+  const leading =
+    notification.type === NotificationType.DocumentReviewApproved ? (
+      <SystemGlyphBadge icon={<CheckCircleIcon />} />
+    ) : notification.type === NotificationType.DocumentReviewChangesRequested ||
+      notification.type === NotificationType.DocumentReviewAttentionRequired ? (
+      <SystemGlyphBadge icon={<AlertTriangleIcon />} />
+    ) : (
+      <SystemGlyphBadge icon={<FileClockIcon />} />
+    );
+
+  if (!target) {
+    if (
+      notification.type === NotificationType.DocumentReviewAttentionRequired &&
+      workspaceId
+    ) {
+      const summary = reviewAttentionSummary(
+        ctx.i18n,
+        reasonCode,
+        reviewEventKind,
+      );
+      return {
+        leading,
+        message: (
+          <>
+            <span>
+              {ctx.i18n[
+                "com.myoxus.notification.document-review.attention-generic"
+              ]()}
+            </span>
+            {summary ? (
+              <MyoxusText
+                component="span"
+                tone="secondary"
+                typographySlot="body-small"
+                lineClamp={1}
+              >
+                {summary}
+              </MyoxusText>
+            ) : null}
+          </>
+        ),
+        onActivate: async () => {
+          track.$.sidebar.notifications.clickNotification({
+            item: "read",
+            type: notification.type,
+          });
+          ctx.navigate.jumpToDocumentReviews(workspaceId);
+          void ctx.markRead(notification.id);
+          return null;
+        },
+        timestamp: relativeTimestamp(notification, ctx),
+      };
+    }
+    return unavailableDescriptor(
+      notification,
+      ctx,
+      "com.myoxus.reference.target-unavailable",
+      leading,
+    );
+  }
+
+  let headline: ReactNode;
+  let detail: string | null = null;
+  switch (notification.type) {
+    case NotificationType.DocumentReviewRequested:
+      headline = actorName ? (
+        <Trans
+          components={{
+            1: <ActorEntity />,
+            2: <InlineDocumentTitle mode={target.mode} />,
+          }}
+          i18nKey="com.myoxus.notification.document-review.requested"
+          values={{ docTitle: target.docTitle, username: actorName }}
+        />
+      ) : (
+        <Trans
+          components={{ 1: <InlineDocumentTitle mode={target.mode} /> }}
+          i18nKey="com.myoxus.notification.document-review.requested-system"
+          values={{ docTitle: target.docTitle }}
+        />
+      );
+      detail =
+        [
+          formattedDeadline
+            ? ctx.i18n["com.myoxus.notification.document-review.deadline-meta"](
+                {
+                  deadline: formattedDeadline,
+                },
+              )
+            : null,
+          note,
+        ]
+          .filter(Boolean)
+          .join(" · ") || null;
+      break;
+    case NotificationType.DocumentReviewReminder:
+      headline = formattedDeadline ? (
+        <Trans
+          components={{ 1: <InlineDocumentTitle mode={target.mode} /> }}
+          i18nKey="com.myoxus.notification.document-review.reminder"
+          values={{ deadline: formattedDeadline, docTitle: target.docTitle }}
+        />
+      ) : (
+        <Trans
+          components={{ 1: <InlineDocumentTitle mode={target.mode} /> }}
+          i18nKey="com.myoxus.notification.document-review.reminder-no-deadline"
+          values={{ docTitle: target.docTitle }}
+        />
+      );
+      detail = note;
+      break;
+    case NotificationType.DocumentReviewApproved:
+      headline = actorName ? (
+        <Trans
+          components={{
+            1: <ActorEntity />,
+            2: <InlineDocumentTitle mode={target.mode} />,
+          }}
+          i18nKey="com.myoxus.notification.document-review.approved"
+          values={{ docTitle: target.docTitle, username: actorName }}
+        />
+      ) : (
+        <Trans
+          components={{ 1: <InlineDocumentTitle mode={target.mode} /> }}
+          i18nKey="com.myoxus.notification.document-review.approved-system"
+          values={{ docTitle: target.docTitle }}
+        />
+      );
+      detail = note;
+      break;
+    case NotificationType.DocumentReviewChangesRequested:
+      headline = actorName ? (
+        <Trans
+          components={{
+            1: <ActorEntity />,
+            2: <InlineDocumentTitle mode={target.mode} />,
+          }}
+          i18nKey="com.myoxus.notification.document-review.changes-requested"
+          values={{ docTitle: target.docTitle, username: actorName }}
+        />
+      ) : (
+        <Trans
+          components={{ 1: <InlineDocumentTitle mode={target.mode} /> }}
+          i18nKey="com.myoxus.notification.document-review.changes-requested-system"
+          values={{ docTitle: target.docTitle }}
+        />
+      );
+      detail = note;
+      break;
+    default:
+      headline = (
+        <Trans
+          components={{ 1: <InlineDocumentTitle mode={target.mode} /> }}
+          i18nKey="com.myoxus.notification.document-review.attention"
+          values={{ docTitle: target.docTitle }}
+        />
+      );
+      detail =
+        reviewAttentionSummary(ctx.i18n, reasonCode, reviewEventKind) ?? note;
+      break;
+  }
+
+  return {
+    leading,
+    message: detail ? (
+      <>
+        <span>{headline}</span>
+        <MyoxusText
+          component="span"
+          tone="secondary"
+          typographySlot="body-small"
+          lineClamp={1}
+        >
+          {detail}
+        </MyoxusText>
+      </>
+    ) : (
+      headline
+    ),
+    onActivate: () => verifyAndOpenDocument(notification, target, ctx),
+    timestamp: relativeTimestamp(notification, ctx),
+  };
+}
+
 const renderUnsupported: NotificationRenderer = (notification, ctx) =>
   unavailableDescriptor(notification, ctx);
 
 /**
- * Exhaustive declarative renderer registry covering all 20 server
+ * Exhaustive declarative renderer registry covering all 25 server
  * `NotificationType` values.
  */
 export const NOTIFICATION_RENDERERS: Record<
@@ -1376,11 +1619,11 @@ export const NOTIFICATION_RENDERERS: Record<
   [NotificationType.DatabaseRowReminder]: renderDatabaseRowReminder,
   [NotificationType.DatabaseTaskChanged]: renderDatabaseTaskChanged,
   [NotificationType.DocumentChanged]: renderDocumentChanged,
-  [NotificationType.DocumentReviewApproved]: renderUnsupported,
-  [NotificationType.DocumentReviewAttentionRequired]: renderUnsupported,
-  [NotificationType.DocumentReviewChangesRequested]: renderUnsupported,
-  [NotificationType.DocumentReviewReminder]: renderUnsupported,
-  [NotificationType.DocumentReviewRequested]: renderUnsupported,
+  [NotificationType.DocumentReviewApproved]: renderDocumentReview,
+  [NotificationType.DocumentReviewAttentionRequired]: renderDocumentReview,
+  [NotificationType.DocumentReviewChangesRequested]: renderDocumentReview,
+  [NotificationType.DocumentReviewReminder]: renderDocumentReview,
+  [NotificationType.DocumentReviewRequested]: renderDocumentReview,
   [NotificationType.DocumentShared]: renderDocumentShared,
   [NotificationType.General]: renderGeneral,
   [NotificationType.Invitation]: renderInvitation,

@@ -9,15 +9,15 @@ documents with metadata and review schedules, control internal permissions vs.
 revocable public HTML pages, compare historical versions, and produce archival
 **Typst PDF/A-2u** publications.
 
-| Section                                                                                          | What it covers                                                                          |
-| ------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------- |
-| [Real-time collaboration and sync safety](#real-time-collaboration-and-sync-safety)              | Live presence, cursors, sync indicators and offline edit protection                     |
-| [Comments, mentions and resolving threads](#comments-mentions-and-resolving-threads)             | Anchored discussions, `@mentions`, attachments and filters                              |
-| [Document Info, metadata and review planning](#document-info-metadata-and-review-planning)       | `Edit`/`Information`/`System` tabs, aliases and automated review tasks                  |
-| [Internal sharing vs. public HTML reading pages](#internal-sharing-vs-public-html-reading-pages) | Member roles, 3-level public opt-in, revocation and `Classification` rules              |
-| [Version history, diffing and Trash](#version-history-diffing-and-trash)                         | Named/pinned versions, `Changes to current`, restore safety and Trash                   |
-| [Typst PDF export](#typst-pdf-export)                                                            | All 7 bundled templates, `PDF/A-2u` default, compliance profiles and options            |
-| [Single-document and batch exports](#single-document-and-batch-exports)                          | Word, ODT, PowerPoint, HTML, Markdown, Snapshot and `Export selection` (up to 100 docs) |
+| Section                                                                                          | What it covers                                                                                 |
+| ------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------- |
+| [Real-time collaboration and sync safety](#real-time-collaboration-and-sync-safety)              | Live presence, cursors, sync indicators and offline edit protection                            |
+| [Comments, mentions and resolving threads](#comments-mentions-and-resolving-threads)             | Anchored discussions, `@mentions`, attachments and filters                                     |
+| [Document Info, metadata and formal reviews](#document-info-metadata-and-formal-reviews)         | `Information`/`Edit`/`Review & approval`/`System` tabs, formal reviews and recurring schedules |
+| [Internal sharing vs. public HTML reading pages](#internal-sharing-vs-public-html-reading-pages) | Member roles, 3-level public opt-in, revocation and `Classification` rules                     |
+| [Version history, diffing and Trash](#version-history-diffing-and-trash)                         | Named/pinned versions, `Changes to current`, restore safety and Trash                          |
+| [Typst PDF export](#typst-pdf-export)                                                            | All 7 bundled templates, `PDF/A-2u` default, compliance profiles and options                   |
+| [Single-document and batch exports](#single-document-and-batch-exports)                          | Word, ODT, PowerPoint, HTML, Markdown, Snapshot and `Export selection` (up to 100 docs)        |
 
 ## Real-time collaboration and sync safety
 
@@ -51,21 +51,26 @@ Select text (or an element) and open **Comments** in the right sidebar:
   strictly **read-only** (reopen it first to add further replies). Filter the
   panel with **Show resolved**, **Only my replies**, and **Only current mode**.
 
-## Document Info, metadata and review planning
+## Document Info, metadata and formal reviews
 
 Click **Document Info** in the document header to inspect and maintain
-server-owned governance metadata:
+server-owned governance metadata and formal review cycles:
 
+- **`Information` tab** _(default)_: Calm read-only summary of creation/update
+  attribution and key governance fields.
 - **`Edit` tab:** Maintain canonical fields configured by your administrator
   (**Status** with policy-checked transitions, **Document type**, **Version**,
   **Classification**, **Document number**, **Language**, **Responsible**,
   **Audience**, **Review due at**, **Valid from**, **Valid until**, and
-  **Retention policy**), view validation issues, manage document **Aliases**
-  (searchable alternate titles) and imported properties, and toggle automated
-  **Review Planning** (creates scheduled review tasks in **Workspace Tasks**
-  based on `Responsible` and `Review due at`).
-- **`Information` tab** _(default)_: Calm read-only summary of creation/update
-  attribution and key governance fields.
+  **Retention policy**), view validation issues, and manage document **Aliases**
+  (searchable alternate titles) and imported properties.
+- **`Review & approval` tab:** View the active formal review, request a new
+  review directly, configure automatic recurring review planning (lead time
+  `1–90` days, renewal cycle, optional `Valid until` renewal, reviewer override,
+  target task database, and automation defaults), and browse chronological
+  review history with direct links to pinned approved versions. A concise
+  read-only review summary card also appears in the right sidebar's **Document
+  info** panel.
 - **`System` tab:** Presentation settings (primary mode, page width, Edgeless
   theme, template state, journal date, integration source) and technical IDs.
 
@@ -73,6 +78,47 @@ server-owned governance metadata:
 > which attributes are visible, required, or block PDF export. Personal
 > document-header chip settings can only hide chips — they never override
 > operator policy.
+
+### Formal document review workflow
+
+Use formal document reviews when a document needs a traceable approval decision
+instead of an informal comment:
+
+- **Requesting a review:** Open the document header **`…` menu → Request
+  review** (or **Document Info → Review & approval → Request review**). The
+  2-step dialog runs live pre-flight checks (confirming the selected reviewer
+  can read the document and decide on the task, highlighting missing required
+  metadata or unresolved comments), suggests a reviewer and deadline presets
+  (`+3` / `+7` / `+14` days or custom), accepts an optional reviewer note, and
+  lets you toggle automatic status transitions, pinned approval versioning, and
+  optional handover task creation before confirmation.
+- **Reviewing and deciding:** While a review is active, an inline **Document
+  Review Banner** appears above the document and the linked review task in
+  **Tasks** displays the formal decision card inline. The assigned reviewer can
+  **Approve** (with an optional approval note) or **Request changes** (with a
+  concrete reason that feeds directly into the author's revision task). Checking
+  off or reassigning a formal review task in **Tasks** triggers a confirmation
+  guard so you do not accidentally invalidate a pending review instead of
+  recording a formal decision.
+- **Inspecting changes and 1-click re-submission:** Reviewers can open **View
+  changes since last round** straight from the banner or task card to compare
+  the review-start snapshot against the current document. If the document is
+  edited mid-review, the banner flags the invalidated review with a **View
+  changes** diff link and a **1-click resubmit** action; after addressing
+  requested changes, authors can likewise start the next review round in one
+  click.
+- **Automatic recurring reviews:** Enable **Automatic review planning** in
+  **Document Info → Review & approval** to launch formal reviews automatically
+  before `Review due at` / `Valid until` and—when a renewal cycle is
+  configured—automatically advance the next review due date upon approval.
+- **Workspace Review Hub & notifications:** Open **Tasks → Document reviews**
+  for a dedicated workspace overview filtered by role (**Assigned to me**,
+  **Requested by me**, **All** for managers/admins), lifecycle state, and
+  search, alongside subtle **Review** badges on formal review tasks in List and
+  Kanban views. Dedicated review notifications (requested, 48h/24h reminders,
+  approved, changes requested, and attention required) appear in the
+  Notification Bell, **Inbox**, and **Home** with direct links to the document
+  or review hub.
 
 ## Internal sharing vs. public HTML reading pages
 

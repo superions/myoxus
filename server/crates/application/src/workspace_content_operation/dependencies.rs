@@ -136,6 +136,8 @@ const SOURCE_OWNED: &[&str] = &[
   // copying them would carry prior delivery state into an unrelated workspace.
   "calendar_mail_state",
   "calendar_pending_writes",
+  // Recurring advance protocol definitions and actor consent stay with their source workspace.
+  "calendar_protocol_definitions",
   "calendar_reminder_mail_receipts",
   "calendar_reminders",
   "calendar_reminder_definitions",
@@ -347,6 +349,10 @@ mod tests {
         WorkspaceContentDependencyClass::SourceOwned,
       ),
       ("calendar_mail_state", WorkspaceContentDependencyClass::SourceOwned),
+      (
+        "calendar_protocol_definitions",
+        WorkspaceContentDependencyClass::SourceOwned,
+      ),
       (
         "calendar_reminder_mail_receipts",
         WorkspaceContentDependencyClass::SourceOwned,

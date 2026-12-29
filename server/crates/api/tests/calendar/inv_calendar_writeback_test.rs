@@ -134,10 +134,12 @@ async fn cleanup(pool: &PgPool, ws_id: Uuid, user_id: Uuid) {
 
 fn base_input() -> NativeCreateInput {
   NativeCreateInput {
+    id: None,
     imported_recurrence: None,
     recurrence: None,
     title: Some("Writeback test".into()),
     description_delta: None,
+    location: None,
     starts_at: Utc::now() + chrono::Duration::hours(1),
     ends_at: Utc::now() + chrono::Duration::hours(2),
     all_day: false,
@@ -145,6 +147,9 @@ fn base_input() -> NativeCreateInput {
     tag_id: None,
     source_doc_id: None,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    participants: None,
     reminders: None,
   }
 }

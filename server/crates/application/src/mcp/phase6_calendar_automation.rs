@@ -542,6 +542,7 @@ mod tests {
         "lastError": "401 from https://alice:SUPER_SECRET_PASSWORD@dav.example.test",
         "refreshIntervalMinutes": 30
       }),
+      share_free_busy: false,
       created_at: now,
       updated_at: now,
     };

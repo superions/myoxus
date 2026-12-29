@@ -277,6 +277,7 @@ impl SqlxCalendarRepository {
       refresh_token_ciphertext: row.get("refresh_token_ciphertext"),
       expires_at: row.get("expires_at"),
       config: row.get("config"),
+      share_free_busy: row.try_get("share_free_busy").unwrap_or(false),
       created_at: row.get("created_at"),
       updated_at: row.get("updated_at"),
     }
@@ -317,6 +318,14 @@ impl SqlxCalendarRepository {
     } else {
       CalendarEventOrigin::External
     };
+    let payload: serde_json::Value = row.try_get("payload").unwrap_or(serde_json::Value::Null);
+    let location = payload
+      .get("location")
+      .and_then(|v| v.as_str())
+      .map(str::trim)
+      .filter(|v| !v.is_empty())
+      .map(ToString::to_string);
+    let all_day = payload.get("allDay").and_then(|v| v.as_bool()).unwrap_or(false);
     CalendarEvent {
       id: row.get("id"),
       origin,
@@ -328,18 +337,15 @@ impl SqlxCalendarRepository {
       title: row.get("title"),
       description: None,
       description_delta: row.try_get("description_delta").unwrap_or(None),
-      location: None,
+      location,
       source_doc_id: row.get("source_doc_id"),
-      all_day: {
-        let p: serde_json::Value = row.try_get("payload").unwrap_or(serde_json::Value::Null);
-        p.get("allDay").and_then(|v| v.as_bool()).unwrap_or(false)
-      },
+      all_day,
       all_members: row.try_get("all_members").unwrap_or(false),
       tag_id: row.try_get("tag_id").unwrap_or(None),
       recurrence_parent_id: row.try_get("recurrence_parent_id").unwrap_or(None),
       participants: Vec::new(),
       reminders: Vec::new(),
-      payload: row.get("payload"),
+      payload,
       updated_at: row.get("updated_at"),
       etag: row.try_get("etag").unwrap_or(None),
       remote_href: row.try_get("remote_href").unwrap_or(None),
@@ -402,6 +408,389 @@ impl SqlxCalendarRepository {
     .bind(event_id)
     .execute(&mut **tx)
     .await?;
+    Ok(())
+  }
+
+  async fn delete_source_link_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: Uuid,
+    relation: myoxus_domain::entities::CalendarSourceLinkRelation,
+  ) -> Result<(), sqlx::Error> {
+    if relation == myoxus_domain::entities::CalendarSourceLinkRelation::CreatedFrom {
+      return Self::delete_created_from_source_link(tx, event_id).await;
+    }
+    sqlx::query(
+      r#"
+      DELETE FROM calendar_event_source_links
+      WHERE event_id = $1 AND relation = $2 AND occurrence_start IS NULL
+      "#,
+    )
+    .bind(event_id)
+    .bind(relation.as_str())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+  }
+
+  async fn replace_source_link_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: Uuid,
+    source_doc_id: Uuid,
+    relation: myoxus_domain::entities::CalendarSourceLinkRelation,
+    anchor: Option<&CalendarEventSourceAnchor>,
+    occurrence_start: Option<DateTime<Utc>>,
+    created_by: Option<Uuid>,
+  ) -> Result<(), sqlx::Error> {
+    if relation == myoxus_domain::entities::CalendarSourceLinkRelation::CreatedFrom {
+      return Self::replace_created_from_source_link(tx, event_id, source_doc_id, anchor).await;
+    }
+    let rel = relation.as_str();
+    sqlx::query(
+      r#"
+      DELETE FROM calendar_event_source_links
+      WHERE event_id = $1 AND relation = $2 AND occurrence_start IS NOT DISTINCT FROM $3
+      "#,
+    )
+    .bind(event_id)
+    .bind(rel)
+    .bind(occurrence_start)
+    .execute(&mut **tx)
+    .await?;
+    let kind = Self::source_anchor_kind(anchor);
+    sqlx::query(
+      r#"
+      INSERT INTO calendar_event_source_links (
+        event_id, source_doc_id, relation, created_by,
+        source_block_id, source_start_offset, source_end_offset, source_kind, occurrence_start
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+      "#,
+    )
+    .bind(event_id)
+    .bind(source_doc_id)
+    .bind(rel)
+    .bind(created_by)
+    .bind(anchor.and_then(|anchor| anchor.block_id.as_deref()))
+    .bind(anchor.and_then(|anchor| anchor.start_offset))
+    .bind(anchor.and_then(|anchor| anchor.end_offset))
+    .bind(kind)
+    .bind(occurrence_start)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+  }
+
+  /// Resolve and persist native event participants + automatic organizer row
+  /// inside the event write transaction before `mail_intent::enqueue`.
+  #[allow(clippy::too_many_arguments)]
+  async fn sync_native_participants_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: Uuid,
+    workspace_id: Uuid,
+    all_members: bool,
+    actor_id: Option<Uuid>,
+    requested: Option<&[myoxus_domain::repositories::NativeParticipantInput]>,
+    is_update: bool,
+    inherit_from_parent: Option<Uuid>,
+    now: DateTime<Utc>,
+  ) -> RepoResult<()> {
+    let existing_rows = if is_update {
+      sqlx::query(
+        "SELECT id, event_id, user_id, email, display_name, response_status, is_organizer, created_at, updated_at \
+         FROM calendar_event_participants WHERE event_id = $1 ORDER BY is_organizer DESC, created_at ASC FOR UPDATE",
+      )
+      .bind(event_id)
+      .fetch_all(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?
+      .into_iter()
+      .map(|r| CalendarEventParticipant {
+        id: r.get("id"),
+        event_id: r.get("event_id"),
+        user_id: r.get("user_id"),
+        email: r.get("email"),
+        display_name: r.get("display_name"),
+        response_status: r.get("response_status"),
+        is_organizer: r.get("is_organizer"),
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+      })
+      .collect::<Vec<_>>()
+    } else if let Some(parent_id) = inherit_from_parent {
+      sqlx::query(
+        "SELECT user_id, email, display_name, response_status, is_organizer, created_at, updated_at \
+         FROM calendar_event_participants WHERE event_id = $1 ORDER BY is_organizer DESC, created_at ASC",
+      )
+      .bind(parent_id)
+      .fetch_all(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?
+      .into_iter()
+      .map(|r| CalendarEventParticipant {
+        id: Uuid::new_v4(),
+        event_id,
+        user_id: r.get("user_id"),
+        email: r.get("email"),
+        display_name: r.get("display_name"),
+        response_status: r.get("response_status"),
+        is_organizer: r.get("is_organizer"),
+        created_at: r.get("created_at"),
+        updated_at: r.get("updated_at"),
+      })
+      .collect::<Vec<_>>()
+    } else {
+      Vec::new()
+    };
+
+    if !is_update && inherit_from_parent.is_none() && requested.is_none() && (!all_members || actor_id.is_none()) {
+      return Ok(());
+    }
+    if !is_update && inherit_from_parent.is_some() && requested.is_none() {
+      let mut inherited: Vec<CalendarEventParticipant> = if all_members {
+        existing_rows
+          .into_iter()
+          .filter(|p| p.is_organizer || p.user_id.is_none())
+          .collect()
+      } else {
+        existing_rows
+      };
+      if all_members
+        && !inherited.iter().any(|p| p.is_organizer)
+        && let Some(actor) = actor_id
+        && let Some((email, name)) = Self::load_user_contact_in(tx, actor).await?
+      {
+        inherited.retain(|p| p.user_id != Some(actor) && !p.email.eq_ignore_ascii_case(&email));
+        inherited.insert(
+          0,
+          CalendarEventParticipant {
+            id: Uuid::new_v4(),
+            event_id,
+            user_id: Some(actor),
+            email,
+            display_name: name,
+            response_status: "accepted".to_string(),
+            is_organizer: true,
+            created_at: now,
+            updated_at: now,
+          },
+        );
+      }
+      if !inherited.is_empty() {
+        Self::write_participants_in(tx, event_id, &inherited).await?;
+      }
+      return Ok(());
+    }
+    if is_update && requested.is_none() {
+      if !all_members {
+        return Ok(());
+      }
+      // Toggling all_members=true without an explicit participant list drops
+      // snapshotted workspace member rows while keeping organizer + external guests.
+      let needs_rewrite = existing_rows.iter().any(|p| !p.is_organizer && p.user_id.is_some())
+        || (!existing_rows.iter().any(|p| p.is_organizer) && actor_id.is_some());
+      if !needs_rewrite {
+        return Ok(());
+      }
+      let mut retained: Vec<CalendarEventParticipant> = existing_rows
+        .into_iter()
+        .filter(|p| p.is_organizer || p.user_id.is_none())
+        .collect();
+      if !retained.iter().any(|p| p.is_organizer)
+        && let Some(actor) = actor_id
+        && let Some((email, name)) = Self::load_user_contact_in(tx, actor).await?
+      {
+        retained.retain(|p| p.user_id != Some(actor) && !p.email.eq_ignore_ascii_case(&email));
+        retained.insert(
+          0,
+          CalendarEventParticipant {
+            id: Uuid::new_v4(),
+            event_id,
+            user_id: Some(actor),
+            email,
+            display_name: name,
+            response_status: "accepted".to_string(),
+            is_organizer: true,
+            created_at: now,
+            updated_at: now,
+          },
+        );
+      }
+      Self::write_participants_in(tx, event_id, &retained).await?;
+      return Ok(());
+    }
+
+    let entries = requested.unwrap_or(&[]);
+    let user_ids: Vec<Uuid> = entries.iter().filter_map(|p| p.user_id).collect();
+    let member_contacts = if user_ids.is_empty() {
+      std::collections::HashMap::new()
+    } else {
+      let rows = sqlx::query(
+        "SELECT u.id, u.email, u.name \
+         FROM workspace_effective_roles m \
+         JOIN users u ON u.id = m.user_id \
+         WHERE m.workspace_id = $1 AND u.status = 'active' AND u.id = ANY($2)",
+      )
+      .bind(workspace_id)
+      .bind(&user_ids)
+      .fetch_all(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+      rows
+        .into_iter()
+        .map(|row| {
+          (
+            row.get::<Uuid, _>("id"),
+            (row.get::<String, _>("email"), row.get::<Option<String>, _>("name")),
+          )
+        })
+        .collect::<std::collections::HashMap<_, _>>()
+    };
+
+    for entry in entries {
+      if let Some(uid) = entry.user_id {
+        let Some((member_email, _)) = member_contacts.get(&uid) else {
+          return Err(RepositoryError::Validation("participant_not_member".into()));
+        };
+        if let Some(supplied_email) = entry.email.as_deref()
+          && !supplied_email.eq_ignore_ascii_case(member_email)
+        {
+          return Err(RepositoryError::Validation(
+            "participant email does not match workspace member".into(),
+          ));
+        }
+      }
+    }
+
+    let mut rebuilt: Vec<CalendarEventParticipant> = Vec::new();
+    let mut seen_emails = std::collections::HashSet::<String>::new();
+    let mut seen_user_ids = std::collections::HashSet::<Uuid>::new();
+
+    if let Some(existing_org) = existing_rows.iter().find(|p| p.is_organizer) {
+      seen_emails.insert(existing_org.email.to_ascii_lowercase());
+      if let Some(org_uid) = existing_org.user_id {
+        seen_user_ids.insert(org_uid);
+      }
+      rebuilt.push(existing_org.clone());
+    } else if (all_members || !entries.is_empty())
+      && let Some(actor) = actor_id
+      && let Some((email, name)) = Self::load_user_contact_in(tx, actor).await?
+    {
+      seen_emails.insert(email.to_ascii_lowercase());
+      seen_user_ids.insert(actor);
+      rebuilt.push(CalendarEventParticipant {
+        id: Uuid::new_v4(),
+        event_id,
+        user_id: Some(actor),
+        email,
+        display_name: name,
+        response_status: "accepted".to_string(),
+        is_organizer: true,
+        created_at: now,
+        updated_at: now,
+      });
+    }
+
+    for entry in entries {
+      if let Some(uid) = entry.user_id {
+        if all_members {
+          // Preserve dynamic all_members semantics (LRN-20260424-JCAL-01).
+          continue;
+        }
+        let (email, name) = member_contacts
+          .get(&uid)
+          .expect("validated workspace member presence above");
+        if !seen_user_ids.insert(uid) || !seen_emails.insert(email.to_ascii_lowercase()) {
+          continue;
+        }
+        let prior = existing_rows
+          .iter()
+          .find(|p| !p.is_organizer && (p.user_id == Some(uid) || p.email.eq_ignore_ascii_case(email)));
+        rebuilt.push(CalendarEventParticipant {
+          id: prior.map_or_else(Uuid::new_v4, |p| p.id),
+          event_id,
+          user_id: Some(uid),
+          email: email.clone(),
+          display_name: entry.display_name.clone().or_else(|| name.clone()),
+          response_status: prior
+            .map(|p| p.response_status.clone())
+            .unwrap_or_else(|| "needsAction".to_string()),
+          is_organizer: false,
+          created_at: prior.map_or(now, |p| p.created_at),
+          updated_at: now,
+        });
+      } else if let Some(email) = entry.email.as_deref() {
+        if !seen_emails.insert(email.to_ascii_lowercase()) {
+          continue;
+        }
+        let prior = existing_rows
+          .iter()
+          .find(|p| !p.is_organizer && p.email.eq_ignore_ascii_case(email));
+        rebuilt.push(CalendarEventParticipant {
+          id: prior.map_or_else(Uuid::new_v4, |p| p.id),
+          event_id,
+          user_id: None,
+          email: email.to_string(),
+          display_name: entry
+            .display_name
+            .clone()
+            .or_else(|| prior.and_then(|p| p.display_name.clone())),
+          response_status: prior
+            .map(|p| p.response_status.clone())
+            .unwrap_or_else(|| "needsAction".to_string()),
+          is_organizer: false,
+          created_at: prior.map_or(now, |p| p.created_at),
+          updated_at: now,
+        });
+      }
+    }
+
+    Self::write_participants_in(tx, event_id, &rebuilt).await
+  }
+
+  async fn load_user_contact_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    user_id: Uuid,
+  ) -> RepoResult<Option<(String, Option<String>)>> {
+    let row = sqlx::query("SELECT email, name FROM users WHERE id = $1 AND status = 'active'")
+      .bind(user_id)
+      .fetch_optional(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    Ok(row.map(|r| (r.get("email"), r.get("name"))))
+  }
+
+  async fn write_participants_in(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    event_id: Uuid,
+    participants: &[CalendarEventParticipant],
+  ) -> RepoResult<()> {
+    sqlx::query("DELETE FROM calendar_event_participants WHERE event_id = $1")
+      .bind(event_id)
+      .execute(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    for participant in participants {
+      sqlx::query(
+        r#"
+        INSERT INTO calendar_event_participants (
+          id, event_id, user_id, email, display_name, response_status, is_organizer, created_at, updated_at
+        )
+        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+        "#,
+      )
+      .bind(participant.id)
+      .bind(event_id)
+      .bind(participant.user_id)
+      .bind(&participant.email)
+      .bind(&participant.display_name)
+      .bind(&participant.response_status)
+      .bind(participant.is_organizer)
+      .bind(participant.created_at)
+      .bind(participant.updated_at)
+      .execute(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    }
     Ok(())
   }
 
@@ -510,10 +899,11 @@ impl CalendarRepository for SqlxCalendarRepository {
                 refresh_token_ciphertext,
                 expires_at,
                 config,
+                share_free_busy,
                 created_at,
                 updated_at
             )
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
             ON CONFLICT (provider, remote_account_id)
             DO UPDATE SET
                 access_token_ciphertext = EXCLUDED.access_token_ciphertext,
@@ -522,7 +912,7 @@ impl CalendarRepository for SqlxCalendarRepository {
                 config = EXCLUDED.config,
                 updated_at = EXCLUDED.updated_at
             RETURNING id, user_id, provider, remote_account_id, access_token_ciphertext,
-                      refresh_token_ciphertext, expires_at, config, created_at, updated_at
+                      refresh_token_ciphertext, expires_at, config, share_free_busy, created_at, updated_at
             "#,
     )
     .bind(account.id)
@@ -533,6 +923,7 @@ impl CalendarRepository for SqlxCalendarRepository {
     .bind(&account.refresh_token_ciphertext)
     .bind(account.expires_at)
     .bind(&account.config)
+    .bind(account.share_free_busy)
     .bind(account.created_at)
     .bind(account.updated_at)
     .fetch_one(&self.pool)
@@ -554,7 +945,7 @@ impl CalendarRepository for SqlxCalendarRepository {
                 updated_at = $6
             WHERE id = $1
             RETURNING id, user_id, provider, remote_account_id, access_token_ciphertext,
-                      refresh_token_ciphertext, expires_at, config, created_at, updated_at
+                      refresh_token_ciphertext, expires_at, config, share_free_busy, created_at, updated_at
             "#,
     )
     .bind(account.id)
@@ -588,7 +979,7 @@ impl CalendarRepository for SqlxCalendarRepository {
   #[instrument(skip(self))]
   async fn list_user_calendar_accounts(&self, user_id: Uuid) -> RepoResult<Vec<CalendarAccount>> {
     let rows = sqlx::query(
-            "SELECT id, user_id, provider, remote_account_id, access_token_ciphertext, refresh_token_ciphertext, expires_at, config, created_at, updated_at FROM calendar_accounts WHERE user_id = $1 ORDER BY updated_at DESC",
+            "SELECT id, user_id, provider, remote_account_id, access_token_ciphertext, refresh_token_ciphertext, expires_at, config, share_free_busy, created_at, updated_at FROM calendar_accounts WHERE user_id = $1 ORDER BY updated_at DESC",
         )
         .bind(user_id)
         .fetch_all(&self.pool)
@@ -929,6 +1320,22 @@ impl CalendarRepository for SqlxCalendarRepository {
         }
       }
       let tail = Self::persist_authored_event_tx(&mut tx, tail, &tail.participants, &tail.reminders).await?;
+      if tail.origin == CalendarEventOrigin::Native
+        && let Some(workspace_id) = tail.workspace_id
+      {
+        Self::sync_native_participants_in(
+          &mut tx,
+          tail.id,
+          workspace_id,
+          tail.all_members,
+          command.actor_id,
+          command.participant_patch.as_deref(),
+          true,
+          None,
+          Utc::now(),
+        )
+        .await?;
+      }
       sqlx::query("UPDATE calendar_events t SET projection_from=e.projection_from,projection_to=e.projection_to FROM calendar_events e WHERE e.id=$1 AND t.id=$2")
         .bind(original.id).bind(tail.id).execute(&mut *tx).await.map_err(Self::map_db_err)?;
       if let Some(cutoff) = command.tail_ends_before {
@@ -973,12 +1380,57 @@ impl CalendarRepository for SqlxCalendarRepository {
           let copied=sqlx::query("INSERT INTO calendar_event_source_links(event_id,source_doc_id,relation,source_block_id,source_start_offset,source_end_offset,source_kind) SELECT $2,source_doc_id,relation,source_block_id,source_start_offset,source_end_offset,source_kind FROM calendar_event_source_links WHERE event_id=$1 AND source_doc_id=$3 AND relation='created_from' ON CONFLICT DO NOTHING")
             .bind(original.id).bind(tail.id).bind(doc).execute(&mut *tx).await.map_err(Self::map_db_err)?;
           if copied.rows_affected() == 0 {
-            Self::replace_created_from_source_link(&mut tx, tail.id, doc, None)
-              .await
-              .map_err(Self::map_db_err)?;
+            let has_other_relation: bool = sqlx::query_scalar(
+              "SELECT EXISTS( \
+                 SELECT 1 FROM calendar_event_source_links \
+                 WHERE event_id = $1 AND source_doc_id = $2 AND relation IN ('minutes_for', 'agenda_for') \
+               )",
+            )
+            .bind(original.id)
+            .bind(doc)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(Self::map_db_err)?;
+            if !has_other_relation {
+              Self::replace_created_from_source_link(&mut tx, tail.id, doc, None)
+                .await
+                .map_err(Self::map_db_err)?;
+            }
           }
         }
       }
+      // Transfer per-occurrence meeting protocol links from split_at onward to
+      // the new tail master, and copy any shared series protocol link.
+      sqlx::query(
+        "UPDATE calendar_event_source_links \
+         SET event_id = $2 \
+         WHERE event_id = $1 \
+           AND relation = 'minutes_for' \
+           AND occurrence_start IS NOT NULL \
+           AND occurrence_start >= $3",
+      )
+      .bind(original.id)
+      .bind(tail.id)
+      .bind(command.split_at)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+      sqlx::query(
+        "INSERT INTO calendar_event_source_links ( \
+           event_id, source_doc_id, relation, metadata, created_by, \
+           source_block_id, source_start_offset, source_end_offset, source_kind, occurrence_start \
+         ) \
+         SELECT $2, source_doc_id, relation, metadata, created_by, \
+                source_block_id, source_start_offset, source_end_offset, source_kind, NULL \
+           FROM calendar_event_source_links \
+          WHERE event_id = $1 AND relation = 'minutes_for' AND occurrence_start IS NULL \
+         ON CONFLICT DO NOTHING",
+      )
+      .bind(original.id)
+      .bind(tail.id)
+      .execute(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
       projection::reproject_cached_in(&mut tx, tail.id).await?;
       Some(
         mail_intent::load_event(&mut tx, tail.id)
@@ -1315,7 +1767,7 @@ impl CalendarRepository for SqlxCalendarRepository {
       r#"
       SELECT id, user_id, provider, remote_account_id,
              access_token_ciphertext, refresh_token_ciphertext,
-             expires_at, config, created_at, updated_at
+             expires_at, config, share_free_busy, created_at, updated_at
       FROM calendar_accounts
       WHERE provider = 'caldav'
       ORDER BY updated_at DESC
@@ -1334,7 +1786,7 @@ impl CalendarRepository for SqlxCalendarRepository {
       r#"
       SELECT id, user_id, provider, remote_account_id,
              access_token_ciphertext, refresh_token_ciphertext,
-             expires_at, config, created_at, updated_at
+             expires_at, config, share_free_busy, created_at, updated_at
       FROM calendar_accounts
       WHERE provider = 'google'
       ORDER BY updated_at DESC
@@ -1353,7 +1805,7 @@ impl CalendarRepository for SqlxCalendarRepository {
       r#"
       SELECT id, user_id, provider, remote_account_id,
              access_token_ciphertext, refresh_token_ciphertext,
-             expires_at, config, created_at, updated_at
+             expires_at, config, share_free_busy, created_at, updated_at
       FROM calendar_accounts
       WHERE id = $1
       "#,
@@ -1836,13 +2288,16 @@ impl CalendarRepository for SqlxCalendarRepository {
         "Calendar override cannot own a timing definition".into(),
       ));
     }
-    let mut id = Uuid::new_v4();
+    let mut id = input.id.unwrap_or_else(Uuid::new_v4);
     let now = Utc::now();
-    // all_day and recurrenceId are stored in payload JSONB, not dedicated columns.
+    // all_day, location, and recurrenceId are stored in payload JSONB.
     let mut payload = serde_json::json!({
       "allDay": input.all_day,
       "recurrenceId": input.recurrence_ical_id,
     });
+    if let Some(location) = input.location.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+      payload["location"] = serde_json::json!(location);
+    }
     if let Some(source) = &input.imported_recurrence {
       if input.recurrence.is_some() {
         return Err(RepositoryError::Validation(
@@ -1857,6 +2312,7 @@ impl CalendarRepository for SqlxCalendarRepository {
       payload["status"] = serde_json::json!(source.status);
     }
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    let mut existing_override = false;
     if let Some(parent) = input.recurrence_parent_id {
       // Serialize overrides with their master and preserve one identity per
       // original occurrence. The exclusion rolls back if the override fails.
@@ -1880,10 +2336,11 @@ impl CalendarRepository for SqlxCalendarRepository {
         .and_utc()
         .to_rfc3339();
       let existing: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM calendar_events WHERE recurrence_parent_id=$1 AND payload->>'recurrenceId'=$2 ORDER BY updated_at DESC,id LIMIT 1",
+        "SELECT id FROM calendar_events WHERE recurrence_parent_id=$1 AND payload->>'recurrenceId'=$2 ORDER BY updated_at DESC,id LIMIT 1 FOR UPDATE",
       ).bind(parent).bind(recurrence).fetch_optional(&mut *tx).await.map_err(Self::map_db_err)?;
       if let Some(existing) = existing {
         id = existing;
+        existing_override = true;
       }
       sqlx::query(
         "UPDATE calendar_events SET payload=jsonb_set(COALESCE(payload,'{}'),'{exdates}', \
@@ -1896,6 +2353,7 @@ impl CalendarRepository for SqlxCalendarRepository {
       .await
       .map_err(Self::map_db_err)?;
     }
+    let clear_override_location = input.recurrence_parent_id.is_some() && input.location.is_none();
     let row = sqlx::query(
       r#"
       INSERT INTO calendar_events (
@@ -1913,7 +2371,9 @@ impl CalendarRepository for SqlxCalendarRepository {
         starts_at=EXCLUDED.starts_at, ends_at=EXCLUDED.ends_at,
         all_members=EXCLUDED.all_members, tag_id=EXCLUDED.tag_id,
         source_doc_id=EXCLUDED.source_doc_id,
-        payload=calendar_events.payload || EXCLUDED.payload, updated_at=EXCLUDED.updated_at
+        payload=CASE WHEN $13::boolean THEN (calendar_events.payload || EXCLUDED.payload) - 'location'
+                     ELSE (calendar_events.payload || EXCLUDED.payload) END,
+        updated_at=EXCLUDED.updated_at
       RETURNING
         id, origin::text AS origin, account_id, workspace_id, remote_event_id,
         starts_at, ends_at, title, description_delta, source_doc_id,
@@ -1933,9 +2393,11 @@ impl CalendarRepository for SqlxCalendarRepository {
     .bind(input.recurrence_parent_id)
     .bind(&payload)
     .bind(now)
+    .bind(clear_override_location)
     .fetch_one(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;
+    let saved_base = Self::map_event_base(row);
     if let Some(recurrence) = &input.recurrence {
       crate::scheduling::calendar::set_native_in(&mut tx, id, Some(recurrence)).await?;
     } else if input.imported_recurrence.is_some() {
@@ -1945,9 +2407,54 @@ impl CalendarRepository for SqlxCalendarRepository {
       projection::reproject_cached_in(&mut tx, master).await?;
     }
     if let Some(source_doc_id) = input.source_doc_id {
-      Self::replace_created_from_source_link(&mut tx, id, source_doc_id, input.source_anchor.as_ref())
-        .await
-        .map_err(Self::map_db_err)?;
+      let relation = input
+        .source_relation
+        .unwrap_or(myoxus_domain::entities::CalendarSourceLinkRelation::CreatedFrom);
+      Self::replace_source_link_in(
+        &mut tx,
+        id,
+        source_doc_id,
+        relation,
+        input.source_anchor.as_ref(),
+        input.source_occurrence_start,
+        input.actor_id,
+      )
+      .await
+      .map_err(Self::map_db_err)?;
+    }
+    Self::sync_native_participants_in(
+      &mut tx,
+      id,
+      input.workspace_id,
+      input.all_members,
+      input.actor_id,
+      input.participants.as_deref(),
+      existing_override,
+      if existing_override {
+        None
+      } else {
+        input.recurrence_parent_id
+      },
+      now,
+    )
+    .await?;
+    if !input.reminders.is_empty() || input.recurrence_parent_id.is_some() {
+      let built_reminders: Vec<CalendarReminder> = input
+        .reminders
+        .iter()
+        .map(|r| CalendarReminder {
+          id: Uuid::new_v4(),
+          event_id: id,
+          channel: r.channel.clone(),
+          minutes_before: r.minutes_before,
+          scheduled_for: saved_base.starts_at - chrono::Duration::minutes(i64::from(r.minutes_before)),
+          delivered_at: None,
+          created_at: now,
+          updated_at: now,
+        })
+        .collect();
+      reminders::replace_in(&mut tx, &saved_base, &built_reminders).await?;
+      lifecycle::refresh_reminders_in(&mut tx, &saved_base).await?;
     }
     if let Some(event) = mail_intent::load_event(&mut tx, id).await? {
       let kind = if event.recurrence_parent_id.is_some() {
@@ -1958,15 +2465,51 @@ impl CalendarRepository for SqlxCalendarRepository {
       mail_intent::enqueue(&mut tx, &event, kind, None).await?;
     }
     tx.commit().await.map_err(Self::map_db_err)?;
-    Ok(Self::map_event_base(row))
+    Ok(saved_base)
   }
 
   #[instrument(skip(self, input))]
   async fn update_native_event(&self, event_id: Uuid, input: &NativeEventUpdate) -> RepoResult<Option<CalendarEvent>> {
     let now = Utc::now();
-    // all_day is stored in payload JSONB — patch it when the caller provides a new value.
-    let all_day_patch = input.all_day.map(|v| serde_json::json!({ "allDay": v }));
+    // all_day and location are stored in payload JSONB — patch or clear cleanly.
+    let mut payload_patch = serde_json::Map::new();
+    if let Some(all_day) = input.all_day {
+      payload_patch.insert("allDay".to_string(), serde_json::json!(all_day));
+    }
+    let mut clear_location = false;
+    if let Some(loc_patch) = &input.location {
+      match loc_patch.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+        Some(loc) => {
+          payload_patch.insert("location".to_string(), serde_json::json!(loc));
+        }
+        None => {
+          clear_location = true;
+        }
+      }
+    }
+    let payload_patch_value = if payload_patch.is_empty() {
+      None
+    } else {
+      Some(serde_json::Value::Object(payload_patch))
+    };
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    // Lock recurrence master before child row to avoid lock-order deadlocks
+    // with concurrent insert_native_event / save_calendar_split writes.
+    if let Some(parent_id) = sqlx::query_scalar::<_, Option<Uuid>>(
+      "SELECT recurrence_parent_id FROM calendar_events WHERE id = $1 AND origin = 'native'",
+    )
+    .bind(event_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?
+    .flatten()
+    {
+      sqlx::query("SELECT id FROM calendar_events WHERE id = $1 FOR UPDATE")
+        .bind(parent_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+    }
     let row = sqlx::query(
       r#"
       UPDATE calendar_events SET
@@ -1974,9 +2517,10 @@ impl CalendarRepository for SqlxCalendarRepository {
         description_delta = CASE WHEN $13::boolean THEN $3 ELSE description_delta END,
         starts_at         = COALESCE($4, starts_at),
         ends_at           = COALESCE($5, ends_at),
-        payload           = CASE WHEN $6::jsonb IS NOT NULL
-                                 THEN payload || $6::jsonb
-                                 ELSE payload END,
+        payload           = CASE WHEN $14::boolean
+                                 THEN (CASE WHEN $6::jsonb IS NOT NULL THEN payload || $6::jsonb ELSE payload END) - 'location'
+                                 ELSE (CASE WHEN $6::jsonb IS NOT NULL THEN payload || $6::jsonb ELSE payload END)
+                            END,
         all_members       = COALESCE($7, all_members),
         tag_id            = CASE WHEN $8::boolean THEN $9 ELSE tag_id END,
         source_doc_id     = CASE WHEN $10::boolean THEN $11 ELSE source_doc_id END,
@@ -1994,7 +2538,7 @@ impl CalendarRepository for SqlxCalendarRepository {
     .bind(input.description_delta.as_ref().and_then(|o| o.as_ref()))
     .bind(input.starts_at)
     .bind(input.ends_at)
-    .bind(all_day_patch)
+    .bind(payload_patch_value)
     .bind(input.all_members)
     .bind(input.tag_id.is_some())
     .bind(input.tag_id.as_ref().and_then(|o| *o))
@@ -2002,6 +2546,7 @@ impl CalendarRepository for SqlxCalendarRepository {
     .bind(input.source_doc_id.as_ref().and_then(|o| *o))
     .bind(now)
     .bind(input.description_delta.is_some())
+    .bind(clear_location)
     .fetch_optional(&mut *tx)
     .await
     .map_err(Self::map_db_err)?;
@@ -2011,41 +2556,243 @@ impl CalendarRepository for SqlxCalendarRepository {
     {
       crate::scheduling::calendar::set_native_in(&mut tx, event_id, recurrence.as_ref()).await?;
     }
-    if event.is_some() {
-      projection::reproject_cached_in(&mut tx, event_id).await?;
-    }
     if let Some(event) = event.as_ref() {
+      let relation = input
+        .source_relation
+        .unwrap_or(myoxus_domain::entities::CalendarSourceLinkRelation::CreatedFrom);
       match (&input.source_doc_id, &input.source_anchor) {
         (Some(Some(source_doc_id)), _) => {
-          Self::replace_created_from_source_link(
+          Self::replace_source_link_in(
             &mut tx,
             event.id,
             *source_doc_id,
+            relation,
             input.source_anchor.as_ref().and_then(|anchor| anchor.as_ref()),
+            None,
+            input.actor_id,
           )
           .await
           .map_err(Self::map_db_err)?;
         }
         (Some(None), _) | (None, Some(None)) => {
-          Self::delete_created_from_source_link(&mut tx, event.id)
+          Self::delete_source_link_in(&mut tx, event.id, relation)
             .await
             .map_err(Self::map_db_err)?;
         }
         (None, Some(Some(anchor))) => {
           if let Some(source_doc_id) = event.source_doc_id {
-            Self::replace_created_from_source_link(&mut tx, event.id, source_doc_id, Some(anchor))
-              .await
-              .map_err(Self::map_db_err)?;
+            Self::replace_source_link_in(
+              &mut tx,
+              event.id,
+              source_doc_id,
+              relation,
+              Some(anchor),
+              None,
+              input.actor_id,
+            )
+            .await
+            .map_err(Self::map_db_err)?;
           }
         }
         (None, None) => {}
       }
+      if let Some(workspace_id) = event.workspace_id {
+        Self::sync_native_participants_in(
+          &mut tx,
+          event.id,
+          workspace_id,
+          event.all_members,
+          input.actor_id,
+          input.participants.as_deref(),
+          true,
+          None,
+          now,
+        )
+        .await?;
+      }
+      if let Some(requested_reminders) = input.reminders.as_deref() {
+        let saved = reminders::definitions_in(&mut tx, event.id).await?;
+        let mut req_sig = requested_reminders
+          .iter()
+          .map(|r| {
+            (
+              r.channel.as_str(),
+              r.minutes_before,
+              event.starts_at - chrono::Duration::minutes(i64::from(r.minutes_before)),
+            )
+          })
+          .collect::<Vec<_>>();
+        let mut saved_sig = saved
+          .iter()
+          .map(|r| (r.channel.as_str(), r.minutes_before, r.scheduled_for))
+          .collect::<Vec<_>>();
+        req_sig.sort_unstable();
+        saved_sig.sort_unstable();
+        if req_sig != saved_sig {
+          let built_reminders: Vec<CalendarReminder> = requested_reminders
+            .iter()
+            .map(|r| CalendarReminder {
+              id: Uuid::new_v4(),
+              event_id: event.id,
+              channel: r.channel.clone(),
+              minutes_before: r.minutes_before,
+              scheduled_for: event.starts_at - chrono::Duration::minutes(i64::from(r.minutes_before)),
+              delivered_at: None,
+              created_at: now,
+              updated_at: now,
+            })
+            .collect();
+          reminders::replace_in(&mut tx, event, &built_reminders).await?;
+        }
+      }
+      // Reproject cached occurrences and refresh reminder schedules once after
+      // participants and reminder definitions are settled.
+      projection::reproject_cached_in(&mut tx, event_id).await?;
     }
     if let Some(event) = mail_intent::load_event(&mut tx, event_id).await? {
       mail_intent::enqueue(&mut tx, &event, "calendar-update", None).await?;
     }
     tx.commit().await.map_err(Self::map_db_err)?;
     Ok(event)
+  }
+
+  #[instrument(skip(self))]
+  async fn set_calendar_account_share_free_busy(
+    &self,
+    account_id: Uuid,
+    user_id: Uuid,
+    share_free_busy: bool,
+  ) -> RepoResult<CalendarAccount> {
+    let row = sqlx::query(
+      r#"
+      UPDATE calendar_accounts
+         SET share_free_busy = $3,
+             updated_at = now()
+       WHERE id = $1 AND user_id = $2
+      RETURNING id, user_id, provider, remote_account_id, access_token_ciphertext,
+                refresh_token_ciphertext, expires_at, config, share_free_busy, created_at, updated_at
+      "#,
+    )
+    .bind(account_id)
+    .bind(user_id)
+    .bind(share_free_busy)
+    .fetch_optional(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    row
+      .map(Self::map_account)
+      .ok_or(RepositoryError::NotFound("calendar_account"))
+  }
+
+  #[instrument(skip(self, user_ids))]
+  async fn resolve_active_workspace_members(
+    &self,
+    workspace_id: Uuid,
+    user_ids: &[Uuid],
+  ) -> RepoResult<std::collections::HashMap<Uuid, (String, Option<String>)>> {
+    if user_ids.is_empty() {
+      return Ok(std::collections::HashMap::new());
+    }
+    let rows = sqlx::query(
+      r#"
+      SELECT u.id, u.email, u.name
+      FROM workspace_effective_roles m
+      JOIN users u ON u.id = m.user_id
+      WHERE m.workspace_id = $1 AND u.status = 'active' AND u.id = ANY($2)
+      "#,
+    )
+    .bind(workspace_id)
+    .bind(user_ids)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    Ok(
+      rows
+        .into_iter()
+        .map(|row| (row.get("id"), (row.get("email"), row.get("name"))))
+        .collect(),
+    )
+  }
+
+  #[instrument(skip(self, targets))]
+  async fn resolve_protocol_external_ids(
+    &self,
+    workspace_id: Uuid,
+    targets: &[(Uuid, Option<Uuid>, Option<DateTime<Utc>>)],
+  ) -> RepoResult<std::collections::HashMap<(Uuid, Option<DateTime<Utc>>), String>> {
+    if targets.is_empty() {
+      return Ok(std::collections::HashMap::new());
+    }
+    let mut event_ids = std::collections::BTreeSet::new();
+    for (event_id, parent_id, _) in targets {
+      event_ids.insert(*event_id);
+      if let Some(parent) = parent_id {
+        event_ids.insert(*parent);
+      }
+    }
+    let ids: Vec<Uuid> = event_ids.into_iter().collect();
+    let rows = sqlx::query(
+      r#"
+      SELECT l.event_id, l.occurrence_start, d.external_id
+      FROM calendar_event_source_links l
+      JOIN docs d ON d.id = l.source_doc_id
+      WHERE l.event_id = ANY($1)
+        AND l.relation = 'minutes_for'
+        AND d.workspace_id = $2
+        AND d.deleted_at IS NULL
+        AND NOT d.blocked
+      "#,
+    )
+    .bind(&ids)
+    .bind(workspace_id)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+
+    let mut exact = std::collections::HashMap::<(Uuid, Option<DateTime<Utc>>), String>::new();
+    for row in rows {
+      let event_id: Uuid = row.get("event_id");
+      let occ: Option<DateTime<Utc>> = row.get("occurrence_start");
+      let external_id: String = row.get("external_id");
+      exact.insert((event_id, occ), external_id);
+    }
+
+    let mut resolved = std::collections::HashMap::new();
+    for &(event_id, parent_id, occ) in targets {
+      let found = occ
+        .and_then(|ts| exact.get(&(event_id, Some(ts))))
+        .or_else(|| parent_id.and_then(|parent| occ.and_then(|ts| exact.get(&(parent, Some(ts))))))
+        .or_else(|| exact.get(&(event_id, None)))
+        .or_else(|| parent_id.and_then(|parent| exact.get(&(parent, None))));
+      if let Some(external_id) = found {
+        resolved.insert((event_id, occ), external_id.clone());
+      }
+    }
+    Ok(resolved)
+  }
+
+  #[instrument(skip(self))]
+  async fn upsert_event_protocol_link(
+    &self,
+    event_id: Uuid,
+    doc_id: Uuid,
+    occurrence_start: Option<DateTime<Utc>>,
+    created_by: Option<Uuid>,
+  ) -> RepoResult<()> {
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    Self::replace_source_link_in(
+      &mut tx,
+      event_id,
+      doc_id,
+      myoxus_domain::entities::CalendarSourceLinkRelation::MinutesFor,
+      None,
+      occurrence_start,
+      created_by,
+    )
+    .await
+    .map_err(Self::map_db_err)?;
+    tx.commit().await.map_err(Self::map_db_err)?;
+    Ok(())
   }
 
   // ── Workspace calendar settings (P-JCAL-SERVER-01-B) ────────────────────

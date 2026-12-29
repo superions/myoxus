@@ -16,11 +16,12 @@ use tracing::{debug, instrument};
 use uuid::Uuid;
 
 use crate::auth::{AuthError, AuthResult, AuthStore};
-use myoxus_domain::entities::{CalendarEvent, CalendarEventOrigin, CalendarReminder};
+use myoxus_domain::entities::{CalendarEvent, CalendarEventOrigin, CalendarSourceLinkRelation};
 use myoxus_domain::ids::{CalendarEventId, CalendarEventTagId, DocId, WorkspaceId};
 use myoxus_domain::permission::WorkspaceAction;
 use myoxus_domain::repositories::{
   CalendarEventSourceAnchor, CalendarRepository, NativeEventInput, NativeEventReminderInput, NativeEventUpdate,
+  NativeParticipantInput, RepositoryError,
 };
 
 // ── Broadcast port ────────────────────────────────────────────────────────────
@@ -90,10 +91,15 @@ pub struct ReminderInput {
 /// Input DTO for creating a workspace-native event.
 #[derive(Debug, Clone)]
 pub struct NativeCreateInput {
+  /// Optional caller-reserved event ID (used by direct scheduling to embed a
+  /// live `myoxus:event` block before the event row is inserted).
+  pub id: Option<CalendarEventId>,
   pub imported_recurrence: Option<myoxus_domain::scheduling::calendar::ImportedCalendarSource>,
   pub recurrence: Option<myoxus_domain::scheduling::RecurrenceRule>,
   pub title: Option<String>,
   pub description_delta: Option<Value>,
+  /// Optional location or meeting link persisted in `payload.location`.
+  pub location: Option<String>,
   pub starts_at: DateTime<Utc>,
   pub ends_at: DateTime<Utc>,
   pub all_day: bool,
@@ -101,6 +107,13 @@ pub struct NativeCreateInput {
   pub tag_id: Option<CalendarEventTagId>,
   pub source_doc_id: Option<DocId>,
   pub source_anchor: Option<CalendarEventSourceAnchor>,
+  /// Optional link relation recorded in `calendar_event_source_links`
+  /// (`created_from` when `None`).
+  pub source_relation: Option<CalendarSourceLinkRelation>,
+  /// Optional occurrence start timestamp for per-occurrence `'minutes_for'` links.
+  pub source_occurrence_start: Option<DateTime<Utc>>,
+  /// Optional participants (active workspace member IDs or external email guests).
+  pub participants: Option<Vec<NativeParticipantInput>>,
   /// Omitted uses the workspace default; an explicit empty set disables it.
   pub reminders: Option<Vec<ReminderInput>>,
 }
@@ -167,87 +180,199 @@ impl NativeEventService {
     }
   }
 
-  // ── Reminder helper ───────────────────────────────────────────────────
+  // ── Validation helpers ────────────────────────────────────────────────
 
-  async fn schedule_reminders(
+  pub fn normalize_location(raw: Option<String>) -> AuthResult<Option<String>> {
+    let Some(value) = raw else {
+      return Ok(None);
+    };
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+      return Ok(None);
+    }
+    if trimmed.len() > 1024 {
+      return Err(AuthError::InvalidInput(
+        "calendar event location must be at most 1024 bytes".to_string(),
+      ));
+    }
+    Ok(Some(trimmed.to_string()))
+  }
+
+  fn validate_reminder_inputs(inputs: &[NativeEventReminderInput]) -> AuthResult<()> {
+    if inputs.len() > myoxus_domain::scheduling::CalculationBudget::default().results {
+      return Err(AuthError::InvalidInput(
+        "too many calendar reminders on a single event".to_string(),
+      ));
+    }
+    for reminder in inputs {
+      if reminder.minutes_before < 0 {
+        return Err(AuthError::InvalidInput(
+          "reminder minutes_before must be non-negative".to_string(),
+        ));
+      }
+      if !matches!(reminder.channel.as_str(), "in_app" | "email" | "push") {
+        return Err(AuthError::InvalidInput(format!(
+          "unsupported calendar reminder channel '{}'",
+          reminder.channel
+        )));
+      }
+    }
+    Ok(())
+  }
+
+  fn validate_guest_email(raw: &str) -> AuthResult<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty()
+      || trimmed.len() > 254
+      || trimmed.chars().any(|ch| {
+        ch.is_whitespace()
+          || ch.is_control()
+          || matches!(ch, ',' | ';' | ':' | '<' | '>' | '"' | '(' | ')' | '[' | ']' | '\\')
+      })
+    {
+      return Err(AuthError::InvalidInput("invalid participant email address".to_string()));
+    }
+    let Some((local, domain)) = trimmed.split_once('@') else {
+      return Err(AuthError::InvalidInput("invalid participant email address".to_string()));
+    };
+    if local.is_empty()
+      || local.len() > 64
+      || local.starts_with('.')
+      || local.ends_with('.')
+      || local.contains("..")
+      || domain.is_empty()
+      || domain.contains('@')
+      || !domain.contains('.')
+      || domain.starts_with('.')
+      || domain.ends_with('.')
+      || domain.contains("..")
+      || domain
+        .split('.')
+        .any(|label| label.is_empty() || label.len() > 63 || label.starts_with('-') || label.ends_with('-'))
+    {
+      return Err(AuthError::InvalidInput("invalid participant email address".to_string()));
+    }
+    Ok(trimmed.to_string())
+  }
+
+  fn normalize_participant_inputs(inputs: Vec<NativeParticipantInput>) -> AuthResult<Vec<NativeParticipantInput>> {
+    if inputs.len() > 200 {
+      return Err(AuthError::InvalidInput(
+        "calendar event supports at most 200 explicit participants".to_string(),
+      ));
+    }
+    let mut normalized = Vec::with_capacity(inputs.len());
+    for entry in inputs {
+      let display_name = entry
+        .display_name
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_string);
+      if display_name.as_deref().is_some_and(|value| value.len() > 256) {
+        return Err(AuthError::InvalidInput(
+          "participant display_name must be at most 256 bytes".to_string(),
+        ));
+      }
+      match (entry.user_id, entry.email) {
+        (Some(user_id), email_opt) => {
+          let email = email_opt
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(Self::validate_guest_email)
+            .transpose()?;
+          normalized.push(NativeParticipantInput {
+            user_id: Some(user_id),
+            email,
+            display_name,
+          });
+        }
+        (None, Some(email)) => {
+          let email = Self::validate_guest_email(&email)?;
+          normalized.push(NativeParticipantInput {
+            user_id: None,
+            email: Some(email),
+            display_name,
+          });
+        }
+        (None, None) => {
+          return Err(AuthError::InvalidInput(
+            "calendar participant requires userId or email".to_string(),
+          ));
+        }
+      }
+    }
+    Ok(normalized)
+  }
+
+  async fn assert_member_participants(
     &self,
-    event_id: CalendarEventId,
-    starts_at: DateTime<Utc>,
+    workspace_id: WorkspaceId,
+    participants: &[NativeParticipantInput],
+  ) -> AuthResult<()> {
+    let user_ids: Vec<Uuid> = participants.iter().filter_map(|p| p.user_id).collect();
+    if user_ids.is_empty() {
+      return Ok(());
+    }
+    let resolved = self
+      .repo
+      .resolve_active_workspace_members(workspace_id, &user_ids)
+      .await
+      .map_err(|error| AuthError::Storage(error.to_string()))?;
+    for participant in participants {
+      if let Some(user_id) = participant.user_id {
+        let Some((member_email, _)) = resolved.get(&user_id) else {
+          return Err(AuthError::ActionForbidden);
+        };
+        if let Some(supplied_email) = participant.email.as_deref()
+          && !supplied_email.eq_ignore_ascii_case(member_email)
+        {
+          return Err(AuthError::InvalidInput(
+            "participant email does not match workspace member".to_string(),
+          ));
+        }
+      }
+    }
+    Ok(())
+  }
+
+  fn map_repo_write_err(error: RepositoryError) -> AuthError {
+    match error {
+      RepositoryError::NotFound(entity) => AuthError::NotFound(format!("{entity} not found")),
+      RepositoryError::Validation(message) if message == "participant_not_member" => AuthError::ActionForbidden,
+      RepositoryError::Validation(message) => AuthError::InvalidInput(message),
+      other => AuthError::Storage(other.to_string()),
+    }
+  }
+
+  async fn resolve_create_reminders(
+    &self,
     workspace_id: WorkspaceId,
     explicit: Option<&[ReminderInput]>,
-  ) -> AuthResult<()> {
-    let inputs: Vec<ReminderInput> = if explicit.is_none() {
-      // Fall back to workspace default offset
-      if let Ok(Some(s)) = self.repo.get_workspace_calendar_settings(workspace_id).await {
-        if let Some(offset) = s.default_reminder_offset_minutes {
-          vec![ReminderInput {
-            minutes_before: offset,
-            channel: "in_app".to_string(),
-          }]
-        } else {
-          vec![]
-        }
+  ) -> AuthResult<Vec<NativeEventReminderInput>> {
+    let inputs: Vec<NativeEventReminderInput> = if let Some(explicit) = explicit {
+      explicit
+        .iter()
+        .map(|r| NativeEventReminderInput {
+          minutes_before: r.minutes_before,
+          channel: r.channel.clone(),
+        })
+        .collect()
+    } else if let Ok(Some(s)) = self.repo.get_workspace_calendar_settings(workspace_id).await {
+      if let Some(offset) = s.default_reminder_offset_minutes {
+        vec![NativeEventReminderInput {
+          minutes_before: offset,
+          channel: "in_app".to_string(),
+        }]
       } else {
         vec![]
       }
     } else {
-      explicit.unwrap_or_default().to_vec()
+      vec![]
     };
-
-    if inputs.is_empty() {
-      return Ok(());
-    }
-
-    let now = Utc::now();
-    let reminders: Vec<CalendarReminder> = inputs
-      .into_iter()
-      .map(|r| CalendarReminder {
-        id: Uuid::new_v4(),
-        event_id,
-        channel: r.channel,
-        minutes_before: r.minutes_before,
-        scheduled_for: starts_at - chrono::Duration::minutes(r.minutes_before as i64),
-        delivered_at: None,
-        created_at: now,
-        updated_at: now,
-      })
-      .collect();
-
-    self
-      .repo
-      .replace_calendar_event_reminders(event_id, &reminders)
-      .await
-      .map_err(|error| AuthError::Storage(error.to_string()))
-  }
-
-  /// Replace reminders for an update after the event mutation has passed all
-  /// authorization and native-origin checks. The repository owns the atomic
-  /// delete/insert operation; this service owns IDs and derived trigger times.
-  async fn replace_update_reminders(
-    &self,
-    event_id: CalendarEventId,
-    starts_at: DateTime<Utc>,
-    inputs: &[NativeEventReminderInput],
-  ) -> AuthResult<()> {
-    let now = Utc::now();
-    let reminders = inputs
-      .iter()
-      .map(|input| CalendarReminder {
-        id: Uuid::new_v4(),
-        event_id,
-        channel: input.channel.clone(),
-        minutes_before: input.minutes_before,
-        scheduled_for: starts_at - chrono::Duration::minutes(input.minutes_before as i64),
-        delivered_at: None,
-        created_at: now,
-        updated_at: now,
-      })
-      .collect::<Vec<_>>();
-    self
-      .repo
-      .replace_calendar_event_reminders(event_id, &reminders)
-      .await
-      .map_err(|error| AuthError::Storage(error.to_string()))
+    Self::validate_reminder_inputs(&inputs)?;
+    Ok(inputs)
   }
 
   // ── Public API ────────────────────────────────────────────────────────
@@ -391,18 +516,21 @@ impl NativeEventService {
         "calendar event ends_at must be greater than or equal to starts_at".to_string(),
       ));
     }
-    if input
-      .reminders
-      .iter()
-      .flatten()
-      .any(|reminder| reminder.minutes_before < 0)
-    {
-      return Err(AuthError::InvalidInput(
-        "reminder minutes_before must be non-negative".to_string(),
-      ));
-    }
+    let location = Self::normalize_location(input.location)?;
+    let participants = match input.participants {
+      Some(raw) => {
+        let normalized = Self::normalize_participant_inputs(raw)?;
+        self.assert_member_participants(workspace_id, &normalized).await?;
+        Some(normalized)
+      }
+      None => None,
+    };
+    let reminders = self
+      .resolve_create_reminders(workspace_id, input.reminders.as_deref())
+      .await?;
 
     let repo_input = NativeEventInput {
+      id: input.id,
       imported_recurrence: input.imported_recurrence,
       recurrence: input.recurrence.map(
         |rule| myoxus_domain::scheduling::calendar::ConfirmedCalendarRecurrence {
@@ -413,6 +541,7 @@ impl NativeEventService {
       workspace_id,
       title: input.title,
       description_delta: input.description_delta,
+      location,
       starts_at: input.starts_at,
       ends_at: input.ends_at,
       all_day: input.all_day,
@@ -420,6 +549,11 @@ impl NativeEventService {
       tag_id: input.tag_id,
       source_doc_id: input.source_doc_id,
       source_anchor: input.source_anchor,
+      source_relation: input.source_relation,
+      source_occurrence_start: input.source_occurrence_start,
+      actor_id: Some(user_id),
+      participants,
+      reminders,
       recurrence_parent_id: parent.map(|(id, _)| id),
       recurrence_ical_id: parent.map(|(_, key)| key.format("%Y%m%dT%H%M%SZ").to_string()),
     };
@@ -427,12 +561,9 @@ impl NativeEventService {
       .repo
       .insert_native_event(&repo_input)
       .await
-      .map_err(|e| AuthError::Storage(e.to_string()))?;
+      .map_err(Self::map_repo_write_err)?;
 
-    self
-      .schedule_reminders(event.id, event.starts_at, workspace_id, input.reminders.as_deref())
-      .await?;
-    // Return the stored reminder channels so an immediate edit preserves them.
+    // Return the stored event with its persisted participants and reminder definitions.
     let event = self
       .repo
       .get_calendar_event(event.id)
@@ -551,15 +682,18 @@ impl NativeEventService {
       )?;
     }
 
-    if update
-      .reminders
-      .as_ref()
-      .is_some_and(|inputs| inputs.iter().any(|input| input.minutes_before < 0))
-    {
-      return Err(AuthError::InvalidInput(
-        "reminder minutes_before must be non-negative".to_string(),
-      ));
+    if let Some(reminders) = update.reminders.as_deref() {
+      Self::validate_reminder_inputs(reminders)?;
     }
+    if let Some(loc_patch) = update.location.take() {
+      update.location = Some(Self::normalize_location(loc_patch)?);
+    }
+    if let Some(raw_participants) = update.participants.take() {
+      let normalized = Self::normalize_participant_inputs(raw_participants)?;
+      self.assert_member_participants(workspace_id, &normalized).await?;
+      update.participants = Some(normalized);
+    }
+    update.actor_id = Some(user_id);
 
     let (effective_starts_at, effective_ends_at) = match &scope {
       UpdateScope::All => (
@@ -580,29 +714,50 @@ impl NativeEventService {
       ));
     }
 
-    let reminders_patch = update.reminders.clone();
     let is_single_occurrence = matches!(&scope, UpdateScope::This { .. });
     let event = match scope {
       UpdateScope::All => self
         .repo
         .update_native_event(event_id, &update)
         .await
-        .map_err(|e| AuthError::Storage(e.to_string()))?
+        .map_err(Self::map_repo_write_err)?
         .ok_or_else(|| AuthError::NotFound("native event not found or became external".into()))?,
       UpdateScope::This { instance_start } => {
-        // The repository saves the master exclusion, stable override and mail
-        // intent together; retries reuse the occurrence identity.
-        // Compute override duration from master (or use updated times if provided).
+        // The repository saves the master exclusion, stable override, participants,
+        // reminders and mail intent together; retries reuse the occurrence identity.
         let duration = master.ends_at - master.starts_at;
         let override_starts = update.starts_at.unwrap_or(instance_start);
         let override_ends = update.ends_at.unwrap_or(override_starts + duration);
+        let override_location = match update.location {
+          Some(explicit) => explicit,
+          None => master.location.clone().or_else(|| {
+            master
+              .payload
+              .get("location")
+              .and_then(|v| v.as_str())
+              .map(ToString::to_string)
+          }),
+        };
+        let override_reminders = match update.reminders {
+          Some(explicit) => explicit,
+          None => master
+            .reminders
+            .iter()
+            .map(|reminder| NativeEventReminderInput {
+              minutes_before: reminder.minutes_before,
+              channel: reminder.channel.clone(),
+            })
+            .collect(),
+        };
 
         let override_input = NativeEventInput {
+          id: None,
           imported_recurrence: None,
           recurrence: None,
           workspace_id,
           title: update.title.flatten().or(master.title),
           description_delta: update.description_delta.flatten().or(master.description_delta),
+          location: override_location,
           starts_at: override_starts,
           ends_at: override_ends,
           all_day: update.all_day.unwrap_or(master.all_day),
@@ -610,6 +765,11 @@ impl NativeEventService {
           tag_id: update.tag_id.flatten().or(master.tag_id),
           source_doc_id: update.source_doc_id.flatten().or(master.source_doc_id),
           source_anchor: update.source_anchor.clone().flatten(),
+          source_relation: update.source_relation,
+          source_occurrence_start: None,
+          actor_id: Some(user_id),
+          participants: update.participants,
+          reminders: override_reminders,
           recurrence_parent_id: Some(event_id),
           recurrence_ical_id: Some(instance_start.format("%Y%m%dT%H%M%SZ").to_string()),
         };
@@ -617,7 +777,7 @@ impl NativeEventService {
           .repo
           .insert_native_event(&override_input)
           .await
-          .map_err(|e| AuthError::Storage(e.to_string()))?
+          .map_err(Self::map_repo_write_err)?
       }
       UpdateScope::ThisAndFuture { instance_start } => {
         super::CalendarService::new(self.repo.clone())
@@ -626,62 +786,6 @@ impl NativeEventService {
       }
     };
 
-    let event = self
-      .repo
-      .get_calendar_event(event.id)
-      .await
-      .map_err(|error| AuthError::Storage(error.to_string()))?
-      .ok_or_else(|| AuthError::NotFound("native event disappeared after update".into()))?;
-
-    // For a single-occurrence override, omitted reminders inherit the
-    // master's effective set. An explicit empty list still clears them.
-    let reminders_to_apply = reminders_patch.or_else(|| {
-      if is_single_occurrence {
-        Some(
-          master
-            .reminders
-            .iter()
-            .map(|reminder| NativeEventReminderInput {
-              minutes_before: reminder.minutes_before,
-              channel: reminder.channel.clone(),
-            })
-            .collect(),
-        )
-      } else {
-        None
-      }
-    });
-    if let Some(reminders) = reminders_to_apply.as_deref() {
-      let mut requested = reminders
-        .iter()
-        .map(|reminder| {
-          (
-            reminder.channel.as_str(),
-            reminder.minutes_before,
-            event.starts_at - chrono::Duration::minutes(reminder.minutes_before as i64),
-          )
-        })
-        .collect::<Vec<_>>();
-      let mut saved = event
-        .reminders
-        .iter()
-        .map(|reminder| {
-          (
-            reminder.channel.as_str(),
-            reminder.minutes_before,
-            reminder.scheduled_for,
-          )
-        })
-        .collect::<Vec<_>>();
-      requested.sort_unstable();
-      saved.sort_unstable();
-      // Identical patches retain reminder IDs and completed delivery receipts.
-      if requested != saved {
-        self
-          .replace_update_reminders(event.id, event.starts_at, reminders)
-          .await?;
-      }
-    }
     let event = self
       .repo
       .get_calendar_event(event.id)

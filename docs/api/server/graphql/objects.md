@@ -1748,6 +1748,7 @@ AF-PERF-D-03: Single hourly data point for the cache tuning history sparkline.
 | `provider`<br>[CalendarProviderType](./enums.md#calendarprovidertype)! |  |
 | `providerAccountId`<br>`String`! |  |
 | `refreshIntervalMinutes`<br>`Int`! |  |
+| `shareFreeBusy`<br>`Boolean`! |  |
 | `status`<br>`String`! |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
 
@@ -1760,6 +1761,7 @@ AF-PERF-D-03: Single hourly data point for the cache tuning history sparkline.
 | `id`<br>`ID`! |  |
 | `provider`<br>`String`! |  |
 | `remoteAccountId`<br>`String`! |  |
+| `shareFreeBusy`<br>`Boolean`! |  |
 | `userId`<br>`ID`! |  |
 
 ## CalendarCalDAVProviderPresetObjectType
@@ -1785,6 +1787,7 @@ AF-PERF-D-03: Single hourly data point for the cache tuning history sparkline.
 | `isCancelled`<br>`Boolean`! |  |
 | `isOverride`<br>`Boolean`! |  |
 | `location`<br>`String` | Location from override\_payload if present, otherwise from the parent event. |
+| `protocolExternalId`<br>`ID` | Workspace-local external key of the linked meeting protocol (\`minutes\_for\`) for this occurrence (or shared series fallback), or \`null\` if none/deleted. |
 | `title`<br>`String` | Title from override\_payload if present, otherwise from the parent event. |
 
 ## CalendarEventObjectType
@@ -1793,12 +1796,15 @@ AF-PERF-D-03: Single hourly data point for the cache tuning history sparkline.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `allDay`<br>`Boolean`! |  |
+| `allMembers`<br>`Boolean`! |  |
 | `description`<br>`String` |  |
 | `endAtUtc`<br>[DateTime](./scalars.md#datetime)! |  |
 | `externalEventId`<br>`String`! |  |
 | `id`<br>`String`! |  |
 | `location`<br>`String` |  |
 | `originalTimezone`<br>`String` |  |
+| `participants`<br>\[[CalendarEventParticipantType](./objects.md#calendareventparticipanttype)!\]! |  |
+| `protocolExternalId`<br>`ID` |  |
 | `recurrenceId`<br>`String` |  |
 | `reminders`<br>\[[CalendarReminderType](./objects.md#calendarremindertype)!\]! |  |
 | `startAtUtc`<br>[DateTime](./scalars.md#datetime)! |  |
@@ -1845,8 +1851,10 @@ A user-defined label assignable to native calendar events.
 | `endsAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `id`<br>`ID`! |  |
 | `instances`<br>\[[CalendarEventInstanceType](./objects.md#calendareventinstancetype)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br><br>List materialized recurrence instances within \`\[from, to)\`. For non-recurring events this returns an empty list. Override instances (RECURRENCE-ID exceptions) carry overridden title/description/location from the provider. |
+| `location`<br>`String` |  |
 | `origin`<br>[CalendarEventOrigin](./enums.md#calendareventorigin)! |  |
 | `participants`<br>\[[CalendarEventParticipantType](./objects.md#calendareventparticipanttype)!\]! |  |
+| `protocolExternalId`<br>`ID` | Workspace-local external key of the linked meeting protocol (\`minutes\_for\`), or \`null\` when absent, trashed, or deleted. |
 | `recurrence`<br>[CalendarRecurrence](./objects.md#calendarrecurrence) | Native masters reference one canonical timing definition. Imported source remains inspectable but cannot be authored through the native rule form. |
 | `recurrenceId`<br>[DateTime](./scalars.md#datetime) | Original exception key, independent of the displayed/moved start. |
 | `recurrenceParentId`<br>`ID` |  |
@@ -5846,6 +5854,7 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `undoWorkspaceContentOperation`<br>[WorkspaceContentPreflightType](./objects.md#workspacecontentpreflighttype)! | `idempotencyId`: [UUID](./scalars.md#uuid)!<br>`originOperationId`: [UUID](./scalars.md#uuid)!<br><br>Preflight an Undo as a new correlated counter-operation. |
 | `unlinkCalendarAccount`<br>`Boolean`! | `accountId`: `String`! |
 | `updateCalendarAccount`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype) | `accountId`: `String`<br>`input`: [UpdateCalendarAccountInput](./inputs.md#updatecalendaraccountinput)<br>`refreshIntervalMinutes`: `Int` |
+| `updateCalendarAccountFreeBusy`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype)! | `accountId`: `ID`!<br>`shareFreeBusy`: `Boolean`!<br><br>Update anonymized external calendar free/busy sharing on a self-owned account. |
 | `updateCalendarEventInstance`<br>[UpdateCalendarEventInstanceResult](./objects.md#updatecalendareventinstanceresult)! | `input`: [UpdateCalendarEventInstanceInput](./inputs.md#updatecalendareventinstanceinput)! |
 | `updateCalendarEventRsvp`<br>[CalendarEventType](./objects.md#calendareventtype)! | `eventId`: `String`!<br>`status`: [CalendarRsvpStatus](./enums.md#calendarrsvpstatus)! |
 | `updateCalendarReminderStatus`<br>[CalendarReminderStatusResult](./objects.md#calendarreminderstatusresult)! | `delivered`: `Boolean`!<br>`reminderId`: `String`!<br>`workspaceId`: `String`! |

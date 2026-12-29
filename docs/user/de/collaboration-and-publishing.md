@@ -13,7 +13,7 @@ frühere Versionen und erzeuge archivfähige **Typst-PDF/A-2u**-Dokumente.
 | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
 | [Echtzeit-Zusammenarbeit und Datensicherheit](#echtzeit-zusammenarbeit-und-datensicherheit)        | Live-Präsenz, Cursor, Synchronisationsstatus und Schutz ausstehender Änderungen               |
 | [Kommentare, Erwähnungen und Erledigen](#kommentare-erwähnungen-und-erledigen)                     | Verankerte Diskussionen, `@Erwähnungen`, Anhänge und Filter                                   |
-| [Dokumentinfo, Metadaten und Prüfplanung](#dokumentinfo-metadaten-und-prüfplanung)                 | Reiter `Bearbeiten`/`Informationen`/`System`, Aliase und automatische Prüfaufgaben            |
+| [Dokumentinfo, Metadaten und formale Prüfungen](#dokumentinfo-metadaten-und-formale-prüfungen)     | Reiter `Informationen`/`Bearbeiten`/`Prüfung & Freigabe`/`System`, Prüfungen & Prüfplanung    |
 | [Internes Teilen vs. öffentliche HTML-Leseseiten](#internes-teilen-vs-öffentliche-html-leseseiten) | Rollen, 3-stufiges Opt-in, Widerruf und `Klassifizierung`-Regeln                              |
 | [Versionsverlauf, Vergleich und Papierkorb](#versionsverlauf-vergleich-und-papierkorb)             | Benannte/geschützte Versionen, Änderungsvergleich, sicheres Wiederherstellen und Papierkorb   |
 | [Typst-PDF-Export](#typst-pdf-export)                                                              | Alle 7 integrierten Vorlagen, `PDF/A-2u`-Standard, Konformitätsprofile und Optionen           |
@@ -54,22 +54,27 @@ Markiere eine Textstelle (oder ein Element) und öffne **Kommentare** rechts:
   Leiste über **Erledigte anzeigen**, **Nur meine Antworten** und **Nur
   aktueller Modus**.
 
-## Dokumentinfo, Metadaten und Prüfplanung
+## Dokumentinfo, Metadaten und formale Prüfungen
 
 Klicke in der Dokument-Kopfzeile auf **Dokumentinfo**, um serverseitige
-Governance-Metadaten einzusehen und zu pflegen:
+Governance-Metadaten und formale Prüfzyklen einzusehen und zu steuern:
 
+- **Reiter `Informationen`** _(Standard)_: Ruhige, rein lesende Übersicht über
+  Erstellung, Aktualisierung und zentrale Metadaten.
 - **Reiter `Bearbeiten`:** Pflege die von der Administration freigegebenen
   Pflicht- und Zusatzfelder (**Status** mit regelkonformen Übergängen,
   **Dokumenttyp**, **Version**, **Klassifizierung**, **Dokumentnummer**,
   **Sprache**, **Verantwortlich**, **Zielgruppe**, **Prüfung fällig am**,
   **Gültig ab**, **Gültig bis**, **Aufbewahrungsrichtlinie**), sieh
-  Validierungshinweise, verwalte **Aliase** (durchsuchbare Alternativtitel) und
-  importierte Eigenschaften und aktiviere bei Bedarf die automatische
-  **Prüfplanung** (erzeugt rechtzeitig Prüfaufgaben unter **Aufgaben** anhand
-  von `Verantwortlich` und `Prüfung fällig am`).
-- **Reiter `Informationen`** _(Standard)_: Ruhige, rein lesende Übersicht über
-  Erstellung, Aktualisierung und zentrale Metadaten.
+  Validierungshinweise und verwalte **Aliase** (durchsuchbare Alternativtitel)
+  sowie importierte Eigenschaften.
+- **Reiter `Prüfung & Freigabe`:** Sieh den aktuellen Prüfstatus, starte direkt
+  eine neue formale Prüfung, konfiguriere die automatische wiederkehrende
+  Prüfplanung (Vorlaufzeit `1–90` Tage, Erneuerungszyklus, optionale
+  Verlängerung von `Gültig bis`, abweichende prüfende Person, Ziel-Datenbank
+  und Automationsoptionen) und verfolge die chronologische Prüfhistorie
+  inklusive Direktlinks zu angepinnten freigegebenen Versionen. Eine kompakte
+  Statuskarte erscheint zusätzlich rechts im Bereich **Dokumentinfo**.
 - **Reiter `System`:** Darstellungsdaten (Primärmodus, Seitenbreite,
   Edgeless-Theme, Vorlagenstatus, Journal-Datum, Integrationsquelle) und
   technische Kennungen.
@@ -78,6 +83,51 @@ Governance-Metadaten einzusehen und zu pflegen:
 > Arbeitsbereichs steuern, welche Felder sichtbar oder verpflichtend sind oder
 > den PDF-Export blockieren. Persönliche Anzeige-Einstellungen in der Kopfzeile
 > können Chips nur ausblenden — niemals Richtlinien aushebeln.
+
+### Ablauf formaler Dokumentprüfungen
+
+Nutze formale Dokumentprüfungen immer dann, wenn ein Dokument eine
+nachvollziehbare Freigabeentscheidung statt eines informellen Kommentars
+erfordert:
+
+- **Prüfung anfordern:** Öffne in der Dokument-Kopfzeile das Menü **`…` →
+  Prüfung anfordern** (oder **Dokumentinfo → Prüfung & Freigabe → Prüfung
+  anfordern**). Der zweistufige Dialog prüft bereits vorab live die
+  Berechtigungen der gewählten Person (Leserecht am Dokument und
+  Entscheidungsrecht an der Aufgabe), zeigt fehlende Pflicht-Metadaten oder
+  offene Kommentare, schlägt eine prüfende Person samt Frist-Vorgaben
+  (`+3` / `+7` / `+14` Tage oder benutzerdefiniert) vor, übernimmt einen
+  optionalen Hinweis und lässt automatische Statusübergänge, angepinnte
+  Freigabeversionen sowie eine optionale Übergabeaufgabe gezielt steuern.
+- **Prüfen und entscheiden:** Solange eine Prüfung läuft, zeigt das Dokument
+  oberhalb des Inhalts ein **Prüfbanner**, und die verknüpfte Prüfaufgabe unter
+  **Aufgaben** blendet die Entscheidungskarte direkt inline ein. Die zugewiesene
+  Person kann **Freigeben** (mit optionaler Freigabenotiz) oder **Änderungen
+  anfordern** (mit konkreter Begründung, die direkt in die
+  Überarbeitungsaufgabe der anfordernden Person übernommen wird). Das normale
+  Abhaken oder Neuzuweisen einer formalen Prüfaufgabe unter **Aufgaben** löst
+  eine Sicherheitsabfrage aus, damit eine laufende Prüfung nicht versehentlich
+  ungültig wird.
+- **Änderungen vergleichen und mit einem Klick erneut einreichen:** Prüfende
+  Personen können über **Änderungen seit letzter Runde** direkt den Vergleich
+  zwischen dem Stand bei Prüfbeginn und dem aktuellen Dokument öffnen. Wird ein
+  Dokument während einer laufenden Prüfung bearbeitet, weist das Banner auf die
+  Ungültigkeit hin — inklusive **Änderungen ansehen** und direktem Neustart mit
+  einem Klick. Nach eingearbeiteten Änderungswünschen lässt sich ebenso direkt
+  die nächste Prüfrunde starten.
+- **Automatische wiederkehrende Prüfungen:** Aktiviere unter **Dokumentinfo →
+  Prüfung & Freigabe** die automatische Prüfplanung, damit rechtzeitig vor
+  `Prüfung fällig am` bzw. `Gültig bis` formale Prüfungen gestartet werden und
+  sich das nächste Prüfdatum nach erfolgreicher Freigabe automatisch
+  fortschreibt.
+- **Arbeitsbereich-Übersicht & Benachrichtigungen:** Unter **Aufgaben →
+  Dokumentprüfungen** findest du alle Prüfungen des Arbeitsbereichs filterbar
+  nach Rolle (**Mir zugewiesen**, **Von mir angefordert**, **Alle** für
+  Manager/Admins), Status und Suche — ergänzt um dezente **Prüfung**-Abzeichen
+  in Liste und Kanban. Eigene Prüfbenachrichtigungen (angefordert,
+  48h/24h-Erinnerung, freigegeben, Änderungen angefordert, Handlungsbedarf)
+  erscheinen in der Glocke, im **Posteingang** und auf der **Startseite** mit
+  Direktlink zum Dokument oder zur Prüfübersicht.
 
 ## Internes Teilen vs. öffentliche HTML-Leseseiten
 

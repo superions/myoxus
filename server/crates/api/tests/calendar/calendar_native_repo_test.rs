@@ -113,11 +113,13 @@ async fn inv_cal_native01_insert_native_has_null_identity() {
   let (_, ws_id) = seed_workspace(&pool).await;
 
   let input = NativeEventInput {
+    id: None,
     workspace_id: ws_id,
     title: Some("Standup".to_string()),
     imported_recurrence: None,
     recurrence: None,
     description_delta: None,
+    location: None,
     starts_at: Utc::now(),
     ends_at: Utc::now() + chrono::Duration::hours(1),
     all_day: false,
@@ -125,6 +127,11 @@ async fn inv_cal_native01_insert_native_has_null_identity() {
     tag_id: None,
     source_doc_id: None,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    actor_id: None,
+    participants: None,
+    reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
   };
@@ -281,11 +288,13 @@ async fn inv_cal_all_members01_no_participants_row_when_all_members() {
   let (_, ws_id) = seed_workspace(&pool).await;
 
   let input = NativeEventInput {
+    id: None,
     workspace_id: ws_id,
     title: Some("Team All-Hands".to_string()),
     imported_recurrence: None,
     recurrence: None,
     description_delta: None,
+    location: None,
     starts_at: Utc::now(),
     ends_at: Utc::now() + chrono::Duration::hours(1),
     all_day: false,
@@ -293,6 +302,11 @@ async fn inv_cal_all_members01_no_participants_row_when_all_members() {
     tag_id: None,
     source_doc_id: None,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    actor_id: None,
+    participants: None,
+    reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
   };
@@ -340,11 +354,13 @@ async fn authored_calendar_mail_has_stable_uid_sequence_and_atomic_cancellation(
   let start = "2026-10-12T09:00:00Z".parse().expect("date");
   let event = repo
     .insert_native_event(&NativeEventInput {
+      id: None,
       imported_recurrence: None,
       recurrence: None,
       workspace_id: workspace,
       title: Some("Review".into()),
       description_delta: None,
+      location: None,
       starts_at: start,
       ends_at: start + chrono::Duration::hours(1),
       all_day: false,
@@ -352,6 +368,11 @@ async fn authored_calendar_mail_has_stable_uid_sequence_and_atomic_cancellation(
       tag_id: None,
       source_doc_id: None,
       source_anchor: None,
+      source_relation: None,
+      source_occurrence_start: None,
+      actor_id: None,
+      participants: None,
+      reminders: Vec::new(),
       recurrence_parent_id: None,
       recurrence_ical_id: None,
     })
@@ -474,11 +495,13 @@ async fn calendar_mail_worker_delivers_mime_and_suppresses_replay_and_opt_out(po
   let sender: Arc<dyn MailPort> = Arc::new(sender);
   let dispatcher = scheduling_dispatcher(&pool, sender);
   let input = NativeEventInput {
+    id: None,
     workspace_id: workspace,
     title: Some("Review".into()),
     imported_recurrence: None,
     recurrence: None,
     description_delta: None,
+    location: None,
     starts_at: Utc::now(),
     ends_at: Utc::now() + chrono::Duration::hours(1),
     all_day: false,
@@ -486,6 +509,11 @@ async fn calendar_mail_worker_delivers_mime_and_suppresses_replay_and_opt_out(po
     tag_id: None,
     source_doc_id: None,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    actor_id: None,
+    participants: None,
+    reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
   };
@@ -645,11 +673,13 @@ async fn native_occurrence_save_is_atomic_and_suppresses_duplicate_mail(pool: sq
   let repo = SqlxCalendarRepository::new(pool.clone());
   let start = "2026-10-12T09:00:00Z".parse::<chrono::DateTime<Utc>>().unwrap();
   let mut input = NativeEventInput {
+    id: None,
     imported_recurrence: None,
     recurrence: None,
     workspace_id: workspace,
     title: Some("Series review".into()),
     description_delta: None,
+    location: None,
     starts_at: start,
     ends_at: start + chrono::Duration::hours(1),
     all_day: false,
@@ -657,6 +687,11 @@ async fn native_occurrence_save_is_atomic_and_suppresses_duplicate_mail(pool: sq
     tag_id: None,
     source_doc_id: None,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    actor_id: None,
+    participants: None,
+    reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
   };
@@ -775,11 +810,13 @@ async fn scheduling_smtp_session_guard_releases_after_cancel_failure_and_complet
   crate::helpers::add_workspace_member(&pool, workspace, recipient).await;
   let repo = Arc::new(SqlxCalendarRepository::new(pool.clone()));
   let input = NativeEventInput {
+    id: None,
     workspace_id: workspace,
     title: Some("Guard lifecycle".into()),
     imported_recurrence: None,
     recurrence: None,
     description_delta: None,
+    location: None,
     starts_at: Utc::now(),
     ends_at: Utc::now() + chrono::Duration::hours(1),
     all_day: false,
@@ -787,6 +824,11 @@ async fn scheduling_smtp_session_guard_releases_after_cancel_failure_and_complet
     tag_id: None,
     source_doc_id: None,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    actor_id: None,
+    participants: None,
+    reminders: Vec::new(),
     recurrence_parent_id: None,
     recurrence_ical_id: None,
   };

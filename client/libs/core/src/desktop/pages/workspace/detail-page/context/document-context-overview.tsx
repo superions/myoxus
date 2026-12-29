@@ -10,6 +10,7 @@ import { DocumentPropertiesPanel } from "@myoxus/core/modules/document-custom-pr
 import {
   DocumentMetadataCacheService,
   DocumentMetadataEditorView,
+  DocumentReviewSidebarCard,
 } from "@myoxus/core/modules/document-metadata";
 import { GraphQLService } from "@myoxus/core/modules/server";
 import { useService } from "@myoxus/infra";
@@ -115,7 +116,7 @@ export function DocumentOutlineToolBody() {
 }
 
 export function DocumentInfoToolBody() {
-  const { canEdit, docId, graphQLService, metadataCache } =
+  const { canEdit, docId, docTitle, graphQLService, metadataCache } =
     useDocumentToolContent();
 
   return (
@@ -124,6 +125,12 @@ export function DocumentInfoToolBody() {
       data-testid="document-info-tool"
     >
       <DocumentOrganizationContext docId={docId} />
+      <Divider />
+      <DocumentReviewSidebarCard
+        docId={docId}
+        docTitle={docTitle}
+        readonly={!canEdit}
+      />
       <Divider />
       <DocumentMetadataEditorView
         detailsLayout="context"

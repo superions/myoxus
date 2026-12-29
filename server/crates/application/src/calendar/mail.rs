@@ -239,7 +239,32 @@ impl CalendarSchedulingMailDispatcher {
             .map_err(|_| retry("Calendar action access unavailable"))?
             .is_some_and(|member| member.status == MembershipStatus::Accepted)
           {
-            format!("/workspace/{workspace}/journals")
+            let occurrence_key = event
+              .payload
+              .get("recurrenceId")
+              .and_then(|v| v.as_str())
+              .and_then(|raw| super::projection::original_key(raw).ok());
+            let mut lookup_targets = vec![(event.id, event.recurrence_parent_id, occurrence_key)];
+            if occurrence_key.is_none() && event.recurrence_parent_id.is_none() {
+              lookup_targets.push((event.id, None, Some(event.starts_at)));
+            }
+            let protocols = self
+              .calendar
+              .resolve_protocol_external_ids(workspace, &lookup_targets)
+              .await
+              .map_err(|_| retry("Calendar protocol link lookup failed"))?;
+            let protocol_ext_id = protocols.get(&(event.id, occurrence_key)).or_else(|| {
+              if occurrence_key.is_none() {
+                protocols.get(&(event.id, Some(event.starts_at)))
+              } else {
+                None
+              }
+            });
+            if let Some(ext_id) = protocol_ext_id {
+              format!("/workspace/{workspace}/{ext_id}")
+            } else {
+              format!("/workspace/{workspace}/journals")
+            }
           } else {
             String::new()
           }

@@ -1128,6 +1128,13 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
         "../migrations/1151_document_review_status_transitions.sql"
       )),
     ),
+    (
+      1152,
+      "meeting scheduling and protocols",
+      sha384(include_bytes!(
+        "../migrations/1152_meeting_scheduling_and_protocols.sql"
+      )),
+    ),
   ]
 }
 
@@ -1527,9 +1534,58 @@ async fn assert_forward_schema(pool: &PgPool) {
   assert!(document_review_v1_schema.2);
   assert!(document_review_v1_schema.3);
   assert!(document_review_v1_schema.4.contains("'document_review_reminder'"));
+  assert!(document_review_v1_schema.4.contains("'calendar_protocol'"));
   assert!(document_review_v1_schema.5.contains("'document_review_notification'"));
   assert!(document_review_v1_schema.5.contains("'document_review_reminder_due'"));
   assert!(document_review_v1_schema.5.contains("'mcp_api_key_created'"));
+  let meeting_scheduling_schema: (bool, bool, bool, bool, bool, bool, bool, String, String, String) = sqlx::query_as(
+    "SELECT
+       EXISTS(SELECT 1 FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='calendar_accounts'
+          AND column_name='share_free_busy' AND data_type='boolean'
+          AND is_nullable='NO' AND column_default='false'),
+       EXISTS(SELECT 1 FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='calendar_event_source_links'
+          AND column_name='occurrence_start' AND data_type='timestamp with time zone'
+          AND is_nullable='YES'),
+       to_regclass('public.calendar_event_source_links_minutes_occurrence_uidx') IS NOT NULL,
+       to_regclass('public.calendar_event_source_links_minutes_single_uidx') IS NOT NULL,
+       to_regclass('public.calendar_protocol_definitions') IS NOT NULL,
+       EXISTS(SELECT 1 FROM pg_trigger
+        WHERE tgrelid='public.calendar_protocol_definitions'::regclass
+          AND tgname='calendar_protocol_definition_deleted' AND NOT tgisinternal),
+       EXISTS(SELECT 1 FROM pg_constraint
+        WHERE conrelid='public.calendar_protocol_definitions'::regclass
+          AND conname='calendar_protocol_definitions_confirmed_by_fkey'
+          AND confdeltype='n' AND convalidated),
+       (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.workspace_automation_runs'::regclass
+          AND conname='workspace_automation_runs_origin_shape' AND convalidated),
+       (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.workspace_automation_runs'::regclass
+          AND conname='workspace_automation_scheduling_origin' AND convalidated),
+       (SELECT generation_expression FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='workspace_automation_runs'
+          AND column_name='scheduling_generation')",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1152 meeting scheduling and protocols schema");
+  assert_eq!(
+    (
+      meeting_scheduling_schema.0,
+      meeting_scheduling_schema.1,
+      meeting_scheduling_schema.2,
+      meeting_scheduling_schema.3,
+      meeting_scheduling_schema.4,
+      meeting_scheduling_schema.5,
+      meeting_scheduling_schema.6,
+    ),
+    (true, true, true, true, true, true, true)
+  );
+  assert!(meeting_scheduling_schema.7.contains("'calendar_protocol'"));
+  assert!(meeting_scheduling_schema.8.contains("'calendar_protocol'"));
+  assert!(meeting_scheduling_schema.9.contains("calendarProtocol"));
   let import_selected_format_def: String = sqlx::query_scalar(
     "SELECT pg_get_constraintdef(oid) FROM pg_constraint WHERE conname = 'workspace_imports_selected_format_check' AND convalidated",
   )

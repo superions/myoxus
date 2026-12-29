@@ -6,9 +6,10 @@ import {
   DatabaseStatusGroup,
   DatabaseTaskLifecycle,
   DatabaseTaskScope,
+  DocumentReviewTaskRole,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { LinkIcon, PlusIcon } from "@myoxus/icons/react";
+import { FileClockIcon, LinkIcon, PlusIcon } from "@myoxus/icons/react";
 import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
   Avatar,
@@ -572,7 +573,10 @@ export function TaskKanban({
     const descriptionPreview = display.description
       ? row.descriptionPreview
       : undefined;
+    const isFormalReviewTask =
+      row.documentReviewRole === DocumentReviewTaskRole.REVIEW;
     const hasMetaBadges = Boolean(
+      isFormalReviewTask ||
       project ||
       due ||
       (display.priority && row.priority) ||
@@ -677,6 +681,16 @@ export function TaskKanban({
           ) : null}
           {hasMetaBadges ? (
             <Group gap="xs" wrap="wrap" align="center">
+              {isFormalReviewTask ? (
+                <Badge
+                  fixed
+                  tone={row.activeDocumentReviewRunId ? "info" : "neutral"}
+                  prefix={<FileClockIcon aria-hidden="true" />}
+                  data-testid={`task-kanban-review-badge-${row.rowId}`}
+                >
+                  {t["com.myoxus.database.review.hub.badge"]()}
+                </Badge>
+              ) : null}
               {project ? (
                 <Badge
                   truncate

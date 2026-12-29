@@ -100,10 +100,12 @@ async fn cleanup(pool: &sqlx::PgPool, ws_id: Uuid, user_id: Uuid) {
 
 fn base_input(_ws_id: Uuid) -> NativeCreateInput {
   NativeCreateInput {
+    id: None,
     imported_recurrence: None,
     recurrence: None,
     title: Some("Test Event".into()),
     description_delta: None,
+    location: None,
     starts_at: Utc::now(),
     ends_at: Utc::now() + chrono::Duration::hours(1),
     all_day: false,
@@ -111,6 +113,9 @@ fn base_input(_ws_id: Uuid) -> NativeCreateInput {
     tag_id: None,
     source_doc_id: None,
     source_anchor: None,
+    source_relation: None,
+    source_occurrence_start: None,
+    participants: None,
     reminders: None,
   }
 }
@@ -1246,4 +1251,302 @@ async fn inv_native_event_mutations_bind_the_event_to_the_authorized_workspace()
     .await
     .expect("delete second workspace");
   cleanup(&pool, workspace, uid).await;
+}
+
+/// MSA10-02: native events persist participants, actor organizer attribution,
+/// location clear/preserve semantics, multi-reminders atomically before mail
+/// enqueue, preserve RSVPs across updates, and transfer per-occurrence
+/// `'minutes_for'` protocol links across `ThisAndFuture` splits.
+#[tokio::test]
+async fn msa10_02_native_participants_organizer_location_reminders_and_split_protocols() {
+  use crate::helpers;
+  use chrono::{DateTime, Duration};
+  use myoxus_domain::repositories::CalendarRepository;
+  use myoxus_domain::scheduling::{AdmissionZone, RecurrenceRule, RecurrenceSelector, ScheduleValue};
+
+  let Some((pool, svc, auth_store, owner_id, ws)) = connect_svc().await else {
+    return;
+  };
+  let planner_id = helpers::create_user(&pool, "msa10_planner", false).await;
+  let invitee_id = helpers::create_user(&pool, "msa10_invitee", false).await;
+  let outsider_id = helpers::create_user(&pool, "msa10_outsider", false).await;
+  for member in [planner_id, invitee_id] {
+    helpers::add_workspace_member(&pool, ws, member).await;
+    let member_email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+      .bind(member)
+      .fetch_one(&pool)
+      .await
+      .expect("member email");
+    auth_store.insert_user(AuthUser {
+      id: member,
+      email: member_email,
+      name: Some("MSA10 Member".to_string()),
+      avatar_url: None,
+      password_hash: Some("hash".to_string()),
+      is_admin: false,
+      disabled: false,
+      email_verified_at: Some(Utc::now()),
+      registered: true,
+    });
+    auth_store
+      .add_or_update_member(
+        ws,
+        member,
+        WorkspaceRole::Collaborator,
+        MembershipStatus::Accepted,
+        None,
+      )
+      .await
+      .expect("add in-memory workspace member");
+  }
+  let planner_email: String = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
+    .bind(planner_id)
+    .fetch_one(&pool)
+    .await
+    .expect("planner email");
+
+  // 1. Non-member userId must fail closed with ActionForbidden.
+  let mut bad = base_input(ws);
+  bad.participants = Some(vec![myoxus_domain::repositories::NativeParticipantInput {
+    user_id: Some(outsider_id),
+    email: None,
+    display_name: None,
+  }]);
+  let err = svc
+    .create(ws, planner_id, bad)
+    .await
+    .expect_err("non-member participant must fail closed");
+  assert!(matches!(err, AuthError::ActionForbidden));
+
+  // 2. Planner (non-owner) creates recurring series with location, explicit
+  //    member + external guest, and 2 reminders -> organizer is planner,
+  //    outbox mail already contains attendees + planner organizer.
+  let start: DateTime<Utc> = "2032-05-03T09:00:00Z".parse().unwrap();
+  let mut create = base_input(ws);
+  create.title = Some("Architektur-Sync".into());
+  create.location = Some("  Raum A / https://meet.example.test/arch  ".into());
+  create.starts_at = start;
+  create.ends_at = start + Duration::hours(1);
+  create.recurrence = Some(RecurrenceRule {
+    selector: RecurrenceSelector::Weekly {
+      weekdays: vec![chrono::Weekday::Mon],
+    },
+    interval: std::num::NonZeroU32::new(1).unwrap(),
+    start: ScheduleValue::LocalDateTime("2032-05-03T09:00:00".parse().unwrap()),
+    end: None,
+    zone: AdmissionZone::try_from("UTC".to_owned()).unwrap(),
+  });
+  create.participants = Some(vec![
+    myoxus_domain::repositories::NativeParticipantInput {
+      user_id: Some(invitee_id),
+      email: None,
+      display_name: None,
+    },
+    myoxus_domain::repositories::NativeParticipantInput {
+      user_id: None,
+      email: Some("guest@external.invalid".into()),
+      display_name: Some("External Guest".into()),
+    },
+  ]);
+  create.reminders = Some(vec![
+    ReminderInput {
+      minutes_before: 15,
+      channel: "in_app".into(),
+    },
+    ReminderInput {
+      minutes_before: 60,
+      channel: "email".into(),
+    },
+  ]);
+
+  let master = svc
+    .create(ws, planner_id, create)
+    .await
+    .expect("create recurring meeting");
+  assert_eq!(
+    master.location.as_deref(),
+    Some("Raum A / https://meet.example.test/arch")
+  );
+  assert_eq!(master.reminders.len(), 2);
+  let org = master
+    .participants
+    .iter()
+    .find(|p| p.is_organizer)
+    .expect("organizer participant row must exist");
+  assert_eq!(org.user_id, Some(planner_id));
+  assert_eq!(org.response_status, "accepted");
+  assert_eq!(master.participants.len(), 3, "organizer + member + external guest");
+
+  let mail_organizers: Vec<String> = sqlx::query_scalar(
+    "SELECT payload->>'organizerEmail' FROM outbox_events WHERE event_type='calendar_mail' AND aggregate_id=$1",
+  )
+  .bind(master.id.to_string())
+  .fetch_all(&pool)
+  .await
+  .expect("outbox intents");
+  assert_eq!(
+    mail_organizers.len(),
+    2,
+    "invitation intents for member + external guest"
+  );
+  assert!(
+    mail_organizers
+      .iter()
+      .all(|email| email.eq_ignore_ascii_case(&planner_email)),
+    "organizerEmail must be actual planner ({planner_email}), got: {mail_organizers:?}"
+  );
+
+  // 3. Preserving RSVP & reminder IDs on update, plus location preserve vs explicit clear.
+  let invitee_participant = master
+    .participants
+    .iter()
+    .find(|p| p.user_id == Some(invitee_id))
+    .expect("invitee row");
+  let saved_reminder_ids: Vec<Uuid> = master.reminders.iter().map(|r| r.id).collect();
+  sqlx::query("UPDATE calendar_event_participants SET response_status = 'accepted' WHERE id = $1")
+    .bind(invitee_participant.id)
+    .execute(&pool)
+    .await
+    .expect("record invitee RSVP");
+
+  // Omit location + re-save identical reminders + add owner -> preserves location, RSVP, and reminder IDs.
+  let updated = svc
+    .update(
+      master.id,
+      ws,
+      planner_id,
+      UpdateScope::All,
+      NativeEventUpdate {
+        participants: Some(vec![
+          myoxus_domain::repositories::NativeParticipantInput {
+            user_id: Some(invitee_id),
+            email: None,
+            display_name: None,
+          },
+          myoxus_domain::repositories::NativeParticipantInput {
+            user_id: Some(owner_id),
+            email: None,
+            display_name: None,
+          },
+        ]),
+        reminders: Some(vec![
+          myoxus_domain::repositories::NativeEventReminderInput {
+            minutes_before: 15,
+            channel: "in_app".into(),
+          },
+          myoxus_domain::repositories::NativeEventReminderInput {
+            minutes_before: 60,
+            channel: "email".into(),
+          },
+        ]),
+        ..Default::default()
+      },
+    )
+    .await
+    .expect("update preserving location/RSVP/reminders");
+  assert_eq!(
+    updated.location.as_deref(),
+    Some("Raum A / https://meet.example.test/arch")
+  );
+  let retained_invitee = updated
+    .participants
+    .iter()
+    .find(|p| p.user_id == Some(invitee_id))
+    .expect("retained invitee");
+  assert_eq!(retained_invitee.response_status, "accepted");
+  assert_eq!(
+    updated.reminders.iter().map(|r| r.id).collect::<Vec<_>>(),
+    saved_reminder_ids,
+    "unchanged reminders must retain IDs and delivery receipts"
+  );
+
+  // Explicit null location clears payload.location.
+  let cleared_loc = svc
+    .update(
+      master.id,
+      ws,
+      planner_id,
+      UpdateScope::All,
+      NativeEventUpdate {
+        location: Some(None),
+        ..Default::default()
+      },
+    )
+    .await
+    .expect("clear location");
+  assert_eq!(cleared_loc.location, None);
+  assert!(cleared_loc.payload.get("location").is_none());
+
+  // 4. ThisAndFuture split moves per-occurrence minutes_for links >= split_at
+  //    to tail, keeps < split_at on head, and copies shared (NULL) link to tail.
+  let repo = SqlxCalendarRepository::new(pool.clone());
+  let occ1 = start;
+  let occ2 = start + Duration::days(7);
+  let occ3 = start + Duration::days(14);
+  let doc_occ1 = helpers::create_doc(&pool, ws, planner_id).await;
+  let doc_occ2 = helpers::create_doc(&pool, ws, planner_id).await;
+  let doc_occ3 = helpers::create_doc(&pool, ws, planner_id).await;
+  let doc_shared = helpers::create_doc(&pool, ws, planner_id).await;
+  repo
+    .upsert_event_protocol_link(master.id, doc_occ1, Some(occ1), Some(planner_id))
+    .await
+    .expect("link occ1");
+  repo
+    .upsert_event_protocol_link(master.id, doc_occ2, Some(occ2), Some(planner_id))
+    .await
+    .expect("link occ2");
+  repo
+    .upsert_event_protocol_link(master.id, doc_occ3, Some(occ3), Some(planner_id))
+    .await
+    .expect("link occ3");
+  repo
+    .upsert_event_protocol_link(master.id, doc_shared, None, Some(planner_id))
+    .await
+    .expect("link shared");
+
+  let tail = svc
+    .update(
+      master.id,
+      ws,
+      planner_id,
+      UpdateScope::ThisAndFuture { instance_start: occ2 },
+      NativeEventUpdate {
+        title: Some(Some("Architektur-Sync V2".into())),
+        ..Default::default()
+      },
+    )
+    .await
+    .expect("ThisAndFuture split");
+  assert_ne!(tail.id, master.id);
+
+  let head_links: Vec<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as(
+    "SELECT source_doc_id, occurrence_start FROM calendar_event_source_links \
+     WHERE event_id = $1 AND relation = 'minutes_for' ORDER BY occurrence_start NULLS FIRST",
+  )
+  .bind(master.id)
+  .fetch_all(&pool)
+  .await
+  .expect("head protocol links");
+  let tail_links: Vec<(Uuid, Option<DateTime<Utc>>)> = sqlx::query_as(
+    "SELECT source_doc_id, occurrence_start FROM calendar_event_source_links \
+     WHERE event_id = $1 AND relation = 'minutes_for' ORDER BY occurrence_start NULLS FIRST",
+  )
+  .bind(tail.id)
+  .fetch_all(&pool)
+  .await
+  .expect("tail protocol links");
+  assert_eq!(head_links, vec![(doc_shared, None), (doc_occ1, Some(occ1))]);
+  assert_eq!(
+    tail_links,
+    vec![(doc_shared, None), (doc_occ2, Some(occ2)), (doc_occ3, Some(occ3))]
+  );
+
+  cleanup(&pool, ws, owner_id).await;
+  for user in [planner_id, invitee_id, outsider_id] {
+    sqlx::query("DELETE FROM users WHERE id = $1")
+      .bind(user)
+      .execute(&pool)
+      .await
+      .expect("cleanup extra user");
+  }
 }

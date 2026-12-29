@@ -1110,6 +1110,7 @@ mod tests {
       refresh_token_ciphertext: Some(refresh_token.to_string()),
       expires_at: None,
       config: serde_json::json!({}),
+      share_free_busy: false,
       created_at: now,
       updated_at: now,
     }

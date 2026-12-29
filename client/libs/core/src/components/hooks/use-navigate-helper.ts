@@ -104,6 +104,17 @@ export function useNavigateHelper() {
     },
     [navigate],
   );
+  const jumpToDocumentReviews = useCallback(
+    (workspaceId: string, logic: RouteLogic = RouteLogic.PUSH) => {
+      return navigate(
+        `/workspace/${encodeURIComponent(workspaceId)}/tasks?view=reviews`,
+        {
+          replace: logic === RouteLogic.REPLACE,
+        },
+      );
+    },
+    [navigate],
+  );
   const jumpToDatabase = useCallback(
     (
       workspaceId: string,
@@ -329,6 +340,7 @@ export function useNavigateHelper() {
       jumpToCollection,
       jumpToCollections,
       jumpToDatabaseRow,
+      jumpToDocumentReviews,
       jumpToDatabase,
       jumpToWorkspaceHome,
       jumpToWorkspaceOverview,
@@ -351,6 +363,7 @@ export function useNavigateHelper() {
       jumpToCollection,
       jumpToCollections,
       jumpToDatabaseRow,
+      jumpToDocumentReviews,
       jumpToDatabase,
       jumpToWorkspaceHome,
       jumpToWorkspaceOverview,

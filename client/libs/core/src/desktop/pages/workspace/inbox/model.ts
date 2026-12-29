@@ -44,6 +44,7 @@ const TYPE_FILTERS: Record<
   reminders: [
     NotificationType.CalendarReminder,
     NotificationType.DatabaseRowReminder,
+    NotificationType.DocumentReviewReminder,
   ],
 };
 

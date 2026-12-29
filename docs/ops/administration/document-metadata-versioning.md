@@ -15,6 +15,7 @@ status schemas and document versioning.
 - [Saving snapshots](#saving-snapshots)
 - [Browsing history](#browsing-history)
 - [Restoring snapshots](#restoring-snapshots)
+- [Formal document reviews](#formal-document-reviews)
 - [Audit](#audit)
 - [Retention and GC](#retention-and-gc)
 - [Performance checks](#performance-checks)
@@ -63,8 +64,11 @@ does not change the server policy for
 preference can only hide a server-visible header badge. It cannot expose a field
 that the server policy marks as hidden from the header.
 
-The document header info action opens the document-info metadata editor. The
-right workspace sidebar is not the metadata editing surface.
+The document header info action opens the document-info dialog (**Information**,
+**Edit**, **Review & approval**, and **System** tabs). Canonical metadata is
+edited in **Document Info → Edit**; **Review & approval** manages formal review
+runs, recurring review planning, and review history. The right workspace sidebar
+shows a read-only overview card and is not the metadata editing surface.
 
 ## Client projection cache
 
@@ -186,6 +190,43 @@ The restored content must become visible in the open editor and remain correct
 after reopening. If only reopening fixes the view, inspect native editor bindings
 as well as the Socket.IO delivery: a delivered delta alone does not prove that
 the view consumed it. No operator-side SQL rewrite or local undo is required.
+
+## Formal document reviews
+
+Formal document reviews (`myoxus.assistant.document-review` `1.1.0`) build
+directly on canonical document metadata, status schemas, and append-only
+version history without maintaining a parallel document store:
+
+- **Status-schema integration (`autoTransitionStatus`):** When enabled and
+  supported by the workspace's active status schema (such as the built-in
+  `review` and `controlled` schemas, whose revision-return edges are seeded by
+  `1151_document_review_status_transitions.sql`), starting a review transitions
+  the document to its review state, `Approve` transitions it to its approved
+  state, and `Request changes` transitions it to its revision state. Status
+  transitions remain policy-checked: if a custom schema omits an edge or
+  required metadata fields are missing, the formal review decision still
+  commits and reports a non-blocking outcome diagnostic rather than bypassing
+  metadata policy.
+- **Review-start snapshots and native diffing:** Starting a `1.1.0` review
+  captures an immutable unnamed snapshot (`reviewSnapshotId`) without altering
+  the document's current named-version pointer. Reviewers and authors open this
+  snapshot directly in **History → Changes to current** to inspect edits made
+  since the previous round or edits that triggered
+  `DOCUMENT_REVIEW_SOURCE_CHANGED` invalidation.
+- **Automatic pinned approval versions (`autoVersionOnApproval`):** Approving a
+  review with automatic versioning enabled captures a named, pinned version on
+  the reviewed document state. Pinned approval versions are protected from normal
+  retention pruning identically to manually pinned versions and appear in the
+  **Document Info → Review & approval** timeline as direct links into version
+  history.
+- **Closed-loop `review_due_at` renewal:** For documents with recurring review
+  planning configured (`renewalInterval` and optional `renewValidUntil`),
+  approval automatically advances `review_due_at` (and `valid_until` when opted
+  in and already set) and rearms the next scheduled cycle inside the server
+  workflow. Operators inspecting unexpected skips should check
+  `documentReviewPlanning(workspaceId, docId)` for `ready` / `blockedReason`
+  and verify that the reviewer retains live `DocAction::Read` and destination
+  task-decision permissions.
 
 ## Audit
 
