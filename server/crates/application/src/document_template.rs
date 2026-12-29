@@ -1481,10 +1481,10 @@ impl DocumentTemplateService {
         let captured = registry
           .capture_workspace_protocol_revision(workspace_id, *revision_id, locale, allow_deprecated_revision)
           .await
-          .map_err(map_auth_error)?;
+          .map_err(map_protocol_registry_error)?;
         (
           captured.revision_id,
-          format!("registry:{revision_id}"),
+          format!("registry:{}", captured.revision_id),
           captured.snapshot,
         )
       }
@@ -1588,33 +1588,39 @@ impl DocumentTemplateService {
     locale: &str,
     has_folder: bool,
     allow_deprecated_revision: bool,
-  ) -> Result<(), DocumentTemplateError> {
+  ) -> Result<myoxus_domain::entities::CalendarProtocolTemplateSource, DocumentTemplateError> {
     self
       .permission
       .assert_template_catalog_read(actor_id, workspace_id)
       .await
       .map_err(map_auth_error)?;
     self.assert_workspace_create(actor_id, workspace_id).await?;
-    let snapshot = match source {
+    let (resolved_source, snapshot) = match source {
       myoxus_domain::entities::CalendarProtocolTemplateSource::WorkspaceDoc { doc_id } => {
         self
           .repo
           .get_candidate(workspace_id, *doc_id)
           .await?
           .ok_or(DocumentTemplateError::NotFound)?;
-        self
+        let snapshot = self
           .docs
           .load_full_doc(workspace_id, *doc_id)
           .await
-          .map_err(|_| DocumentTemplateError::Content)?
+          .map_err(|_| DocumentTemplateError::Content)?;
+        (source.clone(), snapshot)
       }
       myoxus_domain::entities::CalendarProtocolTemplateSource::RegistryRevision { revision_id } => {
         let registry = registry.ok_or(DocumentTemplateError::MutationUnavailable)?;
-        registry
+        let captured = registry
           .capture_workspace_protocol_revision(workspace_id, *revision_id, locale, allow_deprecated_revision)
           .await
-          .map_err(map_auth_error)?
-          .snapshot
+          .map_err(map_protocol_registry_error)?;
+        (
+          myoxus_domain::entities::CalendarProtocolTemplateSource::RegistryRevision {
+            revision_id: captured.revision_id,
+          },
+          captured.snapshot,
+        )
       }
     };
     let body = template_body_without_title(&snapshot)?;
@@ -1626,7 +1632,7 @@ impl DocumentTemplateService {
     {
       return Err(DocumentTemplateError::InvalidVariables);
     }
-    Ok(())
+    Ok(resolved_source)
   }
 
   pub(crate) async fn preflight_project_placement(
@@ -3210,6 +3216,15 @@ fn template_state_patch(is_template: bool) -> DocumentMetadataPatch {
 fn map_auth_error(error: AuthError) -> DocumentTemplateError {
   match error {
     AuthError::Storage(message) => DocumentTemplateError::Repository(RepositoryError::Storage(message)),
+    _ => DocumentTemplateError::Forbidden,
+  }
+}
+
+fn map_protocol_registry_error(error: AuthError) -> DocumentTemplateError {
+  match error {
+    AuthError::Storage(message) => DocumentTemplateError::Repository(RepositoryError::Storage(message)),
+    AuthError::NotFound(_) => DocumentTemplateError::NotFound,
+    AuthError::InvalidInput(_) => DocumentTemplateError::InvalidVariables,
     _ => DocumentTemplateError::Forbidden,
   }
 }

@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+mutation scheduleMeeting($input: ScheduleMeetingInput!) {
+  scheduleMeeting(input: $input) {
+    protocolExternalId
+    folderId
+    event {
+      id
+      origin
+      workspaceId
+      title
+      location
+      startsAt
+      endsAt
+      allDay
+      allMembers
+      tagId
+      sourceExternalId
+      protocolExternalId
+      descriptionDelta
+      recurrenceParentId
+      recurrenceId
+      recurrence {
+        ...CalendarRecurrenceFields
+      }
+      protocolSchedule {
+        id
+        leadMinutes
+        templateSourceKind
+        templateRevisionId
+        templateDocExternalId
+        folderId
+        locale
+        titlePattern
+        nextAdmissionAt
+        blockedReason
+      }
+      participants {
+        id
+        userId
+        email
+        displayName
+        responseStatus
+        isOrganizer
+      }
+      reminders {
+        id
+        channel
+        minutesBefore
+        scheduledFor
+        deliveredAt
+      }
+    }
+  }
+}

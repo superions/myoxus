@@ -1,0 +1,218 @@
+/* SPDX-License-Identifier: AGPL-3.0-or-later */
+/* SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors */
+
+.myoxus-availability-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mantine-spacing-xs);
+  min-width: 0;
+}
+
+.myoxus-availability-timeline-grid {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--mantine-color-default-border);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-body);
+  overflow: hidden;
+  min-width: max(100%, 24rem);
+}
+
+.myoxus-availability-timeline-grid[data-full-day="true"] {
+  min-width: 48rem;
+}
+
+.myoxus-availability-timeline-row {
+  display: grid;
+  grid-template-columns: minmax(7.75rem, 9.5rem) minmax(0, 1fr);
+  align-items: stretch;
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
+.myoxus-availability-timeline-row:last-child {
+  border-bottom: none;
+}
+
+.myoxus-availability-timeline-header-row {
+  background: var(
+    --myoxus-background-secondary-color,
+    var(--mantine-color-default)
+  );
+}
+
+.myoxus-availability-timeline-person-cell {
+  display: flex;
+  align-items: center;
+  gap: var(--mantine-spacing-xs);
+  padding: var(--mantine-spacing-xs) var(--mantine-spacing-sm);
+  border-inline-end: 1px solid var(--mantine-color-default-border);
+  min-width: 0;
+}
+
+.myoxus-availability-timeline-row[data-conflict="true"]
+  .myoxus-availability-timeline-person-cell {
+  background: color-mix(
+    in srgb,
+    var(--myoxus-error-color, var(--mantine-color-red-filled)) 10%,
+    transparent
+  );
+}
+
+.myoxus-availability-timeline-header-track {
+  position: relative;
+  min-height: 1.75rem;
+}
+
+.myoxus-availability-timeline-hour-label {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  padding-inline-start: 0.25rem;
+  font-size: var(--mantine-font-size-xs);
+  color: var(--mantine-color-dimmed);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.myoxus-availability-timeline-track {
+  position: relative;
+  min-height: 2.5rem;
+  overflow: hidden;
+}
+
+.myoxus-availability-timeline-track[data-interactive="true"] {
+  cursor: pointer;
+}
+
+.myoxus-availability-timeline-track:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.myoxus-availability-timeline-hour-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: color-mix(
+    in srgb,
+    var(--mantine-color-default-border) 75%,
+    transparent
+  );
+  pointer-events: none;
+}
+
+.myoxus-availability-timeline-block {
+  position: absolute;
+  top: 0.3rem;
+  bottom: 0.3rem;
+  border-radius: var(--mantine-radius-xs);
+  padding-inline: 0.25rem;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  min-width: 0.25rem;
+  box-sizing: border-box;
+}
+
+.myoxus-availability-timeline-block[data-kind="known"] {
+  background: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 20%,
+    var(--mantine-color-body)
+  );
+  border: 1px solid
+    color-mix(in srgb, var(--mantine-primary-color-filled) 65%, transparent);
+  color: var(--mantine-color-text);
+}
+
+.myoxus-availability-timeline-block[data-kind="anonymized"] {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(in srgb, var(--mantine-color-dimmed) 24%, transparent),
+    color-mix(in srgb, var(--mantine-color-dimmed) 24%, transparent) 0.3rem,
+    color-mix(in srgb, var(--mantine-color-dimmed) 8%, transparent) 0.3rem,
+    color-mix(in srgb, var(--mantine-color-dimmed) 8%, transparent) 0.6rem
+  );
+  border: 1px solid
+    color-mix(in srgb, var(--mantine-color-dimmed) 55%, transparent);
+  color: var(--mantine-color-text);
+}
+
+.myoxus-availability-timeline-block[data-tentative="true"] {
+  border-style: dashed;
+}
+
+.myoxus-availability-timeline-block[data-conflict="true"] {
+  border-color: var(--myoxus-error-color, var(--mantine-color-red-filled));
+  background-color: color-mix(
+    in srgb,
+    var(--myoxus-error-color, var(--mantine-color-red-filled)) 22%,
+    var(--mantine-color-body)
+  );
+}
+
+.myoxus-availability-timeline-block[data-kind="anonymized"][data-conflict="true"] {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    color-mix(
+      in srgb,
+      var(--myoxus-error-color, var(--mantine-color-red-filled)) 30%,
+      transparent
+    ),
+    color-mix(
+        in srgb,
+        var(--myoxus-error-color, var(--mantine-color-red-filled)) 30%,
+        transparent
+      )
+      0.3rem,
+    color-mix(
+        in srgb,
+        var(--myoxus-error-color, var(--mantine-color-red-filled)) 10%,
+        transparent
+      )
+      0.3rem,
+    color-mix(
+        in srgb,
+        var(--myoxus-error-color, var(--mantine-color-red-filled)) 10%,
+        transparent
+      )
+      0.6rem
+  );
+}
+
+.myoxus-availability-timeline-block-label {
+  font-size: var(--mantine-font-size-xs);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.myoxus-availability-timeline-proposed {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 15%,
+    transparent
+  );
+  border-inline: 2px solid var(--mantine-primary-color-filled);
+  pointer-events: none;
+  box-sizing: border-box;
+  z-index: 2;
+}
+
+.myoxus-availability-timeline-proposed[data-conflict="true"] {
+  background: color-mix(
+    in srgb,
+    var(--myoxus-error-color, var(--mantine-color-red-filled)) 16%,
+    transparent
+  );
+  border-inline-color: var(
+    --myoxus-error-color,
+    var(--mantine-color-red-filled)
+  );
+}

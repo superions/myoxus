@@ -121,11 +121,16 @@ Configure calendars under **Account Settings → Journal**:
 1. Click **Link account** to connect **Google Calendar** (browser OAuth) or a
    **CalDAV** server using an administrator-configured provider preset
    (username + password/app-password over HTTPS).
-2. Choose which external calendars appear in the current workspace and click
+2. Optional privacy opt-in: enable **Share free/busy times for meeting
+   scheduling** per linked account if other members of your workspaces should
+   see anonymized busy time windows from that linked account's synced calendars
+   during meeting scheduling. Sharing is **off by default** and never exposes
+   event titles, locations, descriptions, or attendee details.
+3. Choose which external calendars appear in the current workspace and click
    **Save**.
-3. External events sync automatically on the server polling interval (default
+4. External events sync automatically on the server polling interval (default
    **15 minutes**; external events are read-only in Myoxus).
-4. Create native workspace events with optional **Email reminders**, iCalendar
+5. Create native workspace events with optional **Email reminders**, iCalendar
    invitations and color-coded tags. Optionally choose a **Writeback calendar**
    under **Workspace Calendar Defaults** to push native workspace events back
    to an external calendar safely (ETag conflicts fail cleanly instead of

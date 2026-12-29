@@ -107,6 +107,20 @@ mutation unlinkCalendarAccount($accountId: String!) {
   unlinkCalendarAccount(accountId: $accountId)
 }
 
+mutation updateCalendarAccountFreeBusy(
+  $accountId: ID!
+  $shareFreeBusy: Boolean!
+) {
+  updateCalendarAccountFreeBusy(
+    accountId: $accountId
+    shareFreeBusy: $shareFreeBusy
+  ) {
+    id
+    shareFreeBusy
+    updatedAt
+  }
+}
+
 mutation updateWorkspaceCalendars($input: UpdateWorkspaceCalendarsInput!) {
   updateWorkspaceCalendars(input: $input) {
     id

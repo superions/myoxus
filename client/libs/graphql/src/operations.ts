@@ -3517,6 +3517,58 @@ export interface CalendarEventQuery {
   } | null;
 }
 
+export type ConfigureEventProtocolScheduleMutationVariables = Exact<{
+  input: Types.ConfigureEventProtocolScheduleInput;
+}>;
+
+export interface ConfigureEventProtocolScheduleMutation {
+  configureEventProtocolSchedule: {
+    id: string;
+    origin: Types.CalendarEventOrigin;
+    workspaceId: string | null;
+    title: string | null;
+    location: string | null;
+    startsAt: string;
+    endsAt: string;
+    allDay: boolean;
+    allMembers: boolean;
+    tagId: string | null;
+    sourceExternalId: string | null;
+    protocolExternalId: string | null;
+    descriptionDelta: any;
+    recurrenceParentId: string | null;
+    recurrenceId: string | null;
+    recurrence: CalendarRecurrenceFieldsFragment | null;
+    protocolSchedule: {
+      id: string;
+      leadMinutes: number;
+      templateSourceKind: Types.CalendarProtocolTemplateSourceKind;
+      templateRevisionId: string | null;
+      templateDocExternalId: string | null;
+      folderId: string | null;
+      locale: string;
+      titlePattern: string | null;
+      nextAdmissionAt: string | null;
+      blockedReason: string | null;
+    } | null;
+    participants: Array<{
+      id: string;
+      userId: string | null;
+      email: string;
+      displayName: string | null;
+      responseStatus: string;
+      isOrganizer: boolean;
+    }>;
+    reminders: Array<{
+      id: string;
+      channel: string;
+      minutesBefore: number;
+      scheduledFor: string;
+      deliveredAt: string | null;
+    }>;
+  };
+}
+
 export type ControlWorkspaceEventRecurrenceMutationVariables = Exact<{
   workspaceId: string;
   eventId: string;
@@ -3569,6 +3621,62 @@ export interface ControlWorkspaceEventRecurrenceMutation {
       scheduledFor: string;
       deliveredAt: string | null;
     }>;
+  };
+}
+
+export type CreateEventProtocolMutationVariables = Exact<{
+  input: Types.CreateEventProtocolInput;
+}>;
+
+export interface CreateEventProtocolMutation {
+  createEventProtocol: {
+    protocolExternalId: string;
+    folderId: string | null;
+    event: {
+      id: string;
+      origin: Types.CalendarEventOrigin;
+      workspaceId: string | null;
+      title: string | null;
+      location: string | null;
+      startsAt: string;
+      endsAt: string;
+      allDay: boolean;
+      allMembers: boolean;
+      tagId: string | null;
+      sourceExternalId: string | null;
+      protocolExternalId: string | null;
+      descriptionDelta: any;
+      recurrenceParentId: string | null;
+      recurrenceId: string | null;
+      recurrence: CalendarRecurrenceFieldsFragment | null;
+      protocolSchedule: {
+        id: string;
+        leadMinutes: number;
+        templateSourceKind: Types.CalendarProtocolTemplateSourceKind;
+        templateRevisionId: string | null;
+        templateDocExternalId: string | null;
+        folderId: string | null;
+        locale: string;
+        titlePattern: string | null;
+        nextAdmissionAt: string | null;
+        blockedReason: string | null;
+      } | null;
+      participants: Array<{
+        id: string;
+        userId: string | null;
+        email: string;
+        displayName: string | null;
+        responseStatus: string;
+        isOrganizer: boolean;
+      }>;
+      reminders: Array<{
+        id: string;
+        channel: string;
+        minutesBefore: number;
+        scheduledFor: string;
+        deliveredAt: string | null;
+      }>;
+    };
   };
 }
 
@@ -3694,6 +3802,94 @@ export type CalendarRecurrenceFieldsFragment = {
   sourceRrule: string | null;
   rule: RecurrenceRuleFieldsFragment | null;
 };
+
+export type ScheduleMeetingMutationVariables = Exact<{
+  input: Types.ScheduleMeetingInput;
+}>;
+
+export interface ScheduleMeetingMutation {
+  scheduleMeeting: {
+    protocolExternalId: string | null;
+    folderId: string | null;
+    event: {
+      id: string;
+      origin: Types.CalendarEventOrigin;
+      workspaceId: string | null;
+      title: string | null;
+      location: string | null;
+      startsAt: string;
+      endsAt: string;
+      allDay: boolean;
+      allMembers: boolean;
+      tagId: string | null;
+      sourceExternalId: string | null;
+      protocolExternalId: string | null;
+      descriptionDelta: any;
+      recurrenceParentId: string | null;
+      recurrenceId: string | null;
+      recurrence: CalendarRecurrenceFieldsFragment | null;
+      protocolSchedule: {
+        id: string;
+        leadMinutes: number;
+        templateSourceKind: Types.CalendarProtocolTemplateSourceKind;
+        templateRevisionId: string | null;
+        templateDocExternalId: string | null;
+        folderId: string | null;
+        locale: string;
+        titlePattern: string | null;
+        nextAdmissionAt: string | null;
+        blockedReason: string | null;
+      } | null;
+      participants: Array<{
+        id: string;
+        userId: string | null;
+        email: string;
+        displayName: string | null;
+        responseStatus: string;
+        isOrganizer: boolean;
+      }>;
+      reminders: Array<{
+        id: string;
+        channel: string;
+        minutesBefore: number;
+        scheduledFor: string;
+        deliveredAt: string | null;
+      }>;
+    };
+  };
+}
+
+export type CalendarSchedulingAvailabilityQueryVariables = Exact<{
+  input: Types.CalendarSchedulingAvailabilityInput;
+}>;
+
+export interface CalendarSchedulingAvailabilityQuery {
+  calendarSchedulingAvailability: {
+    truncatedMembersCount: number;
+    members: Array<{
+      userId: string;
+      name: string | null;
+      email: string;
+      avatarUrl: string | null;
+      coverage: Types.AvailabilityCoverage;
+      busyBlocks: Array<{
+        start: string;
+        end: string;
+        sourceKind: Types.AvailabilityBusySource;
+        eventId: string | null;
+        title: string | null;
+        tentative: boolean;
+      }>;
+    }>;
+    suggestedSlots: Array<{
+      start: string;
+      end: string;
+      availableCount: number;
+      totalCount: number;
+      conflictingUserIds: Array<string>;
+    }>;
+  };
+}
 
 export type UpdateEventTagMutationVariables = Exact<{
   tagId: string;
@@ -9224,6 +9420,19 @@ export type UnlinkCalendarAccountMutationVariables = Exact<{
 
 export interface UnlinkCalendarAccountMutation {
   unlinkCalendarAccount: boolean;
+}
+
+export type UpdateCalendarAccountFreeBusyMutationVariables = Exact<{
+  accountId: string;
+  shareFreeBusy: boolean;
+}>;
+
+export interface UpdateCalendarAccountFreeBusyMutation {
+  updateCalendarAccountFreeBusy: {
+    id: string;
+    shareFreeBusy: boolean;
+    updatedAt: string;
+  };
 }
 
 export type UpdateWorkspaceCalendarsMutationVariables = Exact<{

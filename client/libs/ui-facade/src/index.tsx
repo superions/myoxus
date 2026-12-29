@@ -6,6 +6,24 @@
 // The provider retains shared styles independently of this removable export
 // entry. Direct entry evaluation uses the same stylesheet owner.
 import "./styles";
+export {
+  AssistantDialogShell,
+  type AssistantDialogArtwork,
+  type AssistantDialogCompletionState,
+  type AssistantDialogErrorState,
+  type AssistantDialogShellProps,
+  type AssistantDialogStep,
+} from "./assistant-dialog-shell";
+export {
+  AvailabilityTimeline,
+  type AvailabilityTimelineBlock,
+  type AvailabilityTimelineBlockKind,
+  type AvailabilityTimelineCoverage,
+  type AvailabilityTimelineLabels,
+  type AvailabilityTimelineProps,
+  type AvailabilityTimelineRow,
+  type AvailabilityTimelineWindow,
+} from "./availability-timeline";
 export { AnnotationPaper } from "./annotation";
 export {
   Button,

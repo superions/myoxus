@@ -186,6 +186,7 @@ export type WORKSPACE_DIALOG_SCHEMA = {
       startsAt: string;
       endsAt: string;
       title: string;
+      protocolExternalId?: string | null;
     };
     intent?: "delete";
     /** Pre-fill the start date in create mode (ISO date string). */
@@ -194,6 +195,19 @@ export type WORKSPACE_DIALOG_SCHEMA = {
     sourceDocId?: string;
   }) => string | null;
   "event-block-remove": (props: { eventId: string }) => boolean;
+  "meeting-scheduling": (props?: {
+    /** Pre-fill the start date (ISO date `YYYY-MM-DD`). */
+    defaultDate?: string;
+    /** Optional initial title (e.g. from editor slash command context). */
+    initialTitle?: string;
+    /** Optional launching document key (e.g. `/meeting` slash command). */
+    sourceDocId?: string;
+    returnFocusRef?: RefObject<HTMLElement | null>;
+  }) => {
+    eventId: string;
+    protocolExternalId?: string | null;
+    folderId?: string | null;
+  } | null;
   "pdf-export": (props: {
     workspaceId: string;
     docId: string;

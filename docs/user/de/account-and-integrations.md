@@ -125,11 +125,17 @@ Kalender richtest du unter **Kontoeinstellungen → Journal** ein:
 1. Klicke auf **Konto verknüpfen** für **Google Kalender** (OAuth im Browser)
    oder einen **CalDAV**-Server über eine vom Administrator hinterlegte
    Anbieter-Vorlage (Benutzername + Passwort/App-Passwort über HTTPS).
-2. Aktiviere die gewünschten Kalender für den aktuellen Arbeitsbereich und
+2. Optionales Datenschutz-Opt-in: Aktiviere pro verknüpftem Konto
+   **Frei/Belegt-Zeiten für Terminplanung teilen**, wenn andere Mitglieder
+   deiner Arbeitsbereiche bei der Terminplanung anonymisierte blockierte
+   Zeitfenster aus den synchronisierten Kalendern dieses verknüpften Kontos
+   sehen dürfen. Die Freigabe ist **standardmäßig deaktiviert** und zeigt
+   niemals Titel, Orte, Beschreibungen oder Teilnehmende.
+3. Aktiviere die gewünschten Kalender für den aktuellen Arbeitsbereich und
    klicke **Speichern**.
-3. Externe Termine werden im Server-Intervall (Standard **15 Minuten**)
+4. Externe Termine werden im Server-Intervall (Standard **15 Minuten**)
    eingelesen und sind in Myoxus schreibgeschützt.
-4. Lege native Arbeitsbereichs-Termine mit optionalen **E-Mail-Erinnerungen**,
+5. Lege native Arbeitsbereichs-Termine mit optionalen **E-Mail-Erinnerungen**,
    iCalendar-Einladungen und farbigen Kalender-Tags an. Über **Rückschreib-Kalender**
    in den Kalender-Vorgaben des Arbeitsbereichs lassen sich native Termine
    sicher zurück in einen externen Kalender schreiben (ETag-Konflikte brechen

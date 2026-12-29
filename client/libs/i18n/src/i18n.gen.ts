@@ -9699,6 +9699,72 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.assistance.title"](): string;
   /** Use “{{title}}” as title */
   ["com.myoxus.assistance.use-context-title"](options: { readonly ["title"]: string; }): string;
+  /** Target folder */
+  ["com.myoxus.assistant-controls.folder.label"](): string;
+  /** New folder name */
+  ["com.myoxus.assistant-controls.folder.new-name-label"](): string;
+  /** e.g. Meeting protocols */
+  ["com.myoxus.assistant-controls.folder.new-name-placeholder"](): string;
+  /** + Create new folder… */
+  ["com.myoxus.assistant-controls.folder.new-option"](): string;
+  /** Workspace root (no folder) */
+  ["com.myoxus.assistant-controls.folder.root"](): string;
+  /** Enter a valid email address. */
+  ["com.myoxus.assistant-controls.people.guest-invalid-email"](): string;
+  /** External guests (email) */
+  ["com.myoxus.assistant-controls.people.guests-label"](): string;
+  /** guest@example.org */
+  ["com.myoxus.assistant-controls.people.guests-placeholder"](): string;
+  /** Participants */
+  ["com.myoxus.assistant-controls.people.label"](): string;
+  /** Select workspace members… */
+  ["com.myoxus.assistant-controls.people.members-placeholder"](): string;
+  /** Current responses */
+  ["com.myoxus.assistant-controls.people.rsvp-heading"](): string;
+  /** Accepted */
+  ["com.myoxus.assistant-controls.people.rsvp.accepted"](): string;
+  /** Declined */
+  ["com.myoxus.assistant-controls.people.rsvp.declined"](): string;
+  /** Tentative */
+  ["com.myoxus.assistant-controls.people.rsvp.tentative"](): string;
+  /** Add reminder */
+  ["com.myoxus.assistant-controls.reminders.add"](): string;
+  /** Reminder channel */
+  ["com.myoxus.assistant-controls.reminders.channel-label"](): string;
+  /** Email reminder */
+  ["com.myoxus.assistant-controls.reminders.channel.email"](): string;
+  /** In-app notification */
+  ["com.myoxus.assistant-controls.reminders.channel.in-app"](): string;
+  /** Custom offset */
+  ["com.myoxus.assistant-controls.reminders.custom"](): string;
+  /** Minutes before */
+  ["com.myoxus.assistant-controls.reminders.custom-minutes"](): string;
+  /** Duplicate reminders with the same timing and channel will be merged. */
+  ["com.myoxus.assistant-controls.reminders.duplicate-warning"](): string;
+  /** No reminders configured. */
+  ["com.myoxus.assistant-controls.reminders.empty"](): string;
+  /** Event reminders */
+  ["com.myoxus.assistant-controls.reminders.label"](): string;
+  /** No matching document templates available. */
+  ["com.myoxus.assistant-controls.template.empty"](): string;
+  /** Could not verify template fields for automated advance creation. Select another template or try again. */
+  ["com.myoxus.assistant-controls.template.inspect-error"](): string;
+  /** Document template */
+  ["com.myoxus.assistant-controls.template.label"](): string;
+  /** Could not load workspace templates. */
+  ["com.myoxus.assistant-controls.template.load-error"](): string;
+  /** This template requires manual prompts and cannot be used for automated advance series protocols. Choose another template. */
+  ["com.myoxus.assistant-controls.template.manual-inputs-blocked"](): string;
+  /** Additional template fields */
+  ["com.myoxus.assistant-controls.template.manual-inputs-title"](): string;
+  /** Choose a template… */
+  ["com.myoxus.assistant-controls.template.placeholder"](): string;
+  /** Template preview */
+  ["com.myoxus.assistant-controls.template.preview"](): string;
+  /** Saved template revision */
+  ["com.myoxus.assistant-controls.template.saved-revision"](): string;
+  /** Show all workspace templates */
+  ["com.myoxus.assistant-controls.template.show-all"](): string;
   /** Clear selection */
   ["com.myoxus.assistant.saved-setup.clear"](): string;
   /** Saved choices fill a new draft. Review and confirm before creating content or enabling a rule. */
@@ -18917,6 +18983,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.calendar.account.linked-empty"](): string;
   /** Failed to load calendar accounts */
   ["com.myoxus.integration.calendar.account.load-error"](): string;
+  /** Share free/busy times for meeting scheduling */
+  ["com.myoxus.integration.calendar.account.share-free-busy"](): string;
+  /** Other members of your workspaces only see busy time windows, never titles, locations, or details. */
+  ["com.myoxus.integration.calendar.account.share-free-busy.desc"](): string;
   /** Authorization failed: {{error}} */
   ["com.myoxus.integration.calendar.account.status.failed"](options: { readonly ["error"]: string; }): string;
   /** Authorization failed. Please reconnect your account. */
@@ -19005,10 +19075,22 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.integration.calendar.event-dialog.missing-title"](): string;
   /** No tag */
   ["com.myoxus.integration.calendar.event-dialog.no-tag"](): string;
+  /** Open meeting link */
+  ["com.myoxus.integration.calendar.event-dialog.open-meeting-link"](): string;
   /** Overlaps with: */
   ["com.myoxus.integration.calendar.event-dialog.overlaps-with"](): string;
   /** View imported dates in the calendar; the source rule is not converted into a native plan. */
   ["com.myoxus.integration.calendar.event-dialog.preview-imported"](): string;
+  /** Create protocol */
+  ["com.myoxus.integration.calendar.event-dialog.protocol.create-action"](): string;
+  /** Could not create the meeting protocol. */
+  ["com.myoxus.integration.calendar.event-dialog.protocol.create-error"](): string;
+  /** Create protocol from template… */
+  ["com.myoxus.integration.calendar.event-dialog.protocol.create-from-template"](): string;
+  /** Linked meeting protocol */
+  ["com.myoxus.integration.calendar.event-dialog.protocol.linked"](): string;
+  /** No meeting protocol linked yet. */
+  ["com.myoxus.integration.calendar.event-dialog.protocol.none"](): string;
   /** Reminder */
   ["com.myoxus.integration.calendar.event-dialog.reminder"](): string;
   /** At start time */
@@ -20193,6 +20275,166 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.media-lightbox.copy-to-clipboard"](): string;
   /** Rotate */
   ["com.myoxus.media-lightbox.rotate"](): string;
+  /** Brief agenda notes */
+  ["com.myoxus.meeting-assistant.agenda.label"](): string;
+  /** Goals, topics, or preparation links… */
+  ["com.myoxus.meeting-assistant.agenda.placeholder"](): string;
+  /** Hourly slot suggestions apply to timed meetings. Switch off All day to compare hourly availability. */
+  ["com.myoxus.meeting-assistant.availability.all-day-info"](): string;
+  /** Busy */
+  ["com.myoxus.meeting-assistant.availability.busy"](): string;
+  /** Conflict */
+  ["com.myoxus.meeting-assistant.availability.conflict"](): string;
+  /** All checked participants are available in this window. */
+  ["com.myoxus.meeting-assistant.availability.conflict-free"](): string;
+  /** {{count}} participants have a conflict in this window. */
+  ["com.myoxus.meeting-assistant.availability.conflicts-count"](options: { readonly ["count"]: string; }): string;
+  /** 1 participant has a conflict in this window. */
+  ["com.myoxus.meeting-assistant.availability.conflicts-count-one"](): string;
+  /** External calendars appear only as anonymized Busy blocks when a member has opted in. */
+  ["com.myoxus.meeting-assistant.availability.coverage-note"](): string;
+  /** Myoxus and shared external calendar free/busy */
+  ["com.myoxus.meeting-assistant.availability.coverage.full"](): string;
+  /** Myoxus calendars only (no external calendar linked) */
+  ["com.myoxus.meeting-assistant.availability.coverage.partial-none"](): string;
+  /** Myoxus calendars only (external calendar kept private) */
+  ["com.myoxus.meeting-assistant.availability.coverage.partial-private"](): string;
+  /** Select at least one participant to check availability. */
+  ["com.myoxus.meeting-assistant.availability.empty"](): string;
+  /** Full day (24h) */
+  ["com.myoxus.meeting-assistant.availability.full-day"](): string;
+  /** Participant availability timeline */
+  ["com.myoxus.meeting-assistant.availability.grid-aria"](): string;
+  /** Could not load availability right now. */
+  ["com.myoxus.meeting-assistant.availability.load-error"](): string;
+  /** Person */
+  ["com.myoxus.meeting-assistant.availability.person-column"](): string;
+  /** Proposed meeting */
+  ["com.myoxus.meeting-assistant.availability.proposed"](): string;
+  /** No completely free slot found in working hours. */
+  ["com.myoxus.meeting-assistant.availability.suggestions-empty"](): string;
+  /** Suggested free slots */
+  ["com.myoxus.meeting-assistant.availability.suggestions-title"](): string;
+  /** Live availability */
+  ["com.myoxus.meeting-assistant.availability.title"](): string;
+  /** +{{count}} more workspace members are not shown in the preview. */
+  ["com.myoxus.meeting-assistant.availability.truncated"](options: { readonly ["count"]: string; }): string;
+  /** Working hours (08:00–18:00) */
+  ["com.myoxus.meeting-assistant.availability.working-hours"](): string;
+  /** Your event has been added to the workspace calendar. */
+  ["com.myoxus.meeting-assistant.completion.desc-event-only"](): string;
+  /** Your event and prefilled meeting protocol are ready and linked together. */
+  ["com.myoxus.meeting-assistant.completion.desc-with-protocol"](): string;
+  /** Open protocol */
+  ["com.myoxus.meeting-assistant.completion.open-protocol"](): string;
+  /** Meeting scheduled */
+  ["com.myoxus.meeting-assistant.completion.title"](): string;
+  /** Quick duration */
+  ["com.myoxus.meeting-assistant.duration.label"](): string;
+  /** {{count}} min */
+  ["com.myoxus.meeting-assistant.duration.minutes"](options: { readonly ["count"]: string; }): string;
+  /** Location or meeting link */
+  ["com.myoxus.meeting-assistant.location.label"](): string;
+  /** Room 3B or https://… */
+  ["com.myoxus.meeting-assistant.location.placeholder"](): string;
+  /** Automatically create and link protocol */
+  ["com.myoxus.meeting-assistant.protocol.auto-create"](): string;
+  /** Generates a prefilled protocol document from your template and embeds the live event card. */
+  ["com.myoxus.meeting-assistant.protocol.auto-create.desc"](): string;
+  /** Open protocol immediately after scheduling */
+  ["com.myoxus.meeting-assistant.protocol.open-after"](): string;
+  /** Protocol for {{title}} {{date}} */
+  ["com.myoxus.meeting-assistant.protocol.title-default"](options: { readonly ["title"]: string; readonly ["date"]: string; }): string;
+  /** Protocol document title */
+  ["com.myoxus.meeting-assistant.protocol.title-label"](): string;
+  /** Automatic protocol creation is paused: {{reason}} */
+  ["com.myoxus.meeting-assistant.series-protocol.blocked"](options: { readonly ["reason"]: string; }): string;
+  /** The original schedule creator is no longer an active workspace member. */
+  ["com.myoxus.meeting-assistant.series-protocol.blocked-reason.actor-unavailable"](): string;
+  /** The configured target folder no longer exists. */
+  ["com.myoxus.meeting-assistant.series-protocol.blocked-reason.folder-unavailable"](): string;
+  /** Document creation permission is no longer granted for this schedule. */
+  ["com.myoxus.meeting-assistant.series-protocol.blocked-reason.permission-denied"](): string;
+  /** The configured protocol template is no longer available or requires manual input. */
+  ["com.myoxus.meeting-assistant.series-protocol.blocked-reason.template-unavailable"](): string;
+  /** Create first protocol immediately */
+  ["com.myoxus.meeting-assistant.series-protocol.create-first-now"](): string;
+  /** Create protocol in advance */
+  ["com.myoxus.meeting-assistant.series-protocol.lead-time"](): string;
+  /** 1 day in advance */
+  ["com.myoxus.meeting-assistant.series-protocol.lead.1d"](): string;
+  /** 1 week in advance */
+  ["com.myoxus.meeting-assistant.series-protocol.lead.1w"](): string;
+  /** 2 weeks in advance */
+  ["com.myoxus.meeting-assistant.series-protocol.lead.2w"](): string;
+  /** 3 days in advance */
+  ["com.myoxus.meeting-assistant.series-protocol.lead.3d"](): string;
+  /** 4 weeks in advance */
+  ["com.myoxus.meeting-assistant.series-protocol.lead.4w"](): string;
+  /** In advance per occurrence */
+  ["com.myoxus.meeting-assistant.series-protocol.mode.advance"](): string;
+  /** Automatically prepares a fresh protocol before each upcoming meeting and notifies participants. */
+  ["com.myoxus.meeting-assistant.series-protocol.mode.advance.desc"](): string;
+  /** First protocol only / manual */
+  ["com.myoxus.meeting-assistant.series-protocol.mode.first-only"](): string;
+  /** Creates only the first protocol now; later occurrences can be created manually when needed. */
+  ["com.myoxus.meeting-assistant.series-protocol.mode.first-only.desc"](): string;
+  /** No automatic advance protocols */
+  ["com.myoxus.meeting-assistant.series-protocol.mode.none"](): string;
+  /** Disable scheduled advance protocol generation for future occurrences. */
+  ["com.myoxus.meeting-assistant.series-protocol.mode.none.desc"](): string;
+  /** One shared series protocol */
+  ["com.myoxus.meeting-assistant.series-protocol.mode.shared"](): string;
+  /** Links one running protocol document to the entire recurring meeting series. */
+  ["com.myoxus.meeting-assistant.series-protocol.mode.shared.desc"](): string;
+  /** Next scheduled protocol: {{time}} */
+  ["com.myoxus.meeting-assistant.series-protocol.next-run"](options: { readonly ["time"]: string; }): string;
+  /** Recurring protocol automation */
+  ["com.myoxus.meeting-assistant.series-protocol.title"](): string;
+  /** Protocol & confirmation */
+  ["com.myoxus.meeting-assistant.step.protocol"](): string;
+  /** Schedule & availability */
+  ["com.myoxus.meeting-assistant.step.schedule"](): string;
+  /** Meeting scheduling assistant steps */
+  ["com.myoxus.meeting-assistant.stepper-aria"](): string;
+  /** Could not schedule the meeting. Your answers were kept so you can retry safely. */
+  ["com.myoxus.meeting-assistant.submit.error"](): string;
+  /** Schedule meeting */
+  ["com.myoxus.meeting-assistant.submit.event-only"](): string;
+  /** Schedule meeting & create protocol */
+  ["com.myoxus.meeting-assistant.submit.with-protocol"](): string;
+  /** Find a conflict-free slot and prepare a linked meeting protocol in two quick steps. */
+  ["com.myoxus.meeting-assistant.subtitle"](): string;
+  /** Calendar event */
+  ["com.myoxus.meeting-assistant.summary.event"](): string;
+  /** Protocol folder */
+  ["com.myoxus.meeting-assistant.summary.folder"](): string;
+  /** Invited audience */
+  ["com.myoxus.meeting-assistant.summary.participants"](): string;
+  /** {{count}} selected */
+  ["com.myoxus.meeting-assistant.summary.participants-count"](options: { readonly ["count"]: string; }): string;
+  /** Meeting protocol */
+  ["com.myoxus.meeting-assistant.summary.protocol"](): string;
+  /** Created automatically before each occurrence */
+  ["com.myoxus.meeting-assistant.summary.protocol-advance-later"](): string;
+  /** No automatic protocol */
+  ["com.myoxus.meeting-assistant.summary.protocol-none"](): string;
+  /** Scheduled reminders */
+  ["com.myoxus.meeting-assistant.summary.reminders"](): string;
+  /** Advance schedule */
+  ["com.myoxus.meeting-assistant.summary.series-schedule"](): string;
+  /** Summary — what will be created */
+  ["com.myoxus.meeting-assistant.summary.title"](): string;
+  /** Meeting scheduling assistant */
+  ["com.myoxus.meeting-assistant.title"](): string;
+  /** Fill in all required template fields before continuing. */
+  ["com.myoxus.meeting-assistant.validation.missing-extra-inputs"](): string;
+  /** Enter a name for the new folder. */
+  ["com.myoxus.meeting-assistant.validation.missing-folder-name"](): string;
+  /** Choose a valid template for the protocol. */
+  ["com.myoxus.meeting-assistant.validation.missing-template"](): string;
+  /** Complete a valid recurrence rule before continuing. */
+  ["com.myoxus.meeting-assistant.validation.recurrence-invalid"](): string;
   /** Actions for {{name}} */
   ["com.myoxus.member.actions"](options: { readonly ["name"]: string; }): string;
   /** Approve */

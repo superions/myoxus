@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+query calendarSchedulingAvailability(
+  $input: CalendarSchedulingAvailabilityInput!
+) {
+  calendarSchedulingAvailability(input: $input) {
+    truncatedMembersCount
+    members {
+      userId
+      name
+      email
+      avatarUrl
+      coverage
+      busyBlocks {
+        start
+        end
+        sourceKind
+        eventId
+        title
+        tentative
+      }
+    }
+    suggestedSlots {
+      start
+      end
+      availableCount
+      totalCount
+      conflictingUserIds
+    }
+  }
+}

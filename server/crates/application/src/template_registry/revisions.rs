@@ -797,17 +797,43 @@ impl TemplateRegistryService {
     if policy.selection_mode == SelectionMode::PinnedRevision && policy.selected_revision_id != Some(revision_id) {
       return Err(AuthError::NotFound("document template revision".into()));
     }
-    let state_allowed = revision.state == RevisionState::Published
-      || (revision.state == RevisionState::Deprecated
-        && (allow_deprecated
-          || (policy.selection_mode == SelectionMode::PinnedRevision
-            && policy.selected_revision_id == Some(revision_id))));
-    if !state_allowed {
+    let effective_revision = if revision.state == RevisionState::Published {
+      revision
+    } else if revision.state == RevisionState::Deprecated {
+      if allow_deprecated
+        || (policy.selection_mode == SelectionMode::PinnedRevision && policy.selected_revision_id == Some(revision_id))
+      {
+        revision
+      } else if policy.selection_mode == SelectionMode::Published {
+        // Materialized workspace instances can briefly retain the previously
+        // published revision until background reconciliation finishes; transparently
+        // resolve the currently published revision for this enabled catalog entry.
+        self
+          .store
+          .get_latest_published_revision(entry.id)
+          .await?
+          .ok_or_else(|| {
+            AuthError::InvalidInput("document template revision is not published for this workspace".into())
+          })?
+      } else {
+        return Err(AuthError::InvalidInput(
+          "document template revision is not published for this workspace".into(),
+        ));
+      }
+    } else {
       return Err(AuthError::InvalidInput(
         "document template revision is not published for this workspace".into(),
       ));
+    };
+    if revision_is_guide(&effective_revision)
+      || revision_is_presentation(&effective_revision)
+      || revision_is_diagram(&effective_revision)
+    {
+      return Err(AuthError::InvalidInput(
+        "document template revision is not an eligible document template".into(),
+      ));
     }
-    self.capture_revision_content(&revision, locale, None).await
+    self.capture_revision_content(&effective_revision, locale, None).await
   }
 
   pub(super) async fn capture_revision_content(

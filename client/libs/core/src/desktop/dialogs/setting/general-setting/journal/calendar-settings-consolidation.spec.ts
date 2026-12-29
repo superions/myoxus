@@ -118,10 +118,12 @@ describe("calendar settings information architecture", () => {
     for (const token of [
       "SettingsToolbar",
       "SettingsStatusText",
+      "SettingsSwitchRow",
       "SettingsControlEmpty",
       "SettingsFieldGroup",
       "FormRow",
       "DialogFooterActions",
+      "Group",
       "SurfaceList",
       "SurfaceListItem",
       "SurfaceListItemIcon",
@@ -133,6 +135,19 @@ describe("calendar settings information architecture", () => {
     ]) {
       expect(calendarAccounts).toContain(token);
     }
+
+    expect(calendarAccounts).toContain("updateCalendarAccountFreeBusyMutation");
+    expect(calendarAccounts).toContain("account.shareFreeBusy");
+    expect(calendarAccounts).toContain(
+      '"com.myoxus.integration.calendar.account.share-free-busy"',
+    );
+    expect(calendarAccounts).toContain(
+      '"com.myoxus.integration.calendar.account.share-free-busy.desc"',
+    );
+    expect(calendarAccounts).toContain("applyShareFreeBusy(rollbackValue)");
+    expect(calendarAccounts).toContain(
+      "separated={index < accounts.length - 1}",
+    );
 
     expect(calendarAccounts).not.toContain("./calendar-accounts.styles");
     expect(calendarAccounts).not.toContain("styles.");

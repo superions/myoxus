@@ -8,6 +8,12 @@ import {
   type CalendarEventTagsQuery,
   calendarEventTagsQuery,
   type CalendarIcsImportResult,
+  type CalendarSchedulingAvailabilityInput,
+  calendarSchedulingAvailabilityQuery,
+  type ConfigureEventProtocolScheduleInput,
+  configureEventProtocolScheduleMutation,
+  type CreateEventProtocolInput,
+  createEventProtocolMutation,
   type CreateEventTagInput,
   createEventTagMutation,
   type CreateWorkspaceEventInput,
@@ -22,6 +28,8 @@ import {
   exportWorkspaceCalendarIcsQuery,
   importWorkspaceCalendarIcsMutation,
   type NativeEventScope,
+  type ScheduleMeetingInput,
+  scheduleMeetingMutation,
   type UpdateEventTagInput,
   updateEventTagMutation,
   type UpdateWorkspaceCalendarSettingsInput,
@@ -348,5 +356,66 @@ export class CalendarStore extends Store {
       variables: { workspaceId: this.workspaceId, icsBody },
     });
     return data.importWorkspaceCalendarIcs satisfies CalendarIcsImportResult;
+  }
+
+  async fetchSchedulingAvailability(
+    input: Omit<CalendarSchedulingAvailabilityInput, "workspaceId">,
+    signal?: AbortSignal,
+  ) {
+    const gql = this.gql;
+    if (!gql) throw new Error("No graphql service available");
+    const data = await gql({
+      query: calendarSchedulingAvailabilityQuery,
+      variables: {
+        input: {
+          ...input,
+          workspaceId: this.workspaceId,
+          allMembers: input.allMembers ?? false,
+          includeWeekends: input.includeWeekends ?? false,
+        },
+      },
+      context: { signal },
+    });
+    return data.calendarSchedulingAvailability;
+  }
+
+  async scheduleMeeting(input: Omit<ScheduleMeetingInput, "workspaceId">) {
+    const gql = this.gql;
+    if (!gql) throw new Error("No graphql service available");
+    const data = await gql({
+      query: scheduleMeetingMutation,
+      variables: {
+        input: { ...input, workspaceId: this.workspaceId },
+      },
+    });
+    return data.scheduleMeeting;
+  }
+
+  async createEventProtocol(
+    input: Omit<CreateEventProtocolInput, "workspaceId">,
+  ) {
+    const gql = this.gql;
+    if (!gql) throw new Error("No graphql service available");
+    const data = await gql({
+      query: createEventProtocolMutation,
+      variables: {
+        input: { ...input, workspaceId: this.workspaceId },
+      },
+    });
+    return data.createEventProtocol;
+  }
+
+  async configureEventProtocolSchedule(
+    input: Omit<ConfigureEventProtocolScheduleInput, "workspaceId">,
+  ) {
+    const gql = this.gql;
+    if (!gql) throw new Error("No graphql service available");
+    const data = await gql({
+      query: configureEventProtocolScheduleMutation,
+      variables: {
+        input: { ...input, workspaceId: this.workspaceId },
+      },
+    });
+    return data.configureEventProtocolSchedule;
   }
 }

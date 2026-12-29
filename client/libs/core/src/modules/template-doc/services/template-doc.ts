@@ -48,6 +48,7 @@ export { TemplateSuggestionSurface };
 export interface TemplateSuggestionMenuItem {
   templateId: string;
   templateDocId: string | null;
+  slug?: string | null;
   title: string;
   description: string | null;
   origin: TemplateSourceOrigin;
@@ -1534,6 +1535,7 @@ export const mapTemplateSuggestionItem = (
 ): TemplateSuggestionMenuItem => ({
   templateId: item.templateId,
   templateDocId: item.templateDocId,
+  slug: item.slug,
   title: item.title,
   description: item.description,
   origin:

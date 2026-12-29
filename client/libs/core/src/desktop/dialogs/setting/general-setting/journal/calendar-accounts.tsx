@@ -2,6 +2,7 @@ import {
   useQuery,
   type UseQueryConfig,
 } from "@myoxus/core/components/hooks/use-query";
+import { IntegrationService } from "@myoxus/core/modules/integration";
 import { AuthService, GraphQLService } from "@myoxus/core/modules/server";
 import { UrlService } from "@myoxus/core/modules/url";
 import { UserFriendlyError } from "@myoxus/error";
@@ -15,16 +16,18 @@ import {
   linkCalDavAccountMutation,
   linkCalendarAccountMutation,
   unlinkCalendarAccountMutation,
+  updateCalendarAccountFreeBusyMutation,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { GoogleIcon, LinkIcon } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import {
   type FormEvent,
   type ReactNode,
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 
@@ -32,6 +35,7 @@ import {
   Button,
   DialogFooterActions,
   FormRow,
+  Group,
   Input,
   Loading,
   Menu,
@@ -42,6 +46,7 @@ import {
   SettingsControlEmpty,
   SettingsFieldGroup,
   SettingsStatusText,
+  SettingsSwitchRow,
   SettingsToolbar,
   SettingWrapper,
   Stack,
@@ -340,8 +345,16 @@ const CalendarAccountsPanel = ({
   const t = useI18n();
   const gqlService = useService(GraphQLService);
   const urlService = useService(UrlService);
+  const calendarIntegration = useServiceOptional(IntegrationService)?.calendar;
   const [linking, setLinking] = useState(false);
-  const [unlinkingId, setUnlinkingId] = useState<string | null>(null);
+  const [unlinkingIds, setUnlinkingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [savingFreeBusyIds, setSavingFreeBusyIds] = useState<
+    ReadonlySet<string>
+  >(() => new Set());
+  const unlinkingIdsRef = useRef<Set<string>>(new Set());
+  const savingFreeBusyIdsRef = useRef<Set<string>>(new Set());
   const [awaitingOAuthReturn, setAwaitingOAuthReturn] = useState(false);
   const [caldavModalOpen, setCaldavModalOpen] = useState(false);
 
@@ -444,9 +457,95 @@ const CalendarAccountsPanel = ({
     [gqlService, t, urlService],
   );
 
+  const handleToggleShareFreeBusy = useCallback(
+    async (accountId: string, shareFreeBusy: boolean) => {
+      if (
+        savingFreeBusyIdsRef.current.has(accountId) ||
+        unlinkingIdsRef.current.has(accountId)
+      ) {
+        return;
+      }
+
+      savingFreeBusyIdsRef.current.add(accountId);
+      setSavingFreeBusyIds(new Set(savingFreeBusyIdsRef.current));
+
+      let previousValue: boolean | undefined;
+      const applyShareFreeBusy = (
+        nextValue: boolean,
+        updatedAt?: string,
+        capturePrevious = false,
+      ) =>
+        mutateAccounts(
+          (current) => {
+            if (!current?.currentUser) return current;
+            return {
+              ...current,
+              currentUser: {
+                ...current.currentUser,
+                calendarAccounts: current.currentUser.calendarAccounts.map(
+                  (account) => {
+                    if (account.id !== accountId) return account;
+                    if (capturePrevious) {
+                      previousValue = account.shareFreeBusy;
+                    }
+                    return {
+                      ...account,
+                      shareFreeBusy: nextValue,
+                      ...(updatedAt ? { updatedAt } : {}),
+                    };
+                  },
+                ),
+              },
+            };
+          },
+          { revalidate: false },
+        );
+
+      try {
+        await applyShareFreeBusy(shareFreeBusy, undefined, true);
+        const rollbackValue = previousValue ?? !shareFreeBusy;
+
+        try {
+          const result = await gqlService.gql({
+            query: updateCalendarAccountFreeBusyMutation,
+            variables: { accountId, shareFreeBusy },
+          });
+          await applyShareFreeBusy(
+            result.updateCalendarAccountFreeBusy.shareFreeBusy,
+            result.updateCalendarAccountFreeBusy.updatedAt,
+          );
+          void calendarIntegration
+            ?.loadAccountCalendars()
+            .catch(() => undefined);
+        } catch (error) {
+          console.error("Failed to update calendar free/busy sharing", error);
+          await applyShareFreeBusy(rollbackValue);
+          const detail =
+            error instanceof UserFriendlyError ? error.message : String(error);
+          notify.error({
+            title: t["com.myoxus.integration.calendar.save-error"](),
+            message: detail || undefined,
+          });
+        }
+      } finally {
+        savingFreeBusyIdsRef.current.delete(accountId);
+        setSavingFreeBusyIds(new Set(savingFreeBusyIdsRef.current));
+      }
+    },
+    [calendarIntegration, gqlService, mutateAccounts, t],
+  );
+
   const handleUnlinkAccount = useCallback(
     async (accountId: string) => {
-      setUnlinkingId(accountId);
+      if (
+        unlinkingIdsRef.current.has(accountId) ||
+        savingFreeBusyIdsRef.current.has(accountId)
+      ) {
+        return;
+      }
+
+      unlinkingIdsRef.current.add(accountId);
+      setUnlinkingIds(new Set(unlinkingIdsRef.current));
       try {
         await gqlService.gql({
           query: unlinkCalendarAccountMutation,
@@ -467,16 +566,18 @@ const CalendarAccountsPanel = ({
           },
           { revalidate: false },
         );
+        void calendarIntegration?.loadAccountCalendars().catch(() => undefined);
       } catch (error) {
         console.error("Failed to unlink calendar account", error);
         notify.error({
           title: t["com.myoxus.integration.calendar.account.unlink-error"](),
         });
       } finally {
-        setUnlinkingId(null);
+        unlinkingIdsRef.current.delete(accountId);
+        setUnlinkingIds(new Set(unlinkingIdsRef.current));
       }
     },
-    [gqlService, mutateAccounts, t],
+    [calendarIntegration, gqlService, mutateAccounts, t],
   );
 
   const content = (
@@ -523,7 +624,7 @@ const CalendarAccountsPanel = ({
           label={t["com.myoxus.integration.calendar.name"]()}
           data-testid="calendar-accounts-list"
         >
-          {accounts.map((account) => {
+          {accounts.map((account, index) => {
             const display = PROVIDER_DISPLAY[account.provider];
             const title = account.displayName ?? account.email ?? account.id;
             const subtitle = account.displayName ? account.email : null;
@@ -537,43 +638,66 @@ const CalendarAccountsPanel = ({
                   "com.myoxus.integration.calendar.account.status.failed-reconnect"
                 ]();
 
+            const savingFreeBusy = savingFreeBusyIds.has(account.id);
+            const accountBusy = unlinkingIds.has(account.id) || savingFreeBusy;
+            const shareFreeBusyLabel =
+              t["com.myoxus.integration.calendar.account.share-free-busy"]();
+
             return (
               <SurfaceListItem
                 key={account.id}
-                layout="row"
-                alignItems="flex-start"
-                justifyContent="space-between"
+                layout="column"
+                gap="var(--mantine-spacing-xs)"
                 data-testid="calendar-account-row"
                 data-myoxus-ui-role="calendar-account-row"
               >
-                <SurfaceListItemIcon tone="secondary">
-                  {display?.icon ?? <LinkIcon />}
-                </SurfaceListItemIcon>
-                <SurfaceListItemMain compact>
-                  <SurfaceListText kind="title">{title}</SurfaceListText>
-                  <SurfaceListMeta layout="card">
-                    {subtitle ? (
-                      <SettingsStatusText>{subtitle}</SettingsStatusText>
-                    ) : null}
-                    <SettingsStatusText>
-                      {t["com.myoxus.integration.calendar.account.count"]({
-                        count: String(account.calendarsCount),
-                      })}
-                    </SettingsStatusText>
-                  </SurfaceListMeta>
-                  {hasWarning ? (
-                    <StatusDot tone="error" label={statusText} />
-                  ) : null}
-                </SurfaceListItemMain>
-                <SettingsToolbar>
-                  <Button
-                    variant="error"
-                    disabled={unlinkingId === account.id}
-                    onClick={() => void handleUnlinkAccount(account.id)}
-                  >
-                    {t["com.myoxus.integration.calendar.account.unlink"]()}
-                  </Button>
-                </SettingsToolbar>
+                <Group align="flex-start" justify="space-between" wrap="nowrap">
+                  <Group align="flex-start" wrap="nowrap" flex={1} miw={0}>
+                    <SurfaceListItemIcon tone="secondary">
+                      {display?.icon ?? <LinkIcon />}
+                    </SurfaceListItemIcon>
+                    <SurfaceListItemMain compact>
+                      <SurfaceListText kind="title">{title}</SurfaceListText>
+                      <SurfaceListMeta layout="card">
+                        {subtitle ? (
+                          <SettingsStatusText>{subtitle}</SettingsStatusText>
+                        ) : null}
+                        <SettingsStatusText>
+                          {t["com.myoxus.integration.calendar.account.count"]({
+                            count: String(account.calendarsCount),
+                          })}
+                        </SettingsStatusText>
+                      </SurfaceListMeta>
+                      {hasWarning ? (
+                        <StatusDot tone="error" label={statusText} />
+                      ) : null}
+                    </SurfaceListItemMain>
+                  </Group>
+                  <SettingsToolbar>
+                    <Button
+                      variant="error"
+                      disabled={accountBusy}
+                      onClick={() => void handleUnlinkAccount(account.id)}
+                    >
+                      {t["com.myoxus.integration.calendar.account.unlink"]()}
+                    </Button>
+                  </SettingsToolbar>
+                </Group>
+                <SettingsSwitchRow
+                  label={shareFreeBusyLabel}
+                  description={t[
+                    "com.myoxus.integration.calendar.account.share-free-busy.desc"
+                  ]()}
+                  aria-label={`${shareFreeBusyLabel} — ${title}`}
+                  checked={account.shareFreeBusy}
+                  disabled={accountBusy}
+                  separated={index < accounts.length - 1}
+                  testId={`calendar-account-share-free-busy-${account.id}`}
+                  rowTestId="calendar-account-share-free-busy-row"
+                  onChange={(nextChecked) =>
+                    void handleToggleShareFreeBusy(account.id, nextChecked)
+                  }
+                />
               </SurfaceListItem>
             );
           })}
@@ -593,9 +717,11 @@ const CalendarAccountsPanel = ({
         providers={caldavProviders}
         onClose={() => setCaldavModalOpen(false)}
         onLinked={() => {
-          void Promise.all([mutateAccounts(), mutateProviders()]).catch(
-            () => undefined,
-          );
+          void Promise.all([
+            mutateAccounts(),
+            mutateProviders(),
+            calendarIntegration?.loadAccountCalendars(),
+          ]).catch(() => undefined);
         }}
       />
       {embedded ? (

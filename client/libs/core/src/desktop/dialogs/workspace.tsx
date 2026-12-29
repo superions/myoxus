@@ -99,6 +99,11 @@ const WORKSPACE_DIALOGS = {
       await import("./calendar/event-block-remove-dialog");
     return { default: EventBlockRemoveDialog };
   }),
+  "meeting-scheduling": lazy(async () => {
+    const { MeetingSchedulingAssistantModal } =
+      await import("./calendar/meeting-scheduling-assistant");
+    return { default: MeetingSchedulingAssistantModal };
+  }),
   "pdf-export": lazy(async () => {
     const { PdfExportDialog } =
       await import("../../modules/pdf-export/export-dialog");

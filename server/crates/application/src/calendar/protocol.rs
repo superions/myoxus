@@ -361,7 +361,7 @@ impl MeetingProtocolService {
     locale: &str,
     has_folder: bool,
     allow_deprecated_revision: bool,
-  ) -> AuthResult<()> {
+  ) -> AuthResult<CalendarProtocolTemplateSource> {
     self
       .document_templates
       .validate_protocol_template_for_recurring(
@@ -1325,7 +1325,7 @@ impl MeetingSchedulingService {
         .validate_folder_selection(workspace_id, sched.folder_id.clone(), sched.new_folder_name.clone())
         .await?;
       let sched_has_folder = folder_sel.0.is_some() || folder_sel.1.is_some() || proto_has_folder;
-      self
+      let resolved_sched_source = self
         .protocols
         .validate_template_for_recurring(
           actor_id,
@@ -1336,7 +1336,7 @@ impl MeetingSchedulingService {
           false,
         )
         .await?;
-      Some((sched_locale, folder_sel))
+      Some((sched_locale, folder_sel, resolved_sched_source))
     } else {
       None
     };
@@ -1366,7 +1366,7 @@ impl MeetingSchedulingService {
       if requested_new_folder.is_some()
         || validated_sched
           .as_ref()
-          .is_some_and(|(_, (_, new_sched_folder))| new_sched_folder.is_some())
+          .is_some_and(|(_, (_, new_sched_folder), _)| new_sched_folder.is_some())
       {
         let (mut vars, scalars, formatted_date) =
           build_meeting_template_variables(&facts, proto_locale, &event_timezone);
@@ -1416,7 +1416,7 @@ impl MeetingSchedulingService {
       None
     };
 
-    let schedule_config = if let (Some(sched), Some((sched_locale, (existing_fid, new_name)))) =
+    let schedule_config = if let (Some(sched), Some((sched_locale, (existing_fid, new_name), resolved_sched_source))) =
       (&cmd.protocol_schedule, validated_sched)
     {
       let sched_folder_id = if existing_fid.is_none() && new_name.is_none() {
@@ -1429,7 +1429,7 @@ impl MeetingSchedulingService {
       };
       Some(CalendarProtocolScheduleConfig {
         lead_minutes: sched.lead_minutes,
-        template_source: sched.template_source.clone(),
+        template_source: resolved_sched_source,
         folder_id: sched_folder_id,
         locale: if sched_locale.is_empty() {
           default_locale
@@ -1834,7 +1834,7 @@ impl MeetingSchedulingService {
           .validate_folder_selection(workspace_id, sched.folder_id, sched.new_folder_name)
           .await?;
         let has_folder = existing_folder_id.is_some() || requested_new_folder.is_some();
-        self
+        let resolved_source = self
           .protocols
           .validate_template_for_recurring(
             actor_id,
@@ -1851,7 +1851,7 @@ impl MeetingSchedulingService {
           .await?;
         let config = CalendarProtocolScheduleConfig {
           lead_minutes: sched.lead_minutes,
-          template_source: sched.template_source,
+          template_source: resolved_source,
           folder_id,
           locale,
           title_pattern: sched
@@ -2179,7 +2179,8 @@ fn map_auth_to_automation_err(error: AuthError) -> WorkspaceAutomationServiceErr
 }
 
 /// Extract plain text from a calendar event's `description_delta` JSON value
-/// (Quill/Yjs delta ops array or plain string) for `{{meeting.notes}}`.
+/// (Quill/Yjs delta ops array, `{ ops }`, `{ delta }`, `{ text }`, or plain
+/// string) for `{{meeting.notes}}`.
 pub fn extract_plain_text_from_description_delta(delta: Option<&serde_json::Value>) -> String {
   let Some(value) = delta else {
     return String::new();
@@ -2187,7 +2188,13 @@ pub fn extract_plain_text_from_description_delta(delta: Option<&serde_json::Valu
   if let Some(s) = value.as_str() {
     return s.trim().to_string();
   }
-  let ops = value.as_array().or_else(|| value.get("ops").and_then(|v| v.as_array()));
+  if let Some(s) = value.get("text").and_then(|v| v.as_str()) {
+    return s.trim().to_string();
+  }
+  let ops = value
+    .as_array()
+    .or_else(|| value.get("ops").and_then(|v| v.as_array()))
+    .or_else(|| value.get("delta").and_then(|v| v.as_array()));
   let Some(ops) = ops else {
     return String::new();
   };

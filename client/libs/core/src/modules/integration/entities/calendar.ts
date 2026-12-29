@@ -4,9 +4,13 @@ import type {
   CalendarEventQuery,
   CalendarEventsQuery,
   CalendarEventTagsQuery,
+  CalendarSchedulingAvailabilityInput,
+  ConfigureEventProtocolScheduleInput,
+  CreateEventProtocolInput,
   CreateEventTagInput,
   CreateWorkspaceEventInput,
   NativeEventScope,
+  ScheduleMeetingInput,
   UpdateEventTagInput,
   UpdateWorkspaceCalendarSettingsInput,
   UpdateWorkspaceEventInput,
@@ -393,6 +397,41 @@ export class CalendarIntegration extends Entity {
     this._rememberEventDetails(result);
     this._ensureEventSnapshotInCache(result);
     return result;
+  }
+
+  async checkSchedulingAvailability(
+    input: Omit<CalendarSchedulingAvailabilityInput, "workspaceId">,
+    signal?: AbortSignal,
+  ) {
+    return await this.store.fetchSchedulingAvailability(input, signal);
+  }
+
+  async scheduleMeeting(input: Omit<ScheduleMeetingInput, "workspaceId">) {
+    const result = await this.store.scheduleMeeting(input);
+    await this._refreshAfterWrite(result.event.startsAt, result.event.endsAt);
+    this._rememberEventDetails(result.event);
+    this._ensureEventSnapshotInCache(result.event);
+    return result;
+  }
+
+  async createEventProtocol(
+    input: Omit<CreateEventProtocolInput, "workspaceId">,
+  ) {
+    const result = await this.store.createEventProtocol(input);
+    await this._refreshAfterWrite(result.event.startsAt, result.event.endsAt);
+    this._rememberEventDetails(result.event);
+    this._ensureEventSnapshotInCache(result.event);
+    return result;
+  }
+
+  async configureEventProtocolSchedule(
+    input: Omit<ConfigureEventProtocolScheduleInput, "workspaceId">,
+  ) {
+    const event = await this.store.configureEventProtocolSchedule(input);
+    await this._refreshAfterWrite(event.startsAt, event.endsAt);
+    this._rememberEventDetails(event);
+    this._ensureEventSnapshotInCache(event);
+    return event;
   }
 
   async updateEvent(

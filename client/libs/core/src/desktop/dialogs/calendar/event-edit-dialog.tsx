@@ -1,45 +1,75 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
+import {
+  deduplicateReminders,
+  type ExternalGuestDraft,
+  FolderDestinationPicker,
+  type FolderDestinationValue,
+  PeopleAudiencePicker,
+  type ReminderDraft,
+  ReminderListInput,
+  rememberAssistantFolder,
+  TemplateChoicePicker,
+  type TemplateChoiceSelection,
+} from "@myoxus/core/modules/assistant-controls";
+import {
+  AvailabilitySlotPanel,
+  SERIES_PROTOCOL_DEFAULT_LEAD_MINUTES,
+  type SeriesProtocolMode,
+  SeriesProtocolScheduleControl,
+} from "@myoxus/core/modules/calendar-scheduling";
 import type { DialogComponentProps } from "@myoxus/core/modules/dialogs";
 import type { WORKSPACE_DIALOG_SCHEMA } from "@myoxus/core/modules/dialogs/constant";
+import { DocsService } from "@myoxus/core/modules/doc";
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { WorkspaceServerService } from "@myoxus/core/modules/server/services/workspace-server";
+import { GlobalStateService } from "@myoxus/core/modules/storage";
+import { normalizeTemplateInputs } from "@myoxus/core/modules/template-doc/services/template-inputs";
+import { WorkbenchService } from "@myoxus/core/modules/workbench/services/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import {
   CalendarEventOrigin,
+  type CalendarEventQuery,
+  CalendarProtocolTemplateSourceKind,
   CalendarTimingAction,
   NativeEventScope,
   RecurrenceFrequency,
   RecurrenceLifecycle,
   RecurrenceMode,
   RecurrenceRelativeUnit,
-  type CalendarEventQuery,
+  RecurrenceWeekday,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
+import { OpenInNewIcon, PageIcon, PlusIcon } from "@myoxus/icons/react";
 import {
+  Box,
   Button,
+  Card,
   Checkbox,
   DialogFooterActions,
+  Divider,
   FormSelect,
   Group,
+  IconButton,
   Input,
   Modal,
   MyoxusText,
+  notify,
   ResponsiveGrid,
   SettingsNotice,
   Stack,
   Switch,
   Textarea,
-  notify,
 } from "@myoxus/ui-facade";
 import {
   LocalizedDateInput,
   LocalizedDateTimeInput,
 } from "@myoxus/ui-facade/dates";
 import dayjs from "dayjs";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import useSWR from "swr";
 
 import { databaseZonedDateTime } from "../../../modules/database/shared/schedule";
@@ -49,12 +79,21 @@ import {
   useRecurrencePreview,
 } from "../../../modules/recurrence/preview";
 import {
+  type RecurrenceDraft,
   recurrenceDraft,
   recurrenceRule,
   RecurrenceRuleFields,
-  type RecurrenceDraft,
 } from "../../../modules/recurrence/rule-fields";
-import { eventReminderPatch } from "./event-edit-input";
+import {
+  eventLocationPatch,
+  eventParticipantsPatch,
+  type EventProtocolScheduleDraft,
+  eventReminderPatch,
+  extractSafeHttpUrl,
+  isProtocolScheduleEqual,
+  resolveAvailabilityExcludeEventId,
+  serializeNativeParticipants,
+} from "./event-edit-input";
 
 type Props = DialogComponentProps<WORKSPACE_DIALOG_SCHEMA["event-edit"]>;
 type EventDetails = NonNullable<CalendarEventQuery["calendarEvent"]>;
@@ -64,18 +103,38 @@ type Snapshot = {
 };
 type Form = {
   title: string;
+  location: string;
   startsAt: string;
   endsAt: string;
   allDay: boolean;
   allMembers: boolean;
-  reminderMinutes: number | "";
-  reminderChannel: string;
+  selectedUserIds: string[];
+  externalGuests: ExternalGuestDraft[];
+  reminders: ReminderDraft[];
   tagId: string;
   description: string;
   repeat: boolean;
   rule: RecurrenceDraft;
 };
 type Command = "skip" | "end" | "delete" | { scope: NativeEventScope };
+
+const WEEKDAYS_BY_JS_DAY: readonly RecurrenceWeekday[] = [
+  RecurrenceWeekday.Sunday,
+  RecurrenceWeekday.Monday,
+  RecurrenceWeekday.Tuesday,
+  RecurrenceWeekday.Wednesday,
+  RecurrenceWeekday.Thursday,
+  RecurrenceWeekday.Friday,
+  RecurrenceWeekday.Saturday,
+];
+
+function weekdayFromCivilDate(value: string): RecurrenceWeekday {
+  const parsed = dayjs(value.slice(0, 10));
+  return (
+    WEEKDAYS_BY_JS_DAY[parsed.isValid() ? parsed.day() : 1] ??
+    RecurrenceWeekday.Monday
+  );
+}
 
 function descriptionText(value: unknown): string {
   if (!value || typeof value !== "object") return "";
@@ -105,6 +164,89 @@ function dateBoundary(value: string, end = false) {
   const date = new Date(`${value.slice(0, 10)}T00:00:00Z`);
   if (end) date.setUTCDate(date.getUTCDate() + 1);
   return date.toISOString();
+}
+
+function computeDurationMinutes(
+  startsAtCivil: string,
+  endsAtCivil: string,
+  allDay: boolean,
+): number {
+  if (allDay) return 60;
+  const start = dayjs(startsAtCivil);
+  const end = dayjs(endsAtCivil);
+  if (!start.isValid() || !end.isValid()) return 60;
+  const diff = end.diff(start, "minute");
+  return diff > 0 ? Math.min(diff, 480) : 60;
+}
+
+function mapSavedReminders(
+  event: EventDetails | null,
+  defaultReminder: number | null | undefined,
+): ReminderDraft[] {
+  if (event) {
+    return event.reminders.map((item) => ({
+      id: item.id,
+      minutesBefore: item.minutesBefore,
+      channel: item.channel === "email" ? "email" : "in_app",
+    }));
+  }
+  if (defaultReminder != null && defaultReminder >= 0) {
+    return [{ minutesBefore: defaultReminder, channel: "in_app" }];
+  }
+  return [];
+}
+
+function initialProtocolScheduleDraft(
+  master: EventDetails | null,
+): EventProtocolScheduleDraft {
+  const saved = master?.protocolSchedule;
+  if (!saved) {
+    return {
+      mode: "none",
+      leadMinutes: SERIES_PROTOCOL_DEFAULT_LEAD_MINUTES,
+      template: null,
+      folder: { folderId: null, newFolderName: "", creatingNew: false },
+    };
+  }
+  const template: TemplateChoiceSelection | null =
+    saved.templateSourceKind ===
+    CalendarProtocolTemplateSourceKind.REGISTRY_REVISION
+      ? saved.templateRevisionId
+        ? {
+            sourceKind: CalendarProtocolTemplateSourceKind.REGISTRY_REVISION,
+            revisionId: saved.templateRevisionId,
+            docExternalId: saved.templateDocExternalId ?? null,
+            templateId: saved.templateRevisionId,
+            title: "",
+            category: "meeting",
+            origin: "builtin",
+          }
+        : null
+      : saved.templateDocExternalId
+        ? {
+            sourceKind: CalendarProtocolTemplateSourceKind.WORKSPACE_DOC,
+            revisionId: null,
+            docExternalId: saved.templateDocExternalId,
+            templateId: saved.templateDocExternalId,
+            title: "",
+            category: "meeting",
+            origin: "custom",
+          }
+        : null;
+  return {
+    mode: "advance",
+    leadMinutes: saved.leadMinutes,
+    template,
+    folder: {
+      folderId: saved.folderId ?? null,
+      newFolderName: "",
+      creatingNew: false,
+    },
+  };
+}
+
+function normalizeFormForDirtyCheck(value: Form): Form {
+  return value.allMembers ? { ...value, selectedUserIds: [] } : value;
 }
 
 function initialForm(
@@ -154,25 +296,43 @@ function initialForm(
         start: startsAt,
         end: "",
         zone: pin,
-        weekdays: [],
+        weekdays: [weekdayFromCivilDate(startsAt)],
         day: Number(startsAt.slice(8, 10)),
         lastDay: false,
         month: Number(startsAt.slice(5, 7)),
         completionReference: "",
       };
+  const allMembers = event?.allMembers ?? false;
+  const participants = event?.participants ?? [];
+  const selectedUserIds = allMembers
+    ? []
+    : [
+        ...new Set(
+          participants
+            .map((participant) => participant.userId)
+            .filter((uid): uid is string => Boolean(uid)),
+        ),
+      ];
+  const externalGuests: ExternalGuestDraft[] = participants
+    .filter((participant) => !participant.userId && Boolean(participant.email))
+    .map((participant) => ({
+      email: participant.email,
+      displayName: participant.displayName,
+    }));
+
   return {
     title:
       scope !== NativeEventScope.All
         ? (occurrence?.title ?? event?.title ?? "")
         : (event?.title ?? ""),
+    location: event?.location ?? "",
     startsAt,
     endsAt,
     allDay,
-    allMembers: event?.allMembers ?? false,
-    reminderMinutes:
-      event?.reminders[0]?.minutesBefore ??
-      (event ? "" : (defaultReminder ?? "")),
-    reminderChannel: event?.reminders[0]?.channel ?? "in_app",
+    allMembers,
+    selectedUserIds,
+    externalGuests,
+    reminders: mapSavedReminders(event, defaultReminder),
     tagId: event?.tagId ?? "",
     description: descriptionText(event?.descriptionDelta),
     repeat: Boolean(timing),
@@ -233,6 +393,7 @@ export function EventEditDialog(props: Props) {
     <Modal
       open
       scrollable
+      width="52rem"
       persistent={pending}
       onOpenChange={(open) => {
         if (!open && !pending) props.close(null);
@@ -337,11 +498,15 @@ function EventEditSession({
   const server = useLiveData(useService(WorkspaceServerService).server$);
   const account = useLiveData(server?.account$);
   const workspace = useService(WorkspaceService).workspace;
+  const docsService = useService(DocsService);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const globalState = useServiceOptional(GlobalStateService)?.globalState;
   const canManage = Boolean(
     useLiveData(useService(GuardService).can$("Workspace_CreateDoc")),
   );
   const tags = useLiveData(calendar.tags$);
   const settings = useLiveData(calendar.settings$);
+  const eventsByDateMap = useLiveData(calendar.eventsByDateMap$);
   const { existingEvent, master } = snapshot;
   const [timing, setTiming] = useState(master?.recurrence);
   const originalKey =
@@ -364,11 +529,56 @@ function EventEditSession({
     intent === "delete" ? "delete" : null,
   );
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const dirty = JSON.stringify(form) !== JSON.stringify(basis);
-  useEffect(() => {
-    onDirtyChange(dirty);
-    return () => onDirtyChange(false);
-  }, [dirty, onDirtyChange]);
+
+  // Linked protocol & 1-click creation state keyed by scope slot (`master` vs `occ:<key>`).
+  const [localProtocolsBySlot, setLocalProtocolsBySlot] = useState<
+    Record<string, string>
+  >({});
+  const [showCreateProtocol, setShowCreateProtocol] = useState(false);
+  const [createProtocolTemplate, setCreateProtocolTemplate] =
+    useState<TemplateChoiceSelection | null>(null);
+  const [createProtocolInputs, setCreateProtocolInputs] = useState<
+    Record<string, string>
+  >({});
+  const [createProtocolRequiredInputs, setCreateProtocolRequiredInputs] =
+    useState<readonly string[]>([]);
+  const [createProtocolInputsLoading, setCreateProtocolInputsLoading] =
+    useState(false);
+  const [createProtocolFolder, setCreateProtocolFolder] =
+    useState<FolderDestinationValue>({
+      folderId: null,
+      newFolderName: "",
+      creatingNew: false,
+    });
+  const [createProtocolFolderError, setCreateProtocolFolderError] = useState<
+    string | null
+  >(null);
+  const [creatingProtocol, setCreatingProtocol] = useState(false);
+  const [createProtocolError, setCreateProtocolError] = useState<string | null>(
+    null,
+  );
+  const creatingProtocolRef = useRef(false);
+  const committedTargetEventIdRef = useRef<string | null>(null);
+
+  // Recurring advance protocol schedule state (native recurring masters).
+  const [scheduleBasis, setScheduleBasis] =
+    useState<EventProtocolScheduleDraft>(() =>
+      initialProtocolScheduleDraft(master),
+    );
+  const [scheduleDraft, setScheduleDraft] =
+    useState<EventProtocolScheduleDraft>(scheduleBasis);
+  const [scheduleTemplateValidation, setScheduleTemplateValidation] = useState<{
+    inputNames: readonly string[];
+    blocked: boolean;
+    loading: boolean;
+  }>({ inputNames: [], blocked: false, loading: false });
+  const [scheduleFolderError, setScheduleFolderError] = useState<string | null>(
+    null,
+  );
+  const [liveProtocolSchedule, setLiveProtocolSchedule] = useState(
+    master?.protocolSchedule ?? null,
+  );
+
   const external = existingEvent?.origin === CalendarEventOrigin.External;
   const unsupported = Boolean(timing?.unsupportedReason);
   const canWrite = canManage && !external && !unsupported;
@@ -378,6 +588,28 @@ function EventEditSession({
     !timing?.readOnly &&
     !ended &&
     (!timing || scope !== NativeEventScope.This);
+  const canConfigureProtocolSchedule = Boolean(
+    eventId &&
+    master &&
+    timing &&
+    !external &&
+    !timing.readOnly &&
+    !ended &&
+    scope !== NativeEventScope.This,
+  );
+
+  const formDirty =
+    JSON.stringify(normalizeFormForDirtyCheck(form)) !==
+    JSON.stringify(normalizeFormForDirtyCheck(basis));
+  const protocolScheduleDirty =
+    canConfigureProtocolSchedule &&
+    !isProtocolScheduleEqual(scheduleDraft, scheduleBasis);
+  const dirty = formDirty || protocolScheduleDirty;
+  useEffect(() => {
+    onDirtyChange(dirty);
+    return () => onDirtyChange(false);
+  }, [dirty, onDirtyChange]);
+
   const change = (patch: Partial<Form>) =>
     setForm((value) => ({ ...value, ...patch }));
   const wireStart =
@@ -442,9 +674,9 @@ function EventEditSession({
     : !clock.error
       ? clock.data
       : undefined;
-  useLiveData(calendar.eventsByDateMap$);
-  const conflicts =
-    resolvedTimes?.[0] && resolvedTimes[1]
+
+  const allDayConflicts =
+    form.allDay && resolvedTimes?.[0] && resolvedTimes[1]
       ? calendar
           .checkConflicts(
             dayjs(resolvedTimes[0]),
@@ -453,45 +685,80 @@ function EventEditSession({
           )
           .filter((event) => event.id !== existingEvent?.id)
       : [];
+
   const preview = useRecurrencePreview(
     server,
     identity,
     workspace.id,
     form.repeat && editRule ? rule : null,
   );
-  const reminderOptions = [
-    {
-      value: "",
-      label: t["com.myoxus.integration.calendar.event-dialog.reminder.none"](),
-    },
-    {
-      value: "0",
-      label:
-        t["com.myoxus.integration.calendar.event-dialog.reminder.at-start"](),
-    },
-    { value: "5", label: t["com.myoxus.common.reminder.before.5min"]() },
-    { value: "15", label: t["com.myoxus.common.reminder.before.15min"]() },
-    { value: "30", label: t["com.myoxus.common.reminder.before.30min"]() },
-    { value: "60", label: t["com.myoxus.common.reminder.before.1h"]() },
-    { value: "1440", label: t["com.myoxus.common.reminder.before.1d"]() },
-  ];
-  if (
-    form.reminderMinutes !== "" &&
-    !reminderOptions.some(
-      (option) => option.value === String(form.reminderMinutes),
-    )
-  ) {
-    reminderOptions.push({
-      value: String(form.reminderMinutes),
-      label: t["com.myoxus.common.reminder.before-duration"]({
-        duration: new Intl.NumberFormat(t.language, {
-          style: "unit",
-          unit: "minute",
-          unitDisplay: "long",
-        }).format(form.reminderMinutes),
-      }),
-    });
-  }
+
+  // Resolve the active protocol document external ID for the active scope slot,
+  // mirroring server `resolve_protocol_external_ids` fallback semantics.
+  const isOccurrenceProtocolScope =
+    scope !== NativeEventScope.All && Boolean(originalKey);
+  const protocolSlotKey =
+    isOccurrenceProtocolScope && originalKey ? `occ:${originalKey}` : "master";
+
+  const effectiveProtocolExternalId = useMemo(() => {
+    const localHit = localProtocolsBySlot[protocolSlotKey];
+    if (localHit) return localHit;
+    if (isOccurrenceProtocolScope && originalKey) {
+      if (occurrence?.protocolExternalId) return occurrence.protocolExternalId;
+      for (const list of eventsByDateMap.values()) {
+        const hit = list.find(
+          (item) =>
+            (item.id === existingEvent?.id || item.id === master?.id) &&
+            item.recurrenceId === originalKey &&
+            item.protocolExternalId,
+        );
+        if (hit?.protocolExternalId) return hit.protocolExternalId;
+      }
+      if (
+        existingEvent?.recurrenceParentId &&
+        existingEvent.protocolExternalId
+      ) {
+        return existingEvent.protocolExternalId;
+      }
+      return (
+        master?.protocolExternalId ?? localProtocolsBySlot["master"] ?? null
+      );
+    }
+    return master?.protocolExternalId ?? null;
+  }, [
+    eventsByDateMap,
+    existingEvent?.id,
+    existingEvent?.protocolExternalId,
+    existingEvent?.recurrenceParentId,
+    isOccurrenceProtocolScope,
+    localProtocolsBySlot,
+    master?.id,
+    master?.protocolExternalId,
+    occurrence?.protocolExternalId,
+    originalKey,
+    protocolSlotKey,
+  ]);
+
+  const linkedProtocolDoc = useLiveData(
+    useMemo(
+      () =>
+        effectiveProtocolExternalId
+          ? docsService.list.doc$(effectiveProtocolExternalId)
+          : null,
+      [docsService, effectiveProtocolExternalId],
+    ),
+  );
+  const linkedProtocolTitle = useLiveData(linkedProtocolDoc?.title$ ?? null);
+
+  const safeLocationUrl = useMemo(
+    () => extractSafeHttpUrl(form.location),
+    [form.location],
+  );
+  const durationMinutes = useMemo(
+    () => computeDurationMinutes(form.startsAt, form.endsAt, form.allDay),
+    [form.allDay, form.endsAt, form.startsAt],
+  );
+
   const refreshNotice = () => {
     if (calendar.refreshFailed$.value)
       notify({ title: t["com.myoxus.integration.calendar.saved-refresh"]() });
@@ -501,6 +768,12 @@ function EventEditSession({
     setScope(value);
     setBasis(next);
     setForm(next);
+    setScheduleDraft(scheduleBasis);
+    setScheduleFolderError(null);
+    setShowCreateProtocol(false);
+    setCreateProtocolError(null);
+    setCreateProtocolFolderError(null);
+    committedTargetEventIdRef.current = null;
     setCommand(intent === "delete" ? "delete" : null);
     setSubmitError(null);
   };
@@ -519,6 +792,7 @@ function EventEditSession({
         action,
       );
       setTiming(result.recurrence);
+      setLiveProtocolSchedule(result.protocolSchedule ?? null);
       refreshNotice();
       if (action === CalendarTimingAction.End) close(master.id);
     } catch {
@@ -554,6 +828,129 @@ function EventEditSession({
       setPending(false);
     }
   };
+
+  const handleOpenProtocol = () => {
+    if (
+      !effectiveProtocolExternalId ||
+      !workbench ||
+      pending ||
+      creatingProtocol
+    )
+      return;
+    workbench.openDoc(effectiveProtocolExternalId);
+    close(eventId ?? null);
+  };
+
+  const handleCreateProtocol = async () => {
+    if (
+      creatingProtocolRef.current ||
+      pending ||
+      !canWrite ||
+      !existingEvent ||
+      !createProtocolTemplate ||
+      createProtocolInputsLoading
+    ) {
+      return;
+    }
+    if (
+      createProtocolFolder.creatingNew &&
+      !createProtocolFolder.newFolderName.trim()
+    ) {
+      setCreateProtocolFolderError(
+        t["com.myoxus.meeting-assistant.validation.missing-folder-name"](),
+      );
+      return;
+    }
+    setCreateProtocolFolderError(null);
+    const missingRequired = createProtocolRequiredInputs.some(
+      (name) => !(createProtocolInputs[name] ?? "").trim(),
+    );
+    if (missingRequired) {
+      setCreateProtocolError(
+        t["com.myoxus.meeting-assistant.validation.missing-extra-inputs"](),
+      );
+      return;
+    }
+
+    let normalizedInputs: Record<string, string>;
+    try {
+      normalizedInputs = normalizeTemplateInputs(
+        createProtocolRequiredInputs,
+        createProtocolInputs,
+      );
+    } catch {
+      setCreateProtocolError(
+        t["com.myoxus.meeting-assistant.validation.missing-extra-inputs"](),
+      );
+      return;
+    }
+
+    creatingProtocolRef.current = true;
+    setPending(true);
+    setCreatingProtocol(true);
+    setCreateProtocolError(null);
+    try {
+      const extraInputs = Object.entries(normalizedInputs)
+        .filter(([, value]) => value.trim().length > 0)
+        .map(([key, value]) => ({
+          key: key.startsWith("input.") ? key : `input.${key}`,
+          value,
+        }));
+      const targetEventId = isOccurrenceProtocolScope
+        ? (existingEvent.id ?? master?.id)
+        : (master?.id ?? existingEvent.id);
+      const trimmedNewFolder = createProtocolFolder.creatingNew
+        ? createProtocolFolder.newFolderName.trim()
+        : "";
+      const result = await calendar.createEventProtocol({
+        eventId: targetEventId,
+        occurrenceStart:
+          isOccurrenceProtocolScope && originalKey ? originalKey : undefined,
+        templateSourceKind: createProtocolTemplate.sourceKind,
+        templateRevisionId:
+          createProtocolTemplate.sourceKind ===
+          CalendarProtocolTemplateSourceKind.REGISTRY_REVISION
+            ? createProtocolTemplate.revisionId
+            : undefined,
+        templateDocExternalId:
+          createProtocolTemplate.sourceKind ===
+          CalendarProtocolTemplateSourceKind.WORKSPACE_DOC
+            ? createProtocolTemplate.docExternalId
+            : undefined,
+        folderId: trimmedNewFolder
+          ? undefined
+          : (createProtocolFolder.folderId ?? undefined),
+        newFolderName: trimmedNewFolder || undefined,
+        locale: t.language,
+        extraInputs: extraInputs.length > 0 ? extraInputs : undefined,
+      });
+      if (result.folderId) {
+        rememberAssistantFolder(
+          globalState,
+          workspace.id,
+          "meeting-protocol",
+          result.folderId,
+        );
+      }
+      setLocalProtocolsBySlot((prev) => ({
+        ...prev,
+        [protocolSlotKey]: result.protocolExternalId,
+      }));
+      setShowCreateProtocol(false);
+      refreshNotice();
+    } catch {
+      setCreateProtocolError(
+        t[
+          "com.myoxus.integration.calendar.event-dialog.protocol.create-error"
+        ](),
+      );
+    } finally {
+      creatingProtocolRef.current = false;
+      setCreatingProtocol(false);
+      setPending(false);
+    }
+  };
+
   const submit = async () => {
     if (!canWrite || pending) return;
     if (!form.title.trim()) {
@@ -568,6 +965,34 @@ function EventEditSession({
       );
       return;
     }
+    if (protocolScheduleDirty && scheduleDraft.mode === "advance") {
+      if (
+        !scheduleDraft.template ||
+        scheduleTemplateValidation.loading ||
+        scheduleTemplateValidation.blocked
+      ) {
+        setSubmitError(
+          scheduleTemplateValidation.inputNames.length > 0
+            ? t[
+                "com.myoxus.assistant-controls.template.manual-inputs-blocked"
+              ]()
+            : scheduleTemplateValidation.blocked
+              ? t["com.myoxus.assistant-controls.template.inspect-error"]()
+              : t["com.myoxus.meeting-assistant.validation.missing-template"](),
+        );
+        return;
+      }
+      if (
+        scheduleDraft.folder.creatingNew &&
+        !scheduleDraft.folder.newFolderName.trim()
+      ) {
+        setScheduleFolderError(
+          t["com.myoxus.meeting-assistant.validation.missing-folder-name"](),
+        );
+        return;
+      }
+    }
+    setScheduleFolderError(null);
     setPending(true);
     setSubmitError(null);
     try {
@@ -578,16 +1003,19 @@ function EventEditSession({
         );
         return;
       }
-      const reminders =
-        form.reminderMinutes === ""
-          ? []
-          : [
-              {
-                minutesBefore: form.reminderMinutes,
-                channel: form.reminderChannel,
-              },
-            ];
       const recurrence = editRule && form.repeat ? rule?.fixed : undefined;
+      const effectiveParticipants = form.allMembers
+        ? { selectedUserIds: [], externalGuests: form.externalGuests }
+        : {
+            selectedUserIds: form.selectedUserIds,
+            externalGuests: form.externalGuests,
+          };
+      const basisParticipants = basis.allMembers
+        ? { selectedUserIds: [], externalGuests: basis.externalGuests }
+        : {
+            selectedUserIds: basis.selectedUserIds,
+            externalGuests: basis.externalGuests,
+          };
       const input = {
         title: form.title.trim(),
         startsAt,
@@ -598,27 +1026,104 @@ function EventEditSession({
         ...(recurrence ? { recurrence } : {}),
       };
       if (eventId && master) {
-        await calendar.updateEvent(
-          master.id,
-          scope,
-          {
-            ...input,
-            ...eventReminderPatch(form, basis),
-            ...(form.description !== basis.description
+        let targetEventId = committedTargetEventIdRef.current ?? master.id;
+        const needsSplitForSchedule =
+          scope === NativeEventScope.ThisAndFuture &&
+          protocolScheduleDirty &&
+          !committedTargetEventIdRef.current;
+        if (formDirty || needsSplitForSchedule) {
+          const updated = await calendar.updateEvent(
+            committedTargetEventIdRef.current ?? master.id,
+            committedTargetEventIdRef.current &&
+              scope === NativeEventScope.ThisAndFuture
+              ? NativeEventScope.All
+              : scope,
+            {
+              ...input,
+              ...eventLocationPatch(form.location, basis.location),
+              ...eventParticipantsPatch(
+                effectiveParticipants,
+                basisParticipants,
+              ),
+              ...eventReminderPatch(form.reminders, basis.reminders),
+              ...(form.description !== basis.description
+                ? {
+                    descriptionDelta: form.description
+                      ? { text: form.description }
+                      : null,
+                  }
+                : {}),
+            },
+            committedTargetEventIdRef.current &&
+              scope === NativeEventScope.ThisAndFuture
+              ? undefined
+              : originalKey,
+          );
+          targetEventId =
+            scope === NativeEventScope.ThisAndFuture && updated.id
+              ? updated.id
+              : targetEventId;
+          committedTargetEventIdRef.current = targetEventId;
+          setBasis(form);
+        }
+        if (protocolScheduleDirty && canConfigureProtocolSchedule) {
+          const trimmedNewFolder = scheduleDraft.folder.creatingNew
+            ? scheduleDraft.folder.newFolderName.trim()
+            : "";
+          const scheduleInput =
+            scheduleDraft.mode === "advance" && scheduleDraft.template
               ? {
-                  descriptionDelta: form.description
-                    ? { text: form.description }
-                    : null,
+                  leadMinutes: scheduleDraft.leadMinutes,
+                  templateSourceKind: scheduleDraft.template.sourceKind,
+                  templateRevisionId:
+                    scheduleDraft.template.sourceKind ===
+                    CalendarProtocolTemplateSourceKind.REGISTRY_REVISION
+                      ? scheduleDraft.template.revisionId
+                      : undefined,
+                  templateDocExternalId:
+                    scheduleDraft.template.sourceKind ===
+                    CalendarProtocolTemplateSourceKind.WORKSPACE_DOC
+                      ? scheduleDraft.template.docExternalId
+                      : undefined,
+                  folderId: trimmedNewFolder
+                    ? undefined
+                    : (scheduleDraft.folder.folderId ?? undefined),
+                  newFolderName: trimmedNewFolder || undefined,
+                  locale: t.language,
                 }
-              : {}),
-          },
-          originalKey,
-        );
+              : null;
+          const updatedEvent = await calendar.configureEventProtocolSchedule({
+            eventId: targetEventId,
+            schedule: scheduleInput,
+          });
+          setLiveProtocolSchedule(updatedEvent.protocolSchedule ?? null);
+          const nextBasis = initialProtocolScheduleDraft(updatedEvent);
+          setScheduleBasis(nextBasis);
+          setScheduleDraft(nextBasis);
+          if (updatedEvent.protocolSchedule?.folderId) {
+            rememberAssistantFolder(
+              globalState,
+              workspace.id,
+              "meeting-protocol",
+              updatedEvent.protocolSchedule.folderId,
+            );
+          }
+        }
         refreshNotice();
-        close(eventId);
+        close(
+          scope === NativeEventScope.ThisAndFuture ? targetEventId : eventId,
+        );
       } else {
+        const reminders = deduplicateReminders(form.reminders).map((item) => ({
+          minutesBefore: item.minutesBefore,
+          channel: item.channel,
+        }));
+        const participants = serializeNativeParticipants(effectiveParticipants);
+        const trimmedLocation = form.location.trim();
         const created = await calendar.createEvent({
           ...input,
+          ...(trimmedLocation ? { location: trimmedLocation } : {}),
+          ...(participants.length > 0 ? { participants } : {}),
           descriptionDelta: form.description
             ? { text: form.description }
             : null,
@@ -655,6 +1160,17 @@ function EventEditSession({
               : t[
                   "com.myoxus.integration.calendar.event-dialog.delete-all-confirm"
                 ]();
+
+  const savedParticipants = existingEvent?.participants ?? [];
+  const showReadOnlyParticipants =
+    external && (existingEvent.allMembers || savedParticipants.length > 0);
+  const protocolScheduleBlocked =
+    protocolScheduleDirty &&
+    scheduleDraft.mode === "advance" &&
+    (!scheduleDraft.template ||
+      scheduleTemplateValidation.loading ||
+      scheduleTemplateValidation.blocked);
+
   return (
     <Stack
       data-testid="event-edit-dialog"
@@ -729,6 +1245,38 @@ function EventEditSession({
             disabled={disabled}
             data-testid="event-title-input"
           />
+
+          <Group align="flex-end" gap="xs" wrap="nowrap">
+            <Box flex={1} miw={0}>
+              <Input
+                value={form.location}
+                onChange={(location) => change({ location })}
+                label={t["com.myoxus.meeting-assistant.location.label"]()}
+                placeholder={t[
+                  "com.myoxus.meeting-assistant.location.placeholder"
+                ]()}
+                disabled={disabled}
+                data-testid="event-location-input"
+              />
+            </Box>
+            {safeLocationUrl ? (
+              <IconButton
+                variant="secondary"
+                icon={<OpenInNewIcon />}
+                aria-label={t[
+                  "com.myoxus.integration.calendar.event-dialog.open-meeting-link"
+                ]()}
+                tooltip={t[
+                  "com.myoxus.integration.calendar.event-dialog.open-meeting-link"
+                ]()}
+                onClick={() => {
+                  window.open(safeLocationUrl, "_blank", "noopener,noreferrer");
+                }}
+                data-testid="event-location-open-link"
+              />
+            ) : null}
+          </Group>
+
           <Checkbox
             checked={form.allDay}
             disabled={disabled}
@@ -831,12 +1379,12 @@ function EventEditSession({
               {t["com.myoxus.integration.calendar.event-dialog.time-invalid"]()}
             </SettingsNotice>
           ) : null}
-          {conflicts.length ? (
+          {allDayConflicts.length ? (
             <SettingsNotice tone="warning">
               {t[
                 "com.myoxus.integration.calendar.event-dialog.overlaps-with"
               ]()}{" "}
-              {conflicts
+              {allDayConflicts
                 .map(
                   (event) =>
                     event.title ??
@@ -845,10 +1393,64 @@ function EventEditSession({
                 .join(", ")}
             </SettingsNotice>
           ) : null}
+
+          {!external || showReadOnlyParticipants ? (
+            <PeopleAudiencePicker
+              allMembers={form.allMembers}
+              selectedUserIds={form.selectedUserIds}
+              externalGuests={form.externalGuests}
+              savedParticipants={savedParticipants}
+              readOnlySummaryOnly={external}
+              allowExternalGuests={!external}
+              disabled={disabled}
+              onAllMembersChange={(allMembers) => change({ allMembers })}
+              onSelectedUserIdsChange={(selectedUserIds) =>
+                change({ selectedUserIds })
+              }
+              onExternalGuestsChange={(externalGuests) =>
+                change({ externalGuests })
+              }
+              testId="event-edit-participants"
+            />
+          ) : null}
+
+          {canWrite && !form.allDay ? (
+            <AvailabilitySlotPanel
+              startsAtCivil={form.startsAt}
+              endsAtCivil={form.endsAt}
+              timezone={form.rule.zone}
+              allDay={form.allDay}
+              allMembers={form.allMembers}
+              userIds={form.selectedUserIds}
+              excludeEventId={resolveAvailabilityExcludeEventId(
+                scope,
+                existingEvent?.id,
+                master?.id,
+              )}
+              durationMinutes={durationMinutes}
+              disabled={disabled}
+              onSelectCivilRange={({ startsAtCivil, endsAtCivil }) =>
+                change({ startsAt: startsAtCivil, endsAt: endsAtCivil })
+              }
+              testId="event-edit-availability"
+            />
+          ) : null}
+
           <Switch
             checked={form.repeat}
             disabled={disabled || Boolean(timing)}
-            onChange={(repeat) => change({ repeat })}
+            onChange={(repeat) =>
+              change({
+                repeat,
+                rule: {
+                  ...form.rule,
+                  weekdays:
+                    form.rule.weekdays.length > 0
+                      ? form.rule.weekdays
+                      : [weekdayFromCivilDate(form.startsAt)],
+                },
+              })
+            }
           >
             {t["com.myoxus.recurrence.repeat"]()}
           </Switch>
@@ -895,30 +1497,18 @@ function EventEditSession({
               </>
             )
           ) : null}
-          <FormSelect
-            data={reminderOptions}
-            label={t["com.myoxus.integration.calendar.event-dialog.reminder"]()}
-            disabled={disabled}
-            value={String(form.reminderMinutes)}
-            onChange={(value) =>
-              change({ reminderMinutes: value === "" ? "" : Number(value) })
-            }
-          />
-          {form.reminderMinutes !== "" ? (
-            <Checkbox
-              checked={form.reminderChannel === "email"}
+
+          {!external ? (
+            <ReminderListInput
+              reminders={form.reminders}
+              defaultMinutes={settings?.defaultReminderOffsetMinutes}
               disabled={disabled}
-              label={t["com.myoxus.share-menu.invite-editor.sent-email"]()}
-              onChange={(event) =>
-                change({
-                  reminderChannel: event.currentTarget.checked
-                    ? "email"
-                    : "in_app",
-                })
-              }
+              onChange={(reminders) => change({ reminders })}
+              testId="event-edit-reminders"
             />
           ) : null}
-          {tags.length ? (
+
+          {tags.length && !external ? (
             <FormSelect
               data={[
                 {
@@ -934,14 +1524,7 @@ function EventEditSession({
               onChange={(tagId) => change({ tagId })}
             />
           ) : null}
-          <Checkbox
-            checked={form.allMembers}
-            disabled={disabled}
-            label={t[
-              "com.myoxus.integration.calendar.event-dialog.all-members"
-            ]()}
-            onChange={(_event, allMembers) => change({ allMembers })}
-          />
+
           <Textarea
             value={form.description}
             onChange={(description) => change({ description })}
@@ -952,6 +1535,211 @@ function EventEditSession({
             disabled={disabled}
             minRows={3}
           />
+
+          {eventId && existingEvent && !external ? (
+            <Card padding="md" data-testid="event-edit-protocol-section">
+              <Stack gap="sm">
+                <MyoxusText typographySlot="card-title">
+                  {t["com.myoxus.meeting-assistant.summary.protocol"]()}
+                </MyoxusText>
+
+                {effectiveProtocolExternalId ? (
+                  <Group
+                    justify="space-between"
+                    align="center"
+                    gap="sm"
+                    wrap="wrap"
+                    data-testid="event-edit-protocol-linked"
+                  >
+                    <Group
+                      gap="xs"
+                      align="center"
+                      flex={1}
+                      miw={0}
+                      wrap="nowrap"
+                    >
+                      <PageIcon />
+                      <Stack gap={0} flex={1} miw={0}>
+                        <MyoxusText typographySlot="dense-label" truncate>
+                          {linkedProtocolTitle?.trim() ||
+                            t[
+                              "com.myoxus.integration.calendar.event-dialog.protocol.linked"
+                            ]()}
+                        </MyoxusText>
+                      </Stack>
+                    </Group>
+                    <Button
+                      variant="secondary"
+                      size="compact"
+                      onClick={handleOpenProtocol}
+                      disabled={!workbench || pending || creatingProtocol}
+                      data-testid="event-edit-open-protocol"
+                    >
+                      {t[
+                        "com.myoxus.meeting-assistant.completion.open-protocol"
+                      ]()}
+                    </Button>
+                  </Group>
+                ) : (
+                  <Stack gap="xs" data-testid="event-edit-protocol-empty">
+                    <Group
+                      justify="space-between"
+                      align="center"
+                      gap="sm"
+                      wrap="wrap"
+                    >
+                      <MyoxusText tone="secondary" typographySlot="body-small">
+                        {t[
+                          "com.myoxus.integration.calendar.event-dialog.protocol.none"
+                        ]()}
+                      </MyoxusText>
+                      {canWrite && !showCreateProtocol ? (
+                        <Button
+                          variant="secondary"
+                          size="compact"
+                          prefix={<PlusIcon />}
+                          disabled={disabled}
+                          onClick={() => {
+                            setShowCreateProtocol(true);
+                            setCreateProtocolError(null);
+                          }}
+                          data-testid="event-edit-create-protocol-toggle"
+                        >
+                          {t[
+                            "com.myoxus.integration.calendar.event-dialog.protocol.create-from-template"
+                          ]()}
+                        </Button>
+                      ) : null}
+                    </Group>
+
+                    {canWrite && showCreateProtocol ? (
+                      <Stack
+                        gap="sm"
+                        data-testid="event-edit-create-protocol-form"
+                      >
+                        <TemplateChoicePicker
+                          defaultCategory="meeting"
+                          value={createProtocolTemplate}
+                          onChange={(next) => {
+                            setCreateProtocolTemplate(next);
+                            setCreateProtocolInputs({});
+                            setCreateProtocolError(null);
+                          }}
+                          extraInputValues={createProtocolInputs}
+                          onExtraInputValuesChange={setCreateProtocolInputs}
+                          onRequiredInputsChange={({ inputNames, loading }) => {
+                            setCreateProtocolRequiredInputs(inputNames);
+                            setCreateProtocolInputsLoading(loading);
+                          }}
+                          disabled={creatingProtocol || disabled}
+                          testId="event-edit-create-protocol-template"
+                        />
+                        <FolderDestinationPicker
+                          value={createProtocolFolder}
+                          onChange={(next) => {
+                            setCreateProtocolFolder(next);
+                            setCreateProtocolFolderError(null);
+                          }}
+                          scopeKey="meeting-protocol"
+                          disabled={creatingProtocol || disabled}
+                          error={createProtocolFolderError}
+                          testId="event-edit-create-protocol-folder"
+                        />
+                        {createProtocolError ? (
+                          <SettingsNotice tone="error" role="alert">
+                            {createProtocolError}
+                          </SettingsNotice>
+                        ) : null}
+                        <Group justify="flex-end" gap="xs">
+                          <Button
+                            variant="plain"
+                            size="compact"
+                            disabled={creatingProtocol}
+                            onClick={() => {
+                              setShowCreateProtocol(false);
+                              setCreateProtocolError(null);
+                            }}
+                          >
+                            {t.Cancel()}
+                          </Button>
+                          <Button
+                            variant="primary"
+                            size="compact"
+                            loading={creatingProtocol}
+                            disabled={
+                              creatingProtocol ||
+                              createProtocolInputsLoading ||
+                              disabled ||
+                              !createProtocolTemplate
+                            }
+                            onClick={() => void handleCreateProtocol()}
+                            data-testid="event-edit-create-protocol-submit"
+                          >
+                            {t[
+                              "com.myoxus.integration.calendar.event-dialog.protocol.create-action"
+                            ]()}
+                          </Button>
+                        </Group>
+                      </Stack>
+                    ) : null}
+                  </Stack>
+                )}
+
+                {canConfigureProtocolSchedule ? (
+                  <>
+                    <Divider space="none" />
+                    <SeriesProtocolScheduleControl
+                      mode={scheduleDraft.mode}
+                      leadMinutes={scheduleDraft.leadMinutes}
+                      showSharedOption={false}
+                      showNoneOption
+                      showFirstImmediatelyToggle={false}
+                      existingSchedule={liveProtocolSchedule}
+                      timezone={form.rule.zone}
+                      disabled={disabled}
+                      onModeChange={(mode: SeriesProtocolMode) =>
+                        setScheduleDraft((prev) => ({ ...prev, mode }))
+                      }
+                      onLeadMinutesChange={(leadMinutes) =>
+                        setScheduleDraft((prev) => ({ ...prev, leadMinutes }))
+                      }
+                      testId="event-edit-protocol-schedule"
+                    />
+                    {scheduleDraft.mode === "advance" ? (
+                      <Stack gap="sm">
+                        <TemplateChoicePicker
+                          defaultCategory="meeting"
+                          allowManualInputs={false}
+                          autoSelectDefault={scheduleBasis.mode !== "advance"}
+                          showPreview={false}
+                          value={scheduleDraft.template}
+                          onChange={(template) =>
+                            setScheduleDraft((prev) => ({ ...prev, template }))
+                          }
+                          onRequiredInputsChange={setScheduleTemplateValidation}
+                          disabled={disabled}
+                          testId="event-edit-schedule-template"
+                        />
+                        <FolderDestinationPicker
+                          value={scheduleDraft.folder}
+                          onChange={(folder) => {
+                            setScheduleDraft((prev) => ({ ...prev, folder }));
+                            setScheduleFolderError(null);
+                          }}
+                          scopeKey="meeting-protocol"
+                          restoreRemembered={scheduleBasis.mode !== "advance"}
+                          disabled={disabled}
+                          error={scheduleFolderError}
+                          testId="event-edit-schedule-folder"
+                        />
+                      </Stack>
+                    ) : null}
+                  </>
+                ) : null}
+              </Stack>
+            </Card>
+          ) : null}
+
           {timing && !external ? (
             <Stack>
               <MyoxusText>
@@ -1030,7 +1818,7 @@ function EventEditSession({
         {command ? (
           <Button
             variant="primary"
-            loading={pending}
+            loading={pending && !creatingProtocol}
             disabled={pending || (typeof command !== "object" && !canWrite)}
             onClick={() => void confirm()}
           >
@@ -1039,17 +1827,18 @@ function EventEditSession({
         ) : (
           <Button
             variant="primary"
-            loading={pending}
+            loading={pending && !creatingProtocol}
             disabled={
               disabled ||
               !resolvedTimes?.[0] ||
               !resolvedTimes[1] ||
+              protocolScheduleBlocked ||
               (form.repeat &&
                 editRule &&
                 (!rule ||
                   preview.isLoading ||
                   Boolean(preview.error) ||
-                  !preview.data))
+                  !preview.data?.workspace?.recurrencePreview?.length))
             }
             data-testid="event-submit-button"
             onClick={() => void submit()}
