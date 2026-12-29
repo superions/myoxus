@@ -3361,6 +3361,7 @@ export interface NotificationListFilterInput {
 }
 
 export enum NotificationType {
+  CalendarProtocolReady = "CalendarProtocolReady",
   CalendarReminder = "CalendarReminder",
   Comment = "Comment",
   CommentMention = "CommentMention",

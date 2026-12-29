@@ -255,6 +255,7 @@ impl MeetingProtocolService {
     workspace_id: WorkspaceId,
     folder_id: Option<String>,
     new_folder_name: Option<String>,
+    deterministic_folder_id: Option<Uuid>,
   ) -> AuthResult<Option<String>> {
     let (folder_id, new_folder_name) = self
       .validate_folder_selection(workspace_id, folder_id, new_folder_name)
@@ -264,19 +265,38 @@ impl MeetingProtocolService {
         .organizer
         .as_ref()
         .ok_or_else(|| AuthError::Storage("organizer service unavailable".to_string()))?;
-      let created = organizer
+      let folder_id_str = deterministic_folder_id.unwrap_or_else(Uuid::new_v4).to_string();
+      match organizer
         .create_folder(
           workspace_id,
           CreateOrganizerFolder {
-            id: Uuid::new_v4().to_string(),
+            id: folder_id_str.clone(),
             parent_id: None,
             name,
             index: None,
           },
         )
         .await
-        .map_err(|error| AuthError::InvalidInput(format!("failed to create protocol folder: {error}")))?;
-      return Ok(Some(created.id));
+      {
+        Ok(created) => return Ok(Some(created.id)),
+        Err(crate::organizer::OrganizerError::DuplicateResource { .. }) if deterministic_folder_id.is_some() => {
+          let snapshot = organizer
+            .snapshot(workspace_id)
+            .await
+            .map_err(|error| AuthError::Storage(format!("failed to read organizer folders: {error}")))?;
+          if crate::organizer::resolve_organizer_folder_id(&snapshot, &folder_id_str).is_some() {
+            return Ok(Some(folder_id_str));
+          }
+          return Err(AuthError::InvalidInput(
+            "failed to create protocol folder: duplicate non-folder organizer id".to_string(),
+          ));
+        }
+        Err(error) => {
+          return Err(AuthError::InvalidInput(format!(
+            "failed to create protocol folder: {error}"
+          )));
+        }
+      }
     }
     Ok(folder_id)
   }
@@ -449,7 +469,7 @@ impl MeetingProtocolService {
 
     if let Some(new_folder_name) = requested_new_folder {
       let created_folder_id = self
-        .resolve_or_create_folder(cmd.workspace_id, None, Some(new_folder_name))
+        .resolve_or_create_folder(cmd.workspace_id, None, Some(new_folder_name), None)
         .await?;
       prepared = self
         .document_templates
@@ -707,7 +727,10 @@ impl MeetingProtocolService {
       .await
       {
         Ok(created) => created,
-        Err(AuthError::NotFound(_)) if protocol.folder_id.is_some() => {
+        Err(AuthError::NotFound(msg))
+          if protocol.folder_id.is_some()
+            && (msg.contains("protocol folder") || msg.contains("destination was not found")) =>
+        {
           warn!(
             workspace_id = %accepted.workspace_id,
             event_id = %protocol.event_id,
@@ -1410,7 +1433,12 @@ impl MeetingSchedulingService {
     let immediate_folder_id = if let Some((_, (existing_fid, new_name))) = validated_proto_folder {
       self
         .protocols
-        .resolve_or_create_folder(workspace_id, existing_fid, new_name)
+        .resolve_or_create_folder(
+          workspace_id,
+          existing_fid,
+          new_name,
+          Some(Uuid::new_v5(&reserved_event_id, b"schedule_meeting_protocol_folder")),
+        )
         .await?
     } else {
       None
@@ -1424,7 +1452,12 @@ impl MeetingSchedulingService {
       } else {
         self
           .protocols
-          .resolve_or_create_folder(workspace_id, existing_fid, new_name)
+          .resolve_or_create_folder(
+            workspace_id,
+            existing_fid,
+            new_name,
+            Some(Uuid::new_v5(&reserved_event_id, b"schedule_meeting_schedule_folder")),
+          )
           .await?
       };
       Some(CalendarProtocolScheduleConfig {
@@ -1847,7 +1880,7 @@ impl MeetingSchedulingService {
           .await?;
         let folder_id = self
           .protocols
-          .resolve_or_create_folder(workspace_id, existing_folder_id, requested_new_folder)
+          .resolve_or_create_folder(workspace_id, existing_folder_id, requested_new_folder, None)
           .await?;
         let config = CalendarProtocolScheduleConfig {
           lead_minutes: sched.lead_minutes,

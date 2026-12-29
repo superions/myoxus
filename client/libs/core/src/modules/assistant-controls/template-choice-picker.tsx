@@ -386,13 +386,16 @@ export function TemplateChoicePicker({
   const inspectFailedBlocked = !allowManualInputs && inspectionFailed;
   const blocked = manualInputsBlocked || inspectFailedBlocked;
 
+  const onRequiredInputsChangeRef = useRef(onRequiredInputsChange);
+  onRequiredInputsChangeRef.current = onRequiredInputsChange;
+
   useEffect(() => {
-    onRequiredInputsChange?.({
+    onRequiredInputsChangeRef.current?.({
       inputNames,
       blocked,
       loading: inspectingInputs,
     });
-  }, [blocked, inputNames, inspectingInputs, onRequiredInputsChange]);
+  }, [blocked, inputNames, inspectingInputs]);
 
   const selectData = useMemo(() => {
     const options = filteredItems.map((item) => ({

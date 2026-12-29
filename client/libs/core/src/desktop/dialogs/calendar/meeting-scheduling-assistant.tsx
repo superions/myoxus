@@ -714,12 +714,12 @@ export function MeetingSchedulingAssistantModal(props: Props) {
       }
 
       if (openProtocolAfter && result.protocolExternalId && workbench) {
-        workbench.openDoc(result.protocolExternalId);
         props.close({
           eventId: result.event.id,
           protocolExternalId: result.protocolExternalId,
           folderId: result.folderId ?? null,
         });
+        workbench.openDoc(result.protocolExternalId);
         return;
       }
 
@@ -1317,10 +1317,11 @@ export function MeetingSchedulingAssistantModal(props: Props) {
                 t["com.myoxus.meeting-assistant.completion.open-protocol"](),
               testId: "meeting-assistant-completion-open-protocol",
               onClick: () => {
-                if (completed.protocolExternalId) {
-                  workbench?.openDoc(completed.protocolExternalId);
-                }
+                const protocolExternalId = completed.protocolExternalId;
                 closeWithCompleted();
+                if (protocolExternalId) {
+                  workbench?.openDoc(protocolExternalId);
+                }
               },
             }
           : {

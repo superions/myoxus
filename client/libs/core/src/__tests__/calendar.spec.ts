@@ -1,4 +1,4 @@
-import { NativeEventScope } from "@myoxus/graphql";
+import { CalendarEventOrigin, NativeEventScope } from "@myoxus/graphql";
 import { Framework } from "@myoxus/infra";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -29,6 +29,7 @@ function makeMockStore(): CalendarStore {
 function makeEvent(id: string, startAtUtc: string, endAtUtc: string) {
   return {
     id,
+    origin: CalendarEventOrigin.Native,
     subscriptionId: "sub-1",
     externalEventId: "",
     recurrenceId: null,

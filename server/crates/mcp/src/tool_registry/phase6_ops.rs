@@ -643,6 +643,7 @@ pub(super) fn tools() -> Vec<Value> {
                 "invitation_accepted", "invitation_blocked", "member_approval",
                 "member_approved", "member_approval_declined", "member_removed",
                 "role_changed", "comment_mention", "calendar_reminder",
+                "calendar_protocol_ready",
                 "database_row_reminder", "database_row_assigned",
                 "database_task_changed", "doc_shared", "workspace_content_moved",
                 "document_changed", "document_review_requested",

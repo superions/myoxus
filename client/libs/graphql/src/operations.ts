@@ -9338,6 +9338,7 @@ export interface CalendarEventsQuery {
       id: string;
       events: Array<{
         id: string;
+        origin: Types.CalendarEventOrigin;
         subscriptionId: string;
         externalEventId: string;
         recurrenceId: string | null;

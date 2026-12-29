@@ -1025,6 +1025,7 @@ describe("Access-change, shared-document, and general notifications", () => {
 
     expect(activityCall?.types).toEqual(
       expect.arrayContaining([
+        NotificationType.CalendarProtocolReady,
         NotificationType.Comment,
         NotificationType.CommentReply,
         NotificationType.WorkspaceContentMoved,
@@ -1042,6 +1043,46 @@ describe("Access-change, shared-document, and general notifications", () => {
         NotificationType.DocumentReviewReminder,
       ]),
     );
+  });
+
+  test("renders CalendarProtocolReady notifications and deep-links to protocolExternalId", async () => {
+    feed.notifications$.value = [
+      {
+        ...notification,
+        id: "protocol-ready-1",
+        type: NotificationType.CalendarProtocolReady,
+        body: {
+          workspaceId: "ws-cal",
+          eventId: "evt-1",
+          protocolExternalId: "proto-doc-42",
+          eventTitle: "Weekly Architecture Sync",
+          startsAt: "2026-07-15T10:00:00Z",
+        },
+      } as unknown as Notification,
+    ];
+
+    render(
+      <MyoxusUIProvider>
+        <NotificationList />
+      </MyoxusUIProvider>,
+    );
+
+    const message = screen.getByText(
+      /Meeting protocol ready for “Weekly Architecture Sync”/i,
+    );
+    expect(screen.queryByText("Unsupported message")).toBeNull();
+
+    fireEvent.click(message);
+    await waitFor(() => {
+      expect(jumpToPageBlock).toHaveBeenCalledWith(
+        "ws-cal",
+        "proto-doc-42",
+        "page",
+        undefined,
+        undefined,
+      );
+      expect(readNotification).toHaveBeenCalledWith("protocol-ready-1");
+    });
   });
 
   test.each([

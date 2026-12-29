@@ -5385,7 +5385,7 @@ export const calendarEventsQuery: GraphQLQuery<
   id: "calendarEventsQuery",
   op: "calendarEvents",
   kind: "query",
-  query: `query calendarEvents($workspaceId: String!, $from: DateTime!, $to: DateTime!) { workspace(id: $workspaceId) { calendars { id events(from: $from, to: $to) { id subscriptionId externalEventId recurrenceId status title description location protocolExternalId startAtUtc endAtUtc originalTimezone allDay allMembers tagId participants { id userId email displayName responseStatus isOrganizer } reminders { id channel minutesBefore scheduledFor deliveredAt } } } } }`,
+  query: `query calendarEvents($workspaceId: String!, $from: DateTime!, $to: DateTime!) { workspace(id: $workspaceId) { calendars { id events(from: $from, to: $to) { id origin subscriptionId externalEventId recurrenceId status title description location protocolExternalId startAtUtc endAtUtc originalTimezone allDay allMembers tagId participants { id userId email displayName responseStatus isOrganizer } reminders { id channel minutesBefore scheduledFor deliveredAt } } } } }`,
 };
 
 export const calendarProvidersQuery: GraphQLQuery<

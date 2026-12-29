@@ -1816,6 +1816,7 @@ AF-PERF-D-03: Single hourly data point for the cache tuning history sparkline.
 | `externalEventId`<br>`String`! |  |
 | `id`<br>`String`! |  |
 | `location`<br>`String` |  |
+| `origin`<br>[CalendarEventOrigin](./enums.md#calendareventorigin)! |  |
 | `originalTimezone`<br>`String` |  |
 | `participants`<br>\[[CalendarEventParticipantType](./objects.md#calendareventparticipanttype)!\]! |  |
 | `protocolExternalId`<br>`ID` |  |

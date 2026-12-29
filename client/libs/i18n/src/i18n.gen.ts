@@ -10273,6 +10273,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.cmdk.placeholder"](): string;
   /** Restart to upgrade */
   ["com.myoxus.cmdk.restart-to-upgrade"](): string;
+  /** Schedule meeting… */
+  ["com.myoxus.cmdk.schedule-meeting"](): string;
   /** OFF */
   ["com.myoxus.cmdk.switch-state.off"](): string;
   /** ON */
@@ -14649,6 +14651,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.event-remove.reference"](): string;
   /** Remove event reference? */
   ["com.myoxus.editor.event-remove.title"](): string;
+  /** All workspace members (+{{count}}) */
+  ["com.myoxus.editor.event.all-members-plus"](options: { readonly ["count"]: string; }): string;
+  /** {{count}} participants */
+  ["com.myoxus.editor.event.participants-count"](options: { readonly ["count"]: string; }): string;
+  /** 1 participant */
+  ["com.myoxus.editor.event.participants-count-one"](): string;
   /** Event unavailable */
   ["com.myoxus.editor.event.unavailable"](): string;
   /** Add option */
@@ -17685,6 +17693,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.slash.loom"](): string;
   /** Embed a Loom video. */
   ["com.myoxus.editor.slash.loom-description"](): string;
+  /** Open the scheduling assistant to plan a meeting and optional protocol. */
+  ["com.myoxus.editor.slash.meeting-description"](): string;
   /** Mind Map */
   ["com.myoxus.editor.slash.mind-map"](): string;
   /** Insert a mind map. */
@@ -20661,6 +20671,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.notFoundPage.backButton"](): string;
   /** Page not found */
   ["com.myoxus.notFoundPage.title"](): string;
+  /** Meeting protocol ready for “{{title}}” */
+  ["com.myoxus.notification.calendar-protocol-ready"](options: { readonly ["title"]: string; }): string;
   /** What are your thoughts? */
   ["com.myoxus.notification.comment-prompt"](): string;
   /** You were assigned to the row “{{title}}”. */

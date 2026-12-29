@@ -8704,7 +8704,7 @@
         },
         {
           "path": "virgultum/core/src/services/host/types.ts",
-          "sha256": "d1915298cb1a2b7b339f7d4832e8a0cdf2b0eaf92406ef6fd675aaade883cfa8"
+          "sha256": "4d1ba311afdd62b429c71dc82d72a4e912f1294c30aabf10d398b5d5caa6a25c"
         },
         {
           "path": "virgultum/core/src/services/i18n-service.ts",

@@ -194,15 +194,21 @@ export function useRegisterWorkspaceCommands() {
         at: "active",
       });
     };
+    const openMeetingScheduling = () => {
+      workspaceDialogService.open("meeting-scheduling", {});
+    };
     const unsub = registerMyoxusCreationCommands({
       canCreateDatabase:
         currentWorkspace.flavour !== "local" &&
         canCreateDocument &&
         Boolean(workbenchService),
       canCreateDocument,
+      canScheduleMeeting:
+        currentWorkspace.flavour !== "local" && canCreateDocument,
       globalDialogService,
       jumpToPage: navigationHelper.jumpToPage,
       openDatabaseCreation,
+      openMeetingScheduling,
       openProjectCreation,
       openTodayJournal: () => openToday({ at: "active" }),
       pageHelper: pageHelper,
@@ -221,6 +227,7 @@ export function useRegisterWorkspaceCommands() {
     pageHelper,
     t,
     workbenchService,
+    workspaceDialogService,
   ]);
 
   // Register Myoxus help commands.

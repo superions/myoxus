@@ -74,6 +74,9 @@ export type MyoxusResolvedEvent = {
   endsAt?: string;
   allDay?: boolean;
   tagColor?: string | null;
+  location?: string | null;
+  participantCount?: number | null;
+  allMembers?: boolean;
 };
 
 /** Both Page hosts present the same workspace-local calendar interval. */

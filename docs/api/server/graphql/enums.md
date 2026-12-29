@@ -1855,6 +1855,7 @@ Discriminator for the kind of in-app notification.
 <!-- prettier-ignore -->
 | Value | Description |
 | --- | --- |
+| `CalendarProtocolReady` |  |
 | `CalendarReminder` |  |
 | `Comment` |  |
 | `CommentMention` |  |

@@ -27,6 +27,7 @@ export const DashboardNotificationIcon = ({
 
 const ACTIVITY_TYPES = [
   NotificationType.General,
+  NotificationType.CalendarProtocolReady,
   NotificationType.DatabaseRowAssigned,
   NotificationType.DatabaseTaskChanged,
   NotificationType.DocumentChanged,

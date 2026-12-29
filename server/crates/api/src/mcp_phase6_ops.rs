@@ -1163,6 +1163,7 @@ fn canonical_notification_type_label(raw: &str) -> &'static str {
     "role_changed" => "role_changed",
     "comment_mention" => "comment_mention",
     "calendar_reminder" => "calendar_reminder",
+    "calendar_protocol_ready" => "calendar_protocol_ready",
     "database_row_reminder" => "database_row_reminder",
     "database.row.assigned" | "database_row_assigned" => "database_row_assigned",
     "database.task.changed" => "database_task_changed",

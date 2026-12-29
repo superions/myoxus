@@ -2,6 +2,7 @@
  * @vitest-environment happy-dom
  */
 
+import { CalendarEventOrigin } from "@myoxus/graphql";
 import { Framework, LiveData } from "@myoxus/infra";
 import {
   afterEach,
@@ -100,6 +101,7 @@ describe("CalendarReminderService — reminder pipeline (CORE-03)", () => {
           [
             {
               id: "evt-toast-title",
+              origin: CalendarEventOrigin.Native,
               title: "Team-Meeting",
               tagId: null,
               subscriptionId: "sub-1",

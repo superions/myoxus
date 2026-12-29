@@ -107,11 +107,14 @@ export class CalendarIntegration extends Entity {
       const upcoming: NonNullable<
         CalendarEventsQuery["workspace"]
       >["calendars"][number]["events"][number][] = [];
+      const seen = new Set<string>();
       for (const events of eventsByDateMap.values()) {
         for (const event of events) {
-          if (dayjs(event.endAtUtc).isAfter(now)) {
-            upcoming.push(event);
-          }
+          if (!dayjs(event.endAtUtc).isAfter(now)) continue;
+          const key = `${event.id}:${event.recurrenceId ?? ""}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          upcoming.push(event);
         }
       }
       return upcoming
@@ -189,9 +192,12 @@ export class CalendarIntegration extends Entity {
           );
           list.push({
             id: event.id,
+            origin: event.origin,
             recurrenceId: event.recurrenceId,
             subscriptionId: event.subscriptionId,
             title: event.title ?? "",
+            location: event.location ?? null,
+            protocolExternalId: event.protocolExternalId ?? null,
             startAt: dayjs(event.startAtUtc),
             endAt: dayjs(event.endAtUtc),
             allDay: event.allDay,
@@ -230,9 +236,12 @@ export class CalendarIntegration extends Entity {
           );
           return {
             id: event.id,
+            origin: event.origin,
             recurrenceId: event.recurrenceId,
             subscriptionId: event.subscriptionId,
             title: event.title ?? "",
+            location: event.location ?? null,
+            protocolExternalId: event.protocolExternalId ?? null,
             startAt: dayjs(event.startAtUtc),
             endAt: dayjs(event.endAtUtc),
             allDay: event.allDay,
@@ -393,8 +402,7 @@ export class CalendarIntegration extends Entity {
 
   async createEvent(input: Omit<CreateWorkspaceEventInput, "workspaceId">) {
     const result = await this.store.createEvent(input);
-    await this._refreshAfterWrite(input.startsAt, input.endsAt);
-    this._rememberEventDetails(result);
+    await this._refreshAfterWrite(input.startsAt, input.endsAt, result);
     this._ensureEventSnapshotInCache(result);
     return result;
   }
@@ -408,8 +416,11 @@ export class CalendarIntegration extends Entity {
 
   async scheduleMeeting(input: Omit<ScheduleMeetingInput, "workspaceId">) {
     const result = await this.store.scheduleMeeting(input);
-    await this._refreshAfterWrite(result.event.startsAt, result.event.endsAt);
-    this._rememberEventDetails(result.event);
+    await this._refreshAfterWrite(
+      result.event.startsAt,
+      result.event.endsAt,
+      result.event,
+    );
     this._ensureEventSnapshotInCache(result.event);
     return result;
   }
@@ -418,8 +429,11 @@ export class CalendarIntegration extends Entity {
     input: Omit<CreateEventProtocolInput, "workspaceId">,
   ) {
     const result = await this.store.createEventProtocol(input);
-    await this._refreshAfterWrite(result.event.startsAt, result.event.endsAt);
-    this._rememberEventDetails(result.event);
+    await this._refreshAfterWrite(
+      result.event.startsAt,
+      result.event.endsAt,
+      result.event,
+    );
     this._ensureEventSnapshotInCache(result.event);
     return result;
   }
@@ -428,8 +442,7 @@ export class CalendarIntegration extends Entity {
     input: Omit<ConfigureEventProtocolScheduleInput, "workspaceId">,
   ) {
     const event = await this.store.configureEventProtocolSchedule(input);
-    await this._refreshAfterWrite(event.startsAt, event.endsAt);
-    this._rememberEventDetails(event);
+    await this._refreshAfterWrite(event.startsAt, event.endsAt, event);
     this._ensureEventSnapshotInCache(event);
     return event;
   }
@@ -448,8 +461,7 @@ export class CalendarIntegration extends Entity {
     );
     const startsAt = input.startsAt ?? result.startsAt;
     const endsAt = input.endsAt ?? result.endsAt;
-    await this._refreshAfterWrite(startsAt, endsAt);
-    this._rememberEventDetails(result);
+    await this._refreshAfterWrite(startsAt, endsAt, result);
     this._ensureEventSnapshotInCache(result);
     return result;
   }
@@ -469,8 +481,7 @@ export class CalendarIntegration extends Entity {
     action: CalendarTimingAction,
   ) {
     const event = await this.store.controlRecurrence(eventId, revision, action);
-    await this._refreshAfterWrite(event.startsAt, event.endsAt);
-    this._rememberEventDetails(event);
+    await this._refreshAfterWrite(event.startsAt, event.endsAt, event);
     return event;
   }
 
@@ -572,9 +583,15 @@ export class CalendarIntegration extends Entity {
   /** A confirmed write must not become a failed Save merely because its read
    * refresh failed. Fence in-flight old reads and refresh the consuming window,
    * not only a recurring master's possibly years-old DTSTART. */
-  private async _refreshAfterWrite(startsAt?: string, endsAt?: string) {
+  private async _refreshAfterWrite(
+    startsAt?: string,
+    endsAt?: string,
+    preserved?: WorkspaceEventSnapshot,
+  ) {
     this.eventsGeneration += 1;
-    this.eventDetailsById$.setValue(new Map());
+    this.eventDetailsById$.setValue(
+      preserved ? new Map([[preserved.id, preserved]]) : new Map(),
+    );
     this.refreshFailed$.setValue(false);
     if (!this.workspaceCalendars$.value[0]?.id) return;
     const range =
@@ -627,6 +644,7 @@ export class CalendarIntegration extends Entity {
   private _toCachedEvent(event: WorkspaceEventSnapshot): CachedCalendarEvent {
     return {
       id: event.id,
+      origin: event.origin,
       subscriptionId: event.workspaceId
         ? `${event.workspaceId}:native`
         : "workspace",

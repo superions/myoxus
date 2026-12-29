@@ -9,7 +9,12 @@ import {
   ProjectStructurePreset,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { useFramework, useService } from "@myoxus/infra";
+import {
+  useFramework,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from "@myoxus/infra";
 import { notify } from "@myoxus/ui-facade";
 import { computed, signal } from "@preact/signals-core";
 import {
@@ -39,7 +44,14 @@ import {
   parseGitForgeUrl,
   youtubeUrlRegex,
 } from "@virgultum/embeds/provider-data";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { WorkspaceServerService } from "../../../modules/server";
 import { CalcPicker } from "../workbook/calc-mount";
@@ -48,6 +60,7 @@ import { getPrimaryView } from "../../../modules/database/model";
 import { WorkspaceDialogService } from "../../../modules/dialogs";
 import { DocsService } from "../../../modules/doc";
 import { FeatureFlagService } from "../../../modules/feature-flag";
+import { GuardService } from "../../../modules/permissions";
 import { GraphQLService } from "../../../modules/server/services/graphql";
 import type { useBuildingBlockPicker } from "../../../modules/template-doc/view/building-block-picker";
 import { ViewService } from "../../../modules/workbench";
@@ -209,6 +222,20 @@ export default function PageSlash({
   const workspaceDialog = useService(WorkspaceDialogService);
   const canLink = !!useService(WorkspaceServerService).server;
   const canUseServerDatabase = canUseServerBackedDatabases(workspace);
+  const guardService = useServiceOptional(GuardService);
+  const canCreateDoc$ = useMemo(
+    () => guardService?.can$("Workspace_CreateDoc") ?? null,
+    [guardService],
+  );
+  const canCreateDoc = useLiveData(canCreateDoc$);
+  useEffect(() => {
+    guardService?.revalidateWorkspacePermissionIfMissing("Workspace_CreateDoc");
+  }, [guardService]);
+  const canScheduleMeeting =
+    workspace.flavour !== "local" &&
+    canLink &&
+    !page.readonly &&
+    (guardService ? Boolean(canCreateDoc) : true);
   const enableMermaid = Boolean(
     featureFlags.flags.enable_mermaid_block.value ?? true,
   );
@@ -333,6 +360,7 @@ export default function PageSlash({
         model,
         offset,
         canUseServerDatabase,
+        canScheduleMeeting,
         enableMermaid,
         enableAI,
         isTemplateDocument,
@@ -423,6 +451,56 @@ export default function PageSlash({
               if (!createdEventId) return;
               insertBlockAfter(model, "myoxus:event", {
                 eventId: createdEventId,
+                workspaceId: workspace.id,
+              });
+            },
+          );
+        },
+        openMeetingAssistant: () => {
+          workspaceDialog.open(
+            "meeting-scheduling",
+            { sourceDocId: page.id },
+            (result) => {
+              if (!result) return;
+              if (result.protocolExternalId) {
+                if (
+                  !page.readonly &&
+                  page.getModelById(model.id) === model &&
+                  model.text
+                ) {
+                  const safeOffset = Math.max(
+                    0,
+                    Math.min(offset, model.text.length),
+                  );
+                  page.captureSync();
+                  page.transact(() => {
+                    model.text!.insert(" ", safeOffset, {
+                      reference: {
+                        type: "LinkedPage",
+                        pageId: result.protocolExternalId!,
+                      },
+                    } as Record<string, unknown>);
+                  });
+                  page.captureSync();
+                } else {
+                  insertBlockAfter(model, "myoxus:paragraph", {
+                    text: new Text([
+                      {
+                        insert: " ",
+                        attributes: {
+                          reference: {
+                            type: "LinkedPage",
+                            pageId: result.protocolExternalId,
+                          },
+                        } as Record<string, unknown>,
+                      },
+                    ]),
+                  });
+                }
+                return;
+              }
+              insertBlockAfter(model, "myoxus:event", {
+                eventId: result.eventId,
                 workspaceId: workspace.id,
               });
             },
@@ -890,6 +968,7 @@ export default function PageSlash({
     workspace,
     canLink,
     canUseServerDatabase,
+    canScheduleMeeting,
     enableMermaid,
     isTemplateDocument,
     workspaceDialog,

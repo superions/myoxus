@@ -2,6 +2,7 @@
 import { IntegrationService } from "@myoxus/core/modules/integration";
 import { useI18n } from "@myoxus/i18n";
 import {
+  CalendarClockIcon,
   ExportToHtmlIcon,
   ImportIcon,
   MoreHorizontalIcon,
@@ -74,7 +75,11 @@ function formatLastSync(
   };
 }
 
-export const JournalSidebarFooter = () => {
+export const JournalSidebarFooter = ({
+  onScheduleMeeting,
+}: {
+  onScheduleMeeting?: () => void;
+} = {}) => {
   const t = useI18n();
   const calendar = useService(IntegrationService).calendar;
   const lastRevalidatedAt = useLiveData(calendar.lastRevalidatedAt$);
@@ -166,6 +171,18 @@ export const JournalSidebarFooter = () => {
       <Menu
         items={
           <>
+            {onScheduleMeeting ? (
+              <>
+                <MenuItem
+                  prefixIcon={<CalendarClockIcon />}
+                  onClick={onScheduleMeeting}
+                  data-testid="ics-toolbar-schedule-meeting"
+                >
+                  {t["com.myoxus.meeting-assistant.submit.event-only"]()}
+                </MenuItem>
+                <MenuSeparator />
+              </>
+            ) : null}
             <MenuItem
               prefixIcon={<ResetIcon />}
               onClick={handleRefresh}

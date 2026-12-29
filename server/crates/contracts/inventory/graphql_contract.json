@@ -14294,6 +14294,10 @@
           "deprecated": false,
           "type": "String"
         },
+        "origin": {
+          "deprecated": false,
+          "type": "CalendarEventOrigin!"
+        },
         "originalTimezone": {
           "deprecated": false,
           "type": "String"
@@ -34877,6 +34881,10 @@
       "kind": "ENUM",
       "scope": "public",
       "values": [
+        {
+          "deprecated": false,
+          "name": "CalendarProtocolReady"
+        },
         {
           "deprecated": false,
           "name": "CalendarReminder"

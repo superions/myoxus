@@ -135,11 +135,38 @@ Kalender richtest du unter **Kontoeinstellungen → Journal** ein:
    klicke **Speichern**.
 4. Externe Termine werden im Server-Intervall (Standard **15 Minuten**)
    eingelesen und sind in Myoxus schreibgeschützt.
-5. Lege native Arbeitsbereichs-Termine mit optionalen **E-Mail-Erinnerungen**,
+5. Lege native Arbeitsbereichs-Termine mit mehreren **In-App-** oder
+   **E-Mail-Erinnerungen**, Teilnehmenden (alle Mitglieder des Arbeitsbereichs,
+   ausgewählte Mitglieder oder externe Gäste), Ort bzw. Besprechungslink,
    iCalendar-Einladungen und farbigen Kalender-Tags an. Über **Rückschreib-Kalender**
    in den Kalender-Vorgaben des Arbeitsbereichs lassen sich native Termine
    sicher zurück in einen externen Kalender schreiben (ETag-Konflikte brechen
    sauber ab, statt fremde Änderungen zu überschreiben).
+
+### Terminplanungsassistent und automatisierte Besprechungsprotokolle
+
+Plane Besprechungen direkt samt vorausgefülltem Besprechungsprotokoll über die
+rechte **Kalender-/Agenda-Seitenleiste** (**Termin planen**), die
+**Arbeitsbereich-Startseite** (Karte **Heute** und Menü **Schnellaktionen**
+`+`), die **Befehlspalette** (`Cmd+K` / `Strg+K` → **Termin planen…**) oder im
+Dokumenteditor per Slash-Befehl `/meeting` (bzw. `/termin` oder `/besprechung`):
+
+1. **Termin & Verfügbarkeit:** Wähle Teilnehmende, Dauer, optionale
+   Wiederholung und Erinnerungen und prüfe die Live-Verfügbarkeit auf der
+   Zeitachse. Freigegebene externe Kalender anderer Mitglieder erscheinen
+   ausschließlich als anonymisierte **Belegt**-Blöcke; freie Zeitvorschläge
+   übernimmst du mit einem Klick.
+2. **Protokoll & Bestätigung:** Wähle eine Besprechungsvorlage, passe bei Bedarf
+   den Standardtitel (`Protokoll zum Termin <Name> <Datum>`) an und bestimme den
+   Zielordner. Für Serientermine lässt sich die automatische Vorab-Erstellung
+   (Standard: **1 Woche vor jedem Termin** inkl. In-App-Benachrichtigung), ein
+   gemeinsames Serienprotokoll oder nur das erste Protokoll konfigurieren.
+3. **Bearbeitung & direkte Verknüpfung:** Ein Klick auf einen Termin in der
+   **Agenda-Seitenleiste**, auf der **Startseite** oder auf eine eingebettete
+   Terminkarte öffnet den vollständigen Terminbearbeitungsdialog mit
+   Teilnehmenden, Ort, Erinnerungen, Verfügbarkeitsprüfung, direktem
+   **Protokoll öffnen** bzw. **Protokoll aus Vorlage erstellen…** sowie der
+   Vorab-Protokollplanung für Serientermine.
 
 Anbieter-Einrichtung siehe [Calendar synchronization (Englisch)](../../ops/integrations/calendar.md).
 

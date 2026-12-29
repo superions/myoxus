@@ -434,6 +434,7 @@ impl CalendarEventType {
 #[graphql(name = "CalendarEventObjectType")]
 pub struct CalendarEventObjectType {
   pub id: String,
+  pub origin: CalendarEventOriginGql,
   pub subscription_id: String,
   pub external_event_id: String,
   pub recurrence_id: Option<String>,
@@ -1446,6 +1447,10 @@ pub(crate) fn map_calendar_event_object(
 ) -> CalendarEventObjectType {
   CalendarEventObjectType {
     id: event.id.to_string(),
+    origin: match event.origin {
+      myoxus_domain::entities::CalendarEventOrigin::Native => CalendarEventOriginGql::Native,
+      myoxus_domain::entities::CalendarEventOrigin::External => CalendarEventOriginGql::External,
+    },
     subscription_id: event
       .account_id
       .map(|id| id.to_string())

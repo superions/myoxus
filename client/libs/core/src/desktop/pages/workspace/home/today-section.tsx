@@ -2,14 +2,23 @@
 
 import { useRegionalFormatters } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { useJournalRouteHelper } from "@myoxus/core/components/hooks/use-journal";
+import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { IntegrationService } from "@myoxus/core/modules/integration";
 import { JOURNAL_DATE_FORMAT } from "@myoxus/core/modules/journal";
+import { GuardService } from "@myoxus/core/modules/permissions";
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { UserFriendlyError } from "@myoxus/error";
 import { useI18n } from "@myoxus/i18n";
-import { CalendarClockIcon, JournalIcon, TodayIcon } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
 import {
+  CalendarClockIcon,
+  JournalIcon,
+  PageIcon,
+  TodayIcon,
+} from "@myoxus/icons/react";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
+import {
+  Box,
   Button,
   Grid,
   Group,
@@ -32,6 +41,21 @@ export const TodaySection = () => {
     useRegionalFormatters();
   const workspace = useService(WorkspaceService).workspace;
   const calendar = useService(IntegrationService).calendar;
+  const workspaceDialogService = useServiceOptional(WorkspaceDialogService);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const guardService = useServiceOptional(GuardService);
+  const canCreateDoc$ = useMemo(
+    () => guardService?.can$("Workspace_CreateDoc") ?? null,
+    [guardService],
+  );
+  const canCreateDoc = useLiveData(canCreateDoc$);
+  useEffect(() => {
+    guardService?.revalidateWorkspacePermissionIfMissing("Workspace_CreateDoc");
+  }, [guardService]);
+  const canScheduleMeeting =
+    workspace.flavour !== "local" &&
+    Boolean(workspaceDialogService) &&
+    (guardService ? Boolean(canCreateDoc) : true);
   const { openJournal } = useJournalRouteHelper();
   const [calendarState, setCalendarState] = useState<CalendarState>(
     workspace.flavour === "local" ? "unavailable" : "loading",
@@ -124,8 +148,40 @@ export const TodaySection = () => {
     setCalendarReload((value) => value + 1);
   }, []);
 
+  const handleScheduleMeeting = useCallback(() => {
+    workspaceDialogService?.open("meeting-scheduling", {
+      defaultDate: todayDate,
+    });
+  }, [todayDate, workspaceDialogService]);
+
+  const handleOpenEvent = useCallback(
+    (event: (typeof upcoming)[number]) => {
+      workspaceDialogService?.open("event-edit", {
+        eventId: event.id,
+        occurrence: event.recurrenceId
+          ? {
+              instanceStart: event.recurrenceId,
+              startsAt: event.startAtUtc,
+              endsAt: event.endAtUtc,
+              title: event.title ?? "",
+              protocolExternalId: event.protocolExternalId ?? null,
+            }
+          : undefined,
+      });
+    },
+    [workspaceDialogService],
+  );
+
   return (
     <DashboardSection
+      action={
+        canScheduleMeeting
+          ? {
+              label: t["com.myoxus.meeting-assistant.submit.event-only"](),
+              onClick: handleScheduleMeeting,
+            }
+          : undefined
+      }
       icon={<TodayIcon aria-hidden />}
       scope={formatCalendarDate(todayDate)}
       title={t["com.myoxus.today"]()}
@@ -184,23 +240,53 @@ export const TodaySection = () => {
           ) : (
             <Stack gap={0}>
               {upcoming.map((event) => (
-                <NavigationLink
-                  component="div"
-                  key={event.id}
-                  label={
-                    event.title ||
-                    t["com.myoxus.integration.calendar.untitled-event"]()
-                  }
-                  description={
-                    event.allDay
-                      ? formatDate(event.startAtUtc)
-                      : `${formatDate(event.startAtUtc)} · ${formatTime(
-                          event.startAtUtc,
-                        )}`
-                  }
-                  leftSection={<CalendarClockIcon />}
-                  data-myoxus-ui-role="workspace-home-calendar-event"
-                />
+                <Group
+                  key={`${event.id}:${event.recurrenceId ?? ""}`}
+                  align="center"
+                  gap="xs"
+                  wrap="nowrap"
+                >
+                  <Box flex={1} miw={0}>
+                    <NavigationLink
+                      component={workspaceDialogService ? "button" : "div"}
+                      type={workspaceDialogService ? "button" : undefined}
+                      label={
+                        event.title ||
+                        t["com.myoxus.integration.calendar.untitled-event"]()
+                      }
+                      description={
+                        event.allDay
+                          ? formatDate(event.startAtUtc)
+                          : `${formatDate(event.startAtUtc)} · ${formatTime(
+                              event.startAtUtc,
+                            )}`
+                      }
+                      leftSection={<CalendarClockIcon />}
+                      onClick={
+                        workspaceDialogService
+                          ? () => handleOpenEvent(event)
+                          : undefined
+                      }
+                      data-myoxus-ui-role="workspace-home-calendar-event"
+                    />
+                  </Box>
+                  {event.protocolExternalId && workbench ? (
+                    <Button
+                      variant="plain"
+                      prefix={<PageIcon />}
+                      onClick={() =>
+                        workbench.openDoc(event.protocolExternalId!, {
+                          at: "active",
+                        })
+                      }
+                      data-testid="workspace-home-open-protocol"
+                    >
+                      {t[
+                        "com.myoxus.meeting-assistant.completion.open-protocol"
+                      ]()}
+                    </Button>
+                  ) : null}
+                </Group>
               ))}
             </Stack>
           )}

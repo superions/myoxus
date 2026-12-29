@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
+import { IntegrationService } from "@myoxus/core/modules/integration";
 import {
   AlertTriangleIcon,
   CalendarClockIcon,
   PencilIcon,
   RefreshCwIcon,
 } from "@myoxus/icons/react";
+import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import { cssVar } from "@myoxus/theme";
 import { ColorDot, Group, Loading, ReferenceCard } from "@myoxus/ui-facade";
-import { useEffect, useReducer, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { useI18n } from "@myoxus/i18n";
 import type {
   MyoxusResolvedEvent,
@@ -24,6 +26,16 @@ export function EventReferenceCard({
 }) {
   const t = useI18n();
   const { workspaceId, eventId } = model.props;
+  const calendar = useServiceOptional(IntegrationService)?.calendar;
+  const cachedEvent = useLiveData(
+    useMemo(
+      () =>
+        calendar && eventId
+          ? calendar.eventDetailsById$.selector((map) => map.get(eventId))
+          : null,
+      [calendar, eventId],
+    ),
+  );
   const [revision, reload] = useReducer((n) => n + 1, 0);
   const [resolved, setResolved] = useState<{
     workspaceId: string;
@@ -47,7 +59,7 @@ export function EventReferenceCard({
     return () => {
       live = false;
     };
-  }, [host, workspaceId, eventId, revision]);
+  }, [host, workspaceId, eventId, revision, cachedEvent]);
   // An old target must never flash or receive commands while the new read is pending.
   const event =
     resolved?.workspaceId === workspaceId &&
@@ -69,15 +81,41 @@ export function EventReferenceCard({
         : event.title || t["com.myoxus.integration.calendar.untitled-event"]();
   const loading = event === undefined;
   const unavailable = event === null;
-  const meta = event
-    ? eventCardDateRange(
-        event,
-        t.language,
-        t["com.myoxus.integration.calendar.all-day"](),
-      )
-    : unavailable
-      ? t.Retry()
-      : undefined;
+  const meta = (() => {
+    if (unavailable) return t.Retry();
+    if (!event) return undefined;
+    const parts: string[] = [];
+    const dateRange = eventCardDateRange(
+      event,
+      t.language,
+      t["com.myoxus.integration.calendar.all-day"](),
+    );
+    if (dateRange) parts.push(dateRange);
+    const location = event.location?.trim();
+    if (location) parts.push(location);
+    const count =
+      typeof event.participantCount === "number" && event.participantCount > 0
+        ? event.participantCount
+        : 0;
+    if (event.allMembers) {
+      parts.push(
+        count > 0
+          ? t["com.myoxus.editor.event.all-members-plus"]({
+              count: String(count),
+            })
+          : t["com.myoxus.integration.calendar.event-dialog.all-members"](),
+      );
+    } else if (count === 1) {
+      parts.push(t["com.myoxus.editor.event.participants-count-one"]());
+    } else if (count > 1) {
+      parts.push(
+        t["com.myoxus.editor.event.participants-count"]({
+          count: String(count),
+        }),
+      );
+    }
+    return parts.join(" · ");
+  })();
   const accent = event?.tagColor?.trim();
   const label = event
     ? `${t["com.myoxus.integration.calendar.event-edit"]()}: ${title}`

@@ -50,6 +50,7 @@ fn normalize_notification_type_filter(raw: &str) -> Result<Vec<String>, HandlerE
     "role_changed" | "rolechanged" => &["role_changed"],
     "comment_mention" | "commentmention" => &["comment_mention"],
     "calendar_reminder" | "calendarreminder" => &["calendar_reminder"],
+    "calendar_protocol_ready" | "calendarprotocolready" => &["calendar_protocol_ready"],
     "database_row_reminder" | "databaserowreminder" => &["database_row_reminder"],
     "database.row.assigned" | "database_row_assigned" | "databaserowassigned" => {
       &["database.row.assigned", "database_row_assigned"]

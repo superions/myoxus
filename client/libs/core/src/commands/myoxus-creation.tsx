@@ -1,5 +1,6 @@
 import type { useI18n } from "@myoxus/i18n";
 import {
+  CalendarClockIcon,
   DatabaseIcon,
   DatabaseTableViewIcon,
   ImportIcon,
@@ -18,6 +19,7 @@ export const CURATED_WORKSPACE_COMMAND_IDS = [
   "myoxus:new-page",
   "myoxus:new-edgeless-page",
   "myoxus:today-journal",
+  "myoxus:schedule-meeting",
   "myoxus:new-database",
   "myoxus:new-project",
   "myoxus:import-workspace",
@@ -26,20 +28,24 @@ export const CURATED_WORKSPACE_COMMAND_IDS = [
 export function registerMyoxusCreationCommands({
   canCreateDatabase,
   canCreateDocument,
+  canScheduleMeeting = false,
   pageHelper,
   t,
   globalDialogService,
   openDatabaseCreation,
+  openMeetingScheduling,
   openProjectCreation,
   openTodayJournal,
   jumpToPage,
 }: {
   canCreateDatabase: boolean;
   canCreateDocument: boolean;
+  canScheduleMeeting?: boolean;
   t: ReturnType<typeof useI18n>;
   pageHelper: ReturnType<typeof usePageHelper>;
   globalDialogService: GlobalDialogService;
   openDatabaseCreation: () => void;
+  openMeetingScheduling?: () => void;
   openProjectCreation: () => void;
   openTodayJournal: () => void;
   jumpToPage: ReturnType<typeof useNavigateHelper>["jumpToPage"];
@@ -92,6 +98,18 @@ export function registerMyoxusCreationCommands({
       keyBinding: "Alt+KeyD",
       preconditionStrategy: () => canCreateDocument,
       run: openTodayJournal,
+    }),
+  );
+
+  unsubs.push(
+    registerMyoxusCommand({
+      id: "myoxus:schedule-meeting",
+      category: "myoxus:creation",
+      icon: <CalendarClockIcon />,
+      label: t["com.myoxus.cmdk.schedule-meeting"](),
+      preconditionStrategy: () =>
+        Boolean(canScheduleMeeting && openMeetingScheduling),
+      run: () => openMeetingScheduling?.(),
     }),
   );
 

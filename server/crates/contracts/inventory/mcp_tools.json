@@ -124768,6 +124768,7 @@
                 "role_changed",
                 "comment_mention",
                 "calendar_reminder",
+                "calendar_protocol_ready",
                 "database_row_reminder",
                 "database_row_assigned",
                 "database_task_changed",

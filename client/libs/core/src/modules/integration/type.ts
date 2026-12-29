@@ -1,3 +1,4 @@
+import type { CalendarEventOrigin } from "@myoxus/graphql";
 import type { I18nString } from "@myoxus/i18n";
 import type { Dayjs } from "dayjs";
 import type { ComponentType, SVGProps } from "react";
@@ -102,10 +103,13 @@ export interface ReadwiseConfig {
 // ===============================
 export type CalendarEvent = {
   id: string;
+  origin?: CalendarEventOrigin;
   /** Original occurrence key; `id` remains the editable native/master identity. */
   recurrenceId?: string | null;
   subscriptionId: string;
   title: string;
+  location?: string | null;
+  protocolExternalId?: string | null;
   startAt: Dayjs;
   endAt: Dayjs;
   allDay: boolean;

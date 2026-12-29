@@ -30,9 +30,14 @@
  */
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
-import { usePageHelper } from "@myoxus/core/editor/virgultum/page-list/utils";
+import {
+  FolderDestinationPicker,
+  type FolderDestinationValue,
+  rememberAssistantFolder,
+  TemplateChoicePicker,
+  type TemplateChoiceSelection,
+} from "@myoxus/core/modules/assistant-controls";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
-import { DocsService } from "@myoxus/core/modules/doc";
 import {
   formatRegionalTime,
   type RegionalFormatPreferences,
@@ -43,19 +48,28 @@ import {
 } from "@myoxus/core/modules/integration";
 import { JournalService } from "@myoxus/core/modules/journal";
 import { GuardService } from "@myoxus/core/modules/permissions";
+import { GlobalStateService } from "@myoxus/core/modules/storage";
+import { normalizeTemplateInputs } from "@myoxus/core/modules/template-doc/services/template-inputs";
+import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
-import { NativeEventScope } from "@myoxus/graphql";
+import { UserFriendlyError } from "@myoxus/error";
+import {
+  CalendarEventOrigin,
+  CalendarProtocolTemplateSourceKind,
+  NativeEventScope,
+} from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
+  CalendarClockIcon,
   DeleteIcon,
   EditIcon,
   FullDayIcon,
+  PageIcon,
   PeriodIcon,
   PlusIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { cssVar } from "@myoxus/theme";
-import track from "@myoxus/track";
 import {
   Accordion,
   AccordionControl,
@@ -63,11 +77,13 @@ import {
   AccordionPanel,
   Badge,
   Button,
+  DialogFooterActions,
   EmptyState,
   Group,
   IconButton,
-  Loading,
+  Modal,
   MyoxusText,
+  Notice,
   notify,
   Stack,
   ThemeIcon,
@@ -288,8 +304,27 @@ export const EventSections = ({
   readonly = false,
 }: EventSectionsProps) => {
   const calendar = useService(IntegrationService).calendar;
+  const guardService = useServiceOptional(GuardService);
+  const canCreateDoc$ = useMemo(
+    () => guardService?.can$("Workspace_CreateDoc") ?? null,
+    [guardService],
+  );
+  const canCreateDoc = useLiveData(canCreateDoc$);
+  useEffect(() => {
+    guardService?.revalidateWorkspacePermissionIfMissing("Workspace_CreateDoc");
+  }, [guardService]);
+  const effectiveReadonly = readonly || (guardService ? !canCreateDoc : false);
   const t = useI18n();
   const now = useNowTick();
+  const [protocolTarget, setProtocolTarget] = useState<CalendarEvent | null>(
+    null,
+  );
+  const handleRequestCreateProtocol = useCallback((event: CalendarEvent) => {
+    setProtocolTarget(event);
+  }, []);
+  const handleCloseProtocolModal = useCallback(() => {
+    setProtocolTarget(null);
+  }, []);
 
   const ranges = useMemo(() => buildRanges(now), [now]);
 
@@ -376,7 +411,7 @@ export const EventSections = ({
     : "";
 
   const emptyAgenda = (date: Dayjs) => (
-    <AgendaEmptyState defaultDate={date} readonly={readonly} />
+    <AgendaEmptyState defaultDate={date} readonly={effectiveReadonly} />
   );
 
   // Day view: single bucket for the selected day. The bucket title is
@@ -389,21 +424,31 @@ export const EventSections = ({
     const dayEvents = isToday ? todayEvents : selectedEvents;
     const dayAnchor = selectedRange.start;
     return (
-      <Stack gap={0} data-testid="event-sections" data-view="day">
-        {dayEvents.length === 0 ? (
-          emptyAgenda(dayAnchor)
-        ) : (
-          <Section
-            sectionKey={isToday ? "today" : "selected"}
-            title={dayTitle}
-            events={dayEvents}
-            defaultDate={dayAnchor}
-            now={now}
-            forceOpen
-            readonly={readonly}
+      <>
+        <Stack gap={0} data-testid="event-sections" data-view="day">
+          {dayEvents.length === 0 ? (
+            emptyAgenda(dayAnchor)
+          ) : (
+            <Section
+              sectionKey={isToday ? "today" : "selected"}
+              title={dayTitle}
+              events={dayEvents}
+              defaultDate={dayAnchor}
+              now={now}
+              forceOpen
+              readonly={effectiveReadonly}
+              onCreateProtocol={handleRequestCreateProtocol}
+            />
+          )}
+        </Stack>
+        {protocolTarget ? (
+          <CreateEventProtocolModal
+            key={`${protocolTarget.id}:${protocolTarget.recurrenceId ?? ""}`}
+            event={protocolTarget}
+            onClose={handleCloseProtocolModal}
           />
-        )}
-      </Stack>
+        ) : null}
+      </>
     );
   }
 
@@ -415,41 +460,53 @@ export const EventSections = ({
         ownedWeekEvents.length >
       0;
     return (
-      <Stack gap={0} data-testid="event-sections" data-view="week">
-        {!hasEvents ? emptyAgenda(selectedRange.start) : null}
-        {ownedTodayEvents.length > 0 ? (
-          <Section
-            sectionKey="today"
-            title={t["com.myoxus.integration.calendar.section.today"]()}
-            events={ownedTodayEvents}
-            defaultDate={ranges.today.start}
-            now={now}
-            readonly={readonly}
+      <>
+        <Stack gap={0} data-testid="event-sections" data-view="week">
+          {!hasEvents ? emptyAgenda(selectedRange.start) : null}
+          {ownedTodayEvents.length > 0 ? (
+            <Section
+              sectionKey="today"
+              title={t["com.myoxus.integration.calendar.section.today"]()}
+              events={ownedTodayEvents}
+              defaultDate={ranges.today.start}
+              now={now}
+              readonly={effectiveReadonly}
+              onCreateProtocol={handleRequestCreateProtocol}
+            />
+          ) : null}
+          {ownedTomorrowEvents.length > 0 ? (
+            <Section
+              sectionKey="tomorrow"
+              title={t["com.myoxus.integration.calendar.section.tomorrow"]()}
+              events={ownedTomorrowEvents}
+              defaultDate={ranges.tomorrow.start}
+              now={now}
+              readonly={effectiveReadonly}
+              onCreateProtocol={handleRequestCreateProtocol}
+            />
+          ) : null}
+          {ownedWeekEvents.length > 0 ? (
+            <Section
+              sectionKey="week"
+              title={t["com.myoxus.integration.calendar.section.this-week"]()}
+              events={ownedWeekEvents}
+              defaultDate={ranges.week.start}
+              now={now}
+              showDayPrefix
+              forceOpen
+              readonly={effectiveReadonly}
+              onCreateProtocol={handleRequestCreateProtocol}
+            />
+          ) : null}
+        </Stack>
+        {protocolTarget ? (
+          <CreateEventProtocolModal
+            key={`${protocolTarget.id}:${protocolTarget.recurrenceId ?? ""}`}
+            event={protocolTarget}
+            onClose={handleCloseProtocolModal}
           />
         ) : null}
-        {ownedTomorrowEvents.length > 0 ? (
-          <Section
-            sectionKey="tomorrow"
-            title={t["com.myoxus.integration.calendar.section.tomorrow"]()}
-            events={ownedTomorrowEvents}
-            defaultDate={ranges.tomorrow.start}
-            now={now}
-            readonly={readonly}
-          />
-        ) : null}
-        {ownedWeekEvents.length > 0 ? (
-          <Section
-            sectionKey="week"
-            title={t["com.myoxus.integration.calendar.section.this-week"]()}
-            events={ownedWeekEvents}
-            defaultDate={ranges.week.start}
-            now={now}
-            showDayPrefix
-            forceOpen
-            readonly={readonly}
-          />
-        ) : null}
-      </Stack>
+      </>
     );
   }
 
@@ -462,61 +519,75 @@ export const EventSections = ({
       ownedNextWeekEvents.length >
     0;
   return (
-    <Stack gap={0} data-testid="event-sections" data-view="month">
-      {!hasMonthEvents ? emptyAgenda(selectedRange.start) : null}
-      {ownedSelectedEvents.length > 0 ? (
-        <Section
-          sectionKey="selected"
-          title={selectedLabel}
-          events={ownedSelectedEvents}
-          defaultDate={selectedRange.start}
-          now={now}
-          readonly={readonly}
+    <>
+      <Stack gap={0} data-testid="event-sections" data-view="month">
+        {!hasMonthEvents ? emptyAgenda(selectedRange.start) : null}
+        {ownedSelectedEvents.length > 0 ? (
+          <Section
+            sectionKey="selected"
+            title={selectedLabel}
+            events={ownedSelectedEvents}
+            defaultDate={selectedRange.start}
+            now={now}
+            readonly={effectiveReadonly}
+            onCreateProtocol={handleRequestCreateProtocol}
+          />
+        ) : null}
+        {ownedTodayEvents.length > 0 ? (
+          <Section
+            sectionKey="today"
+            title={t["com.myoxus.integration.calendar.section.today"]()}
+            events={ownedTodayEvents}
+            defaultDate={ranges.today.start}
+            now={now}
+            readonly={effectiveReadonly}
+            onCreateProtocol={handleRequestCreateProtocol}
+          />
+        ) : null}
+        {ownedTomorrowEvents.length > 0 ? (
+          <Section
+            sectionKey="tomorrow"
+            title={t["com.myoxus.integration.calendar.section.tomorrow"]()}
+            events={ownedTomorrowEvents}
+            defaultDate={ranges.tomorrow.start}
+            now={now}
+            readonly={effectiveReadonly}
+            onCreateProtocol={handleRequestCreateProtocol}
+          />
+        ) : null}
+        {ownedWeekEvents.length > 0 ? (
+          <Section
+            sectionKey="week"
+            title={t["com.myoxus.integration.calendar.section.this-week"]()}
+            events={ownedWeekEvents}
+            defaultDate={ranges.week.start}
+            now={now}
+            showDayPrefix
+            readonly={effectiveReadonly}
+            onCreateProtocol={handleRequestCreateProtocol}
+          />
+        ) : null}
+        {ownedNextWeekEvents.length > 0 ? (
+          <Section
+            sectionKey="next-week"
+            title={t["com.myoxus.integration.calendar.section.next-week"]()}
+            events={ownedNextWeekEvents}
+            defaultDate={ranges.nextWeek.start}
+            now={now}
+            showDayPrefix
+            readonly={effectiveReadonly}
+            onCreateProtocol={handleRequestCreateProtocol}
+          />
+        ) : null}
+      </Stack>
+      {protocolTarget ? (
+        <CreateEventProtocolModal
+          key={`${protocolTarget.id}:${protocolTarget.recurrenceId ?? ""}`}
+          event={protocolTarget}
+          onClose={handleCloseProtocolModal}
         />
       ) : null}
-      {ownedTodayEvents.length > 0 ? (
-        <Section
-          sectionKey="today"
-          title={t["com.myoxus.integration.calendar.section.today"]()}
-          events={ownedTodayEvents}
-          defaultDate={ranges.today.start}
-          now={now}
-          readonly={readonly}
-        />
-      ) : null}
-      {ownedTomorrowEvents.length > 0 ? (
-        <Section
-          sectionKey="tomorrow"
-          title={t["com.myoxus.integration.calendar.section.tomorrow"]()}
-          events={ownedTomorrowEvents}
-          defaultDate={ranges.tomorrow.start}
-          now={now}
-          readonly={readonly}
-        />
-      ) : null}
-      {ownedWeekEvents.length > 0 ? (
-        <Section
-          sectionKey="week"
-          title={t["com.myoxus.integration.calendar.section.this-week"]()}
-          events={ownedWeekEvents}
-          defaultDate={ranges.week.start}
-          now={now}
-          showDayPrefix
-          readonly={readonly}
-        />
-      ) : null}
-      {ownedNextWeekEvents.length > 0 ? (
-        <Section
-          sectionKey="next-week"
-          title={t["com.myoxus.integration.calendar.section.next-week"]()}
-          events={ownedNextWeekEvents}
-          defaultDate={ranges.nextWeek.start}
-          now={now}
-          showDayPrefix
-          readonly={readonly}
-        />
-      ) : null}
-    </Stack>
+    </>
   );
 };
 
@@ -529,7 +600,9 @@ function AgendaEmptyState({
 }) {
   const t = useI18n();
   const journalService = useService(JournalService);
+  const workspace = useService(WorkspaceService).workspace;
   const workspaceDialogService = useService(WorkspaceDialogService);
+  const canScheduleMeeting = !readonly && workspace.flavour !== "local";
   const handleAdd = useCallback(() => {
     const date = defaultDate.format("YYYY-MM-DD");
     const journalDoc = journalService.getJournalsByDate(date)[0];
@@ -538,12 +611,36 @@ function AgendaEmptyState({
       sourceDocId: journalDoc?.id,
     });
   }, [defaultDate, journalService, workspaceDialogService]);
+  const handleScheduleMeeting = useCallback(() => {
+    workspaceDialogService.open("meeting-scheduling", {
+      defaultDate: defaultDate.format("YYYY-MM-DD"),
+    });
+  }, [defaultDate, workspaceDialogService]);
 
   return (
     <EmptyState
       title={t["com.myoxus.integration.calendar.section.empty"]()}
       cta={
-        readonly ? null : (
+        readonly ? null : canScheduleMeeting ? (
+          <Group justify="center" gap="xs" wrap="wrap">
+            <Button
+              data-testid="journal-agenda-empty-schedule"
+              onClick={handleScheduleMeeting}
+              prefix={<CalendarClockIcon />}
+              variant="primary"
+            >
+              {t["com.myoxus.meeting-assistant.submit.event-only"]()}
+            </Button>
+            <Button
+              data-testid="journal-agenda-empty-add"
+              onClick={handleAdd}
+              prefix={<PlusIcon />}
+              variant="secondary"
+            >
+              {t["com.myoxus.integration.calendar.add-event"]()}
+            </Button>
+          </Group>
+        ) : (
           <Button
             data-testid="journal-agenda-empty-add"
             onClick={handleAdd}
@@ -568,6 +665,7 @@ const Section = ({
   now,
   forceOpen,
   readonly,
+  onCreateProtocol,
 }: {
   sectionKey: SectionKey;
   title: string;
@@ -582,10 +680,13 @@ const Section = ({
    */
   forceOpen?: boolean;
   readonly: boolean;
+  onCreateProtocol: (event: CalendarEvent) => void;
 }) => {
   const t = useI18n();
+  const workspace = useService(WorkspaceService).workspace;
   const workspaceDialogService = useService(WorkspaceDialogService);
   const journalService = useService(JournalService);
+  const canScheduleMeeting = !readonly && workspace.flavour !== "local";
   const [storedOpen, setStoredOpen] = useState(() => readOpenState(sectionKey));
   const open = forceOpen ? true : storedOpen;
 
@@ -628,6 +729,16 @@ const Section = ({
       sectionKey,
       workspaceDialogService,
     ],
+  );
+
+  const handleScheduleMeeting = useCallback(
+    (e: React.SyntheticEvent) => {
+      e.stopPropagation();
+      workspaceDialogService.open("meeting-scheduling", {
+        defaultDate: defaultDate.format("YYYY-MM-DD"),
+      });
+    },
+    [defaultDate, workspaceDialogService],
   );
 
   return (
@@ -675,10 +786,15 @@ const Section = ({
                 showDayPrefix={showDayPrefix}
                 now={now}
                 readonly={readonly}
+                onCreateProtocol={onCreateProtocol}
               />
             ))}
             {!readonly ? (
-              <Group data-myoxus-ui-role="journal-section-actions">
+              <Group
+                gap="xs"
+                wrap="wrap"
+                data-myoxus-ui-role="journal-section-actions"
+              >
                 <Button
                   data-myoxus-ui-role="button:compact:journal-section-add"
                   data-testid={`event-section-add-${sectionKey}`}
@@ -689,6 +805,20 @@ const Section = ({
                 >
                   {t["com.myoxus.integration.calendar.add-event"]()}
                 </Button>
+                {canScheduleMeeting ? (
+                  <Button
+                    data-myoxus-ui-role="button:compact:journal-section-schedule"
+                    data-testid={`event-section-schedule-${sectionKey}`}
+                    onClick={handleScheduleMeeting}
+                    prefix={<CalendarClockIcon />}
+                    title={t[
+                      "com.myoxus.meeting-assistant.submit.event-only"
+                    ]()}
+                    variant="plain"
+                  >
+                    {t["com.myoxus.meeting-assistant.submit.event-only"]()}
+                  </Button>
+                ) : null}
               </Group>
             ) : null}
           </Stack>
@@ -698,38 +828,273 @@ const Section = ({
   );
 };
 
+function normalizeProtocolLocale(language: string): "de" | "en" | "fr" | "es" {
+  const base = language.split("-")[0]?.toLowerCase();
+  if (base === "de" || base === "fr" || base === "es") return base;
+  return "en";
+}
+
+function CreateEventProtocolModal({
+  event,
+  onClose,
+}: {
+  event: CalendarEvent;
+  onClose: () => void;
+}) {
+  const t = useI18n();
+  const calendar = useService(IntegrationService).calendar;
+  const workspace = useService(WorkspaceService).workspace;
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
+  const globalState = useServiceOptional(GlobalStateService)?.globalState;
+  const creatingRef = useRef(false);
+  const folderTouchedRef = useRef(false);
+  const [selectedTemplate, setSelectedTemplate] =
+    useState<TemplateChoiceSelection | null>(null);
+  const [templateInputs, setTemplateInputs] = useState<{
+    loading: boolean;
+    inputNames: string[];
+  }>({ loading: false, inputNames: [] });
+  const [extraInputValues, setExtraInputValues] = useState<
+    Record<string, string>
+  >({});
+  const [folderValue, setFolderValue] = useState<FolderDestinationValue>({
+    folderId: null,
+    creatingNew: false,
+    newFolderName: "",
+  });
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [folderError, setFolderError] = useState<string | null>(null);
+
+  const handleRequiredInputsChange = useCallback(
+    (info: {
+      inputNames: readonly string[];
+      blocked: boolean;
+      loading: boolean;
+    }) => {
+      setTemplateInputs((prev) => {
+        if (
+          prev.loading === info.loading &&
+          prev.inputNames.length === info.inputNames.length &&
+          prev.inputNames.every((name, idx) => name === info.inputNames[idx])
+        ) {
+          return prev;
+        }
+        return {
+          loading: info.loading,
+          inputNames: [...info.inputNames],
+        };
+      });
+    },
+    [],
+  );
+
+  const handleSubmit = useCallback(async () => {
+    if (creatingRef.current) return;
+    setError(null);
+    setFolderError(null);
+    if (!selectedTemplate) {
+      setError(t["com.myoxus.meeting-assistant.validation.missing-template"]());
+      return;
+    }
+    if (folderValue.creatingNew && !folderValue.newFolderName.trim()) {
+      const msg =
+        t["com.myoxus.meeting-assistant.validation.missing-folder-name"]();
+      setFolderError(msg);
+      return;
+    }
+    let extraInputs: Array<{ key: string; value: string }> | undefined;
+    if (templateInputs.inputNames.length > 0) {
+      try {
+        const normalized = normalizeTemplateInputs(
+          templateInputs.inputNames,
+          extraInputValues,
+        );
+        extraInputs = templateInputs.inputNames.map((name) => ({
+          key: name,
+          value: normalized[name] ?? "",
+        }));
+      } catch {
+        setError(
+          t["com.myoxus.meeting-assistant.validation.missing-extra-inputs"](),
+        );
+        return;
+      }
+    }
+
+    creatingRef.current = true;
+    setCreating(true);
+    try {
+      const trimmedNewFolder = folderValue.creatingNew
+        ? folderValue.newFolderName.trim() || undefined
+        : undefined;
+      const result = await calendar.createEventProtocol({
+        eventId: event.id,
+        occurrenceStart: event.recurrenceId ?? undefined,
+        templateSourceKind: selectedTemplate.sourceKind,
+        templateRevisionId:
+          selectedTemplate.sourceKind ===
+          CalendarProtocolTemplateSourceKind.REGISTRY_REVISION
+            ? (selectedTemplate.revisionId ?? undefined)
+            : undefined,
+        templateDocExternalId:
+          selectedTemplate.sourceKind ===
+          CalendarProtocolTemplateSourceKind.WORKSPACE_DOC
+            ? (selectedTemplate.docExternalId ?? undefined)
+            : undefined,
+        folderId: trimmedNewFolder
+          ? undefined
+          : (folderValue.folderId ?? undefined),
+        newFolderName: trimmedNewFolder,
+        locale: normalizeProtocolLocale(t.language),
+        extraInputs,
+      });
+      if (calendar.refreshFailed$.value) {
+        notify({ title: t["com.myoxus.integration.calendar.saved-refresh"]() });
+      }
+      if (result.folderId && globalState) {
+        rememberAssistantFolder(
+          globalState,
+          workspace.id,
+          "meeting-protocol",
+          result.folderId,
+        );
+      }
+      onClose();
+      workbench?.openDoc(result.protocolExternalId, { at: "active" });
+    } catch (err) {
+      setError(
+        UserFriendlyError.fromAny(err).message ||
+          t[
+            "com.myoxus.integration.calendar.event-dialog.protocol.create-error"
+          ](),
+      );
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
+    }
+  }, [
+    calendar,
+    event,
+    extraInputValues,
+    folderValue,
+    globalState,
+    onClose,
+    selectedTemplate,
+    t,
+    templateInputs.inputNames,
+    workbench,
+    workspace.id,
+  ]);
+
+  const eventTitle =
+    event.title || t["com.myoxus.integration.calendar.untitled-event"]();
+
+  return (
+    <Modal
+      open
+      persistent={creating}
+      scrollable
+      onOpenChange={(open) => {
+        if (!open && !creatingRef.current) onClose();
+      }}
+      width="min(36rem, calc(100vw - 2rem))"
+      title={t[
+        "com.myoxus.integration.calendar.event-dialog.protocol.create-from-template"
+      ]()}
+      contentOptions={{
+        "data-testid": "agenda-create-protocol-modal",
+      }}
+    >
+      <Stack gap="md">
+        <MyoxusText tone="secondary" typographySlot="body-small">
+          {eventTitle}
+        </MyoxusText>
+        {error ? (
+          <Notice role="alert" tone="error">
+            {error}
+          </Notice>
+        ) : null}
+        <TemplateChoicePicker
+          defaultCategory="meeting"
+          allowManualInputs
+          autoSelectDefault
+          value={selectedTemplate}
+          onChange={(next) => {
+            setSelectedTemplate(next);
+            setExtraInputValues({});
+            setError(null);
+          }}
+          extraInputValues={extraInputValues}
+          onExtraInputValuesChange={setExtraInputValues}
+          onRequiredInputsChange={handleRequiredInputsChange}
+          disabled={creating}
+        />
+        <FolderDestinationPicker
+          scopeKey="meeting-protocol"
+          restoreRemembered={!folderTouchedRef.current}
+          value={folderValue}
+          onChange={(next) => {
+            folderTouchedRef.current = true;
+            setFolderValue(next);
+            setFolderError(null);
+            setError(null);
+          }}
+          error={folderError}
+          disabled={creating}
+        />
+        <DialogFooterActions>
+          <Button variant="secondary" disabled={creating} onClick={onClose}>
+            {t.Cancel()}
+          </Button>
+          <Button
+            variant="primary"
+            loading={creating}
+            disabled={creating || templateInputs.loading || !selectedTemplate}
+            onClick={() => void handleSubmit()}
+            data-testid="agenda-create-protocol-submit"
+          >
+            {t[
+              "com.myoxus.integration.calendar.event-dialog.protocol.create-action"
+            ]()}
+          </Button>
+        </DialogFooterActions>
+      </Stack>
+    </Modal>
+  );
+}
+
 const EventRow = ({
   event,
   showDayPrefix,
   now,
   readonly,
+  onCreateProtocol,
 }: {
   event: CalendarEvent;
   showDayPrefix?: boolean;
   now: Dayjs;
   readonly: boolean;
+  onCreateProtocol: (event: CalendarEvent) => void;
 }) => {
   const t = useI18n();
   const regionalPreferences = useRegionalPreferences();
   const { startAt, endAt, allDay, calendarName, calendarColor } = event;
-  const [loading, setLoading] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(false);
   const cancelDeleteRef = useRef<HTMLButtonElement>(null);
-  const docsService = useService(DocsService);
-  const guardService = useService(GuardService);
-  const journalService = useService(JournalService);
   const workspaceService = useService(WorkspaceService);
   const workspaceDialogService = useService(WorkspaceDialogService);
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const calendar = useService(IntegrationService).calendar;
-  const { createPage } = usePageHelper(
-    workspaceService.workspace.docCollection,
-  );
   const calLabel =
     calendarName || t["com.myoxus.integration.calendar.untitled-event"]();
   const color = calendarColor || cssVar("primaryColor");
   const eventTitle =
     event.title || t["com.myoxus.integration.calendar.untitled-event"]();
-  const dateStr = event.date.format("YYYY-MM-DD");
+  const isNative = event.origin !== CalendarEventOrigin.External;
+  const canCreateProtocol =
+    !readonly && workspaceService.workspace.flavour !== "local" && isNative;
+  const hasLinkedProtocol = Boolean(event.protocolExternalId && workbench);
 
   const imminence = useMemo(() => classifyImminence(event, now), [event, now]);
   const minutesUntilStart = useMemo(
@@ -737,44 +1102,14 @@ const EventRow = ({
     [event.startAt, now],
   );
 
-  const handleCreateDoc = useAsyncCallback(async () => {
-    if (loading) return;
-    const docs = journalService.getJournalsByDate(dateStr);
-    if (docs.length === 0) {
-      notify({
-        title: t["com.myoxus.integration.calendar.no-journal"]({
-          date: dateStr,
-        }),
-      });
-      return;
-    }
-
-    setLoading(true);
-    try {
-      for (const doc of docs) {
-        const canEdit = await guardService.can("Doc_Update", doc.id);
-        if (!canEdit) {
-          notify({ title: t["com.myoxus.no-permission"]() });
-          continue;
-        }
-        const newDoc = createPage();
-        await docsService.changeDocTitle(newDoc.id, eventTitle);
-        await docsService.addLinkedDoc(doc.id, newDoc.id);
-      }
-      track.doc.sidepanel.journal.createCalendarDocEvent();
-    } finally {
-      setLoading(false);
-    }
-  }, [
-    createPage,
-    dateStr,
-    docsService,
-    guardService,
-    journalService,
-    loading,
-    t,
-    eventTitle,
-  ]);
+  const handleOpenProtocol = useCallback(
+    (e: React.SyntheticEvent) => {
+      e.stopPropagation();
+      if (!event.protocolExternalId || !workbench) return;
+      workbench.openDoc(event.protocolExternalId, { at: "active" });
+    },
+    [event.protocolExternalId, workbench],
+  );
 
   const handleEdit = useCallback(
     (e: React.SyntheticEvent) => {
@@ -787,6 +1122,7 @@ const EventRow = ({
               startsAt: event.startAt.toISOString(),
               endsAt: event.endAt.toISOString(),
               title: event.title,
+              protocolExternalId: event.protocolExternalId ?? null,
             }
           : undefined,
       });
@@ -805,6 +1141,7 @@ const EventRow = ({
             startsAt: event.startAt.toISOString(),
             endsAt: event.endAt.toISOString(),
             title: event.title,
+            protocolExternalId: event.protocolExternalId ?? null,
           },
           intent: "delete",
         });
@@ -859,7 +1196,7 @@ const EventRow = ({
   // Row keyboard activation (Enter / Space) — opens the edit dialog.
   const handleRowKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (readonly) return;
+      if (readonly || e.target !== e.currentTarget) return;
       if (e.key === "Enter" || e.key === " ") {
         e.preventDefault();
         e.stopPropagation();
@@ -1030,45 +1367,67 @@ const EventRow = ({
           ) : null}
         </MyoxusText>
       </Stack>
-      {loading ? (
-        <Loading />
-      ) : !readonly ? (
+      {!readonly || hasLinkedProtocol ? (
         <Group
           justify="flex-end"
           wrap="nowrap"
           data-myoxus-ui-role="event-row-actions"
         >
-          <IconButton
-            type="button"
-            title={t["com.myoxus.integration.calendar.event-edit"]()}
-            aria-label={t["com.myoxus.integration.calendar.event-edit"]()}
-            data-myoxus-ui-role="button:icon-only:journal-event-edit"
-            data-testid="event-row-edit"
-            icon={<EditIcon />}
-            onClick={handleEdit}
-          />
-          <IconButton
-            type="button"
-            title={t["com.myoxus.integration.calendar.new-doc"]()}
-            aria-label={t["com.myoxus.integration.calendar.new-doc"]()}
-            data-myoxus-ui-role="button:icon-only:journal-event-create-doc"
-            data-testid="event-row-create-doc"
-            icon={<PlusIcon />}
-            onClick={(e) => {
-              e.stopPropagation();
-              handleCreateDoc();
-            }}
-          />
-          <IconButton
-            type="button"
-            title={t["com.myoxus.integration.calendar.event-delete"]()}
-            aria-label={t["com.myoxus.integration.calendar.event-delete"]()}
-            data-myoxus-ui-role="button:icon-only:journal-event-delete"
-            data-testid="event-row-delete"
-            icon={<DeleteIcon />}
-            onClick={handleDeleteRequest}
-            variant="error"
-          />
+          {hasLinkedProtocol ? (
+            <IconButton
+              type="button"
+              title={t[
+                "com.myoxus.meeting-assistant.completion.open-protocol"
+              ]()}
+              aria-label={t[
+                "com.myoxus.meeting-assistant.completion.open-protocol"
+              ]()}
+              data-myoxus-ui-role="button:icon-only:journal-event-open-protocol"
+              data-testid="event-row-open-protocol"
+              icon={<PageIcon />}
+              onClick={handleOpenProtocol}
+            />
+          ) : canCreateProtocol ? (
+            <IconButton
+              type="button"
+              title={t[
+                "com.myoxus.integration.calendar.event-dialog.protocol.create-from-template"
+              ]()}
+              aria-label={t[
+                "com.myoxus.integration.calendar.event-dialog.protocol.create-from-template"
+              ]()}
+              data-myoxus-ui-role="button:icon-only:journal-event-create-doc"
+              data-testid="event-row-create-protocol"
+              icon={<PlusIcon />}
+              onClick={(e) => {
+                e.stopPropagation();
+                onCreateProtocol(event);
+              }}
+            />
+          ) : null}
+          {!readonly ? (
+            <IconButton
+              type="button"
+              title={t["com.myoxus.integration.calendar.event-edit"]()}
+              aria-label={t["com.myoxus.integration.calendar.event-edit"]()}
+              data-myoxus-ui-role="button:icon-only:journal-event-edit"
+              data-testid="event-row-edit"
+              icon={<EditIcon />}
+              onClick={handleEdit}
+            />
+          ) : null}
+          {!readonly && isNative ? (
+            <IconButton
+              type="button"
+              title={t["com.myoxus.integration.calendar.event-delete"]()}
+              aria-label={t["com.myoxus.integration.calendar.event-delete"]()}
+              data-myoxus-ui-role="button:icon-only:journal-event-delete"
+              data-testid="event-row-delete"
+              icon={<DeleteIcon />}
+              onClick={handleDeleteRequest}
+              variant="error"
+            />
+          ) : null}
         </Group>
       ) : null}
     </Group>

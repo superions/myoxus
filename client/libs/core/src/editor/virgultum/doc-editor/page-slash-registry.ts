@@ -39,6 +39,7 @@ export type PageSlashHostCallbacks = {
   readonly model: BlockModel;
   readonly offset: number;
   readonly canUseServerDatabase: boolean;
+  readonly canScheduleMeeting?: boolean;
   readonly enableMermaid: boolean;
   readonly enableAI: boolean;
   readonly isTemplateDocument: boolean;
@@ -49,6 +50,7 @@ export type PageSlashHostCallbacks = {
   readonly openImageUpload: () => void;
   readonly openAttachmentUpload: (pdfOnly: boolean) => void;
   readonly openEventDialog: () => void;
+  readonly openMeetingAssistant?: () => void;
   readonly openDirectoryModal: () => void;
   readonly openEmbedSectionModal: () => void;
   readonly openFootnoteMenu: (placement: FootnotePlacement) => void;
@@ -1101,6 +1103,26 @@ export function buildPageSlashItems(
       aliases: ["event", "calendar"],
       runAsync: () => host.openEventDialog(),
     });
+    if (host.canScheduleMeeting && host.openMeetingAssistant) {
+      items.push({
+        id: "block-meeting-schedule",
+        label: t["com.myoxus.meeting-assistant.submit.event-only"](),
+        description: t["com.myoxus.editor.slash.meeting-description"](),
+        icon: "CalendarClockIcon",
+        group: contentGroup,
+        groupOrder: 4,
+        itemOrder: 10.5,
+        aliases: [
+          "meeting",
+          "termin",
+          "besprechung",
+          "reunion",
+          "reunión",
+          "schedule",
+        ],
+        runAsync: () => host.openMeetingAssistant?.(),
+      });
+    }
   }
 
   if (hasFlavour("myoxus:document-index")) {

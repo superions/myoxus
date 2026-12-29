@@ -791,6 +791,43 @@ function renderCalendarReminder(
   };
 }
 
+function renderCalendarProtocolReady(
+  notification: Notification,
+  ctx: NotificationRenderContext,
+): RenderedNotificationDescriptor {
+  const body = asRecord(notification.body);
+  const workspaceId = nonEmptyString(body?.workspaceId);
+  const protocolExternalId = nonEmptyString(body?.protocolExternalId);
+  const title =
+    nonEmptyString(body?.eventTitle) ??
+    ctx.i18n["com.myoxus.integration.calendar.untitled-event"]();
+  const startsAt = nonEmptyString(body?.startsAt);
+  const timestamp =
+    startsAt && !Number.isNaN(Date.parse(startsAt))
+      ? ctx.formatters.formatDateTime(startsAt)
+      : relativeTimestamp(notification, ctx);
+  const target: DocumentTarget | null =
+    workspaceId && protocolExternalId
+      ? {
+          workspaceId,
+          docId: protocolExternalId,
+          docTitle: title,
+          mode: "page",
+        }
+      : null;
+
+  return {
+    leading: <SystemGlyphBadge icon={<CalendarClockIcon />} />,
+    message: ctx.i18n["com.myoxus.notification.calendar-protocol-ready"]({
+      title,
+    }),
+    onActivate: target
+      ? () => verifyAndOpenDocument(notification, target, ctx)
+      : undefined,
+    timestamp,
+  };
+}
+
 function renderWorkspaceContentMoved(
   notification: Notification,
   ctx: NotificationRenderContext,
@@ -1598,13 +1635,14 @@ const renderUnsupported: NotificationRenderer = (notification, ctx) =>
   unavailableDescriptor(notification, ctx);
 
 /**
- * Exhaustive declarative renderer registry covering all 25 server
+ * Exhaustive declarative renderer registry covering all 26 server
  * `NotificationType` values.
  */
 export const NOTIFICATION_RENDERERS: Record<
   NotificationType,
   NotificationRenderer
 > = {
+  [NotificationType.CalendarProtocolReady]: renderCalendarProtocolReady,
   [NotificationType.CalendarReminder]: renderCalendarReminder,
   [NotificationType.Comment]: renderCommentFactory(
     "com.myoxus.notification.comment",

@@ -4608,6 +4608,7 @@ type CalendarEventObjectType {
   externalEventId: String!
   id: String!
   location: String
+  origin: CalendarEventOrigin!
   originalTimezone: String
   participants: [CalendarEventParticipantType!]!
   protocolExternalId: ID
@@ -11592,6 +11593,7 @@ type NotificationObjectTypeEdge {
 Discriminator for the kind of in-app notification.
 """
 enum NotificationType {
+  CalendarProtocolReady
   CalendarReminder
   Comment
   CommentMention

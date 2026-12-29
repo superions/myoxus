@@ -37,6 +37,7 @@ query calendarEvents($workspaceId: String!, $from: DateTime!, $to: DateTime!) {
       id
       events(from: $from, to: $to) {
         id
+        origin
         subscriptionId
         externalEventId
         recurrenceId

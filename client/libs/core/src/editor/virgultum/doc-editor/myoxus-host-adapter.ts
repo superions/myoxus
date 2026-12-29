@@ -103,12 +103,20 @@ async function resolveEventData(
         tagColor = null;
       }
     }
+    const allMembers = Boolean(event.allMembers);
+    const participantCount = allMembers
+      ? (event.participants?.filter((participant) => !participant.userId)
+          .length ?? 0)
+      : (event.participants?.length ?? 0);
     return {
       title: event.title ?? "",
       startsAt: event.startsAt,
       endsAt: event.endsAt,
       allDay: event.allDay,
       tagColor,
+      location: event.location?.trim() || null,
+      participantCount,
+      allMembers,
     };
   } catch (error) {
     console.warn("[myoxus-host] event resolution failed", { eventId, error });

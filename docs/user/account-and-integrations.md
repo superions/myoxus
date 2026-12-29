@@ -130,11 +130,37 @@ Configure calendars under **Account Settings → Journal**:
    **Save**.
 4. External events sync automatically on the server polling interval (default
    **15 minutes**; external events are read-only in Myoxus).
-5. Create native workspace events with optional **Email reminders**, iCalendar
-   invitations and color-coded tags. Optionally choose a **Writeback calendar**
-   under **Workspace Calendar Defaults** to push native workspace events back
-   to an external calendar safely (ETag conflicts fail cleanly instead of
-   overwriting newer remote edits).
+5. Create native workspace events with multiple **In-App** or **Email
+   reminders**, participants (all workspace members, selected members, or
+   external email guests), location or meeting link, iCalendar invitations and
+   color-coded tags. Optionally choose a **Writeback calendar** under
+   **Workspace Calendar Defaults** to push native workspace events back to an
+   external calendar safely (ETag conflicts fail cleanly instead of overwriting
+   newer remote edits).
+
+### Meeting Scheduling Assistant & automated protocols
+
+Plan meetings together with prefilled meeting protocols directly from the
+**Calendar / Agenda** right sidebar (**Schedule meeting**), **Workspace Home**
+(**Today** card and **Quick actions** `+` menu), the **Command Palette**
+(`Cmd+K` / `Ctrl+K` → **Schedule meeting…**), or the document editor via the
+`/meeting` slash command:
+
+1. **Schedule & availability:** Pick participants, duration, optional
+   recurrence, and reminders while comparing live availability on the desktop
+   timeline. Members with shared external calendars appear only as anonymized
+   **Busy** blocks; 1-click free slot suggestions retime the meeting without
+   conflicts.
+2. **Protocol & confirmation:** Choose a meeting template, edit the default
+   document title (`Protocol for <Name> <Date>`), and pick a target folder. For
+   recurring series, choose automatic advance protocol creation (default **1
+   week before each occurrence**, with in-app notifications when ready), one
+   shared series protocol, or first occurrence only.
+3. **Editing & bidirectional links:** Clicking any event in the **Agenda**
+   sidebar, **Workspace Home**, or an embedded live event card opens the full
+   event editor with participants, location, reminders, availability check,
+   1-click **Open protocol** / **Create protocol from template…**, and
+   recurring advance-protocol scheduling.
 
 See [Calendar synchronization](../ops/integrations/calendar.md) for operator
 provider setup.
