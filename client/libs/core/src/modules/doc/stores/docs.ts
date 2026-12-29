@@ -86,6 +86,24 @@ const KNOWN_DOC_KINDS: ReadonlySet<string> = new Set([
   "internal",
 ]);
 
+function sameStringArray(previous: string[], current: string[]) {
+  return (
+    previous.length === current.length &&
+    previous.every((value, index) => value === current[index])
+  );
+}
+
+function sameDocKindMap(
+  previous: Map<string, ResolvedDocKind>,
+  current: Map<string, ResolvedDocKind>,
+) {
+  if (previous.size !== current.size) return false;
+  for (const [docId, kind] of current) {
+    if (previous.get(docId) !== kind) return false;
+  }
+  return true;
+}
+
 export function normalizeDocKind(value: unknown): ResolvedDocKind | null {
   if (typeof value !== "string") return null;
   const normalized = value.trim().toLowerCase();
@@ -407,6 +425,7 @@ export class DocsStore extends Store {
           return [];
         }
       }),
+      distinctUntilChanged(sameStringArray),
     );
   }
 
@@ -567,6 +586,7 @@ export class DocsStore extends Store {
           return [];
         }
       }),
+      distinctUntilChanged(sameStringArray),
     );
   }
 
@@ -583,6 +603,7 @@ export class DocsStore extends Store {
           return [];
         }
       }),
+      distinctUntilChanged(sameStringArray),
     );
   }
 
@@ -1136,6 +1157,7 @@ export class DocsStore extends Store {
               docIds.map((docId) => [docId, this.resolveDocKind(docId)]),
             ),
         ),
+        distinctUntilChanged(sameDocKindMap),
       );
     }
 
@@ -1153,6 +1175,7 @@ export class DocsStore extends Store {
             docIds.map((docId) => [docId, this.resolveDocKind(docId)]),
           ),
       ),
+      distinctUntilChanged(sameDocKindMap),
     );
   }
 

@@ -233,13 +233,15 @@ export function StructureTreeNode({
 
   const iconSvc = useServiceOptional(ExplorerIconService);
 
+  const explorerIconWhere = explorerIconConfig?.where;
+  const explorerIconId = explorerIconConfig?.id;
   const customIcon = useLiveData(
     useMemo(
       () =>
-        explorerIconConfig && iconSvc
-          ? iconSvc.icon$(explorerIconConfig.where, explorerIconConfig.id)
+        explorerIconWhere && explorerIconId && iconSvc
+          ? iconSvc.icon$(explorerIconWhere, explorerIconId)
           : undefined,
-      [explorerIconConfig, iconSvc],
+      [explorerIconWhere, explorerIconId, iconSvc],
     ),
   )?.icon;
 

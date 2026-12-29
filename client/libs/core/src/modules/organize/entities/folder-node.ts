@@ -3,7 +3,7 @@ import {
   generateFractionalIndexingKeyBetween,
   LiveData,
 } from "@myoxus/infra";
-import { map, of, switchMap } from "rxjs";
+import { distinctUntilChanged, map, of, switchMap } from "rxjs";
 
 import type { FolderStore } from "../stores/folder";
 import type { FolderLinkType } from "../types";
@@ -12,6 +12,7 @@ export class FolderNode extends Entity<{
   id: string | null;
 }> {
   id = this.props.id;
+  private readonly childPool = new Map<string, FolderNode>();
 
   info$ = LiveData.from<{
     data: string;
@@ -22,30 +23,40 @@ export class FolderNode extends Entity<{
     targetWorkspaceId?: string | null;
     overviewDocId?: string | null;
   } | null>(this.store.watchNodeInfo(this.id ?? ""), null);
-  type$ = this.info$.map((info) =>
+  type$ = this.info$.selector((info) =>
     this.id === null ? "folder" : (info?.type ?? ""),
   );
-  data$ = this.info$.map((info) => info?.data);
-  targetWorkspaceId$ = this.info$.map((info) => info?.targetWorkspaceId);
-  overviewDocId$ = this.info$.map((info) => info?.overviewDocId ?? null);
-  name$ = this.info$.map((info) => (info?.type === "folder" ? info.data : ""));
+  data$ = this.info$.selector((info) => info?.data);
+  targetWorkspaceId$ = this.info$.selector((info) => info?.targetWorkspaceId);
+  overviewDocId$ = this.info$.selector((info) => info?.overviewDocId ?? null);
+  name$ = this.info$.selector((info) =>
+    info?.type === "folder" ? info.data : "",
+  );
   children$ = LiveData.from<FolderNode[]>(
     // watch children if this is a folder, otherwise return empty array
     this.type$.pipe(
+      distinctUntilChanged(),
       switchMap((type) =>
         type === "folder"
-          ? this.store
-              .watchNodeChildren(this.id)
-              .pipe(
-                map((children) =>
-                  children
-                    .filter((e) => this.filterInvalidChildren(e))
-                    .map((child) =>
-                      this.framework.createEntity(FolderNode, child),
-                    ),
-                ),
-              )
-              .pipe()
+          ? this.store.watchNodeChildren(this.id).pipe(
+              map((children) =>
+                children.filter((e) => this.filterInvalidChildren(e)),
+              ),
+              distinctUntilChanged(
+                (prev, next) =>
+                  prev.length === next.length &&
+                  prev.every((item, index) => item.id === next[index]?.id),
+              ),
+              map((children) =>
+                children.map((child) => {
+                  const existing = this.childPool.get(child.id);
+                  if (existing) return existing;
+                  const entity = this.framework.createEntity(FolderNode, child);
+                  this.childPool.set(child.id, entity);
+                  return entity;
+                }),
+              ),
+            )
           : of([]),
       ),
     ),
@@ -57,7 +68,7 @@ export class FolderNode extends Entity<{
       .sort((a, b) => (a[1] > b[1] ? 1 : -1))
       .map(([node]) => node);
   });
-  index$ = this.info$.map((info) => info?.index ?? "");
+  index$ = this.info$.selector((info) => info?.index ?? "");
 
   constructor(readonly store: FolderStore) {
     super();

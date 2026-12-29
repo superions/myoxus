@@ -1079,6 +1079,7 @@ const DatabasePageContent = ({
             initialRowId={routeRowId}
             initialRowLoadState={linkedRowLoadState}
             ownerAdmissionPending={ownerAdmissionPending}
+            ownerAdmittedRowId={ownerAdmissionPending ? null : routeRowId}
             layout="page"
             onActiveViewChange={selectActiveView}
             onChanged={refresh}

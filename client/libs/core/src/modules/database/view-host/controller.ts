@@ -170,6 +170,7 @@ export function useDatabaseViewHostController(
     initialRowId = null,
     initialRowLoadState = null,
     ownerAdmissionPending = false,
+    ownerAdmittedRowId,
     layout = "page",
     onActiveViewChange,
     onChanged,
@@ -293,10 +294,15 @@ export function useDatabaseViewHostController(
   const windowDetailRow = rows.find(
     (candidate) => candidate.row.id === detailRowId,
   );
+  const effectiveOwnerAdmissionPending =
+    ownerAdmissionPending ||
+    (ownerAdmittedRowId !== undefined &&
+      Boolean(detailRowId) &&
+      detailRowId !== ownerAdmittedRowId);
   // Projection labels already come from ACL-safe relationTargets. Only an
   // explicit Open resolves an outside-window Row, through the canonical peek.
   const outsideDetailQuery = useQuery(
-    detailRowId && !windowDetailRow && !ownerAdmissionPending
+    detailRowId && !windowDetailRow && !effectiveOwnerAdmissionPending
       ? {
           query: databaseRowQuery,
           variables: { workspaceId, databaseId, rowId: detailRowId },
@@ -336,13 +342,13 @@ export function useDatabaseViewHostController(
         ? "missing"
         : null);
   const detailRow =
-    !ownerAdmissionPending && !terminalState && candidateDetailRow
+    !effectiveOwnerAdmissionPending && !terminalState && candidateDetailRow
       ? candidateDetailRow
       : null;
   const detailRowLoadState: DatabaseRowDetailLoadState | null =
     !detailRowId || detailRow
       ? null
-      : ownerAdmissionPending
+      : effectiveOwnerAdmissionPending
         ? "loading"
         : (terminalState ??
           (outsideError

@@ -125,6 +125,7 @@ import {
 import {
   createContext,
   Fragment,
+  memo,
   useCallback,
   useContext,
   useEffect,
@@ -1467,7 +1468,7 @@ function OrganizeTagRow({
   );
 }
 
-function OrganizeFolderBranch({
+const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
   folder,
   parentFolder,
   parentPath,
@@ -1533,6 +1534,7 @@ function OrganizeFolderBranch({
   );
   const [renaming, setRenaming] = useState(false);
   const [newSubfolderId, setNewSubfolderId] = useState<string | null>(null);
+  const clearNewSubfolderId = useCallback(() => setNewSubfolderId(null), []);
 
   useEffect(() => {
     if (!folderId || initialRenamingId !== folderId) return;
@@ -1986,14 +1988,14 @@ function OrganizeFolderBranch({
           onUnsupportedDrop={onUnsupportedDrop}
           onReparent={handleFolderDrop}
           initialRenamingId={newSubfolderId}
-          onClearInitialRenaming={() => setNewSubfolderId(null)}
+          onClearInitialRenaming={clearNewSubfolderId}
         />
       ))}
     </StructureTreeNode>
   );
-}
+});
 
-function OrganizeChildDispatcher({
+const OrganizeChildDispatcher = memo(function OrganizeChildDispatcher({
   node,
   parentFolder,
   parentPath,
@@ -2216,7 +2218,7 @@ function OrganizeChildDispatcher({
   }
 
   return null;
-}
+});
 
 const ORGANIZE_ROOT_PATH = ["organize"];
 
@@ -2502,10 +2504,16 @@ export function StructureTreeOrganizeTree({
   const navigate = useNavigateHelper();
   const folderTree = organizeService.folderTree;
   const rootFolder = folderTree.rootFolder;
+  const [createdFolderId, setCreatedFolderId] = useState<string | null>(null);
+  const clearCreatedFolderId = useCallback(() => setCreatedFolderId(null), []);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [filterQuery, setFilterQuery] = useState("");
   const isLoading = useLiveData(folderTree.isLoading$);
   const rawRootChildren = useLiveData(rootFolder.sortedChildren$);
   const linkedDocIds = useLiveData(folderTree.linkedDocIds$);
-  const allFolderRows = useLiveData(folderTree.allFolderRows$);
+  const allFolderRows = useLiveData(
+    filterQuery.trim() ? folderTree.allFolderRows$ : undefined,
+  );
   const allDocs = useLiveData(docsService?.list.docs$);
   const trashDocs = useLiveData(docsService?.list.trashDocs$);
   const docKinds$ = useMemo(
@@ -2521,9 +2529,6 @@ export function StructureTreeOrganizeTree({
   const docKinds = useLiveData(docKinds$);
   const allCollections = useLiveData(collectionService?.collectionMetas$);
   const allTags = useLiveData(tagService?.tagList.tagMetas$);
-  const [createdFolderId, setCreatedFolderId] = useState<string | null>(null);
-  const [filterOpen, setFilterOpen] = useState(false);
-  const [filterQuery, setFilterQuery] = useState("");
 
   const framework = useFramework();
   const globalState = useMemo(
@@ -2952,7 +2957,7 @@ export function StructureTreeOrganizeTree({
       isRootParent
       onUnsupportedDrop={handleUnsupportedRootDrop}
       initialRenamingId={createdFolderId}
-      onClearInitialRenaming={() => setCreatedFolderId(null)}
+      onClearInitialRenaming={clearCreatedFolderId}
     />
   ));
 

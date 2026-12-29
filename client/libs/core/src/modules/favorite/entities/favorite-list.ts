@@ -1,4 +1,8 @@
-import { Entity, generateFractionalIndexingKeyBetween } from "@myoxus/infra";
+import {
+  Entity,
+  generateFractionalIndexingKeyBetween,
+  type LiveData,
+} from "@myoxus/infra";
 
 import type { FavoriteSupportTypeUnion } from "../constant";
 import type { FavoriteRecord, FavoriteStore } from "../stores/favorite";
@@ -9,6 +13,7 @@ export class FavoriteList extends Entity {
     v.sort((a, b) => (a.index > b.index ? 1 : -1)),
   );
   isLoading$ = this.store.watchIsLoading();
+  private readonly isFavoriteSelectors = new Map<string, LiveData<boolean>>();
 
   constructor(private readonly store: FavoriteStore) {
     super();
@@ -21,8 +26,21 @@ export class FavoriteList extends Entity {
     return this.store.watchFavorite(type, id);
   }
 
+  /**
+   * Cached boolean favorite selector derived from `list$`.
+   * Reusing a stable LiveData reference avoids per-render RxJS re-subscription
+   * churn in sidebar trees and list rows.
+   */
   isFavorite$(type: FavoriteSupportTypeUnion, id: string) {
-    return this.favorite$(type, id).map((v) => !!v);
+    const key = `${type}:${id}`;
+    let selector = this.isFavoriteSelectors.get(key);
+    if (!selector) {
+      selector = this.list$.selector((records) =>
+        records.some((record) => record.type === type && record.id === id),
+      );
+      this.isFavoriteSelectors.set(key, selector);
+    }
+    return selector;
   }
 
   add(

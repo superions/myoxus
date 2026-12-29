@@ -653,7 +653,10 @@ function TasksPage() {
     selectedRowId,
   ]);
   useEffect(() => {
-    if (isActiveView && selectedRowId && selectedDatabaseId) {
+    // `<ViewContextSurface surfaceId="task-details">` only mounts once
+    // `identity` is available; wait for it so `view.showTool` is never dropped
+    // on cold deep links or post-login/account-switch hydration.
+    if (isActiveView && selectedRowId && selectedDatabaseId && identity) {
       view.hideTool("database-settings");
       view.showTool("task-details");
     }
@@ -661,6 +664,7 @@ function TasksPage() {
     isActiveView,
     selectedRowId,
     selectedDatabaseId,
+    identity,
     dueFocus?.request,
     reviewFocus?.request,
     view,

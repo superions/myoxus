@@ -22,6 +22,14 @@ export interface DatabaseViewHostProps {
   initialRowLoadState?: DatabaseRowDetailLoadState | null;
   /** Retains the list while current route-owner admission hides all detail content. */
   ownerAdmissionPending?: boolean;
+  /**
+   * When governed by a route-level owner boundary (`DatabaseTaskOwnerBoundary`),
+   * identifies the `rowId` admitted for the current route (`null` while pending
+   * or when no row is admitted). Prevents a newly selected row from flashing
+   * unadmitted content and unmounting mid-interaction once the route transition
+   * reaches the boundary.
+   */
+  ownerAdmittedRowId?: string | null;
   layout?: "page" | "embedded";
   onActiveViewChange: (viewId: string | null) => void;
   onChanged: DatabaseChangeHandler;
