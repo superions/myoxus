@@ -359,14 +359,25 @@ fn source(
   optional: &[CapturedFeatureBundle],
   retained: &[CapturedFeatureBundle],
 ) -> (FeatureReleaseDescriptor, FeatureBundleCatalogSource) {
+  source_with_bundles(base, &[], optional, retained)
+}
+
+fn source_with_bundles(
+  base: &CapturedFeatureBundle,
+  bundles: &[CapturedFeatureBundle],
+  optional: &[CapturedFeatureBundle],
+  retained: &[CapturedFeatureBundle],
+) -> (FeatureReleaseDescriptor, FeatureBundleCatalogSource) {
   (
     FeatureReleaseDescriptor {
       format_version: 1,
       base: base.pin(),
+      bundles: bundles.iter().map(CapturedFeatureBundle::pin).collect(),
     },
     FeatureBundleCatalogSource {
       format_version: 1,
       base: base.pin(),
+      bundles: bundles.iter().map(CapturedFeatureBundle::pin).collect(),
       optional: optional.iter().map(CapturedFeatureBundle::pin).collect(),
       retained: retained.iter().map(CapturedFeatureBundle::pin).collect(),
     },
@@ -828,5 +839,215 @@ fn release_rejects_same_version_rewrite() {
     )
     .unwrap_err()
     .contains("immutable Feature archive changed")
+  );
+}
+
+fn attach_doc_template(
+  target: &mut CapturedFeatureBundle,
+  slug: &str,
+  doc_version: &str,
+  bytes: Vec<u8>,
+  exported: bool,
+) {
+  let mut inventory = (**target).clone();
+  let component_id = format!("document.{slug}.{doc_version}");
+  let path = format!("documents/{slug}/{doc_version}.zip");
+  let sha256 = hex::encode(Sha256::digest(&bytes));
+  inventory.manifest.capabilities.insert("documentTemplate".into(), 1);
+  inventory.manifest.components.push(FeatureComponent {
+    id: component_id.clone(),
+    kind: FeatureComponentKind::DocumentTemplate,
+    path: path.clone(),
+    sha256: sha256.clone(),
+    native_identity: Some(FeatureBundleIdentity {
+      id: slug.into(),
+      version: doc_version.into(),
+    }),
+    artwork: None,
+  });
+  inventory.manifest.files.insert(path.clone(), sha256);
+  inventory.files.insert(path, bytes);
+  if exported {
+    inventory.manifest.exports.push(FeatureExport {
+      id: format!("document.{slug}"),
+      source: FeatureNativeReference {
+        component: component_id,
+        export: format!("{slug}@{doc_version}"),
+        key: None,
+      },
+      contexts: vec![],
+      document: Some(FeatureDocumentPolicy {
+        new_workspace_default: true,
+      }),
+    });
+  }
+  target.archive = FeatureArchive::new(serde_json::to_vec(&inventory.manifest).unwrap());
+  target.inventory = inventory.validate().unwrap();
+}
+
+fn doc_only_bundle(id: &str, version: &str, slug: &str, doc_version: &str, bytes: Vec<u8>) -> CapturedFeatureBundle {
+  let component_id = format!("document.{slug}.{doc_version}");
+  let path = format!("documents/{slug}/{doc_version}.zip");
+  let sha256 = hex::encode(Sha256::digest(&bytes));
+  let manifest = FeatureBundleManifest {
+    format_version: 1,
+    id: id.into(),
+    version: version.into(),
+    capabilities: BTreeMap::from([("documentTemplate".into(), 1)]),
+    components: vec![FeatureComponent {
+      id: component_id.clone(),
+      kind: FeatureComponentKind::DocumentTemplate,
+      path: path.clone(),
+      sha256: sha256.clone(),
+      native_identity: Some(FeatureBundleIdentity {
+        id: slug.into(),
+        version: doc_version.into(),
+      }),
+      artwork: None,
+    }],
+    files: BTreeMap::from([(path.clone(), sha256)]),
+    links: vec![],
+    exports: vec![FeatureExport {
+      id: format!("document.{slug}"),
+      source: FeatureNativeReference {
+        component: component_id,
+        export: format!("{slug}@{doc_version}"),
+        key: None,
+      },
+      contexts: vec![],
+      document: Some(FeatureDocumentPolicy {
+        new_workspace_default: true,
+      }),
+    }],
+  };
+  let files = BTreeMap::from([(path, bytes)]);
+  let archive = FeatureArchive::new(serde_json::to_vec(&manifest).unwrap());
+  CapturedFeatureBundle {
+    inventory: FeatureInventory { manifest, files }.validate().unwrap(),
+    archive,
+    databases: BTreeMap::new(),
+    assistants: BTreeMap::new(),
+    workflows: BTreeMap::new(),
+  }
+}
+
+#[test]
+fn first_party_multi_bundle_transfer_enforces_fencing_non_downgrade_and_immutability() {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+  let bytes_100 = std::fs::read(root.join("documents/business-daily/1.0.0.zip")).unwrap();
+  let bytes_140 = std::fs::read(root.join("documents/business-daily/1.4.0.zip")).unwrap();
+
+  let mut old_base = bundle("platform", "1.0.0", true, false);
+  attach_doc_template(&mut old_base, "business-daily", "1.0.0", bytes_100.clone(), false);
+  attach_doc_template(&mut old_base, "business-daily", "1.4.0", bytes_140.clone(), true);
+  let (old_release, old_catalog) = source(&old_base, &[], &[]);
+
+  // Split: base@1.1.0 drops business-daily; release-pinned thematic bundle owns it.
+  let new_base = bundle("platform", "1.1.0", true, false);
+  let thematic = doc_only_bundle(
+    "myoxus.features.document-templates",
+    "1.0.0",
+    "business-daily",
+    "1.4.0",
+    bytes_140.clone(),
+  );
+  let (split_release, split_catalog) = source_with_bundles(
+    &new_base,
+    std::slice::from_ref(&thematic),
+    &[],
+    std::slice::from_ref(&old_base),
+  );
+  let resolved = validate_feature_release_candidate(
+    &split_release,
+    &split_catalog,
+    &[new_base.clone(), thematic.clone(), old_base.clone()],
+    Some((&old_release, &old_catalog, std::slice::from_ref(&old_base))),
+  )
+  .unwrap();
+  assert_eq!(resolved.active, vec![new_base.pin(), thematic.pin()]);
+
+  // Mismatched catalog.bundles vs release.bundles fails closed.
+  let mut bad_catalog = split_catalog.clone();
+  bad_catalog.bundles.clear();
+  assert!(
+    assemble_feature_catalogs(&split_release, &bad_catalog, &[new_base.clone(), old_base.clone()])
+      .unwrap_err()
+      .contains("exact bounded mandatory base")
+  );
+
+  // Transferring ownership from first-party base to an operator optional provider is forbidden.
+  let (opt_release, opt_catalog) = source(&new_base, std::slice::from_ref(&thematic), &[]);
+  assert!(
+    validate_feature_release_candidate(
+      &opt_release,
+      &opt_catalog,
+      &[new_base.clone(), thematic.clone()],
+      Some((&old_release, &old_catalog, std::slice::from_ref(&old_base))),
+    )
+    .unwrap_err()
+    .contains("native provider ownership cannot transfer")
+  );
+
+  // Non-template kinds (e.g. DatabaseCatalog) cannot transfer even between release-pinned bundles.
+  let old_base_with_assets = bundle("platform", "1.0.0", true, true);
+  let (old_db_release, old_db_catalog) = source(&old_base_with_assets, &[], &[]);
+  let shipped_db_bundle = bundle("myoxus.features.databases-extra", "1.0.0", false, false);
+  let (db_split_release, db_split_catalog) =
+    source_with_bundles(&new_base, std::slice::from_ref(&shipped_db_bundle), &[], &[]);
+  assert!(
+    validate_feature_release_candidate(
+      &db_split_release,
+      &db_split_catalog,
+      &[new_base.clone(), shipped_db_bundle],
+      Some((
+        &old_db_release,
+        &old_db_catalog,
+        std::slice::from_ref(&old_base_with_assets)
+      )),
+    )
+    .unwrap_err()
+    .contains("native provider ownership cannot transfer")
+  );
+
+  // Downgrading an exported template during a first-party transfer is forbidden.
+  let downgraded = doc_only_bundle(
+    "myoxus.features.document-templates",
+    "1.0.0",
+    "business-daily",
+    "1.0.0",
+    bytes_100,
+  );
+  let (down_release, down_catalog) = source_with_bundles(&new_base, std::slice::from_ref(&downgraded), &[], &[]);
+  assert!(
+    validate_feature_release_candidate(
+      &down_release,
+      &down_catalog,
+      &[new_base.clone(), downgraded],
+      Some((&old_release, &old_catalog, std::slice::from_ref(&old_base))),
+    )
+    .unwrap_err()
+    .contains("native current source cannot downgrade")
+  );
+
+  // Mutating template bytes at an equal version during a first-party transfer is forbidden.
+  let mut tampered_bytes = bytes_140;
+  tampered_bytes.push(0);
+  let tampered = doc_only_bundle(
+    "myoxus.features.document-templates",
+    "1.0.0",
+    "business-daily",
+    "1.4.0",
+    tampered_bytes,
+  );
+  let (tamper_release, tamper_catalog) = source_with_bundles(&new_base, std::slice::from_ref(&tampered), &[], &[]);
+  assert!(
+    validate_feature_release_candidate(
+      &tamper_release,
+      &tamper_catalog,
+      &[new_base, tampered],
+      Some((&old_release, &old_catalog, std::slice::from_ref(&old_base))),
+    )
+    .unwrap_err()
+    .contains("immutable native source changed")
   );
 }

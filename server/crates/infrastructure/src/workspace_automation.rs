@@ -394,8 +394,8 @@ impl PgWorkspaceAutomationRepository {
       note: review.plan.note.clone(),
       idempotency_key: format!("review:{}:requested:{}", accepted.run_id, review.plan.reviewer_id),
     };
-    Self::insert_document_review_notification_intent(&mut **tx, &requested_intent).await?;
-    Self::schedule_document_review_reminders_in(&mut **tx, accepted, now).await?;
+    Self::insert_document_review_notification_intent(tx, &requested_intent).await?;
+    Self::schedule_document_review_reminders_in(tx, accepted, now).await?;
     Self::map_run(row)
   }
 

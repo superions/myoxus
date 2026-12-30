@@ -39,7 +39,12 @@ COPY tools/ tools/
 COPY build/scripts/release/write-release-identity.mjs build/scripts/release/write-release-identity.mjs
 COPY assets/ assets/
 COPY server/templates/documents/ server/templates/documents/
+COPY server/templates/features/shipped.yaml server/templates/features/shipped.yaml
 COPY server/templates/features/base/manifest.yaml server/templates/features/base/manifest.yaml
+COPY server/templates/features/building-blocks/manifest.yaml server/templates/features/building-blocks/manifest.yaml
+COPY server/templates/features/document-templates/manifest.yaml server/templates/features/document-templates/manifest.yaml
+COPY server/templates/features/presentations/manifest.yaml server/templates/features/presentations/manifest.yaml
+COPY server/templates/features/diagrams/manifest.yaml server/templates/features/diagrams/manifest.yaml
 COPY build/scripts/templates/generate-document-bundles.mjs build/scripts/templates/generate-document-bundles.mjs
 COPY build/scripts/templates/native-payload.mjs build/scripts/templates/native-payload.mjs
 COPY build/scripts/frontends/verify-public-static-root.sh build/scripts/frontends/verify-public-static-root.sh

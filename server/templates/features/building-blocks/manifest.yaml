@@ -1,0 +1,575 @@
+formatVersion: 1
+id: myoxus.features.building-blocks
+version: 1.0.0
+capabilities:
+  documentTemplate: 1
+components:
+  - id: document.block-checklist.1.1.0
+    kind: documentTemplate
+    path: documents/block-checklist/1.1.0.zip
+  - id: document.block-conversation-note.1.1.0
+    kind: documentTemplate
+    path: documents/block-conversation-note/1.1.0.zip
+  - id: document.block-daci.1.1.0
+    kind: documentTemplate
+    path: documents/block-daci/1.1.0.zip
+  - id: document.block-madr-rationale.1.1.0
+    kind: documentTemplate
+    path: documents/block-madr-rationale/1.1.0.zip
+  - id: document.block-options-comparison.1.1.0
+    kind: documentTemplate
+    path: documents/block-options-comparison/1.1.0.zip
+  - id: document.block-raci-customer-service.1.1.0
+    kind: documentTemplate
+    path: documents/block-raci-customer-service/1.1.0.zip
+  - id: document.block-risk-matrix.1.1.0
+    kind: documentTemplate
+    path: documents/block-risk-matrix/1.1.0.zip
+  - id: document.block-work-package.1.1.0
+    kind: documentTemplate
+    path: documents/block-work-package/1.1.0.zip
+  - id: document.block-phone-note.1.1.0
+    kind: documentTemplate
+    path: documents/block-phone-note/1.1.0.zip
+  - id: document.block-callback.1.1.0
+    kind: documentTemplate
+    path: documents/block-callback/1.1.0.zip
+  - id: document.block-short-message.1.1.0
+    kind: documentTemplate
+    path: documents/block-short-message/1.1.0.zip
+  - id: document.block-follow-up-question.1.1.0
+    kind: documentTemplate
+    path: documents/block-follow-up-question/1.1.0.zip
+  - id: document.block-confirmation.1.1.0
+    kind: documentTemplate
+    path: documents/block-confirmation/1.1.0.zip
+  - id: document.block-agenda-item.1.1.0
+    kind: documentTemplate
+    path: documents/block-agenda-item/1.1.0.zip
+  - id: document.block-minutes-item.1.1.0
+    kind: documentTemplate
+    path: documents/block-minutes-item/1.1.0.zip
+  - id: document.block-meeting-close.1.1.0
+    kind: documentTemplate
+    path: documents/block-meeting-close/1.1.0.zip
+  - id: document.block-next-meeting.1.1.0
+    kind: documentTemplate
+    path: documents/block-next-meeting/1.1.0.zip
+  - id: document.block-standup.1.1.0
+    kind: documentTemplate
+    path: documents/block-standup/1.1.0.zip
+  - id: document.block-retro-prompt.1.1.0
+    kind: documentTemplate
+    path: documents/block-retro-prompt/1.1.0.zip
+  - id: document.block-decision.1.1.0
+    kind: documentTemplate
+    path: documents/block-decision/1.1.0.zip
+  - id: document.block-decision-brief.1.1.0
+    kind: documentTemplate
+    path: documents/block-decision-brief/1.1.0.zip
+  - id: document.block-selection-must.1.1.0
+    kind: documentTemplate
+    path: documents/block-selection-must/1.1.0.zip
+  - id: document.block-selection-weighted.1.1.0
+    kind: documentTemplate
+    path: documents/block-selection-weighted/1.1.0.zip
+  - id: document.block-selection-pairwise.1.1.0
+    kind: documentTemplate
+    path: documents/block-selection-pairwise/1.1.0.zip
+  - id: document.block-risk.1.1.0
+    kind: documentTemplate
+    path: documents/block-risk/1.1.0.zip
+  - id: document.block-assumption.1.1.0
+    kind: documentTemplate
+    path: documents/block-assumption/1.1.0.zip
+  - id: document.block-open-question.1.1.0
+    kind: documentTemplate
+    path: documents/block-open-question/1.1.0.zip
+  - id: document.block-project-brief.1.1.0
+    kind: documentTemplate
+    path: documents/block-project-brief/1.1.0.zip
+  - id: document.block-milestone.1.1.0
+    kind: documentTemplate
+    path: documents/block-milestone/1.1.0.zip
+  - id: document.block-status-update.1.1.0
+    kind: documentTemplate
+    path: documents/block-status-update/1.1.0.zip
+  - id: document.block-change-request.1.1.0
+    kind: documentTemplate
+    path: documents/block-change-request/1.1.0.zip
+  - id: document.block-dependency.1.1.0
+    kind: documentTemplate
+    path: documents/block-dependency/1.1.0.zip
+  - id: document.block-check-record.1.1.0
+    kind: documentTemplate
+    path: documents/block-check-record/1.1.0.zip
+  - id: document.block-deviation.1.1.0
+    kind: documentTemplate
+    path: documents/block-deviation/1.1.0.zip
+  - id: document.block-corrective-action.1.1.0
+    kind: documentTemplate
+    path: documents/block-corrective-action/1.1.0.zip
+  - id: document.block-approval-record.1.1.0
+    kind: documentTemplate
+    path: documents/block-approval-record/1.1.0.zip
+  - id: document.block-peer-check.1.1.0
+    kind: documentTemplate
+    path: documents/block-peer-check/1.1.0.zip
+  - id: document.block-incident.1.1.0
+    kind: documentTemplate
+    path: documents/block-incident/1.1.0.zip
+  - id: document.block-event-log.1.1.0
+    kind: documentTemplate
+    path: documents/block-event-log/1.1.0.zip
+  - id: document.block-immediate-action.1.1.0
+    kind: documentTemplate
+    path: documents/block-immediate-action/1.1.0.zip
+  - id: document.block-cause-analysis.1.1.0
+    kind: documentTemplate
+    path: documents/block-cause-analysis/1.1.0.zip
+  - id: document.block-recovery-check.1.1.0
+    kind: documentTemplate
+    path: documents/block-recovery-check/1.1.0.zip
+  - id: document.block-post-incident-review.1.1.0
+    kind: documentTemplate
+    path: documents/block-post-incident-review/1.1.0.zip
+  - id: document.block-how-to.1.1.0
+    kind: documentTemplate
+    path: documents/block-how-to/1.1.0.zip
+  - id: document.block-process-step.1.1.0
+    kind: documentTemplate
+    path: documents/block-process-step/1.1.0.zip
+  - id: document.block-definition.1.1.0
+    kind: documentTemplate
+    path: documents/block-definition/1.1.0.zip
+  - id: document.block-faq.1.1.0
+    kind: documentTemplate
+    path: documents/block-faq/1.1.0.zip
+  - id: document.block-source-note.1.1.0
+    kind: documentTemplate
+    path: documents/block-source-note/1.1.0.zip
+  - id: document.block-change-note.1.1.0
+    kind: documentTemplate
+    path: documents/block-change-note/1.1.0.zip
+  - id: document.block-daily-focus.1.1.0
+    kind: documentTemplate
+    path: documents/block-daily-focus/1.1.0.zip
+  - id: document.block-weekly-review.1.1.0
+    kind: documentTemplate
+    path: documents/block-weekly-review/1.1.0.zip
+  - id: document.block-handover.1.1.0
+    kind: documentTemplate
+    path: documents/block-handover/1.1.0.zip
+  - id: document.block-follow-up.1.1.0
+    kind: documentTemplate
+    path: documents/block-follow-up/1.1.0.zip
+  - id: document.block-conversation-prep.1.1.0
+    kind: documentTemplate
+    path: documents/block-conversation-prep/1.1.0.zip
+  - id: document.block-note-close.1.1.0
+    kind: documentTemplate
+    path: documents/block-note-close/1.1.0.zip
+  - id: document.block-raci.1.1.0
+    kind: documentTemplate
+    path: documents/block-raci/1.1.0.zip
+  - id: document.block-page-report.1.0.0
+    kind: documentTemplate
+    path: documents/block-page-report/1.0.0.zip
+  - id: document.block-technical-profile.1.2.0
+    kind: documentTemplate
+    path: documents/block-technical-profile/1.2.0.zip
+  - id: document.block-architecture-comparison.1.1.0
+    kind: documentTemplate
+    path: documents/block-architecture-comparison/1.1.0.zip
+  - id: document.block-interface-contract.1.1.0
+    kind: documentTemplate
+    path: documents/block-interface-contract/1.1.0.zip
+  - id: document.block-rollout-steps.1.1.0
+    kind: documentTemplate
+    path: documents/block-rollout-steps/1.1.0.zip
+  - id: document.block-rollback-steps.1.1.0
+    kind: documentTemplate
+    path: documents/block-rollback-steps/1.1.0.zip
+  - id: document.block-technical-acceptance.1.1.0
+    kind: documentTemplate
+    path: documents/block-technical-acceptance/1.1.0.zip
+links: []
+exports:
+  - id: document.block-checklist
+    source:
+      component: document.block-checklist.1.1.0
+      export: block-checklist@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-conversation-note
+    source:
+      component: document.block-conversation-note.1.1.0
+      export: block-conversation-note@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-daci
+    source:
+      component: document.block-daci.1.1.0
+      export: block-daci@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-madr-rationale
+    source:
+      component: document.block-madr-rationale.1.1.0
+      export: block-madr-rationale@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-options-comparison
+    source:
+      component: document.block-options-comparison.1.1.0
+      export: block-options-comparison@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-raci-customer-service
+    source:
+      component: document.block-raci-customer-service.1.1.0
+      export: block-raci-customer-service@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-risk-matrix
+    source:
+      component: document.block-risk-matrix.1.1.0
+      export: block-risk-matrix@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-work-package
+    source:
+      component: document.block-work-package.1.1.0
+      export: block-work-package@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-phone-note
+    source:
+      component: document.block-phone-note.1.1.0
+      export: block-phone-note@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-callback
+    source:
+      component: document.block-callback.1.1.0
+      export: block-callback@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-short-message
+    source:
+      component: document.block-short-message.1.1.0
+      export: block-short-message@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-follow-up-question
+    source:
+      component: document.block-follow-up-question.1.1.0
+      export: block-follow-up-question@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-confirmation
+    source:
+      component: document.block-confirmation.1.1.0
+      export: block-confirmation@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-agenda-item
+    source:
+      component: document.block-agenda-item.1.1.0
+      export: block-agenda-item@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-minutes-item
+    source:
+      component: document.block-minutes-item.1.1.0
+      export: block-minutes-item@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-meeting-close
+    source:
+      component: document.block-meeting-close.1.1.0
+      export: block-meeting-close@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-next-meeting
+    source:
+      component: document.block-next-meeting.1.1.0
+      export: block-next-meeting@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-standup
+    source:
+      component: document.block-standup.1.1.0
+      export: block-standup@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-retro-prompt
+    source:
+      component: document.block-retro-prompt.1.1.0
+      export: block-retro-prompt@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-decision
+    source:
+      component: document.block-decision.1.1.0
+      export: block-decision@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-decision-brief
+    source:
+      component: document.block-decision-brief.1.1.0
+      export: block-decision-brief@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-selection-must
+    source:
+      component: document.block-selection-must.1.1.0
+      export: block-selection-must@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-selection-weighted
+    source:
+      component: document.block-selection-weighted.1.1.0
+      export: block-selection-weighted@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-selection-pairwise
+    source:
+      component: document.block-selection-pairwise.1.1.0
+      export: block-selection-pairwise@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-risk
+    source:
+      component: document.block-risk.1.1.0
+      export: block-risk@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-assumption
+    source:
+      component: document.block-assumption.1.1.0
+      export: block-assumption@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-open-question
+    source:
+      component: document.block-open-question.1.1.0
+      export: block-open-question@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-project-brief
+    source:
+      component: document.block-project-brief.1.1.0
+      export: block-project-brief@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-milestone
+    source:
+      component: document.block-milestone.1.1.0
+      export: block-milestone@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-status-update
+    source:
+      component: document.block-status-update.1.1.0
+      export: block-status-update@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-change-request
+    source:
+      component: document.block-change-request.1.1.0
+      export: block-change-request@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-dependency
+    source:
+      component: document.block-dependency.1.1.0
+      export: block-dependency@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-check-record
+    source:
+      component: document.block-check-record.1.1.0
+      export: block-check-record@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-deviation
+    source:
+      component: document.block-deviation.1.1.0
+      export: block-deviation@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-corrective-action
+    source:
+      component: document.block-corrective-action.1.1.0
+      export: block-corrective-action@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-approval-record
+    source:
+      component: document.block-approval-record.1.1.0
+      export: block-approval-record@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-peer-check
+    source:
+      component: document.block-peer-check.1.1.0
+      export: block-peer-check@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-incident
+    source:
+      component: document.block-incident.1.1.0
+      export: block-incident@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-event-log
+    source:
+      component: document.block-event-log.1.1.0
+      export: block-event-log@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-immediate-action
+    source:
+      component: document.block-immediate-action.1.1.0
+      export: block-immediate-action@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-cause-analysis
+    source:
+      component: document.block-cause-analysis.1.1.0
+      export: block-cause-analysis@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-recovery-check
+    source:
+      component: document.block-recovery-check.1.1.0
+      export: block-recovery-check@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-post-incident-review
+    source:
+      component: document.block-post-incident-review.1.1.0
+      export: block-post-incident-review@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-how-to
+    source:
+      component: document.block-how-to.1.1.0
+      export: block-how-to@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-process-step
+    source:
+      component: document.block-process-step.1.1.0
+      export: block-process-step@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-definition
+    source:
+      component: document.block-definition.1.1.0
+      export: block-definition@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-faq
+    source:
+      component: document.block-faq.1.1.0
+      export: block-faq@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-source-note
+    source:
+      component: document.block-source-note.1.1.0
+      export: block-source-note@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-change-note
+    source:
+      component: document.block-change-note.1.1.0
+      export: block-change-note@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-daily-focus
+    source:
+      component: document.block-daily-focus.1.1.0
+      export: block-daily-focus@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-weekly-review
+    source:
+      component: document.block-weekly-review.1.1.0
+      export: block-weekly-review@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-handover
+    source:
+      component: document.block-handover.1.1.0
+      export: block-handover@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-follow-up
+    source:
+      component: document.block-follow-up.1.1.0
+      export: block-follow-up@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-conversation-prep
+    source:
+      component: document.block-conversation-prep.1.1.0
+      export: block-conversation-prep@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-note-close
+    source:
+      component: document.block-note-close.1.1.0
+      export: block-note-close@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-raci
+    source:
+      component: document.block-raci.1.1.0
+      export: block-raci@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-page-report
+    source:
+      component: document.block-page-report.1.0.0
+      export: block-page-report@1.0.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-technical-profile
+    source:
+      component: document.block-technical-profile.1.2.0
+      export: block-technical-profile@1.2.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-architecture-comparison
+    source:
+      component: document.block-architecture-comparison.1.1.0
+      export: block-architecture-comparison@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-interface-contract
+    source:
+      component: document.block-interface-contract.1.1.0
+      export: block-interface-contract@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-rollout-steps
+    source:
+      component: document.block-rollout-steps.1.1.0
+      export: block-rollout-steps@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-rollback-steps
+    source:
+      component: document.block-rollback-steps.1.1.0
+      export: block-rollback-steps@1.1.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.block-technical-acceptance
+    source:
+      component: document.block-technical-acceptance.1.1.0
+      export: block-technical-acceptance@1.1.0
+    document:
+      newWorkspaceDefault: true

@@ -1,18 +1,23 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Read-only release selection. Capture and locked publication remain delivery
 //! concerns; this owner never edits an installed catalog or native user data.
-use super::validation::valid_pin;
+use super::{MAX_RELEASE_SHIPPED_BUNDLES, validation::valid_pin};
 use myoxus_domain::feature_bundle::*;
 use std::collections::BTreeSet;
 
 fn pins(catalog: &FeatureBundleCatalogSource) -> impl Iterator<Item = &FeatureBundlePin> {
   std::iter::once(&catalog.base)
+    .chain(&catalog.bundles)
     .chain(&catalog.optional)
     .chain(&catalog.retained)
 }
 
 fn validate(catalog: &FeatureBundleCatalogSource) -> Result<(), String> {
-  if catalog.format_version != 1 || catalog.optional.len() > 128 || catalog.retained.len() > 256 {
+  if catalog.format_version != 1
+    || catalog.bundles.len() > MAX_RELEASE_SHIPPED_BUNDLES
+    || catalog.optional.len() > 128
+    || catalog.retained.len() > 256
+  {
     return Err("invalid or unbounded Feature preparation catalog".into());
   }
   let mut identities = BTreeSet::new();
@@ -22,7 +27,7 @@ fn validate(catalog: &FeatureBundleCatalogSource) -> Result<(), String> {
       return Err("duplicate or invalid Feature preparation pin".into());
     }
   }
-  for pin in &catalog.optional {
+  for pin in catalog.bundles.iter().chain(&catalog.optional) {
     if !providers.insert(pin.id.as_str()) {
       return Err("duplicate active Feature provider".into());
     }
@@ -43,7 +48,11 @@ pub fn prepare_feature_release_catalog(
   if !source.retained.is_empty() || explicit.is_some_and(|catalog| !catalog.retained.is_empty()) {
     return Err("release preparation selects current Feature providers, not archive history".into());
   }
-  if release.format_version != 1 || source.base != release.base {
+  if release.format_version != 1
+    || release.bundles.len() > MAX_RELEASE_SHIPPED_BUNDLES
+    || source.base != release.base
+    || source.bundles != release.bundles
+  {
     return Err("candidate Feature base differs from independent release expectation".into());
   }
   if let Some(installed) = installed {
@@ -56,6 +65,9 @@ pub fn prepare_feature_release_catalog(
     validate(explicit)?;
     if explicit.base != release.base {
       return Err("explicit optional catalog differs from the required release base".into());
+    }
+    if !explicit.bundles.is_empty() && explicit.bundles != release.bundles {
+      return Err("explicit optional catalog shipped bundles differ from release expectation".into());
     }
     if let Some(installed) = installed {
       for provider in &installed.optional {
@@ -76,6 +88,7 @@ pub fn prepare_feature_release_catalog(
   let candidate = FeatureBundleCatalogSource {
     format_version: 1,
     base: release.base.clone(),
+    bundles: release.bundles.clone(),
     optional,
     retained: Vec::new(),
   };

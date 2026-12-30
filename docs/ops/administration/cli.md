@@ -854,10 +854,13 @@ Feature source delivery uses the same native admission as startup:
 `templates feature-bundle validate --root <authoring-root> --manifest <manifest>`
 or `--archive <archive>`, with repeated `--platform <archive>` for explicit
 pinned dependencies. `feature-bundle pack` captures once and writes deterministic
-immutable bytes; `--release-base --output <distribution-root>` additionally emits
-the release catalog and independent static expectation. `feature-bundle
+immutable bytes; with `--release-base --output <distribution-root>` it
+additionally emits the release catalog and independent static expectation, and
+accepts either `--shipped-manifest features/shipped.yaml` (strictly declaring
+`base` plus ordered first-party thematic `bundles`) or `--manifest <base>` with
+repeatable `--bundle <thematic-manifest>` flags. `feature-bundle
 validate-release --root <generated-template-root> --release-manifest <expectation>`
-checks the complete base/optional selection.
+checks the complete base, shipped-bundle and optional selection.
 
 `templates recover-release --workspace-id <workspace>` previews explicit recovery
 of system sources against the admitted release. Use `--all-workspaces` instead
@@ -877,16 +880,22 @@ the status as well as JSON rows before applying. Apply runs the canonical forwar
 migrations before initializing services.
 
 `templates feature-bundle add-document --root <authoring-root>
---manifest features/base/manifest.yaml --bundle <native-document.zip>
+--manifest features/<bundle>/manifest.yaml --bundle <native-document.zip>
 --base-version <next-unpublished-version> --new-workspace-default false --dry-run`
-admits an exported workspace page template into the mandatory Basis source
-without PostgreSQL or Redis. Remove `--dry-run` to install the immutable child
-ZIP and atomically update its component, export and Basis version. New exports
-require an explicit `--new-workspace-default true|false`; omission preserves an
-existing export's policy. Identical replay is unchanged, conflicting bytes at
-the same document identity/version fail, and unrelated declarations/history are
-preserved. The command prints the existing generation, packing and validation
-commands; it does not activate, publish or push anything. See the
+admits an exported workspace page template into any shipped first-party
+`myoxus.features.*` source manifest (for example `features/base/manifest.yaml`,
+`features/building-blocks/manifest.yaml` or
+`features/document-templates/manifest.yaml`; `--bundle-version` is accepted as
+an alias for `--base-version`) without PostgreSQL or Redis. When
+`features/shipped.yaml` is present, sibling manifests are checked so duplicate
+document slug ownership across shipped bundles is rejected at authoring time.
+Remove `--dry-run` to install the immutable child ZIP and atomically update its
+component, export and target bundle version. New exports require an explicit
+`--new-workspace-default true|false`; omission preserves an existing export's
+policy. Identical replay is unchanged, conflicting bytes at the same document
+identity/version fail, and unrelated declarations/history are preserved. The
+command prints the existing generation, packing and validation commands; it does
+not activate, publish or push anything. See the
 [direct Admin and developer journey](../integrations/document-template-bundles.md#export-an-authored-workspace-template).
 
 `templates validate-source-set --root <generated-template-root>` prepares the

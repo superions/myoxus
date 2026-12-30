@@ -1,0 +1,7 @@
+formatVersion: 1
+base: features/base/manifest.yaml
+bundles:
+  - features/building-blocks/manifest.yaml
+  - features/document-templates/manifest.yaml
+  - features/presentations/manifest.yaml
+  - features/diagrams/manifest.yaml

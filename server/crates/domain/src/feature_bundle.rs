@@ -31,6 +31,17 @@ impl FeatureBundlePin {
   }
 }
 
+/// Authoring-only index naming the mandatory `base` source manifest and the
+/// ordered first-party thematic `bundles` manifests packaged together.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ShippedFeatureManifestSet {
+  pub format_version: u32,
+  pub base: String,
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub bundles: Vec<String>,
+}
+
 /// A release expectation is shipped outside the configurable template root.
 /// Archives cannot designate themselves as the base or claim platform priority.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +49,9 @@ impl FeatureBundlePin {
 pub struct FeatureReleaseDescriptor {
   pub format_version: u32,
   pub base: FeatureBundlePin,
+  /// Ordered release-pinned first-party thematic bundles shipped alongside `base`.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub bundles: Vec<FeatureBundlePin>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -45,6 +59,9 @@ pub struct FeatureReleaseDescriptor {
 pub struct FeatureBundleCatalogSource {
   pub format_version: u32,
   pub base: FeatureBundlePin,
+  /// Ordered release-pinned first-party thematic bundles matching `release.yaml`.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub bundles: Vec<FeatureBundlePin>,
   pub optional: Vec<FeatureBundlePin>,
   pub retained: Vec<FeatureBundlePin>,
 }

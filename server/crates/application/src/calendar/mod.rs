@@ -38,6 +38,12 @@ use tracing::{debug, info, instrument, warn};
 use uuid::Uuid;
 
 use crate::auth::{AuthError, AuthResult, AuthStore, UserPreferenceDefaults};
+
+/// Lookup tuple `(event_id, recurrence_parent_id, occurrence_start)` for resolving
+/// meeting protocol document links.
+pub type ProtocolLookupTarget = (Uuid, Option<Uuid>, Option<DateTime<Utc>>);
+/// Map from `(event_id, occurrence_start)` to the workspace-local protocol document external ID.
+pub type ProtocolExternalIdMap = std::collections::HashMap<(Uuid, Option<DateTime<Utc>>), String>;
 use crate::notification::NotificationService;
 use crate::ports::{MailPort, NullRemoteCalendarWrite, PortError, RemoteCalendarWritePort, RemoteEventInput};
 use async_trait::async_trait;
@@ -355,8 +361,8 @@ impl CalendarService {
   pub async fn resolve_protocol_external_ids(
     &self,
     workspace_id: Uuid,
-    targets: &[(Uuid, Option<Uuid>, Option<DateTime<Utc>>)],
-  ) -> AuthResult<std::collections::HashMap<(Uuid, Option<DateTime<Utc>>), String>> {
+    targets: &[ProtocolLookupTarget],
+  ) -> AuthResult<ProtocolExternalIdMap> {
     self
       .repo
       .resolve_protocol_external_ids(workspace_id, targets)

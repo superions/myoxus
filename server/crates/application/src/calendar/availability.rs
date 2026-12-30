@@ -288,51 +288,51 @@ pub fn suggest_slots(
   let mut day = start_date;
   while day <= end_date {
     let is_weekend = matches!(day.weekday(), Weekday::Sat | Weekday::Sun);
-    if include_weekends || !is_weekend {
-      if let (Some(day_start_utc), Some(day_end_utc), Some(first_slot_utc)) = (
+    if (include_weekends || !is_weekend)
+      && let (Some(day_start_utc), Some(day_end_utc), Some(first_slot_utc)) = (
         resolve_local_minute(zone, day, work_start_minute, false),
         resolve_local_minute(zone, day, work_end_minute, true),
         resolve_local_minute(zone, day, first_aligned_minute, false),
-      ) && day_end_utc > day_start_utc
-      {
-        // Step monotonically in UTC by 15 minutes across the resolved working
-        // window so DST spring-forward gaps and fall-back repeated hours are
-        // covered in exact chronological order without truncating the second fold.
-        let mut slot_start = first_slot_utc.max(day_start_utc);
-        while let Some(slot_end) = slot_start.checked_add_signed(duration) {
-          if slot_end > day_end_utc || slot_start >= scan_to {
-            break;
-          }
-          if slot_start >= from && slot_end <= scan_to && seen_starts.insert(slot_start) {
-            let mut conflicting_user_ids: Vec<Uuid> = Vec::new();
-            for member in members {
-              let busy = member
-                .busy_blocks
-                .iter()
-                .any(|block| block.start < slot_end && block.end > slot_start);
-              if busy {
-                conflicting_user_ids.push(member.user_id);
-              }
-            }
-            let available_count = total_count.saturating_sub(conflicting_user_ids.len() as u32);
-            let candidate = SuggestedMeetingSlot {
-              start: slot_start,
-              end: slot_end,
-              available_count,
-              total_count,
-              conflicting_user_ids,
-            };
-            if candidate.conflicting_user_ids.is_empty() {
-              conflict_free.push(candidate);
-            } else if candidate.available_count > 0 {
-              partial.push(candidate);
-            }
-          }
-          let Some(next_start) = slot_start.checked_add_signed(step) else {
-            break;
-          };
-          slot_start = next_start;
+      )
+      && day_end_utc > day_start_utc
+    {
+      // Step monotonically in UTC by 15 minutes across the resolved working
+      // window so DST spring-forward gaps and fall-back repeated hours are
+      // covered in exact chronological order without truncating the second fold.
+      let mut slot_start = first_slot_utc.max(day_start_utc);
+      while let Some(slot_end) = slot_start.checked_add_signed(duration) {
+        if slot_end > day_end_utc || slot_start >= scan_to {
+          break;
         }
+        if slot_start >= from && slot_end <= scan_to && seen_starts.insert(slot_start) {
+          let mut conflicting_user_ids: Vec<Uuid> = Vec::new();
+          for member in members {
+            let busy = member
+              .busy_blocks
+              .iter()
+              .any(|block| block.start < slot_end && block.end > slot_start);
+            if busy {
+              conflicting_user_ids.push(member.user_id);
+            }
+          }
+          let available_count = total_count.saturating_sub(conflicting_user_ids.len() as u32);
+          let candidate = SuggestedMeetingSlot {
+            start: slot_start,
+            end: slot_end,
+            available_count,
+            total_count,
+            conflicting_user_ids,
+          };
+          if candidate.conflicting_user_ids.is_empty() {
+            conflict_free.push(candidate);
+          } else if candidate.available_count > 0 {
+            partial.push(candidate);
+          }
+        }
+        let Some(next_start) = slot_start.checked_add_signed(step) else {
+          break;
+        };
+        slot_start = next_start;
       }
     }
     let Some(next) = day.succ_opt() else {
@@ -821,7 +821,7 @@ mod tests {
       dt("2026-10-25T03:00:00Z"),
       60,
       zone,
-      1 * 60, // 01:00
+      60,     // 01:00
       3 * 60, // 03:00 CET = 02:00Z
       true,
       3,
@@ -845,7 +845,7 @@ mod tests {
       dt("2026-03-29T03:00:00Z"),
       60,
       zone,
-      1 * 60,
+      60,
       4 * 60,
       true,
       5,

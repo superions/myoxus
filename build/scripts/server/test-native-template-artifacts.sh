@@ -56,7 +56,7 @@ audit_feature_payload() {
   cmp "$snapshot/static/features/release.yaml" "$static/features/release.yaml"
   cmp "$templates/features/release.yaml" "$static/features/release.yaml"
   diff -r "$snapshot/templates/features" "$templates/features"
-  for family in databases assistants documents; do
+  for family in databases assistants documents presentations diagrams; do
     test ! -e "$templates/$family"
   done
 }

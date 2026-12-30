@@ -745,7 +745,7 @@
       "changed_path_selectors": [
         "server/templates/documents/**",
         "server/templates/diagrams/**",
-        "server/templates/features/base/manifest.yaml",
+        "server/templates/features/**/*.yaml",
         "build/scripts/templates/**",
         "client/libs/core/public/document-bundles/**",
         "client/libs/core/src/modules/template-doc/generated/document-bundles.json"
@@ -980,7 +980,7 @@
       "paths": [
         "server/templates/documents/**",
         "server/templates/diagrams/**",
-        "server/templates/features/base/manifest.yaml",
+        "server/templates/features/**/*.yaml",
         "build/scripts/templates/**",
         "client/libs/core/public/document-bundles/**",
         "client/libs/core/src/modules/template-doc/generated/document-bundles.json"

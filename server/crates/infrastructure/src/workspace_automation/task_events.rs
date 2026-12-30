@@ -129,7 +129,7 @@ impl PgWorkspaceAutomationRepository {
           },
         };
         Self::insert_workflow_signal_intent(tx, &signal).await?;
-        Self::end_document_review_reminders_in(&mut **tx, accepted.run_id).await?;
+        Self::end_document_review_reminders_in(tx, accepted.run_id).await?;
         let canonical_code = Self::canonical_review_invalidation_code(reason);
         let recipients: std::collections::BTreeSet<Uuid> =
           [review.plan.actor_id, review.plan.reviewer_id].into_iter().collect();
@@ -148,7 +148,7 @@ impl PgWorkspaceAutomationRepository {
             note: None,
             idempotency_key: format!("review:{}:invalidated:{canonical_code}:{recipient_id}", accepted.run_id),
           };
-          Self::insert_document_review_notification_intent(&mut **tx, &intent).await?;
+          Self::insert_document_review_notification_intent(tx, &intent).await?;
         }
       }
     }

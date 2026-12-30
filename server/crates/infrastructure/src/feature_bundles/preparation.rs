@@ -83,7 +83,7 @@ pub fn prepare_feature_source_set(
   // Capture only the selected providers. Installed history and unselected source
   // suggestions are not dependencies of this release.
   for pin in catalog_pins(&catalog)? {
-    let root = if pin == &catalog.base || catalog_pins(&source)?.contains(&pin) {
+    let root = if pin == &catalog.base || catalog.bundles.contains(pin) || catalog_pins(&source)?.contains(&pin) {
       candidate_root.as_path()
     } else if installed
       .as_ref()
@@ -97,7 +97,8 @@ pub fn prepare_feature_source_set(
     };
     capture_archive(root, pin, &mut archives, &mut total)?;
   }
-  let decoded = decode_captured_archives(&release.base.id, &archives)?;
+  let candidate_shipped_ids = catalog.bundles.iter().map(|pin| pin.id.as_str()).collect::<Vec<_>>();
+  let decoded = decode_captured_archives(&release.base.id, &candidate_shipped_ids, &archives)?;
   let candidate = selected_bundles(&catalog, &decoded)?;
   // Compare with the installed active providers only. Superseded wrappers are
   // neither read nor republished, and do not consume the candidate's ZIP budget.
@@ -112,14 +113,16 @@ pub fn prepare_feature_source_set(
         .as_deref()
         .ok_or_else(|| invalid("installed Feature root missing"))?;
       let archives = capture_catalog_archives(root, catalog)?;
-      decode_captured_archives(&catalog.base.id, &archives)
+      let installed_shipped_ids = catalog.bundles.iter().map(|pin| pin.id.as_str()).collect::<Vec<_>>();
+      decode_captured_archives(&catalog.base.id, &installed_shipped_ids, &archives)
     })
     .transpose()?;
-  // Installed base identity comes from its one active catalog, never a second
-  // mutable release.yaml pointer. The candidate pin remains artifact-owned.
+  // Installed release identity (base + shipped bundles) comes from its one active
+  // catalog, never a second mutable release.yaml pointer. The candidate pin remains artifact-owned.
   let previous_release = installed.as_ref().map(|catalog| FeatureReleaseDescriptor {
     format_version: 1,
     base: catalog.base.clone(),
+    bundles: catalog.bundles.clone(),
   });
   let previous_inputs = previous_release
     .as_ref()

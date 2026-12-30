@@ -458,6 +458,76 @@ pub fn render_page_preview_pair(
   })
 }
 
+#[derive(Clone, Copy)]
+struct PreviewTableMetrics {
+  columns: usize,
+  headers: usize,
+  appearance: TableAppearance,
+  x: f32,
+  width: f32,
+  column_width: f32,
+  padding: f32,
+  size: f32,
+  line_height: f32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PreviewCellSlot {
+  Single,
+  Anchor { colspan: u16, rowspan: u16 },
+  Covered,
+}
+
+/// Build a flat dense occupancy grid for bounded preview tables (`O(rows * cols)`,
+/// zero `HashMap`/`HashSet`). Returns `None` when no valid span remains after clamping.
+fn build_preview_span_grid(
+  row_count: usize,
+  col_count: usize,
+  spans: &[yjs::TableCellSpan],
+) -> Option<Vec<PreviewCellSlot>> {
+  let total = row_count.checked_mul(col_count)?;
+  let mut grid = vec![PreviewCellSlot::Single; total];
+  let mut any_merged = false;
+  for span in spans {
+    if span.row >= row_count || span.column >= col_count {
+      continue;
+    }
+    let cs = span.colspan.min(col_count - span.column);
+    let rs = span.rowspan.min(row_count - span.row);
+    if cs <= 1 && rs <= 1 {
+      continue;
+    }
+    let mut overlaps = false;
+    'check: for dr in 0..rs {
+      let base = (span.row + dr) * col_count + span.column;
+      for dc in 0..cs {
+        if grid[base + dc] != PreviewCellSlot::Single {
+          overlaps = true;
+          break 'check;
+        }
+      }
+    }
+    if overlaps {
+      continue;
+    }
+    for dr in 0..rs {
+      let base = (span.row + dr) * col_count + span.column;
+      for dc in 0..cs {
+        grid[base + dc] = if dr == 0 && dc == 0 {
+          PreviewCellSlot::Anchor {
+            colspan: cs.min(u16::MAX as usize) as u16,
+            rowspan: rs.min(u16::MAX as usize) as u16,
+          }
+        } else {
+          PreviewCellSlot::Covered
+        };
+      }
+    }
+    any_merged = true;
+  }
+  any_merged.then_some(grid)
+}
+
 struct PageSvgRenderer<'a> {
   context: &'a PreparedPreviewContext,
   policy: &'a PreviewPolicy,
@@ -646,8 +716,8 @@ impl PageSvgRenderer<'_> {
           header_rows,
           appearance,
           density,
-          ..
-        } => self.render_table(block_id, rows, *header_rows, *appearance, *density, indent),
+          cell_spans,
+        } => self.render_table(block_id, rows, *header_rows, *appearance, *density, cell_spans, indent),
         Block::TablePlaceholder { block_id } => {
           self.diagnostics.push(RenderDiagnostic {
             code: "preview_table_placeholder".to_string(),
@@ -1040,6 +1110,40 @@ impl PageSvgRenderer<'_> {
     self.y += size * 1.42;
   }
 
+  fn paint_table_truncation_mark(&mut self, metrics: &PreviewTableMetrics, top: f32, family: &str) {
+    // Preserve the table position when the first data row cannot fit.
+    if top < 390.0 {
+      let mark_height = metrics.line_height;
+      let corner_width = metrics.size + metrics.padding * 2.0;
+      let (mark_x, mark_y, mark_width) = if top + mark_height <= 390.0 {
+        (metrics.x, top, metrics.width)
+      } else {
+        // The header reaches the edge: use its trailing corner rather
+        // than painting a partial row over the next block.
+        (
+          metrics.x + metrics.width - corner_width,
+          (top - mark_height).max(0.0),
+          corner_width,
+        )
+      };
+      self.backgrounds.push_str(&format!(
+        "<rect x=\"{mark_x}\" y=\"{mark_y}\" width=\"{mark_width}\" height=\"{mark_height}\" fill=\"{}\"/>",
+        esc_attr(&self.context.theme.surface)
+      ));
+      self.paint_inline_line(
+        &[StyledText {
+          text: "…".to_string(),
+          style: InlineStyle::plain(),
+        }],
+        mark_x + metrics.padding,
+        mark_y + metrics.size,
+        metrics.size,
+        family,
+      );
+    }
+  }
+
+  #[allow(clippy::too_many_arguments)]
   fn render_table(
     &mut self,
     block_id: &str,
@@ -1047,6 +1151,7 @@ impl PageSvgRenderer<'_> {
     header_rows: Option<usize>,
     appearance: Option<TableAppearance>,
     density: Option<TableDensity>,
+    cell_spans: &[yjs::TableCellSpan],
     indent: usize,
   ) {
     let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
@@ -1055,26 +1160,42 @@ impl PageSvgRenderer<'_> {
     }
     let x = 20.0 + indent as f32 * INDENT as f32;
     let width = 600.0 - indent as f32 * INDENT as f32;
-    let column_width = width / columns as f32;
-    let padding = if density == Some(TableDensity::Compact) {
-      4.0
-    } else {
-      6.0
-    };
     let size = TABLE_SIZE;
-    let line_height = size * 1.42;
-    let headers = header_rows.unwrap_or(0).min(rows.len());
-    let family = &self.context.theme.body_font_family;
+    let metrics = PreviewTableMetrics {
+      columns,
+      headers: header_rows.unwrap_or(0).min(rows.len()),
+      appearance: appearance.unwrap_or(TableAppearance::Grid),
+      x,
+      width,
+      column_width: width / columns as f32,
+      padding: if density == Some(TableDensity::Compact) {
+        4.0
+      } else {
+        6.0
+      },
+      size,
+      line_height: size * 1.42,
+    };
+    let family = self.context.theme.body_font_family.as_str();
+
+    // Fast path for non-merged tables: zero occupancy grid or extra allocations.
+    if !cell_spans.is_empty()
+      && let Some(grid) = build_preview_span_grid(rows.len(), columns, cell_spans)
+    {
+      self.render_merged_table(block_id, rows, &grid, &metrics, family);
+      return;
+    }
+
     for (row_index, row) in rows.iter().enumerate() {
       // Measure every admitted cell before painting any part of this row.
-      let mut cells = Vec::with_capacity(columns);
-      for column in 0..columns {
+      let mut cells = Vec::with_capacity(metrics.columns);
+      for column in 0..metrics.columns {
         let Some(lines) = self.wrap_inline(
           row.get(column).map(Vec::as_slice).unwrap_or_default(),
-          size,
-          row_index < headers,
+          metrics.size,
+          row_index < metrics.headers,
           family,
-          column_width - padding * 2.0,
+          metrics.column_width - metrics.padding * 2.0,
         ) else {
           self.mark_table_truncated(block_id);
           self.y = 390.0;
@@ -1083,56 +1204,34 @@ impl PageSvgRenderer<'_> {
         cells.push(lines);
       }
       let lines = cells.iter().map(Vec::len).max().unwrap_or(0).max(1);
-      let height = lines as f32 * line_height + padding * 2.0;
-      let baseline_offset = size + 1.0;
+      let height = lines as f32 * metrics.line_height + metrics.padding * 2.0;
+      let baseline_offset = metrics.size + 1.0;
       let top = self.y - baseline_offset;
       if top + height > 390.0 {
         self.mark_table_truncated(block_id);
-        // Preserve the table position when the first data row cannot fit.
-        if top < 390.0 {
-          let mark_height = line_height;
-          let corner_width = size + padding * 2.0;
-          let (mark_x, mark_y, mark_width) = if top + mark_height <= 390.0 {
-            (x, top, width)
-          } else {
-            // The header reaches the edge: use its trailing corner rather
-            // than painting a partial row over the next block.
-            (x + width - corner_width, (top - mark_height).max(0.0), corner_width)
-          };
-          self.backgrounds.push_str(&format!(
-            "<rect x=\"{mark_x}\" y=\"{mark_y}\" width=\"{mark_width}\" height=\"{mark_height}\" fill=\"{}\"/>",
-            esc_attr(&self.context.theme.surface)
-          ));
-          self.paint_inline_line(
-            &[StyledText {
-              text: "…".to_string(),
-              style: InlineStyle::plain(),
-            }],
-            mark_x + padding,
-            mark_y + size,
-            size,
-            family,
-          );
-        }
+        self.paint_table_truncation_mark(&metrics, top, family);
         self.y = 390.0;
         break;
       }
       for (column, cell) in cells.iter().enumerate() {
-        let left = x + column as f32 * column_width;
-        if row_index < headers {
+        let left = metrics.x + column as f32 * metrics.column_width;
+        if row_index < metrics.headers {
           self.backgrounds.push_str(&format!(
-            "<rect x=\"{left}\" y=\"{top}\" width=\"{column_width}\" height=\"{height}\" fill=\"{}\"/>",
+            "<rect x=\"{left}\" y=\"{top}\" width=\"{}\" height=\"{height}\" fill=\"{}\"/>",
+            metrics.column_width,
             esc_attr(&self.context.theme.surface)
           ));
         }
-        match appearance.unwrap_or(TableAppearance::Grid) {
+        match metrics.appearance {
           TableAppearance::Grid => self.body.push_str(&format!(
-            "<rect x=\"{left}\" y=\"{top}\" width=\"{column_width}\" height=\"{height}\" fill=\"none\" stroke=\"{}\"/>",
+            "<rect x=\"{left}\" y=\"{top}\" width=\"{}\" height=\"{height}\" fill=\"none\" stroke=\"{}\"/>",
+            metrics.column_width,
             esc_attr(&self.context.theme.border)
           )),
           TableAppearance::Ruled => self.body.push_str(&format!(
-            "<path d=\"M{left} {}h{column_width}\" stroke=\"{}\"/>",
+            "<path d=\"M{left} {}h{}\" stroke=\"{}\"/>",
             top + height,
+            metrics.column_width,
             esc_attr(&self.context.theme.border)
           )),
           TableAppearance::Plain => {}
@@ -1140,14 +1239,174 @@ impl PageSvgRenderer<'_> {
         for (line_index, line) in cell.iter().enumerate() {
           self.paint_inline_line(
             line,
-            left + padding,
-            top + padding + size + line_index as f32 * line_height,
-            size,
+            left + metrics.padding,
+            top + metrics.padding + metrics.size + line_index as f32 * metrics.line_height,
+            metrics.size,
             family,
           );
         }
       }
       self.y = top + height + baseline_offset;
+    }
+    self.y += 6.0;
+  }
+
+  /// Span-aware preview table layout using a flat L1-friendly occupancy grid.
+  /// Stops measuring on the first row overflowing `390.0`, clamps active
+  /// vertical spans at `admitted_rows`, and omits covered SVG cells entirely.
+  fn render_merged_table(
+    &mut self,
+    block_id: &str,
+    rows: &[Vec<Vec<InlineText>>],
+    grid: &[PreviewCellSlot],
+    metrics: &PreviewTableMetrics,
+    family: &str,
+  ) {
+    struct MeasuredCell {
+      row: usize,
+      column: usize,
+      colspan: usize,
+      rowspan: usize,
+      lines: Vec<Vec<StyledText>>,
+    }
+
+    let baseline_offset = metrics.size + 1.0;
+    let start_top = self.y - baseline_offset;
+    let min_row_height = metrics.line_height + metrics.padding * 2.0;
+
+    let mut row_tops = Vec::with_capacity(rows.len() + 1);
+    row_tops.push(start_top);
+    let mut row_heights = Vec::with_capacity(rows.len());
+    let mut measured = Vec::with_capacity(rows.len().saturating_mul(metrics.columns));
+    // Track indices in `measured` whose `rowspan > 1` so we only inspect active vertical spans.
+    let mut vertical_spans: Vec<usize> = Vec::new();
+    let mut truncated_at_top: Option<f32> = None;
+
+    for (row_index, row) in rows.iter().enumerate() {
+      let row_offset = row_index * metrics.columns;
+      let mut row_height = min_row_height;
+      let row_start_idx = measured.len();
+
+      for column in 0..metrics.columns {
+        let (colspan, rowspan) = match grid[row_offset + column] {
+          PreviewCellSlot::Covered => continue,
+          PreviewCellSlot::Single => (1usize, 1usize),
+          PreviewCellSlot::Anchor { colspan, rowspan } => (colspan as usize, rowspan as usize),
+        };
+        let cell_width = colspan as f32 * metrics.column_width;
+        let Some(lines) = self.wrap_inline(
+          row.get(column).map(Vec::as_slice).unwrap_or_default(),
+          metrics.size,
+          row_index < metrics.headers,
+          family,
+          (cell_width - metrics.padding * 2.0).max(1.0),
+        ) else {
+          // Budget exhausted before this row was admitted: discard partial row measurements.
+          measured.truncate(row_start_idx);
+          truncated_at_top = Some(*row_tops.last().unwrap_or(&start_top));
+          break;
+        };
+        if rowspan == 1 {
+          let cell_h = lines.len().max(1) as f32 * metrics.line_height + metrics.padding * 2.0;
+          if cell_h > row_height {
+            row_height = cell_h;
+          }
+        } else {
+          vertical_spans.push(measured.len());
+        }
+        measured.push(MeasuredCell {
+          row: row_index,
+          column,
+          colspan,
+          rowspan,
+          lines,
+        });
+      }
+
+      if truncated_at_top.is_some() {
+        break;
+      }
+
+      // Grow the final row of any vertical span whose wrapped text needs more height
+      // than the sum of its spanned rows.
+      for &span_idx in &vertical_spans {
+        let cell = &measured[span_idx];
+        if cell.row + cell.rowspan - 1 == row_index {
+          let needed = cell.lines.len().max(1) as f32 * metrics.line_height + metrics.padding * 2.0;
+          let existing: f32 = row_heights[cell.row..row_index].iter().sum::<f32>() + row_height;
+          if needed > existing {
+            row_height += needed - existing;
+          }
+        }
+      }
+
+      let cur_top = *row_tops.last().unwrap_or(&start_top);
+      if cur_top + row_height > 390.0 {
+        measured.truncate(row_start_idx);
+        truncated_at_top = Some(cur_top);
+        break;
+      }
+
+      row_heights.push(row_height);
+      row_tops.push(cur_top + row_height);
+    }
+
+    let admitted_rows = row_heights.len();
+    let surface_fill = esc_attr(&self.context.theme.surface);
+    let border_stroke = esc_attr(&self.context.theme.border);
+
+    for cell in &measured {
+      if cell.row >= admitted_rows {
+        continue;
+      }
+      let eff_rowspan = (cell.row + cell.rowspan).min(admitted_rows) - cell.row;
+      let left = metrics.x + cell.column as f32 * metrics.column_width;
+      let cell_width = cell.colspan as f32 * metrics.column_width;
+      let cell_top = row_tops[cell.row];
+      let cell_height = row_tops[cell.row + eff_rowspan] - cell_top;
+
+      if cell.row < metrics.headers {
+        let header_end = (cell.row + eff_rowspan).min(metrics.headers);
+        let fill_height = row_tops[header_end] - cell_top;
+        self.backgrounds.push_str(&format!(
+          "<rect x=\"{left}\" y=\"{cell_top}\" width=\"{cell_width}\" height=\"{fill_height}\" fill=\"{surface_fill}\"/>"
+        ));
+      }
+      match metrics.appearance {
+        TableAppearance::Grid => self.body.push_str(&format!(
+          "<rect x=\"{left}\" y=\"{cell_top}\" width=\"{cell_width}\" height=\"{cell_height}\" fill=\"none\" stroke=\"{border_stroke}\"/>"
+        )),
+        TableAppearance::Ruled => self.body.push_str(&format!(
+          "<path d=\"M{left} {}h{cell_width}\" stroke=\"{border_stroke}\"/>",
+          cell_top + cell_height
+        )),
+        TableAppearance::Plain => {}
+      }
+
+      let max_lines = if eff_rowspan < cell.rowspan {
+        (((cell_height - metrics.padding * 2.0) / metrics.line_height)
+          .floor()
+          .max(1.0)) as usize
+      } else {
+        cell.lines.len()
+      };
+      for (line_index, line) in cell.lines.iter().take(max_lines).enumerate() {
+        self.paint_inline_line(
+          line,
+          left + metrics.padding,
+          cell_top + metrics.padding + metrics.size + line_index as f32 * metrics.line_height,
+          metrics.size,
+          family,
+        );
+      }
+    }
+
+    if let Some(trunc_top) = truncated_at_top {
+      self.mark_table_truncated(block_id);
+      self.paint_table_truncation_mark(metrics, trunc_top, family);
+      self.y = 390.0;
+    } else if admitted_rows > 0 {
+      self.y = row_tops[admitted_rows] + baseline_offset;
     }
     self.y += 6.0;
   }

@@ -416,10 +416,51 @@ fn base_feature_bundle_admits_external_starter_presentation_templates_with_webp_
   use myoxus_application::feature_bundle::{validate_feature_native_sources, validate_feature_references};
   use myoxus_application::template_registry::bundle::TemplateInputFormat;
 
-  let captured = capture_feature_source(&shipped(), "features/base/manifest.yaml")
-    .expect("Basis manifest must capture cleanly with presentationTemplate components");
-  validate_feature_native_sources(&captured, &[]).expect("Basis native sources valid");
-  validate_feature_references(&captured, &[]).expect("Basis references valid");
+  let shipped_set = capture_shipped_feature_source_set(&shipped())
+    .expect("complete shipped multi-bundle source set must capture cleanly");
+  let base = shipped_set
+    .bundles
+    .iter()
+    .find(|b| b.manifest.id == "myoxus.features.base")
+    .expect("myoxus.features.base in shipped set");
+  assert!(
+    base.manifest.components.len() <= 72,
+    "myoxus.features.base must stay slim (<= 72 components), got {}",
+    base.manifest.components.len()
+  );
+  assert!(
+    !base.manifest.components.iter().any(|c| matches!(
+      c.kind,
+      FeatureComponentKind::PresentationTemplate | FeatureComponentKind::DiagramTemplate
+    )),
+    "myoxus.features.base must not retain presentationTemplate or diagramTemplate components"
+  );
+  assert!(
+    !base
+      .manifest
+      .components
+      .iter()
+      .any(|c| c.native_identity.as_ref().is_some_and(|id| id.id.starts_with("block-"))),
+    "myoxus.features.base must not retain building-block components"
+  );
+  let building_blocks = shipped_set
+    .bundles
+    .iter()
+    .find(|b| b.manifest.id == "myoxus.features.building-blocks")
+    .expect("myoxus.features.building-blocks in shipped set");
+  assert_eq!(building_blocks.manifest.components.len(), 63);
+  let document_templates = shipped_set
+    .bundles
+    .iter()
+    .find(|b| b.manifest.id == "myoxus.features.document-templates")
+    .expect("myoxus.features.document-templates in shipped set");
+  assert_eq!(document_templates.manifest.components.len(), 25);
+  assert_eq!(document_templates.manifest.exports.len(), 14);
+
+  let captured = capture_feature_source(&shipped(), "features/presentations/manifest.yaml")
+    .expect("presentations manifest must capture cleanly with presentationTemplate components");
+  validate_feature_native_sources(&captured, std::slice::from_ref(base)).expect("presentations native sources valid");
+  validate_feature_references(&captured, std::slice::from_ref(base)).expect("presentations references valid");
 
   let presentations: Vec<_> = captured
     .manifest
@@ -427,9 +468,10 @@ fn base_feature_bundle_admits_external_starter_presentation_templates_with_webp_
     .iter()
     .filter(|c| c.kind == FeatureComponentKind::PresentationTemplate)
     .collect();
-  assert!(
-    presentations.len() >= 5,
-    "expected at least 5 starter presentationTemplate components in Basis"
+  assert_eq!(
+    presentations.len(),
+    5,
+    "expected 5 starter presentationTemplate components in myoxus.features.presentations"
   );
   for slug in [
     "myoxus-clean-16x9",
@@ -476,10 +518,10 @@ fn base_feature_bundle_admits_starter_diagram_template_bundles_with_svg_previews
     validate_content_checksum, validate_manifest, validate_static_svg_preview,
   };
 
-  let captured = capture_feature_source(&shipped(), "features/base/manifest.yaml")
-    .expect("Basis manifest must capture cleanly with diagramTemplate components");
-  validate_feature_native_sources(&captured, &[]).expect("Basis native sources valid");
-  validate_feature_references(&captured, &[]).expect("Basis references valid");
+  let captured = capture_feature_source(&shipped(), "features/diagrams/manifest.yaml")
+    .expect("diagrams manifest must capture cleanly with diagramTemplate components");
+  validate_feature_native_sources(&captured, &[]).expect("diagrams native sources valid");
+  validate_feature_references(&captured, &[]).expect("diagrams references valid");
 
   let diagrams: Vec<_> = captured
     .manifest
@@ -487,9 +529,10 @@ fn base_feature_bundle_admits_starter_diagram_template_bundles_with_svg_previews
     .iter()
     .filter(|c| c.kind == FeatureComponentKind::DiagramTemplate)
     .collect();
-  assert!(
-    diagrams.len() >= 2,
-    "expected at least 2 starter diagramTemplate components in Basis"
+  assert_eq!(
+    diagrams.len(),
+    2,
+    "expected 2 starter diagramTemplate components in myoxus.features.diagrams"
   );
 
   for (slug, expected_format) in [
@@ -506,7 +549,7 @@ fn base_feature_bundle_admits_starter_diagram_template_bundles_with_svg_previews
       .exports
       .iter()
       .find(|entry| entry.source.component == comp.id)
-      .unwrap_or_else(|| panic!("missing Basis export for diagramTemplate {slug}"));
+      .unwrap_or_else(|| panic!("missing diagrams bundle export for diagramTemplate {slug}"));
     assert!(
       export
         .document
@@ -604,4 +647,134 @@ fn base_feature_bundle_admits_starter_diagram_template_bundles_with_svg_previews
       }
     }
   }
+}
+
+#[test]
+fn capture_shipped_feature_source_set_loads_multi_bundle_index_and_rejects_duplicate_slugs() {
+  let root = tempfile::tempdir().unwrap();
+  // Base fixture: real base manifest (minus business-daily if present) + thematic bundle owning business-daily.
+  let base_source_bytes = std::fs::read(shipped().join("features/base/manifest.yaml")).unwrap();
+  let mut base_manifest: FeatureBundleSource = crate::template_files::decode_yaml(&base_source_bytes).unwrap();
+  let doc_path = "documents/business-daily/1.4.0.zip";
+  let moved_ids: BTreeSet<_> = base_manifest
+    .components
+    .iter()
+    .filter(|c| c.path.starts_with("documents/business-daily/"))
+    .map(|c| c.id.clone())
+    .collect();
+  base_manifest.components.retain(|c| !moved_ids.contains(&c.id));
+  base_manifest
+    .exports
+    .retain(|e| !moved_ids.contains(&e.source.component));
+
+  // Copy required native families referenced by base_manifest plus the thematic doc zip.
+  for dir in [
+    "databases",
+    "assistants",
+    "documents",
+    "presentations",
+    "diagrams",
+    "workflows",
+  ] {
+    let src = shipped().join(dir);
+    if src.exists() {
+      copy_tree(&src, &root.path().join(dir));
+    }
+  }
+  copy_tree(&shipped().join("features"), &root.path().join("features"));
+  std::fs::create_dir_all(root.path().join("features/base")).unwrap();
+  std::fs::create_dir_all(root.path().join("features/document-templates")).unwrap();
+  std::fs::write(
+    root.path().join("features/base/manifest.yaml"),
+    encode_config_yaml(&base_manifest).unwrap(),
+  )
+  .unwrap();
+
+  let thematic = FeatureBundleSource {
+    format_version: 1,
+    id: "myoxus.features.document-templates".into(),
+    version: "1.0.0".into(),
+    capabilities: BTreeMap::from([("documentTemplate".into(), 1)]),
+    components: vec![component(
+      "document.business-daily.1.4.0",
+      FeatureComponentKind::DocumentTemplate,
+      doc_path,
+    )],
+    links: vec![],
+    exports: vec![FeatureExport {
+      id: "document.business-daily".into(),
+      source: FeatureNativeReference {
+        component: "document.business-daily.1.4.0".into(),
+        export: "business-daily@1.4.0".into(),
+        key: None,
+      },
+      contexts: vec![],
+      document: Some(FeatureDocumentPolicy {
+        new_workspace_default: true,
+      }),
+    }],
+  };
+  std::fs::write(
+    root.path().join("features/document-templates/manifest.yaml"),
+    encode_config_yaml(&thematic).unwrap(),
+  )
+  .unwrap();
+  let index = ShippedFeatureManifestSet {
+    format_version: 1,
+    base: "features/base/manifest.yaml".into(),
+    bundles: vec!["features/document-templates/manifest.yaml".into()],
+  };
+  std::fs::write(
+    root.path().join("features/shipped.yaml"),
+    encode_config_yaml(&index).unwrap(),
+  )
+  .unwrap();
+
+  let captured = capture_shipped_feature_source_set(root.path()).unwrap();
+  assert_eq!(captured.release.bundles.len(), 1);
+  assert_eq!(captured.release.bundles[0].id, "myoxus.features.document-templates");
+  assert_eq!(captured.catalog.bundles, captured.release.bundles);
+  assert_eq!(captured.resolved.active.len(), 2);
+  assert_eq!(captured.resolved.active[0], captured.release.base);
+  assert_eq!(captured.resolved.active[1], captured.release.bundles[0]);
+
+  // Reject listing myoxus.features.base as a thematic bundle.
+  let mut bad_thematic = thematic.clone();
+  bad_thematic.id = "myoxus.features.base".into();
+  std::fs::write(
+    root.path().join("features/document-templates/manifest.yaml"),
+    encode_config_yaml(&bad_thematic).unwrap(),
+  )
+  .unwrap();
+  let err = capture_shipped_feature_source_set(root.path())
+    .err()
+    .expect("base id in bundles must fail")
+    .to_string();
+  assert!(err.contains("invalid or duplicate shipped bundle id"), "{err}");
+
+  // Restore thematic id and introduce a cross-bundle duplicate document slug (`business-daily` in both base & thematic).
+  std::fs::write(
+    root.path().join("features/document-templates/manifest.yaml"),
+    encode_config_yaml(&thematic).unwrap(),
+  )
+  .unwrap();
+  base_manifest.components.push(component(
+    "document.business-daily.1.4.0",
+    FeatureComponentKind::DocumentTemplate,
+    doc_path,
+  ));
+  base_manifest.exports.push(thematic.exports[0].clone());
+  std::fs::write(
+    root.path().join("features/base/manifest.yaml"),
+    encode_config_yaml(&base_manifest).unwrap(),
+  )
+  .unwrap();
+  let dup_err = capture_shipped_feature_source_set(root.path())
+    .err()
+    .expect("cross-bundle duplicate slug must fail")
+    .to_string();
+  assert!(
+    dup_err.contains("duplicate active native provider") || dup_err.contains("duplicate active document"),
+    "{dup_err}"
+  );
 }

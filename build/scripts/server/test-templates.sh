@@ -21,7 +21,7 @@ native_cli() {
 pack_release() {
   local output="$1"
   native_cli templates feature-bundle pack --root "$fixture/authoring" \
-    --manifest features/base/manifest.yaml --output "$output" --release-base
+    --shipped-manifest features/shipped.yaml --output "$output" --release-base
   # Unbundled families retain the existing operator-owned policy.
   cp -R "$fixture/authoring/mail" "$output/templates/mail"
 }
@@ -34,7 +34,17 @@ mkdir "$fixture/current"
 seed
 [[ -f "$fixture/current/features/catalog.yaml" ]]
 [[ ! -e "$fixture/current/features/release.yaml" ]]
-for bundled_family in databases assistants documents; do [[ ! -e "$fixture/current/$bundled_family" ]]; done
+for bundled_family in databases assistants documents presentations diagrams; do [[ ! -e "$fixture/current/$bundled_family" ]]; done
+node --input-type=module - "$fixture/current/features/catalog.yaml" "$release_manifest" <<'NODE'
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import YAML from 'yaml';
+const catalog = YAML.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const release = YAML.parse(fs.readFileSync(process.argv[3], 'utf8'));
+assert.deepEqual(catalog.base, release.base);
+assert.deepEqual(catalog.bundles, release.bundles);
+assert.equal(catalog.bundles.length, 4, 'multi-bundle initial install must pin all 4 thematic bundles');
+NODE
 # Tera child templates reject top-level HTML outside their blocks.
 printf '\n{# operator customization #}\n' >> "$fixture/current/mail/de/verify-email.html"
 chmod 0640 "$fixture/current/mail/de/verify-email.html"
@@ -97,6 +107,9 @@ for(const [family,collection,id] of [['databases','templates','myoxus.database.b
 }
 assert.deepEqual(manifest.links.slice(0,retainedLinks.length),retainedLinks,'retained source links changed');
 manifest.version='1.1.0';fs.writeFileSync(manifestPath,YAML.stringify(manifest));
+const diagramsPath=path.join(root,'features/diagrams/manifest.yaml');
+const diagrams=YAML.parse(fs.readFileSync(diagramsPath,'utf8'));
+diagrams.version='1.0.1';fs.writeFileSync(diagramsPath,YAML.stringify(diagrams));
 NODE
 pack_release "$fixture/release-two"
 source_dir="$fixture/release-two/templates"
@@ -149,7 +162,7 @@ put('manifest.yaml',YAML.stringify(manifest));
 const bytes=await writeZip(archive);
 fs.writeFileSync(archivePath,bytes);catalog.base.sha256=hash(bytes);
 fs.writeFileSync(catalogPath,YAML.stringify(catalog));
-const descriptor=YAML.stringify({formatVersion:1,base:catalog.base});
+const descriptor=YAML.stringify({formatVersion:1,base:catalog.base,...(catalog.bundles?.length?{bundles:catalog.bundles}:{})});
 fs.writeFileSync(path.join(root,'static/features/release.yaml'),descriptor);
 fs.writeFileSync(path.join(root,'templates/features/release.yaml'),descriptor);
 NODE
@@ -215,6 +228,116 @@ if seed > "$fixture/rejection.log" 2>&1; then
 fi
 grep -q 'downgrade' "$fixture/rejection.log"
 cmp "$fixture/catalog-newer.yaml" "$fixture/current/features/catalog.yaml"
+# Downgrading a shipped thematic bundle while keeping base unchanged also fails closed.
+cp -R "$fixture/authoring" "$fixture/authoring-downgrade-bundle"
+node --input-type=module - "$fixture/authoring-downgrade-bundle/features/diagrams/manifest.yaml" <<'NODE'
+import fs from 'node:fs';
+import YAML from 'yaml';
+const p = process.argv[2];
+const doc = YAML.parse(fs.readFileSync(p, 'utf8'));
+doc.version = '1.0.0';
+fs.writeFileSync(p, YAML.stringify(doc));
+NODE
+native_cli templates feature-bundle pack --root "$fixture/authoring-downgrade-bundle" \
+  --shipped-manifest features/shipped.yaml --output "$fixture/release-bundle-downgrade" --release-base
+cp -R "$fixture/authoring-downgrade-bundle/mail" "$fixture/release-bundle-downgrade/templates/mail"
+source_dir="$fixture/release-bundle-downgrade/templates"
+release_manifest="$fixture/release-bundle-downgrade/static/features/release.yaml"
+if seed > "$fixture/bundle-downgrade.log" 2>&1; then
+  echo '[FAIL] preparation silently downgraded a shipped thematic bundle' >&2; exit 1
+fi
+grep -q 'downgrade' "$fixture/bundle-downgrade.log"
+cmp "$fixture/catalog-newer.yaml" "$fixture/current/features/catalog.yaml"
+
+# Real legacy single-base (`bundles: []`) + operator `optional:` -> split multi-bundle in-place upgrade.
+cp -R "$repo/server/templates" "$fixture/legacy-authoring"
+node --input-type=module - "$fixture/legacy-authoring" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+import YAML from 'yaml';
+const root = process.argv[2];
+const basePath = path.join(root, 'features/base/manifest.yaml');
+const base = YAML.parse(fs.readFileSync(basePath, 'utf8'));
+const diagrams = YAML.parse(fs.readFileSync(path.join(root, 'features/diagrams/manifest.yaml'), 'utf8'));
+const presentations = YAML.parse(fs.readFileSync(path.join(root, 'features/presentations/manifest.yaml'), 'utf8'));
+const docTemplates = YAML.parse(fs.readFileSync(path.join(root, 'features/document-templates/manifest.yaml'), 'utf8'));
+const blocks = YAML.parse(fs.readFileSync(path.join(root, 'features/building-blocks/manifest.yaml'), 'utf8'));
+base.version = '1.0.56';
+base.capabilities = { ...base.capabilities, presentationTemplate: 1, diagramTemplate: 1 };
+for (const b of [blocks, docTemplates, presentations, diagrams]) {
+  base.components.push(...b.components);
+  base.exports.push(...b.exports);
+}
+fs.writeFileSync(basePath, YAML.stringify(base));
+const optionalSvg = '<svg xmlns="http://www.w3.org/2000/svg" width="12" height="8"><path d="M0 0L12 8"/></svg>';
+fs.mkdirSync(path.join(root, 'features/operator-opt'), { recursive: true });
+fs.writeFileSync(path.join(root, 'features/operator-opt/art.svg'), optionalSvg);
+fs.writeFileSync(path.join(root, 'features/operator-opt/manifest.yaml'), YAML.stringify({
+  formatVersion: 1,
+  id: 'example.operator.preserved',
+  version: '1.0.0',
+  capabilities: { artwork: 1 },
+  components: [{
+    id: 'artwork.opt',
+    kind: 'artwork',
+    path: 'features/operator-opt/art.svg',
+    artwork: {
+      mediaType: 'image/svg+xml',
+      width: 12,
+      height: 8,
+      alternative: { en: 'Opt', de: 'Opt', fr: 'Opt', es: 'Opt' },
+      caption: null,
+    },
+  }],
+  links: [],
+  exports: [],
+}));
+NODE
+native_cli templates feature-bundle pack --root "$fixture/legacy-authoring" \
+  --manifest features/base/manifest.yaml --output "$fixture/legacy-single-base" --release-base
+cp -R "$fixture/legacy-authoring/mail" "$fixture/legacy-single-base/templates/mail"
+native_cli templates feature-bundle pack --root "$fixture/legacy-authoring" \
+  --manifest features/operator-opt/manifest.yaml --output "$fixture/legacy-single-base/templates/features"
+node --input-type=module - "$fixture/legacy-single-base/templates/features" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import YAML from 'yaml';
+const dir = process.argv[2];
+const optArchive = path.join(dir, 'example.operator.preserved/1.0.0.myoxus.zip');
+const optPin = {
+  id: 'example.operator.preserved',
+  version: '1.0.0',
+  sha256: crypto.createHash('sha256').update(fs.readFileSync(optArchive)).digest('hex'),
+};
+const catalogPath = path.join(dir, 'catalog.yaml');
+const catalog = YAML.parse(fs.readFileSync(catalogPath, 'utf8'));
+catalog.optional = [optPin];
+fs.writeFileSync(catalogPath, YAML.stringify(catalog));
+NODE
+mkdir "$fixture/legacy-installed"
+bash "$prepare" --source-dir "$fixture/legacy-single-base/templates" \
+  --release-manifest "$fixture/legacy-single-base/static/features/release.yaml" \
+  --output "$fixture/legacy-installed"
+# Upgrade that legacy single-base mount in place to the split multi-bundle release-two.
+bash "$prepare" --source-dir "$fixture/release-two/templates" \
+  --release-manifest "$fixture/release-two/static/features/release.yaml" \
+  --output "$fixture/legacy-installed"
+node --input-type=module - "$fixture/legacy-installed/features/catalog.yaml" "$fixture/release-two/static/features/release.yaml" <<'NODE'
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import YAML from 'yaml';
+const catalog = YAML.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const release = YAML.parse(fs.readFileSync(process.argv[3], 'utf8'));
+assert.deepEqual(catalog.base, release.base);
+assert.deepEqual(catalog.bundles, release.bundles);
+assert.equal(catalog.bundles.length, 4);
+assert.equal(catalog.optional.length, 1);
+assert.equal(catalog.optional[0].id, 'example.operator.preserved');
+NODE
+native_cli templates feature-bundle validate-release --root "$fixture/legacy-installed" \
+  --release-manifest "$fixture/release-two/static/features/release.yaml"
+
 source_dir="$fixture/release-two/templates"
 release_manifest="$fixture/release-two/static/features/release.yaml"
 printf tampered >> "$fixture/current/features/myoxus.features.base/1.1.0.myoxus.zip"

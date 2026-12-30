@@ -245,10 +245,10 @@ Every upload (Admin UI, API, CLI, or Basis Feature capture) enforces strict cont
    - Workspaces assigned with `Published` receive new revisions (e.g. `1.0.1`) immediately upon publication — reopening a diagram template picker refreshes in the background without requiring a client reload or server restart.
    - Workspaces assigned with `PinnedRevision` remain on their selected predecessor revision (e.g. `1.0.0`) even after newer revisions are published.
 4. **Inspect and export:** Filter **Admin → Templates → Catalog** by **Template type → Diagrams** and open any entry's detail drawer to inspect its format, cover preview, and contained templates with localized family headings and SVG thumbnails. Download an exact canonical `.zip` for any Published or Deprecated revision via **Admin → Templates → Versions → Export**, `GET /api/admin/templates/export/{revision_id}`, or `myoxus-cli templates export <template-id> -o <slug>-<version>.zip` (honoring configured `template_registry.zip_limits`).
-5. **Release Feature Bundle packaging:** When maintaining release-shipped `diagramTemplate` components inside `myoxus.features.base`, pack and verify offline with:
+5. **Release Feature Bundle packaging:** Release-shipped `diagramTemplate` components are owned by `myoxus.features.diagrams` (`server/templates/features/diagrams/manifest.yaml`, indexed in `server/templates/features/shipped.yaml`). Pack and verify the full shipped release set offline with:
    ```bash
    myoxus-cli templates feature-bundle pack \
-     --root server/templates --manifest features/base/manifest.yaml \
+     --root server/templates --shipped-manifest features/shipped.yaml \
      --release-base --output ./feature-dist
    myoxus-cli templates feature-bundle validate-release \
      --root ./feature-dist/templates \

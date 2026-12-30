@@ -616,16 +616,7 @@ pub(super) async fn test_copilot_provider_capabilities(
       latency_ms: reasoning_latency,
       message: None,
     }
-  } else if thinking_toggled || meta_advertises_thinking {
-    detected_reasoning_control = Some(ReasoningControl::EnableThinking);
-    AdminCopilotReasoningCapabilityCheck {
-      supported: true,
-      control_type: Some("enable_thinking".to_string()),
-      levels: vec!["off".to_string(), "on".to_string()],
-      latency_ms: reasoning_latency,
-      message: None,
-    }
-  } else if thinking_emitted && !baseline_has_reasoning {
+  } else if thinking_toggled || meta_advertises_thinking || (thinking_emitted && !baseline_has_reasoning) {
     detected_reasoning_control = Some(ReasoningControl::EnableThinking);
     AdminCopilotReasoningCapabilityCheck {
       supported: true,

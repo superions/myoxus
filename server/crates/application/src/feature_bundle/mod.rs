@@ -32,6 +32,9 @@ use std::{collections::BTreeMap, ops::Deref, sync::Arc};
 /// Shared admission bound for authoring capture and packed Feature manifests.
 pub const MAX_FEATURE_COMPONENTS: usize = 256;
 
+/// Maximum number of release-pinned first-party thematic bundles shipped alongside `base`.
+pub const MAX_RELEASE_SHIPPED_BUNDLES: usize = 32;
+
 #[derive(Debug, Clone)]
 pub struct FeatureDatabaseSources {
   pub catalog: DatabaseTemplateCatalogSource,

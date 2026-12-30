@@ -28,6 +28,11 @@ use myoxus_domain::ids::{DocId, UserId, WorkspaceId};
 use myoxus_domain::repositories::DocumentMetadataRepository;
 use myoxus_domain::template_registry::*;
 
+/// Upper bound on distinct shipped template slugs admitted in a single release
+/// catalog selection across all release-pinned thematic Feature Bundles.
+/// Per-slug revision cardinality remains bounded separately at 256.
+pub const MAX_SHIPPED_CATALOG_SELECTIONS: usize = 1024;
+
 // ─── DB ↔ Rust Enum Helpers ──────────────────────────────────────────────────
 //
 // The database stores enum values as lowercase snake_case strings (see migration
@@ -822,7 +827,7 @@ impl TemplateRegistryStore for SqlxTemplateRegistryStore {
   ) -> AuthResult<ShippedTemplateSelectionReport> {
     use myoxus_application::database::definition::templates::compare_template_versions;
     use std::collections::BTreeSet;
-    if selection.len() > 256 {
+    if selection.len() > MAX_SHIPPED_CATALOG_SELECTIONS {
       return Err(AuthError::InvalidInput("too many document catalog selections".into()));
     }
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;

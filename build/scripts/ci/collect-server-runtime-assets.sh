@@ -42,9 +42,13 @@ for family in "$server_dir/templates/"*; do
 done
 cp -a "$server_dir/static" "$bundle_dir/static"
 rm -rf "$bundle_dir/static/features"
+pack_manifest_args=(--manifest features/base/manifest.yaml)
+if [ -f "$server_dir/templates/features/shipped.yaml" ]; then
+  pack_manifest_args=(--shipped-manifest features/shipped.yaml)
+fi
 "$compiled_cli" templates feature-bundle pack \
   --root "$server_dir/templates" \
-  --manifest features/base/manifest.yaml \
+  "${pack_manifest_args[@]}" \
   --output "$bundle_dir" \
   --release-base
 # The CLI uses private staging modes. Published nonsecret assets must also be

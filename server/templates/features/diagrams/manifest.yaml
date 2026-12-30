@@ -1,0 +1,26 @@
+formatVersion: 1
+id: myoxus.features.diagrams
+version: 1.0.0
+capabilities:
+  diagramTemplate: 1
+components:
+  - id: diagram.myoxus-mermaid-templates.1.0.2
+    kind: diagramTemplate
+    path: diagrams/myoxus-mermaid-templates/1.0.2.zip
+  - id: diagram.myoxus-bpmn-templates.1.0.1
+    kind: diagramTemplate
+    path: diagrams/myoxus-bpmn-templates/1.0.1.zip
+links: []
+exports:
+  - id: diagram.myoxus-mermaid-templates
+    source:
+      component: diagram.myoxus-mermaid-templates.1.0.2
+      export: myoxus-mermaid-templates@1.0.2
+    document:
+      newWorkspaceDefault: true
+  - id: diagram.myoxus-bpmn-templates
+    source:
+      component: diagram.myoxus-bpmn-templates.1.0.1
+      export: myoxus-bpmn-templates@1.0.1
+    document:
+      newWorkspaceDefault: true

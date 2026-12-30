@@ -1,0 +1,167 @@
+formatVersion: 1
+id: myoxus.features.document-templates
+version: 1.0.0
+capabilities:
+  documentTemplate: 1
+components:
+  - id: document.business-daily.1.0.0
+    kind: documentTemplate
+    path: documents/business-daily/1.0.0.zip
+  - id: document.eisenhower.1.0.0
+    kind: documentTemplate
+    path: documents/eisenhower/1.0.0.zip
+  - id: document.time-blocking.1.0.0
+    kind: documentTemplate
+    path: documents/time-blocking/1.0.0.zip
+  - id: document.gtd-weekly-review.1.0.0
+    kind: documentTemplate
+    path: documents/gtd-weekly-review/1.0.0.zip
+  - id: document.personal-journal.1.0.0
+    kind: documentTemplate
+    path: documents/personal-journal/1.0.0.zip
+  - id: document.agile-standup.1.0.0
+    kind: documentTemplate
+    path: documents/agile-standup/1.0.0.zip
+  - id: document.agile-retro.1.0.0
+    kind: documentTemplate
+    path: documents/agile-retro/1.0.0.zip
+  - id: document.daily-weekly.1.0.0
+    kind: documentTemplate
+    path: documents/daily-weekly/1.0.0.zip
+  - id: document.agile-retro.1.5.0
+    kind: documentTemplate
+    path: documents/agile-retro/1.5.0.zip
+  - id: document.daily-weekly.1.1.1
+    kind: documentTemplate
+    path: documents/daily-weekly/1.1.1.zip
+  - id: document.agile-standup.1.5.0
+    kind: documentTemplate
+    path: documents/agile-standup/1.5.0.zip
+  - id: document.business-daily.1.4.0
+    kind: documentTemplate
+    path: documents/business-daily/1.4.0.zip
+  - id: document.eisenhower.1.4.1
+    kind: documentTemplate
+    path: documents/eisenhower/1.4.1.zip
+  - id: document.gtd-weekly-review.1.4.0
+    kind: documentTemplate
+    path: documents/gtd-weekly-review/1.4.0.zip
+  - id: document.personal-journal.1.4.0
+    kind: documentTemplate
+    path: documents/personal-journal/1.4.0.zip
+  - id: document.time-blocking.1.4.0
+    kind: documentTemplate
+    path: documents/time-blocking/1.4.0.zip
+  - id: document.handover.1.3.0
+    kind: documentTemplate
+    path: documents/handover/1.3.0.zip
+  - id: document.project-status.1.3.0
+    kind: documentTemplate
+    path: documents/project-status/1.3.0.zip
+  - id: document.incident-report.1.3.1
+    kind: documentTemplate
+    path: documents/incident-report/1.3.1.zip
+  - id: document.rollout-rollback.1.3.1
+    kind: documentTemplate
+    path: documents/rollout-rollback/1.3.1.zip
+  - id: document.architecture-decision.1.3.1
+    kind: documentTemplate
+    path: documents/architecture-decision/1.3.1.zip
+  - id: document.one-on-one.1.3.0
+    kind: documentTemplate
+    path: documents/one-on-one/1.3.0.zip
+  - id: document.one-on-one.1.4.0
+    kind: documentTemplate
+    path: documents/one-on-one/1.4.0.zip
+  - id: document.agile-standup.1.6.0
+    kind: documentTemplate
+    path: documents/agile-standup/1.6.0.zip
+  - id: document.agile-retro.1.6.0
+    kind: documentTemplate
+    path: documents/agile-retro/1.6.0.zip
+links: []
+exports:
+  - id: document.agile-retro
+    source:
+      component: document.agile-retro.1.6.0
+      export: agile-retro@1.6.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.daily-weekly
+    source:
+      component: document.daily-weekly.1.1.1
+      export: daily-weekly@1.1.1
+    document:
+      newWorkspaceDefault: true
+  - id: document.agile-standup
+    source:
+      component: document.agile-standup.1.6.0
+      export: agile-standup@1.6.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.business-daily
+    source:
+      component: document.business-daily.1.4.0
+      export: business-daily@1.4.0
+    document:
+      newWorkspaceDefault: true
+  - id: document.eisenhower
+    source:
+      component: document.eisenhower.1.4.1
+      export: eisenhower@1.4.1
+    document:
+      newWorkspaceDefault: false
+  - id: document.gtd-weekly-review
+    source:
+      component: document.gtd-weekly-review.1.4.0
+      export: gtd-weekly-review@1.4.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.personal-journal
+    source:
+      component: document.personal-journal.1.4.0
+      export: personal-journal@1.4.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.time-blocking
+    source:
+      component: document.time-blocking.1.4.0
+      export: time-blocking@1.4.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.handover
+    source:
+      component: document.handover.1.3.0
+      export: handover@1.3.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.project-status
+    source:
+      component: document.project-status.1.3.0
+      export: project-status@1.3.0
+    document:
+      newWorkspaceDefault: false
+  - id: document.incident-report
+    source:
+      component: document.incident-report.1.3.1
+      export: incident-report@1.3.1
+    document:
+      newWorkspaceDefault: false
+  - id: document.rollout-rollback
+    source:
+      component: document.rollout-rollback.1.3.1
+      export: rollout-rollback@1.3.1
+    document:
+      newWorkspaceDefault: false
+  - id: document.architecture-decision
+    source:
+      component: document.architecture-decision.1.3.1
+      export: architecture-decision@1.3.1
+    document:
+      newWorkspaceDefault: false
+  - id: document.one-on-one
+    source:
+      component: document.one-on-one.1.4.0
+      export: one-on-one@1.4.0
+    document:
+      newWorkspaceDefault: false

@@ -3,7 +3,8 @@
 use anyhow::{Context, bail};
 use clap::Subcommand;
 use myoxus_application::feature_bundle::{
-  CapturedFeatureBundle, canonical_feature_path, validate_feature_native_sources, validate_feature_references,
+  CapturedFeatureBundle, MAX_RELEASE_SHIPPED_BUNDLES, canonical_feature_path, validate_feature_native_sources,
+  validate_feature_references,
 };
 use myoxus_application::{
   database::definition::templates::compare_template_versions,
@@ -18,6 +19,7 @@ use myoxus_domain::feature_bundle::{
 };
 use myoxus_infrastructure::feature_bundles::{
   capture_feature_source_with_platform, read_feature_bundle_file, read_feature_source_file,
+  read_shipped_feature_manifest_set,
 };
 use std::{
   cmp::Ordering,
@@ -29,7 +31,7 @@ use std::{
 
 #[derive(Debug, Subcommand)]
 pub enum FeatureBundleCommand {
-  /// Add a native document to the mandatory Basis source, without services.
+  /// Add a native document to a shipped first-party source manifest, without services.
   AddDocument {
     #[arg(long)]
     root: PathBuf,
@@ -37,8 +39,8 @@ pub enum FeatureBundleCommand {
     manifest: String,
     #[arg(long)]
     bundle: PathBuf,
-    /// Target Basis version; several sources may share an unpublished cohort.
-    #[arg(long)]
+    /// Target bundle version; several sources may share an unpublished cohort.
+    #[arg(long, visible_alias = "bundle-version")]
     base_version: String,
     /// Required for a new export; omission preserves an existing export's policy.
     #[arg(long)]
@@ -70,8 +72,18 @@ pub enum FeatureBundleCommand {
   Pack {
     #[arg(long)]
     root: PathBuf,
-    #[arg(long)]
-    manifest: String,
+    #[arg(
+      long,
+      required_unless_present = "shipped_manifest",
+      conflicts_with = "shipped_manifest"
+    )]
+    manifest: Option<String>,
+    /// Authoring index (e.g. features/shipped.yaml) listing `base` and shipped thematic `bundles`.
+    #[arg(long, requires = "release_base", conflicts_with_all = ["manifest", "bundle"])]
+    shipped_manifest: Option<String>,
+    /// Repeatable shipped first-party thematic bundle manifests packed alongside `--manifest`.
+    #[arg(long, requires = "release_base", conflicts_with = "shipped_manifest")]
+    bundle: Vec<String>,
     #[arg(long)]
     output: PathBuf,
     #[arg(long)]
@@ -103,15 +115,25 @@ fn prepare_document_addition(
   let original_bytes = read_feature_source_file(root, manifest_path, 4 * 1024 * 1024)?;
   let original_value = decode_config_document(std::str::from_utf8(&original_bytes)?, ConfigDocumentFormat::Yaml)?;
   let mut source: FeatureBundleSource = serde_json::from_value(original_value.clone())?;
-  if source.id != "myoxus.features.base" {
-    bail!("add-document requires the myoxus.features.base source manifest");
+  if !source.id.starts_with("myoxus.features.") {
+    bail!("add-document requires a myoxus.features.* first-party source manifest");
   }
   if compare_template_versions(base_version, &source.version).map_err(anyhow::Error::msg)? == Ordering::Less {
-    bail!("target Basis version cannot go backwards");
+    bail!("target bundle version cannot go backwards");
   }
-  let captured = capture_feature_source_with_platform(root, manifest_path, &[])?;
-  validate_feature_native_sources(&captured, &[]).map_err(anyhow::Error::msg)?;
-  validate_feature_references(&captured, &[]).map_err(anyhow::Error::msg)?;
+  let shipped_set = match fs::symlink_metadata(root.join("features/shipped.yaml")) {
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+    _ => Some(read_shipped_feature_manifest_set(root, "features/shipped.yaml")?),
+  };
+  let mut platform_for_target = Vec::new();
+  if let Some(shipped) = &shipped_set
+    && shipped.base != manifest_path
+  {
+    platform_for_target.push(capture_feature_source_with_platform(root, &shipped.base, &[])?);
+  }
+  let captured = capture_feature_source_with_platform(root, manifest_path, &platform_for_target)?;
+  validate_feature_native_sources(&captured, &platform_for_target).map_err(anyhow::Error::msg)?;
+  validate_feature_references(&captured, &platform_for_target).map_err(anyhow::Error::msg)?;
   if read_feature_source_file(root, manifest_path, 4 * 1024 * 1024)? != original_bytes {
     bail!("source manifest changed during preparation; retry with its current contents");
   }
@@ -141,6 +163,35 @@ fn prepare_document_addition(
   let document_path = format!("documents/{id}/{version}.zip");
   let component_id = format!("document.{id}.{version}");
   let export_id = format!("document.{id}");
+  if let Some(shipped) = &shipped_set {
+    let base_platform = if shipped.base == manifest_path {
+      std::slice::from_ref(&captured)
+    } else {
+      platform_for_target.as_slice()
+    };
+    for sibling_path in std::iter::once(shipped.base.as_str()).chain(shipped.bundles.iter().map(String::as_str)) {
+      if sibling_path == manifest_path {
+        continue;
+      }
+      let sibling = if sibling_path == shipped.base {
+        base_platform[0].clone()
+      } else {
+        capture_feature_source_with_platform(root, sibling_path, base_platform)?
+      };
+      let owns_slug = sibling.manifest.components.iter().any(|component| {
+        component
+          .native_identity
+          .as_ref()
+          .is_some_and(|identity| identity.id == *id)
+      }) || sibling.manifest.exports.iter().any(|export| export.id == export_id);
+      if owns_slug {
+        bail!(
+          "document slug {id} is already owned by sibling shipped manifest {sibling_path} ({})",
+          sibling.manifest.id
+        );
+      }
+    }
+  }
   for previous in &captured.manifest.components {
     if previous
       .native_identity
@@ -289,9 +340,9 @@ fn prepare_document_addition(
   let staged_manifest = staged.path().join(manifest_path);
   fs::create_dir_all(staged_manifest.parent().context("staged manifest parent missing")?)?;
   fs::write(staged_manifest, manifest_bytes)?;
-  let candidate = capture_feature_source_with_platform(staged.path(), manifest_path, &[])?;
-  validate_feature_native_sources(&candidate, &[]).map_err(anyhow::Error::msg)?;
-  validate_feature_references(&candidate, &[]).map_err(anyhow::Error::msg)?;
+  let candidate = capture_feature_source_with_platform(staged.path(), manifest_path, &platform_for_target)?;
+  validate_feature_native_sources(&candidate, &platform_for_target).map_err(anyhow::Error::msg)?;
+  validate_feature_references(&candidate, &platform_for_target).map_err(anyhow::Error::msg)?;
   Ok(PreparedDocumentAddition {
     original_manifest: original_bytes,
     changes,
@@ -384,11 +435,18 @@ fn shell_argument(value: &str) -> String {
 fn print_document_authoring_commands(root: &Path, manifest: &str) {
   println!("From the matching checkout, generate native client assets:");
   println!("node build/scripts/templates/generate-document-bundles.mjs");
-  println!(
-    "myoxus-cli templates feature-bundle pack --root {} --manifest {} --release-base --output ./feature-dist",
-    shell_argument(&root.to_string_lossy()),
-    shell_argument(manifest)
-  );
+  if root.join("features/shipped.yaml").is_file() {
+    println!(
+      "myoxus-cli templates feature-bundle pack --root {} --shipped-manifest features/shipped.yaml --release-base --output ./feature-dist",
+      shell_argument(&root.to_string_lossy()),
+    );
+  } else {
+    println!(
+      "myoxus-cli templates feature-bundle pack --root {} --manifest {} --release-base --output ./feature-dist",
+      shell_argument(&root.to_string_lossy()),
+      shell_argument(manifest)
+    );
+  }
   println!(
     "myoxus-cli templates feature-bundle validate-release --root ./feature-dist/templates --release-manifest ./feature-dist/static/features/release.yaml"
   );
@@ -469,40 +527,78 @@ pub fn run_feature_bundle(command: &FeatureBundleCommand) -> anyhow::Result<()> 
   }
   if let FeatureBundleCommand::ValidateRelease { root, release_manifest } = command {
     let captured = myoxus_infrastructure::feature_bundles::capture_feature_source_set(root, release_manifest)?;
-    println!(
-      "Feature release {} {} is valid ({})",
-      captured.release.base.id, captured.release.base.version, captured.release.base.sha256
-    );
+    if captured.release.bundles.is_empty() {
+      println!(
+        "Feature release {} {} is valid ({})",
+        captured.release.base.id, captured.release.base.version, captured.release.base.sha256
+      );
+    } else {
+      println!(
+        "Feature release {} {} (+{} shipped bundles) is valid ({})",
+        captured.release.base.id,
+        captured.release.base.version,
+        captured.release.bundles.len(),
+        captured.release.base.sha256
+      );
+    }
     return Ok(());
   }
-  let platform_paths = match command {
-    FeatureBundleCommand::ValidateRelease { .. } | FeatureBundleCommand::AddDocument { .. } => {
-      unreachable!("handled before source-only authoring")
-    }
-    FeatureBundleCommand::Validate { platform, .. } | FeatureBundleCommand::Pack { platform, .. } => platform,
-  };
-  let platform = platform_sources(platform_paths)?;
-  let captured = match command {
-    FeatureBundleCommand::Validate {
-      archive: Some(path), ..
-    } => read_feature_bundle_file(path, &platform)?,
-    FeatureBundleCommand::Validate {
-      root: Some(root),
-      manifest: Some(manifest),
-      ..
-    }
-    | FeatureBundleCommand::Pack { root, manifest, .. } => {
-      capture_feature_source_with_platform(root, manifest, &platform)?
-    }
-    _ => bail!("specify a source root/manifest or an archive"),
-  };
-  validate_feature_native_sources(&captured, &platform).map_err(anyhow::Error::msg)?;
-  validate_feature_references(&captured, &platform).map_err(anyhow::Error::msg)?;
   if let FeatureBundleCommand::Pack {
-    output, release_base, ..
+    root,
+    manifest,
+    shipped_manifest,
+    bundle: cli_bundles,
+    output,
+    platform: platform_paths,
+    release_base,
   } = command
   {
-    let pin = captured.pin();
+    let platform = platform_sources(platform_paths)?;
+    let (base_manifest, bundle_manifests) = if let Some(shipped_path) = shipped_manifest {
+      let set = read_shipped_feature_manifest_set(root, shipped_path)?;
+      (set.base, set.bundles)
+    } else {
+      let base_path = manifest
+        .as_deref()
+        .context("specify --manifest or --shipped-manifest")?
+        .to_string();
+      if cli_bundles.len() > MAX_RELEASE_SHIPPED_BUNDLES {
+        bail!("shipped bundle count exceeds release bound ({MAX_RELEASE_SHIPPED_BUNDLES})");
+      }
+      let mut seen_paths = BTreeSet::from([base_path.as_str()]);
+      for path in cli_bundles {
+        if !canonical_feature_path(path) || !path.ends_with(".yaml") {
+          bail!("noncanonical shipped bundle manifest path: {path}");
+        }
+        if !seen_paths.insert(path.as_str()) {
+          bail!("duplicate shipped bundle manifest path: {path}");
+        }
+      }
+      (base_path, cli_bundles.clone())
+    };
+    let captured_base = capture_feature_source_with_platform(root, &base_manifest, &platform)?;
+    validate_feature_native_sources(&captured_base, &platform).map_err(anyhow::Error::msg)?;
+    validate_feature_references(&captured_base, &platform).map_err(anyhow::Error::msg)?;
+
+    let mut bundle_platform = platform;
+    bundle_platform.push(captured_base.clone());
+    let mut seen_ids = BTreeSet::from([captured_base.manifest.id.clone()]);
+    let mut captured_bundles = Vec::with_capacity(bundle_manifests.len());
+    for bundle_path in &bundle_manifests {
+      let thematic = capture_feature_source_with_platform(root, bundle_path, &bundle_platform)?;
+      if thematic.manifest.id == "myoxus.features.base" {
+        bail!("myoxus.features.base cannot be packed as a shipped thematic bundle: {bundle_path}");
+      }
+      if !seen_ids.insert(thematic.manifest.id.clone()) {
+        bail!("duplicate shipped bundle id: {}", thematic.manifest.id);
+      }
+      validate_feature_native_sources(&thematic, &bundle_platform).map_err(anyhow::Error::msg)?;
+      validate_feature_references(&thematic, &bundle_platform).map_err(anyhow::Error::msg)?;
+      captured_bundles.push(thematic);
+    }
+
+    let base_pin = captured_base.pin();
+    let bundle_pins: Vec<_> = captured_bundles.iter().map(CapturedFeatureBundle::pin).collect();
     let feature_root = if *release_base {
       output.join("templates/features")
     } else {
@@ -511,25 +607,34 @@ pub fn run_feature_bundle(command: &FeatureBundleCommand) -> anyhow::Result<()> 
     let release_metadata = if *release_base {
       let release = FeatureReleaseDescriptor {
         format_version: 1,
-        base: pin.clone(),
+        base: base_pin.clone(),
+        bundles: bundle_pins.clone(),
       };
       let catalog = FeatureBundleCatalogSource {
         format_version: 1,
-        base: pin.clone(),
+        base: base_pin.clone(),
+        bundles: bundle_pins,
         optional: Vec::new(),
         retained: Vec::new(),
       };
-      myoxus_application::feature_bundle::assemble_feature_catalogs(
-        &release,
-        &catalog,
-        std::slice::from_ref(&captured),
-      )
-      .map_err(anyhow::Error::msg)?;
+      let mut all_captured = Vec::with_capacity(1 + captured_bundles.len());
+      all_captured.push(captured_base.clone());
+      all_captured.extend(captured_bundles.iter().cloned());
+      myoxus_application::feature_bundle::assemble_feature_catalogs(&release, &catalog, &all_captured)
+        .map_err(anyhow::Error::msg)?;
       Some((encode_config_yaml(&release)?, encode_config_yaml(&catalog)?))
     } else {
       None
     };
-    write_output(&feature_root.join(pin.archive_path()), captured.archive.as_ref(), true)?;
+    write_output(
+      &feature_root.join(base_pin.archive_path()),
+      captured_base.archive.as_ref(),
+      true,
+    )?;
+    for thematic in &captured_bundles {
+      let pin = thematic.pin();
+      write_output(&feature_root.join(pin.archive_path()), thematic.archive.as_ref(), true)?;
+    }
     if let Some((release_bytes, catalog_bytes)) = release_metadata {
       write_output(&feature_root.join("release.yaml"), release_bytes.as_bytes(), false)?;
       write_output(&feature_root.join("catalog.yaml"), catalog_bytes.as_bytes(), false)?;
@@ -539,14 +644,34 @@ pub fn run_feature_bundle(command: &FeatureBundleCommand) -> anyhow::Result<()> 
         false,
       )?;
     }
-    println!("{}", feature_root.join(captured.pin().archive_path()).display());
-  } else {
-    println!(
-      "Feature Bundle {} {} is valid ({})",
-      captured.manifest.id,
-      captured.manifest.version,
-      captured.archive.sha256()
-    );
+    println!("{}", feature_root.join(base_pin.archive_path()).display());
+    for thematic in &captured_bundles {
+      println!("{}", feature_root.join(thematic.pin().archive_path()).display());
+    }
+    return Ok(());
   }
+  let FeatureBundleCommand::Validate {
+    root,
+    manifest,
+    archive,
+    platform: platform_paths,
+  } = command
+  else {
+    unreachable!("all other variants returned early")
+  };
+  let platform = platform_sources(platform_paths)?;
+  let captured = match (archive, root, manifest) {
+    (Some(path), _, _) => read_feature_bundle_file(path, &platform)?,
+    (None, Some(root), Some(manifest)) => capture_feature_source_with_platform(root, manifest, &platform)?,
+    _ => bail!("specify a source root/manifest or an archive"),
+  };
+  validate_feature_native_sources(&captured, &platform).map_err(anyhow::Error::msg)?;
+  validate_feature_references(&captured, &platform).map_err(anyhow::Error::msg)?;
+  println!(
+    "Feature Bundle {} {} is valid ({})",
+    captured.manifest.id,
+    captured.manifest.version,
+    captured.archive.sha256()
+  );
   Ok(())
 }

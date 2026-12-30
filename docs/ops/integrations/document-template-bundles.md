@@ -81,27 +81,33 @@ retains that exact revision's manifest, locale payloads, resources and checksums
 Identical native reimports reuse the revision; changed bytes at its existing
 identity/version are rejected.
 
-## Include the same document in Basis
+## Include the same document in a shipped first-party bundle
 
-Developers can add the downloaded native ZIP directly to the existing mandatory
-`myoxus.features.base` source. Use the matching built CLI and select a forward,
-unpublished Basis version after inspecting the current manifest:
+Developers can add the downloaded native ZIP directly to the owning shipped
+first-party manifest (`myoxus.features.*`, such as
+`features/document-templates/manifest.yaml`,
+`features/building-blocks/manifest.yaml`, or `features/base/manifest.yaml` for
+assistant-linked sources). Use the matching built CLI and select a forward,
+unpublished bundle version after inspecting the target manifest:
 
 ```bash
 myoxus-cli templates feature-bundle add-document \
-  --root server/templates --manifest features/base/manifest.yaml \
+  --root server/templates --manifest features/document-templates/manifest.yaml \
   --bundle /path/to/authored-template.zip \
   --base-version <next-unpublished-version> --new-workspace-default true --dry-run
 ```
 
-Review the admitted paths, then repeat the command without `--dry-run` to apply.
-The command works without PostgreSQL or Redis. It validates the complete native
+Review the admitted paths, then repeat the command without `--dry-run` to apply
+(`--bundle-version` is accepted as an alias for `--base-version`).
+The command works without PostgreSQL or Redis. When `features/shipped.yaml` is
+present, it checks sibling manifests so duplicate document slug ownership across
+shipped bundles fails closed at authoring time. It validates the complete native
 candidate, installs `documents/<identifier>/<version>.zip`, adds its ordinary
 document component/export and atomically replaces the checked source manifest.
 Existing identities are immutable: identical replay changes nothing; different
 bytes at the same identity/version are rejected. Unrelated components, links,
 history and policies are retained. Several documents may share one unpublished
-Basis version.
+bundle version.
 
 For a new export, choose `--new-workspace-default true` or `false` explicitly.
 Omit that option for an existing export to preserve its policy. Maintained building
@@ -115,19 +121,29 @@ does not publish a Registry revision, activate a runtime or push Git changes.
 
 ## Distribution
 
-The release artifact contains one mandatory Feature Bundle under
-`templates/features/<bundle-id>/<version>.myoxus.zip`, plus explicitly selected
-optional bundles. Superseded Feature archives are not part of the runtime selection. `features/catalog.yaml` is the
-sole activation pointer. The independently packaged `static/features/release.yaml`
-fixes the required base ID, version and archive digest outside the configurable
-root. Startup captures and verifies the whole selection before document
+The release artifact contains the mandatory `myoxus.features.base` archive plus
+every release-pinned first-party thematic bundle (`myoxus.features.building-blocks`,
+`myoxus.features.document-templates`, `myoxus.features.presentations`,
+`myoxus.features.diagrams`) under
+`templates/features/<bundle-id>/<version>.myoxus.zip`, alongside any explicitly
+selected operator `optional:` bundles. Superseded Feature archives are not part
+of the runtime selection. `features/catalog.yaml` is the sole activation
+pointer. The independently packaged `static/features/release.yaml` fixes both
+the required `base` and release-pinned `bundles` IDs, versions and archive
+digests outside the configurable root, while keeping operator-owned `optional:`
+selections separate and untouched across upgrades. Startup captures and verifies
+the whole selection (`[base, ...bundles, ...optional]`) before document
 registration, managed reconciliation, workers or traffic. There is no loose
-Database/assistant/document/workflow catalog fallback. Workflow authoring files
-are excluded from loose runtime collection and template seeding too.
+Database/assistant/document/presentation/diagram/workflow catalog fallback.
+Workflow authoring files are excluded from loose runtime collection and template
+seeding too.
 
-Authoring remains in `server/templates/{databases,assistants,documents,workflows}/` and
-`features/base/manifest.yaml`. A Feature archive contains native YAML definitions,
-canonical document ZIPs and declared static Artwork. Views remain native Database
+Authoring remains in
+`server/templates/{databases,assistants,documents,presentations,diagrams,workflows}/`,
+indexed by `server/templates/features/shipped.yaml` across the five thematic
+manifests under `server/templates/features/*/manifest.yaml`. A Feature archive
+contains native YAML definitions, canonical template ZIPs and declared static
+Artwork. Views remain native Database
 definitions. Each child keeps its identity and exact bytes; wrapper-only changes
 require a new wrapper version, not a new Database schema. Free Generic copies
 remain unbound. Native Database catalogs also retain pinned Update YAMLs at
@@ -174,11 +190,13 @@ Project offerings and Empty workspace creation remain enabled. Activation
 changes require a new Feature wrapper version/digest and the normal restart;
 they neither edit immutable assistant bodies nor create an operator setting.
 
-Pack an explicit source root with an already-built matching CLI:
+Pack an explicit source root with an already-built matching CLI (using
+`--shipped-manifest features/shipped.yaml` or `--manifest` with repeatable
+`--bundle` flags):
 
 ```bash
 myoxus-cli templates feature-bundle pack --root /path/to/templates \
-  --manifest features/base/manifest.yaml --release-base --output /path/to/distribution
+  --shipped-manifest features/shipped.yaml --release-base --output /path/to/distribution
 myoxus-cli templates feature-bundle validate-release \
   --root /path/to/distribution/templates \
   --release-manifest /path/to/distribution/static/features/release.yaml

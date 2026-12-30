@@ -1133,6 +1133,126 @@ fn preview_table_wraps_cells_in_place_and_only_admits_complete_rows() {
     output.bytes, with_following.bytes,
     "following blocks cannot stand in for a missing table row"
   );
+
+  // Span-aware preview: 3x3 table with colspan=2 header + rowspan=2 body emits
+  // exactly 7 grid rects (no covered cells) with merged width (400) and merged height,
+  // and clamps active rowspans cleanly when truncated at the 390px viewport boundary.
+  let mut merged_builder = YjsDocumentBuilder::new("Merged Table");
+  let merged_table_id = merged_builder
+    .push_table_under(
+      &[
+        vec![
+          vec![YjsTextSegment::plain("Area")],
+          vec![YjsTextSegment::plain("Half Year H2 (merged 2 cols)")],
+          vec![],
+        ],
+        vec![
+          vec![YjsTextSegment::plain("Infrastructure (vMerge)")],
+          vec![YjsTextSegment::plain("Q3: 99.98%")],
+          vec![YjsTextSegment::plain("Q4: 99.99%")],
+        ],
+        vec![
+          vec![],
+          vec![YjsTextSegment::plain("p95: 42ms")],
+          vec![YjsTextSegment::plain("p95: 38ms")],
+        ],
+      ],
+      &[],
+      None,
+      Some(1),
+    )
+    .expect("merged table id");
+  merged_builder.set_table_cell_spans(
+    &merged_table_id,
+    &[
+      yjs::TableCellSpan {
+        row: 0,
+        column: 1,
+        colspan: 2,
+        rowspan: 1,
+      },
+      yjs::TableCellSpan {
+        row: 1,
+        column: 0,
+        colspan: 1,
+        rowspan: 2,
+      },
+    ],
+  );
+  let merged_ir = document_excerpt_from_yjs(
+    Uuid::nil(),
+    Uuid::nil(),
+    "Merged Table",
+    "Page",
+    &merged_builder.encode(),
+    &projection_limits(),
+  )
+  .unwrap();
+  let merged_svg =
+    render_page_preview(&merged_ir, &[], &context(), &render_policy(), PreviewOutputFormat::Svg).unwrap();
+  assert!(!merged_svg.truncated);
+  let svg_text = String::from_utf8(merged_svg.bytes).unwrap();
+  let grid_rects = svg_text.matches("fill=\"none\" stroke=\"").count();
+  assert_eq!(
+    grid_rects, 7,
+    "3x3 table with 1x2 and 2x1 merges must emit exactly 7 grid rects, not 9: {svg_text}"
+  );
+  // usvg normalizes rects into path data: verify colspan=2 header spans x=220..620 (400px)
+  // and rowspan=2 body cell spans the combined height of rows 1 and 2 at x=20..220.
+  let grid_paths: Vec<&str> = svg_text
+    .lines()
+    .map(str::trim)
+    .filter(|line| line.contains("fill=\"none\" stroke=\""))
+    .collect();
+  assert!(
+    grid_paths.iter().any(|p| p.contains("M 220 ") && p.contains(" L 620 ")),
+    "colspan=2 cell in 600px 3-col table must span x=220..620: {grid_paths:?}"
+  );
+  let parse_rect_height = |path: &str| -> Option<(f32, f32)> {
+    // Format: ... d="M X0 Y0 L X1 Y0 L X1 Y1 L X0 Y1 Z"/>
+    let d = path.split("d=\"").nth(1)?.split('"').next()?;
+    let nums: Vec<f32> = d.split_whitespace().filter_map(|tok| tok.parse::<f32>().ok()).collect();
+    if nums.len() >= 8 {
+      Some((nums[0], nums[5] - nums[1]))
+    } else {
+      None
+    }
+  };
+  let rects: Vec<(f32, f32)> = grid_paths.iter().filter_map(|p| parse_rect_height(p)).collect();
+  let single_body_h = rects
+    .iter()
+    .filter(|&&(rx, _)| (rx - 220.0).abs() < 0.5)
+    .nth(1)
+    .expect("body cell height")
+    .1;
+  assert!(
+    rects
+      .iter()
+      .any(|&(rx, rh)| (rx - 20.0).abs() < 0.5 && rh > single_body_h * 1.8),
+    "rowspan=2 cell at x=20 must span combined height of rows 1+2 (> 1.8x {single_body_h}): {rects:?}"
+  );
+
+  // Truncation clamping: push the merged table near y=390 so row 2 overflows and rowspan=2 clamps to row 1.
+  let mut trunc_merged = merged_ir;
+  for index in 0..10 {
+    trunc_merged.document.blocks.insert(
+      0,
+      Block::Paragraph {
+        block_id: format!("spacer-{index}"),
+        text: vec![crate::InlineText::plain("Spacer line")],
+      },
+    );
+  }
+  let trunc_out = render_page_preview(
+    &trunc_merged,
+    &[],
+    &context(),
+    &render_policy(),
+    PreviewOutputFormat::Png,
+  )
+  .unwrap();
+  assert!(trunc_out.truncated && trunc_out.partial);
+  assert!(trunc_out.content_height <= 400);
 }
 
 #[test]

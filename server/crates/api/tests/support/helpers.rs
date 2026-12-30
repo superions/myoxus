@@ -3008,32 +3008,12 @@ pub mod mcp {
 /// Tests explicitly pack the authoring root once, then consume the same complete
 /// native composition as startup. Production never resolves checkout paths.
 pub fn feature_source_set() -> Arc<myoxus_infrastructure::feature_bundles::CapturedFeatureSourceSet> {
-  use myoxus_domain::feature_bundle::{FeatureBundleCatalogSource, FeatureReleaseDescriptor};
-  use myoxus_infrastructure::feature_bundles::{CapturedFeatureSourceSet, capture_feature_source};
+  use myoxus_infrastructure::feature_bundles::{CapturedFeatureSourceSet, capture_shipped_feature_source_set};
   static SOURCES: OnceLock<Arc<CapturedFeatureSourceSet>> = OnceLock::new();
   SOURCES
     .get_or_init(|| {
       let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
-      let base = capture_feature_source(&root, "features/base/manifest.yaml").expect("valid shipped Feature source");
-      let release = FeatureReleaseDescriptor {
-        format_version: 1,
-        base: base.pin(),
-      };
-      let catalog = FeatureBundleCatalogSource {
-        format_version: 1,
-        base: base.pin(),
-        optional: vec![],
-        retained: vec![],
-      };
-      let bundles = vec![base];
-      let resolved = myoxus_application::feature_bundle::assemble_feature_catalogs(&release, &catalog, &bundles)
-        .expect("complete shipped native Feature selection");
-      Arc::new(CapturedFeatureSourceSet {
-        release,
-        catalog,
-        bundles,
-        resolved,
-      })
+      Arc::new(capture_shipped_feature_source_set(&root).expect("complete shipped native Feature selection"))
     })
     .clone()
 }

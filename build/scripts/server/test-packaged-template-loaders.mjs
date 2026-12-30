@@ -160,6 +160,91 @@ for (const family of [
     `bundled ${family} must have no loose runtime source tree`,
   );
 }
+// Validate release-pinned thematic bundles alongside base against the image's
+// independent release descriptor and verify exact thematic ownership and SQL registration.
+const releaseDescriptor = YAML.parse(
+  docker(
+    "run",
+    "--rm",
+    "--entrypoint",
+    "cat",
+    image,
+    "/opt/myoxus/static/features/release.yaml",
+  ),
+);
+assert.deepEqual(
+  catalog.base,
+  releaseDescriptor.base,
+  "catalog.base must equal independent release.base",
+);
+assert.deepEqual(
+  catalog.bundles,
+  releaseDescriptor.bundles,
+  "catalog.bundles must equal independent release.bundles",
+);
+const shippedBundleMap = new Map();
+for (const pin of catalog.bundles ?? []) {
+  const rel = `features/${pin.id}/${pin.version}.myoxus.zip`;
+  const bytes = readFileSync(join(root, "templates", rel));
+  assert.equal(
+    createHash("sha256").update(bytes).digest("hex"),
+    pin.sha256,
+    `shipped bundle archive SHA-256 mismatch: ${pin.id}@${pin.version}`,
+  );
+  const archive = await readZip(bytes);
+  const manifest = YAML.parse(archiveText(archive, "manifest.yaml"));
+  assert.equal(manifest.id, pin.id);
+  assert.equal(manifest.version, pin.version);
+  shippedBundleMap.set(pin.id, { pin, bytes, archive, manifest });
+}
+assert(
+  baseManifest.components.length <= 72,
+  `myoxus.features.base must stay slim (<= 72 components), got ${baseManifest.components.length}`,
+);
+assert(
+  !baseManifest.components.some(
+    (component) =>
+      component.kind === "presentationTemplate" ||
+      component.kind === "diagramTemplate" ||
+      component.nativeIdentity?.id?.startsWith("block-"),
+  ),
+  "myoxus.features.base must contain zero presentationTemplate, diagramTemplate, or block-* components",
+);
+const buildingBlocksBundle = shippedBundleMap.get(
+  "myoxus.features.building-blocks",
+);
+assert(
+  buildingBlocksBundle,
+  "missing shipped bundle myoxus.features.building-blocks",
+);
+assert.equal(
+  buildingBlocksBundle.manifest.components.filter(
+    (c) =>
+      c.kind === "documentTemplate" &&
+      c.nativeIdentity?.id?.startsWith("block-"),
+  ).length,
+  63,
+  "myoxus.features.building-blocks must ship all 63 block-* templates",
+);
+const docTemplatesBundle = shippedBundleMap.get(
+  "myoxus.features.document-templates",
+);
+assert(
+  docTemplatesBundle,
+  "missing shipped bundle myoxus.features.document-templates",
+);
+assert.equal(
+  docTemplatesBundle.manifest.exports.filter((entry) => entry.document).length,
+  14,
+  "myoxus.features.document-templates must export all 14 standalone templates",
+);
+const presentationsBundle = shippedBundleMap.get(
+  "myoxus.features.presentations",
+);
+assert(
+  presentationsBundle,
+  "missing shipped bundle myoxus.features.presentations",
+);
 for (const slug of [
   "myoxus-clean-16x9",
   "myoxus-executive-16x9",
@@ -168,20 +253,22 @@ for (const slug of [
   "myoxus-split-studio-16x9",
 ]) {
   assert(
-    baseManifest.components.some(
+    presentationsBundle.manifest.components.some(
       (component) =>
         component.kind === "presentationTemplate" &&
         component.nativeIdentity?.id === slug,
     ),
-    `Basis must include ${slug} presentationTemplate`,
+    `myoxus.features.presentations must include ${slug} presentationTemplate`,
   );
 }
+const diagramsBundle = shippedBundleMap.get("myoxus.features.diagrams");
+assert(diagramsBundle, "missing shipped bundle myoxus.features.diagrams");
 for (const [slug, expectedFormat] of [
   ["myoxus-mermaid-templates", "mermaid"],
   ["myoxus-bpmn-templates", "bpmn"],
 ]) {
-  const diagramExport = baseManifest.exports.find((entry) => {
-    const candidate = baseManifest.components.find(
+  const diagramExport = diagramsBundle.manifest.exports.find((entry) => {
+    const candidate = diagramsBundle.manifest.components.find(
       (item) => item.id === entry.source?.component,
     );
     return (
@@ -191,14 +278,17 @@ for (const [slug, expectedFormat] of [
   });
   assert(
     diagramExport?.document?.newWorkspaceDefault === true,
-    `Basis must export ${slug} as a newWorkspaceDefault diagramTemplate`,
+    `myoxus.features.diagrams must export ${slug} as a newWorkspaceDefault diagramTemplate`,
   );
-  const component = baseManifest.components.find(
+  const component = diagramsBundle.manifest.components.find(
     (candidate) => candidate.id === diagramExport.source.component,
   );
-  assert(component, `Basis must include ${slug} diagramTemplate`);
+  assert(
+    component,
+    `myoxus.features.diagrams must include ${slug} diagramTemplate`,
+  );
   const diagramArchive = await readZip(
-    archiveBytes(baseArchive, component.path),
+    archiveBytes(diagramsBundle.archive, component.path),
   );
   const diagramManifest = JSON.parse(
     archiveText(diagramArchive, "manifest.json"),
@@ -211,6 +301,42 @@ for (const [slug, expectedFormat] of [
     `${slug} must declare diagram templates`,
   );
 }
+const expectedTemplateRevisions = [
+  baseManifest,
+  ...Array.from(shippedBundleMap.values(), ({ manifest }) => manifest),
+]
+  .flatMap((manifest) =>
+    manifest.components
+      .filter((component) =>
+        [
+          "documentTemplate",
+          "presentationTemplate",
+          "diagramTemplate",
+        ].includes(component.kind),
+      )
+      .map(
+        (component) =>
+          `${component.nativeIdentity.id}|${component.nativeIdentity.version}`,
+      ),
+  )
+  .sort();
+assert.equal(
+  new Set(expectedTemplateRevisions).size,
+  expectedTemplateRevisions.length,
+  "shipped template (slug, version) pairs must be unique across all 5 bundles",
+);
+const registeredTemplateRevisions = sql(
+  "SELECT e.slug || '|' || r.version FROM template_catalog_entries e JOIN template_revisions r ON r.template_id=e.id ORDER BY e.slug, r.version",
+)
+  .trim()
+  .split("\n")
+  .filter(Boolean)
+  .sort();
+assert.deepEqual(
+  registeredTemplateRevisions,
+  expectedTemplateRevisions,
+  "PostgreSQL template_revisions must register every template component across all 5 shipped bundles exactly once",
+);
 const nativeComponent = async (kind) => {
   const component = baseManifest.components.find(
     (component) => component.kind === kind,

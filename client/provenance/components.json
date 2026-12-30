@@ -1042,7 +1042,12 @@
       "generatedFrom": {
         "generator": "build/scripts/templates/generate-document-bundles.mjs",
         "sources": [
+          "server/templates/features/shipped.yaml",
           "server/templates/features/base/manifest.yaml",
+          "server/templates/features/building-blocks/manifest.yaml",
+          "server/templates/features/document-templates/manifest.yaml",
+          "server/templates/features/presentations/manifest.yaml",
+          "server/templates/features/diagrams/manifest.yaml",
           "server/templates/documents/agile-retro/1.0.0.zip",
           "server/templates/documents/agile-retro/1.5.0.zip",
           "server/templates/documents/agile-standup/1.0.0.zip",

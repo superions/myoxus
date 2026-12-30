@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Capture explicit authoring roots; packing never searches a checkout or copies providers.
 use super::{
+  CapturedFeatureSourceSet,
   archive::{archive_limits, catalog_prefix, diagram_identity, document_identity, invalid, presentation_identity},
   pack::pack_captured_feature_bundle,
   read_feature_bundle_with_platform,
@@ -11,7 +12,10 @@ use crate::{
   template_files::{decode_yaml, read_confined_file},
 };
 use myoxus_application::{
-  feature_bundle::{CapturedFeatureBundle, MAX_FEATURE_COMPONENTS, canonical_feature_path, resolve_feature_task_core},
+  feature_bundle::{
+    CapturedFeatureBundle, MAX_FEATURE_COMPONENTS, MAX_RELEASE_SHIPPED_BUNDLES, assemble_feature_catalogs,
+    canonical_feature_path, resolve_feature_task_core, validate_feature_native_sources, validate_feature_references,
+  },
   template_registry::bundle::NestedArchiveBudget,
 };
 use myoxus_domain::{database::DatabaseTemplateTaskCore, feature_bundle::*, repositories::RepoResult};
@@ -33,6 +37,93 @@ pub fn read_feature_source_file(root: &Path, relative: &str, max_bytes: usize) -
 
 pub fn capture_feature_source(root: &Path, manifest_path: &str) -> RepoResult<CapturedFeatureBundle> {
   capture_feature_source_with_platform(root, manifest_path, &[])
+}
+
+/// Strictly decode and validate an authoring `shipped.yaml` index inside `root`.
+pub fn read_shipped_feature_manifest_set(root: &Path, manifest_path: &str) -> RepoResult<ShippedFeatureManifestSet> {
+  if !canonical_feature_path(manifest_path) || !manifest_path.ends_with(".yaml") {
+    return Err(invalid(manifest_path, "noncanonical shipped manifest index path"));
+  }
+  let root = root.canonicalize().map_err(|error| invalid(manifest_path, error))?;
+  let bytes = read_confined_file(&root, manifest_path, 4 * 1024 * 1024, "Feature Bundle")?;
+  let set: ShippedFeatureManifestSet = decode_yaml(&bytes).map_err(|error| invalid(manifest_path, error))?;
+  if set.format_version != 1 {
+    return Err(invalid(manifest_path, "unsupported shipped manifest formatVersion"));
+  }
+  if set.bundles.len() > MAX_RELEASE_SHIPPED_BUNDLES {
+    return Err(invalid(manifest_path, "shipped bundle count exceeds release bound"));
+  }
+  if !canonical_feature_path(&set.base) || !set.base.ends_with(".yaml") {
+    return Err(invalid(&set.base, "noncanonical base manifest path in shipped index"));
+  }
+  let mut seen = BTreeSet::from([set.base.as_str()]);
+  for path in &set.bundles {
+    if !canonical_feature_path(path) || !path.ends_with(".yaml") {
+      return Err(invalid(path, "noncanonical bundle manifest path in shipped index"));
+    }
+    if !seen.insert(path.as_str()) {
+      return Err(invalid(path, "duplicate manifest path in shipped index"));
+    }
+  }
+  Ok(set)
+}
+
+/// Capture the complete shipped authoring set from `features/shipped.yaml`
+/// (falling back cleanly to single `features/base/manifest.yaml` when absent)
+/// and validate the assembled multi-bundle selection.
+pub fn capture_shipped_feature_source_set(root: &Path) -> RepoResult<CapturedFeatureSourceSet> {
+  let root = root
+    .canonicalize()
+    .map_err(|error| invalid("features/shipped.yaml", error))?;
+  let manifest_set = match std::fs::symlink_metadata(root.join("features/shipped.yaml")) {
+    Err(error) if error.kind() == std::io::ErrorKind::NotFound => ShippedFeatureManifestSet {
+      format_version: 1,
+      base: "features/base/manifest.yaml".into(),
+      bundles: Vec::new(),
+    },
+    _ => read_shipped_feature_manifest_set(&root, "features/shipped.yaml")?,
+  };
+  let base = capture_feature_source(&root, &manifest_set.base)?;
+  validate_feature_native_sources(&base, &[]).map_err(|error| invalid(&manifest_set.base, error))?;
+  validate_feature_references(&base, &[]).map_err(|error| invalid(&manifest_set.base, error))?;
+
+  let mut bundles = vec![base.clone()];
+  let mut bundle_pins = Vec::with_capacity(manifest_set.bundles.len());
+  let mut seen_ids = BTreeSet::from([base.manifest.id.clone()]);
+  for bundle_path in &manifest_set.bundles {
+    let thematic = capture_feature_source_with_platform(&root, bundle_path, std::slice::from_ref(&base))?;
+    if thematic.manifest.id == "myoxus.features.base" || !seen_ids.insert(thematic.manifest.id.clone()) {
+      return Err(invalid(
+        bundle_path,
+        format!("invalid or duplicate shipped bundle id: {}", thematic.manifest.id),
+      ));
+    }
+    validate_feature_native_sources(&thematic, std::slice::from_ref(&base))
+      .map_err(|error| invalid(bundle_path, error))?;
+    validate_feature_references(&thematic, std::slice::from_ref(&base)).map_err(|error| invalid(bundle_path, error))?;
+    bundle_pins.push(thematic.pin());
+    bundles.push(thematic);
+  }
+  let release = FeatureReleaseDescriptor {
+    format_version: 1,
+    base: base.pin(),
+    bundles: bundle_pins.clone(),
+  };
+  let catalog = FeatureBundleCatalogSource {
+    format_version: 1,
+    base: base.pin(),
+    bundles: bundle_pins,
+    optional: Vec::new(),
+    retained: Vec::new(),
+  };
+  let resolved =
+    assemble_feature_catalogs(&release, &catalog, &bundles).map_err(|error| invalid("features/shipped.yaml", error))?;
+  Ok(CapturedFeatureSourceSet {
+    release,
+    catalog,
+    bundles,
+    resolved,
+  })
 }
 
 /// Every local payload belongs to the explicit root. Platform cores enter only

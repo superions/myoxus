@@ -91,8 +91,8 @@ fn contextual_document_api_preserves_native_identity_context_and_current_access(
       let fixture = read_feature_bundle(&pack_captured_feature_bundle(&inventory.manifest, &inventory.files).unwrap()).unwrap();
       let pin = fixture.pin();
       let resolved = assemble_feature_catalogs(
-        &FeatureReleaseDescriptor { format_version:1,base:pin.clone() },
-        &FeatureBundleCatalogSource {format_version:1,base:pin,optional:vec![],retained:vec![]},
+        &FeatureReleaseDescriptor { format_version:1,base:pin.clone(),bundles:vec![] },
+        &FeatureBundleCatalogSource {format_version:1,base:pin,bundles:vec![],optional:vec![],retained:vec![]},
         &[fixture],
       ).unwrap();
       let native = state.database_services().unwrap();
@@ -1354,8 +1354,8 @@ fn feature_artwork_http_revalidates_actor_and_retained_workspace_acceptance() {
         assert_eq!(a.files[&component.path], b.files[&component.path]);
         assert_eq!(component.native_identity, next.native_identity);
       }
-      let release = FeatureReleaseDescriptor { format_version: 1, base: b.pin() };
-      let catalog = FeatureBundleCatalogSource { format_version: 1, base: b.pin(), optional: vec![], retained: vec![a.pin()] };
+      let release = FeatureReleaseDescriptor { format_version: 1, base: b.pin(), bundles: vec![] };
+      let catalog = FeatureBundleCatalogSource { format_version: 1, base: b.pin(), bundles: vec![], optional: vec![], retained: vec![a.pin()] };
       let bundles = vec![a.clone(), b.clone()];
       let resolved = assemble_feature_catalogs(&release, &catalog, &bundles).unwrap();
       assert_eq!(resolved.assistants.default_descriptor(AssistantPackageContext::ProjectCreation).unwrap().identity, replacement_default.identity);
@@ -1792,10 +1792,12 @@ fn project_setup_creates_full_native_brief_and_preserves_its_acknowledged_copy()
       let release = FeatureReleaseDescriptor {
         format_version: 1,
         base: fixture.pin(),
+        bundles: vec![],
       };
       let selection = FeatureBundleCatalogSource {
         format_version: 1,
         base: fixture.pin(),
+        bundles: vec![],
         optional: vec![],
         retained: vec![],
       };

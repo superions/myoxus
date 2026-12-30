@@ -2419,39 +2419,79 @@ args = sys.argv[1:]
 assert args[:2] == ["templates", "feature-bundle"], args
 operation = args[2]
 options = {}
+bundle_args = []
 i = 3
 while i < len(args):
     option = args[i]
     if option == "--release-base":
         options[option] = True
         i += 1
+    elif option == "--bundle":
+        bundle_args.append(args[i + 1])
+        i += 2
     else:
         options[option] = args[i + 1]
         i += 2
 root = pathlib.Path(options["--root"])
-if operation == "pack":
-    if os.environ.get("MOCK_FEATURE_PACK_FAILURE") == "1":
-        sys.exit("explicit native Feature pack failure")
-    assert options["--release-base"]
-    assert (root / options["--manifest"]).is_file()
-    output = pathlib.Path(options["--output"])
-    core = b'format_version: 1\nid: myoxus.project.task-core\nversion: 1.0.0\nfields: []\nroles: []\n'
-    manifest = {"formatVersion": 1, "id": "myoxus.features.base", "version": "1.0.0",
-                "capabilities": {"database": 1},
-                "components": [{"id": "core", "kind": "taskCore", "path": "native/core.yaml",
-                                "sha256": digest(core), "nativeIdentity": {"id": "myoxus.project.task-core", "version": "1.0.0"}}],
-                "files": {"native/core.yaml": digest(core)}, "links": [], "exports": []}
+
+def pack_archive(bundle_id, version, payload_name, payload_bytes, capabilities, component):
+    manifest = {"formatVersion": 1, "id": bundle_id, "version": version,
+                "capabilities": capabilities,
+                "components": [component],
+                "files": {payload_name: digest(payload_bytes)}, "links": [], "exports": []}
     stream = io.BytesIO()
     with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_STORED) as archive:
-        for name, data in sorted({"manifest.yaml": encoded(manifest), "native/core.yaml": core}.items()):
+        for name, data in sorted({"manifest.yaml": encoded(manifest), payload_name: payload_bytes}.items()):
             entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             entry.external_attr = 0o100644 << 16
             archive.writestr(entry, data)
     archive_bytes = stream.getvalue()
-    pin = {"id": "myoxus.features.base", "version": "1.0.0", "sha256": digest(archive_bytes)}
-    release = encoded({"formatVersion": 1, "base": pin})
-    write(output / "templates/features/myoxus.features.base/1.0.0.myoxus.zip", archive_bytes)
-    write(output / "templates/features/catalog.yaml", encoded({"formatVersion": 1, "base": pin, "optional": [], "retained": []}))
+    pin = {"id": bundle_id, "version": version, "sha256": digest(archive_bytes)}
+    return pin, archive_bytes
+
+if operation == "pack":
+    if os.environ.get("MOCK_FEATURE_PACK_FAILURE") == "1":
+        sys.exit("explicit native Feature pack failure")
+    assert options["--release-base"]
+    if "--shipped-manifest" in options:
+        assert "--manifest" not in options and not bundle_args
+        shipped_path = root / options["--shipped-manifest"]
+        assert shipped_path.is_file(), f"missing shipped manifest: {shipped_path}"
+        shipped = json.loads(shipped_path.read_text())
+        assert shipped["formatVersion"] == 1
+        base_manifest_rel = shipped["base"]
+        extra_manifests = list(shipped.get("bundles", []))
+    else:
+        base_manifest_rel = options["--manifest"]
+        extra_manifests = list(bundle_args)
+    assert (root / base_manifest_rel).is_file()
+    output = pathlib.Path(options["--output"])
+    core = b'format_version: 1\nid: myoxus.project.task-core\nversion: 1.0.0\nfields: []\nroles: []\n'
+    base_pin, base_bytes = pack_archive(
+        "myoxus.features.base", "1.0.0", "native/core.yaml", core, {"database": 1},
+        {"id": "core", "kind": "taskCore", "path": "native/core.yaml",
+         "sha256": digest(core), "nativeIdentity": {"id": "myoxus.project.task-core", "version": "1.0.0"}},
+    )
+    write(output / "templates/features" / base_pin["id"] / (base_pin["version"] + ".myoxus.zip"), base_bytes)
+    bundle_pins = []
+    for rel in extra_manifests:
+        manifest_file = root / rel
+        assert manifest_file.is_file(), f"missing shipped bundle manifest: {manifest_file}"
+        meta = json.loads(manifest_file.read_text())
+        svg = b'<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>'
+        b_pin, b_bytes = pack_archive(
+            meta["id"], meta["version"], "artwork/preview.svg", svg, {"artwork": 1},
+            {"id": "preview", "kind": "artwork", "path": "artwork/preview.svg", "sha256": digest(svg)},
+        )
+        bundle_pins.append(b_pin)
+        write(output / "templates/features" / b_pin["id"] / (b_pin["version"] + ".myoxus.zip"), b_bytes)
+    release_doc = {"formatVersion": 1, "base": base_pin}
+    catalog_doc = {"formatVersion": 1, "base": base_pin, "optional": [], "retained": []}
+    if bundle_pins:
+        release_doc["bundles"] = bundle_pins
+        catalog_doc["bundles"] = bundle_pins
+    release = encoded(release_doc)
+    write(output / "templates/features/catalog.yaml", encoded(catalog_doc))
     write(output / "templates/features/release.yaml", release)
     write(output / "static/features/release.yaml", release)
     # Reproduce the native packer's private output modes, including nested dirs.
@@ -2466,15 +2506,16 @@ elif operation == "validate-release":
     catalog = json.loads((root / "features/catalog.yaml").read_bytes())
     assert release["formatVersion"] == catalog["formatVersion"] == 1
     assert release["base"] == catalog["base"], "release/catalog pin differs"
-    pin = release["base"]
-    archive_bytes = (root / "features" / pin["id"] / (pin["version"] + ".myoxus.zip")).read_bytes()
-    assert digest(archive_bytes) == pin["sha256"], "Feature archive SHA mismatch"
-    with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
-        manifest = json.loads(archive.read("manifest.yaml"))
-        assert manifest["id"] == pin["id"] and manifest["version"] == pin["version"]
-        assert set(archive.namelist()) == {"manifest.yaml", *manifest["files"]}
-        for name, checksum in manifest["files"].items():
-            assert digest(archive.read(name)) == checksum, "native file SHA mismatch"
+    assert release.get("bundles", []) == catalog.get("bundles", []), "release/catalog shipped bundles differ"
+    for pin in [release["base"], *release.get("bundles", [])]:
+        archive_bytes = (root / "features" / pin["id"] / (pin["version"] + ".myoxus.zip")).read_bytes()
+        assert digest(archive_bytes) == pin["sha256"], "Feature archive SHA mismatch"
+        with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            manifest = json.loads(archive.read("manifest.yaml"))
+            assert manifest["id"] == pin["id"] and manifest["version"] == pin["version"]
+            assert set(archive.namelist()) == {"manifest.yaml", *manifest["files"]}
+            for name, checksum in manifest["files"].items():
+                assert digest(archive.read(name)) == checksum, "native file SHA mismatch"
 else:
     sys.exit("unexpected native CLI invocation")
 PYCLI
@@ -2513,6 +2554,36 @@ PY_FEATURE_MODES
 for native_family in databases assistants documents; do
   test ! -e "$server_bundle/templates/$native_family"
 done
+# Verify multi-bundle shipped.yaml packing alongside single-base fallback above.
+mkdir -p "$tmpdir/server-multi"
+cp -a "$tmpdir/server/." "$tmpdir/server-multi/"
+mkdir -p "$tmpdir/server-multi/templates/features/diagrams"
+printf '{"id":"myoxus.features.diagrams","version":"1.0.0"}\n' \
+  >"$tmpdir/server-multi/templates/features/diagrams/manifest.yaml"
+printf '{"formatVersion":1,"base":"features/base/manifest.yaml","bundles":["features/diagrams/manifest.yaml"]}\n' \
+  >"$tmpdir/server-multi/templates/features/shipped.yaml"
+multi_bundle="$tmpdir/server-build/bundle/myoxus-server-multi"
+bash build/scripts/ci/collect-server-runtime-assets.sh \
+  "$tmpdir/server-multi" \
+  "$tmpdir/ops" \
+  "$multi_bundle" \
+  "$tmpdir/server-target/release/myoxus-cli" >/dev/null
+test -s "$multi_bundle/templates/features/myoxus.features.base/1.0.0.myoxus.zip"
+test -s "$multi_bundle/templates/features/myoxus.features.diagrams/1.0.0.myoxus.zip"
+cmp -s "$multi_bundle/templates/features/release.yaml" "$multi_bundle/static/features/release.yaml"
+python3 - "$multi_bundle" <<'PY_MULTI_FEATURE'
+import json, pathlib, stat, sys
+bundle = pathlib.Path(sys.argv[1])
+release = json.loads((bundle / "static/features/release.yaml").read_text())
+catalog = json.loads((bundle / "templates/features/catalog.yaml").read_text())
+assert len(release["bundles"]) == 1 and release["bundles"][0]["id"] == "myoxus.features.diagrams"
+assert catalog["bundles"] == release["bundles"]
+for root in (bundle / "templates/features", bundle / "static/features"):
+    for entry in (root, *root.rglob("*")):
+        expected = 0o755 if entry.is_dir() else 0o644
+        actual = stat.S_IMODE(entry.stat().st_mode)
+        assert actual == expected, f"Multi-bundle packaged asset mode {oct(actual)} != {oct(expected)}: {entry}"
+PY_MULTI_FEATURE
 expect_failure rejected-native-feature-pack env MOCK_FEATURE_PACK_FAILURE=1 \
   bash build/scripts/ci/collect-server-runtime-assets.sh \
     "$tmpdir/server" "$tmpdir/ops" "$tmpdir/rejected-server-bundle" \

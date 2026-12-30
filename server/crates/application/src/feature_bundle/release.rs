@@ -4,13 +4,14 @@
 use super::{
   CapturedFeatureBundle,
   catalog::{
-    ResolvedFeatureCatalogs, assemble_feature_catalogs, native_identities, selected_captures,
-    validate_historical_ownership,
+    ResolvedFeatureCatalogs, assemble_feature_catalogs, first_party_ids, is_transferable_template_kind,
+    native_identities, selected_captures, validate_historical_ownership,
   },
 };
 use crate::database::definition::templates::compare_template_versions;
 use myoxus_domain::{database::DatabaseProfileKind, feature_bundle::*};
 use std::cmp::Ordering;
+use std::collections::BTreeMap;
 
 pub fn validate_feature_release_candidate(
   candidate_release: &FeatureReleaseDescriptor,
@@ -33,8 +34,15 @@ pub fn validate_feature_release_candidate(
     return Err("the installed release base identity cannot change".into());
   }
   admit_forward_pin(&installed_release.base, &candidate_release.base)?;
-  validate_historical_ownership(&old_selected)?;
-  let mut previous_owners = std::collections::BTreeMap::new();
+  for installed_pin in &installed_release.bundles {
+    if let Some(candidate_pin) = candidate_release.bundles.iter().find(|pin| pin.id == installed_pin.id) {
+      admit_forward_pin(installed_pin, candidate_pin)?;
+    }
+  }
+  validate_historical_ownership(installed_release, &old_selected)?;
+  let installed_first_party = first_party_ids(installed_release);
+  let candidate_first_party = first_party_ids(candidate_release);
+  let mut previous_owners = BTreeMap::new();
   for (old, _) in old_selected
     .iter()
     .filter(|(_, active)| *active)
@@ -45,11 +53,81 @@ pub fn validate_feature_release_candidate(
     }
   }
   for (identity, owner) in previous_owners {
-    if candidate.providers.get(&identity).is_some_and(|new| new != owner) {
-      return Err(format!("native provider ownership cannot transfer: {}", identity.1));
+    if let Some(new_owner) = candidate.providers.get(&identity)
+      && new_owner != owner
+    {
+      // Ownership may move only between release-pinned first-party bundles for
+      // template document kinds; operator optional providers never participate.
+      let allowed_first_party_transfer = is_transferable_template_kind(identity.0)
+        && installed_first_party.contains(owner.as_str())
+        && candidate_first_party.contains(new_owner.as_str());
+      if !allowed_first_party_transfer {
+        return Err(format!("native provider ownership cannot transfer: {}", identity.1));
+      }
     }
   }
   let new_selected = selected_captures(candidate_release, candidate_catalog, candidate_captured)?;
+  // Enforce non-downgrade and equal-version byte immutability across the merged
+  // first-party shipped set so a split or transfer can never regress a template.
+  let mut old_shipped_current = BTreeMap::new();
+  let mut old_shipped_digests = BTreeMap::new();
+  for (old, was_active) in &old_selected {
+    if !installed_first_party.contains(old.manifest.id.as_str()) {
+      continue;
+    }
+    for component in &old.manifest.components {
+      if is_transferable_template_kind(component.kind)
+        && let Some(identity) = &component.native_identity
+      {
+        old_shipped_digests.insert(
+          (component.kind, identity.id.clone(), identity.version.clone()),
+          component.sha256.as_str(),
+        );
+      }
+    }
+    if *was_active {
+      for (identity, version) in native_current_sources(old)? {
+        if is_transferable_template_kind(identity.0) {
+          old_shipped_current.insert(identity, version);
+        }
+      }
+    }
+  }
+  let mut new_shipped_current = BTreeMap::new();
+  for (new, is_active) in &new_selected {
+    if !candidate_first_party.contains(new.manifest.id.as_str()) {
+      continue;
+    }
+    for component in &new.manifest.components {
+      if is_transferable_template_kind(component.kind)
+        && let Some(identity) = &component.native_identity
+      {
+        let key = (component.kind, identity.id.clone(), identity.version.clone());
+        if let Some(previous_digest) = old_shipped_digests.get(&key)
+          && *previous_digest != component.sha256.as_str()
+        {
+          return Err(format!(
+            "immutable native source changed: {}@{}",
+            identity.id, identity.version
+          ));
+        }
+      }
+    }
+    if *is_active {
+      for (identity, version) in native_current_sources(new)? {
+        if is_transferable_template_kind(identity.0) {
+          new_shipped_current.insert(identity, version);
+        }
+      }
+    }
+  }
+  for (identity, old_version) in old_shipped_current {
+    if let Some(new_version) = new_shipped_current.get(&identity)
+      && compare_template_versions(new_version, &old_version)? == Ordering::Less
+    {
+      return Err(format!("native current source cannot downgrade: {}", identity.1));
+    }
+  }
   for (old, was_active) in old_selected {
     if !was_active {
       continue;

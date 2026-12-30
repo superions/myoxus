@@ -3,7 +3,10 @@
 use super::archive::{archive_limits, read_feature_bundle_with_budget};
 use crate::template_files::{decode_yaml, read_confined_file};
 use myoxus_application::{
-  feature_bundle::{CapturedFeatureBundle, FeatureArchive, ResolvedFeatureCatalogs, assemble_feature_catalogs},
+  feature_bundle::{
+    CapturedFeatureBundle, FeatureArchive, MAX_RELEASE_SHIPPED_BUNDLES, ResolvedFeatureCatalogs,
+    assemble_feature_catalogs,
+  },
   template_registry::bundle::NestedArchiveBudget,
 };
 use myoxus_domain::{
@@ -99,11 +102,16 @@ pub fn capture_feature_selection(
   release: FeatureReleaseDescriptor,
   catalog: FeatureBundleCatalogSource,
 ) -> RepoResult<CapturedFeatureSourceSet> {
-  if release.format_version != 1 || release.base != catalog.base {
+  if release.format_version != 1
+    || release.base != catalog.base
+    || release.bundles != catalog.bundles
+    || release.bundles.len() > MAX_RELEASE_SHIPPED_BUNDLES
+  {
     return Err(invalid("invalid Feature release selection"));
   }
   let archives = capture_catalog_archives(root, &catalog)?;
-  let bundles = decode_captured_archives(&release.base.id, &archives)?;
+  let shipped_ids = catalog.bundles.iter().map(|pin| pin.id.as_str()).collect::<Vec<_>>();
+  let bundles = decode_captured_archives(&release.base.id, &shipped_ids, &archives)?;
   let resolved = assemble_feature_catalogs(&release, &catalog, &bundles).map_err(invalid)?;
   Ok(CapturedFeatureSourceSet {
     release,
@@ -116,12 +124,17 @@ pub fn capture_feature_selection(
 pub(super) type CapturedArchives = BTreeMap<(String, String), (FeatureBundlePin, FeatureArchive)>;
 
 pub(super) fn catalog_pins(catalog: &FeatureBundleCatalogSource) -> RepoResult<Vec<&FeatureBundlePin>> {
-  if catalog.format_version != 1 || catalog.optional.len() > 128 || catalog.retained.len() > 256 {
+  if catalog.format_version != 1
+    || catalog.bundles.len() > MAX_RELEASE_SHIPPED_BUNDLES
+    || catalog.optional.len() > 128
+    || catalog.retained.len() > 256
+  {
     return Err(invalid("invalid bounded Feature catalog"));
   }
   let mut unique = BTreeSet::new();
   let mut pins = Vec::new();
   for pin in std::iter::once(&catalog.base)
+    .chain(&catalog.bundles)
     .chain(&catalog.optional)
     .chain(&catalog.retained)
   {
@@ -198,22 +211,33 @@ pub(super) fn merge_archive(
 
 pub(super) fn decode_captured_archives(
   base_id: &str,
+  shipped_bundle_ids: &[&str],
   archives: &CapturedArchives,
 ) -> RepoResult<Vec<CapturedFeatureBundle>> {
   let mut budget = NestedArchiveBudget::with_aggregate_limit(archive_limits(), MAX_SOURCE_SET_EXPANDED_BYTES);
-  decode_captured_archives_with_budget(base_id, archives, &mut budget)
+  decode_captured_archives_with_budget(base_id, shipped_bundle_ids, archives, &mut budget)
 }
 
 /// The complete selected/retained source set has one expansion/entry bound,
 /// including nested native document payloads, regardless of compression ratio.
 pub(super) fn decode_captured_archives_with_budget(
   base_id: &str,
+  shipped_bundle_ids: &[&str],
   archives: &CapturedArchives,
   budget: &mut NestedArchiveBudget,
 ) -> RepoResult<Vec<CapturedFeatureBundle>> {
   let mut ordered = archives.values().collect::<Vec<_>>();
-  // Retained platform versions precede extensions, independently of offering order.
-  ordered.sort_by_key(|(pin, _)| pin.id != base_id);
+  // Deterministic decode order: base platform versions first, then release-pinned
+  // thematic bundles in declared order, then optional/other archives.
+  ordered.sort_by_key(|(pin, _)| {
+    if pin.id == base_id {
+      (0u8, 0usize)
+    } else if let Some(position) = shipped_bundle_ids.iter().position(|id| *id == pin.id) {
+      (1u8, position)
+    } else {
+      (2u8, usize::MAX)
+    }
+  });
   let mut bundles = Vec::new();
   for (pin, bytes) in ordered {
     let bundle = read_feature_bundle_with_budget(bytes, &bundles, budget)?;

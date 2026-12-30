@@ -2,7 +2,9 @@
 //! Explicit release/provider selection produces the existing native catalogs.
 //! Historical captures supply immutable facts, never active defaults or offers.
 use super::validation::valid_pin;
-use super::{CapturedFeatureBundle, resolve_feature_task_core, validate_feature_references};
+use super::{
+  CapturedFeatureBundle, MAX_RELEASE_SHIPPED_BUNDLES, resolve_feature_task_core, validate_feature_references,
+};
 use crate::database::definition::templates::{
   DatabaseStarterTemplateCatalog, DatabaseTemplateCatalogSelection, DatabaseTemplateCurrentTarget,
   DatabaseTemplateInventory, DatabaseTemplateOffering,
@@ -17,10 +19,27 @@ use std::collections::{BTreeMap, BTreeSet};
 pub struct ResolvedFeatureCatalogs {
   pub databases: DatabaseStarterTemplateCatalog,
   pub assistants: AssistantPackageCatalog,
-  /// Required base first, then explicitly ordered optional providers.
+  /// Required base first, then release-pinned thematic bundles, then explicitly ordered optional providers.
   pub active: Vec<FeatureBundlePin>,
   pub retained: Vec<FeatureBundlePin>,
   pub(super) providers: BTreeMap<(FeatureComponentKind, String), String>,
+}
+
+/// First-party ownership transfer during release upgrades is restricted to template document kinds.
+pub(super) fn is_transferable_template_kind(kind: FeatureComponentKind) -> bool {
+  matches!(
+    kind,
+    FeatureComponentKind::DocumentTemplate
+      | FeatureComponentKind::PresentationTemplate
+      | FeatureComponentKind::DiagramTemplate
+  )
+}
+
+/// Provider IDs pinned as first-party by a release descriptor (`base` union `bundles`).
+pub(super) fn first_party_ids(release: &FeatureReleaseDescriptor) -> BTreeSet<&str> {
+  std::iter::once(release.base.id.as_str())
+    .chain(release.bundles.iter().map(|pin| pin.id.as_str()))
+    .collect()
 }
 
 pub(super) fn selected_captures<'a>(
@@ -32,13 +51,20 @@ pub(super) fn selected_captures<'a>(
     || catalog.format_version != 1
     || !valid_pin(&release.base)
     || release.base != catalog.base
+    || release.bundles != catalog.bundles
+    || release.bundles.len() > MAX_RELEASE_SHIPPED_BUNDLES
     || catalog.optional.len() > 128
     || catalog.retained.len() > 256
-    || captured.len() > 385
+    || captured.len() > 1 + MAX_RELEASE_SHIPPED_BUNDLES + 128 + 256
   {
-    return Err("Feature release requires its exact bounded mandatory base pin".into());
+    return Err("Feature release requires its exact bounded mandatory base and shipped bundle pins".into());
   }
   let mut active_ids = BTreeSet::from([release.base.id.as_str()]);
+  for pin in &catalog.bundles {
+    if !valid_pin(pin) || !active_ids.insert(pin.id.as_str()) {
+      return Err("duplicate active base/provider or invalid shipped bundle pin".into());
+    }
+  }
   for pin in &catalog.optional {
     if !valid_pin(pin) || !active_ids.insert(pin.id.as_str()) {
       return Err("duplicate active base/provider or invalid optional pin".into());
@@ -48,6 +74,7 @@ pub(super) fn selected_captures<'a>(
   let mut selected = Vec::new();
   let mut total_bytes = 0usize;
   for (pin, active) in std::iter::once((&catalog.base, true))
+    .chain(catalog.bundles.iter().map(|pin| (pin, true)))
     .chain(catalog.optional.iter().map(|pin| (pin, true)))
     .chain(catalog.retained.iter().map(|pin| (pin, false)))
   {
@@ -74,6 +101,7 @@ pub(super) fn selected_captures<'a>(
   }
   for pin in &catalog.retained {
     if let Some(active) = std::iter::once(&catalog.base)
+      .chain(&catalog.bundles)
       .chain(&catalog.optional)
       .find(|active| active.id == pin.id)
       && crate::database::definition::templates::compare_template_versions(&active.version, &pin.version)?
@@ -93,13 +121,15 @@ pub(super) fn selected_captures<'a>(
 
 type NativeKey = (FeatureComponentKind, String, String);
 /// The canonical provider is identified independently of its currently active
-/// archive version. Equal history does not transfer ownership to another bundle.
+/// archive version. Equal history does not transfer ownership to another bundle,
+/// except for retained first-party template lineage within the release-pinned set.
 #[derive(Default)]
 struct NativeOwners {
   identities: BTreeMap<(FeatureComponentKind, String), String>,
   pins: BTreeMap<NativeKey, String>,
 }
 impl NativeOwners {
+  #[allow(clippy::too_many_arguments)]
   fn admit(
     &mut self,
     kind: FeatureComponentKind,
@@ -108,11 +138,26 @@ impl NativeOwners {
     digest: &str,
     provider: &str,
     active_claim: bool,
+    first_party: &BTreeSet<&str>,
   ) -> Result<bool, String> {
     let owner_key = (kind, id.to_string());
     let key = (kind, id.to_string(), version.to_string());
     if let Some(owner) = self.identities.get(&owner_key) {
       if owner != provider {
+        let first_party_retained_lineage = !active_claim
+          && is_transferable_template_kind(kind)
+          && first_party.contains(owner.as_str())
+          && first_party.contains(provider);
+        if first_party_retained_lineage {
+          if let Some(known) = self.pins.get(&key) {
+            if known != digest {
+              return Err(format!("immutable native source changed: {id}@{version}"));
+            }
+            return Ok(false);
+          }
+          self.pins.insert(key, digest.to_string());
+          return Ok(true);
+        }
         if active_claim || self.pins.get(&key).is_none_or(|known| known != digest) {
           return Err(format!("native source {id}@{version} conflicts with provider {owner}"));
         }
@@ -156,7 +201,11 @@ pub(super) fn native_identities(bundle: &CapturedFeatureBundle) -> BTreeSet<(Fea
     }))
     .collect()
 }
-pub(super) fn validate_historical_ownership(selected: &[(&CapturedFeatureBundle, bool)]) -> Result<(), String> {
+pub(super) fn validate_historical_ownership(
+  release: &FeatureReleaseDescriptor,
+  selected: &[(&CapturedFeatureBundle, bool)],
+) -> Result<(), String> {
+  let first_party = first_party_ids(release);
   let mut historical: BTreeMap<_, BTreeSet<String>> = BTreeMap::new();
   let mut active = BTreeMap::new();
   for (bundle, is_active) in selected {
@@ -177,14 +226,20 @@ pub(super) fn validate_historical_ownership(selected: &[(&CapturedFeatureBundle,
     }
   }
   for (identity, owners) in historical {
+    let all_first_party_templates =
+      is_transferable_template_kind(identity.0) && owners.iter().all(|owner| first_party.contains(owner.as_str()));
     match active.get(&identity) {
       Some(provider) if !owners.contains(*provider) => {
-        return Err(format!(
-          "active provider cannot adopt foreign native history: {}",
-          identity.1
-        ));
+        if !(all_first_party_templates && first_party.contains(provider.as_str())) {
+          return Err(format!(
+            "active provider cannot adopt foreign native history: {}",
+            identity.1
+          ));
+        }
       }
-      None if owners.len() > 1 => return Err(format!("ambiguous historical native provider: {}", identity.1)),
+      None if owners.len() > 1 && !all_first_party_templates => {
+        return Err(format!("ambiguous historical native provider: {}", identity.1));
+      }
       _ => {}
     }
   }
@@ -496,12 +551,13 @@ pub fn assemble_feature_catalogs(
   captured: &[CapturedFeatureBundle],
 ) -> Result<ResolvedFeatureCatalogs, String> {
   let selected = selected_captures(release, catalog, captured)?;
+  let first_party = first_party_ids(release);
   let platform = captured
     .iter()
     .filter(|bundle| bundle.manifest.id == release.base.id)
     .cloned()
     .collect::<Vec<_>>();
-  validate_historical_ownership(&selected)?;
+  validate_historical_ownership(release, &selected)?;
   let mut owners = NativeOwners::default();
   let mut databases = Vec::new();
   let mut updates = Vec::new();
@@ -571,6 +627,7 @@ pub fn assemble_feature_catalogs(
           &component.sha256,
           &bundle.manifest.id,
           *is_active,
+          &first_party,
         )?;
       }
     }
@@ -594,6 +651,7 @@ pub fn assemble_feature_catalogs(
         &reference.sha256,
         &bundle.manifest.id,
         active_claim,
+        &first_party,
       )? {
         databases.push((definition, reference));
       }
@@ -618,6 +676,7 @@ pub fn assemble_feature_catalogs(
         &digest,
         &bundle.manifest.id,
         *is_active,
+        &first_party,
       )? {
         assistants.push((source, digest));
       }
@@ -665,6 +724,7 @@ pub fn assemble_feature_catalogs(
     selection,
   )?;
   let active_pins: Vec<_> = std::iter::once(catalog.base.clone())
+    .chain(catalog.bundles.clone())
     .chain(catalog.optional.clone())
     .collect();
   let assistants = AssistantPackageCatalog::from_inventory(

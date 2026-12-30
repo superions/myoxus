@@ -135,8 +135,12 @@ prepare_myoxus_templates() (
       --server-image "$selected_image" --output "$MYOXUS_TEMPLATE_HOST_DIR"
   elif [[ -n "${MYOXUS_TEMPLATE_VALIDATOR:-}" ]]; then
     packed_root="$(mktemp -d)"
+    local pack_manifest_args=(--manifest features/base/manifest.yaml)
+    if [[ -f "$REPO_ROOT/server/templates/features/shipped.yaml" ]]; then
+      pack_manifest_args=(--shipped-manifest features/shipped.yaml)
+    fi
     "$MYOXUS_TEMPLATE_VALIDATOR" templates feature-bundle pack \
-      --root "$REPO_ROOT/server/templates" --manifest features/base/manifest.yaml \
+      --root "$REPO_ROOT/server/templates" "${pack_manifest_args[@]}" \
       --release-base --output "$packed_root"
     # Non-feature families keep their existing independent preparation owner.
     for family in mail pdf html; do

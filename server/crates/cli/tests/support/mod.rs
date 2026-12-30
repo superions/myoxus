@@ -12,34 +12,13 @@ const REQUIRED_TEST_DATABASE: &str = "myoxus_test";
 /// own distribution paths, independent of Cargo's shared target/static tree.
 #[allow(dead_code)]
 pub fn feature_sources() -> &'static myoxus_infrastructure::feature_bundles::CapturedFeatureSourceSet {
-  use myoxus_domain::feature_bundle::{FeatureBundleCatalogSource, FeatureReleaseDescriptor};
   static SOURCES: std::sync::OnceLock<myoxus_infrastructure::feature_bundles::CapturedFeatureSourceSet> =
     std::sync::OnceLock::new();
   SOURCES.get_or_init(|| {
-    let bundle = myoxus_infrastructure::feature_bundles::capture_feature_source(
+    myoxus_infrastructure::feature_bundles::capture_shipped_feature_source_set(
       &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates"),
-      "features/base/manifest.yaml",
     )
-    .expect("capture shipped Feature source");
-    let release = FeatureReleaseDescriptor {
-      format_version: 1,
-      base: bundle.pin(),
-    };
-    let catalog = FeatureBundleCatalogSource {
-      format_version: 1,
-      base: bundle.pin(),
-      optional: vec![],
-      retained: vec![],
-    };
-    let bundles = vec![bundle];
-    let resolved = myoxus_application::feature_bundle::assemble_feature_catalogs(&release, &catalog, &bundles)
-      .expect("admit complete shipped Feature catalog");
-    myoxus_infrastructure::feature_bundles::CapturedFeatureSourceSet {
-      release,
-      catalog,
-      bundles,
-      resolved,
-    }
+    .expect("capture complete shipped Feature source set")
   })
 }
 
@@ -281,6 +260,7 @@ pub fn add_assistant_feature(
   let catalog = FeatureBundleCatalogSource {
     format_version: 1,
     base: base.release.base.clone(),
+    bundles: base.release.bundles.clone(),
     optional: vec![captured.pin()],
     retained: vec![],
   };

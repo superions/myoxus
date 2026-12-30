@@ -23,43 +23,78 @@ assert(
   process.argv.slice(2).every((argument) => argument === "--check"),
   "Unknown argument",
 );
-// The mandatory base exports select active native versions; retained components
-// remain pin evidence and must not become offline offerings by directory order.
-const base = parse(
-  await readFile(
-    path.join(root, "server/templates/features/base/manifest.yaml"),
-    "utf8",
-  ),
+// Shipped first-party manifests (base + release-pinned thematic bundles) select
+// active native versions; retained components remain pin evidence and must not
+// become offline offerings by directory order.
+const templatesRoot = path.join(root, "server/templates");
+const shippedIndexPath = path.join(templatesRoot, "features/shipped.yaml");
+const shippedIndex = parse(await readFile(shippedIndexPath, "utf8"));
+assert.equal(
+  shippedIndex?.formatVersion,
+  1,
+  "Unsupported features/shipped.yaml formatVersion",
 );
+assert.equal(
+  typeof shippedIndex.base,
+  "string",
+  "features/shipped.yaml requires a base manifest path",
+);
+const shippedBundlePaths = shippedIndex.bundles ?? [];
+assert(
+  Array.isArray(shippedBundlePaths),
+  "features/shipped.yaml bundles must be an array",
+);
+const manifestPaths = [shippedIndex.base, ...shippedBundlePaths];
+assert.equal(
+  new Set(manifestPaths).size,
+  manifestPaths.length,
+  "Duplicate manifest path in features/shipped.yaml",
+);
+const loadManifest = async (relativePath) => {
+  const resolved = path.resolve(templatesRoot, relativePath);
+  assert(
+    resolved.startsWith(`${templatesRoot}${path.sep}`),
+    `Shipped manifest escapes server/templates: ${relativePath}`,
+  );
+  return parse(await readFile(resolved, "utf8"));
+};
+const shippedManifests = await Promise.all(manifestPaths.map(loadManifest));
+const [base] = shippedManifests;
 const bundles = new Map();
 const retainedSlugs = new Set();
-for (const entry of base.exports.filter((item) => item.document)) {
-  const componentKind = base.components.find(
-    (component) => component.id === entry.source.component,
-  )?.kind;
-  assert(
-    componentKind === "documentTemplate" ||
-      componentKind === "presentationTemplate" ||
-      componentKind === "diagramTemplate",
-    `Document export references an unknown or non-template component: ${entry.id}`,
-  );
+for (const manifestDoc of shippedManifests) {
+  for (const entry of (manifestDoc.exports ?? []).filter(
+    (item) => item.document,
+  )) {
+    const componentKind = (manifestDoc.components ?? []).find(
+      (component) => component.id === entry.source.component,
+    )?.kind;
+    assert(
+      componentKind === "documentTemplate" ||
+        componentKind === "presentationTemplate" ||
+        componentKind === "diagramTemplate",
+      `Document export references an unknown or non-template component: ${entry.id}`,
+    );
+  }
 }
-const docComponents = base.components.filter(
-  (item) => item.kind === "documentTemplate",
+const docComponents = shippedManifests.flatMap((manifestDoc) =>
+  (manifestDoc.components ?? [])
+    .filter((item) => item.kind === "documentTemplate")
+    .map((component) => ({ manifestDoc, component })),
 );
 const decodedComponents = await Promise.all(
-  docComponents.map(async (component) => {
-    const filename = path.resolve(root, "server/templates", component.path);
+  docComponents.map(async ({ manifestDoc, component }) => {
+    const filename = path.resolve(templatesRoot, component.path);
     assert(
       filename.startsWith(`${source}${path.sep}`),
       "Document component escapes native source root",
     );
     const bytes = await readFile(filename);
     const decoded = await readNativeBundle(bytes, checksum);
-    return { component, decoded };
+    return { manifestDoc, component, decoded };
   }),
 );
-for (const { component, decoded } of decodedComponents) {
+for (const { manifestDoc, component, decoded } of decodedComponents) {
   const { manifest } = decoded;
   assert(
     /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(manifest.template_id),
@@ -67,7 +102,7 @@ for (const { component, decoded } of decodedComponents) {
   );
   assert(semver.valid(manifest.version), "Invalid bundle version");
   retainedSlugs.add(manifest.template_id);
-  const exports = base.exports.filter(
+  const exports = (manifestDoc.exports ?? []).filter(
     (item) => item.source.component === component.id,
   );
   if (!exports.length) continue;
@@ -79,7 +114,7 @@ for (const { component, decoded } of decodedComponents) {
   );
   assert(
     !bundles.has(manifest.template_id),
-    "Duplicate active document identity",
+    `Duplicate active document identity across shipped manifests: ${manifest.template_id}`,
   );
   bundles.set(manifest.template_id, {
     manifest,

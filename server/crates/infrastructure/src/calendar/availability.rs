@@ -578,8 +578,8 @@ pub(super) async fn load_scheduling_availability_in(
   let source1_candidates: Vec<CandidateEvent> = source1_rows.into_iter().map(map_candidate).collect();
   let source1_ids: Vec<Uuid> = source1_candidates.iter().map(|c| c.event.id).collect();
   let seen_source1_ids: HashSet<Uuid> = source1_ids.iter().copied().collect();
-  let source1_participants = load_participants_map(&mut *tx, &source1_ids).await?;
-  let source1_instances = load_instances_map(&mut *tx, &source1_ids, from, to).await?;
+  let source1_participants = load_participants_map(&mut tx, &source1_ids).await?;
+  let source1_instances = load_instances_map(&mut tx, &source1_ids, from, to).await?;
 
   let source1_account_ids: Vec<Uuid> = source1_candidates
     .iter()
@@ -632,7 +632,7 @@ pub(super) async fn load_scheduling_availability_in(
       .get(&candidate.event.id)
       .map(Vec::as_slice)
       .unwrap_or(&[]);
-    let intervals = project_event_busy_intervals(&mut *tx, candidate, stored, from, to).await?;
+    let intervals = project_event_busy_intervals(&mut tx, candidate, stored, from, to).await?;
     for (idx, part_tentative) in applicable {
       for interval in &intervals {
         members[idx].busy_blocks.push(AvailabilityBusyBlock {
@@ -732,8 +732,8 @@ pub(super) async fn load_scheduling_availability_in(
 
     let source2_candidates: Vec<CandidateEvent> = source2_rows.into_iter().map(map_candidate).collect();
     let source2_ids: Vec<Uuid> = source2_candidates.iter().map(|c| c.event.id).collect();
-    let source2_participants = load_participants_map(&mut *tx, &source2_ids).await?;
-    let source2_instances = load_instances_map(&mut *tx, &source2_ids, from, to).await?;
+    let source2_participants = load_participants_map(&mut tx, &source2_ids).await?;
+    let source2_instances = load_instances_map(&mut tx, &source2_ids, from, to).await?;
 
     for candidate in &source2_candidates {
       let Some(ev_ws_id) = candidate.event.workspace_id else {
@@ -766,7 +766,7 @@ pub(super) async fn load_scheduling_availability_in(
         .get(&candidate.event.id)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-      let intervals = project_event_busy_intervals(&mut *tx, candidate, stored, from, to).await?;
+      let intervals = project_event_busy_intervals(&mut tx, candidate, stored, from, to).await?;
       for (idx, part_tentative) in applicable {
         for interval in &intervals {
           let clamped_start = interval.start.max(from);
@@ -847,8 +847,8 @@ pub(super) async fn load_scheduling_availability_in(
 
     let source3_candidates: Vec<CandidateEvent> = source3_rows.into_iter().map(map_candidate).collect();
     let source3_ids: Vec<Uuid> = source3_candidates.iter().map(|c| c.event.id).collect();
-    let source3_participants = load_participants_map(&mut *tx, &source3_ids).await?;
-    let source3_instances = load_instances_map(&mut *tx, &source3_ids, from, to).await?;
+    let source3_participants = load_participants_map(&mut tx, &source3_ids).await?;
+    let source3_instances = load_instances_map(&mut tx, &source3_ids, from, to).await?;
 
     for candidate in &source3_candidates {
       if seen_source1_ids.contains(&candidate.event.id) {
@@ -877,7 +877,7 @@ pub(super) async fn load_scheduling_availability_in(
         .get(&candidate.event.id)
         .map(Vec::as_slice)
         .unwrap_or(&[]);
-      let intervals = project_event_busy_intervals(&mut *tx, candidate, stored, from, to).await?;
+      let intervals = project_event_busy_intervals(&mut tx, candidate, stored, from, to).await?;
       for interval in &intervals {
         let clamped_start = interval.start.max(from);
         let clamped_end = interval.end.min(to);

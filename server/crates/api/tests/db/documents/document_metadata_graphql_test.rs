@@ -1346,6 +1346,7 @@ fn document_review_lifecycle_automation_and_recurring_renewal() {
       .expect("document review did not reach expected state")
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn decide_and_deliver(
       app: &axum::Router,
       pool: &sqlx::PgPool,
