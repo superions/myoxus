@@ -22,4 +22,18 @@ test("table admission rejects oversized, excessively nested and unsafe source be
     '<strong onclick="alert(1)">Body</strong>',
   ])
     expect(parseMarkdownTableHtml(table(cell))).toBeNull();
+
+  // Bounded rectangular colspan/rowspan are admitted; invalid/overlapping/overflowing spans fail closed.
+  expect(
+    parseMarkdownTableHtml(
+      '<table><thead><tr><th>A</th><th colspan="2">BC</th></tr></thead><tbody><tr><td rowspan="2">X</td><td>1</td><td>2</td></tr><tr><td>3</td><td>4</td></tr></tbody></table>',
+    ),
+  ).not.toBeNull();
+  for (const bad of [
+    '<table><tbody><tr><td colspan="0">A</td></tr></tbody></table>',
+    '<table><tbody><tr><td rowspan="99">A</td></tr></tbody></table>',
+    '<table><thead><tr><th rowspan="2">Cross</th><th>B</th></tr></thead><tbody><tr><td>C</td></tr></tbody></table>',
+    '<table><tbody><tr><td rowspan="2">A</td><td>B</td></tr><tr><td colspan="2">Overlap</td></tr></tbody></table>',
+  ])
+    expect(parseMarkdownTableHtml(bad)).toBeNull();
 });

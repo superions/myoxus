@@ -583,8 +583,9 @@ fn render_document_body(ir: &PublicDocIr, options: &HtmlRenderOptions, renderer:
         header_rows,
         appearance,
         density,
+        cell_spans,
         ..
-      } => html.push_str(&render_table(rows, *header_rows, *appearance, *density, &options.locale)),
+      } => html.push_str(&render_table(rows, cell_spans, *header_rows, *appearance, *density, &options.locale)),
       Block::TablePlaceholder { .. } => {
         html.push_str("<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Table preview unavailable.</p>")
       }
@@ -718,8 +719,9 @@ fn render_nested_block(
       header_rows,
       appearance,
       density,
+      cell_spans,
       ..
-    } => html.push_str(&render_table(rows, *header_rows, *appearance, *density, &options.locale)),
+    } => html.push_str(&render_table(rows, cell_spans, *header_rows, *appearance, *density, &options.locale)),
     Block::TablePlaceholder { .. } => html.push_str(
       "<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Table preview unavailable.</p>",
     ),
@@ -814,6 +816,7 @@ fn render_mermaid(block_id: &str, source: &str, title: &str, caption: &str) -> S
 
 fn render_table(
   rows: &[Vec<Vec<InlineText>>],
+  cell_spans: &[yjs::TableCellSpan],
   header_rows: Option<usize>,
   appearance: Option<TableAppearance>,
   density: Option<TableDensity>,
@@ -827,6 +830,13 @@ fn render_table(
   if col_count == 0 {
     return "<p class=\"mx-public-unsupported\" data-myoxus-role=\"public-unsupported\" data-pagefind-ignore>Table preview unavailable.</p>".to_string();
   }
+
+  let normalized = yjs::table_spans::normalize_table_spans(rows.len(), col_count, cell_spans.iter().copied());
+  let span_map: std::collections::HashMap<(usize, usize), (usize, usize)> = normalized
+    .iter()
+    .map(|s| ((s.row, s.column), (s.colspan, s.rowspan)))
+    .collect();
+  let covered = yjs::table_spans::covered_table_cells(&normalized);
 
   let mut html = String::new();
   let appearance = match appearance.unwrap_or(TableAppearance::Grid) {
@@ -842,17 +852,29 @@ fn render_table(
     "<div class=\"mx-public-table-wrap\"><table class=\"mx-public-table--{appearance} mx-public-table--{density}\" data-myoxus-role=\"public-table\" data-appearance=\"{appearance}\" data-density=\"{density}\">"
   ));
   let header_rows = header_rows.unwrap_or(1).min(rows.len());
-  if header_rows > 0 {
+  let span_crosses_header = header_rows > 0
+    && header_rows < rows.len()
+    && normalized
+      .iter()
+      .any(|span| span.row < header_rows && span.row + span.rowspan > header_rows);
+  if header_rows > 0 && !span_crosses_header {
     html.push_str("<thead>");
-    for row in rows.iter().take(header_rows) {
-      render_table_row(&mut html, row, col_count, "th", locale);
+    for (row_index, row) in rows.iter().enumerate().take(header_rows) {
+      render_table_row(&mut html, row_index, row, col_count, "th", &span_map, &covered, locale);
     }
     html.push_str("</thead>");
-  }
-  if header_rows < rows.len() {
+    if header_rows < rows.len() {
+      html.push_str("<tbody>");
+      for (row_index, row) in rows.iter().enumerate().skip(header_rows) {
+        render_table_row(&mut html, row_index, row, col_count, "td", &span_map, &covered, locale);
+      }
+      html.push_str("</tbody>");
+    }
+  } else {
     html.push_str("<tbody>");
-    for row in rows.iter().skip(header_rows) {
-      render_table_row(&mut html, row, col_count, "td", locale);
+    for (row_index, row) in rows.iter().enumerate() {
+      let tag = if row_index < header_rows { "th" } else { "td" };
+      render_table_row(&mut html, row_index, row, col_count, tag, &span_map, &covered, locale);
     }
     html.push_str("</tbody>");
   }
@@ -860,13 +882,45 @@ fn render_table(
   html
 }
 
-fn render_table_row(html: &mut String, row: &[Vec<InlineText>], col_count: usize, cell_tag: &str, locale: &str) {
+#[allow(clippy::too_many_arguments)]
+fn render_table_row(
+  html: &mut String,
+  row_index: usize,
+  row: &[Vec<InlineText>],
+  col_count: usize,
+  cell_tag: &str,
+  span_map: &std::collections::HashMap<(usize, usize), (usize, usize)>,
+  covered: &std::collections::HashSet<(usize, usize)>,
+  locale: &str,
+) {
   html.push_str("<tr>");
   for column_index in 0..col_count {
+    if covered.contains(&(row_index, column_index)) {
+      continue;
+    }
     let cell = row.get(column_index).map(Vec::as_slice).unwrap_or(&[]);
-    let scope = if cell_tag == "th" { " scope=\"col\"" } else { "" };
+    let (colspan, rowspan) = span_map.get(&(row_index, column_index)).copied().unwrap_or((1, 1));
+    let scope = if cell_tag == "th" {
+      if colspan > 1 {
+        " scope=\"colgroup\""
+      } else {
+        " scope=\"col\""
+      }
+    } else {
+      ""
+    };
+    let cs_attr = if colspan > 1 {
+      format!(" colspan=\"{colspan}\"")
+    } else {
+      String::new()
+    };
+    let rs_attr = if rowspan > 1 {
+      format!(" rowspan=\"{rowspan}\"")
+    } else {
+      String::new()
+    };
     html.push_str(&format!(
-      "<{cell_tag}{scope}>{}</{cell_tag}>",
+      "<{cell_tag}{scope}{cs_attr}{rs_attr}>{}</{cell_tag}>",
       render_inline(cell, locale)
     ));
   }

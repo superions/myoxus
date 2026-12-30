@@ -459,11 +459,13 @@ impl UserPreferences {
     )?;
     validate_optional_text("editorCustomFontFamily", self.editor_custom_font_family.as_deref(), 256)?;
     validate_optional_text("aiModelId", self.ai_model_id.as_deref(), 255)?;
-    validate_optional_choice(
-      "aiReasoningEffort",
-      self.ai_reasoning_effort.as_deref(),
-      &["none", "minimal", "low", "medium", "high", "xhigh", "on", "off"],
-    )?;
+    if let Some(level) = self.ai_reasoning_effort.as_deref()
+      && !myoxus_contracts::copilot::is_valid_reasoning_level(level)
+    {
+      return Err(AuthError::InvalidInput(
+        "aiReasoningEffort contains an unsupported value".to_string(),
+      ));
+    }
     if let Some(size) = self.editor_font_size
       && !(12..=24).contains(&size)
     {

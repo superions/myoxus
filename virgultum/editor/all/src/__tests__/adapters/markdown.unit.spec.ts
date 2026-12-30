@@ -5077,7 +5077,9 @@ bbb
     for (const unsafe of [
       safe.replace("<td>", '<td onclick="private()">'),
       safe.replace("<td>", '<td style="color:red">'),
-      safe.replace("<td>", '<td colspan="2">'),
+      safe.replace("<td>", '<td colspan="0">'),
+      safe.replace("<td>", '<td rowspan="99">'),
+      '<table><tbody><tr><td rowspan="2">A</td><td>B</td></tr><tr><td colspan="2">Overlap</td></tr></tbody></table>',
       safe.replace("Body", "<span>Body</span>"),
       safe.replace("Body", '<a href="javascript:private()">Body</a>'),
       safe.replace("Body", safe),

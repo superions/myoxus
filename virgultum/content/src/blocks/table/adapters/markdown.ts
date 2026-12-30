@@ -119,7 +119,11 @@ export const tableBlockMarkdownAdapterMatcher: BlockMarkdownAdapterMatcher = {
                     ? "th"
                     : "td",
                 properties: {
-                  ...(table.align[column]
+                  ...(table.align[column] &&
+                  Array.from(
+                    { length: span.colspan },
+                    (_, offset) => table.align[column + offset],
+                  ).every((entry) => entry === table.align[column])
                     ? { style: `text-align: ${table.align[column]}` }
                     : {}),
                   ...(span.colspan > 1 ? { colSpan: span.colspan } : {}),

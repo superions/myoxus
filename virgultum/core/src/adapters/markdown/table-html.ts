@@ -14,6 +14,8 @@ const parser = unified()
   .use(rehypeStringify);
 const writer = unified().use(rehypeStringify);
 const maxBytes = 8 * 1024 * 1024;
+const maxCols = 100;
+const maxCells = 50_000;
 export const markdownTableHtml = (node: RootContent | Root) =>
   writer.stringify(
     node.type === "root" ? node : { type: "root", children: [node] },
@@ -60,6 +62,21 @@ export const markdownTableCellAlignment = (cell: Element) => {
   }
   return alignment;
 };
+
+const parseBoundedSpan = (raw: unknown, limit: number): number | null => {
+  if (raw === undefined) return 1;
+  const str =
+    typeof raw === "number"
+      ? String(raw)
+      : typeof raw === "string"
+        ? raw
+        : null;
+  if (!str || !/^\d+$/.test(str)) return null;
+  const value = Number(str);
+  if (!Number.isSafeInteger(value) || value < 1 || value > limit) return null;
+  return value;
+};
+
 const elements = (node: Element | Root): Element[] | null => {
   const result: Element[] = [];
   for (const child of node.children) {
@@ -116,44 +133,118 @@ export function parseMarkdownTableHtml(source: string): Element | null {
   const table = roots[0];
   const sections = elements(table);
   if (!sections) return null;
-  const rows: Element[] = [];
+  const hasHead = sections.some((section) => section.tagName === "thead");
+  const rows: Array<{ row: Element; sectionEnd: number }> = [];
+  let headerRows = 0;
   let bodySeen = false;
   for (const section of sections) {
     if (Object.keys(section.properties).length) return null;
     if (section.tagName === "thead") {
       if (bodySeen) return null;
-    } else if (["tbody", "tr"].includes(section.tagName)) bodySeen = true;
-    else return null;
-    const children = section.tagName === "tr" ? [section] : elements(section);
-    if (!children) return null;
-    rows.push(...children);
+      const children = elements(section);
+      if (!children) return null;
+      const sectionEnd = rows.length + children.length;
+      headerRows += children.length;
+      for (const row of children) rows.push({ row, sectionEnd });
+    } else if (section.tagName === "tbody") {
+      bodySeen = true;
+      const children = elements(section);
+      if (!children) return null;
+      const sectionEnd = rows.length + children.length;
+      for (const row of children) rows.push({ row, sectionEnd });
+    } else if (section.tagName === "tr") {
+      bodySeen = true;
+      rows.push({ row: section, sectionEnd: 0 });
+    } else {
+      return null;
+    }
   }
-  if (!rows.length) return null;
+  const totalRows = rows.length;
+  if (!totalRows) return null;
+  for (const entry of rows) {
+    if (entry.sectionEnd === 0) entry.sectionEnd = totalRows;
+  }
+
   let width: number | undefined;
+  const occupied = new Set<string>();
   const alignments: Array<string | undefined> = [];
-  for (const row of rows) {
+  const spans: Array<{ row: number; rowspan: number }> = [];
+  let bodyCellsSeen = false;
+  for (let rowIndex = 0; rowIndex < totalRows; rowIndex++) {
+    const { row, sectionEnd } = rows[rowIndex]!;
     if (row.tagName !== "tr" || Object.keys(row.properties).length) return null;
     const cells = elements(row);
-    if (!cells?.length || (width !== undefined && cells.length !== width))
-      return null;
-    width = cells.length;
-    for (const [column, cell] of cells.entries()) {
+    if (!cells) return null;
+    const hasPreoccupied =
+      width !== undefined &&
+      Array.from({ length: width }, (_, c) =>
+        occupied.has(`${rowIndex}:${c}`),
+      ).some(Boolean);
+    if (!cells.length && !hasPreoccupied) return null;
+    const allHeaders = cells.length
+      ? cells.every((cell) => cell.tagName === "th")
+      : hasPreoccupied;
+    if (!hasHead && !bodyCellsSeen && allHeaders) {
+      headerRows += 1;
+    } else if (!allHeaders) {
+      bodyCellsSeen = true;
+    }
+
+    const maxRowspan = Math.max(1, sectionEnd - rowIndex);
+    let col = 0;
+    for (const cell of cells) {
+      if (!["td", "th"].includes(cell.tagName)) return null;
       if (
-        !["td", "th"].includes(cell.tagName) ||
-        Object.keys(cell.properties).some((key) => key !== "style") ||
+        Object.keys(cell.properties).some(
+          (key) => key !== "style" && key !== "colSpan" && key !== "rowSpan",
+        ) ||
         !inline(cell)
       )
         return null;
-      const alignment = markdownTableCellAlignment(cell);
-      if (
-        alignment === null ||
-        (alignment !== undefined &&
-          alignments[column] !== undefined &&
-          alignment !== alignments[column])
-      )
+      while (occupied.has(`${rowIndex}:${col}`)) {
+        col++;
+        if (col > maxCols) return null;
+      }
+      const colspan = parseBoundedSpan(cell.properties.colSpan, maxCols - col);
+      const rowspan = parseBoundedSpan(cell.properties.rowSpan, maxRowspan);
+      if (colspan === null || rowspan === null) return null;
+      if (col + colspan > maxCols || rowIndex + rowspan > sectionEnd)
         return null;
-      if (alignment !== undefined) alignments[column] = alignment;
+      for (let dr = 0; dr < rowspan; dr++) {
+        for (let dc = 0; dc < colspan; dc++) {
+          const key = `${rowIndex + dr}:${col + dc}`;
+          if (occupied.has(key)) return null;
+          occupied.add(key);
+        }
+      }
+      const alignment = markdownTableCellAlignment(cell);
+      if (alignment === null) return null;
+      if (alignment !== undefined && colspan === 1) {
+        if (alignments[col] !== undefined && alignments[col] !== alignment)
+          return null;
+        alignments[col] = alignment;
+      }
+      if (rowspan > 1) {
+        spans.push({ row: rowIndex, rowspan });
+      }
+      col += colspan;
     }
+    while (occupied.has(`${rowIndex}:${col}`)) {
+      col++;
+      if (col > maxCols) return null;
+    }
+    if (col === 0 || totalRows * col > maxCells) return null;
+    if (width !== undefined && col !== width) return null;
+    width = col;
+  }
+  if (
+    headerRows > 0 &&
+    headerRows < totalRows &&
+    spans.some(
+      (span) => span.row < headerRows && span.row + span.rowspan > headerRows,
+    )
+  ) {
+    return null;
   }
   return (
     elements(parser.parse(DOMPurify.sanitize(source)) as Root)?.[0] ?? null

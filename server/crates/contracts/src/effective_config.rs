@@ -5115,6 +5115,8 @@ mod tests {
       serde_json::json!({"type":"enable_thinking"}),
       serde_json::json!({"type":"reasoning_effort","on":"high","off":"none"}),
       serde_json::json!({"type":"reasoning_effort","levels":["none","low","medium","high"]}),
+      serde_json::json!({"type":"reasoning_effort","levels":["fast","balanced","deep"]}),
+      serde_json::json!({"type":"reasoning_effort","levels":["low","medium","high","max"]}),
     ] {
       let values = BTreeMap::from([(
         "copilot.providers".into(),
@@ -5125,9 +5127,11 @@ mod tests {
     for options in [
       serde_json::json!({"missing":{"reasoning_control":{"type":"enable_thinking"}}}),
       serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","on":"high","off":"high"}}}),
-      serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","on":"unsupported","off":"none"}}}),
+      serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","on":"bad value","off":"none"}}}),
+      serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","on":"","off":"none"}}}),
       serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","on":"high"}}}),
       serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","levels":["high"]}}}),
+      serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","levels":["high","HIGH"]}}}),
       serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"unknown"}}}),
     ] {
       assert!(validate_config_candidate(&BTreeMap::from([("copilot.providers".into(), provider(options))])).is_err());

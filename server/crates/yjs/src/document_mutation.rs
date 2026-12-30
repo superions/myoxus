@@ -226,6 +226,9 @@ pub enum DocumentFragmentBlock {
       deserialize_with = "deserialize_header_rows"
     )]
     header_rows: Option<usize>,
+    /// Merged anchor cells (`colspan > 1 || rowspan > 1`). Omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    cell_spans: Vec<crate::table_spans::TableCellSpan>,
   },
   CalcTable {
     workbook_id: String,
@@ -620,6 +623,18 @@ pub enum DocumentMutation {
     axis: DocumentTableAxis,
     change: DocumentTableAxisChange,
   },
+  MergeTableCells {
+    block_id: String,
+    row_id: String,
+    column_id: String,
+    colspan: usize,
+    rowspan: usize,
+  },
+  UnmergeTableCells {
+    block_id: String,
+    row_id: String,
+    column_id: String,
+  },
   EditTableCell {
     block_id: String,
     row_id: String,
@@ -902,6 +917,8 @@ impl DocumentMutation {
       Self::EditAnnotation { .. } => "edit_annotation",
       Self::FormatText { .. } => "format_text",
       Self::EditTableCell { .. } => "edit_table_cell",
+      Self::MergeTableCells { .. } => "merge_table_cells",
+      Self::UnmergeTableCells { .. } => "unmerge_table_cells",
       Self::EditTableAxis { axis, change, .. } => change.name(*axis),
       Self::UpdateTableCoordinateProperties {
         axis: DocumentTableAxis::Row,
@@ -1299,6 +1316,24 @@ pub fn apply_document_mutation(
         table::edit_axis(&blocks, &mut txn, block_id, *axis, change)?;
         updated.push(block_id.clone());
       }
+      DocumentMutation::MergeTableCells {
+        block_id,
+        row_id,
+        column_id,
+        colspan,
+        rowspan,
+      } => {
+        table::merge_cells(&blocks, &mut txn, block_id, row_id, column_id, *colspan, *rowspan)?;
+        updated.push(block_id.clone());
+      }
+      DocumentMutation::UnmergeTableCells {
+        block_id,
+        row_id,
+        column_id,
+      } => {
+        table::unmerge_cells(&blocks, &mut txn, block_id, row_id, column_id)?;
+        updated.push(block_id.clone());
+      }
       DocumentMutation::EditTableCell {
         block_id,
         row_id,
@@ -1316,6 +1351,9 @@ pub fn apply_document_mutation(
         else {
           return Err(DocumentMutationError::TargetNotFound);
         };
+        if table::is_covered_cell(&block, &txn, row_id, column_id) {
+          return Err(DocumentMutationError::InvalidBlockProperties);
+        }
         let text = resolve_table_cell(&block, &txn, row_id, column_id)?;
         let (start, end) = resolve_text_range(&text, &txn, *start, *end, *range_unit, expected_text.as_deref())?;
         text.remove_range(&mut txn, start, end - start);
@@ -1766,6 +1804,8 @@ pub fn validate_mutation_fragment(mutation: &DocumentMutation) -> Result<(), Doc
     | DocumentMutation::EditAnnotation { .. }
     | DocumentMutation::FormatText { .. }
     | DocumentMutation::EditTableCell { .. }
+    | DocumentMutation::MergeTableCells { .. }
+    | DocumentMutation::UnmergeTableCells { .. }
     | DocumentMutation::EditTableAxis { .. }
     | DocumentMutation::UpdateTableCoordinateProperties { .. }
     | DocumentMutation::UpdateBlockProperties { .. } => return Ok(()),
@@ -1987,12 +2027,28 @@ fn validate_fragment_blocks(
         rows,
         header_rows,
         properties,
+        cell_spans,
       } => {
         if let Some(properties) = properties {
           table::validate_presentation(properties)?;
         }
         if header_rows.is_some_and(|count| count > rows.len()) {
           return Err(DocumentMutationError::InvalidFragment);
+        }
+        let col_count = rows.iter().map(Vec::len).max().unwrap_or(0);
+        if !cell_spans.is_empty() {
+          let validated = crate::table_spans::validate_table_spans(rows.len(), col_count, cell_spans, *header_rows)
+            .map_err(|_| DocumentMutationError::InvalidFragment)?;
+          let covered = crate::table_spans::covered_table_cells(&validated);
+          for (r, c) in covered {
+            if rows
+              .get(r)
+              .and_then(|row| row.get(c))
+              .is_some_and(|cell| !cell.is_empty())
+            {
+              return Err(DocumentMutationError::InvalidFragment);
+            }
+          }
         }
         for span in rows.iter().flatten().flatten() {
           validate_fragment_span(span, &mut add_text)?;
@@ -3641,13 +3697,18 @@ fn create_fragment_block(
       rows,
       header_rows,
       properties,
+      cell_spans,
     } => {
+      let col_count = rows.iter().map(Vec::len).max().unwrap_or(0);
       let rows = rows
         .iter()
         .map(|row| row.iter().map(|cell| segments(cell, annotations)).collect::<Vec<_>>())
         .collect::<Vec<_>>();
       let block = create_yjs_table_block(blocks, txn, &id, &rows, &[], *header_rows)
         .ok_or(DocumentMutationError::InvalidFragment)?;
+      if !cell_spans.is_empty() {
+        crate::table_spans::write_yjs_table_spans_by_index(&block, txn, rows.len(), col_count, cell_spans);
+      }
       if let Some(properties) = properties {
         table::update_presentation(&block, txn, properties)?;
       }

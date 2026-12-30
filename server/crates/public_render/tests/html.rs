@@ -1060,6 +1060,27 @@ fn public_html_renders_table_of_contents_with_nested_heading_ids_and_embed_scope
   assert!(!toc_fragment.contains("Embedded Section"));
 }
 
+#[test]
+fn public_html_renders_merged_table_colspan_and_rowspan_without_covered_cells() {
+  let md = "<table><thead><tr><th>Region</th><th colspan=\"2\">Ergebnis</th></tr></thead><tbody><tr><td rowspan=\"2\">DACH</td><td>Soll</td><td>120</td></tr><tr><td>Ist</td><td>135</td></tr></tbody></table>";
+  let payload = yjs::markdown_to_yjs("Merged Table", md).expect("import merged table");
+  let ir = document_from_yjs(Uuid::new_v4(), Uuid::new_v4(), "Merged Table", "Page", &payload).expect("project IR");
+  let html = render_document_html(renderer(), &ir, &options())
+    .expect("render HTML")
+    .html;
+  assert!(
+    html.contains(r#"<th scope="colgroup" colspan="2">Ergebnis</th>"#),
+    "{html}"
+  );
+  assert!(html.contains(r#"<td rowspan="2">DACH</td>"#), "{html}");
+  // Second body row must have only 2 <td> cells ("Ist" and "135"), not a phantom 3rd covered cell.
+  let tbody = html.split("<tbody>").nth(1).unwrap().split("</tbody>").next().unwrap();
+  let rows: Vec<&str> = tbody.split("<tr>").skip(1).collect();
+  assert_eq!(rows.len(), 2, "{tbody}");
+  assert_eq!(rows[0].matches("<td").count(), 3, "{tbody}");
+  assert_eq!(rows[1].matches("<td").count(), 2, "{tbody}");
+}
+
 fn renderer() -> &'static myoxus_public_render::HtmlRenderer {
   static CAPTURED: std::sync::OnceLock<myoxus_public_render::HtmlRenderer> = std::sync::OnceLock::new();
   CAPTURED.get_or_init(|| {

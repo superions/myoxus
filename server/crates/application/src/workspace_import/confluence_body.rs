@@ -2096,7 +2096,7 @@ fn emit_table<'dom>(table: &'dom ConfluenceElement, state: &mut ConverterState<'
   let mut occupied: Vec<Vec<bool>> = vec![Vec::new(); effective_rows];
   let mut grid: Vec<Vec<Vec<YjsTextSegment>>> = Vec::with_capacity(effective_rows);
   let mut max_cols = 0_usize;
-  let mut flattened_merged_cells = false;
+  let mut raw_spans: Vec<yjs::TableCellSpan> = Vec::new();
   let mut truncated = truncated_rows;
   let mut header_rows = 0_usize;
   let mut still_leading_header = true;
@@ -2136,15 +2136,20 @@ fn emit_table<'dom>(table: &'dom ConfluenceElement, state: &mut ConverterState<'
         .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(1)
         .max(1);
-      if raw_colspan > 1 || raw_rowspan > 1 {
-        flattened_merged_cells = true;
-      }
       // Strictly clamp `rowspan` to actual remaining rows so a 1-row table with
       // `rowspan="1000"` cannot amplify CPU or memory.
       let colspan = raw_colspan.min(MAX_YJS_TABLE_COLS - col_idx);
       let rowspan = raw_rowspan.min(effective_rows - row_idx);
       if raw_colspan > colspan || raw_rowspan > rowspan {
         truncated = true;
+      }
+      if colspan > 1 || rowspan > 1 {
+        raw_spans.push(yjs::TableCellSpan {
+          row: row_idx,
+          column: col_idx,
+          colspan,
+          rowspan,
+        });
       }
 
       let mut segments = Vec::new();
@@ -2197,12 +2202,6 @@ fn emit_table<'dom>(table: &'dom ConfluenceElement, state: &mut ConverterState<'
     }
   }
 
-  if flattened_merged_cells {
-    state.push_info_diag(
-      "table",
-      "Confluence table merged cells (colspan/rowspan) were flattened to a rectangular grid",
-    );
-  }
   if truncated {
     state.push_info_diag(
       "table",
@@ -2211,7 +2210,24 @@ fn emit_table<'dom>(table: &'dom ConfluenceElement, state: &mut ConverterState<'
   }
 
   let effective_header_rows = (header_rows > 0).then_some(header_rows.min(grid.len()));
-  state.builder.push_table_under(&grid, &[], None, effective_header_rows);
+  if let Some(table_id) = state.builder.push_table_under(&grid, &[], None, effective_header_rows) {
+    let header_bound = effective_header_rows.unwrap_or(0);
+    let bounded_spans: Vec<yjs::TableCellSpan> = raw_spans
+      .into_iter()
+      .filter_map(|mut s| {
+        if s.row >= grid.len() || s.column >= max_cols {
+          return None;
+        }
+        s.colspan = s.colspan.min(max_cols - s.column);
+        s.rowspan = s.rowspan.min(grid.len() - s.row);
+        if header_bound > 0 && s.row < header_bound && s.row + s.rowspan > header_bound {
+          s.rowspan = header_bound - s.row;
+        }
+        (s.colspan > 1 || s.rowspan > 1).then_some(s)
+      })
+      .collect();
+    state.builder.set_table_cell_spans(&table_id, &bounded_spans);
+  }
   state.drain_companion_blocks();
 }
 
@@ -3314,7 +3330,9 @@ mod tests {
     assert!(messages.iter().any(|m| m.contains("table-of-contents")));
     assert!(messages.iter().any(|m| m.contains("Cross-space")));
     assert!(messages.iter().any(|m| m.contains("Ambiguous")));
-    assert!(messages.iter().any(|m| m.contains("colspan/rowspan")));
+    // Merged cells are now preserved natively as `prop:cells.*.colspan` / `.rowspan`
+    // rather than emitting a flattening diagnostic.
+    assert!(!messages.iter().any(|m| m.contains("flattened")));
     assert!(messages.iter().any(|m| m.contains("Unsupported Confluence macro")));
     assert!(
       messages

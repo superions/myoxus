@@ -539,10 +539,14 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.provider.reasoning-default"](): string;
   /** Configure only a control supported by this model and endpoint. Use “Test capabilities” to probe supported levels automatically. Saved changes apply immediately via hot-reload. */
   ["admin.ai.provider.reasoning-hint"](): string;
-  /** Supported reasoning levels */
+  /** Remove {{level}} */
+  ["admin.ai.provider.reasoning-level-remove"](options: { readonly ["level"]: string; }): string;
+  /** Approved reasoning levels */
   ["admin.ai.provider.reasoning-levels"](): string;
-  /** Select at least two reasoning_effort levels supported by this model. */
+  /** At least two reasoning_effort levels in slider order. Only levels listed here are shown in chat. Use “Test capabilities” to detect the model’s reported levels. */
   ["admin.ai.provider.reasoning-levels-hint"](): string;
+  /** Type reasoning level, press Enter */
+  ["admin.ai.provider.reasoning-levels-placeholder"](): string;
   /** Effort when reasoning is off */
   ["admin.ai.provider.reasoning-off"](): string;
   /** Effort when reasoning is on */
@@ -9385,22 +9389,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.reasoning-level"](): string;
   /** Model default */
   ["com.myoxus.ai.chat-panel.reasoning-level.default"](): string;
-  /** High */
-  ["com.myoxus.ai.chat-panel.reasoning-level.high"](): string;
-  /** Low */
-  ["com.myoxus.ai.chat-panel.reasoning-level.low"](): string;
-  /** Medium */
-  ["com.myoxus.ai.chat-panel.reasoning-level.medium"](): string;
-  /** Minimal */
-  ["com.myoxus.ai.chat-panel.reasoning-level.minimal"](): string;
-  /** None */
-  ["com.myoxus.ai.chat-panel.reasoning-level.none"](): string;
-  /** Off */
-  ["com.myoxus.ai.chat-panel.reasoning-level.off"](): string;
-  /** On */
-  ["com.myoxus.ai.chat-panel.reasoning-level.on"](): string;
-  /** Maximum */
-  ["com.myoxus.ai.chat-panel.reasoning-level.xhigh"](): string;
   /** Remove image */
   ["com.myoxus.ai.chat-panel.remove-image"](): string;
   /** Save as block */

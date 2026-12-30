@@ -481,6 +481,7 @@ mod tests {
           properties: None,
           rows: vec![vec![vec![]]],
           header_rows: None,
+          cell_spans: Vec::new(),
         },
         false,
       ),
@@ -526,6 +527,7 @@ mod tests {
           ..Default::default()
         }]]],
         header_rows: None,
+        cell_spans: Vec::new(),
       }],
     };
     let nested = DocumentFragment {

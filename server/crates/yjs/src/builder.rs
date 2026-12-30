@@ -466,6 +466,34 @@ impl YjsDocumentBuilder {
     }
   }
 
+  /// Persist normalized `colspan`/`rowspan` attributes on a builder-created table.
+  pub fn set_table_cell_spans(&mut self, table_id: &str, spans: &[crate::table_spans::TableCellSpan]) {
+    if spans.is_empty() {
+      return;
+    }
+    let mut txn = self.doc.transact_mut();
+    if let Some(yrs::Out::YMap(block)) = self.blocks.get(&txn, table_id) {
+      let mut row_count = 0usize;
+      let mut col_count = 0usize;
+      for key in block.keys(&txn) {
+        if let Some(rest) = key.strip_prefix("prop:rows.row-")
+          && let Some((idx, field)) = rest.split_once('.')
+          && field == "rowId"
+          && let Ok(parsed) = idx.parse::<usize>()
+        {
+          row_count = row_count.max(parsed + 1);
+        } else if let Some(rest) = key.strip_prefix("prop:columns.col-")
+          && let Some((idx, field)) = rest.split_once('.')
+          && field == "columnId"
+          && let Ok(parsed) = idx.parse::<usize>()
+        {
+          col_count = col_count.max(parsed + 1);
+        }
+      }
+      crate::table_spans::write_yjs_table_spans_by_index(&block, &mut txn, row_count, col_count, spans);
+    }
+  }
+
   pub(crate) fn push_synced_doc_under(
     &mut self,
     reference: &MarkdownDocumentReference,

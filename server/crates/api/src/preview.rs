@@ -1108,6 +1108,7 @@ fn tile_to_preview_table(
     header_rows: Some(1),
     appearance: Some(TableAppearance::Grid),
     density: Some(TableDensity::Compact),
+    cell_spans: Vec::new(),
   })
 }
 

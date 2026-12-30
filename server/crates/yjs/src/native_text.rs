@@ -29,9 +29,9 @@ pub struct NativeTextSpan {
   pub strike: bool,
   pub code: bool,
   pub underline: bool,
-  #[serde(default)]
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub superscript: bool,
-  #[serde(default)]
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub subscript: bool,
   pub link: Option<String>,
   pub color: Option<String>,

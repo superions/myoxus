@@ -301,17 +301,16 @@ pub(crate) async fn copilot_chat_sse_handler(
     .chat_providers()
     .into_iter()
     .filter(|(_, provider)| provider.models.contains(&model))
-    .filter(|(_, provider)| match requested_reasoning {
+    .filter(|(_, provider)| match requested_reasoning.as_ref() {
       None => true,
       Some(mode) => provider
         .model_options
         .get(&model)
         .and_then(|options| options.reasoning_control.as_ref())
         .is_some_and(|control| match control {
-          myoxus_contracts::copilot::ReasoningControl::EnableThinking => matches!(
-            mode,
-            myoxus_contracts::copilot::ReasoningMode::Enabled | myoxus_contracts::copilot::ReasoningMode::Disabled
-          ),
+          myoxus_contracts::copilot::ReasoningControl::EnableThinking => {
+            control.resolve_enable_thinking(mode).is_some()
+          }
           myoxus_contracts::copilot::ReasoningControl::ReasoningEffort { .. } => control.resolve_effort(mode).is_some(),
         }),
     })
@@ -488,13 +487,7 @@ pub(crate) async fn copilot_chat_sse_handler(
       assistant_message_id: params.response_id,
       expected_stream_id: params.expected_stream_id,
       model: model.clone(),
-      reasoning: requested_reasoning.map(|mode| {
-        !matches!(
-          mode,
-          myoxus_contracts::copilot::ReasoningMode::Disabled
-            | myoxus_contracts::copilot::ReasoningMode::Effort(myoxus_contracts::copilot::ReasoningEffort::None)
-        )
-      }),
+      reasoning: requested_reasoning.as_ref().map(|mode| !mode.is_disabled()),
       stream_id: Uuid::new_v4(),
       response_id: Uuid::new_v4(),
       now,

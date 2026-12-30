@@ -865,8 +865,8 @@ describe("FIX-B6 AI parity contracts", () => {
       /Semantic search \(embeddings\) is active|search-status-semantic-active/,
     );
 
-    // Switching to a model with tools + reasoning levels renders the model-specific level slider
-    // and lists active tools without any disabled boolean checkbox.
+    // Switching to a model with tools + custom model-specific reasoning levels
+    // renders the literal approved names on the slider without translating them.
     modelsSignal.value = [
       {
         id: "model-tools",
@@ -874,7 +874,7 @@ describe("FIX-B6 AI parity contracts", () => {
         isDefault: true,
         reasoningAvailable: true,
         reasoningControlType: "reasoning_effort",
-        reasoningLevels: ["none", "low", "medium", "high"],
+        reasoningLevels: ["fast", "balanced", "deep"],
         supportsVision: true,
         supportsTools: true,
         availableTools: ["workspace_get", "read_doc", "search_docs"],
@@ -884,7 +884,7 @@ describe("FIX-B6 AI parity contracts", () => {
       const sliderRoot = screen.getByTestId("chat-reasoning-level-slider");
       const thumb = sliderRoot.querySelector('[role="slider"]');
       expect(thumb?.getAttribute("aria-valuemin")).toBe("0");
-      expect(thumb?.getAttribute("aria-valuemax")).toBe("4");
+      expect(thumb?.getAttribute("aria-valuemax")).toBe("3");
       expect(
         screen.getByTestId("chat-reasoning-level-value").textContent,
       ).toMatch(/Model default|reasoning-level\.default/);
@@ -892,16 +892,16 @@ describe("FIX-B6 AI parity contracts", () => {
         screen.getByTestId("chat-active-tools-summary").textContent,
       ).toMatch(/Active tools|search-status-tools-active/);
     });
-    // Stepping the slider via keyboard commits the selected level cleanly.
+    // Stepping the slider via keyboard commits the exact model-reported level cleanly.
     const thumb = screen
       .getByTestId("chat-reasoning-level-slider")
       .querySelector('[role="slider"]') as HTMLElement;
     fireEvent.keyDown(thumb, { key: "ArrowRight" });
     await vi.waitFor(() => {
-      expect(setReasoningLevel).toHaveBeenCalledWith("none");
-      expect(
-        screen.getByTestId("chat-reasoning-level-value").textContent,
-      ).toMatch(/None|reasoning-level\.none/);
+      expect(setReasoningLevel).toHaveBeenCalledWith("fast");
+      expect(screen.getByTestId("chat-reasoning-level-value").textContent).toBe(
+        "fast",
+      );
     });
     // Close popover before remaining search-unavailable / permission checks.
     fireEvent.click(screen.getByTestId("chat-input-preference-trigger"));

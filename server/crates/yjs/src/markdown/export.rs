@@ -954,9 +954,13 @@ pub fn extract_text_from_yjs_with_options(
     unsupported: &mut usize,
     normalized_highlights: &mut usize,
     missing_image_sources: &mut usize,
-    html: bool,
+    force_html: bool,
     demoted_local_footnotes: Option<&std::collections::HashSet<String>>,
-  ) -> (Vec<Vec<String>>, Vec<Option<String>>) {
+  ) -> (
+    Vec<Vec<String>>,
+    Vec<Option<String>>,
+    Vec<crate::table_spans::TableCellSpan>,
+  ) {
     let mut rows: std::collections::HashMap<String, OrderedTableEntry> = std::collections::HashMap::new();
     let mut columns: std::collections::HashMap<String, OrderedTableEntry> = std::collections::HashMap::new();
     let mut cells: std::collections::HashMap<String, yrs::Out> = std::collections::HashMap::new();
@@ -1070,7 +1074,7 @@ pub fn extract_text_from_yjs_with_options(
     }
 
     if rows.is_empty() || columns.is_empty() {
-      return (Vec::new(), Vec::new());
+      return (Vec::new(), Vec::new(), Vec::new());
     }
 
     let mut rows: Vec<_> = rows.into_values().collect();
@@ -1078,13 +1082,24 @@ pub fn extract_text_from_yjs_with_options(
     rows.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
     columns.sort_by(|a, b| a.order.cmp(&b.order).then_with(|| a.id.cmp(&b.id)));
 
+    let row_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+    let col_ids: Vec<String> = columns.iter().map(|c| c.id.clone()).collect();
+    let spans = crate::table_spans::read_yjs_table_spans(block_map, txn, &row_ids, &col_ids);
+    let covered = crate::table_spans::covered_table_cells(&spans);
+    let html = force_html || !spans.is_empty();
+
     let alignments = columns.iter().map(|column| column.text_align.clone()).collect();
     let rows = rows
       .iter()
-      .map(|row| {
+      .enumerate()
+      .map(|(r_idx, row)| {
         columns
           .iter()
-          .map(|column| {
+          .enumerate()
+          .map(|(c_idx, column)| {
+            if covered.contains(&(r_idx, c_idx)) {
+              return String::new();
+            }
             cells
               .get(&format!("{}:{}", row.id, column.id))
               .and_then(|value| {
@@ -1106,7 +1121,7 @@ pub fn extract_text_from_yjs_with_options(
           .collect()
       })
       .collect();
-    (rows, alignments)
+    (rows, alignments, spans)
   }
 
   // We need a mutable transaction for the helper functions (yrs API quirk)
@@ -1459,7 +1474,7 @@ pub fn extract_text_from_yjs_with_options(
         list_type
       };
       let table_header_rows = get_prop_number(&block_map, &txn, "headerRows").map(|count| count as usize);
-      let (table_rows, table_alignments) = if canonical_flavour == "myoxus:table" {
+      let (table_rows, table_alignments, table_spans) = if canonical_flavour == "myoxus:table" {
         extract_flat_table(
           &block_map,
           &txn,
@@ -1473,7 +1488,7 @@ pub fn extract_text_from_yjs_with_options(
           demoted_ref,
         )
       } else {
-        (Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new())
       };
 
       let callout_title = (canonical_flavour == "myoxus:callout"
@@ -1586,6 +1601,7 @@ pub fn extract_text_from_yjs_with_options(
           order,
           table_rows,
           table_alignments,
+          table_spans,
           table_header_rows,
           callout_title,
           callout_foldable: get_prop_bool(&block_map, &txn, "foldable").unwrap_or(false),
@@ -1837,36 +1853,64 @@ pub fn extract_text_from_yjs_with_options(
     lines: &mut Vec<String>,
     rows: &[Vec<String>],
     alignments: &[Option<String>],
+    spans: &[crate::table_spans::TableCellSpan],
     header_rows: usize,
     prefix: &str,
   ) {
     let header_rows = header_rows.min(rows.len());
+    let span_crosses_header = header_rows > 0
+      && header_rows < rows.len()
+      && spans
+        .iter()
+        .any(|span| span.row < header_rows && span.row + span.rowspan > header_rows);
+    let use_thead = header_rows > 0 && !span_crosses_header;
+    let span_map: std::collections::HashMap<(usize, usize), (usize, usize)> = spans
+      .iter()
+      .map(|s| ((s.row, s.column), (s.colspan, s.rowspan)))
+      .collect();
+    let covered = crate::table_spans::covered_table_cells(spans);
     let mut html = String::from("<table>");
-    if header_rows > 0 {
+    if use_thead {
       html.push_str("<thead>");
+    } else {
+      html.push_str("<tbody>");
     }
     for (index, row) in rows.iter().enumerate() {
-      if index == header_rows {
-        if header_rows > 0 {
-          html.push_str("</thead>");
-        }
-        html.push_str("<tbody>");
+      if use_thead && index == header_rows {
+        html.push_str("</thead><tbody>");
       }
       html.push_str("<tr>");
       let tag = if index < header_rows { "th" } else { "td" };
       for (column, cell) in row.iter().enumerate() {
+        if covered.contains(&(index, column)) {
+          continue;
+        }
+        let (colspan, rowspan) = span_map.get(&(index, column)).copied().unwrap_or((1, 1));
         let alignment = alignments
           .get(column)
           .and_then(Option::as_deref)
-          .filter(|value| matches!(*value, "left" | "center" | "right"));
+          .filter(|value| matches!(*value, "left" | "center" | "right"))
+          .filter(|value| {
+            (column..column + colspan).all(|c| alignments.get(c).and_then(Option::as_deref) == Some(*value))
+          });
         let style = alignment
           .map(|value| format!(" style=\"text-align: {value}\""))
           .unwrap_or_default();
-        html.push_str(&format!("<{tag}{style}>{cell}</{tag}>"));
+        let cs_attr = if colspan > 1 {
+          format!(" colspan=\"{colspan}\"")
+        } else {
+          String::new()
+        };
+        let rs_attr = if rowspan > 1 {
+          format!(" rowspan=\"{rowspan}\"")
+        } else {
+          String::new()
+        };
+        html.push_str(&format!("<{tag}{cs_attr}{rs_attr}{style}>{cell}</{tag}>"));
       }
       html.push_str("</tr>");
     }
-    html.push_str(if header_rows == rows.len() {
+    html.push_str(if use_thead && header_rows == rows.len() {
       "</thead>"
     } else {
       "</tbody>"
@@ -2274,13 +2318,14 @@ pub fn extract_text_from_yjs_with_options(
       }
       "myoxus:table" | "myoxus:database" => {
         if !block.table_rows.is_empty() {
-          if block.table_header_rows == Some(1) {
+          if block.table_header_rows == Some(1) && block.table_spans.is_empty() {
             push_markdown_table(ctx.lines, &block.table_rows, &block.table_alignments, prefix);
           } else {
             push_html_table(
               ctx.lines,
               &block.table_rows,
               &block.table_alignments,
+              &block.table_spans,
               block.table_header_rows.unwrap_or(0),
               prefix,
             );
@@ -2355,6 +2400,7 @@ pub fn extract_text_from_yjs_with_options(
                 push_html_table(
                   ctx.lines,
                   &table_rows,
+                  &[],
                   &[],
                   block.table_header_rows.unwrap_or(0),
                   prefix,
@@ -2658,6 +2704,8 @@ struct BlockInfo {
   table_rows: Vec<Vec<String>>,
   /// Optional per-column GFM alignment in the same sorted column order.
   table_alignments: Vec<Option<String>>,
+  /// Normalized anchor cell spans (`colspan > 1 || rowspan > 1`).
+  table_spans: Vec<crate::table_spans::TableCellSpan>,
   /// Absence designates no Markdown header; HTML/PDF legacy fallback is separate.
   table_header_rows: Option<usize>,
   /// Authored properties for `myoxus:table-of-contents`.

@@ -1651,7 +1651,7 @@ fn emit_table<'doc>(element: ElementRef<'doc>, state: &mut ConversionState<'_, '
   let mut grid: Vec<Vec<Option<Vec<YjsTextSegment>>>> = vec![Vec::new(); total_rows];
   let mut header_rows = 0usize;
   let mut consecutive_header = true;
-  let mut had_merged_cells = false;
+  let mut raw_spans: Vec<yjs::TableCellSpan> = Vec::new();
   let mut had_nested_cell_blocks = false;
 
   for (row_idx, (cells, in_thead)) in raw_rows.into_iter().enumerate() {
@@ -1679,7 +1679,12 @@ fn emit_table<'doc>(element: ElementRef<'doc>, state: &mut ConversionState<'_, '
         truncated = true;
       }
       if colspan > 1 || rowspan > 1 {
-        had_merged_cells = true;
+        raw_spans.push(yjs::TableCellSpan {
+          row: row_idx,
+          column: col_cursor,
+          colspan,
+          rowspan,
+        });
       }
       let mut content = collect_inline(cell, InlineStyle::default(), state, html_depth + 1);
       // Preserve readable text if a table cell embeds nested lists/tables/figures.
@@ -1730,14 +1735,6 @@ fn emit_table<'doc>(element: ElementRef<'doc>, state: &mut ConversionState<'_, '
     rows.push(normalized_row);
   }
 
-  if had_merged_cells {
-    state.diagnostics.push(NotionDiagnostic::new(
-      NotionDiagnosticCode::PageBodyUnsupported,
-      NotionDiagnosticSeverity::Info,
-      format!("$.pageBody[{}].table", state.entry_path),
-      "Merged table cells (colspan/rowspan) were flattened into a rectangular Virgultum table",
-    ));
-  }
   if had_nested_cell_blocks {
     state.diagnostics.push(NotionDiagnostic::new(
       NotionDiagnosticCode::PageBodyUnsupported,
@@ -1756,9 +1753,26 @@ fn emit_table<'doc>(element: ElementRef<'doc>, state: &mut ConversionState<'_, '
   }
 
   let header_count = header_rows.min(rows.len());
-  state
+  if let Some(table_id) = state
     .builder
-    .push_table_under(&rows, &[], None, (header_count > 0).then_some(header_count));
+    .push_table_under(&rows, &[], None, (header_count > 0).then_some(header_count))
+  {
+    let bounded_spans: Vec<yjs::TableCellSpan> = raw_spans
+      .into_iter()
+      .filter_map(|mut s| {
+        if s.row >= rows.len() || s.column >= max_cols {
+          return None;
+        }
+        s.colspan = s.colspan.min(max_cols - s.column);
+        s.rowspan = s.rowspan.min(rows.len() - s.row);
+        if header_count > 0 && s.row < header_count && s.row + s.rowspan > header_count {
+          s.rowspan = header_count - s.row;
+        }
+        (s.colspan > 1 || s.rowspan > 1).then_some(s)
+      })
+      .collect();
+    state.builder.set_table_cell_spans(&table_id, &bounded_spans);
+  }
 }
 
 fn collect_nested_table_cell_blocks(cell: ElementRef<'_>) -> String {
@@ -2237,10 +2251,10 @@ mod tests {
     );
     assert!(converted.diagnostics.iter().any(|d| d.message.contains("hoisted")));
     assert!(
-      converted
+      !converted
         .diagnostics
         .iter()
-        .any(|d| d.message.contains("colspan/rowspan"))
+        .any(|d| d.message.contains("flattened into a rectangular"))
     );
 
     let projected = document_from_yjs(uuid::Uuid::nil(), uuid::Uuid::nil(), "Task", "test", &converted.update)

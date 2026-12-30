@@ -427,7 +427,13 @@ export const parseTableFromHtml = (
   }
   const align = Array.from({ length: maxCols }, (_, column) => {
     for (const p of placements) {
-      if (p.columnIndex !== column) continue;
+      if (p.columnIndex !== column || p.colspan !== 1) continue;
+      const value = cellStyle(p.cell, "text-align")?.toLowerCase();
+      if (value) return normalizeTableColumnTextAlign(value) ?? null;
+    }
+    for (const p of placements) {
+      if (column < p.columnIndex || column >= p.columnIndex + p.colspan)
+        continue;
       const value = cellStyle(p.cell, "text-align")?.toLowerCase();
       if (value) return normalizeTableColumnTextAlign(value) ?? null;
     }

@@ -1436,6 +1436,33 @@ pub(super) async fn doc_patch(
         id: required_non_empty(params, "column_id")?,
       },
     },
+    "merge_table_cells" => {
+      let colspan = params
+        .get("colspan")
+        .and_then(Value::as_u64)
+        .filter(|&v| (1..=100).contains(&v))
+        .ok_or_else(|| (-32602, "colspan must be an integer between 1 and 100".into()))? as usize;
+      let rowspan = params
+        .get("rowspan")
+        .and_then(Value::as_u64)
+        .filter(|&v| (1..=2000).contains(&v))
+        .ok_or_else(|| (-32602, "rowspan must be an integer between 1 and 2000".into()))? as usize;
+      if colspan.saturating_mul(rowspan) < 2 {
+        return Err((-32602, "merge_table_cells requires colspan * rowspan >= 2".into()));
+      }
+      DocumentMutation::MergeTableCells {
+        block_id: required_non_empty(params, "block_id")?,
+        row_id: required_non_empty(params, "row_id")?,
+        column_id: required_non_empty(params, "column_id")?,
+        colspan,
+        rowspan,
+      }
+    }
+    "unmerge_table_cells" => DocumentMutation::UnmergeTableCells {
+      block_id: required_non_empty(params, "block_id")?,
+      row_id: required_non_empty(params, "row_id")?,
+      column_id: required_non_empty(params, "column_id")?,
+    },
     "edit_table_cell" => DocumentMutation::EditTableCell {
       block_id: required_non_empty(params, "block_id")?,
       row_id: required_non_empty(params, "row_id")?,
@@ -1544,7 +1571,7 @@ pub(super) async fn doc_patch(
     _ => {
       return Err((
         -32602,
-        "operation must be append_blocks, prepend_blocks, insert_after_block, replace_block, replace_heading_section, append_to_heading, delete_block, move_block, convert_block, duplicate_block, split_block, join_blocks, edit_text, edit_annotation, format_text, edit_table_cell, insert_table_row, delete_table_row, move_table_row, duplicate_table_row, clear_table_row, insert_table_column, delete_table_column, move_table_column, duplicate_table_column, clear_table_column, update_table_row_properties, update_table_column_properties, update_block_properties or update_citation"
+        "operation must be append_blocks, prepend_blocks, insert_after_block, replace_block, replace_heading_section, append_to_heading, delete_block, move_block, convert_block, duplicate_block, split_block, join_blocks, edit_text, edit_annotation, format_text, edit_table_cell, merge_table_cells, unmerge_table_cells, insert_table_row, delete_table_row, move_table_row, duplicate_table_row, clear_table_row, insert_table_column, delete_table_column, move_table_column, duplicate_table_column, clear_table_column, update_table_row_properties, update_table_column_properties, update_block_properties or update_citation"
           .to_string(),
       ));
     }
@@ -2191,7 +2218,7 @@ fn validate_structured_fragment(value: &Value) -> Result<(), HandlerError> {
       Some("divider") => &["kind"],
       Some("image") => &["kind", "source", "alt"],
       Some("bookmark") => &["kind", "url", "title"],
-      Some("table") => &["kind", "rows", "headerRows", "properties"],
+      Some("table") => &["kind", "rows", "headerRows", "properties", "cellSpans"],
       _ => return false,
     };
     let text_valid = if matches!(
@@ -2205,9 +2232,30 @@ fn validate_structured_fragment(value: &Value) -> Result<(), HandlerError> {
         && !(value.get("spans").is_some() && value.get("text").is_some())
     } else if value["kind"] == "table" {
       value["rows"].as_array().is_some_and(|rows| {
-        value
+        let header_ok = value
           .get("headerRows")
-          .is_none_or(|count| count.as_u64().is_some_and(|count| count <= rows.len() as u64))
+          .is_none_or(|count| count.as_u64().is_some_and(|count| count <= rows.len() as u64));
+        let spans_ok = value.get("cellSpans").is_none_or(|spans| {
+          spans.as_array().is_some_and(|items| {
+            items.iter().all(|item| {
+              item.as_object().is_some_and(|obj| {
+                obj.len() == 4
+                  && obj.get("row").and_then(Value::as_u64).is_some()
+                  && obj.get("column").and_then(Value::as_u64).is_some()
+                  && obj
+                    .get("colspan")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|v| (1..=100).contains(&v))
+                  && obj
+                    .get("rowspan")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|v| (1..=2000).contains(&v))
+              })
+            })
+          })
+        });
+        header_ok
+          && spans_ok
           && rows.iter().all(|row| {
             row
               .as_array()

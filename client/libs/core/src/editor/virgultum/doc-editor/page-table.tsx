@@ -1450,6 +1450,9 @@ export default function PageTable({
                         readonly
                           ? undefined
                           : (rId, cId) => {
+                              // Keep an active multi-cell selection intact when
+                              // right-clicking a selected cell to open its menu.
+                              if (multi && isSelected) return;
                               select({
                                 first: { row: rId, column: cId },
                                 last: { row: rId, column: cId },
@@ -1569,6 +1572,16 @@ export default function PageTable({
         const td = (e.target as Element).closest<HTMLElement>(
           "[data-table-cell]",
         );
+        if (
+          e.button === 2 &&
+          td &&
+          multi &&
+          td.dataset.area === "selected" &&
+          !(e.target as Element).closest("button,[role=menu],[role=toolbar]")
+        ) {
+          e.preventDefault();
+          return;
+        }
         if (
           e.button !== 0 ||
           !td ||

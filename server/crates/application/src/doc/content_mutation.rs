@@ -384,9 +384,15 @@ fn fragment_blocks_from_ir(
       url: url.clone(),
       title: title.clone(),
     }],
-    Block::Table { rows, header_rows, .. } => vec![DocumentFragmentBlock::Table {
+    Block::Table {
+      rows,
+      header_rows,
+      cell_spans,
+      ..
+    } => vec![DocumentFragmentBlock::Table {
       properties: None,
       header_rows: *header_rows,
+      cell_spans: cell_spans.clone(),
       rows: rows
         .iter()
         .map(|row| row.iter().map(|cell| text(cell)).collect())

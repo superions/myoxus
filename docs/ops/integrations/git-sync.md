@@ -82,23 +82,27 @@ still detected against that side's own last observed hash. An authorized
 Myoxus-to-Git export may replace a legacy two-space hard break with the
 canonical backslash-LF spelling once; subsequent unchanged exports are stable.
 
-Document Markdown import/export uses the shared Rust table codec. Exactly one
-header row remains GFM; zero, multiple and absent counts use bounded standard
-HTML table blocks. Headerless tables retain all body rows, basic cell marks,
-links, empty cells, breaks, escaped literal tags and bounded column alignment.
-Fresh import may materialize an absent count as zero. This does not mutate the
-original snapshot or change untouched Public HTML/PDF legacy fallback.
-Complete tables remain successful projections and baseline/file updates;
-unrelated HTML, active attributes, spans, nested tables and arbitrary CSS fail
-before document writes. For example:
+Document Markdown import/export uses the shared Rust table codec. Plain tables
+with exactly one header row and no merged cells remain GFM pipe tables; tables
+with zero, multiple or absent header counts or merged cells (`colspan` /
+`rowspan`) use bounded standard HTML `<table>` blocks. Bounded HTML tables
+retain header/body sections, merged cells (`colspan`/`rowspan` validated for
+rectangular non-overlapping bounds), basic cell marks, links, empty cells,
+breaks, escaped literal tags and bounded column alignment. Fresh import may
+materialize an absent header count as zero. This does not mutate the original
+snapshot or change untouched Public HTML/PDF legacy fallback. Complete tables
+remain successful projections and baseline/file updates; unrelated HTML, active
+attributes, invalid/overlapping/out-of-bounds spans, nested tables and arbitrary
+CSS fail before document writes. For example:
 
 ```markdown
-<table><tbody><tr><td><strong>Label</strong></td><td></td></tr><tr><td>first<br>second</td><td>&lt;literal&gt;</td></tr></tbody></table>
+<table><thead><tr><th>Region</th><th colspan="2">Summary</th></tr></thead><tbody><tr><td rowspan="2"><strong>DACH</strong></td><td>Target</td><td>120</td></tr><tr><td>Actual</td><td>135</td></tr></tbody></table>
 ```
 
 Git Sync imports and exports this subset through its existing shared Markdown
-projection. A headerless table updates the file and document baseline normally;
-no fake header row or proprietary marker is needed.
+projection. Headerless and merged-cell tables update the file and document
+baseline normally and idempotently; no fake header row or proprietary marker is
+needed.
 
 ## Prerequisites
 

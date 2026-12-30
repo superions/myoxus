@@ -1892,17 +1892,33 @@ and new-format receipts never use the historical comparison. An unchanged
 payload retains ordinary fenced lease recovery.
 
 Markdown export/re-import preserves these tables. Exactly one header row uses
-GFM pipes. Zero, multiple or absent counts use a standard HTML table block in
-Markdown: `tbody/tr/td` for zero/absence and leading `thead/tr/th` rows for
-multiple headers. A fresh import may store an absent count as explicit zero;
-export does not alter the original native property or HTML/PDF legacy fallback.
-Representable tables add no loss diagnostic and remain `complete: true`;
-Markdown retains its existing format-wide `lossy: true` flag. Import accepts
-`strict_loss: true`. Basic marks, links, empty cells, breaks and literal
-HTML characters survive. Unrelated HTML, active attributes/tags, arbitrary CSS,
-spans and nested tables fail safely before server writes. Desktop client
-Markdown import/export uses the same bounded table mapping; unsupported table
-HTML is retained as inert source code with a visible diagnostic.
+GFM pipes when no cells are merged. Zero, multiple or absent header counts as
+well as tables with merged cells (`colspan`/`rowspan`) use a bounded standard
+HTML `<table>` block in Markdown: `tbody/tr/td` for zero/absence, leading
+`thead/tr/th` rows for headers, and strictly validated rectangular `colspan` /
+`rowspan` attributes on anchor cells. A fresh import may store an absent count
+as explicit zero; export does not alter the original native property or
+HTML/PDF legacy fallback. Representable tables add no loss diagnostic and remain
+`complete: true`; Markdown retains its existing format-wide `lossy: true` flag.
+Import accepts `strict_loss: true`. Basic marks, links, empty cells, breaks,
+validated `colspan`/`rowspan` merges and literal HTML characters survive.
+Unrelated HTML, active attributes/tags, arbitrary CSS, invalid/overlapping/
+out-of-bounds spans and nested tables fail safely before server writes. Desktop
+client Markdown import/export uses the same bounded table mapping; unsupported
+table HTML is retained as inert source code with a visible diagnostic.
+
+In structured MCP payloads:
+
+- `read_doc` exposes normalized `cellSpans: [{ row, column, colspan, rowspan }]`
+  on `kind: "table"` blocks when any cells are merged (omitted for plain grids).
+- `doc_patch` table fragments (`kind: "table"`) accept optional `cellSpans`
+  (covered slots in `rows` must be empty; spans must stay in bounds, not overlap
+  and not cross `headerRows`).
+- `doc_patch` supports native in-place `merge_table_cells`
+  (`block_id`, `row_id`, `column_id`, `colspan`, `rowspan`) and
+  `unmerge_table_cells` (`block_id`, `row_id`, `column_id`). Editing a covered
+  cell via `edit_table_cell` is rejected fail-closed; row/column axis operations
+  preserve span invariants.
 
 For example, import a genuine headerless table into an existing folder path:
 

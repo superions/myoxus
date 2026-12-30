@@ -774,6 +774,8 @@ fn document_mutation_schemas_describe_the_actual_semantic_fragment_contract() {
     "edit_text",
     "format_text",
     "edit_table_cell",
+    "merge_table_cells",
+    "unmerge_table_cells",
     "update_block_properties",
     "update_citation",
   ] {

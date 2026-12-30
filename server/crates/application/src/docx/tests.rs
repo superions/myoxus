@@ -1138,6 +1138,10 @@ fn word_merged_columns_keep_following_cells_in_their_original_grid_positions() {
   let mut document = Document::new();
   let mut merged = Cell::with_text("wide");
   merged.props.span = 2;
+  let mut tall_start = Cell::with_text("tall");
+  tall_start.props.vmerge = wordcraft_doc::props::VMerge::Restart;
+  let mut tall_cont = Cell::empty();
+  tall_cont.props.vmerge = wordcraft_doc::props::VMerge::Continue;
   let table = Table {
     grid: vec![80.0; 3],
     rows: vec![
@@ -1150,7 +1154,11 @@ fn word_merged_columns_keep_following_cells_in_their_original_grid_positions() {
         ..Default::default()
       },
       Row {
-        cells: vec![merged, Cell::with_text("after")],
+        cells: vec![merged, tall_start],
+        ..Default::default()
+      },
+      Row {
+        cells: vec![Cell::with_text("b1"), Cell::with_text("b2"), tall_cont],
         ..Default::default()
       },
     ],
@@ -1160,28 +1168,70 @@ fn word_merged_columns_keep_following_cells_in_their_original_grid_positions() {
   let bytes = wordcraft_docx::write(&document).expect("write table package");
   let imported = prepare_docx(&bytes, "table.docx").expect("read table package");
   assert!(
-    imported
+    !imported
       .warnings
       .iter()
-      .any(|warning| warning.code == "merged_cells_normalized")
+      .any(|warning| warning.code == "merged_cells_normalized"),
+    "clean rectangular gridSpan/vMerge must preserve natively without warning: {:?}",
+    imported.warnings
   );
   let fragment = crate::doc::document_fragment_from_yjs(&imported.snapshot).unwrap();
-  let crate::doc::DocumentFragmentBlock::Table { rows, .. } = &fragment.blocks[0] else {
+  let crate::doc::DocumentFragmentBlock::Table { rows, cell_spans, .. } = &fragment.blocks[0] else {
     panic!("native editable table")
   };
-  assert_eq!(rows.len(), 2);
+  assert_eq!(rows.len(), 3);
   assert_eq!(rows[1].len(), 3);
   assert!(rows[1][0].iter().any(|segment| segment.text == "wide"));
   assert!(rows[1][1].is_empty());
-  assert!(rows[1][2].iter().any(|segment| segment.text == "after"));
+  assert!(rows[1][2].iter().any(|segment| segment.text == "tall"));
+  assert_eq!(
+    cell_spans,
+    &vec![
+      yjs::TableCellSpan {
+        row: 1,
+        column: 0,
+        colspan: 2,
+        rowspan: 1
+      },
+      yjs::TableCellSpan {
+        row: 1,
+        column: 2,
+        colspan: 1,
+        rowspan: 2
+      },
+    ]
+  );
+  // DOCX export roundtrip preserves gridSpan + VMerge::Restart/Continue.
   let exported = super::export::encode_test_snapshot(&imported.snapshot, &imported.assets);
   let word = wordcraft_docx::read(&exported.bytes).unwrap();
   let Block::Table(table) = &*word.body[0] else {
     panic!("Word table, not a text placeholder");
   };
   assert!(table.rows[0].props.header);
-  assert_eq!(table.rows[1].cells.len(), 3);
-  assert!(matches!(&*table.rows[1].cells[2].blocks[0], Block::Para(paragraph) if paragraph.plain_text() == "after"));
+  assert_eq!(table.rows[1].cells.len(), 2);
+  assert_eq!(table.rows[1].cells[0].span(), 2);
+  assert_eq!(
+    table.rows[1].cells[1].props.vmerge,
+    wordcraft_doc::props::VMerge::Restart
+  );
+  assert_eq!(table.rows[2].cells.len(), 3);
+  assert_eq!(
+    table.rows[2].cells[2].props.vmerge,
+    wordcraft_doc::props::VMerge::Continue
+  );
+
+  // ODT export -> import roundtrip preserves identical native spans.
+  let shared = wordcraft_docx::to_shared_model(&word).expect("convert merged doc to shared model");
+  let odt_bytes = craft_odf::text::export(&shared).expect("export merged ODT");
+  let odt_imp = prepare_office_with_visuals(&odt_bytes, "merged.odt", None, None).expect("import merged ODT");
+  let odt_frag = crate::doc::document_fragment_from_yjs(&odt_imp.snapshot).unwrap();
+  let crate::doc::DocumentFragmentBlock::Table {
+    cell_spans: odt_spans, ..
+  } = &odt_frag.blocks[0]
+  else {
+    panic!("native ODT table");
+  };
+  assert_eq!(odt_spans, cell_spans);
 }
 
 #[test]

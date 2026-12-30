@@ -2002,7 +2002,7 @@ impl<'a> Mapper<'a> {
       match &**block {
         Block::Para(para) => self.map_paragraph(para)?,
         Block::Table(table) => {
-          let mut rows = Vec::new();
+          let mut rows: Vec<Vec<Vec<YjsTextSegment>>> = Vec::new();
           let mut table_images = Vec::new();
           let header_rows = table
             .rows
@@ -2024,12 +2024,15 @@ impl<'a> Mapper<'a> {
           {
             self.warn("table_style_normalized");
           }
-          let mut merged = false;
+          let mut malformed_merge = false;
           let mut grid_offsets = false;
           let max_table_cells = self.max_blocks.saturating_mul(2).clamp(10_000, 100_000);
           let mut max_cols = 0usize;
           let mut cell_backgrounds: Vec<(usize, usize, String)> = Vec::new();
           let mut col_align_votes: Vec<[usize; 3]> = Vec::new();
+          // Track active vertical merge anchors by grid column: `(anchor_row, anchor_col, anchor_colspan)`.
+          let mut active_vmerge: Vec<Option<(usize, usize, usize)>> = Vec::new();
+          let mut span_anchors: BTreeMap<(usize, usize), (usize, usize)> = BTreeMap::new();
           for row in &table.rows {
             if row.props.del.is_some() {
               continue;
@@ -2038,29 +2041,36 @@ impl<'a> Mapper<'a> {
             let first = row.first_grid().min(MAX_IMPORT_TABLE_COLS);
             let mut cells = vec![Vec::new(); first];
             grid_offsets |= row.first_grid() > 0 || row.grid_after() > 0;
+            for slot in active_vmerge.iter_mut().take(first) {
+              *slot = None;
+            }
             for cell in &row.cells {
               if cells.len() >= MAX_IMPORT_TABLE_COLS {
                 grid_offsets = true;
                 break;
               }
               let col_idx = cells.len();
-              merged |= cell.span() > 1 || cell.props.vmerge != wordcraft_doc::props::VMerge::None;
-              if let Some(bg_rgb) = cell.props.shading
-                && let Some(mapped) = map_imported_table_cell_bg(bg_rgb)
-              {
-                cell_backgrounds.push((row_idx, col_idx, mapped));
+              let raw_span = cell.span().max(1);
+              let cs = raw_span.min(MAX_IMPORT_TABLE_COLS.saturating_sub(col_idx)).max(1);
+              if raw_span > cs {
+                malformed_merge = true;
+              }
+              if active_vmerge.len() < col_idx + cs {
+                active_vmerge.resize(col_idx + cs, None);
               }
               let cell_dark = cell.props.shading.is_some_and(is_dark_rgb);
               let mut text = Vec::new();
               for block in &cell.blocks {
                 if let Block::Para(p) = &**block {
-                  if col_idx >= col_align_votes.len() {
-                    col_align_votes.resize(col_idx + 1, [0; 3]);
-                  }
-                  match self.source.styles.resolve_para(&p.props).align {
-                    wordcraft_doc::props::Align::Center => col_align_votes[col_idx][1] += 1,
-                    wordcraft_doc::props::Align::Right => col_align_votes[col_idx][2] += 1,
-                    _ => col_align_votes[col_idx][0] += 1,
+                  if cs == 1 {
+                    if col_idx >= col_align_votes.len() {
+                      col_align_votes.resize(col_idx + 1, [0; 3]);
+                    }
+                    match self.source.styles.resolve_para(&p.props).align {
+                      wordcraft_doc::props::Align::Center => col_align_votes[col_idx][1] += 1,
+                      wordcraft_doc::props::Align::Right => col_align_votes[col_idx][2] += 1,
+                      _ => col_align_votes[col_idx][0] += 1,
+                    }
                   }
                   if !text.is_empty() {
                     text.push(YjsTextSegment::plain("\n"));
@@ -2088,12 +2098,79 @@ impl<'a> Mapper<'a> {
                   self.warn("nested_table_omitted");
                 }
               }
-              cells.push(text);
-              let extra_span = cell
-                .span()
-                .saturating_sub(1)
-                .min(MAX_IMPORT_TABLE_COLS.saturating_sub(cells.len()));
-              cells.extend(std::iter::repeat_n(Vec::new(), extra_span));
+
+              match cell.props.vmerge {
+                wordcraft_doc::props::VMerge::Continue => {
+                  let matching_anchor = active_vmerge[col_idx].filter(|&(ar, ac, acs)| {
+                    ac == col_idx
+                      && acs == cs
+                      && !(header_rows > 0 && ar < header_rows && row_idx >= header_rows)
+                      && (col_idx..col_idx + cs).all(|c| active_vmerge[c] == Some((ar, ac, acs)))
+                  });
+                  if let Some((ar, ac, _)) = matching_anchor {
+                    if let Some(entry) = span_anchors.get_mut(&(ar, ac)) {
+                      entry.1 += 1;
+                    }
+                    if text
+                      .iter()
+                      .any(|s| !s.text.trim().is_empty() || s.latex.is_some() || s.footnote.is_some())
+                      && let Some(anchor_cell) = rows.get_mut(ar).and_then(|r| r.get_mut(ac))
+                    {
+                      if !anchor_cell.is_empty() {
+                        anchor_cell.push(YjsTextSegment::plain("\n"));
+                      }
+                      anchor_cell.extend(text);
+                    }
+                    cells.extend(std::iter::repeat_n(Vec::new(), cs));
+                  } else {
+                    malformed_merge = true;
+                    for slot in &mut active_vmerge[col_idx..col_idx + cs] {
+                      *slot = None;
+                    }
+                    if let Some(bg_rgb) = cell.props.shading
+                      && let Some(mapped) = map_imported_table_cell_bg(bg_rgb)
+                    {
+                      cell_backgrounds.push((row_idx, col_idx, mapped));
+                    }
+                    if cs > 1 {
+                      span_anchors.insert((row_idx, col_idx), (cs, 1));
+                    }
+                    cells.push(text);
+                    cells.extend(std::iter::repeat_n(Vec::new(), cs.saturating_sub(1)));
+                  }
+                }
+                wordcraft_doc::props::VMerge::Restart => {
+                  if let Some(bg_rgb) = cell.props.shading
+                    && let Some(mapped) = map_imported_table_cell_bg(bg_rgb)
+                  {
+                    cell_backgrounds.push((row_idx, col_idx, mapped));
+                  }
+                  span_anchors.insert((row_idx, col_idx), (cs, 1));
+                  for slot in &mut active_vmerge[col_idx..col_idx + cs] {
+                    *slot = Some((row_idx, col_idx, cs));
+                  }
+                  cells.push(text);
+                  cells.extend(std::iter::repeat_n(Vec::new(), cs.saturating_sub(1)));
+                }
+                wordcraft_doc::props::VMerge::None => {
+                  for slot in &mut active_vmerge[col_idx..col_idx + cs] {
+                    *slot = None;
+                  }
+                  if let Some(bg_rgb) = cell.props.shading
+                    && let Some(mapped) = map_imported_table_cell_bg(bg_rgb)
+                  {
+                    cell_backgrounds.push((row_idx, col_idx, mapped));
+                  }
+                  if cs > 1 {
+                    span_anchors.insert((row_idx, col_idx), (cs, 1));
+                  }
+                  cells.push(text);
+                  cells.extend(std::iter::repeat_n(Vec::new(), cs.saturating_sub(1)));
+                }
+              }
+            }
+            for slot in active_vmerge.iter_mut().skip(cells.len()) {
+              *slot = None;
             }
             let after = row.grid_after().min(MAX_IMPORT_TABLE_COLS.saturating_sub(cells.len()));
             cells.extend(std::iter::repeat_n(Vec::new(), after));
@@ -2108,7 +2185,18 @@ impl<'a> Mapper<'a> {
             rows.push(cells);
           }
           self.table_cells = self.table_cells.saturating_add(rows.len().saturating_mul(max_cols));
-          if merged {
+          let cell_spans: Vec<yjs::TableCellSpan> = span_anchors
+            .into_iter()
+            .filter_map(|((row, column), (colspan, rowspan))| {
+              (colspan > 1 || rowspan > 1).then_some(yjs::TableCellSpan {
+                row,
+                column,
+                colspan,
+                rowspan,
+              })
+            })
+            .collect();
+          if malformed_merge {
             self.warn("merged_cells_normalized");
           }
           if grid_offsets {
@@ -2147,6 +2235,7 @@ impl<'a> Mapper<'a> {
             };
             if let Some(table_id) = table_id {
               self.builder.set_table_cell_backgrounds(&table_id, &cell_backgrounds);
+              self.builder.set_table_cell_spans(&table_id, &cell_spans);
             }
             for (key, alt) in table_images {
               self.check_block_budget()?;

@@ -18,17 +18,6 @@ import {
 } from "@myoxus/ui-facade";
 import { useId, useMemo, useState } from "react";
 
-const REASONING_LEVEL_LABEL_KEY = {
-  off: "com.myoxus.ai.chat-panel.reasoning-level.off",
-  on: "com.myoxus.ai.chat-panel.reasoning-level.on",
-  none: "com.myoxus.ai.chat-panel.reasoning-level.none",
-  minimal: "com.myoxus.ai.chat-panel.reasoning-level.minimal",
-  low: "com.myoxus.ai.chat-panel.reasoning-level.low",
-  medium: "com.myoxus.ai.chat-panel.reasoning-level.medium",
-  high: "com.myoxus.ai.chat-panel.reasoning-level.high",
-  xhigh: "com.myoxus.ai.chat-panel.reasoning-level.xhigh",
-} as const;
-
 const EMPTY_REASONING_LEVELS: readonly string[] = [];
 
 const NATIVE_TOOL_LABEL_KEY = {
@@ -77,16 +66,10 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
         value: "",
         label: t["com.myoxus.ai.chat-panel.reasoning-level.default"](),
       },
-      ...reasoningLevels.map((level) => {
-        const key =
-          REASONING_LEVEL_LABEL_KEY[
-            level as keyof typeof REASONING_LEVEL_LABEL_KEY
-          ];
-        return {
-          value: level,
-          label: key ? t[key]() : level,
-        };
-      }),
+      ...reasoningLevels.map((level) => ({
+        value: level,
+        label: level,
+      })),
     ];
   }, [reasoningLevels, showReasoningControl, t]);
 
@@ -207,12 +190,14 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
                   component="span"
                   id={reasoningLabelId}
                   typographySlot="bodySmall"
+                  style={{ minWidth: 0 }}
                 >
                   {t["com.myoxus.ai.chat-panel.reasoning-level"]()}
                 </MyoxusText>
                 <Badge
                   tone={boundedIndex > 0 ? "info" : "neutral"}
                   data-testid="chat-reasoning-level-value"
+                  style={{ maxWidth: "55%", flexShrink: 0 }}
                 >
                   {activeReasoningStep.label}
                 </Badge>
@@ -244,7 +229,13 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
                 <MyoxusText
                   typographySlot="caption"
                   tone="secondary"
-                  style={{ flex: 1 }}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
                 >
                   {reasoningSteps[0]?.label}
                 </MyoxusText>
@@ -252,7 +243,13 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
                   <MyoxusText
                     typographySlot="caption"
                     tone="secondary"
-                    style={{ textAlign: "center" }}
+                    style={{
+                      maxWidth: "34%",
+                      textAlign: "center",
+                      overflow: "hidden",
+                      textOverflow: "ellipsis",
+                      whiteSpace: "nowrap",
+                    }}
                   >
                     {reasoningSteps[1]?.label}
                   </MyoxusText>
@@ -260,7 +257,14 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
                 <MyoxusText
                   typographySlot="caption"
                   tone="secondary"
-                  style={{ flex: 1, textAlign: "right" }}
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    textAlign: "right",
+                    overflow: "hidden",
+                    textOverflow: "ellipsis",
+                    whiteSpace: "nowrap",
+                  }}
                 >
                   {reasoningSteps[reasoningSteps.length - 1]?.label}
                 </MyoxusText>

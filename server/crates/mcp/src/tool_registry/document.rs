@@ -617,6 +617,21 @@ pub(super) fn document_fragment_schema(min_items: usize, allow_images: bool, all
               "kind": { "const": "table" },
               "properties": table_presentation_schema(),
               "headerRows": { "type": "integer", "minimum": 0, "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property." },
+              "cellSpans": {
+                "type": "array",
+                "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                "items": {
+                  "type": "object",
+                  "required": ["row", "column", "colspan", "rowspan"],
+                  "additionalProperties": false,
+                  "properties": {
+                    "row": { "type": "integer", "minimum": 0 },
+                    "column": { "type": "integer", "minimum": 0 },
+                    "colspan": { "type": "integer", "minimum": 1, "maximum": 100 },
+                    "rowspan": { "type": "integer", "minimum": 1, "maximum": 2000 }
+                  }
+                }
+              },
               "rows": {
                 "type": "array", "items": {
                   "type": "array", "items": { "type": "array", "items": spans["items"].clone() }
@@ -1360,6 +1375,8 @@ pub(super) fn document_patch_tool_definition() -> Value {
         "after_column_id": { "type": "string", "minLength": 1 },
         "row_id": { "type": "string", "minLength": 1 },
         "column_id": { "type": "string", "minLength": 1 },
+        "colspan": { "type": "integer", "minimum": 1, "maximum": 100, "description": "Merged column width for merge_table_cells." },
+        "rowspan": { "type": "integer", "minimum": 1, "maximum": 2000, "description": "Merged row height for merge_table_cells." },
         "properties": {"anyOf":[{"$ref":"#/$defs/documentBlockProperties"},table_coordinate_properties_schema(false)]},
         "heading": {
           "type": "string",
@@ -1406,6 +1423,8 @@ pub(super) const DOCUMENT_PATCH_OPERATIONS: &[&str] = &[
   "edit_annotation",
   "format_text",
   "edit_table_cell",
+  "merge_table_cells",
+  "unmerge_table_cells",
   "insert_table_row",
   "delete_table_row",
   "move_table_row",
@@ -1475,6 +1494,8 @@ pub(crate) fn patch_operation_fields(
     "convert_block" => (&["block_id", "block_kind"], &[], false),
     "update_block_properties" => (&["block_id", "properties"], &[], false),
     "update_citation" => (&["label"], &["new_label", "reference"], false),
+    "merge_table_cells" => (&["block_id", "row_id", "column_id", "colspan", "rowspan"], &[], false),
+    "unmerge_table_cells" => (&["block_id", "row_id", "column_id"], &[], false),
     "update_table_row_properties" => (&["block_id", "row_id", "properties"], &[], false),
     "update_table_column_properties" => (&["block_id", "column_id", "properties"], &[], false),
     "update_title" => (&["title"], &[], false),
@@ -1507,6 +1528,8 @@ pub(super) fn bind_patch_operation_schema(schema: &mut Value) {
     "formatting",
     "row_id",
     "column_id",
+    "colspan",
+    "rowspan",
     "range_unit",
     "expected_text",
     "properties",
@@ -1620,12 +1643,22 @@ pub(super) fn document_version_read_output_schema() -> Value {
 
 pub(super) fn native_text_output_schema() -> Value {
   let mut span_properties = serde_json::Map::new();
-  for name in ["bold", "italic", "strike", "code", "underline", "protected"] {
+  for name in [
+    "bold",
+    "italic",
+    "strike",
+    "code",
+    "underline",
+    "superscript",
+    "subscript",
+    "protected",
+  ] {
     span_properties.insert(name.into(), json!({"type":"boolean"}));
   }
-  for name in ["color", "background", "labelTone", "link", "text"] {
+  for name in ["color", "background", "labelTone", "link", "text", "fontFamily"] {
     span_properties.insert(name.into(), json!({"type":["string","null"]}));
   }
+  span_properties.insert("fontSize".into(), json!({"type":"integer","minimum":6,"maximum":200}));
   for name in ["start", "end"] {
     span_properties.insert(name.into(), json!({"type":"integer","minimum":0,"maximum":u32::MAX}));
   }
@@ -1676,6 +1709,7 @@ pub(super) fn native_text_output_schema() -> Value {
   native_properties.insert("order".into(), json!({"type":["number","null"]}));
   native_properties.insert("label".into(), json!({"type":["string","null"]}));
   native_properties.insert("placement".into(), json!({"type":["string","null"]}));
+  native_properties.insert("numberStyle".into(), json!({"type":["string","null"]}));
   native_properties.insert("citation".into(), json!({"type":"object","required":["label"],"additionalProperties":false,"properties":{"label":{"type":"string"},"reference":{"type":"object"}}}));
   native_properties.insert("icon".into(),json!({"type":"object","additionalProperties":false,"properties":{"type":{"type":"string"},"unicode":{"type":"string"},"name":{"type":"string"},"color":{"type":"string"}}}));
   json!({"type":"object", "additionalProperties":false, "required":["kind","fields"], "properties":{
@@ -1701,6 +1735,9 @@ pub(super) fn document_read_output_schema() -> Value {
       "bold": { "type": "boolean" },
       "italic": { "type": "boolean" },
       "strike": { "type": "boolean" },
+      "superscript": { "type": "boolean" },
+      "subscript": { "type": "boolean" },
+      "font_size": { "type": "integer", "minimum": 6, "maximum": 200 },
       "code": { "type": "boolean" },
       "link": { "type": ["string", "null"] },
       "local_footnote": {
@@ -1708,6 +1745,7 @@ pub(super) fn document_read_output_schema() -> Value {
         "properties": {
           "definition_id": { "type": "string" }, "label": { "type": "string" }, "reference_id": { "type": "string" },
           "resolved": { "type": "boolean" }, "placement": { "enum": ["footnote", "endnote", null] },
+          "number_style": { "enum": ["decimal", "lower-roman"] },
           "number": { "type": ["integer", "null"], "minimum": 1 }
         }
       }
@@ -1773,7 +1811,7 @@ pub(super) fn document_read_output_schema() -> Value {
         "type": "object", "required": ["kind", "blockId", "label", "placement", "number", "referenceOrder", "children", "backlinks"], "additionalProperties": false,
         "properties": {
           "kind": { "const": "footnote_definition" }, "blockId": block_id.clone(), "label": { "type": "string" },
-          "placement": { "enum": ["footnote", "endnote", null] }, "number": { "type": ["integer", "null"], "minimum": 1 },
+          "placement": { "enum": ["footnote", "endnote", null] }, "numberStyle": { "enum": ["decimal", "lower-roman"] }, "number": { "type": ["integer", "null"], "minimum": 1 },
           "referenceOrder": { "type": ["integer", "null"], "minimum": 0 },
           "children": { "type": "array", "items": { "$ref": "#/$defs/block" } },
           "backlinks": { "type": "array", "items": { "type": "string" } }
@@ -1862,6 +1900,20 @@ pub(super) fn document_read_output_schema() -> Value {
           "headerRows": { "type": "integer", "minimum": 0 },
           "appearance": { "enum": ["grid", "ruled", "plain"] },
           "density": { "enum": ["normal", "compact"] },
+          "cellSpans": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": ["row", "column", "colspan", "rowspan"],
+              "additionalProperties": false,
+              "properties": {
+                "row": { "type": "integer", "minimum": 0 },
+                "column": { "type": "integer", "minimum": 0 },
+                "colspan": { "type": "integer", "minimum": 1 },
+                "rowspan": { "type": "integer", "minimum": 1 }
+              }
+            }
+          },
           "rows": { "type": "array", "items": { "type": "array", "items": {
             "type": "array", "items": inline_text.clone()
           }}}

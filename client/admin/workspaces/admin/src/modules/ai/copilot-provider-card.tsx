@@ -17,7 +17,6 @@ import {
   AccordionItem,
   AccordionPanel,
   Badge,
-  Checkbox,
   FormSelect,
   NumberInput,
   TagsInput,
@@ -60,17 +59,48 @@ type ModelOptions = Record<
     supports_tools?: boolean;
   }
 >;
-const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
+const VALID_REASONING_LEVEL_PATTERN = /^[A-Za-z0-9._-]{1,64}$/;
+const MAX_REASONING_LEVELS = 16;
+
+function normalizeReasoningLevels(raw: readonly string[]): string[] {
+  const ordered: string[] = [];
+  for (const item of raw) {
+    const trimmed = item.trim();
+    if (!VALID_REASONING_LEVEL_PATTERN.test(trimmed)) continue;
+    if (
+      ordered.some(
+        (existing) => existing.toLowerCase() === trimmed.toLowerCase(),
+      )
+    ) {
+      continue;
+    }
+    ordered.push(trimmed);
+    if (ordered.length >= MAX_REASONING_LEVELS) break;
+  }
+  return ordered;
+}
 
 function resolveReasoningEffortLevels(
   control: Extract<ReasoningControl, { type: "reasoning_effort" }>,
 ): string[] {
-  const raw =
-    control.levels && control.levels.length > 0
-      ? control.levels
-      : [control.off, control.on].filter((v): v is string => Boolean(v));
-  const set = new Set(raw);
-  return REASONING_EFFORTS.filter((level) => set.has(level));
+  const levels = control.levels ?? [];
+  if (levels.length === 0) {
+    return normalizeReasoningLevels(
+      [control.off, control.on].filter((v): v is string => Boolean(v)),
+    );
+  }
+  const raw: string[] = [];
+  if (
+    control.off &&
+    !levels.some((level) => level.toLowerCase() === control.off!.toLowerCase())
+  ) {
+    raw.push(control.off);
+  }
+  raw.push(...levels);
+  if (control.on) {
+    raw.push(control.on);
+  }
+  return normalizeReasoningLevels(raw);
 }
 
 export type CopilotCapabilityCheck = {
@@ -359,9 +389,7 @@ export function CopilotProviderCard({
         result.reasoning.controlType === "reasoning_effort" &&
         result.reasoning.levels.length >= 2
       ) {
-        const ordered = REASONING_EFFORTS.filter((level) =>
-          result.reasoning!.levels.includes(level),
-        );
+        const ordered = normalizeReasoningLevels(result.reasoning.levels);
         if (ordered.length >= 2) {
           detectedReasoning = {
             type: "reasoning_effort",
@@ -730,62 +758,95 @@ export function CopilotProviderCard({
                         },
                       ]}
                       disabled={disabled || !localEnabled}
-                      onChange={(value) =>
-                        updateReasoningControl(
-                          model,
-                          value === "enable_thinking"
-                            ? { type: "enable_thinking" }
-                            : value === "reasoning_effort"
-                              ? {
-                                  type: "reasoning_effort",
-                                  levels: ["none", "low", "medium", "high"],
-                                  off: "none",
-                                  on: "high",
-                                }
-                              : undefined,
-                        )
-                      }
+                      onChange={(value) => {
+                        if (value === "enable_thinking") {
+                          updateReasoningControl(model, {
+                            type: "enable_thinking",
+                          });
+                          return;
+                        }
+                        if (value === "reasoning_effort") {
+                          const detectedLevels =
+                            testResult?.reasoning?.supported &&
+                            testResult.reasoning.controlType ===
+                              "reasoning_effort"
+                              ? normalizeReasoningLevels(
+                                  testResult.reasoning.levels,
+                                )
+                              : [];
+                          const initialLevels =
+                            detectedLevels.length >= 2
+                              ? detectedLevels
+                              : ["low", "medium", "high"];
+                          updateReasoningControl(model, {
+                            type: "reasoning_effort",
+                            levels: initialLevels,
+                            off: initialLevels[0],
+                            on: initialLevels[initialLevels.length - 1],
+                          });
+                          return;
+                        }
+                        updateReasoningControl(model, undefined);
+                      }}
                     />
                   </SettingsField>
                   {control?.type === "reasoning_effort" ? (
                     <SettingsField
                       label={i18n.t("admin.ai.provider.reasoning-levels")}
+                      labelFor={`${providerId}-${model}-reasoning-levels`}
                       description={i18n.t(
                         "admin.ai.provider.reasoning-levels-hint",
                       )}
+                      disabled={disabled || !localEnabled}
                     >
-                      <Group gap="sm">
-                        {REASONING_EFFORTS.map((level) => {
-                          const selectedLevels =
-                            resolveReasoningEffortLevels(control);
-                          const checked = selectedLevels.includes(level);
-                          return (
-                            <Checkbox
-                              key={level}
-                              label={level}
-                              checked={checked}
-                              disabled={disabled || !localEnabled}
-                              onChange={(event) => {
-                                const nextSet = new Set(selectedLevels);
-                                if (event.currentTarget.checked) {
-                                  nextSet.add(level);
-                                } else {
-                                  nextSet.delete(level);
-                                }
-                                const nextLevels = REASONING_EFFORTS.filter(
-                                  (candidate) => nextSet.has(candidate),
-                                );
-                                updateReasoningControl(model, {
-                                  type: "reasoning_effort",
-                                  levels: nextLevels,
-                                  off: nextLevels[0],
-                                  on: nextLevels[nextLevels.length - 1],
-                                });
-                              }}
-                            />
-                          );
-                        })}
-                      </Group>
+                      <TagsInput
+                        id={`${providerId}-${model}-reasoning-levels`}
+                        data-testid={`reasoning-levels-${providerId}-${model}`}
+                        aria-label={i18n.t(
+                          "admin.ai.provider.reasoning-levels",
+                        )}
+                        acceptValueOnBlur={false}
+                        splitChars={[",", " "]}
+                        maxTags={MAX_REASONING_LEVELS}
+                        data={
+                          testResult?.reasoning?.supported &&
+                          testResult.reasoning.controlType ===
+                            "reasoning_effort"
+                            ? normalizeReasoningLevels(
+                                testResult.reasoning.levels,
+                              )
+                            : undefined
+                        }
+                        isDuplicate={(value, currentValues) =>
+                          currentValues.some(
+                            (existing) =>
+                              existing.toLowerCase() ===
+                              value.trim().toLowerCase(),
+                          )
+                        }
+                        removeLabel={(level) =>
+                          i18n.t("admin.ai.provider.reasoning-level-remove", {
+                            level,
+                          })
+                        }
+                        placeholder={i18n.t(
+                          "admin.ai.provider.reasoning-levels-placeholder",
+                        )}
+                        value={resolveReasoningEffortLevels(control)}
+                        onChange={(values) => {
+                          const nextLevels = normalizeReasoningLevels(values);
+                          updateReasoningControl(model, {
+                            type: "reasoning_effort",
+                            levels: nextLevels,
+                            off: nextLevels[0],
+                            on:
+                              nextLevels.length >= 2
+                                ? nextLevels[nextLevels.length - 1]
+                                : undefined,
+                          });
+                        }}
+                        disabled={disabled || !localEnabled}
+                      />
                     </SettingsField>
                   ) : null}
                   {onTestModel ? (

@@ -70,7 +70,7 @@ const mockTestCopilotProvider = vi.fn().mockResolvedValue({
       reasoning: {
         supported: true,
         controlType: "reasoning_effort",
-        levels: ["none", "low", "medium", "high"],
+        levels: ["fast", "balanced", "deep"],
         latencyMs: 210,
         message: null,
       },
@@ -462,8 +462,10 @@ describe("AiPage — P100-H-03", () => {
       });
       fireEvent.click(vision);
       selectMantineOption(select, "reasoning_effort");
-      const xhighCheckbox = screen.getByRole("checkbox", { name: "xhigh" });
-      fireEvent.click(xhighCheckbox);
+      const levelsInput = screen.getByTestId(
+        "reasoning-levels-openai-gpt.v1/model",
+      );
+      await userEvent.setup().type(levelsInput, "max{Enter}");
       expect(mockUpdate).toHaveBeenLastCalledWith(
         "copilot/providers",
         expect.objectContaining({
@@ -474,9 +476,9 @@ describe("AiPage — P100-H-03", () => {
                 supports_vision: true,
                 reasoning_control: {
                   type: "reasoning_effort",
-                  levels: ["none", "low", "medium", "high", "xhigh"],
-                  off: "none",
-                  on: "xhigh",
+                  levels: ["low", "medium", "high", "max"],
+                  off: "low",
+                  on: "max",
                 },
               },
             },
@@ -824,7 +826,7 @@ describe("AiPage — P100-H-03", () => {
     expect(resultBlock.textContent).toContain("Image input");
     expect(resultBlock.textContent).toContain("Reasoning");
     expect(resultBlock.textContent).toContain(
-      "reasoning_effort: none, low, medium, high",
+      "reasoning_effort: fast, balanced, deep",
     );
     expect(resultBlock.textContent).toContain("Supported");
     expect(resultBlock.textContent).toContain("Not supported");
@@ -847,9 +849,9 @@ describe("AiPage — P100-H-03", () => {
               supports_vision: false,
               reasoning_control: {
                 type: "reasoning_effort",
-                levels: ["none", "low", "medium", "high"],
-                off: "none",
-                on: "high",
+                levels: ["fast", "balanced", "deep"],
+                off: "fast",
+                on: "deep",
               },
             },
           },

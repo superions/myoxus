@@ -47,10 +47,11 @@ export class AIReasoningService extends Service {
 
   setLevel = (level: string | null) => {
     const normalized = level?.trim() || null;
+    const lowered = normalized?.toLowerCase() ?? "";
     void this.userPreferencesService.update({
       aiReasoningEffort: normalized,
       aiReasoningEnabled: normalized
-        ? normalized !== "off" && normalized !== "none"
+        ? !["off", "none", "disabled", "false"].includes(lowered)
         : false,
     });
   };

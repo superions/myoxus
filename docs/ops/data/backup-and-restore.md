@@ -346,8 +346,8 @@ myoxus-cli workspace import apply --file <confluence-space.zip> --actor-id <user
   macros: `code` (verbatim with language), `mermaid`, `info`/`note`/`tip`/
   `warning`/`panel` callouts, foldable `expand` callouts, native `toc`,
   `status` badges, `ac:task-list` / HTML task lists, `view-file` attachments,
-  and bounded tables (flattening `colspan`/`rowspan` with informational
-  diagnostics).
+  and bounded tables (preserving valid rectangular `colspan`/`rowspan` merges
+  natively, clamping oversized spans with informational diagnostics).
 - **Honest limits:** Every Confluence space import creates a **new**
   server-owned workspace; merging into an existing workspace is refused
   fail-closed. Historical page revisions, unpublished drafts, deleted pages,

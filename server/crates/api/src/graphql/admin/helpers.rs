@@ -219,6 +219,7 @@ async fn fetch_model_metadata_hints(
     return (false, Vec::new(), false);
   };
   let capabilities = entry.get("capabilities");
+  let reasoning_meta = entry.get("reasoning");
   let supported_params = entry
     .get("supported_parameters")
     .and_then(JsonValue::as_array)
@@ -230,24 +231,48 @@ async fn fetch_model_metadata_hints(
   let advertises_thinking = supported_params
     .iter()
     .any(|param| matches!(*param, "enable_thinking" | "chat_template_kwargs"));
-  let advertised_levels = entry
+  let mut advertised_levels = Vec::new();
+  if let Some(arr) = entry
     .get("reasoning_efforts")
     .or_else(|| entry.get("supported_reasoning_efforts"))
+    .or_else(|| entry.get("reasoning_levels"))
     .or_else(|| capabilities.and_then(|c| c.get("reasoning_efforts")))
     .or_else(|| capabilities.and_then(|c| c.get("supported_reasoning_efforts")))
+    .or_else(|| capabilities.and_then(|c| c.get("reasoning_levels")))
+    .or_else(|| reasoning_meta.and_then(|r| r.get("efforts")))
+    .or_else(|| reasoning_meta.and_then(|r| r.get("levels")))
     .and_then(JsonValue::as_array)
-    .map(|arr| {
-      arr
-        .iter()
-        .filter_map(JsonValue::as_str)
-        .filter_map(myoxus_contracts::copilot::ReasoningEffort::parse)
-        .collect::<Vec<_>>()
-    })
-    .unwrap_or_default();
+  {
+    for item in arr {
+      let raw = item.as_str().or_else(|| {
+        item
+          .get("value")
+          .or_else(|| item.get("id"))
+          .or_else(|| item.get("name"))
+          .and_then(JsonValue::as_str)
+      });
+      if let Some(parsed) = raw.and_then(myoxus_contracts::copilot::ReasoningEffort::parse)
+        && !advertised_levels
+          .iter()
+          .any(|existing: &myoxus_contracts::copilot::ReasoningEffort| {
+            existing.as_str().eq_ignore_ascii_case(parsed.as_str())
+          })
+      {
+        advertised_levels.push(parsed);
+        if advertised_levels.len() >= myoxus_contracts::copilot::MAX_REASONING_LEVELS {
+          break;
+        }
+      }
+    }
+  }
+  let reasoning_explicitly_disabled = capabilities
+    .and_then(|c| c.get("reasoning"))
+    .and_then(JsonValue::as_bool)
+    == Some(false);
   (
-    advertises_effort || !advertised_levels.is_empty(),
+    (!reasoning_explicitly_disabled && advertises_effort) || !advertised_levels.is_empty(),
     advertised_levels,
-    advertises_thinking,
+    !reasoning_explicitly_disabled && advertises_thinking,
   )
 }
 
@@ -503,50 +528,62 @@ pub(super) async fn test_copilot_provider_capabilities(
     }
   }
 
-  // Probe reasoning_effort levels (OpenAI / Gemini / LiteLLM / OpenRouter / vLLM / llama.cpp).
+  // Probe reasoning_effort levels: when /v1/models advertises explicit model
+  // levels, probe exactly those levels in their model-reported order; otherwise
+  // fall back to probing standard cross-provider candidates.
+  let probe_candidates: Vec<ReasoningEffort> = if meta_levels.len() >= 2 {
+    meta_levels.clone()
+  } else {
+    ReasoningEffort::STANDARD_PROBE_CANDIDATES
+      .into_iter()
+      .filter_map(ReasoningEffort::parse)
+      .collect()
+  };
   let mut accepted_efforts: Vec<ReasoningEffort> = Vec::new();
   let mut rejected_any_effort = false;
   let mut effort_toggled = false;
   let mut effort_emitted = false;
   if let Ok(effort_provider) = make_probe_provider(Some(ReasoningControl::ReasoningEffort {
-    on: Some(ReasoningEffort::High),
-    off: Some(ReasoningEffort::None),
-    levels: ReasoningEffort::ALL.to_vec(),
+    on: probe_candidates.last().cloned(),
+    off: probe_candidates.first().cloned(),
+    levels: probe_candidates.clone(),
   })) {
-    let probe_futures = ReasoningEffort::ALL.into_iter().map(|level| {
+    let candidate_count = probe_candidates.len();
+    let probe_futures = probe_candidates.iter().enumerate().map(|(idx, level)| {
+      let lower = level.as_str().to_ascii_lowercase();
+      let is_off_like = matches!(lower.as_str(), "none" | "minimal" | "off" | "disabled" | "0");
       let req = LlmRequest {
         model: model.clone(),
         messages: reasoning_prompt(),
         temperature: Some(0.0),
-        max_tokens: Some(if matches!(level, ReasoningEffort::None | ReasoningEffort::Minimal) {
-          64
-        } else {
-          256
-        }),
+        max_tokens: Some(if is_off_like { 64 } else { 256 }),
         tools: Vec::new(),
-        reasoning: Some(ReasoningMode::Effort(level)),
+        reasoning: Some(ReasoningMode::Effort(level.clone())),
         metadata: serde_json::json!({}),
       };
       let effort_provider = &effort_provider;
-      async move { (level, effort_provider.complete(&req).await) }
+      let level = level.clone();
+      async move { (idx, level, is_off_like, effort_provider.complete(&req).await) }
     });
     let outcomes = futures_util::future::join_all(probe_futures).await;
     let mut low_side_reasoning: Option<bool> = None;
     let mut high_side_reasoning: Option<bool> = None;
-    for (level, outcome) in outcomes {
+    for (idx, level, is_off_like, outcome) in outcomes {
       match outcome {
         Ok(resp) => {
-          accepted_efforts.push(level);
           let has_r = resp.reasoning.as_deref().is_some_and(|text| !text.trim().is_empty());
           if has_r {
             effort_emitted = true;
           }
-          if matches!(level, ReasoningEffort::None | ReasoningEffort::Minimal) && low_side_reasoning.is_none() {
+          if (idx == 0 || is_off_like) && low_side_reasoning.is_none() {
             low_side_reasoning = Some(has_r);
           }
-          if matches!(level, ReasoningEffort::High | ReasoningEffort::Medium) {
+          let lower = level.as_str().to_ascii_lowercase();
+          if idx + 1 == candidate_count || matches!(lower.as_str(), "medium" | "high" | "max" | "xhigh" | "deep" | "on")
+          {
             high_side_reasoning = Some(high_side_reasoning.unwrap_or(false) || has_r);
           }
+          accepted_efforts.push(level);
         }
         Err(myoxus_application::copilot::provider::LlmProviderError::InvalidRequest(_)) => {
           rejected_any_effort = true;
@@ -556,17 +593,8 @@ pub(super) async fn test_copilot_provider_capabilities(
     }
     effort_toggled = high_side_reasoning == Some(true) && low_side_reasoning == Some(false);
   }
-  if accepted_efforts.is_empty() && !meta_levels.is_empty() {
+  if accepted_efforts.is_empty() && !rejected_any_effort && meta_levels.len() >= 2 {
     accepted_efforts = meta_levels.clone();
-  } else if !meta_levels.is_empty() {
-    let intersected = accepted_efforts
-      .iter()
-      .copied()
-      .filter(|level| meta_levels.contains(level))
-      .collect::<Vec<_>>();
-    if intersected.len() >= 2 {
-      accepted_efforts = intersected;
-    }
   }
 
   let reasoning_latency = Some(reasoning_start.elapsed().as_millis() as i64);
@@ -577,8 +605,8 @@ pub(super) async fn test_copilot_provider_capabilities(
       .map(|level| level.as_str().to_string())
       .collect::<Vec<_>>();
     detected_reasoning_control = Some(ReasoningControl::ReasoningEffort {
-      on: accepted_efforts.last().copied(),
-      off: accepted_efforts.first().copied(),
+      on: accepted_efforts.last().cloned(),
+      off: accepted_efforts.first().cloned(),
       levels: accepted_efforts.clone(),
     });
     AdminCopilotReasoningCapabilityCheck {
@@ -671,7 +699,7 @@ pub(super) async fn test_copilot_provider_capabilities(
   let low_reasoning = detected_reasoning_control.as_ref().map(|control| match control {
     ReasoningControl::EnableThinking => ReasoningMode::Disabled,
     ReasoningControl::ReasoningEffort { .. } => control
-      .resolve_effort(ReasoningMode::Disabled)
+      .resolve_effort(&ReasoningMode::Disabled)
       .map(ReasoningMode::Effort)
       .unwrap_or(ReasoningMode::Disabled),
   });
@@ -686,7 +714,7 @@ pub(super) async fn test_copilot_provider_capabilities(
       // Retry with explicit tool_choice (and lower reasoning if truncated) so
       // verbose thinking models or shy defaults are accurately detected.
       let retry_reasoning = if matches!(first_resp.finish_reason.as_deref(), Some("length")) {
-        low_reasoning
+        low_reasoning.clone()
       } else {
         None
       };
@@ -707,7 +735,7 @@ pub(super) async fn test_copilot_provider_capabilities(
           let required_retry = tools_probe_provider
             .complete(&make_tools_req(
               2048,
-              low_reasoning,
+              low_reasoning.clone(),
               Some(JsonValue::String("required".to_string())),
             ))
             .await;
@@ -759,7 +787,10 @@ pub(super) async fn test_copilot_provider_capabilities(
     reasoning,
     metadata: serde_json::json!({}),
   };
-  let vision_outcome = match tools_probe_provider.complete(&make_vision_req(low_reasoning)).await {
+  let vision_outcome = match tools_probe_provider
+    .complete(&make_vision_req(low_reasoning.clone()))
+    .await
+  {
     Err(myoxus_application::copilot::provider::LlmProviderError::InvalidRequest(_)) if low_reasoning.is_some() => {
       tools_probe_provider.complete(&make_vision_req(None)).await
     }

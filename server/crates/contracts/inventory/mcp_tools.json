@@ -9299,6 +9299,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -101247,6 +101276,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -101959,6 +102017,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102054,6 +102118,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102146,6 +102216,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102236,6 +102312,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102333,6 +102415,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102425,6 +102513,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102515,6 +102609,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102610,6 +102710,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102710,6 +102816,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102803,6 +102915,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102888,6 +103006,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102978,6 +103102,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -103073,6 +103203,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -103163,6 +103299,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["expected_text"]
                 },
                 {
@@ -103248,6 +103390,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -103353,6 +103501,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["properties"]
                 },
                 {
@@ -103431,6 +103585,12 @@
                 },
                 {
                   "required": ["formatting"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["properties"]
@@ -103522,6 +103682,12 @@
                   "required": ["text_field"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["properties"]
                 },
                 {
@@ -103608,6 +103774,12 @@
                   "required": ["formatting"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["properties"]
                 },
                 {
@@ -103670,6 +103842,192 @@
                   "required": ["source_block_id"]
                 },
                 {
+                  "required": ["after_row_id"]
+                },
+                {
+                  "required": ["after_column_id"]
+                },
+                {
+                  "required": ["start"]
+                },
+                {
+                  "required": ["end"]
+                },
+                {
+                  "required": ["replacement"]
+                },
+                {
+                  "required": ["replacement_spans"]
+                },
+                {
+                  "required": ["annotation_id"]
+                },
+                {
+                  "required": ["text_field"]
+                },
+                {
+                  "required": ["formatting"]
+                },
+                {
+                  "required": ["range_unit"]
+                },
+                {
+                  "required": ["expected_text"]
+                },
+                {
+                  "required": ["properties"]
+                },
+                {
+                  "required": ["heading"]
+                },
+                {
+                  "required": ["strict_loss"]
+                },
+                {
+                  "required": ["label"]
+                },
+                {
+                  "required": ["new_label"]
+                },
+                {
+                  "required": ["reference"]
+                }
+              ]
+            },
+            "properties": {
+              "operation": {
+                "const": "merge_table_cells"
+              }
+            },
+            "required": [
+              "block_id",
+              "row_id",
+              "column_id",
+              "colspan",
+              "rowspan"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["title"]
+                },
+                {
+                  "required": ["fragment"]
+                },
+                {
+                  "required": ["content_markdown"]
+                },
+                {
+                  "required": ["after_block_id"]
+                },
+                {
+                  "required": ["parent_block_id"]
+                },
+                {
+                  "required": ["block_kind"]
+                },
+                {
+                  "required": ["position"]
+                },
+                {
+                  "required": ["source_block_id"]
+                },
+                {
+                  "required": ["after_row_id"]
+                },
+                {
+                  "required": ["after_column_id"]
+                },
+                {
+                  "required": ["start"]
+                },
+                {
+                  "required": ["end"]
+                },
+                {
+                  "required": ["replacement"]
+                },
+                {
+                  "required": ["replacement_spans"]
+                },
+                {
+                  "required": ["annotation_id"]
+                },
+                {
+                  "required": ["text_field"]
+                },
+                {
+                  "required": ["formatting"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
+                  "required": ["range_unit"]
+                },
+                {
+                  "required": ["expected_text"]
+                },
+                {
+                  "required": ["properties"]
+                },
+                {
+                  "required": ["heading"]
+                },
+                {
+                  "required": ["strict_loss"]
+                },
+                {
+                  "required": ["label"]
+                },
+                {
+                  "required": ["new_label"]
+                },
+                {
+                  "required": ["reference"]
+                }
+              ]
+            },
+            "properties": {
+              "operation": {
+                "const": "unmerge_table_cells"
+              }
+            },
+            "required": ["block_id", "row_id", "column_id"]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["title"]
+                },
+                {
+                  "required": ["fragment"]
+                },
+                {
+                  "required": ["content_markdown"]
+                },
+                {
+                  "required": ["after_block_id"]
+                },
+                {
+                  "required": ["parent_block_id"]
+                },
+                {
+                  "required": ["block_kind"]
+                },
+                {
+                  "required": ["position"]
+                },
+                {
+                  "required": ["source_block_id"]
+                },
+                {
                   "required": ["after_column_id"]
                 },
                 {
@@ -103698,6 +104056,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -103790,6 +104154,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -103875,6 +104245,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -103967,6 +104343,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -104055,6 +104437,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -104147,6 +104535,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -104237,6 +104631,12 @@
                   "required": ["row_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -104322,6 +104722,12 @@
                 },
                 {
                   "required": ["row_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -104414,6 +104820,12 @@
                   "required": ["row_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -104504,6 +104916,12 @@
                   "required": ["row_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -104592,6 +105010,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -104723,6 +105147,12 @@
                 },
                 {
                   "required": ["row_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -104913,6 +105343,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -105700,6 +106136,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -105763,6 +106205,12 @@
               "numbered",
               "todo"
             ]
+          },
+          "colspan": {
+            "description": "Merged column width for merge_table_cells.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
           },
           "column_id": {
             "minLength": 1,
@@ -105841,6 +106289,8 @@
               "edit_annotation",
               "format_text",
               "edit_table_cell",
+              "merge_table_cells",
+              "unmerge_table_cells",
               "insert_table_row",
               "delete_table_row",
               "move_table_row",
@@ -106421,6 +106871,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "rowspan": {
+            "description": "Merged row height for merge_table_cells.",
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
           "source_block_id": {
             "minLength": 1,
             "type": "string"
@@ -106525,6 +106981,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -106543,6 +107004,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -106565,6 +107029,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -106615,6 +107085,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -106633,6 +107108,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -106655,6 +107133,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -106717,6 +107201,11 @@
                                   "code": {
                                     "type": "boolean"
                                   },
+                                  "font_size": {
+                                    "maximum": 200,
+                                    "minimum": 6,
+                                    "type": "integer"
+                                  },
                                   "italic": {
                                     "type": "boolean"
                                   },
@@ -106735,6 +107224,9 @@
                                       "number": {
                                         "minimum": 1,
                                         "type": ["integer", "null"]
+                                      },
+                                      "number_style": {
+                                        "enum": ["decimal", "lower-roman"]
                                       },
                                       "placement": {
                                         "enum": ["footnote", "endnote", null]
@@ -106757,6 +107249,12 @@
                                     "type": "object"
                                   },
                                   "strike": {
+                                    "type": "boolean"
+                                  },
+                                  "subscript": {
+                                    "type": "boolean"
+                                  },
+                                  "superscript": {
                                     "type": "boolean"
                                   },
                                   "text": {
@@ -106827,6 +107325,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -106845,6 +107348,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -106867,6 +107373,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -106921,6 +107433,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -106939,6 +107456,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -106961,6 +107481,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -107023,6 +107549,9 @@
                   "number": {
                     "minimum": 1,
                     "type": ["integer", "null"]
+                  },
+                  "numberStyle": {
+                    "enum": ["decimal", "lower-roman"]
                   },
                   "placement": {
                     "enum": ["footnote", "endnote", null]
@@ -107324,6 +107853,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "cellSpans": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "column": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "row": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rowspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["row", "column", "colspan", "rowspan"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "density": {
                     "enum": ["normal", "compact"]
                   },
@@ -107349,6 +107904,11 @@
                             "code": {
                               "type": "boolean"
                             },
+                            "font_size": {
+                              "maximum": 200,
+                              "minimum": 6,
+                              "type": "integer"
+                            },
                             "italic": {
                               "type": "boolean"
                             },
@@ -107367,6 +107927,9 @@
                                 "number": {
                                   "minimum": 1,
                                   "type": ["integer", "null"]
+                                },
+                                "number_style": {
+                                  "enum": ["decimal", "lower-roman"]
                                 },
                                 "placement": {
                                   "enum": ["footnote", "endnote", null]
@@ -107389,6 +107952,12 @@
                               "type": "object"
                             },
                             "strike": {
+                              "type": "boolean"
+                            },
+                            "subscript": {
+                              "type": "boolean"
+                            },
+                            "superscript": {
                               "type": "boolean"
                             },
                             "text": {
@@ -107551,6 +108120,14 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "fontFamily": {
+                            "type": ["string", "null"]
+                          },
+                          "fontSize": {
+                            "maximum": 200,
+                            "minimum": 6,
+                            "type": "integer"
+                          },
                           "footnote": {
                             "additionalProperties": false,
                             "properties": {
@@ -107612,6 +108189,12 @@
                             "type": "integer"
                           },
                           "strike": {
+                            "type": "boolean"
+                          },
+                          "subscript": {
+                            "type": "boolean"
+                          },
+                          "superscript": {
                             "type": "boolean"
                           },
                           "text": {
@@ -107782,6 +108365,9 @@
                   },
                   "lineNumber": {
                     "type": ["boolean", "null"]
+                  },
+                  "numberStyle": {
+                    "type": ["string", "null"]
                   },
                   "order": {
                     "type": ["number", "null"]
@@ -109477,6 +110063,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -109495,6 +110086,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -109517,6 +110111,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -109567,6 +110167,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -109585,6 +110190,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -109607,6 +110215,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -109669,6 +110283,11 @@
                                   "code": {
                                     "type": "boolean"
                                   },
+                                  "font_size": {
+                                    "maximum": 200,
+                                    "minimum": 6,
+                                    "type": "integer"
+                                  },
                                   "italic": {
                                     "type": "boolean"
                                   },
@@ -109687,6 +110306,9 @@
                                       "number": {
                                         "minimum": 1,
                                         "type": ["integer", "null"]
+                                      },
+                                      "number_style": {
+                                        "enum": ["decimal", "lower-roman"]
                                       },
                                       "placement": {
                                         "enum": ["footnote", "endnote", null]
@@ -109709,6 +110331,12 @@
                                     "type": "object"
                                   },
                                   "strike": {
+                                    "type": "boolean"
+                                  },
+                                  "subscript": {
+                                    "type": "boolean"
+                                  },
+                                  "superscript": {
                                     "type": "boolean"
                                   },
                                   "text": {
@@ -109779,6 +110407,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -109797,6 +110430,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -109819,6 +110455,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -109873,6 +110515,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -109891,6 +110538,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -109913,6 +110563,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -109975,6 +110631,9 @@
                   "number": {
                     "minimum": 1,
                     "type": ["integer", "null"]
+                  },
+                  "numberStyle": {
+                    "enum": ["decimal", "lower-roman"]
                   },
                   "placement": {
                     "enum": ["footnote", "endnote", null]
@@ -110276,6 +110935,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "cellSpans": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "column": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "row": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rowspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["row", "column", "colspan", "rowspan"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "density": {
                     "enum": ["normal", "compact"]
                   },
@@ -110301,6 +110986,11 @@
                             "code": {
                               "type": "boolean"
                             },
+                            "font_size": {
+                              "maximum": 200,
+                              "minimum": 6,
+                              "type": "integer"
+                            },
                             "italic": {
                               "type": "boolean"
                             },
@@ -110319,6 +111009,9 @@
                                 "number": {
                                   "minimum": 1,
                                   "type": ["integer", "null"]
+                                },
+                                "number_style": {
+                                  "enum": ["decimal", "lower-roman"]
                                 },
                                 "placement": {
                                   "enum": ["footnote", "endnote", null]
@@ -110341,6 +111034,12 @@
                               "type": "object"
                             },
                             "strike": {
+                              "type": "boolean"
+                            },
+                            "subscript": {
+                              "type": "boolean"
+                            },
+                            "superscript": {
                               "type": "boolean"
                             },
                             "text": {
@@ -110503,6 +111202,14 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "fontFamily": {
+                            "type": ["string", "null"]
+                          },
+                          "fontSize": {
+                            "maximum": 200,
+                            "minimum": 6,
+                            "type": "integer"
+                          },
                           "footnote": {
                             "additionalProperties": false,
                             "properties": {
@@ -110564,6 +111271,12 @@
                             "type": "integer"
                           },
                           "strike": {
+                            "type": "boolean"
+                          },
+                          "subscript": {
+                            "type": "boolean"
+                          },
+                          "superscript": {
                             "type": "boolean"
                           },
                           "text": {
@@ -110734,6 +111447,9 @@
                   },
                   "lineNumber": {
                     "type": ["boolean", "null"]
+                  },
+                  "numberStyle": {
+                    "type": ["string", "null"]
                   },
                   "order": {
                     "type": ["number", "null"]
@@ -115256,6 +115972,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -120881,6 +121626,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -133629,6 +134403,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -133647,6 +134426,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -133669,6 +134451,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -133719,6 +134507,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -133737,6 +134530,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -133759,6 +134555,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -133821,6 +134623,11 @@
                                   "code": {
                                     "type": "boolean"
                                   },
+                                  "font_size": {
+                                    "maximum": 200,
+                                    "minimum": 6,
+                                    "type": "integer"
+                                  },
                                   "italic": {
                                     "type": "boolean"
                                   },
@@ -133839,6 +134646,9 @@
                                       "number": {
                                         "minimum": 1,
                                         "type": ["integer", "null"]
+                                      },
+                                      "number_style": {
+                                        "enum": ["decimal", "lower-roman"]
                                       },
                                       "placement": {
                                         "enum": ["footnote", "endnote", null]
@@ -133861,6 +134671,12 @@
                                     "type": "object"
                                   },
                                   "strike": {
+                                    "type": "boolean"
+                                  },
+                                  "subscript": {
+                                    "type": "boolean"
+                                  },
+                                  "superscript": {
                                     "type": "boolean"
                                   },
                                   "text": {
@@ -133931,6 +134747,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -133949,6 +134770,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -133971,6 +134795,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -134025,6 +134855,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -134043,6 +134878,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -134065,6 +134903,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -134127,6 +134971,9 @@
                   "number": {
                     "minimum": 1,
                     "type": ["integer", "null"]
+                  },
+                  "numberStyle": {
+                    "enum": ["decimal", "lower-roman"]
                   },
                   "placement": {
                     "enum": ["footnote", "endnote", null]
@@ -134428,6 +135275,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "cellSpans": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "column": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "row": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rowspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["row", "column", "colspan", "rowspan"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "density": {
                     "enum": ["normal", "compact"]
                   },
@@ -134453,6 +135326,11 @@
                             "code": {
                               "type": "boolean"
                             },
+                            "font_size": {
+                              "maximum": 200,
+                              "minimum": 6,
+                              "type": "integer"
+                            },
                             "italic": {
                               "type": "boolean"
                             },
@@ -134471,6 +135349,9 @@
                                 "number": {
                                   "minimum": 1,
                                   "type": ["integer", "null"]
+                                },
+                                "number_style": {
+                                  "enum": ["decimal", "lower-roman"]
                                 },
                                 "placement": {
                                   "enum": ["footnote", "endnote", null]
@@ -134493,6 +135374,12 @@
                               "type": "object"
                             },
                             "strike": {
+                              "type": "boolean"
+                            },
+                            "subscript": {
+                              "type": "boolean"
+                            },
+                            "superscript": {
                               "type": "boolean"
                             },
                             "text": {
@@ -134655,6 +135542,14 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "fontFamily": {
+                            "type": ["string", "null"]
+                          },
+                          "fontSize": {
+                            "maximum": 200,
+                            "minimum": 6,
+                            "type": "integer"
+                          },
                           "footnote": {
                             "additionalProperties": false,
                             "properties": {
@@ -134716,6 +135611,12 @@
                             "type": "integer"
                           },
                           "strike": {
+                            "type": "boolean"
+                          },
+                          "subscript": {
+                            "type": "boolean"
+                          },
+                          "superscript": {
                             "type": "boolean"
                           },
                           "text": {
@@ -134886,6 +135787,9 @@
                   },
                   "lineNumber": {
                     "type": ["boolean", "null"]
+                  },
+                  "numberStyle": {
+                    "type": ["string", "null"]
                   },
                   "order": {
                     "type": ["number", "null"]
@@ -141237,6 +142141,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -141849,6 +142782,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -141867,6 +142805,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -141889,6 +142830,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -141939,6 +142886,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -141957,6 +142909,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -141979,6 +142934,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -142041,6 +143002,11 @@
                                   "code": {
                                     "type": "boolean"
                                   },
+                                  "font_size": {
+                                    "maximum": 200,
+                                    "minimum": 6,
+                                    "type": "integer"
+                                  },
                                   "italic": {
                                     "type": "boolean"
                                   },
@@ -142059,6 +143025,9 @@
                                       "number": {
                                         "minimum": 1,
                                         "type": ["integer", "null"]
+                                      },
+                                      "number_style": {
+                                        "enum": ["decimal", "lower-roman"]
                                       },
                                       "placement": {
                                         "enum": ["footnote", "endnote", null]
@@ -142081,6 +143050,12 @@
                                     "type": "object"
                                   },
                                   "strike": {
+                                    "type": "boolean"
+                                  },
+                                  "subscript": {
+                                    "type": "boolean"
+                                  },
+                                  "superscript": {
                                     "type": "boolean"
                                   },
                                   "text": {
@@ -142151,6 +143126,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -142169,6 +143149,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -142191,6 +143174,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -142245,6 +143234,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -142263,6 +143257,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -142285,6 +143282,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -142347,6 +143350,9 @@
                   "number": {
                     "minimum": 1,
                     "type": ["integer", "null"]
+                  },
+                  "numberStyle": {
+                    "enum": ["decimal", "lower-roman"]
                   },
                   "placement": {
                     "enum": ["footnote", "endnote", null]
@@ -142648,6 +143654,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "cellSpans": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "column": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "row": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rowspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["row", "column", "colspan", "rowspan"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "density": {
                     "enum": ["normal", "compact"]
                   },
@@ -142673,6 +143705,11 @@
                             "code": {
                               "type": "boolean"
                             },
+                            "font_size": {
+                              "maximum": 200,
+                              "minimum": 6,
+                              "type": "integer"
+                            },
                             "italic": {
                               "type": "boolean"
                             },
@@ -142691,6 +143728,9 @@
                                 "number": {
                                   "minimum": 1,
                                   "type": ["integer", "null"]
+                                },
+                                "number_style": {
+                                  "enum": ["decimal", "lower-roman"]
                                 },
                                 "placement": {
                                   "enum": ["footnote", "endnote", null]
@@ -142713,6 +143753,12 @@
                               "type": "object"
                             },
                             "strike": {
+                              "type": "boolean"
+                            },
+                            "subscript": {
+                              "type": "boolean"
+                            },
+                            "superscript": {
                               "type": "boolean"
                             },
                             "text": {
@@ -142875,6 +143921,14 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "fontFamily": {
+                            "type": ["string", "null"]
+                          },
+                          "fontSize": {
+                            "maximum": 200,
+                            "minimum": 6,
+                            "type": "integer"
+                          },
                           "footnote": {
                             "additionalProperties": false,
                             "properties": {
@@ -142936,6 +143990,12 @@
                             "type": "integer"
                           },
                           "strike": {
+                            "type": "boolean"
+                          },
+                          "subscript": {
+                            "type": "boolean"
+                          },
+                          "superscript": {
                             "type": "boolean"
                           },
                           "text": {
@@ -143106,6 +144166,9 @@
                   },
                   "lineNumber": {
                     "type": ["boolean", "null"]
+                  },
+                  "numberStyle": {
+                    "type": ["string", "null"]
                   },
                   "order": {
                     "type": ["number", "null"]

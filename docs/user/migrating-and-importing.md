@@ -94,8 +94,9 @@ imports**:
   deduplicated attachments, and standard macros: `code` (verbatim with
   language), `mermaid`, `info`/`note`/`tip`/`warning`/`panel` callouts,
   foldable `expand` callouts, native `toc`, `status` badges, task lists,
-  `view-file` attachments and bounded tables (`colspan`/`rowspan` flattened
-  with an informational note).
+  `view-file` attachments and bounded tables (valid rectangular
+  `colspan`/`rowspan` merges preserved natively; oversized spans bounded with an
+  informational note).
 - **Not transferred (reported in Preview):** Historical page revisions,
   unpublished drafts, deleted pages, comments, space permissions, user
   directories and integration credentials. Third-party marketplace macros are

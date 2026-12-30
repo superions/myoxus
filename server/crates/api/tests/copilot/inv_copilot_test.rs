@@ -248,7 +248,7 @@ async fn inv_cp_reasoning_control_reaches_wire_and_survives_fallback() {
     let options = match name {
       "primary" => json!({"reasoning.v1/model":{"reasoning_control":{"type":"enable_thinking"}}}),
       "backup" => {
-        json!({"reasoning.v1/model":{"reasoning_control":{"type":"reasoning_effort","on":"medium","off":"low","levels":["low","medium","high"]}}})
+        json!({"reasoning.v1/model":{"reasoning_control":{"type":"reasoning_effort","on":"medium","off":"low","levels":["low","medium","high","deep"]}}})
       }
       _ => json!({}),
     };
@@ -331,6 +331,7 @@ async fn inv_cp_reasoning_control_reaches_wire_and_survives_fallback() {
       Some("medium"),
     ),
     ("reasoningEffort=high", vec!["backup"], None, Some("high")),
+    ("reasoningEffort=deep", vec!["backup"], None, Some("deep")),
     ("", vec!["primary", "unsupported", "backup"], None, None),
   ] {
     captured.lock().unwrap().clear();

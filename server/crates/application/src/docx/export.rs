@@ -1214,7 +1214,7 @@ impl Encoder {
           header_rows,
           appearance,
           density,
-          ..
+          cell_spans,
         } => {
           let identity = self.source.native_tables.get(block_id).cloned();
           let fields = self
@@ -1328,6 +1328,25 @@ impl Encoder {
           if self.indent > 0.0 || self.list_level > 0 {
             table.props.indent = Some(self.indent + self.list_level as f32 * super::CONTENT_INDENT);
           }
+          let normalized_spans =
+            yjs::table_spans::normalize_table_spans(rows.len(), columns, cell_spans.iter().copied());
+          let anchor_spans: std::collections::HashMap<(usize, usize), (usize, usize)> = normalized_spans
+            .iter()
+            .map(|s| ((s.row, s.column), (s.colspan, s.rowspan)))
+            .collect();
+          let mut covered_by: std::collections::HashMap<(usize, usize), (usize, usize, usize)> =
+            std::collections::HashMap::new();
+          for s in &normalized_spans {
+            for dr in 0..s.rowspan {
+              for dc in 0..s.colspan {
+                if dr != 0 || dc != 0 {
+                  covered_by.insert((s.row + dr, s.column + dc), (s.row, s.column, s.colspan));
+                }
+              }
+            }
+          }
+          let mut anchor_fills: std::collections::HashMap<(usize, usize), Option<wordcraft_doc::props::Rgb>> =
+            std::collections::HashMap::new();
           let field_by_cell: std::collections::HashMap<(&str, &str), _> = fields
             .iter()
             .filter_map(|f| Some(((f.row_id.as_deref()?, f.column_id.as_deref()?), f)))
@@ -1340,6 +1359,22 @@ impl Encoder {
             // with detached value text and no identifying first-column value.
             output.props.cant_split = true;
             for (column_index, cell) in row.iter().enumerate() {
+              if let Some(&(ar, ac, acs)) = covered_by.get(&(row_index, column_index)) {
+                if ar == row_index || column_index > ac {
+                  // Covered horizontally by an earlier cell's `gridSpan` on this row.
+                  continue;
+                }
+                let mut cont = Cell::empty();
+                cont.props.span = acs as u32;
+                cont.props.vmerge = wordcraft_doc::props::VMerge::Continue;
+                cont.props.shading = anchor_fills.get(&(ar, ac)).copied().flatten();
+                let width: f32 = (ac..ac + acs).filter_map(|i| table.grid.get(i).copied()).sum();
+                cont.props.width = (width > 0.0).then_some(width);
+                cont.blocks = vec![para_block(Paragraph::new().styled("MyoxusTable"))];
+                output.cells.push(cont);
+                continue;
+              }
+              let (cs, rs) = anchor_spans.get(&(row_index, column_index)).copied().unwrap_or((1, 1));
               let native = identity.as_ref().and_then(|identity| {
                 let r = identity.row_ids.get(row_index)?.as_str();
                 let c = identity.column_ids.get(column_index)?.as_str();
@@ -1383,7 +1418,16 @@ impl Encoder {
               }
               let mut cell = Cell::empty();
               cell.props.shading = authored_fill;
-              cell.props.width = table.grid.get(column_index).copied();
+              if cs > 1 {
+                cell.props.span = cs as u32;
+              }
+              if rs > 1 {
+                cell.props.vmerge = wordcraft_doc::props::VMerge::Restart;
+              }
+              let width: f32 = (column_index..column_index + cs)
+                .filter_map(|i| table.grid.get(i).copied())
+                .sum();
+              cell.props.width = (width > 0.0).then_some(width);
               paragraph.props.style = Some("MyoxusTable".into());
               if output.props.header {
                 cell.props.shading = cell.props.shading.or_else(|| {
@@ -1402,6 +1446,9 @@ impl Encoder {
                 for run in &mut paragraph.runs {
                   run.props.color.get_or_insert(TextColor::parse(foreground).unwrap());
                 }
+              }
+              if rs > 1 {
+                anchor_fills.insert((row_index, column_index), cell.props.shading);
               }
               cell.blocks = vec![para_block(paragraph)];
               output.cells.push(cell);

@@ -53,7 +53,9 @@ pub mod mermaid_gc;
 pub mod native_snapshot;
 pub mod native_text;
 pub mod table_of_contents;
+pub mod table_spans;
 pub use native_snapshot::document_to_snapshot;
+pub use table_spans::TableCellSpan;
 pub mod order_key;
 pub use document_restore::{DocumentRestoreError, restore_document_snapshot};
 pub use markdown::{

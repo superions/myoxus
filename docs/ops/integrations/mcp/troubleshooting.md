@@ -657,12 +657,17 @@ uncertain-admission recovery. Audit carries IDs/outcome/size, never query conten
 
 Automation reads require `read:automations` separately from `write:automations` and current Workspace Read permission. Missing tools can indicate an unavailable automation service. A null `jobId` means the optional Redis wake identity is unavailable; do not infer a missing or unexecuted job from it. Error summaries intentionally omit raw webhook/action details. For oversized list output, reduce `limit`. See the [automation read contract](README.md#read-only-workspace-automation-discovery).
 
-The shared Rust Markdown table codec now preserves zero/multiple/absent header
-counts through bounded standard HTML table blocks; exactly one header stays
-GFM. Import validates table structure, basic marks/links/breaks and bounded
-alignment before native writes. Active HTML, spans, nested tables and unrelated
-CSS are rejected safely. The same Application codec serves MCP, CLI and Git
-Sync. Newly admitted HTML cannot use historical GFM receipt comparison.
+The shared Rust Markdown table codec preserves zero/multiple/absent header
+counts and rectangular merged cells (`colspan`/`rowspan`) through bounded
+standard HTML table blocks; plain single-header tables without merges stay GFM.
+Import validates table structure, non-overlapping in-bounds spans, basic
+marks/links/breaks and bounded alignment before native writes. Active HTML,
+invalid/overlapping/out-of-bounds spans, nested tables and unrelated CSS are
+rejected safely. Structured MCP reads expose `cellSpans` on `kind: "table"`
+blocks, table fragments admit `cellSpans`, and `doc_patch` provides
+`merge_table_cells` and `unmerge_table_cells` alongside span-safe axis edits.
+The same Application codec serves MCP, CLI and Git Sync. Newly admitted HTML
+cannot use historical GFM receipt comparison.
 See the [table roundtrip workflow](./README.md#document-table-headers).
 
 For new ordinary text-block properties, use a typed set/remove object, not null,

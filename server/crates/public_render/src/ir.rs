@@ -259,6 +259,8 @@ pub enum Block {
     appearance: Option<TableAppearance>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     density: Option<TableDensity>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    cell_spans: Vec<yjs::TableCellSpan>,
   },
   TablePlaceholder {
     block_id: String,
@@ -391,9 +393,9 @@ pub struct InlineText {
   pub bold: bool,
   pub italic: bool,
   pub strike: bool,
-  #[serde(default)]
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub superscript: bool,
-  #[serde(default)]
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
   pub subscript: bool,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub font_size: Option<u16>,
@@ -517,6 +519,7 @@ struct BlockRecord {
   event_id: String,
   checked: Option<bool>,
   table_rows: Vec<Vec<Vec<InlineText>>>,
+  table_spans: Vec<yjs::TableCellSpan>,
   table_identity: Option<NativeTableIdentity>,
   table_header_rows: Option<usize>,
   table_appearance: Option<TableAppearance>,
@@ -1064,7 +1067,7 @@ fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionCont
     }
     "myoxus:table" | "myoxus:database" => {
       let first_field = ctx.native_fields.len();
-      let (rows, table_truncated) = extract_flat_table_rows_bounded(
+      let (rows, cell_spans, table_truncated) = extract_flat_table_rows_bounded(
         &source.map,
         ctx.txn,
         ctx.limits.max_table_rows,
@@ -1108,6 +1111,7 @@ fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionCont
           density: get_prop_string(&source.map, ctx.txn, "density")
             .as_deref()
             .and_then(TableDensity::from_source),
+          cell_spans,
           rows,
         });
       }
@@ -1345,10 +1349,10 @@ fn project_public_document_from_yjs(
       block_type = format!("h{level}");
     }
     let canonical_flavour = yjs::resolve_flavour(&raw_flavour).to_string();
-    let (table_rows, table_identity) = if canonical_flavour == "myoxus:table" {
+    let (table_rows, table_spans, table_identity) = if canonical_flavour == "myoxus:table" {
       extract_flat_table_rows(&block_map, &txn, editing)
     } else {
-      (Vec::new(), None)
+      (Vec::new(), Vec::new(), None)
     };
     let bpmn_xml = if editing && canonical_flavour == "myoxus:bpmn" {
       extract_bpmn_xml(&block_map, &txn)
@@ -1423,6 +1427,7 @@ fn project_public_document_from_yjs(
         event_id,
         checked: get_prop_bool(&block_map, &txn, "checked"),
         table_rows,
+        table_spans,
         table_identity,
         table_header_rows: get_prop_header_rows(&block_map, &txn),
         table_appearance: get_prop_string(&block_map, &txn, "appearance")
@@ -1913,6 +1918,7 @@ fn render_table_block(id: &str, block: &BlockRecord, ctx: &mut RenderContext<'_>
       header_rows: block.table_header_rows.map(|count| count.min(identity.row_ids.len())),
       appearance: block.table_appearance,
       density: block.table_density,
+      cell_spans: Vec::new(),
     });
     return;
   }
@@ -1923,6 +1929,7 @@ fn render_table_block(id: &str, block: &BlockRecord, ctx: &mut RenderContext<'_>
       header_rows: block.table_header_rows.map(|count| count.min(block.table_rows.len())),
       appearance: block.table_appearance,
       density: block.table_density,
+      cell_spans: block.table_spans.clone(),
     });
     return;
   }
@@ -1954,6 +1961,7 @@ fn render_table_block(id: &str, block: &BlockRecord, ctx: &mut RenderContext<'_>
         header_rows: block.table_header_rows.map(|count| count.min(rows.len())),
         appearance: block.table_appearance,
         density: block.table_density,
+        cell_spans: Vec::new(),
         rows,
       });
       return;
@@ -2187,7 +2195,11 @@ fn extract_flat_table_rows(
   block_map: &yrs::MapRef,
   txn: &yrs::TransactionMut<'_>,
   editing: bool,
-) -> (Vec<Vec<Vec<InlineText>>>, Option<NativeTableIdentity>) {
+) -> (
+  Vec<Vec<Vec<InlineText>>>,
+  Vec<yjs::TableCellSpan>,
+  Option<NativeTableIdentity>,
+) {
   let mut rows: std::collections::HashMap<String, OrderedTableEntry> = std::collections::HashMap::new();
   let mut columns: std::collections::HashMap<String, OrderedTableEntry> = std::collections::HashMap::new();
   let mut cells: std::collections::HashMap<String, Vec<InlineText>> = std::collections::HashMap::new();
@@ -2297,8 +2309,11 @@ fn extract_flat_table_rows(
     // their existing reading/unsupported path.
     let leaf = matches!(block_map.get(txn, "sys:children").or_else(|| block_map.get(txn, "children")), Some(yrs::Out::YArray(children)) if children.len(txn) == 0);
     let has_cells = block_map.keys(txn).any(|key| key.starts_with("prop:cells."));
-    return (Vec::new(), if leaf && !has_cells { identity } else { None });
+    return (Vec::new(), Vec::new(), if leaf && !has_cells { identity } else { None });
   }
+  let row_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+  let col_ids: Vec<String> = columns.iter().map(|c| c.id.clone()).collect();
+  let cell_spans = yjs::table_spans::read_yjs_table_spans(block_map, txn, &row_ids, &col_ids);
   let projected = rows
     .iter()
     .map(|row| {
@@ -2313,7 +2328,7 @@ fn extract_flat_table_rows(
         .collect()
     })
     .collect();
-  (projected, identity)
+  (projected, cell_spans, identity)
 }
 
 fn extract_flat_table_rows_bounded(
@@ -2323,9 +2338,9 @@ fn extract_flat_table_rows_bounded(
   max_columns: usize,
   max_text_chars: usize,
   native_fields: &mut Vec<Result<yjs::document_field::DocumentField, ()>>,
-) -> (Vec<Vec<Vec<InlineText>>>, bool) {
+) -> (Vec<Vec<Vec<InlineText>>>, Vec<yjs::TableCellSpan>, bool) {
   if max_rows == 0 || max_columns == 0 || max_text_chars == 0 {
-    return (Vec::new(), true);
+    return (Vec::new(), Vec::new(), true);
   }
 
   let mut rows: std::collections::HashMap<String, OrderedTableEntry> = std::collections::HashMap::new();
@@ -2380,6 +2395,9 @@ fn extract_flat_table_rows_bounded(
   rows.truncate(max_rows);
   columns.truncate(max_columns);
 
+  let row_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+  let col_ids: Vec<String> = columns.iter().map(|c| c.id.clone()).collect();
+  let cell_spans = yjs::table_spans::read_yjs_table_spans(block_map, txn, &row_ids, &col_ids);
   let mut consumed_chars = 0usize;
   // Spend the character budget in visible row/column order, not Y.Map order.
   // Direct lookup avoids extracting payloads from cells outside the excerpt.
@@ -2405,7 +2423,7 @@ fn extract_flat_table_rows_bounded(
         .collect()
     })
     .collect();
-  (rows, truncated)
+  (rows, cell_spans, truncated)
 }
 
 fn split_flat_key<'key>(key: &'key str, prefix: &str) -> Option<(&'key str, &'key str)> {

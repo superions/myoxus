@@ -646,6 +646,7 @@ impl PageSvgRenderer<'_> {
           header_rows,
           appearance,
           density,
+          ..
         } => self.render_table(block_id, rows, *header_rows, *appearance, *density, indent),
         Block::TablePlaceholder { block_id } => {
           self.diagnostics.push(RenderDiagnostic {

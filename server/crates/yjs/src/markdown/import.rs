@@ -1050,12 +1050,14 @@ fn import_with_reserved_blocks(
           if let Some(quote) = quotes.last_mut() {
             quote.has_own_body = true;
           }
-          builder.push_table_under(
+          if let Some(table_id) = builder.push_table_under(
             &table.rows,
             &table.alignments,
             parent.as_deref(),
             Some(table.header_rows),
-          );
+          ) {
+            builder.set_table_cell_spans(&table_id, &table.spans);
+          }
           diagnostics.extend(table.diagnostics);
           html_table = None;
           continue;

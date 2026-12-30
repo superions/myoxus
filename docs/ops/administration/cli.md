@@ -816,18 +816,20 @@ scan, exact inspection, and one-target repair are grouped under
 PDF, publishing, and backup operations keep their own command groups rather than
 being folded into workspace CRUD.
 
-Document Markdown import/export uses the shared Rust table codec. Exactly one
-header row remains GFM; zero, multiple and absent counts use bounded standard
-HTML table blocks. Headerless tables retain all body rows, basic cell marks,
-links, empty cells, breaks, escaped literal tags and bounded column alignment.
-Fresh import may materialize an absent count as zero. This does not mutate the
-original snapshot or change untouched Public HTML/PDF legacy fallback.
-Complete tables remain successful imports and exports;
-unrelated HTML, active attributes, spans, nested tables and arbitrary CSS fail
+Document Markdown import/export uses the shared Rust table codec. Plain tables
+with exactly one header row and no merged cells remain GFM; zero, multiple or
+absent header counts and merged cells (`colspan`/`rowspan`) use bounded standard
+HTML `<table>` blocks. Bounded HTML tables retain header/body rows, validated
+non-overlapping `colspan`/`rowspan` merges, basic cell marks, links, empty
+cells, breaks, escaped literal tags and bounded column alignment. Fresh import
+may materialize an absent header count as zero. This does not mutate the
+original snapshot or change untouched Public HTML/PDF legacy fallback. Complete
+tables remain successful imports and exports; unrelated HTML, active attributes,
+invalid/overlapping/out-of-bounds spans, nested tables and arbitrary CSS fail
 before document writes. For example:
 
 ```markdown
-<table><tbody><tr><td><strong>Label</strong></td><td></td></tr><tr><td>first<br>second</td><td>&lt;literal&gt;</td></tr></tbody></table>
+<table><thead><tr><th>Region</th><th colspan="2">Summary</th></tr></thead><tbody><tr><td rowspan="2"><strong>DACH</strong></td><td>Target</td><td>120</td></tr><tr><td>Actual</td><td>135</td></tr></tbody></table>
 ```
 
 Use the existing import/export commands and inspect the native table after

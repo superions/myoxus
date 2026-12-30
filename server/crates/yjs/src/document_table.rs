@@ -210,6 +210,9 @@ pub(super) fn edit_axis(
   let columns = coordinates(&block, txn, DocumentTableAxis::Column)?;
   validate_cells(&block, txn, &rows, &columns)?;
   let headers = header_rows(&block, txn, rows.len())?;
+  let row_ids_all: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+  let col_ids_all: Vec<String> = columns.iter().map(|c| c.id.clone()).collect();
+  let existing_spans = crate::table_spans::read_yjs_table_spans(&block, txn, &row_ids_all, &col_ids_all);
   let (mut entries, others) = match axis {
     DocumentTableAxis::Row => (rows, columns),
     DocumentTableAxis::Column => (columns, rows),
@@ -246,6 +249,76 @@ pub(super) fn edit_axis(
   }
   match change {
     DocumentTableAxisChange::Delete { id } => {
+      let del_idx = source.unwrap();
+      // Keep spans coherent before removing the deleted axis (matches TableDataManager).
+      for span in &existing_spans {
+        match axis {
+          DocumentTableAxis::Row => {
+            if span.row < del_idx && span.row + span.rowspan > del_idx {
+              let next_rs = span.rowspan - 1;
+              let key = format!(
+                "prop:cells.{}:{}.rowspan",
+                row_ids_all[span.row], col_ids_all[span.column]
+              );
+              if next_rs >= 2 {
+                block.insert(txn, key.as_str(), next_rs as f64);
+              } else {
+                block.remove(txn, key.as_str());
+              }
+            } else if span.row == del_idx && span.rowspan > 1 && del_idx + 1 < row_ids_all.len() {
+              let next_row_id = &row_ids_all[del_idx + 1];
+              let col_id = &col_ids_all[span.column];
+              let next_rs = span.rowspan - 1;
+              if next_rs >= 2 {
+                block.insert(
+                  txn,
+                  format!("prop:cells.{next_row_id}:{col_id}.rowspan").as_str(),
+                  next_rs as f64,
+                );
+              }
+              if span.colspan >= 2 {
+                block.insert(
+                  txn,
+                  format!("prop:cells.{next_row_id}:{col_id}.colspan").as_str(),
+                  span.colspan as f64,
+                );
+              }
+            }
+          }
+          DocumentTableAxis::Column => {
+            if span.column < del_idx && span.column + span.colspan > del_idx {
+              let next_cs = span.colspan - 1;
+              let key = format!(
+                "prop:cells.{}:{}.colspan",
+                row_ids_all[span.row], col_ids_all[span.column]
+              );
+              if next_cs >= 2 {
+                block.insert(txn, key.as_str(), next_cs as f64);
+              } else {
+                block.remove(txn, key.as_str());
+              }
+            } else if span.column == del_idx && span.colspan > 1 && del_idx + 1 < col_ids_all.len() {
+              let row_id = &row_ids_all[span.row];
+              let next_col_id = &col_ids_all[del_idx + 1];
+              let next_cs = span.colspan - 1;
+              if next_cs >= 2 {
+                block.insert(
+                  txn,
+                  format!("prop:cells.{row_id}:{next_col_id}.colspan").as_str(),
+                  next_cs as f64,
+                );
+              }
+              if span.rowspan >= 2 {
+                block.insert(
+                  txn,
+                  format!("prop:cells.{row_id}:{next_col_id}.rowspan").as_str(),
+                  span.rowspan as f64,
+                );
+              }
+            }
+          }
+        }
+      }
       let prefix = format!("prop:{}.{id}.", axis.collection());
       let keys = block
         .keys(txn)
@@ -274,11 +347,53 @@ pub(super) fn edit_axis(
       }
     }
     DocumentTableAxisChange::Move { id, .. } => {
+      let src_idx = source.unwrap();
+      // Reject moving a row/column that participates in or crosses a multi-axis span
+      // (matching TableDataManager.canMoveRow / canMoveColumn).
+      for span in &existing_spans {
+        match axis {
+          DocumentTableAxis::Row
+            if span.rowspan > 1
+              && ((span.row..span.row + span.rowspan).contains(&src_idx)
+                || (span.row < at && span.row + span.rowspan > at)) =>
+          {
+            return Err(invalid());
+          }
+          DocumentTableAxis::Column
+            if span.colspan > 1
+              && ((span.column..span.column + span.colspan).contains(&src_idx)
+                || (span.column < at && span.column + span.colspan > at)) =>
+          {
+            return Err(invalid());
+          }
+          _ => {}
+        }
+      }
       // The bounds use the pre-move sorted axis, as in TableDataManager.getOrder.
       let order = next_order(&block, txn, axis, &mut entries, at)?;
       block.insert(txn, format!("prop:{}.{id}.order", axis.collection()), order);
     }
     DocumentTableAxisChange::Insert { .. } | DocumentTableAxisChange::Duplicate { .. } => {
+      // Expand any span that strictly crosses the insertion boundary `at`.
+      for span in &existing_spans {
+        match axis {
+          DocumentTableAxis::Row if span.rowspan > 1 && span.row < at && span.row + span.rowspan > at => {
+            let key = format!(
+              "prop:cells.{}:{}.rowspan",
+              row_ids_all[span.row], col_ids_all[span.column]
+            );
+            block.insert(txn, key.as_str(), (span.rowspan + 1) as f64);
+          }
+          DocumentTableAxis::Column if span.colspan > 1 && span.column < at && span.column + span.colspan > at => {
+            let key = format!(
+              "prop:cells.{}:{}.colspan",
+              row_ids_all[span.row], col_ids_all[span.column]
+            );
+            block.insert(txn, key.as_str(), (span.colspan + 1) as f64);
+          }
+          _ => {}
+        }
+      }
       let order = next_order(&block, txn, axis, &mut entries, at)?;
       let new_id = Uuid::new_v4().to_string();
       let prefix = format!("prop:{}.{new_id}.", axis.collection());
@@ -528,6 +643,217 @@ pub(super) fn update_coordinate(
   crate::document_properties::write(&block, txn, &format!("{prefix}.backgroundColor"), &background)?;
   crate::document_properties::write(&block, txn, &format!("{prefix}.textAlign"), &properties.text_align)?;
   crate::document_properties::write(&block, txn, &format!("{prefix}.width"), &properties.width)
+}
+
+/// Return true when `(row_id, column_id)` is covered by another merged anchor cell.
+pub(super) fn is_covered_cell(block: &yrs::MapRef, txn: &impl ReadTxn, row_id: &str, column_id: &str) -> bool {
+  let Ok(rows) = coordinates(block, txn, DocumentTableAxis::Row) else {
+    return false;
+  };
+  let Ok(columns) = coordinates(block, txn, DocumentTableAxis::Column) else {
+    return false;
+  };
+  let Some(r_idx) = rows.iter().position(|r| r.id == row_id) else {
+    return false;
+  };
+  let Some(c_idx) = columns.iter().position(|c| c.id == column_id) else {
+    return false;
+  };
+  let row_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+  let col_ids: Vec<String> = columns.iter().map(|c| c.id.clone()).collect();
+  let spans = crate::table_spans::read_yjs_table_spans(block, txn, &row_ids, &col_ids);
+  crate::table_spans::covered_table_cells(&spans).contains(&(r_idx, c_idx))
+}
+
+/// Merge a rectangular range of cells starting at `(row_id, column_id)` with
+/// dimensions `(colspan, rowspan)`. Concatenates non-empty covered cell text
+/// onto the anchor cell separated by `\n` (matching `TableDataManager.mergeCells`)
+/// and fails closed on out-of-bounds, header-boundary crossings, partial overlaps,
+/// or protected comments/fields inside covered cells.
+pub(super) fn merge_cells(
+  blocks: &yrs::MapRef,
+  txn: &mut yrs::TransactionMut<'_>,
+  block_id: &str,
+  row_id: &str,
+  column_id: &str,
+  colspan: usize,
+  rowspan: usize,
+) -> Result<(), DocumentMutationError> {
+  if colspan == 0 || rowspan == 0 || colspan.saturating_mul(rowspan) < 2 {
+    return Err(invalid());
+  }
+  let block = flat_table(blocks, txn, block_id)?;
+  let rows = coordinates(&block, txn, DocumentTableAxis::Row)?;
+  let columns = coordinates(&block, txn, DocumentTableAxis::Column)?;
+  validate_cells(&block, txn, &rows, &columns)?;
+  let headers = header_rows(&block, txn, rows.len())?;
+
+  let r0 = rows
+    .iter()
+    .position(|r| r.id == row_id)
+    .ok_or(DocumentMutationError::TargetNotFound)?;
+  let c0 = columns
+    .iter()
+    .position(|c| c.id == column_id)
+    .ok_or(DocumentMutationError::TargetNotFound)?;
+  let r_end = r0.checked_add(rowspan).ok_or_else(invalid)?;
+  let c_end = c0.checked_add(colspan).ok_or_else(invalid)?;
+  if r_end > rows.len() || c_end > columns.len() {
+    return Err(invalid());
+  }
+  if let Some(header_count) = headers
+    && header_count > 0
+    && r0 < header_count
+    && r_end > header_count
+  {
+    return Err(invalid());
+  }
+
+  let row_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+  let col_ids: Vec<String> = columns.iter().map(|c| c.id.clone()).collect();
+  let existing_spans = crate::table_spans::read_yjs_table_spans(&block, txn, &row_ids, &col_ids);
+  for span in &existing_spans {
+    let sr_end = span.row + span.rowspan;
+    let sc_end = span.column + span.colspan;
+    let intersects = span.row < r_end && sr_end > r0 && span.column < c_end && sc_end > c0;
+    if intersects {
+      let fully_inside = span.row >= r0 && sr_end <= r_end && span.column >= c0 && sc_end <= c_end;
+      if !fully_inside {
+        return Err(invalid());
+      }
+      if span.row == r0 && span.column == c0 && span.colspan == colspan && span.rowspan == rowspan {
+        return Err(invalid());
+      }
+    }
+  }
+
+  // Reject merging over fixed-protection or commented/field-bearing covered cells.
+  for (r, r_id) in row_ids.iter().enumerate().take(r_end).skip(r0) {
+    for (c, c_id) in col_ids.iter().enumerate().take(c_end).skip(c0) {
+      if matches!(
+        block.get(txn, &format!("prop:cells.{r_id}:{c_id}.textProtection")),
+        Some(yrs::Out::Any(Any::String(v))) if v.as_ref() == "fixed"
+      ) {
+        return Err(invalid());
+      }
+      if r == r0 && c == c0 {
+        continue;
+      }
+      let Some(yrs::Out::YText(cell_text)) = block.get(txn, &format!("prop:cells.{r_id}:{c_id}.text")) else {
+        return Err(invalid());
+      };
+      if cell_text.diff(txn, |_| ()).iter().any(|chunk| {
+        chunk.attributes.as_ref().is_some_and(|attrs| {
+          attrs
+            .keys()
+            .any(|k| k.starts_with("comment-") || matches!(k.as_ref(), "annotation" | "documentField" | "footnote"))
+        })
+      }) {
+        return Err(invalid());
+      }
+    }
+  }
+
+  let Some(yrs::Out::YText(anchor_text)) = block.get(txn, &format!("prop:cells.{row_id}:{column_id}.text")) else {
+    return Err(invalid());
+  };
+
+  for (r, r_id) in row_ids.iter().enumerate().take(r_end).skip(r0) {
+    for (c, c_id) in col_ids.iter().enumerate().take(c_end).skip(c0) {
+      if r == r0 && c == c0 {
+        continue;
+      }
+      let cell_prefix = format!("prop:cells.{r_id}:{c_id}");
+      if let Some(yrs::Out::YText(cell_text)) = block.get(txn, &format!("{cell_prefix}.text")) {
+        let len = cell_text.len(txn);
+        if len > 0 {
+          let diffs: Vec<(String, Option<yrs::types::Attrs>)> = cell_text
+            .diff(txn, |_| ())
+            .into_iter()
+            .filter_map(|chunk| match chunk.insert {
+              yrs::Out::Any(Any::String(text)) if !text.is_empty() => {
+                Some((text.to_string(), chunk.attributes.map(|a| (*a).clone())))
+              }
+              _ => None,
+            })
+            .collect();
+          if !diffs.is_empty() {
+            if anchor_text.len(txn) > 0 {
+              let pos = anchor_text.len(txn);
+              anchor_text.insert(txn, pos, "\n");
+            }
+            for (text, attrs) in diffs {
+              let pos = anchor_text.len(txn);
+              if let Some(attrs) = attrs {
+                anchor_text.insert_with_attributes(txn, pos, &text, attrs);
+              } else {
+                anchor_text.insert(txn, pos, &text);
+              }
+            }
+          }
+          cell_text.remove_range(txn, 0, len);
+        }
+      }
+      block.remove(txn, &format!("{cell_prefix}.colspan"));
+      block.remove(txn, &format!("{cell_prefix}.rowspan"));
+    }
+  }
+
+  let anchor_prefix = format!("prop:cells.{row_id}:{column_id}");
+  if colspan > 1 {
+    block.insert(txn, format!("{anchor_prefix}.colspan").as_str(), colspan as f64);
+  } else {
+    block.remove(txn, format!("{anchor_prefix}.colspan").as_str());
+  }
+  if rowspan > 1 {
+    block.insert(txn, format!("{anchor_prefix}.rowspan").as_str(), rowspan as f64);
+  } else {
+    block.remove(txn, format!("{anchor_prefix}.rowspan").as_str());
+  }
+  Ok(())
+}
+
+/// Split an existing merged anchor cell at `(row_id, column_id)` back into 1x1 cells.
+pub(super) fn unmerge_cells(
+  blocks: &yrs::MapRef,
+  txn: &mut yrs::TransactionMut<'_>,
+  block_id: &str,
+  row_id: &str,
+  column_id: &str,
+) -> Result<(), DocumentMutationError> {
+  let block = flat_table(blocks, txn, block_id)?;
+  let rows = coordinates(&block, txn, DocumentTableAxis::Row)?;
+  let columns = coordinates(&block, txn, DocumentTableAxis::Column)?;
+  validate_cells(&block, txn, &rows, &columns)?;
+
+  let r0 = rows
+    .iter()
+    .position(|r| r.id == row_id)
+    .ok_or(DocumentMutationError::TargetNotFound)?;
+  let c0 = columns
+    .iter()
+    .position(|c| c.id == column_id)
+    .ok_or(DocumentMutationError::TargetNotFound)?;
+  let row_ids: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
+  let col_ids: Vec<String> = columns.iter().map(|c| c.id.clone()).collect();
+  let existing_spans = crate::table_spans::read_yjs_table_spans(&block, txn, &row_ids, &col_ids);
+  let Some(span) = existing_spans.iter().find(|s| s.row == r0 && s.column == c0) else {
+    return Err(invalid());
+  };
+  for r_id in row_ids.iter().skip(span.row).take(span.rowspan) {
+    for c_id in col_ids.iter().skip(span.column).take(span.colspan) {
+      if matches!(
+        block.get(txn, &format!("prop:cells.{r_id}:{c_id}.textProtection")),
+        Some(yrs::Out::Any(Any::String(v))) if v.as_ref() == "fixed"
+      ) {
+        return Err(invalid());
+      }
+    }
+  }
+  let anchor_prefix = format!("prop:cells.{row_id}:{column_id}");
+  block.remove(txn, format!("{anchor_prefix}.colspan").as_str());
+  block.remove(txn, format!("{anchor_prefix}.rowspan").as_str());
+  Ok(())
 }
 
 #[cfg(test)]
@@ -1205,6 +1531,151 @@ mod tests {
         }
       )
       .is_err()
+    );
+  }
+
+  #[test]
+  fn merge_unmerge_covered_edit_rejection_and_span_safe_axes() {
+    // 3x3 table with 1 header row
+    let source = crate::markdown_to_yjs(
+      "Merged",
+      "| H1 | H2 | H3 |
+| --- | --- | --- |
+| A1 | B1 | C1 |
+| A2 | B2 | C2 |",
+    )
+    .unwrap();
+    let (_, _, id) = load(&source);
+    let (rows, cols) = axes(&source);
+
+    // Reject crossing headerRows boundary (row 0 into row 1)
+    assert_eq!(
+      apply_document_mutation(
+        &source,
+        &DocumentMutation::MergeTableCells {
+          block_id: id.clone(),
+          row_id: rows[0].clone(),
+          column_id: cols[0].clone(),
+          colspan: 1,
+          rowspan: 2,
+        }
+      )
+      .unwrap_err(),
+      DocumentMutationError::InvalidBlockProperties
+    );
+
+    // Merge header cols 1..=2 (colspan=2)
+    let state = apply_document_mutation(
+      &source,
+      &DocumentMutation::MergeTableCells {
+        block_id: id.clone(),
+        row_id: rows[0].clone(),
+        column_id: cols[1].clone(),
+        colspan: 2,
+        rowspan: 1,
+      },
+    )
+    .unwrap()
+    .state;
+    // Merge body col 0 rows 1..=2 (rowspan=2)
+    let state = apply_document_mutation(
+      &state,
+      &DocumentMutation::MergeTableCells {
+        block_id: id.clone(),
+        row_id: rows[1].clone(),
+        column_id: cols[0].clone(),
+        colspan: 1,
+        rowspan: 2,
+      },
+    )
+    .unwrap()
+    .state;
+
+    assert_eq!(
+      value(&state, &format!("prop:cells.{}:{}.colspan", rows[0], cols[1])),
+      Some(serde_json::json!(2.0))
+    );
+    assert_eq!(
+      value(&state, &format!("prop:cells.{}:{}.rowspan", rows[1], cols[0])),
+      Some(serde_json::json!(2.0))
+    );
+
+    // Covered cell edit must fail closed
+    assert_eq!(
+      apply_document_mutation(
+        &state,
+        &DocumentMutation::EditTableCell {
+          block_id: id.clone(),
+          row_id: rows[2].clone(),
+          column_id: cols[0].clone(),
+          start: 0,
+          end: 0,
+          replacement: "hidden".into(),
+          replacement_spans: None,
+          range_unit: None,
+          expected_text: None,
+        }
+      )
+      .unwrap_err(),
+      DocumentMutationError::InvalidBlockProperties
+    );
+
+    // Moving a row participating in a vertical merge must fail closed
+    assert_eq!(
+      change(
+        &state,
+        DocumentTableAxis::Row,
+        DocumentTableAxisChange::Move {
+          id: rows[2].clone(),
+          after_id: None,
+        }
+      )
+      .unwrap_err(),
+      DocumentMutationError::InvalidBlockProperties
+    );
+
+    // Inserting a row inside a rowspan grows rowspan 2 -> 3
+    let grown = change(
+      &state,
+      DocumentTableAxis::Row,
+      DocumentTableAxisChange::Insert {
+        after_id: Some(rows[1].clone()),
+      },
+    )
+    .unwrap()
+    .state;
+    assert_eq!(
+      value(&grown, &format!("prop:cells.{}:{}.rowspan", rows[1], cols[0])),
+      Some(serde_json::json!(3.0))
+    );
+
+    // Deleting the bottom row of rowspan=2 shrinks it back to 1 (key removed)
+    let shrunk = change(
+      &state,
+      DocumentTableAxis::Row,
+      DocumentTableAxisChange::Delete { id: rows[2].clone() },
+    )
+    .unwrap()
+    .state;
+    assert_eq!(
+      value(&shrunk, &format!("prop:cells.{}:{}.rowspan", rows[1], cols[0])),
+      None
+    );
+
+    // Unmerging header cell clears colspan
+    let unmerged = apply_document_mutation(
+      &state,
+      &DocumentMutation::UnmergeTableCells {
+        block_id: id,
+        row_id: rows[0].clone(),
+        column_id: cols[1].clone(),
+      },
+    )
+    .unwrap()
+    .state;
+    assert_eq!(
+      value(&unmerged, &format!("prop:cells.{}:{}.colspan", rows[0], cols[1])),
+      None
     );
   }
 }

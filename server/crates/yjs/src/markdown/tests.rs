@@ -3344,7 +3344,12 @@ fn html_table_blocks_keep_parent_order_and_reject_unadmitted_content() {
   for unsafe_source in [
     "<script>private</script>".into(),
     table.replace("<td>", "<td onclick=\"private()\">"),
-    table.replace("<td>", "<td colspan=\"2\">"),
+    table.replace("<td>", "<td colspan=\"0\">"),
+    table.replace("<td>", "<td rowspan=\"99\">"),
+    "<table><thead><tr><th rowspan=\"2\">Cross</th><th>B</th></tr></thead><tbody><tr><td>C</td></tr></tbody></table>"
+      .into(),
+    "<table><tbody><tr><td rowspan=\"2\">A</td><td>B</td></tr><tr><td colspan=\"2\">Overlap</td></tr></tbody></table>"
+      .into(),
     table.replace("<td>", "<td style=\"color:red\">"),
     table.replace("<strong>A</strong>", "<a href=\"javascript:private()\">A</a>"),
     table.replace("<strong>A</strong>", "<span>A</span>"),
@@ -3365,6 +3370,24 @@ fn html_table_blocks_keep_parent_order_and_reject_unadmitted_content() {
   let source = "<table><thead><tr><td>A</td></tr></thead><tbody><tr><td>B</td></tr></tbody></table>";
   let imported = markdown_to_yjs("Section", source).unwrap();
   assert!(extract_text_from_yjs(&imported).unwrap().markdown.contains("| A |"));
+
+  // Merged HTML tables (colspan + rowspan) roundtrip losslessly and idempotently,
+  // even with headerRows == 1, while non-merged 1-header tables stay GFM pipes.
+  let merged = "<table><thead><tr><th>Region</th><th colspan=\"2\">Ergebnis</th></tr></thead><tbody><tr><td rowspan=\"2\"><strong>DACH</strong></td><td>Soll</td><td>120</td></tr><tr><td>Ist</td><td>135</td></tr></tbody></table>";
+  let merged_yjs = markdown_to_yjs("Merged", merged).unwrap();
+  let pass1 = extract_text_from_yjs(&merged_yjs).unwrap();
+  assert!(!pass1.extraction_partial && pass1.diagnostics.is_empty());
+  assert!(
+    pass1.markdown.contains("<th colspan=\"2\">Ergebnis</th>")
+      && pass1.markdown.contains("<td rowspan=\"2\"><strong>DACH</strong></td>"),
+    "merged table must export as bounded HTML table preserving spans: {}",
+    pass1.markdown
+  );
+  let pass2 = extract_text_from_yjs(&markdown_to_yjs("Merged", &pass1.markdown).unwrap()).unwrap();
+  assert_eq!(
+    pass1.markdown, pass2.markdown,
+    "merged HTML table roundtrip must be idempotent"
+  );
 }
 
 #[test]

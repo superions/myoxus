@@ -44,9 +44,9 @@ impl OpenAiProvider {
   fn reasoning_request(
     &self,
     model: &str,
-    mode: Option<myoxus_contracts::copilot::ReasoningMode>,
+    mode: Option<&myoxus_contracts::copilot::ReasoningMode>,
   ) -> Result<ReasoningRequest, LlmProviderError> {
-    use myoxus_contracts::copilot::{ReasoningControl, ReasoningMode};
+    use myoxus_contracts::copilot::ReasoningControl;
     let Some(mode) = mode else {
       return Ok(ReasoningRequest::default());
     };
@@ -61,21 +61,17 @@ impl OpenAiProvider {
       .validate()
       .map_err(|error| LlmProviderError::InvalidRequest(error.into()))?;
     Ok(match control {
-      ReasoningControl::EnableThinking => match mode {
-        ReasoningMode::Enabled => ReasoningRequest {
-          chat_template_kwargs: Some(ChatTemplateOptions { enable_thinking: true }),
-          ..Default::default()
-        },
-        ReasoningMode::Disabled => ReasoningRequest {
-          chat_template_kwargs: Some(ChatTemplateOptions { enable_thinking: false }),
-          ..Default::default()
-        },
-        ReasoningMode::Effort(_) => {
-          return Err(LlmProviderError::InvalidRequest(
+      ReasoningControl::EnableThinking => {
+        let enable_thinking = control.resolve_enable_thinking(mode).ok_or_else(|| {
+          LlmProviderError::InvalidRequest(
             "Reasoning effort level is not supported for this model; use on or off".into(),
-          ));
+          )
+        })?;
+        ReasoningRequest {
+          chat_template_kwargs: Some(ChatTemplateOptions { enable_thinking }),
+          ..Default::default()
         }
-      },
+      }
       ReasoningControl::ReasoningEffort { .. } => {
         let effort = control.resolve_effort(mode).ok_or_else(|| {
           LlmProviderError::InvalidRequest("Requested reasoning level is not supported for the selected model".into())
@@ -694,7 +690,7 @@ impl LlmProvider for OpenAiProvider {
     let start = std::time::Instant::now();
 
     let body = ChatCompletionRequest {
-      reasoning: self.reasoning_request(&model, request.reasoning)?,
+      reasoning: self.reasoning_request(&model, request.reasoning.as_ref())?,
       model: model.clone(),
       messages: map_messages(&request.messages),
       temperature: request.temperature,
@@ -882,7 +878,7 @@ impl LlmProvider for OpenAiProvider {
     let start = std::time::Instant::now();
 
     let body = ChatCompletionStreamRequest {
-      reasoning: self.reasoning_request(&model, request.reasoning)?,
+      reasoning: self.reasoning_request(&model, request.reasoning.as_ref())?,
       model: model.clone(),
       messages: map_messages(&request.messages),
       temperature: request.temperature,

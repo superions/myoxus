@@ -849,11 +849,16 @@ model_options:
       type: enable_thinking
 ```
 
-For an endpoint using standard effort instead, set `type: reasoning_effort` with
-explicit distinct `on` and `off` values from `none`, `minimal`, `low`, `medium`,
-`high`, `xhigh`. Only configure values supported by that endpoint/model; there is
-no support inference. Without a control the chat switch is unavailable and no
-override is sent. Remove the model's option entry to restore provider defaults.
+For an endpoint using effort levels instead, set `type: reasoning_effort` with
+an ordered `levels` list of at least two distinct ASCII level names supported by
+that endpoint/model (for example `["low", "medium", "high"]`,
+`["none", "minimal", "low", "medium", "high", "xhigh"]`, or model-specific level
+names discovered from `/v1/models`). Legacy `on`/`off` pairs remain valid. Only
+configure values supported by that endpoint/model; there is no support inference
+from model IDs. Chat displays only the model-reported and operator-approved
+level names on the reasoning slider; without a control the slider is hidden and
+no override is sent. Saved Copilot provider and model changes apply immediately
+via hot-reload. Remove the model's option entry to restore provider defaults.
 
 For a verified image-capable endpoint/model, the same literal model entry accepts
 `supports_vision: true` (default false). This does not install or probe a model.

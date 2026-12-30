@@ -3,16 +3,21 @@
 
 use super::{MarkdownDiagnostic, MarkdownDiagnosticCode, MarkdownLinkResolution, MarkdownLinkTarget};
 use crate::YjsTextSegment;
+use crate::table_spans::TableCellSpan;
 use scraper::{ElementRef, Html, Node};
+use std::collections::HashSet;
 
 // Matches the default document export envelope; callers retain their own limits.
 const MAX_TABLE_HTML_BYTES: usize = 8 * 1024 * 1024;
+const MAX_HTML_TABLE_COLS: usize = 100;
+const MAX_HTML_TABLE_CELLS: usize = 50_000;
 const INVALID: &str = "unsupported raw HTML in Markdown";
 
 pub(super) struct HtmlTable {
   pub rows: Vec<Vec<Vec<YjsTextSegment>>>,
   pub alignments: Vec<Option<String>>,
   pub header_rows: usize,
+  pub spans: Vec<TableCellSpan>,
   pub diagnostics: Vec<MarkdownDiagnostic>,
 }
 
@@ -49,27 +54,64 @@ fn elements(element: ElementRef<'_>) -> Result<Vec<ElementRef<'_>>, String> {
   Ok(result)
 }
 
-fn alignment(cell: ElementRef<'_>) -> Result<Option<String>, String> {
-  let mut result = None;
+fn parse_span_attr(raw: &str, max_allowed: usize) -> Result<usize, String> {
+  if raw.is_empty() || !raw.bytes().all(|b| b.is_ascii_digit()) {
+    return Err(INVALID.into());
+  }
+  let parsed = raw.parse::<usize>().map_err(|_| INVALID.to_string())?;
+  if parsed == 0 || parsed > max_allowed {
+    return Err(INVALID.into());
+  }
+  Ok(parsed)
+}
+
+struct CellAttrs {
+  alignment: Option<String>,
+  colspan: usize,
+  rowspan: usize,
+}
+
+fn cell_attrs(cell: ElementRef<'_>, max_rowspan: usize) -> Result<CellAttrs, String> {
+  let mut alignment = None;
+  let mut colspan: Option<usize> = None;
+  let mut rowspan: Option<usize> = None;
   for (key, value) in cell.value().attrs() {
-    if key != "style" {
-      return Err(INVALID.into());
-    }
-    for declaration in value.split(';').filter(|value| !value.trim().is_empty()) {
-      let Some((property, value)) = declaration.split_once(':') else {
-        return Err(INVALID.into());
-      };
-      let value = value.trim().to_ascii_lowercase();
-      if !property.trim().eq_ignore_ascii_case("text-align")
-        || !matches!(value.as_str(), "left" | "center" | "right")
-        || result.is_some()
-      {
-        return Err(INVALID.into());
+    match key {
+      "style" => {
+        for declaration in value.split(';').filter(|value| !value.trim().is_empty()) {
+          let Some((property, value)) = declaration.split_once(':') else {
+            return Err(INVALID.into());
+          };
+          let value = value.trim().to_ascii_lowercase();
+          if !property.trim().eq_ignore_ascii_case("text-align")
+            || !matches!(value.as_str(), "left" | "center" | "right")
+            || alignment.is_some()
+          {
+            return Err(INVALID.into());
+          }
+          alignment = Some(value);
+        }
       }
-      result = Some(value);
+      "colspan" => {
+        if colspan.is_some() {
+          return Err(INVALID.into());
+        }
+        colspan = Some(parse_span_attr(value, MAX_HTML_TABLE_COLS)?);
+      }
+      "rowspan" => {
+        if rowspan.is_some() {
+          return Err(INVALID.into());
+        }
+        rowspan = Some(parse_span_attr(value, max_rowspan)?);
+      }
+      _ => return Err(INVALID.into()),
     }
   }
-  Ok(result)
+  Ok(CellAttrs {
+    alignment,
+    colspan: colspan.unwrap_or(1),
+    rowspan: rowspan.unwrap_or(1),
+  })
 }
 
 fn inline(
@@ -129,7 +171,8 @@ fn inline(
 }
 
 /// Validate the complete structure before creating any native table. HTML5
-/// recovery must not hide an active sibling, nested table, span or style.
+/// recovery must not hide an active sibling, nested table, overlap, out-of-bounds
+/// span or arbitrary CSS.
 pub(super) fn decode(
   source: &str,
   resolve_link: &dyn Fn(MarkdownLinkTarget<'_>) -> MarkdownLinkResolution,
@@ -151,7 +194,8 @@ pub(super) fn decode(
   }
   let sections = elements(roots[0])?;
   let has_head = sections.iter().any(|section| section.value().name() == "thead");
-  let mut raw_rows = Vec::new();
+  // Track section end row index per row so `<thead>` cells cannot span into `<tbody>`.
+  let mut raw_rows: Vec<(ElementRef<'_>, usize)> = Vec::new();
   let mut header_rows = 0;
   let mut body_seen = false;
   for section in sections {
@@ -165,63 +209,153 @@ pub(super) fn decode(
           return Err(INVALID.into());
         }
         let rows = elements(section)?;
+        let section_end = raw_rows.len() + rows.len();
         header_rows += rows.len();
-        raw_rows.extend(rows);
+        for row in rows {
+          raw_rows.push((row, section_end));
+        }
       }
       "tbody" => {
         body_seen = true;
-        raw_rows.extend(elements(section)?);
+        let rows = elements(section)?;
+        let section_end = raw_rows.len() + rows.len();
+        for row in rows {
+          raw_rows.push((row, section_end));
+        }
       }
       "tr" => {
         body_seen = true;
-        raw_rows.push(section);
+        raw_rows.push((section, 0)); // patched below to total rows
       }
       _ => return Err(INVALID.into()),
     }
   }
-  if raw_rows.is_empty() {
+  let total_rows = raw_rows.len();
+  if total_rows == 0 {
     return Err(INVALID.into());
   }
-  let mut rows = Vec::new();
-  let mut alignments = Vec::new();
+  for (_, section_end) in &mut raw_rows {
+    if *section_end == 0 {
+      *section_end = total_rows;
+    }
+  }
+
+  let mut occupied: HashSet<(usize, usize)> = HashSet::new();
+  let mut rows: Vec<Vec<Vec<YjsTextSegment>>> = Vec::with_capacity(total_rows);
+  let mut alignments: Vec<Option<String>> = Vec::new();
+  let mut span_alignments: Vec<Option<String>> = Vec::new();
+  let mut spans: Vec<TableCellSpan> = Vec::new();
+  let mut expected_cols: Option<usize> = None;
   let mut body_cells_seen = false;
-  for row in raw_rows {
+
+  for (row_index, (row, section_end)) in raw_rows.into_iter().enumerate() {
     if row.value().name() != "tr" || row.value().attrs().next().is_some() {
       return Err(INVALID.into());
     }
     let cells = elements(row)?;
-    if cells.is_empty() {
+    let row_has_preoccupied = expected_cols.is_some_and(|w| (0..w).any(|c| occupied.contains(&(row_index, c))));
+    if cells.is_empty() && !row_has_preoccupied {
       return Err(INVALID.into());
     }
-    let all_headers = cells.iter().all(|cell| cell.value().name() == "th");
+    let all_headers = if cells.is_empty() {
+      row_has_preoccupied
+    } else {
+      cells.iter().all(|cell| cell.value().name() == "th")
+    };
     if !has_head && !body_cells_seen && all_headers {
       header_rows += 1;
     } else if !all_headers {
       body_cells_seen = true;
     }
-    if rows.is_empty() {
-      alignments.resize(cells.len(), None);
-    }
-    if cells.len() != alignments.len() {
-      return Err(INVALID.into());
-    }
-    let mut values = Vec::new();
-    for (column, cell) in cells.into_iter().enumerate() {
+
+    let max_rowspan = section_end.saturating_sub(row_index).max(1);
+    let mut values: Vec<Vec<YjsTextSegment>> = Vec::new();
+    let mut col = 0usize;
+
+    for cell in cells {
       if !matches!(cell.value().name(), "td" | "th") {
         return Err(INVALID.into());
       }
-      if let Some(value) = alignment(cell)? {
-        if alignments[column].as_ref().is_some_and(|previous| previous != &value) {
+      while occupied.contains(&(row_index, col)) {
+        values.push(Vec::new());
+        col += 1;
+        if col > MAX_HTML_TABLE_COLS {
           return Err(INVALID.into());
         }
-        alignments[column] = Some(value);
+      }
+      let attrs = cell_attrs(cell, max_rowspan)?;
+      if col
+        .checked_add(attrs.colspan)
+        .is_none_or(|end| end > MAX_HTML_TABLE_COLS)
+      {
+        return Err(INVALID.into());
+      }
+      if row_index + attrs.rowspan > section_end {
+        return Err(INVALID.into());
+      }
+      for dr in 0..attrs.rowspan {
+        for dc in 0..attrs.colspan {
+          if !occupied.insert((row_index + dr, col + dc)) {
+            return Err(INVALID.into());
+          }
+        }
+      }
+      let required_cols = col + attrs.colspan;
+      if alignments.len() < required_cols {
+        alignments.resize(required_cols, None);
+        span_alignments.resize(required_cols, None);
+      }
+      if let Some(value) = attrs.alignment {
+        if attrs.colspan == 1 {
+          if alignments[col].as_ref().is_some_and(|previous| previous != &value) {
+            return Err(INVALID.into());
+          }
+          alignments[col] = Some(value);
+        } else {
+          for slot in &mut span_alignments[col..required_cols] {
+            if slot.is_none() {
+              *slot = Some(value.clone());
+            }
+          }
+        }
       }
       let mut segments = Vec::new();
       inline(cell, &YjsTextSegment::default(), 0, &mut segments)?;
       values.push(segments);
+      for _ in 1..attrs.colspan {
+        values.push(Vec::new());
+      }
+      if attrs.colspan > 1 || attrs.rowspan > 1 {
+        spans.push(TableCellSpan {
+          row: row_index,
+          column: col,
+          colspan: attrs.colspan,
+          rowspan: attrs.rowspan,
+        });
+      }
+      col += attrs.colspan;
+    }
+
+    // Account for trailing columns occupied by rowspans from earlier rows.
+    while occupied.contains(&(row_index, col)) {
+      values.push(Vec::new());
+      col += 1;
+      if col > MAX_HTML_TABLE_COLS {
+        return Err(INVALID.into());
+      }
+    }
+
+    if col == 0 || total_rows.saturating_mul(col) > MAX_HTML_TABLE_CELLS {
+      return Err(INVALID.into());
+    }
+    match expected_cols {
+      None => expected_cols = Some(col),
+      Some(width) if width != col => return Err(INVALID.into()),
+      Some(_) => {}
     }
     rows.push(values);
   }
+
   // Use the caller's existing authorization/normalization result only after
   // the entire table was admitted; no HTML-specific reference authority exists.
   let mut diagnostics = Vec::new();
@@ -242,10 +376,24 @@ pub(super) fn decode(
       }
     }
   }
+  if header_rows > 0
+    && header_rows < rows.len()
+    && spans
+      .iter()
+      .any(|span| span.row < header_rows && span.row + span.rowspan > header_rows)
+  {
+    return Err(INVALID.into());
+  }
+  let alignments = alignments
+    .into_iter()
+    .zip(span_alignments)
+    .map(|(exact, fallback)| exact.or(fallback))
+    .collect();
   Ok(HtmlTable {
     rows,
     alignments,
     header_rows,
+    spans,
     diagnostics,
   })
 }

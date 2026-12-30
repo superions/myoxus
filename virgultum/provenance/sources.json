@@ -1909,7 +1909,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/table/adapters/markdown.ts",
-          "sha256": "46afc92da31b4123df21b1d356356b08550622eba024fe828b39f0f04adb47b9",
+          "sha256": "9637bb663224bba3ee187b71d5d0e429499270505ac52f6cd5997bd52ca6d88d",
           "originalPath": "blocksuite/affine/blocks/table/src/adapters/markdown.ts",
           "originalGitBlob": "7577084aa15bca6885abd71396928eb4f2f475cc"
         },
@@ -1927,7 +1927,7 @@
         },
         {
           "path": "virgultum/content/src/blocks/table/adapters/utils.ts",
-          "sha256": "132c04cce448e90b265054f02a8b405edc70323049106efe5b43d294300c21cc",
+          "sha256": "fc1eecd544e2f4efc4fcdcab88e0febfe6552b7a9a5945fc889c2af9bae78e5e",
           "originalPath": "blocksuite/affine/blocks/table/src/adapters/utils.ts",
           "originalGitBlob": "d7a6b87a2906e5b680ead4dc603e80f0495f4505"
         },
@@ -5341,7 +5341,7 @@
         },
         {
           "path": "virgultum/editor/all/src/__tests__/adapters/markdown.unit.spec.ts",
-          "sha256": "0307a9f7b254158a3641cb38e553d36d6b24b1344a62c3b216d3c1ba0a805982",
+          "sha256": "10a275e69c5d75fd008906043029548b77544edf521e608e5c760d86daa552b2",
           "originalPath": "blocksuite/affine/all/src/__tests__/adapters/markdown.unit.spec.ts",
           "originalGitBlob": "2fc4a3bba6f8ec5f40e10a1a53d2a4eade5124d9"
         },
@@ -8380,7 +8380,7 @@
         },
         {
           "path": "virgultum/core/src/__tests__/adapters/markdown/table-html.unit.spec.ts",
-          "sha256": "7ca05ceb93a9109ae84a07fedc7c7bb2ee22ac18b486063ba68701ace0234f89"
+          "sha256": "772ce2c6c75eecafc72d91f2706f61863452c069a22eda33e32480fcb0143827"
         },
         {
           "path": "virgultum/core/src/__tests__/adapters/middlewares/document-reference.unit.spec.ts",
@@ -8460,7 +8460,7 @@
         },
         {
           "path": "virgultum/core/src/adapters/markdown/table-html.ts",
-          "sha256": "a379cee4e60d7a16ffbe79f8a7130ab8f40d4a8c6244788c3f5f3442097e3854"
+          "sha256": "2473e47f21f2c16dad729e20cb6a654ad0a05f023e3bc31ba801f6caa2b62dce"
         },
         {
           "path": "virgultum/core/src/adapters/middlewares/document-reference.ts",
