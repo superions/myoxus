@@ -19,6 +19,7 @@ import { MoreHorizontalIcon, PlusIcon, TrashIcon } from "@myoxus/icons/react";
 import { Fragment, useCallback, useEffect, useRef } from "react";
 
 import { DragHandle } from "../../drag-handle";
+import { ColorSwatch } from "../../color-swatch";
 import { SurfaceListItem, SurfaceListText } from "../../surface-list";
 import { Badge as SurfaceBadge } from "../../badge";
 import { Button as SurfaceButton } from "../../button";
@@ -349,10 +350,20 @@ export function KanbanColumn({
       >
         <DropIndicator edge={columnClosestEdge ?? keyboardColumnDropEdge} />
         {surface ? (
-          <Group justify="space-between" wrap="nowrap">
-            <SurfaceListText kind="title" component="span">
-              {column.label}
-            </SurfaceListText>
+          <Group justify="space-between" gap="xs" wrap="nowrap">
+            <Group gap="xs" wrap="nowrap" align="center" miw={0}>
+              {column.accentRole ? (
+                <ColorSwatch
+                  tagColorRole={column.accentRole}
+                  shape="circle"
+                  size="var(--mantine-spacing-sm)"
+                  outlineColor="transparent"
+                />
+              ) : null}
+              <SurfaceListText kind="title" component="span">
+                {column.label}
+              </SurfaceListText>
+            </Group>
             <Group gap="xs" wrap="nowrap">
               <SurfaceBadge
                 tone="neutral"

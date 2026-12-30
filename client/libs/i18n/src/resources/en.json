@@ -6367,7 +6367,7 @@
   "com.myoxus.database.tasks.move-uncertain": "The move result is unknown. Check the original Tasks before trying again.",
   "com.myoxus.database.tasks.new": "New task",
   "com.myoxus.database.tasks.new-with-details": "With details",
-  "com.myoxus.database.tasks.next-seven-days": "Today and the next six days",
+  "com.myoxus.database.tasks.next-seven-days": "Next 7 days",
   "com.myoxus.database.tasks.no-matches": "No tasks match these filters",
   "com.myoxus.database.tasks.no-projects": "No projects yet",
   "com.myoxus.database.tasks.no-ready-projects": "No ready Projects are available. You can create a Project and return to this selection.",

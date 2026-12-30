@@ -147,7 +147,7 @@ export function PickerMenuPanel(props: PickerPanelProps) {
       ref={inputRef}
       autoFocus={!props.embedded}
       block
-      noBorder
+      noBorder={!props.embedded}
       placeholder={props.placeholder}
       value={query}
       onChange={(next) => {
@@ -182,7 +182,6 @@ export function PickerMenuPanel(props: PickerPanelProps) {
         >
           {props.renderHeaderChips(focusedPill, input)}
         </Group>
-        <Divider size="thinner" />
         <Stack gap="xs" data-myoxus-ui-role={props.sectionRole}>
           {props.sectionLabel ? (
             <MenuSectionLabel>{props.sectionLabel}</MenuSectionLabel>

@@ -462,6 +462,7 @@ export function TaskKanban({
     return {
       id: columnId,
       label,
+      accentRole: colorRole,
       statusGroup: option.group,
       colorRole,
       cards: [],

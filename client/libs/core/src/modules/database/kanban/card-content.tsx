@@ -96,6 +96,7 @@ export function useDatabaseKanbanCardContent({
       ),
       frame: (card, { dragging }) => (
         <DatabasePresenceTarget
+          block
           dragging={dragging}
           rowId={row.row.id}
           viewId={viewId}

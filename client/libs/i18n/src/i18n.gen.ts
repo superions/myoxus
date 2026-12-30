@@ -12735,7 +12735,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.tasks.new"](): string;
   /** With details */
   ["com.myoxus.database.tasks.new-with-details"](): string;
-  /** Today and the next six days */
+  /** Next 7 days */
   ["com.myoxus.database.tasks.next-seven-days"](): string;
   /** No tasks match these filters */
   ["com.myoxus.database.tasks.no-matches"](): string;

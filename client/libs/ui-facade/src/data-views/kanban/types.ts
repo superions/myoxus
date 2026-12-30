@@ -62,6 +62,7 @@ export type KanbanColumnModel = {
   readonly precedingContent?: ReactNode;
   readonly id: string;
   readonly label: string;
+  readonly accentRole?: KanbanAccentRole;
   readonly cards: ReadonlyArray<KanbanCardModel>;
   /** Optional inline footer content rendered inside the column frame (e.g. inline card composer). */
   readonly footerContent?: ReactNode;

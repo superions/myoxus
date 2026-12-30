@@ -6367,7 +6367,7 @@
   "com.myoxus.database.tasks.move-uncertain": "Das Ergebnis der Verschiebung ist unklar. Prüfe die ursprünglichen Aufgaben vor einem neuen Versuch.",
   "com.myoxus.database.tasks.new": "Neue Aufgabe",
   "com.myoxus.database.tasks.new-with-details": "Mit Details",
-  "com.myoxus.database.tasks.next-seven-days": "Heute und die nächsten sechs Tage",
+  "com.myoxus.database.tasks.next-seven-days": "Nächste 7 Tage",
   "com.myoxus.database.tasks.no-matches": "Keine Aufgaben für diese Filter",
   "com.myoxus.database.tasks.no-projects": "Noch keine Projekte",
   "com.myoxus.database.tasks.no-ready-projects": "Es sind keine verfügbaren Projekte vorhanden. Du kannst ein Projekt erstellen und zu dieser Auswahl zurückkehren.",

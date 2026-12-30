@@ -39,6 +39,7 @@ export const Badge = forwardRef<
     tagColorRole?: TagColorRole;
     surface?: "default" | "floating";
     prefix?: ReactNode;
+    suffix?: ReactNode;
     truncate?: boolean;
     fixed?: boolean;
   }
@@ -48,6 +49,7 @@ export const Badge = forwardRef<
     component = "div",
     disabled,
     prefix,
+    suffix,
     tone = "neutral",
     tagColorRole,
     surface = "default",
@@ -90,6 +92,7 @@ export const Badge = forwardRef<
       }
       variant="light"
       leftSection={prefix}
+      rightSection={suffix}
       style={{
         backgroundColor: isFloating
           ? `color-mix(in srgb, ${cssVar("backgroundSecondaryColor")} 72%, transparent)`
@@ -190,6 +193,8 @@ export type CountIndicatorProps = PropsWithChildren<
     max?: number;
     showZero?: boolean;
     disabled?: boolean;
+    /** Block layout fills the parent track (e.g. Kanban cards) instead of shrinking inline-block. */
+    block?: boolean;
     "data-myoxus-ui-role"?: string;
   }
 >;
@@ -202,6 +207,7 @@ export const CountIndicator = forwardRef<HTMLDivElement, CountIndicatorProps>(
       max = 99,
       showZero = false,
       disabled,
+      block = false,
       style,
       "data-myoxus-ui-role": uiRole = "count-indicator",
       ...props
@@ -214,7 +220,7 @@ export const CountIndicator = forwardRef<HTMLDivElement, CountIndicatorProps>(
       <MantineIndicator
         {...props}
         ref={ref}
-        inline
+        inline={!block}
         disabled={hidden}
         label={count}
         maxValue={max}

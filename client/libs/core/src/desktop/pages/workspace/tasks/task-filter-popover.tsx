@@ -145,6 +145,10 @@ export function TaskFilterPopover({
     },
   ];
 
+  // Under Open lifecycle only NotStarted and Active phases can match; offering
+  // Complete/Archived there would guarantee an empty contradictory filter.
+  const openOnlyLifecycle =
+    !lifecycle || lifecycle === DatabaseTaskLifecycle.Open;
   const statusGroupOptions: readonly TaskFilterChoice<DatabaseStatusGroup>[] = [
     {
       value: DatabaseStatusGroup.NotStarted,
@@ -154,14 +158,18 @@ export function TaskFilterPopover({
       value: DatabaseStatusGroup.Active,
       label: t["com.myoxus.database.progress.group.active"](),
     },
-    {
-      value: DatabaseStatusGroup.Complete,
-      label: t["com.myoxus.database.progress.group.complete"](),
-    },
-    {
-      value: DatabaseStatusGroup.Archived,
-      label: t["com.myoxus.database.progress.group.archived"](),
-    },
+    ...(openOnlyLifecycle
+      ? []
+      : [
+          {
+            value: DatabaseStatusGroup.Complete,
+            label: t["com.myoxus.database.progress.group.complete"](),
+          },
+          {
+            value: DatabaseStatusGroup.Archived,
+            label: t["com.myoxus.database.progress.group.archived"](),
+          },
+        ]),
   ];
 
   const projectButtons = (

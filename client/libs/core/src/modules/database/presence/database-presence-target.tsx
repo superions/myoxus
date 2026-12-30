@@ -6,12 +6,14 @@ import { DatabasePresenceIndicator } from "./collaborator-header";
 import { useDatabasePresenceContext } from "./context";
 
 export function DatabasePresenceTarget({
+  block = false,
   children,
   dragging = false,
   fieldId,
   rowId,
   viewId,
 }: {
+  block?: boolean;
   children: ReactNode;
   dragging?: boolean;
   fieldId?: string;
@@ -34,6 +36,7 @@ export function DatabasePresenceTarget({
 
   return (
     <DatabasePresenceIndicator
+      block={block}
       records={records}
       dragging={records.some((record) => record.dragging)}
       ariaLabel={records.map((record) => record.displayName).join(", ")}

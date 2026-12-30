@@ -161,17 +161,16 @@ for (const family of [
   );
 }
 // Validate release-pinned thematic bundles alongside base against the image's
-// independent release descriptor and verify exact thematic ownership and SQL registration.
-const releaseDescriptor = YAML.parse(
-  docker(
-    "run",
-    "--rm",
-    "--entrypoint",
-    "cat",
-    image,
-    "/opt/myoxus/static/features/release.yaml",
-  ),
+// independent release descriptor (copied via `docker cp` since runtime is distroless)
+// and verify exact thematic ownership and SQL registration.
+const releaseCopyPath = join(root, "independent-release.yaml");
+docker(
+  "cp",
+  `${api}:/opt/myoxus/static/features/release.yaml`,
+  releaseCopyPath,
 );
+const releaseDescriptor = YAML.parse(readFileSync(releaseCopyPath, "utf8"));
+unlinkSync(releaseCopyPath);
 assert.deepEqual(
   catalog.base,
   releaseDescriptor.base,

@@ -7,6 +7,7 @@ import {
   type DatabaseStatusOptionFragment,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
+import { ArrowDownSmallIcon } from "@myoxus/icons/react";
 import {
   Badge,
   ColorSwatch,
@@ -193,6 +194,7 @@ export function TaskStatusPill({
         tagColorRole={colorRole}
         tone={colorRole ? undefined : "neutral"}
         prefix={swatch}
+        suffix={<ArrowDownSmallIcon aria-hidden="true" />}
         aria-label={`${t.Status()}: ${label}`}
         data-testid={`task-status-pill-${row.rowId}`}
         data-interactive="true"

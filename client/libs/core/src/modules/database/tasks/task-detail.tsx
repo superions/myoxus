@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { getTasksPath } from "@myoxus/core/desktop/route-paths";
+import { copyTextToClipboard } from "@myoxus/core/utils/clipboard";
 import { databaseManagedCapabilities, managedTaskFields } from "../managed";
 import { managedTaskUnavailableLabel } from "./managed-feedback";
 
@@ -26,6 +28,7 @@ import {
   EmptyState,
   Loading,
   Notice,
+  notify,
   MenuItem,
   Scrollable,
   WorkbenchContextScrollRoot,
@@ -436,6 +439,26 @@ function ResolvedTaskDetail({
   };
   const viewId = record.views[0]?.id ?? "";
   const canEdit = Boolean(canWrite && !readonly && !row.row.deletedAt);
+  const copyTaskLink = useCallback(async () => {
+    try {
+      const base = new URL(
+        server?.baseUrl || window.location.origin,
+        window.location.origin,
+      );
+      const prefix = base.pathname.replace(/\/+$/, "");
+      const url = new URL(`${prefix}${getTasksPath(workspaceId)}`, base.origin);
+      url.searchParams.set("databaseId", databaseId);
+      url.searchParams.set("rowId", row.row.id);
+      const copied = await copyTextToClipboard(url.toString());
+      if (copied) {
+        notify.success({ title: t["Copied link to clipboard"]() });
+      } else {
+        notify.error({ title: t["com.myoxus.common.operation-failed"]() });
+      }
+    } catch {
+      notify.error({ title: t["com.myoxus.common.operation-failed"]() });
+    }
+  }, [databaseId, row.row.id, server?.baseUrl, t, workspaceId]);
   return (
     <DatabasePresenceProvider value={presence}>
       {actionFailed ? (
@@ -456,6 +479,7 @@ function ResolvedTaskDetail({
               onChanged={changed}
               canEdit={canEdit}
               showOpenDetails={false}
+              onCopyLink={() => void copyTaskLink()}
               onDelete={canEdit ? () => void trashRow() : undefined}
               additionalItems={
                 !databaseManagedCapabilities(record).workspaceTasks ? (

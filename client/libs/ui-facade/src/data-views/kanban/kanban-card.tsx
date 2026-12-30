@@ -409,6 +409,7 @@ export function KanbanBoardCard({
         ? {
             appearance: "card" as const,
             layout: "column" as const,
+            fullWidth: true,
             density: card.density,
             accentTagColorRoles: card.accentRoles,
             interactive:
@@ -534,23 +535,72 @@ export function KanbanBoardCard({
             >
               {title ?? (renderLabel ? renderLabel(card.label) : card.label)}
             </SurfaceListText>
-            {movable ? (
-              <DragHandle
-                ref={dragHandleRef}
-                aria-label={labels.dragCard(card.label)}
-                dragging={dragging || keyboardTarget !== null}
-                onKeyDown={handleKeyboardDrag}
-                onKeyboardMove={
-                  keyboardMovement === "adjacent-column"
-                    ? (delta) => void moveAdjacent(delta)
-                    : undefined
-                }
-                onPointerDown={() => {
-                  onInteractionStart?.("card", card.id, "move");
-                  onKeyboardDragChange(null);
-                }}
-                data-myoxus-kanban-interaction="drag"
-              />
+            {card.actions ||
+            (card.defaultActions !== false && (openable || removable)) ||
+            movable ? (
+              <Group gap="2xs" wrap="nowrap" align="center">
+                {card.actions ? (
+                  <Box data-myoxus-kanban-interaction="custom-actions">
+                    {card.actions}
+                  </Box>
+                ) : null}
+                {card.defaultActions !== false && (openable || removable) ? (
+                  <Menu position="bottom-end" withinPortal>
+                    <Menu.Target>
+                      <ActionIcon
+                        color="gray"
+                        size="sm"
+                        variant="subtle"
+                        aria-label={`${labels.actions}: ${card.label}`}
+                        data-myoxus-kanban-interaction="actions"
+                      >
+                        <MoreHorizontalIcon />
+                      </ActionIcon>
+                    </Menu.Target>
+                    <Menu.Dropdown>
+                      {openable ? (
+                        <Menu.Item
+                          onClick={(event) =>
+                            onOpenCard?.(
+                              card.id,
+                              cardElementRef.current ?? event.currentTarget,
+                            )
+                          }
+                        >
+                          {labels.openCard(card.label)}
+                        </Menu.Item>
+                      ) : null}
+                      {removable ? (
+                        <Menu.Item
+                          color="myoxusError"
+                          leftSection={<TrashIcon />}
+                          onClick={() => void onDeleteCard?.(card.id)}
+                        >
+                          {labels.deleteCard(card.label)}
+                        </Menu.Item>
+                      ) : null}
+                    </Menu.Dropdown>
+                  </Menu>
+                ) : null}
+                {movable ? (
+                  <DragHandle
+                    ref={dragHandleRef}
+                    aria-label={labels.dragCard(card.label)}
+                    dragging={dragging || keyboardTarget !== null}
+                    onKeyDown={handleKeyboardDrag}
+                    onKeyboardMove={
+                      keyboardMovement === "adjacent-column"
+                        ? (delta) => void moveAdjacent(delta)
+                        : undefined
+                    }
+                    onPointerDown={() => {
+                      onInteractionStart?.("card", card.id, "move");
+                      onKeyboardDragChange(null);
+                    }}
+                    data-myoxus-kanban-interaction="drag"
+                  />
+                ) : null}
+              </Group>
             ) : null}
           </Group>
           {typeof card.content === "function"
@@ -705,60 +755,16 @@ export function KanbanBoardCard({
             : card.content}
         </>
       )}
-      {surface &&
-      (card.actions ||
-        (card.defaultActions !== false && (openable || removable))) ? (
-        <Group justify="flex-end" gap="xs" wrap="nowrap">
-          {card.actions ? (
-            <Box data-myoxus-kanban-interaction="custom-actions">
-              {card.actions}
-            </Box>
-          ) : null}
-          {card.defaultActions !== false && (openable || removable) ? (
-            <Menu position="bottom-end" withinPortal>
-              <Menu.Target>
-                <ActionIcon
-                  color="gray"
-                  size="sm"
-                  variant="subtle"
-                  aria-label={`${labels.actions}: ${card.label}`}
-                  data-myoxus-kanban-interaction="actions"
-                >
-                  <MoreHorizontalIcon />
-                </ActionIcon>
-              </Menu.Target>
-              <Menu.Dropdown>
-                {openable ? (
-                  <Menu.Item
-                    onClick={(event) =>
-                      onOpenCard?.(
-                        card.id,
-                        cardElementRef.current ?? event.currentTarget,
-                      )
-                    }
-                  >
-                    {labels.openCard(card.label)}
-                  </Menu.Item>
-                ) : null}
-                {removable ? (
-                  <Menu.Item
-                    color="myoxusError"
-                    leftSection={<TrashIcon />}
-                    onClick={() => void onDeleteCard?.(card.id)}
-                  >
-                    {labels.deleteCard(card.label)}
-                  </Menu.Item>
-                ) : null}
-              </Menu.Dropdown>
-            </Menu>
-          ) : null}
-        </Group>
-      ) : null}
     </Frame>
   );
   const framed = card.frame ? card.frame(content, { dragging }) : content;
   return (
-    <Box component="li" data-myoxus-ui-role="kanban-card-item" role="listitem">
+    <Box
+      component="li"
+      w="100%"
+      data-myoxus-ui-role="kanban-card-item"
+      role="listitem"
+    >
       {card.precedingContent}
       {framed}
     </Box>

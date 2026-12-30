@@ -373,6 +373,7 @@ export function DatabaseRowActionMenu({
     const hasFollowingSections = hasRelationships || hasDocuments || hasDelete;
     return (
       <Menu
+        contentOptions={{ align: "end" }}
         items={
           <MenuPanel data-testid="database-row-action-panel">
             {managedTask && hasPrimaryActions ? (
@@ -1045,6 +1046,7 @@ function ManagedDatabaseRowDetailBody({
   workspaceId,
 }: DatabaseRowDetailBodyProps) {
   const t = useI18n();
+  const regionalPreferences = useRegionalPreferences();
   const { openConfirmModal, closeConfirmModal } = useConfirmModal();
   const editorIdentity = useTaskIdentity().identity;
   const canCreate = useLiveData(
@@ -2091,7 +2093,53 @@ function ManagedDatabaseRowDetailBody({
                       <Group gap="xs" wrap="wrap" align="center">
                         {dueField.id !== activeFieldId ? (
                           <>
-                            {renderFieldValue(dueField, true)}
+                            {canEdit ? (
+                              <Button
+                                ref={(node) => {
+                                  if (node)
+                                    propertyTriggers.current.set(
+                                      dueField.id,
+                                      node,
+                                    );
+                                  else
+                                    propertyTriggers.current.delete(
+                                      dueField.id,
+                                    );
+                                }}
+                                variant="secondary"
+                                size="sm"
+                                prefix={<CalendarDaysIcon aria-hidden="true" />}
+                                disabled={statusPending || richTextPending}
+                                aria-label={
+                                  hasDueValue
+                                    ? `${fieldLabel(dueField)}: ${formatCellValue(row, dueField, t.language, { checkboxTrue: t["com.myoxus.database.cell.checked"]() }, regionalPreferences)}`
+                                    : fieldLabel(dueField)
+                                }
+                                data-testid="task-detail-due-trigger"
+                                onClick={(event) =>
+                                  openField(dueField, event.currentTarget)
+                                }
+                              >
+                                {hasDueValue
+                                  ? formatCellValue(
+                                      row,
+                                      dueField,
+                                      t.language,
+                                      {
+                                        checkboxTrue:
+                                          t[
+                                            "com.myoxus.database.cell.checked"
+                                          ](),
+                                      },
+                                      regionalPreferences,
+                                    )
+                                  : t[
+                                      "com.myoxus.database.tasks.choose-date"
+                                    ]()}
+                              </Button>
+                            ) : (
+                              renderFieldValue(dueField, true)
+                            )}
                             {hasDueValue ? (
                               <DatabaseReminderControl
                                 field={dueField}

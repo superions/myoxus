@@ -9,6 +9,7 @@ export interface DatabasePresenceIndicatorProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
   "children"
 > {
+  block?: boolean;
   records: ReadonlyArray<DatabasePresenceRecord>;
   dragging?: boolean;
   ariaLabel?: string;
@@ -40,6 +41,7 @@ export function DatabasePresenceDot({
  * this component never adds absolute geometry, outlines or local colors.
  */
 export function DatabasePresenceIndicator({
+  block = false,
   records,
   dragging,
   ariaLabel,
@@ -49,6 +51,7 @@ export function DatabasePresenceIndicator({
   return (
     <CountIndicator
       {...props}
+      block={block}
       count={records.length}
       disabled={records.length === 0}
       aria-label={ariaLabel}

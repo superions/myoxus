@@ -6367,7 +6367,7 @@
   "com.myoxus.database.tasks.move-uncertain": "Le résultat du déplacement est inconnu. Vérifiez les tâches d’origine avant de réessayer.",
   "com.myoxus.database.tasks.new": "Nouvelle tâche",
   "com.myoxus.database.tasks.new-with-details": "Avec détails",
-  "com.myoxus.database.tasks.next-seven-days": "Aujourd’hui et les six prochains jours",
+  "com.myoxus.database.tasks.next-seven-days": "7 prochains jours",
   "com.myoxus.database.tasks.no-matches": "Aucune tâche ne correspond à ces filtres",
   "com.myoxus.database.tasks.no-projects": "Aucun projet pour le moment",
   "com.myoxus.database.tasks.no-ready-projects": "Aucun projet disponible. Vous pouvez créer un projet puis revenir à cette sélection.",

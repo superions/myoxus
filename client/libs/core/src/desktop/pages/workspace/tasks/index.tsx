@@ -828,12 +828,20 @@ function TasksPage() {
     next.delete("after");
     if (nextLifecycle === defaultLifecycle) next.delete("lifecycle");
     else next.set("lifecycle", nextLifecycle);
-    // Clear workflow phase when switching to lifecycles where phase filter is hidden.
+    // Clear incompatible workflow phases when switching lifecycles.
     if (
       nextLifecycle !== DatabaseTaskLifecycle.Open &&
       nextLifecycle !== DatabaseTaskLifecycle.All
     ) {
       next.delete("status");
+    } else if (nextLifecycle === DatabaseTaskLifecycle.Open) {
+      const currentStatus = next.get("status");
+      if (
+        currentStatus === DatabaseStatusGroup.Complete ||
+        currentStatus === DatabaseStatusGroup.Archived
+      ) {
+        next.delete("status");
+      }
     }
     setParams(next);
   };
@@ -1026,7 +1034,14 @@ function TasksPage() {
                     lightSrc={getArtworkUrl("assistant-first-task")}
                   />
                 }
-                title={t["com.myoxus.database.tasks.no-matches"]()}
+                title={
+                  !hasActiveFilterParam &&
+                  !params.has("after") &&
+                  scope === DatabaseTaskScope.Mine &&
+                  lifecycle === DatabaseTaskLifecycle.Open
+                    ? t["com.myoxus.database.tasks.none-assigned-open"]()
+                    : t["com.myoxus.database.tasks.no-matches"]()
+                }
                 cta={
                   hasActiveFilterParam || params.has("after") ? (
                     <Button variant="secondary" onClick={resetFilters}>
@@ -1173,7 +1188,14 @@ function TasksPage() {
                     lightSrc={getArtworkUrl("assistant-first-task")}
                   />
                 }
-                title={t["com.myoxus.database.tasks.no-matches"]()}
+                title={
+                  !hasActiveFilterParam &&
+                  !params.has("after") &&
+                  scope === DatabaseTaskScope.Mine &&
+                  lifecycle === DatabaseTaskLifecycle.Open
+                    ? t["com.myoxus.database.tasks.none-assigned-open"]()
+                    : t["com.myoxus.database.tasks.no-matches"]()
+                }
                 cta={
                   hasActiveFilterParam || params.has("after") ? (
                     <Button variant="secondary" onClick={resetFilters}>
