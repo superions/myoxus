@@ -3,6 +3,7 @@
 import {
   resolveTaskPriorityColorRole,
   taskOptionDisplayName,
+  tryTaskOptionDisplayName,
 } from "@myoxus/core/modules/database/presentation/task-labels";
 import {
   ContextDocumentAssistance,
@@ -328,10 +329,12 @@ function TasksPage() {
   const statusGroup = Object.values(DatabaseStatusGroup).find(
     (value) => value === statusValue,
   );
-  const statusGroupAllowed =
-    !lifecycle ||
-    lifecycle === DatabaseTaskLifecycle.Open ||
-    lifecycle === DatabaseTaskLifecycle.All;
+  const openOnlyLifecycle =
+    !lifecycle || lifecycle === DatabaseTaskLifecycle.Open;
+  const statusGroupAllowed = openOnlyLifecycle
+    ? statusGroup !== DatabaseStatusGroup.Complete &&
+      statusGroup !== DatabaseStatusGroup.Archived
+    : lifecycle === DatabaseTaskLifecycle.All;
   const effectiveStatusGroup = statusGroupAllowed ? statusGroup : undefined;
   const projectIds = useMemo(
     () => params.getAll("projectId").filter(Boolean),
@@ -414,6 +417,49 @@ function TasksPage() {
       onOpenFormalReview: (target) => openFormalReviewRef.current?.(target),
     },
   );
+  const statusUndoActionsRef = useRef({
+    undoLast: statusAction.undoLast,
+    dismissUndo: statusAction.dismissUndo,
+  });
+  statusUndoActionsRef.current = {
+    undoLast: statusAction.undoLast,
+    dismissUndo: statusAction.dismissUndo,
+  };
+  useEffect(() => {
+    const undo = statusAction.undo;
+    if (!undo) return;
+    let active = true;
+    const toastId = "tasks-status-undo";
+    const appliedLabel = tryTaskOptionDisplayName(
+      t,
+      "task.status",
+      undo.appliedValue,
+      undo.appliedValue,
+    );
+    notify.success(
+      {
+        title: undo.title || t.Status(),
+        message: `${t.Status()}: ${appliedLabel}`,
+        actions: [
+          {
+            key: toastId,
+            label: t.Undo(),
+            onClick: () => {
+              void statusUndoActionsRef.current.undoLast();
+            },
+          },
+        ],
+        onDismiss: () => {
+          if (active) statusUndoActionsRef.current.dismissUndo();
+        },
+      },
+      { id: toastId, duration: 6000 },
+    );
+    return () => {
+      active = false;
+      notify.dismiss(toastId);
+    };
+  }, [statusAction.undo, t]);
   const dueAction = useTaskDueAction(async () => {
     await refresh();
   }, actorTimeZone);
@@ -1427,7 +1473,10 @@ function TasksPage() {
                                       tone="neutral"
                                       aria-label={overflowNames || undefined}
                                     >
-                                      +{hiddenAssignees.length}
+                                      +
+                                      {hiddenAssignees.length.toLocaleString(
+                                        t.language,
+                                      )}
                                     </Badge>
                                   </Tooltip>
                                 ) : null}
@@ -2121,18 +2170,6 @@ function TasksPage() {
                             {t["com.myoxus.database.conflict.reload"]()}
                           </Button>
                         ) : null}
-                      </Notice>
-                    ) : null}
-                    {statusAction.undo ? (
-                      <Notice tone="success">
-                        <Button
-                          disabled={Boolean(
-                            statusAction.pending || statusAction.uncertain,
-                          )}
-                          onClick={() => void statusAction.undoLast()}
-                        >
-                          {t.Undo()}
-                        </Button>
                       </Notice>
                     ) : null}
                     {!descriptor ? (

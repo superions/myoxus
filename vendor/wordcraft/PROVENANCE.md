@@ -11,15 +11,16 @@ Upstream `v0.20.1` pairs with https://github.com/storytold/craft-libs at commit
 
 Retained crates:
 
-- `crates/geom`, `crates/doc`, and `crates/docx` from `storytold/wordcraft`
-  (with upstream MIT/Apache-2.0 licences, NOTICE and attribution preserved).
+- `crates/geom` (including the `image` feature backed directly by `image` 0.25),
+  `crates/doc`, `crates/docx`, `crates/fonts`, `crates/layout`, `crates/render`,
+  and `crates/pdf` from `storytold/wordcraft` (with upstream MIT/Apache-2.0
+  licences, NOTICE and attribution preserved).
 
-The root Cargo manifests are reduced to these retained crates and exclude the
-WordCraft application, layout engine, font assets, UI, `wordcraft-validate`, and
-unrelated media/image codec crates (`craft-image-codecs`, `craft-tiff`).
-`crates/geom` omits the optional `image` feature (`picture.rs`), which is unused
-by Myoxus; six DOCX integration test PNG helpers encode test fixtures directly
-through the existing `image` dev-dependency instead.
+The root Cargo manifests are reduced to these retained headless crates and
+exclude the WordCraft desktop/GUI application crates (`wordcraft`,
+`wordcraft-ui`, `wordcraft-app`, `wordcraft-validate`), bundled desktop font
+assets (`assets/fonts/*`), and unrelated media/image codec crates
+(`craft-image-codecs`, `craft-tiff`).
 
 Upstream `craft-zip` natively uses the `zip` 9 API; no custom ZIP filename patch
 is required. `craft-libs/Cargo.toml` selects `zip = "9.8.2"` with the same
@@ -49,3 +50,12 @@ Retained local Myoxus patches:
    `#6030` (`4cd731e69d`, `Normal Table` / `Table Grid` table style inheritance) and
    `a176c9c6b4` (logging `altChunk`, chart, and SmartArt conversion errors instead of
    silently dropping them).
+5. **Headless `geom`, `fonts`, `layout`, `render`, and `pdf` alignment**
+   (`crates/geom`, `crates/fonts`, `crates/render`, `crates/pdf`): wires
+   `crates/geom`'s `image` feature (`picture.rs`) directly onto the workspace
+   `image` 0.25 crate without `craft-image-codecs`/`craft-tiff`; strips
+   bundled desktop fonts (`assets/fonts/*`) from `wordcraft-fonts` (`BUNDLED = &[]`
+   with `epaint_default_fonts 0.37` `UBUNTU_LIGHT` fallback); drops
+   `wordcraft-render`'s non-wasm `vello_cpu/multithreading` feature; and aligns
+   onto the server lock's `vello_cpu 0.2`, `vello_common 0.2`, `skrifa 0.47`,
+   `harfrust 0.13`, and `kurbo 0.13` versions.

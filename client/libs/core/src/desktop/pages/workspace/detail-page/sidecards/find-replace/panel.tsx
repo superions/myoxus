@@ -3,9 +3,13 @@
 
 import { EditorService } from "@myoxus/core/modules/editor";
 import {
+  DEFAULT_FIND_OPTIONS,
+  type FindMatch,
+  type FindMode,
   FindReplaceService,
   MAX_FIND_MATCHES,
 } from "@myoxus/core/modules/find-replace";
+import type { FindReplaceController } from "@myoxus/core/modules/find-replace/shortcuts";
 import { ViewService } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -15,7 +19,7 @@ import {
   ReplaceIcon,
   SelectionIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
+import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
   Alert,
   Box,
@@ -43,9 +47,13 @@ import {
 
 import { FindReplaceMatchList } from "./match-list";
 
+const EMPTY_FIND_MATCHES: readonly FindMatch[] = [];
+const DEFAULT_FOCUS_REQUEST = { target: "find" as const, seq: 0 };
+
 export interface FindReplacePanelProps {
   readonly readonly: boolean;
   readonly isJournal: boolean;
+  readonly controller?: FindReplaceController;
 }
 
 function restoreEditorFocus(editor: EditorService["editor"]) {
@@ -66,25 +74,30 @@ function restoreEditorFocus(editor: EditorService["editor"]) {
 export function FindReplacePanel({
   readonly,
   isJournal,
+  controller,
 }: FindReplacePanelProps) {
   const t = useI18n();
-  const findReplace = useService(FindReplaceService);
-  const editor = useService(EditorService).editor;
+  const serviceFindReplace = useServiceOptional(FindReplaceService);
+  const findReplace: FindReplaceController | undefined =
+    controller ?? serviceFindReplace;
+  const editor = useServiceOptional(EditorService)?.editor;
   const view = useServiceOptional(ViewService)?.view;
 
-  const query = useLiveData(findReplace.query$);
-  const replacement = useLiveData(findReplace.replacement$);
-  const options = useLiveData(findReplace.options$);
-  const hasSelection = useLiveData(findReplace.hasSelection$);
-  const matches = useLiveData(findReplace.matches$);
-  const capped = useLiveData(findReplace.capped$);
-  const activeIndex = useLiveData(findReplace.activeIndex$);
-  const otherModeMatchCount = useLiveData(findReplace.otherModeMatchCount$);
-  const regexError = useLiveData(findReplace.regexError$);
-  const replaceExpanded = useLiveData(findReplace.replaceExpanded$);
-  const readonlyNotice = useLiveData(findReplace.readonlyNotice$);
-  const focusRequest = useLiveData(findReplace.focusRequest$);
-  const mode = useLiveData(editor.mode$);
+  const query = useLiveData(findReplace?.query$) ?? "";
+  const replacement = useLiveData(findReplace?.replacement$) ?? "";
+  const options = useLiveData(findReplace?.options$) ?? DEFAULT_FIND_OPTIONS;
+  const hasSelection = useLiveData(findReplace?.hasSelection$) ?? false;
+  const matches = useLiveData(findReplace?.matches$) ?? EMPTY_FIND_MATCHES;
+  const capped = useLiveData(findReplace?.capped$) ?? false;
+  const activeIndex = useLiveData(findReplace?.activeIndex$) ?? -1;
+  const otherModeMatchCount =
+    useLiveData(findReplace?.otherModeMatchCount$) ?? 0;
+  const regexError = useLiveData(findReplace?.regexError$) ?? null;
+  const replaceExpanded = useLiveData(findReplace?.replaceExpanded$) ?? false;
+  const readonlyNotice = useLiveData(findReplace?.readonlyNotice$) ?? false;
+  const focusRequest =
+    useLiveData(findReplace?.focusRequest$) ?? DEFAULT_FOCUS_REQUEST;
+  const mode = useLiveData(findReplace?.mode$ ?? editor?.mode$);
 
   const findInputRef = useRef<HTMLInputElement>(null);
   const replaceInputRef = useRef<HTMLInputElement>(null);
@@ -100,6 +113,7 @@ export function FindReplacePanel({
   // Activate on mount and deactivate on unmount (collapse/hide) so highlights
   // and Yjs transaction listeners have zero overhead when closed.
   useEffect(() => {
+    if (!findReplace) return;
     findReplace.activate({ isJournal: initialIsJournalRef.current });
     return () => {
       findReplace.deactivate();
@@ -107,12 +121,12 @@ export function FindReplacePanel({
   }, [findReplace]);
 
   useEffect(() => {
-    findReplace.syncContext({ isJournal });
+    findReplace?.syncContext({ isJournal });
   }, [findReplace, isJournal]);
 
   // Collapse Replace automatically if the document transitions to read-only.
   useEffect(() => {
-    if (readonly && replaceExpanded) {
+    if (readonly && replaceExpanded && findReplace) {
       findReplace.setReplaceExpanded(false);
     }
   }, [findReplace, readonly, replaceExpanded]);
@@ -158,7 +172,7 @@ export function FindReplacePanel({
         return;
       }
       setCompositionDraft(null);
-      findReplace.setQuery(nextValue, { jump: true });
+      findReplace?.setQuery(nextValue, { jump: true });
     },
     [findReplace],
   );
@@ -173,7 +187,7 @@ export function FindReplacePanel({
       composingRef.current = false;
       const value = event.currentTarget.value;
       setCompositionDraft(null);
-      findReplace.setQuery(value, { jump: true });
+      findReplace?.setQuery(value, { jump: true });
     },
     [findReplace],
   );
@@ -181,7 +195,7 @@ export function FindReplacePanel({
   const handleClear = useCallback(() => {
     composingRef.current = false;
     setCompositionDraft(null);
-    findReplace.setQuery("");
+    findReplace?.setQuery("");
     findInputRef.current?.focus();
   }, [findReplace]);
 
@@ -195,11 +209,15 @@ export function FindReplacePanel({
       findInputRef.current?.blur();
       replaceInputRef.current?.blur();
     }
-    restoreEditorFocus(editor);
-  }, [editor, view]);
+    if (findReplace?.restoreFocus) {
+      findReplace.restoreFocus();
+    } else if (editor) {
+      restoreEditorFocus(editor);
+    }
+  }, [editor, findReplace, view]);
 
   const handleReplaceActive = useCallback(() => {
-    if (readonly) return;
+    if (readonly || !findReplace) return;
     const summary = findReplace.replaceActive();
     if (summary.skippedProtectedCount > 0 && summary.replacedCount === 0) {
       notify({
@@ -212,7 +230,7 @@ export function FindReplacePanel({
   }, [findReplace, numberFormatter, readonly, t]);
 
   const handleReplaceAll = useCallback(() => {
-    if (readonly) return;
+    if (readonly || !findReplace) return;
     const summary = findReplace.replaceAll();
     if (summary.replacedCount === 0 && summary.skippedProtectedCount === 0) {
       return;
@@ -244,9 +262,9 @@ export function FindReplacePanel({
       if (event.key === "Enter") {
         event.preventDefault();
         if (event.shiftKey) {
-          findReplace.previous();
+          findReplace?.previous();
         } else {
-          findReplace.next();
+          findReplace?.next();
         }
       }
     },
@@ -259,7 +277,7 @@ export function FindReplacePanel({
       if (event.key === "Enter") {
         event.preventDefault();
         if (event.shiftKey) {
-          findReplace.previous();
+          findReplace?.previous();
         } else {
           handleReplaceActive();
         }
@@ -282,13 +300,26 @@ export function FindReplacePanel({
 
   const handleSelectMatch = useCallback(
     (index: number) => {
-      findReplace.selectIndex(index, { jump: true });
+      findReplace?.selectIndex(index, { jump: true });
     },
     [findReplace],
   );
 
-  const otherMode = mode === "page" ? "edgeless" : "page";
-  const otherModeLabel = otherMode === "page" ? t["Page"]() : t["Edgeless"]();
+  const otherMode: FindMode | null =
+    mode === "page" ? "edgeless" : mode === "edgeless" ? "page" : null;
+  const otherModeLabel =
+    otherMode === "page"
+      ? t["Page"]()
+      : otherMode === "edgeless"
+        ? t["Edgeless"]()
+        : "";
+  const switchToMode =
+    findReplace?.setMode ??
+    (editor ? (next: FindMode) => editor.setMode(next) : undefined);
+
+  if (!findReplace) {
+    return null;
+  }
   const selectionDisabled = !hasSelection && !options.inSelection;
   const activeMatch = activeIndex >= 0 ? (matches[activeIndex] ?? null) : null;
   const canReplaceActive =
@@ -486,7 +517,7 @@ export function FindReplacePanel({
           </Alert>
         ) : null}
 
-        {otherModeMatchCount > 0 && !regexError ? (
+        {otherMode !== null && otherModeMatchCount > 0 && !regexError ? (
           <Group
             justify="space-between"
             wrap="nowrap"
@@ -503,15 +534,17 @@ export function FindReplacePanel({
                     mode: otherModeLabel,
                   })}
             </MyoxusText>
-            <Button
-              variant="plain"
-              onClick={() => editor.setMode(otherMode)}
-              data-testid="find-replace-switch-mode"
-            >
-              {t["com.myoxus.find-replace.switch-mode"]({
-                mode: otherModeLabel,
-              })}
-            </Button>
+            {switchToMode ? (
+              <Button
+                variant="plain"
+                onClick={() => switchToMode(otherMode)}
+                data-testid="find-replace-switch-mode"
+              >
+                {t["com.myoxus.find-replace.switch-mode"]({
+                  mode: otherModeLabel,
+                })}
+              </Button>
+            ) : null}
           </Group>
         ) : null}
 

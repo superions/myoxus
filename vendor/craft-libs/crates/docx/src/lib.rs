@@ -50,7 +50,8 @@ pub use crypt::{
     encrypt_with_spin_count, is_encrypted, protection_hash,
 };
 pub use flat::{XmlKind, sniff_xml, write as write_flat, write_with_options as write_flat_with_options};
-pub use fonts::{EmbeddedFont, FontToEmbed, embed_fonts, embedded_fonts};
+pub use fonts::{EmbeddedFont, FontToEmbed, embed_fonts, embedded_fonts, embedded_fonts_with_limits};
+pub use package::{document_glossary_fingerprint as glossary_fingerprint, strip_write_protection};
 pub use read::{AltChunk, ChunkImporter, ReadOptions, read};
 pub use smart_art::smart_art_items;
 pub use wordml2003_write::write as write_wordml2003;

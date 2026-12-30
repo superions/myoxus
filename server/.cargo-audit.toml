@@ -43,9 +43,10 @@ parents = [
   "sqlx-mysql",
   "sqlx-postgres",
   "sqlx-sqlite",
+  "wordcraft-pdf",
 ]
 reason = "Stable superions/chrono 0.5.1 and its 0.4.47+bridge.2 share types across SQLx, GraphQL, cron, and native clients while 20+ external transitive crates still require chrono 0.4. Monitor the unmaintained 0.4.46 ancestor. Both locks exclude rkyv."
-reviewed = 2026-12-27
+reviewed = 2026-12-30
 version = "0.4.46"
 
 [[review]]

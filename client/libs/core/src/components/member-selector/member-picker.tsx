@@ -13,6 +13,7 @@ import {
   Avatar,
   BadgeList,
   BadgeListItem,
+  Box,
   CloseButton,
   CommandCombobox,
   Group,
@@ -26,6 +27,7 @@ import {
   PillsInput,
   RemovableBadge,
   Skeleton,
+  Stack,
   useCommandCombobox,
   useModalPortalTarget,
 } from "@myoxus/ui-facade";
@@ -222,17 +224,42 @@ export function MemberSelector({
         const member = results[index];
         if (member) toggle(member);
       }}
-      renderHeaderChips={(focusedPill, input) => (
-        <InlineMemberList
-          focusedIndex={focusedPill}
-          members={selected}
-          onRemove={(id) => onChange(selected.filter((item) => item !== id))}
-        >
-          <BadgeListItem data-myoxus-ui-role="member-selector-input-slot" grow>
-            {input}
-          </BadgeListItem>
-        </InlineMemberList>
-      )}
+      renderHeaderChips={(focusedPill, input) => {
+        if (embedded) {
+          const visibleIds = new Set(results.map((member) => member.id));
+          const hiddenSelected = selected.filter((id) => !visibleIds.has(id));
+          return (
+            <Stack gap="xs" w="100%">
+              <Box data-myoxus-ui-role="member-selector-input-slot" w="100%">
+                {input}
+              </Box>
+              {hiddenSelected.length > 0 ? (
+                <InlineMemberList
+                  focusedIndex={focusedPill}
+                  members={hiddenSelected}
+                  onRemove={(id) =>
+                    onChange(selected.filter((item) => item !== id))
+                  }
+                />
+              ) : null}
+            </Stack>
+          );
+        }
+        return (
+          <InlineMemberList
+            focusedIndex={focusedPill}
+            members={selected}
+            onRemove={(id) => onChange(selected.filter((item) => item !== id))}
+          >
+            <BadgeListItem
+              data-myoxus-ui-role="member-selector-input-slot"
+              grow
+            >
+              {input}
+            </BadgeListItem>
+          </InlineMemberList>
+        );
+      }}
       renderOptions={(focusedOption, onPicked, onHoverOption) =>
         results.length === 0 ? (
           <MyoxusText

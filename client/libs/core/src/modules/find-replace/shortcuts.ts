@@ -6,8 +6,60 @@ import {
   type MyoxusHotkey,
 } from "@myoxus/ui-facade";
 
+import type { LiveData } from "@myoxus/infra";
+
 import type { WorkbenchView } from "../workbench";
-import type { FindReplaceService } from "./session";
+import type { FindFocusRequest } from "./session";
+import type { FindMatch, FindMode, FindOptions, ReplaceSummary } from "./types";
+
+/**
+ * Host-neutral Find & Replace controller contract used by `FindReplaceSidecard`,
+ * `FindReplacePanel`, and keyboard/command shortcuts outside `EditorScope`.
+ */
+export interface FindReplaceController {
+  readonly active$: LiveData<boolean>;
+  readonly query$: LiveData<string>;
+  readonly replacement$: LiveData<string>;
+  readonly options$: LiveData<FindOptions>;
+  readonly hasSelection$: LiveData<boolean>;
+  readonly matches$: LiveData<readonly FindMatch[]>;
+  readonly capped$: LiveData<boolean>;
+  readonly activeIndex$: LiveData<number>;
+  readonly otherModeMatchCount$?: LiveData<number>;
+  readonly regexError$: LiveData<string | null>;
+  readonly replaceExpanded$: LiveData<boolean>;
+  readonly readonlyNotice$: LiveData<boolean>;
+  readonly focusRequest$: LiveData<FindFocusRequest>;
+  readonly mode$?: LiveData<FindMode | undefined>;
+  setMode?(mode: FindMode): void;
+  restoreFocus?(): void;
+  activate(options?: {
+    isJournal?: boolean;
+    query?: string;
+    expandReplace?: boolean;
+    jump?: boolean;
+    resetOptions?: boolean;
+  }): void;
+  deactivate(): void;
+  syncContext(context: { isJournal?: boolean }): void;
+  setQuery(query: string, opts?: { jump?: boolean }): void;
+  setReplacement(replacement: string): void;
+  toggleOption(key: keyof FindOptions): void;
+  setReplaceExpanded(expanded: boolean): void;
+  next(): void;
+  previous(): void;
+  selectIndex(index: number, opts?: { jump?: boolean }): void;
+  replaceActive(): ReplaceSummary;
+  replaceAll(): ReplaceSummary;
+  refreshSelectionAvailability(opts?: {
+    preserveLastWhenEmpty?: boolean;
+  }): unknown;
+  showReadonlyNotice(): void;
+  clearReadonlyNotice(): void;
+  requestFocus(target: "find" | "replace"): void;
+  selectFirstInBlock?(blockId: string, opts?: { jump?: boolean }): boolean;
+  selectFirstBodyMatch?(opts?: { jump?: boolean }): boolean;
+}
 
 const MAX_PREFILL_SELECTION_LENGTH = 200;
 
@@ -101,7 +153,7 @@ export function captureSingleLineSelection(
 
 export function openDocumentFind(params: {
   readonly view: Pick<WorkbenchView, "showTransientTool">;
-  readonly findReplace: FindReplaceService;
+  readonly findReplace: FindReplaceController;
   readonly expandReplace: boolean;
   readonly readonly: boolean;
   readonly captureSelection: boolean;
@@ -148,7 +200,7 @@ function isMacPlatform(): boolean {
  */
 export function createDocumentFindHotkeyListener(params: {
   readonly view: Pick<WorkbenchView, "showTransientTool">;
-  readonly findReplace: FindReplaceService;
+  readonly findReplace: FindReplaceController;
   readonly isReadonly: () => boolean;
 }): (event: KeyboardEvent) => void {
   const handleFind = (event: KeyboardEvent) => {

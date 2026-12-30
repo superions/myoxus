@@ -76,6 +76,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ee2b2e91eb5db869ce567ad25f44ac14e1e3d1017d9866214b4314c108909860"
 dependencies = [
  "cfg-if",
+ "getrandom 0.3.4",
  "getrandom 0.4.4",
  "once_cell",
  "serde",
@@ -1647,6 +1648,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "craft-pdf"
+version = "0.1.0"
+dependencies = [
+ "krilla",
+ "serde",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "craft-ppt-binary"
 version = "0.1.0"
 dependencies = [
@@ -1671,6 +1681,16 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "craft-proof"
+version = "0.1.0"
+dependencies = [
+ "log",
+ "miniz_oxide 0.9.1",
+ "toml 1.2.3+spec-1.1.0",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -3601,9 +3621,9 @@ dependencies = [
 
 [[package]]
 name = "html2text"
-version = "0.17.4"
+version = "0.17.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "31e981cc9b710410461bf2e474b54da9ccb2fa3212936295bc5c02cb09f3d3f2"
+checksum = "0f3163dcfdfbd94689e3f46467161393278c669ee346dc395ef289b4d0e6147b"
 dependencies = [
  "html5ever 0.40.1",
  "tendril 0.5.1",
@@ -4476,8 +4496,6 @@ dependencies = [
 [[package]]
 name = "krilla"
 version = "0.8.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "27da593198b20eeba65caeb73c2bbeec3e53ab08fa549898312ce81c4fce5e33"
 dependencies = [
  "base64 0.22.1",
  "bumpalo",
@@ -5636,9 +5654,12 @@ dependencies = [
  "ciborium",
  "craft-cfb",
  "craft-doc-binary",
+ "craft-docx",
  "craft-flow",
  "craft-metafile",
  "craft-odf",
+ "craft-pdf",
+ "craft-proof",
  "craft-rtf",
  "craft-wordmodel",
  "craft-xml",
@@ -5707,7 +5728,11 @@ dependencies = [
  "uuid",
  "wordcraft-doc",
  "wordcraft-docx",
+ "wordcraft-fonts",
  "wordcraft-geom",
+ "wordcraft-layout",
+ "wordcraft-pdf",
+ "wordcraft-render",
  "x509-parser",
  "yaml_serde",
  "yjs",
@@ -8466,6 +8491,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "serde_spanned"
+version = "1.1.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9c187e0a369471c550af028cba56d4f4fa2a489ad28151ae95a4d340a2a8b782"
+dependencies = [
+ "serde_core",
+]
+
+[[package]]
 name = "serde_urlencoded"
 version = "0.7.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9456,7 +9490,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.4",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix",
  "windows-sys 0.61.2",
@@ -9805,9 +9839,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dc1beb996b9d83529a9e75c17a1686767d148d70663143c7854d8b4a09ced362"
 dependencies = [
  "serde",
- "serde_spanned",
+ "serde_spanned 0.6.9",
  "toml_datetime 0.6.11",
  "toml_edit 0.22.27",
+]
+
+[[package]]
+name = "toml"
+version = "1.2.3+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "26b1f26e9485c1fa43ee89fe76e9f3fb9e2e52bb227f8594b4d687496b83d073"
+dependencies = [
+ "indexmap",
+ "serde_core",
+ "serde_spanned 1.1.3",
+ "toml_datetime 1.1.3+spec-1.1.0",
+ "toml_parser",
+ "toml_writer",
+ "winnow 1.0.5",
 ]
 
 [[package]]
@@ -9836,7 +9885,7 @@ checksum = "41fe8c660ae4257887cf66394862d21dbca4a6ddd26f04a3560410406a2f819a"
 dependencies = [
  "indexmap",
  "serde",
- "serde_spanned",
+ "serde_spanned 0.6.9",
  "toml_datetime 0.6.11",
  "toml_write",
  "winnow 0.7.15",
@@ -9868,6 +9917,12 @@ name = "toml_write"
 version = "0.1.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d99f8c9a7727884afe522e9bd5edbfc91a3312b36a77b5fb8926e4c31a41801"
+
+[[package]]
+name = "toml_writer"
+version = "1.2.0+spec-1.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "tower"
@@ -10259,7 +10314,7 @@ dependencies = [
  "indexmap",
  "rustc-hash 2.1.5",
  "stacker",
- "toml",
+ "toml 0.8.23",
  "typst-library",
  "typst-macros",
  "typst-syntax",
@@ -10375,7 +10430,7 @@ dependencies = [
  "smallvec",
  "syntect",
  "time",
- "toml",
+ "toml 0.8.23",
  "ttf-parser",
  "two-face",
  "typed-arena",
@@ -10490,7 +10545,7 @@ dependencies = [
  "ecow",
  "rustc-hash 2.1.5",
  "serde",
- "toml",
+ "toml 0.8.23",
  "typst-timing",
  "typst-utils",
  "unicode-ident",
@@ -11483,10 +11538,79 @@ dependencies = [
 ]
 
 [[package]]
+name = "wordcraft-fonts"
+version = "0.20.1"
+dependencies = [
+ "brotli-decompressor 6.4.2",
+ "epaint_default_fonts",
+ "harfrust",
+ "kurbo",
+ "log",
+ "serde_json",
+ "skrifa 0.47.0",
+ "unicode-bidi",
+ "unicode-script",
+ "wuff",
+]
+
+[[package]]
 name = "wordcraft-geom"
 version = "0.20.1"
 dependencies = [
+ "image",
  "serde",
+]
+
+[[package]]
+name = "wordcraft-layout"
+version = "0.20.1"
+dependencies = [
+ "craft-metafile",
+ "craft-proof",
+ "image",
+ "js-sys",
+ "kurbo",
+ "log",
+ "serde",
+ "serde_json",
+ "unicode-bidi",
+ "unicode-linebreak",
+ "unicode-segmentation",
+ "wordcraft-doc",
+ "wordcraft-fonts",
+ "wordcraft-geom",
+]
+
+[[package]]
+name = "wordcraft-pdf"
+version = "0.20.1"
+dependencies = [
+ "chrono 0.4.47+bridge.2",
+ "craft-metafile",
+ "craft-pdf",
+ "image",
+ "js-sys",
+ "kurbo",
+ "log",
+ "thiserror 2.0.21",
+ "wordcraft-doc",
+ "wordcraft-fonts",
+ "wordcraft-geom",
+ "wordcraft-layout",
+]
+
+[[package]]
+name = "wordcraft-render"
+version = "0.20.1"
+dependencies = [
+ "craft-metafile",
+ "image",
+ "log",
+ "vello_cpu 0.2.0",
+ "wordcraft-doc",
+ "wordcraft-fonts",
+ "wordcraft-geom",
+ "wordcraft-layout",
 ]
 
 [[package]]
@@ -11515,6 +11639,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 dependencies = [
  "either",
+]
+
+[[package]]
+name = "wuff"
+version = "0.2.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f6a992b57b3d1ee972b2e3fd9225e44793104d49818836dd812d5459187712dd"
+dependencies = [
+ "brotli-decompressor 6.4.2",
+ "bytes",
+ "flate2",
 ]
 
 [[package]]

@@ -174,14 +174,9 @@ export function PickerMenuPanel(props: PickerPanelProps) {
         data-testid="tags-editor-popup"
         style={props.style}
       >
-        <Group
-          align="center"
-          data-myoxus-ui-role={props.headerRole}
-          gap="xs"
-          wrap="nowrap"
-        >
+        <Stack data-myoxus-ui-role={props.headerRole} gap="xs">
           {props.renderHeaderChips(focusedPill, input)}
-        </Group>
+        </Stack>
         <Stack gap="xs" data-myoxus-ui-role={props.sectionRole}>
           {props.sectionLabel ? (
             <MenuSectionLabel>{props.sectionLabel}</MenuSectionLabel>

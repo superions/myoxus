@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor/krilla"]
 
 [workspace.package]
 version = "0.1.0"
@@ -23,8 +24,10 @@ craft-metafile = { path = "crates/metafile" }
 craft-odf = { path = "crates/odf" }
 craft-offcrypto = { path = "crates/offcrypto" }
 craft-opc = { path = "crates/opc" }
+craft-pdf = { path = "crates/pdf", version = "=0.1.0" }
 craft-ppt-binary = { path = "crates/ppt-binary" }
 craft-pptx = { path = "crates/pptx" }
+craft-proof = { path = "crates/proof" }
 craft-rtf = { path = "crates/rtf" }
 craft-sheet = { path = "crates/sheet" }
 craft-testkit = { path = "crates/testkit" }
@@ -36,6 +39,7 @@ craft-zip = { path = "crates/zip" }
 
 chrono = { version = "0.4.45", default-features = false, features = ["std"] }
 encoding_rs = "0.8"
+krilla = { version = "=0.8.2", default-features = false, features = ["raster-images"] }
 kurbo = "0.13"
 log = "0.4"
 miniz_oxide = "0.9"
@@ -45,6 +49,7 @@ serde_json = "1"
 sha2 = "0.11"
 skrifa = "0.47"
 thiserror = "2"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
 zip = { version = "9.8.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [workspace.lints.rust]
@@ -57,6 +62,9 @@ too_many_arguments = "deny"
 wildcard_imports = "deny"
 dbg_macro = "warn"
 todo = "warn"
+
+[patch.crates-io]
+krilla = { path = "vendor/krilla" }
 
 [profile.dev]
 opt-level = 1

@@ -36,12 +36,20 @@ type GQLReplyType = GQLCommentType["replies"][number];
 type GQLUserType = GQLCommentType["user"];
 
 // Helper functions for normalizing backend responses
-const normalizeUser = (user: GQLUserType) => {
+const normalizeUser = (user: GQLUserType | null | undefined) => {
+  if (!user || typeof user !== "object") {
+    return {
+      id: "",
+      name: "",
+      email: "",
+      avatarUrl: "",
+    };
+  }
   const email = (user as { email?: unknown }).email;
   return {
-    id: user.id,
-    name: user.name,
-    avatarUrl: user.avatarUrl,
+    id: user.id ?? "",
+    name: user.name ?? "",
+    avatarUrl: user.avatarUrl ?? "",
     email: typeof email === "string" ? email : "",
   };
 };
@@ -51,58 +59,56 @@ const normalizeContent = (
   resolveAttachmentUrl: (url: string) => string,
 ): DocCommentContent => ({
   ...content,
-  attachments: content.attachments?.map((attachment) => ({
-    ...attachment,
-    url: attachment.url ? resolveAttachmentUrl(attachment.url) : attachment.url,
-  })),
+  attachments: Array.isArray(content.attachments)
+    ? content.attachments.map((attachment) => ({
+        ...attachment,
+        url: attachment.url
+          ? resolveAttachmentUrl(attachment.url)
+          : attachment.url,
+      }))
+    : undefined,
 });
 
 const normalizeReply = (
   reply: GQLReplyType,
   resolveAttachmentUrl: (url: string) => string,
-): DocCommentReply => ({
-  id: reply.id,
-  commentId: reply.commentId,
-  content: normalizeContent(
-    reply.content as DocCommentContent,
-    resolveAttachmentUrl,
-  ),
-  createdAt: new Date(reply.createdAt).getTime(),
-  updatedAt: new Date(reply.updatedAt).getTime(),
-  user: normalizeUser(reply.user),
-  mentions: findMentions(reply.content.snapshot.blocks),
-});
+): DocCommentReply => {
+  const rawContent = reply.content as DocCommentContent | null | undefined;
+  return {
+    id: reply.id,
+    commentId: reply.commentId,
+    content: rawContent
+      ? normalizeContent(rawContent, resolveAttachmentUrl)
+      : undefined,
+    createdAt: new Date(reply.createdAt).getTime(),
+    updatedAt: new Date(reply.updatedAt).getTime(),
+    user: normalizeUser(reply.user),
+    mentions: findMentions(rawContent?.snapshot?.blocks),
+  };
+};
 
 const normalizeComment = (
   comment: GQLCommentType,
   resolveAttachmentUrl: (url: string) => string,
-): DocComment => ({
-  id: comment.id,
-  content: comment.content
-    ? normalizeContent(
-        comment.content as DocCommentContent,
-        resolveAttachmentUrl,
-      )
-    : undefined,
-  resolved: comment.resolved,
-  createdAt: new Date(comment.createdAt).getTime(),
-  updatedAt: new Date(comment.updatedAt).getTime(),
-  user: comment.user
-    ? normalizeUser(comment.user)
-    : {
-        id: "",
-        name: "",
-        email: "",
-        avatarUrl: "",
-      },
-  mentions: comment.content
-    ? findMentions(comment.content.snapshot.blocks)
-    : [],
-  replies:
-    comment.replies?.map((reply) =>
-      normalizeReply(reply, resolveAttachmentUrl),
-    ) ?? [],
-});
+): DocComment => {
+  const rawContent = comment.content as DocCommentContent | null | undefined;
+  return {
+    id: comment.id,
+    content: rawContent
+      ? normalizeContent(rawContent, resolveAttachmentUrl)
+      : undefined,
+    resolved: comment.resolved,
+    createdAt: new Date(comment.createdAt).getTime(),
+    updatedAt: new Date(comment.updatedAt).getTime(),
+    user: normalizeUser(comment.user),
+    mentions: findMentions(rawContent?.snapshot?.blocks),
+    replies: Array.isArray(comment.replies)
+      ? comment.replies.map((reply) =>
+          normalizeReply(reply, resolveAttachmentUrl),
+        )
+      : [],
+  };
+};
 
 export class DocCommentStore extends Entity<{
   docId: string;

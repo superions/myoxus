@@ -7,14 +7,17 @@ import {
   FindReplaceService,
   stripFindParamFromSearch,
 } from "@myoxus/core/modules/find-replace";
+import type { FindReplaceController } from "@myoxus/core/modules/find-replace/shortcuts";
 import { parseDocSearchParams } from "@myoxus/core/modules/navigation/utils";
 import {
   ViewContextSurface,
   ViewService,
+  type WorkbenchView,
 } from "@myoxus/core/modules/workbench";
+import type { ComponentProps } from "react";
 import { useI18n } from "@myoxus/i18n";
 import { SearchIcon } from "@myoxus/icons/react";
-import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
+import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import { useEffect, useRef } from "react";
 
 import { FindReplacePanel } from "./panel";
@@ -25,16 +28,32 @@ const FIND_REPLACE_VIEW_FAMILIES = [
   "journal",
 ] as const;
 
+export interface FindReplaceSidecardProps {
+  readonly readonly: boolean;
+  readonly isJournal: boolean;
+  readonly controller?: FindReplaceController;
+  readonly viewFamilies?: ComponentProps<
+    typeof ViewContextSurface
+  >["viewFamilies"];
+  readonly onSearchHandoff?: (params: {
+    query: string;
+    targetBlockId?: string;
+    controller: FindReplaceController;
+    view: Pick<WorkbenchView, "showTransientTool">;
+  }) => void;
+}
+
 export function FindReplaceSidecard({
   readonly,
   isJournal,
-}: {
-  readonly readonly: boolean;
-  readonly isJournal: boolean;
-}) {
+  controller,
+  viewFamilies,
+  onSearchHandoff,
+}: FindReplaceSidecardProps) {
   const t = useI18n();
-  const editor = useService(EditorService).editor;
-  const findReplace = useService(FindReplaceService);
+  const editor = useServiceOptional(EditorService)?.editor;
+  const serviceFindReplace = useServiceOptional(FindReplaceService);
+  const findReplace = controller ?? serviceFindReplace;
   const view = useServiceOptional(ViewService)?.view;
   const location = useLiveData(view?.location$);
   const pendingJumpRef = useRef<(() => void) | null>(null);
@@ -50,12 +69,34 @@ export function FindReplaceSidecard({
   // Opens the dashlet transiently ONLY when the query matches live body content
   // (never title-only hits or stale index entries) and always strips `?find=`.
   useEffect(() => {
-    if (!view || !location) return;
+    if (!view || !location || !findReplace) return;
     const rawFind = new URLSearchParams(location.search).get("find")?.trim();
     if (!rawFind) return;
 
-    const store = editor.doc.virgultumDoc;
     const parsedParams = parseDocSearchParams(location.search);
+    if (!editor) {
+      if (!onSearchHandoff) return;
+      const currentLoc = view.history.location;
+      const cleanedSearch = stripFindParamFromSearch(currentLoc.search);
+      if (cleanedSearch !== currentLoc.search) {
+        view.replace({
+          pathname: currentLoc.pathname,
+          search: cleanedSearch,
+          hash: currentLoc.hash,
+        });
+      }
+      const targetBlockId =
+        parsedParams.blockIds?.[0] ?? parsedParams.elementIds?.[0];
+      onSearchHandoff({
+        query: rawFind,
+        targetBlockId,
+        controller: findReplace,
+        view,
+      });
+      return;
+    }
+
+    const store = editor.doc.virgultumDoc;
     const targetBlockId =
       parsedParams.blockIds?.[0] ??
       parsedParams.elementIds?.[0] ??
@@ -111,10 +152,14 @@ export function FindReplaceSidecard({
             if (jumpCancelled) return;
             pendingJumpRef.current = null;
             const jumped = targetBlockId
-              ? findReplace.selectFirstInBlock(targetBlockId, { jump: true })
+              ? Boolean(
+                  findReplace.selectFirstInBlock?.(targetBlockId, {
+                    jump: true,
+                  }),
+                )
               : false;
             if (!jumped) {
-              findReplace.selectFirstBodyMatch({ jump: true });
+              findReplace.selectFirstBodyMatch?.({ jump: true });
             }
           });
         });
@@ -171,7 +216,11 @@ export function FindReplaceSidecard({
       cancelled = true;
       abortController.abort();
     };
-  }, [editor, findReplace, isJournal, location, view]);
+  }, [editor, findReplace, isJournal, location, onSearchHandoff, view]);
+
+  if (!findReplace) {
+    return null;
+  }
 
   return (
     <ViewContextSurface
@@ -180,10 +229,14 @@ export function FindReplaceSidecard({
       label={t["com.myoxus.find-replace.title"]()}
       tooltip={t["com.myoxus.find-replace.tooltip"]()}
       icon={<SearchIcon />}
-      viewFamilies={FIND_REPLACE_VIEW_FAMILIES}
+      viewFamilies={viewFamilies ?? FIND_REPLACE_VIEW_FAMILIES}
       boundedBody
     >
-      <FindReplacePanel readonly={readonly} isJournal={isJournal} />
+      <FindReplacePanel
+        readonly={readonly}
+        isJournal={isJournal}
+        controller={findReplace}
+      />
     </ViewContextSurface>
   );
 }

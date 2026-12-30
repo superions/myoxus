@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { CommentAnchorBridge } from "@myoxus/core/modules/comment/types";
 import { useI18n } from "@myoxus/i18n";
 import { CommentIcon, FilterIcon } from "@myoxus/icons/react";
 import {
@@ -21,10 +22,22 @@ import { type MouseEvent, useCallback, useState } from "react";
 import { ReplyComposer, ThreadCard } from "./thread-card";
 import { THREAD_FILTER_SPECS, useCommentThreads } from "./use-comment-threads";
 
+export interface CommentSidebarProps {
+  docId?: string;
+  optionalAnchorBridge?: CommentAnchorBridge;
+}
+
 /** Unified right-sidebar comment panel built on @myoxus/ui-facade primitives. */
-export function CommentSidebar() {
+export function CommentSidebar(props?: CommentSidebarProps) {
   const t = useI18n();
-  const controller = useCommentThreads();
+  const controller = useCommentThreads(
+    props?.docId || props?.optionalAnchorBridge
+      ? {
+          docId: props.docId,
+          optionalAnchorBridge: props.optionalAnchorBridge,
+        }
+      : undefined,
+  );
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const {
     pendingComment,
@@ -81,7 +94,9 @@ export function CommentSidebar() {
               open: filterMenuOpen,
               onOpenChange: setFilterMenuOpen,
             }}
-            items={THREAD_FILTER_SPECS.map((spec) => (
+            items={THREAD_FILTER_SPECS.filter(
+              (spec) => controller.hasModes || spec.key !== "onlyCurrentMode",
+            ).map((spec) => (
               <MenuItem
                 key={spec.key}
                 checked={controller.filters[spec.key]}

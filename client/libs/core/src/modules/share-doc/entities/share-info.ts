@@ -45,13 +45,41 @@ export class ShareInfo extends Entity {
   error$ = new LiveData<any>(null);
   isRevalidating$ = new LiveData<boolean>(false);
 
+  private explicitDocId?: string;
+  private readonly docService?: DocService;
+  private readonly store: ShareStore;
+  private readonly shareDocsListService: ShareDocsListService;
+
   constructor(
     private readonly workspaceService: WorkspaceService,
-    private readonly docService: DocService,
-    private readonly store: ShareStore,
-    private readonly shareDocsListService: ShareDocsListService,
+    storeOrDocService: ShareStore | DocService,
+    shareDocsListOrStore: ShareDocsListService | ShareStore,
+    maybeShareDocsList?: ShareDocsListService,
   ) {
     super();
+    // Framework's `dependenciesToFactory` always appends `FrameworkProvider` as a
+    // trailing argument, so positional `maybeShareDocsList !== undefined`
+    // mistakes that trailing provider for `ShareDocsListService` in the 3-dep
+    // workspace-scoped registration. Discriminate by `ShareStore`'s contract.
+    if (
+      typeof (storeOrDocService as Partial<ShareStore> | undefined)
+        ?.getShareInfoByDocId === "function"
+    ) {
+      this.store = storeOrDocService as ShareStore;
+      this.shareDocsListService = shareDocsListOrStore as ShareDocsListService;
+    } else {
+      this.docService = storeOrDocService as DocService;
+      this.store = shareDocsListOrStore as ShareStore;
+      this.shareDocsListService = maybeShareDocsList as ShareDocsListService;
+    }
+  }
+
+  setDocId(docId: string): void {
+    this.explicitDocId = docId;
+  }
+
+  private get docId(): string {
+    return this.explicitDocId ?? this.docService?.doc.id ?? "";
   }
 
   revalidate = effect(
@@ -59,7 +87,7 @@ export class ShareInfo extends Entity {
       return fromPromise((signal) =>
         this.store.getShareInfoByDocId(
           this.workspaceService.workspace.id,
-          this.docService.doc.id,
+          this.docId,
           signal,
         ),
       ).pipe(
@@ -79,7 +107,7 @@ export class ShareInfo extends Entity {
 
   private async requireServerDocument(signal?: AbortSignal) {
     const workspaceId = this.workspaceService.workspace.id;
-    const docId = this.docService.doc.id;
+    const docId = this.docId;
     this.isRevalidating$.next(true);
 
     try {
@@ -112,7 +140,7 @@ export class ShareInfo extends Entity {
     await this.requireServerDocument();
     await this.store.enableSharePage(
       this.workspaceService.workspace.id,
-      this.docService.doc.id,
+      this.docId,
       mode,
     );
     await this.waitForRevalidation();
@@ -127,9 +155,14 @@ export class ShareInfo extends Entity {
     await this.requireServerDocument();
     await this.store.disableSharePage(
       this.workspaceService.workspace.id,
-      this.docService.doc.id,
+      this.docId,
     );
     await this.waitForRevalidation();
     await this.shareDocsListService.shareDocs?.refreshAfterMutation();
+  }
+
+  override dispose(): void {
+    this.revalidate.unsubscribe();
+    super.dispose();
   }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 import {
+  type ComponentProps,
   type PropsWithChildren,
   type HTMLAttributes,
   type ButtonHTMLAttributes,
@@ -14,6 +15,7 @@ import {
   Card as MantineCard,
   Group,
   Box,
+  Tabs as MantineTabs,
   Tooltip as MantineTooltip,
   UnstyledButton as MantineUnstyledButton,
 } from "@mantine/core";
@@ -280,6 +282,198 @@ export const ToolbarRibbonSelect = forwardRef<
       {button}
     </MantineTooltip>
   );
+});
+
+export type ToolbarRibbonTabsProps = Omit<
+  ComponentProps<typeof MantineTabs>,
+  | "classNames"
+  | "inverted"
+  | "orientation"
+  | "placement"
+  | "styles"
+  | "unstyled"
+  | "variant"
+  | "vars"
+> & {
+  /**
+   * Visual accent variant for the ribbon tab strip.
+   * - `"default"`: standard command ribbon tabs
+   * - `"contextual"`: accent-tinted contextual ribbon tabs
+   */
+  variant?: "default" | "contextual";
+  "data-myoxus-ui-role"?: string;
+  "data-testid"?: string;
+};
+
+export type ToolbarRibbonTabsListProps = Omit<
+  ComponentProps<typeof MantineTabs.List>,
+  "classNames" | "styles" | "unstyled" | "vars"
+> & {
+  /** Optional trailing controls aligned beside (never inside) the WAI-ARIA tablist. */
+  endSlot?: ReactNode;
+  "data-myoxus-ui-role"?: string;
+  "data-testid"?: string;
+};
+
+export type ToolbarRibbonTabProps = Omit<
+  ComponentProps<typeof MantineTabs.Tab>,
+  "classNames" | "styles" | "unstyled" | "vars"
+> & {
+  /**
+   * Visual emphasis for the ribbon tab trigger.
+   * - `"default"`: standard ribbon tab
+   * - `"contextual"`: accent-tinted contextual ribbon tab
+   */
+  variant?: "default" | "contextual";
+  "data-myoxus-ui-role"?: string;
+  "data-testid"?: string;
+};
+
+export type ToolbarRibbonTabPanelProps = Omit<
+  ComponentProps<typeof MantineTabs.Panel>,
+  "classNames" | "styles" | "unstyled" | "vars"
+> & {
+  "data-myoxus-ui-role"?: string;
+  "data-testid"?: string;
+};
+
+/**
+ * Product-neutral WAI-ARIA tabbed ribbon container built directly on Mantine
+ * `Tabs`. Composes with {@link ToolbarRibbon}, {@link ToolbarRibbonRow},
+ * {@link ToolbarRibbonGroup}, and {@link ToolbarRibbonSelect} while keeping
+ * roving `tabIndex`, Arrow/Home/End keyboard navigation, and `tabpanel`
+ * relationships owned by Mantine.
+ */
+const ToolbarRibbonTabsRoot = forwardRef<
+  HTMLDivElement,
+  ToolbarRibbonTabsProps
+>(function ToolbarRibbonTabs(
+  {
+    children,
+    className,
+    variant = "default",
+    "data-myoxus-ui-role": uiRole = "toolbar-ribbon-tabs",
+    ...props
+  },
+  ref,
+) {
+  return (
+    <MantineTabs
+      {...props}
+      ref={ref}
+      orientation="horizontal"
+      variant="default"
+      className={joinClassName("myoxus-ui-toolbar-ribbon-tabs", className)}
+      data-myoxus-ui-role={uiRole}
+      data-myoxus-ui-variant={
+        variant === "contextual" ? "contextual" : undefined
+      }
+    >
+      {children}
+    </MantineTabs>
+  );
+});
+
+/** Horizontal `role="tablist"` strip inside {@link ToolbarRibbonTabs}. */
+export const ToolbarRibbonTabsList = forwardRef<
+  HTMLDivElement,
+  ToolbarRibbonTabsListProps
+>(function ToolbarRibbonTabsList(
+  {
+    children,
+    className,
+    endSlot,
+    "data-myoxus-ui-role": uiRole = "toolbar-ribbon-tabs-list",
+    ...props
+  },
+  ref,
+) {
+  return (
+    <div
+      className="myoxus-ui-toolbar-ribbon-tabs-bar"
+      data-myoxus-ui-role="toolbar-ribbon-tabs-bar"
+    >
+      <MantineTabs.List
+        {...props}
+        ref={ref}
+        className={joinClassName(
+          "myoxus-ui-toolbar-ribbon-tabs-list",
+          className,
+        )}
+        data-myoxus-ui-role={uiRole}
+      >
+        {children}
+      </MantineTabs.List>
+      {endSlot ? (
+        <div
+          className="myoxus-ui-toolbar-ribbon-tabs-end"
+          data-myoxus-ui-role="toolbar-ribbon-tabs-end"
+        >
+          {endSlot}
+        </div>
+      ) : null}
+    </div>
+  );
+});
+
+/** Interactive `role="tab"` trigger inside {@link ToolbarRibbonTabsList}. */
+export const ToolbarRibbonTab = forwardRef<
+  HTMLButtonElement,
+  ToolbarRibbonTabProps
+>(function ToolbarRibbonTab(
+  {
+    children,
+    className,
+    variant = "default",
+    "data-myoxus-ui-role": uiRole = "toolbar-ribbon-tab",
+    ...props
+  },
+  ref,
+) {
+  return (
+    <MantineTabs.Tab
+      {...props}
+      ref={ref}
+      className={joinClassName("myoxus-ui-toolbar-ribbon-tab", className)}
+      data-myoxus-ui-role={uiRole}
+      data-myoxus-ui-variant={
+        variant === "contextual" ? "contextual" : undefined
+      }
+    >
+      {children}
+    </MantineTabs.Tab>
+  );
+});
+
+/** Content `role="tabpanel"` section inside {@link ToolbarRibbonTabs}. */
+export const ToolbarRibbonTabPanel = forwardRef<
+  HTMLDivElement,
+  ToolbarRibbonTabPanelProps
+>(function ToolbarRibbonTabPanel(
+  {
+    children,
+    className,
+    "data-myoxus-ui-role": uiRole = "toolbar-ribbon-tab-panel",
+    ...props
+  },
+  ref,
+) {
+  return (
+    <MantineTabs.Panel
+      {...props}
+      ref={ref}
+      className={joinClassName("myoxus-ui-toolbar-ribbon-panel", className)}
+      data-myoxus-ui-role={uiRole}
+    >
+      {children}
+    </MantineTabs.Panel>
+  );
+});
+
+export const ToolbarRibbonTabs = Object.assign(ToolbarRibbonTabsRoot, {
+  List: ToolbarRibbonTabsList,
+  Tab: ToolbarRibbonTab,
+  Panel: ToolbarRibbonTabPanel,
 });
 
 export type FloatingActionDockElevation = "none" | "footer" | "banner";

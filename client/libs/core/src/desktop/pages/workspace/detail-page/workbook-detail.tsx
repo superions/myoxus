@@ -51,7 +51,7 @@ import {
 import { useDocumentBreadcrumb } from "./detail-page-header";
 
 const WorkbookHistory = lazy(async () => ({
-  default: (await import("./history-view")).WorkbookHistoryView,
+  default: (await import("./history-view")).DocumentSnapshotHistoryView,
 }));
 
 type DownloadTarget = {

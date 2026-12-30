@@ -770,7 +770,29 @@ export const myoxusMantineTheme = createTheme({
           ? { item: { listStyleType: "inherit" } }
           : {},
     }),
-    // Mantine's factory extend is identity; defaults must not load chart code.
+    // Mantine's factory extend is identity; defaults must not load chart or date code.
+    DateInput: {
+      defaultProps: {
+        radius: "md",
+      },
+      styles: (_theme: unknown, props: { error?: unknown }) => ({
+        description: controlDescriptionStyle,
+        error: controlErrorStyle,
+        input: controlInputStyleFor(props.error),
+        label: controlLabelStyle,
+      }),
+    },
+    DateTimePicker: {
+      defaultProps: {
+        radius: "md",
+      },
+      styles: (_theme: unknown, props: { error?: unknown }) => ({
+        description: controlDescriptionStyle,
+        error: controlErrorStyle,
+        input: controlInputStyleFor(props.error),
+        label: controlLabelStyle,
+      }),
+    },
     Sparkline: {
       defaultProps: {
         // Inline table trends share cache density without product-owned geometry.

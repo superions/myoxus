@@ -11779,6 +11779,7 @@
   "com.myoxus.share-menu.option.link.no-access.description": "Only workspace members can access this link",
   "com.myoxus.share-menu.option.link.readonly": "Read only",
   "com.myoxus.share-menu.option.link.readonly.description": "Anyone can access this link",
+  "com.myoxus.share-menu.option.permission.can-comment": "Can comment",
   "com.myoxus.share-menu.option.permission.can-edit": "Can edit",
   "com.myoxus.share-menu.option.permission.can-manage": "Can manage",
   "com.myoxus.share-menu.option.permission.can-read": "Can read",

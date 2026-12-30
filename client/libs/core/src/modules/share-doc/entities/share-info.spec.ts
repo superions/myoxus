@@ -6,8 +6,10 @@ import { ShareInfo } from "./share-info";
 
 function createShareInfoFixture({
   serverDoc,
+  withDocService = true,
 }: {
   serverDoc?: { id: string; public: boolean; mode: PublicDocMode };
+  withDocService?: boolean;
 }) {
   class TestWorkspaceService extends Service {
     workspace = { id: "workspace-share-test" };
@@ -30,15 +32,24 @@ function createShareInfoFixture({
   const framework = new Framework();
   framework
     .service(TestWorkspaceService)
-    .service(TestDocService)
     .store(TestShareStore)
-    .service(TestShareDocsListService)
-    .entity(ShareInfo as any, [
+    .service(TestShareDocsListService);
+  if (withDocService) {
+    framework
+      .service(TestDocService)
+      .entity(ShareInfo as any, [
+        TestWorkspaceService,
+        TestDocService,
+        TestShareStore,
+        TestShareDocsListService,
+      ]);
+  } else {
+    framework.entity(ShareInfo as any, [
       TestWorkspaceService,
-      TestDocService,
       TestShareStore,
       TestShareDocsListService,
     ]);
+  }
 
   const provider = framework.provider();
 
@@ -83,6 +94,35 @@ describe("ShareInfo", () => {
 
     await shareInfo.enableShare(PublicDocMode.Page);
 
+    expect(shareStore.enableSharePage).toHaveBeenCalledWith(
+      "workspace-share-test",
+      "doc-share-test",
+      PublicDocMode.Page,
+    );
+    expect(
+      shareDocsListService.shareDocs?.refreshAfterMutation,
+    ).toHaveBeenCalledOnce();
+  });
+
+  test("binds 3-arg DI registration without mistaking trailing FrameworkProvider for ShareDocsListService", async () => {
+    const { shareInfo, shareStore, shareDocsListService } =
+      createShareInfoFixture({
+        withDocService: false,
+        serverDoc: {
+          id: "doc-share-test",
+          public: false,
+          mode: PublicDocMode.Page,
+        },
+      });
+
+    shareInfo.setDocId("doc-share-test");
+    await shareInfo.enableShare(PublicDocMode.Page);
+
+    expect(shareStore.getShareInfoByDocId).toHaveBeenCalledWith(
+      "workspace-share-test",
+      "doc-share-test",
+      undefined,
+    );
     expect(shareStore.enableSharePage).toHaveBeenCalledWith(
       "workspace-share-test",
       "doc-share-test",

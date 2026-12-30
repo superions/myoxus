@@ -11779,6 +11779,7 @@
   "com.myoxus.share-menu.option.link.no-access.description": "Nur Arbeitsbereichs-Mitglieder können auf diesen Link zugreifen",
   "com.myoxus.share-menu.option.link.readonly": "Nur Lesen",
   "com.myoxus.share-menu.option.link.readonly.description": "Jeder kann auf diesen Link zugreifen",
+  "com.myoxus.share-menu.option.permission.can-comment": "Kann kommentieren",
   "com.myoxus.share-menu.option.permission.can-edit": "Kann bearbeiten",
   "com.myoxus.share-menu.option.permission.can-manage": "Kann verwalten",
   "com.myoxus.share-menu.option.permission.can-read": "Kann lesen",

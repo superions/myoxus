@@ -577,15 +577,15 @@ export function TaskKanban({
     const isFormalReviewTask =
       row.documentReviewRole === DocumentReviewTaskRole.REVIEW;
     const hasMetaBadges = Boolean(
+      subtask ||
+      link ||
       isFormalReviewTask ||
       project ||
       due ||
       (display.priority && row.priority) ||
       visibleAssignees.length > 0,
     );
-    const hasCardContent = Boolean(
-      subtask || link || descriptionPreview || hasMetaBadges,
-    );
+    const hasCardContent = Boolean(descriptionPreview || hasMetaBadges);
     column.cards.push({
       id: taskCardId(row.databaseId, row.rowId),
       columnId: column.id,
@@ -649,8 +649,17 @@ export function TaskKanban({
       },
       content: hasCardContent ? (
         <Stack gap="xs" mt="xs">
-          {subtask || link ? (
-            <Group gap="xs" wrap="nowrap">
+          {descriptionPreview ? (
+            <MyoxusText
+              tone="secondary"
+              typographySlot="body-small"
+              lineClamp={2}
+            >
+              {descriptionPreview}
+            </MyoxusText>
+          ) : null}
+          {hasMetaBadges ? (
+            <Group gap="xs" wrap="wrap" align="center">
               {subtask ? (
                 <Tooltip content={subtask}>
                   <Badge fixed title={subtask}>
@@ -669,19 +678,6 @@ export function TaskKanban({
                   </MyoxusText>
                 </Tooltip>
               ) : null}
-            </Group>
-          ) : null}
-          {descriptionPreview ? (
-            <MyoxusText
-              tone="secondary"
-              typographySlot="body-small"
-              lineClamp={2}
-            >
-              {descriptionPreview}
-            </MyoxusText>
-          ) : null}
-          {hasMetaBadges ? (
-            <Group gap="xs" wrap="wrap" align="center">
               {isFormalReviewTask ? (
                 <Badge
                   fixed

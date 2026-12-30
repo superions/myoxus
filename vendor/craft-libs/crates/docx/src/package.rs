@@ -83,6 +83,118 @@ pub fn glossary_fingerprint(glossary: &[craft_wordmodel::BuildingBlock]) -> Stri
     format!("{:016x}", h.0)
 }
 
+/// Stable fingerprint of `doc.glossary` so callers can detect untouched vs edited glossaries
+/// without accessing private package constants.
+pub fn document_glossary_fingerprint(doc: &craft_wordmodel::Document) -> String {
+    glossary_fingerprint(&doc.glossary)
+}
+
+/// Remove `w:writeProtection` from `doc`'s retained original settings XML (`SETTINGS_ORIG`),
+/// returning `true` if retained settings contained write-protection or were cleared fail-closed.
+pub fn strip_write_protection(doc: &mut craft_wordmodel::Document) -> bool {
+    let Some(orig) = doc.passthrough.get(SETTINGS_ORIG).cloned() else {
+        return false;
+    };
+    let Some(updated) = strip_settings_child(&orig, "writeProtection") else {
+        doc.passthrough.remove(SETTINGS_ORIG);
+        return true;
+    };
+    if updated == *orig {
+        return false;
+    }
+    if crate::write::settings_has_unowned(&updated) {
+        doc.passthrough.insert(SETTINGS_ORIG.into(), Arc::new(updated));
+    } else {
+        doc.passthrough.remove(SETTINGS_ORIG);
+    }
+    true
+}
+
+fn strip_settings_child(xml_bytes: &[u8], target_local: &str) -> Option<Vec<u8>> {
+    let xml = std::str::from_utf8(xml_bytes).ok()?;
+    let tag_end = |s: &str| -> Option<usize> {
+        let mut quote = None;
+        for (i, c) in s.char_indices() {
+            match (quote, c) {
+                (Some(q), c) if c == q => quote = None,
+                (Some(_), _) => {}
+                (None, '"' | '\'') => quote = Some(c),
+                (None, '>') => return Some(i),
+                _ => {}
+            }
+        }
+        None
+    };
+    let open = xml.find("<w:settings")?;
+    let open_end = open + tag_end(xml.get(open..)?)? + 1;
+    if xml.get(open_end - 2..open_end)? == "/>" {
+        return Some(xml_bytes.to_vec());
+    }
+    let close = xml.rfind("</w:settings>")?;
+    let mut spans: Vec<(usize, usize)> = Vec::new();
+    let mut depth = 0usize;
+    let mut i = open_end;
+    let mut cur: Option<(String, usize)> = None;
+    while i < close {
+        let rest = xml.get(i..close)?;
+        let Some(lt) = rest.find('<') else { break };
+        let at = i + lt;
+        let tail = xml.get(at..close)?;
+        if tail.starts_with("<!--") {
+            i = at + tail.find("-->")? + 3;
+            continue;
+        }
+        if tail.starts_with("<![CDATA[") || tail.starts_with("<!") {
+            return None;
+        }
+        if tail.starts_with("<?") {
+            i = at + tail.find("?>")? + 2;
+            continue;
+        }
+        let gt = at + tag_end(tail)? + 1;
+        let tag = xml.get(at..gt)?;
+        if tag.starts_with("</") {
+            depth = depth.checked_sub(1)?;
+            if depth == 0 {
+                let (name, start) = cur.take()?;
+                if name.rsplit(':').next() == Some(target_local) {
+                    spans.push((start, gt));
+                }
+            }
+        } else {
+            let name: String = tag.get(1..)?.chars().take_while(|c| !c.is_whitespace() && *c != '>' && *c != '/').collect();
+            let selfclose = tag.ends_with("/>");
+            if depth == 0 {
+                if selfclose {
+                    if name.rsplit(':').next() == Some(target_local) {
+                        spans.push((at, gt));
+                    }
+                } else {
+                    cur = Some((name, at));
+                    depth = 1;
+                }
+            } else if !selfclose {
+                depth += 1;
+            }
+        }
+        i = gt;
+    }
+    if depth != 0 {
+        return None;
+    }
+    if spans.is_empty() {
+        return Some(xml_bytes.to_vec());
+    }
+    let mut out = String::with_capacity(xml.len());
+    let mut cursor = 0usize;
+    for (start, end) in spans {
+        out.push_str(xml.get(cursor..start)?);
+        cursor = end;
+    }
+    out.push_str(xml.get(cursor..)?);
+    Some(out.into_bytes())
+}
+
 /// `Document::passthrough` key for a macro project, kept as opaque bytes (never parsed or run).
 pub const VBA_PROJECT_PART: &str = "word/vbaProject.bin";
 /// `Document::passthrough` key listing the parts the project relates to (VBA data, signatures…),
@@ -499,6 +611,33 @@ mod tests {
         let held = doc.media.values().next().expect("the picture is read");
         assert!(Arc::ptr_eq(held, pkg.get_shared("word/media/pic.png").unwrap()), "the same bytes, not a copy");
         assert_eq!(pkg.get("/WORD/media/PIC.png"), Some(&b"\x89PNG picture bytes"[..]), "lookups are unchanged");
+    }
+
+    #[test]
+    fn strip_write_protection_and_glossary_fingerprint_behave_deterministically() {
+        let mut doc = craft_wordmodel::Document::default();
+        let baseline_fp = crate::glossary_fingerprint(&doc);
+        doc.passthrough.insert(
+            SETTINGS_ORIG.into(),
+            Arc::new(
+                br#"<w:settings><w:writeProtection w:recommended="1"/><w:rsids><w:rsidRoot w:val="00112233"/></w:rsids></w:settings>"#
+                    .to_vec(),
+            ),
+        );
+        assert!(crate::strip_write_protection(&mut doc));
+        assert!(!crate::strip_write_protection(&mut doc));
+        let remaining = std::str::from_utf8(doc.passthrough.get(SETTINGS_ORIG).unwrap()).unwrap();
+        assert!(!remaining.contains("writeProtection"), "{remaining}");
+        assert!(remaining.contains("<w:rsids>"), "{remaining}");
+        assert_eq!(crate::glossary_fingerprint(&doc), baseline_fp);
+
+        doc.glossary.push(craft_wordmodel::BuildingBlock {
+            name: "Boilerplate".into(),
+            gallery: "AutoText".into(),
+            category: "General".into(),
+            ..Default::default()
+        });
+        assert_ne!(crate::glossary_fingerprint(&doc), baseline_fp);
     }
 
     #[test]

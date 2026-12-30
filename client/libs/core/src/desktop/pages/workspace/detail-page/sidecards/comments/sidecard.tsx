@@ -6,8 +6,10 @@ const CommentSidebar = lazy(async () => ({
   default: (await import("@myoxus/core/components/comment/sidebar"))
     .CommentSidebar,
 }));
+import type { CommentAnchorBridge } from "@myoxus/core/modules/comment/types";
 import { ServerService } from "@myoxus/core/modules/server";
 import { ViewContextSurface } from "@myoxus/core/modules/workbench";
+import type { ComponentProps } from "react";
 import { ServerFeature } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import { CommentIcon } from "@myoxus/icons/react";
@@ -19,11 +21,19 @@ const DOCUMENT_AND_JOURNAL_VIEW_FAMILIES = [
   "journal",
 ] as const;
 
+export interface CommentsSidecardProps {
+  workspaceFlavour: string;
+  docId?: string;
+  optionalAnchorBridge?: CommentAnchorBridge;
+  viewFamilies?: ComponentProps<typeof ViewContextSurface>["viewFamilies"];
+}
+
 export function CommentsSidecard({
   workspaceFlavour,
-}: {
-  workspaceFlavour: string;
-}) {
+  docId,
+  optionalAnchorBridge,
+  viewFamilies,
+}: CommentsSidecardProps) {
   const t = useI18n();
   const serverService = useService(ServerService);
   const serverConfig = useLiveData(serverService.server.config$);
@@ -42,10 +52,13 @@ export function CommentsSidecard({
       label={t["com.myoxus.sidebar.tab.comments"]()}
       tooltip={t["com.myoxus.sidebar.tab.comments.tooltip"]()}
       icon={<CommentIcon />}
-      viewFamilies={DOCUMENT_AND_JOURNAL_VIEW_FAMILIES}
+      viewFamilies={viewFamilies ?? DOCUMENT_AND_JOURNAL_VIEW_FAMILIES}
     >
       <Suspense>
-        <CommentSidebar />
+        <CommentSidebar
+          docId={docId}
+          optionalAnchorBridge={optionalAnchorBridge}
+        />
       </Suspense>
     </ViewContextSurface>
   );

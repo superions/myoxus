@@ -1,5 +1,10 @@
+export { ShareInfo } from "./entities/share-info";
 export { ShareDocsListService } from "./services/share-docs-list";
-export { ShareInfoService } from "./services/share-info";
+export {
+  ShareInfoManagerService,
+  ShareInfoService,
+  useShareInfo,
+} from "./services/share-info";
 
 import { type Framework } from "@myoxus/infra";
 
@@ -13,7 +18,10 @@ import {
 import { ShareDocsList } from "./entities/share-docs-list";
 import { ShareInfo } from "./entities/share-info";
 import { ShareDocsListService } from "./services/share-docs-list";
-import { ShareInfoService } from "./services/share-info";
+import {
+  ShareInfoManagerService,
+  ShareInfoService,
+} from "./services/share-info";
 import { ShareStore } from "./stores/share";
 import { ShareDocsStore } from "./stores/share-docs";
 
@@ -27,13 +35,9 @@ export function configureShareDocsModule(framework: Framework) {
       ShareDocsStore,
       WorkspaceLocalCache,
     ])
+    .store(ShareStore, [WorkspaceServerService])
+    .entity(ShareInfo, [WorkspaceService, ShareStore, ShareDocsListService])
+    .service(ShareInfoManagerService)
     .scope(DocScope)
-    .service(ShareInfoService)
-    .entity(ShareInfo, [
-      WorkspaceService,
-      DocService,
-      ShareStore,
-      ShareDocsListService,
-    ])
-    .store(ShareStore, [WorkspaceServerService]);
+    .service(ShareInfoService, [ShareInfoManagerService, DocService]);
 }

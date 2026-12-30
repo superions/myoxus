@@ -8720,7 +8720,7 @@
         },
         {
           "path": "virgultum/core/src/services/remote-presence.ts",
-          "sha256": "7a3007aedbbb772a4782c9b3683f93dd8758416514eb079bbdc378c199cec18e"
+          "sha256": "108a029504ae919a9bd350fb9fd3c46dcff5b4c4c984167a2fa8cac5e19b4e90"
         },
         {
           "path": "virgultum/core/src/services/table-of-contents.ts",

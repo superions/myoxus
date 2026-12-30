@@ -6,6 +6,7 @@ import type { DocCommentEntity } from "@myoxus/core/modules/comment/entities/doc
 import { CommentPanelService } from "@myoxus/core/modules/comment/services/comment-panel-service";
 import { DocCommentManagerService } from "@myoxus/core/modules/comment/services/doc-comment-manager";
 import type {
+  CommentAnchorBridge,
   CommentAttachment,
   CommentId,
   DocComment,
@@ -81,8 +82,13 @@ export function selectVisibleThreads(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
+export interface UseCommentThreadsOptions {
+  docId?: string;
+  optionalAnchorBridge?: CommentAnchorBridge;
+}
+
 /** Owns comment entity lifecycle, permissions, filters, Escape dismissal, and mutations. */
-export function useCommentThreads() {
+export function useCommentThreads(options?: UseCommentThreadsOptions) {
   const t = useI18n();
   const doc = useServiceOptional(DocService)?.doc ?? null;
   const workspace = useService(WorkspaceService).workspace;
@@ -94,17 +100,20 @@ export function useCommentThreads() {
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const { openConfirmModal } = useConfirmModal();
 
-  const docId = doc?.id ?? "";
+  const optionalAnchorBridge = options?.optionalAnchorBridge;
+  const hasModes = optionalAnchorBridge?.hasModes ?? true;
+  const docId = options?.docId ?? doc?.id ?? "";
   const canCreateGuard = useGuard("Doc_Comments_Create", docId);
   const canDeleteGuard = useGuard("Doc_Comments_Delete", docId);
   const canResolveGuard = useGuard("Doc_Comments_Resolve", docId);
+  const hasTargetDoc = Boolean(docId);
   const permissions = useMemo(
     () => ({
-      canCreate: Boolean(doc) && canCreateGuard,
-      canDelete: Boolean(doc) && canDeleteGuard,
-      canResolve: Boolean(doc) && canResolveGuard,
+      canCreate: hasTargetDoc && canCreateGuard,
+      canDelete: hasTargetDoc && canDeleteGuard,
+      canResolve: hasTargetDoc && canResolveGuard,
     }),
-    [canCreateGuard, canDeleteGuard, canResolveGuard, doc],
+    [canCreateGuard, canDeleteGuard, canResolveGuard, hasTargetDoc],
   );
 
   const [entity, setEntity] = useState<DocCommentEntity | null>(null);
@@ -117,11 +126,14 @@ export function useCommentThreads() {
   });
 
   useEffect(() => {
-    if (!doc) {
+    if (!docId) {
       setEntity(null);
       return;
     }
-    const ref = manager.get(doc.virgultumDoc);
+    const ref =
+      doc && doc.id === docId
+        ? manager.get(doc.virgultumDoc)
+        : manager.get(docId);
     const cur = ref.obj;
     setEntity(cur);
     cur.start();
@@ -133,7 +145,18 @@ export function useCommentThreads() {
       ref.release();
       setEntity(null);
     };
-  }, [doc, manager, panel]);
+  }, [doc, docId, manager, panel]);
+
+  const createCommentHook = optionalAnchorBridge?.createComment;
+  useEffect(() => {
+    if (!entity || !createCommentHook) return;
+    entity.optionalCreateCommentHook = createCommentHook;
+    return () => {
+      if (entity.optionalCreateCommentHook === createCommentHook) {
+        entity.optionalCreateCommentHook = undefined;
+      }
+    };
+  }, [createCommentHook, entity]);
 
   const rawAccount = useLiveData(auth.session.account$);
   const account = useMemo(
@@ -171,9 +194,15 @@ export function useCommentThreads() {
     return () => window.removeEventListener("keydown", onKey);
   }, [editingDraft, entity, highlightedId, pendingComment, pendingReply]);
 
+  const effectiveFilters = useMemo(
+    () => (hasModes ? filters : { ...filters, onlyCurrentMode: false }),
+    [filters, hasModes],
+  );
+
   const threads = useMemo(
-    () => selectVisibleThreads(rawThreads, filters, account?.id, liveMode),
-    [account?.id, filters, liveMode, rawThreads],
+    () =>
+      selectVisibleThreads(rawThreads, effectiveFilters, account?.id, liveMode),
+    [account?.id, effectiveFilters, liveMode, rawThreads],
   );
 
   const toggleFilter = useCallback(
@@ -196,6 +225,11 @@ export function useCommentThreads() {
   const actions = useMemo(
     () => ({
       focus: (thread: DocComment) => {
+        if (optionalAnchorBridge?.focusThread) {
+          optionalAnchorBridge.focusThread(thread);
+          entity?.highlightComment(thread.id);
+          return;
+        }
         const mode = thread.content?.mode;
         if (doc && workbench) {
           workbench.openDoc(
@@ -213,7 +247,7 @@ export function useCommentThreads() {
         entity?.highlightComment(thread.id);
       },
       copyLink: async (thread: DocComment) => {
-        if (!doc) return;
+        if (!docId) return;
         const base = server.baseUrl.endsWith("/")
           ? server.baseUrl
           : `${server.baseUrl}/`;
@@ -223,11 +257,17 @@ export function useCommentThreads() {
         )
           .replace(/^\/+/, "")
           .replace(/\/+$/, "");
-        const url = new URL(`${basePath}/${doc.id}`, base);
-        const q = toDocSearchParams({
-          mode: thread.content?.mode ?? liveMode,
-          commentId: thread.id,
-        });
+        const url = new URL(`${basePath}/${docId}`, base);
+        const q = toDocSearchParams(
+          hasModes
+            ? {
+                mode: thread.content?.mode ?? liveMode,
+                commentId: thread.id,
+              }
+            : {
+                commentId: thread.id,
+              },
+        );
         if (q?.size) {
           url.search = q.toString();
         }
@@ -303,10 +343,13 @@ export function useCommentThreads() {
     }),
     [
       doc,
+      docId,
       editor,
       entity,
+      hasModes,
       liveMode,
       openConfirmModal,
+      optionalAnchorBridge,
       permissions.canCreate,
       permissions.canResolve,
       runMutation,
@@ -329,9 +372,12 @@ export function useCommentThreads() {
     pendingComment,
     pendingReply,
     editingDraft,
-    filters,
+    hasModes,
+    filters: effectiveFilters,
     hasActiveFilter:
-      filters.showResolved || filters.onlyMine || filters.onlyCurrentMode,
+      filters.showResolved ||
+      filters.onlyMine ||
+      (hasModes && filters.onlyCurrentMode),
     toggleFilter,
     actions,
   };

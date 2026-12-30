@@ -35,6 +35,7 @@ import type { SnapshotHelper } from "../services/snapshot-helper";
 import type {
   CommentAttachment,
   CommentId,
+  CreateCommentHook,
   DocComment,
   DocCommentChangeListResult,
   DocCommentContent,
@@ -130,6 +131,7 @@ export class DocCommentEntity extends Entity<{
   async addComment(
     selections?: BaseSelection[],
     preview?: string,
+    customAnchor?: unknown,
   ): Promise<string> {
     // check if there is a pending comment, reuse it
     let pendingComment = this.pendingComment$.value;
@@ -144,6 +146,7 @@ export class DocCommentEntity extends Entity<{
       doc,
       preview,
       selections,
+      customAnchor,
       attachments: [],
     };
 
@@ -154,7 +157,8 @@ export class DocCommentEntity extends Entity<{
 
   /**
    * Add a reply to a comment.
-   * If reply is provided, the content should @mention the user who is replying to.
+   * If reply is provided, the content should @mention the user who is replying to
+   * (skipping synthetic external Word authors that have no workspace account).
    */
   async addReply(commentId: string, reply?: DocCommentReply): Promise<string> {
     // check if there is a pending reply, reuse it
@@ -163,7 +167,8 @@ export class DocCommentEntity extends Entity<{
     if (!doc) {
       throw new Error("Failed to create doc");
     }
-    const mention: string | undefined = reply?.user.id;
+    const mention: string | undefined =
+      reply && reply.externalAuthor == null ? reply.user.id : undefined;
     if (mention) {
       // insert mention at the end of the paragraph
       const paragraph = doc.getModelsByFlavour("myoxus:paragraph").at(-1);
@@ -255,21 +260,30 @@ export class DocCommentEntity extends Entity<{
       console.warn("Pending comment not found:", id);
       return;
     }
-    const { doc, preview, attachments } = pendingComment;
+    const { doc, preview, attachments, customAnchor } = pendingComment;
     const snapshot = this.snapshotHelper.getSnapshot(doc);
     if (!snapshot) {
       throw new Error("Failed to get snapshot");
     }
     const mentions = findMentions(snapshot.blocks);
-    const comment = await this.store.createComment({
-      content: {
-        snapshot,
-        preview,
-        mode: this.docMode$.value ?? "page",
-        attachments,
-      },
-      mentions,
-    });
+    const content: DocCommentContent = {
+      snapshot,
+      preview,
+      mode: this.optionalCreateCommentHook
+        ? undefined
+        : (this.docMode$.value ?? "page"),
+      attachments,
+    };
+    const comment = this.optionalCreateCommentHook
+      ? await this.optionalCreateCommentHook({
+          content,
+          mentions,
+          customAnchor,
+        })
+      : await this.store.createComment({
+          content,
+          mentions,
+        });
     const currentComments = this.comments$.value;
     this.comments$.setValue([...currentComments, comment]);
     this.commentAdded$.next({
@@ -791,6 +805,7 @@ export class DocCommentEntity extends Entity<{
   }
 
   documentStore?: Store;
+  optionalCreateCommentHook?: CreateCommentHook;
 
   override dispose(): void {
     this.stop();

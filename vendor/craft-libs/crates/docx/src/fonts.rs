@@ -122,12 +122,21 @@ pub fn embed_fonts(doc: &mut Document, fonts: &[FontToEmbed]) -> Result<(), crat
 /// fonts: that is up to the font database. Empty for a document read from anything but a package
 /// with a font table.
 pub fn embedded_fonts(doc: &Document) -> Vec<EmbeddedFont> {
-    fonts_within(doc, MAX_FONT_BYTES)
+    embedded_fonts_with_limits(doc, MAX_FONTS, MAX_FONT_BYTES, MAX_FONT_BYTES)
 }
 
-/// [`embedded_fonts`], copying at most `budget` bytes of font files.
-fn fonts_within(doc: &Document, mut budget: u64) -> Vec<EmbeddedFont> {
-    let budget_total = budget;
+/// [`embedded_fonts`] bounded by `max_fonts` count, `max_face_bytes` per font face, and
+/// `max_total_bytes` cumulative decoded bytes, checking every cap before allocating font buffers.
+pub fn embedded_fonts_with_limits(
+    doc: &Document,
+    max_fonts: usize,
+    max_face_bytes: u64,
+    max_total_bytes: u64,
+) -> Vec<EmbeddedFont> {
+    if max_fonts == 0 || max_face_bytes == 0 || max_total_bytes == 0 {
+        return Vec::new();
+    }
+    let mut budget = max_total_bytes;
     let manifest = doc.passthrough.get(EMBEDDED_PARTS).map(|m| EmbeddedManifest::parse(m)).unwrap_or_default();
     // The table is kept under the spelling the package stores it as (#3872).
     let Some(key) = crate::package::font_table_key(&doc.passthrough) else {
@@ -142,13 +151,14 @@ fn fonts_within(doc: &Document, mut budget: u64) -> Vec<EmbeddedFont> {
     let mut out = Vec::new();
     // A reference repeating one already taken (same file, key and name) gives the same font.
     let mut taken: HashSet<(&str, [u8; 16], &str)> = HashSet::new();
+    let mut over_face_limit = 0usize;
     let mut over_budget = 0usize;
     let embeds = table
         .children("w:font")
         .flat_map(|f| f.els().filter(|e| EMBEDS.contains(&e.name.as_str())).map(move |e| (f.attr("w:name").unwrap_or(""), e)));
     for (name, embed) in embeds {
-        if out.len() >= MAX_FONTS {
-            log::warn!("docx: more than {MAX_FONTS} embedded fonts; the rest are not loaded");
+        if out.len() >= max_fonts {
+            log::warn!("docx: more than {max_fonts} embedded fonts; the rest are not loaded");
             break;
         }
         let Some(rel) = embed.attr("r:id").and_then(|id| part.rels.iter().find(|r| r.id == id && !r.external)) else {
@@ -171,8 +181,13 @@ fn fonts_within(doc: &Document, mut budget: u64) -> Vec<EmbeddedFont> {
         if !taken.insert((rel.target.as_str(), key, name)) {
             continue;
         }
+        let len = bytes.len() as u64;
+        if len > max_face_bytes {
+            over_face_limit += 1;
+            continue;
+        }
         // Checked before the copy is made.
-        let Some(left) = budget.checked_sub(bytes.len() as u64) else {
+        let Some(left) = budget.checked_sub(len) else {
             over_budget += 1;
             continue;
         };
@@ -183,11 +198,19 @@ fn fonts_within(doc: &Document, mut budget: u64) -> Vec<EmbeddedFont> {
         }
         out.push(EmbeddedFont { name: name.to_string(), data });
     }
+    if over_face_limit > 0 {
+        log::warn!("docx: {over_face_limit} embedded font(s) exceed the {max_face_bytes} byte per-face limit and are not loaded");
+    }
     if over_budget > 0 {
         // Once for the document, not once per font.
-        log::warn!("docx: embedded fonts past the {budget_total} byte budget; {over_budget} of them are not loaded");
+        log::warn!("docx: embedded fonts past the {max_total_bytes} byte budget; {over_budget} of them are not loaded");
     }
     out
+}
+
+#[cfg(test)]
+fn fonts_within(doc: &Document, budget: u64) -> Vec<EmbeddedFont> {
+    embedded_fonts_with_limits(doc, MAX_FONTS, budget, budget)
 }
 
 /// The obfuscation key of a `w:fontKey` GUID (`{XXXXXXXX-XXXX-…}`): its 16 bytes, reversed.
@@ -252,5 +275,18 @@ mod tests {
         assert_eq!(budget.len(), 1, "one warning for the document, not one per font: {warned:?}");
         assert!(budget.iter().all(|w| w.contains(&format!("{} of them", MAX_FONTS - 3))), "{budget:?}");
         assert_eq!(embedded_fonts(&doc).len(), MAX_FONTS, "well within the real budget");
+    }
+
+    #[test]
+    fn embedded_fonts_with_limits_enforces_face_and_count_caps() {
+        let doc = doc_with(
+            &[("Big", "word/fonts/big.odttf"), ("SmallA", "word/fonts/a.odttf"), ("SmallB", "word/fonts/b.odttf")],
+            &[("word/fonts/big.odttf", 2000), ("word/fonts/a.odttf", 600), ("word/fonts/b.odttf", 600)],
+        );
+        let (fonts, warned) = crate::test_log::warnings(|| embedded_fonts_with_limits(&doc, 1, 1000, 10_000));
+        assert_eq!(fonts.len(), 1);
+        assert_eq!(fonts[0].name, "SmallA");
+        assert_eq!(fonts[0].data.len(), 600);
+        assert!(warned.iter().any(|w| w.contains("per-face limit")), "{warned:?}");
     }
 }

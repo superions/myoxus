@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useEnableServer } from "@myoxus/core/components/hooks/myoxus/use-enable-server";
-import { ShareInfoService } from "@myoxus/core/modules/share-doc";
+import { useShareInfo } from "@myoxus/core/modules/share-doc";
 import {
   canUseLocalWorkspaces,
   type Workspace,
@@ -10,7 +10,7 @@ import {
 } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { CloudWorkspaceIcon, LockIcon, PublishIcon } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData } from "@myoxus/infra";
 import track from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
 import type { Store } from "@virgultum/editor/store";
@@ -27,9 +27,16 @@ import { ErrorBoundary } from "react-error-boundary";
 import { AccessAndInviteTab, PrivateLinkCopyFooter } from "./access-and-invite";
 import { ShareExportTab } from "./public-and-export";
 
-export interface ShareMenuProps {
+export interface ShareMenuCapabilityProps {
+  allowExportTab?: boolean;
+  allowEdgeless?: boolean;
+  allowModeLinks?: boolean;
+}
+
+export interface ShareMenuProps extends ShareMenuCapabilityProps {
   workspaceMetadata: WorkspaceMetadata;
-  currentPage: Store;
+  currentPage?: Store;
+  docId?: string;
   onEnableServer: () => void;
   disabled?: boolean;
   disabledReason?: string;
@@ -37,19 +44,17 @@ export interface ShareMenuProps {
   children?: ReactNode;
 }
 
-export interface SharePageModalProps {
+export interface SharePageModalProps extends ShareMenuCapabilityProps {
   workspace: Workspace;
-  page: Store;
+  page?: Store;
+  docId?: string;
   onEnableServer?: () => void;
 }
 
 type ShareSectionKey = "share" | "export";
 
-function LocalWorkspaceShareNotice({
-  currentPage,
-  onEnableServer,
-  workspaceMetadata,
-}: ShareMenuProps) {
+function LocalWorkspaceShareNotice(props: ShareMenuProps) {
+  const { onEnableServer, workspaceMetadata } = props;
   const copy = useI18n();
   const supportsLocalSpaces = canUseLocalWorkspaces();
 
@@ -90,16 +95,22 @@ function LocalWorkspaceShareNotice({
       )}
       <UI.Divider />
       <PrivateLinkCopyFooter
-        docId={currentPage.id}
+        allowModeLinks={props.allowModeLinks}
+        docId={props.docId ?? props.currentPage?.id ?? ""}
         workspaceId={workspaceMetadata.id}
       />
     </UI.Stack>
   );
 }
 
+function LocalWorkspaceShareNoticeWrapper(props: ShareMenuProps) {
+  return <LocalWorkspaceShareNotice {...props} />;
+}
+
 function CloudAccessErrorBoundary(props: ShareMenuProps) {
   const copy = useI18n();
-  const shareInfo = useService(ShareInfoService).shareInfo;
+  const targetDocId = props.docId ?? props.currentPage?.id ?? "";
+  const shareInfo = useShareInfo(targetDocId);
 
   return (
     <ErrorBoundary
@@ -110,7 +121,7 @@ function CloudAccessErrorBoundary(props: ShareMenuProps) {
         >
           <UI.Button
             onClick={() => {
-              shareInfo.revalidate();
+              shareInfo?.revalidate();
               resetErrorBoundary();
             }}
             variant="secondary"
@@ -129,7 +140,10 @@ function CloudAccessErrorBoundary(props: ShareMenuProps) {
         }
       >
         <AccessAndInviteTab
+          allowEdgeless={props.allowEdgeless}
+          allowModeLinks={props.allowModeLinks}
           currentPage={props.currentPage}
+          docId={targetDocId}
           workspaceMetadata={props.workspaceMetadata}
         />
       </Suspense>
@@ -142,21 +156,22 @@ const ShareStatusTriggerButton = forwardRef<
   {
     disabled?: boolean;
     disabledReason?: string;
+    docId?: string;
     isLocalSpace: boolean;
     onClick?: () => void;
   }
 >(function ShareStatusTriggerButton(
-  { disabled, disabledReason, isLocalSpace, onClick, ...rest },
+  { disabled, disabledReason, docId, isLocalSpace, onClick, ...rest },
   ref,
 ) {
   const copy = useI18n();
-  const shareInfoService = useService(ShareInfoService);
-  const shared = Boolean(useLiveData(shareInfoService.shareInfo.isShared$));
+  const shareInfo = useShareInfo(docId ?? "");
+  const shared = Boolean(useLiveData(shareInfo?.isShared$));
 
   useEffect(() => {
-    if (disabled || isLocalSpace) return;
-    shareInfoService.shareInfo.revalidate();
-  }, [disabled, isLocalSpace, shareInfoService]);
+    if (disabled || isLocalSpace || !shareInfo) return;
+    shareInfo.revalidate();
+  }, [disabled, isLocalSpace, shareInfo]);
 
   const isPublic = !isLocalSpace && shared;
   const tooltip =
@@ -191,12 +206,13 @@ export function ShareMenuContent(props: ShareMenuProps) {
   const copy = useI18n();
   const [section, setSection] = useState<ShareSectionKey>("share");
   const cloudBacked = props.workspaceMetadata.flavour !== "local";
-  const showExportTab = !BUILD_CONFIG.isMobileEdition;
+  const showExportTab =
+    (props.allowExportTab ?? true) && !BUILD_CONFIG.isMobileEdition;
 
   const shareBody = cloudBacked ? (
     <CloudAccessErrorBoundary {...props} />
   ) : (
-    <LocalWorkspaceShareNotice {...props} />
+    <LocalWorkspaceShareNoticeWrapper {...props} />
   );
 
   if (!showExportTab) {
@@ -247,10 +263,12 @@ export function ShareMenu(props: ShareMenuProps) {
     return null;
   }
 
+  const targetDocId = props.docId ?? props.currentPage?.id ?? "";
   const trigger = props.children ?? (
     <ShareStatusTriggerButton
       disabled={props.disabled}
       disabledReason={props.disabledReason}
+      docId={targetDocId}
       isLocalSpace={isLocalSpace}
     />
   );
@@ -285,6 +303,10 @@ export function ShareMenu(props: ShareMenuProps) {
 
 /** Standalone modal trigger button for document sharing. */
 export function SharePageButton({
+  allowEdgeless,
+  allowExportTab,
+  allowModeLinks,
+  docId,
   onEnableServer,
   page,
   workspace,
@@ -293,6 +315,7 @@ export function SharePageButton({
   const migrateWorkspaceToServer = useEnableServer();
   const [dialogVisible, setDialogVisible] = useState(false);
   const isLocalSpace = workspace.meta.flavour === "local";
+  const targetDocId = docId ?? page?.id ?? "";
 
   const triggerServerMigration = useCallback(() => {
     setDialogVisible(false);
@@ -300,8 +323,8 @@ export function SharePageButton({
       onEnableServer();
       return;
     }
-    migrateWorkspaceToServer(workspace, { openPageId: page.id });
-  }, [migrateWorkspaceToServer, onEnableServer, page.id, workspace]);
+    migrateWorkspaceToServer(workspace, { openPageId: targetDocId });
+  }, [migrateWorkspaceToServer, onEnableServer, targetDocId, workspace]);
 
   const handleOpenChange = useCallback((open: boolean) => {
     if (open) {
@@ -317,6 +340,7 @@ export function SharePageButton({
   return (
     <>
       <ShareStatusTriggerButton
+        docId={targetDocId}
         isLocalSpace={isLocalSpace}
         onClick={() => handleOpenChange(true)}
       />
@@ -328,7 +352,11 @@ export function SharePageButton({
         width="lg"
       >
         <ShareMenuContent
+          allowEdgeless={allowEdgeless}
+          allowExportTab={allowExportTab}
+          allowModeLinks={allowModeLinks}
           currentPage={page}
+          docId={targetDocId}
           onEnableServer={triggerServerMigration}
           workspaceMetadata={workspace.meta}
         />

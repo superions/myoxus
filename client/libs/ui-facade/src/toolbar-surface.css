@@ -345,6 +345,171 @@
   opacity: 0.38;
 }
 
+/* Qualify with Mantine Tabs classes and raise specificity cleanly so these
+   rules beat @mantine/core/styles.css imported later in provider.tsx without
+   !important, while leaving non-ribbon Mantine Tabs untouched. */
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs {
+  inline-size: 100%;
+  min-inline-size: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--myoxus-background-primary-color, var(--mantine-color-body));
+  --tabs-color: var(--mantine-primary-color-filled);
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs[data-variant="default"],
+[data-mantine-color-scheme]
+  .mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs[data-variant="default"] {
+  --tab-border-color: var(--mantine-color-default-border);
+  --tab-hover-color: var(--mantine-color-default-hover);
+  --tabs-list-border-width: 0;
+  --tab-border-width: 0;
+}
+
+.myoxus-ui-toolbar-ribbon-tabs-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-xs);
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline: var(--mantine-spacing-xs);
+  border-bottom: calc(var(--mantine-scale) * 1px) solid
+    var(--mantine-color-default-border);
+}
+
+.myoxus-ui-toolbar-ribbon-tabs-bar
+  > .mantine-Tabs-list.myoxus-ui-toolbar-ribbon-tabs-list {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  flex-wrap: nowrap;
+  gap: var(--mantine-spacing-2xs);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.myoxus-ui-toolbar-ribbon-tabs-bar
+  > .mantine-Tabs-list.myoxus-ui-toolbar-ribbon-tabs-list::-webkit-scrollbar {
+  display: none;
+}
+
+.myoxus-ui-toolbar-ribbon-tabs-bar
+  > .mantine-Tabs-list.myoxus-ui-toolbar-ribbon-tabs-list::before {
+  display: none;
+}
+
+.myoxus-ui-toolbar-ribbon-tabs-end {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--mantine-spacing-2xs);
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab {
+  position: relative;
+  flex: 0 0 auto;
+  padding-block: 0.375rem;
+  padding-inline: var(--mantine-spacing-sm);
+  border: 0;
+  border-radius: var(--mantine-radius-sm) var(--mantine-radius-sm) 0 0;
+  border-bottom: calc(var(--mantine-scale) * 2px) solid transparent;
+  color: var(--mantine-color-dimmed);
+  background: transparent;
+  transition:
+    background-color 100ms ease,
+    border-color 100ms ease,
+    color 100ms ease;
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab:hover:not(:disabled):not(
+    [data-disabled]
+  ):not([data-active]) {
+  background: var(--mantine-color-default-hover);
+  border-bottom-color: var(--mantine-color-default-border);
+  color: var(--mantine-color-text);
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-active],
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-active]:hover,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-active]:active {
+  background: transparent;
+  color: var(--mantine-color-text);
+  border-bottom-color: var(--tabs-color);
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab:disabled,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-disabled],
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab:disabled:hover,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-disabled]:hover,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab:disabled:active,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-disabled]:active {
+  background: transparent;
+  border-bottom-color: transparent;
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab:focus-visible {
+  outline: calc(var(--mantine-scale) * 2px) solid
+    var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs[data-myoxus-ui-variant="contextual"]
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-myoxus-ui-variant="contextual"] {
+  color: var(--mantine-color-text);
+  background: var(--mantine-primary-color-light);
+  box-shadow: inset 0 calc(var(--mantine-scale) * 2px) 0 0
+    var(--mantine-primary-color-filled);
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs[data-myoxus-ui-variant="contextual"]
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab:hover:not(:disabled):not(
+    [data-disabled]
+  ):not([data-active]),
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-myoxus-ui-variant="contextual"]:hover:not(
+    :disabled
+  ):not([data-disabled]):not([data-active]) {
+  background: var(--mantine-primary-color-light-hover);
+  border-bottom-color: var(--mantine-primary-color-filled);
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs[data-myoxus-ui-variant="contextual"]
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-active],
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs[data-myoxus-ui-variant="contextual"]
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-active]:hover,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs[data-myoxus-ui-variant="contextual"]
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-active]:active,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-myoxus-ui-variant="contextual"][data-active],
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-myoxus-ui-variant="contextual"][data-active]:hover,
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-tab.myoxus-ui-toolbar-ribbon-tab[data-myoxus-ui-variant="contextual"][data-active]:active {
+  background: var(--mantine-primary-color-light-hover);
+  border-bottom-color: var(--mantine-primary-color-filled);
+}
+
+.mantine-Tabs-root.myoxus-ui-toolbar-ribbon-tabs
+  .mantine-Tabs-panel.myoxus-ui-toolbar-ribbon-panel {
+  inline-size: 100%;
+  min-inline-size: 0;
+}
+
 .myoxus-floating-action-dock {
   position: absolute;
   inset-inline-end: var(--mantine-spacing-md);

@@ -74,6 +74,7 @@ import {
   MenuSeparator,
   MyoxusText,
   Notice,
+  notify,
   RichTextInput,
   Stack,
   SurfaceListText,
@@ -1299,6 +1300,73 @@ function ManagedDatabaseRowDetailBody({
     },
   );
   const statusPending = Boolean(statusAction.pending || statusAction.uncertain);
+  const detailStatusUndoRef = useRef({
+    undo: () =>
+      withEditorLeave(() => {
+        setDetailEditor("close");
+        void statusAction.undoLast();
+      }),
+    dismissUndo: statusAction.dismissUndo,
+    rowTitle: row.row.title,
+    resolveStatusLabel: (statusId: string) => {
+      const option = managedTaskFields(record)
+        ?.get("task.status")
+        ?.config.status?.options.find((item) => item.id === statusId);
+      return tryTaskOptionDisplayName(
+        t,
+        "task.status",
+        statusId,
+        option?.name ?? statusId,
+      );
+    },
+  });
+  detailStatusUndoRef.current = {
+    undo: () =>
+      withEditorLeave(() => {
+        setDetailEditor("close");
+        void statusAction.undoLast();
+      }),
+    dismissUndo: statusAction.dismissUndo,
+    rowTitle: row.row.title,
+    resolveStatusLabel: (statusId: string) => {
+      const option = managedTaskFields(record)
+        ?.get("task.status")
+        ?.config.status?.options.find((item) => item.id === statusId);
+      return tryTaskOptionDisplayName(
+        t,
+        "task.status",
+        statusId,
+        option?.name ?? statusId,
+      );
+    },
+  };
+  useEffect(() => {
+    const undo = statusAction.undo;
+    if (!undo) return;
+    let active = true;
+    const toastId = `task-detail-status-undo:${undo.rowId}`;
+    notify.success(
+      {
+        title: detailStatusUndoRef.current.rowTitle || t.Status(),
+        message: `${t.Status()}: ${detailStatusUndoRef.current.resolveStatusLabel(undo.appliedValue)}`,
+        actions: [
+          {
+            key: "task-detail-status-undo",
+            label: t.Undo(),
+            onClick: () => detailStatusUndoRef.current.undo(),
+          },
+        ],
+        onDismiss: () => {
+          if (active) detailStatusUndoRef.current.dismissUndo();
+        },
+      },
+      { id: toastId, duration: 6000 },
+    );
+    return () => {
+      active = false;
+      notify.dismiss(toastId);
+    };
+  }, [statusAction.undo, t]);
   useEffect(() => {
     // Deferred editors and the native due popover own their initial input focus.
     if (
@@ -2255,19 +2323,6 @@ function ManagedDatabaseRowDetailBody({
               </Button>
             ) : null}
           </Notice>
-        ) : null}
-        {statusAction.undo ? (
-          <Button
-            disabled={Boolean(statusAction.pending || statusAction.uncertain)}
-            onClick={() =>
-              withEditorLeave(() => {
-                setDetailEditor("close");
-                void statusAction.undoLast();
-              })
-            }
-          >
-            {t.Undo()}
-          </Button>
         ) : null}
         {informationFields.length || hasSource ? (
           <Accordion data-testid="task-information">

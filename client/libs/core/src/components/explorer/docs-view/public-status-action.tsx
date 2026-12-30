@@ -84,7 +84,13 @@ export function ExplorerWorkspaceSettingsPermissionProvider({
 }
 
 export const AllDocsPublicStatusAction = memo(
-  function AllDocsPublicStatusAction({ docId }: { docId: string }) {
+  function AllDocsPublicStatusAction({
+    docId,
+    allowEdgeless = true,
+  }: {
+    docId: string;
+    allowEdgeless?: boolean;
+  }) {
     const t = useI18n();
     const serverService = useService(ServerService);
     const workspaceDialogService = useService(WorkspaceDialogService);
@@ -252,6 +258,7 @@ export const AllDocsPublicStatusAction = memo(
         }}
         items={
           <AllDocsPublicStatusMenuItems
+            allowEdgeless={allowEdgeless}
             actionDisabled={actionDisabled}
             publishDisabled={
               actionDisabled ||
@@ -320,6 +327,7 @@ export const AllDocsPublicStatusAction = memo(
 );
 
 function AllDocsPublicStatusMenuItems({
+  allowEdgeless = true,
   actionDisabled,
   publishDisabled,
   copyDisabled,
@@ -331,6 +339,7 @@ function AllDocsPublicStatusMenuItems({
   onPublish,
   onRevoke,
 }: {
+  allowEdgeless?: boolean;
   actionDisabled?: boolean;
   publishDisabled?: boolean;
   copyDisabled?: boolean;
@@ -358,14 +367,16 @@ function AllDocsPublicStatusMenuItems({
       >
         {t["com.myoxus.public-sharing.publish-page"]()}
       </AllDocsPublicStatusMenuItem>
-      <AllDocsPublicStatusMenuItem
-        disabled={publishDisabled}
-        onSelect={() => onPublish(PublicDocMode.Edgeless)}
-        prefixIcon={<GlobeIcon />}
-        selected={currentMode === PublicDocMode.Edgeless}
-      >
-        {t["com.myoxus.public-sharing.publish-edgeless"]()}
-      </AllDocsPublicStatusMenuItem>
+      {allowEdgeless ? (
+        <AllDocsPublicStatusMenuItem
+          disabled={publishDisabled}
+          onSelect={() => onPublish(PublicDocMode.Edgeless)}
+          prefixIcon={<GlobeIcon />}
+          selected={currentMode === PublicDocMode.Edgeless}
+        >
+          {t["com.myoxus.public-sharing.publish-edgeless"]()}
+        </AllDocsPublicStatusMenuItem>
+      ) : null}
       <AllDocsPublicStatusMenuItem
         disabled={actionDisabled || !isShared}
         onSelect={onRevoke}

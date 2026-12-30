@@ -1,0 +1,39 @@
+[package]
+autotests = false
+name = "craft-pdf"
+description = "Shared PDF writing for Craft apps (headless write subset)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[lints.rust]
+unsafe_code = "forbid"
+unexpected_cfgs = { level = "warn", check-cfg = [
+    'cfg(craft_pdf_unicode_fixtures)',
+    'cfg(feature, values("cos", "crypt", "filters", "interpret", "read", "paths", "raster", "test-support", "write-svg"))',
+] }
+
+[lints.clippy]
+cognitive_complexity = "deny"
+too_many_arguments = "deny"
+wildcard_imports = "deny"
+dbg_macro = "warn"
+todo = "warn"
+
+[features]
+default = []
+write = ["dep:krilla", "dep:thiserror"]
+write-pdf = ["write", "krilla/pdf"]
+write-raster = ["dep:flate2", "dep:roxmltree"]
+write-simple-text = ["write", "krilla/simple-text"]
+fonts = []
+
+[dependencies]
+krilla = { workspace = true, optional = true }
+thiserror = { workspace = true, optional = true }
+serde = { workspace = true }
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"], optional = true }
+roxmltree = { version = "0.21", optional = true }
+kurbo = { workspace = true, optional = true }

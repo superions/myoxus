@@ -81,6 +81,7 @@ pub mod telemetry;
 pub mod template_registry;
 pub mod transaction_boundaries;
 pub mod transcription;
+pub mod word_doc;
 pub mod worker;
 pub mod workspace;
 pub mod workspace_automation;

@@ -19,6 +19,7 @@ import {
 import {
   Box,
   Button,
+  ColorSwatch,
   FilterChipTrigger,
   Group,
   Input,
@@ -37,7 +38,10 @@ import {
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import { TaskDueInput } from "../cells/task-due-input";
-import { taskOptionDisplayName } from "../presentation/task-labels";
+import {
+  resolveTaskPriorityColorRole,
+  taskOptionDisplayName,
+} from "../presentation/task-labels";
 import { databaseZonedDateTime } from "../shared/schedule";
 import { scheduleWallTimeToInstant } from "../shared/schedule-values";
 import {
@@ -489,13 +493,27 @@ function TaskQuickAddSession({
                         timeZone={dueTimeZone}
                         label={t["com.myoxus.database.property.due"]()}
                         disabled={locked}
-                        popoverProps={{ withinPortal: false }}
+                        popoverProps={{
+                          withinPortal: false,
+                          position: "right-start",
+                        }}
                       />
                       {dueInvalid ? (
                         <MyoxusText tone="danger" typographySlot="caption">
                           {t["com.myoxus.database.tasks.invalid-date"]()}
                         </MyoxusText>
                       ) : null}
+                      <Group justify="flex-end">
+                        <Button
+                          type="button"
+                          variant="secondary"
+                          size="sm"
+                          onClick={closeCustomDuePopover}
+                          data-testid="task-quick-add-due-close"
+                        >
+                          {t["com.myoxus.peek-view-controls.close"]()}
+                        </Button>
+                      </Group>
                     </Stack>
                   </PopoverContent>
                 </Popover>
@@ -701,7 +719,17 @@ function TaskQuickAddSession({
                       {priorityOptions.map((option) => (
                         <MenuItem
                           key={option.id}
-                          prefixIcon={<FlagPanelIcon />}
+                          prefix={
+                            <ColorSwatch
+                              tagColorRole={resolveTaskPriorityColorRole(
+                                option.colorRole,
+                                option.id,
+                              )}
+                              shape="circle"
+                              size="var(--mantine-spacing-sm)"
+                              outlineColor="transparent"
+                            />
+                          }
                           checked={priorityId === option.id}
                           onSelect={() => {
                             setPriorityId(option.id);

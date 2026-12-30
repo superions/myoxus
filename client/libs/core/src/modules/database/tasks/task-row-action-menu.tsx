@@ -33,7 +33,7 @@ import {
   MenuSub,
   notify,
 } from "@myoxus/ui-facade";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { ContextDocumentAssistanceSubmenu } from "../assistance/context-documents";
 import {
@@ -80,6 +80,7 @@ export function TaskRowActionMenu({
   const t = useI18n();
   const owner = useTaskIdentity();
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   const canEditRow = Boolean(row.canEdit && !row.deletedAt);
   const statusBusy = Boolean(statusAction.pending || statusAction.uncertain);
@@ -164,6 +165,7 @@ export function TaskRowActionMenu({
 
   return (
     <Menu
+      rootOptions={{ open: menuOpen, onOpenChange: setMenuOpen }}
       contentOptions={{
         align: "end",
         onClick: (event) => event.stopPropagation(),
@@ -408,6 +410,7 @@ export function TaskRowActionMenu({
         ref={triggerRef}
         aria-label={`${t["com.myoxus.common.task-actions"]()}: ${row.title}`}
         tooltip={t["com.myoxus.common.task-actions"]()}
+        tooltipOptions={{ opened: menuOpen ? false : undefined }}
         data-testid={`task-row-action-menu-${row.rowId}`}
         onClick={(event) => event.stopPropagation()}
         onKeyDown={(event) => {

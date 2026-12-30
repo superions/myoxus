@@ -4,7 +4,7 @@ import { useGuard } from "@myoxus/core/components/guard";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { ServerService } from "@myoxus/core/modules/server";
 import { WorkspaceShareSettingService } from "@myoxus/core/modules/share-setting";
-import { ShareInfoService } from "@myoxus/core/modules/share-doc";
+import { useShareInfo } from "@myoxus/core/modules/share-doc";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { copyTextToClipboard } from "@myoxus/core/utils/clipboard";
 import { UserFriendlyError } from "@myoxus/error";
@@ -17,7 +17,7 @@ import {
   LockIcon,
   ViewIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import track from "@myoxus/track";
 import { MenuItem, notify } from "@myoxus/ui-facade";
 import type { ComponentProps, ReactNode } from "react";
@@ -104,27 +104,30 @@ export function resolvePublicControlAvailability({
 }
 
 export function PublicControlMenuItems({
+  allowEdgeless = true,
   disabled,
+  docId,
   source,
 }: {
+  allowEdgeless?: boolean;
   disabled?: boolean;
+  docId?: string;
   source: PublicControlSource;
 }) {
   const t = useI18n();
-  const docService = useService(DocService);
+  const docService = useServiceOptional(DocService);
+  const targetDocId = docId ?? docService?.doc.id ?? "";
   const serverService = useService(ServerService);
-  const shareInfoService = useService(ShareInfoService);
+  const shareInfo = useShareInfo(targetDocId);
   const workspaceService = useService(WorkspaceService);
   const workspaceDialogService = useService(WorkspaceDialogService);
   const workspacePublication = useService(
     WorkspaceShareSettingService,
   ).sharePreview;
   const canUpdateWorkspaceSettings = useGuard("Workspace_Settings_Update");
-  const isShared = useLiveData(shareInfoService.shareInfo.isShared$);
-  const sharedMode = useLiveData(shareInfoService.shareInfo.sharedMode$);
-  const isRevalidating = useLiveData(
-    shareInfoService.shareInfo.isRevalidating$,
-  );
+  const isShared = useLiveData(shareInfo?.isShared$);
+  const sharedMode = useLiveData(shareInfo?.sharedMode$);
+  const isRevalidating = Boolean(useLiveData(shareInfo?.isRevalidating$));
   const workspacePublicationLoading = useLiveData(
     workspacePublication.isLoading$,
   );
@@ -139,7 +142,7 @@ export function PublicControlMenuItems({
   const enableSharing = useLiveData(workspacePublication.enableSharing$);
   const currentMode = isShared ? sharedMode : null;
   const availability = resolvePublicControlAvailability({
-    disabled,
+    disabled: disabled || !shareInfo,
     isRevalidating,
     workspaceLoading: workspacePublicationLoading,
     workspaceError: workspacePublicationError,
@@ -149,8 +152,9 @@ export function PublicControlMenuItems({
 
   const publish = useAsyncCallback(
     async (mode: PublicDocMode) => {
+      if (!shareInfo) return;
       try {
-        await shareInfoService.shareInfo.enableShare(mode);
+        await shareInfo.enableShare(mode);
         track.$.sharePanel.$.createShareLink({
           control: source,
           mode: mode === PublicDocMode.Edgeless ? "edgeless" : "page",
@@ -165,12 +169,13 @@ export function PublicControlMenuItems({
         notify.error({ title: err.name, message: err.message });
       }
     },
-    [shareInfoService.shareInfo, source, t],
+    [shareInfo, source, t],
   );
 
   const revoke = useAsyncCallback(async () => {
+    if (!shareInfo) return;
     try {
-      await shareInfoService.shareInfo.disableShare();
+      await shareInfo.disableShare();
       track.$.sharePanel.$.revokeShareLink({ control: source });
       notifyPublicDocRevoked(t);
     } catch (error) {
@@ -181,13 +186,14 @@ export function PublicControlMenuItems({
       }
       notify.error({ title: err.name, message: err.message });
     }
-  }, [shareInfoService.shareInfo, source, t]);
+  }, [shareInfo, source, t]);
 
   const copyPublicUrl = useAsyncCallback(async () => {
+    if (!targetDocId) return;
     const publicUrl = canonicalPublicDocUrl({
       baseUrl: serverService.server.baseUrl,
       workspaceId: workspaceService.workspace.id,
-      docId: docService.doc.id,
+      docId: targetDocId,
     });
     const copied = await copyTextToClipboard(publicUrl);
     if (copied) {
@@ -196,9 +202,9 @@ export function PublicControlMenuItems({
     }
   }, [
     serverService.server.baseUrl,
-    docService.doc.id,
     source,
     t,
+    targetDocId,
     workspaceService.workspace.id,
   ]);
 
@@ -212,14 +218,16 @@ export function PublicControlMenuItems({
       >
         {t["com.myoxus.public-sharing.publish-page"]()}
       </PublicControlMenuItem>
-      <PublicControlMenuItem
-        disabled={availability.publishDisabled}
-        onSelect={() => publish(PublicDocMode.Edgeless)}
-        prefixIcon={<GlobeIcon />}
-        selected={currentMode === PublicDocMode.Edgeless}
-      >
-        {t["com.myoxus.public-sharing.publish-edgeless"]()}
-      </PublicControlMenuItem>
+      {allowEdgeless ? (
+        <PublicControlMenuItem
+          disabled={availability.publishDisabled}
+          onSelect={() => publish(PublicDocMode.Edgeless)}
+          prefixIcon={<GlobeIcon />}
+          selected={currentMode === PublicDocMode.Edgeless}
+        >
+          {t["com.myoxus.public-sharing.publish-edgeless"]()}
+        </PublicControlMenuItem>
+      ) : null}
       <PublicControlMenuItem
         disabled={availability.revokeDisabled}
         onSelect={revoke}

@@ -1,6 +1,14 @@
 [workspace]
 resolver = "3"
-members = ["crates/geom", "crates/doc", "crates/docx"]
+members = [
+  "crates/geom",
+  "crates/doc",
+  "crates/docx",
+  "crates/fonts",
+  "crates/layout",
+  "crates/render",
+  "crates/pdf",
+]
 
 [workspace.package]
 version = "0.20.1"
@@ -12,21 +20,40 @@ repository = "https://github.com/storytold/wordcraft"
 [workspace.dependencies]
 wordcraft-geom = { path = "crates/geom" }
 wordcraft-doc = { path = "crates/doc" }
+wordcraft-docx = { path = "crates/docx" }
+wordcraft-fonts = { path = "crates/fonts" }
+wordcraft-layout = { path = "crates/layout" }
+wordcraft-render = { path = "crates/render" }
+wordcraft-pdf = { path = "crates/pdf" }
+wordcraft-proof = { package = "craft-proof", path = "../craft-libs/crates/proof" }
+
 craft-codepage = { path = "../craft-libs/crates/codepage" }
 craft-docx = { path = "../craft-libs/crates/docx" }
+craft-metafile = { path = "../craft-libs/crates/metafile" }
+craft-pdf = { path = "../craft-libs/crates/pdf", default-features = false, features = ["write"] }
 craft-wordmodel = { path = "../craft-libs/crates/wordmodel" }
 craft-xml = { path = "../craft-libs/crates/xml" }
 craft-zip = { path = "../craft-libs/crates/zip" }
 
 base64 = "0.23"
+brotli-decompressor = "6"
 cfb = "0.15"
-image = { version = "0.25", default-features = false, features = ["png"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+harfrust = "0.13"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "tiff", "bmp"] }
+kurbo = { version = "0.13", features = ["serde"] }
 log = "0.4"
 proptest = "1"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
+skrifa = "0.47"
 thiserror = "2"
+unicode-bidi = "0.3"
+unicode-linebreak = "0.1"
+unicode-script = "0.5"
 unicode-segmentation = "1"
+vello_cpu = "0.2"
+wuff = "0.2.9"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
@@ -39,6 +66,9 @@ dbg_macro = "warn"
 todo = "warn"
 too_many_arguments = "deny"
 type_complexity = "allow"
+
+[patch.crates-io]
+krilla = { path = "../craft-libs/vendor/krilla" }
 
 [profile.dev]
 opt-level = 1

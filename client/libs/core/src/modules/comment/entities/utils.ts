@@ -11,26 +11,36 @@ type ExtendedTextAttributes = BaseTextAttributes & {
   };
 };
 
-export function findMentions(snapshot: BlockSnapshot): string[] {
+export function findMentions(
+  snapshot: BlockSnapshot | null | undefined,
+): string[] {
+  if (!snapshot || typeof snapshot !== "object") {
+    return [];
+  }
   const mentionedUserIds = new Set<string>();
+  const textProp = snapshot.props?.text;
   if (
-    snapshot.props.text &&
-    typeof snapshot.props.text === "object" &&
-    "delta" in (snapshot.props.text as Record<string, unknown>)
+    textProp &&
+    typeof textProp === "object" &&
+    "delta" in (textProp as Record<string, unknown>)
   ) {
-    const delta = (snapshot.props.text as any)
-      .delta as DeltaInsert<ExtendedTextAttributes>[];
-    for (const op of delta) {
-      if (op.attributes?.[MentionAttribute]) {
-        mentionedUserIds.add(op.attributes[MentionAttribute].member);
+    const rawDelta = (textProp as { delta?: unknown }).delta;
+    if (Array.isArray(rawDelta)) {
+      for (const op of rawDelta as DeltaInsert<ExtendedTextAttributes>[]) {
+        const member = op?.attributes?.[MentionAttribute]?.member;
+        if (typeof member === "string" && member.length > 0) {
+          mentionedUserIds.add(member);
+        }
       }
     }
   }
 
-  for (const block of snapshot.children) {
-    findMentions(block).forEach((userId) => {
-      mentionedUserIds.add(userId);
-    });
+  if (Array.isArray(snapshot.children)) {
+    for (const block of snapshot.children) {
+      findMentions(block).forEach((userId) => {
+        mentionedUserIds.add(userId);
+      });
+    }
   }
 
   return Array.from(mentionedUserIds);

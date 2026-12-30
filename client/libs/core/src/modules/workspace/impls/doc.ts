@@ -22,7 +22,7 @@ type DocRuntime = {
   awarenessStore: AwarenessStore;
   spaceDoc: Y.Doc;
   storeContainer: StoreContainer;
-  yBlocks: Y.Map<YBlock>;
+  yBlocks?: Y.Map<YBlock>;
 };
 
 export class DocImpl implements Doc {
@@ -64,6 +64,10 @@ export class DocImpl implements Doc {
   }
 
   get isEmpty() {
+    const runtime = this._initializeRuntime();
+    if (!runtime.yBlocks && !runtime.spaceDoc.share.has("blocks")) {
+      return !runtime.spaceDoc.share.has("myoxus:word-doc");
+    }
     return this.yBlocks.size === 0;
   }
 
@@ -84,7 +88,11 @@ export class DocImpl implements Doc {
   }
 
   get yBlocks() {
-    return this._initializeRuntime().yBlocks;
+    const runtime = this._initializeRuntime();
+    if (!runtime.yBlocks) {
+      runtime.yBlocks = runtime.spaceDoc.getMap<YBlock>("blocks");
+    }
+    return runtime.yBlocks;
   }
 
   get awarenessStore() {
@@ -103,7 +111,12 @@ export class DocImpl implements Doc {
   }
 
   clear() {
-    this.yBlocks.clear();
+    if (
+      this._runtime?.yBlocks !== undefined ||
+      this._runtime?.spaceDoc.share.has("blocks")
+    ) {
+      this.yBlocks.clear();
+    }
   }
 
   get removeStore() {
@@ -125,11 +138,13 @@ export class DocImpl implements Doc {
 
     const spaceDoc = this._initSpaceDoc();
     const awarenessStore = new AwarenessStore(new Awareness(spaceDoc));
-    const runtime = {
+    const runtime: DocRuntime = {
       awarenessStore,
       spaceDoc,
       storeContainer: new StoreContainer(this),
-      yBlocks: spaceDoc.getMap<YBlock>("blocks"),
+      yBlocks: spaceDoc.share.has("blocks")
+        ? spaceDoc.getMap<YBlock>("blocks")
+        : undefined,
     };
     this._runtime = runtime;
 
@@ -151,8 +166,13 @@ export class DocImpl implements Doc {
     this._destroy();
     this._runtimeInitializers.clear();
 
-    if (this.ready && this._runtime) {
-      this._runtime.yBlocks.clear();
+    if (
+      this.ready &&
+      this._runtime &&
+      (this._runtime.yBlocks !== undefined ||
+        this._runtime.spaceDoc.share.has("blocks"))
+    ) {
+      this.yBlocks.clear();
     }
   }
 

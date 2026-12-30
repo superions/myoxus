@@ -1,7 +1,11 @@
 export type { Member } from "./entities/members";
 export {
+  DocGrantedUsers,
+  type DocGrantedUsersController,
+  DocGrantedUsersManagerService,
   DocGrantedUsersService,
   type GrantedUser,
+  useDocGrantedUsers,
 } from "./services/doc-granted-users";
 export { GuardService } from "./services/guard";
 export { MemberSearchService } from "./services/member-search";
@@ -25,7 +29,11 @@ import {
 } from "../workspace";
 import { WorkspaceMembers } from "./entities/members";
 import { WorkspacePermission } from "./entities/permission";
-import { DocGrantedUsersService } from "./services/doc-granted-users";
+import {
+  DocGrantedUsers,
+  DocGrantedUsersManagerService,
+  DocGrantedUsersService,
+} from "./services/doc-granted-users";
 import { GuardService } from "./services/guard";
 import { MemberSearchService } from "./services/member-search";
 import { WorkspaceMembersService } from "./services/members";
@@ -59,11 +67,12 @@ export function configurePermissionsModule(framework: Framework) {
 
   framework
     .scope(WorkspaceScope)
+    .store(DocGrantedUsersStore, [WorkspaceServerService])
+    .entity(DocGrantedUsers, [DocGrantedUsersStore, WorkspaceService])
+    .service(DocGrantedUsersManagerService)
     .scope(DocScope)
     .service(DocGrantedUsersService, [
-      DocGrantedUsersStore,
-      WorkspaceService,
+      DocGrantedUsersManagerService,
       DocService,
-    ])
-    .store(DocGrantedUsersStore, [WorkspaceServerService]);
+    ]);
 }

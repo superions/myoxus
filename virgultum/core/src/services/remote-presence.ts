@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 
-import { type Store, Text } from "../store/index";
+import type { Awareness } from "y-protocols/awareness.js";
+
+import { type RawAwarenessState, type Store, Text } from "../store/index";
 
 const SESSION_COLOR_KEY = "virgultum:remote-color";
 export const RECENT_TEXT_CUE_TTL_MS = 15_000;
@@ -75,11 +77,25 @@ function chooseDistinctPeerColor(
  * Uses a deterministic lower-clientID tie-breaker so concurrent peers never
  * stay on the same color even when joining a document simultaneously.
  */
+function resolveRawAwareness(
+  awarenessOrStore: Store["awarenessStore"] | Awareness,
+): Awareness {
+  return "awareness" in awarenessOrStore
+    ? awarenessOrStore.awareness
+    : awarenessOrStore;
+}
+
+function isVirgultumStore(source: Store | Awareness): source is Store {
+  return "awarenessStore" in source && "slots" in source;
+}
+
 export class RemoteColorManager {
   private color: string;
+  private readonly awareness: Awareness;
 
-  constructor(private readonly awarenessStore: Store["awarenessStore"]) {
-    const localId = awarenessStore.awareness.clientID;
+  constructor(awarenessOrStore: Store["awarenessStore"] | Awareness) {
+    this.awareness = resolveRawAwareness(awarenessOrStore);
+    const localId = this.awareness.clientID;
     const peerColors = this.collectPeerColors();
     const saved = readSavedSessionColor();
     this.color =
@@ -89,13 +105,17 @@ export class RemoteColorManager {
     if (saved !== this.color) {
       persistSessionColor(this.color);
     }
-    awarenessStore.awareness.setLocalStateField("color", this.color);
+    this.awareness.setLocalStateField("color", this.color);
+  }
+
+  private getStates(): Map<number, RawAwarenessState> {
+    return this.awareness.getStates() as Map<number, RawAwarenessState>;
   }
 
   private collectPeerColors(): Set<string> {
     const used = new Set<string>();
-    const localId = this.awarenessStore.awareness.clientID;
-    for (const [clientId, state] of this.awarenessStore.getStates()) {
+    const localId = this.awareness.clientID;
+    for (const [clientId, state] of this.getStates()) {
       if (clientId === localId) continue;
       if (typeof state?.color === "string" && state.color) {
         used.add(vividRemoteColor(state.color));
@@ -109,10 +129,10 @@ export class RemoteColorManager {
    * lower Yjs clientID currently claims the same hue.
    */
   resolveCollisions(): boolean {
-    const localId = this.awarenessStore.awareness.clientID;
+    const localId = this.awareness.clientID;
     const peerColors = new Set<string>();
     let lowerPeerCollision = false;
-    for (const [clientId, state] of this.awarenessStore.getStates()) {
+    for (const [clientId, state] of this.getStates()) {
       if (clientId === localId) continue;
       if (typeof state?.color === "string" && state.color) {
         const normalized = vividRemoteColor(state.color);
@@ -127,17 +147,17 @@ export class RemoteColorManager {
     if (nextColor === this.color) return false;
     this.color = nextColor;
     persistSessionColor(this.color);
-    this.awarenessStore.awareness.setLocalStateField("color", this.color);
+    this.awareness.setLocalStateField("color", this.color);
     return true;
   }
 
   get(id: number): string | null {
-    const color = this.awarenessStore.getStates().get(id)?.color;
+    const color = this.getStates().get(id)?.color;
     if (typeof color === "string" && color) return vividRemoteColor(color);
-    if (id !== this.awarenessStore.awareness.clientID) {
+    if (id !== this.awareness.clientID) {
       return REMOTE_PEER_PALETTE[Math.abs(id) % REMOTE_PEER_PALETTE.length];
     }
-    this.awarenessStore.awareness.setLocalStateField("color", this.color);
+    this.awareness.setLocalStateField("color", this.color);
     return this.color;
   }
 }
@@ -176,6 +196,8 @@ export interface DocRemotePresenceHost {
 
 export interface DocRemotePresenceHandle {
   schedulePaint(): void;
+  announceLocalChange(blockId: string): void;
+  clearRecentCue(blockId: string): void;
   dispose(): void;
 }
 
@@ -357,7 +379,7 @@ type CaretEntry = {
  */
 export function mountDocRemotePresenceOverlay(
   host: HTMLElement,
-  store: Store,
+  storeOrAwareness: Store | Awareness,
   adapter: DocRemotePresenceHost,
 ): DocRemotePresenceHandle {
   const doc = host.ownerDocument;
@@ -369,9 +391,11 @@ export function mountDocRemotePresenceOverlay(
   const caretsLayer = doc.createElement("div");
   shadow.replaceChildren(style, marksLayer, selectionsLayer, caretsLayer);
 
-  const awarenessStore = store.awarenessStore;
-  const awareness = awarenessStore.awareness;
-  const colors = new RemoteColorManager(awarenessStore);
+  const store = isVirgultumStore(storeOrAwareness) ? storeOrAwareness : null;
+  const awareness: Awareness = isVirgultumStore(storeOrAwareness)
+    ? storeOrAwareness.awarenessStore.awareness
+    : storeOrAwareness;
+  const colors = new RemoteColorManager(awareness);
   const recentCues = new Map<string, RecentCueEntry>();
   const seenSequences = new Map<number, number>();
   const pendingLocalBlocks = new Set<string>();
@@ -594,7 +618,7 @@ export function mountDocRemotePresenceOverlay(
   // Initial awareness snapshots describe existing state, never a fresh edit.
   const receiveAwareness = () => {
     colors.resolveCollisions();
-    const states = awarenessStore.getStates();
+    const states = awareness.getStates() as Map<number, RawAwarenessState>;
     const localId = awareness.clientID;
     for (const client of seenSequences.keys()) {
       if (!states.has(client)) seenSequences.delete(client);
@@ -622,15 +646,16 @@ export function mountDocRemotePresenceOverlay(
   };
 
   const announceLocalTextChange = (blockId: string) => {
+    if (disposed) return;
     if (pendingLocalBlocks.size === 0) {
       queueMicrotask(() => {
         if (disposed || pendingLocalBlocks.size === 0) return;
-        const sequence =
-          (awarenessStore.getLocalState()?.recentTextChanges?.sequence ?? 0) +
-          1;
+        const localState =
+          awareness.getLocalState() as RawAwarenessState | null;
+        const sequence = (localState?.recentTextChanges?.sequence ?? 0) + 1;
         const blocks = [...pendingLocalBlocks];
         pendingLocalBlocks.clear();
-        awarenessStore.setLocalStateField("recentTextChanges", {
+        awareness.setLocalStateField("recentTextChanges", {
           sequence,
           blocks,
         });
@@ -642,32 +667,42 @@ export function mountDocRemotePresenceOverlay(
   receiveAwareness();
   awareness.on("change", receiveAwareness);
 
-  const blockSub = store.slots.blockUpdated.subscribe((event) => {
-    if (event.type === "delete") {
-      clearRecentCue(event.id);
-    } else if (event.isLocal) {
-      const model = store.getBlock(event.id)?.model;
-      const textChanged =
-        event.type === "add"
-          ? !event.init &&
-            Object.values(event.model.props).some(
-              (value) => value instanceof Text,
-            )
-          : model && Reflect.get(model.props, event.props.key) instanceof Text;
-      // Root titles are document metadata, not rendered content text blocks.
-      if (model?.role === "content" && textChanged) {
-        announceLocalTextChange(event.id);
-      }
-    }
-    schedulePaint();
-  });
+  const blockSub = store
+    ? store.slots.blockUpdated.subscribe((event) => {
+        if (event.type === "delete") {
+          clearRecentCue(event.id);
+        } else if (event.isLocal) {
+          const model = store.getBlock(event.id)?.model;
+          const textChanged =
+            event.type === "add"
+              ? !event.init &&
+                Object.values(event.model.props).some(
+                  (value) => value instanceof Text,
+                )
+              : model &&
+                Reflect.get(model.props, event.props.key) instanceof Text;
+          // Root titles are document metadata, not rendered content text blocks.
+          if (model?.role === "content" && textChanged) {
+            announceLocalTextChange(event.id);
+          }
+        }
+        schedulePaint();
+      })
+    : null;
 
   return {
     schedulePaint,
+    announceLocalChange(blockId: string) {
+      announceLocalTextChange(blockId);
+    },
+    clearRecentCue(blockId: string) {
+      clearRecentCue(blockId);
+      schedulePaint();
+    },
     dispose() {
       disposed = true;
       awareness.off("change", receiveAwareness);
-      blockSub.unsubscribe();
+      blockSub?.unsubscribe();
       for (const entry of recentCues.values()) clearTimeout(entry.timeout);
       recentCues.clear();
       carets.clear();

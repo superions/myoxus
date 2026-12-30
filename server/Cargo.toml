@@ -269,6 +269,10 @@ resolver = "2"
   craft-flow = { path = "../vendor/craft-libs/crates/flow" }
   craft-metafile = { path = "../vendor/craft-libs/crates/metafile" }
   craft-odf = { path = "../vendor/craft-libs/crates/odf", features = ["text"] }
+  craft-pdf = { path = "../vendor/craft-libs/crates/pdf", default-features = false, features = [
+    "write",
+  ] }
+  craft-proof = { path = "../vendor/craft-libs/crates/proof" }
   craft-rtf = { path = "../vendor/craft-libs/crates/rtf", features = ["doc"] }
   craft-wordmodel = { path = "../vendor/craft-libs/crates/wordmodel" }
   craft-xml = { path = "../vendor/craft-libs/crates/xml" }
@@ -284,7 +288,13 @@ resolver = "2"
   usvg = { version = "0.47", default-features = false }
   wordcraft-doc = { path = "../vendor/wordcraft/crates/doc" }
   wordcraft-docx = { path = "../vendor/wordcraft/crates/docx" }
-  wordcraft-geom = { path = "../vendor/wordcraft/crates/geom" }
+  wordcraft-fonts = { path = "../vendor/wordcraft/crates/fonts" }
+  wordcraft-geom = { path = "../vendor/wordcraft/crates/geom", features = [
+    "image",
+  ] }
+  wordcraft-layout = { path = "../vendor/wordcraft/crates/layout" }
+  wordcraft-pdf = { path = "../vendor/wordcraft/crates/pdf" }
+  wordcraft-render = { path = "../vendor/wordcraft/crates/render" }
   x509-parser = "0.18"
   zeroize = "1"
   zip = { version = "9.9.0", default-features = false, features = [
@@ -298,6 +308,8 @@ resolver = "2"
   undocumented_unsafe_blocks = "warn"
 
 [patch.crates-io]
+# Share one reviewed krilla 0.8.2 stack across craft-pdf and typst-pdf 0.15.1.
+krilla = { path = "../vendor/craft-libs/vendor/krilla" }
 # Legacy dependencies re-export the same 0.5 types via the fork’s 0.4 bridge.
 chrono = { version = "=0.4.47", git = "https://github.com/superions/chrono.git", rev = "271bc23583ff257a2e314d6a955e072ec79da924" }
 

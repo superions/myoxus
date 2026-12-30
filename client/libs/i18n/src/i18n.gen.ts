@@ -23433,6 +23433,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.share-menu.option.link.readonly"](): string;
   /** Anyone can access this link */
   ["com.myoxus.share-menu.option.link.readonly.description"](): string;
+  /** Can comment */
+  ["com.myoxus.share-menu.option.permission.can-comment"](): string;
   /** Can edit */
   ["com.myoxus.share-menu.option.permission.can-edit"](): string;
   /** Can manage */

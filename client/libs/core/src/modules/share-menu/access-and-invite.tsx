@@ -8,12 +8,13 @@ import { WorkspaceMemberPicker } from "@myoxus/core/components/member-selector";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { EditorService } from "@myoxus/core/modules/editor";
 import {
-  DocGrantedUsersService,
+  type DocGrantedUsersController,
   type GrantedUser,
   type Member,
+  useDocGrantedUsers,
   WorkspacePermissionService,
 } from "@myoxus/core/modules/permissions";
-import { ShareInfoService } from "@myoxus/core/modules/share-doc";
+import { useShareInfo } from "@myoxus/core/modules/share-doc";
 import type { WorkspaceMetadata } from "@myoxus/core/modules/workspace";
 import { UserFriendlyError } from "@myoxus/error";
 import { DocRole, WorkspaceMemberStatus } from "@myoxus/graphql";
@@ -25,7 +26,7 @@ import {
   LinkIcon,
   PageIcon,
 } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import track from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
 import type { Store } from "@virgultum/editor/store";
@@ -47,6 +48,7 @@ type ShareCopy = ReturnType<typeof useI18n>;
 const ASSIGNABLE_ROLES: readonly DocRole[] = [
   DocRole.Manager,
   DocRole.Editor,
+  DocRole.Commenter,
   DocRole.Reader,
 ];
 
@@ -61,10 +63,12 @@ const ROLE_COPY_KEY: Partial<Record<DocRole, keyof ShareCopy>> = {
   [DocRole.Owner]: "Owner",
   [DocRole.Manager]: "com.myoxus.share-menu.option.permission.can-manage",
   [DocRole.Editor]: "com.myoxus.share-menu.option.permission.can-edit",
+  [DocRole.Commenter]: "com.myoxus.share-menu.option.permission.can-comment",
   [DocRole.Reader]: "com.myoxus.share-menu.option.permission.can-read",
-  [DocRole.Commenter]: "com.myoxus.share-menu.option.permission.can-read",
   [DocRole.None]: "com.myoxus.share-menu.option.permission.no-access",
 };
+
+const EMPTY_GRANTED_USERS: GrantedUser[] = [];
 
 const SHARE_MENU_VIRTUAL_LIST_HEIGHT =
   "min(calc(calc(var(--mantine-spacing-xl) + var(--mantine-spacing-xs) + var(--mantine-spacing-2xs)) * 8 + var(--mantine-spacing-xl)), calc(calc(var(--mantine-spacing-2xl) + var(--mantine-spacing-sm)) * 13))";
@@ -114,18 +118,20 @@ function isWorkspaceDefaultRole(value: string | null): value is DocRole {
 
 /** Private document link copy split-button supporting default, page, edgeless, and selected block modes. */
 export function PrivateLinkCopyFooter({
+  allowModeLinks = true,
   docId,
   secondary,
   workspaceId,
 }: {
+  allowModeLinks?: boolean;
   workspaceId: string;
   docId: string;
   secondary?: boolean;
 }) {
   const copy = useI18n();
-  const activeEditor = useService(EditorService).editor;
-  const activeMode = useLiveData(activeEditor.mode$);
-  const editorContainer = useLiveData(activeEditor.editorContainer$);
+  const activeEditor = useServiceOptional(EditorService)?.editor;
+  const activeMode = useLiveData(activeEditor?.mode$);
+  const editorContainer = useLiveData(activeEditor?.editorContainer$);
   const { ref: containerRef, width: containerWidth } =
     UI.useResponsiveElementSize<HTMLDivElement>();
   const showDesktopShortcut =
@@ -138,6 +144,10 @@ export function PrivateLinkCopyFooter({
   }>({ blockIds: [], elementIds: [] });
 
   useEffect(() => {
+    if (!allowModeLinks || !activeEditor) {
+      setSelected({ blockIds: [], elementIds: [] });
+      return;
+    }
     let active = true;
     const host = editorContainer?.host;
     if (host) {
@@ -157,7 +167,7 @@ export function PrivateLinkCopyFooter({
     return () => {
       active = false;
     };
-  }, [activeEditor, activeMode, editorContainer]);
+  }, [activeEditor, activeMode, allowModeLinks, editorContainer]);
 
   const sharing = useSharingUrl({ pageId: docId, workspaceId });
 
@@ -172,6 +182,20 @@ export function PrivateLinkCopyFooter({
 
   const hasSelectedNodes =
     selected.blockIds.length + selected.elementIds.length > 0;
+
+  if (!allowModeLinks) {
+    return (
+      <UI.Button
+        block
+        data-testid="share-menu-copy-link-button"
+        onClick={copyDefaultUrl}
+        prefix={<LinkIcon />}
+        variant={secondary ? "secondary" : "primary"}
+      >
+        {copy["com.myoxus.share-menu.copy"]()}
+      </UI.Button>
+    );
+  }
 
   return (
     <UI.SplitMenuButton
@@ -223,13 +247,19 @@ export function PrivateLinkCopyFooter({
 /** Inline collaborator invite composer built on WorkspaceMemberPicker. */
 export function ShareCollaboratorInvite({
   disabled,
+  docId,
   excludedUserIds,
+  grantedUsersService: grantedUsersProp,
 }: {
   disabled?: boolean;
+  docId?: string;
   excludedUserIds: readonly string[];
+  grantedUsersService?: DocGrantedUsersController;
 }) {
   const copy = useI18n();
-  const grantedUsersService = useService(DocGrantedUsersService);
+  const fallbackGrantedUsers = useDocGrantedUsers(docId ?? "");
+  const grantedUsersService =
+    grantedUsersProp ?? fallbackGrantedUsers ?? undefined;
   const [pickedMembers, setPickedMembers] = useState<Member[]>([]);
   const [chosenRole, setChosenRole] = useState<DocRole>(DocRole.Manager);
   const [sending, setSending] = useState(false);
@@ -252,6 +282,7 @@ export function ShareCollaboratorInvite({
         control: "member list",
         role: chosenRole,
       });
+      if (!grantedUsersService) return;
       await grantedUsersService.grantUsersRole(targetUserIds, chosenRole);
       grantedUsersService.reset();
       grantedUsersService.loadMore();
@@ -318,14 +349,15 @@ export function ShareCollaboratorInvite({
 function CollaboratorAccessRow({
   allowManage,
   allowTransfer,
+  grantedUsersService,
   record,
 }: {
   record: GrantedUser;
   allowManage: boolean;
   allowTransfer: boolean;
+  grantedUsersService: DocGrantedUsersController;
 }) {
   const copy = useI18n();
-  const grantedUsersService = useService(DocGrantedUsersService);
   const { openConfirmModal } = UI.useConfirmModal();
   const [mutating, setMutating] = useState(false);
 
@@ -478,41 +510,53 @@ function CollaboratorAccessRow({
 
 /** Tab 1 body: inline member invitation, workspace + public general access, collaborators, and link copy. */
 export function AccessAndInviteTab({
+  allowEdgeless = true,
+  allowModeLinks = true,
   currentPage,
+  docId,
   workspaceMetadata,
 }: {
+  allowEdgeless?: boolean;
+  allowModeLinks?: boolean;
   workspaceMetadata: WorkspaceMetadata;
-  currentPage: Store;
+  currentPage?: Store;
+  docId?: string;
 }) {
   const copy = useI18n();
-  const shareInfoService = useService(ShareInfoService);
-  const grantedUsersService = useService(DocGrantedUsersService);
+  const targetDocId = docId ?? currentPage?.id ?? "";
+  const shareInfoEntity = useShareInfo(targetDocId);
+  const grantedUsersService = useDocGrantedUsers(targetDocId);
   const dialogService = useService(WorkspaceDialogService);
   const workspacePermissionService = useService(WorkspacePermissionService);
 
-  const allowManageUsers = Boolean(
-    useGuard("Doc_Users_Manage", currentPage.id),
-  );
+  const allowManageUsers = Boolean(useGuard("Doc_Users_Manage", targetDocId));
   const allowTransferOwner = Boolean(
-    useGuard("Doc_TransferOwner", currentPage.id),
+    useGuard("Doc_TransferOwner", targetDocId),
   );
   const isWorkspaceOwner = Boolean(
     useLiveData(workspacePermissionService.permission.isOwner$),
   );
   const canTransferOwner = allowTransferOwner && isWorkspaceOwner;
 
-  const shareInfo = useLiveData(shareInfoService.shareInfo.info$);
-  const shareError = useLiveData(shareInfoService.shareInfo.error$);
-  const collaborators = useLiveData(grantedUsersService.grantedUsers$);
-  const loadingCollaborators = useLiveData(grantedUsersService.isLoading$);
-  const collaboratorsError = useLiveData(grantedUsersService.error$);
-  const totalCollaborators = useLiveData(grantedUsersService.grantedUserCount$);
+  const shareInfo = useLiveData(shareInfoEntity?.info$);
+  const shareError = useLiveData(shareInfoEntity?.error$);
+  const collaborators =
+    useLiveData(grantedUsersService?.grantedUsers$) ?? EMPTY_GRANTED_USERS;
+  const loadingCollaborators =
+    useLiveData(grantedUsersService?.isLoading$) ?? false;
+  const collaboratorsError = useLiveData(grantedUsersService?.error$);
+  const totalCollaborators =
+    useLiveData(grantedUsersService?.grantedUserCount$) ?? 0;
 
   useEffect(() => {
-    shareInfoService.shareInfo.revalidate();
+    shareInfoEntity?.revalidate();
+  }, [shareInfoEntity, targetDocId]);
+
+  useEffect(() => {
+    if (!grantedUsersService) return;
     grantedUsersService.reset();
     grantedUsersService.loadMore();
-  }, [currentPage.id, grantedUsersService, shareInfoService]);
+  }, [grantedUsersService, targetDocId]);
 
   const [savingDefaultRole, setSavingDefaultRole] = useState(false);
   const defaultRoleChoices = useMemo(
@@ -526,11 +570,11 @@ export function AccessAndInviteTab({
 
   const updateWorkspaceDefaultRole = useAsyncCallback(
     async (candidate: string | null) => {
-      if (!isWorkspaceDefaultRole(candidate)) return;
+      if (!isWorkspaceDefaultRole(candidate) || !grantedUsersService) return;
       setSavingDefaultRole(true);
       try {
         await grantedUsersService.updateDocDefaultRole(candidate);
-        shareInfoService.shareInfo.revalidate();
+        shareInfoEntity?.revalidate();
         track.$.sharePanel.$.modifyDocDefaultRole({ role: candidate });
       } catch (cause) {
         UI.notify.error({
@@ -540,23 +584,25 @@ export function AccessAndInviteTab({
         setSavingDefaultRole(false);
       }
     },
-    [copy, grantedUsersService, shareInfoService],
+    [copy, grantedUsersService, shareInfoEntity],
   );
 
   const loadMoreCollaborators = useCallback(() => {
-    grantedUsersService.loadMore();
+    grantedUsersService?.loadMore();
   }, [grantedUsersService]);
 
   const renderVirtualCollaborator = useCallback(
-    (_index: number, entry: GrantedUser) => (
-      <CollaboratorAccessRow
-        key={entry.user.id}
-        allowManage={allowManageUsers}
-        allowTransfer={canTransferOwner}
-        record={entry}
-      />
-    ),
-    [allowManageUsers, canTransferOwner],
+    (_index: number, entry: GrantedUser) =>
+      grantedUsersService ? (
+        <CollaboratorAccessRow
+          key={entry.user.id}
+          allowManage={allowManageUsers}
+          allowTransfer={canTransferOwner}
+          grantedUsersService={grantedUsersService}
+          record={entry}
+        />
+      ) : null,
+    [allowManageUsers, canTransferOwner, grantedUsersService],
   );
 
   const existingCollaboratorIds = useMemo(
@@ -564,7 +610,7 @@ export function AccessAndInviteTab({
     [collaborators],
   );
 
-  if (shareError && shareInfo === null) {
+  if (shareError && (shareInfo === null || shareInfo === undefined)) {
     return (
       <UI.Stack gap="sm">
         <UI.Alert
@@ -572,7 +618,7 @@ export function AccessAndInviteTab({
           title={copy["com.myoxus.common.operation-failed"]()}
         >
           <UI.Button
-            onClick={() => shareInfoService.shareInfo.revalidate()}
+            onClick={() => shareInfoEntity?.revalidate()}
             variant="secondary"
           >
             {copy["Retry"]()}
@@ -580,14 +626,15 @@ export function AccessAndInviteTab({
         </UI.Alert>
         <UI.Divider />
         <PrivateLinkCopyFooter
-          docId={currentPage.id}
+          allowModeLinks={allowModeLinks}
+          docId={targetDocId}
           workspaceId={workspaceMetadata.id}
         />
       </UI.Stack>
     );
   }
 
-  if (shareInfo === null) {
+  if (shareInfo === null || shareInfo === undefined) {
     return (
       <UI.Stack gap="sm">
         <UI.Skeleton height="2.25rem" />
@@ -627,7 +674,11 @@ export function AccessAndInviteTab({
   return (
     <UI.Stack data-myoxus-ui-role="share-menu-page" gap="md">
       {allowManageUsers ? (
-        <ShareCollaboratorInvite excludedUserIds={existingCollaboratorIds} />
+        <ShareCollaboratorInvite
+          docId={targetDocId}
+          excludedUserIds={existingCollaboratorIds}
+          grantedUsersService={grantedUsersService ?? undefined}
+        />
       ) : null}
 
       <UI.MenuSection>
@@ -652,7 +703,11 @@ export function AccessAndInviteTab({
             </UI.Group>
           </UI.MenuDetailRow>
 
-          <PublicLinkAccessSection currentPage={currentPage} />
+          <PublicLinkAccessSection
+            allowEdgeless={allowEdgeless}
+            currentPage={currentPage}
+            docId={targetDocId}
+          />
         </UI.Stack>
       </UI.MenuSection>
 
@@ -678,6 +733,7 @@ export function AccessAndInviteTab({
           >
             <UI.Button
               onClick={() => {
+                if (!grantedUsersService) return;
                 grantedUsersService.reset();
                 grantedUsersService.loadMore();
               }}
@@ -694,14 +750,17 @@ export function AccessAndInviteTab({
         ) : collaborators.length < 8 ? (
           <UI.MenuScrollableSection maxHeight="default">
             <UI.Stack gap="xs">
-              {collaborators.map((entry) => (
-                <CollaboratorAccessRow
-                  key={entry.user.id}
-                  allowManage={allowManageUsers}
-                  allowTransfer={canTransferOwner}
-                  record={entry}
-                />
-              ))}
+              {grantedUsersService
+                ? collaborators.map((entry) => (
+                    <CollaboratorAccessRow
+                      key={entry.user.id}
+                      allowManage={allowManageUsers}
+                      allowTransfer={canTransferOwner}
+                      grantedUsersService={grantedUsersService}
+                      record={entry}
+                    />
+                  ))
+                : null}
             </UI.Stack>
           </UI.MenuScrollableSection>
         ) : (
@@ -723,7 +782,8 @@ export function AccessAndInviteTab({
 
       <UI.Divider />
       <PrivateLinkCopyFooter
-        docId={currentPage.id}
+        allowModeLinks={allowModeLinks}
+        docId={targetDocId}
         workspaceId={workspaceMetadata.id}
       />
     </UI.Stack>

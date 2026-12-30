@@ -616,18 +616,21 @@ fn tblpr_inner(w: &mut W, t: &TableProps) {
     }
 }
 
-/// `w:trPr` (when the row has any), with a tracked change last as for [`tblpr`].
-pub fn trpr(w: &mut W, r: &RowProps, change: Option<&ChangeAttrs>) {
+/// `w:trPr` (when the row has any), with tracked row deletion (`w:del`) and `w:trPrChange` last as for [`tblpr`].
+pub fn trpr(w: &mut W, r: &RowProps, del: Option<&ChangeAttrs>, change: Option<&ChangeAttrs>) {
     if let Some(x) = &r.exceptions {
         tblprex(w, x);
     }
     let change = change.zip(r.fmt_change.as_ref());
     let gaps = r.grid_before > 0 || r.grid_after > 0 || r.w_before.is_some() || r.w_after.is_some();
-    if r.height.is_none() && !r.header && !r.cant_split && !gaps && change.is_none() {
+    if r.height.is_none() && !r.header && !r.cant_split && !gaps && del.is_none() && change.is_none() {
         return;
     }
     w.open("w:trPr", &[]);
     trpr_inner(w, r);
+    if let Some(d) = del {
+        empty_change(w, "w:del", d);
+    }
     if let Some((a, ch)) = change {
         change_el(w, "w:trPrChange", "w:trPr", a, |w| trpr_inner(w, &ch.old));
     }
@@ -774,5 +777,25 @@ fn table_float(w: &mut W, f: &TableFloat) {
     w.empty("w:tblpPr", &a);
     if !f.overlap {
         w.val("w:tblOverlap", "never");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trpr_serializes_row_deletion() {
+        let mut w = W::new();
+        let row = RowProps::default();
+        let del: ChangeAttrs = vec![
+            ("w:id", "7".into()),
+            ("w:author", "Reviewer".into()),
+            ("w:date", "2026-06-01T12:00:00Z".into()),
+        ];
+        trpr(&mut w, &row, Some(&del), None);
+        assert!(w.s.contains("<w:trPr>"), "{}", w.s);
+        assert!(w.s.contains(r#"<w:del w:id="7" w:author="Reviewer" w:date="2026-06-01T12:00:00Z"/>"#), "{}", w.s);
+        assert!(w.s.ends_with("</w:trPr>"), "{}", w.s);
     }
 }

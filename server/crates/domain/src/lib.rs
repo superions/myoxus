@@ -39,6 +39,7 @@ pub mod telemetry;
 pub mod template_registry;
 pub mod timezone;
 pub mod transcription;
+pub mod word_doc;
 pub mod workbook;
 pub mod workspace_automation;
 pub mod workspace_content_operation;

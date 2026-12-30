@@ -14,7 +14,7 @@ import {
   ServerService,
   WorkspaceServerService,
 } from "@myoxus/core/modules/server";
-import { ShareInfoService } from "@myoxus/core/modules/share-doc";
+import { useShareInfo } from "@myoxus/core/modules/share-doc";
 import { WorkspaceShareSettingService } from "@myoxus/core/modules/share-setting";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { PublicDocMode } from "@myoxus/graphql";
@@ -64,22 +64,27 @@ function resolvePublicationBoundaryReason(
  * and fails closed when the caller lacks Doc_Publish.
  */
 export function PublicLinkAccessSection({
+  allowEdgeless = true,
   currentPage,
+  docId,
 }: {
-  currentPage: Store;
+  allowEdgeless?: boolean;
+  currentPage?: Store;
+  docId?: string;
 }) {
   const copy = useI18n();
+  const targetDocId = docId ?? currentPage?.id ?? "";
   const serverBaseUrl = useService(ServerService).server.baseUrl;
-  const shareInfo = useService(ShareInfoService).shareInfo;
+  const shareInfo = useShareInfo(targetDocId);
   const activeWorkspaceId = useService(WorkspaceService).workspace.id;
   const publicationPreview = useService(
     WorkspaceShareSettingService,
   ).sharePreview;
 
-  const canPublishDoc = Boolean(useGuard("Doc_Publish", currentPage.id));
-  const published = useLiveData(shareInfo.isShared$);
-  const publishedMode = useLiveData(shareInfo.sharedMode$);
-  const isRevalidating = useLiveData(shareInfo.isRevalidating$);
+  const canPublishDoc = Boolean(useGuard("Doc_Publish", targetDocId));
+  const published = useLiveData(shareInfo?.isShared$);
+  const publishedMode = useLiveData(shareInfo?.sharedMode$);
+  const isRevalidating = Boolean(useLiveData(shareInfo?.isRevalidating$));
   const workspacePubliclyReachable = useLiveData(
     publicationPreview.publiclyAccessible$,
   );
@@ -90,9 +95,9 @@ export function PublicLinkAccessSection({
   const enableSharing = useLiveData(publicationPreview.enableSharing$);
 
   useEffect(() => {
-    shareInfo.revalidate();
+    shareInfo?.revalidate();
     publicationPreview.revalidate();
-  }, [currentPage.id, publicationPreview, shareInfo]);
+  }, [publicationPreview, shareInfo, targetDocId]);
 
   const isPublicActive = Boolean(published && workspacePubliclyReachable);
   const isPublicationSuspended = Boolean(
@@ -110,7 +115,7 @@ export function PublicLinkAccessSection({
   const canonicalUrl = serverBaseUrl
     ? canonicalPublicDocUrl({
         baseUrl: serverBaseUrl,
-        docId: currentPage.id,
+        docId: targetDocId,
         workspaceId: activeWorkspaceId,
       })
     : "";
@@ -127,7 +132,12 @@ export function PublicLinkAccessSection({
     <UI.Menu
       contentOptions={{ align: "end", panelWidth: "comfortable" }}
       items={
-        <PublicControlMenuItems disabled={!canPublishDoc} source="share-menu" />
+        <PublicControlMenuItems
+          allowEdgeless={allowEdgeless}
+          disabled={!canPublishDoc}
+          docId={targetDocId}
+          source="share-menu"
+        />
       }
       rootOptions={{
         onOpen: () => {

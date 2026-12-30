@@ -16,12 +16,18 @@ export type CommentAttachment = {
   size?: number; // in bytes
 };
 
+export interface ExternalCommentAuthor {
+  name: string;
+  email?: string | null;
+}
+
 export interface BaseComment {
   id: CommentId;
   content?: DocCommentContent;
   createdAt: number;
   updatedAt: number;
   user: PublicUserType;
+  externalAuthor?: ExternalCommentAuthor | null;
 }
 
 export interface DocComment extends BaseComment {
@@ -35,9 +41,26 @@ export type PendingComment = {
   doc: Store;
   preview?: string;
   selections?: BaseSelection[];
+  customAnchor?: unknown;
   commentId?: CommentId; // only for replies, points to the parent comment
   attachments: CommentAttachment[];
 };
+
+export interface CreateCommentHookInput {
+  content: DocCommentContent;
+  mentions: string[];
+  customAnchor?: unknown;
+}
+
+export type CreateCommentHook = (
+  input: CreateCommentHookInput,
+) => Promise<DocComment>;
+
+export interface CommentAnchorBridge {
+  focusThread?: (thread: DocComment) => void;
+  createComment?: CreateCommentHook;
+  hasModes?: boolean;
+}
 
 export interface DocCommentReply extends BaseComment {
   commentId: CommentId;

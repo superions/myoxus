@@ -21,7 +21,12 @@ import {
   TagsInput,
   ToolbarRibbon,
   ToolbarRibbonGroup,
+  ToolbarRibbonRow,
   ToolbarRibbonSelect,
+  ToolbarRibbonTab,
+  ToolbarRibbonTabPanel,
+  ToolbarRibbonTabs,
+  ToolbarRibbonTabsList,
 } from "./index";
 import { MyoxusUIProvider } from "./provider";
 
@@ -655,5 +660,114 @@ describe("Facade Input", () => {
     fireEvent.click(trigger);
     fireEvent.click(await screen.findByText("IBM Plex Sans"));
     expect(onSelect).toHaveBeenCalledOnce();
+  });
+
+  test("ToolbarRibbonTabs exposes WAI-ARIA tabs, roving tabIndex, keyboard navigation, contextual accent, and ribbon composition", () => {
+    const onChange = vi.fn();
+    render(
+      <MyoxusUIProvider>
+        <ToolbarRibbon>
+          <ToolbarRibbonTabs defaultValue="home" onChange={onChange}>
+            <ToolbarRibbonTabsList
+              aria-label="Ribbon tabs"
+              endSlot={
+                <button type="button" data-testid="ribbon-end-action">
+                  Pin
+                </button>
+              }
+            >
+              <ToolbarRibbonTab value="home">Home</ToolbarRibbonTab>
+              <ToolbarRibbonTab value="insert">Insert</ToolbarRibbonTab>
+              <ToolbarRibbonTab value="disabled" disabled>
+                Locked
+              </ToolbarRibbonTab>
+              <ToolbarRibbonTab value="table" variant="contextual">
+                Table
+              </ToolbarRibbonTab>
+            </ToolbarRibbonTabsList>
+
+            <ToolbarRibbonTabPanel value="home">
+              <ToolbarRibbonRow>
+                <ToolbarRibbonGroup label="Font">
+                  <ToolbarRibbonSelect width="8rem">Body</ToolbarRibbonSelect>
+                </ToolbarRibbonGroup>
+              </ToolbarRibbonRow>
+            </ToolbarRibbonTabPanel>
+            <ToolbarRibbonTabPanel value="insert">
+              <ToolbarRibbonRow>
+                <ToolbarRibbonGroup label="Objects">
+                  <ToolbarRibbonSelect width="8rem">Table</ToolbarRibbonSelect>
+                </ToolbarRibbonGroup>
+              </ToolbarRibbonRow>
+            </ToolbarRibbonTabPanel>
+            <ToolbarRibbonTabPanel value="disabled">
+              <span>Locked commands</span>
+            </ToolbarRibbonTabPanel>
+            <ToolbarRibbonTabPanel value="table">
+              <ToolbarRibbonRow>
+                <ToolbarRibbonGroup label="Table">
+                  <ToolbarRibbonSelect width="8rem">Style</ToolbarRibbonSelect>
+                </ToolbarRibbonGroup>
+              </ToolbarRibbonRow>
+            </ToolbarRibbonTabPanel>
+          </ToolbarRibbonTabs>
+        </ToolbarRibbon>
+      </MyoxusUIProvider>,
+    );
+
+    const tablist = screen.getByRole("tablist", { name: "Ribbon tabs" });
+    expect(tablist.getAttribute("aria-orientation")).toBe("horizontal");
+    expect(
+      Array.from(tablist.children).every(
+        (child) => child.getAttribute("role") === "tab",
+      ),
+    ).toBe(true);
+    expect(tablist.contains(screen.getByTestId("ribbon-end-action"))).toBe(
+      false,
+    );
+
+    const homeTab = screen.getByRole("tab", { name: "Home" });
+    const insertTab = screen.getByRole("tab", { name: "Insert" });
+    const disabledTab = screen.getByRole("tab", { name: "Locked" });
+    const tableTab = screen.getByRole("tab", { name: "Table" });
+
+    expect(homeTab.getAttribute("aria-selected")).toBe("true");
+    expect(homeTab.tabIndex).toBe(0);
+    expect(insertTab.getAttribute("aria-selected")).toBe("false");
+    expect(insertTab.tabIndex).toBe(-1);
+    expect(tableTab.getAttribute("data-myoxus-ui-variant")).toBe("contextual");
+    expect(homeTab.getAttribute("data-myoxus-ui-variant")).toBeNull();
+
+    const homePanel = screen.getByRole("tabpanel", { name: "Home" });
+    expect(homeTab.getAttribute("aria-controls")).toBe(homePanel.id);
+    expect(homePanel.getAttribute("aria-labelledby")).toBe(homeTab.id);
+    expect(screen.getByText("Font")).not.toBeNull();
+
+    homeTab.focus();
+    fireEvent.keyDown(homeTab, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(insertTab);
+    expect(insertTab.getAttribute("aria-selected")).toBe("true");
+    expect(insertTab.tabIndex).toBe(0);
+    expect(homeTab.tabIndex).toBe(-1);
+    expect(onChange).toHaveBeenLastCalledWith("insert");
+
+    // ArrowRight skips disabled tab and moves directly to contextual Table tab.
+    fireEvent.keyDown(insertTab, { key: "ArrowRight" });
+    expect(document.activeElement).toBe(tableTab);
+    expect(disabledTab.getAttribute("aria-selected")).toBe("false");
+    expect(tableTab.getAttribute("aria-selected")).toBe("true");
+    expect(onChange).toHaveBeenLastCalledWith("table");
+
+    fireEvent.keyDown(tableTab, { key: "Home" });
+    expect(document.activeElement).toBe(homeTab);
+    expect(homeTab.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(homeTab, { key: "End" });
+    expect(document.activeElement).toBe(tableTab);
+    expect(tableTab.getAttribute("aria-selected")).toBe("true");
+
+    fireEvent.keyDown(tableTab, { key: "ArrowLeft" });
+    expect(document.activeElement).toBe(insertTab);
+    expect(insertTab.getAttribute("aria-selected")).toBe("true");
   });
 });

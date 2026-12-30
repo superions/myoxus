@@ -34,7 +34,12 @@ type Target = {
   targetStatusGroup?: DatabaseStatusGroup | null;
   returnFocusRef?: RefObject<HTMLElement | null>;
 };
-type Undo = Target & { fieldId: string; value: string; revision: number };
+type Undo = Target & {
+  fieldId: string;
+  value: string;
+  appliedValue: string;
+  revision: number;
+};
 export type TaskStatusOutcome = "applied" | "rejected" | "uncertain";
 export type OptimisticTaskStatusTarget = {
   databaseId: string;
@@ -390,6 +395,7 @@ export function useTaskStatusAction(
                     ...target,
                     fieldId: basis.field.id,
                     value: previous,
+                    appliedValue: value,
                     revision,
                   }
                 : null,
