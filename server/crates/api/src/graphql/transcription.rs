@@ -194,7 +194,7 @@ pub(super) async fn generate_enrichment(
   if !enabled {
     return Err(async_graphql::Error::new("workspace Copilot is not enabled"));
   }
-  let config = &state.config.copilot;
+  let (config, registry, _) = state.copilot_snapshot().await;
   let model = config
     .providers
     .get(&config.default_provider)
@@ -212,7 +212,7 @@ pub(super) async fn generate_enrichment(
       source,
       EnrichmentRequest { summary, actions },
       EnrichmentProvider {
-        registry: state.llm_provider_registry(),
+        registry: &registry,
         provider: &config.default_provider,
         fallback: &config.fallback_providers,
         model,

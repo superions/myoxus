@@ -51,7 +51,15 @@ export type PageLine = {
   comments?: Record<string, boolean>;
 };
 
-const marks = new Set(["bold", "italic", "underline", "strike", "code"]);
+const marks = new Set([
+  "bold",
+  "italic",
+  "underline",
+  "strike",
+  "superscript",
+  "subscript",
+  "code",
+]);
 export function supportedText(
   text: YText,
   inlineObjects: boolean | "source-fields" | "snapshot" = true,
@@ -126,9 +134,17 @@ export function supportedText(
                                 Object.keys(value).length === 1
                               : key === "labelTone"
                                 ? isMyoxusLabelTone(value)
-                                : (key === "color" || key === "background") &&
-                                  typeof value === "string" &&
-                                  /^var\(--myoxus-[\w-]+\)$/.test(value),
+                                : key === "fontSize"
+                                  ? typeof value === "number" &&
+                                    Number.isFinite(value) &&
+                                    value >= 6 &&
+                                    value <= 200
+                                  : key === "fontFamily"
+                                    ? typeof value === "string" && !!value
+                                    : (key === "color" ||
+                                        key === "background") &&
+                                      typeof value === "string" &&
+                                      /^var\(--myoxus-[\w-]+\)$/.test(value),
         ),
     );
 }

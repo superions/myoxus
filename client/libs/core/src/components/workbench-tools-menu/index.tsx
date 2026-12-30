@@ -6,7 +6,7 @@ import { WorkbenchService } from "@myoxus/core/modules/workbench/services/workbe
 import { useEnableAI } from "@myoxus/core/components/hooks/myoxus/use-enable-ai";
 import { useI18n } from "@myoxus/i18n";
 import { RightSidebarIcon } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { LiveData, useLiveData, useService } from "@myoxus/infra";
 import {
   HeaderMenuButton,
   MenuItem,
@@ -14,27 +14,46 @@ import {
   MenuSub,
 } from "@myoxus/ui-facade";
 
+const INACTIVE_EXCLUSIVE_TOOLS$ = new LiveData(false);
+
 function useWorkbenchToolsMenuModel() {
   const view = useService(ViewService).view;
   const registeredSurfaces = useLiveData(view.contextSurfaces$);
   const persistedToolLayout = useLiveData(view.persistedToolLayout$);
+  const displayToolLayout = useLiveData(view.toolLayout$);
+  const exclusiveToolsActive = useLiveData(
+    view.exclusiveToolsActive$ ?? INACTIVE_EXCLUSIVE_TOOLS$,
+  );
   const enableAI = useEnableAI();
   const contextSurfaces = registeredSurfaces.filter(
     (surface) => surface.id !== "chat" || enableAI,
   );
   const workbench = useService(WorkbenchService).workbench;
 
-  return { contextSurfaces, persistedToolLayout, view, enableAI, workbench };
+  return {
+    contextSurfaces,
+    persistedToolLayout,
+    displayToolLayout,
+    exclusiveToolsActive: Boolean(exclusiveToolsActive),
+    view,
+    enableAI,
+    workbench,
+  };
 }
 
 function WorkbenchToolsMenuSubContent({
   contextSurfaces,
   persistedToolLayout,
+  displayToolLayout,
+  exclusiveToolsActive,
   view,
   enableAI,
   workbench,
 }: ReturnType<typeof useWorkbenchToolsMenuModel>) {
   const t = useI18n();
+  const activeVisibleIds = exclusiveToolsActive
+    ? displayToolLayout.visibleToolIds
+    : persistedToolLayout.visibleToolIds;
 
   return (
     <MenuSub
@@ -44,9 +63,7 @@ function WorkbenchToolsMenuSubContent({
       items={
         <>
           {contextSurfaces.map((surface) => {
-            const visible = persistedToolLayout.visibleToolIds.includes(
-              surface.id,
-            );
+            const visible = activeVisibleIds.includes(surface.id);
             return (
               <MenuItem
                 key={surface.id}

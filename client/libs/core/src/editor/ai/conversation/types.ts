@@ -161,7 +161,11 @@ export function getChipTooltip(
 type ConfigBundle = ReturnType<typeof useAIChatConfig>;
 export type DocDisplayConfig = ConfigBundle["docDisplayConfig"];
 export type SearchMenuConfig = ConfigBundle["searchMenuConfig"];
-export type AIReasoningConfig = ConfigBundle["reasoningConfig"];
+export type AIReasoningConfig = Pick<
+  ConfigBundle["reasoningConfig"],
+  "enabled" | "setEnabled"
+> &
+  Partial<Pick<ConfigBundle["reasoningConfig"], "level" | "setLevel">>;
 
 type ContextTextFields = Record<"quote" | "markdown", string>;
 type ContextNullableFields = Record<

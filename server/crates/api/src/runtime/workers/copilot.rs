@@ -121,8 +121,14 @@ impl myoxus_worker::JobHandler for CopilotQueueHandler {
           return Ok(None);
         }
 
-        // 4. Check that providers are available.
-        if self.provider_registry.provider_ids().is_empty() {
+        // 4. Resolve live Copilot config and providers (hot-reloaded without restart).
+        let (live_copilot, live_registry, _) = self.transcription_state.copilot_snapshot().await;
+        let active_registry = if !live_registry.provider_ids().is_empty() {
+          &live_registry
+        } else {
+          &self.provider_registry
+        };
+        if active_registry.provider_ids().is_empty() {
           tracing::warn!(job_id = %job.id, %session_id, "copilot.generateTitle: no AI providers configured, skipping");
           return Ok(None);
         }
@@ -151,7 +157,12 @@ impl myoxus_worker::JobHandler for CopilotQueueHandler {
         );
 
         // 6. Build the LLM request.
-        let model = self.default_model.clone().unwrap_or_else(|| "gpt-4o-mini".to_string());
+        let model = live_copilot
+          .chat_models()
+          .into_iter()
+          .next()
+          .or_else(|| self.default_model.clone())
+          .unwrap_or_else(|| "gpt-4o-mini".to_string());
         let llm_request = LlmRequest {
           reasoning: None,
           model,
@@ -170,12 +181,11 @@ impl myoxus_worker::JobHandler for CopilotQueueHandler {
         };
 
         // 7. Call the provider registry.
-        let result = self
-          .provider_registry
+        let result = active_registry
           .complete_with_fallback(
             &llm_request,
-            &self.copilot_config.default_provider,
-            &self.copilot_config.fallback_providers,
+            &live_copilot.default_provider,
+            &live_copilot.fallback_providers,
           )
           .await;
 

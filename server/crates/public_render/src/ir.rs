@@ -169,6 +169,8 @@ pub enum Block {
     #[serde(default)]
     placement: Option<yjs::footnote::FootnotePlacement>,
     #[serde(default)]
+    number_style: yjs::footnote::EndnoteNumberStyle,
+    #[serde(default)]
     number: Option<u32>,
     #[serde(default)]
     reference_order: Option<usize>,
@@ -389,6 +391,12 @@ pub struct InlineText {
   pub bold: bool,
   pub italic: bool,
   pub strike: bool,
+  #[serde(default)]
+  pub superscript: bool,
+  #[serde(default)]
+  pub subscript: bool,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub font_size: Option<u16>,
   pub code: bool,
   /// Formula source, original placeholders and exact native attributes for private mutations.
   /// Keeping the placeholders preserves repeated embeds coalesced by Yjs; reading output stays unchanged.
@@ -420,6 +428,8 @@ pub struct LocalFootnoteMarker {
   #[serde(default)]
   pub placement: Option<yjs::footnote::FootnotePlacement>,
   #[serde(default)]
+  pub number_style: yjs::footnote::EndnoteNumberStyle,
+  #[serde(default)]
   pub number: Option<u32>,
 }
 
@@ -431,6 +441,9 @@ impl InlineText {
       bold: false,
       italic: false,
       strike: false,
+      superscript: false,
+      subscript: false,
+      font_size: None,
       code: false,
       latex: None,
       link: None,
@@ -517,6 +530,7 @@ struct BlockRecord {
   toc_min_level: u8,
   toc_max_level: u8,
   footnote_placement: Option<yjs::footnote::FootnotePlacement>,
+  footnote_number_style: yjs::footnote::EndnoteNumberStyle,
 }
 
 #[instrument(skip(yjs_payload))]
@@ -1113,6 +1127,7 @@ fn project_preview_block(id: &str, depth: usize, ctx: &mut PreviewProjectionCont
         block_id: id.to_string(),
         label,
         placement: yjs::footnote::read_placement(&source.map, ctx.txn).ok(),
+        number_style: yjs::footnote::read_number_style(&source.map, ctx.txn),
         number: None,
         reference_order: None,
         children,
@@ -1418,6 +1433,7 @@ fn project_public_document_from_yjs(
           .and_then(TableDensity::from_source),
         footnote_label: get_prop_string(&block_map, &txn, "label").unwrap_or_default(),
         footnote_placement: yjs::footnote::read_placement(&block_map, &txn).ok(),
+        footnote_number_style: yjs::footnote::read_number_style(&block_map, &txn),
         callout_appearance: get_prop_string(&block_map, &txn, "appearance")
           .as_deref()
           .and_then(CalloutAppearance::from_source),
@@ -1763,6 +1779,7 @@ fn render_block(id: &str, depth: usize, ctx: &mut RenderContext<'_>) {
         block_id: id.to_string(),
         label: block.footnote_label.clone(),
         placement: block.footnote_placement,
+        number_style: block.footnote_number_style,
         number: None,
         reference_order: None,
         children,
@@ -2525,6 +2542,7 @@ fn extract_rich_text_with_limit<T: ReadTxn>(
             reference_id: String::new(),
             resolved: false,
             placement: None,
+            number_style: yjs::footnote::EndnoteNumberStyle::Decimal,
             number: None,
           }),
           ..InlineText::plain("")
@@ -2562,6 +2580,15 @@ fn extract_rich_text_with_limit<T: ReadTxn>(
       bold: attr_enabled(attrs, "bold"),
       italic: attr_enabled(attrs, "italic"),
       strike: attr_enabled(attrs, "strike"),
+      superscript: attr_enabled(attrs, "superscript"),
+      subscript: attr_enabled(attrs, "subscript"),
+      font_size: attrs.and_then(|attrs| match attrs.get("fontSize")? {
+        Any::Number(v) => v
+          .as_f64()
+          .filter(|v| v.is_finite() && (6.0..=200.0).contains(v))
+          .map(|v| v.round() as u16),
+        _ => None,
+      }),
       code: latex.is_some() || attr_enabled(attrs, "code"),
       latex: latex.map(|source| {
         (
@@ -2782,16 +2809,26 @@ fn bind_local_footnote_navigation(blocks: &mut [Block], diagnostics: &mut Vec<Re
       }
     }
   }
-  fn definitions(blocks: &[Block], ids: &mut HashMap<String, Option<yjs::footnote::FootnotePlacement>>) {
+  fn definitions(
+    blocks: &[Block],
+    ids: &mut HashMap<
+      String,
+      (
+        Option<yjs::footnote::FootnotePlacement>,
+        yjs::footnote::EndnoteNumberStyle,
+      ),
+    >,
+  ) {
     for block in blocks {
       match block {
         Block::FootnoteDefinition {
           block_id,
           placement,
+          number_style,
           children,
           ..
         } => {
-          ids.insert(block_id.clone(), *placement);
+          ids.insert(block_id.clone(), (*placement, *number_style));
           definitions(children, ids);
         }
         Block::Callout { children, .. } => definitions(children, ids),
@@ -2806,7 +2843,13 @@ fn bind_local_footnote_navigation(blocks: &mut [Block], diagnostics: &mut Vec<Re
   }
   fn parts(
     parts: &mut [InlineText],
-    ids: &HashMap<String, Option<yjs::footnote::FootnotePlacement>>,
+    ids: &HashMap<
+      String,
+      (
+        Option<yjs::footnote::FootnotePlacement>,
+        yjs::footnote::EndnoteNumberStyle,
+      ),
+    >,
     returns: &mut HashMap<String, Vec<String>>,
     diagnostics: &mut Vec<RenderDiagnostic>,
     numbering: &mut Numbers,
@@ -2817,7 +2860,11 @@ fn bind_local_footnote_navigation(blocks: &mut [Block], diagnostics: &mut Vec<Re
         numbering.footnotes += 1;
       }
       if let Some(marker) = &mut part.local_footnote {
-        marker.placement = ids.get(&marker.definition_id).copied().flatten();
+        let entry_meta = ids.get(&marker.definition_id).copied();
+        marker.placement = entry_meta.and_then(|(p, _)| p);
+        marker.number_style = entry_meta
+          .map(|(_, s)| s)
+          .unwrap_or(yjs::footnote::EndnoteNumberStyle::Decimal);
         marker.resolved = marker.placement.is_some();
         if let Some(placement) = marker.placement {
           let next_order = numbering.entries.len() + 1;
@@ -2833,7 +2880,10 @@ fn bind_local_footnote_navigation(blocks: &mut [Block], diagnostics: &mut Vec<Re
               (placement, *counter, next_order)
             });
           marker.number = Some(entry.1);
-          part.text = format!("[{}]", local_note_name(marker.placement, marker.number, "en"));
+          part.text = format!(
+            "[{}]",
+            local_note_name_styled(marker.placement, marker.number, marker.number_style, "en")
+          );
         }
         let references = returns.entry(marker.definition_id.clone()).or_default();
         marker.reference_id = format!("myoxus-footnote-ref-{}-{}", marker.definition_id, references.len() + 1);
@@ -2856,7 +2906,13 @@ fn bind_local_footnote_navigation(blocks: &mut [Block], diagnostics: &mut Vec<Re
   }
   fn markers(
     blocks: &mut [Block],
-    ids: &HashMap<String, Option<yjs::footnote::FootnotePlacement>>,
+    ids: &HashMap<
+      String,
+      (
+        Option<yjs::footnote::FootnotePlacement>,
+        yjs::footnote::EndnoteNumberStyle,
+      ),
+    >,
     returns: &mut HashMap<String, Vec<String>>,
     diagnostics: &mut Vec<RenderDiagnostic>,
     numbering: &mut Numbers,
@@ -2951,6 +3007,16 @@ pub fn local_note_name(
   number: Option<u32>,
   locale: &str,
 ) -> String {
+  local_note_name_styled(placement, number, yjs::footnote::EndnoteNumberStyle::Decimal, locale)
+}
+
+/// Human reading copy honoring endnote numbering style (`Endnote 1` vs `Endnote i`).
+pub fn local_note_name_styled(
+  placement: Option<yjs::footnote::FootnotePlacement>,
+  number: Option<u32>,
+  number_style: yjs::footnote::EndnoteNumberStyle,
+  locale: &str,
+) -> String {
   use yjs::footnote::FootnotePlacement::{Endnote, Footnote};
   let (foot, end, unused, missing) = match locale.split(['-', '_']).next().unwrap_or("en") {
     "de" => ("Fußnote", "Endnote", "ohne Referenz", "Fehlende Note"),
@@ -2958,12 +3024,20 @@ pub fn local_note_name(
     "es" => ("Nota al pie", "Nota final", "sin referencia", "Nota ausente"),
     _ => ("Footnote", "Endnote", "no reference", "Missing note"),
   };
-  let kind = match placement {
-    Some(Footnote) => foot,
-    Some(Endnote) => end,
-    None => return missing.into(),
+  let Some(placement) = placement else {
+    return missing.into();
   };
-  number.map_or_else(|| format!("{kind} — {unused}"), |n| format!("{kind} {n}"))
+  let kind = match placement {
+    Footnote => foot,
+    Endnote => end,
+  };
+  number.map_or_else(
+    || format!("{kind} — {unused}"),
+    |n| {
+      let formatted = yjs::footnote::format_note_number(placement, n, number_style);
+      format!("{kind} {formatted}")
+    },
+  )
 }
 
 #[cfg(test)]

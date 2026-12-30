@@ -6,7 +6,10 @@ import type {
   AIDraftService,
   AIToolsConfigService,
 } from "@myoxus/core/modules/ai-button";
-import type { AIModelService } from "@myoxus/core/modules/ai-button/services/models";
+import {
+  type AIModelService,
+  resolveModelReasoningLevels,
+} from "@myoxus/core/modules/ai-button/services/models";
 import { useSignalValue } from "@myoxus/core/modules/doc-info/utils";
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -130,7 +133,9 @@ export function ConversationComposer({
   const semanticSearchState = useSignalValue(store.semanticSearchState$);
   const searchPermissionDenied = useSignalValue(store.searchPermissionDenied$);
   const streamToolsSupported = useSignalValue(store.streamToolsSupported$);
+  const streamAvailableTools = useSignalValue(store.streamAvailableTools$);
   const reasoningEnabled = useSignalValue(reasoningConfig.enabled) ?? false;
+  const reasoningLevel = useSignalValue(reasoningConfig.level);
   const models = useSignalValue(aiModelService.models);
   const selectedModelId = useSignalValue(aiModelService.modelId);
   const activeModelId = selectedModelId ?? aiModelService.effectiveModelId;
@@ -275,6 +280,14 @@ export function ConversationComposer({
     modelStatus === "ready" && activeModel
       ? activeModel.supportsTools
       : streamToolsSupported;
+  const availableTools =
+    modelStatus === "ready" && activeModel
+      ? (activeModel.availableTools ?? [])
+      : (streamAvailableTools ?? []);
+  const reasoningLevels = useMemo(
+    () => resolveModelReasoningLevels(activeModel),
+    [activeModel],
+  );
 
   const imageNotice: ChatInputNotice | null = useMemo(
     () =>
@@ -315,7 +328,12 @@ export function ConversationComposer({
     if (modelToolsSupported === false) {
       return {
         testId: "chat-model-tools-disabled",
-        message: t["com.myoxus.ai.chat-panel.model-tools-disabled"](),
+        message:
+          semanticSearchState === "available"
+            ? t[
+                "com.myoxus.ai.chat-panel.model-tools-disabled-semantic-active"
+              ]()
+            : t["com.myoxus.ai.chat-panel.model-tools-disabled"](),
         color: "myoxusInfo",
       };
     }
@@ -699,17 +717,24 @@ export function ConversationComposer({
                 modelId={activeModelId}
                 modelStatus={modelStatus}
                 onReloadModels={() => aiModelService.reload()}
+                onRefreshModels={() => aiModelService.reloadSilent?.()}
                 reasoning={reasoningEnabled}
                 reasoningAvailable={activeModel?.reasoningAvailable}
+                reasoningLevel={reasoningLevel}
+                reasoningLevels={reasoningLevels}
                 searchWorkspace={Boolean(
                   toolsConfig.searchWorkspace && toolsConfig.readingDocs,
                 )}
                 nativeSearchAvailable={nativeSearchAvailable}
                 semanticSearchState={semanticSearchState}
                 toolsSupported={modelToolsSupported}
+                availableTools={availableTools}
                 disabled={disabled || generating}
                 onModelChange={(id) => aiModelService.setModel(id)}
                 onReasoningChange={(en) => reasoningConfig.setEnabled(en)}
+                onReasoningLevelChange={(level) =>
+                  reasoningConfig.setLevel?.(level)
+                }
                 onSearchChange={(en) =>
                   aiToolsConfigService.setConfig({
                     searchWorkspace: en,

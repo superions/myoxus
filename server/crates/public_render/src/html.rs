@@ -5,6 +5,7 @@ use crate::highlight::render_code_html;
 use crate::ir::{
   AssetRef, Block, CalloutAppearance, DocumentBadge, InlineText, PublicDocIr, PublicList, PublicListItem,
   PublicListKind, TableAppearance, TableDensity, WorkspaceIndex, WorkspaceRegisterValue, local_note_name,
+  local_note_name_styled,
 };
 use crate::seo::{SeoMetadata, build_document_seo, build_workspace_seo};
 use crate::site_shell::{PublicSiteShellOptions, TocEntry, public_document_path};
@@ -542,8 +543,8 @@ fn render_document_body(ir: &PublicDocIr, options: &HtmlRenderOptions, renderer:
           render_inline(text, &options.locale)
         ));
       }
-      Block::FootnoteDefinition { block_id, label, placement, number, children, backlinks, .. } =>
-        render_footnote_definition(&mut html, block_id, label, *placement, *number, children, backlinks, options, renderer, &mut body_ctx),
+      Block::FootnoteDefinition { block_id, label, placement, number_style, number, children, backlinks, .. } =>
+        render_footnote_definition(&mut html, block_id, label, *placement, *number_style, *number, children, backlinks, options, renderer, &mut body_ctx),
       Block::List { list, .. } => render_list(&mut html, list, options, renderer, &mut body_ctx),
       Block::Quote { text, .. } => html.push_str(&format!("<blockquote>{}</blockquote>", render_inline(text, &options.locale))),
       Block::Callout {
@@ -662,8 +663,8 @@ fn render_nested_block(
   body_ctx: &mut HtmlBodyContext,
 ) {
   match block {
-    Block::FootnoteDefinition { block_id, label, placement, number, children, backlinks, .. } =>
-      render_footnote_definition(html, block_id, label, *placement, *number, children, backlinks, options, renderer, body_ctx),
+    Block::FootnoteDefinition { block_id, label, placement, number_style, number, children, backlinks, .. } =>
+      render_footnote_definition(html, block_id, label, *placement, *number_style, *number, children, backlinks, options, renderer, body_ctx),
     Block::List { list, .. } => render_list(html, list, options, renderer, body_ctx),
     Block::Paragraph { text, .. } => html.push_str(&format!("<p>{}</p>", render_inline(text, &options.locale))),
     Block::Quote { text, .. } => html.push_str(&format!("<blockquote>{}</blockquote>", render_inline(text, &options.locale))),
@@ -911,11 +912,15 @@ fn render_inline(parts: &[InlineText], locale: &str) -> String {
   for part in parts {
     if let Some(marker) = &part.local_footnote {
       if marker.resolved {
-        let name = local_note_name(marker.placement, marker.number, locale);
+        let name = local_note_name_styled(marker.placement, marker.number, marker.number_style, locale);
+        let badge = match (marker.placement, marker.number) {
+          (Some(p), Some(n)) => yjs::footnote::format_inline_marker(p, n, marker.number_style),
+          _ => marker.number.unwrap_or_default().to_string(),
+        };
         html.push_str(&format!(
           "<sup id=\"{}\" data-myoxus-footnote-definition-id=\"{}\" data-myoxus-footnote-label=\"{}\"><a role=\"doc-noteref\" href=\"#myoxus-footnote-{}\" aria-label=\"{}\">[{}]</a></sup>",
           esc_attr(&marker.reference_id), esc_attr(&marker.definition_id), esc_attr(&marker.label),
-          esc_attr(&marker.definition_id), esc_attr(&name), marker.number.unwrap_or_default(),
+          esc_attr(&marker.definition_id), esc_attr(&name), esc(&badge),
         ));
       } else {
         html.push_str(&format!(
@@ -938,6 +943,15 @@ fn render_inline(parts: &[InlineText], locale: &str) -> String {
     }
     if part.strike {
       chunk = format!("<del>{chunk}</del>");
+    }
+    if part.superscript {
+      chunk = format!("<sup>{chunk}</sup>");
+    } else if part.subscript {
+      chunk = format!("<sub>{chunk}</sub>");
+    }
+    if let Some(px) = part.font_size.filter(|&px| (6..=200).contains(&px)) {
+      let rem = f64::from(px) / 16.0;
+      chunk = format!("<span style=\"font-size:{rem:.3}rem\">{chunk}</span>");
     }
     if let Some(link) = part.link.as_deref().filter(|link| is_allowed_external_link(link)) {
       chunk = format!("<a href=\"{}\" rel=\"noopener noreferrer\">{chunk}</a>", esc_attr(link));
@@ -1026,6 +1040,7 @@ fn render_footnote_definition(
   id: &str,
   label: &str,
   placement: Option<yjs::footnote::FootnotePlacement>,
+  number_style: yjs::footnote::EndnoteNumberStyle,
   number: Option<u32>,
   children: &[Block],
   backlinks: &[String],
@@ -1033,15 +1048,22 @@ fn render_footnote_definition(
   renderer: &HtmlRenderer,
   body_ctx: &mut HtmlBodyContext,
 ) {
-  let name = local_note_name(placement, number, &options.locale);
+  let name = local_note_name_styled(placement, number, number_style, &options.locale);
   let kind = match placement {
     Some(yjs::footnote::FootnotePlacement::Footnote) => "footnote",
     Some(yjs::footnote::FootnotePlacement::Endnote) => "endnote",
     None => "invalid",
   };
+  let style_attr = if placement == Some(yjs::footnote::FootnotePlacement::Endnote)
+    && number_style == yjs::footnote::EndnoteNumberStyle::LowerRoman
+  {
+    " data-myoxus-footnote-number-style=\"lower-roman\""
+  } else {
+    ""
+  };
   html.push_str(&format!(
-    "<section id=\"myoxus-footnote-{}\" role=\"doc-{}\" data-myoxus-footnote-definition=\"{}\" data-myoxus-footnote-label=\"{}\" data-myoxus-footnote-placement=\"{}\" aria-label=\"{}\"><header data-myoxus-footnote-navigation=\"true\">{}</header>",
-    esc_attr(id), kind, esc_attr(id), esc_attr(label), kind, esc_attr(&name), esc(&name),
+    "<section id=\"myoxus-footnote-{}\" role=\"doc-{}\" data-myoxus-footnote-definition=\"{}\" data-myoxus-footnote-label=\"{}\" data-myoxus-footnote-placement=\"{}\"{} aria-label=\"{}\"><header data-myoxus-footnote-navigation=\"true\">{}</header>",
+    esc_attr(id), kind, esc_attr(id), esc_attr(label), kind, style_attr, esc_attr(&name), esc(&name),
   ));
   let previous_in_footnote = body_ctx.in_footnote;
   body_ctx.in_footnote = true;

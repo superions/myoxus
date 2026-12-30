@@ -29,10 +29,18 @@ pub struct NativeTextSpan {
   pub strike: bool,
   pub code: bool,
   pub underline: bool,
+  #[serde(default)]
+  pub superscript: bool,
+  #[serde(default)]
+  pub subscript: bool,
   pub link: Option<String>,
   pub color: Option<String>,
   pub background: Option<String>,
   pub label_tone: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub font_size: Option<u16>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub font_family: Option<String>,
   /// Atomic editing span, not fixed surrounding text or a restriction on typed
   /// input-value writes. Its source width remains independent of display text.
   pub protected: bool,
@@ -138,10 +146,20 @@ fn field(text: &yrs::TextRef, txn: &impl ReadTxn, name: &str) -> NativeTextField
         strike: flag("strike"),
         code: flag("code"),
         underline: flag("underline"),
+        superscript: flag("superscript"),
+        subscript: flag("subscript"),
         link: string("link"),
         color: string("color"),
         background: string("background"),
         label_tone: string("labelTone"),
+        font_size: attrs.and_then(|attrs| match attrs.get("fontSize")? {
+          Any::Number(v) => v
+            .as_f64()
+            .filter(|v| v.is_finite() && (6.0..=200.0).contains(v))
+            .map(|v| v.round() as u16),
+          _ => None,
+        }),
+        font_family: string("fontFamily"),
         protected,
         document_field: native_field.map(|run| run.descriptor),
         document_field_captured,
@@ -278,10 +296,14 @@ pub fn native_block_text(block: &yrs::MapRef, txn: &impl ReadTxn) -> Option<Nati
           strike: false,
           code: false,
           underline: false,
+          superscript: false,
+          subscript: false,
           link: None,
           color: None,
           background: None,
           label_tone: None,
+          font_size: None,
+          font_family: None,
           protected: false,
           annotation_id: None,
           reference: None,

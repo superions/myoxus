@@ -100,6 +100,7 @@ export function ChatBlockPeek({
         notificationService,
         getHost: () => host,
         isReasoningEnabled: () => Boolean(reasoningConfig.enabled.value),
+        getReasoningLevel: () => reasoningConfig.level?.value,
         beforeSend: () => beforeSendRef.current(),
       }),
     [
@@ -117,6 +118,7 @@ export function ChatBlockPeek({
   // Hydrate persisted block messages and enrich with remote stream artifacts.
   useEffect(() => {
     store.activate();
+    void aiModelService.reloadSilent?.();
     let alive = true;
     const base = parseBlockMessages(blockModel.props.messages);
     store.messages$.value = base;
@@ -153,7 +155,7 @@ export function ChatBlockPeek({
       alive = false;
       store.dispose();
     };
-  }, [blockModel, store]);
+  }, [aiModelService, blockModel, store]);
 
   const messages = useSignalValue(store.messages$);
   const status = useSignalValue(store.status$);

@@ -937,7 +937,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::String,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: false,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: None,
@@ -961,7 +961,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::String,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: true,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: None,
@@ -973,7 +973,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::Number,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: false,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: Some(1),
@@ -985,7 +985,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::Boolean,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: false,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: None,
@@ -997,7 +997,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::String,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: false,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: None,
@@ -1009,7 +1009,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::String,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: false,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: None,
@@ -1045,7 +1045,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::Array,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: false,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: None,
@@ -1057,7 +1057,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::Object,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: true,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: None,
@@ -1069,7 +1069,7 @@ pub static CONFIG_REGISTRY: &[ConfigDescriptor] = &[
     value_type: ConfigValueType::Number,
     write_policy: ConfigWritePolicy::DatabaseWritable,
     sensitive: false,
-    restart_required: true,
+    restart_required: false,
     immediate_apply: false,
     enum_values: &[],
     min_value: None,
@@ -5114,6 +5114,7 @@ mod tests {
     for control in [
       serde_json::json!({"type":"enable_thinking"}),
       serde_json::json!({"type":"reasoning_effort","on":"high","off":"none"}),
+      serde_json::json!({"type":"reasoning_effort","levels":["none","low","medium","high"]}),
     ] {
       let values = BTreeMap::from([(
         "copilot.providers".into(),
@@ -5126,6 +5127,7 @@ mod tests {
       serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","on":"high","off":"high"}}}),
       serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","on":"unsupported","off":"none"}}}),
       serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","on":"high"}}}),
+      serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"reasoning_effort","levels":["high"]}}}),
       serde_json::json!({"model.v1/path":{"reasoning_control":{"type":"unknown"}}}),
     ] {
       assert!(validate_config_candidate(&BTreeMap::from([("copilot.providers".into(), provider(options))])).is_err());
@@ -5140,13 +5142,19 @@ mod tests {
       "copilot.default_provider",
       "copilot.fallback_providers",
       "copilot.request_timeout_ms",
+      "copilot.embedding.endpoint",
+      "copilot.embedding.api_key",
+      "copilot.embedding.model",
+      "copilot.embedding.dimensions",
+      "copilot.embedding.send_task_type",
     ] {
       assert!(
-        CONFIG_REGISTRY
+        !CONFIG_REGISTRY
           .iter()
           .find(|descriptor| descriptor.path == path)
           .unwrap()
-          .restart_required
+          .restart_required,
+        "{path} must hot-reload without requiring a server restart"
       );
     }
   }

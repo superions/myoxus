@@ -10,9 +10,14 @@ import {
   Menu,
   MenuItem,
   MenuScrollableSection,
+  MenuSeparator,
   MyoxusText,
   Tooltip,
 } from "@myoxus/ui-facade";
+import {
+  formatLocalNoteMarker,
+  formatLocalNoteNumber,
+} from "@virgultum/core/commands";
 import {
   FootnoteReactHostExtension,
   type FootnoteHeaderHostProps,
@@ -58,7 +63,12 @@ export function FootnoteInsertion({
                 choose(definition.id);
               }}
             >
-              {noteName(t, definition.placement, definition.number)}
+              {noteName(
+                t,
+                definition.placement,
+                definition.number,
+                definition.numberStyle,
+              )}
               {definition.excerpt && (
                 <MyoxusText>{definition.excerpt}</MyoxusText>
               )}
@@ -79,13 +89,19 @@ function noteName(
   t: ReturnType<typeof useI18n>,
   placement: FootnoteHeaderHostProps["placement"],
   number?: number,
+  numberStyle?: FootnoteHeaderHostProps["numberStyle"],
 ) {
   if (!placement) return t["com.myoxus.editor.note.missing"]();
   if (number === undefined)
     return placement === "endnote"
       ? t["com.myoxus.editor.endnote.unreferenced"]()
       : t["com.myoxus.editor.footnote.unreferenced"]();
-  const label = new Intl.NumberFormat(t.language).format(number);
+  const label = formatLocalNoteNumber(
+    placement,
+    number,
+    numberStyle,
+    t.language,
+  );
   return placement === "endnote"
     ? t["com.myoxus.editor.endnote.reference"]({ label })
     : t["com.myoxus.editor.footnote.reference"]({ label });
@@ -95,6 +111,7 @@ export function FootnoteMarker({
   hasPreview,
   placement,
   number,
+  numberStyle,
   missing,
   navigate,
 }: FootnoteMarkerHostProps) {
@@ -104,7 +121,7 @@ export function FootnoteMarker({
       ? t["com.myoxus.editor.footnote.reference"]({ label })
       : missing
         ? t["com.myoxus.editor.note.missing"]()
-        : noteName(t, placement, number);
+        : noteName(t, placement, number, numberStyle);
   return (
     <Tooltip content={hasPreview ? undefined : name}>
       <InlineActionButton
@@ -120,9 +137,7 @@ export function FootnoteMarker({
         }}
       >
         {label ??
-          (number === undefined
-            ? "[?]"
-            : `[${new Intl.NumberFormat(t.language).format(number)}]`)}
+          formatLocalNoteMarker(placement, number, numberStyle, t.language)}
       </InlineActionButton>
     </Tooltip>
   );
@@ -131,16 +146,20 @@ export function FootnoteHeader({
   titleId,
   placement,
   number,
+  numberStyle,
   readonly,
   canReturn,
   returnToMarker,
   remove,
   changePlacement,
+  changeNumberStyle,
 }: FootnoteHeaderHostProps) {
   const t = useI18n();
   return (
     <Group onKeyDown={(event) => event.stopPropagation()}>
-      <MyoxusText id={titleId}>{noteName(t, placement, number)}</MyoxusText>
+      <MyoxusText id={titleId}>
+        {noteName(t, placement, number, numberStyle)}
+      </MyoxusText>
       <Tooltip content={t["com.myoxus.editor.footnote.return"]()}>
         <InlineActionButton
           aria-label={t["com.myoxus.editor.footnote.return"]()}
@@ -166,6 +185,28 @@ export function FootnoteHeader({
               >
                 {t["com.myoxus.editor.endnote"]()}
               </MenuItem>
+              {placement === "endnote" && changeNumberStyle && (
+                <>
+                  <MenuSeparator />
+                  <MenuItem
+                    checked={numberStyle !== "lower-roman"}
+                    onSelect={() => changeNumberStyle("decimal")}
+                  >
+                    {t[
+                      "com.myoxus.pdf-export.dialog.option.page-numbering.arabic"
+                    ]()}
+                  </MenuItem>
+                  <MenuItem
+                    checked={numberStyle === "lower-roman"}
+                    onSelect={() => changeNumberStyle("lower-roman")}
+                  >
+                    {t[
+                      "com.myoxus.pdf-export.dialog.option.page-numbering.roman"
+                    ]()}
+                  </MenuItem>
+                </>
+              )}
+              <MenuSeparator />
               <MenuItem
                 type="danger"
                 prefixIcon={<TrashIcon />}

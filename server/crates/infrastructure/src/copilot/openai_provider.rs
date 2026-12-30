@@ -61,20 +61,30 @@ impl OpenAiProvider {
       .validate()
       .map_err(|error| LlmProviderError::InvalidRequest(error.into()))?;
     Ok(match control {
-      ReasoningControl::EnableThinking => ReasoningRequest {
-        chat_template_kwargs: Some(ChatTemplateOptions {
-          enable_thinking: matches!(mode, ReasoningMode::Enabled),
-        }),
-        ..Default::default()
+      ReasoningControl::EnableThinking => match mode {
+        ReasoningMode::Enabled => ReasoningRequest {
+          chat_template_kwargs: Some(ChatTemplateOptions { enable_thinking: true }),
+          ..Default::default()
+        },
+        ReasoningMode::Disabled => ReasoningRequest {
+          chat_template_kwargs: Some(ChatTemplateOptions { enable_thinking: false }),
+          ..Default::default()
+        },
+        ReasoningMode::Effort(_) => {
+          return Err(LlmProviderError::InvalidRequest(
+            "Reasoning effort level is not supported for this model; use on or off".into(),
+          ));
+        }
       },
-      ReasoningControl::ReasoningEffort { on, off } => ReasoningRequest {
-        reasoning_effort: Some(if matches!(mode, ReasoningMode::Enabled) {
-          *on
-        } else {
-          *off
-        }),
-        ..Default::default()
-      },
+      ReasoningControl::ReasoningEffort { .. } => {
+        let effort = control.resolve_effort(mode).ok_or_else(|| {
+          LlmProviderError::InvalidRequest("Requested reasoning level is not supported for the selected model".into())
+        })?;
+        ReasoningRequest {
+          reasoning_effort: Some(effort),
+          ..Default::default()
+        }
+      }
     })
   }
 
@@ -154,6 +164,8 @@ struct ChatCompletionRequest {
   max_tokens: Option<i32>,
   #[serde(skip_serializing_if = "Vec::is_empty")]
   tools: Vec<ChatTool>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  tool_choice: Option<Value>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -688,6 +700,9 @@ impl LlmProvider for OpenAiProvider {
       temperature: request.temperature,
       max_tokens: request.max_tokens,
       tools: map_tools(&request.tools),
+      tool_choice: (!request.tools.is_empty())
+        .then(|| request.metadata.get("tool_choice").cloned())
+        .flatten(),
     };
 
     let url = format!("{}/chat/completions", self.endpoint);

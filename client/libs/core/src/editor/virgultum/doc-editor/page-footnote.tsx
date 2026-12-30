@@ -2,6 +2,7 @@
 import type { FootnoteDefinitionBlockModel } from "@virgultum/core/models";
 import {
   localFootnotePresentation,
+  setLocalEndnoteNumberStyle,
   setLocalFootnotePlacement,
 } from "@virgultum/core/commands";
 import {
@@ -156,6 +157,9 @@ export default function Definition({
         changePlacement={(p) => {
           if (!readonly)
             setLocalFootnotePlacement(store, id, p, presentation?.placement);
+        }}
+        changeNumberStyle={(style) => {
+          if (!readonly) setLocalEndnoteNumberStyle(store, style);
         }}
         remove={() => {
           if (readonly || store.readonly || store.getModelById(id) !== model)

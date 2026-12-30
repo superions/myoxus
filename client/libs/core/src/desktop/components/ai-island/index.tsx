@@ -26,6 +26,7 @@ import { WorkbenchService } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
 import { FloatingActionTrigger } from "@myoxus/ui-facade";
+import type { MouseEvent } from "react";
 import { useCallback, useEffect, useState } from "react";
 
 import { IslandContainer } from "./container";
@@ -84,19 +85,43 @@ export const AIIsland = () => {
     setHide(hide);
   }, [contextPanelOpen, hasChatSurface, hiddenByRoute]);
 
+  const openWorkspaceChat = useCallback(() => {
+    const params = new URLSearchParams();
+    const pathname = activeLocation.pathname;
+    const docMatch = /^\/([^/]+)$/.exec(pathname);
+    if (hasChatSurface && docMatch?.[1] && docMatch[1] !== "home") {
+      params.set("fromDocId", docMatch[1]);
+    }
+    const mode = new URLSearchParams(activeLocation.search).get("mode");
+    if (mode === "edgeless") {
+      params.set("fromMode", "edgeless");
+    }
+    const suffix = params.toString() ? `?${params.toString()}` : "";
+    workbench.open(`/chat${suffix}`, { at: "active" });
+    workbench.closeContextPanel();
+  }, [
+    activeLocation.pathname,
+    activeLocation.search,
+    hasChatSurface,
+    workbench,
+  ]);
+
   const openSidebarChat = useCallback(() => {
     if (!hasChatSurface) {
-      workbench.open("/chat");
-      workbench.closeContextPanel();
+      openWorkspaceChat();
       return;
     }
-    activeView.showTool("chat");
-  }, [activeView, hasChatSurface, workbench]);
+    activeView.showExclusiveTool("chat");
+  }, [activeView, hasChatSurface, openWorkspaceChat]);
 
-  const openWorkspaceChat = useCallback(() => {
-    workbench.open("/chat");
-    workbench.closeContextPanel();
-  }, [workbench]);
+  const handleContextMenu = useCallback(
+    (event: MouseEvent<HTMLButtonElement>) => {
+      if (hide) return;
+      event.preventDefault();
+      openWorkspaceChat();
+    },
+    [hide, openWorkspaceChat],
+  );
 
   const responsiveAction = {
     narrow: openWorkspaceChat,
@@ -112,10 +137,16 @@ export const AIIsland = () => {
     <IslandContainer concealed={hide}>
       <FloatingActionTrigger
         aria-label={t["com.myoxus.ai.chat-panel.title"]()}
+        tooltip={
+          hasChatSurface
+            ? t["com.myoxus.ai.chat-panel.fab-tooltip"]()
+            : t["com.myoxus.ai.chat-panel.title"]()
+        }
         concealed={hide}
         data-myoxus-ui-role="button:icon-only:ai-island"
         data-testid="ai-island"
         responsiveAction={responsiveAction}
+        onContextMenu={handleContextMenu}
       >
         <AIIcon />
       </FloatingActionTrigger>

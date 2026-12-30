@@ -261,11 +261,24 @@ Live filesystem projection, distinct from the immutable trust loaded at startup.
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `availableTools`<br>\[`String`!\]! |  |
 | `chat`<br>[AdminCopilotCapabilityCheck](./objects.md#admincopilotcapabilitycheck)! |  |
 | `model`<br>`String`! |  |
 | `providerId`<br>`String`! |  |
+| `reasoning`<br>[AdminCopilotReasoningCapabilityCheck](./objects.md#admincopilotreasoningcapabilitycheck)! |  |
 | `tools`<br>[AdminCopilotCapabilityCheck](./objects.md#admincopilotcapabilitycheck)! |  |
 | `vision`<br>[AdminCopilotCapabilityCheck](./objects.md#admincopilotcapabilitycheck)! |  |
+
+## AdminCopilotReasoningCapabilityCheck
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `controlType`<br>`String` |  |
+| `latencyMs`<br>`Int` |  |
+| `levels`<br>\[`String`!\]! |  |
+| `message`<br>`String` |  |
+| `supported`<br>`Boolean`! |  |
 
 ## AdminDashboardCacheMetricType
 
@@ -2426,9 +2439,12 @@ A single Copilot AI model descriptor.
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
+| `availableTools`<br>\[`String`!\]! | Server-owned native workspace/chat tool names active for this model. |
 | `id`<br>`String`! | Model identifier string (e.g. \`"gpt-4o"\`). |
 | `name`<br>`String`! | Human-readable model name. |
-| `reasoningAvailable`<br>`Boolean`! | An enabled configured provider can honor both explicit reasoning states. |
+| `reasoningAvailable`<br>`Boolean`! | An enabled configured provider can honor explicit reasoning controls. |
+| `reasoningControlType`<br>`String` | Configured reasoning control protocol (\`"enable\_thinking"\`, \`"reasoning\_effort"\`, or \`None\`). |
+| `reasoningLevels`<br>\[`String`!\]! | Ordered selectable reasoning levels exposed for this model (empty when unavailable). |
 | `supportsTools`<br>`Boolean`! | At least one enabled configured provider supports native tool calls. |
 | `supportsVision`<br>`Boolean`! | At least one enabled configured provider preserves actual image input. |
 
@@ -5103,6 +5119,7 @@ Application-resolved values ready for direct consumption.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `aiModelId`<br>`String` |  |
+| `aiReasoningEffort`<br>`String` |  |
 | `aiReasoningEnabled`<br>`Boolean`! |  |
 | `assistanceMode`<br>[AssistanceMode](./enums.md#assistancemode)! |  |
 | `colorMode`<br>`String`! |  |
@@ -8109,6 +8126,7 @@ Result of \`updateCalendarEventInstance\`.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `aiModelId`<br>`String` |  |
+| `aiReasoningEffort`<br>`String` |  |
 | `aiReasoningEnabled`<br>`Boolean` |  |
 | `assistanceMode`<br>[AssistanceMode](./enums.md#assistancemode) |  |
 | `colorMode`<br>`String` |  |

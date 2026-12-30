@@ -1169,6 +1169,7 @@ pub struct UserPreferenceValuesType {
   pub telemetry_enabled: Option<bool>,
   pub ai_model_id: Option<String>,
   pub ai_reasoning_enabled: Option<bool>,
+  pub ai_reasoning_effort: Option<String>,
   pub document_metadata_header_visibility: Option<Vec<WorkspaceDocumentMetadataVisibilityType>>,
   pub workbench_tool_layouts: Option<Vec<WorkbenchToolLayoutType>>,
   pub workspace_dashboard_layouts: Option<Vec<WorkspaceDashboardLayoutType>>,
@@ -1224,6 +1225,7 @@ impl From<UserPreferences> for UserPreferenceValuesType {
       telemetry_enabled: values.telemetry_enabled,
       ai_model_id: values.ai_model_id,
       ai_reasoning_enabled: values.ai_reasoning_enabled,
+      ai_reasoning_effort: values.ai_reasoning_effort,
       document_metadata_header_visibility: values
         .document_metadata_header_visibility
         .map(map_document_metadata_visibility),
@@ -1265,6 +1267,7 @@ pub struct EffectiveUserPreferenceValuesType {
   pub telemetry_enabled: bool,
   pub ai_model_id: Option<String>,
   pub ai_reasoning_enabled: bool,
+  pub ai_reasoning_effort: Option<String>,
   pub document_metadata_header_visibility: Vec<WorkspaceDocumentMetadataVisibilityType>,
   pub workbench_tool_layouts: Option<Vec<WorkbenchToolLayoutType>>,
   pub workspace_dashboard_layouts: Option<Vec<WorkspaceDashboardLayoutType>>,
@@ -1302,6 +1305,7 @@ impl From<EffectiveUserPreferences> for EffectiveUserPreferenceValuesType {
       telemetry_enabled: values.telemetry_enabled,
       ai_model_id: values.ai_model_id,
       ai_reasoning_enabled: values.ai_reasoning_enabled,
+      ai_reasoning_effort: values.ai_reasoning_effort,
       document_metadata_header_visibility: map_document_metadata_visibility(values.document_metadata_header_visibility),
       workbench_tool_layouts: values.workbench_tool_layouts.map(map_workbench_tool_layouts),
       workspace_dashboard_layouts: values.workspace_dashboard_layouts.map(map_workspace_dashboard_layouts),
@@ -1452,6 +1456,7 @@ pub struct UpdateUserPreferencesInput {
   pub telemetry_enabled: MaybeUndefined<Option<bool>>,
   pub ai_model_id: MaybeUndefined<Option<String>>,
   pub ai_reasoning_enabled: MaybeUndefined<Option<bool>>,
+  pub ai_reasoning_effort: MaybeUndefined<Option<String>>,
   pub document_metadata_header_visibility: MaybeUndefined<Option<Vec<WorkspaceDocumentMetadataVisibilityInput>>>,
   pub workbench_tool_layouts: MaybeUndefined<Option<Vec<WorkbenchToolLayoutInput>>>,
   pub workspace_dashboard_layouts: MaybeUndefined<Option<Vec<WorkspaceDashboardLayoutInput>>>,
@@ -1895,12 +1900,18 @@ pub struct CopilotModelType {
   pub id: String,
   /// Human-readable model name.
   pub name: String,
-  /// An enabled configured provider can honor both explicit reasoning states.
+  /// An enabled configured provider can honor explicit reasoning controls.
   pub reasoning_available: bool,
+  /// Configured reasoning control protocol (`"enable_thinking"`, `"reasoning_effort"`, or `None`).
+  pub reasoning_control_type: Option<String>,
+  /// Ordered selectable reasoning levels exposed for this model (empty when unavailable).
+  pub reasoning_levels: Vec<String>,
   /// At least one enabled configured provider preserves actual image input.
   pub supports_vision: bool,
   /// At least one enabled configured provider supports native tool calls.
   pub supports_tools: bool,
+  /// Server-owned native workspace/chat tool names active for this model.
+  pub available_tools: Vec<String>,
 }
 
 /// Available Copilot models for a workspace.

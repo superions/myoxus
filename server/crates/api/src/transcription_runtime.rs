@@ -101,6 +101,7 @@ mod tests {
           &state.config_overrides,
           changed,
           Some(&state.transcription_runtime),
+          None,
         )
         .await;
       }

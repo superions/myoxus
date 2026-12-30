@@ -15,11 +15,16 @@ export class AIReasoningService extends Service {
         this._enabled$,
         undefined,
       );
+    const { signal: level, cleanup: levelCleanup } = createSignalFromObservable<
+      string | undefined
+    >(this._level$, undefined);
     this.enabled = enabled;
-    this.disposables.push(enabledCleanup);
+    this.level = level;
+    this.disposables.push(enabledCleanup, levelCleanup);
   }
 
   enabled: Signal<boolean | undefined>;
+  level: Signal<string | undefined>;
 
   private readonly _enabled$ = LiveData.from(
     this.userPreferencesService.userPreferences$.map(
@@ -28,7 +33,25 @@ export class AIReasoningService extends Service {
     undefined,
   );
 
+  private readonly _level$ = LiveData.from(
+    this.userPreferencesService.userPreferences$.map(
+      (preferences) =>
+        preferences?.effectiveValues.aiReasoningEffort ?? undefined,
+    ),
+    undefined,
+  );
+
   setEnabled = (enabled: boolean) => {
     void this.userPreferencesService.update({ aiReasoningEnabled: enabled });
+  };
+
+  setLevel = (level: string | null) => {
+    const normalized = level?.trim() || null;
+    void this.userPreferencesService.update({
+      aiReasoningEffort: normalized,
+      aiReasoningEnabled: normalized
+        ? normalized !== "off" && normalized !== "none"
+        : false,
+    });
   };
 }

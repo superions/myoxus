@@ -12,6 +12,12 @@ pub struct TextMarks {
   pub underline: Option<bool>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub strike: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub superscript: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub subscript: Option<bool>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub font_size: Option<u16>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub code: Option<bool>,
   /// Foreground color as CSS hex string (e.g. "#ff5500")
@@ -34,6 +40,9 @@ impl TextMarks {
       && self.italic.is_none()
       && self.underline.is_none()
       && self.strike.is_none()
+      && self.superscript.is_none()
+      && self.subscript.is_none()
+      && self.font_size.is_none()
       && self.code.is_none()
       && self.color.is_none()
       && self.background.is_none()
@@ -77,6 +86,8 @@ pub enum InlineSpan {
   LocalFootnote {
     definition_id: String,
     placement: yjs::footnote::FootnotePlacement,
+    #[serde(default)]
+    number_style: yjs::footnote::EndnoteNumberStyle,
     number: Option<u32>,
     reference_index: usize,
     references: usize,
@@ -103,7 +114,20 @@ pub(crate) fn inline_plain_text(spans: &[InlineSpan]) -> String {
       InlineSpan::Reference { title, doc_id } => title.as_ref().unwrap_or(doc_id).clone(),
       InlineSpan::Mention { display_name, user_id } => display_name.as_ref().unwrap_or(user_id).clone(),
       InlineSpan::Footnote { content } => inline_plain_text(content),
-      InlineSpan::LocalFootnote { number, .. } => number.map_or_else(|| "[?]".into(), |n| format!("[{n}]")),
+      InlineSpan::LocalFootnote {
+        placement,
+        number_style,
+        number,
+        ..
+      } => number.map_or_else(
+        || "[?]".into(),
+        |n| {
+          format!(
+            "[{}]",
+            yjs::footnote::format_inline_marker(*placement, n, *number_style)
+          )
+        },
+      ),
     })
     .collect()
 }

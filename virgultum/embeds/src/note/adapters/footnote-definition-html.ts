@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  endnoteNumberStyle,
   footnotePlacement,
+  type EndnoteNumberStyle,
   type FootnotePlacement,
 } from "@virgultum/core/models";
 import {
@@ -29,13 +31,22 @@ export const footnoteDefinitionHtmlAdapter = BlockHtmlAdapterExtension({
         label: string;
         definitionId: string;
         placement: FootnotePlacement;
+        numberStyle?: EndnoteNumberStyle;
       };
       walkerContext.openNode(
         {
           type: "block",
           id: definition.definitionId,
           flavour: "myoxus:footnote-definition",
-          props: { label: definition.label, placement: definition.placement },
+          props:
+            definition.placement === "endnote" &&
+            definition.numberStyle === "lower-roman"
+              ? {
+                  label: definition.label,
+                  placement: definition.placement,
+                  numberStyle: "lower-roman",
+                }
+              : { label: definition.label, placement: definition.placement },
           children: [],
         },
         "children",
@@ -53,6 +64,11 @@ export const footnoteDefinitionHtmlAdapter = BlockHtmlAdapterExtension({
       const raw = configs.get(LOCAL_FOOTNOTE_READING_PREFIX + node.id);
       if (!raw) throw new Error("Missing native note reading projection");
       const { name } = JSON.parse(raw) as { name: string };
+      const numberStyle =
+        placement === "endnote" &&
+        endnoteNumberStyle(node.props.numberStyle) === "lower-roman"
+          ? "lower-roman"
+          : undefined;
       walkerContext.openNode(
         {
           type: "element",
@@ -62,6 +78,9 @@ export const footnoteDefinitionHtmlAdapter = BlockHtmlAdapterExtension({
             dataMyoxusFootnoteDefinition: node.id,
             dataMyoxusFootnoteLabel: label,
             dataMyoxusFootnotePlacement: placement,
+            ...(numberStyle
+              ? { dataMyoxusFootnoteNumberStyle: numberStyle }
+              : {}),
             ariaLabel: name,
             role: placement === "footnote" ? "doc-footnote" : "doc-endnote",
           },

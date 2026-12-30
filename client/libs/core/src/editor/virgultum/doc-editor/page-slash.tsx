@@ -172,12 +172,23 @@ function insertLocalFootnoteOnStore(
     label = String(n);
   }
   let defId = existing?.id;
+  const activeEndnoteStyle =
+    placement === "endnote" &&
+    defs.some(
+      (d) =>
+        d.props.placement === "endnote" &&
+        d.props.numberStyle === "lower-roman",
+    )
+      ? ("lower-roman" as const)
+      : undefined;
   store.captureSync();
   store.transact(() => {
     if (!defId) {
       defId = store.addBlock(
         "myoxus:footnote-definition",
-        { label, placement },
+        activeEndnoteStyle
+          ? { label, placement, numberStyle: activeEndnoteStyle }
+          : { label, placement },
         note,
       );
       store.addBlock("myoxus:paragraph", { text: new Text() }, defId);

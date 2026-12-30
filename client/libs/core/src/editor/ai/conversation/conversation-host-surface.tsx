@@ -93,6 +93,7 @@ export function useConversationHostBundle({
       notificationService,
       getHost,
       isReasoningEnabled: () => Boolean(chatCfg.reasoningConfig.enabled.value),
+      getReasoningLevel: () => chatCfg.reasoningConfig.level?.value,
     });
   }, [
     aiModelService,
@@ -110,6 +111,8 @@ export function useConversationHostBundle({
   useEffect(() => {
     if (!store) return;
     store.activate();
+    // Pick up hot-reloaded model capabilities without flashing loading state.
+    void aiModelService.reloadSilent?.();
     let active = true;
     const { sessionId } = consumeSessionIdFromSearch(
       workbench.location$.value.search,
@@ -145,7 +148,7 @@ export function useConversationHostBundle({
       userSub.unsubscribe();
       store.dispose();
     };
-  }, [store, workbench]);
+  }, [aiModelService, store, workbench]);
 
   return {
     store,

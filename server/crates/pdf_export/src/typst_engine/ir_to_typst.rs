@@ -956,12 +956,13 @@ fn write_block(state: &mut RenderState, block: &Block, depth: usize) {
     Block::LocalNoteDefinition {
       definition_id,
       placement,
+      number_style,
       number,
       references,
       children,
     } => {
       let label = local_note_label(definition_id);
-      let name = local_note_name(*placement, *number, &state.locale);
+      let name = local_note_name(*placement, *number, *number_style, &state.locale);
       let returns: String = (1..=*references)
         .map(|index| format!(" #link(<{label}-ref-{index}>)[↩]"))
         .collect();
@@ -1786,6 +1787,7 @@ fn render_span(span: &InlineSpan) -> String {
     InlineSpan::LocalFootnote {
       definition_id,
       placement,
+      number_style,
       number,
       reference_index,
       references,
@@ -1797,7 +1799,10 @@ fn render_span(span: &InlineSpan) -> String {
       if *placement == yjs::footnote::FootnotePlacement::Endnote {
         return format!(
           "#super(link(<{label}>)[{}])#metadata(none)<{origin}>",
-          number.map_or_else(|| "?".into(), |n| n.to_string())
+          number.map_or_else(
+            || "?".into(),
+            |n| yjs::footnote::format_inline_marker(*placement, n, *number_style)
+          )
         );
       }
       if let Some(blocks) = body {
@@ -1826,7 +1831,12 @@ fn local_note_label(id: &str) -> String {
   format!("myoxus-note-{encoded}")
 }
 
-fn local_note_name(placement: yjs::footnote::FootnotePlacement, number: Option<u32>, locale: &str) -> String {
+fn local_note_name(
+  placement: yjs::footnote::FootnotePlacement,
+  number: Option<u32>,
+  number_style: yjs::footnote::EndnoteNumberStyle,
+  locale: &str,
+) -> String {
   let (foot, end, unused) = match locale.split(['-', '_']).next().unwrap_or("en") {
     "de" => ("Fußnote", "Endnote", "ohne Referenz"),
     "fr" => ("Note de bas de page", "Note de fin", "sans référence"),
@@ -1838,7 +1848,13 @@ fn local_note_name(placement: yjs::footnote::FootnotePlacement, number: Option<u
   } else {
     foot
   };
-  number.map_or_else(|| format!("{kind} — {unused}"), |n| format!("{kind} {n}"))
+  number.map_or_else(
+    || format!("{kind} — {unused}"),
+    |n| {
+      let formatted = yjs::footnote::format_note_number(placement, n, number_style);
+      format!("{kind} {formatted}")
+    },
+  )
 }
 
 fn render_text_with_marks(text: &str, marks: &TextMarks) -> String {
@@ -1899,6 +1915,15 @@ fn typst_string_array(items: &[String]) -> String {
 
 fn apply_inline_marks(mut s: String, marks: &TextMarks) -> String {
   // Apply marks from innermost to outermost so nesting is correct.
+  if let Some(px) = marks.font_size.filter(|&px| (6..=200).contains(&px)) {
+    let pt = (f64::from(px) * 0.75 * 10.0).round() / 10.0;
+    s = format!("#text(size: {pt}pt)[{s}]");
+  }
+  if marks.superscript == Some(true) {
+    s = format!("#super[{s}]");
+  } else if marks.subscript == Some(true) {
+    s = format!("#sub[{s}]");
+  }
   if let Some(color) = &marks.color {
     s = format!("#text(fill: document-color(\"{color}\"))[{s}]");
   }

@@ -67,6 +67,19 @@ const mockTestCopilotProvider = vi.fn().mockResolvedValue({
         latencyMs: 95,
         message: "Rejected by provider (HTTP 400)",
       },
+      reasoning: {
+        supported: true,
+        controlType: "reasoning_effort",
+        levels: ["none", "low", "medium", "high"],
+        latencyMs: 210,
+        message: null,
+      },
+      availableTools: [
+        "workspace_get",
+        "read_doc",
+        "search_docs",
+        "create_file",
+      ],
     },
   },
 });
@@ -449,14 +462,8 @@ describe("AiPage — P100-H-03", () => {
       });
       fireEvent.click(vision);
       selectMantineOption(select, "reasoning_effort");
-      selectMantineOption(
-        screen.getByRole("combobox", { name: "Effort when reasoning is on" }),
-        "high",
-      );
-      selectMantineOption(
-        screen.getByRole("combobox", { name: "Effort when reasoning is off" }),
-        "none",
-      );
+      const xhighCheckbox = screen.getByRole("checkbox", { name: "xhigh" });
+      fireEvent.click(xhighCheckbox);
       expect(mockUpdate).toHaveBeenLastCalledWith(
         "copilot/providers",
         expect.objectContaining({
@@ -467,8 +474,9 @@ describe("AiPage — P100-H-03", () => {
                 supports_vision: true,
                 reasoning_control: {
                   type: "reasoning_effort",
-                  on: "high",
+                  levels: ["none", "low", "medium", "high", "xhigh"],
                   off: "none",
+                  on: "xhigh",
                 },
               },
             },
@@ -754,9 +762,13 @@ describe("AiPage — P100-H-03", () => {
       screen.getByTestId("provider-restart-badge-openai").textContent,
     ).toContain("Pending restart");
 
-    // Search & access overview separates native FTS, optional semantic search, and permissions
+    // Search & access overview separates native FTS, optional semantic search, and permissions.
+    // Even with indexer.enabled=false, built-in PostgreSQL FTS is ready (shows tools warning instead of Disabled).
     const overview = screen.getByTestId("copilot-search-overview");
     expect(overview.textContent).toContain("Native full-text search");
+    expect(overview.textContent).toContain(
+      "Full-text search ready, but no active model has tool calls enabled",
+    );
     expect(overview.textContent).toContain("Semantic search (Embeddings)");
     expect(overview.textContent).toContain(
       "optional; native full-text search remains available",
@@ -807,11 +819,42 @@ describe("AiPage — P100-H-03", () => {
     );
     expect(resultBlock.textContent).toContain("Chat response");
     expect(resultBlock.textContent).toContain("Tool calls");
+    expect(resultBlock.textContent).toContain("Available Myoxus tools");
+    expect(resultBlock.textContent).toContain("search_docs");
     expect(resultBlock.textContent).toContain("Image input");
+    expect(resultBlock.textContent).toContain("Reasoning");
+    expect(resultBlock.textContent).toContain(
+      "reasoning_effort: none, low, medium, high",
+    );
     expect(resultBlock.textContent).toContain("Supported");
     expect(resultBlock.textContent).toContain("Not supported");
     expect(resultBlock.textContent).toContain(
       "Rejected by provider (HTTP 400)",
+    );
+
+    // One-click apply detected capabilities writes tools, vision, and detected reasoning levels into draft
+    const applyBtn = screen.getByTestId(
+      "apply-detected-capabilities-openai-gpt.v1/model",
+    );
+    fireEvent.click(applyBtn);
+    expect(mockUpdate).toHaveBeenLastCalledWith(
+      "copilot/providers",
+      expect.objectContaining({
+        openai: expect.objectContaining({
+          model_options: {
+            "gpt.v1/model": {
+              supports_tools: true,
+              supports_vision: false,
+              reasoning_control: {
+                type: "reasoning_effort",
+                levels: ["none", "low", "medium", "high"],
+                off: "none",
+                on: "high",
+              },
+            },
+          },
+        }),
+      }),
     );
   });
 });

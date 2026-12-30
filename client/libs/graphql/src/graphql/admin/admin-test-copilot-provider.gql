@@ -18,6 +18,14 @@ mutation adminTestCopilotProvider($input: AdminCopilotProviderTestInput!) {
         latencyMs
         message
       }
+      reasoning {
+        supported
+        controlType
+        levels
+        latencyMs
+        message
+      }
+      availableTools
     }
   }
 }

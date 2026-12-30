@@ -1052,11 +1052,7 @@ export function AiPage() {
                             "admin.ai.search-overview.native-search",
                           )}
                         >
-                          {!indexerEnabled ? (
-                            <Badge tone="neutral">
-                              {i18n.t("admin.common.disabled")}
-                            </Badge>
-                          ) : anyActiveModelSupportsTools ? (
+                          {anyActiveModelSupportsTools ? (
                             <Badge tone="success">
                               {i18n.t("admin.common.active")}
                             </Badge>

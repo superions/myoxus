@@ -26,7 +26,7 @@ pub enum CopilotProviderKind {
   Custom,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct CopilotProviderConfig {
   #[serde(default)]
   pub enabled: bool,
@@ -42,7 +42,7 @@ pub struct CopilotProviderConfig {
   pub timeout_ms: u64,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq, Eq)]
 pub struct CopilotUnsplashConfig {
   pub key: Option<String>,
 }
@@ -50,13 +50,13 @@ pub struct CopilotUnsplashConfig {
 /// Configuration for the Exa web-search and crawl tools (P100-SRV-H-10a).
 ///
 /// Configuring an executor does not by itself enable native chat tool execution.
-#[derive(Debug, Clone, Deserialize, Serialize, Default)]
+#[derive(Debug, Clone, Deserialize, Serialize, Default, PartialEq, Eq)]
 pub struct CopilotExaConfig {
   /// Exa API key for execution consumers; native chat also needs a continuation owner.
   pub key: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct CopilotEmbeddingConfig {
   /// OpenAI-compatible embedding API endpoint (e.g. `https://api.openai.com/v1`).
   /// When absent, retrieval is explicitly unavailable; selected context still works.
@@ -106,7 +106,7 @@ pub(super) fn default_embedding_batch_size() -> usize {
   20
 }
 
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 pub struct CopilotConfig {
   /// Global operator switch. Provider readiness remains an independent guard.
   #[serde(default)]
@@ -169,6 +169,16 @@ impl CopilotConfig {
       .filter(|id| !id.is_empty() && seen.insert((*id).clone()))
       .cloned()
       .collect()
+  }
+
+  /// True when at least one enabled provider can serve requests (local
+  /// endpoints do not require an API key; cloud/custom endpoints check key or endpoint).
+  pub fn has_usable_chat_provider(&self) -> bool {
+    self.providers.values().any(|provider| {
+      provider.enabled
+        && (provider.kind == CopilotProviderKind::Local
+          || provider.api_key.as_deref().is_some_and(|key| !key.trim().is_empty()))
+    })
   }
 }
 

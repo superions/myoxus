@@ -159,6 +159,7 @@ pub async fn run_config_reload_loop(
   file_config: Arc<AppConfig>,
   config_overrides: Arc<RwLock<ConfigOverrides>>,
   transcription: Arc<crate::transcription_runtime::TranscriptionRuntime>,
+  copilot: Arc<crate::copilot_runtime::CopilotRuntime>,
   logging: Option<Arc<crate::logging::LoggingService>>,
   metrics: Arc<myoxus_application::metrics::MetricsService>,
   mut shutdown: tokio::sync::watch::Receiver<bool>,
@@ -186,6 +187,7 @@ pub async fn run_config_reload_loop(
       &file_config,
       &config_overrides,
       Some(transcription.as_ref()),
+      Some(copilot.as_ref()),
       logging.as_deref(),
       Some(metrics.as_ref()),
     )
@@ -212,6 +214,7 @@ pub async fn refresh_config_overrides(
   file_config: &AppConfig,
   target: &Arc<RwLock<ConfigOverrides>>,
   transcription: Option<&crate::transcription_runtime::TranscriptionRuntime>,
+  copilot: Option<&crate::copilot_runtime::CopilotRuntime>,
   logging: Option<&crate::logging::LoggingService>,
   metrics: Option<&myoxus_application::metrics::MetricsService>,
 ) -> Result<ConfigOverrides, myoxus_infrastructure::app_config::AppConfigLoadError> {
@@ -221,7 +224,7 @@ pub async fn refresh_config_overrides(
     .with_database_overrides(&database)
     .map_err(|error| myoxus_infrastructure::app_config::AppConfigLoadError::InvalidCandidate(error.to_string()))?;
   let overrides = ConfigOverrides::from_sources(file_config, &database);
-  publish_config_overrides(target, overrides.clone(), transcription).await;
+  publish_config_overrides(target, overrides.clone(), transcription, copilot).await;
   if let Some(logging) = logging
     && let Some(filter) = overrides
       .overrides
@@ -243,13 +246,21 @@ pub(crate) async fn publish_config_overrides(
   target: &Arc<RwLock<ConfigOverrides>>,
   overrides: ConfigOverrides,
   transcription: Option<&crate::transcription_runtime::TranscriptionRuntime>,
+  copilot: Option<&crate::copilot_runtime::CopilotRuntime>,
 ) {
   let mut previous = target.write().await;
-  let changed = CONFIG_REGISTRY
+  let transcription_changed = CONFIG_REGISTRY
     .iter()
     .filter(|field| field.path.starts_with("transcription."))
     .any(|field| previous.overrides.get(field.path) != overrides.overrides.get(field.path));
-  if changed && let Some(runtime) = transcription {
+  if transcription_changed && let Some(runtime) = transcription {
+    runtime.invalidate().await;
+  }
+  let copilot_changed = CONFIG_REGISTRY
+    .iter()
+    .filter(|field| field.path.starts_with("copilot."))
+    .any(|field| previous.overrides.get(field.path) != overrides.overrides.get(field.path));
+  if copilot_changed && let Some(runtime) = copilot {
     runtime.invalidate().await;
   }
   *previous = overrides;
@@ -338,6 +349,25 @@ impl EffectiveConfig {
       .collect::<serde_json::Map<_, _>>();
     serde_json::from_value(serde_json::Value::Object(values))
       .expect("validated transcription snapshot must retain its typed schema")
+  }
+
+  /// Resolve the effective live Copilot configuration snapshot (providers,
+  /// model options, routing, and embedding transport) without restart.
+  pub fn copilot(&self) -> crate::config::CopilotConfig {
+    let mut value = serde_json::to_value(&self.base.copilot).expect("typed CopilotConfig must serialize");
+    for descriptor in CONFIG_REGISTRY
+      .iter()
+      .filter(|descriptor| descriptor.path.starts_with("copilot.") && !descriptor.restart_required)
+    {
+      let Some(candidate) = self.overrides.overrides.get(descriptor.path) else {
+        continue;
+      };
+      let Some(relative_path) = descriptor.path.strip_prefix("copilot.") else {
+        continue;
+      };
+      crate::graphql::config::set_json_path_value(&mut value, relative_path, candidate.clone());
+    }
+    serde_json::from_value(value).expect("validated copilot overrides must retain the typed schema")
   }
 
   /// Snapshot the existing PDF resource contract, including live Admin overrides.

@@ -49,36 +49,67 @@ impl CopilotType {
     #[graphql(name = "promptName")] _prompt_name: String,
   ) -> Result<CopilotModelsType> {
     let state = ctx.data::<Arc<ApiState>>().map_err(|_| "Internal error")?;
-    let model_ids = state.config.copilot.chat_models();
+    let copilot = state.effective_copilot_config().await;
+    let chat_providers = copilot.chat_providers();
+    let model_ids = copilot.chat_models();
+    let native_search_ready = state.search_repository().is_some();
     // Keep the deployed non-null String field: empty means no configured model,
     // paired with an empty optionalModels list, never a fabricated provider ID.
     let default_model = model_ids.first().cloned().unwrap_or_default();
     let optional_models = model_ids
       .into_iter()
-      .map(|model| CopilotModelType {
-        supports_vision: state.config.copilot.chat_providers().into_iter().any(|(_, provider)| {
+      .map(|model| {
+        let supports_vision = chat_providers.iter().any(|(_, provider)| {
           provider.models.contains(&model)
             && provider
               .model_options
               .get(&model)
               .is_some_and(|options| options.supports_vision)
-        }),
-        supports_tools: state.config.copilot.chat_providers().into_iter().any(|(_, provider)| {
+        });
+        let supports_tools = chat_providers.iter().any(|(_, provider)| {
           provider.models.contains(&model)
             && provider
               .model_options
               .get(&model)
               .is_some_and(|options| options.supports_tools)
-        }),
-        reasoning_available: state.config.copilot.chat_providers().into_iter().any(|(_, provider)| {
-          provider.models.contains(&model)
-            && provider
-              .model_options
-              .get(&model)
-              .is_some_and(|options| options.reasoning_control.is_some())
-        }),
-        id: model.clone(),
-        name: model,
+        });
+        let reasoning_control = chat_providers.iter().find_map(|(_, provider)| {
+          provider
+            .models
+            .contains(&model)
+            .then(|| {
+              provider
+                .model_options
+                .get(&model)
+                .and_then(|options| options.reasoning_control.as_ref())
+            })
+            .flatten()
+        });
+        let reasoning_control_type = reasoning_control.map(|control| control.control_type().to_string());
+        let reasoning_levels = reasoning_control
+          .map(|control| control.supported_levels())
+          .unwrap_or_default();
+        let reasoning_available = !reasoning_levels.is_empty();
+        let available_tools = if supports_tools {
+          let mut tools = vec!["workspace_get".to_string(), "read_doc".to_string()];
+          if native_search_ready {
+            tools.push("search_docs".to_string());
+          }
+          tools.push("create_file".to_string());
+          tools
+        } else {
+          Vec::new()
+        };
+        CopilotModelType {
+          supports_vision,
+          supports_tools,
+          reasoning_available,
+          reasoning_control_type,
+          reasoning_levels,
+          available_tools,
+          id: model.clone(),
+          name: model,
+        }
       })
       .collect::<Vec<_>>();
 

@@ -467,12 +467,15 @@ export function RadioGroup({
 export function Slider({
   value,
   onChange,
+  onChangeEnd,
   onValueChange,
   min,
   max,
   step,
   nodes,
   restrictToMarks,
+  label,
+  thumbValueText,
   disabled,
   className,
   style,
@@ -480,15 +483,19 @@ export function Slider({
   thumbLabel,
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
+  "data-testid": dataTestId,
 }: {
   value?: number | number[];
   onChange?: (value: number) => void;
+  onChangeEnd?: (value: number) => void;
   onValueChange?: (value: number[]) => void;
   min?: number;
   max?: number;
   step?: number;
   nodes?: number[];
   restrictToMarks?: boolean;
+  label?: ReactNode | ((value: number) => ReactNode);
+  thumbValueText?: (value: number) => string;
   disabled?: boolean;
   className?: string;
   style?: CSSProperties;
@@ -496,6 +503,7 @@ export function Slider({
   thumbLabel?: string;
   "aria-label"?: string;
   "aria-labelledby"?: string;
+  "data-testid"?: string;
 }) {
   const numericValue = Array.isArray(value) ? value[0] : value;
   return (
@@ -505,11 +513,14 @@ export function Slider({
         onChange?.(next);
         onValueChange?.([next]);
       }}
+      onChangeEnd={onChangeEnd}
       min={min}
       max={max}
       step={step}
       marks={nodes?.map((node) => ({ value: node }))}
       restrictToMarks={restrictToMarks}
+      label={label}
+      thumbValueText={thumbValueText}
       disabled={disabled}
       className={className}
       style={{
@@ -520,6 +531,7 @@ export function Slider({
       thumbProps={
         ariaLabelledBy ? { "aria-labelledby": ariaLabelledBy } : undefined
       }
+      data-testid={dataTestId}
       data-myoxus-ui-role="settings-slider"
     />
   );

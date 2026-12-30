@@ -3,9 +3,10 @@
 
 import { UserFriendlyError } from "@myoxus/error";
 import type { AIToolsConfigService } from "@myoxus/core/modules/ai-button";
-import type {
-  AIModel,
-  AIModelService,
+import {
+  type AIModel,
+  type AIModelService,
+  resolveModelReasoningLevels,
 } from "@myoxus/core/modules/ai-button/services/models";
 import type {
   ContextEmbedStatus,
@@ -62,6 +63,7 @@ export interface ConversationStoreHostOptions {
   notificationService?: NotificationService;
   getHost?: () => EditorHost | null | undefined;
   isReasoningEnabled?: () => boolean;
+  getReasoningLevel?: () => string | undefined;
   beforeSend?: () => Promise<void>;
 }
 
@@ -153,6 +155,7 @@ export class ConversationSessionStore {
     signal<VirgultumPresets.SemanticSearchState>("unknown");
   readonly searchPermissionDenied$ = signal<boolean>(false);
   readonly streamToolsSupported$ = signal<boolean | null>(null);
+  readonly streamAvailableTools$ = signal<string[] | null>(null);
   readonly loadingSession$ = signal<boolean>(false);
   readonly sessionError$ = signal<boolean>(false);
   readonly embeddingProgress$ = signal<[number, number]>([0, 0]);
@@ -1291,6 +1294,19 @@ export class ConversationSessionStore {
     try {
       const chatAction = AIProvider.actions.chat;
       if (!chatAction) throw new Error("Copilot chat action unavailable");
+      const activeModelId = this.opts.aiModelService.effectiveModelId;
+      const activeModel = this.opts.aiModelService.models?.value?.find(
+        (m) => m.id === activeModelId,
+      );
+      const rawLevel = this.opts.getReasoningLevel?.()?.trim();
+      const supportedLevels = resolveModelReasoningLevels(activeModel);
+      const reasoningEffort =
+        rawLevel && supportedLevels.includes(rawLevel) ? rawLevel : undefined;
+      const legacyReasoning =
+        !reasoningEffort &&
+        supportedLevels.length === 0 &&
+        Boolean(activeModel?.reasoningAvailable) &&
+        Boolean(this.opts.isReasoningEnabled?.());
       const stream = chatAction({
         workspaceId: this.workspaceId,
         docId: this.opts.independentMode ? undefined : this.docId,
@@ -1305,9 +1321,10 @@ export class ConversationSessionStore {
         expectedStreamId: args.expectedStreamId,
         signal: ac.signal,
         isRootSession: Boolean(this.opts.independentMode),
-        reasoning: this.opts.isReasoningEnabled?.() ?? false,
+        reasoning: legacyReasoning,
+        reasoningEffort,
         toolsConfig: this.opts.aiToolsConfigService.config.value,
-        modelId: this.opts.aiModelService.effectiveModelId,
+        modelId: activeModelId,
         host: this.opts.getHost?.() ?? undefined,
         contexts: args.contexts,
         onMessageCreated: args.onMessageCreated
@@ -1331,6 +1348,9 @@ export class ConversationSessionStore {
             }
             if (typeof detail.toolsSupported === "boolean") {
               this.streamToolsSupported$.value = detail.toolsSupported;
+            }
+            if (Array.isArray(detail.availableTools)) {
+              this.streamAvailableTools$.value = detail.availableTools;
             }
           });
         },

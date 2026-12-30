@@ -6,6 +6,7 @@ import {
 } from "../../../store/index";
 
 export type FootnotePlacement = "footnote" | "endnote";
+export type EndnoteNumberStyle = "decimal" | "lower-roman";
 
 /** Absence in existing native snapshots means footnote; malformed values stay invalid. */
 export function footnotePlacement(
@@ -17,15 +18,27 @@ export function footnotePlacement(
       ? "endnote"
       : undefined;
 }
+
+/** Endnote numbering style; absent defaults to decimal (`[E1]`). */
+export function endnoteNumberStyle(value: unknown): EndnoteNumberStyle {
+  return value === "lower-roman" ? "lower-roman" : "decimal";
+}
+
 export type FootnoteDefinitionProps = {
   label: string;
   placement: FootnotePlacement;
+  /** Endnote numbering format; omitted for default decimal (`[E1]`). */
+  numberStyle?: EndnoteNumberStyle;
 };
 
 /** Ordinary editable children remain in the parent's Yjs tree and history. */
 export const FootnoteDefinitionBlockSchema = defineBlockSchema({
   flavour: "myoxus:footnote-definition",
-  props: (): FootnoteDefinitionProps => ({ label: "", placement: "footnote" }),
+  props: (): FootnoteDefinitionProps => ({
+    label: "",
+    placement: "footnote",
+    numberStyle: undefined,
+  }),
   metadata: {
     version: 1,
     role: "content",

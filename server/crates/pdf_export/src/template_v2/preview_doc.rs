@@ -400,6 +400,7 @@ pub fn build_preview_doc(locale: &str) -> IrDocument {
           InlineSpan::LocalFootnote {
             definition_id: "preview-endnote".into(),
             placement: yjs::footnote::FootnotePlacement::Endnote,
+            number_style: yjs::footnote::EndnoteNumberStyle::Decimal,
             number: Some(1),
             reference_index: 1,
             references: 1,
@@ -410,6 +411,7 @@ pub fn build_preview_doc(locale: &str) -> IrDocument {
         blocks.push(Block::LocalNoteDefinition {
           definition_id: "preview-endnote".into(),
           placement: yjs::footnote::FootnotePlacement::Endnote,
+          number_style: yjs::footnote::EndnoteNumberStyle::Decimal,
           number: Some(1),
           references: 1,
           children: vec![paragraph(vec![text(content.notes[3])])],

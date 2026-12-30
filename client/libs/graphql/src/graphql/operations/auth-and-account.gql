@@ -78,6 +78,7 @@ fragment CurrentUserProfile on UserType {
       telemetryEnabled
       aiModelId
       aiReasoningEnabled
+      aiReasoningEffort
       documentMetadataHeaderVisibility {
         workspaceId
         fields {
@@ -111,6 +112,7 @@ fragment CurrentUserProfile on UserType {
       telemetryEnabled
       aiModelId
       aiReasoningEnabled
+      aiReasoningEffort
       documentMetadataHeaderVisibility {
         workspaceId
         fields {

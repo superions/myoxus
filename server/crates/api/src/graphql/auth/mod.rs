@@ -170,13 +170,12 @@ pub(crate) async fn assert_copilot_workspace_access(
 ) -> Result<()> {
   // Effective runtime policy is authoritative; configured providers are only
   // the fallback when no explicit enabled value exists.
+  let copilot_config = state.effective_copilot_config().await;
   let copilot_enabled = state
     .effective_config()
     .await
     .bool("copilot.enabled")
-    .unwrap_or_else(|| {
-      !state.config.copilot.providers.is_empty() && state.config.copilot.providers.values().any(|p| p.enabled)
-    });
+    .unwrap_or_else(|| !copilot_config.providers.is_empty() && copilot_config.providers.values().any(|p| p.enabled));
   if !copilot_enabled {
     return Err(async_graphql::Error::new("copilot is not enabled"));
   }

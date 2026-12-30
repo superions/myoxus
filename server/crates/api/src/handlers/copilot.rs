@@ -76,6 +76,9 @@ pub(crate) struct CopilotChatSseQuery {
   #[serde(rename = "modelId")]
   model_id: Option<String>,
   reasoning: Option<bool>,
+  /// Explicit model-specific reasoning level (`none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `on`, `off`).
+  #[serde(rename = "reasoningEffort")]
+  reasoning_effort: Option<String>,
   #[serde(rename = "toolsConfig")]
   tools_config: Option<String>,
   #[serde(rename = "requestId")]
@@ -256,7 +259,8 @@ pub(crate) async fn copilot_chat_sse_handler(
       "Conflicting modelId and model selections",
     ));
   }
-  let available_models = state.config.copilot.chat_models();
+  let (copilot_cfg, live_registry, live_embedding_provider) = state.copilot_snapshot().await;
+  let available_models = copilot_cfg.chat_models();
   let selected = params
     .model_id
     .as_deref()
@@ -277,18 +281,39 @@ pub(crate) async fn copilot_chat_sse_handler(
       ));
     }
   };
-  let providers = state
-    .config
-    .copilot
+  let requested_reasoning: Option<myoxus_contracts::copilot::ReasoningMode> = if let Some(raw_effort) = params
+    .reasoning_effort
+    .as_deref()
+    .map(str::trim)
+    .filter(|v| !v.is_empty())
+  {
+    let Some(parsed) = myoxus_contracts::copilot::ReasoningMode::parse_level(raw_effort) else {
+      return Ok(make_sse_error_response(
+        "COPILOT_SESSION_INVALID_INPUT",
+        "Invalid reasoning level selection",
+      ));
+    };
+    Some(parsed)
+  } else {
+    params.reasoning.map(Into::into)
+  };
+  let providers = copilot_cfg
     .chat_providers()
     .into_iter()
     .filter(|(_, provider)| provider.models.contains(&model))
-    .filter(|(_, provider)| {
-      params.reasoning.is_none()
-        || provider
-          .model_options
-          .get(&model)
-          .is_some_and(|options| options.reasoning_control.is_some())
+    .filter(|(_, provider)| match requested_reasoning {
+      None => true,
+      Some(mode) => provider
+        .model_options
+        .get(&model)
+        .and_then(|options| options.reasoning_control.as_ref())
+        .is_some_and(|control| match control {
+          myoxus_contracts::copilot::ReasoningControl::EnableThinking => matches!(
+            mode,
+            myoxus_contracts::copilot::ReasoningMode::Enabled | myoxus_contracts::copilot::ReasoningMode::Disabled
+          ),
+          myoxus_contracts::copilot::ReasoningControl::ReasoningEffort { .. } => control.resolve_effort(mode).is_some(),
+        }),
     })
     .map(|(id, _)| id.to_string())
     .collect::<Vec<_>>();
@@ -429,7 +454,7 @@ pub(crate) async fn copilot_chat_sse_handler(
   {
     0
   } else {
-    state.config.copilot.request_timeout_ms.max(1)
+    copilot_cfg.request_timeout_ms.max(1)
   };
   let mut claimed_guard = None;
   if let Some(request_id) = &params.request_id {
@@ -444,7 +469,7 @@ pub(crate) async fn copilot_chat_sse_handler(
     // addition to every provider attempt, never instead of provider time.
     let claim_timeout_ms = providers
       .iter()
-      .filter_map(|id| state.config.copilot.providers.get(id))
+      .filter_map(|id| copilot_cfg.providers.get(id))
       .fold(3000u64.saturating_add(preparation_timeout_ms), |total, provider| {
         total.saturating_add(provider.timeout_ms)
       });
@@ -463,7 +488,13 @@ pub(crate) async fn copilot_chat_sse_handler(
       assistant_message_id: params.response_id,
       expected_stream_id: params.expected_stream_id,
       model: model.clone(),
-      reasoning: params.reasoning,
+      reasoning: requested_reasoning.map(|mode| {
+        !matches!(
+          mode,
+          myoxus_contracts::copilot::ReasoningMode::Disabled
+            | myoxus_contracts::copilot::ReasoningMode::Effort(myoxus_contracts::copilot::ReasoningEffort::None)
+        )
+      }),
       stream_id: Uuid::new_v4(),
       response_id: Uuid::new_v4(),
       now,
@@ -518,10 +549,11 @@ pub(crate) async fn copilot_chat_sse_handler(
       .workspace_id
       .map(|_| (std::sync::Arc::new(state.clone()), user_id, user_locale)),
   };
-  let provider_supports_tools = state.llm_provider_registry().supports_tools(&default_provider, &model);
+  let provider_supports_tools = providers.iter().any(|id| live_registry.supports_tools(id, &model));
   let tools = resolve_copilot_request_tools(workflow_prompt, provider_supports_tools, || {
     tool_executor.definitions(retrieval.search_workspace)
   });
+  let offered_tool_names: Vec<String> = tools.iter().map(|tool| tool.name.clone()).collect();
   let prompt_capabilities = myoxus_application::copilot::context_prompt::CopilotPromptCapabilities {
     read_doc_available: tools.iter().any(|tool| tool.name == "read_doc"),
     search_docs_available: tools.iter().any(|tool| tool.name == "search_docs"),
@@ -606,9 +638,7 @@ pub(crate) async fn copilot_chat_sse_handler(
   // registry independently enforces this for every fallback adapter.
   if !image_content.is_empty()
     && !providers.iter().any(|id| {
-      state
-        .config
-        .copilot
+      copilot_cfg
         .providers
         .get(id)
         .and_then(|provider| provider.model_options.get(&model))
@@ -632,7 +662,7 @@ pub(crate) async fn copilot_chat_sse_handler(
   // blocking text, explicit context, or native full-text search tools.
   // Expose semantic, native FTS, and tool capabilities separately as metadata.
   let mut emit_retrieval_status = false;
-  let mut semantic_state: &'static str = if state.copilot_embedding_provider().is_ok() {
+  let mut semantic_state: &'static str = if live_embedding_provider.is_some() {
     "unavailable"
   } else {
     "unconfigured"
@@ -647,7 +677,7 @@ pub(crate) async fn copilot_chat_sse_handler(
       debug!(%session_id, "RAG skipped: session has no workspace context");
       break 'rag None;
     };
-    if state.copilot_embedding_provider().is_err() {
+    if live_embedding_provider.is_none() {
       semantic_state = "unconfigured";
       debug!(%session_id, "RAG skipped: embedding provider unconfigured");
       break 'rag None;
@@ -659,8 +689,8 @@ pub(crate) async fn copilot_chat_sse_handler(
     match embedding_repo
       .workspace_index_status(
         workspace_id,
-        &state.config.copilot.embedding.model,
-        state.config.copilot.embedding.dimensions,
+        &copilot_cfg.embedding.model,
+        copilot_cfg.embedding.dimensions,
       )
       .await
     {
@@ -681,15 +711,20 @@ pub(crate) async fn copilot_chat_sse_handler(
           .get("text")
           .and_then(|v| v.as_str())
           .or_else(|| m.content.as_str())
-          .map(|s| s.to_string())
+          .map(|s| s.trim().to_string())
+          .filter(|s| !s.is_empty())
       });
     let Some(query_text) = query_text else {
-      debug!(%session_id, "RAG skipped: no user message found in history");
+      // Image-only prompts have no text to embed, while the semantic index itself
+      // is already verified present above — keep semantic_state accurate.
+      semantic_available = true;
+      semantic_state = "available";
+      debug!(%session_id, "RAG skipped: no non-empty user message text to embed");
       break 'rag None;
     };
     // Embed the query with a 3-second timeout so a slow embedding API does not
     // delay the chat response.
-    let embedding_model = state.config.copilot.embedding.model.clone();
+    let embedding_model = copilot_cfg.embedding.model.clone();
     let embed_result = tokio::time::timeout(
       std::time::Duration::from_secs(3),
       state.embed_copilot_query(&query_text),
@@ -800,10 +835,11 @@ pub(crate) async fn copilot_chat_sse_handler(
       "semanticAvailable": semantic_available,
       "semanticState": semantic_state,
       "toolsSupported": provider_supports_tools,
+      "availableTools": offered_tool_names,
     })
   });
   let mut llm_request = LlmRequest {
-    reasoning: params.reasoning.map(Into::into),
+    reasoning: requested_reasoning,
     model: model.clone(),
     messages: llm_messages,
     temperature: Some(0.7),
@@ -834,8 +870,8 @@ pub(crate) async fn copilot_chat_sse_handler(
   let stream_id = stream_guard.stream_id();
   let session_id_for_stream = session_id;
   // Construct outside the generator so an unpolled/dropped body also owns cleanup.
-  let registry = state.llm_provider_registry().clone();
-  let request_timeout_ms = state.config.copilot.request_timeout_ms;
+  let registry = live_registry;
+  let request_timeout_ms = copilot_cfg.request_timeout_ms;
 
   let sse_stream = async_stream::stream! {
     let mut guard = stream_guard;
@@ -1155,7 +1191,8 @@ pub(crate) async fn copilot_unsplash_photos_handler(
   State(state): State<ApiState>,
   Query(params): Query<CopilotUnsplashQuery>,
 ) -> Result<axum::response::Response, StatusCode> {
-  let Some(key) = state.config.copilot.unsplash.key.as_deref() else {
+  let copilot_cfg = state.effective_copilot_config().await;
+  let Some(key) = copilot_cfg.unsplash.key.as_deref() else {
     return Ok(
       (
         StatusCode::OK,

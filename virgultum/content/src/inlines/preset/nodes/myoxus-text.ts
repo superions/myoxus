@@ -24,8 +24,38 @@ export class MyoxusText extends NativeViewElement {
   }
   private updateText() {
     const { attributes, insert } = this.value;
-    const run = inlineChild(this, attributes?.code ? "code" : "span");
-    setInlineStyles(run, attributes ? myoxusTextStyles(attributes) : {});
+    const tag = attributes?.code
+      ? "code"
+      : attributes?.superscript
+        ? "sup"
+        : attributes?.subscript
+          ? "sub"
+          : "span";
+    const run = inlineChild(this, tag);
+    const styles = attributes ? myoxusTextStyles(attributes) : {};
+    setInlineStyles(run, styles);
+    if (attributes?.superscript) {
+      run.dataset.myoxusScript = "super";
+      run.style.fontSize = "0.75em";
+      run.style.lineHeight = "0";
+      run.style.position = "relative";
+      run.style.verticalAlign = "baseline";
+      run.style.top = "-0.45em";
+    } else if (attributes?.subscript) {
+      run.dataset.myoxusScript = "sub";
+      run.style.fontSize = "0.75em";
+      run.style.lineHeight = "0";
+      run.style.position = "relative";
+      run.style.verticalAlign = "baseline";
+      run.style.bottom = "-0.25em";
+    } else {
+      delete run.dataset.myoxusScript;
+    }
+    if (styles["--myoxus-adaptive-dark-fg"]) {
+      run.dataset.adaptiveDarkFg = "true";
+    } else {
+      delete run.dataset.adaptiveDarkFg;
+    }
     inlineChild(run, "v-text", { str: insert });
   }
 }

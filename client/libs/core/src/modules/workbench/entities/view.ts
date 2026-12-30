@@ -74,6 +74,11 @@ export class View extends Entity<{
   private transientCollapsedToolIds$ = new LiveData<readonly WorkbenchToolId[]>(
     [],
   );
+  /** Exclusive focused tool set (e.g. KI-Chat opened alone) that does not overwrite persisted layout. */
+  private exclusiveToolIds$ = new LiveData<readonly WorkbenchToolId[]>([]);
+  readonly exclusiveToolsActive$ = LiveData.computed(
+    (get) => get(this.exclusiveToolIds$).length > 0,
+  );
   readonly transientOpenedPanel$ = new LiveData(false);
   readonly toolViewFamily$ = LiveData.computed(
     (get) => get(this.toolLayoutBinding$)?.viewFamily ?? "document-page",
@@ -95,24 +100,48 @@ export class View extends Entity<{
       override: binding?.override ?? null,
     });
   });
-  /** Display layout merging transient overlays onto persistedToolLayout$. */
+  /** Display layout merging exclusive and transient overlays onto persistedToolLayout$. */
   readonly toolLayout$ = LiveData.computed(
     (get): ResolvedWorkbenchToolLayout => {
       const persisted = get(this.persistedToolLayout$);
       const surfaces = get(this.contextSurfaces$);
+      const exclusive = get(this.exclusiveToolIds$);
       const transientVisible = get(this.transientVisibleToolIds$);
       const transientCollapsed = get(this.transientCollapsedToolIds$);
+      const orderedSet = new Set(persisted.orderedToolIds);
+      const transientCollapsedSet = new Set(transientCollapsed);
+
+      if (exclusive.length > 0) {
+        const registeredExclusive = exclusive.filter((id) =>
+          orderedSet.has(id),
+        );
+        if (registeredExclusive.length > 0) {
+          const transientExtra = transientVisible.filter(
+            (id) => orderedSet.has(id) && !registeredExclusive.includes(id),
+          );
+          const visibleToolIds = [...transientExtra, ...registeredExclusive];
+          const orderedToolIds = [
+            ...visibleToolIds,
+            ...persisted.orderedToolIds.filter(
+              (id) => !visibleToolIds.includes(id),
+            ),
+          ];
+          const collapsedToolIds = visibleToolIds.filter((id) =>
+            transientCollapsedSet.has(id),
+          );
+          return { orderedToolIds, visibleToolIds, collapsedToolIds };
+        }
+      }
+
       if (transientVisible.length === 0 && transientCollapsed.length === 0) {
         return persisted;
       }
 
-      const orderedSet = new Set(persisted.orderedToolIds);
       const persistedVisibleSet = new Set(persisted.visibleToolIds);
       const persistedCollapsedSet = new Set(persisted.collapsedToolIds);
       const transientVisibleSet = new Set(
         transientVisible.filter((id) => orderedSet.has(id)),
       );
-      const transientCollapsedSet = new Set(transientCollapsed);
 
       if (transientVisibleSet.size === 0) {
         return persisted;
@@ -440,10 +469,46 @@ export class View extends Entity<{
   }
 
   clearTransientTools(options?: { closeHost?: boolean }) {
+    const closeHost = options?.closeHost ?? true;
     const shouldClose =
-      (options?.closeHost ?? true) &&
+      closeHost &&
       this.transientOpenedPanel$.value &&
       this.transientVisibleToolIds$.value.length > 0;
+    if (this.transientVisibleToolIds$.value.length > 0) {
+      this.transientVisibleToolIds$.next([]);
+    }
+    if (!closeHost && this.exclusiveToolIds$.value.length > 0) {
+      this.exclusiveToolIds$.next([]);
+    }
+    if (this.transientCollapsedToolIds$.value.length > 0) {
+      if (this.exclusiveToolIds$.value.length === 0) {
+        this.transientCollapsedToolIds$.next([]);
+      } else {
+        this.transientCollapsedToolIds$.next(
+          this.transientCollapsedToolIds$.value.filter((id) =>
+            this.exclusiveToolIds$.value.includes(id),
+          ),
+        );
+      }
+    }
+    if (this.transientOpenedPanel$.value) {
+      this.transientOpenedPanel$.next(false);
+    }
+    if (shouldClose) {
+      this.toolLayoutBinding$.value?.closeToolHost();
+    }
+  }
+
+  /**
+   * Open one tool exclusively in the Context Panel (e.g. KI-Chat via the FAB)
+   * without mutating the user's persisted multi-tool layout. Additional tools
+   * selected afterwards via `showTool` attach alongside it until closed.
+   */
+  showExclusiveTool(id: WorkbenchToolId) {
+    if (!this.isRegisteredForCurrentFamily(id)) {
+      return;
+    }
+    this.removeTransientTool(id);
     if (this.transientVisibleToolIds$.value.length > 0) {
       this.transientVisibleToolIds$.next([]);
     }
@@ -453,9 +518,12 @@ export class View extends Entity<{
     if (this.transientOpenedPanel$.value) {
       this.transientOpenedPanel$.next(false);
     }
-    if (shouldClose) {
-      this.toolLayoutBinding$.value?.closeToolHost();
-    }
+    this.exclusiveToolIds$.next([id]);
+    this.toolLayoutBinding$.value?.openToolHost();
+    this.toolHeaderFocusRequest$.next({
+      id,
+      sequence: this.toolHeaderFocusSequence++,
+    });
   }
 
   /** Open a registered tool transiently without writing to user preferences. */
@@ -514,6 +582,18 @@ export class View extends Entity<{
 
   showTool(id: WorkbenchToolId) {
     if (!this.contextSurfaces$.value.some((surface) => surface.id === id)) {
+      return;
+    }
+    if (this.exclusiveToolIds$.value.length > 0) {
+      this.removeTransientTool(id);
+      if (!this.exclusiveToolIds$.value.includes(id)) {
+        this.exclusiveToolIds$.next([...this.exclusiveToolIds$.value, id]);
+      }
+      this.toolLayoutBinding$.value?.openToolHost();
+      this.toolHeaderFocusRequest$.next({
+        id,
+        sequence: this.toolHeaderFocusSequence++,
+      });
       return;
     }
     this.removeTransientTool(id);
@@ -633,6 +713,23 @@ export class View extends Entity<{
       const nextFocusId =
         focusableIds[visibleIndex + 1] ?? focusableIds[visibleIndex - 1];
       const persisted = this.persistedToolLayout$.value;
+      if (this.exclusiveToolIds$.value.includes(id)) {
+        this.removeTransientTool(id);
+        const remaining = this.exclusiveToolIds$.value.filter(
+          (candidate) => candidate !== id,
+        );
+        this.exclusiveToolIds$.next(remaining);
+        if (remaining.length === 0) {
+          this.transientOpenedPanel$.next(false);
+          this.toolLayoutBinding$.value?.closeToolHost();
+        } else if (nextFocusId) {
+          this.toolHeaderFocusRequest$.next({
+            id: nextFocusId,
+            sequence: this.toolHeaderFocusSequence++,
+          });
+        }
+        return;
+      }
       const isTransientOnly = !persisted.visibleToolIds.includes(id);
 
       this.removeTransientTool(id);
@@ -680,6 +777,17 @@ export class View extends Entity<{
   toggleToolCollapsed(id: WorkbenchToolId) {
     const display = this.toolLayout$.value;
     if (!display.visibleToolIds.includes(id)) return;
+    if (this.exclusiveToolIds$.value.includes(id)) {
+      const collapsed = this.transientCollapsedToolIds$.value.includes(id);
+      this.transientCollapsedToolIds$.next(
+        collapsed
+          ? this.transientCollapsedToolIds$.value.filter(
+              (candidate) => candidate !== id,
+            )
+          : [...this.transientCollapsedToolIds$.value, id],
+      );
+      return;
+    }
     const persisted = this.persistedToolLayout$.value;
     if (!persisted.visibleToolIds.includes(id)) {
       const collapsed = this.transientCollapsedToolIds$.value.includes(id);
@@ -708,6 +816,33 @@ export class View extends Entity<{
   moveTool(id: WorkbenchToolId, targetIndex: number) {
     const display = this.toolLayout$.value;
     if (!display.visibleToolIds.includes(id)) return;
+    if (this.exclusiveToolIds$.value.includes(id)) {
+      const current = [...this.exclusiveToolIds$.value];
+      const fromIndex = current.indexOf(id);
+      if (fromIndex < 0) return;
+      const exclusiveSet = new Set(current);
+      const displayWithoutMoved = display.visibleToolIds.filter(
+        (candidate) => candidate !== id,
+      );
+      const clampedDisplayTarget = Math.max(
+        0,
+        Math.min(targetIndex, displayWithoutMoved.length),
+      );
+      // Count only exclusive tools ahead of the drop index so leading transient
+      // tools (e.g. Find & Replace) do not skew the drop position.
+      const exclusiveTarget = displayWithoutMoved
+        .slice(0, clampedDisplayTarget)
+        .filter((candidate) => exclusiveSet.has(candidate)).length;
+      current.splice(fromIndex, 1);
+      const destination = Math.max(
+        0,
+        Math.min(exclusiveTarget, current.length),
+      );
+      if (destination === fromIndex) return;
+      current.splice(destination, 0, id);
+      this.exclusiveToolIds$.next(current);
+      return;
+    }
     const persisted = this.persistedToolLayout$.value;
     const persistedVisibleSet = new Set(persisted.visibleToolIds);
     const displayWithoutMoved = display.visibleToolIds.filter(

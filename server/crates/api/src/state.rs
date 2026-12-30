@@ -770,6 +770,7 @@ pub struct ApiStateInner {
   /// Typed file/ENV baseline used when a live database row is removed.
   pub config_file_baseline: Arc<AppConfig>,
   pub transcription_runtime: Arc<crate::transcription_runtime::TranscriptionRuntime>,
+  pub copilot_runtime: Arc<crate::copilot_runtime::CopilotRuntime>,
 }
 
 #[async_trait]
@@ -1096,6 +1097,7 @@ impl ApiState {
         cache_redis: None,
         config_overrides: Arc::new(tokio::sync::RwLock::new(ConfigOverrides::default())),
         transcription_runtime: Arc::default(),
+        copilot_runtime: Arc::default(),
         config_file_baseline: Arc::new(config.clone()),
       }),
     }
@@ -1327,6 +1329,7 @@ impl ApiState {
         cache_redis: None,
         config_overrides: Arc::new(tokio::sync::RwLock::new(ConfigOverrides::default())),
         transcription_runtime: Arc::default(),
+        copilot_runtime: Arc::default(),
         config_file_baseline: Arc::new(config),
       }),
     }
@@ -1563,6 +1566,31 @@ impl ApiState {
       .await;
     drop(overrides);
     (config, service)
+  }
+
+  /// Resolve the current live Copilot configuration snapshot.
+  pub async fn effective_copilot_config(&self) -> crate::config::CopilotConfig {
+    self.effective_config().await.copilot()
+  }
+
+  /// Resolve the coherent live Copilot config, LLM provider registry, and
+  /// embedding provider under the shared config-override read lock so live
+  /// Admin saves take effect without restart and cannot race reload invalidation.
+  pub async fn copilot_snapshot(
+    &self,
+  ) -> (
+    crate::config::CopilotConfig,
+    LlmProviderRegistry,
+    Option<Arc<dyn myoxus_application::copilot::provider::LlmProvider>>,
+  ) {
+    let overrides = self.config_overrides.read().await;
+    let config = EffectiveConfig::new(Arc::clone(&self.config_file_baseline), Arc::new(overrides.clone())).copilot();
+    let (registry, embedding_provider) = self
+      .copilot_runtime
+      .snapshot(config.clone(), self.config.additional_ca.as_ref())
+      .await;
+    drop(overrides);
+    (config, registry, embedding_provider)
   }
 
   /// Resolve Git-Sync policy from the same coherent live configuration
@@ -1874,12 +1902,17 @@ impl ApiState {
     &self,
     text: &str,
   ) -> Result<Vec<f32>, myoxus_application::copilot::provider::LlmProviderError> {
-    let provider = self.copilot_embedding_provider()?;
+    let (copilot_cfg, _, provider) = self.copilot_snapshot().await;
+    let provider = provider.ok_or_else(|| {
+      myoxus_application::copilot::provider::LlmProviderError::Unavailable(
+        "workspace retrieval embedding transport is unavailable".into(),
+      )
+    })?;
     let mut vectors = myoxus_application::copilot::embedding::embed_checked(
       provider.as_ref(),
       &[text.into()],
-      &self.config.copilot.embedding.model,
-      self.config.copilot.embedding.dimensions,
+      &copilot_cfg.embedding.model,
+      copilot_cfg.embedding.dimensions,
       myoxus_application::copilot::provider::EmbeddingPurpose::Query,
     )
     .await?;
@@ -1893,6 +1926,7 @@ impl ApiState {
   ) -> myoxus_application::auth::AuthResult<myoxus_application::copilot::embedding::EmbeddingIndexer> {
     use myoxus_application::auth::AuthError;
     let context = self.context_ingestion().await?;
+    let (copilot_cfg, _, provider) = self.copilot_snapshot().await;
     Ok(myoxus_application::copilot::embedding::EmbeddingIndexer {
       copilot: self.copilot(),
       repository: self
@@ -1904,12 +1938,10 @@ impl ApiState {
       queue: context.queue,
       parser: context.parser,
       limits: context.limits,
-      provider: self
-        .copilot_embedding_provider()
-        .map_err(|_| AuthError::Storage("embedding transport unavailable".into()))?,
-      model: self.config.copilot.embedding.model.clone(),
-      dimensions: self.config.copilot.embedding.dimensions,
-      batch_size: self.config.copilot.embedding.batch_size,
+      provider: provider.ok_or_else(|| AuthError::Storage("embedding transport unavailable".into()))?,
+      model: copilot_cfg.embedding.model,
+      dimensions: copilot_cfg.embedding.dimensions,
+      batch_size: copilot_cfg.embedding.batch_size,
       mime_policy: context.mime_policy,
     })
   }
@@ -2346,6 +2378,7 @@ impl ApiState {
       &self.config_file_baseline,
       &self.config_overrides,
       Some(self.transcription_runtime.as_ref()),
+      Some(self.copilot_runtime.as_ref()),
       self.logging().map(Arc::as_ref),
       Some(self.metrics()),
     )
@@ -3134,9 +3167,14 @@ impl ApiState {
     &self.services.llm_provider_registry
   }
 
-  /// Replace the LLM provider registry (called during startup wiring).
+  /// Replace the LLM provider registry (called during startup wiring or tests).
   pub fn with_llm_provider_registry(mut self, registry: LlmProviderRegistry) -> Self {
     let inner = self.inner_mut();
+    inner.copilot_runtime.seed_sync(
+      inner.config.copilot.clone(),
+      registry.clone(),
+      inner.config.additional_ca.as_ref(),
+    );
     inner.services.llm_provider_registry = registry;
     self
   }

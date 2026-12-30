@@ -17,14 +17,25 @@ export function pageTextRun(
     italic: "em",
     underline: "u",
     strike: "s",
+    superscript: "sup",
+    subscript: "sub",
     code: "code",
   })) {
     if (a[mark]) {
       const el = doc.createElement(tag);
-      // The global UI reset removes these three native document marks.
+      // The global UI reset removes native document mark styling.
       if (mark === "italic") el.style.fontStyle = "italic";
       if (mark === "underline") el.style.textDecorationLine = "underline";
       if (mark === "strike") el.style.textDecorationLine = "line-through";
+      if (mark === "superscript" || mark === "subscript") {
+        el.dataset.myoxusScript = mark === "superscript" ? "super" : "sub";
+        el.style.fontSize = "0.75em";
+        el.style.lineHeight = "0";
+        el.style.position = "relative";
+        el.style.verticalAlign = "baseline";
+        if (mark === "superscript") el.style.top = "-0.45em";
+        else el.style.bottom = "-0.25em";
+      }
       el.append(node);
       node = el;
     }
@@ -38,10 +49,12 @@ export function pageTextRun(
     isMyoxusLabelTone(a.labelTone)
   ) {
     const el = doc.createElement("span");
-    for (const [key, value] of Object.entries(
-      myoxusTextStyles(a as MyoxusTextAttributes),
-    )) {
+    const styles = myoxusTextStyles(a as MyoxusTextAttributes);
+    for (const [key, value] of Object.entries(styles)) {
       if (value != null) el.style.setProperty(key, String(value));
+    }
+    if (styles["--myoxus-adaptive-dark-fg"]) {
+      el.dataset.adaptiveDarkFg = "true";
     }
     if (isMyoxusLabelTone(a.labelTone))
       el.dataset.myoxusLabelTone = a.labelTone;

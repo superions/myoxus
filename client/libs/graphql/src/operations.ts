@@ -1177,6 +1177,7 @@ export interface AdminTestCopilotProviderMutation {
     testCopilotProvider: {
       providerId: string;
       model: string;
+      availableTools: Array<string>;
       chat: {
         supported: boolean;
         latencyMs: number | null;
@@ -1189,6 +1190,13 @@ export interface AdminTestCopilotProviderMutation {
       };
       vision: {
         supported: boolean;
+        latencyMs: number | null;
+        message: string | null;
+      };
+      reasoning: {
+        supported: boolean;
+        controlType: string | null;
+        levels: Array<string>;
         latencyMs: number | null;
         message: string | null;
       };
@@ -7712,6 +7720,7 @@ export interface GetUserPreferencesQuery {
         aiModelId: string | null;
         keymapPreset: string | null;
         aiReasoningEnabled: boolean | null;
+        aiReasoningEffort: string | null;
         workspaceAssistanceOverrides: Array<{
           workspaceId: string;
           mode: Types.AssistanceMode;
@@ -7778,6 +7787,7 @@ export interface GetUserPreferencesQuery {
         aiModelId: string | null;
         keymapPreset: string;
         aiReasoningEnabled: boolean;
+        aiReasoningEffort: string | null;
         templateCatalogViews: Array<{
           workspaceId: string;
           view: string;
@@ -8815,6 +8825,7 @@ export type CurrentUserProfileFragment = {
       telemetryEnabled: boolean | null;
       aiModelId: string | null;
       aiReasoningEnabled: boolean | null;
+      aiReasoningEffort: string | null;
       documentMetadataHeaderVisibility: Array<{
         workspaceId: string;
         fields: Array<{ field: string; visible: boolean }>;
@@ -8845,6 +8856,7 @@ export type CurrentUserProfileFragment = {
       telemetryEnabled: boolean;
       aiModelId: string | null;
       aiReasoningEnabled: boolean;
+      aiReasoningEffort: string | null;
       documentMetadataHeaderVisibility: Array<{
         workspaceId: string;
         fields: Array<{ field: string; visible: boolean }>;
@@ -9928,8 +9940,11 @@ export interface GetPromptModelsQuery {
           id: string;
           name: string;
           reasoningAvailable: boolean;
+          reasoningControlType: string | null;
+          reasoningLevels: Array<string>;
           supportsVision: boolean;
           supportsTools: boolean;
+          availableTools: Array<string>;
         }>;
         proModels: Array<{ id: string; name: string }>;
       };
@@ -12248,6 +12263,7 @@ export interface UpdateUserPreferencesMutation {
       aiModelId: string | null;
       keymapPreset: string | null;
       aiReasoningEnabled: boolean | null;
+      aiReasoningEffort: string | null;
       workspaceAssistanceOverrides: Array<{
         workspaceId: string;
         mode: Types.AssistanceMode;
@@ -12311,6 +12327,7 @@ export interface UpdateUserPreferencesMutation {
       aiModelId: string | null;
       keymapPreset: string;
       aiReasoningEnabled: boolean;
+      aiReasoningEffort: string | null;
       templateCatalogViews: Array<{ workspaceId: string; view: string }> | null;
       hotkeyOverrides: Array<{ commandId: string; binding: string | null }>;
       documentMetadataHeaderVisibility: Array<{

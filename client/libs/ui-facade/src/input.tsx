@@ -652,15 +652,15 @@ export const Textarea = forwardRef(function Textarea(
   ref: ForwardedRef<HTMLTextAreaElement>,
 ) {
   const isCell = presentation === "cell";
-  const presentationStyle =
-    presentation === "caption"
-      ? captionInputStyle
-      : isCell
-        ? cellInputStyle
-        : undefined;
+  const isCaption = presentation === "caption";
+  const presentationStyle = isCaption
+    ? captionInputStyle
+    : isCell
+      ? cellInputStyle
+      : undefined;
   return (
     <MantineTextarea
-      mt={presentation === "caption" ? "xs" : undefined}
+      mt={isCaption ? "xs" : undefined}
       {...props}
       ref={ref}
       variant={variant ?? (isCell ? "unstyled" : undefined)}
@@ -674,7 +674,7 @@ export const Textarea = forwardRef(function Textarea(
       }
       onChange={(event) => onChange?.(event.currentTarget.value)}
       styles={{
-        ...(isCell
+        ...(isCell || isCaption
           ? {
               root: { width: "100%" },
               wrapper: { width: "100%" },

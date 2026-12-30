@@ -321,11 +321,21 @@ input AdminCopilotProviderTestInput {
 }
 
 type AdminCopilotProviderTestResult {
+  availableTools: [String!]!
   chat: AdminCopilotCapabilityCheck!
   model: String!
   providerId: String!
+  reasoning: AdminCopilotReasoningCapabilityCheck!
   tools: AdminCopilotCapabilityCheck!
   vision: AdminCopilotCapabilityCheck!
+}
+
+type AdminCopilotReasoningCapabilityCheck {
+  controlType: String
+  latencyMs: Int
+  levels: [String!]!
+  message: String
+  supported: Boolean!
 }
 
 type AdminDashboardCacheMetricType {
@@ -5519,6 +5529,10 @@ A single Copilot AI model descriptor.
 """
 type CopilotModelType {
   """
+  Server-owned native workspace/chat tool names active for this model.
+  """
+  availableTools: [String!]!
+  """
   Model identifier string (e.g. `"gpt-4o"`).
   """
   id: String!
@@ -5527,9 +5541,17 @@ type CopilotModelType {
   """
   name: String!
   """
-  An enabled configured provider can honor both explicit reasoning states.
+  An enabled configured provider can honor explicit reasoning controls.
   """
   reasoningAvailable: Boolean!
+  """
+  Configured reasoning control protocol (`"enable_thinking"`, `"reasoning_effort"`, or `None`).
+  """
+  reasoningControlType: String
+  """
+  Ordered selectable reasoning levels exposed for this model (empty when unavailable).
+  """
+  reasoningLevels: [String!]!
   """
   At least one enabled configured provider supports native tool calls.
   """
@@ -9347,6 +9369,7 @@ Application-resolved values ready for direct consumption.
 """
 type EffectiveUserPreferenceValuesType {
   aiModelId: String
+  aiReasoningEffort: String
   aiReasoningEnabled: Boolean!
   assistanceMode: AssistanceMode!
   colorMode: String!
@@ -15262,6 +15285,7 @@ its override; a concrete value sets it.
 """
 input UpdateUserPreferencesInput {
   aiModelId: String
+  aiReasoningEffort: String
   aiReasoningEnabled: Boolean
   assistanceMode: AssistanceMode
   colorMode: String
@@ -15534,6 +15558,7 @@ type UserOrganizationMembershipResult {
 
 type UserPreferenceValuesType {
   aiModelId: String
+  aiReasoningEffort: String
   aiReasoningEnabled: Boolean
   assistanceMode: AssistanceMode
   colorMode: String

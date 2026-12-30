@@ -468,3 +468,16 @@ fieldset:disabled
   > [data-myoxus-ui-role="settings-field-control"] {
   align-self: start;
 }
+
+/* Keep discrete Slider marks and track legible on light surfaces without
+   overriding dark mode or filled-mark active styling. */
+:is([data-theme="light"], [data-mantine-color-scheme="light"])
+  [data-myoxus-ui-role="settings-slider"] {
+  --slider-track-bg: var(--mantine-color-gray-3);
+}
+
+:is([data-theme="light"], [data-mantine-color-scheme="light"])
+  [data-myoxus-ui-role="settings-slider"]
+  .mantine-Slider-mark:not([data-filled]) {
+  border-color: var(--mantine-color-gray-4);
+}

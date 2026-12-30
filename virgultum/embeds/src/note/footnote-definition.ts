@@ -18,6 +18,7 @@ import {
   canReturnLocalFootnote,
   returnFromLocalFootnote,
   localFootnotePresentation,
+  setLocalEndnoteNumberStyle,
   setLocalFootnotePlacement,
 } from "@virgultum/core/commands";
 import { SlashMenuConfigExtension } from "@virgultum/core/slash-menu";
@@ -66,6 +67,9 @@ export class FootnoteDefinitionBlockComponent extends NativeContainerBlock<Footn
             placement,
             presentation?.placement,
           );
+        },
+        changeNumberStyle: (style) => {
+          setLocalEndnoteNumberStyle(this.store, style);
         },
         remove: () => {
           if (

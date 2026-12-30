@@ -208,12 +208,13 @@ impl PreviewProjector {
   fn resolve_note_label(
     number: Option<u32>,
     placement: Option<yjs::footnote::FootnotePlacement>,
+    number_style: yjs::footnote::EndnoteNumberStyle,
     raw_label: &str,
   ) -> Option<String> {
     if let Some(n) = number {
       return Some(match placement {
-        Some(yjs::footnote::FootnotePlacement::Endnote) => format!("E{n}"),
-        _ => n.to_string(),
+        Some(p) => yjs::footnote::format_inline_marker(p, n, number_style),
+        None => n.to_string(),
       });
     }
     let trimmed = raw_label.trim();
@@ -246,7 +247,9 @@ impl PreviewProjector {
       let footnote_label = inline
         .local_footnote
         .as_ref()
-        .and_then(|marker| Self::resolve_note_label(marker.number, marker.placement, &marker.label))
+        .and_then(|marker| {
+          Self::resolve_note_label(marker.number, marker.placement, marker.number_style, &marker.label)
+        })
         .filter(|label| self.charge_metadata_bytes(label.len()));
       // When a footnote marker is present, `inline.text` carries the rendered "[1]"
       // placeholder; clear it so the client renders a single superscript marker.
@@ -284,6 +287,7 @@ impl PreviewProjector {
           label,
           number,
           placement,
+          number_style,
           children,
           ..
         } => {
@@ -294,8 +298,8 @@ impl PreviewProjector {
             }
             let fn_blocks = self.project_blocks(children, None);
             if !fn_blocks.is_empty() {
-              let resolved_label =
-                Self::resolve_note_label(*number, *placement, label).unwrap_or_else(|| (fn_out.len() + 1).to_string());
+              let resolved_label = Self::resolve_note_label(*number, *placement, *number_style, label)
+                .unwrap_or_else(|| (fn_out.len() + 1).to_string());
               fn_out.push(OfficePreviewFootnote {
                 label: resolved_label,
                 blocks: fn_blocks,
@@ -776,6 +780,7 @@ mod tests {
       reference_id: "ref-1".into(),
       resolved: false,
       placement: None,
+      number_style: yjs::footnote::EndnoteNumberStyle::Decimal,
       number: None,
     });
     let runs = projector.project_inlines(&[unresolved_note]);

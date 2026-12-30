@@ -387,6 +387,8 @@ pub struct UserPreferences {
   #[serde(skip_serializing_if = "Option::is_none")]
   pub ai_reasoning_enabled: Option<bool>,
   #[serde(skip_serializing_if = "Option::is_none")]
+  pub ai_reasoning_effort: Option<String>,
+  #[serde(skip_serializing_if = "Option::is_none")]
   pub document_metadata_header_visibility: Option<HashMap<Uuid, HashMap<String, bool>>>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub workbench_tool_layouts: Option<Vec<WorkbenchToolLayout>>,
@@ -457,6 +459,11 @@ impl UserPreferences {
     )?;
     validate_optional_text("editorCustomFontFamily", self.editor_custom_font_family.as_deref(), 256)?;
     validate_optional_text("aiModelId", self.ai_model_id.as_deref(), 255)?;
+    validate_optional_choice(
+      "aiReasoningEffort",
+      self.ai_reasoning_effort.as_deref(),
+      &["none", "minimal", "low", "medium", "high", "xhigh", "on", "off"],
+    )?;
     if let Some(size) = self.editor_font_size
       && !(12..=24).contains(&size)
     {
@@ -612,6 +619,7 @@ impl UserPreferences {
     apply!(telemetry_enabled);
     apply!(ai_model_id);
     apply!(ai_reasoning_enabled);
+    apply!(ai_reasoning_effort);
     apply!(document_metadata_header_visibility);
     apply!(workbench_tool_layouts);
     apply!(workspace_dashboard_layouts);
@@ -743,6 +751,7 @@ pub struct EffectiveUserPreferences {
   pub telemetry_enabled: bool,
   pub ai_model_id: Option<String>,
   pub ai_reasoning_enabled: bool,
+  pub ai_reasoning_effort: Option<String>,
   pub document_metadata_header_visibility: HashMap<Uuid, HashMap<String, bool>>,
   pub workbench_tool_layouts: Option<Vec<WorkbenchToolLayout>>,
   pub workspace_dashboard_layouts: Option<Vec<WorkspaceDashboardLayout>>,
@@ -827,6 +836,7 @@ impl UserPreferences {
       telemetry_enabled: self.telemetry_enabled.unwrap_or(true),
       ai_model_id: self.ai_model_id.clone(),
       ai_reasoning_enabled: self.ai_reasoning_enabled.unwrap_or(false),
+      ai_reasoning_effort: self.ai_reasoning_effort.clone(),
       document_metadata_header_visibility: self.document_metadata_header_visibility.clone().unwrap_or_default(),
       workbench_tool_layouts: self.workbench_tool_layouts.clone(),
       workspace_dashboard_layouts: self.workspace_dashboard_layouts.clone(),
@@ -866,6 +876,7 @@ pub struct UserPreferencesPatch {
   pub telemetry_enabled: Option<Option<bool>>,
   pub ai_model_id: Option<Option<String>>,
   pub ai_reasoning_enabled: Option<Option<bool>>,
+  pub ai_reasoning_effort: Option<Option<String>>,
   pub document_metadata_header_visibility: Option<Option<HashMap<Uuid, HashMap<String, bool>>>>,
   pub workbench_tool_layouts: Option<Option<Vec<WorkbenchToolLayout>>>,
   pub workspace_dashboard_layouts: Option<Option<Vec<WorkspaceDashboardLayout>>>,

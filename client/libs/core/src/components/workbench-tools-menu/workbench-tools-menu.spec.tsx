@@ -29,6 +29,9 @@ const view = vi.hoisted(() => ({
       collapsedToolIds: [],
     },
   },
+  exclusiveToolsActive$: {
+    value: false,
+  },
   hideTool: vi.fn(),
   showTool: vi.fn(),
 }));
@@ -49,6 +52,9 @@ vi.mock("@myoxus/core/modules/workbench/services/view", () => ({
 }));
 
 vi.mock("@myoxus/infra", () => ({
+  LiveData: class LiveData<T> {
+    constructor(readonly value: T) {}
+  },
   useLiveData: (value: { value: unknown }) => value.value,
   useService: () => ({ view, workbench: chat.workbench }),
 }));

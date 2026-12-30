@@ -790,6 +790,10 @@
     },
     "AdminCopilotProviderTestResult": {
       "fields": {
+        "availableTools": {
+          "deprecated": false,
+          "type": "[String!]!"
+        },
         "chat": {
           "deprecated": false,
           "type": "AdminCopilotCapabilityCheck!"
@@ -802,6 +806,10 @@
           "deprecated": false,
           "type": "String!"
         },
+        "reasoning": {
+          "deprecated": false,
+          "type": "AdminCopilotReasoningCapabilityCheck!"
+        },
         "tools": {
           "deprecated": false,
           "type": "AdminCopilotCapabilityCheck!"
@@ -809,6 +817,32 @@
         "vision": {
           "deprecated": false,
           "type": "AdminCopilotCapabilityCheck!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AdminCopilotReasoningCapabilityCheck": {
+      "fields": {
+        "controlType": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "latencyMs": {
+          "deprecated": false,
+          "type": "Int"
+        },
+        "levels": {
+          "deprecated": false,
+          "type": "[String!]!"
+        },
+        "message": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "supported": {
+          "deprecated": false,
+          "type": "Boolean!"
         }
       },
       "kind": "OBJECT",
@@ -16396,6 +16430,10 @@
     },
     "CopilotModelType": {
       "fields": {
+        "availableTools": {
+          "deprecated": false,
+          "type": "[String!]!"
+        },
         "id": {
           "deprecated": false,
           "type": "String!"
@@ -16407,6 +16445,14 @@
         "reasoningAvailable": {
           "deprecated": false,
           "type": "Boolean!"
+        },
+        "reasoningControlType": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "reasoningLevels": {
+          "deprecated": false,
+          "type": "[String!]!"
         },
         "supportsTools": {
           "deprecated": false,
@@ -28536,6 +28582,10 @@
     "EffectiveUserPreferenceValuesType": {
       "fields": {
         "aiModelId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "aiReasoningEffort": {
           "deprecated": false,
           "type": "String"
         },
@@ -44364,6 +44414,11 @@
           "hasDefault": false,
           "type": "String"
         },
+        "aiReasoningEffort": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
         "aiReasoningEnabled": {
           "deprecated": false,
           "hasDefault": false,
@@ -45073,6 +45128,10 @@
     "UserPreferenceValuesType": {
       "fields": {
         "aiModelId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "aiReasoningEffort": {
           "deprecated": false,
           "type": "String"
         },

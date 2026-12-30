@@ -611,12 +611,13 @@ impl CopilotContextType {
     if selected_files.is_empty() {
       return Ok(Vec::new());
     }
+    let copilot_cfg = state.effective_copilot_config().await;
     let embedding_repo = state.copilot_embedding_repo().ok_or_else(retrieval_unavailable_error)?;
     if !embedding_repo
       .has_indexed_file_sources(
         workspace_id,
-        &state.config.copilot.embedding.model,
-        state.config.copilot.embedding.dimensions,
+        &copilot_cfg.embedding.model,
+        copilot_cfg.embedding.dimensions,
         &selected_files.iter().cloned().collect::<Vec<_>>(),
       )
       .await
@@ -643,7 +644,7 @@ impl CopilotContextType {
         &embedding,
         limit,
         scoped_threshold.or(threshold),
-        &state.config.copilot.embedding.model,
+        &copilot_cfg.embedding.model,
         &selected_files.iter().cloned().collect::<Vec<_>>(),
       )
       .await
@@ -726,12 +727,13 @@ impl CopilotContextType {
       .map(|state| state.ignored_doc_ids)
       .unwrap_or_default();
 
+    let copilot_cfg = state.effective_copilot_config().await;
     let embedding_repo = state.copilot_embedding_repo().ok_or_else(retrieval_unavailable_error)?;
     let index = embedding_repo
       .workspace_index_status(
         workspace_uuid,
-        &state.config.copilot.embedding.model,
-        state.config.copilot.embedding.dimensions,
+        &copilot_cfg.embedding.model,
+        copilot_cfg.embedding.dimensions,
       )
       .await
       .map_err(|_| retrieval_unavailable_error())?;
@@ -761,7 +763,7 @@ impl CopilotContextType {
         } else {
           scoped_threshold.or(threshold)
         },
-        &state.config.copilot.embedding.model,
+        &copilot_cfg.embedding.model,
         &scope.iter().copied().collect::<Vec<_>>(),
       )
       .await

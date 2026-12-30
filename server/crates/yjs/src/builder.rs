@@ -28,6 +28,8 @@ pub struct YjsTextSegment {
   pub strike: bool,
   pub code: bool,
   pub underline: bool,
+  pub superscript: bool,
+  pub subscript: bool,
   pub color: Option<String>,
   pub label_tone: Option<String>,
   pub background: Option<String>,
@@ -139,6 +141,8 @@ impl YjsTextSegment {
       ("italic", self.italic),
       ("strike", self.strike),
       ("underline", self.underline),
+      ("superscript", self.superscript),
+      ("subscript", self.subscript),
       ("code", self.code),
     ] {
       if enabled {
@@ -264,6 +268,21 @@ impl YjsDocumentBuilder {
     self.content_parent = Some(id.to_string());
     self.list_parent_ids.clear();
     Ok(())
+  }
+
+  /// Set the numbering style of an endnote definition (`lower-roman` → `[i]`; decimal omits the prop).
+  pub fn set_footnote_number_style(&mut self, id: &str, style: footnote::EndnoteNumberStyle) {
+    let mut txn = self.doc.transact_mut();
+    if let Some(yrs::Out::YMap(block)) = self.blocks.get(&txn, id) {
+      match style {
+        footnote::EndnoteNumberStyle::LowerRoman => {
+          block.insert(&mut txn, "prop:numberStyle", "lower-roman");
+        }
+        footnote::EndnoteNumberStyle::Decimal => {
+          block.remove(&mut txn, "prop:numberStyle");
+        }
+      }
+    }
   }
 
   /// Finish a note body before writing another root block; empty notes still own

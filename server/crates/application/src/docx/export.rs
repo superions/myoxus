@@ -207,9 +207,24 @@ fn encode_word_document(
   encoder.document.settings.minor_font = encoder.fonts.body.clone();
   encoder.document.core.title = encoder.source.document.title.clone();
   Arc::make_mut(&mut encoder.document.styles).default_chr.font = Some(encoder.fonts.body.clone());
+  let has_roman_endnotes = encoder.source.document.blocks.iter().any(|block| {
+    matches!(
+      block,
+      Block::FootnoteDefinition {
+        placement: Some(yjs::footnote::FootnotePlacement::Endnote),
+        number_style: yjs::footnote::EndnoteNumberStyle::LowerRoman,
+        ..
+      }
+    )
+  });
+  let endnote_num_fmt = if has_roman_endnotes {
+    wordcraft_doc::section::NumFormat::LowerRoman
+  } else {
+    wordcraft_doc::section::NumFormat::Decimal
+  };
   // Native local notes number each placement independently in first-anchor
-  // order. Word's default endnote Roman glyphs are not that native numbering.
-  encoder.document.settings.endnote_format = wordcraft_doc::section::NumFormat::Decimal;
+  // order, honoring either decimal or lowercase Roman endnote numbering.
+  encoder.document.settings.endnote_format = endnote_num_fmt;
   if encoder.document.styles.get("Caption").is_none() {
     Arc::make_mut(&mut encoder.document.styles)
       .styles
@@ -222,8 +237,8 @@ fn encode_word_document(
       });
   }
   // Writer otherwise applies its Roman endnote default despite the document's
-  // decimal setting. The section must state the same effective native format.
-  encoder.document.last_section.endnote_pr.num_fmt = Some(wordcraft_doc::section::NumFormat::Decimal);
+  // setting. The section must state the same effective native format.
+  encoder.document.last_section.endnote_pr.num_fmt = Some(endnote_num_fmt);
   for (id, font) in [
     ("MyoxusCode", &encoder.fonts.mono),
     ("MyoxusCallout", &encoder.fonts.body),
@@ -643,6 +658,17 @@ impl Encoder {
       italic: span.italic.then_some(true),
       strike: span.strike.then_some(true),
       underline: (span.underline || link.is_some()).then_some(Underline::Single),
+      vert_align: if span.superscript {
+        Some(wordcraft_doc::props::VertAlign::Superscript)
+      } else if span.subscript {
+        Some(wordcraft_doc::props::VertAlign::Subscript)
+      } else {
+        None
+      },
+      size: span
+        .font_size
+        .filter(|&px| (6..=200).contains(&px))
+        .map(|px| (f64::from(px) * 0.75).round().clamp(6.0, 150.0) as f32),
       font: span.code.then(|| self.fonts.mono.clone()),
       color: span
         .color
@@ -699,6 +725,17 @@ impl Encoder {
             bold: Some(run.bold),
             italic: Some(run.italic),
             strike: Some(run.strike),
+            vert_align: if run.superscript {
+              Some(wordcraft_doc::props::VertAlign::Superscript)
+            } else if run.subscript {
+              Some(wordcraft_doc::props::VertAlign::Subscript)
+            } else {
+              None
+            },
+            size: run
+              .font_size
+              .filter(|&px| (6..=200).contains(&px))
+              .map(|px| (f64::from(px) * 0.75).round().clamp(6.0, 150.0) as f32),
             font: run.code.then(|| self.fonts.mono.clone()),
             link,
             ..Default::default()
@@ -781,12 +818,19 @@ impl Encoder {
         // Yjs may coalesce adjacent equal atomic placeholders into one span.
         for _ in 0..span.text.as_ref().map_or(1, |text| text.chars().count()) {
           if let Some((name, number)) = self.note_anchors.get(definition) {
+            let result = if kind == wordcraft_doc::para::NoteKind::Endnote
+              && self.document.settings.endnote_format == wordcraft_doc::section::NumFormat::LowerRoman
+            {
+              yjs::footnote::format_lower_roman(*number)
+            } else {
+              number.to_string()
+            };
             para
               .insert_object(
                 para.text.len(),
                 InlineObject::Field {
                   instr: format!("NOTEREF {name} \\h"),
-                  result: number.to_string(),
+                  result,
                   locked: false,
                   dirty: false,
                   code: false,

@@ -209,6 +209,7 @@ fn populate_table_of_contents(root: &mut Block, headings: &[RecordedTocHeading],
 struct LocalDefinition {
   id: String,
   placement: yjs::footnote::FootnotePlacement,
+  number_style: yjs::footnote::EndnoteNumberStyle,
   children: Option<Vec<Block>>,
 }
 
@@ -351,6 +352,7 @@ fn bind_local_notes(root: &mut Block, definitions: &mut [LocalDefinition], local
         InlineSpan::LocalFootnote {
           definition_id,
           placement,
+          number_style,
           number,
           reference_index,
           locale: body_locale,
@@ -363,6 +365,7 @@ fn bind_local_notes(root: &mut Block, definitions: &mut [LocalDefinition], local
             .ok_or_else(|| IrBuildError::LocalNote("missing local definition target".into()))?;
           let definition = &mut definitions[index];
           *placement = definition.placement;
+          *number_style = definition.number_style;
           *body_locale = locale.into();
           let first = !numbers.contains_key(definition_id);
           let entry = numbers.entry(definition_id.clone()).or_insert_with(|| {
@@ -410,6 +413,7 @@ fn bind_local_notes(root: &mut Block, definitions: &mut [LocalDefinition], local
       children.push(Block::LocalNoteDefinition {
         definition_id: definition.id.clone(),
         placement: Endnote,
+        number_style: definition.number_style,
         number: Some(number),
         references,
         children: definition.children.take().unwrap_or_default(),
@@ -439,6 +443,7 @@ fn bind_local_notes(root: &mut Block, definitions: &mut [LocalDefinition], local
       children.push(Block::LocalNoteDefinition {
         definition_id: definition.id.clone(),
         placement: definition.placement,
+        number_style: definition.number_style,
         number: None,
         references: 0,
         children: definition.children.take().unwrap_or_default(),
@@ -677,6 +682,7 @@ impl<'a, R: AssetResolver> BuildContext<'a, R> {
         }
         let placement =
           yjs::footnote::read_placement(bmap, self.txn).map_err(|reason| IrBuildError::LocalNote(reason.into()))?;
+        let number_style = yjs::footnote::read_number_style(bmap, self.txn);
         self.inside_definition = true;
         let mut children = Vec::new();
         for child_id in &children_ids {
@@ -689,6 +695,7 @@ impl<'a, R: AssetResolver> BuildContext<'a, R> {
         self.local_definitions.push(LocalDefinition {
           id,
           placement,
+          number_style,
           children: Some(children),
         });
         Ok(Block::Note { children: Vec::new() })
@@ -1945,6 +1952,7 @@ fn embed_span_from_attrs(attrs: &yrs::types::Attrs) -> Option<InlineSpan> {
       return Some(InlineSpan::LocalFootnote {
         definition_id,
         placement: yjs::footnote::FootnotePlacement::Footnote,
+        number_style: yjs::footnote::EndnoteNumberStyle::Decimal,
         number: None,
         reference_index: 0,
         references: 0,
@@ -1993,6 +2001,17 @@ fn parse_attrs(attrs: Option<&yrs::types::Attrs>) -> TextMarks {
       "italic" => marks.italic = to_bool(val),
       "underline" => marks.underline = to_bool(val),
       "strike" | "strikethrough" => marks.strike = to_bool(val),
+      "superscript" => marks.superscript = to_bool(val),
+      "subscript" => marks.subscript = to_bool(val),
+      "fontSize" => {
+        marks.font_size = match val {
+          Any::Number(v) => v
+            .as_f64()
+            .filter(|v| v.is_finite() && (6.0..=200.0).contains(v))
+            .map(|v| v.round() as u16),
+          _ => None,
+        };
+      }
       "code" | "inline-code" => marks.code = to_bool(val),
       "color" => marks.color = to_str(val),
       "background" | "highlight" => marks.background = to_str(val),

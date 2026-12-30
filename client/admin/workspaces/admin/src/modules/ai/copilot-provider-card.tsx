@@ -17,12 +17,14 @@ import {
   AccordionItem,
   AccordionPanel,
   Badge,
+  Checkbox,
   FormSelect,
   NumberInput,
   TagsInput,
   Button,
   Group,
   Input,
+  notify,
   PasswordInput,
   SettingsDefinitionItem,
   SettingsDefinitionList,
@@ -44,7 +46,12 @@ export type ProviderKind = "openai" | "local" | "custom";
 
 type ReasoningControl =
   | { type: "enable_thinking" }
-  | { type: "reasoning_effort"; on: string; off: string };
+  | {
+      type: "reasoning_effort";
+      on?: string;
+      off?: string;
+      levels?: string[];
+    };
 type ModelOptions = Record<
   string,
   {
@@ -55,8 +62,27 @@ type ModelOptions = Record<
 >;
 const REASONING_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
 
+function resolveReasoningEffortLevels(
+  control: Extract<ReasoningControl, { type: "reasoning_effort" }>,
+): string[] {
+  const raw =
+    control.levels && control.levels.length > 0
+      ? control.levels
+      : [control.off, control.on].filter((v): v is string => Boolean(v));
+  const set = new Set(raw);
+  return REASONING_EFFORTS.filter((level) => set.has(level));
+}
+
 export type CopilotCapabilityCheck = {
   supported: boolean;
+  latencyMs?: number | null;
+  message?: string | null;
+};
+
+export type CopilotReasoningCapabilityCheck = {
+  supported: boolean;
+  controlType?: string | null;
+  levels: string[];
   latencyMs?: number | null;
   message?: string | null;
 };
@@ -67,6 +93,8 @@ export type CopilotModelTestResult = {
   chat: CopilotCapabilityCheck;
   tools: CopilotCapabilityCheck;
   vision: CopilotCapabilityCheck;
+  reasoning?: CopilotReasoningCapabilityCheck;
+  availableTools?: string[];
 };
 
 export type CopilotProviderCardProps = {
@@ -320,6 +348,86 @@ export function CopilotProviderCard({
 
   const dismissKindWarning = () => setKindChangeWarning(null);
 
+  const buildDetectedModelOptions = (
+    result: CopilotModelTestResult,
+  ): Partial<ModelOptions[string]> => {
+    let detectedReasoning: ReasoningControl | undefined;
+    if (result.reasoning?.supported) {
+      if (result.reasoning.controlType === "enable_thinking") {
+        detectedReasoning = { type: "enable_thinking" };
+      } else if (
+        result.reasoning.controlType === "reasoning_effort" &&
+        result.reasoning.levels.length >= 2
+      ) {
+        const ordered = REASONING_EFFORTS.filter((level) =>
+          result.reasoning!.levels.includes(level),
+        );
+        if (ordered.length >= 2) {
+          detectedReasoning = {
+            type: "reasoning_effort",
+            levels: ordered,
+            off: ordered[0],
+            on: ordered[ordered.length - 1],
+          };
+        }
+      }
+    }
+    return {
+      supports_tools: result.tools.supported,
+      supports_vision: result.vision.supported,
+      ...(detectedReasoning ? { reasoning_control: detectedReasoning } : {}),
+    };
+  };
+
+  const isDetectedApplied = (
+    model: string,
+    result: CopilotModelTestResult,
+  ): boolean => {
+    const existing = modelOptions[model];
+    const detected = buildDetectedModelOptions(result);
+    if (
+      (existing?.supports_tools === true) !==
+      (detected.supports_tools === true)
+    ) {
+      return false;
+    }
+    if (
+      (existing?.supports_vision === true) !==
+      (detected.supports_vision === true)
+    ) {
+      return false;
+    }
+    if (detected.reasoning_control) {
+      const current = existing?.reasoning_control;
+      if (!current || current.type !== detected.reasoning_control.type) {
+        return false;
+      }
+      if (
+        detected.reasoning_control.type === "reasoning_effort" &&
+        current.type === "reasoning_effort"
+      ) {
+        const curLevels = resolveReasoningEffortLevels(current);
+        const detLevels = resolveReasoningEffortLevels(
+          detected.reasoning_control,
+        );
+        if (curLevels.join(",") !== detLevels.join(",")) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  const applyDetectedCapabilities = (
+    model: string,
+    result: CopilotModelTestResult,
+  ) => {
+    updateModelOption(model, buildDetectedModelOptions(result));
+    notify.success({
+      title: i18n.t("admin.ai.provider.apply-detected-capabilities.done"),
+    });
+  };
+
   const handleTestModel = async (model: string) => {
     if (!onTestModel || testingModel) return;
     setTestingModel(model);
@@ -335,9 +443,26 @@ export function CopilotProviderCard({
         kind: localKind,
         endpoint: localEndpoint,
         apiKey: localApiKey,
-        timeoutMs: typeof localTimeoutMs === "number" ? localTimeoutMs : 15000,
+        timeoutMs: typeof localTimeoutMs === "number" ? localTimeoutMs : 20000,
       });
       setModelTestResults((prev) => ({ ...prev, [model]: result }));
+      // Auto-populate detected capabilities into the draft for unconfigured models
+      // without overwriting explicit operator choices.
+      const existing = modelOptions[model];
+      const hasExistingOptions = Boolean(
+        existing?.supports_tools ||
+        existing?.supports_vision ||
+        existing?.reasoning_control,
+      );
+      if (
+        result.chat.supported &&
+        !hasExistingOptions &&
+        (result.tools.supported ||
+          result.vision.supported ||
+          result.reasoning?.supported)
+      ) {
+        applyDetectedCapabilities(model, result);
+      }
     } catch (err) {
       setModelTestErrors((prev) => ({
         ...prev,
@@ -611,53 +736,57 @@ export function CopilotProviderCard({
                           value === "enable_thinking"
                             ? { type: "enable_thinking" }
                             : value === "reasoning_effort"
-                              ? { type: "reasoning_effort", on: "", off: "" }
+                              ? {
+                                  type: "reasoning_effort",
+                                  levels: ["none", "low", "medium", "high"],
+                                  off: "none",
+                                  on: "high",
+                                }
                               : undefined,
                         )
                       }
                     />
                   </SettingsField>
                   {control?.type === "reasoning_effort" ? (
-                    <>
-                      <SettingsField
-                        label={i18n.t("admin.ai.provider.reasoning-on")}
-                      >
-                        <FormSelect
-                          aria-label={i18n.t("admin.ai.provider.reasoning-on")}
-                          value={control.on || null}
-                          data={REASONING_EFFORTS.map((value) => ({
-                            value,
-                            label: value,
-                          }))}
-                          disabled={disabled || !localEnabled}
-                          onChange={(value) =>
-                            updateReasoningControl(model, {
-                              ...control,
-                              on: value ?? "",
-                            })
-                          }
-                        />
-                      </SettingsField>
-                      <SettingsField
-                        label={i18n.t("admin.ai.provider.reasoning-off")}
-                      >
-                        <FormSelect
-                          aria-label={i18n.t("admin.ai.provider.reasoning-off")}
-                          value={control.off || null}
-                          data={REASONING_EFFORTS.map((value) => ({
-                            value,
-                            label: value,
-                          }))}
-                          disabled={disabled || !localEnabled}
-                          onChange={(value) =>
-                            updateReasoningControl(model, {
-                              ...control,
-                              off: value ?? "",
-                            })
-                          }
-                        />
-                      </SettingsField>
-                    </>
+                    <SettingsField
+                      label={i18n.t("admin.ai.provider.reasoning-levels")}
+                      description={i18n.t(
+                        "admin.ai.provider.reasoning-levels-hint",
+                      )}
+                    >
+                      <Group gap="sm">
+                        {REASONING_EFFORTS.map((level) => {
+                          const selectedLevels =
+                            resolveReasoningEffortLevels(control);
+                          const checked = selectedLevels.includes(level);
+                          return (
+                            <Checkbox
+                              key={level}
+                              label={level}
+                              checked={checked}
+                              disabled={disabled || !localEnabled}
+                              onChange={(event) => {
+                                const nextSet = new Set(selectedLevels);
+                                if (event.currentTarget.checked) {
+                                  nextSet.add(level);
+                                } else {
+                                  nextSet.delete(level);
+                                }
+                                const nextLevels = REASONING_EFFORTS.filter(
+                                  (candidate) => nextSet.has(candidate),
+                                );
+                                updateReasoningControl(model, {
+                                  type: "reasoning_effort",
+                                  levels: nextLevels,
+                                  off: nextLevels[0],
+                                  on: nextLevels[nextLevels.length - 1],
+                                });
+                              }}
+                            />
+                          );
+                        })}
+                      </Group>
+                    </SettingsField>
                   ) : null}
                   {onTestModel ? (
                     <Stack gap="xs">
@@ -678,6 +807,22 @@ export function CopilotProviderCard({
                             ? i18n.t("admin.ai.provider.testing-capabilities")
                             : i18n.t("admin.ai.provider.test-capabilities")}
                         </Button>
+                        {testResult?.chat.supported &&
+                        !isDetectedApplied(model, testResult) ? (
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            disabled={disabled || !localEnabled}
+                            data-testid={`apply-detected-capabilities-${providerId}-${model}`}
+                            onClick={() =>
+                              applyDetectedCapabilities(model, testResult)
+                            }
+                          >
+                            {i18n.t(
+                              "admin.ai.provider.apply-detected-capabilities",
+                            )}
+                          </Button>
+                        ) : null}
                       </Group>
                       {testError ? (
                         <SettingsNotice tone="error">
@@ -698,6 +843,22 @@ export function CopilotProviderCard({
                           >
                             {renderCapabilityValue(testResult.tools)}
                           </SettingsDefinitionItem>
+                          {testResult.tools.supported &&
+                          testResult.availableTools?.length ? (
+                            <SettingsDefinitionItem
+                              label={i18n.t(
+                                "admin.ai.provider.capability.available-tools",
+                              )}
+                            >
+                              <Group gap="xs">
+                                {testResult.availableTools.map((toolName) => (
+                                  <Badge key={toolName} tone="info">
+                                    {toolName}
+                                  </Badge>
+                                ))}
+                              </Group>
+                            </SettingsDefinitionItem>
+                          ) : null}
                           <SettingsDefinitionItem
                             label={i18n.t(
                               "admin.ai.provider.capability.vision",
@@ -705,6 +866,23 @@ export function CopilotProviderCard({
                           >
                             {renderCapabilityValue(testResult.vision)}
                           </SettingsDefinitionItem>
+                          {testResult.reasoning ? (
+                            <SettingsDefinitionItem
+                              label={i18n.t(
+                                "admin.ai.provider.capability.reasoning",
+                              )}
+                            >
+                              {renderCapabilityValue({
+                                supported: testResult.reasoning.supported,
+                                latencyMs: testResult.reasoning.latencyMs,
+                                message:
+                                  testResult.reasoning.supported &&
+                                  testResult.reasoning.levels.length > 0
+                                    ? `${testResult.reasoning.controlType ?? "reasoning"}: ${testResult.reasoning.levels.join(", ")}`
+                                    : testResult.reasoning.message,
+                              })}
+                            </SettingsDefinitionItem>
+                          ) : null}
                         </SettingsDefinitionList>
                       ) : null}
                     </Stack>

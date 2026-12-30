@@ -5,6 +5,7 @@ import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-ed
 import {
   ViewContextSurface,
   ViewService,
+  WorkbenchService,
 } from "@myoxus/core/modules/workbench";
 import { useI18n } from "@myoxus/i18n";
 import { AiIcon } from "@myoxus/icons/react";
@@ -33,6 +34,7 @@ export function AiChatSidecard({
 }) {
   const enabled = useEnableAI();
   const view = useService(ViewService).view;
+  const workbench = useService(WorkbenchService).workbench;
   const t = useI18n();
 
   useEffect(() => {
@@ -48,7 +50,16 @@ export function AiChatSidecard({
       if (targetDocId && activeDocId && targetDocId !== activeDocId) {
         return;
       }
-      view.showTool("chat");
+      // Preserve explicitly attached sibling tools if KI-Chat is already visible
+      // in an open context panel; otherwise open KI-Chat exclusively.
+      if (
+        workbench.contextPanelOpen$.value &&
+        view.toolLayout$.value.visibleToolIds.includes("chat")
+      ) {
+        view.showTool("chat");
+      } else {
+        view.showExclusiveTool("chat");
+      }
     };
     const subscriptions = [
       AIProvider.slots.requestOpenWithChat.subscribe(openChat),
@@ -59,7 +70,7 @@ export function AiChatSidecard({
         subscription.unsubscribe();
       }
     };
-  }, [editor?.doc.id, enabled, view]);
+  }, [editor?.doc.id, enabled, view, workbench]);
 
   if (!enabled) {
     return null;

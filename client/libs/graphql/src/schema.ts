@@ -4519,6 +4519,7 @@ export interface UpdateUserInput {
 
 export interface UpdateUserPreferencesInput {
   aiModelId?: InputMaybe<Scalars["String"]["input"]>;
+  aiReasoningEffort?: InputMaybe<Scalars["String"]["input"]>;
   aiReasoningEnabled?: InputMaybe<Scalars["Boolean"]["input"]>;
   assistanceMode?: InputMaybe<AssistanceMode>;
   colorMode?: InputMaybe<Scalars["String"]["input"]>;

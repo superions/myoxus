@@ -110,6 +110,17 @@ pub struct AdminCopilotCapabilityCheck {
 }
 
 #[derive(SimpleObject, Clone, Debug)]
+pub struct AdminCopilotReasoningCapabilityCheck {
+  pub supported: bool,
+  #[graphql(name = "controlType")]
+  pub control_type: Option<String>,
+  pub levels: Vec<String>,
+  #[graphql(name = "latencyMs")]
+  pub latency_ms: Option<i64>,
+  pub message: Option<String>,
+}
+
+#[derive(SimpleObject, Clone, Debug)]
 pub struct AdminCopilotProviderTestResult {
   #[graphql(name = "providerId")]
   pub provider_id: String,
@@ -117,6 +128,9 @@ pub struct AdminCopilotProviderTestResult {
   pub chat: AdminCopilotCapabilityCheck,
   pub tools: AdminCopilotCapabilityCheck,
   pub vision: AdminCopilotCapabilityCheck,
+  pub reasoning: AdminCopilotReasoningCapabilityCheck,
+  #[graphql(name = "availableTools")]
+  pub available_tools: Vec<String>,
 }
 
 #[derive(SimpleObject, Clone, Debug)]

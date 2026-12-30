@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import {
+  endnoteNumberStyle,
   footnotePlacement,
   AnnotationSchema,
+  type EndnoteNumberStyle,
   type FootnoteDefinitionBlockModel,
   type FootnotePlacement,
   type TableBlockModel,
@@ -41,7 +43,69 @@ export type LocalFootnotePresentation = {
   number?: number;
   /** First main-body reference, independent of the definition's physical order. */
   order?: number;
+  /** Present when endnote uses lowercase Roman numerals (`[i]`). */
+  numberStyle?: EndnoteNumberStyle;
 };
+
+export function formatLowerRoman(value: number): string {
+  if (!Number.isInteger(value) || value <= 0 || value > 3999) {
+    return String(value);
+  }
+  const numerals: readonly [number, string][] = [
+    [1000, "m"],
+    [900, "cm"],
+    [500, "d"],
+    [400, "cd"],
+    [100, "c"],
+    [90, "xc"],
+    [50, "l"],
+    [40, "xl"],
+    [10, "x"],
+    [9, "ix"],
+    [5, "v"],
+    [4, "iv"],
+    [1, "i"],
+  ];
+  let n = value;
+  let out = "";
+  for (const [unit, glyph] of numerals) {
+    while (n >= unit) {
+      out += glyph;
+      n -= unit;
+    }
+  }
+  return out;
+}
+
+/** Human-readable note number for headings/tooltips (`1` or `i`). */
+export function formatLocalNoteNumber(
+  placement: FootnotePlacement | undefined,
+  number: number,
+  numberStyle?: EndnoteNumberStyle,
+  locale = "en",
+): string {
+  if (placement === "endnote" && numberStyle === "lower-roman") {
+    return formatLowerRoman(number);
+  }
+  return new Intl.NumberFormat(locale).format(number);
+}
+
+/** Compact inline superscript marker (`[1]` for footnotes, `[E1]` or `[i]` for endnotes). */
+export function formatLocalNoteMarker(
+  placement: FootnotePlacement | undefined,
+  number: number | undefined,
+  numberStyle?: EndnoteNumberStyle,
+  locale = "en",
+): string {
+  if (number === undefined) return "[?]";
+  if (placement === "endnote") {
+    if (numberStyle === "lower-roman") {
+      return `[${formatLowerRoman(number)}]`;
+    }
+    return `[E${new Intl.NumberFormat(locale).format(number)}]`;
+  }
+  return `[${new Intl.NumberFormat(locale).format(number)}]`;
+}
 
 /** Derive numbers from emitting body text, never from labels or stored counters.
  * Table order matches the native TS/Rust renderers. Legacy citations consume
@@ -85,14 +149,18 @@ function deriveLocalFootnotePresentation(
         : [];
 
   const result = new Map<string, LocalFootnotePresentation>(
-    definitions.map((definition) => [
-      definition.id,
-      {
-        placement: footnotePlacement(
-          (definition.props as Record<string, unknown>).placement,
-        ),
-      },
-    ]),
+    definitions.map((definition) => {
+      const props = definition.props as Record<string, unknown>;
+      const placement = footnotePlacement(props.placement);
+      const entry: LocalFootnotePresentation = { placement };
+      if (
+        placement === "endnote" &&
+        endnoteNumberStyle(props.numberStyle) === "lower-roman"
+      ) {
+        entry.numberStyle = "lower-roman";
+      }
+      return [definition.id, entry];
+    }),
   );
   let footnotes = 0,
     endnotes = 0,
@@ -450,12 +518,23 @@ export function insertLocalFootnote(
     label = String(number);
   }
   let id = definition?.id;
+  const activeEndnoteStyle: EndnoteNumberStyle | undefined =
+    placement === "endnote" &&
+    localFootnoteDefinitions(store).some(
+      (item) =>
+        footnotePlacement(item.props.placement) === "endnote" &&
+        endnoteNumberStyle(item.props.numberStyle) === "lower-roman",
+    )
+      ? "lower-roman"
+      : undefined;
   store.captureSync();
   store.transact(() => {
     if (!id) {
       id = store.addBlock(
         "myoxus:footnote-definition",
-        { label, placement },
+        activeEndnoteStyle
+          ? { label, placement, numberStyle: activeEndnoteStyle }
+          : { label, placement },
         note,
       );
       // Reactive BlockModels materialize after the enclosing Yjs transaction.
@@ -477,9 +556,8 @@ export function setLocalFootnotePlacement(
   placement: FootnotePlacement,
   expected: FootnotePlacement | undefined,
 ) {
-  const definition = localFootnoteDefinitions(store).find(
-    (item) => item.id === id,
-  );
+  const definitions = localFootnoteDefinitions(store);
+  const definition = definitions.find((item) => item.id === id);
   if (
     store.readonly ||
     !definition ||
@@ -488,8 +566,53 @@ export function setLocalFootnotePlacement(
   )
     return false;
   if (expected === placement) return true;
+  const inheritedStyle: EndnoteNumberStyle =
+    placement === "endnote" &&
+    definitions.some(
+      (item) =>
+        item.id !== id &&
+        footnotePlacement(item.props.placement) === "endnote" &&
+        endnoteNumberStyle(item.props.numberStyle) === "lower-roman",
+    )
+      ? "lower-roman"
+      : "decimal";
   store.captureSync();
-  store.transact(() => store.updateBlock(definition, { placement }));
+  store.transact(() =>
+    store.updateBlock(
+      definition,
+      placement === "endnote"
+        ? { placement, numberStyle: inheritedStyle }
+        : { placement },
+    ),
+  );
+  store.captureSync();
+  return true;
+}
+
+/** Update endnote numbering style consistently across all endnotes in the document. */
+export function setLocalEndnoteNumberStyle(
+  store: Store,
+  style: EndnoteNumberStyle,
+) {
+  if (store.readonly) return false;
+  const endnotes = localFootnoteDefinitions(store).filter(
+    (item) => footnotePlacement(item.props.placement) === "endnote",
+  );
+  if (endnotes.length === 0) return false;
+  if (
+    endnotes.every(
+      (item) => endnoteNumberStyle(item.props.numberStyle) === style,
+    )
+  ) {
+    return true;
+  }
+  store.captureSync();
+  store.transact(() => {
+    for (const definition of endnotes) {
+      // Pass explicit "decimal" / "lower-roman" so Yjs overwrites an existing "lower-roman" value.
+      store.updateBlock(definition, { numberStyle: style });
+    }
+  });
   store.captureSync();
   return true;
 }

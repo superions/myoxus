@@ -1200,6 +1200,102 @@ fn callout_color_name_from_rgb(rgb: wordcraft_doc::Rgb) -> &'static str {
   }
 }
 
+fn canonical_callout_kind_from_header(line: &str) -> Option<&'static str> {
+  let trimmed = line
+    .trim()
+    .trim_start_matches(|c: char| !c.is_ascii_alphanumeric())
+    .trim();
+  match trimmed.to_ascii_lowercase().as_str() {
+    "warning" | "caution" | "attention" => Some("warning"),
+    "danger" | "error" | "failure" | "fail" | "missing" | "bug" => Some("danger"),
+    "tip" | "hint" | "important" => Some("tip"),
+    "success" | "check" | "done" => Some("success"),
+    "question" | "help" | "faq" => Some("question"),
+    "info" | "todo" | "abstract" | "summary" | "tldr" => Some("info"),
+    "example" => Some("example"),
+    "quote" | "cite" => Some("quote"),
+    "note" => Some("note"),
+    _ => None,
+  }
+}
+
+fn strip_synthetic_callout_icon<'s>(text: &'s str, synthetic_icon: Option<&str>) -> &'s str {
+  let trimmed = text.trim();
+  if let Some(icon) = synthetic_icon.filter(|i| !i.is_empty())
+    && let Some(rest) = trimmed.strip_prefix(icon)
+  {
+    return rest.trim_start();
+  }
+  trimmed
+}
+
+/// Extract canonical Callout kind (or external Word box title) from a callout lead paragraph.
+/// When `synthetic_icon` is present (from a Myoxus-exported `Callout icon: <label>` image),
+/// strip that decorative prefix once so repeated Export -> Import cycles stay idempotent.
+fn extract_callout_header(
+  segments: &mut Vec<YjsTextSegment>,
+  has_children: bool,
+  synthetic_icon: Option<&str>,
+) -> (&'static str, String) {
+  let mut nl_pos: Option<(usize, usize)> = None;
+  for (idx, seg) in segments.iter().enumerate() {
+    if let Some(pos) = seg.text.find('\n') {
+      nl_pos = Some((idx, pos));
+      break;
+    }
+  }
+  if let Some((seg_idx, byte_pos)) = nl_pos {
+    let mut header_text = String::new();
+    let mut all_header_bold_or_icon = true;
+    for (idx, seg) in segments.iter().enumerate().take(seg_idx + 1) {
+      let slice = if idx == seg_idx {
+        &seg.text[..byte_pos]
+      } else {
+        &seg.text
+      };
+      header_text.push_str(slice);
+      if slice.chars().any(|c| c.is_ascii_alphanumeric()) && !seg.bold {
+        all_header_bold_or_icon = false;
+      }
+    }
+    let clean_header = strip_synthetic_callout_icon(&header_text, synthetic_icon);
+    if all_header_bold_or_icon && let Some(kind) = canonical_callout_kind_from_header(clean_header) {
+      let rest = segments[seg_idx].text[byte_pos + 1..].to_string();
+      segments.drain(0..seg_idx);
+      if rest.is_empty() {
+        segments.remove(0);
+      } else {
+        segments[0].text = rest;
+      }
+      return (kind, String::new());
+    }
+    return ("note", String::new());
+  }
+  // External Word 1x1 callout box or Myoxus-exported callout header: short bold title paragraph.
+  if (has_children || synthetic_icon.is_some()) && !segments.is_empty() {
+    let plain: String = segments.iter().map(|s| s.text.as_str()).collect();
+    let clean_title = strip_synthetic_callout_icon(&plain, synthetic_icon);
+    let all_bold = segments.iter().enumerate().all(|(idx, s)| {
+      let text = if idx == 0 {
+        strip_synthetic_callout_icon(&s.text, synthetic_icon)
+      } else {
+        s.text.as_str()
+      };
+      !text.chars().any(char::is_alphanumeric) || s.bold
+    });
+    if all_bold && !clean_title.is_empty() && clean_title.chars().count() <= 120 {
+      if let Some(kind) = canonical_callout_kind_from_header(clean_title) {
+        segments.clear();
+        return (kind, String::new());
+      }
+      let title = clean_title.to_string();
+      segments.clear();
+      return ("note", title);
+    }
+  }
+  ("note", String::new())
+}
+
 fn infer_callout_presentation(para: &Paragraph) -> (Option<&'static str>, Option<&'static str>) {
   let fill = para
     .props
@@ -1287,24 +1383,80 @@ fn visible_plain_text(doc: &Document, para: &Paragraph) -> String {
   if let Some(start) = hidden_field_start {
     dropped.push(start..para.text.len());
   }
-  para.text_without(&dropped)
+  clean_word_break_controls(&para.text_without(&dropped)).into_owned()
+}
+
+/// Remove Word layout break control characters (`COLUMN_BREAK` U+000E, `PAGE_BREAK` U+000C)
+/// so they never surface as stray tofu/control glyphs in native text. If a break sits
+/// strictly between visible non-whitespace text within the same run, normalize it to `\n`.
+fn clean_word_break_controls(text: &str) -> std::borrow::Cow<'_, str> {
+  let is_break = |ch: char| ch == wordcraft_doc::para::COLUMN_BREAK || ch == wordcraft_doc::para::PAGE_BREAK;
+  if !text.chars().any(is_break) {
+    return std::borrow::Cow::Borrowed(text);
+  }
+  let trimmed = text.trim_matches(is_break);
+  let mut out = String::with_capacity(trimmed.len());
+  let mut pending_break = false;
+  for ch in trimmed.chars() {
+    if is_break(ch) {
+      pending_break = !out.is_empty();
+    } else {
+      if pending_break {
+        if !out.ends_with('\n') && !ch.is_whitespace() {
+          out.push('\n');
+        }
+        pending_break = false;
+      }
+      out.push(ch);
+    }
+  }
+  std::borrow::Cow::Owned(out)
 }
 
 impl<'a> Mapper<'a> {
+  fn body_default_pt(&self) -> f32 {
+    let size = self
+      .source
+      .styles
+      .resolve_char(Some("Normal"), &wordcraft_doc::props::CharProps::default())
+      .size;
+    if size.is_finite() && size > 0.0 { size } else { 11.0 }
+  }
+
   fn segment(
     text: &str,
     props: &wordcraft_doc::resolve::ResolvedChar,
     is_code_block: bool,
+    suppress_font_size: bool,
+    body_default_pt: f32,
     container_has_dark_bg: bool,
   ) -> YjsTextSegment {
-    let mut segment = YjsTextSegment::plain(text);
+    let display_text = if props.caps && !is_code_block {
+      std::borrow::Cow::Owned(text.to_uppercase())
+    } else {
+      std::borrow::Cow::Borrowed(text)
+    };
+    let mut segment = YjsTextSegment::plain(display_text.as_ref());
     segment.bold = props.bold;
     segment.italic = props.italic;
     segment.underline = props.underline != Default::default();
     segment.strike = props.strike;
+    match props.vert_align {
+      wordcraft_doc::props::VertAlign::Superscript => segment.superscript = true,
+      wordcraft_doc::props::VertAlign::Subscript => segment.subscript = true,
+      _ => {}
+    }
     let inline_code = !is_code_block && is_monospace_font(&props.font);
     if inline_code {
       segment.code = true;
+    }
+    if !suppress_font_size
+      && !is_code_block
+      && !inline_code
+      && props.size.is_finite()
+      && (props.size - body_default_pt).abs() > 0.5
+    {
+      segment.font_size = Some((f64::from(props.size) * 96.0 / 72.0).round().clamp(8.0, 96.0) as u16);
     }
     let bg_rgb = props.highlight.or_else(|| {
       props
@@ -1568,6 +1720,15 @@ impl<'a> Mapper<'a> {
   }
 
   fn map_body(&mut self) -> Result<(), ImportError> {
+    let multi_col_sections = self
+      .source
+      .sections()
+      .into_iter()
+      .filter(|(_, section)| section.columns.count > 1)
+      .count();
+    for _ in 0..multi_col_sections {
+      self.warn("multi_column_normalized");
+    }
     self.map_blocks(&self.source.body)?;
     let notes = self.notes.clone();
     for (word_id, (id, _, placement)) in notes {
@@ -1590,8 +1751,18 @@ impl<'a> Mapper<'a> {
         &self.source.last_section,
         placement == yjs::footnote::FootnotePlacement::Endnote,
       );
+      if placement == yjs::footnote::FootnotePlacement::Endnote
+        && part.kind != wordcraft_doc::PartKind::Comment
+        && options.num_fmt == NumFormat::LowerRoman
+      {
+        self
+          .builder
+          .set_footnote_number_style(&id, yjs::footnote::EndnoteNumberStyle::LowerRoman);
+      }
+      let supported_num_fmt = options.num_fmt == NumFormat::Decimal
+        || (placement == yjs::footnote::FootnotePlacement::Endnote && options.num_fmt == NumFormat::LowerRoman);
       if part.kind != wordcraft_doc::PartKind::Comment
-        && (options.num_fmt != NumFormat::Decimal
+        && (!supported_num_fmt
           || options.num_start != 1
           || options.num_restart != wordcraft_doc::section::NoteRestart::Continuous)
       {
@@ -1706,25 +1877,41 @@ impl<'a> Mapper<'a> {
         let style = paragraph.props.style.as_deref().unwrap_or_default();
         let indent = block_indent(block);
         if style == "MyoxusCallout" {
-          let (segments, images) = self.segments(paragraph)?;
+          let synthetic_icon = paragraph
+            .objects_with_offsets()
+            .next()
+            .and_then(|(offset, obj)| match obj {
+              InlineObject::Image { alt, float, .. }
+                if offset == 0 && !float.hidden && alt.starts_with("Callout icon: ") =>
+              {
+                Some(alt.trim_start_matches("Callout icon: "))
+              }
+              _ => None,
+            });
+          let (mut segments, images) = self.segments(paragraph)?;
+          let mut end = index + 1;
+          while end < blocks.len() && block_indent(&blocks[end]) > indent {
+            end += 1;
+          }
+          let has_children = end > index + 1;
+          let (callout_kind, callout_title) = extract_callout_header(&mut segments, has_children, synthetic_icon);
           let parent = self
             .builder
             .parent_at_list_depth(self.relative_depth(indent))
             .map(str::to_owned);
           let id = self
             .builder
-            .push_callout_under("note", "", false, true, parent.as_deref());
+            .push_callout_under(callout_kind, &callout_title, false, true, parent.as_deref());
           let (callout_bg, callout_appearance) = infer_callout_presentation(paragraph);
           self
             .builder
             .set_callout_presentation(&id, callout_bg, callout_appearance);
           self.record_bookmarks(block, &id);
-          self.builder.set_container_body(&id, &segments);
-          self.usable += usize::from(segments.iter().any(|segment| !segment.text.trim().is_empty()));
-          let mut end = index + 1;
-          while end < blocks.len() && block_indent(&blocks[end]) > indent {
-            end += 1;
+          if !segments.is_empty() {
+            self.builder.set_container_body(&id, &segments);
           }
+          self.usable +=
+            usize::from(!callout_title.is_empty() || segments.iter().any(|segment| !segment.text.trim().is_empty()));
           let outer = self.builder.enter_content_parent(id);
           let outer_indent = std::mem::replace(&mut self.content_indent, indent + CONTENT_INDENT);
           for (_, key, alt) in images {
@@ -2389,16 +2576,27 @@ impl<'a> Mapper<'a> {
     let mut field_hidden_stack: Vec<bool> = Vec::new();
     let mut objects = para.objects_with_offsets().peekable();
     let is_code_block = para.props.style.as_deref() == Some("MyoxusCode");
+    let resolved_para = self.source.styles.resolve_para(&para.props);
+    let suppress_font_size = is_code_block
+      || resolved_para.outline_level.is_some()
+      || para.props.style.as_deref().is_some_and(|s| {
+        s.eq_ignore_ascii_case("Title") || s.eq_ignore_ascii_case("Subtitle") || s.eq_ignore_ascii_case("Caption")
+      });
+    let body_default_pt = self.body_default_pt();
     let para_dark_bg = container_has_dark_bg || para.props.shading.is_some_and(is_dark_rgb);
+    #[allow(clippy::too_many_arguments)]
     fn push_text_slice(
       slice: &str,
       resolved: &wordcraft_doc::resolve::ResolvedChar,
       is_code_block: bool,
+      suppress_font_size: bool,
+      body_default_pt: f32,
       para_dark_bg: bool,
       strip_note_ref_separator: &mut bool,
       out: &mut Vec<YjsTextSegment>,
     ) {
-      let mut text = slice;
+      let cleaned = clean_word_break_controls(slice);
+      let mut text = cleaned.as_ref();
       if *strip_note_ref_separator {
         *strip_note_ref_separator = false;
         if let Some(rest) = text.strip_prefix(' ').or_else(|| text.strip_prefix('\t')) {
@@ -2406,7 +2604,14 @@ impl<'a> Mapper<'a> {
         }
       }
       if !text.is_empty() {
-        out.push(Mapper::segment(text, resolved, is_code_block, para_dark_bg));
+        out.push(Mapper::segment(
+          text,
+          resolved,
+          is_code_block,
+          suppress_font_size,
+          body_default_pt,
+          para_dark_bg,
+        ));
       }
     }
     for (range, props) in para.run_ranges() {
@@ -2452,6 +2657,8 @@ impl<'a> Mapper<'a> {
             &text[start..offset],
             &resolved,
             is_code_block,
+            suppress_font_size,
+            body_default_pt,
             para_dark_bg,
             &mut strip_note_ref_separator,
             &mut result,
@@ -2500,6 +2707,8 @@ impl<'a> Mapper<'a> {
               alt.trim_start_matches("Callout icon: "),
               &resolved,
               false,
+              true,
+              body_default_pt,
               para_dark_bg,
             ));
             self.warn("callout_icon_normalized");
@@ -2708,6 +2917,8 @@ impl<'a> Mapper<'a> {
           &text[start..],
           &resolved,
           is_code_block,
+          suppress_font_size,
+          body_default_pt,
           para_dark_bg,
           &mut strip_note_ref_separator,
           &mut result,

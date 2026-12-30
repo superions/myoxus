@@ -190,6 +190,13 @@ function parseRetrievalStatusPayload(
       ...(typeof parsed.toolsSupported === "boolean"
         ? { toolsSupported: parsed.toolsSupported }
         : {}),
+      ...(Array.isArray(parsed.availableTools)
+        ? {
+            availableTools: parsed.availableTools.filter(
+              (item): item is string => typeof item === "string",
+            ),
+          }
+        : {}),
     };
   } catch {
     return null;
@@ -474,6 +481,7 @@ interface StreamRequestParams {
   requestId?: string;
   retry?: boolean;
   reasoning?: boolean;
+  reasoningEffort?: string;
   modelId?: string;
   toolsConfig?: AIToolsConfig;
   params?: Record<string, unknown>;
@@ -490,7 +498,11 @@ function buildStreamUrl(
     ["expectedStreamId", params.expectedStreamId],
     ["requestId", params.requestId],
     ["retry", params.retry ? "true" : undefined],
-    ["reasoning", params.reasoning ? "true" : undefined],
+    [
+      "reasoning",
+      !params.reasoningEffort && params.reasoning ? "true" : undefined,
+    ],
+    ["reasoningEffort", params.reasoningEffort || undefined],
     ["modelId", params.modelId],
     [
       "toolsConfig",
@@ -889,6 +901,7 @@ export interface TextGenerationOptions {
   stream?: boolean;
   retry?: boolean;
   reasoning?: boolean;
+  reasoningEffort?: string;
   modelId?: string;
   toolsConfig?: AIToolsConfig;
   requestId?: string;
@@ -927,6 +940,7 @@ export function textToText(
     stream = false,
     retry = false,
     reasoning,
+    reasoningEffort,
     modelId,
     toolsConfig,
     requestId,
@@ -980,6 +994,7 @@ export function textToText(
       requestId,
       retry,
       reasoning,
+      reasoningEffort,
       modelId,
       toolsConfig,
       params,

@@ -328,6 +328,8 @@ pub enum Block {
   LocalNoteDefinition {
     definition_id: String,
     placement: yjs::footnote::FootnotePlacement,
+    #[serde(default)]
+    number_style: yjs::footnote::EndnoteNumberStyle,
     number: Option<u32>,
     references: usize,
     children: Vec<Block>,

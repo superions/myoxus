@@ -3,32 +3,60 @@ import type { AIModel } from "@myoxus/core/modules/ai-button/services/models";
 import { useI18n } from "@myoxus/i18n";
 import { SettingsIcon } from "@myoxus/icons/react";
 import {
-  Checkbox,
+  Badge,
   Button,
-  MyoxusText,
+  Checkbox,
+  Group,
   IconButton,
+  MyoxusText,
   Popover,
   PopoverContent,
   PopoverTarget,
   Select,
+  Slider,
   Stack,
 } from "@myoxus/ui-facade";
-import { useState } from "react";
+import { useId, useMemo, useState } from "react";
+
+const REASONING_LEVEL_LABEL_KEY = {
+  off: "com.myoxus.ai.chat-panel.reasoning-level.off",
+  on: "com.myoxus.ai.chat-panel.reasoning-level.on",
+  none: "com.myoxus.ai.chat-panel.reasoning-level.none",
+  minimal: "com.myoxus.ai.chat-panel.reasoning-level.minimal",
+  low: "com.myoxus.ai.chat-panel.reasoning-level.low",
+  medium: "com.myoxus.ai.chat-panel.reasoning-level.medium",
+  high: "com.myoxus.ai.chat-panel.reasoning-level.high",
+  xhigh: "com.myoxus.ai.chat-panel.reasoning-level.xhigh",
+} as const;
+
+const EMPTY_REASONING_LEVELS: readonly string[] = [];
+
+const NATIVE_TOOL_LABEL_KEY = {
+  read_doc: "com.myoxus.ai.tools.read-document",
+  search_docs: "com.myoxus.ai.tools.search-documents",
+  workspace_get: "com.myoxus.ai.tools.read-workspace",
+  create_file: "com.myoxus.ai.tools.create-file",
+} as const;
 
 export interface ChatPreferenceMenuProps {
   models: AIModel[];
   modelId?: string;
   modelStatus: "loading" | "ready" | "empty" | "error";
   onReloadModels: () => Promise<void>;
-  reasoning: boolean;
+  onRefreshModels?: () => Promise<void> | void;
+  reasoning?: boolean;
   reasoningAvailable?: boolean;
+  reasoningLevel?: string;
+  reasoningLevels?: readonly string[];
   searchWorkspace: boolean;
   nativeSearchAvailable?: boolean | null;
   semanticSearchState?: VirgultumPresets.SemanticSearchState;
   toolsSupported?: boolean | null;
+  availableTools?: readonly string[];
   disabled: boolean;
   onModelChange: (id: string) => void;
-  onReasoningChange: (enabled: boolean) => void;
+  onReasoningChange?: (enabled: boolean) => void;
+  onReasoningLevelChange?: (level: string | null) => void;
   onSearchChange: (enabled: boolean) => void;
 }
 
@@ -36,10 +64,74 @@ export interface ChatPreferenceMenuProps {
 export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
   const t = useI18n();
   const [open, setOpen] = useState(false);
+  const reasoningLabelId = useId();
+
+  const reasoningLevels = props.reasoningLevels ?? EMPTY_REASONING_LEVELS;
+  const showReasoningControl =
+    reasoningLevels.length > 0 && Boolean(props.onReasoningLevelChange);
+
+  const reasoningSteps = useMemo(() => {
+    if (!showReasoningControl) return [];
+    return [
+      {
+        value: "",
+        label: t["com.myoxus.ai.chat-panel.reasoning-level.default"](),
+      },
+      ...reasoningLevels.map((level) => {
+        const key =
+          REASONING_LEVEL_LABEL_KEY[
+            level as keyof typeof REASONING_LEVEL_LABEL_KEY
+          ];
+        return {
+          value: level,
+          label: key ? t[key]() : level,
+        };
+      }),
+    ];
+  }, [reasoningLevels, showReasoningControl, t]);
+
+  const propReasoningIndex = useMemo(() => {
+    if (!reasoningSteps.length) return 0;
+    if (!props.reasoningLevel) return 0;
+    const found = reasoningSteps.findIndex(
+      (step) => step.value === props.reasoningLevel,
+    );
+    return found >= 0 ? found : 0;
+  }, [props.reasoningLevel, reasoningSteps]);
+
+  const [syncedPropIndex, setSyncedPropIndex] = useState(propReasoningIndex);
+  const [sliderIndex, setSliderIndex] = useState(propReasoningIndex);
+  if (syncedPropIndex !== propReasoningIndex) {
+    setSyncedPropIndex(propReasoningIndex);
+    setSliderIndex(propReasoningIndex);
+  }
+  const boundedIndex = Math.max(
+    0,
+    Math.min(sliderIndex, Math.max(0, reasoningSteps.length - 1)),
+  );
+  const activeReasoningStep = reasoningSteps[boundedIndex];
+  const sliderNodes = useMemo(
+    () => reasoningSteps.map((_, index) => index),
+    [reasoningSteps],
+  );
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (nextOpen) {
+      void props.onRefreshModels?.();
+    }
+  };
+
+  const activeToolLabels = (props.availableTools ?? []).map((toolName) => {
+    const key =
+      NATIVE_TOOL_LABEL_KEY[toolName as keyof typeof NATIVE_TOOL_LABEL_KEY];
+    return key ? t[key]() : toolName;
+  });
+
   return (
     <Popover
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={handleOpenChange}
       position="bottom-start"
       contentMeasure="reading"
       fitViewport
@@ -56,7 +148,7 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
           tooltipOptions={{ opened: open ? false : undefined }}
           disabled={props.disabled}
           aria-expanded={open}
-          onClick={() => setOpen((value) => !value)}
+          onClick={() => handleOpenChange(!open)}
         >
           <SettingsIcon />
         </IconButton>
@@ -85,6 +177,7 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
             </Button>
           ) : null}
           <Select
+            block
             label={t["com.myoxus.ai.chat-panel.model"]()}
             value={props.modelId ?? null}
             data={props.models.map((model) => ({
@@ -107,14 +200,73 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
               {t["com.myoxus.ai.models.selection-unavailable"]()}
             </MyoxusText>
           ) : null}
-          <Checkbox
-            label={t["com.myoxus.ai.chat-panel.reasoning"]()}
-            checked={props.reasoning}
-            disabled={props.disabled || !props.reasoningAvailable}
-            onChange={(event) =>
-              props.onReasoningChange(event.currentTarget.checked)
-            }
-          />
+          {showReasoningControl && activeReasoningStep ? (
+            <Stack gap="xs" data-testid="chat-reasoning-level-control">
+              <Group justify="space-between" wrap="nowrap" gap="xs">
+                <MyoxusText
+                  component="span"
+                  id={reasoningLabelId}
+                  typographySlot="bodySmall"
+                >
+                  {t["com.myoxus.ai.chat-panel.reasoning-level"]()}
+                </MyoxusText>
+                <Badge
+                  tone={boundedIndex > 0 ? "info" : "neutral"}
+                  data-testid="chat-reasoning-level-value"
+                >
+                  {activeReasoningStep.label}
+                </Badge>
+              </Group>
+              <Slider
+                block
+                data-testid="chat-reasoning-level-slider"
+                min={0}
+                max={reasoningSteps.length - 1}
+                step={1}
+                nodes={sliderNodes}
+                restrictToMarks
+                value={boundedIndex}
+                disabled={props.disabled}
+                aria-labelledby={reasoningLabelId}
+                thumbLabel={t["com.myoxus.ai.chat-panel.reasoning-level"]()}
+                label={null}
+                thumbValueText={(idx) => reasoningSteps[idx]?.label ?? ""}
+                onChange={(nextIndex) => {
+                  setSliderIndex(nextIndex);
+                }}
+                onChangeEnd={(nextIndex) => {
+                  setSliderIndex(nextIndex);
+                  const step = reasoningSteps[nextIndex];
+                  props.onReasoningLevelChange?.(step?.value || null);
+                }}
+              />
+              <Group justify="space-between" wrap="nowrap" gap="xs">
+                <MyoxusText
+                  typographySlot="caption"
+                  tone="secondary"
+                  style={{ flex: 1 }}
+                >
+                  {reasoningSteps[0]?.label}
+                </MyoxusText>
+                {reasoningSteps.length === 3 ? (
+                  <MyoxusText
+                    typographySlot="caption"
+                    tone="secondary"
+                    style={{ textAlign: "center" }}
+                  >
+                    {reasoningSteps[1]?.label}
+                  </MyoxusText>
+                ) : null}
+                <MyoxusText
+                  typographySlot="caption"
+                  tone="secondary"
+                  style={{ flex: 1, textAlign: "right" }}
+                >
+                  {reasoningSteps[reasoningSteps.length - 1]?.label}
+                </MyoxusText>
+              </Group>
+            </Stack>
+          ) : null}
           <Checkbox
             label={t["com.myoxus.ai.chat-panel.search-workspace"]()}
             checked={props.searchWorkspace}
@@ -127,14 +279,47 @@ export function ChatPreferenceMenu(props: ChatPreferenceMenuProps) {
             <Stack gap="2xs" data-testid="chat-search-capability-summary">
               {props.toolsSupported === false ? (
                 <MyoxusText typographySlot="caption" tone="secondary">
-                  {t["com.myoxus.ai.chat-panel.model-tools-disabled"]()}
+                  {props.semanticSearchState === "available"
+                    ? t[
+                        "com.myoxus.ai.chat-panel.model-tools-disabled-semantic-active"
+                      ]()
+                    : t["com.myoxus.ai.chat-panel.model-tools-disabled"]()}
                 </MyoxusText>
-              ) : props.nativeSearchAvailable ? (
-                <MyoxusText typographySlot="caption" tone="secondary">
-                  {t["com.myoxus.ai.chat-panel.search-status-native-active"]()}
+              ) : (
+                <>
+                  {props.nativeSearchAvailable ? (
+                    <MyoxusText typographySlot="caption" tone="secondary">
+                      {t[
+                        "com.myoxus.ai.chat-panel.search-status-native-active"
+                      ]()}
+                    </MyoxusText>
+                  ) : null}
+                  {activeToolLabels.length > 0 ? (
+                    <MyoxusText
+                      typographySlot="caption"
+                      tone="secondary"
+                      data-testid="chat-active-tools-summary"
+                    >
+                      {t["com.myoxus.ai.chat-panel.search-status-tools-active"](
+                        {
+                          tools: activeToolLabels.join(", "),
+                        },
+                      )}
+                    </MyoxusText>
+                  ) : null}
+                </>
+              )}
+              {props.semanticSearchState === "available" ? (
+                <MyoxusText
+                  typographySlot="caption"
+                  tone="secondary"
+                  data-testid="chat-semantic-search-active"
+                >
+                  {t[
+                    "com.myoxus.ai.chat-panel.search-status-semantic-active"
+                  ]()}
                 </MyoxusText>
-              ) : null}
-              {props.semanticSearchState === "unconfigured" ? (
+              ) : props.semanticSearchState === "unconfigured" ? (
                 <MyoxusText typographySlot="caption" tone="secondary">
                   {t[
                     "com.myoxus.ai.chat-panel.search-status-semantic-unconfigured"

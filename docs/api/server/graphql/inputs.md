@@ -3432,6 +3432,7 @@ Tri-state preference patch. Omitted leaves a field unchanged; null removes its o
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
 | `aiModelId` | `String` |  |  |
+| `aiReasoningEffort` | `String` |  |  |
 | `aiReasoningEnabled` | `Boolean` |  |  |
 | `assistanceMode` | [AssistanceMode](./enums.md#assistancemode) |  |  |
 | `colorMode` | `String` |  |  |

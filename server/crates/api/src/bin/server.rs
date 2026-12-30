@@ -2509,6 +2509,7 @@ async fn run(
     Arc::new(file_config.clone()),
     config_overrides,
     state.transcription_runtime.clone(),
+    state.copilot_runtime.clone(),
     state.logging().cloned(),
     state.metrics_arc(),
     shutdown_rx.clone(),

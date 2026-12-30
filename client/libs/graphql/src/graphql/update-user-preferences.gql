@@ -33,6 +33,7 @@ mutation updateUserPreferences($input: UpdateUserPreferencesInput!) {
       keymapPreset
       hotkeyOverrides { commandId binding }
       aiReasoningEnabled
+      aiReasoningEffort
       documentMetadataHeaderVisibility {
         workspaceId
         fields { field visible }
@@ -84,6 +85,7 @@ mutation updateUserPreferences($input: UpdateUserPreferencesInput!) {
       keymapPreset
       hotkeyOverrides { commandId binding }
       aiReasoningEnabled
+      aiReasoningEffort
       documentMetadataHeaderVisibility {
         workspaceId
         fields { field visible }

@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-import { footnotePlacement, type FootnotePlacement } from "../../models/index";
+import {
+  endnoteNumberStyle,
+  footnotePlacement,
+  type EndnoteNumberStyle,
+  type FootnotePlacement,
+} from "../../models/index";
 import {
   nanoid,
   getAssetName,
   type AssetsManager,
   type BlockSnapshot,
 } from "../../store/index";
-import { localFootnoteSnapshotPresentation } from "../../commands/local-footnote.js";
+import {
+  formatLocalNoteMarker,
+  formatLocalNoteNumber,
+  localFootnoteSnapshotPresentation,
+} from "../../commands/local-footnote.js";
 import {
   editorMessage,
   resolveEditorMessage,
@@ -29,11 +38,15 @@ export function prepareLocalFootnoteReading(
   for (const key of configs.keys())
     if (key.startsWith(LOCAL_FOOTNOTE_READING_PREFIX)) configs.delete(key);
   for (const [id, presentation] of localFootnoteSnapshotPresentation(roots)) {
+    const locale = i18n?.locale$.value ?? "en";
     const label =
       presentation.number === undefined
         ? undefined
-        : new Intl.NumberFormat(i18n?.locale$.value ?? "en").format(
+        : formatLocalNoteNumber(
+            presentation.placement,
             presentation.number,
+            presentation.numberStyle,
+            locale,
           );
     const message = !presentation.placement
       ? editorMessage("com.myoxus.editor.note.missing", "Missing note")
@@ -63,7 +76,12 @@ export function prepareLocalFootnoteReading(
       JSON.stringify({
         ...presentation,
         name: resolveEditorMessage(message, i18n ?? undefined),
-        marker: label === undefined ? "[?]" : `[${label}]`,
+        marker: formatLocalNoteMarker(
+          presentation.placement,
+          presentation.number,
+          presentation.numberStyle,
+          locale,
+        ),
       }),
     );
   }
@@ -115,7 +133,12 @@ export function prepareHtmlFootnotes(ast: Root, configs: Map<string, string>) {
   const labels = new Set<string>();
   const definitions = new Map<
     string,
-    { label: string; definitionId: string; placement: FootnotePlacement }
+    {
+      label: string;
+      definitionId: string;
+      placement: FootnotePlacement;
+      numberStyle?: EndnoteNumberStyle;
+    }
   >();
   visit(ast, "element", (node) => {
     const id = node.properties.dataMyoxusFootnoteDefinition;
@@ -124,6 +147,12 @@ export function prepareHtmlFootnotes(ast: Root, configs: Map<string, string>) {
     const placement = footnotePlacement(
       node.properties.dataMyoxusFootnotePlacement,
     );
+    const numberStyle =
+      placement === "endnote" &&
+      endnoteNumberStyle(node.properties.dataMyoxusFootnoteNumberStyle) ===
+        "lower-roman"
+        ? "lower-roman"
+        : undefined;
     if (
       !placement ||
       node.tagName !== "section" ||
@@ -144,7 +173,12 @@ export function prepareHtmlFootnotes(ast: Root, configs: Map<string, string>) {
         child.properties.dataMyoxusFootnoteNavigation === undefined,
     );
     labels.add(normalizeFootnoteLabel(label));
-    definitions.set(id, { label, definitionId: nanoid(), placement });
+    definitions.set(id, {
+      label,
+      definitionId: nanoid(),
+      placement,
+      ...(numberStyle ? { numberStyle } : {}),
+    });
   });
   const inspect = (node: Root | Element, insideDefinition = false) => {
     if (node.type === "element") {

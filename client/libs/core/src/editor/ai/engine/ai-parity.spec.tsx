@@ -661,14 +661,29 @@ describe("FIX-B6 AI parity contracts", () => {
         },
       });
     }
-    const modelsSignal = signal([
+    const modelsSignal = signal<
+      Array<{
+        id: string;
+        name: string;
+        isDefault: boolean;
+        reasoningAvailable: boolean;
+        reasoningControlType?: string | null;
+        reasoningLevels?: string[];
+        supportsVision: boolean;
+        supportsTools: boolean;
+        availableTools?: string[];
+      }>
+    >([
       {
         id: "model-tools",
         name: "model-tools",
         isDefault: true,
         reasoningAvailable: false,
+        reasoningControlType: null,
+        reasoningLevels: [],
         supportsVision: true,
         supportsTools: true,
+        availableTools: ["workspace_get", "read_doc", "search_docs"],
       },
     ]);
     const modelIdSignal = signal<string | undefined>("model-tools");
@@ -701,9 +716,15 @@ describe("FIX-B6 AI parity contracts", () => {
       getTagMenuGroup: () => ({ name: "Tags", items: [] }),
       getCollectionMenuGroup: () => ({ name: "Collections", items: [] }),
     } as never;
+    const reasoningLevelSignal = signal<string | undefined>(undefined);
+    const setReasoningLevel = vi.fn((next: string | null) => {
+      reasoningLevelSignal.value = next ?? undefined;
+    });
     const reasoningConfig = {
       enabled: signal(false),
       setEnabled: vi.fn(),
+      level: reasoningLevelSignal,
+      setLevel: setReasoningLevel,
     };
 
     const store = new ConversationSessionStore({
@@ -807,36 +828,86 @@ describe("FIX-B6 AI parity contracts", () => {
     ).toBeNull();
 
     // 3. Model with supportsTools=false -> shows dedicated model-tools-disabled notice, not search outage.
+    // When embeddings ARE active, notice explicitly confirms semantic search remains active.
+    store.semanticSearchState$.value = "available";
     modelsSignal.value = [
       {
         id: "model-tools",
         name: "model-tools",
         isDefault: true,
         reasoningAvailable: false,
+        reasoningControlType: null,
+        reasoningLevels: [],
         supportsVision: true,
         supportsTools: false,
+        availableTools: [],
       },
     ];
     await vi.waitFor(() => {
-      expect(
-        screen.getByTestId("chat-model-tools-disabled").getAttribute("role"),
-      ).toBe("status");
+      const notice = screen.getByTestId("chat-model-tools-disabled");
+      expect(notice.getAttribute("role")).toBe("status");
+      expect(notice.textContent).toMatch(
+        /Semantic search \(embeddings\) remains active|model-tools-disabled-semantic-active/,
+      );
       expect(
         screen.queryByTestId("chat-workspace-search-unavailable"),
       ).toBeNull();
     });
 
-    // 4. Both native FTS and embeddings unavailable with tool-capable model -> truthful search-unavailable notice.
+    // Preference popover hides reasoning control completely when model has no reasoning levels,
+    // and exposes active semantic search status clearly.
+    fireEvent.click(screen.getByTestId("chat-input-preference-trigger"));
+    await screen.findByTestId("chat-input-preference");
+    expect(screen.queryByTestId("chat-reasoning-level-slider")).toBeNull();
+    expect(
+      (await screen.findByTestId("chat-semantic-search-active")).textContent,
+    ).toMatch(
+      /Semantic search \(embeddings\) is active|search-status-semantic-active/,
+    );
+
+    // Switching to a model with tools + reasoning levels renders the model-specific level slider
+    // and lists active tools without any disabled boolean checkbox.
     modelsSignal.value = [
       {
         id: "model-tools",
         name: "model-tools",
         isDefault: true,
-        reasoningAvailable: false,
+        reasoningAvailable: true,
+        reasoningControlType: "reasoning_effort",
+        reasoningLevels: ["none", "low", "medium", "high"],
         supportsVision: true,
         supportsTools: true,
+        availableTools: ["workspace_get", "read_doc", "search_docs"],
       },
     ];
+    await vi.waitFor(() => {
+      const sliderRoot = screen.getByTestId("chat-reasoning-level-slider");
+      const thumb = sliderRoot.querySelector('[role="slider"]');
+      expect(thumb?.getAttribute("aria-valuemin")).toBe("0");
+      expect(thumb?.getAttribute("aria-valuemax")).toBe("4");
+      expect(
+        screen.getByTestId("chat-reasoning-level-value").textContent,
+      ).toMatch(/Model default|reasoning-level\.default/);
+      expect(
+        screen.getByTestId("chat-active-tools-summary").textContent,
+      ).toMatch(/Active tools|search-status-tools-active/);
+    });
+    // Stepping the slider via keyboard commits the selected level cleanly.
+    const thumb = screen
+      .getByTestId("chat-reasoning-level-slider")
+      .querySelector('[role="slider"]') as HTMLElement;
+    fireEvent.keyDown(thumb, { key: "ArrowRight" });
+    await vi.waitFor(() => {
+      expect(setReasoningLevel).toHaveBeenCalledWith("none");
+      expect(
+        screen.getByTestId("chat-reasoning-level-value").textContent,
+      ).toMatch(/None|reasoning-level\.none/);
+    });
+    // Close popover before remaining search-unavailable / permission checks.
+    fireEvent.click(screen.getByTestId("chat-input-preference-trigger"));
+
+    // 4. Both native FTS and embeddings unavailable with tool-capable model -> truthful search-unavailable notice.
+    store.semanticSearchState$.value = "unconfigured";
     store.nativeSearchAvailable$.value = false;
     await vi.waitFor(() => {
       expect(
@@ -2855,9 +2926,15 @@ describe("FIX-B6 AI parity contracts", () => {
       getTagMenuGroup: () => ({ name: "Tags", items: [] }),
       getCollectionMenuGroup: () => ({ name: "Collections", items: [] }),
     } as never;
+    const reasoningLevelSignal = signal<string | undefined>(undefined);
+    const setReasoningLevel = vi.fn((next: string | null) => {
+      reasoningLevelSignal.value = next ?? undefined;
+    });
     const reasoningConfig = {
       enabled: signal(false),
       setEnabled: vi.fn(),
+      level: reasoningLevelSignal,
+      setLevel: setReasoningLevel,
     };
     const store = new ConversationSessionStore({
       workspaceId: "ws-1",

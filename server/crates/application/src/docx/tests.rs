@@ -3338,4 +3338,201 @@ fn docx_fidelity_preserves_colors_code_alignment_table_shading_and_callouts() {
     reimported_json.contains(r#""appearance":"outline""#),
     "outline callout appearance must round-trip: {reimported_json}"
   );
+  assert!(
+    reimported_json.contains(r#""type":"info""#),
+    "typed callout kind must round-trip without falling back to note: {reimported_json}"
+  );
+
+  // 3. LowerRoman endnote round-trip (Word default endnote numbering -> Myoxus -> Word -> Myoxus).
+  let mut roman_builder = YjsDocumentBuilder::new("Roman Endnotes");
+  let end_id = roman_builder.reserve_footnote_definition("en1");
+  let mut anchor = YjsTextSegment::plain(" ");
+  anchor.footnote = Some(serde_json::json!({ "label": "en1", "definitionId": end_id }));
+  roman_builder.push_paragraph(&[YjsTextSegment::plain("Body text"), anchor]);
+  roman_builder
+    .begin_footnote_body(&end_id, yjs::footnote::FootnotePlacement::Endnote)
+    .unwrap();
+  roman_builder.set_footnote_number_style(&end_id, yjs::footnote::EndnoteNumberStyle::LowerRoman);
+  roman_builder.push_paragraph(&[YjsTextSegment::plain("Roman endnote body")]);
+  roman_builder.end_footnote_body();
+  let roman_exported = super::export::encode_test_snapshot(&roman_builder.encode(), &[]);
+  let roman_word = wordcraft_docx::read(&roman_exported.bytes).unwrap();
+  assert_eq!(
+    roman_word.settings.endnote_format,
+    wordcraft_doc::section::NumFormat::LowerRoman,
+    "lower-roman endnote must export with Word LowerRoman setting"
+  );
+  assert_eq!(
+    roman_word.last_section.endnote_pr.num_fmt,
+    Some(wordcraft_doc::section::NumFormat::LowerRoman),
+    "lower-roman endnote must export with section LowerRoman format"
+  );
+  let roman_reimported = prepare_docx(&roman_exported.bytes, "roman-endnotes.docx").unwrap();
+  assert!(
+    !roman_reimported
+      .warnings
+      .iter()
+      .any(|w| w.code == "note_numbering_normalized"),
+    "LowerRoman endnotes must import without note_numbering_normalized warning: {:?}",
+    roman_reimported.warnings
+  );
+  let roman_native =
+    yjs::native_snapshot::document_to_export_snapshot(&roman_reimported.snapshot, "roman", "Roman").unwrap();
+  let roman_json = serde_json::to_string(&roman_native).unwrap();
+  assert!(
+    roman_json.contains(r#""numberStyle":"lower-roman""#),
+    "lower-roman endnote style must survive DOCX roundtrip: {roman_json}"
+  );
+
+  // 4. Block 1 fidelity: strip COLUMN_BREAK/PAGE_BREAK + multi_column_normalized,
+  //    superscript/subscript roundtrip, selective fontSize (8pt/20pt kept, 11pt default omitted),
+  //    w:caps uppercase, and 3-cycle custom-title callout idempotency (zero icon accumulation).
+  let mut b1_doc = wordcraft_doc::Document::new();
+  Arc::make_mut(&mut b1_doc.styles).default_chr.size = Some(11.0);
+  b1_doc.last_section.columns.count = 2;
+
+  let mut script_para = Paragraph::with_text("H", CharProps::default());
+  script_para
+    .insert_text(
+      script_para.text.len(),
+      "2",
+      &CharProps {
+        vert_align: Some(wordcraft_doc::props::VertAlign::Subscript),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  script_para
+    .insert_text(script_para.text.len(), "O und 10", &CharProps::default())
+    .unwrap();
+  script_para
+    .insert_text(
+      script_para.text.len(),
+      "6",
+      &CharProps {
+        vert_align: Some(wordcraft_doc::props::VertAlign::Superscript),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  script_para
+    .insert_text(script_para.text.len(), " ", &CharProps::default())
+    .unwrap();
+  script_para
+    .insert_text(
+      script_para.text.len(),
+      "klein",
+      &CharProps {
+        size: Some(8.0),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  script_para
+    .insert_text(
+      script_para.text.len(),
+      " standard ",
+      &CharProps {
+        size: Some(11.0),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  script_para
+    .insert_text(
+      script_para.text.len(),
+      "groß",
+      &CharProps {
+        size: Some(20.0),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  script_para
+    .insert_text(
+      script_para.text.len(),
+      " all caps",
+      &CharProps {
+        caps: Some(true),
+        ..Default::default()
+      },
+    )
+    .unwrap();
+  let break_str = format!("Spalte 1{}", wordcraft_doc::para::COLUMN_BREAK);
+  let col_para = Paragraph::with_text(&break_str, CharProps::default());
+  let mut heading_para = Paragraph::with_text(
+    "Überschrift 18pt",
+    CharProps {
+      size: Some(18.0),
+      ..Default::default()
+    },
+  )
+  .styled("Heading1");
+  heading_para.props.outline_level = Some(0);
+  b1_doc.body.push(Arc::new(wordcraft_doc::Block::Para(heading_para)));
+  b1_doc.body.push(Arc::new(wordcraft_doc::Block::Para(script_para)));
+  b1_doc.body.push(Arc::new(wordcraft_doc::Block::Para(col_para)));
+  let b1_bytes = wordcraft_docx::write(&b1_doc).unwrap();
+  let b1_imp = prepare_docx(&b1_bytes, "block1.docx").unwrap();
+  assert!(
+    b1_imp.warnings.iter().any(|w| w.code == "multi_column_normalized"),
+    "multi-column DOCX must emit multi_column_normalized: {:?}",
+    b1_imp.warnings
+  );
+  let b1_native = yjs::native_snapshot::document_to_export_snapshot(&b1_imp.snapshot, "b1", "B1").unwrap();
+  let b1_json = serde_json::to_string(&b1_native).unwrap();
+  assert!(
+    !b1_json.contains(r"\u000e") && !b1_json.contains(wordcraft_doc::para::COLUMN_BREAK),
+    "COLUMN_BREAK control char must be stripped: {b1_json}"
+  );
+  assert!(
+    b1_json.contains(r#""subscript":true"#) && b1_json.contains(r#""superscript":true"#),
+    "sub/sup marks must be imported: {b1_json}"
+  );
+  assert!(
+    b1_json.contains(r#""fontSize":11"#) && b1_json.contains(r#""fontSize":27"#),
+    "selective 8pt (11px) and 20pt (27px) sizes must be preserved: {b1_json}"
+  );
+  assert!(
+    !b1_json.contains(r#""fontSize":15"#) && !b1_json.contains(r#""fontSize":24"#),
+    "11pt body default and Heading1 18pt must not receive inline fontSize: {b1_json}"
+  );
+  assert!(
+    b1_json.contains("ALL CAPS"),
+    "w:caps must materialize uppercase text: {b1_json}"
+  );
+
+  // Roundtrip export -> reimport must keep sub/sup and selective font sizes intact.
+  let b1_exp = super::export::encode_test_snapshot(&b1_imp.snapshot, &[]);
+  let b1_reimp = prepare_docx(&b1_exp.bytes, "block1-c2.docx").unwrap();
+  let b1_reimp_native = yjs::native_snapshot::document_to_export_snapshot(&b1_reimp.snapshot, "b1c2", "B1C2").unwrap();
+  let b1_reimp_json = serde_json::to_string(&b1_reimp_native).unwrap();
+  assert!(
+    b1_reimp_json.contains(r#""subscript":true"#)
+      && b1_reimp_json.contains(r#""superscript":true"#)
+      && b1_reimp_json.contains(r#""fontSize":11"#)
+      && b1_reimp_json.contains(r#""fontSize":27"#),
+    "sub/sup and selective font sizes must survive export -> reimport: {b1_reimp_json}"
+  );
+
+  // 3-cycle custom-title callout idempotency: zero icon accumulation.
+  let mut callout_builder = YjsDocumentBuilder::new("Callout Cycles");
+  let cid = callout_builder.push_callout_under("note", "Wichtiger Prüfpunkt", false, true, None);
+  callout_builder.set_callout_presentation(&cid, Some("yellow"), Some("soft"));
+  let outer = callout_builder.enter_content_parent(cid);
+  callout_builder.push_paragraph(&[YjsTextSegment::plain("Inhalt der Box")]);
+  callout_builder.restore_content_parent(outer);
+  let mut snap = callout_builder.encode();
+  for cycle in 1..=3 {
+    let exp = super::export::encode_test_snapshot(&snap, &[]);
+    let imp = prepare_docx(&exp.bytes, &format!("callout-c{cycle}.docx")).unwrap();
+    let native = yjs::native_snapshot::document_to_export_snapshot(&imp.snapshot, "cc", "CC").unwrap();
+    let json = serde_json::to_string(&native).unwrap();
+    assert!(
+      json.contains(r#""title":{"$virgultum:internal:text$":true,"delta":[{"insert":"Wichtiger Prüfpunkt"}]}"#)
+        && !json.contains("💡 Wichtiger"),
+      "cycle {cycle} must keep custom callout title clean without accumulating icon: {json}"
+    );
+    snap = imp.snapshot;
+  }
 }

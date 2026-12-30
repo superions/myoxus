@@ -16,7 +16,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 730 |
+| [Objects](./objects.md) | 731 |
 | [Input objects](./inputs.md) | 376 |
 | [Enums](./enums.md) | 247 |
 | [Unions](./unions.md) | 3 |
@@ -55,6 +55,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [AdminCopilotCapabilityCheck](./objects.md#admincopilotcapabilitycheck) | Objects |
 | [AdminCopilotProviderTestInput](./inputs.md#admincopilotprovidertestinput) | Input objects |
 | [AdminCopilotProviderTestResult](./objects.md#admincopilotprovidertestresult) | Objects |
+| [AdminCopilotReasoningCapabilityCheck](./objects.md#admincopilotreasoningcapabilitycheck) | Objects |
 | [AdminDashboardCacheMetricType](./objects.md#admindashboardcachemetrictype) | Objects |
 | [AdminDashboardCaptchaType](./objects.md#admindashboardcaptchatype) | Objects |
 | [AdminDashboardDbPoolType](./objects.md#admindashboarddbpooltype) | Objects |

@@ -623,6 +623,7 @@ export function setupAIProvider(
       stream: opts.stream,
       retry: opts.retry,
       reasoning: opts.reasoning,
+      reasoningEffort: opts.reasoningEffort,
       modelId: opts.modelId,
       toolsConfig: opts.toolsConfig,
       requestId: opts.requestId,

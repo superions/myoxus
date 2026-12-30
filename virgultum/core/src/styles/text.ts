@@ -125,20 +125,92 @@ function parseLiteralRgb(
  * on bright fills in Dark Mode or dark fills in Light Mode. Theme CSS tokens
  * return `undefined` so they continue inheriting mode-adaptive typography.
  */
+const NEON_MARKER_BACKGROUND_RE =
+  /^var\(--myoxus-sem-text-marker-(yellow|green|pink|orange|blue)\)$/;
+
+function relativeLuminance(rgb: [number, number, number]): number {
+  const linearize = (channel: number) => {
+    const c = channel / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  return (
+    0.2126 * linearize(rgb[0]) +
+    0.7152 * linearize(rgb[1]) +
+    0.0722 * linearize(rgb[2])
+  );
+}
+
+function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  const rn = r / 255;
+  const gn = g / 255;
+  const bn = b / 255;
+  const max = Math.max(rn, gn, bn);
+  const min = Math.min(rn, gn, bn);
+  const delta = max - min;
+  const l = (max + min) / 2;
+  if (delta === 0) return [0, 0, l];
+  const s = delta / (1 - Math.abs(2 * l - 1));
+  let h = 0;
+  if (max === rn) h = ((gn - bn) / delta) % 6;
+  else if (max === gn) h = (bn - rn) / delta + 2;
+  else h = (rn - gn) / delta + 4;
+  h *= 60;
+  if (h < 0) h += 360;
+  return [h, s, l];
+}
+
+function hslToHex(h: number, s: number, l: number): string {
+  const c = (1 - Math.abs(2 * l - 1)) * s;
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
+  const m = l - c / 2;
+  let rn = 0;
+  let gn = 0;
+  let bn = 0;
+  if (h < 60) [rn, gn, bn] = [c, x, 0];
+  else if (h < 120) [rn, gn, bn] = [x, c, 0];
+  else if (h < 180) [rn, gn, bn] = [0, c, x];
+  else if (h < 240) [rn, gn, bn] = [0, x, c];
+  else if (h < 300) [rn, gn, bn] = [x, 0, c];
+  else [rn, gn, bn] = [c, 0, x];
+  const toHex = (v: number) =>
+    Math.round(Math.min(255, Math.max(0, (v + m) * 255)))
+      .toString(16)
+      .padStart(2, "0");
+  return `#${toHex(rn)}${toHex(gn)}${toHex(bn)}`;
+}
+
+/**
+ * Computes readable foreground ink for literal hex/rgb background paints (such
+ * as imported Word highlights or cell shadings) so text never turns invisible
+ * on bright fills in Dark Mode or dark fills in Light Mode. Theme CSS tokens
+ * return `undefined` so they continue inheriting mode-adaptive typography.
+ */
 export function adaptiveInkForBackground(
   value: string | null | undefined,
 ): string | undefined {
   const rgb = parseLiteralRgb(value);
   if (!rgb) return undefined;
-  const linearize = (channel: number) => {
-    const c = channel / 255;
-    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  };
-  const luminance =
-    0.2126 * linearize(rgb[0]) +
-    0.7152 * linearize(rgb[1]) +
-    0.0722 * linearize(rgb[2]);
-  return luminance > 0.179 ? "var(--myoxus-sem-text-marker-ink)" : "#ffffff";
+  return relativeLuminance(rgb) > 0.179
+    ? "var(--myoxus-sem-text-marker-ink)"
+    : "#ffffff";
+}
+
+/**
+ * Computes a hue-preserving lightened alternative for dark literal foreground
+ * colors (e.g. imported Word navy `#1F3A52`) so they remain WCAG-readable on
+ * Dark Mode surfaces without altering Light Mode or text on bright fills.
+ */
+export function adaptiveDarkForeground(
+  color: string | null | undefined,
+  background: string | null | undefined,
+): string | undefined {
+  const rgb = parseLiteralRgb(color);
+  if (!rgb || relativeLuminance(rgb) > 0.179) return undefined;
+  if (NEON_MARKER_BACKGROUND_RE.test(background ?? "")) return undefined;
+  const bgRgb = parseLiteralRgb(background);
+  if (bgRgb && relativeLuminance(bgRgb) > 0.179) return undefined;
+  const [h, s, l] = rgbToHsl(rgb[0], rgb[1], rgb[2]);
+  return hslToHex(h, Math.min(s, 0.75), Math.max(l, 0.72));
 }
 
 export function myoxusTextStyles(
@@ -184,6 +256,10 @@ export function myoxusTextStyles(
       ? Math.round(props.fontSize)
       : undefined;
   const inlineFontFamily = normalizeInlineFontFamily(props.fontFamily);
+  const darkFg =
+    !props.code && !isMyoxusLabelTone(props.labelTone)
+      ? adaptiveDarkForeground(props.color, props.background)
+      : undefined;
 
   return {
     "font-weight": props.bold ? "bolder" : "inherit",
@@ -198,11 +274,10 @@ export function myoxusTextStyles(
     // CSS-variable fills continue inheriting mode-adaptive foreground ink.
     color:
       props.color ||
-      (/^var\(--myoxus-sem-text-marker-(yellow|green|pink|orange|blue)\)$/.test(
-        props.background ?? "",
-      )
+      (NEON_MARKER_BACKGROUND_RE.test(props.background ?? "")
         ? "var(--myoxus-sem-text-marker-ink)"
         : adaptiveInkForBackground(props.background)),
+    "--myoxus-adaptive-dark-fg": darkFg,
     "text-decoration": textDecorations.length > 0 ? textDecorations : "none",
     ...inlineCodeStyle,
     ...myoxusLabelToneStyles(props.labelTone),

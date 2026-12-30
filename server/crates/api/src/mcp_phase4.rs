@@ -501,8 +501,9 @@ impl McpPhase4Services for ApiMcpPhase4Services {
     // 1. Candidate generation: hybrid semantic+FTS, pure FTS (+ alias hits), or metadata-only scan.
     if parsed.has_free_text() {
       if req.use_semantic_search {
-        let cfg = &self.state.config.copilot.embedding;
-        if cfg.endpoint.is_none() {
+        let copilot_cfg = self.state.effective_copilot_config().await;
+        let cfg = &copilot_cfg.embedding;
+        if !cfg.endpoint.as_deref().is_some_and(|v| !v.trim().is_empty()) {
           semantic_fallback_reason = Some("embedding_provider_not_configured".to_string());
         } else if let Some(pool) = self.state.metrics_pool() {
           match self.state.embed_copilot_query(&parsed.free_text).await {
@@ -1389,8 +1390,9 @@ impl McpPhase4Services for ApiMcpPhase4Services {
   #[instrument(skip_all, fields(user_id = %req.user_id, workspace_id = %req.workspace_id))]
   async fn rag_context_match(&self, req: McpRagContextMatchRequest) -> McpPhase4Result<McpRagContextMatchResult> {
     self.assert_workspace_read(req.user_id, req.workspace_id).await?;
-    let cfg = &self.state.config.copilot.embedding;
-    let configured = cfg.endpoint.is_some();
+    let copilot_cfg = self.state.effective_copilot_config().await;
+    let cfg = &copilot_cfg.embedding;
+    let configured = cfg.endpoint.as_deref().is_some_and(|v| !v.trim().is_empty());
 
     let Some(embedding_repo) = self.state.copilot_embedding_repo() else {
       return Ok(McpRagContextMatchResult {

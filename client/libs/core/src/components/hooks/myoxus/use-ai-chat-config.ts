@@ -39,6 +39,8 @@ export function useAIChatConfig() {
     const reasoningConfig = {
       enabled: reasoningService.enabled,
       setEnabled: reasoningService.setEnabled,
+      level: reasoningService.level,
+      setLevel: reasoningService.setLevel,
     };
 
     const docDisplayConfig = {

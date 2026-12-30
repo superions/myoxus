@@ -61,7 +61,17 @@ export function ChatChipView({
         onClick={onAdd}
         tooltip={tooltip}
       >
-        {name}
+        <span
+          style={{
+            display: "block",
+            maxWidth: "13rem",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          {name}
+        </span>
       </Button>
     );
   const prefix =

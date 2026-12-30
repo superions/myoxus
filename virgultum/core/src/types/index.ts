@@ -42,6 +42,8 @@ export type MyoxusTextStyleAttributes = {
   italic?: true | null;
   underline?: true | null;
   strike?: true | null;
+  superscript?: true | null;
+  subscript?: true | null;
   code?: true | null;
   color?: string | null;
   background?: string | null;

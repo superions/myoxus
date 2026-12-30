@@ -313,17 +313,18 @@ pub(super) async fn query_workspace_embedding_status(
     .await
     .map_err(crate::graphql::utils::map_gql_error)?;
 
+  let (copilot_cfg, _, embedding_provider) = state.copilot_snapshot().await;
   let index = state
     .copilot_embedding_repo()
     .ok_or_else(|| async_graphql::Error::new("embedding repository unavailable"))?
     .workspace_index_status(
       workspace_uuid,
-      &state.config.copilot.embedding.model,
-      state.config.copilot.embedding.dimensions,
+      &copilot_cfg.embedding.model,
+      copilot_cfg.embedding.dimensions,
     )
     .await
     .map_err(|_| async_graphql::Error::new("embedding status unavailable"))?;
-  let configured = state.copilot_embedding_provider().is_ok();
+  let configured = embedding_provider.is_some();
   let status = if !configured {
     ContextEmbedStatusType::Failed
   } else if index.processing {

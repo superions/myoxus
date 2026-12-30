@@ -19,6 +19,7 @@ pub mod comment_notification;
 pub mod config;
 pub mod config_reload;
 pub mod copilot_context_parser;
+pub mod copilot_runtime;
 pub(crate) mod document_access;
 pub mod document_broadcast_outbox;
 pub mod document_graph_worker;

@@ -1247,27 +1247,20 @@ impl QueryRoot {
     // Run all independent DB queries concurrently. Authentication methods and
     // initialization come from the shared capability service rather than a
     // second, weaker provider-presence implementation.
-    let copilot_enabled_default = config.copilot.enabled;
     let deployment_type_default = config.server.deployment_type.clone();
     let effective_config = state.effective_config().await;
+    let copilot_cfg = effective_config.copilot();
     let auth_capabilities = crate::auth::capabilities::evaluate_auth_capabilities(state).await;
-    let copilot_manually_enabled = effective_config
-      .bool("copilot.enabled")
-      .unwrap_or(copilot_enabled_default);
+    let copilot_manually_enabled = copilot_cfg.enabled;
     let server_name_override = effective_config.string("server.name");
 
-    // Effective copilot.enabled: manual toggle AND at least one provider with api_key set.
-    // If manually enabled but no provider is configured with an api_key, AI features
-    // will fail at runtime — hide the feature from clients to prevent broken UI.
-    let has_active_provider = config
-      .copilot
-      .providers
-      .values()
-      .any(|p| p.enabled && p.api_key.as_deref().map(|k| !k.is_empty()).unwrap_or(false));
+    // Effective copilot.enabled: manual toggle AND at least one usable provider
+    // (local providers do not require an API key; cloud/custom providers do).
+    let has_active_provider = copilot_cfg.has_usable_chat_provider();
     let effective_copilot = copilot_manually_enabled && has_active_provider;
     if copilot_manually_enabled && !has_active_provider {
       debug!(
-        "copilot.enabled=true in app_configs but no provider has enabled=true with api_key \
+        "copilot.enabled=true in effective config but no usable enabled provider is configured \
          — reporting copilot as disabled to clients (P100-SRV-H-08)"
       );
     }

@@ -173,6 +173,11 @@ function createTransientViewHarness(options?: {
     order: 20,
     viewFamilies: ["document-page"],
   });
+  view.addContextSurface({
+    id: "chat",
+    order: 30,
+    viewFamilies: ["document-page"],
+  });
   view.bindToolLayout({
     workspaceId: "workspace-a",
     viewFamily: "document-page",
@@ -368,6 +373,50 @@ describe("workbench transient tool lifecycle", () => {
       ]);
       // Panel stays open because outline is still persisted visible.
       expect(h.closeToolHost).not.toHaveBeenCalled();
+    } finally {
+      h.dispose();
+    }
+  });
+
+  test("showExclusiveTool opens only the requested tool, allows attaching siblings, and restores persisted layout on close", () => {
+    const h = createTransientViewHarness({ initialPanelOpen: false });
+    try {
+      expect(h.view.persistedToolLayout$.value.visibleToolIds).toEqual([
+        "outline",
+        "tags",
+      ]);
+
+      h.view.showExclusiveTool("chat");
+      expect(h.persist).not.toHaveBeenCalled();
+      expect(h.openToolHost).toHaveBeenCalledTimes(1);
+      expect(h.view.exclusiveToolsActive$.value).toBe(true);
+      expect(h.view.toolLayout$.value.visibleToolIds).toEqual(["chat"]);
+      expect(h.view.persistedToolLayout$.value.visibleToolIds).toEqual([
+        "outline",
+        "tags",
+      ]);
+
+      // Adding another tool from the tools menu attaches it alongside chat without
+      // mutating the persisted multi-tool layout.
+      h.view.showTool("outline");
+      expect(h.persist).not.toHaveBeenCalled();
+      expect(h.view.toolLayout$.value.visibleToolIds).toEqual([
+        "chat",
+        "outline",
+      ]);
+
+      // Removing chat leaves outline; removing the last exclusive tool closes the panel
+      // and restores the persisted layout.
+      h.view.hideTool("chat");
+      expect(h.view.toolLayout$.value.visibleToolIds).toEqual(["outline"]);
+      h.view.hideTool("outline");
+      expect(h.closeToolHost).toHaveBeenCalledTimes(1);
+      expect(h.view.exclusiveToolsActive$.value).toBe(false);
+      expect(h.view.toolLayout$.value.visibleToolIds).toEqual([
+        "outline",
+        "tags",
+      ]);
+      expect(h.persist).not.toHaveBeenCalled();
     } finally {
       h.dispose();
     }

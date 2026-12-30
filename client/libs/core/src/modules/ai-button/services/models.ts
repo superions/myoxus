@@ -13,8 +13,23 @@ export interface AIModel {
   id: string;
   isDefault: boolean;
   reasoningAvailable: boolean;
+  reasoningControlType?: string | null;
+  reasoningLevels?: string[];
   supportsVision: boolean;
   supportsTools: boolean;
+  availableTools?: string[];
+}
+
+/**
+ * Resolves the ordered discrete reasoning levels supported by a model.
+ * Returns an empty array when the model has no explicit reasoning control.
+ */
+export function resolveModelReasoningLevels(
+  model?: AIModel | null,
+): readonly string[] {
+  if (!model?.reasoningAvailable) return [];
+  if (model.reasoningLevels?.length) return model.reasoningLevels;
+  return ["off", "on"];
 }
 
 export class AIModelService extends Service {
@@ -90,8 +105,19 @@ export class AIModelService extends Service {
   };
 
   readonly reload = async () => {
+    await this.fetchModels(false);
+  };
+
+  /** Background refresh picking up hot-reloaded server model changes without flashing loading UI. */
+  readonly reloadSilent = async () => {
+    await this.fetchModels(this.status.value === "ready");
+  };
+
+  private readonly fetchModels = async (silent: boolean) => {
     const request = ++this.request;
-    this.status.value = "loading";
+    if (!silent) {
+      this.status.value = "loading";
+    }
     try {
       const models = await this.getModelsByPrompt("Chat With Myoxus AI");
       if (request !== this.request) return;
@@ -101,15 +127,24 @@ export class AIModelService extends Service {
         id: model.id,
         isDefault: model.id === models.defaultModel,
         reasoningAvailable: model.reasoningAvailable,
+        reasoningControlType: model.reasoningControlType ?? null,
+        reasoningLevels: Array.isArray(model.reasoningLevels)
+          ? model.reasoningLevels
+          : [],
         supportsVision: model.supportsVision,
         supportsTools: model.supportsTools,
+        availableTools: Array.isArray(model.availableTools)
+          ? model.availableTools
+          : [],
       }));
       this.status.value = this.models.value.length ? "ready" : "empty";
       // Preserve a stale saved choice visibly; selecting another configured ID
       // is explicit recovery, not an unreported switch to a different model.
     } catch {
       if (request !== this.request) return;
-      this.status.value = "error";
+      if (!silent) {
+        this.status.value = "error";
+      }
     }
   };
 

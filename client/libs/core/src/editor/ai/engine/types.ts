@@ -397,12 +397,14 @@ declare global {
       semanticAvailable?: boolean;
       semanticState?: SemanticSearchState;
       toolsSupported?: boolean;
+      availableTools?: string[];
     };
 
     type ChatOptions = AITextActionOptions & {
       sessionId?: string;
       isRootSession?: boolean;
       reasoning?: boolean;
+      reasoningEffort?: string;
       toolsConfig?: AIToolsConfig;
       modelId?: string;
       onRetrievalStatus?: (available: boolean) => void;

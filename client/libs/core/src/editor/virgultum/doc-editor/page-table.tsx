@@ -1370,6 +1370,12 @@ export default function PageTable({
                 data-axis-hover={isAxisHovered ? "true" : undefined}
                 data-drop-col-before={isColDropBefore ? "true" : undefined}
                 data-drop-col-after={isColDropAfter ? "true" : undefined}
+                data-light-literal-surface={
+                  adaptiveInkForBackground(color) ===
+                  "var(--myoxus-sem-text-marker-ink)"
+                    ? "true"
+                    : undefined
+                }
                 style={{
                   minWidth: fitContainer
                     ? 0

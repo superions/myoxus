@@ -330,11 +330,12 @@ fn convert_blocks(
       }
       Block::FootnoteDefinition {
         placement,
+        number_style,
         number,
         children,
         ..
       } => {
-        let label = crate::ir::local_note_name(*placement, *number, "en");
+        let label = crate::ir::local_note_name_styled(*placement, *number, *number_style, "en");
         let child_blocks = convert_blocks(
           children,
           assets,

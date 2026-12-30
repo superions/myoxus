@@ -235,8 +235,11 @@ query getPromptModels($promptName: String!) {
           id
           name
           reasoningAvailable
+          reasoningControlType
+          reasoningLevels
           supportsVision
           supportsTools
+          availableTools
         }
         proModels {
           id

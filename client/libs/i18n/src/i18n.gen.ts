@@ -443,8 +443,16 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.provider.add-custom"](): string;
   /** sk-... or env:OPENAI_API_KEY */
   ["admin.ai.provider.api-key-placeholder"](): string;
+  /** Apply detected capabilities */
+  ["admin.ai.provider.apply-detected-capabilities"](): string;
+  /** Detected capabilities applied — save to activate immediately. */
+  ["admin.ai.provider.apply-detected-capabilities.done"](): string;
+  /** Available Myoxus tools */
+  ["admin.ai.provider.capability.available-tools"](): string;
   /** Chat response */
   ["admin.ai.provider.capability.chat"](): string;
+  /** Reasoning */
+  ["admin.ai.provider.capability.reasoning"](): string;
   /** Supported */
   ["admin.ai.provider.capability.supported"](): string;
   /** Tool calls */
@@ -455,7 +463,7 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.provider.capability.vision"](): string;
   /** Configured */
   ["admin.ai.provider.configured"](): string;
-  /** Dedicated model for workspace search; this does not change the chat model. Save and restart the server to apply changes. Rebuild source embeddings after changing the model, dimensions or task encoding. Without an endpoint, text chat and selected context still work. */
+  /** Dedicated model for workspace search; this does not change the chat model. Saved changes take effect immediately via hot-reload. Rebuild source embeddings after changing the model, dimensions or task encoding. Without an endpoint, text chat and selected context still work. */
   ["admin.ai.provider.embedding-description"](): string;
   /** Embedding API (separate endpoint) */
   ["admin.ai.provider.embedding-section"](): string;
@@ -529,8 +537,12 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.provider.reasoning-control"](options: { readonly ["model"]: string; }): string;
   /** Provider default (no override) */
   ["admin.ai.provider.reasoning-default"](): string;
-  /** Configure only a control supported by this model and endpoint. reasoning_effort requires distinct supported on/off values. Save and restart the server to activate changes. */
+  /** Configure only a control supported by this model and endpoint. Use “Test capabilities” to probe supported levels automatically. Saved changes apply immediately via hot-reload. */
   ["admin.ai.provider.reasoning-hint"](): string;
+  /** Supported reasoning levels */
+  ["admin.ai.provider.reasoning-levels"](): string;
+  /** Select at least two reasoning_effort levels supported by this model. */
+  ["admin.ai.provider.reasoning-levels-hint"](): string;
   /** Effort when reasoning is off */
   ["admin.ai.provider.reasoning-off"](): string;
   /** Effort when reasoning is on */
@@ -561,7 +573,7 @@ export interface MyoxusI18nFunctions {
   ["admin.ai.runtime.pending-restart-title"](): string;
   /** Native full-text search */
   ["admin.ai.search-overview.native-search"](): string;
-  /** Indexer active, but no active model has tool calls enabled */
+  /** Full-text search ready, but no active model has tool calls enabled */
   ["admin.ai.search-overview.native-search-needs-tools"](): string;
   /** Permissions */
   ["admin.ai.search-overview.permissions"](): string;
@@ -9329,6 +9341,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.image-model-unsupported"](): string;
   /** The image could not be loaded and was removed. Paste or upload a valid image to try again. */
   ["com.myoxus.ai.chat-panel.image-preview-failed"](): string;
+  /** Open AI chat (right-click: fullscreen) */
+  ["com.myoxus.ai.chat-panel.fab-tooltip"](): string;
   /** Ask a question… */
   ["com.myoxus.ai.chat-panel.input-placeholder"](): string;
   /** Content inserted */
@@ -9341,6 +9355,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.model"](): string;
   /** Tool calls are disabled for this model. Automatic document reading and native workspace search are unavailable; attach documents or text selections as context. */
   ["com.myoxus.ai.chat-panel.model-tools-disabled"](): string;
+  /** Tool calls are disabled for this model (automatic document reading and native full-text search are unavailable). Semantic search (embeddings) remains active; you can also attach documents or text selections directly. */
+  ["com.myoxus.ai.chat-panel.model-tools-disabled-semantic-active"](): string;
   /** New chat */
   ["com.myoxus.ai.chat-panel.new-chat"](): string;
   /** Note created */
@@ -9365,6 +9381,26 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.provider-timeout"](): string;
   /** Extended thinking */
   ["com.myoxus.ai.chat-panel.reasoning"](): string;
+  /** Reasoning level */
+  ["com.myoxus.ai.chat-panel.reasoning-level"](): string;
+  /** Model default */
+  ["com.myoxus.ai.chat-panel.reasoning-level.default"](): string;
+  /** High */
+  ["com.myoxus.ai.chat-panel.reasoning-level.high"](): string;
+  /** Low */
+  ["com.myoxus.ai.chat-panel.reasoning-level.low"](): string;
+  /** Medium */
+  ["com.myoxus.ai.chat-panel.reasoning-level.medium"](): string;
+  /** Minimal */
+  ["com.myoxus.ai.chat-panel.reasoning-level.minimal"](): string;
+  /** None */
+  ["com.myoxus.ai.chat-panel.reasoning-level.none"](): string;
+  /** Off */
+  ["com.myoxus.ai.chat-panel.reasoning-level.off"](): string;
+  /** On */
+  ["com.myoxus.ai.chat-panel.reasoning-level.on"](): string;
+  /** Maximum */
+  ["com.myoxus.ai.chat-panel.reasoning-level.xhigh"](): string;
   /** Remove image */
   ["com.myoxus.ai.chat-panel.remove-image"](): string;
   /** Save as block */
@@ -9375,12 +9411,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.ai.chat-panel.scroll-latest"](): string;
   /** Native full-text search is active. */
   ["com.myoxus.ai.chat-panel.search-status-native-active"](): string;
+  /** Semantic search (embeddings) is active. */
+  ["com.myoxus.ai.chat-panel.search-status-semantic-active"](): string;
   /** Semantic search index is building. */
   ["com.myoxus.ai.chat-panel.search-status-semantic-processing"](): string;
   /** Semantic search is currently unavailable. */
   ["com.myoxus.ai.chat-panel.search-status-semantic-unavailable"](): string;
   /** Semantic search (embeddings) is not configured. */
   ["com.myoxus.ai.chat-panel.search-status-semantic-unconfigured"](): string;
+  /** Active tools: {{tools}}. */
+  ["com.myoxus.ai.chat-panel.search-status-tools-active"](options: { readonly ["tools"]: string; }): string;
   /** Search all workspace documents */
   ["com.myoxus.ai.chat-panel.search-workspace"](): string;
   /** Selected content */

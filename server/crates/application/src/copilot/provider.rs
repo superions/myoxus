@@ -640,6 +640,13 @@ impl LlmProviderRegistry {
       .is_some_and(|provider| provider.supports_tools(model))
   }
 
+  pub fn supports_vision(&self, provider: &str, model: &str) -> bool {
+    self
+      .providers
+      .get(provider)
+      .is_some_and(|provider| provider.supports_vision(model))
+  }
+
   /// Return the IDs of all registered providers, sorted alphabetically.
   pub fn provider_ids(&self) -> Vec<String> {
     let mut ids = self.providers.keys().cloned().collect::<Vec<_>>();

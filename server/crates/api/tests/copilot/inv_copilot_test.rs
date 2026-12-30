@@ -248,7 +248,7 @@ async fn inv_cp_reasoning_control_reaches_wire_and_survives_fallback() {
     let options = match name {
       "primary" => json!({"reasoning.v1/model":{"reasoning_control":{"type":"enable_thinking"}}}),
       "backup" => {
-        json!({"reasoning.v1/model":{"reasoning_control":{"type":"reasoning_effort","on":"medium","off":"low"}}})
+        json!({"reasoning.v1/model":{"reasoning_control":{"type":"reasoning_effort","on":"medium","off":"low","levels":["low","medium","high"]}}})
       }
       _ => json!({}),
     };
@@ -310,20 +310,28 @@ async fn inv_cp_reasoning_control_reaches_wire_and_survives_fallback() {
   let app = myoxus_api::build_router_for_integration_tests(state);
   let response = app.clone().oneshot(Request::builder().method("POST").uri("/graphql")
     .header("cookie",format!("affine_session={}",auth.id)).header("content-type","application/json")
-    .body(Body::from(json!({"query":"{currentUser{copilot{models(promptName:\"Chat With Myoxus AI\"){optionalModels{id reasoningAvailable}}}}}"}).to_string())).unwrap()).await.unwrap();
+    .body(Body::from(json!({"query":"{currentUser{copilot{models(promptName:\"Chat With Myoxus AI\"){optionalModels{id reasoningAvailable reasoningControlType reasoningLevels availableTools}}}}}"}).to_string())).unwrap()).await.unwrap();
   let response: serde_json::Value =
     serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
   assert!(response.get("errors").is_none(), "{response}");
   assert_eq!(
     response["data"]["currentUser"]["copilot"]["models"]["optionalModels"],
     json!([
-      {"id":"reasoning.v1/model","reasoningAvailable":true}, {"id":"plain","reasoningAvailable":false}
+      {"id":"reasoning.v1/model","reasoningAvailable":true,"reasoningControlType":"enable_thinking","reasoningLevels":["off","on"],"availableTools":[]},
+      {"id":"plain","reasoningAvailable":false,"reasoningControlType":null,"reasoningLevels":[],"availableTools":[]}
     ])
   );
-  for (query, expected_thinking, expected_effort) in [
-    ("reasoning=true", Some(true), Some("medium")),
-    ("reasoning=false", Some(false), Some("low")),
-    ("", None, None),
+  for (query, expected_providers, expected_thinking, expected_effort) in [
+    ("reasoning=true", vec!["primary", "backup"], Some(true), Some("medium")),
+    ("reasoning=false", vec!["primary", "backup"], Some(false), Some("low")),
+    (
+      "reasoningEffort=on",
+      vec!["primary", "backup"],
+      Some(true),
+      Some("medium"),
+    ),
+    ("reasoningEffort=high", vec!["backup"], None, Some("high")),
+    ("", vec!["primary", "unsupported", "backup"], None, None),
   ] {
     captured.lock().unwrap().clear();
     let response = app.clone().oneshot(Request::builder().uri(format!("/api/copilot/chat/{}/stream-object?message=wire-check&modelId=reasoning.v1%2Fmodel&toolsConfig=%7B%22searchWorkspace%22%3Afalse%7D&{query}",session.id))
@@ -333,11 +341,7 @@ async fn inv_cp_reasoning_control_reaches_wire_and_survives_fallback() {
     let requests = captured.lock().unwrap();
     assert_eq!(
       requests.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
-      if expected_thinking.is_some() {
-        vec!["primary", "backup"]
-      } else {
-        vec!["primary", "unsupported", "backup"]
-      }
+      expected_providers
     );
     for (name, body) in requests.iter() {
       let reference = body["messages"].as_array().unwrap().iter().find_map(|message| {

@@ -343,6 +343,7 @@ pub(super) async fn update_preferences(
         telemetry_enabled: optional_bool_patch(input.telemetry_enabled),
         ai_model_id: optional_string_patch(input.ai_model_id),
         ai_reasoning_enabled: optional_bool_patch(input.ai_reasoning_enabled),
+        ai_reasoning_effort: optional_string_patch(input.ai_reasoning_effort),
         document_metadata_header_visibility: optional_document_metadata_visibility_patch(
           input.document_metadata_header_visibility,
         )?,

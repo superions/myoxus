@@ -2485,7 +2485,7 @@
         },
         {
           "path": "virgultum/content/src/inlines/preset/nodes/myoxus-text.ts",
-          "sha256": "1a7dbec0d911509d04849544c130a1d7b10af907a87aff8b8d9b6a5ad2386f76",
+          "sha256": "a6da7a5a185ec12fe40ed809d297c56957d877d97ab239f67ee8637239a2e5ad",
           "originalPath": "blocksuite/affine/inlines/preset/src/nodes/affine-text.ts",
           "originalGitBlob": "8bb104d00b087e3c447b7e1adf8783348c70bacb"
         },
@@ -4873,7 +4873,7 @@
         },
         {
           "path": "virgultum/core/src/styles/index.ts",
-          "sha256": "8eb091cd7e8d544311fd5e763f23ea3d91073003fddf217cee580e49b99f58c7",
+          "sha256": "c364a9016c802ca6fbcdc0f654d5030151cb1d770ae8a92b5a35d206cf646d75",
           "originalPath": "blocksuite/affine/shared/src/styles/index.ts",
           "originalGitBlob": "8af751d085b532e027fbcd3bede63251e8e9b708"
         },
@@ -4885,7 +4885,7 @@
         },
         {
           "path": "virgultum/core/src/styles/text.ts",
-          "sha256": "135eac492096c4110121b06d81b3d8393321cbfbd116e38cdcf4ba686c6e8420",
+          "sha256": "a3a8bbeea8c2c4959dc548d7b26da175b17498fe36d2dae13fab724c01ed173d",
           "originalPath": "blocksuite/affine/shared/src/styles/text.ts",
           "originalGitBlob": "cfcc28033777007c83e1457ea3dcf378a6422437"
         },
@@ -4993,7 +4993,7 @@
         },
         {
           "path": "virgultum/core/src/types/index.ts",
-          "sha256": "b1f578def227d98edf8a16da8cee064d4c64c43cad638f3875c0f726f9d30376",
+          "sha256": "38df0c11d3cf4e1b8ff94eec2d296a80f65794759c90728c5cf45eaebb375805",
           "originalPath": "blocksuite/affine/shared/src/types/index.ts",
           "originalGitBlob": "c1f41f86c139c2a40bc0ac2dd00f46889bcb662c"
         },
@@ -8424,7 +8424,7 @@
         },
         {
           "path": "virgultum/core/src/adapters/html/footnotes.ts",
-          "sha256": "8637d9b929fd3a9644366c119b2944e72d1ff6e18bfc00a9fa355a263bd2ebf1"
+          "sha256": "32016e98c4fec6fe8dbee96f74926c0f5f7907a1f38a3729f7eb633c75b2f16d"
         },
         {
           "path": "virgultum/core/src/adapters/markdown/annotation-deltas.ts",
@@ -8472,7 +8472,7 @@
         },
         {
           "path": "virgultum/core/src/commands/local-footnote.ts",
-          "sha256": "d469354235bcd5b11e43a6e3e498ba35eda19c08db5ffffc8bb7a9b02421ba10"
+          "sha256": "952ea8483695f0a8f9b4a2545ddbde77e4b133868873cbd084688473425ea0e9"
         },
         {
           "path": "virgultum/core/src/commands/model-crud/compound-block-guards.ts",
@@ -8544,7 +8544,7 @@
         },
         {
           "path": "virgultum/core/src/models/blocks/footnote-definition/footnote-definition-model.ts",
-          "sha256": "f32deb7839adc02055d5d1a25cc4ae5da84f9abae6667f52c4f06bf177f82e65"
+          "sha256": "51ac0d58a57da6f5861c5fbd2456a2adb1b6d64e54e2be2b007f948c98859201"
         },
         {
           "path": "virgultum/core/src/models/blocks/footnote-definition/index.ts",
@@ -8688,7 +8688,7 @@
         },
         {
           "path": "virgultum/core/src/services/footnote-react-host.ts",
-          "sha256": "2304083cb881a91704cc8e4456ed56e806be5fea053d191bdbd3bfaf2b5ec5c3"
+          "sha256": "22710fa1ec2daf707f11e0e94aff1cf871f19010b2340a32be5e1c8c0564cc43"
         },
         {
           "path": "virgultum/core/src/services/host/index.ts",
@@ -12872,7 +12872,7 @@
         },
         {
           "path": "virgultum/embeds/src/note/adapters/footnote-definition-html.ts",
-          "sha256": "ea44204af2446f0b6ad05c5646fdb9a067f1f1a975a9b409e8f095e123ddc990"
+          "sha256": "68bd088899f5f74d46b18f57b7d5820d73a138c151cff39ad87d50b9218850cf"
         },
         {
           "path": "virgultum/embeds/src/note/adapters/footnote-definition-markdown.ts",
@@ -12912,7 +12912,7 @@
         },
         {
           "path": "virgultum/embeds/src/note/footnote-definition.ts",
-          "sha256": "8559ec4ecdc6139e38c3de39e57ff83e2b9bbb9ef8b4568d2e743d82116878ec"
+          "sha256": "028400c5146d7ec3dd24dcd1db7dfbee34f1ff7a8fb5640de854283fc5b95f94"
         },
         {
           "path": "virgultum/embeds/src/note/footnote-slash-menu.ts",

@@ -82,9 +82,10 @@ pub async fn search_visible_docs(
     AuthError::Storage("search repository is not configured".to_string())
   })?;
 
-  let cfg = &state.config.copilot.embedding;
+  let copilot_cfg = state.effective_copilot_config().await;
+  let cfg = &copilot_cfg.embedding;
   let hybrid = if params.use_semantic_search
-    && cfg.endpoint.is_some()
+    && cfg.endpoint.as_deref().is_some_and(|v| !v.trim().is_empty())
     && let Some(pool) = state.metrics_pool()
   {
     match state.embed_copilot_query(&params.query).await {

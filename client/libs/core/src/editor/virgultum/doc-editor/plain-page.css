@@ -855,3 +855,8 @@
   outline: medium solid var(--myoxus-text-highlight-foreground-orange);
   border-radius: var(--mantine-radius-xs);
 }
+/* Lift dark literal imported text ink in Dark Mode unless seated on a bright literal surface. */
+:is([data-theme="dark"], [data-mantine-color-scheme="dark"])
+  [data-adaptive-dark-fg="true"]:not([data-light-literal-surface="true"] *) {
+  color: var(--myoxus-adaptive-dark-fg) !important;
+}
