@@ -342,10 +342,64 @@ pub struct DocLayout {
     pub text_boxes: usize,
 }
 
+/// Optional hard limits enforced during layout so hostile documents abort before building
+/// unbounded pages or spinning CPU across pagination passes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct LayoutLimits {
+    /// Maximum pages built in a single pass (`None` = unlimited).
+    pub max_pages: Option<usize>,
+    /// Maximum internal layout work units across all passes (`None` = unlimited).
+    pub max_work_units: Option<u64>,
+    /// Maximum wall-clock budget in milliseconds (`None` = unlimited).
+    pub max_time_ms: Option<u64>,
+}
+
+/// Fail-closed reason returned by [`layout_with_limits`] when a document exceeds an active cap.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LayoutLimitError {
+    PageCapExceeded { pages: usize, max_pages: usize },
+    WorkBudgetExceeded { units: u64, max_units: u64 },
+    TimeBudgetExceeded { elapsed_ms: u64, max_ms: u64 },
+}
+
+impl std::fmt::Display for LayoutLimitError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PageCapExceeded { pages, max_pages } => {
+                write!(f, "document page count {pages} exceeds cap of {max_pages}")
+            }
+            Self::WorkBudgetExceeded { units, max_units } => {
+                write!(f, "document layout work units {units} exceeds cap of {max_units}")
+            }
+            Self::TimeBudgetExceeded { elapsed_ms, max_ms } => {
+                write!(f, "document layout exceeded time budget ({elapsed_ms}ms > {max_ms}ms)")
+            }
+        }
+    }
+}
+
+impl std::error::Error for LayoutLimitError {}
+
 /// Lay out the whole document.
 pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> DocLayout {
+    layout_with_limits(doc, cache, opts, LayoutLimits::default()).unwrap_or_default()
+}
+
+/// Lay out the whole document while enforcing hard in-flight page, work-unit, and time limits.
+pub fn layout_with_limits(
+    doc: &Document,
+    cache: &mut LayoutCache,
+    opts: &LayoutOptions,
+    limits: LayoutLimits,
+) -> Result<DocLayout, LayoutLimitError> {
     #[cfg(test)]
     crate::test_fonts();
+    let _budget = work::enter(limits);
+    if work::check_deadline()
+        && let Some(err) = work::abort_error()
+    {
+        return Err(err);
+    }
     let t0 = now_ms();
     // Page totals shown in the body (`NUMPAGES`, `SECTIONPAGES`) are known only after
     // paginating: lay out again with the totals found until they hold (bounded). Footnotes
@@ -364,8 +418,16 @@ pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> 
     let mut marks: Option<Arc<fields::BookmarkPages>> = None;
     let mut mark_passes = 0;
     let mut l = loop {
-        match layout_pass(doc, cache, opts, (&note_pages, marks.as_ref()), &totals, passes < MAX_TOTAL_PASSES, (&early, rewraps < MAX_REWRAP_PASSES))
+        if work::check_deadline()
+            && let Some(err) = work::abort_error()
         {
+            return Err(err);
+        }
+        let pass = layout_pass(doc, cache, opts, (&note_pages, marks.as_ref()), &totals, passes < MAX_TOTAL_PASSES, (&early, rewraps < MAX_REWRAP_PASSES));
+        if let Some(err) = work::abort_error() {
+            return Err(err);
+        }
+        match pass {
             Pass::Again(t) => {
                 totals = t;
                 passes += 1;
@@ -401,7 +463,7 @@ pub fn layout(doc: &Document, cache: &mut LayoutCache, opts: &LayoutOptions) -> 
         }
     };
     l.ms = now_ms() - t0;
-    l
+    Ok(l)
 }
 
 #[cfg(test)]

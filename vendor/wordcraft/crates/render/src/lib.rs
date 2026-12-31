@@ -26,16 +26,10 @@ use media::{draw_page_picture, draw_vector, lock, pixmap_for, premul_pixmap, vec
 mod color_glyph;
 pub mod icon_lib;
 
-/// Worker threads for rasterising (0 on the web, where there are no threads).
+/// Worker threads for rasterising (`0` = single-threaded; avoids spawning per-context Rayon pools
+/// in server/worker processes).
 pub fn default_threads() -> u16 {
-    #[cfg(target_arch = "wasm32")]
-    {
-        0
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        std::thread::available_parallelism().map(|n| (n.get().saturating_sub(1)).clamp(1, 8) as u16).unwrap_or(2)
-    }
+    0
 }
 
 mod context_pool;

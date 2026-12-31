@@ -1483,6 +1483,7 @@ async fn load_graph_resource(
         let row = sqlx::query(
           "SELECT id, title, public_mode, updated_at,
                   EXISTS(SELECT 1 FROM document_workbooks w WHERE w.doc_id=docs.id) AS workbook,
+                  EXISTS(SELECT 1 FROM document_word_docs wd WHERE wd.doc_id=docs.id) AS word_doc,
                   GREATEST(
                     COALESCE((SELECT last_sequence FROM doc_snapshots WHERE doc_id = docs.id), 0),
                     COALESCE((SELECT max(sequence) FROM doc_updates WHERE doc_id = docs.id), 0)
@@ -1500,7 +1501,7 @@ async fn load_graph_resource(
         };
         // A Yjs-only copy or move would strand the private package. Reject
         // direct and transitive selections while building the preflight graph.
-        if row.get::<bool, _>("workbook") {
+        if row.get::<bool, _>("workbook") || row.get::<bool, _>("word_doc") {
           return Err(AuthError::InvalidInput(
             WorkspaceContentErrorCode::SelectedResourceUnsupported.as_str().into(),
           ));

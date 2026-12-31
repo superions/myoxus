@@ -370,6 +370,9 @@ impl PageBuilder<'_> {
         self.flush_notes();
     }
     pub(crate) fn new_page(&mut self, first_block: usize, body_top: f32) {
+        if !crate::work::record_page(self.pages.len().saturating_add(1)) {
+            return;
+        }
         self.finish_page();
         self.beneath = self.sect_beneath;
         self.excl.clear();

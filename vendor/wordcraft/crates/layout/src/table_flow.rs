@@ -283,6 +283,10 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
     // For the move-on rule, the table's own header rows at the top of a page leave it empty.
     let table_at_top = pb.at_top();
     for (ri, row) in tl.rows.iter().enumerate() {
+        if crate::work::aborted() {
+            break;
+        }
+        crate::work::steps(1);
         // Word never splits a row of an exact height: it moves on whole.
         let splittable = ri >= header_rows.len()
             && !t
@@ -308,6 +312,10 @@ pub(crate) fn place_table(ctx: &mut Ctx, pb: &mut PageBuilder, t: &wordcraft_doc
         let under_top_headers = ri == first && table_at_top;
         // Each pass places the part of the row that fits, then breaks the page.
         for _ in 0..1000 {
+            if crate::work::aborted() {
+                break;
+            }
+            crate::work::steps(1);
             if rest.is_none() && merge_rows > 0 {
                 let room = (pb.bottom - pb.y).max(0.0);
                 aligned = (merge_h > room + 0.01).then(|| table::layout_table_row_in(ctx, t, &[block as u32], width, ri, room)).flatten();

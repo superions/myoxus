@@ -592,3 +592,771 @@ async fn inv_mig01_document_change_pending_tables_enforce_unique_windows_and_cas
   assert_eq!(actors, 0);
   tx.rollback().await.expect("remove isolated pending schema fixture");
 }
+
+#[tokio::test]
+async fn inv_mig01_word_doc_schema_triggers_and_accounting() {
+  use futures_util::FutureExt;
+  use myoxus_application::doc::DocService;
+  use myoxus_application::workspace_content_operation::control::WorkspaceContentGraphSourcePort;
+  use myoxus_application::workspace_content_operation::{
+    WorkspaceContentOperationRequest, WorkspaceContentOperationSelection,
+  };
+  use myoxus_domain::workspace_content_operation::{
+    WorkspaceContentErrorCode, WorkspaceContentOperationKind, WorkspaceContentResourceKind, WorkspaceContentResourceRef,
+  };
+  use myoxus_infrastructure::doc::SqlxDocStore;
+  use myoxus_infrastructure::workspace_content_operation::PgWorkspaceContentGraphSource;
+  use std::sync::Arc;
+
+  let pool = setup_pool().await;
+  myoxus_infrastructure::migrations::run(&pool)
+    .await
+    .expect("migrate word doc schema");
+  let mut tx = pool.begin().await.expect("isolated word doc schema fixture");
+
+  let user_id = Uuid::new_v4();
+  let ws_id = Uuid::new_v4();
+  let other_ws_id = Uuid::new_v4();
+  let userspace_doc_id = Uuid::new_v4();
+  let word_doc_a = Uuid::new_v4();
+  let word_doc_b = Uuid::new_v4();
+  let word_doc_c = Uuid::new_v4();
+  let workbook_doc_id = Uuid::new_v4();
+
+  sqlx::query("INSERT INTO users (id, email, name) VALUES ($1, $2, 'WordDoc Migration')")
+    .bind(user_id)
+    .bind(format!("worddoc-mig-{user_id}@myoxus.test"))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  for ws in [ws_id, other_ws_id] {
+    sqlx::query("INSERT INTO workspaces (id, owner_user_id, name) VALUES ($1, $2, 'WordDoc WS')")
+      .bind(ws)
+      .bind(user_id)
+      .execute(&mut *tx)
+      .await
+      .unwrap();
+    sqlx::query("INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size) VALUES ($1, 0, 0)")
+      .bind(ws)
+      .execute(&mut *tx)
+      .await
+      .unwrap();
+  }
+  sqlx::query(
+    "INSERT INTO docs (id, userspace_owner_id, external_id, title, created_by)
+     VALUES ($1, $2, $3, 'Userspace doc', $2)",
+  )
+  .bind(userspace_doc_id)
+  .bind(user_id)
+  .bind(userspace_doc_id.to_string())
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  for (doc_id, ws) in [
+    (word_doc_a, ws_id),
+    (word_doc_b, ws_id),
+    (word_doc_c, ws_id),
+    (workbook_doc_id, ws_id),
+  ] {
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, created_by)
+       VALUES ($1, $2, $3, 'Workspace doc', $4)",
+    )
+    .bind(doc_id)
+    .bind(ws)
+    .bind(doc_id.to_string())
+    .bind(user_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  }
+
+  // 1. BEFORE INSERT trigger enforces docs.workspace_id IS NOT NULL.
+  sqlx::query("SAVEPOINT sp_userspace").execute(&mut *tx).await.unwrap();
+  let userspace_err = sqlx::query(
+    "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, created_at, updated_at)
+     VALUES ($1, $2, $2, now(), now())",
+  )
+  .bind(userspace_doc_id)
+  .bind(Uuid::new_v4())
+  .execute(&mut *tx)
+  .await
+  .expect_err("userspace doc must be rejected from document_word_docs");
+  assert!(userspace_err.to_string().contains("workspace-scoped"));
+  sqlx::query("ROLLBACK TO SAVEPOINT sp_userspace")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+  // 2. Deferred FK allows document_word_docs before document_word_doc_packages in same tx.
+  let pkg_a1 = Uuid::new_v4();
+  let pkg_a2 = Uuid::new_v4();
+  let pkg_a3 = Uuid::new_v4();
+  let pkg_b1 = Uuid::new_v4();
+  let pkg_c1 = Uuid::new_v4();
+  let pkg_c2 = Uuid::new_v4();
+  let pkg_c3 = Uuid::new_v4();
+  let pkg_c4 = Uuid::new_v4();
+  let pkg_c5 = Uuid::new_v4();
+  let sha = vec![0xABu8; 32];
+  let shared_key = "word-doc-packages/shared-key";
+  let unique_key_2 = "word-doc-packages/unique-key-2";
+  let unique_key_3 = "word-doc-packages/unique-key-3";
+  let unique_key_c1 = "word-doc-packages/unique-key-c1";
+  let unique_key_c3 = "word-doc-packages/unique-key-c3";
+  let unique_key_c5 = "word-doc-packages/unique-key-c5";
+
+  sqlx::query(
+    "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, created_at, updated_at)
+     VALUES ($1, $2, $2, now(), now())",
+  )
+  .bind(word_doc_a)
+  .bind(pkg_a1)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 1000, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_a)
+  .bind(pkg_a1)
+  .bind(shared_key)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+
+  // BEFORE UPDATE immutability trigger on document_word_doc_packages.
+  sqlx::query("SAVEPOINT sp_immutable").execute(&mut *tx).await.unwrap();
+  let immutable_err =
+    sqlx::query("UPDATE document_word_doc_packages SET package_bytes = 2000 WHERE doc_id = $1 AND package_id = $2")
+      .bind(word_doc_a)
+      .bind(pkg_a1)
+      .execute(&mut *tx)
+      .await
+      .expect_err("document_word_doc_packages rows must be immutable");
+  assert!(immutable_err.to_string().contains("immutable"));
+  sqlx::query("ROLLBACK TO SAVEPOINT sp_immutable")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+  // BEFORE UPDATE OF doc_id on document_word_docs and BEFORE UPDATE OF workspace_id on docs reject userspace transitions.
+  sqlx::query("SAVEPOINT sp_wd_update_doc_id")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  let wd_update_err = sqlx::query("UPDATE document_word_docs SET doc_id = $1 WHERE doc_id = $2")
+    .bind(userspace_doc_id)
+    .bind(word_doc_a)
+    .execute(&mut *tx)
+    .await
+    .expect_err("updating document_word_docs.doc_id to userspace doc must fail");
+  assert!(wd_update_err.to_string().contains("workspace-scoped"));
+  sqlx::query("ROLLBACK TO SAVEPOINT sp_wd_update_doc_id")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+  sqlx::query("SAVEPOINT sp_docs_clear_ws")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  let docs_clear_err = sqlx::query("UPDATE docs SET workspace_id = NULL, userspace_owner_id = $1 WHERE id = $2")
+    .bind(user_id)
+    .bind(word_doc_a)
+    .execute(&mut *tx)
+    .await
+    .expect_err("clearing docs.workspace_id for a word document must fail");
+  assert!(docs_clear_err.to_string().contains("workspace-scoped"));
+  sqlx::query("ROLLBACK TO SAVEPOINT sp_docs_clear_ws")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+  // 3. Mutual exclusivity triggers on BOTH document_workbooks AND document_word_docs.
+  sqlx::query("SAVEPOINT sp_excl_wb").execute(&mut *tx).await.unwrap();
+  let wb_err =
+    sqlx::query("INSERT INTO document_workbooks (doc_id, original_revision_id, head_revision_id) VALUES ($1, $2, $2)")
+      .bind(word_doc_a)
+      .bind(Uuid::new_v4())
+      .execute(&mut *tx)
+      .await
+      .expect_err("document_workbooks must reject doc already in document_word_docs");
+  assert!(wb_err.to_string().contains("word document"));
+  sqlx::query("ROLLBACK TO SAVEPOINT sp_excl_wb")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+  let wb_rev = Uuid::new_v4();
+  sqlx::query("INSERT INTO document_workbooks (doc_id, original_revision_id, head_revision_id) VALUES ($1, $2, $2)")
+    .bind(workbook_doc_id)
+    .bind(wb_rev)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query(
+    r#"INSERT INTO workbook_revisions (doc_id, revision_id, package, sheets, calculation, signed, created_at)
+       VALUES ($1, $2, '\x01020304'::bytea, '[{"id":"00000000-0000-0000-0000-000000000001","name":"Sheet1"}]'::jsonb, '{}'::jsonb, false, now())"#,
+  )
+  .bind(workbook_doc_id)
+  .bind(wb_rev)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+
+  sqlx::query("SAVEPOINT sp_excl_wd").execute(&mut *tx).await.unwrap();
+  let wd_err = sqlx::query(
+    "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, created_at, updated_at)
+     VALUES ($1, $2, $2, now(), now())",
+  )
+  .bind(workbook_doc_id)
+  .bind(Uuid::new_v4())
+  .execute(&mut *tx)
+  .await
+  .expect_err("document_word_docs must reject doc already in document_workbooks");
+  assert!(wd_err.to_string().contains("workbook"));
+  sqlx::query("ROLLBACK TO SAVEPOINT sp_excl_wd")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+  // 4. workspace_snapshot_bytes counts unique object_keys once (even across zero-copy docs).
+  sqlx::query(
+    "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, created_at, updated_at)
+     VALUES ($1, $2, $2, now(), now())",
+  )
+  .bind(word_doc_b)
+  .bind(pkg_b1)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 1000, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_b)
+  .bind(pkg_b1)
+  .bind(shared_key)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  let ws_bytes: i64 = sqlx::query_scalar("SELECT workspace_snapshot_bytes($1)")
+    .bind(ws_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+  assert_eq!(
+    ws_bytes,
+    4 + 1000,
+    "shared object_key must be counted once alongside workbook bytes"
+  );
+
+  // 5. release_word_doc_package retains shared object_key stats until last workspace reference leaves.
+  sqlx::query(
+    "UPDATE workspace_storage_stats SET snapshot_size = workspace_snapshot_bytes($1) WHERE workspace_id = $1",
+  )
+  .bind(ws_id)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 2500, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_a)
+  .bind(pkg_a2)
+  .bind(unique_key_2)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size + 2500 WHERE workspace_id = $1")
+    .bind(ws_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query("UPDATE document_word_docs SET head_package_id = $2, edited = true WHERE doc_id = $1")
+    .bind(word_doc_a)
+    .bind(pkg_a2)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  // pkg_a1 is still original_package_id so it must remain.
+  let pkg_a1_exists: bool = sqlx::query_scalar(
+    "SELECT EXISTS (SELECT 1 FROM document_word_doc_packages WHERE doc_id = $1 AND package_id = $2)",
+  )
+  .bind(word_doc_a)
+  .bind(pkg_a1)
+  .fetch_one(&mut *tx)
+  .await
+  .unwrap();
+  assert!(pkg_a1_exists);
+
+  // Pin pkg_a2 in doc_histories + doc_history_blob_pins, then advance head to pkg_a3.
+  let history_id: i64 = sqlx::query_scalar(
+    "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, word_doc_package_id, word_doc_is_original)
+     VALUES ($1, $2, '\x01'::bytea, $3, false) RETURNING id",
+  )
+  .bind(word_doc_a)
+  .bind(ws_id)
+  .bind(pkg_a2)
+  .fetch_one(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO doc_history_blob_pins (doc_id, history_id, blob_workspace_id, blob_key)
+     VALUES ($1, $2, $3, 'img/pinned.png')",
+  )
+  .bind(word_doc_a)
+  .bind(history_id)
+  .bind(ws_id)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 3000, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_a)
+  .bind(pkg_a3)
+  .bind(unique_key_3)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size + 3000 WHERE workspace_id = $1")
+    .bind(ws_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query("UPDATE document_word_docs SET head_package_id = $2 WHERE doc_id = $1")
+    .bind(word_doc_a)
+    .bind(pkg_a3)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  // pkg_a2 must stay pinned by doc_histories until the history row is deleted.
+  let pkg_a2_pinned: bool = sqlx::query_scalar(
+    "SELECT EXISTS (SELECT 1 FROM document_word_doc_packages WHERE doc_id = $1 AND package_id = $2)",
+  )
+  .bind(word_doc_a)
+  .bind(pkg_a2)
+  .fetch_one(&mut *tx)
+  .await
+  .unwrap();
+  assert!(pkg_a2_pinned);
+
+  sqlx::query("DELETE FROM doc_histories WHERE id = $1")
+    .bind(history_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  let (pkg_a2_after, pin_count, stats_size, recomputed_size): (bool, i64, i64, i64) = sqlx::query_as(
+    "SELECT
+       EXISTS (SELECT 1 FROM document_word_doc_packages WHERE doc_id = $1 AND package_id = $2),
+       (SELECT count(*) FROM doc_history_blob_pins WHERE history_id = $3),
+       (SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $4),
+       workspace_snapshot_bytes($4)",
+  )
+  .bind(word_doc_a)
+  .bind(pkg_a2)
+  .bind(history_id)
+  .bind(ws_id)
+  .fetch_one(&mut *tx)
+  .await
+  .unwrap();
+  assert!(
+    !pkg_a2_after,
+    "unreferenced package must be removed after history delete"
+  );
+  assert_eq!(pin_count, 0, "blob pins must cascade on history delete");
+  assert_eq!(stats_size, recomputed_size);
+  assert_eq!(stats_size, 4 + 1000 + 3000);
+
+  // Releasing a non-original package sharing `shared_key` deletes the package row without dropping stats.
+  sqlx::query(
+    "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, created_at, updated_at)
+     VALUES ($1, $2, $2, now(), now())",
+  )
+  .bind(word_doc_c)
+  .bind(pkg_c1)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 500, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_c)
+  .bind(pkg_c1)
+  .bind(unique_key_c1)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size + 500 WHERE workspace_id = $1")
+    .bind(ws_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 1000, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_c)
+  .bind(pkg_c2)
+  .bind(shared_key)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE document_word_docs SET head_package_id = $2, edited = true WHERE doc_id = $1")
+    .bind(word_doc_c)
+    .bind(pkg_c2)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 700, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_c)
+  .bind(pkg_c3)
+  .bind(unique_key_c3)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size + 700 WHERE workspace_id = $1")
+    .bind(ws_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query("UPDATE document_word_docs SET head_package_id = $2 WHERE doc_id = $1")
+    .bind(word_doc_c)
+    .bind(pkg_c3)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  let (pkg_c2_exists, stats_shared, recomputed_shared): (bool, i64, i64) = sqlx::query_as(
+    "SELECT
+       EXISTS (SELECT 1 FROM document_word_doc_packages WHERE doc_id = $1 AND package_id = $2),
+       (SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $3),
+       workspace_snapshot_bytes($3)",
+  )
+  .bind(word_doc_c)
+  .bind(pkg_c2)
+  .bind(ws_id)
+  .fetch_one(&mut *tx)
+  .await
+  .unwrap();
+  assert!(
+    !pkg_c2_exists,
+    "released shared non-original package row must be deleted"
+  );
+  assert_eq!(stats_shared, recomputed_shared);
+  assert_eq!(
+    stats_shared,
+    4 + 1000 + 3000 + 500 + 700,
+    "shared object_key bytes stay accounted while other docs reference shared_key"
+  );
+
+  // Deleting docs cascades cleanly even with active doc_histories + word_doc_package_id + blob pins.
+  let history_a3: i64 = sqlx::query_scalar(
+    "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, word_doc_package_id, word_doc_is_original)
+     VALUES ($1, $2, '\x02'::bytea, $3, false) RETURNING id",
+  )
+  .bind(word_doc_a)
+  .bind(ws_id)
+  .bind(pkg_a3)
+  .fetch_one(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO doc_history_blob_pins (doc_id, history_id, blob_workspace_id, blob_key)
+     VALUES ($1, $2, $3, 'img/cascade.png')",
+  )
+  .bind(word_doc_a)
+  .bind(history_a3)
+  .bind(ws_id)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("DELETE FROM docs WHERE id = $1")
+    .bind(word_doc_a)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  let (remaining_a, remaining_histories_a, remaining_pins_a): (i64, i64, i64) = sqlx::query_as(
+    "SELECT
+       (SELECT count(*) FROM document_word_doc_packages WHERE doc_id = $1),
+       (SELECT count(*) FROM doc_histories WHERE doc_id = $1),
+       (SELECT count(*) FROM doc_history_blob_pins WHERE doc_id = $1 OR history_id = $2)",
+  )
+  .bind(word_doc_a)
+  .bind(history_a3)
+  .fetch_one(&mut *tx)
+  .await
+  .unwrap();
+  assert_eq!(remaining_a, 0);
+  assert_eq!(
+    remaining_histories_a, 0,
+    "doc_histories must cascade to 0 on docs delete"
+  );
+  assert_eq!(
+    remaining_pins_a, 0,
+    "doc_history_blob_pins must cascade to 0 on docs delete"
+  );
+
+  // Once the last workspace reference to `shared_key` leaves, snapshot_size drops by its bytes.
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 1000, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_c)
+  .bind(pkg_c4)
+  .bind(shared_key)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE document_word_docs SET head_package_id = $2 WHERE doc_id = $1")
+    .bind(word_doc_c)
+    .bind(pkg_c4)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query("DELETE FROM docs WHERE id = $1")
+    .bind(word_doc_b)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query(
+    "UPDATE workspace_storage_stats SET snapshot_size = workspace_snapshot_bytes($1) WHERE workspace_id = $1",
+  )
+  .bind(ws_id)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO document_word_doc_packages
+     (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+     VALUES ($1, $2, $3, $4, 200, 'docx', 'docx', now())",
+  )
+  .bind(word_doc_c)
+  .bind(pkg_c5)
+  .bind(unique_key_c5)
+  .bind(&sha)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size + 200 WHERE workspace_id = $1")
+    .bind(ws_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  sqlx::query("UPDATE document_word_docs SET head_package_id = $2 WHERE doc_id = $1")
+    .bind(word_doc_c)
+    .bind(pkg_c5)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  let (pkg_c4_exists, stats_after_last, recomputed_after_last): (bool, i64, i64) = sqlx::query_as(
+    "SELECT
+       EXISTS (SELECT 1 FROM document_word_doc_packages WHERE doc_id = $1 AND package_id = $2),
+       (SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $3),
+       workspace_snapshot_bytes($3)",
+  )
+  .bind(word_doc_c)
+  .bind(pkg_c4)
+  .bind(ws_id)
+  .fetch_one(&mut *tx)
+  .await
+  .unwrap();
+  assert!(!pkg_c4_exists, "last shared_key package row must be deleted");
+  assert_eq!(stats_after_last, recomputed_after_last);
+  assert_eq!(
+    stats_after_last,
+    4 + 500 + 200,
+    "snapshot_size must drop when last workspace reference to shared_key leaves"
+  );
+
+  // 6. Widened XWS staging & compensations checks accept 'word_doc_package'; mappings remains unchanged.
+  let op_id = Uuid::new_v4();
+  sqlx::query(
+    "INSERT INTO workspace_content_operations (id, idempotency_id, actor_id, kind, source_workspace_id, target_workspace_id, status, manifest_hash)
+     VALUES ($1, $2, $3, 'copy', $4, $5, 'queued', repeat('a', 64))",
+  )
+  .bind(op_id)
+  .bind(Uuid::new_v4())
+  .bind(user_id)
+  .bind(ws_id)
+  .bind(other_ws_id)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO workspace_content_operation_staging
+     (operation_id, sequence, resource_workspace_id, resource_kind, resource_id, object_key, content_hash, size_bytes)
+     VALUES ($1, 0, $2, 'word_doc_package', $3, $4, repeat('b', 64), 1000)",
+  )
+  .bind(op_id)
+  .bind(ws_id)
+  .bind(pkg_b1.to_string())
+  .bind(shared_key)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query(
+    "INSERT INTO workspace_content_operation_compensations
+     (operation_id, sequence, kind, target_workspace_id, target_kind, target_id)
+     VALUES ($1, 0, 'delete_word_doc_package', $2, 'word_doc_package', $3)",
+  )
+  .bind(op_id)
+  .bind(other_ws_id)
+  .bind(shared_key)
+  .execute(&mut *tx)
+  .await
+  .unwrap();
+  sqlx::query("SAVEPOINT sp_mappings_reject")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+  let mapping_err = sqlx::query(
+    "INSERT INTO workspace_content_operation_mappings
+     (operation_id, source_workspace_id, source_kind, source_id, target_workspace_id, target_kind, target_id)
+     VALUES ($1, $2, 'word_doc_package', 's', $3, 'word_doc_package', 't')",
+  )
+  .bind(op_id)
+  .bind(ws_id)
+  .bind(other_ws_id)
+  .execute(&mut *tx)
+  .await
+  .expect_err("workspace_content_operation_mappings must remain unchanged");
+  assert_eq!(
+    mapping_err.as_database_error().and_then(|e| e.constraint()),
+    Some("workspace_content_operation_mappings_source_kind_check")
+  );
+  sqlx::query("ROLLBACK TO SAVEPOINT sp_mappings_reject")
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+  tx.rollback().await.expect("remove isolated word doc schema fixture");
+
+  // 7. XWS PgWorkspaceContentGraphSource fails closed on WordDocument selections.
+  let g_user = Uuid::new_v4();
+  let g_src_ws = Uuid::new_v4();
+  let g_dst_ws = Uuid::new_v4();
+  let g_doc = Uuid::new_v4();
+  let g_pkg = Uuid::new_v4();
+  let g_ext = format!("worddoc-xws-{g_doc}");
+
+  let result = std::panic::AssertUnwindSafe(async {
+    sqlx::query("INSERT INTO users (id, email, name) VALUES ($1, $2, 'WordDoc XWS')")
+      .bind(g_user)
+      .bind(format!("worddoc-xws-{g_user}@myoxus.test"))
+      .execute(&pool)
+      .await
+      .unwrap();
+    for ws in [g_src_ws, g_dst_ws] {
+      sqlx::query("INSERT INTO workspaces (id, owner_user_id, name) VALUES ($1, $2, 'WordDoc XWS WS')")
+        .bind(ws)
+        .bind(g_user)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+      "INSERT INTO docs (id, workspace_id, external_id, title, created_by)
+       VALUES ($1, $2, $3, 'WordDoc XWS', $4)",
+    )
+    .bind(g_doc)
+    .bind(g_src_ws)
+    .bind(&g_ext)
+    .bind(g_user)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mut gtx = pool.begin().await.unwrap();
+    sqlx::query(
+      "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, created_at, updated_at)
+       VALUES ($1, $2, $2, now(), now())",
+    )
+    .bind(g_doc)
+    .bind(g_pkg)
+    .execute(&mut *gtx)
+    .await
+    .unwrap();
+    sqlx::query(
+      "INSERT INTO document_word_doc_packages
+       (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+       VALUES ($1, $2, 'word-doc-packages/xws-guard', $3, 512, 'docx', 'docx', now())",
+    )
+    .bind(g_doc)
+    .bind(g_pkg)
+    .bind(&sha)
+    .execute(&mut *gtx)
+    .await
+    .unwrap();
+    gtx.commit().await.unwrap();
+
+    let graph_source =
+      PgWorkspaceContentGraphSource::new(pool.clone(), DocService::new(Arc::new(SqlxDocStore::new(pool.clone()))));
+    let req = WorkspaceContentOperationRequest {
+      kind: WorkspaceContentOperationKind::Link,
+      source_workspace_id: g_src_ws,
+      target_workspace_id: g_dst_ws,
+      selection: WorkspaceContentOperationSelection::Resources {
+        resources: vec![
+          WorkspaceContentResourceRef::new(g_src_ws, WorkspaceContentResourceKind::Document, g_ext).unwrap(),
+        ],
+      },
+      copy_document_acl: false,
+      extract_workspace_name: None,
+      git_sync_choice: None,
+      link_entry_id: None,
+      link_parent_id: None,
+      link_index: None,
+    };
+    let Err(err) = graph_source
+      .prepare(g_user.into(), Uuid::new_v4(), &req, Vec::new())
+      .await
+    else {
+      panic!("graph_source must reject WordDocument selection fail-closed");
+    };
+    assert!(
+      err
+        .to_string()
+        .contains(WorkspaceContentErrorCode::SelectedResourceUnsupported.as_str()),
+      "unexpected error: {err}"
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  let _ = sqlx::query("DELETE FROM workspaces WHERE id = ANY($1)")
+    .bind(&[g_src_ws, g_dst_ws][..])
+    .execute(&pool)
+    .await;
+  let _ = sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(g_user)
+    .execute(&pool)
+    .await;
+
+  if let Err(panic) = result {
+    std::panic::resume_unwind(panic);
+  }
+}

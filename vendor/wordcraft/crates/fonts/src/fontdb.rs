@@ -211,11 +211,16 @@ impl FontDb {
         let _ = on;
     }
 
-    /// Process-wide database: the bundled fonts, then the installed system fonts, cataloged the
-    /// first time a lookup by family name needs them (or ahead of time by
-    /// [`FontDb::scan_in_background`]).
+    /// Server-isolated font database with zero host OS font scanning.
+    pub fn new_server_only() -> Self {
+        let db = Self::with_font_dirs(Vec::new());
+        db.set_system_fallback(false);
+        db
+    }
+
+    /// Process-wide database: isolated strictly to Myoxus-approved server fonts with zero host OS font scanning.
     pub fn global() -> &'static FontDb {
-        GLOBAL.get_or_init(|| FontDb::with_font_dirs(system_font_dirs()))
+        GLOBAL.get_or_init(Self::new_server_only)
     }
 
     /// Initialize a test process with only the repository's pinned bundled fonts: no optional

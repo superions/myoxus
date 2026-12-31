@@ -515,7 +515,13 @@ impl<'a> Flow<'a> {
     /// paragraph, together there too: asks again, and places the paragraph's floats again where it
     /// ends up (#6821).
     fn keep_again(&mut self, ctx: &mut Ctx, pb: &mut PageBuilder, rooms: Rooms) {
-        while self.l0 == 0 && (self.pl.rp.keep_lines || self.pl.rp.keep_next) && self.fresh(pb) && Self::strict_widow_control(ctx, pb) {
+        while !crate::work::aborted()
+            && self.l0 == 0
+            && (self.pl.rp.keep_lines || self.pl.rp.keep_next)
+            && self.fresh(pb)
+            && Self::strict_widow_control(ctx, pb)
+        {
+            crate::work::steps(1);
             let (col, pages) = (pb.col, pb.pages.len());
             let before = self.keep_together(ctx, pb, rooms, 0.0);
             if (pb.col, pb.pages.len()) == (col, pages) {
@@ -1064,7 +1070,8 @@ fn place_para_in_flow(ctx: &mut Ctx, pb: &mut PageBuilder, p: &Paragraph, block:
         f.reanchor(ctx, pb, (y0, applied_before), &[]);
         f.anchor_y = y0 - applied_before;
     }
-    while f.l0 < f.n() {
+    while f.l0 < f.n() && !crate::work::aborted() {
+        crate::work::steps(1);
         // A paragraph moved on from the shared line (`unjoin`) is laid out again with borders of its own.
         rooms = Rooms::of(ctx, block, &f.pl);
         f.keep_again(ctx, pb, rooms);

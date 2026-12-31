@@ -121,6 +121,7 @@ yjs = { path = "../yjs" }
 yrs = { workspace = true }
 
 [dev-dependencies]
+pdf-extract                  = "0.12.1"
 tempfile.workspace           = true
 tokio                        = { workspace = true, features = ["macros", "rt-multi-thread"] }
 tracing-subscriber.workspace = true

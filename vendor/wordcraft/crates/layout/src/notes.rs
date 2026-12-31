@@ -326,6 +326,10 @@ pub(crate) fn place_endnotes(ctx: &mut Ctx, pb: &mut PageBuilder, ids: Vec<u32>,
     }
     let mut added = 0usize;
     for id in ids {
+        if crate::work::aborted() {
+            break;
+        }
+        crate::work::steps(1);
         let Some(part) = ctx.doc.parts.get(&id) else { continue };
         let blocks = part.blocks.clone();
         let BoxLayout { items, height: h, .. } = layout_box(ctx, BoxInput::other(StoryRef::Part(id), &blocks, pb.col_w(), 0, None));
@@ -334,6 +338,10 @@ pub(crate) fn place_endnotes(ctx: &mut Ctx, pb: &mut PageBuilder, ids: Vec<u32>,
         // backstop (the rest then runs off the last page).
         let mut note = NoteBox { id, items, h, cont: false };
         loop {
+            if crate::work::aborted() {
+                break;
+            }
+            crate::work::steps(1);
             let room = pb.bottom - pb.y;
             let cut = if note.h <= room + 0.01 || added >= MAX_NOTE_PAGES {
                 None

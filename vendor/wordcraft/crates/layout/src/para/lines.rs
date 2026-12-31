@@ -166,6 +166,10 @@ pub(super) fn break_lines(pl: &mut ParaLayout, env: &ParaEnv, mark_style: u32, l
     let exclusions = mirrored.as_deref().unwrap_or(env.exclusions);
     let mut bk = Breaker::new(pl, (env, exclusions), mark_style, level);
     loop {
+        crate::work::steps(1);
+        if crate::work::aborted() {
+            break;
+        }
         let mut sc = bk.begin_line(pl);
         sc.scan(&mut bk, pl);
         if sc.skip {

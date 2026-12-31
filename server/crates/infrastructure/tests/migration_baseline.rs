@@ -1135,6 +1135,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
         "../migrations/1152_meeting_scheduling_and_protocols.sql"
       )),
     ),
+    (
+      1153,
+      "document word docs",
+      sha384(include_bytes!("../migrations/1153_document_word_docs.sql")),
+    ),
   ]
 }
 
@@ -1623,6 +1628,62 @@ async fn assert_forward_schema(pool: &PgPool) {
     ]
     .map(|(slug, version, policy)| (slug.to_owned(), version, policy.to_owned()))
   );
+  let word_doc_schema: (
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    bool,
+    i64,
+    String,
+    String,
+    String,
+    String,
+    String,
+  ) = sqlx::query_as(
+    "SELECT
+       to_regclass('public.document_word_docs') IS NOT NULL,
+       to_regclass('public.document_word_doc_packages') IS NOT NULL,
+       to_regclass('public.document_word_doc_packages_object_key_idx') IS NOT NULL,
+       to_regclass('public.doc_history_blob_pins') IS NOT NULL,
+       to_regclass('public.doc_history_blob_pins_blob_idx') IS NOT NULL,
+       to_regclass('public.doc_histories_word_doc_package') IS NOT NULL,
+       (SELECT count(*) FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='doc_histories'
+          AND column_name IN ('word_doc_package_id', 'word_doc_is_original')),
+       pg_get_functiondef('public.workspace_snapshot_bytes(uuid)'::regprocedure),
+       pg_get_functiondef('public.release_word_doc_package(uuid, uuid)'::regprocedure),
+       (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.workspace_content_operation_staging'::regclass
+          AND conname='workspace_content_operation_staging_resource_kind_check' AND convalidated),
+       (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.workspace_content_operation_compensations'::regclass
+          AND conname='workspace_content_operation_compensations_target_kind_check' AND convalidated),
+       (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.workspace_content_operation_mappings'::regclass
+          AND conname='workspace_content_operation_mappings_target_kind_check' AND convalidated)",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1153 document_word_docs schema");
+  assert_eq!(
+    (
+      word_doc_schema.0,
+      word_doc_schema.1,
+      word_doc_schema.2,
+      word_doc_schema.3,
+      word_doc_schema.4,
+      word_doc_schema.5,
+      word_doc_schema.6,
+    ),
+    (true, true, true, true, true, true, 2)
+  );
+  assert!(word_doc_schema.7.contains("document_word_doc_packages"));
+  assert!(word_doc_schema.8.contains("workspace_storage_stats"));
+  assert!(word_doc_schema.9.contains("'word_doc_package'"));
+  assert!(word_doc_schema.10.contains("'word_doc_package'"));
+  assert!(!word_doc_schema.11.contains("'word_doc_package'"));
 }
 
 #[tokio::test]

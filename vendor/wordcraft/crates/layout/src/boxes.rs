@@ -269,6 +269,10 @@ pub(crate) fn layout_box(ctx: &mut Ctx, input: BoxInput<'_>) -> BoxLayout {
     let mut joint: Option<Joint> = None;
     let outer_joined = ctx.joined;
     for (i, b) in blocks.iter().enumerate() {
+        if crate::work::aborted() {
+            break;
+        }
+        crate::work::steps(1);
         last_top = y;
         let mut path = prefix.to_vec();
         path.push(i as u32);

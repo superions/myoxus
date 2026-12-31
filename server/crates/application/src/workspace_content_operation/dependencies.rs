@@ -65,6 +65,7 @@ const CANONICAL_TRANSFER: &[&str] = &[
   "comments",
   "doc_audience_assignment",
   "doc_histories",
+  "doc_history_blob_pins",
   "doc_snapshots",
   "doc_updates",
   "doc_user_permissions",
@@ -76,6 +77,8 @@ const CANONICAL_TRANSFER: &[&str] = &[
   "document_version_label_counter",
   "document_version_relation",
   "document_versioning_settings",
+  "document_word_doc_packages",
+  "document_word_docs",
   "document_workbooks",
   "workbook_command_receipts",
   "workbook_revisions",
@@ -336,6 +339,15 @@ mod tests {
     );
     for (relation, expected) in [
       ("docs", WorkspaceContentDependencyClass::CanonicalTransfer),
+      ("document_word_docs", WorkspaceContentDependencyClass::CanonicalTransfer),
+      (
+        "document_word_doc_packages",
+        WorkspaceContentDependencyClass::CanonicalTransfer,
+      ),
+      (
+        "doc_history_blob_pins",
+        WorkspaceContentDependencyClass::CanonicalTransfer,
+      ),
       (
         "workspace_database_rows",
         WorkspaceContentDependencyClass::WorkspaceReconcile,

@@ -9,9 +9,16 @@
 
 pub use {craft_docx, craft_pdf, craft_proof, wordcraft_fonts, wordcraft_layout, wordcraft_pdf, wordcraft_render};
 
+pub mod layout;
 pub mod yjs_schema;
 pub mod yjs_seed;
 
+pub use layout::{
+  DEFAULT_PREVIEW_DPI, MAX_LAYOUT_PAGES, MAX_PREVIEW_DPI, MAX_PREVIEW_PIXELS, MIN_PREVIEW_DPI, WordDocLayoutError,
+  WordDocLayoutMetrics, WordDocOrientation, WordDocOutlineTarget, WordDocPageMetrics, WordDocPdfOptions,
+  WordDocPreviewOptions, WordDocRenderedPage, export_pdf_bytes, inspect_layout_metrics, register_approved_server_fonts,
+  render_page_png,
+};
 pub use yjs_seed::{
   SeededWordYjs, WordDocSeedError, WordYjsSeedOptions, seed_word_doc_yjs, seed_word_doc_yjs_with_options,
 };

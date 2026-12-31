@@ -414,7 +414,8 @@ fn place_section_blocks<'p>(
     (balance, body_top): (bool, f32),
 ) -> (usize, usize) {
     let mut from = balance.then(|| (block, Snap::take(pb, ctx)));
-    while block <= last && ctx.doc.body.get(block).is_some() {
+    while block <= last && ctx.doc.body.get(block).is_some() && !crate::work::aborted() {
+        crate::work::steps(1);
         let before = balance.then(|| (pb.pages.len(), Snap::take(pb, ctx)));
         pb.mark_block();
         place_block(ctx, pb, outline, block, body_top);
@@ -453,7 +454,7 @@ fn finish_pages(pb: PageBuilder, doc: &Document, sections: &[(usize, &SectionPro
     pb.finish_page();
     let last_block = doc.body.len().saturating_sub(1);
     for _ in 0..MAX_NOTE_PAGES {
-        if pb.carry.is_empty() {
+        if pb.carry.is_empty() || crate::work::aborted() {
             break;
         }
         let top = pb.top;
@@ -586,6 +587,9 @@ pub(crate) fn layout_pass(
     let turned = turned_sections(&mut ctx, sections, mode.web);
     let mut prev_turn = TextDirection::Horizontal;
     for (si, (end, sect)) in sections.iter().enumerate() {
+        if crate::work::aborted() {
+            return Pass::Done(DocLayout::default());
+        }
         let page_format = sect.page_num_format;
         let turn = if mode.reflow { TextDirection::Horizontal } else { sect.text_direction };
         let sect: &SectionProps = match turned.get(si) {
@@ -623,6 +627,9 @@ pub(crate) fn layout_pass(
         let (next, discarded) = place_section_blocks(&mut ctx, &mut pb, &outline, (block, last), (balance, sec.tops.body));
         (block, boxes_discarded) = (next, boxes_discarded + discarded);
         section_endnotes(&mut ctx, &mut pb, &mut endnotes, (sect, si, block));
+    }
+    if crate::work::aborted() {
+        return Pass::Done(DocLayout::default());
     }
     if pb.pages.is_empty() {
         pb.new_page(0, sect_ref.margin_top);
@@ -794,7 +801,7 @@ fn balance_columns<'a>(ctx: &mut Ctx, pb: &mut PageBuilder<'a>, blocks: (usize, 
         last = Some((used, ok));
     }
     for _ in 0..BALANCE_PASSES {
-        if hi - lo <= 1.0 {
+        if hi - lo <= 1.0 || crate::work::aborted() {
             break;
         }
         let mid = (lo + hi) / 2.0;
