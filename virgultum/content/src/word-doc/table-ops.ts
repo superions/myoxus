@@ -1148,7 +1148,13 @@ export function resolveVerticalMergeExtent(
 
   const vmergeAt = (rr: number): WordDocVMerge | null => {
     const c = snapshot.grid[rr]?.[anchorCol];
-    if (!c || c.startColIndex !== anchorCol) return null;
+    if (
+      !c ||
+      c.startColIndex !== anchorCol ||
+      c.endColIndex !== cell.endColIndex
+    ) {
+      return null;
+    }
     return c.vmerge;
   };
 
@@ -1537,6 +1543,7 @@ export function deleteTableRow(
         if (
           belowCell &&
           belowCell.startColIndex === cell.startColIndex &&
+          belowCell.endColIndex === cell.endColIndex &&
           belowCell.vmerge === "continue"
         ) {
           const furtherCell = nextNextRow
@@ -1546,6 +1553,7 @@ export function deleteTableRow(
             furtherCell !== null &&
             furtherCell !== undefined &&
             furtherCell.startColIndex === cell.startColIndex &&
+            furtherCell.endColIndex === cell.endColIndex &&
             furtherCell.vmerge === "continue";
           setCellField(
             cellsMap,
@@ -1865,14 +1873,21 @@ function repairBrokenVMergeChainsInTxn(
     );
   }
 
-  let prevSlots: Array<{ startIdx: number; vmerge: WordDocVMerge } | null> = [];
+  let prevSlots: Array<{
+    startIdx: number;
+    endIdx: number;
+    vmerge: WordDocVMerge;
+  } | null> = [];
   for (let rIdx = 0; rIdx < rows.length; rIdx++) {
     const row = rows[rIdx];
     const rowList = cellsByRow.get(row.rowId) ?? [];
     const nextRow = rIdx + 1 < rows.length ? rows[rIdx + 1] : undefined;
     const nextRowList = nextRow ? (cellsByRow.get(nextRow.rowId) ?? []) : [];
-    const rowSlots: Array<{ startIdx: number; vmerge: WordDocVMerge } | null> =
-      Array.from({ length: cols.length }, () => null);
+    const rowSlots: Array<{
+      startIdx: number;
+      endIdx: number;
+      vmerge: WordDocVMerge;
+    } | null> = Array.from({ length: cols.length }, () => null);
 
     for (const cell of rowList) {
       if (cell.vmerge === "continue") {
@@ -1881,10 +1896,14 @@ function repairBrokenVMergeChainsInTxn(
           above !== null &&
           above !== undefined &&
           above.startIdx === cell.startIdx &&
+          above.endIdx === cell.endIdx &&
           (above.vmerge === "restart" || above.vmerge === "continue");
         if (!validParent) {
           const hasFurtherContinue = nextRowList.some(
-            (n) => n.startIdx === cell.startIdx && n.vmerge === "continue",
+            (n) =>
+              n.startIdx === cell.startIdx &&
+              n.endIdx === cell.endIdx &&
+              n.vmerge === "continue",
           );
           const nextVMerge: WordDocVMerge = hasFurtherContinue
             ? "restart"
@@ -1895,7 +1914,11 @@ function repairBrokenVMergeChainsInTxn(
       }
       for (let i = cell.startIdx; i <= cell.endIdx; i++) {
         if (rowSlots[i] === null) {
-          rowSlots[i] = { startIdx: cell.startIdx, vmerge: cell.vmerge };
+          rowSlots[i] = {
+            startIdx: cell.startIdx,
+            endIdx: cell.endIdx,
+            vmerge: cell.vmerge,
+          };
         }
       }
     }
@@ -2291,6 +2314,7 @@ export function mergeTableCells(
           const nextVMerge: WordDocVMerge =
             further &&
             further.startColIndex === below.startColIndex &&
+            further.endColIndex === below.endColIndex &&
             further.vmerge === "continue"
               ? "restart"
               : "none";
@@ -3385,6 +3409,7 @@ export function reconcileTableGrid(
             above !== null &&
             above !== undefined &&
             above.startIdx === cell.startIdx &&
+            above.endIdx === cell.endIdx &&
             (above.vmerge === "restart" || above.vmerge === "continue");
           if (!validParent) {
             repaired = true;

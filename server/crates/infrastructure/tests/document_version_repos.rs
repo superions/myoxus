@@ -1513,7 +1513,7 @@ async fn inv_edit_capture05_bounded_repair_covers_clean_unknown_busy_and_disable
 
 #[tokio::test]
 async fn inv_edit_capture06_writer_and_capture_share_the_scoped_document_lock() {
-  use myoxus_application::doc::{DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget};
+  use myoxus_application::doc::{DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, WordDocWriteMode};
   let pool = setup_pool().await;
   myoxus_infrastructure::migrations::run(&pool).await.expect("migrate");
   let (user, workspace, doc) = seed_edit_capture_state(&pool, &text_update("before concurrent edit")).await;
@@ -1553,6 +1553,8 @@ async fn inv_edit_capture06_writer_and_capture_share_the_scoped_document_lock() 
       client_format: None,
       client_capabilities: None,
       initial_provenance: None,
+      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      expected_revision: None,
     });
     let (accepted, capture) = tokio::join!(write, repo.capture_due(&settings, now, 10));
     accepted.expect("accept concurrent write");

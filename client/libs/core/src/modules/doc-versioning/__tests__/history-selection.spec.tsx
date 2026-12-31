@@ -37,6 +37,7 @@ vi.mock("@myoxus/infra", async (original) => ({
       throw new Error("Unexpected selection service");
     return fixture.services.get(token);
   },
+  useServiceOptional: (token: unknown) => fixture.services.get(token),
 }));
 vi.mock("@myoxus/core/components/guard", () => ({
   useGuard: (action: string) => fixture.permissions.get(action) ?? true,
@@ -97,7 +98,11 @@ vi.mock("../history-preview", async (original) => {
   };
 });
 
-import { HistoryView } from "@myoxus/core/desktop/pages/workspace/detail-page/history-view";
+import {
+  DocumentSnapshotHistoryView,
+  HistoryView,
+} from "@myoxus/core/desktop/pages/workspace/detail-page/history-view";
+import { notify } from "@myoxus/ui-facade";
 import { HistorySnapshotUnavailableError } from "../history-preview";
 import { DocService } from "@myoxus/core/modules/doc";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
@@ -484,5 +489,76 @@ describe("history manager selection consumer", () => {
         ([request]) => request.query.op === "documentHistoryRevision",
       ),
     ).toBe(false);
+  });
+
+  test("DocumentSnapshotHistoryView keeps view open on restore refreshError until Refresh action retries document refresh", async () => {
+    histories = [history(snapshotId)];
+    const warnSpy = vi.spyOn(notify, "warning");
+    const errSpy = vi.spyOn(notify, "error");
+    const onRestored = vi.fn();
+    const retryRefresh = vi.fn(async () => undefined);
+    const onRestore = vi.fn(async () => ({
+      refreshError: new Error("stale view"),
+      retryRefresh,
+    }));
+
+    try {
+      render(
+        <SWRConfig value={{ provider: () => new Map(), dedupingInterval: 0 }}>
+          <MyoxusUIProvider env="test">
+            <DocumentSnapshotHistoryView
+              pageId="document-key"
+              onRestore={onRestore}
+              onRestored={onRestored}
+            >
+              {(id) => <div data-testid="snapshot-preview">{id}</div>}
+            </DocumentSnapshotHistoryView>
+          </MyoxusUIProvider>
+        </SWRConfig>,
+      );
+
+      await waitFor(() =>
+        expect(restoreButton()).toHaveProperty("disabled", false),
+      );
+      fireEvent.click(restoreButton());
+      await screen.findByTestId("confirm-restore-history-modal");
+      fireEvent.click(screen.getByTestId("confirm-restore-history-button"));
+
+      await waitFor(() => expect(onRestore).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(warnSpy).toHaveBeenCalledTimes(1));
+      // Must NOT close/unmount via onRestored before user handles the refreshError warning
+      expect(onRestored).not.toHaveBeenCalled();
+
+      const notificationArg = warnSpy.mock.calls[0][0] as {
+        actions?: Array<{ key?: string; onClick?: () => void }>;
+      };
+      const refreshAction = notificationArg.actions?.find(
+        (a) => a.key === "refresh-restored-document",
+      );
+      expect(refreshAction).toBeDefined();
+
+      // First retry failure surfaces notify.error and still keeps onRestored uncalled
+      retryRefresh.mockRejectedValueOnce(new Error("still offline"));
+      refreshAction!.onClick!();
+      await waitFor(() => expect(errSpy).toHaveBeenCalledTimes(1));
+      expect(onRestored).not.toHaveBeenCalled();
+
+      // Successful retry refreshes document metadata + caller hook and then calls onRestored
+      const hydrateMock = (
+        fixture.services.get(DocumentMetadataCacheService) as {
+          hydrateMetadata: ReturnType<typeof vi.fn>;
+        }
+      ).hydrateMetadata;
+      hydrateMock.mockClear();
+      refreshAction!.onClick!();
+      await waitFor(() => expect(onRestored).toHaveBeenCalledTimes(1));
+      expect(retryRefresh).toHaveBeenCalledTimes(2);
+      expect(hydrateMock).toHaveBeenCalledWith("document-key", undefined, {
+        refresh: true,
+      });
+    } finally {
+      warnSpy.mockRestore();
+      errSpy.mockRestore();
+    }
   });
 });

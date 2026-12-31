@@ -294,11 +294,23 @@ export function parseSanitizedWordClipboardHtml(
     }
   };
 
+  interface ListItemContext {
+    readonly kind: "bullet" | "decimal";
+    readonly level: number;
+    emitted: boolean;
+  }
+
+  interface TableCellContext {
+    hasBlockContent: boolean;
+  }
+
   const walk = (
     node: Node,
     inherited: WordDocCharProps,
     listStack: Array<"bullet" | "decimal">,
     inPre: boolean,
+    activeLi: ListItemContext | null = null,
+    activeCell: TableCellContext | null = null,
   ) => {
     if (truncated) return;
 
@@ -314,6 +326,13 @@ export function parseSanitizedWordClipboardHtml(
           (currentRuns.length === 0 || currentRuns.at(-1)?.text.endsWith(" "))
         ) {
           return;
+        }
+        if (activeLi && currentListKind === undefined) {
+          currentListKind = activeLi.kind;
+          currentListLevel = activeLi.level;
+        }
+        if (activeCell) {
+          activeCell.hasBlockContent = true;
         }
         appendText(text, inherited);
       }
@@ -340,14 +359,21 @@ export function parseSanitizedWordClipboardHtml(
     }
 
     if (tag === "ul" || tag === "ol") {
-      flushParagraph(false);
+      if (!activeCell) {
+        if (activeLi && currentRuns.length > 0) {
+          activeLi.emitted = true;
+        }
+        flushParagraph(false);
+      }
       const nextKind: "bullet" | "decimal" =
         tag === "ol" ? "decimal" : "bullet";
       const nextStack = [...listStack, nextKind];
       for (const child of el.childNodes) {
-        walk(child, inherited, nextStack, inPre);
+        walk(child, inherited, nextStack, inPre, null, activeCell);
       }
-      flushParagraph(false);
+      if (!activeCell) {
+        flushParagraph(false);
+      }
       return;
     }
 
@@ -426,19 +452,38 @@ export function parseSanitizedWordClipboardHtml(
     }
 
     const isBlock = BLOCK_TAGS.has(tag);
+    let ownLiCtx: ListItemContext | null = null;
+    const suppressedBlockFlush = activeCell !== null && tag !== "tr";
     if (isBlock) {
-      flushParagraph(false);
+      if (suppressedBlockFlush) {
+        if (activeCell.hasBlockContent) {
+          appendText("\n", inherited);
+          activeCell.hasBlockContent = false;
+        }
+      } else {
+        if (activeLi && currentRuns.length > 0) {
+          activeLi.emitted = true;
+        }
+        flushParagraph(false);
+      }
       const headingStyle = HEADING_STYLE_MAP[tag];
-      if (headingStyle) {
+      if (headingStyle && !suppressedBlockFlush) {
         currentProps = { style: headingStyle };
       }
-      if (tag === "li" && listStack.length > 0) {
-        currentListKind = listStack[listStack.length - 1];
-        currentListLevel = Math.min(8, Math.max(0, listStack.length - 1));
+      if (tag === "li" && listStack.length > 0 && !suppressedBlockFlush) {
+        const kind = listStack[listStack.length - 1];
+        const level = Math.min(8, Math.max(0, listStack.length - 1));
+        currentListKind = kind;
+        currentListLevel = level;
+        ownLiCtx = { kind, level, emitted: false };
+      } else if (activeLi && !activeLi.emitted && !suppressedBlockFlush) {
+        currentListKind = activeLi.kind;
+        currentListLevel = activeLi.level;
       }
     }
 
     const childPre = inPre || tag === "pre";
+    const childLiCtx = tag === "li" ? ownLiCtx : isBlock ? null : activeLi;
     if (tag === "tr") {
       let cellIdx = 0;
       for (const child of el.childNodes) {
@@ -451,19 +496,28 @@ export function parseSanitizedWordClipboardHtml(
         ) {
           if (cellIdx > 0) appendText("\t", inherited);
           cellIdx += 1;
+          walk(child, nextProps, listStack, childPre, null, {
+            hasBlockContent: false,
+          });
+          continue;
         }
-        walk(child, nextProps, listStack, childPre);
+        walk(child, nextProps, listStack, childPre, null, activeCell);
       }
     } else {
       for (const child of el.childNodes) {
-        walk(child, nextProps, listStack, childPre);
+        walk(child, nextProps, listStack, childPre, childLiCtx, activeCell);
       }
     }
 
-    if (isBlock) {
-      flushParagraph(
-        tag === "p" || tag === "li" || Boolean(HEADING_STYLE_MAP[tag]),
-      );
+    if (isBlock && !suppressedBlockFlush) {
+      const shouldForceEmpty =
+        tag === "p" ||
+        Boolean(HEADING_STYLE_MAP[tag]) ||
+        (tag === "li" && !(ownLiCtx && ownLiCtx.emitted));
+      if (activeLi && (currentRuns.length > 0 || shouldForceEmpty)) {
+        activeLi.emitted = true;
+      }
+      flushParagraph(shouldForceEmpty);
     }
   };
 

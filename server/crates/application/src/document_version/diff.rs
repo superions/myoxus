@@ -13,6 +13,8 @@ use similar::{ChangeTag, TextDiff};
 use thiserror::Error;
 use tracing::{debug, instrument};
 use unicode_segmentation::UnicodeSegmentation;
+use yrs::updates::decoder::Decode;
+use yrs::{Doc, OffsetKind, Options, Transact, Update};
 
 #[derive(Debug, Error)]
 pub enum DocumentVersionDiffError {
@@ -158,6 +160,24 @@ pub(crate) fn diff_snapshots_with_current_reading(
     || current_reading.len() > crate::doc::write::DEFAULT_EXTERNAL_UPDATE_MAX_BYTES
   {
     return Err(DocumentVersionDiffError::Limit("materialization bytes"));
+  }
+  let from_is_word = has_word_doc_root_bytes(from_snapshot)?;
+  let to_is_word = has_word_doc_root_bytes(to_snapshot)?;
+  let current_is_word = if current_reading == to_snapshot {
+    to_is_word
+  } else {
+    has_word_doc_root_bytes(current_reading)?
+  };
+  if from_is_word || to_is_word || current_is_word {
+    if (!from_snapshot.is_empty() && !from_is_word)
+      || (!to_snapshot.is_empty() && !to_is_word)
+      || (!current_reading.is_empty() && !current_is_word)
+    {
+      return Err(DocumentVersionDiffError::Yjs(
+        "cannot compare WordDocument snapshot with non-WordDocument snapshot".to_string(),
+      ));
+    }
+    return diff_word_doc_snapshots(from_snapshot, to_snapshot, current_reading);
   }
   let from_state_vector = yjs::get_state_vector(from_snapshot).map_err(DocumentVersionDiffError::Yjs)?;
   let to_state_vector = yjs::get_state_vector(to_snapshot).map_err(DocumentVersionDiffError::Yjs)?;
@@ -609,4 +629,399 @@ fn sha256_hex(bytes: &[u8]) -> String {
   let mut hasher = Sha256::new();
   hasher.update(bytes);
   hex::encode(hasher.finalize())
+}
+
+fn has_word_doc_root_bytes(bytes: &[u8]) -> Result<bool, DocumentVersionDiffError> {
+  if bytes.is_empty() {
+    return Ok(false);
+  }
+  let doc = Doc::with_options(Options {
+    offset_kind: OffsetKind::Utf16,
+    ..Default::default()
+  });
+  let update = Update::decode_v1(bytes).map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?;
+  doc
+    .transact_mut()
+    .apply_update(update)
+    .map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?;
+  Ok(yjs::word_doc_guard::has_word_doc_root(&doc))
+}
+
+fn empty_word_doc_extract() -> yjs::WordDocExtractResult {
+  yjs::WordDocExtractResult {
+    blocks: Vec::new(),
+    body_plain_text: String::new(),
+    body_final_text: String::new(),
+    all_stories_plain_text: String::new(),
+    extraction_partial: false,
+  }
+}
+
+fn diff_word_doc_snapshots(
+  from_snapshot: &[u8],
+  to_snapshot: &[u8],
+  current_reading: &[u8],
+) -> Result<DocumentVersionDiff, DocumentVersionDiffError> {
+  let from_state_vector = yjs::get_state_vector(from_snapshot).map_err(DocumentVersionDiffError::Yjs)?;
+  let to_state_vector = yjs::get_state_vector(to_snapshot).map_err(DocumentVersionDiffError::Yjs)?;
+  let from_extract = if from_snapshot.is_empty() {
+    empty_word_doc_extract()
+  } else {
+    yjs::word_doc_guard::extract_word_doc_blocks(from_snapshot)
+      .map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?
+  };
+  let to_extract = if current_reading.is_empty() {
+    empty_word_doc_extract()
+  } else {
+    yjs::word_doc_guard::extract_word_doc_blocks(current_reading)
+      .map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?
+  };
+
+  let from_blocks = from_extract.to_yjs_blocks();
+  let to_blocks = to_extract.to_yjs_blocks();
+
+  let from_by_id: BTreeMap<String, yjs::YjsBlockInfo> = from_blocks
+    .blocks
+    .iter()
+    .cloned()
+    .map(|block| (block.id.clone(), block))
+    .collect();
+  let to_by_id: BTreeMap<String, yjs::YjsBlockInfo> = to_blocks
+    .blocks
+    .iter()
+    .cloned()
+    .map(|block| (block.id.clone(), block))
+    .collect();
+  let all_ids: BTreeSet<String> = from_by_id.keys().chain(to_by_id.keys()).cloned().collect();
+  if all_ids.len() > MAX_COMPARISON_BLOCKS {
+    return Err(DocumentVersionDiffError::Limit("block count"));
+  }
+  let text_bytes: usize = from_blocks
+    .blocks
+    .iter()
+    .chain(&to_blocks.blocks)
+    .map(|block| block.text.len().max(block.plain_text.len()))
+    .sum();
+  if text_bytes > crate::doc::DEFAULT_DOCUMENT_EXPORT_MAX_BYTES {
+    return Err(DocumentVersionDiffError::Limit("extracted text bytes"));
+  }
+
+  let mut budget = DiffBudget(MAX_DIFF_WORK);
+  let mut projected = BTreeMap::new();
+  let mut block_diffs = Vec::new();
+  let mut text_diffs = Vec::new();
+
+  for block_id in all_ids {
+    let from = from_by_id.get(&block_id);
+    let to = to_by_id.get(&block_id);
+    let runs = ordered_text_runs(
+      from.map_or("", |block| block.plain_text.as_str()),
+      to.map_or("", |block| block.plain_text.as_str()),
+      &mut budget,
+    )?;
+    projected.insert(
+      block_id.clone(),
+      DocumentComparisonBlock {
+        block_id: block_id.clone(),
+        kind: match (from, to) {
+          (None, Some(_)) => DocumentComparisonBlockKind::Added,
+          (Some(_), None) => DocumentComparisonBlockKind::Removed,
+          (Some(a), Some(b)) if block_changed(a, b) => DocumentComparisonBlockKind::Modified,
+          _ => DocumentComparisonBlockKind::Unchanged,
+        },
+        flavour: to.or(from).expect("union block identity").flavour.clone(),
+        runs: runs.clone(),
+        placement_known: true,
+      },
+    );
+    match (from, to) {
+      (None, Some(to)) => block_diffs.push(DocumentVersionBlockDiff {
+        block_id,
+        kind: DocumentVersionBlockDiffKind::Added,
+        from_flavour: None,
+        to_flavour: Some(to.flavour.clone()),
+        from_text: None,
+        to_text: Some(to.text.clone()),
+        from_children: Vec::new(),
+        to_children: to.children_ids.clone(),
+      }),
+      (Some(from), None) => block_diffs.push(DocumentVersionBlockDiff {
+        block_id,
+        kind: DocumentVersionBlockDiffKind::Removed,
+        from_flavour: Some(from.flavour.clone()),
+        to_flavour: None,
+        from_text: Some(from.text.clone()),
+        to_text: None,
+        from_children: from.children_ids.clone(),
+        to_children: Vec::new(),
+      }),
+      (Some(from), Some(to)) if block_changed(from, to) => {
+        if from.text != to.text {
+          let summary_runs = if from.text == from.plain_text && to.text == to.plain_text {
+            runs
+          } else {
+            ordered_text_runs(&from.text, &to.text, &mut budget)?
+          };
+          text_diffs.push(diff_text_block(&block_id, &from.text, &to.text, summary_runs));
+        }
+        block_diffs.push(DocumentVersionBlockDiff {
+          block_id,
+          kind: DocumentVersionBlockDiffKind::Modified,
+          from_flavour: Some(from.flavour.clone()),
+          to_flavour: Some(to.flavour.clone()),
+          from_text: Some(from.text.clone()),
+          to_text: Some(to.text.clone()),
+          from_children: from.children_ids.clone(),
+          to_children: to.children_ids.clone(),
+        });
+      }
+      _ => {}
+    }
+  }
+
+  let mut notices = vec![DocumentComparisonNotice {
+    kind: DocumentComparisonNoticeKind::PresentationNotCompared,
+    block_id: None,
+  }];
+  let comparison_blocks = word_doc_ordered_comparison_blocks(
+    &from_extract.blocks,
+    &to_extract.blocks,
+    projected,
+    &mut notices,
+    &mut budget,
+  )?;
+
+  let mut unsupported = BTreeSet::new();
+  for block in from_by_id.values().chain(to_by_id.values()) {
+    if !matches!(block.flavour.as_str(), "myoxus:word-paragraph" | "myoxus:word-table") {
+      let notice = DocumentComparisonNotice {
+        kind: DocumentComparisonNoticeKind::UnsupportedContent,
+        block_id: Some(block.id.clone()),
+      };
+      if unsupported.insert(block.id.clone()) {
+        notices.push(notice);
+      }
+    }
+  }
+
+  let extraction_partial = from_blocks.extraction_partial
+    || to_blocks.extraction_partial
+    || notices
+      .iter()
+      .any(|notice| notice.kind == DocumentComparisonNoticeKind::UnsupportedContent);
+  if extraction_partial {
+    notices.push(DocumentComparisonNotice {
+      kind: DocumentComparisonNoticeKind::PartialExtraction,
+      block_id: None,
+    });
+  }
+
+  debug!(
+    from_blocks = from_blocks.blocks.len(),
+    to_blocks = to_blocks.blocks.len(),
+    block_diffs = block_diffs.len(),
+    text_diffs = text_diffs.len(),
+    state_vector_changed = from_state_vector != to_state_vector,
+    extraction_partial,
+    "word document version diff computed"
+  );
+
+  Ok(DocumentVersionDiff {
+    state_vector: DocumentVersionStateVectorDiff {
+      from_state_vector_sha256: sha256_hex(&from_state_vector),
+      to_state_vector_sha256: sha256_hex(&to_state_vector),
+      changed: from_state_vector != to_state_vector,
+    },
+    block_diffs,
+    text_diffs,
+    from_block_count: from_blocks.blocks.len() as i32,
+    to_block_count: to_blocks.blocks.len() as i32,
+    extraction_partial,
+    comparison_blocks,
+    notices,
+  })
+}
+
+fn word_doc_ordered_comparison_blocks(
+  from: &[yjs::WordDocExtractedBlock],
+  to: &[yjs::WordDocExtractedBlock],
+  mut projected: BTreeMap<String, DocumentComparisonBlock>,
+  notices: &mut Vec<DocumentComparisonNotice>,
+  budget: &mut DiffBudget,
+) -> Result<Vec<DocumentComparisonBlock>, DocumentVersionDiffError> {
+  let from_by_id: BTreeMap<&str, &yjs::WordDocExtractedBlock> =
+    from.iter().map(|block| (block.id.as_str(), block)).collect();
+  let to_by_id: BTreeMap<&str, &yjs::WordDocExtractedBlock> =
+    to.iter().map(|block| (block.id.as_str(), block)).collect();
+  let to_pos: BTreeMap<&str, usize> = to
+    .iter()
+    .enumerate()
+    .map(|(index, block)| (block.id.as_str(), index))
+    .collect();
+  let mut to_story_first_pos: BTreeMap<&str, usize> = BTreeMap::new();
+  for (index, block) in to.iter().enumerate() {
+    to_story_first_pos.entry(block.story_id.as_str()).or_insert(index);
+  }
+
+  for (id, old) in &from_by_id {
+    if let Some(current) = to_by_id.get(id)
+      && (old.flavour != current.flavour
+        || old.children_ids != current.children_ids
+        || old.story_id != current.story_id)
+    {
+      notices.push(DocumentComparisonNotice {
+        kind: DocumentComparisonNoticeKind::StructureChanged,
+        block_id: Some((*id).to_string()),
+      });
+    }
+  }
+
+  let mut slots = vec![Vec::new(); to.len() + 1];
+  let mut unplaced = Vec::new();
+  for (index, old) in from.iter().enumerate() {
+    budget.charge(1)?;
+    if to_by_id.contains_key(old.id.as_str()) {
+      continue;
+    }
+    let same_story_survivor = |candidate: &yjs::WordDocExtractedBlock| {
+      candidate.story_id == old.story_id
+        && to_by_id
+          .get(candidate.id.as_str())
+          .is_some_and(|current| current.story_id == old.story_id)
+    };
+    let prev = from[..index]
+      .iter()
+      .rev()
+      .find(|candidate| same_story_survivor(candidate))
+      .and_then(|candidate| to_pos.get(candidate.id.as_str()))
+      .map(|pos| pos + 1);
+    let next = from[index + 1..]
+      .iter()
+      .find(|candidate| same_story_survivor(candidate))
+      .and_then(|candidate| to_pos.get(candidate.id.as_str()))
+      .copied();
+    match (prev, next) {
+      (Some(previous), Some(next_slot)) if previous > next_slot => {
+        notices.push(DocumentComparisonNotice {
+          kind: DocumentComparisonNoticeKind::AmbiguousRemovalAnchor,
+          block_id: Some(old.id.clone()),
+        });
+        unplaced.push(old.id.clone());
+      }
+      (_, Some(next_slot)) => slots[next_slot].push(old.id.clone()),
+      (Some(previous), None) => slots[previous].push(old.id.clone()),
+      (None, None) => {
+        if let Some(&story_start) = to_story_first_pos.get(old.story_id.as_str()) {
+          slots[story_start].push(old.id.clone());
+        } else {
+          notices.push(DocumentComparisonNotice {
+            kind: DocumentComparisonNoticeKind::AmbiguousRemovalAnchor,
+            block_id: Some(old.id.clone()),
+          });
+          unplaced.push(old.id.clone());
+        }
+      }
+    }
+  }
+
+  let mut ordered = Vec::new();
+  for (index, ids) in slots.into_iter().enumerate() {
+    for id in ids {
+      if let Some(block) = projected.remove(&id) {
+        ordered.push(block);
+      }
+    }
+    if let Some(current) = to.get(index)
+      && let Some(block) = projected.remove(&current.id)
+    {
+      ordered.push(block);
+    }
+  }
+  for id in unplaced {
+    if let Some(mut block) = projected.remove(&id) {
+      block.placement_known = false;
+      ordered.push(block);
+    }
+  }
+  Ok(ordered)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use crate::word_doc::seed_word_doc_yjs;
+  use craft_wordmodel::{Block, CharProps, Document, Paragraph, Table};
+  use yrs::{Map, Out, ReadTxn, StateVector, Text};
+
+  #[test]
+  fn word_doc_version_diff_projects_paragraphs_and_tables_without_partial_warnings() {
+    let mut doc = Document::new();
+    doc.body = vec![
+      craft_wordmodel::para_block(Paragraph::with_text("First line", CharProps::default())),
+      std::sync::Arc::new(Block::Table(Table::new(1, 1, 240.0))),
+    ];
+
+    let from_seed = seed_word_doc_yjs(&doc).expect("seed word doc");
+    let ydoc = Doc::with_options(Options {
+      offset_kind: OffsetKind::Utf16,
+      ..Default::default()
+    });
+    ydoc
+      .transact_mut()
+      .apply_update(Update::decode_v1(&from_seed.initial_yjs_update).unwrap())
+      .unwrap();
+    {
+      let root = ydoc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+      let mut txn = ydoc.transact_mut();
+      let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+        unreachable!()
+      };
+      let Some(Out::YMap(body)) = stories.get(&txn, "body") else {
+        unreachable!()
+      };
+      let Some(Out::YMap(blocks)) = body.get(&txn, "blocks") else {
+        unreachable!()
+      };
+      let first_para_id = blocks
+        .iter(&txn)
+        .find_map(|(id, v)| match v {
+          Out::YMap(m) if matches!(m.get(&txn, "kind"), Some(Out::Any(yrs::Any::String(k))) if k.as_ref() == "para") => {
+            Some(id.to_string())
+          }
+          _ => None,
+        })
+        .expect("first para id");
+      let Some(Out::YMap(para_map)) = blocks.get(&txn, &first_para_id) else {
+        unreachable!()
+      };
+      let Some(Out::YText(para_text)) = para_map.get(&txn, "text") else {
+        unreachable!()
+      };
+      para_text.insert(&mut txn, 5, " updated");
+    }
+    let to_snapshot = ydoc.transact().encode_state_as_update_v1(&StateVector::default());
+
+    let diff = diff_snapshots(&from_seed.initial_yjs_update, &to_snapshot).expect("word diff succeeds");
+    assert!(!diff.extraction_partial);
+    assert!(
+      !diff
+        .notices
+        .iter()
+        .any(|notice| notice.kind == DocumentComparisonNoticeKind::UnsupportedContent)
+    );
+    assert_eq!(diff.from_block_count, 2);
+    assert_eq!(diff.to_block_count, 2);
+    assert_eq!(diff.block_diffs.len(), 1);
+    assert_eq!(diff.block_diffs[0].kind, DocumentVersionBlockDiffKind::Modified);
+    assert_eq!(diff.block_diffs[0].to_text.as_deref(), Some("First updated line"));
+    assert_eq!(diff.comparison_blocks.len(), 2);
+    assert_eq!(diff.comparison_blocks[0].flavour, "myoxus:word-paragraph");
+    assert_eq!(diff.comparison_blocks[1].flavour, "myoxus:word-table");
+    assert!(
+      diff.comparison_blocks[0]
+        .runs
+        .iter()
+        .any(|run| run.kind == DocumentTextRunKind::Added && run.text == "updated ")
+    );
+  }
 }

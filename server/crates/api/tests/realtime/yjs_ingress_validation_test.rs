@@ -761,3 +761,193 @@ async fn websocket_first_push_without_provenance_is_server_observed() {
   helpers::cleanup_workspaces(&pool, &[workspace_id]).await;
   helpers::cleanup_users(&pool, &[user_id]).await;
 }
+
+#[tokio::test]
+async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_after_unlock() {
+  use myoxus_application::doc::DocService;
+  use myoxus_application::word_doc::{WordDocSeed, seed_word_doc_yjs};
+  use myoxus_application::workspace::WorkspaceService;
+  use myoxus_domain::word_doc::{WordDocEditProtection, WordDocPackageFlavor, WordDocProtectedFlags};
+  use myoxus_infrastructure::{doc::SqlxDocStore, workspace::SqlxWorkspaceStore};
+  use sha2::{Digest, Sha256};
+  use std::sync::Arc;
+  use yrs::{Map, OffsetKind, Options, Out, ReadTxn, Text, Transact, Update, updates::decoder::Decode};
+
+  let (app, pool, auth_store) = helpers::setup_app_with_socket_io_handle().await;
+  let (user_id, session_id) = helpers::seed_user(&pool, &auth_store, "wd_03c_ws_prot").await;
+  let workspace_id = helpers::create_workspace(&pool, user_id).await;
+  WorkspaceService::new(Arc::new(SqlxWorkspaceStore::new(
+    pool.clone(),
+    helpers::database_starter_catalog(),
+  )))
+  .seed_root_doc(workspace_id, user_id, yjs::create_initial_workspace_doc("WS Prot"))
+  .await
+  .expect("seed workspace root");
+
+  let doc_service = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
+  let doc_id = Uuid::new_v4();
+  let seeded_yjs =
+    seed_word_doc_yjs(&craft_wordmodel::Document::from_text("WS protected body")).expect("seed word doc");
+  let pkg = b"PK\x03\x04ws-prot-pkg";
+  let delta = {
+    let doc = Doc::with_options(Options {
+      offset_kind: OffsetKind::Utf16,
+      ..Default::default()
+    });
+    let upd = Update::decode_v1(&seeded_yjs.initial_yjs_update).expect("decode seed");
+    doc.transact_mut().apply_update(upd).expect("apply seed");
+    let sv = doc.transact().state_vector();
+    let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+    let mut txn = doc.transact_mut();
+    let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+      panic!("missing stories");
+    };
+    let Some(Out::YMap(body)) = stories.get(&txn, "body") else {
+      panic!("missing body");
+    };
+    let Some(Out::YMap(blocks)) = body.get(&txn, "blocks") else {
+      panic!("missing blocks");
+    };
+    let first_para = blocks
+      .iter(&txn)
+      .find_map(|(_, v)| match v {
+        Out::YMap(m) => Some(m),
+        _ => None,
+      })
+      .expect("first para");
+    let Some(Out::YText(text)) = first_para.get(&txn, "text") else {
+      panic!("missing text");
+    };
+    let len = text.len(&txn);
+    text.insert(&mut txn, len, " unlocked");
+    drop(txn);
+    doc.transact().encode_state_as_update_v1(&sv)
+  };
+
+  doc_service
+    .page_lifecycle
+    .create_word_doc(
+      workspace_id,
+      doc_id,
+      user_id,
+      "WS Protected Doc",
+      None,
+      WordDocSeed {
+        package_id: Uuid::new_v4(),
+        object_key: format!("word-doc-packages/{}", Uuid::new_v4()),
+        package_sha256: Sha256::digest(pkg).into(),
+        package_bytes: pkg.len() as u64,
+        source_format: "docx".into(),
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags: WordDocProtectedFlags {
+          edit_restriction: Some(WordDocEditProtection::ReadOnly),
+          ..Default::default()
+        },
+        seeded_yjs,
+        folder_id: None,
+      },
+    )
+    .await
+    .expect("create protected word doc");
+
+  let cookie = format!("affine_session={session_id}");
+  let sid = eio_handshake(&app, &cookie).await;
+  sio_post(&app, &sid, &cookie, r#"40{"clientKind":"web"}"#.to_string()).await;
+  sio_poll_until(&app, &sid, &cookie, "40").await;
+  let joined = sio_emit_with_ack(
+    &app,
+    &sid,
+    &cookie,
+    1,
+    "space:join",
+    json!({
+      "spaceType": "workspace",
+      "spaceId": workspace_id.to_string(),
+      "clientVersion": CURRENT_SYNC_CLIENT_VERSION
+    }),
+    "success",
+  )
+  .await;
+  assert!(joined.contains("success"), "workspace join must succeed: {joined}");
+
+  let encoded_delta = STANDARD.encode(&delta);
+  // Exceed circuit-breaker FAILURE_THRESHOLD (3) with 5 repeated rejections.
+  for attempt in 1..=5u64 {
+    let ack_id = 10 + attempt;
+    let ack = sio_emit_with_ack(
+      &app,
+      &sid,
+      &cookie,
+      ack_id,
+      "space:push-doc-update",
+      json!({
+        "spaceType": "workspace",
+        "spaceId": workspace_id.to_string(),
+        "docId": doc_id.to_string(),
+        "update": encoded_delta
+      }),
+      &format!("43{ack_id}"),
+    )
+    .await;
+    assert!(
+      ack.contains("WORD_DOC_PROTECTED_READ_ONLY"),
+      "attempt {attempt} must return WORD_DOC_PROTECTED_READ_ONLY: {ack}"
+    );
+    assert!(
+      ack.contains(r#""retryable":false"#),
+      "attempt {attempt} must be non-retryable: {ack}"
+    );
+    assert!(
+      !ack.contains("PERMANENT_ERROR"),
+      "attempt {attempt} must bypass circuit breaker and never escalate to PERMANENT_ERROR: {ack}"
+    );
+  }
+
+  // Clear protection in DB and verify the same socket immediately accepts a push.
+  sqlx::query("UPDATE document_word_docs SET protected_flags = '{}'::jsonb WHERE doc_id = $1")
+    .bind(doc_id)
+    .execute(&pool)
+    .await
+    .expect("clear protection");
+
+  let accepted = sio_emit_with_ack(
+    &app,
+    &sid,
+    &cookie,
+    20,
+    "space:push-doc-update",
+    json!({
+      "spaceType": "workspace",
+      "spaceId": workspace_id.to_string(),
+      "docId": doc_id.to_string(),
+      "update": encoded_delta
+    }),
+    "accepted",
+  )
+  .await;
+  assert!(
+    accepted.contains(r#""accepted":true"#),
+    "push after unlock must be accepted: {accepted}"
+  );
+
+  let edited: bool = sqlx::query_scalar("SELECT edited FROM document_word_docs WHERE doc_id = $1")
+    .bind(doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read edited flag");
+  assert!(edited);
+  let loaded = doc_service
+    .load_full_doc(workspace_id, doc_id)
+    .await
+    .expect("load full doc");
+  let extracted = yjs::word_doc_guard::extract_word_doc_blocks(&loaded).expect("extract word doc");
+  assert_eq!(extracted.body_plain_text, "WS protected body unlocked");
+
+  sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = $1")
+    .bind(doc_id.to_string())
+    .execute(&pool)
+    .await
+    .expect("cleanup outbox_events");
+  helpers::cleanup_workspaces(&pool, &[workspace_id]).await;
+  helpers::cleanup_users(&pool, &[user_id]).await;
+}

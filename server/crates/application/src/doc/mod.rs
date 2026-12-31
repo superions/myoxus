@@ -338,6 +338,16 @@ impl ValidatedExternalYjsUpdate {
   }
 }
 
+/// Explicit write intent when updating a collaborative `WordDocument`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WordDocWriteMode {
+  /// Standard body/metadata/settings mutation on `myoxus:word-doc`.
+  #[default]
+  BodyMutate,
+  /// Server-internal (`DocWriteTarget::Internal`) anchor-only Postgres comment delta.
+  CommentAnchor,
+}
+
 /// Write-only document update command.
 #[derive(Debug)]
 pub struct DocUpdateWrite {
@@ -357,6 +367,10 @@ pub struct DocUpdateWrite {
   /// ingress decoder. Internal server-authored writes deliberately leave it
   /// absent and invalidate the derived state-vector acceleration value.
   pub validated_external_update: Option<ValidatedExternalYjsUpdate>,
+  /// Enforced write mode for `WordDocument` rows (defaults to `BodyMutate`).
+  pub word_doc_write_mode: WordDocWriteMode,
+  /// Optional optimistic-concurrency revision (`canonical_yjs_revision(&current)`).
+  pub expected_revision: Option<String>,
 }
 
 /// Metadaten eines Doc-Snapshots, kombiniert mit dem Snapshot-Payload.
@@ -2388,6 +2402,8 @@ impl DocService {
           client_capabilities: None,
           initial_provenance: None,
           validated_external_update: Some(validated),
+          word_doc_write_mode: WordDocWriteMode::BodyMutate,
+          expected_revision: None,
         },
         ack,
       )

@@ -25,6 +25,7 @@ import {
 } from "@myoxus/core/modules/doc-versioning/types";
 import { DocumentVersionNameModal } from "@myoxus/core/modules/doc-versioning/version-name-modal";
 import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
+import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { useHistoryManager } from "@myoxus/core/modules/doc-versioning/history-manager";
 import { useHistoryNavigation } from "@myoxus/core/modules/doc-versioning/history-navigation";
 import { HistoryPreviewContent } from "@myoxus/core/modules/doc-versioning/history-preview-content";
@@ -41,7 +42,7 @@ import {
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { SettingsIcon } from "@myoxus/icons/react";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import {
   Button,
   ConfirmModal,
@@ -427,7 +428,11 @@ export interface DocumentSnapshotHistoryViewProps {
     target: HistoryRestoreTarget,
     context: DocumentSnapshotHistoryRenderContext,
     prepared?: PreparedHistoryRestore,
-  ) => Promise<{ refreshError?: unknown } | void> | void;
+  ) => Promise<{
+    refreshError?: unknown;
+    retryRefresh?: () => Promise<unknown>;
+  } | void> | void;
+  onRefreshRestored?: () => Promise<unknown>;
   prepareRestore?: (
     target: HistoryRestoreTarget,
     context: DocumentSnapshotHistoryRenderContext,
@@ -454,6 +459,7 @@ export function DocumentSnapshotHistoryView({
   isRestoring = false,
   restoreError: externalRestoreError = null,
   onRestored,
+  onRefreshRestored,
 }: DocumentSnapshotHistoryViewProps) {
   const t = useI18n();
   const { formatDateTime } = useRegionalFormatters();
@@ -461,6 +467,7 @@ export function DocumentSnapshotHistoryView({
   const workspace = useService(WorkspaceService).workspace;
   const workspaceId = workspace.id;
   const graphQLService = useService(GraphQLService);
+  const metadataCache = useServiceOptional(DocumentMetadataCacheService);
   const active = useIsActiveView();
   const [namedOnly, setNamedOnly] = useState(false);
 
@@ -932,6 +939,14 @@ export function DocumentSnapshotHistoryView({
                               void Promise.all([
                                 list.refresh(),
                                 named.refresh(),
+                                selected.refresh(),
+                                metadataCache?.hydrateMetadata(
+                                  pageId,
+                                  undefined,
+                                  { refresh: true },
+                                ),
+                                result.retryRefresh?.(),
+                                onRefreshRestored?.(),
                               ])
                                 .then(() => onRestored?.())
                                 .catch((error) =>
@@ -947,8 +962,13 @@ export function DocumentSnapshotHistoryView({
                       },
                       { duration: 0 },
                     );
+                    return;
                   }
-                  await Promise.all([list.retry(), named.retry()]);
+                  await Promise.all([
+                    list.retry(),
+                    named.retry(),
+                    selected.retry(),
+                  ]);
                   onRestored?.();
                 } catch (error) {
                   setInternalRestoreError(

@@ -47,8 +47,12 @@ impl DocHistoryStore for SqlxDocStore {
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document history".into()))?;
     let history_snapshot: Vec<u8> = history.get::<Option<Vec<u8>>, _>("payload").ok_or_else(too_large)?;
-    let history_snapshot =
-      reference_lineage::project_snapshot_in_tx(&mut tx, history_id, doc_id, workspace_id, &history_snapshot).await?;
+    let word_doc = Self::is_word_doc_in_tx(&mut tx, doc_id).await?;
+    let history_snapshot = if word_doc {
+      history_snapshot
+    } else {
+      reference_lineage::project_snapshot_in_tx(&mut tx, history_id, doc_id, workspace_id, &history_snapshot).await?
+    };
     if history_snapshot.len() > max_input_bytes {
       return Err(too_large());
     }

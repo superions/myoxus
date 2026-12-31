@@ -22,6 +22,7 @@ import {
   acceptAllRevisions,
   acceptRevision,
   attachRevisionUndoReconciler,
+  createRevision,
   getRevisionMeta,
   isTrackChangesEnabled,
   isTrackChangesLocked,
@@ -471,7 +472,7 @@ describe("Track Changes: coexisting revIns+revDel, earliest old props, marks, ro
       ydoc,
       BODY_STORY_ID,
       blockId,
-      { align: "center", num: { num: 1, level: 0 } },
+      { align: "center", numbering: { num: 1, level: 0 } },
       ALICE,
       { numChangeOriginal: "1." },
     );
@@ -497,7 +498,7 @@ describe("Track Changes: coexisting revIns+revDel, earliest old props, marks, ro
       "all",
     )[0] as WordDocProjectedPara;
     expect(pAfterRej.props?.align).toBeUndefined();
-    expect(pAfterRej.props?.num).toBeUndefined();
+    expect(pAfterRej.props?.numbering).toBeUndefined();
 
     trackedFormatSectionProps(
       ydoc,
@@ -880,6 +881,116 @@ describe("Track Changes: Y.UndoManager exclusion & remote Accept/Reject Undo rec
     expect(projectStoryText(docA, BODY_STORY_ID, "all")).not.toContain(
       "Local ",
     );
+
+    // 7. Single-occurrence reconciliation of a multi-occurrence revision (revId stays in revisions)
+    const multiDocA = new Y.Doc();
+    multiDocA.clientID = 301;
+    const multiDocB = new Y.Doc();
+    multiDocB.clientID = 302;
+    const multiSessionA = new WordDocSession(multiDocA, undefined, {
+      captureTimeoutMs: 0,
+    });
+    const multiSessionB = new WordDocSession(multiDocB, undefined, {
+      captureTimeoutMs: 0,
+      ensureRoot: false,
+    });
+    const detachMultiA = attachRevisionUndoReconciler(
+      multiDocA,
+      multiSessionA.undoController,
+    );
+
+    const mp0 = multiSessionA.getOrderedBlocks(BODY_STORY_ID)[0].blockId;
+    const mp1 = insertParagraph(multiDocA, BODY_STORY_ID, {
+      text: "Second",
+      origin: "seed",
+    }).blockId;
+    const mp2 = insertParagraph(multiDocA, BODY_STORY_ID, {
+      text: "KeepUndo",
+      origin: "seed",
+    }).blockId;
+    setTrackChangesEnabled(multiDocA, true, { origin: "seed" });
+    syncPeers(multiDocA, multiDocB);
+    multiSessionA.undoController.clear();
+
+    const sharedRevId = createRevision(multiDocA, "insert", ALICE, "seed");
+    trackedInsertText(
+      multiDocA,
+      BODY_STORY_ID,
+      mp0,
+      0,
+      "One ",
+      undefined,
+      ALICE,
+      {
+        revId: sharedRevId,
+      },
+    );
+    multiSessionA.stopUndoCapturing();
+    trackedInsertText(
+      multiDocA,
+      BODY_STORY_ID,
+      mp1,
+      0,
+      "Two ",
+      undefined,
+      ALICE,
+      {
+        revId: sharedRevId,
+      },
+    );
+    multiSessionA.stopUndoCapturing();
+    trackedInsertText(
+      multiDocA,
+      BODY_STORY_ID,
+      mp2,
+      0,
+      "Free ",
+      undefined,
+      ALICE,
+    );
+    multiSessionA.stopUndoCapturing();
+    syncPeers(multiDocA, multiDocB);
+
+    // Remote tracked edit from Peer B on mp2 must NOT prune Peer A's local Undo on mp2
+    trackedInsertText(
+      multiDocB,
+      BODY_STORY_ID,
+      mp2,
+      5,
+      "PeerB ",
+      undefined,
+      BOB,
+    );
+    syncPeers(multiDocA, multiDocB);
+    expect(multiSessionA.undo()).toBe(true); // undoes mp2 "Free "
+    expect(projectStoryText(multiDocA, BODY_STORY_ID, "all")).toContain(
+      "PeerB ",
+    );
+    expect(multiSessionA.redo()).toBe(true);
+
+    // Peer B accepts ONLY the occurrence on mp0 (revisions[sharedRevId] stays active for mp1)
+    multiDocB.transact(() => {
+      const stories = multiDocB
+        .getMap("myoxus:word-doc")
+        .get("stories") as Y.Map<unknown>;
+      const blocks = (stories.get(BODY_STORY_ID) as Y.Map<unknown>).get(
+        "blocks",
+      ) as Y.Map<unknown>;
+      const ytext0 = (blocks.get(mp0) as Y.Map<unknown>).get("text") as Y.Text;
+      ytext0.format(0, 4, { ins: null });
+    }, WORD_DOC_REVISION_RECONCILE_ORIGIN);
+    syncPeers(multiDocA, multiDocB);
+
+    expect(getWordDocRevisions(multiDocA)?.has(sharedRevId)).toBe(true);
+    // Undo stack on mp0 was pruned by Y.Text delta detection, while mp2 and mp1 remain intact
+    expect(multiSessionA.undo()).toBe(true); // undoes mp2 "Free "
+    expect(multiSessionA.undo()).toBe(true); // undoes mp1 "Two "
+    expect(multiSessionA.undo()).toBe(false); // mp0 was reconciled & pruned
+    expect(projectStoryText(multiDocA, BODY_STORY_ID, "all")).toContain("One ");
+
+    detachMultiA();
+    multiSessionA.dispose();
+    multiSessionB.dispose();
 
     detachA();
     sessionA.dispose();

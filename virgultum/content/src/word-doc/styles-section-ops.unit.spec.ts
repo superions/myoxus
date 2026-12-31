@@ -904,23 +904,30 @@ describe("section-ops", () => {
     expect(settings?.mirrorMargins).toBe(true);
     expect(settings?.gutterAtTop).toBe(true);
 
-    // Page background & safe URL enforcement.
-    expect(() =>
-      updatePageBackground(ydoc, {
-        pagePicture: {
-          media: "javascript:alert(1)",
-          fillType: "stretch",
-          title: "bad",
-        },
-      }),
-    ).toThrow(/Disallowed URL scheme/);
+    // Page background & No-External-Fetch internal media key enforcement.
+    for (const badMedia of [
+      "javascript:alert(1)",
+      "https://assets.example.com/paper.png",
+      "http://assets.example.com/paper.png",
+      "mailto:bg@example.com",
+    ]) {
+      expect(() =>
+        updatePageBackground(ydoc, {
+          pagePicture: {
+            media: badMedia,
+            fillType: "stretch",
+            title: "bad",
+          },
+        }),
+      ).toThrow(/Disallowed URL scheme/);
+    }
 
     const bg = updatePageBackground(
       ydoc,
       {
         pageColor: [245, 248, 250],
         pagePicture: {
-          media: "https://assets.example.com/paper.png",
+          media: "word/media/paper.png",
           fillType: "tile",
           title: "Paper",
         },
@@ -928,7 +935,7 @@ describe("section-ops", () => {
       session.localOrigin,
     );
     expect(bg.pageColor).toEqual([245, 248, 250]);
-    expect(bg.pagePicture?.media).toBe("https://assets.example.com/paper.png");
+    expect(bg.pagePicture?.media).toBe("word/media/paper.png");
     expect(getPageBackground(ydoc)).toEqual(bg);
 
     // Watermark font sanitization.

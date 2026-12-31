@@ -12,6 +12,7 @@ use chrono::Utc;
 use myoxus_application::auth::AuthError;
 use myoxus_application::doc::{
   DocService, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, ValidatedExternalYjsUpdate,
+  WordDocWriteMode,
 };
 use myoxus_application::git_sync::export::{
   GitSyncManifest, GitSyncManifestDocument, GitSyncManifestFolder, GitSyncManifestOverview,

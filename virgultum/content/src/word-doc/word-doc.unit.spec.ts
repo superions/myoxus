@@ -11,18 +11,31 @@ import * as Y from "yjs";
 import {
   type AwarenessLike,
   BODY_STORY_ID,
+  CELL_STORY_PREFIX,
+  clampUtf16Offset,
   formatCssFontFamily,
+  getParagraphYText,
+  insertInlineObjectInParagraph,
+  insertParagraph,
+  mergeParagraphWithNext,
   parseSanitizedWordClipboardHtml,
   readMapField,
   sanitizeWordFontName,
   sanitizeWordUrl,
+  toggleParagraphList,
   WORD_DOC_COMMENT_ANCHOR_ORIGIN,
+  WORD_DOC_MAX_BLOCKS_PER_STORY,
+  WORD_DOC_MAX_OBJECTS,
+  WORD_DOC_MAX_REVISIONS,
+  WORD_DOC_MAX_STORIES,
+  WORD_DOC_MAX_TOTAL_BLOCKS,
   WORD_DOC_REVISION_RECONCILE_ORIGIN,
   WORD_DOC_ROOT_KEY,
   WORD_DOC_SCHEMA_VERSION,
   WORD_HIGHLIGHT_PALETTE,
   WordDocSession,
 } from "./index";
+import { insertTable } from "./table-ops";
 
 interface GoldenFixtureExpectation {
   fixture: string;
@@ -623,5 +636,150 @@ describe("Edit Canvas sanitization & detached DOMParser clipboard", () => {
     preSyncSession.insertText(BODY_STORY_ID, syncedBlockId, 0, "Post-sync ");
     expect(preSyncSession.canUndo()).toBe(true);
     preSyncSession.dispose();
+  });
+
+  test("aligns guard constants & ParaProps.numbering, clamps UTF-16 offsets across embeds+surrogates, deletes multi-paragraph paste selections, preserves li>p and td>p clipboard structure, and cleans table cell stories + trailing section on merge", async () => {
+    expect(WORD_DOC_MAX_STORIES).toBe(8_192);
+    expect(WORD_DOC_MAX_BLOCKS_PER_STORY).toBe(65_536);
+    expect(WORD_DOC_MAX_TOTAL_BLOCKS).toBe(131_072);
+    expect(WORD_DOC_MAX_OBJECTS).toBe(131_072);
+    expect(WORD_DOC_MAX_REVISIONS).toBe(65_536);
+
+    const ydoc = new Y.Doc();
+    const session = new WordDocSession(ydoc);
+    const p0Id = session.getOrderedBlocks(BODY_STORY_ID)[0].blockId;
+
+    // 1. toggleParagraphList writes canonical `numbering` (not `num`)
+    toggleParagraphList(
+      ydoc,
+      BODY_STORY_ID,
+      p0Id,
+      "bullet",
+      2,
+      session.localOrigin,
+    );
+    const listedBlock = session.getBlock(BODY_STORY_ID, p0Id);
+    expect(listedBlock?.kind).toBe("para");
+    if (listedBlock?.kind === "para") {
+      expect(listedBlock.props?.numbering).toEqual({
+        num: expect.any(Number),
+        level: 2,
+      });
+      expect(listedBlock.props?.num).toBeUndefined();
+    }
+
+    // 2. clampUtf16Offset counts embed before surrogate pair without splitting emoji
+    const objId = insertInlineObjectInParagraph(
+      ydoc,
+      BODY_STORY_ID,
+      p0Id,
+      0,
+      { type: "image", w: 20, h: 20, packageMediaKey: "word/media/icon.png" },
+      { origin: session.localOrigin },
+    );
+    expect(typeof objId === "string" && objId.length > 0).toBe(true);
+    session.insertText(BODY_STORY_ID, p0Id, 1, "A😀B");
+    const ytext = getParagraphYText(ydoc, BODY_STORY_ID, p0Id)!;
+    // Indices: [0]=embed, [1]='A', [2..4]='😀', [4]='B' -> offset 3 splits '😀', must clamp to 2
+    expect(clampUtf16Offset(ytext, 3)).toBe(2);
+    expect(clampUtf16Offset(ytext, 4)).toBe(4);
+
+    // 3. clipboard preserves li>p listKind/level and td>p tab-delimited cells
+    const listAndTableHtml = `
+      <ul>
+        <li><p>Outer</p><ul><li><p>Inner</p></li></ul></li>
+      </ul>
+      <table>
+        <tr><td><p>C1</p></td><td><p>C2</p></td></tr>
+      </table>
+    `;
+    const parsed = parseSanitizedWordClipboardHtml(listAndTableHtml);
+    expect(parsed.paragraphs).toHaveLength(3);
+    expect(parsed.paragraphs[0]).toMatchObject({
+      listKind: "bullet",
+      listLevel: 0,
+    });
+    expect(parsed.paragraphs[0].runs.map((r) => r.text).join("")).toBe("Outer");
+    expect(parsed.paragraphs[1]).toMatchObject({
+      listKind: "bullet",
+      listLevel: 1,
+    });
+    expect(parsed.paragraphs[1].runs.map((r) => r.text).join("")).toBe("Inner");
+    expect(parsed.paragraphs[2].runs.map((r) => r.text).join("")).toBe(
+      "C1\tC2",
+    );
+
+    // 4. deleteBlock on a table removes nested cell:* stories & unreferenced cell objects
+    const tbl = insertTable(ydoc, BODY_STORY_ID, { rows: 1, cols: 2 });
+    const nested = insertTable(ydoc, tbl.cellStoryIds[0], { rows: 1, cols: 1 });
+    const cellParaId = session.getOrderedBlocks(nested.cellStoryIds[0])[0]
+      .blockId;
+    const nestedObjId = insertInlineObjectInParagraph(
+      ydoc,
+      nested.cellStoryIds[0],
+      cellParaId,
+      0,
+      { type: "image", w: 10, h: 10, packageMediaKey: "word/media/cell.png" },
+    );
+    expect(session.stories?.has(tbl.cellStoryIds[0])).toBe(true);
+    expect(session.stories?.has(nested.cellStoryIds[0])).toBe(true);
+    expect(session.objects?.has(nestedObjId)).toBe(true);
+    expect(session.deleteBlock(BODY_STORY_ID, tbl.blockId)).toBe(true);
+    expect(session.stories?.has(tbl.cellStoryIds[0])).toBe(false);
+    expect(session.stories?.has(nested.cellStoryIds[0])).toBe(false);
+    expect(session.objects?.has(nestedObjId)).toBe(false);
+    for (const sid of session.stories!.keys()) {
+      expect(sid.startsWith(CELL_STORY_PREFIX)).toBe(false);
+    }
+
+    // 5. mergeParagraphWithNext keeps nextSection when both paragraphs carry section
+    const s1Block = insertParagraph(ydoc, BODY_STORY_ID, {
+      text: "Sect1",
+      section: { pageW: 595, pageH: 842 },
+    }).blockId;
+    const s2Block = insertParagraph(ydoc, BODY_STORY_ID, {
+      text: "Sect2",
+      afterBlockId: s1Block,
+      section: { pageW: 792, pageH: 612, landscape: true },
+    }).blockId;
+    const merged = mergeParagraphWithNext(ydoc, BODY_STORY_ID, s1Block);
+    expect(merged?.removedBlockId).toBe(s2Block);
+    const mergedBlock = session.getBlock(BODY_STORY_ID, s1Block);
+    expect(mergedBlock?.kind).toBe("para");
+    if (mergedBlock?.kind === "para") {
+      expect(mergedBlock.section).toEqual({
+        pageW: 792,
+        pageH: 612,
+        landscape: true,
+      });
+    }
+
+    // 6. Multi-paragraph selection paste deletes selected range before inserting
+    const pasteDoc = new Y.Doc();
+    const pasteSession = new WordDocSession(pasteDoc);
+    const aId = pasteSession.getOrderedBlocks(BODY_STORY_ID)[0].blockId;
+    pasteSession.insertText(BODY_STORY_ID, aId, 0, "Alpha tail");
+    const midTbl = insertTable(pasteDoc, BODY_STORY_ID, { rows: 1, cols: 1 });
+    const bId = insertParagraph(pasteDoc, BODY_STORY_ID, {
+      text: "Head Omega",
+      afterBlockId: midTbl.blockId,
+    }).blockId;
+    pasteSession.setSelection({
+      kind: "text",
+      storyId: BODY_STORY_ID,
+      anchor: { blockId: aId, offset: 5 },
+      focus: { blockId: bId, offset: 4 },
+    });
+    const pasteRes = await pasteSession.pasteClipboardData({
+      text: " ONE\nTWO",
+    });
+    expect(pasteRes.pasted).toBe(true);
+    expect(pasteSession.getPlainText(BODY_STORY_ID)).toBe(
+      "Alpha ONE\nTWO Omega",
+    );
+    expect(pasteSession.stories?.has(midTbl.cellStoryIds[0])).toBe(false);
+
+    pasteSession.dispose();
+    session.dispose();
   });
 });

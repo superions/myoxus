@@ -1398,6 +1398,8 @@ fn move_publication_preserves_identity_history_acl_and_rolls_back_conflicts() {
             client_format: None,
             client_capabilities: None,
             initial_provenance: None,
+            word_doc_write_mode: WordDocWriteMode::BodyMutate,
+            expected_revision: None,
           })
           .await,
         Err(AuthError::NotFound(_))
@@ -1456,6 +1458,8 @@ fn move_publication_preserves_identity_history_acl_and_rolls_back_conflicts() {
           client_format: None,
           client_capabilities: None,
           initial_provenance: None,
+          word_doc_write_mode: WordDocWriteMode::BodyMutate,
+          expected_revision: None,
         })
         .await
         .expect("late root delivery must reconcile against the existing Move redirect");

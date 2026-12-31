@@ -342,22 +342,18 @@ const PARA_FORMATTING_KEYS: ReadonlyArray<keyof WordDocParaProps> = [
   "contextualSpacing",
   "mirrorIndents",
   "adjustRightIndent",
-  "adjustRightInd",
   "keepNext",
   "keepLines",
   "pageBreakBefore",
   "widowControl",
   "outlineLevel",
-  "outlineLvl",
   "numbering",
-  "num",
   "tabs",
   "borders",
   "shading",
   "suppressHyphens",
   "suppressLineNumbers",
   "bidi",
-  "rtl",
   "textDirection",
   "dropCap",
   "dropCapMargin",
@@ -658,30 +654,6 @@ function mergeTabStops(
   return structuredClone([...merged, ...add]);
 }
 
-function normalizeParaAliases(p: WordDocParaProps): WordDocParaProps {
-  const out = structuredClone(p);
-  if (out.outlineLevel === undefined && typeof out.outlineLvl === "number") {
-    out.outlineLevel = out.outlineLvl;
-  }
-  delete out.outlineLvl;
-  if (out.numbering === undefined && out.num !== undefined) {
-    out.numbering = out.num;
-  }
-  delete out.num;
-  if (out.bidi === undefined && typeof out.rtl === "boolean") {
-    out.bidi = out.rtl;
-  }
-  delete out.rtl;
-  if (
-    out.adjustRightIndent === undefined &&
-    typeof out.adjustRightInd === "boolean"
-  ) {
-    out.adjustRightIndent = out.adjustRightInd;
-  }
-  delete out.adjustRightInd;
-  return out;
-}
-
 export function overlayCharProps(
   base: WordDocCharProps,
   patch: WordDocCharProps,
@@ -760,8 +732,8 @@ export function overlayParaProps(
   base: WordDocParaProps,
   patch: WordDocParaProps,
 ): WordDocParaProps {
-  const dst = normalizeParaAliases(base);
-  const src = normalizeParaAliases(patch);
+  const dst = structuredClone(base);
+  const src = structuredClone(patch);
   const mergedTabs = mergeTabStops(dst.tabs, src.tabs);
 
   for (const [key, val] of Object.entries(src)) {
@@ -897,7 +869,7 @@ function paraStylePropsOver(
   const effectiveId = sheet.styles.some((s) => s.id === styleId)
     ? styleId
     : "Normal";
-  let pp = normalizeParaAliases(basePara);
+  let pp = structuredClone(basePara);
   let cp = structuredClone(baseChr);
   for (const s of resolveStyleChain(sheet, effectiveId)) {
     if (s.kind === "paragraph") {
@@ -1241,14 +1213,12 @@ export function resolveEffectiveParaProps(
   tableParaProps?: WordDocParaProps | null,
 ): WordDocEffectiveParaResult {
   const sheet = asStyleSheet(source);
-  const directNorm = directParaProps
-    ? normalizeParaAliases(directParaProps)
-    : {};
+  const directNorm = directParaProps ? structuredClone(directParaProps) : {};
   const styleId = directNorm.style ?? "Normal";
 
-  let defaults = normalizeParaAliases(sheet.defaultPara);
+  let defaults = structuredClone(sheet.defaultPara);
   if (tableParaProps) {
-    const tPatch = normalizeParaAliases(tableParaProps);
+    const tPatch = structuredClone(tableParaProps);
     delete tPatch.style;
     defaults = overlayParaProps(defaults, tPatch);
   }

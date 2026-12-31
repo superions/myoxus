@@ -7,7 +7,7 @@ use myoxus_application::{
   doc::{
     DocLoadCancellation, DocService, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget,
     PageLifecycleDriftClass, PageLifecycleRepairMode, PageProjectionCompleteness, PageProjectionPresenceEvidence,
-    PermanentDeleteMode, PermanentDeleteRequest, ValidatedExternalYjsUpdate,
+    PermanentDeleteMode, PermanentDeleteRequest, ValidatedExternalYjsUpdate, WordDocWriteMode,
     content_mutation::{DocumentFragment, DocumentFragmentBlock, DocumentTextSegment},
   },
   metrics::{METRICS_CATEGORIES, MetricsPolicy, MetricsService},
@@ -75,6 +75,8 @@ async fn try_push_registration_update(
       client_capabilities: None,
       initial_provenance: None,
       validated_external_update: Some(ValidatedExternalYjsUpdate::new(decoded, 1024 * 1024)),
+      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      expected_revision: None,
     })
     .await
 }
@@ -603,6 +605,8 @@ async fn materialize_browser_page(
       client_capabilities: None,
       initial_provenance: None,
       validated_external_update: Some(ValidatedExternalYjsUpdate::new(decoded, 1024 * 1024)),
+      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      expected_revision: None,
     })
     .await
     .expect("browser first write must materialize one docs row");

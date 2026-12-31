@@ -3,7 +3,7 @@
 
 import * as Y from "yjs";
 
-import { sanitizeWordFontName, sanitizeWordUrl } from "./sanitize";
+import { sanitizeWordFontName } from "./sanitize";
 import {
   BODY_STORY_ID,
   createWordDocId,
@@ -300,14 +300,6 @@ function normalizeHeaderSet(raw: unknown): WordDocHeaderSet {
 }
 
 function normalizeColumns(raw: unknown): WordDocColumns {
-  if (typeof raw === "number" && Number.isFinite(raw)) {
-    return {
-      count: Math.max(1, Math.min(45, Math.floor(raw))),
-      space: 36,
-      separator: false,
-      widths: [],
-    };
-  }
   const obj = toPlainObject(raw);
   if (!obj) {
     return structuredClone(DEFAULT_WORD_SECTION_PROPS.columns);
@@ -353,7 +345,6 @@ export function normalizeSectionProps(raw: unknown): WordDocSectionModel {
   const obj = toPlainObject(raw);
   if (!obj) return structuredClone(DEFAULT_WORD_SECTION_PROPS);
 
-  const legacyMargins = toPlainObject(obj.margins);
   const start =
     obj.start === "continuous" ||
     obj.start === "evenPage" ||
@@ -374,19 +365,19 @@ export function normalizeSectionProps(raw: unknown): WordDocSectionModel {
     pageH: clampPageDim(finiteOr(obj.pageH, 792), 792),
     landscape: Boolean(obj.landscape),
     marginTop: nonNegativeFinite(
-      obj.marginTop ?? legacyMargins?.top,
+      obj.marginTop,
       DEFAULT_WORD_SECTION_PROPS.marginTop,
     ),
     marginBottom: nonNegativeFinite(
-      obj.marginBottom ?? legacyMargins?.bottom,
+      obj.marginBottom,
       DEFAULT_WORD_SECTION_PROPS.marginBottom,
     ),
     marginLeft: nonNegativeFinite(
-      obj.marginLeft ?? legacyMargins?.left,
+      obj.marginLeft,
       DEFAULT_WORD_SECTION_PROPS.marginLeft,
     ),
     marginRight: nonNegativeFinite(
-      obj.marginRight ?? legacyMargins?.right,
+      obj.marginRight,
       DEFAULT_WORD_SECTION_PROPS.marginRight,
     ),
     header: nonNegativeFinite(obj.header, DEFAULT_WORD_SECTION_PROPS.header),
@@ -971,7 +962,7 @@ function validateRgbTuple(
   ];
 }
 
-function sanitizeMediaKeyOrUrl(raw: string): string {
+function sanitizeMediaKey(raw: string): string {
   const trimmed = raw.trim();
   if (!trimmed) {
     throw new Error("Page background media key must be non-empty");
@@ -989,14 +980,13 @@ function sanitizeMediaKeyOrUrl(raw: string): string {
   ) {
     throw new Error(`Unsafe network path for page background media: ${raw}`);
   }
-  if (trimmed.includes(":")) {
-    const checked = sanitizeWordUrl(trimmed);
-    if (!checked.ok || checked.href.startsWith("#")) {
-      throw new Error(
-        `Disallowed URL scheme for page background media: ${raw}`,
-      );
-    }
-    return checked.href;
+  const compact = trimmed.replace(/\s+/g, "");
+  if (
+    trimmed.startsWith("#") ||
+    trimmed.includes(":") ||
+    /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(compact)
+  ) {
+    throw new Error(`Disallowed URL scheme for page background media: ${raw}`);
   }
   return trimmed;
 }
@@ -1026,7 +1016,7 @@ export function getPageBackground(ydoc: Y.Doc): WordDocPageBackground {
 
 /**
  * Update document page background (`meta.settings.pageColor` / `pagePicture`),
- * enforcing safe media keys / URLs.
+ * enforcing internal package media / workspace blob keys (no external URLs).
  */
 export function updatePageBackground(
   ydoc: Y.Doc,
@@ -1047,7 +1037,7 @@ export function updatePageBackground(
     if (background.pagePicture === null) {
       settings.pagePicture = null;
     } else {
-      const safeMedia = sanitizeMediaKeyOrUrl(background.pagePicture.media);
+      const safeMedia = sanitizeMediaKey(background.pagePicture.media);
       settings.pagePicture = {
         media: safeMedia,
         fillType: background.pagePicture.fillType.trim() || "stretch",

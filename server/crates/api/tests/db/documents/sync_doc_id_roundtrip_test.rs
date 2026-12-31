@@ -4,6 +4,7 @@ use crate::helpers;
 
 use myoxus_application::doc::{
   DocMetadataStore, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, ValidatedExternalYjsUpdate,
+  WordDocWriteMode,
 };
 use myoxus_domain::document_key::DocumentKey;
 use myoxus_infrastructure::doc::SqlxDocStore;
@@ -63,6 +64,8 @@ async fn inv_doc_id_same_external_key_is_isolated_between_workspaces() {
         client_format: None,
         client_capabilities: None,
         initial_provenance: None,
+        word_doc_write_mode: WordDocWriteMode::BodyMutate,
+        expected_revision: None,
       })
       .await
       .expect("persist workspace-scoped document");
@@ -94,6 +97,8 @@ async fn inv_doc_id_same_external_key_is_isolated_between_workspaces() {
       client_format: None,
       client_capabilities: None,
       initial_provenance: None,
+      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      expected_revision: None,
     })
     .await
     .expect("repeat write resolves existing document");
@@ -183,6 +188,8 @@ async fn inv_doc_id_uuid_shaped_external_key_never_falls_back_to_internal_uuid()
       client_format: None,
       client_capabilities: None,
       initial_provenance: None,
+      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      expected_revision: None,
     })
     .await
     .expect("UUID-shaped external key must materialize its own row");
@@ -202,6 +209,8 @@ async fn inv_doc_id_uuid_shaped_external_key_never_falls_back_to_internal_uuid()
       client_format: None,
       client_capabilities: None,
       initial_provenance: None,
+      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      expected_revision: None,
     })
     .await
     .expect("repeated first-write resolution must retain the external-key row");

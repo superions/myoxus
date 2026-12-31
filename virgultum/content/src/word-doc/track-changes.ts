@@ -1369,7 +1369,7 @@ export function trackedFormatParagraphProps(
     );
     if (
       next &&
-      "num" in patch &&
+      "numbering" in patch &&
       options.numChangeOriginal !== undefined &&
       !readNumChange(next.numChange)
     ) {
@@ -3525,6 +3525,7 @@ function shouldPruneStackItem(
           }
 
           if (
+            item.parent !== activeRevisions &&
             context.touchedParents &&
             context.touchedParents.has(item.parent) &&
             (context.isRevisionReconcile || removedRevSet.size > 0)
@@ -3533,6 +3534,12 @@ function shouldPruneStackItem(
           }
 
           const itemRevIds = new Set<string>();
+          if (
+            item.parent === activeRevisions &&
+            typeof item.content?.key === "string"
+          ) {
+            itemRevIds.add(item.content.key);
+          }
           extractRevisionIdsFromItem(item, itemRevIds);
           for (const revId of itemRevIds) {
             if (
@@ -3601,13 +3608,35 @@ export function reconcileUndoStackAfterRevisionChange(
   return prunedCount;
 }
 
+const REVISION_TEXT_ATTR_KEYS = new Set(["ins", "del", "fmtChange"]);
+
+function hasRevisionTextAttr(
+  attrs: Record<string, unknown> | undefined,
+): boolean {
+  if (!attrs) return false;
+  for (const key of Object.keys(attrs)) {
+    if (REVISION_TEXT_ATTR_KEYS.has(key) && attrs[key] === null) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function transactionTouchedRevisionAttrs(txn: Y.Transaction): boolean {
   let touched = false;
   txn.changed.forEach((keys, type) => {
     if (touched) return;
     if (type instanceof Y.Text) {
-      if (keys.has("ins") || keys.has("del") || keys.has("fmtChange")) {
-        touched = true;
+      const item = (type as { _item?: { readonly deleted?: boolean } })._item;
+      if (item?.deleted) return;
+      const event = new Y.YTextEvent(type, txn, keys);
+      for (const op of event.delta as Array<{
+        readonly attributes?: Record<string, unknown>;
+      }>) {
+        if (hasRevisionTextAttr(op.attributes)) {
+          touched = true;
+          return;
+        }
       }
       return;
     }
@@ -3674,9 +3703,9 @@ export function attachRevisionUndoReconciler(
       });
     }
     const removedRevIds: string[] = [];
-    if (revChanges) {
-      revChanges.forEach((action, key) => {
-        if (action === "delete" && typeof key === "string") {
+    if (revisions && revChanges) {
+      revChanges.forEach((key) => {
+        if (typeof key === "string" && !revisions.has(key)) {
           removedRevIds.push(key);
         }
       });

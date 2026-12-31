@@ -10,6 +10,7 @@ use crate::helpers;
 use myoxus_application::auth::AuthError;
 use myoxus_application::doc::{
   DocLoadCancellation, DocLoadStore, DocService, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget,
+  WordDocWriteMode,
 };
 use myoxus_domain::document_key::DocumentKey;
 use myoxus_infrastructure::doc::SqlxDocStore;
@@ -515,6 +516,8 @@ async fn inv_sync_concurrent_writes_monotonic_sequence() {
         client_capabilities: None,
         initial_provenance: None,
         validated_external_update: None,
+        word_doc_write_mode: WordDocWriteMode::BodyMutate,
+        expected_revision: None,
       })
       .await
       .expect("push update");
@@ -728,4 +731,486 @@ async fn inv_p101_merge_preserves_create_date_through_pipeline() {
     .execute(&pool)
     .await
     .ok();
+}
+
+#[tokio::test]
+async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision() {
+  use myoxus_application::doc::{DocUpdatePersistenceOutcome, canonical_yjs_revision};
+  use myoxus_application::word_doc::{WordDocSeed, seed_word_doc_yjs};
+  use myoxus_application::workspace::WorkspaceService;
+  use myoxus_domain::word_doc::{WordDocEditProtection, WordDocPackageFlavor, WordDocProtectedFlags};
+  use myoxus_infrastructure::workspace::SqlxWorkspaceStore;
+  use sha2::{Digest, Sha256};
+  use std::collections::HashMap;
+  use yrs::types::{Attrs, Delta};
+  use yrs::updates::decoder::Decode;
+  use yrs::{Any, Doc, In, Map, MapPrelim, OffsetKind, Options, Out, ReadTxn, Text, Transact, Update};
+
+  let pool = helpers::setup_pool().await;
+  let auth_store = Arc::new(myoxus_infrastructure::auth::SqlxAuthStore::from_pool(pool.clone()));
+  let (user_id, _) = helpers::seed_user(&pool, &auth_store, "wd-03c-modes").await;
+  let ws_id = helpers::create_workspace(&pool, user_id).await;
+  WorkspaceService::new(Arc::new(SqlxWorkspaceStore::new(
+    pool.clone(),
+    helpers::database_starter_catalog(),
+  )))
+  .seed_root_doc(ws_id, user_id, yjs::create_initial_workspace_doc("WD-03c WS"))
+  .await
+  .expect("seed workspace root");
+
+  let store = Arc::new(SqlxDocStore::new(pool.clone()));
+  let doc_service = DocService::new(store.clone());
+
+  let word_model = craft_wordmodel::Document::from_text("Protected base");
+  let seeded_yjs = seed_word_doc_yjs(&word_model).expect("seed word doc");
+  let pkg = b"PK\x03\x04wd-03c-prot";
+
+  let create_word_doc =
+    |doc_id: Uuid, flags: WordDocProtectedFlags, yjs_seed: myoxus_application::word_doc::SeededWordYjs| {
+      let page_lifecycle = doc_service.page_lifecycle.clone();
+      async move {
+        page_lifecycle
+          .create_word_doc(
+            ws_id,
+            doc_id,
+            user_id,
+            "Protected Word Doc",
+            None,
+            WordDocSeed {
+              package_id: Uuid::new_v4(),
+              object_key: format!("word-doc-packages/{}", Uuid::new_v4()),
+              package_sha256: Sha256::digest(pkg).into(),
+              package_bytes: pkg.len() as u64,
+              source_format: "docx".into(),
+              package_flavor: WordDocPackageFlavor::Docx,
+              protected_flags: flags,
+              seeded_yjs: yjs_seed,
+              folder_id: None,
+            },
+          )
+          .await
+          .expect("create word doc")
+      }
+    };
+
+  let decode_word_doc = |bytes: &[u8]| -> Doc {
+    let doc = Doc::with_options(Options {
+      offset_kind: OffsetKind::Utf16,
+      ..Default::default()
+    });
+    let upd = Update::decode_v1(bytes).expect("decode word yjs");
+    doc.transact_mut().apply_update(upd).expect("apply word yjs");
+    doc
+  };
+
+  let body_delta_from = |bytes: &[u8], suffix: &str| -> Vec<u8> {
+    let doc = decode_word_doc(bytes);
+    let sv = doc.transact().state_vector();
+    let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+    let mut txn = doc.transact_mut();
+    let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+      panic!("missing stories");
+    };
+    let Some(Out::YMap(body)) = stories.get(&txn, "body") else {
+      panic!("missing body");
+    };
+    let Some(Out::YMap(blocks)) = body.get(&txn, "blocks") else {
+      panic!("missing blocks");
+    };
+    let first_para = blocks
+      .iter(&txn)
+      .find_map(|(_, v)| match v {
+        Out::YMap(m) => Some(m),
+        _ => None,
+      })
+      .expect("first para");
+    let Some(Out::YText(text)) = first_para.get(&txn, "text") else {
+      panic!("missing text");
+    };
+    let len = text.len(&txn);
+    text.insert(&mut txn, len, suffix);
+    drop(txn);
+    doc.transact().encode_state_as_update_v1(&sv)
+  };
+
+  let comment_anchor_delta_from = |bytes: &[u8], durable_id: &str| -> Vec<u8> {
+    let doc = decode_word_doc(bytes);
+    let sv = doc.transact().state_vector();
+    let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+    let mut txn = doc.transact_mut();
+    let Some(Out::YMap(objects)) = root.get(&txn, "objects") else {
+      panic!("missing objects");
+    };
+    let start_id = format!("cstart-{durable_id}");
+    let end_id = format!("cend-{durable_id}");
+    let s_map = objects.insert(&mut txn, start_id.as_str(), MapPrelim::default());
+    s_map.insert(&mut txn, "type", "commentStart");
+    s_map.insert(&mut txn, "durableId", durable_id);
+    let e_map = objects.insert(&mut txn, end_id.as_str(), MapPrelim::default());
+    e_map.insert(&mut txn, "type", "commentEnd");
+    e_map.insert(&mut txn, "durableId", durable_id);
+
+    let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+      panic!("missing stories");
+    };
+    let Some(Out::YMap(body)) = stories.get(&txn, "body") else {
+      panic!("missing body");
+    };
+    let Some(Out::YMap(blocks)) = body.get(&txn, "blocks") else {
+      panic!("missing blocks");
+    };
+    let first_para = blocks
+      .iter(&txn)
+      .find_map(|(_, v)| match v {
+        Out::YMap(m) => Some(m),
+        _ => None,
+      })
+      .expect("first para");
+    let Some(Out::YText(text)) = first_para.get(&txn, "text") else {
+      panic!("missing text");
+    };
+    let start_embed = Any::Map(Arc::new(HashMap::from([(
+      "objId".to_string(),
+      Any::String(start_id.into()),
+    )])));
+    let end_embed = Any::Map(Arc::new(HashMap::from([(
+      "objId".to_string(),
+      Any::String(end_id.into()),
+    )])));
+    let len = text.len(&txn);
+    text.apply_delta(
+      &mut txn,
+      vec![
+        Delta::Inserted(In::Any(start_embed), None),
+        Delta::Retain(len, None),
+        Delta::Inserted(In::Any(end_embed), None),
+      ],
+    );
+    drop(txn);
+    doc.transact().encode_state_as_update_v1(&sv)
+  };
+
+  let tracked_valid_delta_from = |bytes: &[u8], rev_id: &str, suffix: &str| -> Vec<u8> {
+    let doc = decode_word_doc(bytes);
+    let sv = doc.transact().state_vector();
+    let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+    let mut txn = doc.transact_mut();
+    let Some(Out::YMap(revisions)) = root.get(&txn, "revisions") else {
+      panic!("missing revisions");
+    };
+    revisions.insert(
+      &mut txn,
+      rev_id,
+      Any::Map(Arc::new(HashMap::from([
+        ("kind".to_string(), Any::String("insert".into())),
+        ("author".to_string(), Any::String("Tester".into())),
+        ("date".to_string(), Any::String("2026-12-31T12:00:00Z".into())),
+      ]))),
+    );
+    let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+      panic!("missing stories");
+    };
+    let Some(Out::YMap(body)) = stories.get(&txn, "body") else {
+      panic!("missing body");
+    };
+    let Some(Out::YMap(blocks)) = body.get(&txn, "blocks") else {
+      panic!("missing blocks");
+    };
+    let first_para = blocks
+      .iter(&txn)
+      .find_map(|(_, v)| match v {
+        Out::YMap(m) => Some(m),
+        _ => None,
+      })
+      .expect("first para");
+    let Some(Out::YText(text)) = first_para.get(&txn, "text") else {
+      panic!("missing text");
+    };
+    let len = text.len(&txn);
+    let attrs: Attrs = HashMap::from([(Arc::from("ins"), Any::String(rev_id.into()))]);
+    text.insert_with_attributes(&mut txn, len, suffix, attrs);
+    drop(txn);
+    doc.transact().encode_state_as_update_v1(&sv)
+  };
+
+  let push_word = |target: DocWriteTarget, payload: Vec<u8>, mode: WordDocWriteMode, expected_rev: Option<String>| {
+    let store = store.clone();
+    async move {
+      store
+        .push_update(DocUpdateWrite {
+          sync_operation_id: None,
+          connection_context: None,
+          workspace_id: ws_id,
+          target,
+          payload,
+          space_kind: DocSpaceKind::Workspace,
+          actor_user_id: Some(user_id),
+          client_format: None,
+          client_capabilities: None,
+          initial_provenance: None,
+          validated_external_update: None,
+          word_doc_write_mode: mode,
+          expected_revision: expected_rev,
+        })
+        .await
+    }
+  };
+
+  let doc_id = Uuid::new_v4();
+  create_word_doc(doc_id, WordDocProtectedFlags::default(), seeded_yjs.clone()).await;
+  let base_bytes = doc_service.load_full_doc(ws_id, doc_id).await.expect("load base doc");
+  let body_delta = body_delta_from(&base_bytes, " edit");
+  let comment_delta = comment_anchor_delta_from(&base_bytes, "d1");
+
+  // 1. Read-only / comments protection matrix on BodyMutate & CommentAnchor.
+  for ro_flags in [
+    WordDocProtectedFlags {
+      signed: true,
+      ..Default::default()
+    },
+    WordDocProtectedFlags {
+      write_protected: true,
+      ..Default::default()
+    },
+    WordDocProtectedFlags {
+      edit_restriction: Some(WordDocEditProtection::ReadOnly),
+      ..Default::default()
+    },
+    WordDocProtectedFlags {
+      edit_restriction: Some(WordDocEditProtection::Forms),
+      ..Default::default()
+    },
+  ] {
+    sqlx::query("UPDATE document_word_docs SET protected_flags = $2 WHERE doc_id = $1")
+      .bind(doc_id)
+      .bind(serde_json::to_value(&ro_flags).expect("serialize flags"))
+      .execute(&pool)
+      .await
+      .expect("set protected flags");
+
+    let body_err = push_word(
+      DocWriteTarget::Internal(doc_id),
+      body_delta.clone(),
+      WordDocWriteMode::BodyMutate,
+      None,
+    )
+    .await
+    .expect_err("BodyMutate must fail on read-only mode");
+    assert!(
+      matches!(body_err, AuthError::InvalidInput(ref c) if c == "WORD_DOC_PROTECTED_READ_ONLY"),
+      "unexpected BodyMutate error for {ro_flags:?}: {body_err}"
+    );
+
+    let anchor_err = push_word(
+      DocWriteTarget::Internal(doc_id),
+      comment_delta.clone(),
+      WordDocWriteMode::CommentAnchor,
+      None,
+    )
+    .await
+    .expect_err("CommentAnchor must fail on read-only mode");
+    assert!(
+      matches!(anchor_err, AuthError::InvalidInput(ref c) if c == "WORD_DOC_PROTECTED_READ_ONLY"),
+      "unexpected CommentAnchor error for {ro_flags:?}: {anchor_err}"
+    );
+  }
+
+  // 2. Comments-only mode: BodyMutate blocked, External CommentAnchor blocked, non-anchor CommentAnchor blocked,
+  //    noop CommentAnchor keeps edited=false, real CommentAnchor flips edited=true & emits outbox broadcast.
+  sqlx::query("UPDATE document_word_docs SET protected_flags = $2 WHERE doc_id = $1")
+    .bind(doc_id)
+    .bind(
+      serde_json::to_value(&WordDocProtectedFlags {
+        edit_restriction: Some(WordDocEditProtection::Comments),
+        ..Default::default()
+      })
+      .expect("serialize comments flags"),
+    )
+    .execute(&pool)
+    .await
+    .expect("set comments-only flags");
+
+  let body_comments_err = push_word(
+    DocWriteTarget::Internal(doc_id),
+    body_delta.clone(),
+    WordDocWriteMode::BodyMutate,
+    None,
+  )
+  .await
+  .expect_err("BodyMutate blocked under comments protection");
+  assert!(
+    matches!(body_comments_err, AuthError::InvalidInput(ref c) if c == "WORD_DOC_PROTECTED_READ_ONLY"),
+    "{body_comments_err}"
+  );
+
+  let ext_anchor_err = push_word(
+    DocWriteTarget::External(DocumentKey::parse(doc_id.to_string()).unwrap()),
+    comment_delta.clone(),
+    WordDocWriteMode::CommentAnchor,
+    None,
+  )
+  .await
+  .expect_err("CommentAnchor must require DocWriteTarget::Internal");
+  assert!(matches!(ext_anchor_err, AuthError::InvalidInput(_)), "{ext_anchor_err}");
+
+  let non_anchor_err = push_word(
+    DocWriteTarget::Internal(doc_id),
+    body_delta.clone(),
+    WordDocWriteMode::CommentAnchor,
+    None,
+  )
+  .await
+  .expect_err("CommentAnchor must reject body text edits");
+  assert!(matches!(non_anchor_err, AuthError::InvalidInput(_)), "{non_anchor_err}");
+
+  let noop_res = push_word(
+    DocWriteTarget::Internal(doc_id),
+    vec![0, 0],
+    WordDocWriteMode::CommentAnchor,
+    None,
+  )
+  .await
+  .expect("noop CommentAnchor returns CrdtNoop");
+  assert!(matches!(noop_res.outcome, DocUpdatePersistenceOutcome::CrdtNoop));
+  let edited_after_noop: bool = sqlx::query_scalar("SELECT edited FROM document_word_docs WHERE doc_id = $1")
+    .bind(doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read edited after noop");
+  assert!(!edited_after_noop, "noop CommentAnchor must keep edited = false");
+  let noop_broadcast_count: i64 = sqlx::query_scalar(
+    "SELECT COUNT(*) FROM outbox_events
+     WHERE aggregate_id = $1 AND event_type = 'workspace_doc_broadcast'
+       AND payload->>'lifecycleOperation' = 'doc_update'",
+  )
+  .bind(doc_id.to_string())
+  .fetch_one(&pool)
+  .await
+  .expect("count outbox broadcast after noop");
+  assert_eq!(
+    noop_broadcast_count, 0,
+    "noop CommentAnchor must not emit doc_update outbox broadcast"
+  );
+
+  let anchor_res = push_word(
+    DocWriteTarget::Internal(doc_id),
+    comment_delta.clone(),
+    WordDocWriteMode::CommentAnchor,
+    None,
+  )
+  .await
+  .expect("valid CommentAnchor under comments protection");
+  assert!(matches!(anchor_res.outcome, DocUpdatePersistenceOutcome::Persisted));
+  let edited_after_anchor: bool = sqlx::query_scalar("SELECT edited FROM document_word_docs WHERE doc_id = $1")
+    .bind(doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read edited after anchor");
+  assert!(edited_after_anchor, "non-noop CommentAnchor must flip edited = true");
+  let broadcast_count: i64 = sqlx::query_scalar(
+    "SELECT COUNT(*) FROM outbox_events
+     WHERE aggregate_id = $1 AND event_type = 'workspace_doc_broadcast'
+       AND payload->>'lifecycleOperation' = 'doc_update'",
+  )
+  .bind(doc_id.to_string())
+  .fetch_one(&pool)
+  .await
+  .expect("count outbox broadcast");
+  assert_eq!(
+    broadcast_count, 1,
+    "CommentAnchor must emit exactly one doc_update workspace_doc_broadcast"
+  );
+
+  // 3. TrackedChanges mode: rejects unattributed BodyMutate, accepts attributed BodyMutate, accepts CommentAnchor.
+  let mut tc_model = craft_wordmodel::Document::from_text("Tracked base");
+  tc_model.settings.track_changes = true;
+  let tc_seeded_yjs = seed_word_doc_yjs(&tc_model).expect("seed tracked word doc");
+  let tc_doc_id = Uuid::new_v4();
+  create_word_doc(
+    tc_doc_id,
+    WordDocProtectedFlags {
+      edit_restriction: Some(WordDocEditProtection::TrackedChanges),
+      ..Default::default()
+    },
+    tc_seeded_yjs,
+  )
+  .await;
+  let tc_base = doc_service.load_full_doc(ws_id, tc_doc_id).await.expect("load tc doc");
+  let tc_invalid = body_delta_from(&tc_base, " unattributed");
+  let tc_valid = tracked_valid_delta_from(&tc_base, "rev-1", " tracked");
+  let tc_anchor = comment_anchor_delta_from(&tc_base, "d2");
+
+  let tc_err = push_word(
+    DocWriteTarget::Internal(tc_doc_id),
+    tc_invalid,
+    WordDocWriteMode::BodyMutate,
+    None,
+  )
+  .await
+  .expect_err("unattributed BodyMutate must fail under TrackedChanges");
+  assert!(matches!(tc_err, AuthError::InvalidInput(_)), "{tc_err}");
+
+  let tc_ok = push_word(
+    DocWriteTarget::Internal(tc_doc_id),
+    tc_valid,
+    WordDocWriteMode::BodyMutate,
+    None,
+  )
+  .await
+  .expect("attributed BodyMutate succeeds under TrackedChanges");
+  assert!(matches!(tc_ok.outcome, DocUpdatePersistenceOutcome::Persisted));
+
+  let tc_anchor_ok = push_word(
+    DocWriteTarget::Internal(tc_doc_id),
+    tc_anchor,
+    WordDocWriteMode::CommentAnchor,
+    None,
+  )
+  .await
+  .expect("CommentAnchor succeeds under TrackedChanges");
+  assert!(matches!(tc_anchor_ok.outcome, DocUpdatePersistenceOutcome::Persisted));
+
+  // 4. expected_revision enforcement -> MIX_DOCUMENT_MUTATION_CONFLICT on mismatch, Accepted on match.
+  sqlx::query("UPDATE document_word_docs SET protected_flags = '{}'::jsonb WHERE doc_id = $1")
+    .bind(doc_id)
+    .execute(&pool)
+    .await
+    .expect("unlock doc_id");
+  let current_doc = doc_service
+    .load_full_doc(ws_id, doc_id)
+    .await
+    .expect("load current doc");
+  let current_rev = canonical_yjs_revision(&current_doc).expect("compute canonical_yjs_revision");
+  let next_body_delta = body_delta_from(&current_doc, " unlocked");
+
+  let conflict_err = push_word(
+    DocWriteTarget::Internal(doc_id),
+    next_body_delta.clone(),
+    WordDocWriteMode::BodyMutate,
+    Some("stale-revision-0000".into()),
+  )
+  .await
+  .expect_err("stale expected_revision must fail");
+  assert!(
+    matches!(conflict_err, AuthError::InvalidInput(ref msg) if msg.starts_with("MIX_DOCUMENT_MUTATION_CONFLICT")),
+    "unexpected conflict error: {conflict_err}"
+  );
+
+  let rev_ok = push_word(
+    DocWriteTarget::Internal(doc_id),
+    next_body_delta,
+    WordDocWriteMode::BodyMutate,
+    Some(current_rev),
+  )
+  .await
+  .expect("matching expected_revision must succeed");
+  assert!(matches!(rev_ok.outcome, DocUpdatePersistenceOutcome::Persisted));
+
+  sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = ANY($1)")
+    .bind([doc_id.to_string(), tc_doc_id.to_string()].as_slice())
+    .execute(&pool)
+    .await
+    .expect("cleanup outbox_events");
+  helpers::cleanup_workspaces(&pool, &[ws_id]).await;
+  helpers::cleanup_users(&pool, &[user_id]).await;
 }

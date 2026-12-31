@@ -99,6 +99,7 @@ function assertValidTableInvariants(
         const above = table.grid[r - 1]?.[cell.startColIndex];
         expect(above).not.toBeNull();
         expect(above?.startColIndex).toBe(cell.startColIndex);
+        expect(above?.endColIndex).toBe(cell.endColIndex);
         expect(
           above?.vmerge === "restart" || above?.vmerge === "continue",
         ).toBe(true);
@@ -984,6 +985,40 @@ describe("WordDoc OOXML table-ops CRDT", () => {
     expect(snapI.grid[0][2]?.startColId).toBe(tblE.colIds[1]);
     expect(snapI.grid[0][2]?.endColId).toBe(tblE.colIds[2]);
     expect(snapI.grid[0][4]).toBeNull();
+
+    // 6. vmerge: "continue" with matching startIdx but mismatched endIdx must be cleared
+    const docVM = new Y.Doc();
+    const tblVM = insertTable(docVM, BODY_STORY_ID, { rows: 2, cols: 3 });
+    mergeTableCells(docVM, BODY_STORY_ID, tblVM.blockId, {
+      startRowId: tblVM.rowIds[0],
+      endRowId: tblVM.rowIds[0],
+      startColId: tblVM.colIds[0],
+      endColId: tblVM.colIds[1],
+    });
+    docVM.transact(() => {
+      const cellsMap = getTableBlockMap(
+        docVM,
+        BODY_STORY_ID,
+        tblVM.blockId,
+      )!.get("cells") as Y.Map<unknown>;
+      const topCell = cellsMap.get(
+        makeTableCellKey(tblVM.rowIds[0], tblVM.colIds[0]),
+      ) as Y.Map<unknown>;
+      topCell.set("vmerge", "restart");
+      const botCell = cellsMap.get(
+        makeTableCellKey(tblVM.rowIds[1], tblVM.colIds[0]),
+      ) as Y.Map<unknown>;
+      botCell.set("vmerge", "continue");
+    });
+    expect(reconcileTableGrid(docVM, BODY_STORY_ID, tblVM.blockId)).toEqual({
+      repaired: true,
+    });
+    const snapVM = assertValidTableInvariants(
+      docVM,
+      BODY_STORY_ID,
+      tblVM.blockId,
+    );
+    expect(snapVM.grid[1][0]?.vmerge).toBe("none");
   });
 
   test("roundtrips golden complex-fidelity.yjs and rich-features.yjs tables cleanly", () => {
@@ -1001,11 +1036,20 @@ describe("WordDoc OOXML table-ops CRDT", () => {
         for (const block of blocks) {
           if (block.kind !== "table") continue;
           tableCount += 1;
-          // Golden tables must pass all structural invariants and reconcile as a clean no-op
-          assertValidTableInvariants(ydoc, storyId, block.blockId);
-          expect(reconcileTableGrid(ydoc, storyId, block.blockId)).toEqual({
-            repaired: false,
-          });
+          if (fixtureName === "complex-fidelity") {
+            assertValidTableInvariants(ydoc, storyId, block.blockId);
+            expect(reconcileTableGrid(ydoc, storyId, block.blockId)).toEqual({
+              repaired: false,
+            });
+          } else {
+            // rich-features.yjs seeds a span=2 restart above a span=1 continue cell;
+            // reconcileTableGrid repairs that mismatched endColIndex cleanly and idempotently.
+            reconcileTableGrid(ydoc, storyId, block.blockId);
+            assertValidTableInvariants(ydoc, storyId, block.blockId);
+            expect(reconcileTableGrid(ydoc, storyId, block.blockId)).toEqual({
+              repaired: false,
+            });
+          }
         }
       });
 

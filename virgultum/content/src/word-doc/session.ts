@@ -612,6 +612,27 @@ export class WordDocSession {
           this.localOrigin,
         );
       }
+      if (target.endBlockId) {
+        if ((target.endDeleteLength ?? 0) > 0) {
+          deleteRangeInParagraph(
+            this.ydoc,
+            target.storyId,
+            target.endBlockId,
+            0,
+            target.endDeleteLength!,
+            this.localOrigin,
+          );
+        }
+        for (const midId of target.intermediateBlockIds ?? []) {
+          deleteStoryBlock(this.ydoc, target.storyId, midId, this.localOrigin);
+        }
+        mergeParagraphWithNext(
+          this.ydoc,
+          target.storyId,
+          target.blockId,
+          this.localOrigin,
+        );
+      }
 
       const first = slice.paragraphs[0];
       let cursorBlockId = target.blockId;
@@ -785,21 +806,26 @@ export class WordDocSession {
     blockId: string;
     offset: number;
     deleteLength: number;
+    endBlockId?: string;
+    endDeleteLength?: number;
+    intermediateBlockIds?: readonly string[];
   } | null {
     const sel = this.currentSelection;
     if (sel?.kind === "text") {
-      if (
-        !isCollapsedWordSelection(sel) &&
-        sel.anchor.blockId === sel.focus.blockId
-      ) {
-        const { start, end } = normalizeTextSelectionOrder(
-          this.ydoc,
-          sel as WordDocTextSelection,
-        );
-        const ytext = getParagraphYText(this.ydoc, sel.storyId, start.blockId);
-        if (!ytext) return null;
-        const s = clampUtf16Offset(ytext, start.offset);
-        const e = clampUtf16Offset(ytext, end.offset);
+      const { start, end } = normalizeTextSelectionOrder(
+        this.ydoc,
+        sel as WordDocTextSelection,
+      );
+      const startYText = getParagraphYText(
+        this.ydoc,
+        sel.storyId,
+        start.blockId,
+      );
+      if (!startYText) return null;
+      const s = clampUtf16Offset(startYText, start.offset);
+
+      if (!isCollapsedWordSelection(sel) && start.blockId === end.blockId) {
+        const e = clampUtf16Offset(startYText, end.offset);
         return {
           storyId: sel.storyId,
           blockId: start.blockId,
@@ -807,13 +833,32 @@ export class WordDocSession {
           deleteLength: Math.max(0, e - s),
         };
       }
-      const { start } = normalizeTextSelectionOrder(this.ydoc, sel);
-      const ytext = getParagraphYText(this.ydoc, sel.storyId, start.blockId);
-      if (!ytext) return null;
+
+      if (start.blockId !== end.blockId) {
+        const blocks = listOrderedStoryBlocks(this.ydoc, sel.storyId);
+        const startIdx = blocks.findIndex((b) => b.blockId === start.blockId);
+        const endIdx = blocks.findIndex((b) => b.blockId === end.blockId);
+        const endYText = getParagraphYText(this.ydoc, sel.storyId, end.blockId);
+        if (startIdx !== -1 && endIdx > startIdx && endYText) {
+          const e = clampUtf16Offset(endYText, end.offset);
+          return {
+            storyId: sel.storyId,
+            blockId: start.blockId,
+            offset: s,
+            deleteLength: Math.max(0, startYText.length - s),
+            endBlockId: end.blockId,
+            endDeleteLength: e,
+            intermediateBlockIds: blocks
+              .slice(startIdx + 1, endIdx)
+              .map((b) => b.blockId),
+          };
+        }
+      }
+
       return {
         storyId: sel.storyId,
         blockId: start.blockId,
-        offset: clampUtf16Offset(ytext, start.offset),
+        offset: s,
         deleteLength: 0,
       };
     }

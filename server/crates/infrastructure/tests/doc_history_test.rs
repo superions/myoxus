@@ -862,3 +862,365 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
     std::panic::resume_unwind(panic);
   }
 }
+
+#[tokio::test]
+async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
+  use myoxus_application::{
+    document_version::{
+      DocumentVersionBlockDiffKind,
+      diff::{DocumentComparisonBlockKind, DocumentComparisonNoticeKind, DocumentTextRunKind},
+      diff_snapshots,
+    },
+    word_doc::{SeededWordYjs, WordDocSeed},
+    workspace::WorkspaceService,
+  };
+  use myoxus_domain::word_doc::{WordDocPackageFlavor, WordDocProtectedFlags};
+  use sha2::{Digest, Sha256};
+  use yrs::updates::encoder::Encode;
+  use yrs::{Any, MapPrelim, OffsetKind, Options, Out, TextPrelim};
+
+  let pool = setup_db().await;
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let workspace_store = Arc::new(SqlxWorkspaceStore::new(
+    pool.clone(),
+    Arc::new(
+      myoxus_infrastructure::database_templates::load_database_template_catalog(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases"),
+      )
+      .expect("database catalog fixture"),
+    ),
+  ));
+  let doc_store = Arc::new(SqlxDocStore::new(pool.clone()));
+  let doc_service = DocService::new(doc_store.clone());
+
+  let user = auth_store
+    .fulfill_user(
+      &format!("word-diff-{}@example.com", Uuid::new_v4()),
+      Some("Word Diff Tester"),
+      None,
+    )
+    .await
+    .expect("create user");
+  let ws = workspace_store
+    .create_workspace(user.id, myoxus_application::workspace::WorkspaceName::default_name())
+    .await
+    .expect("create workspace");
+  WorkspaceService::new(workspace_store)
+    .seed_root_doc(ws.id, user.id, yjs::create_initial_workspace_doc("Word Diff WS"))
+    .await
+    .expect("seed workspace root");
+
+  let (initial_yjs, sv) = {
+    let doc = Doc::with_options(Options {
+      offset_kind: OffsetKind::Utf16,
+      ..Default::default()
+    });
+    let root = doc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+    let mut tx = doc.transact_mut();
+    root.insert(&mut tx, "schemaVersion", Any::from(1));
+    root.insert(&mut tx, "meta", MapPrelim::default());
+    root.insert(&mut tx, "revisions", MapPrelim::default());
+    root.insert(&mut tx, "objects", MapPrelim::default());
+    let stories = root.insert(&mut tx, "stories", MapPrelim::default());
+
+    let cell_story = stories.insert(&mut tx, "cell:c1", MapPrelim::default());
+    cell_story.insert(&mut tx, "kind", "cell");
+    let cell_blocks = cell_story.insert(&mut tx, "blocks", MapPrelim::default());
+    let cp1 = cell_blocks.insert(&mut tx, "cp1", MapPrelim::default());
+    cp1.insert(&mut tx, "order", "a0");
+    cp1.insert(&mut tx, "kind", "para");
+    cp1.insert(&mut tx, "text", TextPrelim::new("Cell A1"));
+
+    let body = stories.insert(&mut tx, "body", MapPrelim::default());
+    body.insert(&mut tx, "kind", "body");
+    let blocks = body.insert(&mut tx, "blocks", MapPrelim::default());
+
+    let p1 = blocks.insert(&mut tx, "p1", MapPrelim::default());
+    p1.insert(&mut tx, "order", "a0");
+    p1.insert(&mut tx, "kind", "para");
+    p1.insert(&mut tx, "text", TextPrelim::new("Original Clause"));
+
+    let tbl = blocks.insert(&mut tx, "tbl-1", MapPrelim::default());
+    tbl.insert(&mut tx, "order", "a1");
+    tbl.insert(&mut tx, "kind", "table");
+    let grid_cols = tbl.insert(&mut tx, "gridCols", MapPrelim::default());
+    let col1 = grid_cols.insert(&mut tx, "col-1", MapPrelim::default());
+    col1.insert(&mut tx, "order", "a0");
+    col1.insert(&mut tx, "width", Any::from(180.0));
+    let rows = tbl.insert(&mut tx, "rows", MapPrelim::default());
+    let row1 = rows.insert(&mut tx, "row-1", MapPrelim::default());
+    row1.insert(&mut tx, "order", "a0");
+    let cells = tbl.insert(&mut tx, "cells", MapPrelim::default());
+    let cell1 = cells.insert(&mut tx, "row-1:col-1", MapPrelim::default());
+    cell1.insert(&mut tx, "rowId", "row-1");
+    cell1.insert(&mut tx, "startColId", "col-1");
+    cell1.insert(&mut tx, "endColId", "col-1");
+    cell1.insert(&mut tx, "vmerge", "none");
+    cell1.insert(&mut tx, "storyId", "cell:c1");
+
+    (tx.encode_update_v1(), tx.state_vector().encode_v1())
+  };
+  yjs::word_doc_guard::validate_word_doc_bytes(&initial_yjs).expect("valid word doc table+para yjs");
+
+  let doc_id = Uuid::new_v4();
+  let result = std::panic::AssertUnwindSafe(async {
+    doc_service
+      .page_lifecycle
+      .create_word_doc(
+        ws.id,
+        doc_id,
+        user.id,
+        "Word Diff Doc",
+        None,
+        WordDocSeed {
+          package_id: Uuid::new_v4(),
+          object_key: format!("word-doc-packages/{}", Uuid::new_v4()),
+          package_sha256: Sha256::digest(b"diff-pkg").into(),
+          package_bytes: 8,
+          source_format: "docx".into(),
+          package_flavor: WordDocPackageFlavor::Docx,
+          protected_flags: WordDocProtectedFlags::default(),
+          seeded_yjs: SeededWordYjs {
+            initial_yjs_update: initial_yjs.clone(),
+            state_vector: sv,
+            story_count: 2,
+            block_count: 2,
+            object_count: 0,
+            revision_count: 0,
+            opaque_refs: Default::default(),
+            ole_refs: Default::default(),
+            referenced_media_keys: Default::default(),
+          },
+          folder_id: None,
+        },
+      )
+      .await
+      .expect("create_word_doc");
+
+    // 1. Capture original (word_doc_is_original = true) history snapshot.
+    let h_orig = doc_service
+      .capture_history_snapshot(doc_id)
+      .await
+      .expect("capture h_orig");
+
+    // 2. Edit paragraph p1, modify table cell, and add paragraph p2 -> capture edited history snapshot.
+    let edit_delta = {
+      let ydoc = Doc::with_options(Options {
+        offset_kind: OffsetKind::Utf16,
+        ..Default::default()
+      });
+      ydoc
+        .transact_mut()
+        .apply_update(Update::decode_v1(&initial_yjs).expect("decode initial"))
+        .expect("apply initial");
+      let sv_before = ydoc.transact().state_vector();
+      let root = ydoc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+      let mut tx = ydoc.transact_mut();
+      let Some(Out::YMap(stories)) = root.get(&tx, "stories") else {
+        panic!("missing stories");
+      };
+      let Some(Out::YMap(body)) = stories.get(&tx, "body") else {
+        panic!("missing body");
+      };
+      let Some(Out::YMap(blocks)) = body.get(&tx, "blocks") else {
+        panic!("missing blocks");
+      };
+      let Some(Out::YMap(p1)) = blocks.get(&tx, "p1") else {
+        panic!("missing p1");
+      };
+      let Some(Out::YText(p1_text)) = p1.get(&tx, "text") else {
+        panic!("missing p1 text");
+      };
+      p1_text.remove_range(&mut tx, 0, 8);
+      p1_text.insert(&mut tx, 0, "Amended");
+
+      let Some(Out::YMap(cell_story)) = stories.get(&tx, "cell:c1") else {
+        panic!("missing cell:c1");
+      };
+      let Some(Out::YMap(cell_blocks)) = cell_story.get(&tx, "blocks") else {
+        panic!("missing cell blocks");
+      };
+      let Some(Out::YMap(cp1)) = cell_blocks.get(&tx, "cp1") else {
+        panic!("missing cp1");
+      };
+      let Some(Out::YText(cp1_text)) = cp1.get(&tx, "text") else {
+        panic!("missing cp1 text");
+      };
+      cp1_text.insert(&mut tx, 0, "Updated ");
+
+      let p2 = blocks.insert(&mut tx, "p2", MapPrelim::default());
+      p2.insert(&mut tx, "order", "a2");
+      p2.insert(&mut tx, "kind", "para");
+      p2.insert(&mut tx, "text", TextPrelim::new("Added Schedule"));
+      drop(tx);
+      ydoc.transact().encode_state_as_update_v1(&sv_before)
+    };
+    doc_service
+      .push_update(
+        ws.id,
+        doc_id,
+        edit_delta,
+        2,
+        myoxus_application::doc::DocSpaceKind::Workspace,
+      )
+      .await
+      .expect("push edited word delta");
+    let h_edit = doc_service
+      .capture_history_snapshot(doc_id)
+      .await
+      .expect("capture h_edit");
+
+    // 3. Push one more live edit on p2 so live state differs from h_edit too.
+    let current_after_edit = doc_service.load_full_doc(ws.id, doc_id).await.expect("load edited");
+    let live_delta = {
+      let ydoc = Doc::with_options(Options {
+        offset_kind: OffsetKind::Utf16,
+        ..Default::default()
+      });
+      ydoc
+        .transact_mut()
+        .apply_update(Update::decode_v1(&current_after_edit).expect("decode edited"))
+        .expect("apply edited");
+      let sv_before = ydoc.transact().state_vector();
+      let root = ydoc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+      let mut tx = ydoc.transact_mut();
+      let Some(Out::YMap(stories)) = root.get(&tx, "stories") else {
+        panic!("missing stories");
+      };
+      let Some(Out::YMap(body)) = stories.get(&tx, "body") else {
+        panic!("missing body");
+      };
+      let Some(Out::YMap(blocks)) = body.get(&tx, "blocks") else {
+        panic!("missing blocks");
+      };
+      let Some(Out::YMap(p2)) = blocks.get(&tx, "p2") else {
+        panic!("missing p2");
+      };
+      let Some(Out::YText(p2_text)) = p2.get(&tx, "text") else {
+        panic!("missing p2 text");
+      };
+      let len = p2_text.len(&tx);
+      p2_text.insert(&mut tx, len, " Live");
+      drop(tx);
+      ydoc.transact().encode_state_as_update_v1(&sv_before)
+    };
+    doc_service
+      .push_update(
+        ws.id,
+        doc_id,
+        live_delta,
+        3,
+        myoxus_application::doc::DocSpaceKind::Workspace,
+      )
+      .await
+      .expect("push live delta");
+
+    // 4. Compare original capture -> live via pure-Yjs compare_current (no BlobStoragePort, field_resolver = None).
+    let cmp_orig = doc_service
+      .history
+      .compare_current(ws.id, doc_id, h_orig, 64 * 1024 * 1024, None, Some(user.id))
+      .await
+      .expect("compare_current from original WordDocument history");
+    assert!(!cmp_orig.diff.extraction_partial);
+    assert!(
+      !cmp_orig
+        .diff
+        .notices
+        .iter()
+        .any(|n| n.kind == DocumentComparisonNoticeKind::UnsupportedContent)
+    );
+    assert_eq!(cmp_orig.diff.from_block_count, 2);
+    assert_eq!(cmp_orig.diff.to_block_count, 3);
+    assert!(cmp_orig.diff.block_diffs.iter().any(|b| {
+      b.block_id == "p1"
+        && b.kind == DocumentVersionBlockDiffKind::Modified
+        && b.to_text.as_deref() == Some("Amended Clause")
+    }));
+    assert!(cmp_orig.diff.block_diffs.iter().any(|b| {
+      b.block_id == "tbl-1"
+        && b.kind == DocumentVersionBlockDiffKind::Modified
+        && b.to_flavour.as_deref() == Some("myoxus:word-table")
+    }));
+    assert!(cmp_orig.diff.block_diffs.iter().any(|b| {
+      b.block_id == "p2"
+        && b.kind == DocumentVersionBlockDiffKind::Added
+        && b.to_text.as_deref() == Some("Added Schedule Live")
+    }));
+    assert!(cmp_orig.diff.comparison_blocks.iter().any(|b| {
+      b.block_id == "p1"
+        && b.flavour == "myoxus:word-paragraph"
+        && b.kind == DocumentComparisonBlockKind::Modified
+        && b.runs.iter().any(|r| r.kind == DocumentTextRunKind::Added)
+        && b
+          .runs
+          .iter()
+          .filter(|r| r.kind != DocumentTextRunKind::Removed)
+          .map(|r| r.text.as_str())
+          .collect::<String>()
+          == "Amended Clause"
+    }));
+
+    // 5. Compare edited capture -> live via compare_current, and verify direct diff_snapshots(orig, edit).
+    let cmp_edit = doc_service
+      .history
+      .compare_current(ws.id, doc_id, h_edit, 64 * 1024 * 1024, None, Some(user.id))
+      .await
+      .expect("compare_current from edited WordDocument history");
+    assert_eq!(cmp_edit.diff.from_block_count, 3);
+    assert_eq!(cmp_edit.diff.to_block_count, 3);
+    assert!(cmp_edit.diff.block_diffs.iter().any(|b| {
+      b.block_id == "p2"
+        && b.kind == DocumentVersionBlockDiffKind::Modified
+        && b.from_text.as_deref() == Some("Added Schedule")
+        && b.to_text.as_deref() == Some("Added Schedule Live")
+    }));
+
+    let orig_snap = doc_service
+      .history_entry(h_orig)
+      .await
+      .expect("load h_orig")
+      .expect("h_orig exists")
+      .snapshot;
+    let edit_snap = doc_service
+      .history_entry(h_edit)
+      .await
+      .expect("load h_edit")
+      .expect("h_edit exists")
+      .snapshot;
+    let direct = diff_snapshots(&orig_snap, &edit_snap).expect("direct diff_snapshots");
+    assert_eq!(direct.from_block_count, 2);
+    assert_eq!(direct.to_block_count, 3);
+    assert!(
+      direct
+        .block_diffs
+        .iter()
+        .any(|b| b.block_id == "tbl-1" && b.kind == DocumentVersionBlockDiffKind::Modified)
+    );
+  })
+  .catch_unwind()
+  .await;
+
+  sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = $1")
+    .bind(doc_id.to_string())
+    .execute(&pool)
+    .await
+    .expect("cleanup outbox_events");
+  sqlx::query("DELETE FROM admin_audit_log WHERE target_id = $1")
+    .bind(doc_id.to_string())
+    .execute(&pool)
+    .await
+    .expect("cleanup admin_audit_log");
+  sqlx::query("DELETE FROM workspaces WHERE id = $1")
+    .bind(ws.id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace");
+  sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(user.id)
+    .execute(&pool)
+    .await
+    .expect("cleanup user");
+  if let Err(panic) = result {
+    std::panic::resume_unwind(panic);
+  }
+}

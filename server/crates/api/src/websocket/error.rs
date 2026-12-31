@@ -142,6 +142,21 @@ pub(super) fn stable_external_ingress_error(
         Cow::Owned(message.clone()),
       ))
     }
+    AuthError::InvalidInput(message)
+      if message == "WORD_DOC_PROTECTED_READ_ONLY" || message.starts_with("WORD_DOC_PROTECTED_READ_ONLY:") =>
+    {
+      Some(("WORD_DOC_PROTECTED_READ_ONLY", Cow::Owned(message.clone())))
+    }
+    AuthError::InvalidInput(message)
+      if message == "MIX_WORD_DOC_COMMAND_REQUIRED" || message.starts_with("MIX_WORD_DOC_COMMAND_REQUIRED:") =>
+    {
+      Some(("MIX_WORD_DOC_COMMAND_REQUIRED", Cow::Owned(message.clone())))
+    }
+    AuthError::InvalidInput(message)
+      if message == "MIX_WORKBOOK_COMMAND_REQUIRED" || message.starts_with("MIX_WORKBOOK_COMMAND_REQUIRED:") =>
+    {
+      Some(("MIX_WORKBOOK_COMMAND_REQUIRED", Cow::Owned(message.clone())))
+    }
     _ => None,
   }
 }
@@ -208,6 +223,27 @@ mod tests {
       Some((
         myoxus_application::organizer::ORGANIZER_DUPLICATE_INGRESS_CODE,
         Cow::Owned(duplicate_msg)
+      ))
+    );
+    assert_eq!(
+      stable_external_ingress_error(&AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into())),
+      Some((
+        "WORD_DOC_PROTECTED_READ_ONLY",
+        Cow::Owned("WORD_DOC_PROTECTED_READ_ONLY".into())
+      ))
+    );
+    assert_eq!(
+      stable_external_ingress_error(&AuthError::InvalidInput("MIX_WORD_DOC_COMMAND_REQUIRED".into())),
+      Some((
+        "MIX_WORD_DOC_COMMAND_REQUIRED",
+        Cow::Owned("MIX_WORD_DOC_COMMAND_REQUIRED".into())
+      ))
+    );
+    assert_eq!(
+      stable_external_ingress_error(&AuthError::InvalidInput("MIX_WORKBOOK_COMMAND_REQUIRED".into())),
+      Some((
+        "MIX_WORKBOOK_COMMAND_REQUIRED",
+        Cow::Owned("MIX_WORKBOOK_COMMAND_REQUIRED".into())
       ))
     );
     assert_eq!(

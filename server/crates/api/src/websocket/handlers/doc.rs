@@ -942,7 +942,9 @@ pub(in crate::websocket) async fn handle_push_update(
           error_message = %message,
           "external Yjs update rejected before persistence"
         );
-        ack.send(&json!({ "error": { "name": name, "message": message } })).ok();
+        ack
+          .send(&json!({ "error": { "name": name, "message": message, "retryable": false } }))
+          .ok();
         return;
       }
 

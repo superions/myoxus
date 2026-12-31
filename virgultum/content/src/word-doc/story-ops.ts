@@ -21,11 +21,11 @@ export const ENDNOTE_STORY_PREFIX = "endnote:";
 export const TEXTBOX_STORY_PREFIX = "textbox:";
 export const CELL_STORY_PREFIX = "cell:";
 
-export const WORD_DOC_MAX_STORIES = 5000;
-export const WORD_DOC_MAX_BLOCKS_PER_STORY = 50_000;
-export const WORD_DOC_MAX_TOTAL_BLOCKS = 100_000;
-export const WORD_DOC_MAX_OBJECTS = 50_000;
-export const WORD_DOC_MAX_REVISIONS = 50_000;
+export const WORD_DOC_MAX_STORIES = 8_192;
+export const WORD_DOC_MAX_BLOCKS_PER_STORY = 65_536;
+export const WORD_DOC_MAX_TOTAL_BLOCKS = 131_072;
+export const WORD_DOC_MAX_OBJECTS = 131_072;
+export const WORD_DOC_MAX_REVISIONS = 65_536;
 export const WORD_DOC_MAX_TEXT_BYTES = 16 * 1024 * 1024;
 export const WORD_DOC_MAX_TABLE_ROWS = 32_767;
 export const WORD_DOC_MAX_TABLE_COLS = 63;
@@ -151,21 +151,38 @@ export interface WordDocParaProps {
   lineSpacing?: WordDocLineSpacing;
   contextualSpacing?: boolean;
   mirrorIndents?: boolean;
-  adjustRightInd?: boolean;
+  adjustRightIndent?: boolean;
   keepNext?: boolean;
   keepLines?: boolean;
   pageBreakBefore?: boolean;
   widowControl?: boolean;
-  rtl?: boolean;
-  num?: WordDocNumRef;
-  numChange?: WordDocNumChange;
+  outlineLevel?: number;
+  numbering?: WordDocNumRef;
   tabs?: WordDocTabStop[];
-  borders?: Record<string, unknown>;
   shading?: [number, number, number];
-  outlineLvl?: number;
+  borders?: Record<string, unknown>;
+  suppressHyphens?: boolean;
+  suppressLineNumbers?: boolean;
+  bidi?: boolean;
+  textDirection?: string;
+  dropCap?: number;
+  dropCapMargin?: boolean;
+  dropCapDistance?: number;
+  dropCapFont?: string;
+  frame?: Record<string, unknown>;
+  kinsoku?: boolean;
+  wordWrap?: boolean;
+  overflowPunct?: boolean;
+  topLinePunct?: boolean;
+  autoSpaceDE?: boolean;
+  autoSpaceDN?: boolean;
+  numChange?: WordDocNumChange;
+  fmtChange?: WordDocPropChange<WordDocParaProps>;
+  snapToGrid?: boolean;
+  textAlignment?: "auto" | "top" | "center" | "baseline" | "bottom";
+  listItem?: number;
   ins?: string;
   del?: string;
-  fmtChange?: WordDocPropChange<WordDocParaProps>;
   [key: string]: unknown;
 }
 
@@ -180,19 +197,64 @@ export interface WordDocSectionProps {
   pageW?: number;
   pageH?: number;
   landscape?: boolean;
-  margins?: Record<string, number>;
+  marginTop?: number;
+  marginBottom?: number;
+  marginLeft?: number;
+  marginRight?: number;
+  header?: number;
+  footer?: number;
+  headerGap?: number;
+  footerGap?: number;
   gutter?: number;
-  columns?: number;
-  colSpacing?: number;
-  colWidths?: number[];
-  colSep?: boolean;
+  columns?: {
+    count: number;
+    space: number;
+    separator: boolean;
+    widths: Array<[number, number]>;
+  };
   headers?: WordDocHeaderSet;
   footers?: WordDocHeaderSet;
   titlePage?: boolean;
-  vAlign?: "top" | "center" | "justify" | "bottom";
-  rtlGutter?: boolean;
-  bidi?: boolean;
-  fmtChange?: WordDocPropChange<WordDocSectionProps>;
+  pageNumStart?: number | null;
+  pageNumFormat?: string;
+  chapterStyle?: number | null;
+  chapterSep?: string | null;
+  pageNumSet?: boolean;
+  lineNumbers?: {
+    countBy: number;
+    start: number;
+    distance: number;
+    restart: "page" | "section" | "continuous";
+  } | null;
+  valign?: "top" | "center" | "justify" | "bottom";
+  formProt?: boolean | null;
+  pageBorders?: Record<string, unknown> | null;
+  rtl?: boolean;
+  textDirection?: "horizontal" | "down" | "up";
+  textDirectionSet?: boolean;
+  fmtChange?: WordDocPropChange<WordDocSectionProps> | null;
+  docGrid?: {
+    type: "default" | "lines" | "linesAndChars" | "snapToChars";
+    linePitch: number;
+    charSpace: number;
+  } | null;
+  footnotePr?: {
+    pos?: "pageBottom" | "beneathText" | "sectEnd" | "docEnd";
+    numFmt?: string;
+    numStart?: number;
+    numRestart?: "continuous" | "eachSect" | "eachPage";
+  };
+  endnotePr?: {
+    pos?: "pageBottom" | "beneathText" | "sectEnd" | "docEnd";
+    numFmt?: string;
+    numStart?: number;
+    numRestart?: "continuous" | "eachSect" | "eachPage";
+  };
+  paperSrcFirst?: number | null;
+  paperSrcOther?: number | null;
+  noEndnote?: boolean | null;
+  footnoteColumns?: number | null;
+  balanceColumns?: boolean | null;
   [key: string]: unknown;
 }
 
@@ -334,23 +396,41 @@ export function generateWordOrderKeyBetween(
 export function clampUtf16Offset(ytext: Y.Text, offset: number): number {
   const len = ytext.length;
   if (!Number.isFinite(offset) || offset <= 0) return 0;
-  let clamped = Math.min(len, Math.floor(offset));
-  if (clamped > 0 && clamped < len) {
-    const str = ytext.toString();
-    if (clamped < str.length) {
-      const prev = str.charCodeAt(clamped - 1);
-      const curr = str.charCodeAt(clamped);
-      if (
-        prev >= 0xd800 &&
-        prev <= 0xdbff &&
-        curr >= 0xdc00 &&
-        curr <= 0xdfff
-      ) {
-        clamped -= 1;
+  const target = Math.min(len, Math.floor(offset));
+  if (target === 0 || target === len) return target;
+
+  let cursor = 0;
+  let prevTailCode: number | undefined;
+  for (const op of ytext.toDelta() as WordDocTextDeltaOp[]) {
+    if (typeof op.insert === "string") {
+      const opLen = op.insert.length;
+      const opEnd = cursor + opLen;
+      if (target < opEnd) {
+        const local = target - cursor;
+        const prev = local > 0 ? op.insert.charCodeAt(local - 1) : prevTailCode;
+        const curr = op.insert.charCodeAt(local);
+        if (
+          prev !== undefined &&
+          prev >= 0xd800 &&
+          prev <= 0xdbff &&
+          curr >= 0xdc00 &&
+          curr <= 0xdfff
+        ) {
+          return target - 1;
+        }
+        return target;
+      }
+      prevTailCode = opLen > 0 ? op.insert.charCodeAt(opLen - 1) : prevTailCode;
+      cursor = opEnd;
+    } else {
+      prevTailCode = undefined;
+      cursor += 1;
+      if (target < cursor) {
+        return cursor - 1;
       }
     }
   }
-  return clamped;
+  return len;
 }
 
 export function toPlainObject(
@@ -1097,7 +1177,7 @@ export function mergeParagraphWithNext(
     }
 
     const nextSection = toPlainObject(rawNext.get("section"));
-    if (nextSection && !rawTarget.get("section")) {
+    if (nextSection) {
       rawTarget.set("section", nextSection);
     }
 
@@ -1109,6 +1189,109 @@ export function mergeParagraphWithNext(
     removedBlockId: next.blockId,
     joinOffset,
   };
+}
+
+function collectTableCellSubtree(
+  ydoc: Y.Doc,
+  tableMap: Y.Map<unknown>,
+  outCellStoryIds: Set<string>,
+  outObjectIds: string[],
+  depth = 0,
+): void {
+  if (depth > WORD_DOC_MAX_TABLE_DEPTH) return;
+  const cellsMap = tableMap.get("cells");
+  if (!(cellsMap instanceof Y.Map)) return;
+  const stories = getWordDocStories(ydoc);
+  cellsMap.forEach((rawCell) => {
+    const cellStoryId = readMapField(
+      rawCell as Y.Map<unknown> | Record<string, unknown> | undefined,
+      "storyId",
+    );
+    if (
+      typeof cellStoryId !== "string" ||
+      !cellStoryId.startsWith(CELL_STORY_PREFIX) ||
+      outCellStoryIds.has(cellStoryId)
+    ) {
+      return;
+    }
+    outCellStoryIds.add(cellStoryId);
+    const rawStory = stories?.get(cellStoryId);
+    if (!(rawStory instanceof Y.Map)) return;
+    const cellBlocks = rawStory.get("blocks");
+    if (!(cellBlocks instanceof Y.Map)) return;
+    cellBlocks.forEach((rawChildBlock) => {
+      if (!(rawChildBlock instanceof Y.Map)) return;
+      const kind = rawChildBlock.get("kind");
+      if (kind === "para") {
+        const ytext = rawChildBlock.get("text");
+        if (ytext instanceof Y.Text) {
+          for (const op of ytext.toDelta() as WordDocTextDeltaOp[]) {
+            if (
+              op.insert &&
+              typeof op.insert === "object" &&
+              "objId" in op.insert &&
+              typeof op.insert.objId === "string"
+            ) {
+              outObjectIds.push(op.insert.objId);
+            }
+          }
+        }
+      } else if (kind === "table") {
+        collectTableCellSubtree(
+          ydoc,
+          rawChildBlock,
+          outCellStoryIds,
+          outObjectIds,
+          depth + 1,
+        );
+      }
+    });
+  });
+}
+
+function collectReachableCellStories(stories: Y.Map<unknown>): Set<string> {
+  const reachable = new Set<string>();
+  const scanTable = (tableMap: Y.Map<unknown>, depth: number): void => {
+    if (depth > WORD_DOC_MAX_TABLE_DEPTH) return;
+    const cellsMap = tableMap.get("cells");
+    if (!(cellsMap instanceof Y.Map)) return;
+    cellsMap.forEach((rawCell) => {
+      const sid = readMapField(
+        rawCell as Y.Map<unknown> | Record<string, unknown> | undefined,
+        "storyId",
+      );
+      if (
+        typeof sid === "string" &&
+        sid.startsWith(CELL_STORY_PREFIX) &&
+        !reachable.has(sid)
+      ) {
+        reachable.add(sid);
+        const rawStory = stories.get(sid);
+        const blocks =
+          rawStory instanceof Y.Map ? rawStory.get("blocks") : null;
+        if (blocks instanceof Y.Map) {
+          blocks.forEach((blk) => {
+            if (blk instanceof Y.Map && blk.get("kind") === "table") {
+              scanTable(blk, depth + 1);
+            }
+          });
+        }
+      }
+    });
+  };
+  stories.forEach((rawStory, sid) => {
+    if (sid.startsWith(CELL_STORY_PREFIX) || !(rawStory instanceof Y.Map)) {
+      return;
+    }
+    const blocks = rawStory.get("blocks");
+    if (!(blocks instanceof Y.Map)) return;
+    blocks.forEach((blk) => {
+      if (blk instanceof Y.Map && blk.get("kind") === "table") {
+        scanTable(blk, 0);
+      }
+    });
+  });
+  return reachable;
 }
 
 export function deleteStoryBlock(
@@ -1123,7 +1306,9 @@ export function deleteStoryBlock(
 
   ydoc.transact(() => {
     const candidateObjects: string[] = [];
-    if (rawBlock.get("kind") === "para") {
+    const candidateCellStories = new Set<string>();
+    const kind = rawBlock.get("kind");
+    if (kind === "para") {
       const ytext = rawBlock.get("text");
       if (ytext instanceof Y.Text) {
         for (const op of ytext.toDelta() as WordDocTextDeltaOp[]) {
@@ -1137,8 +1322,26 @@ export function deleteStoryBlock(
           }
         }
       }
+    } else if (kind === "table") {
+      collectTableCellSubtree(
+        ydoc,
+        rawBlock,
+        candidateCellStories,
+        candidateObjects,
+      );
     }
     blocksMap!.delete(blockId);
+    if (candidateCellStories.size > 0) {
+      const stories = getWordDocStories(ydoc);
+      if (stories) {
+        const stillReachable = collectReachableCellStories(stories);
+        for (const cellStoryId of candidateCellStories) {
+          if (!stillReachable.has(cellStoryId)) {
+            stories.delete(cellStoryId);
+          }
+        }
+      }
+    }
     pruneUnreferencedObjects(ydoc, candidateObjects);
   }, origin);
 
@@ -1430,7 +1633,7 @@ export function toggleParagraphList(
   const clampedLevel = Math.max(0, Math.min(8, Math.floor(level)));
   ydoc.transact(() => {
     if (listKind === "none") {
-      setParagraphProps(ydoc, storyId, blockId, { num: null }, origin);
+      setParagraphProps(ydoc, storyId, blockId, { numbering: null }, origin);
       return;
     }
 
@@ -1474,7 +1677,7 @@ export function toggleParagraphList(
       ydoc,
       storyId,
       blockId,
-      { num: { num: targetNumId, level: clampedLevel } },
+      { numbering: { num: targetNumId, level: clampedLevel } },
       origin,
     );
   }, origin);
