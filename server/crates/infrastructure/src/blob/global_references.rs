@@ -23,7 +23,9 @@
 //!   `pdf-brand/` (`storage_kind = 'pdf_blob'`), `pdf-fonts/` (`pdf_fonts` +
 //!   non-bundled `font_assets`), `pdf-icc/`, `pdf-templates/`, and
 //!   `template-registry/` (bundles, previews, derived `.../layouts/*.webp`,
-//!   and `template_import_jobs.uploaded_blob_id`).
+//!   and `template_import_jobs.uploaded_blob_id`),
+//!   `word-doc-packages/` (`document_word_doc_packages`), and
+//!   `doc_history_blob_pins` (WordDocument history-pinned workspace image/SVG blobs).
 //!
 //! ## Explicitly excluded non-object-storage owners
 //! - `document_workbooks` / `workbook_revisions` (inline PostgreSQL `bytea`)
@@ -257,6 +259,10 @@ impl SqlxBlobReferenceInventory {
                   s.object_key = $3
                   OR (s.resource_workspace_id = $1 AND s.resource_kind = 'blob' AND s.resource_id = $2)
                 )
+            )
+            OR EXISTS(
+              SELECT 1 FROM doc_history_blob_pins p
+              WHERE p.blob_workspace_id = $1 AND p.blob_key = $2
             )
           "#,
         )
@@ -492,6 +498,30 @@ impl SqlxBlobReferenceInventory {
             .fetch_one(&mut **tx)
             .await
             .map_err(Self::map_db_err)?;
+        Ok(if referenced {
+          StorageKeyReferenceStatus::Referenced
+        } else {
+          StorageKeyReferenceStatus::Unreferenced
+        })
+      }
+      StorageObjectNamespace::WordDocPackages => {
+        let referenced: bool = sqlx::query_scalar(
+          r#"
+          SELECT
+            EXISTS(
+              SELECT 1 FROM document_word_doc_packages
+              WHERE object_key = $1
+            )
+            OR EXISTS(
+              SELECT 1 FROM workspace_content_operation_staging
+              WHERE object_key = $1 AND publication_status <> 'deleted'
+            )
+          "#,
+        )
+        .bind(storage_key)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(Self::map_db_err)?;
         Ok(if referenced {
           StorageKeyReferenceStatus::Referenced
         } else {
@@ -758,6 +788,17 @@ impl BlobReferenceInventoryPort for SqlxBlobReferenceInventory {
       Self::insert_workspace_or_qualified(&mut snapshot, ws_id, &key, &copilot_prefix);
     }
 
+    // 1j-bis. WordDocument history blob pins (`doc_history_blob_pins`)
+    let history_blob_pins: Vec<(Uuid, String)> = sqlx::query_as(
+      "SELECT DISTINCT blob_workspace_id, blob_key FROM doc_history_blob_pins WHERE btrim(blob_key) <> ''",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    for (ws_id, key) in history_blob_pins {
+      Self::insert_workspace_or_qualified(&mut snapshot, ws_id, &key, &copilot_prefix);
+    }
+
     // 1j. PDF export jobs (`{workspace_id}/pdf-export/{output_blob_id}` and legacy root `pdf-export/{output_blob_id}`)
     let pdf_exports: Vec<(Uuid, Uuid)> =
       sqlx::query_as("SELECT workspace_id, output_blob_id FROM pdf_export_jobs WHERE output_blob_id IS NOT NULL")
@@ -953,6 +994,16 @@ impl BlobReferenceInventoryPort for SqlxBlobReferenceInventory {
     .await
     .map_err(Self::map_db_err)?;
     for key in template_import_keys {
+      Self::insert_key(&mut snapshot, key, &copilot_prefix);
+    }
+
+    // 3g. WordDocument packages (`word-doc-packages/{object_id}`)
+    let word_doc_package_keys: Vec<String> =
+      sqlx::query_scalar("SELECT DISTINCT object_key FROM document_word_doc_packages WHERE btrim(object_key) <> ''")
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+    for key in word_doc_package_keys {
       Self::insert_key(&mut snapshot, key, &copilot_prefix);
     }
 

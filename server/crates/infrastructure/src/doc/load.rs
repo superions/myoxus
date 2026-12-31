@@ -20,7 +20,7 @@ impl DocLoadStore for SqlxDocStore {
       "SELECT d.id,d.external_id,d.workspace_id,d.userspace_owner_id,d.title,d.meta,d.blocked,
        d.is_workspace_root,d.doc_kind,d.public_mode,d.default_role,d.created_by,d.updated_by,
        d.created_at,d.updated_at,d.deleted_at,
-       TRUE AS is_workbook,
+       'workbook'::text AS editor_kind,
        p.primary_mode
        FROM document_workbooks w JOIN docs d ON d.id=w.doc_id
        LEFT JOIN document_presentation_state p ON p.doc_id=d.id

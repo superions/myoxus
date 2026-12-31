@@ -8,6 +8,7 @@ WITH coverage AS (
   WHERE (SELECT ready FROM coverage) AND b.workspace_id=$1 AND b.deleted_at IS NULL AND b.status='completed'
     AND b.key IS DISTINCT FROM w.avatar_key AND ($4::text[] IS NULL OR b.key=ANY($4))
     AND NOT EXISTS(SELECT FROM document_blob_usage u WHERE cardinality(u.keys)>0 AND u.keys @> ARRAY[$1::uuid::text || '/' || b.key])
+    AND NOT EXISTS(SELECT FROM doc_history_blob_pins p WHERE p.blob_workspace_id=$1 AND p.blob_key=b.key)
     AND NOT EXISTS(SELECT FROM public_asset_manifest a WHERE a.workspace_id=$1 AND a.blob_key=b.key)
     AND NOT EXISTS(SELECT FROM git_sync_file_bindings g WHERE g.workspace_id=$1 AND NOT g.tombstoned AND g.blob_key=b.key)
     AND NOT EXISTS(SELECT FROM git_sync_document_bindings g WHERE g.workspace_id=$1 AND NOT g.tombstone AND g.source_blob_key=b.key)

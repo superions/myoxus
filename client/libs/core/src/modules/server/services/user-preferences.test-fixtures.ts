@@ -36,6 +36,8 @@ export const serverPreferences = (): UserPreferences => ({
     fullWidthLayout: null,
     openDocumentMode: null,
     edgelessDefaultTheme: null,
+    wordDocShowRuler: null,
+    wordDocShowPageGuides: null,
     telemetryEnabled: null,
     aiModelId: null,
     aiReasoningEnabled: null,
@@ -71,6 +73,8 @@ export const serverPreferences = (): UserPreferences => ({
     fullWidthLayout: false,
     openDocumentMode: "open-in-active-view",
     edgelessDefaultTheme: "specified",
+    wordDocShowRuler: true,
+    wordDocShowPageGuides: true,
     telemetryEnabled: true,
     aiModelId: null,
     aiReasoningEnabled: false,
@@ -137,12 +141,19 @@ export class PreferenceStoreStub {
       effectiveValues: {
         ...this.remote.effectiveValues,
         ...Object.fromEntries(
-          Object.entries(patch).filter(
-            ([key, value]) =>
-              value !== null ||
+          Object.entries(patch).flatMap(([key, value]) => {
+            if (value !== null) return [[key, value]];
+            if (
               key === "workbenchToolLayouts" ||
-              key === "workspaceDashboardLayouts",
-          ),
+              key === "workspaceDashboardLayouts"
+            ) {
+              return [[key, null]];
+            }
+            if (key === "wordDocShowRuler" || key === "wordDocShowPageGuides") {
+              return [[key, true]];
+            }
+            return [];
+          }),
         ),
       },
     } as UserPreferences;

@@ -2848,3 +2848,308 @@ async fn historical_page_calc_table_pins_revision_respects_acl_and_releases_on_d
 
   helpers::cleanup_users(&pool, &[owner_id, reader_id]).await;
 }
+
+#[tokio::test]
+async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
+  use myoxus_application::{
+    auth::AuthError,
+    organizer::{CreateOrganizerFolder, OrganizerService},
+    permission::DocResource,
+    word_doc::{WordDocSeed, seed_word_doc_yjs},
+    xlsx::{CalcLink, CalcRange, WorkbookSelection::*, WorkbookService, blank_workbook, prepare_xlsx},
+  };
+  use myoxus_domain::{
+    entities::DocEditorKind,
+    word_doc::{WordDocPackageFlavor, WordDocProtectedFlags},
+  };
+  use sha2::{Digest, Sha256};
+
+  let (pool, user, ws, service) = setup_lifecycle("word-life").await;
+  let auth = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let permission = myoxus_application::permission::PermissionService::new(auth);
+  let books = WorkbookService {
+    documents: &service,
+    permission: &permission,
+  };
+  let organizer = OrganizerService::new(service.clone());
+  let folder = "word-folder".to_string();
+  organizer
+    .create_folder(
+      ws,
+      CreateOrganizerFolder {
+        id: folder.clone(),
+        parent_id: None,
+        name: "Word Folder".into(),
+        index: None,
+      },
+    )
+    .await
+    .expect("create organizer folder");
+
+  let usage = || {
+    sqlx::query_scalar::<_, i64>(
+      "SELECT COALESCE((SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id=$1),0)",
+    )
+    .bind(ws)
+    .fetch_one(&pool)
+  };
+  let before = usage().await.expect("initial snapshot_size");
+
+  let payload = b"PK\x03\x04word-doc-lifecycle-payload";
+  let pkg_bytes = payload.len() as u64;
+  let pkg_sha: [u8; 32] = Sha256::digest(payload).into();
+  let shared_object_key = format!("word-doc-packages/{}", Uuid::new_v4());
+
+  let word_model = craft_wordmodel::Document::from_text("Initial Word body");
+  let seeded_yjs = seed_word_doc_yjs(&word_model).expect("seed word doc yjs");
+  let doc1 = Uuid::new_v4();
+  let seed1 = WordDocSeed {
+    package_id: Uuid::new_v4(),
+    object_key: shared_object_key.clone(),
+    package_sha256: pkg_sha,
+    package_bytes: pkg_bytes,
+    source_format: "docx".into(),
+    package_flavor: WordDocPackageFlavor::Docx,
+    protected_flags: WordDocProtectedFlags::default(),
+    seeded_yjs: seeded_yjs.clone(),
+    folder_id: Some(folder.clone()),
+  };
+
+  let created1 = service
+    .page_lifecycle
+    .create_word_doc(ws, doc1, user, "Draft Spec", None, seed1)
+    .await
+    .expect("create_word_doc 1");
+  assert_eq!(created1.document.id, doc1);
+  assert_eq!(created1.document.editor_kind, DocEditorKind::WordDocument);
+  assert_eq!(created1.document.title, "Draft Spec");
+  assert_eq!(
+    usage().await.expect("snapshot_size after doc1"),
+    before + pkg_bytes as i64
+  );
+
+  let (orig_id, head_id, edited): (Uuid, Uuid, bool) =
+    sqlx::query_as("SELECT original_package_id, head_package_id, edited FROM document_word_docs WHERE doc_id = $1")
+      .bind(doc1)
+      .fetch_one(&pool)
+      .await
+      .expect("read document_word_docs");
+  assert_eq!(orig_id, head_id);
+  assert!(!edited);
+
+  let links = organizer.snapshot(ws).await.expect("organizer snapshot");
+  let children = &links.folder(&folder).expect("folder exists").children;
+  assert_eq!(children.len(), 1);
+  assert_eq!(children[0].row.data, created1.document.external_id);
+
+  // Zero-copy reuse of the same object_key inside the same workspace must not double-charge snapshot_size.
+  let doc2 = Uuid::new_v4();
+  let seed2 = WordDocSeed {
+    package_id: Uuid::new_v4(),
+    object_key: shared_object_key.clone(),
+    package_sha256: pkg_sha,
+    package_bytes: pkg_bytes,
+    source_format: "docx".into(),
+    package_flavor: WordDocPackageFlavor::Docx,
+    protected_flags: WordDocProtectedFlags::default(),
+    seeded_yjs,
+    folder_id: None,
+  };
+  let created2 = service
+    .page_lifecycle
+    .create_word_doc(ws, doc2, user, "Zero Copy Spec", None, seed2)
+    .await
+    .expect("create_word_doc 2 zero-copy");
+  assert_eq!(created2.document.editor_kind, DocEditorKind::WordDocument);
+  assert_eq!(
+    usage().await.expect("snapshot_size after zero-copy doc2"),
+    before + pkg_bytes as i64,
+    "zero-copy object_key reuse must not double-charge snapshot_size"
+  );
+  let pkg_rows_for_key: i64 =
+    sqlx::query_scalar("SELECT COUNT(*) FROM document_word_doc_packages WHERE object_key = $1")
+      .bind(&shared_object_key)
+      .fetch_one(&pool)
+      .await
+      .expect("count package rows");
+  assert_eq!(pkg_rows_for_key, 2);
+
+  // Rename preserves edited = false and leaves leaf Yjs bytes untouched.
+  let yjs_before_rename = service.load_full_doc(ws, doc1).await.expect("load doc1 yjs");
+  assert_eq!(
+    yjs::extract_structural_document_title(&yjs_before_rename).expect("extract title"),
+    None
+  );
+  let renamed = service
+    .rename_page(ws, doc1, user, "Final Spec".into(), None)
+    .await
+    .expect("rename word doc");
+  assert_eq!(renamed.document.title, "Final Spec");
+  assert_eq!(
+    service.load_full_doc(ws, doc1).await.expect("load doc1 after rename"),
+    yjs_before_rename,
+    "rename must not mutate word doc leaf Yjs"
+  );
+  let (head_after_rename, edited_after_rename): (Uuid, bool) =
+    sqlx::query_as("SELECT head_package_id, edited FROM document_word_docs WHERE doc_id = $1")
+      .bind(doc1)
+      .fetch_one(&pool)
+      .await
+      .expect("read word doc after rename");
+  assert_eq!(head_after_rename, orig_id);
+  assert!(!edited_after_rename, "rename must keep edited = false");
+
+  // workbook/links.rs must reject WordDocument targets on both bind_calc_range and live calc_table.
+  let wb_doc = Uuid::new_v4();
+  let wb_bytes = blank_workbook().expect("blank workbook");
+  let wb_prepared = prepare_xlsx(wb_bytes.into(), "Calc.xlsx", None)
+    .await
+    .expect("prepare workbook");
+  service
+    .page_lifecycle
+    .create_workbook(ws, wb_doc, user, "Calc", None, wb_prepared)
+    .await
+    .expect("create workbook");
+  let wb_delta = usage().await.expect("usage after wb") - (before + pkg_bytes as i64);
+  let wb_owner = DocResource {
+    workspace_id: ws,
+    doc_id: wb_doc,
+    user_id: user,
+  };
+  let wb_head = books.read(&wb_owner, Current, None).await.expect("read wb head");
+  let area = myoxus_domain::workbook::CellRange {
+    sheet_id: wb_head.sheets[0].id,
+    row: 0,
+    column: 0,
+    rows: 1,
+    columns: 1,
+  };
+  let word_host = DocResource {
+    workspace_id: ws,
+    doc_id: doc1,
+    user_id: user,
+  };
+  let bind_err = books
+    .bind_calc_range(
+      &word_host,
+      wb_doc,
+      wb_head.head_id,
+      CalcRange {
+        area,
+        kind: Default::default(),
+      },
+    )
+    .await
+    .expect_err("workbook/links.rs must reject WordDocument on bind_calc_range");
+  assert!(
+    matches!(bind_err, AuthError::InvalidInput(ref code) if code == "MIX_CALC_TABLE_UNAVAILABLE"),
+    "unexpected error: {bind_err}"
+  );
+
+  let std_page = service
+    .create_page(ws, user, Some("Host Page".into()))
+    .await
+    .expect("create host page");
+  let std_host = DocResource {
+    workspace_id: ws,
+    doc_id: std_page.id,
+    user_id: user,
+  };
+  let anchor_id = books
+    .bind_calc_range(
+      &std_host,
+      wb_doc,
+      wb_head.head_id,
+      CalcRange {
+        area,
+        kind: Default::default(),
+      },
+    )
+    .await
+    .expect("bind calc range on standard page");
+  let calc_link = CalcLink {
+    block_id: "calc-word-reject".into(),
+    workbook_id: service
+      .get_doc_metadata(wb_doc)
+      .await
+      .expect("wb metadata")
+      .expect("wb metadata present")
+      .external_id,
+    anchor_id,
+  };
+  let store_live_err = service
+    .store()
+    .calc_binding(&wb_owner, doc1, 1, &calc_link)
+    .await
+    .err()
+    .expect("workbook/links.rs live_binding must reject WordDocument");
+  assert!(
+    matches!(store_live_err, AuthError::InvalidInput(ref code) if code == "MIX_CALC_TABLE_UNAVAILABLE"),
+    "unexpected store live_binding error: {store_live_err}"
+  );
+  assert!(
+    books.calc_table(&word_host, calc_link).await.is_err(),
+    "WorkbookService::calc_table must reject WordDocument"
+  );
+
+  // delete_doc_permanently releases doc1 package while retaining shared object_key for doc2,
+  // then releases snapshot_size completely when doc2 is deleted.
+  let del1 = service
+    .permanently_delete_documents(PermanentDeleteRequest {
+      workspace_id: ws,
+      actor_user_id: Some(user),
+      mode: PermanentDeleteMode::SelectedDocs,
+      doc_ids: vec![created1.document.external_id.clone()],
+    })
+    .await
+    .expect("permanently delete doc1");
+  assert_eq!(del1.deleted, 1);
+  let doc1_pkg_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM document_word_doc_packages WHERE doc_id = $1")
+    .bind(doc1)
+    .fetch_one(&pool)
+    .await
+    .expect("count doc1 packages");
+  assert_eq!(doc1_pkg_left, 0);
+  assert_eq!(
+    usage()
+      .await
+      .expect("snapshot_size while doc2 still references object_key"),
+    before + pkg_bytes as i64 + wb_delta
+  );
+
+  let del2 = service
+    .permanently_delete_documents(PermanentDeleteRequest {
+      workspace_id: ws,
+      actor_user_id: Some(user),
+      mode: PermanentDeleteMode::SelectedDocs,
+      doc_ids: vec![created2.document.external_id.clone()],
+    })
+    .await
+    .expect("permanently delete doc2");
+  assert_eq!(del2.deleted, 1);
+  let doc2_pkg_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM document_word_doc_packages WHERE doc_id = $1")
+    .bind(doc2)
+    .fetch_one(&pool)
+    .await
+    .expect("count doc2 packages");
+  assert_eq!(doc2_pkg_left, 0);
+  assert_eq!(
+    usage().await.expect("snapshot_size after all word docs deleted"),
+    before + wb_delta
+  );
+
+  sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = ANY($1)")
+    .bind(
+      [
+        doc1.to_string(),
+        doc2.to_string(),
+        wb_doc.to_string(),
+        std_page.id.to_string(),
+      ]
+      .as_slice(),
+    )
+    .execute(&pool)
+    .await
+    .expect("cleanup outbox_events");
+  helpers::cleanup_users(&pool, &[user]).await;
+}

@@ -30,11 +30,31 @@ pub struct SqlxBlobStore {
   default_workspace_quota_mb: u64,
 }
 
-struct ReservedRemoval(sqlx::Transaction<'static, sqlx::Postgres>);
+struct ReservedRemoval {
+  tx: sqlx::Transaction<'static, sqlx::Postgres>,
+  had_row: bool,
+  quota_cache: Option<std::sync::Arc<crate::quota_cache::QuotaCache>>,
+  workspace_id: Uuid,
+}
+
 #[async_trait]
 impl ReservedBlobRemoval for ReservedRemoval {
+  fn had_row(&self) -> bool {
+    self.had_row
+  }
+
   async fn commit(self: Box<Self>) -> AuthResult<()> {
-    self.0.commit().await.map_err(SqlxBlobStore::map_db_err)
+    let Self {
+      tx,
+      had_row,
+      quota_cache,
+      workspace_id,
+    } = *self;
+    tx.commit().await.map_err(SqlxBlobStore::map_db_err)?;
+    if had_row && let Some(cache) = quota_cache {
+      cache.invalidate_usage(workspace_id).await;
+    }
+    Ok(())
   }
 }
 
@@ -494,7 +514,82 @@ impl BlobStore for SqlxBlobStore {
         "attachment is no longer confirmed unused".into(),
       ));
     }
-    Ok(Box::new(ReservedRemoval(tx)))
+    Ok(Box::new(ReservedRemoval {
+      tx,
+      had_row: true,
+      quota_cache: self.quota_cache.clone(),
+      workspace_id: workspace,
+    }))
+  }
+
+  #[instrument(skip_all)]
+  async fn reserve_hard_delete_removal(
+    &self,
+    workspace: Uuid,
+    key: &BlobKey,
+  ) -> AuthResult<Option<Box<dyn ReservedBlobRemoval>>> {
+    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+    sqlx::query(
+      "INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size)
+       SELECT id, 0, 0 FROM workspaces WHERE id = $1
+       ON CONFLICT (workspace_id) DO NOTHING",
+    )
+    .bind(workspace)
+    .execute(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id = $1 FOR UPDATE")
+      .bind(workspace)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+
+    let pinned: bool = sqlx::query_scalar(
+      "SELECT EXISTS(SELECT 1 FROM doc_history_blob_pins WHERE blob_workspace_id = $1 AND blob_key = $2)",
+    )
+    .bind(workspace)
+    .bind(key.as_str())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    if pinned {
+      tx.rollback().await.map_err(Self::map_db_err)?;
+      return Err(AuthError::InvalidInput(
+        "blob is pinned by document history and cannot be deleted".into(),
+      ));
+    }
+
+    let deleted: Option<(i64, Option<DateTime<Utc>>)> =
+      sqlx::query_as("DELETE FROM blobs WHERE workspace_id = $1 AND key = $2 RETURNING size, deleted_at")
+        .bind(workspace)
+        .bind(key.as_str())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+    let had_row = if let Some((size, deleted_at)) = deleted {
+      if deleted_at.is_none() && size > 0 {
+        sqlx::query(
+          "UPDATE workspace_storage_stats
+           SET blob_size = GREATEST(blob_size - $2, 0), updated_at = now()
+           WHERE workspace_id = $1",
+        )
+        .bind(workspace)
+        .bind(size)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+      }
+      true
+    } else {
+      false
+    };
+
+    Ok(Some(Box::new(ReservedRemoval {
+      tx,
+      had_row,
+      quota_cache: self.quota_cache.clone(),
+      workspace_id: workspace,
+    })))
   }
 
   async fn unused_blob_page(
@@ -1036,6 +1131,21 @@ impl BlobStore for SqlxBlobStore {
       .await
       .map_err(Self::map_db_err)?;
 
+    let pinned_by_history: bool = sqlx::query_scalar(
+      "SELECT EXISTS(SELECT 1 FROM doc_history_blob_pins WHERE blob_workspace_id = $1 AND blob_key = $2)",
+    )
+    .bind(workspace_id)
+    .bind(key.as_str())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(Self::map_db_err)?;
+    if pinned_by_history {
+      tx.rollback().await.map_err(Self::map_db_err)?;
+      return Err(AuthError::InvalidInput(
+        "blob is pinned by document history and cannot be deleted".into(),
+      ));
+    }
+
     let result = sqlx::query(
             "UPDATE blobs SET deleted_at = COALESCE(deleted_at, $3), status = CASE WHEN status = 'completed' THEN status ELSE 'failed' END, upload_id = NULL, updated_at = now() WHERE workspace_id = $1 AND key = $2"
         )
@@ -1164,6 +1274,10 @@ impl BlobStore for SqlxBlobStore {
          WHERE j.workspace_id = $2
            AND j.output_blob_id IS NOT NULL
            AND $3 = 'pdf-export/' || j.output_blob_id::text
+       ) OR EXISTS(
+         SELECT 1 FROM doc_history_blob_pins p
+         WHERE p.blob_workspace_id = $2
+           AND p.blob_key = $3
        )",
     )
     .bind(&storage_key)

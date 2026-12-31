@@ -38,6 +38,7 @@ mod snapshots;
 pub(crate) use snapshots::ReplaceDocumentSnapshot;
 mod updates;
 mod views;
+mod word_doc;
 mod workbook;
 
 use crate::document_version::edit_capture_state::{self, lock_key as workspace_document_lock_key};
@@ -341,6 +342,14 @@ impl SqlxDocStore {
     .map_err(Self::map_db_err)?;
 
     let workbook = Self::is_workbook_in_tx(&mut tx, doc_id).await?;
+    let word_doc = if workbook {
+      false
+    } else {
+      Self::is_word_doc_in_tx(&mut tx, doc_id).await?
+    };
+    if workbook || word_doc {
+      Self::lock_storage_in_tx(&mut tx, workspace_id).await?;
+    }
     // Delete the workspace-scoped identity last; its foreign-key cascades then
     // remove every remaining relational dependent.
     let deleted = sqlx::query("DELETE FROM docs WHERE id = $1 AND workspace_id = $2")
@@ -352,12 +361,12 @@ impl SqlxDocStore {
       .rows_affected()
       > 0;
 
-    if deleted && workbook {
+    if deleted && (workbook || word_doc) {
       Self::recompute_workspace_snapshot_storage_stats_in_tx(&mut tx, workspace_id).await?;
     }
     tx.commit().await.map_err(Self::map_db_err)?;
     if deleted
-      && workbook
+      && (workbook || word_doc)
       && let Some(cache) = &self.quota_cache
     {
       cache.invalidate_usage(workspace_id).await;
@@ -482,11 +491,21 @@ impl SqlxDocStore {
     let workbook = Self::workbook_capture_in_tx(tx, doc_id)
       .await
       .map_err(history_capture_lock_error)?;
-    let content_hash = workbook
-      .as_ref()
-      .map(|(_, hash)| hash.clone())
-      .unwrap_or_else(|| Sha256::digest(&snapshot).to_vec());
-    let field_capture = if workbook.is_some() {
+    let word_doc = if workbook.is_some() {
+      None
+    } else {
+      Self::word_doc_capture_in_tx(tx, doc_id)
+        .await
+        .map_err(history_capture_lock_error)?
+    };
+    let content_hash = if let Some((_, hash)) = &workbook {
+      hash.clone()
+    } else if let Some((package_id, is_original)) = word_doc {
+      Self::word_doc_history_content_hash(package_id, is_original, &snapshot)
+    } else {
+      Sha256::digest(&snapshot).to_vec()
+    };
+    let field_capture = if workbook.is_some() || word_doc.is_some() {
       None
     } else {
       crate::document_field_capture::FieldCapture::load(
@@ -501,16 +520,23 @@ impl SqlxDocStore {
     };
     let comparison = field_capture.as_ref().map(|capture| capture.comparison()).transpose()?;
     if named.as_ref().is_some_and(|request| request.skip_unchanged) {
-      type LatestDocumentVersionRow = (Vec<u8>, serde_json::Value, Uuid, Option<Vec<u8>>);
+      type LatestDocumentVersionRow = (Vec<u8>, serde_json::Value, Uuid, Option<Vec<u8>>, Option<Uuid>, bool);
       let latest: Option<LatestDocumentVersionRow> = sqlx::query_as(
-        "SELECT h.snapshot,v.metadata,v.id,workbook_content_hash(h.doc_id,h.workbook_revision_id,h.workbook_linked_sheets) FROM document_version v JOIN doc_histories h ON h.id = v.doc_history_id
-         WHERE v.doc_id = $1 ORDER BY v.created_at DESC, h.id DESC LIMIT 1",
+        "SELECT h.snapshot, v.metadata, v.id,
+                workbook_content_hash(h.doc_id, h.workbook_revision_id, h.workbook_linked_sheets),
+                h.word_doc_package_id, h.word_doc_is_original
+         FROM document_version v
+         JOIN doc_histories h ON h.id = v.doc_history_id
+         WHERE v.doc_id = $1
+         ORDER BY v.created_at DESC, h.id DESC
+         LIMIT 1",
       )
       .bind(doc_id)
       .fetch_optional(&mut **tx)
       .await
       .map_err(Self::map_db_err)?;
-      let unchanged = if let Some((latest, metadata, version_id, previous_hash)) = latest {
+      let unchanged = if let Some((latest, metadata, version_id, previous_hash, prev_word_pkg, prev_word_orig)) = latest
+      {
         match (&comparison, &field_capture) {
           (Some(comparison), Some(fields)) => {
             metadata
@@ -520,6 +546,8 @@ impl SqlxDocStore {
               && fields.version_matches_frozen(&latest, version_id)?
           }
           _ if workbook.is_some() => previous_hash.as_ref() == Some(&content_hash),
+          _ if word_doc.is_some() => prev_word_pkg
+            .is_some_and(|pkg_id| Self::word_doc_history_content_hash(pkg_id, prev_word_orig, &latest) == content_hash),
           _ => Sha256::digest(&latest)[..] == content_hash,
         }
       } else {
@@ -578,8 +606,8 @@ impl SqlxDocStore {
       None => snapshot.clone(),
     };
     let history_id: i64 = sqlx::query_scalar(
-      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id,workbook_revision_id,workbook_linked_sheets)
-       VALUES ($1, $2, $3, $4, $5, $6, $2,$7,(SELECT linked_sheets FROM document_workbooks WHERE doc_id=$1 AND head_revision_id=$7)) RETURNING id",
+      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id, workbook_revision_id, workbook_linked_sheets, word_doc_package_id, word_doc_is_original)
+       VALUES ($1, $2, $3, $4, $5, $6, $2, $7, (SELECT linked_sheets FROM document_workbooks WHERE doc_id=$1 AND head_revision_id=$7), $8, $9) RETURNING id",
     )
     .bind(doc_id)
     .bind(workspace_id)
@@ -588,14 +616,19 @@ impl SqlxDocStore {
     .bind(provenance.origin.as_str())
     .bind(provenance.actor_id)
     .bind(workbook.as_ref().map(|(revision, _)| *revision))
+    .bind(word_doc.map(|(pkg_id, _)| pkg_id))
+    .bind(word_doc.is_some_and(|(_, is_orig)| is_orig))
     .fetch_one(&mut **tx)
     .await
     .map_err(history_capture_lock_error)?;
 
-    if workbook.is_none() {
+    if workbook.is_none() && word_doc.is_none() {
       Self::capture_history_calc_embeds_in_tx(tx, workspace_id, doc_id, history_id, &frozen)
         .await
         .map_err(history_capture_lock_error)?;
+    }
+    if word_doc.is_some() {
+      Self::capture_history_blob_pins_in_tx(tx, workspace_id, doc_id, history_id, &frozen).await?;
     }
 
     crate::history_git_sync::record_history_capture(tx, workspace_id, history_id)
@@ -664,7 +697,7 @@ impl SqlxDocStore {
     expected_sequence: Option<i64>,
   ) -> Result<DocContentMutationCommit, MutationWriteError> {
     let mut tx = self.pool.begin().await?;
-    Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
+    Self::require_standard_page_in_tx(&mut tx, doc_id).await?;
     let current = Self::load_full_doc_in_tx(&mut tx, workspace_id, doc_id).await?;
     let preview = yjs::apply_document_mutation(&current, mutation).map_err(Self::map_document_mutation_error)?;
     let mut locked_docs = BTreeSet::from([doc_id]);
@@ -728,7 +761,7 @@ impl SqlxDocStore {
     let Some(doc_kind) = doc_kind else {
       return Err(AuthError::NotFound("document".to_string()).into());
     };
-    Self::require_generic_leaf_in_tx(tx, doc_id).await?;
+    Self::require_standard_page_in_tx(tx, doc_id).await?;
     // Semantic edits and user-initiated restores never target `system` docs
     // (workspace roots, Organizer `db$*`, `userdata$*`). System-actor snapshot
     // rollback (`rollback_to_history`) remains permitted for workspace roots.
@@ -1082,11 +1115,8 @@ impl SqlxDocStore {
     };
 
     let doc_kind = myoxus_domain::entities::DocKind::from_storage(row.get::<String, _>("doc_kind").as_str());
-    let editor_kind = if row.try_get::<bool, _>("is_workbook").unwrap_or(false) {
-      myoxus_domain::entities::DocEditorKind::Workbook
-    } else {
-      myoxus_domain::entities::DocEditorKind::Standard
-    };
+    let editor_kind = myoxus_domain::entities::DocEditorKind::parse(row.get::<String, _>("editor_kind").as_str())
+      .unwrap_or(myoxus_domain::entities::DocEditorKind::Standard);
     let primary_mode = row.try_get::<Option<String>, _>("primary_mode").ok().flatten();
 
     DocModel {
@@ -1903,24 +1933,29 @@ impl SqlxDocStore {
     workspace_id: Uuid,
     doc_id: Uuid,
   ) -> AuthResult<Option<String>> {
-    let parts = Self::load_doc_parts_in_tx(tx, workspace_id, doc_id).await?;
-    let Ok(state) = Self::merge_doc_parts(parts) else {
-      return Ok(None);
-    };
-    if let Some(title) = Self::extract_leaf_title(&state).unwrap_or(None) {
-      return Ok(Some(title));
-    }
-    // A client root update cannot rename a workbook. Its authoritative
-    // title is in SQL because the server-only signal has no Page block.
-    sqlx::query_scalar(
-      "SELECT d.title FROM docs d JOIN document_workbooks w ON w.doc_id=d.id
-      WHERE d.workspace_id=$1 AND d.id=$2",
+    // Workbooks and WordDocuments own their authoritative title in SQL
+    // `docs.title` + workspace root, never via `affine:page` block extraction.
+    if let Some(title) = sqlx::query_scalar::<_, String>(
+      "SELECT d.title FROM docs d
+       WHERE d.workspace_id = $1 AND d.id = $2
+         AND (
+           EXISTS(SELECT 1 FROM document_workbooks w WHERE w.doc_id = d.id)
+           OR EXISTS(SELECT 1 FROM document_word_docs wd WHERE wd.doc_id = d.id)
+         )",
     )
     .bind(workspace_id)
     .bind(doc_id)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(Self::map_db_err)
+    .map_err(Self::map_db_err)?
+    {
+      return Ok(Some(title));
+    }
+    let parts = Self::load_doc_parts_in_tx(tx, workspace_id, doc_id).await?;
+    let Ok(state) = Self::merge_doc_parts(parts) else {
+      return Ok(None);
+    };
+    Ok(Self::extract_leaf_title(&state).unwrap_or(None))
   }
 
   async fn current_doc_revision_in_tx(
@@ -1967,6 +2002,16 @@ impl SqlxDocStore {
     payload: &[u8],
   ) -> AuthResult<TitleLockCandidateResolution> {
     let revision = Self::current_doc_revision_in_tx(tx, workspace_id, doc_id).await?;
+    if doc_id != workspace_id
+      && (Self::is_workbook_in_tx(tx, doc_id).await? || Self::is_word_doc_in_tx(tx, doc_id).await?)
+    {
+      return Ok(TitleLockCandidateResolution {
+        candidates: BTreeSet::new(),
+        revision,
+        projected_root: None,
+        yjs_summary: None,
+      });
+    }
     let current = Self::load_full_doc_in_tx(tx, workspace_id, doc_id).await?;
     if doc_id != workspace_id {
       let current_title = Self::extract_leaf_title(&current).unwrap_or(None);
@@ -2097,6 +2142,11 @@ impl SqlxDocStore {
     committed_at: chrono::DateTime<chrono::Utc>,
     project_root: bool,
   ) -> Result<Option<PageLifecycleDelta>, MutationWriteError> {
+    if doc_id != workspace_id
+      && (Self::is_workbook_in_tx(tx, doc_id).await? || Self::is_word_doc_in_tx(tx, doc_id).await?)
+    {
+      return Ok(None);
+    }
     let Some(title) = Self::structural_leaf_title_in_tx(tx, workspace_id, doc_id).await? else {
       return Ok(None);
     };

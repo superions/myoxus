@@ -320,3 +320,545 @@ async fn test_doc_history_and_rollback() {
     std::panic::resume_unwind(panic);
   }
 }
+
+fn build_word_doc_yjs(text: &str, img_blob_key: Option<&str>, svg_blob_key: Option<&str>) -> (Vec<u8>, Vec<u8>) {
+  use yrs::updates::encoder::Encode;
+  use yrs::{Any, MapPrelim, OffsetKind, Options, TextPrelim};
+
+  let doc = Doc::with_options(Options {
+    offset_kind: OffsetKind::Utf16,
+    ..Default::default()
+  });
+  let (update, sv) = {
+    let root = doc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+    let mut tx = doc.transact_mut();
+    root.insert(&mut tx, "schemaVersion", Any::from(1));
+    let meta = root.insert(&mut tx, "meta", MapPrelim::default());
+    if let Some(svg_key) = svg_blob_key {
+      let svgs = meta.insert(&mut tx, "svgImages", MapPrelim::default());
+      svgs.insert(&mut tx, "svg1", svg_key);
+    }
+    root.insert(&mut tx, "revisions", MapPrelim::default());
+    let objects = root.insert(&mut tx, "objects", MapPrelim::default());
+    if let Some(img_key) = img_blob_key {
+      let obj = objects.insert(&mut tx, "obj1", MapPrelim::default());
+      obj.insert(&mut tx, "type", "image");
+      obj.insert(&mut tx, "blobKey", img_key);
+    }
+    let stories = root.insert(&mut tx, "stories", MapPrelim::default());
+    let body = stories.insert(&mut tx, "body", MapPrelim::default());
+    body.insert(&mut tx, "kind", "body");
+    let blocks = body.insert(&mut tx, "blocks", MapPrelim::default());
+    let p1 = blocks.insert(&mut tx, "p1", MapPrelim::default());
+    p1.insert(&mut tx, "order", "a0");
+    p1.insert(&mut tx, "kind", "para");
+    p1.insert(&mut tx, "text", TextPrelim::new(text));
+    (tx.encode_update_v1(), tx.state_vector().encode_v1())
+  };
+  yjs::word_doc_guard::validate_word_doc_bytes(&update).expect("valid minimal word doc yjs");
+  (update, sv)
+}
+
+#[tokio::test]
+async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
+  use myoxus_application::{
+    auth::AuthError,
+    doc::history::{HistoryCaptureError, HistoryRestoreRequest},
+    document_version::{DocumentVersionCreateRequest, DocumentVersionCreateService},
+    maintenance::RetentionRepository,
+    word_doc::{SeededWordYjs, WordDocSeed},
+    workspace::WorkspaceService,
+  };
+  use myoxus_domain::{
+    audit::AuditActor,
+    word_doc::{WordDocPackageFlavor, WordDocProtectedFlags},
+  };
+  use myoxus_infrastructure::{document_version::PgDocumentVersionRepository, maintenance::SqlxRetentionRepository};
+  use sha2::{Digest, Sha256};
+  use yrs::updates::encoder::Encode;
+
+  let pool = setup_db().await;
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let workspace_store = Arc::new(SqlxWorkspaceStore::new(
+    pool.clone(),
+    Arc::new(
+      myoxus_infrastructure::database_templates::load_database_template_catalog(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/databases"),
+      )
+      .expect("database catalog fixture"),
+    ),
+  ));
+  let doc_store = Arc::new(SqlxDocStore::new(pool.clone()));
+  let doc_service = DocService::new(doc_store.clone());
+
+  let user = auth_store
+    .fulfill_user(
+      &format!("word-history-{}@example.com", Uuid::new_v4()),
+      Some("Word History Tester"),
+      None,
+    )
+    .await
+    .expect("create user");
+  let ws = workspace_store
+    .create_workspace(user.id, myoxus_application::workspace::WorkspaceName::default_name())
+    .await
+    .expect("create workspace");
+  WorkspaceService::new(workspace_store)
+    .seed_root_doc(ws.id, user.id, yjs::create_initial_workspace_doc("Word History WS"))
+    .await
+    .expect("seed workspace root");
+
+  let doc_id = Uuid::new_v4();
+  let pkg1_id = Uuid::new_v4();
+  let pkg1_key = format!("word-doc-packages/{}", Uuid::new_v4());
+  let pkg1_bytes = 1024u64;
+  let img_key = format!("word-img-{}.png", Uuid::new_v4().simple());
+  let svg_key = format!("word-svg-{}.svg", Uuid::new_v4().simple());
+  let (yjs_v1, sv_v1) = build_word_doc_yjs("Word V1", Some(&img_key), Some(&svg_key));
+
+  let result = std::panic::AssertUnwindSafe(async {
+    doc_service
+      .page_lifecycle
+      .create_word_doc(
+        ws.id,
+        doc_id,
+        user.id,
+        "Word History Doc",
+        None,
+        WordDocSeed {
+          package_id: pkg1_id,
+          object_key: pkg1_key.clone(),
+          package_sha256: Sha256::digest(b"pkg1").into(),
+          package_bytes: pkg1_bytes,
+          source_format: "docx".into(),
+          package_flavor: WordDocPackageFlavor::Docx,
+          protected_flags: WordDocProtectedFlags::default(),
+          seeded_yjs: SeededWordYjs {
+            initial_yjs_update: yjs_v1.clone(),
+            state_vector: sv_v1,
+            story_count: 1,
+            block_count: 1,
+            object_count: 1,
+            revision_count: 0,
+            opaque_refs: Default::default(),
+            ole_refs: Default::default(),
+            referenced_media_keys: Default::default(),
+          },
+          folder_id: None,
+        },
+      )
+      .await
+      .expect("create_word_doc");
+
+    // 1. Manual capture pins word_doc_package_id, word_doc_is_original = true, and doc_history_blob_pins.
+    let h1 = doc_service.capture_history_snapshot(doc_id).await.expect("capture h1");
+    let (h1_pkg, h1_orig): (Option<Uuid>, bool) = sqlx::query_as(
+      "SELECT word_doc_package_id, word_doc_is_original FROM doc_histories WHERE id = $1",
+    )
+    .bind(h1)
+    .fetch_one(&pool)
+    .await
+    .expect("read h1 metadata");
+    assert_eq!(h1_pkg, Some(pkg1_id));
+    assert!(h1_orig);
+
+    let mut h1_pins: Vec<String> = sqlx::query_scalar(
+      "SELECT blob_key FROM doc_history_blob_pins WHERE history_id = $1 AND blob_workspace_id = $2",
+    )
+    .bind(h1)
+    .bind(ws.id)
+    .fetch_all(&pool)
+    .await
+    .expect("read h1 blob pins");
+    h1_pins.sort();
+    let mut expected_pins = vec![img_key.clone(), svg_key.clone()];
+    expected_pins.sort();
+    assert_eq!(h1_pins, expected_pins, "objects[*].blobKey and meta.svgImages[*] must both be pinned");
+
+    // 2. skip_unchanged via DocumentVersionCreateService compares word_doc_history_content_hash.
+    let create_svc = DocumentVersionCreateService::new(
+      Arc::new(doc_service.clone()),
+      Arc::new(PgDocumentVersionRepository::new(pool.clone())),
+    );
+    let ver1 = create_svc
+      .capture(
+        DocumentVersionCreateRequest::manual(doc_id, ws.id, user.id, Some("v1-label".into()), None),
+        true,
+      )
+      .await
+      .expect("create ver1")
+      .expect("ver1 must be created");
+    let skipped = create_svc
+      .capture(
+        DocumentVersionCreateRequest::manual(doc_id, ws.id, user.id, Some("v1-dup".into()), None),
+        true,
+      )
+      .await
+      .expect("skip_unchanged check");
+    assert!(skipped.is_none(), "skip_unchanged must skip identical WordDoc state");
+
+    // 3. Advance package + edited = true + Yjs V2 and capture ver2 (h2).
+    let pkg2_id = Uuid::new_v4();
+    let pkg2_key = format!("word-doc-packages/{}", Uuid::new_v4());
+    let pkg2_bytes = 2048u64;
+    sqlx::query(
+      "INSERT INTO document_word_doc_packages (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+       VALUES ($1, $2, $3, $4, $5, 'docx', 'docx', now())",
+    )
+    .bind(doc_id)
+    .bind(pkg2_id)
+    .bind(&pkg2_key)
+    .bind(Sha256::digest(b"pkg2").as_slice())
+    .bind(pkg2_bytes as i64)
+    .execute(&pool)
+    .await
+    .expect("insert pkg2");
+    let mut lock_tx = pool.begin().await.expect("begin lock tx");
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id = $1 FOR UPDATE")
+      .bind(ws.id)
+      .fetch_one(&mut *lock_tx)
+      .await
+      .expect("lock workspace_storage_stats");
+    sqlx::query("UPDATE document_word_docs SET head_package_id = $2, edited = true WHERE doc_id = $1")
+      .bind(doc_id)
+      .bind(pkg2_id)
+      .execute(&mut *lock_tx)
+      .await
+      .expect("update head_package_id to pkg2");
+    sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size + $2 WHERE workspace_id = $1")
+      .bind(ws.id)
+      .bind(pkg2_bytes as i64)
+      .execute(&mut *lock_tx)
+      .await
+      .expect("account pkg2 bytes");
+    lock_tx.commit().await.expect("commit pkg2 head update");
+
+    let delta_v2 = {
+      let ydoc = Doc::with_options(yrs::Options {
+        offset_kind: yrs::OffsetKind::Utf16,
+        ..Default::default()
+      });
+      let mut tx = ydoc.transact_mut();
+      tx.apply_update(Update::decode_v1(&yjs_v1).expect("decode v1"))
+        .expect("apply v1");
+      let sv_before = tx.state_vector();
+      let root = tx.get_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY).expect("root");
+      let yrs::Out::YMap(stories) = root.get(&tx, "stories").expect("stories") else {
+        panic!("missing stories");
+      };
+      let yrs::Out::YMap(body) = stories.get(&tx, "body").expect("body") else {
+        panic!("missing body");
+      };
+      let yrs::Out::YMap(blocks) = body.get(&tx, "blocks").expect("blocks") else {
+        panic!("missing blocks");
+      };
+      let yrs::Out::YMap(p1) = blocks.get(&tx, "p1").expect("p1") else {
+        panic!("missing p1");
+      };
+      let yrs::Out::YText(text) = p1.get(&tx, "text").expect("text") else {
+        panic!("missing text");
+      };
+      let len = text.len(&tx);
+      text.insert(&mut tx, len, " V2");
+      tx.encode_state_as_update_v1(&sv_before)
+    };
+    doc_service
+      .push_update(ws.id, doc_id, delta_v2, 2, myoxus_application::doc::DocSpaceKind::Workspace)
+      .await
+      .expect("push v2 delta");
+
+    let ver2 = create_svc
+      .capture(
+        DocumentVersionCreateRequest::manual(doc_id, ws.id, user.id, Some("v2-label".into()), None),
+        true,
+      )
+      .await
+      .expect("create ver2")
+      .expect("ver2 must be created when state changed");
+    let h2 = ver2.doc_history_id;
+    let (h2_pkg, h2_orig): (Option<Uuid>, bool) = sqlx::query_as(
+      "SELECT word_doc_package_id, word_doc_is_original FROM doc_histories WHERE id = $1",
+    )
+    .bind(h2)
+    .fetch_one(&pool)
+    .await
+    .expect("read h2 metadata");
+    assert_eq!(h2_pkg, Some(pkg2_id));
+    assert!(!h2_orig);
+
+    // 4. restore_word_doc_in_tx rejects protected documents with WORD_DOC_PROTECTED_READ_ONLY.
+    sqlx::query("UPDATE document_word_docs SET protected_flags = '{\"signed\": true}'::jsonb WHERE doc_id = $1")
+      .bind(doc_id)
+      .execute(&pool)
+      .await
+      .expect("mark word doc signed");
+    let protected_err = doc_service
+      .history
+      .restore(HistoryRestoreRequest {
+        workspace_id: ws.id,
+        doc_id,
+        history_id: h1,
+        expected_sequence: None,
+        actor: AuditActor::user(user.id, None),
+        named: None,
+      })
+      .await
+      .err()
+      .expect("protected word doc must reject restore");
+    assert!(
+      matches!(
+        protected_err,
+        HistoryCaptureError::Document(AuthError::InvalidInput(ref code)) if code == "WORD_DOC_PROTECTED_READ_ONLY"
+      ),
+      "unexpected protected restore error: {protected_err:?}"
+    );
+    sqlx::query("UPDATE document_word_docs SET protected_flags = '{}'::jsonb WHERE doc_id = $1")
+      .bind(doc_id)
+      .execute(&pool)
+      .await
+      .expect("clear protected flags");
+
+    // 5. Restoring h1 (word_doc_is_original = true) sets head_package_id = pkg1_id and edited = false,
+    //    and records a recovery snapshot pinning pkg2_id.
+    let restore1 = doc_service
+      .history
+      .restore(HistoryRestoreRequest {
+        workspace_id: ws.id,
+        doc_id,
+        history_id: h1,
+        expected_sequence: None,
+        actor: AuditActor::user(user.id, None),
+        named: None,
+      })
+      .await
+      .expect("restore h1");
+    let (head_r1, edited_r1): (Uuid, bool) = sqlx::query_as(
+      "SELECT head_package_id, edited FROM document_word_docs WHERE doc_id = $1",
+    )
+    .bind(doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read after restore h1");
+    assert_eq!(head_r1, pkg1_id);
+    assert!(!edited_r1, "restoring original history must set edited = false");
+    let (rec_pkg, rec_orig): (Option<Uuid>, bool) = sqlx::query_as(
+      "SELECT word_doc_package_id, word_doc_is_original FROM doc_histories WHERE id = $1",
+    )
+    .bind(restore1.recovery_history_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read recovery history");
+    assert_eq!(rec_pkg, Some(pkg2_id));
+    assert!(!rec_orig);
+    let extracted_r1 = yjs::word_doc_guard::extract_word_doc_blocks(
+      &doc_service.load_full_doc(ws.id, doc_id).await.expect("load after restore h1"),
+    )
+    .expect("extract after restore h1");
+    assert_eq!(extracted_r1.body_plain_text, "Word V1");
+
+    // Restoring h2 (word_doc_is_original = false) sets head_package_id = pkg2_id and edited = true.
+    doc_service
+      .history
+      .restore(HistoryRestoreRequest {
+        workspace_id: ws.id,
+        doc_id,
+        history_id: h2,
+        expected_sequence: Some(restore1.sequence),
+        actor: AuditActor::user(user.id, None),
+        named: None,
+      })
+      .await
+      .expect("restore h2");
+    let (head_r2, edited_r2): (Uuid, bool) = sqlx::query_as(
+      "SELECT head_package_id, edited FROM document_word_docs WHERE doc_id = $1",
+    )
+    .bind(doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read after restore h2");
+    assert_eq!(head_r2, pkg2_id);
+    assert!(edited_r2, "restoring edited history must set edited = true");
+
+    // 6. delete_history_entry releases an unreferenced package and recomputes snapshot_size.
+    let pkg3_id = Uuid::new_v4();
+    let pkg3_bytes = 4096i64;
+    sqlx::query(
+      "INSERT INTO document_word_doc_packages (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+       VALUES ($1, $2, $3, $4, $5, 'docx', 'docx', now())",
+    )
+    .bind(doc_id)
+    .bind(pkg3_id)
+    .bind(format!("word-doc-packages/{}", Uuid::new_v4()))
+    .bind(Sha256::digest(b"pkg3").as_slice())
+    .bind(pkg3_bytes)
+    .execute(&pool)
+    .await
+    .expect("insert pkg3");
+    sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size + $2 WHERE workspace_id = $1")
+      .bind(ws.id)
+      .bind(pkg3_bytes)
+      .execute(&pool)
+      .await
+      .expect("add pkg3 bytes");
+    let h3: i64 = sqlx::query_scalar(
+      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, origin, reference_workspace_id, word_doc_package_id, word_doc_is_original)
+       VALUES ($1, $2, $3, 'manual', $2, $4, false) RETURNING id",
+    )
+    .bind(doc_id)
+    .bind(ws.id)
+    .bind(&yjs_v1)
+    .bind(pkg3_id)
+    .fetch_one(&pool)
+    .await
+    .expect("insert h3");
+    sqlx::query(
+      "INSERT INTO doc_history_blob_pins (doc_id, history_id, blob_workspace_id, blob_key)
+       VALUES ($1, $2, $3, $4)",
+    )
+    .bind(doc_id)
+    .bind(h3)
+    .bind(ws.id)
+    .bind(&img_key)
+    .execute(&pool)
+    .await
+    .expect("insert h3 pin");
+
+    let size_before_del: i64 =
+      sqlx::query_scalar("SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $1")
+        .bind(ws.id)
+        .fetch_one(&pool)
+        .await
+        .expect("snapshot_size before delete_history_entry");
+    assert!(doc_service.delete_history_entry(h3).await.expect("delete_history_entry(h3)"));
+    let pkg3_exists: bool =
+      sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_word_doc_packages WHERE package_id = $1)")
+        .bind(pkg3_id)
+        .fetch_one(&pool)
+        .await
+        .expect("check pkg3 released");
+    assert!(!pkg3_exists, "delete_history_entry must release unreferenced package");
+    let h3_pins_left: i64 =
+      sqlx::query_scalar("SELECT COUNT(*) FROM doc_history_blob_pins WHERE history_id = $1")
+        .bind(h3)
+        .fetch_one(&pool)
+        .await
+        .expect("check h3 pins");
+    assert_eq!(h3_pins_left, 0);
+    let size_after_del: i64 =
+      sqlx::query_scalar("SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $1")
+        .bind(ws.id)
+        .fetch_one(&pool)
+        .await
+        .expect("snapshot_size after delete_history_entry");
+    assert_eq!(size_after_del, size_before_del - pkg3_bytes);
+
+    // 7. drain_document_histories releases aged unlabelled histories + packages + snapshot_size
+    //    while preserving aged histories pinned by document_version.
+    let pkg4_id = Uuid::new_v4();
+    let pkg4_bytes = 512i64;
+    sqlx::query(
+      "INSERT INTO document_word_doc_packages (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+       VALUES ($1, $2, $3, $4, $5, 'docx', 'docx', now())",
+    )
+    .bind(doc_id)
+    .bind(pkg4_id)
+    .bind(format!("word-doc-packages/{}", Uuid::new_v4()))
+    .bind(Sha256::digest(b"pkg4").as_slice())
+    .bind(pkg4_bytes)
+    .execute(&pool)
+    .await
+    .expect("insert pkg4");
+    sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size + $2 WHERE workspace_id = $1")
+      .bind(ws.id)
+      .bind(pkg4_bytes)
+      .execute(&pool)
+      .await
+      .expect("add pkg4 bytes");
+    let h4: i64 = sqlx::query_scalar(
+      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, origin, reference_workspace_id, word_doc_package_id, word_doc_is_original, created_at)
+       VALUES ($1, $2, $3, 'automatic', $2, $4, false, NOW() - INTERVAL '60 days') RETURNING id",
+    )
+    .bind(doc_id)
+    .bind(ws.id)
+    .bind(&yjs_v1)
+    .bind(pkg4_id)
+    .fetch_one(&pool)
+    .await
+    .expect("insert aged unlabelled h4");
+    // Age ver1's history too and verify document_version protects it from drain.
+    sqlx::query("UPDATE doc_histories SET created_at = NOW() - INTERVAL '60 days' WHERE id = $1")
+      .bind(ver1.doc_history_id)
+      .execute(&pool)
+      .await
+      .expect("age ver1 history");
+
+    let size_before_drain: i64 =
+      sqlx::query_scalar("SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $1")
+        .bind(ws.id)
+        .fetch_one(&pool)
+        .await
+        .expect("snapshot_size before drain");
+    let drained = SqlxRetentionRepository::new(pool.clone())
+      .clean_document_histories(30)
+      .await
+      .expect("drain_document_histories");
+    assert!(drained >= 1);
+    let h4_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM doc_histories WHERE id = $1)")
+      .bind(h4)
+      .fetch_one(&pool)
+      .await
+      .expect("check h4 deleted");
+    assert!(!h4_exists, "aged unlabelled WordDoc history must be drained");
+    let pkg4_exists: bool =
+      sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_word_doc_packages WHERE package_id = $1)")
+        .bind(pkg4_id)
+        .fetch_one(&pool)
+        .await
+        .expect("check pkg4 released by drain");
+    assert!(!pkg4_exists, "drain_document_histories must release unreferenced package");
+    let ver1_hist_exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM doc_histories WHERE id = $1)")
+      .bind(ver1.doc_history_id)
+      .fetch_one(&pool)
+      .await
+      .expect("check ver1 history retained");
+    assert!(ver1_hist_exists, "document_version must keep aged history pinned");
+    let size_after_drain: i64 =
+      sqlx::query_scalar("SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $1")
+        .bind(ws.id)
+        .fetch_one(&pool)
+        .await
+        .expect("snapshot_size after drain");
+    assert_eq!(size_after_drain, size_before_drain - pkg4_bytes);
+  })
+  .catch_unwind()
+  .await;
+
+  sqlx::query("DELETE FROM document_version WHERE workspace_id = $1")
+    .bind(ws.id)
+    .execute(&pool)
+    .await
+    .expect("cleanup document_version");
+  sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = $1")
+    .bind(doc_id.to_string())
+    .execute(&pool)
+    .await
+    .expect("cleanup outbox_events");
+  sqlx::query("DELETE FROM admin_audit_log WHERE target_id = $1")
+    .bind(doc_id.to_string())
+    .execute(&pool)
+    .await
+    .expect("cleanup admin_audit_log");
+  sqlx::query("DELETE FROM workspaces WHERE id = $1")
+    .bind(ws.id)
+    .execute(&pool)
+    .await
+    .expect("cleanup workspace");
+  sqlx::query("DELETE FROM users WHERE id = $1")
+    .bind(user.id)
+    .execute(&pool)
+    .await
+    .expect("cleanup user");
+  if let Err(panic) = result {
+    std::panic::resume_unwind(panic);
+  }
+}

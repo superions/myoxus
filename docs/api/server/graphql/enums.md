@@ -1248,6 +1248,7 @@ A single history snapshot entry.
 | Value | Description |
 | --- | --- |
 | `STANDARD` |  |
+| `WORD_DOCUMENT` |  |
 | `WORKBOOK` |  |
 
 ## DocumentFieldPresentationState
@@ -2426,6 +2427,8 @@ Stable product tool identifiers. Arbitrary client-defined IDs are rejected by th
 | `LocalGraph` |  |
 | `Outline` |  |
 | `Presence` |  |
+| `Review` |  |
+| `Styles` |  |
 | `Tags` |  |
 | `TaskDetails` |  |
 

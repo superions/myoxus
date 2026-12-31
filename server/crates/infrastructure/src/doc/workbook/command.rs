@@ -46,7 +46,7 @@ impl SqlxDocStore {
   /// Use the same role resolution as PermissionService, with grants locked
   /// on this connection until the write commits. Direct document grants may
   /// exist even without a workspace role.
-  pub(super) async fn check_workbook_access(
+  pub(in crate::doc) async fn check_workbook_access(
     tx: &mut Transaction<'_, Postgres>,
     source: &DocResource,
     action: DocAction,

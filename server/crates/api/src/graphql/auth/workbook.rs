@@ -3,10 +3,10 @@
 use async_graphql::{Context, Enum, Error, ErrorExtensions, InputObject, Result, SimpleObject};
 use myoxus_application::{
   auth::AuthError,
-  permission::DocResource,
+  permission::{AccessController, DocResource},
   xlsx::{Language, SheetVisibility, WorkbookService, view as v},
 };
-use myoxus_domain::workbook::CellRange;
+use myoxus_domain::{entities::DocEditorKind, permission::DocAction, workbook::CellRange};
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -20,6 +20,17 @@ use crate::{
 pub enum DocumentEditorKind {
   Standard,
   Workbook,
+  WordDocument,
+}
+
+impl From<DocEditorKind> for DocumentEditorKind {
+  fn from(value: DocEditorKind) -> Self {
+    match value {
+      DocEditorKind::Standard => Self::Standard,
+      DocEditorKind::Workbook => Self::Workbook,
+      DocEditorKind::WordDocument => Self::WordDocument,
+    }
+  }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Enum)]
@@ -605,22 +616,21 @@ impl Read {
     })
   }
   pub async fn kind(&self) -> Result<DocumentEditorKind> {
-    let service = WorkbookService {
-      documents: self.state.doc(),
-      permission: &self.state.permission_service(),
-    };
-    Ok(
-      if service
-        .pointer(&self.source, None)
-        .await
-        .map_err(projection_error)?
-        .is_some()
-      {
-        DocumentEditorKind::Workbook
-      } else {
-        DocumentEditorKind::Standard
-      },
-    )
+    self
+      .state
+      .permission_service()
+      .assert(&self.source, DocAction::Read)
+      .await
+      .map_err(projection_error)?;
+    let doc = self
+      .state
+      .doc()
+      .get_doc_metadata(self.source.doc_id)
+      .await
+      .map_err(projection_error)?
+      .filter(|doc| doc.workspace_id == Some(self.source.workspace_id) && !doc.blocked && doc.deleted_at.is_none())
+      .ok_or_else(|| projection_error(AuthError::NotFound("document".into())))?;
+    Ok(doc.editor_kind.into())
   }
 
   pub async fn info(&self, history_id: Option<String>, calc_table: Option<CalcLinkInput>) -> Result<WorkbookInfo> {

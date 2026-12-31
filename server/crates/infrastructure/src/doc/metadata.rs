@@ -311,10 +311,15 @@ impl DocMetadataStore for SqlxDocStore {
       "SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
               d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role, d.created_by, d.updated_by,
               d.created_at, d.updated_at, d.deleted_at,
-              (w.doc_id IS NOT NULL) AS is_workbook,
+              CASE
+                WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                ELSE 'standard'
+              END AS editor_kind,
               p.primary_mode
        FROM docs d
        LEFT JOIN document_workbooks w ON w.doc_id = d.id
+       LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
        LEFT JOIN document_presentation_state p ON p.doc_id = d.id
        WHERE d.workspace_id=$1 AND d.external_id=ANY($2) AND d.deleted_at IS NULL",
     )
@@ -510,7 +515,7 @@ impl DocMetadataStore for SqlxDocStore {
   ) -> AuthResult<PageLifecycleRepairCommit> {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
     Self::lock_page_lifecycle_documents(&mut tx, command.workspace_id, command.doc_id).await?;
-    Self::require_generic_leaf_in_tx(&mut tx, command.doc_id).await?;
+    Self::require_standard_page_in_tx(&mut tx, command.doc_id).await?;
     let current =
       Self::read_page_audit_state_in_tx(&mut tx, command.workspace_id, command.doc_id, &command.external_doc_id)
         .await?;
@@ -843,7 +848,7 @@ impl DocMetadataStore for SqlxDocStore {
               created_by, updated_by, language_id
             )
             VALUES ($1, $1::text, $2, $3, $4, $5, $5, (SELECT id FROM preferred_language))
-            RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
+            RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at, 'standard'::text AS editor_kind, NULL::text AS primary_mode
             "#
         )
         .bind(doc_id)
@@ -887,7 +892,8 @@ impl DocMetadataStore for SqlxDocStore {
         )
       RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta,
                 blocked, is_workspace_root, doc_kind, public_mode, default_role,
-                created_by, updated_by, created_at, updated_at, deleted_at
+                created_by, updated_by, created_at, updated_at, deleted_at,
+                'standard'::text AS editor_kind, NULL::text AS primary_mode
       "#,
     )
     .bind(doc_id)
@@ -969,7 +975,7 @@ impl DocMetadataStore for SqlxDocStore {
               created_by, updated_by, language_id
             )
             VALUES ($1, $1::text, $2, $3, false, $2, $2, (SELECT id FROM preferred_language))
-            RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at
+            RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta, blocked, is_workspace_root, doc_kind, public_mode, default_role, created_by, updated_by, created_at, updated_at, deleted_at, 'standard'::text AS editor_kind, NULL::text AS primary_mode
             "#
         )
         .bind(doc_id)
@@ -990,10 +996,15 @@ impl DocMetadataStore for SqlxDocStore {
             SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
                    d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role, d.created_by, d.updated_by,
                    d.created_at, d.updated_at, d.deleted_at,
-                   (w.doc_id IS NOT NULL) AS is_workbook,
+                   CASE
+                     WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                     WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                     ELSE 'standard'
+                   END AS editor_kind,
                    p.primary_mode
             FROM docs d
             LEFT JOIN document_workbooks w ON w.doc_id = d.id
+            LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
             LEFT JOIN document_presentation_state p ON p.doc_id = d.id
             WHERE d.id = $1 AND d.deleted_at IS NULL
             "#,
@@ -1015,10 +1026,15 @@ impl DocMetadataStore for SqlxDocStore {
       "SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
               d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role, d.created_by, d.updated_by,
               d.created_at, d.updated_at, d.deleted_at,
-              (w.doc_id IS NOT NULL) AS is_workbook,
+              CASE
+                WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                ELSE 'standard'
+              END AS editor_kind,
               p.primary_mode
        FROM docs d
        LEFT JOIN document_workbooks w ON w.doc_id = d.id
+       LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
        LEFT JOIN document_presentation_state p ON p.doc_id = d.id
        WHERE d.id = ANY($1) AND d.deleted_at IS NULL",
     )
@@ -1139,10 +1155,15 @@ impl DocMetadataStore for SqlxDocStore {
       r#"SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
                 d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role,
                 d.created_by, d.updated_by, d.created_at, d.updated_at, d.deleted_at,
-                (w.doc_id IS NOT NULL) AS is_workbook,
+                CASE
+                  WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                  WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                  ELSE 'standard'
+                END AS editor_kind,
                 p.primary_mode
          FROM docs d
          LEFT JOIN document_workbooks w ON w.doc_id = d.id
+         LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
          LEFT JOIN document_presentation_state p ON p.doc_id = d.id
          WHERE d.workspace_id = $1 AND d.public_mode IS NOT NULL
            AND d.deleted_at IS NULL AND d.blocked = FALSE
@@ -1166,10 +1187,15 @@ impl DocMetadataStore for SqlxDocStore {
             SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
                    d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role, d.created_by, d.updated_by,
                    d.created_at, d.updated_at, d.deleted_at,
-                   (w.doc_id IS NOT NULL) AS is_workbook,
+                   CASE
+                     WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                     WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                     ELSE 'standard'
+                   END AS editor_kind,
                    p.primary_mode
             FROM docs d
             LEFT JOIN document_workbooks w ON w.doc_id = d.id
+            LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
             LEFT JOIN document_presentation_state p ON p.doc_id = d.id
             WHERE d.id = $1
             "#,
@@ -1195,12 +1221,25 @@ impl DocMetadataStore for SqlxDocStore {
       myoxus_domain::entities::DocDefaultRole::Viewer => "viewer",
     };
     let row = sqlx::query(
-      r#"UPDATE docs
-         SET default_role = $1, updated_by = $2, updated_at = now()
-         WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL
-         RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta,
-                   blocked, is_workspace_root, doc_kind, public_mode, default_role,
-                   created_by, updated_by, created_at, updated_at, deleted_at"#,
+      r#"WITH updated AS (
+           UPDATE docs
+           SET default_role = $1, updated_by = $2, updated_at = now()
+           WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL
+           RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta,
+                     blocked, is_workspace_root, doc_kind, public_mode, default_role,
+                     created_by, updated_by, created_at, updated_at, deleted_at
+         )
+         SELECT u.*,
+                CASE
+                  WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                  WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                  ELSE 'standard'
+                END AS editor_kind,
+                p.primary_mode
+         FROM updated u
+         LEFT JOIN document_workbooks w ON w.doc_id = u.id
+         LEFT JOIN document_word_docs wd ON wd.doc_id = u.id
+         LEFT JOIN document_presentation_state p ON p.doc_id = u.id"#,
     )
     .bind(role)
     .bind(actor_id)
@@ -1260,12 +1299,25 @@ impl DocMetadataStore for SqlxDocStore {
       return Err(AuthError::ActionForbidden);
     }
     let row = sqlx::query(
-      r#"UPDATE docs
-         SET public_mode = $1, updated_by = $2, updated_at = now()
-         WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL
-         RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta,
-                   blocked, is_workspace_root, doc_kind, public_mode, default_role,
-                   created_by, updated_by, created_at, updated_at, deleted_at"#,
+      r#"WITH updated AS (
+           UPDATE docs
+           SET public_mode = $1, updated_by = $2, updated_at = now()
+           WHERE id = $3 AND workspace_id = $4 AND deleted_at IS NULL
+           RETURNING id, external_id, workspace_id, userspace_owner_id, title, meta,
+                     blocked, is_workspace_root, doc_kind, public_mode, default_role,
+                     created_by, updated_by, created_at, updated_at, deleted_at
+         )
+         SELECT u.*,
+                CASE
+                  WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                  WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                  ELSE 'standard'
+                END AS editor_kind,
+                p.primary_mode
+         FROM updated u
+         LEFT JOIN document_workbooks w ON w.doc_id = u.id
+         LEFT JOIN document_word_docs wd ON wd.doc_id = u.id
+         LEFT JOIN document_presentation_state p ON p.doc_id = u.id"#,
     )
     .bind(public_mode)
     .bind(actor_id)
@@ -1580,10 +1632,11 @@ impl DocMetadataStore for SqlxDocStore {
     let editor_predicate = match filter.editor_kind {
       None => "",
       Some(DocEditorKind::Workbook) => "AND w.doc_id IS NOT NULL",
-      Some(DocEditorKind::Standard) => "AND w.doc_id IS NULL",
+      Some(DocEditorKind::WordDocument) => "AND wd.doc_id IS NOT NULL",
+      Some(DocEditorKind::Standard) => "AND w.doc_id IS NULL AND wd.doc_id IS NULL",
     };
     let primary_mode_predicate = match filter.primary_mode.as_deref() {
-      Some("page") => "AND w.doc_id IS NULL AND (p.primary_mode IS NULL OR p.primary_mode = $4)",
+      Some("page") => "AND w.doc_id IS NULL AND wd.doc_id IS NULL AND (p.primary_mode IS NULL OR p.primary_mode = $4)",
       Some(_) => "AND p.primary_mode = $4",
       None => "",
     };
@@ -1593,10 +1646,15 @@ impl DocMetadataStore for SqlxDocStore {
       SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
              d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role,
              d.created_by, d.updated_by, d.created_at, d.updated_at, d.deleted_at,
-             (w.doc_id IS NOT NULL) AS is_workbook,
+             CASE
+               WHEN w.doc_id IS NOT NULL THEN 'workbook'
+               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+               ELSE 'standard'
+             END AS editor_kind,
              p.primary_mode
       FROM docs d
       LEFT JOIN document_workbooks w ON w.doc_id = d.id
+      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       LEFT JOIN document_presentation_state p ON p.doc_id = d.id
       WHERE d.workspace_id = $1
         AND {kind_predicate}
@@ -1624,16 +1682,25 @@ impl DocMetadataStore for SqlxDocStore {
   /// and legacy pre-cutover consumers.
   #[instrument(skip(self))]
   async fn list_sync_workspace_docs(&self, workspace_id: Uuid) -> AuthResult<Vec<myoxus_domain::entities::Doc>> {
-    let materialized = inventory::MATERIALIZED_PAYLOAD_PREDICATE;
+    let materialized_aliased = inventory::MATERIALIZED_PAYLOAD_PREDICATE_ALIASED;
     let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
       r#"
-      SELECT id, external_id, workspace_id, userspace_owner_id, title, meta, blocked,
-             is_workspace_root, doc_kind, public_mode, default_role,
-             created_by, updated_by, created_at, updated_at, deleted_at
-      FROM docs
-      WHERE workspace_id = $1 AND deleted_at IS NULL
-        AND (is_workspace_root = TRUE OR {materialized})
-      ORDER BY created_at DESC, id ASC
+      SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
+             d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role,
+             d.created_by, d.updated_by, d.created_at, d.updated_at, d.deleted_at,
+             CASE
+               WHEN w.doc_id IS NOT NULL THEN 'workbook'
+               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+               ELSE 'standard'
+             END AS editor_kind,
+             p.primary_mode
+      FROM docs d
+      LEFT JOIN document_workbooks w ON w.doc_id = d.id
+      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
+      LEFT JOIN document_presentation_state p ON p.doc_id = d.id
+      WHERE d.workspace_id = $1 AND d.deleted_at IS NULL
+        AND (d.is_workspace_root = TRUE OR {materialized_aliased})
+      ORDER BY d.created_at DESC, d.id ASC
       "#
     )))
     .bind(workspace_id)
@@ -1676,10 +1743,15 @@ impl DocMetadataStore for SqlxDocStore {
       r#"SELECT d.id, d.external_id, d.workspace_id, d.userspace_owner_id, d.title, d.meta, d.blocked,
                 d.is_workspace_root, d.doc_kind, d.public_mode, d.default_role,
                 d.created_by, d.updated_by, d.created_at, d.updated_at, d.deleted_at,
-                (w.doc_id IS NOT NULL) AS is_workbook,
+                CASE
+                  WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                  WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                  ELSE 'standard'
+                END AS editor_kind,
                 p.primary_mode
          FROM docs d
          LEFT JOIN document_workbooks w ON w.doc_id = d.id
+         LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
          LEFT JOIN document_presentation_state p ON p.doc_id = d.id
          WHERE d.workspace_id = $1
            AND {predicate}

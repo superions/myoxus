@@ -3463,6 +3463,8 @@ Tri-state preference patch. Omitted leaves a field unchanged; null removes its o
 | `templateCatalogViews` | \[[TemplateCatalogViewInput](./inputs.md#templatecatalogviewinput)!\] |  |  |
 | `timeFormat` | `String` |  |  |
 | `timezone` | `String` |  |  |
+| `wordDocShowPageGuides` | `Boolean` |  |  |
+| `wordDocShowRuler` | `Boolean` |  |  |
 | `workbenchToolLayouts` | \[[WorkbenchToolLayoutInput](./inputs.md#workbenchtoollayoutinput)!\] |  |  |
 | `workspaceAssistanceOverrides` | \[[WorkspaceAssistanceOverrideInput](./inputs.md#workspaceassistanceoverrideinput)!\] |  | Each entry modifies one key. Omission or an empty list preserves all keys. |
 | `workspaceDashboardLayouts` | \[[WorkspaceDashboardLayoutInput](./inputs.md#workspacedashboardlayoutinput)!\] |  |  |

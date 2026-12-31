@@ -1654,3 +1654,181 @@ async fn inv_edit_capture07_unpolled_source_disable_breaks_move_schedule_continu
     std::panic::resume_unwind(panic);
   }
 }
+
+#[tokio::test]
+async fn inv_edit_capture_word_doc_pins_package_and_blobs() {
+  use sha2::{Digest, Sha256};
+  use yrs::updates::encoder::Encode;
+  use yrs::{Any, Map, MapPrelim, OffsetKind, Options, TextPrelim};
+
+  let pool = setup_pool().await;
+  myoxus_infrastructure::migrations::run(&pool).await.expect("migrate");
+
+  let img_key = format!("auto-cap-img-{}.png", Uuid::new_v4().simple());
+  let svg_key = format!("auto-cap-svg-{}.svg", Uuid::new_v4().simple());
+  let yjs_bytes = {
+    let doc = Doc::with_options(Options {
+      offset_kind: OffsetKind::Utf16,
+      ..Default::default()
+    });
+    let root = doc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+    let mut tx = doc.transact_mut();
+    root.insert(&mut tx, "schemaVersion", Any::from(1));
+    let meta = root.insert(&mut tx, "meta", MapPrelim::default());
+    let svgs = meta.insert(&mut tx, "svgImages", MapPrelim::default());
+    svgs.insert(&mut tx, "svg1", svg_key.as_str());
+    root.insert(&mut tx, "revisions", MapPrelim::default());
+    let objects = root.insert(&mut tx, "objects", MapPrelim::default());
+    let obj = objects.insert(&mut tx, "obj1", MapPrelim::default());
+    obj.insert(&mut tx, "type", "image");
+    obj.insert(&mut tx, "blobKey", img_key.as_str());
+    let stories = root.insert(&mut tx, "stories", MapPrelim::default());
+    let body = stories.insert(&mut tx, "body", MapPrelim::default());
+    body.insert(&mut tx, "kind", "body");
+    let blocks = body.insert(&mut tx, "blocks", MapPrelim::default());
+    let p1 = blocks.insert(&mut tx, "p1", MapPrelim::default());
+    p1.insert(&mut tx, "order", "a0");
+    p1.insert(&mut tx, "kind", "para");
+    p1.insert(&mut tx, "text", TextPrelim::new("Auto capture word body"));
+    tx.encode_update_v1()
+  };
+  yjs::word_doc_guard::validate_word_doc_bytes(&yjs_bytes).expect("valid word doc yjs");
+
+  let (user_id, ws_id, doc_id) = seed_edit_capture_state(&pool, &yjs_bytes).await;
+  let pkg_id = Uuid::new_v4();
+  let now = chrono::DateTime::from_timestamp_micros(Utc::now().timestamp_micros()).unwrap();
+
+  let outcome = AssertUnwindSafe(async {
+    sqlx::query(
+      "INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size)
+       VALUES ($1, 1024, 0) ON CONFLICT (workspace_id) DO UPDATE SET snapshot_size = workspace_storage_stats.snapshot_size + 1024",
+    )
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("seed workspace_storage_stats");
+    let mut seed_tx = pool.begin().await.expect("begin seed tx");
+    sqlx::query(
+      "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, edited, created_at, updated_at)
+       VALUES ($1, $2, $2, false, now(), now())",
+    )
+    .bind(doc_id)
+    .bind(pkg_id)
+    .execute(&mut *seed_tx)
+    .await
+    .expect("seed document_word_docs");
+    sqlx::query(
+      "INSERT INTO document_word_doc_packages (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+       VALUES ($1, $2, $3, $4, 1024, 'docx', 'docx', now())",
+    )
+    .bind(doc_id)
+    .bind(pkg_id)
+    .bind(format!("word-doc-packages/{}", Uuid::new_v4()))
+    .bind(Sha256::digest(b"auto-cap-pkg").as_slice())
+    .execute(&mut *seed_tx)
+    .await
+    .expect("seed document_word_doc_packages");
+    seed_tx.commit().await.expect("commit seed tx");
+    sqlx::query(
+      "UPDATE document_edit_capture_state
+       SET first_pending_at = $3, due_at = $3, configured_enabled = true,
+           configured_interval_ms = 900000, lifecycle_active = true
+       WHERE workspace_id = $1 AND doc_id = $2",
+    )
+    .bind(ws_id)
+    .bind(doc_id)
+    .bind(now)
+    .execute(&pool)
+    .await
+    .expect("schedule due edit capture");
+
+    let repo = PgDocumentEditCaptureRepository::new(pool.clone());
+    let settings = GlobalEditCaptureSettings {
+      interval_ms: 15 * 60 * 1000,
+      ..GlobalEditCaptureSettings::default()
+    };
+    let run1 = repo.capture_due(&settings, now, 10).await.expect("capture_due 1");
+    assert!(run1.captured >= 1);
+
+    let (h1_id, h1_pkg, h1_orig): (i64, Option<Uuid>, bool) = sqlx::query_as(
+      "SELECT id, word_doc_package_id, word_doc_is_original
+       FROM doc_histories
+       WHERE doc_id = $1 AND origin = 'automatic'
+       ORDER BY id DESC LIMIT 1",
+    )
+    .bind(doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read automatic history row");
+    assert_eq!(h1_pkg, Some(pkg_id));
+    assert!(h1_orig);
+
+    let mut pins: Vec<String> = sqlx::query_scalar(
+      "SELECT blob_key FROM doc_history_blob_pins WHERE history_id = $1 AND blob_workspace_id = $2",
+    )
+    .bind(h1_id)
+    .bind(ws_id)
+    .fetch_all(&pool)
+    .await
+    .expect("read automatic history blob pins");
+    pins.sort();
+    let mut expected = vec![img_key.clone(), svg_key.clone()];
+    expected.sort();
+    assert_eq!(pins, expected, "automatic capture must pin objects[*].blobKey and meta.svgImages[*]");
+
+    // Same (package_id, is_original, snapshot) skips duplicate history even if dirty_revision bumps.
+    sqlx::query(
+      "UPDATE document_edit_capture_state
+       SET dirty_revision = 2, first_pending_at = $3, due_at = $3
+       WHERE workspace_id = $1 AND doc_id = $2",
+    )
+    .bind(ws_id)
+    .bind(doc_id)
+    .bind(now)
+    .execute(&pool)
+    .await
+    .expect("mark dirty without state change");
+    let run2 = repo.capture_due(&settings, now, 10).await.expect("capture_due 2");
+    assert_eq!(run2.captured, 0);
+
+    // Flipping edited = true changes word_doc_history_content_hash and captures a new automatic entry.
+    sqlx::query("UPDATE document_word_docs SET edited = true WHERE doc_id = $1")
+      .bind(doc_id)
+      .execute(&pool)
+      .await
+      .expect("flip edited = true");
+    sqlx::query(
+      "UPDATE document_edit_capture_state
+       SET dirty_revision = 3, first_pending_at = $3, due_at = $3
+       WHERE workspace_id = $1 AND doc_id = $2",
+    )
+    .bind(ws_id)
+    .bind(doc_id)
+    .bind(now)
+    .execute(&pool)
+    .await
+    .expect("mark dirty after edited = true");
+    let run3 = repo.capture_due(&settings, now, 10).await.expect("capture_due 3");
+    assert!(run3.captured >= 1);
+
+    let (h2_pkg, h2_orig): (Option<Uuid>, bool) = sqlx::query_as(
+      "SELECT word_doc_package_id, word_doc_is_original
+       FROM doc_histories
+       WHERE doc_id = $1 AND origin = 'automatic'
+       ORDER BY id DESC LIMIT 1",
+    )
+    .bind(doc_id)
+    .fetch_one(&pool)
+    .await
+    .expect("read second automatic history row");
+    assert_eq!(h2_pkg, Some(pkg_id));
+    assert!(!h2_orig);
+  })
+  .catch_unwind()
+  .await;
+
+  cleanup_capture_fixture(&pool, user_id, ws_id, doc_id, ws_id).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}

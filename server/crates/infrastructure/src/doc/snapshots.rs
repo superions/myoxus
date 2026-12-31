@@ -102,7 +102,7 @@ impl SqlxDocStore {
     let Some((doc_kind, is_workspace_root, blocked)) = target else {
       return Err(AuthError::NotFound("document".into()));
     };
-    Self::require_generic_leaf_in_tx(tx, req.doc_id).await?;
+    Self::require_standard_page_in_tx(tx, req.doc_id).await?;
     if is_workspace_root || blocked || doc_kind != "content" {
       return Err(AuthError::InvalidInput(format!(
         "cannot overwrite protected or non-content document ({doc_kind})"
@@ -592,7 +592,7 @@ impl DocSnapshotStore for SqlxDocStore {
         .map_err(Self::map_db_err)?;
     }
 
-    Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
+    Self::require_non_workbook_in_tx(&mut tx, doc_id).await?;
     // Section 1: enforce the resolved technical storage limit.
     // Priority chain (see quota_resolver::resolve_effective_quota):
     //   1. workspaces.storage_quota_bytes (workspace-level override)

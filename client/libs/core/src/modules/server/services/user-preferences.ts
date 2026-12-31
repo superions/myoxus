@@ -71,6 +71,11 @@ const projectEffectiveValues = (
         (projected as Record<string, unknown>)[key] = [];
       } else if (key === "keymapPreset") {
         (projected as Record<string, unknown>)[key] = "default";
+      } else if (
+        key === "wordDocShowRuler" ||
+        key === "wordDocShowPageGuides"
+      ) {
+        (projected as Record<string, unknown>)[key] = true;
       }
       continue;
     }

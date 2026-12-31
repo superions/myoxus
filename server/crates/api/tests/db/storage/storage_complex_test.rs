@@ -1776,3 +1776,426 @@ async fn mark_and_sweep_blob_gc_reclaims_orphans_respects_grace_preserves_metada
     .expect("cleanup workspace");
   helpers::cleanup_users(&pool, &[user_id]).await;
 }
+
+#[tokio::test]
+async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
+  use async_trait::async_trait;
+  use myoxus_application::{
+    blob_gc::BlobGcRepository,
+    doc::{PermanentDeleteMode, PermanentDeleteRequest},
+    ports::blob::{BlobKey, BlobReferenceInventoryPort, BlobStore, StorageKeyReferenceStatus, StorageObjectNamespace},
+    ports::{
+      BlobListPage, BlobListRequest, BlobObjectMetadata, BlobPathWriteRequest, BlobReadResponse, BlobStoragePort,
+      BlobWriteRequest, MultipartCompleteRequest, MultipartCreateRequest, MultipartCreateResponse,
+      MultipartPartUrlRequest, MultipartPartUrlResponse, PortResult,
+    },
+    word_doc::{WordDocSeed, WordYjsSeedOptions, seed_word_doc_yjs_with_options},
+    workspace::WorkspaceService,
+  };
+  use myoxus_domain::word_doc::{WordDocPackageFlavor, WordDocProtectedFlags};
+  use myoxus_infrastructure::blob::{SqlxBlobGcRepository, SqlxBlobReferenceInventory};
+  use sha2::{Digest, Sha256};
+  use std::collections::BTreeMap;
+  use std::path::Path;
+  use std::sync::Mutex;
+
+  struct SpyDeleteStorage {
+    inner: Arc<StorageAdapter>,
+    deleted_keys: Mutex<Vec<String>>,
+  }
+
+  #[async_trait]
+  impl BlobStoragePort for SpyDeleteStorage {
+    async fn write_blob(&self, req: BlobWriteRequest) -> PortResult<()> {
+      self.inner.write_blob(req).await
+    }
+    async fn write_blob_from_path(&self, req: BlobPathWriteRequest) -> PortResult<()> {
+      self.inner.write_blob_from_path(req).await
+    }
+    async fn read_blob(&self, key: &str) -> PortResult<BlobReadResponse> {
+      self.inner.read_blob(key).await
+    }
+    async fn read_blob_to_path(&self, key: &str, dest: &Path) -> PortResult<BlobObjectMetadata> {
+      self.inner.read_blob_to_path(key, dest).await
+    }
+    async fn stat_object(&self, key: &str) -> PortResult<BlobObjectMetadata> {
+      self.inner.stat_object(key).await
+    }
+    async fn list_prefix(&self, req: BlobListRequest) -> PortResult<BlobListPage> {
+      self.inner.list_prefix(req).await
+    }
+    async fn delete_blob(&self, key: &str) -> PortResult<()> {
+      self
+        .deleted_keys
+        .lock()
+        .expect("deleted_keys lock")
+        .push(key.to_string());
+      self.inner.delete_blob(key).await
+    }
+    async fn put_avatar(&self, key: &str, data: Bytes, content_type: &str) -> PortResult<String> {
+      self.inner.put_avatar(key, data, content_type).await
+    }
+    async fn get_avatar(&self, key: &str) -> PortResult<BlobReadResponse> {
+      self.inner.get_avatar(key).await
+    }
+    async fn delete_avatar(&self, key: &str) -> PortResult<()> {
+      self.inner.delete_avatar(key).await
+    }
+    async fn create_multipart_upload(&self, req: MultipartCreateRequest) -> PortResult<MultipartCreateResponse> {
+      self.inner.create_multipart_upload(req).await
+    }
+    async fn create_multipart_part_url(&self, req: MultipartPartUrlRequest) -> PortResult<MultipartPartUrlResponse> {
+      self.inner.create_multipart_part_url(req).await
+    }
+    async fn complete_multipart_upload(&self, req: MultipartCompleteRequest) -> PortResult<()> {
+      self.inner.complete_multipart_upload(req).await
+    }
+    async fn abort_multipart_upload(&self, upload_id: uuid::Uuid) -> PortResult<()> {
+      self.inner.abort_multipart_upload(upload_id).await
+    }
+  }
+
+  let pool = helpers::setup_pool().await;
+  sqlx::query("UPDATE document_blob_usage SET dirty = false WHERE dirty = true")
+    .execute(&pool)
+    .await
+    .expect("clear stale dirty flags");
+
+  let temp_root = tempfile::tempdir().expect("tempdir for storage");
+  let adapter = Arc::new(StorageAdapter::new_fs(temp_root.path().to_str().unwrap()).expect("fs storage"));
+  let spy = Arc::new(SpyDeleteStorage {
+    inner: adapter.clone(),
+    deleted_keys: Mutex::new(Vec::new()),
+  });
+
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let (user_id, _) = helpers::seed_user(&pool, &auth_store, "word-blob-gc").await;
+  let ws_id = helpers::create_workspace(&pool, user_id).await;
+  WorkspaceService::new(Arc::new(SqlxWorkspaceStore::new(
+    pool.clone(),
+    helpers::database_starter_catalog(),
+  )))
+  .seed_root_doc(ws_id, user_id, yjs::create_initial_workspace_doc("Word GC WS"))
+  .await
+  .expect("seed workspace root");
+
+  let doc_service = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
+  let blob_store = Arc::new(SqlxBlobStore::new(pool.clone()));
+  let blob_service = BlobService::new(blob_store.clone(), spy.clone(), "test-sign-key".to_string());
+  let inventory = SqlxBlobReferenceInventory::new(pool.clone());
+  let gc_repo = SqlxBlobGcRepository::new(pool.clone());
+
+  let tag = uuid::Uuid::new_v4().simple().to_string();
+  let img_rel = format!("word-pin-img-{tag}.png");
+  let svg_rel = format!("word-pin-svg-{tag}.svg");
+  let img_full = format!("{ws_id}/{img_rel}");
+  let svg_full = format!("{ws_id}/{svg_rel}");
+  let pkg_key = format!("word-doc-packages/{}", uuid::Uuid::new_v4());
+  let orphan_pkg_key = format!("word-doc-packages/{}", uuid::Uuid::new_v4());
+
+  // Build WordDocument Yjs referencing both an image blobKey and an svgImages blobKey.
+  let mut word_doc = craft_wordmodel::Document::new();
+  word_doc
+    .svg_images
+    .insert("word/media/img1.png".into(), "word/media/svg1.svg".into());
+  word_doc.body = vec![craft_wordmodel::para_block(craft_wordmodel::Paragraph {
+    text: craft_wordmodel::para::OBJ.to_string(),
+    runs: vec![craft_wordmodel::para::Run {
+      len: craft_wordmodel::para::OBJ.len_utf8(),
+      props: Default::default(),
+    }],
+    objects: vec![craft_wordmodel::para::InlineObject::Image {
+      media: "word/media/img1.png".into(),
+      w: 100.0,
+      h: 80.0,
+      alt: "Pinned image".into(),
+      float: Default::default(),
+      crop: [0.0; 4],
+      fx: Default::default(),
+      ole: None,
+    }],
+    ..craft_wordmodel::Paragraph::new()
+  })];
+  let seed_opts = WordYjsSeedOptions {
+    media_blob_keys: BTreeMap::from([("word/media/img1.png".to_string(), img_rel.clone())]),
+    svg_blob_keys: BTreeMap::from([("word/media/svg1.svg".to_string(), svg_rel.clone())]),
+  };
+  let seeded_yjs = seed_word_doc_yjs_with_options(&word_doc, &seed_opts).expect("seed word doc yjs");
+  let doc_id = uuid::Uuid::new_v4();
+  let pkg_bytes = b"PK\x03\x04word-gc-pkg";
+  let created = doc_service
+    .page_lifecycle
+    .create_word_doc(
+      ws_id,
+      doc_id,
+      user_id,
+      "GC Word Doc",
+      None,
+      WordDocSeed {
+        package_id: uuid::Uuid::new_v4(),
+        object_key: pkg_key.clone(),
+        package_sha256: Sha256::digest(pkg_bytes).into(),
+        package_bytes: pkg_bytes.len() as u64,
+        source_format: "docx".into(),
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags: WordDocProtectedFlags::default(),
+        seeded_yjs,
+        folder_id: None,
+      },
+    )
+    .await
+    .expect("create word doc");
+
+  for (rel, full, mime, body) in [
+    (&img_rel, &img_full, "image/png", b"png-bytes".as_slice()),
+    (&svg_rel, &svg_full, "image/svg+xml", b"<svg/>".as_slice()),
+  ] {
+    sqlx::query(
+      "INSERT INTO blobs (workspace_id, key, size, mime, status)
+       VALUES ($1, $2, $3, $4, 'completed')",
+    )
+    .bind(ws_id)
+    .bind(rel)
+    .bind(body.len() as i64)
+    .bind(mime)
+    .execute(&pool)
+    .await
+    .expect("insert blob row");
+    spy
+      .write_blob(BlobWriteRequest {
+        key: full.clone(),
+        content_type: Some(mime.to_string()),
+        body: Bytes::from_static(body),
+      })
+      .await
+      .expect("write blob bytes");
+  }
+
+  let history_id = doc_service
+    .capture_history_snapshot(doc_id)
+    .await
+    .expect("capture history snapshot");
+
+  // Clear live document_blob_usage so ONLY doc_history_blob_pins + document_word_doc_packages protect assets.
+  sqlx::query(
+    "INSERT INTO document_blob_usage (workspace_id, doc_id, keys, dirty)
+     VALUES ($1, $2, ARRAY[]::text[], false)
+     ON CONFLICT (workspace_id, doc_id) DO UPDATE SET keys = ARRAY[]::text[], dirty = false",
+  )
+  .bind(ws_id)
+  .bind(doc_id)
+  .execute(&pool)
+  .await
+  .expect("clear live document_blob_usage");
+
+  // 1. collect_global_references + check_storage_key_status protect WordDocPackages & doc_history_blob_pins.
+  let snapshot = inventory
+    .collect_global_references("copilot/")
+    .await
+    .expect("collect_global_references");
+  assert_eq!(
+    snapshot.classify_key(&pkg_key, "copilot/"),
+    (
+      StorageObjectNamespace::WordDocPackages,
+      StorageKeyReferenceStatus::Referenced
+    )
+  );
+  assert_eq!(
+    snapshot.classify_key(&orphan_pkg_key, "copilot/"),
+    (
+      StorageObjectNamespace::WordDocPackages,
+      StorageKeyReferenceStatus::Unreferenced
+    )
+  );
+  assert_eq!(
+    snapshot.classify_key(&img_full, "copilot/"),
+    (
+      StorageObjectNamespace::WorkspaceBlob,
+      StorageKeyReferenceStatus::Referenced
+    )
+  );
+  assert_eq!(
+    snapshot.classify_key(&svg_full, "copilot/"),
+    (
+      StorageObjectNamespace::WorkspaceBlob,
+      StorageKeyReferenceStatus::Referenced
+    )
+  );
+
+  for (key, expected) in [
+    (pkg_key.as_str(), StorageKeyReferenceStatus::Referenced),
+    (orphan_pkg_key.as_str(), StorageKeyReferenceStatus::Unreferenced),
+    (img_full.as_str(), StorageKeyReferenceStatus::Referenced),
+    (svg_full.as_str(), StorageKeyReferenceStatus::Referenced),
+  ] {
+    assert_eq!(
+      inventory
+        .check_storage_key_status(key, "copilot/")
+        .await
+        .expect("check_storage_key_status"),
+      expected,
+      "unexpected check_storage_key_status for {key}"
+    );
+  }
+
+  // 2. unused_blob_page excludes pinned blobs.
+  let filter_keys = vec![img_rel.clone(), svg_rel.clone()];
+  let (unused_total, unused_items) = blob_store
+    .unused_blob_page(ws_id, 0, 10, Some(&filter_keys))
+    .await
+    .expect("unused_blob_page")
+    .expect("unused_blob_page ready");
+  assert_eq!(unused_total, 0);
+  assert!(unused_items.is_empty());
+
+  // 3. soft_delete_blob rejects pinned blob.
+  let svg_blob_key = BlobKey::parse(&svg_rel).expect("parse svg BlobKey");
+  assert!(
+    blob_service
+      .soft_delete_blob(ws_id, &img_rel, chrono::Utc::now())
+      .await
+      .is_err(),
+    "soft_delete_blob must reject history-pinned blob"
+  );
+
+  // 4. hard_delete_blob rejects pinned blob BEFORE calling storage.delete_blob.
+  assert!(
+    blob_service.hard_delete_blob(ws_id, &img_rel).await.is_err(),
+    "hard_delete_blob must reject history-pinned blob"
+  );
+  assert!(
+    spy.deleted_keys.lock().expect("lock").is_empty(),
+    "hard_delete_blob must fail BEFORE storage.delete_blob"
+  );
+  spy.stat_object(&img_full).await.expect("img object still exists");
+
+  // 5. Even if deleted_at is aged in DB, list_stale_orphan_blob_rows & purge_deleted_blob_atomically protect pinned svg_rel.
+  let old_ts = chrono::Utc::now() - chrono::Duration::hours(48);
+  let cutoff = chrono::Utc::now() - chrono::Duration::hours(24);
+  sqlx::query("UPDATE blobs SET deleted_at = $3, updated_at = $3 WHERE workspace_id = $1 AND key = $2")
+    .bind(ws_id)
+    .bind(&svg_rel)
+    .bind(old_ts)
+    .execute(&pool)
+    .await
+    .expect("age svg blob deleted_at");
+  let stale_while_pinned = gc_repo
+    .list_stale_orphan_blob_rows(cutoff, 200)
+    .await
+    .expect("list_stale_orphan_blob_rows while pinned");
+  assert!(
+    !stale_while_pinned.contains(&(ws_id, svg_rel.clone())),
+    "list_stale_orphan_blob_rows must exclude pinned blobs"
+  );
+  assert!(
+    !blob_store
+      .purge_deleted_blob_atomically(&*spy, ws_id, &svg_blob_key)
+      .await
+      .expect("purge_deleted_blob_atomically while pinned"),
+    "purge_deleted_blob_atomically must refuse history-pinned blob"
+  );
+  assert!(spy.deleted_keys.lock().expect("lock").is_empty());
+  spy.stat_object(&svg_full).await.expect("svg object still exists");
+
+  // 6. delete_history_entry releases doc_history_blob_pins so GC, unused, and delete succeed.
+  assert!(
+    doc_service
+      .delete_history_entry(history_id)
+      .await
+      .expect("delete_history_entry")
+  );
+
+  let released_snapshot = inventory
+    .collect_global_references("copilot/")
+    .await
+    .expect("collect_global_references after history delete");
+  assert_eq!(
+    released_snapshot.classify_key(&img_full, "copilot/"),
+    (
+      StorageObjectNamespace::WorkspaceBlob,
+      StorageKeyReferenceStatus::Unreferenced
+    )
+  );
+  assert_eq!(
+    released_snapshot.classify_key(&svg_full, "copilot/"),
+    (
+      StorageObjectNamespace::WorkspaceBlob,
+      StorageKeyReferenceStatus::Unreferenced
+    )
+  );
+  assert_eq!(
+    inventory
+      .check_storage_key_status(&img_full, "copilot/")
+      .await
+      .expect("check img after release"),
+    StorageKeyReferenceStatus::Unreferenced
+  );
+
+  let (unused_after, unused_items_after) = blob_store
+    .unused_blob_page(ws_id, 0, 10, Some(&filter_keys))
+    .await
+    .expect("unused_blob_page after release")
+    .expect("unused_blob_page ready after release");
+  assert_eq!(
+    unused_after, 1,
+    "only non-deleted img_rel should be in unused_blob_page"
+  );
+  assert_eq!(unused_items_after[0].key.as_str(), img_rel);
+
+  let stale_after_release = gc_repo
+    .list_stale_orphan_blob_rows(cutoff, 200)
+    .await
+    .expect("list_stale_orphan_blob_rows after release");
+  assert!(stale_after_release.contains(&(ws_id, svg_rel.clone())));
+
+  assert!(
+    blob_store
+      .purge_deleted_blob_atomically(&*spy, ws_id, &svg_blob_key)
+      .await
+      .expect("purge_deleted_blob_atomically after release")
+  );
+  assert!(
+    blob_service
+      .hard_delete_blob(ws_id, &img_rel)
+      .await
+      .expect("hard_delete_blob after release")
+  );
+  let deleted_keys = spy.deleted_keys.lock().expect("lock").clone();
+  assert!(deleted_keys.contains(&svg_full));
+  assert!(deleted_keys.contains(&img_full));
+
+  // 7. Permanently deleting the WordDocument releases its WordDocPackages key.
+  doc_service
+    .permanently_delete_documents(PermanentDeleteRequest {
+      workspace_id: ws_id,
+      actor_user_id: Some(user_id),
+      mode: PermanentDeleteMode::SelectedDocs,
+      doc_ids: vec![created.document.external_id],
+    })
+    .await
+    .expect("permanently delete word doc");
+  assert_eq!(
+    inventory
+      .check_storage_key_status(&pkg_key, "copilot/")
+      .await
+      .expect("check pkg_key after permanent delete"),
+    StorageKeyReferenceStatus::Unreferenced
+  );
+
+  sqlx::query("DELETE FROM document_blob_usage WHERE workspace_id = $1")
+    .bind(ws_id)
+    .execute(&pool)
+    .await
+    .expect("cleanup document_blob_usage");
+  sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = $1")
+    .bind(doc_id.to_string())
+    .execute(&pool)
+    .await
+    .expect("cleanup outbox_events");
+  sqlx::query("DELETE FROM admin_audit_log WHERE target_id = $1")
+    .bind(doc_id.to_string())
+    .execute(&pool)
+    .await
+    .expect("cleanup admin_audit_log");
+  helpers::cleanup_users(&pool, &[user_id]).await;
+}

@@ -107,7 +107,7 @@ impl DocUpdateStore for SqlxDocStore {
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
 
-    Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
+    Self::require_standard_page_in_tx(&mut tx, doc_id).await?;
     let post_lock_revision = Self::current_doc_revision_in_tx(&mut tx, workspace_id, doc_id).await?;
     let required = if pre_lock.revision == post_lock_revision {
       match pre_lock.yjs_summary.as_ref() {
@@ -807,7 +807,7 @@ impl SqlxDocStore {
       .map_err(Self::map_db_err)?
       .ok_or_else(|| AuthError::NotFound("document".to_string()))?;
 
-      Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
+      Self::require_yjs_sync_leaf_in_tx(&mut tx, doc_id).await?;
       // State may have advanced between the unlocked candidate read and the
       // canonical locks. Check the target document's sequence first: if Yjs
       // state is unchanged, revalidate against fresh SQL rows using the

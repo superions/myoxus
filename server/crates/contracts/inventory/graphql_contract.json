@@ -26093,6 +26093,10 @@
         },
         {
           "deprecated": false,
+          "name": "WORD_DOCUMENT"
+        },
+        {
+          "deprecated": false,
           "name": "WORKBOOK"
         }
       ]
@@ -28704,6 +28708,14 @@
         "timezone": {
           "deprecated": false,
           "type": "String!"
+        },
+        "wordDocShowPageGuides": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "wordDocShowRuler": {
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "workbenchToolLayouts": {
           "deprecated": false,
@@ -44569,6 +44581,16 @@
           "hasDefault": false,
           "type": "String"
         },
+        "wordDocShowPageGuides": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "wordDocShowRuler": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
         "workbenchToolLayouts": {
           "deprecated": false,
           "hasDefault": false,
@@ -45259,6 +45281,14 @@
           "deprecated": false,
           "type": "String"
         },
+        "wordDocShowPageGuides": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
+        "wordDocShowRuler": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
         "workbenchToolLayouts": {
           "deprecated": false,
           "type": "[WorkbenchToolLayoutType!]"
@@ -45722,6 +45752,14 @@
         {
           "deprecated": false,
           "name": "Presence"
+        },
+        {
+          "deprecated": false,
+          "name": "Review"
+        },
+        {
+          "deprecated": false,
+          "name": "Styles"
         },
         {
           "deprecated": false,

@@ -452,9 +452,10 @@ pub enum DocumentInventoryScope {
 
 /// Authoritative editor surface backing a workspace document.
 ///
-/// Projected from `document_workbooks` in batch document queries without N+1
-/// lookups so discovery, search, and read adapters never confuse spreadsheets
-/// with standard Virgultum CRDT documents.
+/// Projected from `document_workbooks` and `document_word_docs` in batch
+/// document queries without N+1 lookups so discovery, search, and read
+/// adapters distinguish standard Virgultum CRDT documents, GridCraft
+/// workbooks, and WordCraft native text documents.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum DocEditorKind {
@@ -463,6 +464,8 @@ pub enum DocEditorKind {
   Standard,
   /// GridCraft workbook backed by immutable packages in `document_workbooks`.
   Workbook,
+  /// WordCraft native collaborative text document backed by `document_word_docs`.
+  WordDocument,
 }
 
 impl DocEditorKind {
@@ -470,6 +473,7 @@ impl DocEditorKind {
     match self {
       Self::Standard => "standard",
       Self::Workbook => "workbook",
+      Self::WordDocument => "word_document",
     }
   }
 
@@ -477,6 +481,7 @@ impl DocEditorKind {
     match value {
       "standard" => Some(Self::Standard),
       "workbook" => Some(Self::Workbook),
+      "word_document" => Some(Self::WordDocument),
       _ => None,
     }
   }
@@ -497,7 +502,7 @@ pub struct DocListFilter {
   /// Technical document kind (`content` by default; `system` and `internal` are
   /// rejected fail-closed at the storage boundary).
   pub doc_kind: Option<DocKind>,
-  /// Optional editor-kind filter (`standard` vs. `workbook`).
+  /// Optional editor-kind filter (`standard`, `workbook`, or `word_document`).
   pub editor_kind: Option<DocEditorKind>,
   /// Optional presentation primary-mode filter (`page`, `edgeless`, `presentation`).
   pub primary_mode: Option<String>,
@@ -524,7 +529,8 @@ pub struct Doc {
   /// Technical/structural classification persisted on `docs.doc_kind`.
   #[serde(default)]
   pub doc_kind: DocKind,
-  /// Editor kind projected from `document_workbooks` (`standard` or `workbook`).
+  /// Editor kind projected from `document_workbooks` / `document_word_docs`
+  /// (`standard`, `workbook`, or `word_document`).
   #[serde(default)]
   pub editor_kind: DocEditorKind,
   /// Authoritative primary view mode projected from `document_presentation_state.primary_mode`
@@ -2343,7 +2349,7 @@ pub struct DocumentMetadataIndexRow {
   #[serde(default)]
   pub doc_kind: DocKind,
   #[serde(default)]
-  pub is_workbook: bool,
+  pub editor_kind: DocEditorKind,
   pub created_by: Option<uuid::Uuid>,
   pub updated_by: Option<uuid::Uuid>,
   pub journal_date: Option<chrono::NaiveDate>,

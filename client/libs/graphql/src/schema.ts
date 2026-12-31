@@ -2666,6 +2666,7 @@ export enum DocumentCustomPropertyValueType {
 
 export enum DocumentEditorKind {
   STANDARD = "STANDARD",
+  WORD_DOCUMENT = "WORD_DOCUMENT",
   WORKBOOK = "WORKBOOK",
 }
 
@@ -4554,6 +4555,8 @@ export interface UpdateUserPreferencesInput {
   templateCatalogViews?: InputMaybe<Array<TemplateCatalogViewInput>>;
   timeFormat?: InputMaybe<Scalars["String"]["input"]>;
   timezone?: InputMaybe<Scalars["String"]["input"]>;
+  wordDocShowPageGuides?: InputMaybe<Scalars["Boolean"]["input"]>;
+  wordDocShowRuler?: InputMaybe<Scalars["Boolean"]["input"]>;
   workbenchToolLayouts?: InputMaybe<Array<WorkbenchToolLayoutInput>>;
   workspaceAssistanceOverrides?: InputMaybe<
     Array<WorkspaceAssistanceOverrideInput>
@@ -4694,6 +4697,8 @@ export enum WorkbenchToolId {
   LocalGraph = "LocalGraph",
   Outline = "Outline",
   Presence = "Presence",
+  Review = "Review",
+  Styles = "Styles",
   Tags = "Tags",
   TaskDetails = "TaskDetails",
 }

@@ -819,6 +819,8 @@ pub enum WorkbenchToolIdType {
   GraphDetails,
   Presence,
   FindReplace,
+  Styles,
+  Review,
 }
 
 impl From<WorkbenchToolId> for WorkbenchToolIdType {
@@ -842,6 +844,8 @@ impl From<WorkbenchToolId> for WorkbenchToolIdType {
       WorkbenchToolId::GraphDetails => Self::GraphDetails,
       WorkbenchToolId::Presence => Self::Presence,
       WorkbenchToolId::FindReplace => Self::FindReplace,
+      WorkbenchToolId::Styles => Self::Styles,
+      WorkbenchToolId::Review => Self::Review,
     }
   }
 }
@@ -867,6 +871,8 @@ impl From<WorkbenchToolIdType> for WorkbenchToolId {
       WorkbenchToolIdType::GraphDetails => Self::GraphDetails,
       WorkbenchToolIdType::Presence => Self::Presence,
       WorkbenchToolIdType::FindReplace => Self::FindReplace,
+      WorkbenchToolIdType::Styles => Self::Styles,
+      WorkbenchToolIdType::Review => Self::Review,
     }
   }
 }
@@ -1166,6 +1172,8 @@ pub struct UserPreferenceValuesType {
   pub full_width_layout: Option<bool>,
   pub open_document_mode: Option<String>,
   pub edgeless_default_theme: Option<String>,
+  pub word_doc_show_ruler: Option<bool>,
+  pub word_doc_show_page_guides: Option<bool>,
   pub telemetry_enabled: Option<bool>,
   pub ai_model_id: Option<String>,
   pub ai_reasoning_enabled: Option<bool>,
@@ -1222,6 +1230,8 @@ impl From<UserPreferences> for UserPreferenceValuesType {
       full_width_layout: values.full_width_layout,
       open_document_mode: values.open_document_mode,
       edgeless_default_theme: values.edgeless_default_theme,
+      word_doc_show_ruler: values.word_doc_show_ruler,
+      word_doc_show_page_guides: values.word_doc_show_page_guides,
       telemetry_enabled: values.telemetry_enabled,
       ai_model_id: values.ai_model_id,
       ai_reasoning_enabled: values.ai_reasoning_enabled,
@@ -1264,6 +1274,8 @@ pub struct EffectiveUserPreferenceValuesType {
   pub full_width_layout: bool,
   pub open_document_mode: String,
   pub edgeless_default_theme: String,
+  pub word_doc_show_ruler: bool,
+  pub word_doc_show_page_guides: bool,
   pub telemetry_enabled: bool,
   pub ai_model_id: Option<String>,
   pub ai_reasoning_enabled: bool,
@@ -1302,6 +1314,8 @@ impl From<EffectiveUserPreferences> for EffectiveUserPreferenceValuesType {
       full_width_layout: values.full_width_layout,
       open_document_mode: values.open_document_mode,
       edgeless_default_theme: values.edgeless_default_theme,
+      word_doc_show_ruler: values.word_doc_show_ruler,
+      word_doc_show_page_guides: values.word_doc_show_page_guides,
       telemetry_enabled: values.telemetry_enabled,
       ai_model_id: values.ai_model_id,
       ai_reasoning_enabled: values.ai_reasoning_enabled,
@@ -1453,6 +1467,8 @@ pub struct UpdateUserPreferencesInput {
   pub full_width_layout: MaybeUndefined<Option<bool>>,
   pub open_document_mode: MaybeUndefined<Option<String>>,
   pub edgeless_default_theme: MaybeUndefined<Option<String>>,
+  pub word_doc_show_ruler: MaybeUndefined<Option<bool>>,
+  pub word_doc_show_page_guides: MaybeUndefined<Option<bool>>,
   pub telemetry_enabled: MaybeUndefined<Option<bool>>,
   pub ai_model_id: MaybeUndefined<Option<String>>,
   pub ai_reasoning_enabled: MaybeUndefined<Option<bool>>,

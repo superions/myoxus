@@ -60,6 +60,20 @@ pub struct SeededWordYjs {
   pub referenced_media_keys: BTreeSet<String>,
 }
 
+/// Server-prepared initial seed for creating a `WordDocument` through [`crate::doc::PageLifecycleService`].
+#[derive(Clone, Debug)]
+pub struct WordDocSeed {
+  pub package_id: Uuid,
+  pub object_key: String,
+  pub package_sha256: [u8; 32],
+  pub package_bytes: u64,
+  pub source_format: String,
+  pub package_flavor: myoxus_domain::word_doc::WordDocPackageFlavor,
+  pub protected_flags: myoxus_domain::word_doc::WordDocProtectedFlags,
+  pub seeded_yjs: SeededWordYjs,
+  pub folder_id: Option<String>,
+}
+
 /// Errors returned while seeding `myoxus:word-doc` Yjs state.
 #[derive(Debug, Error)]
 pub enum WordDocSeedError {

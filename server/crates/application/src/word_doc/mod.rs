@@ -20,5 +20,5 @@ pub use layout::{
   render_page_png,
 };
 pub use yjs_seed::{
-  SeededWordYjs, WordDocSeedError, WordYjsSeedOptions, seed_word_doc_yjs, seed_word_doc_yjs_with_options,
+  SeededWordYjs, WordDocSeed, WordDocSeedError, WordYjsSeedOptions, seed_word_doc_yjs, seed_word_doc_yjs_with_options,
 };

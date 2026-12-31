@@ -1084,7 +1084,10 @@ impl BlobService {
     let reserved = if only_if_unused {
       Some(self.store.reserve_unused_removal(workspace_id, &parsed_key).await?)
     } else {
-      None
+      self
+        .store
+        .reserve_hard_delete_removal(workspace_id, &parsed_key)
+        .await?
     };
     let storage_key = format!("{workspace_id}/{}", parsed_key.as_str());
     if let Err(err) = self.storage.delete_blob(&storage_key).await {
@@ -1099,8 +1102,9 @@ impl BlobService {
       ));
     }
     if let Some(reserved) = reserved {
+      let had_row = reserved.had_row();
       reserved.commit().await?;
-      Ok(true)
+      Ok(had_row)
     } else {
       self.store.hard_delete_blob(workspace_id, &parsed_key).await
     }

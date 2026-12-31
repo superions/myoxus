@@ -8598,6 +8598,7 @@ enum DocumentCustomPropertyValueType {
 
 enum DocumentEditorKind {
   STANDARD
+  WORD_DOCUMENT
   WORKBOOK
 }
 
@@ -9399,6 +9400,8 @@ type EffectiveUserPreferenceValuesType {
   templateCatalogViews: [TemplateCatalogViewType!]
   timeFormat: String!
   timezone: String!
+  wordDocShowPageGuides: Boolean!
+  wordDocShowRuler: Boolean!
   workbenchToolLayouts: [WorkbenchToolLayoutType!]
   workspaceDashboardLayouts: [WorkspaceDashboardLayoutType!]
 }
@@ -15316,6 +15319,8 @@ input UpdateUserPreferencesInput {
   templateCatalogViews: [TemplateCatalogViewInput!]
   timeFormat: String
   timezone: String
+  wordDocShowPageGuides: Boolean
+  wordDocShowRuler: Boolean
   workbenchToolLayouts: [WorkbenchToolLayoutInput!]
   """
   Each entry modifies one key. Omission or an empty list preserves all keys.
@@ -15590,6 +15595,8 @@ type UserPreferenceValuesType {
   templateCatalogViews: [TemplateCatalogViewType!]
   timeFormat: String
   timezone: String
+  wordDocShowPageGuides: Boolean
+  wordDocShowRuler: Boolean
   workbenchToolLayouts: [WorkbenchToolLayoutType!]
   workspaceAssistanceOverrides: [WorkspaceAssistanceOverrideType!]!
   workspaceDashboardLayouts: [WorkspaceDashboardLayoutType!]
@@ -15827,6 +15834,8 @@ enum WorkbenchToolId {
   LocalGraph
   Outline
   Presence
+  Review
+  Styles
   Tags
   TaskDetails
 }

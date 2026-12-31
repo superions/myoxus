@@ -22,55 +22,103 @@ impl SqlxRetentionRepository {
 
   async fn drain_document_histories(&self, days: i64) -> AuthResult<u64> {
     let days = i32::try_from(days).unwrap_or(i32::MAX);
-    let mut total = 0;
-    let mut contended_retries = 0;
-    loop {
-      let result = sqlx::query(
-        "WITH candidates AS (
-           SELECT h.id
-           FROM doc_histories h
-           WHERE h.created_at < NOW() - make_interval(days => $1)
-             AND NOT EXISTS (
-               SELECT 1 FROM document_version v WHERE v.doc_history_id = h.id
-             )
-           ORDER BY h.id
-           FOR UPDATE OF h SKIP LOCKED
-           LIMIT $2
+    let workspaces: Vec<uuid::Uuid> = sqlx::query_scalar(
+      "SELECT DISTINCT h.workspace_id
+       FROM doc_histories h
+       WHERE h.created_at < NOW() - make_interval(days => $1)
+         AND NOT EXISTS (
+           SELECT 1 FROM document_version v WHERE v.doc_history_id = h.id
          )
-         DELETE FROM doc_histories h
-         USING candidates c
-         WHERE h.id = c.id",
-      )
-      .bind(days)
-      .bind(BATCH_LIMIT)
-      .execute(&self.pool)
-      .await
-      .map_err(|error| AuthError::Storage(error.to_string()))?;
-      let affected = result.rows_affected();
-      total += affected;
-      if affected > 0 {
-        contended_retries = 0;
-      } else {
-        let remaining: bool = sqlx::query_scalar(
-          "SELECT EXISTS (
-             SELECT 1 FROM doc_histories h
-             WHERE h.created_at < NOW() - make_interval(days => $1)
+       ORDER BY h.workspace_id ASC",
+    )
+    .bind(days)
+    .fetch_all(&self.pool)
+    .await
+    .map_err(|error| AuthError::Storage(error.to_string()))?;
+
+    let mut total = 0;
+    for workspace_id in workspaces {
+      let mut contended_retries = 0;
+      loop {
+        let mut tx = self
+          .pool
+          .begin()
+          .await
+          .map_err(|error| AuthError::Storage(error.to_string()))?;
+        // Canonical lock order: lock `workspace_storage_stats(ws) FOR UPDATE`
+        // BEFORE selecting/deleting `doc_histories` (whose `AFTER DELETE` trigger
+        // fires `release_word_doc_package`).
+        sqlx::query(
+          "INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size)
+           SELECT id, 0, 0 FROM workspaces WHERE id = $1
+           ON CONFLICT (workspace_id) DO NOTHING",
+        )
+        .bind(workspace_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| AuthError::Storage(error.to_string()))?;
+        sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id = $1 FOR UPDATE")
+          .bind(workspace_id)
+          .fetch_optional(&mut *tx)
+          .await
+          .map_err(|error| AuthError::Storage(error.to_string()))?;
+
+        let result = sqlx::query(
+          "WITH candidates AS (
+             SELECT h.id
+             FROM doc_histories h
+             WHERE h.workspace_id = $1
+               AND h.created_at < NOW() - make_interval(days => $2)
                AND NOT EXISTS (
                  SELECT 1 FROM document_version v WHERE v.doc_history_id = h.id
                )
-           )",
+             ORDER BY h.id
+             FOR UPDATE OF h SKIP LOCKED
+             LIMIT $3
+           )
+           DELETE FROM doc_histories h
+           USING candidates c
+           WHERE h.id = c.id",
         )
+        .bind(workspace_id)
         .bind(days)
-        .fetch_one(&self.pool)
+        .bind(BATCH_LIMIT)
+        .execute(&mut *tx)
         .await
         .map_err(|error| AuthError::Storage(error.to_string()))?;
-        if !remaining || contended_retries >= 2 {
-          return Ok(total);
+        let affected = result.rows_affected();
+        tx.commit()
+          .await
+          .map_err(|error| AuthError::Storage(error.to_string()))?;
+
+        total += affected;
+        if affected > 0 {
+          contended_retries = 0;
+        } else {
+          let remaining: bool = sqlx::query_scalar(
+            "SELECT EXISTS (
+               SELECT 1 FROM doc_histories h
+               WHERE h.workspace_id = $1
+                 AND h.created_at < NOW() - make_interval(days => $2)
+                 AND NOT EXISTS (
+                   SELECT 1 FROM document_version v WHERE v.doc_history_id = h.id
+                 )
+             )",
+          )
+          .bind(workspace_id)
+          .bind(days)
+          .fetch_one(&self.pool)
+          .await
+          .map_err(|error| AuthError::Storage(error.to_string()))?;
+          if !remaining || contended_retries >= 2 {
+            break;
+          }
+          contended_retries += 1;
         }
-        contended_retries += 1;
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
       }
-      tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
+    Ok(total)
   }
 
   async fn drain(&self, operation: RetentionOperation) -> AuthResult<u64> {

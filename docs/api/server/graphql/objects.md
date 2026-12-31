@@ -5149,6 +5149,8 @@ Application-resolved values ready for direct consumption.
 | `templateCatalogViews`<br>\[[TemplateCatalogViewType](./objects.md#templatecatalogviewtype)!\] |  |
 | `timeFormat`<br>`String`! |  |
 | `timezone`<br>`String`! |  |
+| `wordDocShowPageGuides`<br>`Boolean`! |  |
+| `wordDocShowRuler`<br>`Boolean`! |  |
 | `workbenchToolLayouts`<br>\[[WorkbenchToolLayoutType](./objects.md#workbenchtoollayouttype)!\] |  |
 | `workspaceDashboardLayouts`<br>\[[WorkspaceDashboardLayoutType](./objects.md#workspacedashboardlayouttype)!\] |  |
 
@@ -8158,6 +8160,8 @@ Result of \`updateCalendarEventInstance\`.
 | `templateCatalogViews`<br>\[[TemplateCatalogViewType](./objects.md#templatecatalogviewtype)!\] |  |
 | `timeFormat`<br>`String` |  |
 | `timezone`<br>`String` |  |
+| `wordDocShowPageGuides`<br>`Boolean` |  |
+| `wordDocShowRuler`<br>`Boolean` |  |
 | `workbenchToolLayouts`<br>\[[WorkbenchToolLayoutType](./objects.md#workbenchtoollayouttype)!\] |  |
 | `workspaceAssistanceOverrides`<br>\[[WorkspaceAssistanceOverrideType](./objects.md#workspaceassistanceoverridetype)!\]! |  |
 | `workspaceDashboardLayouts`<br>\[[WorkspaceDashboardLayoutType](./objects.md#workspacedashboardlayouttype)!\] |  |

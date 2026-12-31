@@ -455,6 +455,10 @@ impl BlobGcRepository for SqlxBlobGcRepository {
           SELECT 1 FROM comment_attachments
           WHERE workspace_id = $4 AND storage_key = $5
         )
+        OR EXISTS(
+          SELECT 1 FROM doc_history_blob_pins
+          WHERE blob_workspace_id = $4 AND blob_key = $5
+        )
       "#,
     )
     .bind(candidate.job_id)
@@ -535,13 +539,19 @@ impl BlobGcRepository for SqlxBlobGcRepository {
       r#"
       SELECT b.workspace_id, b.key
       FROM blobs b
-      WHERE (b.deleted_at IS NOT NULL AND b.deleted_at <= $1)
-         OR (b.deleted_at IS NULL AND b.status = 'failed' AND b.updated_at <= $1)
-         OR (
-           b.status <> 'pending'
-           AND b.updated_at <= $1
-           AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = b.workspace_id)
-         )
+      WHERE (
+          (b.deleted_at IS NOT NULL AND b.deleted_at <= $1)
+          OR (b.deleted_at IS NULL AND b.status = 'failed' AND b.updated_at <= $1)
+          OR (
+            b.status <> 'pending'
+            AND b.updated_at <= $1
+            AND NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = b.workspace_id)
+          )
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM doc_history_blob_pins p
+          WHERE p.blob_workspace_id = b.workspace_id AND p.blob_key = b.key
+        )
       ORDER BY COALESCE(b.deleted_at, b.updated_at) ASC, b.workspace_id ASC, b.key ASC
       LIMIT $2
       "#,

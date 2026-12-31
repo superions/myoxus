@@ -167,11 +167,20 @@ impl DocHistoryStore for SqlxDocStore {
       &snapshot,
     )
     .await?;
+    let workbook = Self::is_workbook_in_tx(&mut tx, request.doc_id).await?;
+    let word_doc = if workbook {
+      false
+    } else {
+      Self::is_word_doc_in_tx(&mut tx, request.doc_id).await?
+    };
     // History is immutable; only the detached restore target is reactivated.
-    // Never substitute today's facts for an older uncaptured field.
-    let snapshot = if snapshot
-      .windows(yjs::document_field::FIELD_ATTRIBUTE.len())
-      .any(|bytes| bytes == yjs::document_field::FIELD_ATTRIBUTE.as_bytes())
+    // Never substitute today's facts for an older uncaptured field. Skip
+    // Virgultum document_fields validation for non-Page editors (Workbook/WordDocument).
+    let snapshot = if !workbook
+      && !word_doc
+      && snapshot
+        .windows(yjs::document_field::FIELD_ATTRIBUTE.len())
+        .any(|bytes| bytes == yjs::document_field::FIELD_ATTRIBUTE.as_bytes())
     {
       myoxus_application::document_fields::validate_snapshot(&snapshot).map_err(AuthError::from)?;
       myoxus_application::document_fields::output::historical_snapshot(&snapshot)
@@ -199,9 +208,10 @@ impl DocHistoryStore for SqlxDocStore {
     } else {
       serde_json::json!({"docHistoryId": request.history_id, "docId": request.doc_id, "workspaceId": request.workspace_id})
     };
-    let workbook = Self::is_workbook_in_tx(&mut tx, request.doc_id).await?;
     let (sequence, recovery_history_id) = if workbook {
       self.restore_workbook_in_tx(&mut tx, &request).await?
+    } else if word_doc {
+      self.restore_word_doc_in_tx(&mut tx, &request, &snapshot).await?
     } else {
       let applied = self
         .mutate_content_in_tx(
@@ -304,7 +314,9 @@ impl DocHistoryStore for SqlxDocStore {
     .await
     .map_err(AuthError::from)?;
     tx.commit().await.map_err(Self::map_db_err)?;
-    if workbook && let Some(cache) = &self.quota_cache {
+    if (workbook || word_doc)
+      && let Some(cache) = &self.quota_cache
+    {
       cache.invalidate_usage(request.workspace_id).await;
     }
     Ok(committed)
@@ -503,8 +515,15 @@ impl DocHistoryStore for SqlxDocStore {
     .await
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document".into()))?;
-    let (snapshot, workbook_hash): (Vec<u8>, Option<Vec<u8>>) = sqlx::query_as(
-      "SELECT snapshot,workbook_content_hash(doc_id,workbook_revision_id,workbook_linked_sheets) FROM doc_histories
+    let (snapshot, workbook_hash, word_doc_package_id, word_doc_is_original): (
+      Vec<u8>,
+      Option<Vec<u8>>,
+      Option<Uuid>,
+      bool,
+    ) = sqlx::query_as(
+      "SELECT snapshot, workbook_content_hash(doc_id, workbook_revision_id, workbook_linked_sheets),
+              word_doc_package_id, word_doc_is_original
+       FROM doc_histories
        WHERE id = $1 AND workspace_id = $2 AND doc_id = $3 FOR UPDATE",
     )
     .bind(request.history_id)
@@ -582,9 +601,13 @@ impl DocHistoryStore for SqlxDocStore {
       is_protected: false,
       policy_id: label.policy_id,
       policy_snapshot: serde_json::json!({}),
-      content_hash: Some(hex::encode(
-        workbook_hash.unwrap_or_else(|| Sha256::digest(&snapshot).to_vec()),
-      )),
+      content_hash: Some(hex::encode(if let Some(wb_hash) = workbook_hash {
+        wb_hash
+      } else if let Some(pkg_id) = word_doc_package_id {
+        Self::word_doc_history_content_hash(pkg_id, word_doc_is_original, &snapshot)
+      } else {
+        Sha256::digest(&snapshot).to_vec()
+      })),
       metadata: serde_json::json!({}),
     });
     if label.counter_key.as_deref() == Some("seq") {
@@ -693,7 +716,7 @@ impl DocHistoryStore for SqlxDocStore {
   async fn create_history_entry(&self, doc_id: Uuid, workspace_id: Uuid, snapshot: Vec<u8>) -> AuthResult<i64> {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
     Self::lock_page_lifecycle_document_set(&mut tx, workspace_id, &[doc_id]).await?;
-    Self::require_generic_leaf_in_tx(&mut tx, doc_id).await?;
+    Self::require_standard_page_in_tx(&mut tx, doc_id).await?;
     let row = sqlx::query(
       r#"
             INSERT INTO doc_histories (doc_id, workspace_id, snapshot, reference_workspace_id)
@@ -829,23 +852,64 @@ impl DocHistoryStore for SqlxDocStore {
 
   #[instrument(skip(self))]
   async fn delete_history_entry(&self, history_id: i64) -> AuthResult<bool> {
-    let removed = sqlx::query_as::<_, (Uuid, bool)>(
-      "WITH pins AS (
-         SELECT EXISTS(SELECT 1 FROM doc_history_calc_embeds WHERE history_id=$1) AS has_calc
-       )
-       DELETE FROM doc_histories WHERE id=$1
-       RETURNING workspace_id, workbook_revision_id IS NOT NULL OR (SELECT has_calc FROM pins)",
-    )
-    .bind(history_id)
-    .fetch_optional(&self.pool)
-    .await
-    .map_err(Self::map_db_err)?;
-    // Releasing the last pin may have refunded package bytes in this statement.
-    if let Some((workspace_id, true)) = removed
-      && let Some(cache) = &self.quota_cache
-    {
-      cache.invalidate_usage(workspace_id).await;
+    loop {
+      let Some((workspace_id, doc_id)): Option<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT workspace_id, doc_id FROM doc_histories WHERE id = $1")
+          .bind(history_id)
+          .fetch_optional(&self.pool)
+          .await
+          .map_err(Self::map_db_err)?
+      else {
+        return Ok(false);
+      };
+
+      let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+      // Canonical lock order: per-doc advisory lock -> workspace_storage_stats FOR UPDATE -> DELETE.
+      sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+        .bind(workspace_document_lock_key(workspace_id, doc_id))
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+      Self::lock_storage_in_tx(&mut tx, workspace_id).await?;
+
+      let removed = sqlx::query_as::<_, (Uuid, bool)>(
+        "WITH pins AS (
+           SELECT EXISTS(SELECT 1 FROM doc_history_calc_embeds WHERE history_id = $1) AS has_calc
+         )
+         DELETE FROM doc_histories
+         WHERE id = $1 AND workspace_id = $2
+         RETURNING workspace_id,
+                   workbook_revision_id IS NOT NULL
+                   OR word_doc_package_id IS NOT NULL
+                   OR (SELECT has_calc FROM pins)",
+      )
+      .bind(history_id)
+      .bind(workspace_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(Self::map_db_err)?;
+
+      if let Some((removed_workspace_id, invalidate_quota)) = removed {
+        tx.commit().await.map_err(Self::map_db_err)?;
+        // Releasing the last pin may have refunded package bytes in this statement.
+        if invalidate_quota && let Some(cache) = &self.quota_cache {
+          cache.invalidate_usage(removed_workspace_id).await;
+        }
+        return Ok(true);
+      }
+
+      tx.rollback().await.map_err(Self::map_db_err)?;
+      // Retry if a Cross-Workspace Move concurrently changed `workspace_id`.
+      let current: Option<(Uuid, Uuid)> =
+        sqlx::query_as("SELECT workspace_id, doc_id FROM doc_histories WHERE id = $1")
+          .bind(history_id)
+          .fetch_optional(&self.pool)
+          .await
+          .map_err(Self::map_db_err)?;
+      match current {
+        Some((new_workspace_id, _)) if new_workspace_id != workspace_id => continue,
+        _ => return Ok(false),
+      }
     }
-    Ok(removed.is_some())
   }
 }

@@ -278,9 +278,9 @@ impl StorageAdapter {
 
   /// Borrow a clone of the underlying opendal operator.
   ///
-  /// Used by typed sub-stores (e.g. [`crate::pdf_export::PdfBlobStore`]) that
-  /// want to share the same backend configuration (Fs vs. S3) but enforce
-  /// their own path conventions on top of it.
+  /// Used by typed sub-stores (e.g. [`crate::pdf_export::PdfBlobStore`],
+  /// [`WordDocPackageStore`]) that want to share the same backend configuration
+  /// (Fs vs. S3) but enforce their own path conventions on top of it.
   pub fn operator(&self) -> Operator {
     self.op.clone()
   }
@@ -1204,6 +1204,123 @@ impl BlobStoragePort for StorageAdapter {
   }
 }
 
+/// Typed object-store adapter for immutable `WordDocument` packages under
+/// `StorageObjectNamespace::WordDocPackages` (`word-doc-packages/{object_id}`).
+#[derive(Clone)]
+pub struct WordDocPackageStore {
+  op: Operator,
+}
+
+impl WordDocPackageStore {
+  /// Object key prefix owned exclusively by `WordDocPackageStore`.
+  pub const NAMESPACE_PREFIX: &str = "word-doc-packages/";
+
+  /// Construct from any configured opendal operator.
+  pub fn new(op: Operator) -> Self {
+    Self { op }
+  }
+
+  /// Build the canonical relative object key for `object_id`.
+  pub fn object_key(object_id: Uuid) -> String {
+    format!("{}{object_id}", Self::NAMESPACE_PREFIX)
+  }
+
+  /// Validate that `object_key` belongs strictly to `word-doc-packages/{id}`
+  /// with no traversal or extra path segments.
+  pub fn validate_package_key(object_key: &str) -> Result<&str, myoxus_domain::repositories::RepositoryError> {
+    use myoxus_domain::repositories::RepositoryError;
+    let validated = validate_object_key(object_key)
+      .map_err(|_| RepositoryError::Validation("invalid word document package key".into()))?;
+    let suffix = validated
+      .strip_prefix(Self::NAMESPACE_PREFIX)
+      .filter(|rest| !rest.is_empty() && !rest.contains('/'))
+      .ok_or_else(|| RepositoryError::Validation("invalid word document package namespace".into()))?;
+    let _ = suffix;
+    Ok(validated)
+  }
+
+  fn map_opendal_err(key: &str, err: opendal::Error) -> myoxus_domain::repositories::RepositoryError {
+    if err.kind() == opendal::ErrorKind::NotFound {
+      return myoxus_domain::repositories::RepositoryError::NotFound("word_doc_package");
+    }
+    error!(key, error = %err, "opendal error in word doc package store");
+    myoxus_domain::repositories::RepositoryError::Storage(err.to_string())
+  }
+
+  /// Store an immutable Word package under a fresh `word-doc-packages/{object_id}`
+  /// key, returning `(object_key, sha256, package_bytes)`.
+  #[instrument(skip(self, bytes), fields(bytes = bytes.len()), err)]
+  pub async fn put_package(
+    &self,
+    bytes: &[u8],
+  ) -> Result<(String, [u8; 32], u64), myoxus_domain::repositories::RepositoryError> {
+    use myoxus_domain::repositories::RepositoryError;
+    use myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES;
+    use sha2::{Digest, Sha256};
+
+    let size = u64::try_from(bytes.len())
+      .map_err(|_| RepositoryError::Validation("word document package exceeds byte limit".into()))?;
+    if size == 0 || size > WORD_DOC_MAX_PACKAGE_BYTES {
+      return Err(RepositoryError::Validation(
+        "word document package size must be between 1 and 104857600 bytes".into(),
+      ));
+    }
+
+    let sha256: [u8; 32] = Sha256::digest(bytes).into();
+    let object_key = Self::object_key(Uuid::new_v4());
+    debug!(object_key, size, "writing immutable word doc package");
+    self
+      .op
+      .write(&object_key, bytes.to_vec())
+      .await
+      .map_err(|e| Self::map_opendal_err(&object_key, e))?;
+    Ok((object_key, sha256, size))
+  }
+
+  /// Download an immutable Word package by its `word-doc-packages/{object_id}` key,
+  /// enforcing [`myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES`].
+  #[instrument(skip(self), err)]
+  pub async fn get_package(&self, object_key: &str) -> Result<Vec<u8>, myoxus_domain::repositories::RepositoryError> {
+    use myoxus_domain::repositories::RepositoryError;
+    use myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES;
+
+    let validated = Self::validate_package_key(object_key)?;
+    let stat = self
+      .op
+      .stat(validated)
+      .await
+      .map_err(|e| Self::map_opendal_err(validated, e))?;
+    if stat.content_length() == 0 || stat.content_length() > WORD_DOC_MAX_PACKAGE_BYTES {
+      return Err(RepositoryError::Validation(
+        "word document package exceeds size limits".into(),
+      ));
+    }
+    let data = self
+      .op
+      .read(validated)
+      .await
+      .map_err(|e| Self::map_opendal_err(validated, e))?;
+    let bytes = data.to_vec();
+    if bytes.is_empty() || (bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
+      return Err(RepositoryError::Validation(
+        "word document package exceeds size limits".into(),
+      ));
+    }
+    Ok(bytes)
+  }
+
+  /// Delete an unreferenced Word package object idempotently.
+  #[instrument(skip(self), err)]
+  pub async fn delete(&self, object_key: &str) -> Result<(), myoxus_domain::repositories::RepositoryError> {
+    let validated = Self::validate_package_key(object_key)?;
+    match self.op.delete(validated).await {
+      Ok(()) => Ok(()),
+      Err(e) if e.kind() == opendal::ErrorKind::NotFound => Ok(()),
+      Err(e) => Err(Self::map_opendal_err(validated, e)),
+    }
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -1574,5 +1691,35 @@ mod tests {
       !dest.exists(),
       "failed read_blob_to_path must not leave destination file"
     );
+  }
+
+  #[tokio::test]
+  async fn word_doc_package_store_roundtrip_and_namespace_guards() {
+    use sha2::{Digest, Sha256};
+
+    let root = tempfile::tempdir().expect("owned temporary storage");
+    let adapter = StorageAdapter::new_fs(root.path().to_str().unwrap()).expect("fs adapter");
+    let pkg_store = WordDocPackageStore::new(adapter.operator());
+
+    let payload = b"PK\x03\x04word-package-payload";
+    let (key, sha, bytes) = pkg_store.put_package(payload).await.expect("put_package");
+    assert!(key.starts_with(WordDocPackageStore::NAMESPACE_PREFIX));
+    assert_eq!(bytes, payload.len() as u64);
+    assert_eq!(sha, <[u8; 32]>::from(Sha256::digest(payload)));
+
+    let loaded = pkg_store.get_package(&key).await.expect("get_package");
+    assert_eq!(loaded, payload);
+
+    assert!(pkg_store.put_package(b"").await.is_err());
+    assert!(pkg_store.get_package("blobs/not-word-pkg").await.is_err());
+    assert!(pkg_store.get_package("word-doc-packages/../escape").await.is_err());
+    assert!(pkg_store.get_package("word-doc-packages/a/nested").await.is_err());
+
+    pkg_store.delete(&key).await.expect("delete");
+    pkg_store.delete(&key).await.expect("idempotent delete");
+    assert!(matches!(
+      pkg_store.get_package(&key).await,
+      Err(myoxus_domain::repositories::RepositoryError::NotFound(_))
+    ));
   }
 }

@@ -1238,7 +1238,7 @@ impl McpPhase4Services for ApiMcpPhase4Services {
         return false;
       }
       if let Some(is_workbook) = req.is_workbook
-        && row.is_workbook != is_workbook
+        && (row.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook) != is_workbook
       {
         return false;
       }
@@ -1355,7 +1355,7 @@ impl McpPhase4Services for ApiMcpPhase4Services {
           external_id: row.external_id,
           title: titles.get(&row.doc_id).cloned().unwrap_or_default(),
           doc_kind: row.doc_kind.as_str().to_string(),
-          is_workbook: row.is_workbook,
+          is_workbook: row.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook,
           is_template: row.is_template,
           primary_mode: row.primary_mode,
           document_type_id: row.document_type_id,

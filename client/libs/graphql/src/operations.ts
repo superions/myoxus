@@ -7716,6 +7716,8 @@ export interface GetUserPreferencesQuery {
         fullWidthLayout: boolean | null;
         openDocumentMode: string | null;
         edgelessDefaultTheme: string | null;
+        wordDocShowRuler: boolean | null;
+        wordDocShowPageGuides: boolean | null;
         telemetryEnabled: boolean | null;
         aiModelId: string | null;
         keymapPreset: string | null;
@@ -7783,6 +7785,8 @@ export interface GetUserPreferencesQuery {
         fullWidthLayout: boolean;
         openDocumentMode: string;
         edgelessDefaultTheme: string;
+        wordDocShowRuler: boolean;
+        wordDocShowPageGuides: boolean;
         telemetryEnabled: boolean;
         aiModelId: string | null;
         keymapPreset: string;
@@ -8822,6 +8826,8 @@ export type CurrentUserProfileFragment = {
       fullWidthLayout: boolean | null;
       openDocumentMode: string | null;
       edgelessDefaultTheme: string | null;
+      wordDocShowRuler: boolean | null;
+      wordDocShowPageGuides: boolean | null;
       telemetryEnabled: boolean | null;
       aiModelId: string | null;
       aiReasoningEnabled: boolean | null;
@@ -8853,6 +8859,8 @@ export type CurrentUserProfileFragment = {
       fullWidthLayout: boolean;
       openDocumentMode: string;
       edgelessDefaultTheme: string;
+      wordDocShowRuler: boolean;
+      wordDocShowPageGuides: boolean;
       telemetryEnabled: boolean;
       aiModelId: string | null;
       aiReasoningEnabled: boolean;
@@ -12259,6 +12267,8 @@ export interface UpdateUserPreferencesMutation {
       fullWidthLayout: boolean | null;
       openDocumentMode: string | null;
       edgelessDefaultTheme: string | null;
+      wordDocShowRuler: boolean | null;
+      wordDocShowPageGuides: boolean | null;
       telemetryEnabled: boolean | null;
       aiModelId: string | null;
       keymapPreset: string | null;
@@ -12323,6 +12333,8 @@ export interface UpdateUserPreferencesMutation {
       fullWidthLayout: boolean;
       openDocumentMode: string;
       edgelessDefaultTheme: string;
+      wordDocShowRuler: boolean;
+      wordDocShowPageGuides: boolean;
       telemetryEnabled: boolean;
       aiModelId: string | null;
       keymapPreset: string;

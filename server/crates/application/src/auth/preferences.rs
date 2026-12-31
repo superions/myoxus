@@ -44,6 +44,8 @@ pub enum WorkbenchToolId {
   GraphDetails,
   Presence,
   FindReplace,
+  Styles,
+  Review,
 }
 
 impl WorkbenchViewFamily {
@@ -66,6 +68,8 @@ impl WorkbenchViewFamily {
           | Analytics
           | Presence
           | FindReplace
+          | Styles
+          | Review
       ),
       Self::DocumentEdgeless => matches!(
         tool,
@@ -381,6 +385,10 @@ pub struct UserPreferences {
   #[serde(skip_serializing_if = "Option::is_none")]
   pub edgeless_default_theme: Option<String>,
   #[serde(skip_serializing_if = "Option::is_none")]
+  pub word_doc_show_ruler: Option<bool>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub word_doc_show_page_guides: Option<bool>,
+  #[serde(skip_serializing_if = "Option::is_none")]
   pub telemetry_enabled: Option<bool>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub ai_model_id: Option<String>,
@@ -618,6 +626,8 @@ impl UserPreferences {
     apply!(full_width_layout);
     apply!(open_document_mode);
     apply!(edgeless_default_theme);
+    apply!(word_doc_show_ruler);
+    apply!(word_doc_show_page_guides);
     apply!(telemetry_enabled);
     apply!(ai_model_id);
     apply!(ai_reasoning_enabled);
@@ -750,6 +760,8 @@ pub struct EffectiveUserPreferences {
   pub full_width_layout: bool,
   pub open_document_mode: String,
   pub edgeless_default_theme: String,
+  pub word_doc_show_ruler: bool,
+  pub word_doc_show_page_guides: bool,
   pub telemetry_enabled: bool,
   pub ai_model_id: Option<String>,
   pub ai_reasoning_enabled: bool,
@@ -835,6 +847,8 @@ impl UserPreferences {
         .edgeless_default_theme
         .clone()
         .unwrap_or_else(|| "specified".to_string()),
+      word_doc_show_ruler: self.word_doc_show_ruler.unwrap_or(true),
+      word_doc_show_page_guides: self.word_doc_show_page_guides.unwrap_or(true),
       telemetry_enabled: self.telemetry_enabled.unwrap_or(true),
       ai_model_id: self.ai_model_id.clone(),
       ai_reasoning_enabled: self.ai_reasoning_enabled.unwrap_or(false),
@@ -875,6 +889,8 @@ pub struct UserPreferencesPatch {
   pub full_width_layout: Option<Option<bool>>,
   pub open_document_mode: Option<Option<String>>,
   pub edgeless_default_theme: Option<Option<String>>,
+  pub word_doc_show_ruler: Option<Option<bool>>,
+  pub word_doc_show_page_guides: Option<Option<bool>>,
   pub telemetry_enabled: Option<Option<bool>>,
   pub ai_model_id: Option<Option<String>>,
   pub ai_reasoning_enabled: Option<Option<bool>>,

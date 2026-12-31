@@ -26,8 +26,19 @@ impl SqlxDocStore {
     request: &myoxus_application::xlsx::ImportReceipt,
   ) -> AuthResult<Option<myoxus_domain::entities::Doc>> {
     let row = sqlx::query(
-      "SELECT r.request_sha256,d.* FROM workbook_import_receipts r LEFT JOIN docs d
+      "SELECT r.request_sha256,d.*,
+              CASE
+                WHEN w.doc_id IS NOT NULL THEN 'workbook'
+                WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+                ELSE 'standard'
+              END AS editor_kind,
+              p.primary_mode
+       FROM workbook_import_receipts r
+       LEFT JOIN docs d
          ON d.id=r.doc_id AND d.workspace_id=r.workspace_id AND d.deleted_at IS NULL AND NOT d.blocked
+       LEFT JOIN document_workbooks w ON w.doc_id = d.id
+       LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
+       LEFT JOIN document_presentation_state p ON p.doc_id = d.id
        WHERE r.workspace_id=$1 AND r.actor_id=$2 AND r.operation_id=$3",
     )
     .bind(workspace)
@@ -53,13 +64,6 @@ impl SqlxDocStore {
       .fetch_one(&mut **tx)
       .await
       .map_err(Self::map_db_err)
-  }
-
-  pub(super) async fn require_generic_leaf_in_tx(tx: &mut Transaction<'_, Postgres>, doc_id: Uuid) -> AuthResult<()> {
-    if Self::is_workbook_in_tx(tx, doc_id).await? {
-      return Err(AuthError::InvalidInput("MIX_WORKBOOK_COMMAND_REQUIRED".into()));
-    }
-    Ok(())
   }
 
   /// Hold the accounting row before taking a fresh statement snapshot of totals.

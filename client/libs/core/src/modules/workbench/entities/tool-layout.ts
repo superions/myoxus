@@ -45,6 +45,8 @@ export const workbenchToolIds = [
   "graph-details",
   "presence",
   "find-replace",
+  "styles",
+  "review",
 ] as const satisfies readonly WorkbenchToolId[];
 
 export function isWorkbenchToolId(value: string): value is WorkbenchToolId {

@@ -46,6 +46,8 @@ describe("UserPreferencesService offline projection", () => {
           "export",
           "analytics",
           "find-replace",
+          "styles",
+          "review",
         ] as const,
         visibleToolIds: ["outline"] as const,
         collapsedToolIds: [] as const,
@@ -141,6 +143,10 @@ describe("UserPreferencesService offline projection", () => {
     await vi.waitFor(() =>
       expect(service.userPreferences$.value).toBeDefined(),
     );
+    expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
+      wordDocShowRuler: true,
+      wordDocShowPageGuides: true,
+    });
 
     store.failPatches = true;
     await service.update({ colorMode: "dark" });
@@ -162,6 +168,31 @@ describe("UserPreferencesService offline projection", () => {
     expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
       colorMode: "dark",
       journalShowCalendarWeeks: false,
+    });
+
+    await service.update({
+      wordDocShowRuler: false,
+      wordDocShowPageGuides: false,
+    });
+    expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
+      wordDocShowRuler: false,
+      wordDocShowPageGuides: false,
+    });
+
+    store.failPatches = true;
+    await service.update({
+      wordDocShowRuler: null,
+      wordDocShowPageGuides: null,
+    });
+    expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
+      wordDocShowRuler: true,
+      wordDocShowPageGuides: true,
+    });
+    store.failPatches = false;
+    await service.revalidate();
+    expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
+      wordDocShowRuler: true,
+      wordDocShowPageGuides: true,
     });
     service.dispose();
   });

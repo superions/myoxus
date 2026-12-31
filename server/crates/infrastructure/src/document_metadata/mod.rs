@@ -1161,6 +1161,8 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
           current_doc_kind.as_str()
         )));
       }
+      // Workbooks cannot be marked as templates; WordDocuments are eligible for
+      // the Workspace Template Catalog (`DocKind::Template`).
       if crate::doc::SqlxDocStore::is_workbook_in_tx(&mut tx, doc_id)
         .await
         .map_err(|error| RepositoryError::Storage(error.to_string()))?

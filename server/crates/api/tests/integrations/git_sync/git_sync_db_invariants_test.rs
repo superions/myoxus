@@ -2592,3 +2592,80 @@ async fn binding_shape_source_blob_gc_protection_and_conflict_supersession_invar
   cleanup(&pool, ws_id, admin_id).await;
   helpers::cleanup_users(&pool, &[admin_id]).await;
 }
+
+#[tokio::test]
+async fn list_document_projections_excludes_word_documents() {
+  use myoxus_application::{
+    doc::DocService,
+    word_doc::{WordDocSeed, seed_word_doc_yjs},
+    workspace::WorkspaceService,
+  };
+  use myoxus_domain::word_doc::{WordDocPackageFlavor, WordDocProtectedFlags};
+  use myoxus_infrastructure::{doc::SqlxDocStore, workspace::SqlxWorkspaceStore};
+  use sha2::{Digest, Sha256};
+
+  let pool = helpers::setup_pool().await;
+  let auth_store = std::sync::Arc::new(myoxus_infrastructure::auth::SqlxAuthStore::from_pool(pool.clone()));
+  let (admin_id, _) = helpers::seed_admin(&pool, &auth_store).await;
+  let ws_id = helpers::create_workspace(&pool, admin_id).await;
+  WorkspaceService::new(std::sync::Arc::new(SqlxWorkspaceStore::new(
+    pool.clone(),
+    helpers::database_starter_catalog(),
+  )))
+  .seed_root_doc(ws_id, admin_id, yjs::create_initial_workspace_doc("GitSync WordDoc WS"))
+  .await
+  .expect("seed workspace root");
+
+  let doc_service = DocService::new(std::sync::Arc::new(SqlxDocStore::new(pool.clone())));
+  let std_page = doc_service
+    .create_page(ws_id, admin_id, Some("Standard Page".into()))
+    .await
+    .expect("create standard page");
+
+  let word_doc_id = Uuid::new_v4();
+  let pkg = b"PK\x03\x04gitsync-excluded-word-doc";
+  let seeded_yjs =
+    seed_word_doc_yjs(&craft_wordmodel::Document::from_text("Excluded from GitSync")).expect("seed word doc yjs");
+  doc_service
+    .page_lifecycle
+    .create_word_doc(
+      ws_id,
+      word_doc_id,
+      admin_id,
+      "Native Word Doc",
+      None,
+      WordDocSeed {
+        package_id: Uuid::new_v4(),
+        object_key: format!("word-doc-packages/{}", Uuid::new_v4()),
+        package_sha256: Sha256::digest(pkg).into(),
+        package_bytes: pkg.len() as u64,
+        source_format: "docx".into(),
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags: WordDocProtectedFlags::default(),
+        seeded_yjs,
+        folder_id: None,
+      },
+    )
+    .await
+    .expect("create word doc");
+
+  let store = SqlxGitSyncStore::new(pool.clone());
+  let projections = store
+    .list_document_projections(ws_id)
+    .await
+    .expect("list_document_projections");
+  let ids: Vec<Uuid> = projections.iter().map(|p| p.id).collect();
+  assert!(ids.contains(&std_page.id), "standard page must be projected: {ids:?}");
+  assert!(
+    !ids.contains(&word_doc_id),
+    "WordDocument must be excluded from list_document_projections: {ids:?}"
+  );
+
+  sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = ANY($1)")
+    .bind([std_page.id.to_string(), word_doc_id.to_string()].as_slice())
+    .execute(&pool)
+    .await
+    .expect("cleanup outbox_events");
+  cleanup(&pool, ws_id, admin_id).await;
+  helpers::cleanup_users(&pool, &[admin_id]).await;
+}

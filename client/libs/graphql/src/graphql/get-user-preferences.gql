@@ -28,6 +28,8 @@ query getUserPreferences {
         fullWidthLayout
         openDocumentMode
         edgelessDefaultTheme
+        wordDocShowRuler
+        wordDocShowPageGuides
         telemetryEnabled
         aiModelId
         templateCatalogViews { workspaceId view }
@@ -80,6 +82,8 @@ query getUserPreferences {
         fullWidthLayout
         openDocumentMode
         edgelessDefaultTheme
+        wordDocShowRuler
+        wordDocShowPageGuides
         telemetryEnabled
         aiModelId
         templateCatalogViews { workspaceId view }

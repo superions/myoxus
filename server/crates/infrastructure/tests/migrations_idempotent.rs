@@ -1331,10 +1331,7 @@ async fn inv_mig01_word_doc_schema_triggers_and_accounting() {
       link_parent_id: None,
       link_index: None,
     };
-    let Err(err) = graph_source
-      .prepare(g_user.into(), Uuid::new_v4(), &req, Vec::new())
-      .await
-    else {
+    let Err(err) = graph_source.prepare(g_user, Uuid::new_v4(), &req, Vec::new()).await else {
       panic!("graph_source must reject WordDocument selection fail-closed");
     };
     assert!(

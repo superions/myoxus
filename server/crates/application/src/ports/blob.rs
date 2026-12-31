@@ -116,6 +116,8 @@ pub enum StorageObjectNamespace {
   PdfTemplates,
   /// Template registry bundles, previews, and derived `.../layouts/*.webp` previews (`template-registry/...`).
   TemplateRegistry,
+  /// Immutable WordDocument packages (`word-doc-packages/{object_id}`).
+  WordDocPackages,
   /// Unrecognized prefix — fail-closed (never classified as orphan or deleted by GC).
   Unknown,
 }
@@ -174,6 +176,9 @@ impl StorageObjectNamespace {
     if key.starts_with("template-registry/") {
       return Self::TemplateRegistry;
     }
+    if key.starts_with("word-doc-packages/") {
+      return Self::WordDocPackages;
+    }
     if let Some((first, rest)) = key.split_once('/')
       && !rest.is_empty()
       && Uuid::parse_str(first).is_ok()
@@ -203,6 +208,7 @@ impl StorageObjectNamespace {
       Self::PdfIcc => "pdf_icc",
       Self::PdfTemplates => "pdf_templates",
       Self::TemplateRegistry => "template_registry",
+      Self::WordDocPackages => "word_doc_packages",
       Self::Unknown => "unknown",
     }
   }
@@ -322,7 +328,8 @@ impl GlobalBlobReferenceSnapshot {
       | StorageObjectNamespace::PdfBrand
       | StorageObjectNamespace::PdfFonts
       | StorageObjectNamespace::PdfIcc
-      | StorageObjectNamespace::PdfTemplates => {
+      | StorageObjectNamespace::PdfTemplates
+      | StorageObjectNamespace::WordDocPackages => {
         if self.live_storage_keys.contains(key) {
           StorageKeyReferenceStatus::Referenced
         } else {
@@ -552,6 +559,17 @@ pub trait BlobStore: Send + Sync {
       "blob usage projection unavailable".into(),
     ))
   }
+  /// Begin a hard-delete removal serialized under `workspace_storage_stats FOR UPDATE`,
+  /// rejecting any blob pinned in `doc_history_blob_pins` before external storage delete.
+  ///
+  /// Returns `Ok(None)` by default so unit test mocks fall back to `hard_delete_blob`.
+  async fn reserve_hard_delete_removal(
+    &self,
+    _workspace: Uuid,
+    _key: &BlobKey,
+  ) -> AuthResult<Option<Box<dyn ReservedBlobRemoval>>> {
+    Ok(None)
+  }
   /// `None` means document coverage is incomplete, never an empty inventory.
   async fn unused_blob_page(
     &self,
@@ -590,6 +608,9 @@ pub trait BlobStore: Send + Sync {
 
 #[async_trait]
 pub trait ReservedBlobRemoval: Send {
+  fn had_row(&self) -> bool {
+    true
+  }
   async fn commit(self: Box<Self>) -> AuthResult<()>;
 }
 
@@ -824,6 +845,10 @@ mod tests {
         "copilot/"
       ),
       StorageObjectNamespace::TemplateRegistry
+    );
+    assert_eq!(
+      StorageObjectNamespace::classify("word-doc-packages/00000000-0000-0000-0000-000000000001", "copilot/"),
+      StorageObjectNamespace::WordDocPackages
     );
     assert_eq!(
       StorageObjectNamespace::classify("custom-untracked/file.bin", "copilot/"),

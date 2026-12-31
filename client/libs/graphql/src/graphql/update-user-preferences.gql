@@ -27,6 +27,8 @@ mutation updateUserPreferences($input: UpdateUserPreferencesInput!) {
       fullWidthLayout
       openDocumentMode
       edgelessDefaultTheme
+      wordDocShowRuler
+      wordDocShowPageGuides
       telemetryEnabled
       aiModelId
       templateCatalogViews { workspaceId view }
@@ -79,6 +81,8 @@ mutation updateUserPreferences($input: UpdateUserPreferencesInput!) {
       fullWidthLayout
       openDocumentMode
       edgelessDefaultTheme
+      wordDocShowRuler
+      wordDocShowPageGuides
       telemetryEnabled
       aiModelId
       templateCatalogViews { workspaceId view }
