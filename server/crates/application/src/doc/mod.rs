@@ -2375,6 +2375,36 @@ impl DocService {
     self.push_update(workspace_id, doc_id, payload, 0, space_kind).await
   }
 
+  /// Apply a server-validated `CommentAnchor`-only Yjs delta to an existing
+  /// workspace `WordDocument` without mutating document prose.
+  #[instrument(skip_all)]
+  pub async fn push_word_doc_comment_anchor(
+    &self,
+    actor_user_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    payload: Vec<u8>,
+  ) -> AuthResult<DocUpdatePersistenceResult> {
+    self
+      .store
+      .push_update(DocUpdateWrite {
+        sync_operation_id: None,
+        connection_context: None,
+        workspace_id,
+        target: DocWriteTarget::Internal(doc_id),
+        payload,
+        space_kind: DocSpaceKind::Workspace,
+        actor_user_id: Some(actor_user_id),
+        client_format: None,
+        client_capabilities: None,
+        initial_provenance: None,
+        validated_external_update: None,
+        word_doc_write_mode: WordDocWriteMode::CommentAnchor,
+        expected_revision: None,
+      })
+      .await
+  }
+
   /// Commit one native accepted Organizer projection through the existing
   /// system-document writer, then retain ordinary cache/compaction behavior.
   pub(crate) async fn commit_project_placement(

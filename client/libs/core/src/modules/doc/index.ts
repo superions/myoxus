@@ -8,7 +8,11 @@ export { DocService } from "./services/doc";
 export { DocsService, DocProvisioningError } from "./services/docs";
 export { CoreDocEmbedProvider } from "./services/doc-embed";
 export { DocumentLifecycleStore } from "./stores/document-lifecycle";
-export { normalizeDocKind, type ResolvedDocKind } from "./stores/docs";
+export {
+  normalizeDocKind,
+  type ResolvedDocEditorKind,
+  type ResolvedDocKind,
+} from "./stores/docs";
 export {
   normalizeDocumentPrimaryMode,
   primaryModeToEditorMode,

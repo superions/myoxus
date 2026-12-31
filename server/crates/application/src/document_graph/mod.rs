@@ -421,6 +421,22 @@ impl DocumentGraphService {
     doc_id: DocId,
     loaded: DocLoadResult,
   ) -> DocumentGraphResult<DocumentGraphReindexOutcome> {
+    if crate::word_doc::text_extract::is_word_doc_yjs(&loaded.payload) {
+      self
+        .repo
+        .replace_doc_occurrences(workspace_id, doc_id, loaded.updated_at, Vec::new())
+        .await?;
+      return Ok(
+        DocumentGraphReindexOutcome {
+          workspace_id: Some(workspace_id),
+          requested_count: 1,
+          reindexed_count: 1,
+          failed_count: 0,
+          skipped_count: 0,
+        }
+        .with_occurrence_count(0),
+      );
+    }
     let extraction = yjs::extract_document_references_from_yjs(&loaded.payload)
       .map_err(|error| DocumentGraphServiceError::new(ERR_REINDEX_FAILED, error))?;
     let mut occurrences = Vec::with_capacity(extraction.occurrences.len());

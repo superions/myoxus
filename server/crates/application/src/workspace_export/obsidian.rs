@@ -132,10 +132,25 @@ impl ObsidianVaultExportService {
     let mut path_items = captured
       .documents
       .iter()
-      .map(|document| PathPlanItem {
-        id: document.id,
-        preferred_path: safe_markdown_path(&document.preferred_path, document.id),
-        existing_path: None,
+      .map(|document| {
+        let preferred_path = if document.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+          if is_safe_relative_path(&document.preferred_path) {
+            document.preferred_path.clone()
+          } else {
+            format!(
+              "untitled-{}.{}",
+              &document.id.simple().to_string()[..12],
+              document.word_doc_extension.unwrap_or("docx")
+            )
+          }
+        } else {
+          safe_markdown_path(&document.preferred_path, document.id)
+        };
+        PathPlanItem {
+          id: document.id,
+          preferred_path,
+          existing_path: None,
+        }
       })
       .collect::<Vec<_>>();
     for key in &captured.referenced_blob_keys {
@@ -171,16 +186,19 @@ impl ObsidianVaultExportService {
       })
       .collect::<HashMap<_, _>>();
 
-    let authorized = captured
+    let markdown_docs: Vec<_> = captured
       .documents
+      .iter()
+      .filter(|document| document.editor_kind != myoxus_domain::entities::DocEditorKind::WordDocument)
+      .collect();
+    let authorized = markdown_docs
       .iter()
       .map(|document| AuthorizedMarkdownDocument {
         external_id: document.external_id.clone(),
         title: document.title.clone(),
       })
       .collect::<Vec<_>>();
-    let batch = captured
-      .documents
+    let batch = markdown_docs
       .iter()
       .map(|document| AuthorizedMarkdownBatchDocument {
         external_id: document.external_id.clone(),
@@ -195,8 +213,7 @@ impl ObsidianVaultExportService {
     )
     .and_then(|references| {
       references.prepare_export_snapshots(
-        captured
-          .documents
+        markdown_docs
           .iter()
           .map(|document| (document.external_id.clone(), document.payload.clone()))
           .collect(),
@@ -209,6 +226,15 @@ impl ObsidianVaultExportService {
     let mut partial_documents = Vec::new();
     for document in &captured.documents {
       let path = paths[&document.id].clone();
+      if document.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+        let contents = document
+          .package_bytes
+          .clone()
+          .ok_or_else(|| WorkspaceExportError::MissingContent(format!("word document {}", document.id)))?;
+        document_reports.push(entry_report(&path, &contents));
+        insert_entry(&mut entries, path, contents)?;
+        continue;
+      }
       let lookup = references
         .references
         .for_source(&path)
@@ -261,6 +287,7 @@ impl ObsidianVaultExportService {
       &captured.blob_metadata,
       &captured.blob_bytes,
       &captured.referenced_blob_keys,
+      &captured.word_doc_blob_keys,
       &source_by_target,
       recovery_budget,
     )?;
@@ -372,12 +399,13 @@ fn build_recovery_archive(
   metadata: &BTreeMap<String, crate::ports::blob::BlobMetadata>,
   bytes: &BTreeMap<String, Vec<u8>>,
   active: &BTreeSet<String>,
+  excluded_word_doc_blobs: &BTreeSet<String>,
   source_by_target: &HashMap<String, String>,
   max_expanded_bytes: usize,
 ) -> Result<Option<RecoveryArchive>, WorkspaceExportError> {
   let mut recovery = BTreeMap::new();
   for (key, blob) in metadata {
-    if active.contains(key) {
+    if active.contains(key) || excluded_word_doc_blobs.contains(key) {
       continue;
     }
     let source = source_by_target
@@ -696,6 +724,7 @@ mod tests {
       &metadata,
       &bytes,
       &BTreeSet::new(),
+      &BTreeSet::new(),
       &sources,
       MAX_EXPORT_UNCOMPRESSED_BYTES,
     )
@@ -721,7 +750,7 @@ mod tests {
     let sources = HashMap::from([("existing".into(), RECOVERY_ARCHIVE_PATH.into())]);
 
     assert!(matches!(
-      build_recovery_archive(&metadata, &bytes, &BTreeSet::new(), &sources, 5),
+      build_recovery_archive(&metadata, &bytes, &BTreeSet::new(), &BTreeSet::new(), &sources, 5),
       Err(WorkspaceExportError::OutputLimit)
     ));
   }
@@ -742,6 +771,7 @@ mod tests {
     let archive = build_recovery_archive(
       &metadata,
       &bytes,
+      &BTreeSet::new(),
       &BTreeSet::new(),
       &sources,
       MAX_EXPORT_UNCOMPRESSED_BYTES,

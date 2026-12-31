@@ -9542,6 +9542,13 @@ export interface CreateCommentMutation {
     resolved: boolean;
     createdAt: string;
     updatedAt: string;
+    wordDurableId: string | null;
+    externalAuthor: {
+      name: string;
+      initials: string | null;
+      email: string | null;
+      source: string | null;
+    } | null;
     user: { id: string; name: string; avatarUrl: string | null };
     replies: Array<{
       commentId: string;
@@ -9549,6 +9556,13 @@ export interface CreateCommentMutation {
       content: any;
       createdAt: string;
       updatedAt: string;
+      wordDurableId: string | null;
+      externalAuthor: {
+        name: string;
+        initials: string | null;
+        email: string | null;
+        source: string | null;
+      } | null;
       user: { id: string; name: string; avatarUrl: string | null };
     }>;
   };
@@ -9580,6 +9594,13 @@ export interface ListCommentsQuery {
           resolved: boolean;
           createdAt: string;
           updatedAt: string;
+          wordDurableId: string | null;
+          externalAuthor: {
+            name: string;
+            initials: string | null;
+            email: string | null;
+            source: string | null;
+          } | null;
           user: { id: string; name: string; avatarUrl: string | null };
           replies: Array<{
             commentId: string;
@@ -9587,6 +9608,13 @@ export interface ListCommentsQuery {
             content: any;
             createdAt: string;
             updatedAt: string;
+            wordDurableId: string | null;
+            externalAuthor: {
+              name: string;
+              initials: string | null;
+              email: string | null;
+              source: string | null;
+            } | null;
             user: { id: string; name: string; avatarUrl: string | null };
           }>;
         };
@@ -9612,6 +9640,13 @@ export interface CreateReplyMutation {
     content: any;
     createdAt: string;
     updatedAt: string;
+    wordDurableId: string | null;
+    externalAuthor: {
+      name: string;
+      initials: string | null;
+      email: string | null;
+      source: string | null;
+    } | null;
     user: { id: string; name: string; avatarUrl: string | null };
   };
 }

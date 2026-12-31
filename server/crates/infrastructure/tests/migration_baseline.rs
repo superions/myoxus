@@ -1140,6 +1140,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "document word docs",
       sha384(include_bytes!("../migrations/1153_document_word_docs.sql")),
     ),
+    (
+      1154,
+      "comments word external author",
+      sha384(include_bytes!("../migrations/1154_comments_word_external_author.sql")),
+    ),
   ]
 }
 
@@ -1684,6 +1689,32 @@ async fn assert_forward_schema(pool: &PgPool) {
   assert!(word_doc_schema.9.contains("'word_doc_package'"));
   assert!(word_doc_schema.10.contains("'word_doc_package'"));
   assert!(!word_doc_schema.11.contains("'word_doc_package'"));
+
+  let comment_ext_schema: (String, Option<String>, bool, bool, bool) = sqlx::query_as(
+    "SELECT
+       (SELECT is_nullable FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='comments' AND column_name='author_id'),
+       (SELECT pg_get_constraintdef(oid) FROM pg_constraint
+        WHERE conrelid='public.comments'::regclass
+          AND conname='comments_author_or_external_check' AND convalidated),
+       (SELECT count(*) = 2 FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='comments'
+          AND column_name IN ('external_author', 'word_durable_id')),
+       to_regclass('public.comments_doc_word_durable_id_uidx') IS NOT NULL,
+       EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE conrelid='public.comments'::regclass
+           AND conname='comments_author_id_fkey' AND convalidated
+       )",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1154 comments_word_external_author schema");
+  assert_eq!(comment_ext_schema.0, "YES");
+  assert!(comment_ext_schema.1.is_some());
+  assert!(comment_ext_schema.2);
+  assert!(comment_ext_schema.3);
+  assert!(comment_ext_schema.4);
 }
 
 #[tokio::test]

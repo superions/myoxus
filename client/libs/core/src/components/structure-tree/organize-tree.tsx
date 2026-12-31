@@ -63,6 +63,7 @@ import {
   ExportIcon,
   FavoritedIcon,
   FavoriteIcon,
+  FileTextIcon,
   FilterIcon,
   FolderIcon,
   FolderOffIcon,
@@ -296,6 +297,7 @@ const resolveSiblingDropEffect: StructureTreeNodeDropEffect = ({
 const ACTION_ICONS: Record<TreeActionIconKey, () => React.ReactNode> = {
   page: () => <PageIcon />,
   workbook: () => <TableIcon />,
+  wordDoc: () => <FileTextIcon />,
   presentation: () => <PresentationIcon />,
   folder: () => <FolderIcon />,
   "open-tab": () => <OpenInNewIcon />,
@@ -649,6 +651,8 @@ function OrganizeDocRow({
   const docRecord = useLiveData(docsService.list.doc$(docId));
   const trashed = useLiveData(docRecord?.trash$);
   const docKind = useLiveData(docRecord?.docKind$);
+  const confirmedEditorKind = useLiveData(docRecord?.confirmedEditorKind$);
+  const canLinkChildDoc = confirmedEditorKind === "standard";
   const title = useLiveData(docDisplayMetaService.title$(docId));
   const DocIcon = useLiveData(docDisplayMetaService.icon$(docId));
   const RenderedDocIcon = useMemo<StructureTreeNodeIcon>(
@@ -726,6 +730,9 @@ function OrganizeDocRow({
   const handleDrop = useCallback(
     async (data: DropTargetDropEvent<MyoxusDNDData>) => {
       if (data.treeInstruction?.type === "make-child") {
+        if (!canLinkChildDoc) {
+          return;
+        }
         const entity = data.source.data.entity;
         if (entity?.type === "doc") {
           const allowed = guardService
@@ -750,6 +757,7 @@ function OrganizeDocRow({
       }
     },
     [
+      canLinkChildDoc,
       canOrganize,
       canUpdate,
       docId,
@@ -874,7 +882,7 @@ function OrganizeDocRow({
       active={active}
       collapsed
       collapsible={false}
-      canAcceptChildDrop
+      canAcceptChildDrop={canLinkChildDoc}
       reorderable={canOrganize}
       extractEmojiAsIcon
       hoverPreviewDocId={docId}
@@ -886,7 +894,7 @@ function OrganizeDocRow({
       dndData={dndData}
       canDrop={(args) => {
         if (args.treeInstruction?.type === "make-child") {
-          return args.source.data.entity?.type === "doc";
+          return canLinkChildDoc && args.source.data.entity?.type === "doc";
         }
         return (
           canOrganize &&
@@ -895,7 +903,9 @@ function OrganizeDocRow({
       }}
       dropEffect={(args) => {
         if (args.treeInstruction?.type === "make-child") {
-          return args.source.data.entity?.type === "doc" ? "link" : undefined;
+          return canLinkChildDoc && args.source.data.entity?.type === "doc"
+            ? "link"
+            : undefined;
         }
         return resolveSiblingDropEffect(args);
       }}

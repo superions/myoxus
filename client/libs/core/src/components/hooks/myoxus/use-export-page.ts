@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { WorkbookDownload } from "../../../modules/file-export/run-server-xlsx-export";
+import type { WordDocExportSource } from "../../../modules/word-doc/export";
 import type { RefObject } from "react";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
@@ -14,7 +15,7 @@ import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { useLiveData, useService } from "@myoxus/infra";
 import { track } from "@myoxus/track";
-import { notify } from "@myoxus/ui-facade";
+import { notify, useConfirmModal } from "@myoxus/ui-facade";
 import { useAsyncCallback } from "../myoxus-async-hooks";
 import type { ExportType } from "./page-export-actions";
 /** Map a server error_class string to an i18n key. */
@@ -329,5 +330,156 @@ export function useExportWorkbook(docId: string) {
       setBusy(false);
     }
   }
+  return { busy, download };
+}
+
+/** Standalone native Text documents export packages and audited WordCraft PDFs without Page scopes. */
+export function useExportWordDoc(docId: string) {
+  const workspaceId = useService(WorkspaceService).workspace.id;
+  const server = useService(WorkspaceServerService).server;
+  const { openConfirmModal } = useConfirmModal();
+  const t = useI18n();
+  const [busy, setBusy] = useState(false);
+  const mountedRef = useRef(true);
+  const pendingCancelRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      pendingCancelRef.current?.();
+      pendingCancelRef.current = null;
+    };
+  }, []);
+
+  async function runDownload(source: WordDocExportSource): Promise<void> {
+    let WordDocExportErrorCtor:
+      | (typeof import("../../../modules/word-doc/export"))["WordDocExportError"]
+      | undefined;
+    let WordDocSaveErrorCtor:
+      | (typeof import("../../../modules/word-doc/export"))["WordDocSaveError"]
+      | undefined;
+    let NativeUnavailableCtor:
+      | (typeof import("../../../modules/file-export/deliver-file"))["NativeFileExportUnavailable"]
+      | undefined;
+
+    try {
+      if (!server) throw new Error("Word document server unavailable");
+      const [exportMod, deliverMod] = await Promise.all([
+        import("../../../modules/word-doc/export"),
+        import("../../../modules/file-export/deliver-file"),
+      ]);
+      WordDocExportErrorCtor = exportMod.WordDocExportError;
+      WordDocSaveErrorCtor = exportMod.WordDocSaveError;
+      NativeUnavailableCtor = deliverMod.NativeFileExportUnavailable;
+
+      const { outcome, filename, format } =
+        await exportMod.runServerWordDocExport(
+          server.scope.get(FetchService),
+          workspaceId,
+          docId,
+          source,
+        );
+      if (outcome !== "cancelled") {
+        notify.success({
+          title:
+            format === "pdf"
+              ? t["com.myoxus.export.pdf.success"]()
+              : outcome === "saved"
+                ? t["com.myoxus.export.word.saved"]()
+                : t["com.myoxus.export.word.provided"](),
+          message: filename,
+        });
+      }
+    } catch (error) {
+      if (
+        source.kind === "package" &&
+        !source.discardMailMerge &&
+        WordDocExportErrorCtor &&
+        error instanceof WordDocExportErrorCtor &&
+        error.status === 409 &&
+        error.code === "mail_merge_consent_required"
+      ) {
+        const confirmed = await new Promise<boolean>((resolve) => {
+          let settled = false;
+          const settle = (value: boolean) => {
+            if (settled) return;
+            settled = true;
+            if (pendingCancelRef.current === cancel) {
+              pendingCancelRef.current = null;
+            }
+            resolve(value);
+          };
+          const cancel = () => settle(false);
+          if (!mountedRef.current) {
+            settle(false);
+            return;
+          }
+          pendingCancelRef.current = cancel;
+          openConfirmModal({
+            title: t["com.myoxus.word-doc.export.mail-merge-title"](),
+            description:
+              t["com.myoxus.word-doc.export.mail-merge-description"](),
+            confirmText: t["Confirm"](),
+            cancelText: t["Cancel"](),
+            onConfirm: () => settle(true),
+            onCancel: () => settle(false),
+            onExitTransitionEnd: () => settle(false),
+          });
+        });
+        if (confirmed && mountedRef.current) {
+          await runDownload({ ...source, discardMailMerge: true });
+        }
+        return;
+      }
+
+      let message = t["com.myoxus.export.word.connection"]();
+      if (WordDocExportErrorCtor && error instanceof WordDocExportErrorCtor) {
+        if (
+          error.status === 422 &&
+          error.code === "document_metadata_incomplete"
+        ) {
+          const base =
+            t["com.myoxus.pdf-export.dialog.document-metadata.blocked"]();
+          message = error.missingRequiredMetadataFields?.length
+            ? `${base}: ${error.missingRequiredMetadataFields.join(", ")}`
+            : base;
+        } else if (error.status === 422) {
+          message = t["com.myoxus.export.word.conversion-failed"]();
+        } else if ([401, 403, 404].includes(error.status)) {
+          message = t["com.myoxus.no-permission"]();
+        } else if (error.status === 413) {
+          message = t["com.myoxus.export.word.size"]();
+        }
+      } else if (
+        NativeUnavailableCtor &&
+        error instanceof NativeUnavailableCtor
+      ) {
+        message = t["com.myoxus.export.word.update-required"]();
+      } else if (
+        WordDocSaveErrorCtor &&
+        error instanceof WordDocSaveErrorCtor
+      ) {
+        message = t["com.myoxus.export.word.save-failed"]();
+      }
+      notify.error({
+        title: t["com.myoxus.editor.resource.download-failed"](),
+        message,
+      });
+    }
+  }
+
+  async function download(source: WordDocExportSource) {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await runDownload(source);
+    } finally {
+      if (mountedRef.current) {
+        setBusy(false);
+      }
+    }
+  }
+
   return { busy, download };
 }

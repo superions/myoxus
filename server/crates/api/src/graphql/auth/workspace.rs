@@ -2080,18 +2080,22 @@ impl WorkspaceType {
       .await
       .map_err(map_gql_error)?;
     // Phase 1: Load all replies for each thread (still per-thread, but needed
-    // for the reply data).  Collect all unique author IDs from threads + replies.
+    // for the reply data).  Collect all unique internal author IDs from threads + replies.
     let mut author_ids = HashSet::new();
     let mut thread_replies = Vec::with_capacity(threads.len());
     for thread in &threads {
-      author_ids.insert(thread.comment.author_id);
+      if let Some(author_id) = thread.comment.author_id {
+        author_ids.insert(author_id);
+      }
       let replies = state
         .comment()
         .list_comment_replies(snapshot.user.id, self.id, doc_uuid, thread.comment.id, 0, 100)
         .await
         .map_err(map_gql_error)?;
       for reply in &replies {
-        author_ids.insert(reply.author_id);
+        if let Some(author_id) = reply.author_id {
+          author_ids.insert(author_id);
+        }
       }
       thread_replies.push(replies);
     }
@@ -2105,19 +2109,27 @@ impl WorkspaceType {
       .await
       .map_err(map_gql_error)?;
 
-    // Helper closure: resolve author → PublicUserType with fallback.
-    let resolve_author = |author_id: Uuid| -> PublicUserType {
-      match authors.get(&author_id) {
-        Some(value) => PublicUserType {
-          id: ID::from(value.id.to_string()),
-          email: value.email.clone(),
-          name: value.name.clone().unwrap_or_else(|| value.email.clone()),
-          avatar_url: value.avatar_url.clone(),
+    // Helper closure: resolve internal or external author → PublicUserType.
+    let resolve_author = |comment: &myoxus_domain::entities::Comment| -> PublicUserType {
+      match comment.author_id {
+        Some(author_id) => match authors.get(&author_id) {
+          Some(value) => PublicUserType {
+            id: ID::from(value.id.to_string()),
+            email: value.email.clone(),
+            name: value.name.clone().unwrap_or_else(|| value.email.clone()),
+            avatar_url: value.avatar_url.clone(),
+          },
+          None => PublicUserType {
+            id: ID::from(author_id.to_string()),
+            email: String::new(),
+            name: "Unknown".to_string(),
+            avatar_url: None,
+          },
         },
         None => PublicUserType {
-          id: ID::from(author_id.to_string()),
+          id: ID::from(comment.compat_author_id().to_string()),
           email: String::new(),
-          name: "Unknown".to_string(),
+          name: comment.external_author_name().unwrap_or("External Author").to_string(),
           avatar_url: None,
         },
       }
@@ -2126,11 +2138,11 @@ impl WorkspaceType {
     // Phase 3: Assemble the response using the pre-fetched author map.
     let mut edges = Vec::with_capacity(threads.len());
     for (idx, (thread, replies)) in threads.into_iter().zip(thread_replies).enumerate() {
-      let user = resolve_author(thread.comment.author_id);
+      let user = resolve_author(&thread.comment);
       let mapped_replies: Vec<ReplyObjectType> = replies
         .into_iter()
         .map(|reply| {
-          let reply_user = resolve_author(reply.author_id);
+          let reply_user = resolve_author(&reply);
           ReplyObjectType {
             id: ID::from(reply.id.to_string()),
             comment_id: ID::from(thread.comment.id.to_string()),
@@ -2138,6 +2150,8 @@ impl WorkspaceType {
             created_at: reply.created_at,
             updated_at: reply.updated_at,
             user: reply_user,
+            external_author: reply.external_author.map(Into::into),
+            word_durable_id: reply.word_durable_id,
           }
         })
         .collect();
@@ -2154,6 +2168,8 @@ impl WorkspaceType {
           created_at: thread.comment.created_at,
           updated_at: thread.comment.updated_at,
           user,
+          external_author: thread.comment.external_author.map(Into::into),
+          word_durable_id: thread.comment.word_durable_id,
           replies: mapped_replies,
         },
       });

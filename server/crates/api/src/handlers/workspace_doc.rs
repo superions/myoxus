@@ -915,6 +915,10 @@ pub(crate) async fn workspace_doc_handler(
     error!(workspace_id = %workspace_uuid, doc_id = %doc_uuid, error = %e, "document metadata lookup failed");
     StatusCode::INTERNAL_SERVER_ERROR
   })?;
+  let editor_kind = metadata
+    .as_ref()
+    .map(|doc| doc.editor_kind.as_str())
+    .unwrap_or("standard");
   let publish_mode = metadata
     .and_then(|doc| doc.public_mode)
     .map(|v| {
@@ -928,6 +932,10 @@ pub(crate) async fn workspace_doc_handler(
   response.headers_mut().insert(
     "publish-mode",
     publish_mode.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
+  );
+  response.headers_mut().insert(
+    "editor-kind",
+    editor_kind.parse().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?,
   );
   Ok(response)
 }

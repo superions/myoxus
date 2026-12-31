@@ -2092,12 +2092,14 @@ A top-level document comment with its nested replies.
 | --- | --- |
 | `content`<br>[JSON](./scalars.md#json)! |  |
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `externalAuthor`<br>[ExternalCommentAuthorType](./objects.md#externalcommentauthortype) | External author attribution when imported from \`.docx\` without a Myoxus user. |
 | `id`<br>`ID`! |  |
 | `parentCommentId`<br>`ID` |  |
 | `replies`<br>\[[ReplyObjectType](./objects.md#replyobjecttype)!\]! |  |
 | `resolved`<br>`Boolean`! |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `user`<br>[PublicUserType](./objects.md#publicusertype)! |  |
+| `wordDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 
 ## CommentObjectTypeEdge
 
@@ -2114,15 +2116,17 @@ Cursor-based edge for a paginated comment list.
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
-| `authorId`<br>`ID`! |  |
+| `authorId`<br>`ID`! | Author user ID (deterministic UUIDv5 for imported external comments). |
 | `body`<br>[JSON](./scalars.md#json)! |  |
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `docId`<br>`ID`! |  |
+| `externalAuthor`<br>[ExternalCommentAuthorType](./objects.md#externalcommentauthortype) | External author attribution when imported from \`.docx\` without a Myoxus user. |
 | `id`<br>`ID`! |  |
 | `parentCommentId`<br>`ID` |  |
 | `resolved`<br>`Boolean`! |  |
 | `unread`<br>`Boolean`! | Whether the requesting user has unread activity in this thread. |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `wordDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 | `workspaceId`<br>`ID`! |  |
 
 ## ConfigChangelogEntryType
@@ -5178,6 +5182,18 @@ Application-resolved values ready for direct consumption.
 | `docId`<br>`String`! |  |
 | `spaceId`<br>`String`! |  |
 
+## ExternalCommentAuthorType
+
+External author metadata for imported Word (\`.docx\`) comments.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `email`<br>`String` |  |
+| `initials`<br>`String` |  |
+| `name`<br>`String`! |  |
+| `source`<br>`String` |  |
+
 ## GitSyncBindingType
 
 Stable mapping between a Myoxus document and a Git file. Identity is maintained via \`syncId\` (persisted in YAML frontmatter). Path changes do not alter the binding — only the \`repoPath\` field is updated.
@@ -5822,6 +5838,7 @@ Per-member availability breakdown returned by \`calendarSchedulingAvailability\`
 | `createOverviewDocument`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`workspaceId`: `String`!<br><br>Create an exclusive \`doc\_kind = 'overview'\` document bound to the workspace root (\`folderId = null\`, requires \`SettingsUpdate\`) or an Organizer folder (\`folderId != null\`, requires \`OrganizeUpdate\`). |
 | `createProject`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateProjectInput](./inputs.md#createprojectinput)! |
 | `createReply`<br>[ReplyObjectType](./objects.md#replyobjecttype)! | `input`: [ReplyCreateInput](./inputs.md#replycreateinput)! |
+| `createWordDocComment`<br>[CommentObjectType](./objects.md#commentobjecttype)! | `input`: [CreateWordDocCommentInput](./inputs.md#createworddoccommentinput)! |
 | `createWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `init`: [Upload](./scalars.md#upload)<br>`input`: [CreateWorkspaceInput](./inputs.md#createworkspaceinput) |
 | `createWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput)! |
 | `createWorkspaceEvent`<br>[CalendarEventType](./objects.md#calendareventtype)! | `input`: [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput)!<br><br>Create a workspace-native calendar event. Enforces INV-CAL-NATIVE-03 (workspace write permission). |
@@ -7064,9 +7081,11 @@ A reply to a document comment thread.
 | `commentId`<br>`ID`! |  |
 | `content`<br>[JSON](./scalars.md#json)! |  |
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `externalAuthor`<br>[ExternalCommentAuthorType](./objects.md#externalcommentauthortype) | External author attribution when imported from \`.docx\` without a Myoxus user. |
 | `id`<br>`ID`! |  |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `user`<br>[PublicUserType](./objects.md#publicusertype)! |  |
+| `wordDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 
 ## ResolvedSavedAssistantSelection
 

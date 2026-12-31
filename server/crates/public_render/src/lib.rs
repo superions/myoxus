@@ -21,6 +21,7 @@ pub mod response_pages;
 pub mod seo;
 pub mod site_shell;
 pub mod social_card;
+pub mod word_doc;
 
 #[cfg(test)]
 mod preview_tests;

@@ -73,7 +73,7 @@ pub(super) async fn read(
         .map_err(map_page_lifecycle_error)?;
       let profiles = users
         .auth
-        .get_historical_profiles(&rows.iter().map(|r| r.comment.author_id).collect::<Vec<_>>())
+        .get_historical_profiles(&rows.iter().filter_map(|r| r.comment.author_id).collect::<Vec<_>>())
         .await
         .map_err(map_page_lifecycle_error)?;
       length = rows.len();
@@ -98,7 +98,7 @@ pub(super) async fn read(
         .map_err(map_page_lifecycle_error)?;
       let profiles = users
         .auth
-        .get_historical_profiles(&rows.iter().map(|r| r.author_id).collect::<Vec<_>>())
+        .get_historical_profiles(&rows.iter().filter_map(|r| r.author_id).collect::<Vec<_>>())
         .await
         .map_err(map_page_lifecycle_error)?;
       length = rows.len();
@@ -161,7 +161,26 @@ fn attribution(id: Uuid, profiles: &HashMap<Uuid, HistoricalUserProfile>) -> Val
   json!({"id":id,"name":profiles.get(&id).and_then(|p|p.name.as_ref())})
 }
 fn comment_json(comment: &Comment, profiles: &HashMap<Uuid, HistoricalUserProfile>) -> Value {
-  json!({"id":comment.id,"parentCommentId":comment.parent_comment_id,"author":attribution(comment.author_id,profiles),"body":comment.body,"resolved":comment.resolved,"createdAt":comment.created_at,"updatedAt":comment.updated_at})
+  let author = match comment.author_id {
+    Some(id) => attribution(id, profiles),
+    None => json!({"id": comment.compat_author_id(), "name": comment.external_author_name()}),
+  };
+  let mut obj = json!({
+    "id": comment.id,
+    "parentCommentId": comment.parent_comment_id,
+    "author": author,
+    "body": comment.body,
+    "resolved": comment.resolved,
+    "createdAt": comment.created_at,
+    "updatedAt": comment.updated_at,
+  });
+  if let Some(external) = &comment.external_author {
+    obj["externalAuthor"] = json!(external);
+  }
+  if let Some(durable_id) = &comment.word_durable_id {
+    obj["wordDurableId"] = json!(durable_id);
+  }
+  obj
 }
 
 /// Composed creation keeps uncertain admissions after any possible durable

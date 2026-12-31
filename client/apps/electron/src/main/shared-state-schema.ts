@@ -10,6 +10,7 @@ export const workbenchViewIconNameSchema = z.enum([
   "edgeless",
   "presentation",
   "workbook",
+  "wordDoc",
   "journal",
   "attachment",
   "pdf",

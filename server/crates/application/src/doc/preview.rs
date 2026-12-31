@@ -43,8 +43,8 @@ pub struct DocumentPreviewSource {
   pub fields: Vec<yjs::document_field::DocumentField>,
   /// Reachable embedded Calc Table links discovered in the same bounded Yjs read.
   pub calc_links: Vec<crate::xlsx::CalcLink>,
-  /// True when the document itself is a native Spreadsheet (`myoxus:workbook` root).
-  pub is_workbook: bool,
+  /// Three-state editor kind detected from the bounded Yjs root map.
+  pub editor_kind: myoxus_domain::entities::DocEditorKind,
 }
 
 #[derive(Debug, Error)]
@@ -109,11 +109,18 @@ impl DocumentPreviewSourceService {
         request.doc_id,
         request.limits.max_input_bytes,
         move |doc| {
-          let is_workbook = {
+          let detected_kind = {
             use yrs::{ReadTxn, Transact};
-            doc.transact().get_map("myoxus:workbook").is_some()
+            let txn = doc.transact();
+            if txn.get_map("myoxus:workbook").is_some() {
+              myoxus_domain::entities::DocEditorKind::Workbook
+            } else if txn.get_map(yjs::WORD_DOC_ROOT_KEY).is_some() {
+              myoxus_domain::entities::DocEditorKind::WordDocument
+            } else {
+              myoxus_domain::entities::DocEditorKind::Standard
+            }
           };
-          if is_workbook {
+          if detected_kind == myoxus_domain::entities::DocEditorKind::Workbook {
             let ir = PublicDocIr {
               native_fields: Vec::new(),
               document: myoxus_public_render::Document {
@@ -132,7 +139,53 @@ impl DocumentPreviewSourceService {
               mutation_partial: false,
               native_citations: Default::default(),
             };
-            return (Ok(ir), Vec::new(), true);
+            return (Ok(ir), Vec::new(), detected_kind);
+          }
+          if detected_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+            let excerpt = match crate::word_doc::text_extract::extract_word_doc_excerpt_from_doc(
+              doc,
+              extraction.limits.max_text_chars,
+            ) {
+              Ok(excerpt) => excerpt,
+              Err(err) => {
+                return (
+                  Err(myoxus_public_render::RenderDiagnostic {
+                    code: "preview_invalid_word_doc".to_string(),
+                    message: err.to_string(),
+                    block_id: None,
+                  }),
+                  Vec::new(),
+                  detected_kind,
+                );
+              }
+            };
+            let blocks = if excerpt.is_empty() {
+              Vec::new()
+            } else {
+              vec![myoxus_public_render::Block::Paragraph {
+                block_id: "word-doc-excerpt".to_string(),
+                text: vec![myoxus_public_render::InlineText::plain(excerpt)],
+              }]
+            };
+            let ir = PublicDocIr {
+              native_fields: Vec::new(),
+              document: myoxus_public_render::Document {
+                workspace_id: extraction.workspace_id,
+                doc_id: extraction.doc_id,
+                title: extraction.identity.title.clone(),
+                public_mode: extraction.identity.public_mode.clone(),
+                metadata_badges: Vec::new(),
+                blocks,
+                assets: Vec::new(),
+              },
+              diagnostics: Vec::new(),
+              native_text: Default::default(),
+              native_children: Default::default(),
+              native_tables: Default::default(),
+              mutation_partial: false,
+              native_citations: Default::default(),
+            };
+            return (Ok(ir), Vec::new(), detected_kind);
           }
           let ir = document_excerpt_from_yrs_doc(
             extraction.workspace_id,
@@ -150,7 +203,7 @@ impl DocumentPreviewSourceService {
               anchor_id,
             })
             .collect::<Vec<_>>();
-          (ir, calc_links, false)
+          (ir, calc_links, myoxus_domain::entities::DocEditorKind::Standard)
         },
       )
       .await
@@ -160,7 +213,7 @@ impl DocumentPreviewSourceService {
     }
     let source_read_us = started.elapsed().as_micros() as u64;
     let projection_started = Instant::now();
-    let (ir_result, calc_links, is_workbook) = loaded.projected;
+    let (ir_result, calc_links, editor_kind) = loaded.projected;
     let mut ir = ir_result.map_err(|diagnostic| match diagnostic.code.as_str() {
       "preview_unsupported_mode" => PreviewSourceError::Unsupported,
       code if code.ends_with("_limit") => PreviewSourceError::Limit,
@@ -212,16 +265,18 @@ impl DocumentPreviewSourceService {
     };
     let projection_wall_us = projection_started.elapsed().as_micros() as u64;
     tracing::debug!(target: "myoxus_preview_perf", source_read_us, projection_wall_us, "projected bounded preview source");
+    let empty = !loaded.has_real_content
+      || (editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument && ir.document.blocks.is_empty());
     Ok(DocumentPreviewSource {
       ir,
       revision: loaded.revision,
       metadata_revision: request.identity.metadata_revision,
       assets: Vec::new(),
-      empty: !loaded.has_real_content,
+      empty,
       fields,
       field_freshness,
       calc_links,
-      is_workbook,
+      editor_kind,
     })
   }
 

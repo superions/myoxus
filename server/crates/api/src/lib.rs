@@ -997,6 +997,18 @@ fn build_router_with_options(
     .route("/public/{workspace_id}", get(public_workspace_handler))
     .route("/public/{workspace_id}/{doc_id}", get(public_document_handler))
     .route(
+      "/public/{workspace_id}/{doc_id}/word-meta",
+      get(handlers::public::public_word_meta_handler),
+    )
+    .route(
+      "/public/{workspace_id}/{doc_id}/word-pages/{page_index}",
+      get(handlers::public::public_word_page_handler),
+    )
+    .route(
+      "/public/{workspace_id}/{doc_id}/export/pdf",
+      get(handlers::public::public_word_pdf_handler),
+    )
+    .route(
       "/public-assets/{workspace_id}/{doc_id}/{asset_hash}/{filename}",
       get(public_asset_handler),
     )

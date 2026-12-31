@@ -18253,6 +18253,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.toolbar.view-in-toc"](): string;
   /** Unfold all headings and lists */
   ["com.myoxus.editor.unfold-all"](): string;
+  /** This editor is unavailable in this version of Myoxus. */
+  ["com.myoxus.editor.unsupported"](): string;
   /** Width */
   ["com.myoxus.editor.width"](): string;
   /** Fit to screen */
@@ -24519,6 +24521,158 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbench.tab.page-menu-open"](): string;
   /** Remove {{tool}} */
   ["com.myoxus.workbench.tool.remove"](options: { readonly ["tool"]: string; }): string;
+  /** Unsafe link blocked */
+  ["com.myoxus.word-doc.canvas.blocked-link-title"](): string;
+  /** Document text */
+  ["com.myoxus.word-doc.canvas.body-label"](): string;
+  /** Close header and footer */
+  ["com.myoxus.word-doc.canvas.close-hf"](): string;
+  /** Column break */
+  ["com.myoxus.word-doc.canvas.column-break"](): string;
+  /** Double-click to edit footer */
+  ["com.myoxus.word-doc.canvas.double-click-footer"](): string;
+  /** Double-click to edit header */
+  ["com.myoxus.word-doc.canvas.double-click-header"](): string;
+  /** Footer — Section {{section}} */
+  ["com.myoxus.word-doc.canvas.footer-label"](options: { readonly ["section"]: string; }): string;
+  /** Header — Section {{section}} */
+  ["com.myoxus.word-doc.canvas.header-label"](options: { readonly ["section"]: string; }): string;
+  /** Could not load document permissions and protection metadata. Editing is paused until the status can be verified. */
+  ["com.myoxus.word-doc.canvas.info-load-error"](): string;
+  /** Loading document… */
+  ["com.myoxus.word-doc.canvas.loading"](): string;
+  /** Page break */
+  ["com.myoxus.word-doc.canvas.page-break"](): string;
+  /** Page {{page}} */
+  ["com.myoxus.word-doc.canvas.page-guide"](options: { readonly ["page"]: string; }): string;
+  /** Unsafe links or external images were removed on paste. */
+  ["com.myoxus.word-doc.canvas.paste-sanitized"](): string;
+  /** Current file (.{{ext}}) */
+  ["com.myoxus.word-doc.download.current"](options: { readonly ["ext"]: string; }): string;
+  /** Download this version (.{{ext}}) */
+  ["com.myoxus.word-doc.download.history-version"](options: { readonly ["ext"]: string; }): string;
+  /** Download document */
+  ["com.myoxus.word-doc.download.menu"](): string;
+  /** Original uploaded file (.{{ext}}) */
+  ["com.myoxus.word-doc.download.original"](options: { readonly ["ext"]: string; }): string;
+  /** Download as PDF */
+  ["com.myoxus.word-doc.download.pdf"](): string;
+  /** This document contains external mail-merge connections. Exporting removes those links from the downloaded file. */
+  ["com.myoxus.word-doc.export.mail-merge-description"](): string;
+  /** Discard mail-merge links? */
+  ["com.myoxus.word-doc.export.mail-merge-title"](): string;
+  /** This saved version contains no visible text blocks. */
+  ["com.myoxus.word-doc.history.snapshot-empty"](): string;
+  /** Could not load the selected historical version. */
+  ["com.myoxus.word-doc.history.snapshot-load-error"](): string;
+  /** Text preview of this saved version. Use “Changes to current” to compare, or download this version. */
+  ["com.myoxus.word-doc.history.snapshot-notice"](): string;
+  /** Mark as template */
+  ["com.myoxus.word-doc.menu.mark-template"](): string;
+  /** Remove template mark */
+  ["com.myoxus.word-doc.menu.unmark-template"](): string;
+  /** Endnotes */
+  ["com.myoxus.word-doc.notes.endnotes"](): string;
+  /** Footnotes */
+  ["com.myoxus.word-doc.notes.footnotes"](): string;
+  /** Footnotes and endnotes */
+  ["com.myoxus.word-doc.notes.pane-title"](): string;
+  /** Field */
+  ["com.myoxus.word-doc.object.field"](): string;
+  /** Image */
+  ["com.myoxus.word-doc.object.image"](): string;
+  /** Text box */
+  ["com.myoxus.word-doc.object.textbox"](): string;
+  /** Preview rendering is temporarily busy. Please try again shortly. */
+  ["com.myoxus.word-doc.print.busy-error"](): string;
+  /** Converted from {{format}} on import. */
+  ["com.myoxus.word-doc.print.diagnostics-converted"](options: { readonly ["format"]: string; }): string;
+  /** This document has no pages to preview. */
+  ["com.myoxus.word-doc.print.empty"](): string;
+  /** Fit width */
+  ["com.myoxus.word-doc.print.fit-width"](): string;
+  /** Jump to page */
+  ["com.myoxus.word-doc.print.jump-to-page"](): string;
+  /** Could not load the document preview. Check your connection and try again. */
+  ["com.myoxus.word-doc.print.load-error"](): string;
+  /** Offline — Word document previews and downloads require a connection to the workspace server. */
+  ["com.myoxus.word-doc.print.offline-notice"](): string;
+  /** Page {{page}} of {{total}} */
+  ["com.myoxus.word-doc.print.page-of"](options: { readonly ["page"]: string; readonly ["total"]: string; }): string;
+  /** editing restrictions */
+  ["com.myoxus.word-doc.print.protected-edit"](): string;
+  /** formatting lock */
+  ["com.myoxus.word-doc.print.protected-formatting"](): string;
+  /** This document has Office protection enabled ({{reasons}}). */
+  ["com.myoxus.word-doc.print.protected-notice"](options: { readonly ["reasons"]: string; }): string;
+  /** digital signature */
+  ["com.myoxus.word-doc.print.protected-signed"](): string;
+  /** write protection */
+  ["com.myoxus.word-doc.print.protected-write"](): string;
+  /** Show comments */
+  ["com.myoxus.word-doc.print.show-comments"](): string;
+  /** Page thumbnails */
+  ["com.myoxus.word-doc.print.thumbnails"](): string;
+  /** Page zoom */
+  ["com.myoxus.word-doc.print.zoom-label"](): string;
+  /** Edit copy */
+  ["com.myoxus.word-doc.protection.edit-copy"](): string;
+  /** Could not create an editable copy. Please try again. */
+  ["com.myoxus.word-doc.protection.edit-copy-failed"](): string;
+  /** Only comments are allowed while this restriction is active. */
+  ["com.myoxus.word-doc.protection.mode.comments"](): string;
+  /** Formatting changes are restricted in this document. */
+  ["com.myoxus.word-doc.protection.mode.formatting-only"](): string;
+  /** This document is restricted to form fields and is read-only here. */
+  ["com.myoxus.word-doc.protection.mode.forms"](): string;
+  /** This document carries a protection password. */
+  ["com.myoxus.word-doc.protection.mode.password-protected"](): string;
+  /** This document is marked read-only. */
+  ["com.myoxus.word-doc.protection.mode.read-only"](): string;
+  /** This document is digitally signed. Edit a copy to make changes without invalidating the original signature. */
+  ["com.myoxus.word-doc.protection.mode.signed"](): string;
+  /** Tracked changes are enforced on this document. */
+  ["com.myoxus.word-doc.protection.mode.tracked-changes"](): string;
+  /** This document is write-protected. Edit a copy to make changes. */
+  ["com.myoxus.word-doc.protection.mode.write-protected"](): string;
+  /** Enter the document protection password to remove editing restrictions in place. */
+  ["com.myoxus.word-doc.protection.unlock-description"](): string;
+  /** Incorrect password or unlocking failed. Please try again. */
+  ["com.myoxus.word-doc.protection.unlock-failed"](): string;
+  /** Protection password */
+  ["com.myoxus.word-doc.protection.unlock-password-label"](): string;
+  /** Document protection removed. */
+  ["com.myoxus.word-doc.protection.unlock-success"](): string;
+  /** Unlock document protection */
+  ["com.myoxus.word-doc.protection.unlock-title"](): string;
+  /** Could not rename the document. Please try again. */
+  ["com.myoxus.word-doc.rename.failed"](): string;
+  /** Rename document */
+  ["com.myoxus.word-doc.rename.title"](): string;
+  /** First-line indent */
+  ["com.myoxus.word-doc.ruler.indent-first"](): string;
+  /** Left indent */
+  ["com.myoxus.word-doc.ruler.indent-left"](): string;
+  /** Right indent */
+  ["com.myoxus.word-doc.ruler.indent-right"](): string;
+  /** Document ruler */
+  ["com.myoxus.word-doc.ruler.label"](): string;
+  /** Left page margin */
+  ["com.myoxus.word-doc.ruler.margin-left"](): string;
+  /** Right page margin */
+  ["com.myoxus.word-doc.ruler.margin-right"](): string;
+  /** Double-click to remove tab stop */
+  ["com.myoxus.word-doc.ruler.remove-tab"](): string;
+  /** Page guides */
+  ["com.myoxus.word-doc.status.page-guides"](): string;
+  /** {{count}} page */
+  ["com.myoxus.word-doc.status.pages_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** {{count}} pages */
+  ["com.myoxus.word-doc.status.pages_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** Ruler */
+  ["com.myoxus.word-doc.status.ruler"](): string;
+  /** Section {{index}} */
+  ["com.myoxus.word-doc.status.section"](options: { readonly ["index"]: string; }): string;
   /** Add sheet */
   ["com.myoxus.workbook.add-sheet"](): string;
   /** Cell address */
@@ -24901,8 +25055,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.workbook.unmerge-cells"](): string;
   /** The spreadsheet cannot be changed safely here. No changes were saved. */
   ["com.myoxus.workbook.unsafe-structure"](): string;
-  /** This editor is unavailable in this version of Myoxus. */
-  ["com.myoxus.workbook.unsupported"](): string;
   /** Edited spreadsheet */
   ["com.myoxus.workbook.updated"](): string;
   /** Vertical alignment */

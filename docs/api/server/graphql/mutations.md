@@ -91,6 +91,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `createReply`<br>[ReplyObjectType](./objects.md#replyobjecttype)! | `input`: [ReplyCreateInput](./inputs.md#replycreateinput)! |
 | `createSelfhostWorkspaceCustomerPortal`<br>`String`! | `workspaceId`: `String`! |
 | `createWordDoc`<br>[WordDocMutationResultType](./objects.md#worddocmutationresulttype)! | `input`: [CreateWordDocInput](./inputs.md#createworddocinput)!<br><br>Create a blank native \`WordDocument\` (\`Textdokument\`) with locale paper defaults and active branding font. |
+| `createWordDocComment`<br>[CommentObjectType](./objects.md#commentobjecttype)! | `input`: [CreateWordDocCommentInput](./inputs.md#createworddoccommentinput)! |
 | `createWorkbook`<br>`String`! | `input`: [CreateWorkbookInput](./inputs.md#createworkbookinput)!<br><br>Create an empty, server-backed workbook and return its document key. |
 | `createWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `init`: [Upload](./scalars.md#upload)<br>`input`: [CreateWorkspaceInput](./inputs.md#createworkspaceinput) |
 | `createWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput)! |

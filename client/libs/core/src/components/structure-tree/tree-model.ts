@@ -134,6 +134,7 @@ export interface TreeNodeDescriptor {
 export type TreeActionIconKey =
   | "page"
   | "workbook"
+  | "wordDoc"
   | "presentation"
   | "folder"
   | "open-tab"

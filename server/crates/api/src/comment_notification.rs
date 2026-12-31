@@ -38,6 +38,11 @@ pub async fn normalize_pending_comment(state: &ApiState, data: &Value) -> AuthRe
   {
     return Ok(None);
   }
+  let Some(comment_author_id) = comment.author_id else {
+    // External imported Word comments have no Myoxus author account and never
+    // trigger legacy pending-comment notifications.
+    return Ok(None);
+  };
   let canonical_kind = match data["notificationType"].as_str() {
     Some("comment_mention") => Some(CommentNotificationKind::Mention),
     Some("comment_reply") if data.get("parentCommentId").is_none() => Some(CommentNotificationKind::Reply),
@@ -71,25 +76,28 @@ pub async fn normalize_pending_comment(state: &ApiState, data: &Value) -> AuthRe
       }) else {
         return Ok(None);
       };
+      let Some(parent_author_id) = parent.author_id else {
+        return Ok(None);
+      };
       // An old reply and mention may overlap. Apply the same union policy only
       // for this known pending event; unrelated editor mentions stay independent.
       let intents = state
         .comment()
         .notification_intents(
-          comment.author_id,
+          comment_author_id,
           comment.workspace_id,
           comment.doc_id,
           comment.parent_comment_id,
           &comment.body,
         )
         .await?;
-      let Some(intent) = intents.into_iter().find(|intent| intent.user_id == parent.author_id) else {
+      let Some(intent) = intents.into_iter().find(|intent| intent.user_id == parent_author_id) else {
         return Ok(None);
       };
       intent
     }
   };
-  if intent.user_id == comment.author_id {
+  if intent.user_id == comment_author_id {
     return Ok(None);
   }
   Ok(Some(intent.payload(&comment)))

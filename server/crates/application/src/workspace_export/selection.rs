@@ -26,6 +26,7 @@ use crate::{
 pub enum Source {
   Page(Uuid),
   Presentation(Uuid),
+  WordDocument(Uuid),
   Workbook { title: String, package: Bytes },
 }
 
@@ -87,8 +88,12 @@ impl<'a> Selection<'a> {
   /// Materialize only one member at a time. Workbook identity takes precedence
   /// over ordinary Page/Edgeless display preferences.
   pub async fn source(&self, index: usize, metadata: &DocumentMetadataService) -> Result<Source, Error> {
-    let id = self.records.get(index).ok_or(Error::Projection)?.id;
+    let record = self.records.get(index).ok_or(Error::Projection)?;
+    let id = record.id;
     let ws = self.scope.workspace_id;
+    if record.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+      return Ok(Source::WordDocument(id));
+    }
     if self.docs.load.workbook_pointer(ws, id, None).await?.is_some() {
       let revision = self
         .docs
@@ -237,7 +242,10 @@ impl SelectionArchive {
     if self.total > 256 * 1024 * 1024 {
       return Err(Error::OutputLimit);
     }
-    if !matches!(extension, "xlsx" | "docx" | "pptx" | "md" | "pdf") {
+    if !matches!(
+      extension,
+      "xlsx" | "docx" | "docm" | "dotx" | "dotm" | "pptx" | "md" | "pdf"
+    ) {
       return Err(Error::Projection);
     }
     let path = filename(index, title, extension);

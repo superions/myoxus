@@ -7,15 +7,20 @@ use uuid::Uuid;
 
 use myoxus_application::auth::AuthError;
 use myoxus_application::comment::SelectionAnchor as SelectionAnchorModel;
-use myoxus_application::permission::{AccessController, WorkspaceResource};
-use myoxus_domain::permission::WorkspaceAction;
+use myoxus_application::permission::{AccessController, DocResource, WorkspaceResource};
+use myoxus_application::word_doc::WordDocPackageSelection;
+use myoxus_application::word_doc::comments::{
+  WordDocCommentAnchorError, WordDocCommentAnchorSpec, generate_word_durable_id,
+  validate_and_build_comment_anchor_delta, validate_comment_anchor_spec,
+};
+use myoxus_domain::permission::{DocAction, WorkspaceAction};
 
 use crate::graphql::utils::{map_gql_error, require_session};
 use crate::websocket;
 
 use super::super::{
-  CommentCreateInput, CommentObjectType, CommentResolveInput, CommentUpdateInput, MentionInput, PublicUserType,
-  ReplyCreateInput, ReplyObjectType, SelectionAnchorInput,
+  CommentCreateInput, CommentObjectType, CommentResolveInput, CommentUpdateInput, CreateWordDocCommentInput,
+  MentionInput, PublicUserType, ReplyCreateInput, ReplyObjectType, SelectionAnchorInput,
 };
 
 #[instrument(skip_all)]
@@ -80,9 +85,211 @@ pub(super) async fn create_comment(
     .map_err(map_gql_error)?
     .comment;
 
+  let user = match comment.author_id {
+    Some(author_id) => state
+      .auth()
+      .get_historical_profile(author_id)
+      .await
+      .map_err(map_gql_error)?
+      .map(|value| PublicUserType {
+        id: ID::from(value.id.to_string()),
+        email: value.email.clone(),
+        name: value.name.unwrap_or(value.email),
+        avatar_url: value.avatar_url,
+      })
+      .unwrap_or(PublicUserType {
+        id: ID::from(author_id.to_string()),
+        email: String::new(),
+        name: "Unknown".to_string(),
+        avatar_url: None,
+      }),
+    None => PublicUserType {
+      id: ID::from(comment.compat_author_id().to_string()),
+      email: String::new(),
+      name: comment.external_author_name().unwrap_or("External Author").to_string(),
+      avatar_url: None,
+    },
+  };
+  Ok(CommentObjectType {
+    id: ID::from(comment.id.to_string()),
+    parent_comment_id: comment.parent_comment_id.map(|value| ID::from(value.to_string())),
+    content: comment.body,
+    resolved: comment.resolved,
+    created_at: comment.created_at,
+    updated_at: comment.updated_at,
+    user,
+    external_author: comment.external_author.map(Into::into),
+    word_durable_id: comment.word_durable_id,
+    replies: Vec::new(),
+  })
+}
+
+/// Create a comment anchored to a `WordDocument` Yjs paragraph range (`WD-10a`).
+///
+/// Validates Yjs anchor coordinates BEFORE inserting the Postgres row so invalid
+/// anchors leave zero orphan comments or notification intents. On signed or
+/// read-only documents, stores the comment and quote-only anchor without mutating Yjs.
+#[instrument(skip_all)]
+pub(super) async fn create_word_doc_comment(
+  ctx: &Context<'_>,
+  input: CreateWordDocCommentInput,
+) -> Result<CommentObjectType> {
+  let (state, snapshot) = require_session(ctx).await?;
+  let workspace_uuid = Uuid::parse_str(&input.workspace_id)
+    .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspace id".to_string())))?;
+  let doc_uuid = crate::graphql::utils::resolve_doc_id(&state, workspace_uuid, &input.doc_id).await?;
+  let source = DocResource {
+    user_id: snapshot.user.id,
+    workspace_id: workspace_uuid,
+    doc_id: doc_uuid,
+  };
+  state
+    .permission_service()
+    .assert(&source, DocAction::CommentsCreate)
+    .await
+    .map_err(map_gql_error)?;
+
+  let record = state
+    .word_doc_service()
+    .read_record(&source, WordDocPackageSelection::Current)
+    .await
+    .map_err(map_gql_error)?;
+  if input.anchor.start_rel_pos < 0 || input.anchor.end_rel_pos < input.anchor.start_rel_pos {
+    return Err(map_gql_error(AuthError::InvalidInput(
+      "invalid Word comment anchor offsets".to_string(),
+    )));
+  }
+  let anchor_spec = WordDocCommentAnchorSpec {
+    story_id: input.anchor.story_id.trim().to_owned(),
+    para_id: input.anchor.para_id.trim().to_owned(),
+    start_rel_pos: usize::try_from(input.anchor.start_rel_pos)
+      .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid startRelPos".to_string())))?,
+    end_rel_pos: usize::try_from(input.anchor.end_rel_pos)
+      .map_err(|_| map_gql_error(AuthError::InvalidInput("invalid endRelPos".to_string())))?,
+    quote: input.anchor.quote,
+  };
+  validate_comment_anchor_spec(&anchor_spec).map_err(|err| map_gql_error(AuthError::InvalidInput(err.to_string())))?;
+
+  let attachment_keys = input.attachment_keys.unwrap_or_default();
+  if attachment_keys.len() > 100 {
+    return Err(map_gql_error(AuthError::InvalidInput(
+      "too many comment attachment keys (max 100)".to_string(),
+    )));
+  }
+  for key in &attachment_keys {
+    if state
+      .blob()
+      .comment_attachment_download(workspace_uuid, doc_uuid, key)
+      .await
+      .map_err(map_gql_error)?
+      .is_none()
+    {
+      return Err(map_gql_error(AuthError::InvalidInput(
+        "invalid document attachment reference".to_string(),
+      )));
+    }
+  }
+
+  let allow_yjs_anchor = record.protected_flags.allows_comment_anchor();
+  let (durable_id, yjs_delta) = if allow_yjs_anchor {
+    let yjs_bytes = state
+      .doc()
+      .load_full_doc(workspace_uuid, doc_uuid)
+      .await
+      .map_err(map_gql_error)?;
+    let spec_for_task = anchor_spec.clone();
+    let (id, delta) =
+      tokio::task::spawn_blocking(move || validate_and_build_comment_anchor_delta(&yjs_bytes, &spec_for_task))
+        .await
+        .map_err(|_| map_gql_error(AuthError::Storage("comment anchor worker failed".to_string())))?
+        .map_err(|err| match err {
+          WordDocCommentAnchorError::Invalid(msg) | WordDocCommentAnchorError::Snapshot(msg) => {
+            map_gql_error(AuthError::InvalidInput(msg))
+          }
+        })?;
+    (id, Some(delta))
+  } else {
+    (generate_word_durable_id(), None)
+  };
+
+  let mut created_comment = None;
+  let mut active_durable_id = durable_id.clone();
+  for attempt in 0..4 {
+    match state
+      .comment()
+      .create_word_doc_comment(
+        snapshot.user.id,
+        workspace_uuid,
+        doc_uuid,
+        input.content.clone(),
+        active_durable_id.clone(),
+      )
+      .await
+    {
+      Ok(comment) => {
+        created_comment = Some(comment);
+        break;
+      }
+      Err(err) if !allow_yjs_anchor && attempt < 3 && err.to_string().contains("comments_doc_word_durable_id_uidx") => {
+        active_durable_id = generate_word_durable_id();
+      }
+      Err(err) => return Err(map_gql_error(err)),
+    }
+  }
+  let comment = created_comment.ok_or_else(|| {
+    map_gql_error(AuthError::Storage(
+      "failed to allocate unique Word comment identifier".to_string(),
+    ))
+  })?;
+
+  let anchor_json = serde_json::json!({
+    "storyId": anchor_spec.story_id,
+    "paraId": anchor_spec.para_id,
+    "startRelPos": anchor_spec.start_rel_pos,
+    "endRelPos": anchor_spec.end_rel_pos,
+    "quote": anchor_spec.quote,
+    "wordDurableId": active_durable_id,
+    "quoteOnly": !allow_yjs_anchor,
+  });
+  if let Err(err) = state
+    .comment()
+    .set_initial_word_doc_comment_anchor(snapshot.user.id, workspace_uuid, doc_uuid, comment.id, anchor_json)
+    .await
+  {
+    let _ = state.comment().delete_comment(snapshot.user.id, comment.id).await;
+    return Err(map_gql_error(err));
+  }
+
+  if let Some(delta) = yjs_delta
+    && let Err(err) = state
+      .doc()
+      .push_word_doc_comment_anchor(snapshot.user.id, workspace_uuid, doc_uuid, delta)
+      .await
+  {
+    let _ = state.comment().delete_comment(snapshot.user.id, comment.id).await;
+    return Err(map_gql_error(err));
+  }
+
+  for key in attachment_keys {
+    if !state
+      .blob()
+      .attach_comment_attachment_to_comment(workspace_uuid, doc_uuid, comment.id, &key, snapshot.user.id)
+      .await
+      .map_err(map_gql_error)?
+    {
+      tracing::warn!(
+        comment_id = %comment.id,
+        workspace_id = %workspace_uuid,
+        doc_id = %doc_uuid,
+        user_id = %snapshot.user.id,
+        "attachment key could not be linked to Word document comment"
+      );
+    }
+  }
+
   let user = state
     .auth()
-    .get_historical_profile(comment.author_id)
+    .get_historical_profile(snapshot.user.id)
     .await
     .map_err(map_gql_error)?
     .map(|value| PublicUserType {
@@ -92,19 +299,21 @@ pub(super) async fn create_comment(
       avatar_url: value.avatar_url,
     })
     .unwrap_or(PublicUserType {
-      id: ID::from(comment.author_id.to_string()),
+      id: ID::from(snapshot.user.id.to_string()),
       email: String::new(),
       name: "Unknown".to_string(),
       avatar_url: None,
     });
   Ok(CommentObjectType {
     id: ID::from(comment.id.to_string()),
-    parent_comment_id: comment.parent_comment_id.map(|value| ID::from(value.to_string())),
+    parent_comment_id: None,
     content: comment.body,
     resolved: comment.resolved,
     created_at: comment.created_at,
     updated_at: comment.updated_at,
     user,
+    external_author: comment.external_author.map(Into::into),
+    word_durable_id: comment.word_durable_id,
     replies: Vec::new(),
   })
 }
@@ -181,23 +390,31 @@ pub(super) async fn create_reply(ctx: &Context<'_>, input: ReplyCreateInput) -> 
     )
     .await
     .map_err(map_gql_error)?;
-  let user = state
-    .auth()
-    .get_historical_profile(reply.author_id)
-    .await
-    .map_err(map_gql_error)?
-    .map(|value| PublicUserType {
-      id: ID::from(value.id.to_string()),
-      email: value.email.clone(),
-      name: value.name.unwrap_or(value.email),
-      avatar_url: value.avatar_url,
-    })
-    .unwrap_or(PublicUserType {
-      id: ID::from(reply.author_id.to_string()),
+  let user = match reply.author_id {
+    Some(author_id) => state
+      .auth()
+      .get_historical_profile(author_id)
+      .await
+      .map_err(map_gql_error)?
+      .map(|value| PublicUserType {
+        id: ID::from(value.id.to_string()),
+        email: value.email.clone(),
+        name: value.name.unwrap_or(value.email),
+        avatar_url: value.avatar_url,
+      })
+      .unwrap_or(PublicUserType {
+        id: ID::from(author_id.to_string()),
+        email: String::new(),
+        name: "Unknown".to_string(),
+        avatar_url: None,
+      }),
+    None => PublicUserType {
+      id: ID::from(reply.compat_author_id().to_string()),
       email: String::new(),
-      name: "Unknown".to_string(),
+      name: reply.external_author_name().unwrap_or("External Author").to_string(),
       avatar_url: None,
-    });
+    },
+  };
   Ok(ReplyObjectType {
     id: ID::from(reply.id.to_string()),
     comment_id: ID::from(parent_id.to_string()),
@@ -205,6 +422,8 @@ pub(super) async fn create_reply(ctx: &Context<'_>, input: ReplyCreateInput) -> 
     created_at: reply.created_at,
     updated_at: reply.updated_at,
     user,
+    external_author: reply.external_author.map(Into::into),
+    word_durable_id: reply.word_durable_id,
   })
 }
 

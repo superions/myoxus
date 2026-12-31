@@ -175,10 +175,17 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
     for external_id in external_ids {
       let row = sqlx::query(
         "SELECT d.id, d.external_id, d.title, d.metadata_revision, p.primary_mode,
+          CASE
+            WHEN w.doc_id IS NOT NULL THEN 'workbook'
+            WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+            ELSE 'standard'
+          END AS editor_kind,
           GREATEST(COALESCE((SELECT MAX(sequence) FROM doc_updates WHERE workspace_id=$1 AND doc_id=d.id),0),
                    COALESCE((SELECT last_sequence FROM doc_snapshots WHERE workspace_id=$1 AND doc_id=d.id),0)) AS document_revision
          FROM docs d
          JOIN document_template_state t ON t.doc_id=d.id
+         LEFT JOIN document_workbooks w ON w.doc_id=d.id
+         LEFT JOIN document_word_docs wd ON wd.doc_id=d.id
          LEFT JOIN document_presentation_state p ON p.doc_id=d.id
          WHERE d.workspace_id=$1 AND d.external_id=$2 AND d.deleted_at IS NULL
            AND d.blocked=FALSE AND d.is_workspace_root=FALSE
@@ -198,6 +205,7 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
         document_revision: row.get("document_revision"),
         metadata_revision: row.get("metadata_revision"),
         primary_mode: row.get("primary_mode"),
+        editor_kind: parse_editor_kind(row.get::<String, _>("editor_kind").as_str()),
         update,
       });
     }
@@ -217,9 +225,16 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
       i64::try_from(offset).map_err(|_| RepositoryError::Validation("template offset is too large".into()))?;
     let sql = format!(
       r#"
-      SELECT d.id, d.external_id, d.title
+      SELECT d.id, d.external_id, d.title,
+             CASE
+               WHEN w.doc_id IS NOT NULL THEN 'workbook'
+               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+               ELSE 'standard'
+             END AS editor_kind
       FROM docs d
       INNER JOIN document_template_state template ON template.doc_id = d.id
+      LEFT JOIN document_workbooks w ON w.doc_id = d.id
+      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       WHERE d.workspace_id = $1
         AND {NATIVE_TEMPLATE_SOURCE_PREDICATE}
       ORDER BY d.created_at DESC, d.id DESC
@@ -240,6 +255,7 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
           doc_id: row.get("id"),
           external_id: row.get("external_id"),
           title: row.get("title"),
+          editor_kind: parse_editor_kind(row.get::<String, _>("editor_kind").as_str()),
         })
         .collect(),
     )
@@ -249,9 +265,16 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
   async fn get_candidate(&self, workspace_id: Uuid, doc_id: Uuid) -> RepoResult<Option<DocumentTemplateCandidate>> {
     let sql = format!(
       r#"
-      SELECT d.id, d.external_id, d.title
+      SELECT d.id, d.external_id, d.title,
+             CASE
+               WHEN w.doc_id IS NOT NULL THEN 'workbook'
+               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+               ELSE 'standard'
+             END AS editor_kind
       FROM docs d
       INNER JOIN document_template_state template ON template.doc_id = d.id
+      LEFT JOIN document_workbooks w ON w.doc_id = d.id
+      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       WHERE d.workspace_id = $1
         AND d.id = $2
         AND {NATIVE_TEMPLATE_SOURCE_PREDICATE}
@@ -267,7 +290,16 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
       doc_id: row.get("id"),
       external_id: row.get("external_id"),
       title: row.get("title"),
+      editor_kind: parse_editor_kind(row.get::<String, _>("editor_kind").as_str()),
     }))
+  }
+}
+
+fn parse_editor_kind(raw: &str) -> myoxus_domain::entities::DocEditorKind {
+  match raw {
+    "workbook" => myoxus_domain::entities::DocEditorKind::Workbook,
+    "word_document" => myoxus_domain::entities::DocEditorKind::WordDocument,
+    _ => myoxus_domain::entities::DocEditorKind::Standard,
   }
 }
 

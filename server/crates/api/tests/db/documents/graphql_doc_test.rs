@@ -1590,7 +1590,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
       Some("private, no-store")
     );
 
-    // 8. Malformed query & pageIndex errors carry private, no-store; authenticated 501 stubs hold.
+    // 8. Malformed query & pageIndex errors carry private, no-store; media/graphics/fields endpoints are live.
     for (method, uri, expected) in [
       (
         "GET",
@@ -1605,17 +1605,17 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
       (
         "GET",
         format!("/api/workspaces/{ws}/docs/{doc_key}/word-media/image1.png"),
-        axum::http::StatusCode::NOT_IMPLEMENTED,
+        axum::http::StatusCode::NOT_FOUND,
       ),
       (
         "GET",
         format!("/api/workspaces/{ws}/docs/{doc_key}/word-graphics/g1/preview"),
-        axum::http::StatusCode::NOT_IMPLEMENTED,
+        axum::http::StatusCode::NOT_FOUND,
       ),
       (
         "POST",
         format!("/api/workspaces/{ws}/docs/{doc_key}/word-fields/refresh"),
-        axum::http::StatusCode::NOT_IMPLEMENTED,
+        axum::http::StatusCode::OK,
       ),
     ] {
       let resp = app
@@ -1635,6 +1635,20 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
         resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
         Some("private, no-store")
       );
+      if uri.ends_with("/word-fields/refresh") {
+        assert_eq!(
+          resp.headers().get("x-content-type-options").and_then(|v| v.to_str().ok()),
+          Some("nosniff")
+        );
+        let body = resp.into_body().collect().await.unwrap().to_bytes();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(
+          json["pageCount"].as_u64().unwrap_or(0) >= 1,
+          "expected pageCount >= 1 in {json}"
+        );
+        assert!(json["tocEntries"].is_array(), "expected tocEntries array in {json}");
+        assert!(json["pageRefs"].is_array(), "expected pageRefs array in {json}");
+      }
     }
   })
   .catch_unwind()
@@ -1646,6 +1660,219 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .await
     .expect("cleanup word_doc audit rows");
   helpers::cleanup_users(&pool, &[owner, outsider]).await;
+  if let Err(panic) = run {
+    std::panic::resume_unwind(panic);
+  }
+}
+
+#[tokio::test]
+async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
+  use futures_util::FutureExt;
+  use myoxus_application::{
+    document_metadata::DocumentMetadataService,
+    document_template::{
+      DocumentTemplateAssetReader, DocumentTemplateCaptureError, DocumentTemplateCaptureRequest,
+      DocumentTemplateFolderSelector, DocumentTemplateMetadata, DocumentTemplateSourceRequest,
+    },
+    organizer::{CreateOrganizerFolder, OrganizerService},
+    template_registry::{TemplateRegistryStore as _, TemplateRegistryZipLimits, suggestions::ContextualTemplateQuery},
+    word_doc::BlankWordDocOptions,
+  };
+  use myoxus_domain::entities::{CalendarProtocolTemplateSource, DocEditorKind, DocKind};
+  use std::{collections::HashMap, panic::AssertUnwindSafe, sync::Arc};
+
+  struct NoAssets;
+  #[async_trait::async_trait]
+  impl DocumentTemplateAssetReader for NoAssets {
+    async fn read_completed_asset(
+      &self,
+      _workspace_id: Uuid,
+      _source_key: &str,
+      _max_bytes: u64,
+    ) -> Result<myoxus_application::ports::BlobReadResponse, DocumentTemplateCaptureError> {
+      Err(DocumentTemplateCaptureError::AssetUnavailable)
+    }
+  }
+
+  let (_, pool, auth, state) = helpers::setup_app_with_state().await;
+  let (owner, _session) = helpers::seed_user(&pool, &auth, "wd04d-owner").await;
+  let ws = helpers::create_workspace(&pool, owner).await;
+  helpers::create_workspace_root_doc(&pool, ws, owner).await;
+
+  let run = AssertUnwindSafe(async {
+    let metadata_repo =
+      Arc::new(myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone()));
+    let metadata_svc = Arc::new(DocumentMetadataService::new(metadata_repo));
+    let organizer = OrganizerService::new(state.doc().clone());
+    organizer
+      .create_folder(
+        ws,
+        CreateOrganizerFolder {
+          id: "wd04d-dest".into(),
+          parent_id: None,
+          name: "Generated".into(),
+          index: Some("a0".into()),
+        },
+      )
+      .await
+      .expect("create destination folder");
+
+    let template_svc = state.document_template_service().expect("document template service");
+
+    let created = state
+      .word_doc_service()
+      .create_blank(
+        ws,
+        owner,
+        BlankWordDocOptions {
+          title: "SOP {{ignored}} Template".into(),
+          folder_id: None,
+          locale: Some("en-US".into()),
+          body_font: None,
+          heading_font: None,
+          doc_kind: None,
+        },
+      )
+      .await
+      .expect("create word doc");
+    let tpl_id = created.commit.document.id;
+    let tpl_ext = created.commit.document.external_id.clone();
+
+    // 1. Mark WordDocument as Workspace Template (`DocKind::Template`).
+    metadata_svc
+      .set_template_state(tpl_id, owner, true)
+      .await
+      .expect("mark word doc as template");
+
+    // 2. `list` returns it with empty `required_variables` and hides `editor_kind` from JSON.
+    let page = template_svc.list(owner, ws, 50, 0).await.expect("list templates");
+    let summary = page
+      .templates
+      .iter()
+      .find(|t| t.external_id == tpl_ext)
+      .expect("word doc template in list");
+    assert_eq!(summary.editor_kind, DocEditorKind::WordDocument);
+    assert!(summary.required_variables.is_empty());
+    let summary_json = serde_json::to_value(summary).expect("serialize summary");
+    assert!(summary_json.get("editorKind").is_none());
+    assert!(summary_json.get("editor_kind").is_none());
+
+    // 3. `contextual.rs` excludes `document_word_docs` custom templates.
+    let registry_store = myoxus_infrastructure::template_registry::SqlxTemplateRegistryStore::new(pool.clone());
+    let contextual = registry_store
+      .contextual_template_page(&ContextualTemplateQuery {
+        workspace_id: ws,
+        category: None,
+        exclude_building_blocks: false,
+        client_version: 1,
+        base_score: 0,
+        tag_bonuses: Vec::new(),
+        state_bonuses: [0, 0, 0],
+        after: None,
+        limit: 20,
+        include_custom_docs: true,
+      })
+      .await
+      .expect("read contextual templates");
+    assert!(
+      !contextual.sources.iter().any(|s| s.template_id == tpl_ext),
+      "WordDocument template must be excluded from contextual.rs"
+    );
+
+    // 4. Protocol & Admin bundle capture/sources fail closed on WordDocument templates.
+    assert!(
+      template_svc
+        .validate_protocol_template_for_recurring(
+          None,
+          owner,
+          ws,
+          &CalendarProtocolTemplateSource::WorkspaceDoc { doc_id: tpl_id },
+          "en-US",
+          false,
+          false,
+        )
+        .await
+        .is_err()
+    );
+    let sources = template_svc
+      .list_sources(
+        DocumentTemplateSourceRequest {
+          actor_id: owner,
+          workspace_id: ws,
+          limit: 50,
+          offset: 0,
+        },
+        metadata_svc.as_ref(),
+        None,
+      )
+      .await
+      .expect("list sources");
+    assert!(!sources.sources.iter().any(|s| s.external_id == tpl_ext));
+    assert!(
+      template_svc
+        .capture_sources(
+          DocumentTemplateCaptureRequest {
+            actor_id: owner,
+            workspace_id: ws,
+            external_ids: vec![tpl_ext.clone()],
+          },
+          &NoAssets,
+          TemplateRegistryZipLimits::default(),
+        )
+        .await
+        .is_err()
+    );
+
+    // 5. Preflight rejects `with_prepend_blocks`, rejects empty explicit title, and instantiates cleanly.
+    assert!(
+      template_svc
+        .preflight_instantiate(
+          owner,
+          ws,
+          &tpl_ext,
+          &DocumentTemplateFolderSelector::Id("wd04d-dest".into()),
+          Some("   "),
+          &HashMap::new(),
+          None,
+        )
+        .await
+        .is_err()
+    );
+    let prepared = template_svc
+      .preflight_instantiate(
+        owner,
+        ws,
+        &tpl_ext,
+        &DocumentTemplateFolderSelector::Id("wd04d-dest".into()),
+        Some("Clean SOP Instance"),
+        &HashMap::new(),
+        None,
+      )
+      .await
+      .expect("preflight instantiate word doc template");
+    assert!(!prepared.has_event_block(None).expect("has_event_block"));
+    assert!(prepared.clone().with_prepend_blocks(Vec::new()).is_err());
+
+    let instantiated = template_svc
+      .instantiate(owner, ws, prepared)
+      .await
+      .expect("instantiate word doc template");
+    let new_meta = state
+      .doc()
+      .get_doc_metadata(instantiated.doc_id)
+      .await
+      .expect("load instantiated metadata")
+      .expect("instantiated doc exists");
+    assert_eq!(new_meta.doc_kind, DocKind::Content);
+    assert_eq!(new_meta.editor_kind, DocEditorKind::WordDocument);
+    assert_eq!(new_meta.title, "Clean SOP Instance");
+    assert_eq!(instantiated.folder_id, "wd04d-dest");
+  })
+  .catch_unwind()
+  .await;
+
+  helpers::cleanup_workspaces(&pool, &[ws]).await;
+  helpers::cleanup_users(&pool, &[owner]).await;
   if let Err(panic) = run {
     std::panic::resume_unwind(panic);
   }

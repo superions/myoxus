@@ -503,6 +503,17 @@ fn export_pdf_bytes_with_budgets(
     .map_err(|err| WordDocLayoutError::PdfExportFailed(err.to_string()))
 }
 
+/// Prepare and lay out `&craft_wordmodel::Document` with approved server fonts
+/// and standard safety budgets for sibling modules (e.g. dynamic field / TOC refresh).
+pub(crate) fn layout_for_fields(
+  doc: &craft_wordmodel::Document,
+  markup_mode: WordDocMarkupViewMode,
+  show_comments: bool,
+) -> Result<(Document, DocLayout), WordDocLayoutError> {
+  ensure_baseline_server_fonts();
+  prepare_and_layout(doc, markup_mode, show_comments, LayoutBudgets::default())
+}
+
 fn prepare_and_layout(
   doc: &craft_wordmodel::Document,
   markup_mode: WordDocMarkupViewMode,

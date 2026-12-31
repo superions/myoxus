@@ -5476,7 +5476,7 @@ export const createCommentMutation: GraphQLQuery<
   id: "createCommentMutation",
   op: "createComment",
   kind: "mutation",
-  query: `mutation createComment($input: CommentCreateInput!) { createComment(input: $input) { id content resolved createdAt updatedAt user { id name avatarUrl } replies { commentId id content createdAt updatedAt user { id name avatarUrl } } } }`,
+  query: `mutation createComment($input: CommentCreateInput!) { createComment(input: $input) { id content resolved createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } } } }`,
 };
 
 export const deleteCommentMutation: GraphQLQuery<
@@ -5496,7 +5496,7 @@ export const listCommentsQuery: GraphQLQuery<
   id: "listCommentsQuery",
   op: "listComments",
   kind: "query",
-  query: `query listComments($workspaceId: String!, $docId: String!, $pagination: PaginationInput) { workspace(id: $workspaceId) { comments(docId: $docId, pagination: $pagination) { totalCount edges { cursor node { id content resolved createdAt updatedAt user { id name avatarUrl } replies { commentId id content createdAt updatedAt user { id name avatarUrl } } } } pageInfo { startCursor endCursor hasNextPage hasPreviousPage } } } }`,
+  query: `query listComments($workspaceId: String!, $docId: String!, $pagination: PaginationInput) { workspace(id: $workspaceId) { comments(docId: $docId, pagination: $pagination) { totalCount edges { cursor node { id content resolved createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } } } } pageInfo { startCursor endCursor hasNextPage hasPreviousPage } } } }`,
 };
 
 export const createReplyMutation: GraphQLQuery<
@@ -5506,7 +5506,7 @@ export const createReplyMutation: GraphQLQuery<
   id: "createReplyMutation",
   op: "createReply",
   kind: "mutation",
-  query: `mutation createReply($input: ReplyCreateInput!) { createReply(input: $input) { commentId id content createdAt updatedAt user { id name avatarUrl } } }`,
+  query: `mutation createReply($input: ReplyCreateInput!) { createReply(input: $input) { commentId id content createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } } }`,
 };
 
 export const deleteReplyMutation: GraphQLQuery<

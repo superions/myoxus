@@ -39,6 +39,7 @@ export type WorkbenchViewModule =
   | "edgeless"
   | "presentation"
   | "workbook"
+  | "wordDoc"
   | "journal"
   | "attachment"
   | "pdf"

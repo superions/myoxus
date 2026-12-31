@@ -28,6 +28,14 @@ impl PgPublicRepository {
   }
 }
 
+fn parse_public_editor_kind(raw: &str) -> myoxus_domain::entities::DocEditorKind {
+  match raw {
+    "workbook" => myoxus_domain::entities::DocEditorKind::Workbook,
+    "word_document" => myoxus_domain::entities::DocEditorKind::WordDocument,
+    _ => myoxus_domain::entities::DocEditorKind::Standard,
+  }
+}
+
 #[async_trait]
 impl PublicRepository for PgPublicRepository {
   async fn list_public_workspaces(&self) -> PublicResult<Vec<PublicWorkspaceProjection>> {
@@ -89,6 +97,7 @@ impl PublicRepository for PgPublicRepository {
       workspace_id,
       doc_id: None,
       doc_kind: None,
+      editor_kind: myoxus_domain::entities::DocEditorKind::Standard,
       public_mode: None,
       workspace_public: true,
       noindex: false,
@@ -103,6 +112,11 @@ impl PublicRepository for PgPublicRepository {
     let row = sqlx::query(
       r#"
       SELECT d.title, d.public_mode, d.blocked, d.deleted_at, d.doc_kind,
+             CASE
+               WHEN wb.doc_id IS NOT NULL THEN 'workbook'
+               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+               ELSE 'standard'
+             END AS editor_kind,
              w.name AS workspace_title, w.description AS workspace_description,
              w.public AS workspace_public, w.enable_sharing, w.deleted_at AS workspace_deleted_at,
              EXISTS (
@@ -114,6 +128,8 @@ impl PublicRepository for PgPublicRepository {
              ) AS has_live_overview_binding
       FROM docs d
       JOIN workspaces w ON w.id = d.workspace_id
+      LEFT JOIN document_workbooks wb ON wb.doc_id = d.id
+      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       WHERE d.workspace_id = $1 AND d.id = $2
         AND w.lifecycle_state = 'active'
       "#,
@@ -159,6 +175,7 @@ impl PublicRepository for PgPublicRepository {
       workspace_id,
       doc_id: Some(doc_id),
       doc_kind: Some(doc_kind),
+      editor_kind: parse_public_editor_kind(row.get::<String, _>("editor_kind").as_str()),
       public_mode: Some(public_mode),
       workspace_public: row.get("workspace_public"),
       noindex: false,
@@ -171,9 +188,16 @@ impl PublicRepository for PgPublicRepository {
   async fn list_public_workspace_docs(&self, workspace_id: Uuid) -> PublicResult<Vec<PublicWorkspaceDoc>> {
     let rows = sqlx::query(
       r#"
-      SELECT d.id, d.external_id, d.title, d.public_mode, d.created_at, d.updated_at
+      SELECT d.id, d.external_id, d.title, d.public_mode, d.created_at, d.updated_at,
+             CASE
+               WHEN wb.doc_id IS NOT NULL THEN 'workbook'
+               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
+               ELSE 'standard'
+             END AS editor_kind
       FROM docs d
       JOIN workspaces w ON w.id = d.workspace_id
+      LEFT JOIN document_workbooks wb ON wb.doc_id = d.id
+      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       WHERE d.workspace_id = $1
         AND d.public_mode IS NOT NULL
         AND d.deleted_at IS NULL
@@ -198,6 +222,7 @@ impl PublicRepository for PgPublicRepository {
           route_key: row.get("external_id"),
           title: row.get("title"),
           public_mode: row.get("public_mode"),
+          editor_kind: parse_public_editor_kind(row.get::<String, _>("editor_kind").as_str()),
           created_at: row.get("created_at"),
           updated_at: row.get("updated_at"),
         })

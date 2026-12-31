@@ -64,13 +64,26 @@ import { DocCreated, DocInitialized } from "../events";
 import type { DocCreateMiddleware } from "../providers/doc-create-middleware";
 import { DocScope } from "../scopes/doc";
 import type { DocPropertiesStore } from "../stores/doc-properties";
-import { type DocsStore, isNativeMetadataPropertyKey } from "../stores/docs";
+import {
+  type DocsStore,
+  isNativeMetadataPropertyKey,
+  type ResolvedDocEditorKind,
+} from "../stores/docs";
 import type { DocCreateOptions } from "../types";
 import { DocService } from "./doc";
 import { getDuplicatedDocTitle } from "./duplicate-title";
 import { WorkspaceService } from "../../workspace/services/workspace";
 import { WorkspaceServerService } from "../../server/services/workspace-server";
-import { createWorkbookMutation } from "@myoxus/graphql";
+import {
+  createWorkbookMutation,
+  DocumentEditorKind,
+  getDocumentEditorKindQuery,
+} from "@myoxus/graphql";
+import {
+  createWordDoc as createWordDocApi,
+  duplicateWordDoc as duplicateWordDocApi,
+  renameWordDoc as renameWordDocApi,
+} from "../../word-doc/api";
 import { WorkbookImport } from "../../workbook/import";
 import { WorkbookReader } from "../../workbook/reader";
 import { FetchService } from "../../server/services/fetch";
@@ -338,7 +351,7 @@ export class DocsService extends Service {
         await this.framework.get(GuardService).can("Workspace_CreateDoc"),
       ),
     read: async (id, signal) => {
-      this.store.markLocalWorkbookCreated(id);
+      this.store.markLocalEditorKindCreated(id, "workbook");
       await this.list.doc$(id).waitFor(Boolean, signal);
       const reader = this.workbookReader(id);
       if (!reader) throw new Error("MIX_WORKBOOK_UNAVAILABLE");
@@ -358,9 +371,121 @@ export class DocsService extends Service {
       variables: { input: { operationId, title, workspaceId, folderId } },
       context: { signal },
     });
-    this.store.markLocalWorkbookCreated(id);
+    this.store.markLocalEditorKindCreated(id, "workbook");
     await this.list.doc$(id).waitFor(Boolean, signal);
     return id;
+  }
+
+  /** A blank native Text document is created atomically on the server. Wait for
+   * root membership so routing never bootstraps a Virgultum Page for its key. */
+  async createWordDoc(options?: {
+    title?: string;
+    folderId?: string;
+    locale?: string;
+    signal?: AbortSignal;
+  }) {
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (!server || !this.store.isServerBackedWorkspace()) {
+      throw new Error("MIX_WORD_DOC_UNAVAILABLE");
+    }
+    const workspaceId = this.framework.get(WorkspaceService).workspace.id;
+    const timeout = AbortSignal.timeout(30_000);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout;
+    const created = await createWordDocApi(
+      server,
+      {
+        workspaceId,
+        title: options?.title,
+        folderId: options?.folderId,
+        locale: options?.locale,
+      },
+      signal,
+    );
+    this.store.markLocalEditorKindCreated(created.docId, "word_document");
+    await this.list.doc$(created.docId).waitFor(Boolean, signal);
+    return created.docId;
+  }
+
+  /** Duplicate a server-backed native Text document without mounting a Virgultum store. */
+  async duplicateWordDoc(
+    sourceDocId: string,
+    options?: {
+      title?: string;
+      folderId?: string;
+      editCopy?: boolean;
+      discardMailMerge?: boolean;
+      signal?: AbortSignal;
+    },
+  ) {
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (!server || !this.store.isServerBackedWorkspace()) {
+      throw new Error("MIX_WORD_DOC_UNAVAILABLE");
+    }
+    const workspaceId = this.framework.get(WorkspaceService).workspace.id;
+    const timeout = AbortSignal.timeout(30_000);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout;
+    const duplicated = await duplicateWordDocApi(
+      server,
+      {
+        workspaceId,
+        docId: sourceDocId,
+        title: options?.title,
+        folderId: options?.folderId,
+        editCopy: options?.editCopy ?? false,
+        discardMailMerge: options?.discardMailMerge ?? false,
+      },
+      signal,
+    );
+    this.store.markLocalEditorKindCreated(duplicated.docId, "word_document");
+    await this.list.doc$(duplicated.docId).waitFor(Boolean, signal);
+    return duplicated.docId;
+  }
+
+  /** Resolve the authoritative server editor kind without binding a format-specific reader. */
+  async getDocumentEditorKind(
+    docId: string,
+    signal?: AbortSignal,
+  ): Promise<DocumentEditorKind | undefined> {
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (!server) return undefined;
+    const workspaceId = this.framework.get(WorkspaceService).workspace.id;
+    const { workspace } = await server.gql({
+      query: getDocumentEditorKindQuery,
+      variables: { workspaceId, docId },
+      context: signal ? { signal } : undefined,
+    });
+    signal?.throwIfAborted();
+    return workspace?.doc?.editorKind;
+  }
+
+  private async resolveAuthoritativeEditorKind(
+    docId: string,
+    signal?: AbortSignal,
+  ): Promise<ResolvedDocEditorKind | null> {
+    if (typeof this.store.resolveConfirmedDocEditorKind !== "function") {
+      return typeof this.store.resolveDocEditorKind === "function"
+        ? this.store.resolveDocEditorKind(docId)
+        : "standard";
+    }
+    const confirmed = this.store.resolveConfirmedDocEditorKind(docId);
+    if (confirmed !== null) {
+      return confirmed;
+    }
+    if (
+      BUILD_CONFIG.isElectron &&
+      this.framework.getOptional(GuardService)?.hasConfirmedDesktopPage(docId)
+    ) {
+      return "standard";
+    }
+    const serverKind = await this.getDocumentEditorKind(docId, signal);
+    if (serverKind === DocumentEditorKind.STANDARD) return "standard";
+    if (serverKind === DocumentEditorKind.WORKBOOK) return "workbook";
+    if (serverKind === DocumentEditorKind.WORD_DOCUMENT) return "word_document";
+    return null;
   }
 
   /** Resolve the native editor before opening a Page store. Local documents have no server reader. */
@@ -1768,6 +1893,15 @@ export class DocsService extends Service {
   }
 
   async addLinkedDoc(targetDocId: string, linkedDocId: string) {
+    const kind = await this.resolveAuthoritativeEditorKind(
+      targetDocId,
+      AbortSignal.timeout(30_000),
+    );
+    if (kind !== "standard") {
+      throw new Error(
+        "Linked documents can only be inserted into standard pages",
+      );
+    }
     const ref = this.open(targetDocId);
     if (!ref) throw new Error("Doc record not found");
     const { doc, release } = ref;
@@ -1832,6 +1966,41 @@ export class DocsService extends Service {
     newTitle: string,
     generation: number,
   ) {
+    let editorKind: ResolvedDocEditorKind | null;
+    try {
+      editorKind = await this.resolveAuthoritativeEditorKind(
+        docId,
+        AbortSignal.timeout(30_000),
+      );
+    } catch (error) {
+      this.store.failDocTitleIntent(docId, generation);
+      throw error;
+    }
+    if (!this.store.isCurrentDocTitleIntent(docId, generation)) return;
+    if (editorKind === "word_document") {
+      const server = this.framework.get(WorkspaceServerService).server;
+      if (!server || !this.store.isServerBackedWorkspace()) {
+        this.store.failDocTitleIntent(docId, generation);
+        throw new Error("MIX_WORD_DOC_UNAVAILABLE");
+      }
+      const workspaceId = this.framework.get(WorkspaceService).workspace.id;
+      try {
+        const renamed = await renameWordDocApi(
+          server,
+          { workspaceId, docId, title: newTitle },
+          AbortSignal.timeout(30_000),
+        );
+        this.store.settleDocTitleIntent(docId, generation, renamed.title);
+      } catch (error) {
+        this.store.failDocTitleIntent(docId, generation);
+        throw error;
+      }
+      return;
+    }
+    if (editorKind !== "standard") {
+      this.store.failDocTitleIntent(docId, generation);
+      throw new Error("Cannot rename document through Virgultum leaf store");
+    }
     const ref = this.open(docId);
     if (!ref) throw new Error("Doc record not found");
     const { doc, release } = ref;
@@ -1963,6 +2132,25 @@ export class DocsService extends Service {
     const sourceRecord = this.list.doc$(sourceDocId).value;
     if (!sourceRecord || sourceRecord.trash$.value)
       throw new Error("Source doc record not found");
+    const editorKind = await this.resolveAuthoritativeEditorKind(
+      sourceDocId,
+      AbortSignal.timeout(30_000),
+    );
+    if (editorKind === "word_document") {
+      if (_targetDocId !== undefined) {
+        throw new Error(
+          "Word documents cannot duplicate into a pre-allocated target ID",
+        );
+      }
+      return await this.duplicateWordDoc(sourceDocId, {
+        title: getDuplicatedDocTitle(sourceRecord.title$.value),
+      });
+    }
+    if (editorKind !== "standard") {
+      throw new Error(
+        "Unsupported document editor kind for Virgultum duplication",
+      );
+    }
     const sourceRef = this.open(sourceDocId);
     if (!sourceRef) throw new Error("Source doc record not found");
     const { release: sourceRelease, doc: sourceDoc } = sourceRef;

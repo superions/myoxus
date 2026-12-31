@@ -164,6 +164,11 @@ export class DocRecord extends Entity<{ id: string }> {
     this.docsStore.resolveDocEditorKind(this.id),
   );
 
+  confirmedEditorKind$: LiveData<ResolvedDocEditorKind | null> = LiveData.from(
+    this.docsStore.watchConfirmedDocEditorKind(this.id),
+    this.docsStore.resolveConfirmedDocEditorKind(this.id),
+  );
+
   isTemplate$ = LiveData.from(
     this.docsStore.watchDocTemplateStateSetting(this.id),
     false,

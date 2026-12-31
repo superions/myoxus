@@ -1090,6 +1090,14 @@ export interface CreateUserInput {
   password?: InputMaybe<Scalars["String"]["input"]>;
 }
 
+export interface CreateWordDocCommentInput {
+  anchor: WordDocCommentAnchorInput;
+  attachmentKeys?: InputMaybe<Array<Scalars["String"]["input"]>>;
+  content: Scalars["JSON"]["input"];
+  docId: Scalars["String"]["input"];
+  workspaceId: Scalars["String"]["input"];
+}
+
 export interface CreateWordDocInput {
   folderId?: InputMaybe<Scalars["String"]["input"]>;
   locale?: InputMaybe<Scalars["String"]["input"]>;
@@ -4713,6 +4721,14 @@ export interface UpsertOrganizationUnitTypeInput {
 export enum ValidationSeverityType {
   Error = "Error",
   Warning = "Warning",
+}
+
+export interface WordDocCommentAnchorInput {
+  endRelPos: Scalars["Int"]["input"];
+  paraId: Scalars["String"]["input"];
+  quote?: InputMaybe<Scalars["String"]["input"]>;
+  startRelPos: Scalars["Int"]["input"];
+  storyId: Scalars["String"]["input"];
 }
 
 export enum WordDocEditProtection {

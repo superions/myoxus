@@ -113,6 +113,48 @@ pub async fn export_selection(
         };
         (output.title, "pptx", output.bytes.into(), output.warnings)
       }
+      Source::WordDocument(id) if matches!(input.page_format, PageFormat::Pdf) => {
+        let (bytes, title) = match crate::handlers::word_doc::render_word_pdf_authorized(
+          &state,
+          actor,
+          workspace,
+          id,
+          myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+          false,
+        )
+        .await
+        {
+          Ok(out) => out,
+          Err(response) => return Ok(response),
+        };
+        (title, "pdf", bytes.into(), vec![])
+      }
+      Source::WordDocument(id) => {
+        let source = myoxus_application::permission::DocResource {
+          user_id: actor,
+          workspace_id: workspace,
+          doc_id: id,
+        };
+        let (record, bytes) = match state
+          .word_doc_service()
+          .export_package_bytes(
+            &source,
+            myoxus_application::word_doc::WordDocPackageSelection::Current,
+            false,
+            None,
+          )
+          .await
+        {
+          Ok(out) => out,
+          Err(err) => return Ok(crate::handlers::word_doc::map_word_doc_service_error(err)),
+        };
+        (
+          record.title,
+          record.selected_package.package_flavor.extension(),
+          bytes.into(),
+          vec![],
+        )
+      }
     };
     archive = tokio::task::spawn_blocking(move || {
       archive.add(index, &title, ext, &bytes, warnings)?;

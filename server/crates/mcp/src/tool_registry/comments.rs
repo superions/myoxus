@@ -134,7 +134,24 @@ pub(super) fn comment_output_schema(name: &str) -> Value {
       list = "replies";
       properties.insert("parentCommentId".into(), json!({"type":"string","format":"uuid"}));
     }
+    // Keep required locked to frozen v1 keys so additive Word comment metadata
+    // stays optional and backwards compatible with mcp_v1_baseline.json.
     let required = fields.keys().cloned().collect::<Vec<_>>();
+    fields.insert(
+      "externalAuthor".into(),
+      json!({
+        "type": ["object", "null"],
+        "additionalProperties": false,
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "initials": {"type": ["string", "null"]},
+          "email": {"type": ["string", "null"]},
+          "source": {"type": ["string", "null"]}
+        }
+      }),
+    );
+    fields.insert("wordDurableId".into(), json!({"type": ["string", "null"]}));
     json!({"type":"object","additionalProperties":false,"required":required,"properties":fields})
   };
   properties.insert(list.into(), json!({"type":"array","maxItems":200,"items":item}));

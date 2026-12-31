@@ -2517,6 +2517,7 @@ type ApiMutationRoot {
   defaults and active branding font.
   """
   createWordDoc(input: CreateWordDocInput!): WordDocMutationResultType!
+  createWordDocComment(input: CreateWordDocCommentInput!): CommentObjectType!
   """
   Create an empty, server-backed workbook and return its document key.
   """
@@ -5100,12 +5101,20 @@ A top-level document comment with its nested replies.
 type CommentObjectType {
   content: JSON!
   createdAt: DateTime!
+  """
+  External author attribution when imported from `.docx` without a Myoxus user.
+  """
+  externalAuthor: ExternalCommentAuthorType
   id: ID!
   parentCommentId: ID
   replies: [ReplyObjectType!]!
   resolved: Boolean!
   updatedAt: DateTime!
   user: PublicUserType!
+  """
+  Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  """
+  wordDurableId: String
 }
 
 """
@@ -5153,10 +5162,17 @@ enum CommentThreadFilter {
 }
 
 type CommentType {
+  """
+  Author user ID (deterministic UUIDv5 for imported external comments).
+  """
   authorId: ID!
   body: JSON!
   createdAt: DateTime!
   docId: ID!
+  """
+  External author attribution when imported from `.docx` without a Myoxus user.
+  """
+  externalAuthor: ExternalCommentAuthorType
   id: ID!
   parentCommentId: ID
   resolved: Boolean!
@@ -5165,6 +5181,10 @@ type CommentType {
   """
   unread: Boolean!
   updatedAt: DateTime!
+  """
+  Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  """
+  wordDurableId: String
   workspaceId: ID!
 }
 
@@ -5897,6 +5917,17 @@ input CreateUserInput {
   email: String!
   name: String
   password: String
+}
+
+"""
+Input for creating a comment anchored to a `WordDocument` Yjs paragraph range.
+"""
+input CreateWordDocCommentInput {
+  anchor: WordDocCommentAnchorInput!
+  attachmentKeys: [String!]
+  content: JSON!
+  docId: String!
+  workspaceId: String!
 }
 
 input CreateWordDocInput {
@@ -9708,6 +9739,16 @@ input ExportDatabaseJsonInput {
 }
 
 """
+External author metadata for imported Word (`.docx`) comments.
+"""
+type ExternalCommentAuthorType {
+  email: String
+  initials: String
+  name: String!
+  source: String
+}
+
+"""
 GraphQL enum for compatibility feature flags returned in user/workspace contexts.
 
 These represent plan or feature entitlements that the client uses to
@@ -11098,6 +11139,7 @@ type MutationRoot {
   ): WorkspaceOverviewMutationResult!
   createProject(input: CreateProjectInput!): DatabaseRecord!
   createReply(input: ReplyCreateInput!): ReplyObjectType!
+  createWordDocComment(input: CreateWordDocCommentInput!): CommentObjectType!
   createWorkspace(init: Upload, input: CreateWorkspaceInput): WorkspaceType!
   createWorkspaceAutomation(
     input: CreateWorkspaceAutomationInput!
@@ -13375,9 +13417,17 @@ type ReplyObjectType {
   commentId: ID!
   content: JSON!
   createdAt: DateTime!
+  """
+  External author attribution when imported from `.docx` without a Myoxus user.
+  """
+  externalAuthor: ExternalCommentAuthorType
   id: ID!
   updatedAt: DateTime!
   user: PublicUserType!
+  """
+  Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  """
+  wordDurableId: String
 }
 
 """
@@ -15908,6 +15958,17 @@ enum ValidationSeverityType {
 
 type VersionRejectedDataType {
   message: String!
+}
+
+"""
+Word-specific anchor coordinates for `createWordDocComment`.
+"""
+input WordDocCommentAnchorInput {
+  endRelPos: Int!
+  paraId: String!
+  quote: String
+  startRelPos: Int!
+  storyId: String!
 }
 
 """

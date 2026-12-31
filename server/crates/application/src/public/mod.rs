@@ -196,6 +196,21 @@ impl DocumentPublicationService {
         crate::auth::AuthError::ActionForbidden,
       ));
     }
+    match metadata.editor_kind {
+      myoxus_domain::entities::DocEditorKind::Standard => {}
+      myoxus_domain::entities::DocEditorKind::WordDocument => {
+        if matches!(mode, Some(PublicDocumentMode::Edgeless)) {
+          return Err(DocumentPublicationError::Authorization(
+            crate::auth::AuthError::InvalidInput("Word documents can only be published in Page mode.".into()),
+          ));
+        }
+      }
+      myoxus_domain::entities::DocEditorKind::Workbook => {
+        return Err(DocumentPublicationError::Authorization(
+          crate::auth::AuthError::InvalidInput("Workbooks cannot be published as public documents.".into()),
+        ));
+      }
+    }
 
     if mode.is_some() {
       if !self.delivery_enabled {
@@ -331,6 +346,7 @@ pub struct PublicAllow {
   pub workspace_id: Uuid,
   pub doc_id: Option<Uuid>,
   pub doc_kind: Option<myoxus_domain::entities::DocKind>,
+  pub editor_kind: myoxus_domain::entities::DocEditorKind,
   pub public_mode: Option<String>,
   pub workspace_public: bool,
   pub noindex: bool,
@@ -359,6 +375,7 @@ pub struct PublicWorkspaceDoc {
   pub route_key: String,
   pub title: String,
   pub public_mode: String,
+  pub editor_kind: myoxus_domain::entities::DocEditorKind,
   pub created_at: DateTime<Utc>,
   pub updated_at: DateTime<Utc>,
 }

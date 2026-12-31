@@ -549,6 +549,7 @@ pub async fn collect_user_privacy_export(
     r#"
     SELECT id, workspace_id, doc_id, resolved, created_at, updated_at, deleted_at
       FROM comments
+     -- External imported Word comments store author_id = NULL and are intentionally excluded.
      WHERE author_id = $1
      ORDER BY created_at ASC, id ASC
     "#,

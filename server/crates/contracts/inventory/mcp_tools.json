@@ -5996,6 +5996,25 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "externalAuthor": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "initials": {
+                      "type": ["string", "null"]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["name"],
+                  "type": ["object", "null"]
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -6010,6 +6029,9 @@
                 "updatedAt": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "wordDurableId": {
+                  "type": ["string", "null"]
                 }
               },
               "required": [
@@ -6219,6 +6241,25 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "externalAuthor": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "initials": {
+                      "type": ["string", "null"]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["name"],
+                  "type": ["object", "null"]
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -6240,6 +6281,9 @@
                 "updatedAt": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "wordDurableId": {
+                  "type": ["string", "null"]
                 }
               },
               "required": [

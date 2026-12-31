@@ -31,6 +31,13 @@ mutation createComment($input: CommentCreateInput!) {
     resolved
     createdAt
     updatedAt
+    externalAuthor {
+      name
+      initials
+      email
+      source
+    }
+    wordDurableId
     user {
       id
       name
@@ -42,6 +49,13 @@ mutation createComment($input: CommentCreateInput!) {
       content
       createdAt
       updatedAt
+      externalAuthor {
+        name
+        initials
+        email
+        source
+      }
+      wordDurableId
       user {
         id
         name
@@ -67,6 +81,13 @@ query listComments($workspaceId: String!, $docId: String!, $pagination: Paginati
           resolved
           createdAt
           updatedAt
+          externalAuthor {
+            name
+            initials
+            email
+            source
+          }
+          wordDurableId
           user {
             id
             name
@@ -78,6 +99,13 @@ query listComments($workspaceId: String!, $docId: String!, $pagination: Paginati
             content
             createdAt
             updatedAt
+            externalAuthor {
+              name
+              initials
+              email
+              source
+            }
+            wordDurableId
             user {
               id
               name
@@ -103,6 +131,13 @@ mutation createReply($input: ReplyCreateInput!) {
     content
     createdAt
     updatedAt
+    externalAuthor {
+      name
+      initials
+      email
+      source
+    }
+    wordDurableId
     user {
       id
       name

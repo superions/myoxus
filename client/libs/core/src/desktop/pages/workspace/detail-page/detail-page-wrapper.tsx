@@ -117,15 +117,27 @@ function DetailPagePermissionGate({
 }>) {
   const canAccess = useGuard("Doc_Read", pageId);
   const guard = useService(GuardService);
+  const docs = useService(DocsService);
+  const docRecord = useLiveData(docs.list.doc$(pageId));
+  const resolvedEditorKind = useLiveData(docRecord?.editorKind$);
   useEffect(() => {
     if (
       BUILD_CONFIG.isElectron &&
       standardPage &&
+      resolvedEditorKind !== "workbook" &&
+      resolvedEditorKind !== "word_document" &&
       canAccess &&
       lifecycleState === "available"
     )
       guard.confirmDesktopPage(pageId);
-  }, [guard, standardPage, canAccess, lifecycleState, pageId]);
+  }, [
+    guard,
+    standardPage,
+    resolvedEditorKind,
+    canAccess,
+    lifecycleState,
+    pageId,
+  ]);
   const canCreateDoc = useGuard("Workspace_CreateDoc", undefined, {
     revalidate: "if-missing",
   });
@@ -165,6 +177,7 @@ type DetailProps = PropsWithChildren<{
   skeleton: ReactNode;
   notFound: ReactNode;
   workbook?: ReactNode;
+  wordDoc?: ReactNode;
 }>;
 
 type Resolution = DocumentEditorKind | "unavailable" | "unsupported";
@@ -194,6 +207,7 @@ function ResolveDocument(props: DetailProps) {
 
   const docRecord = useLiveData(docs.list.doc$(pageId));
   const trashed = useLiveData(docRecord?.trash$);
+  const resolvedEditorKind = useLiveData(docRecord?.editorKind$);
   const [pageRegistration, setPageRegistration] = useState<
     PageRegistrationState | null | undefined
   >();
@@ -262,7 +276,11 @@ function ResolveDocument(props: DetailProps) {
     return notFound;
   }
   const restorePage =
-    offlinePage && !!docRecord && guard.hasConfirmedDesktopPage(pageId);
+    offlinePage &&
+    !!docRecord &&
+    resolvedEditorKind !== "workbook" &&
+    resolvedEditorKind !== "word_document" &&
+    guard.hasConfirmedDesktopPage(pageId);
   if (lifecycleState === "creating" && !isLocalCreate && !restorePage)
     return skeleton;
   return (
@@ -281,7 +299,8 @@ type RouteProps = DetailProps & {
 };
 
 function EditorRoute(props: RouteProps & { restorePage: boolean }) {
-  const { pageId, skeleton, workbook, isLocalCreate, restorePage } = props;
+  const { pageId, skeleton, workbook, wordDoc, isLocalCreate, restorePage } =
+    props;
   const docs = useService(DocsService);
   const workspace = useService(WorkspaceService).workspace;
   const t = useI18n();
@@ -291,6 +310,7 @@ function EditorRoute(props: RouteProps & { restorePage: boolean }) {
       : undefined,
   );
   const supportsWorkbook = !!workbook;
+  const supportsWordDoc = !!wordDoc;
   useEffect(() => {
     // Keep an already mounted editor across connectivity changes. Only
     // bootstrap an unresolved route, never replace a different editor kind.
@@ -300,31 +320,37 @@ function EditorRoute(props: RouteProps & { restorePage: boolean }) {
       return;
     }
     const controller = new AbortController();
-    const reader = docs.workbookReader(pageId);
-    if (!reader) {
-      setKind("unavailable");
-      return;
-    }
-    void reader.editorKind(controller.signal).then(
+    void docs.getDocumentEditorKind(pageId, controller.signal).then(
       (result) => {
         if (controller.signal.aborted) return;
-        if (
-          result === DocumentEditorKind.STANDARD ||
-          result === DocumentEditorKind.WORKBOOK
-        )
+        if (result === DocumentEditorKind.STANDARD) {
+          setKind(DocumentEditorKind.STANDARD);
+        } else if (result === DocumentEditorKind.WORKBOOK) {
           setKind(
-            result === DocumentEditorKind.WORKBOOK && !supportsWorkbook
-              ? "unsupported"
-              : result,
+            supportsWorkbook ? DocumentEditorKind.WORKBOOK : "unsupported",
           );
-        else setKind(result ? "unsupported" : "unavailable");
+        } else if (result === DocumentEditorKind.WORD_DOCUMENT) {
+          setKind(
+            supportsWordDoc ? DocumentEditorKind.WORD_DOCUMENT : "unsupported",
+          );
+        } else {
+          setKind(result ? "unsupported" : "unavailable");
+        }
       },
       () => {
         if (!controller.signal.aborted) setKind("unavailable");
       },
     );
     return () => controller.abort();
-  }, [supportsWorkbook, docs, isLocalCreate, restorePage, kind, pageId]);
+  }, [
+    supportsWorkbook,
+    supportsWordDoc,
+    docs,
+    isLocalCreate,
+    restorePage,
+    kind,
+    pageId,
+  ]);
 
   if (!kind) return skeleton;
   if (kind === DocumentEditorKind.STANDARD) return <PageScopes {...props} />;
@@ -332,13 +358,15 @@ function EditorRoute(props: RouteProps & { restorePage: boolean }) {
     <DetailPagePermissionGate {...props}>
       {kind === DocumentEditorKind.WORKBOOK ? (
         workbook
+      ) : kind === DocumentEditorKind.WORD_DOCUMENT ? (
+        wordDoc
       ) : (
         <ViewBody>
           <Center flex={1}>
             <Stack align="center">
               <MyoxusText role="alert">
                 {kind === "unsupported"
-                  ? t["com.myoxus.workbook.unsupported"]()
+                  ? t["com.myoxus.editor.unsupported"]()
                   : t["com.myoxus.workbench.route.error.title"]()}
               </MyoxusText>
               {kind === "unavailable" && (

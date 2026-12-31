@@ -801,9 +801,10 @@ impl PreviewRuntime {
     let field_freshness = source.field_freshness;
     let mut ir = source.ir;
     let assets = source.assets;
-    let has_private_embeds = source.is_workbook || !source.calc_links.is_empty();
+    let has_private_embeds =
+      source.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook || !source.calc_links.is_empty();
 
-    if source.is_workbook {
+    if source.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook {
       let language = resolve_actor_workbook_language(&state, actor_id).await;
       let workbook_table = resolve_standalone_workbook_preview_table(
         &state,

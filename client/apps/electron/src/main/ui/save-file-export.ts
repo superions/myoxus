@@ -27,6 +27,9 @@ const MAX_EXPORT_BYTES = 256 * 1024 * 1024;
 const filters = {
   pdf: "PDF",
   docx: "Word (.docx)",
+  docm: "Word Macro-Enabled (.docm)",
+  dotx: "Word Template (.dotx)",
+  dotm: "Word Macro-Enabled Template (.dotm)",
   odt: "OpenDocument (.odt)",
   pptx: "PowerPoint (.pptx)",
   xlsx: "Excel (.xlsx)",
@@ -104,6 +107,14 @@ export async function saveExportFile(
     throw new Error("File save window closed");
   if (format === "xlsx" && !result.filePath.toLowerCase().endsWith(".xlsx"))
     throw new Error("Invalid workbook file extension");
+  if (
+    (format === "docx" ||
+      format === "docm" ||
+      format === "dotx" ||
+      format === "dotm") &&
+    !result.filePath.toLowerCase().endsWith(`.${format}`)
+  )
+    throw new Error("Invalid Word document file extension");
   await publishExport(result.filePath, buffer, isAlive);
   return { status: "saved" };
 }

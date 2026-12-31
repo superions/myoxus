@@ -2913,6 +2913,14 @@ impl ApiMutationRoot {
       .await
   }
 
+  async fn create_word_doc_comment(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::CreateWordDocCommentInput,
+  ) -> Result<auth::CommentObjectType> {
+    auth::MutationRoot.create_word_doc_comment(ctx, input).await
+  }
+
   async fn update_comment(
     &self,
     ctx: &Context<'_>,

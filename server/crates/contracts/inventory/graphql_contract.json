@@ -7182,6 +7182,17 @@
           "deprecated": false,
           "type": "WordDocMutationResultType!"
         },
+        "createWordDocComment": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CreateWordDocCommentInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CommentObjectType!"
+        },
         "createWorkbook": {
           "args": {
             "input": {
@@ -15394,6 +15405,10 @@
           "deprecated": false,
           "type": "DateTime!"
         },
+        "externalAuthor": {
+          "deprecated": false,
+          "type": "ExternalCommentAuthorType"
+        },
         "id": {
           "deprecated": false,
           "type": "ID!"
@@ -15417,6 +15432,10 @@
         "user": {
           "deprecated": false,
           "type": "PublicUserType!"
+        },
+        "wordDurableId": {
+          "deprecated": false,
+          "type": "String"
         }
       },
       "kind": "OBJECT",
@@ -15492,6 +15511,10 @@
           "deprecated": false,
           "type": "ID!"
         },
+        "externalAuthor": {
+          "deprecated": false,
+          "type": "ExternalCommentAuthorType"
+        },
         "id": {
           "deprecated": false,
           "type": "ID!"
@@ -15511,6 +15534,10 @@
         "updatedAt": {
           "deprecated": false,
           "type": "DateTime!"
+        },
+        "wordDurableId": {
+          "deprecated": false,
+          "type": "String"
         },
         "workspaceId": {
           "deprecated": false,
@@ -17357,6 +17384,37 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "CreateWordDocCommentInput": {
+      "fields": {
+        "anchor": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "WordDocCommentAnchorInput!"
+        },
+        "attachmentKeys": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[String!]"
+        },
+        "content": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "JSON!"
+        },
+        "docId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
         }
       },
       "kind": "INPUT_OBJECT",
@@ -29588,6 +29646,28 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
+    "ExternalCommentAuthorType": {
+      "fields": {
+        "email": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "initials": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "name": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "source": {
+          "deprecated": false,
+          "type": "String"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "FeatureType": {
       "kind": "ENUM",
       "scope": "public",
@@ -32850,6 +32930,17 @@
           },
           "deprecated": false,
           "type": "ReplyObjectType!"
+        },
+        "createWordDocComment": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CreateWordDocCommentInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CommentObjectType!"
         },
         "createWorkspace": {
           "args": {
@@ -39400,6 +39491,10 @@
           "deprecated": false,
           "type": "DateTime!"
         },
+        "externalAuthor": {
+          "deprecated": false,
+          "type": "ExternalCommentAuthorType"
+        },
         "id": {
           "deprecated": false,
           "type": "ID!"
@@ -39411,6 +39506,10 @@
         "user": {
           "deprecated": false,
           "type": "PublicUserType!"
+        },
+        "wordDurableId": {
+          "deprecated": false,
+          "type": "String"
         }
       },
       "kind": "OBJECT",
@@ -45912,6 +46011,37 @@
         }
       },
       "kind": "OBJECT",
+      "scope": "public"
+    },
+    "WordDocCommentAnchorInput": {
+      "fields": {
+        "endRelPos": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "paraId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "quote": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "startRelPos": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "storyId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
       "scope": "public"
     },
     "WordDocEditProtection": {

@@ -16,8 +16,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 736 |
-| [Input objects](./inputs.md) | 381 |
+| [Objects](./objects.md) | 737 |
+| [Input objects](./inputs.md) | 383 |
 | [Enums](./enums.md) | 249 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
@@ -342,6 +342,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CreateOrganizationProjectInput](./inputs.md#createorganizationprojectinput) | Input objects |
 | [CreateProjectInput](./inputs.md#createprojectinput) | Input objects |
 | [CreateUserInput](./inputs.md#createuserinput) | Input objects |
+| [CreateWordDocCommentInput](./inputs.md#createworddoccommentinput) | Input objects |
 | [CreateWordDocInput](./inputs.md#createworddocinput) | Input objects |
 | [CreateWorkbookInput](./inputs.md#createworkbookinput) | Input objects |
 | [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput) | Input objects |
@@ -730,6 +731,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [ExpectToUpdateDocUserRoleDataType](./objects.md#expecttoupdatedocuserroledatatype) | Objects |
 | [ExportDatabaseCsvInput](./inputs.md#exportdatabasecsvinput) | Input objects |
 | [ExportDatabaseJsonInput](./inputs.md#exportdatabasejsoninput) | Input objects |
+| [ExternalCommentAuthorType](./objects.md#externalcommentauthortype) | Objects |
 | [FeatureType](./enums.md#featuretype) | Enums |
 | [FixedRecurrenceInput](./inputs.md#fixedrecurrenceinput) | Input objects |
 | [ForkChatSessionInput](./inputs.md#forkchatsessioninput) | Input objects |
@@ -1181,6 +1183,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [ValidationErrorType](./objects.md#validationerrortype) | Objects |
 | [ValidationSeverityType](./enums.md#validationseveritytype) | Enums |
 | [VersionRejectedDataType](./objects.md#versionrejecteddatatype) | Objects |
+| [WordDocCommentAnchorInput](./inputs.md#worddoccommentanchorinput) | Input objects |
 | [WordDocEditProtection](./enums.md#worddoceditprotection) | Enums |
 | [WordDocInfoType](./objects.md#worddocinfotype) | Objects |
 | [WordDocMutationResultType](./objects.md#worddocmutationresulttype) | Objects |

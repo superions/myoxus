@@ -66,6 +66,9 @@ impl DocumentTemplateService {
     };
     let mut sources = Vec::with_capacity(page.templates.len());
     for summary in page.templates {
+      if summary.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+        continue;
+      }
       let key =
         DocumentKey::parse(summary.external_id.clone()).map_err(|_| DocumentTemplateError::InvalidDocumentKey)?;
       let Some(doc_id) = self

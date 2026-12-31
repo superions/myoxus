@@ -321,8 +321,19 @@ async fn render_public_document(
   if matches!(
     allow.doc_kind,
     Some(myoxus_domain::entities::DocKind::Overview | myoxus_domain::entities::DocKind::DatabaseRow)
-  ) {
+  ) || allow.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook
+  {
     return Err(StatusCode::NOT_FOUND);
+  }
+  if allow.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+    if allow
+      .public_mode
+      .as_deref()
+      .is_some_and(|m| m.eq_ignore_ascii_case("edgeless"))
+    {
+      return Err(StatusCode::NOT_FOUND);
+    }
+    return render_public_word_document(state, &service, &allow, workspace_id, doc_id, route_doc_id).await;
   }
   let LoadedPublicDocument { ir, allow } = load_public_document(state, &service, workspace_id, doc_id).await?;
   let public_mode = allow.public_mode.as_deref().unwrap_or("Page");
@@ -358,6 +369,534 @@ async fn render_public_document(
     "public document route served"
   );
   Ok(html_response(state, rendered.html, allow.noindex))
+}
+
+/// Anonymous read-only SSR HTML viewer for a publicly published `WordDocument`.
+/// Always renders in `NoMarkup` + `show_comments = false` with zero `.docx` link.
+async fn render_public_word_document(
+  state: &ApiState,
+  service: &PublicService<PgPublicRepository>,
+  allow: &PublicAllow,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+  route_doc_id: &str,
+) -> Result<Response, StatusCode> {
+  let (meta, _) = load_or_render_public_word_meta(state, service, workspace_id, doc_id).await?;
+  let path = public_document_path(workspace_id, route_doc_id);
+  let mut options = html_options(state, workspace_id, &path, allow.noindex);
+  options.site_shell.breadcrumbs = vec![
+    PublicBreadcrumb {
+      label: allow
+        .workspace_title
+        .clone()
+        .filter(|value| !value.trim().is_empty())
+        .unwrap_or_else(|| "Workspace".to_string()),
+      href: Some(format!("/public/{workspace_id}")),
+    },
+    PublicBreadcrumb {
+      label: meta.title.clone(),
+      href: None,
+    },
+  ];
+  let pages = meta
+    .pages
+    .iter()
+    .enumerate()
+    .map(|(idx, p)| myoxus_public_render::word_doc::PublicWordPage {
+      page_index: idx,
+      width_pt: p.width_pt,
+      height_pt: p.height_pt,
+      image_url: format!("{path}/word-pages/{idx}"),
+    })
+    .collect();
+  let outline = meta
+    .outline
+    .iter()
+    .map(|o| myoxus_public_render::word_doc::PublicWordOutlineItem {
+      title: o.title.clone(),
+      level: o.level,
+      page_index: o.page_index,
+    })
+    .collect();
+  let metadata_badges = load_public_word_metadata_badges(state, workspace_id, doc_id).await;
+  let public_word = myoxus_public_render::word_doc::PublicWordDocument {
+    workspace_id,
+    doc_id,
+    title: meta.title.clone(),
+    metadata_badges,
+    pages,
+    outline,
+    pdf_url: format!("{path}/export/pdf"),
+  };
+  let renderer = state.html_renderer().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+  let rendered =
+    myoxus_public_render::word_doc::render_word_document_html(renderer, &public_word, &options).map_err(|err| {
+      warn!(%workspace_id, %doc_id, error = %err, outcome = "error", "public word doc render failed");
+      StatusCode::INTERNAL_SERVER_ERROR
+    })?;
+  // Re-verify public ACL immediately before releasing bytes.
+  let final_allow = service
+    .decide_document(workspace_id, doc_id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .allowed()
+    .filter(|a| {
+      a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+        && !a
+          .public_mode
+          .as_deref()
+          .is_some_and(|m| m.eq_ignore_ascii_case("edgeless"))
+    })
+    .ok_or(StatusCode::NOT_FOUND)?;
+  info!(
+    %workspace_id,
+    %doc_id,
+    page_count = meta.page_count,
+    outcome = "allow",
+    "public word document SSR page served"
+  );
+  Ok(html_response(state, rendered.html, final_allow.noindex))
+}
+
+async fn load_public_word_metadata_badges(
+  state: &ApiState,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+) -> Vec<myoxus_public_render::DocumentBadge> {
+  let (Some(metadata_service), Some(policy_repo)) =
+    (state.document_metadata_service(), state.document_metadata_policy_repo())
+  else {
+    return Vec::new();
+  };
+  let Ok(projection) = metadata_service
+    .get_projection(doc_id, workspace_id, DocumentMetadataProjectionMode::MyoxusNative)
+    .await
+  else {
+    return Vec::new();
+  };
+  let Ok(definitions) = policy_repo.list_metadata_field_definitions().await else {
+    return Vec::new();
+  };
+  document_metadata_badges(&projection, &definitions)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicWordPageSize {
+  width_pt: f32,
+  height_pt: f32,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicWordOutlineEntry {
+  title: String,
+  level: u8,
+  page_index: usize,
+}
+
+/// Strictly sanitized anonymous metadata payload (zero comments, revisions,
+/// diagnostics, or `.docx` references).
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicWordMetaResponse {
+  title: String,
+  page_count: usize,
+  pages: Vec<PublicWordPageSize>,
+  outline: Vec<PublicWordOutlineEntry>,
+}
+
+async fn authorize_public_word_doc(
+  state: &ApiState,
+  workspace_id: &str,
+  doc_id: &str,
+) -> Result<(PublicService<PgPublicRepository>, Uuid, Uuid, PublicAllow), StatusCode> {
+  if !state.config.public_publishing.enabled || !state.config.public_publishing.dynamic_routes_enabled {
+    return Err(StatusCode::NOT_FOUND);
+  }
+  let ws_id = parse_uuid(workspace_id)?;
+  let resolved_doc_id = resolve_public_route_doc_id(state, ws_id, doc_id).await?;
+  let service = public_service(state)?;
+  let allow = service
+    .decide_document(ws_id, resolved_doc_id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .allowed()
+    .ok_or(StatusCode::NOT_FOUND)?;
+  if matches!(
+    allow.doc_kind,
+    Some(myoxus_domain::entities::DocKind::Overview | myoxus_domain::entities::DocKind::DatabaseRow)
+  ) || allow.editor_kind != myoxus_domain::entities::DocEditorKind::WordDocument
+    || allow
+      .public_mode
+      .as_deref()
+      .is_some_and(|m| m.eq_ignore_ascii_case("edgeless"))
+  {
+    return Err(StatusCode::NOT_FOUND);
+  }
+  Ok((service, ws_id, resolved_doc_id, allow))
+}
+
+async fn capture_public_word_snapshot(
+  state: &ApiState,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+) -> Result<
+  (
+    myoxus_application::word_doc::WordDocPreviewCacheKey,
+    myoxus_application::word_doc::WordDocStoredRecord,
+    Vec<u8>,
+  ),
+  StatusCode,
+> {
+  let wd = state.word_doc_service();
+  let record = wd
+    .read_record_for_verified_public_doc(workspace_id, doc_id)
+    .await
+    .map_err(|_| StatusCode::NOT_FOUND)?;
+  let yjs_bytes = state
+    .doc()
+    .load
+    .load_full_doc(workspace_id, doc_id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+  let content_revision_sha256 = myoxus_application::word_doc::sha256_hex(&yjs_bytes);
+  let head_package_sha256_if_unedited = (!record.edited).then(|| hex::encode(record.selected_package.package_sha256));
+  let font_catalog_epoch = crate::handlers::docx::compute_word_doc_font_catalog_epoch(state).await;
+  let key = myoxus_application::word_doc::WordDocPreviewCacheKey::for_meta(
+    workspace_id,
+    doc_id,
+    &record.title,
+    content_revision_sha256,
+    head_package_sha256_if_unedited,
+    myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+    false,
+    None,
+    font_catalog_epoch,
+  );
+  Ok((key, record, yjs_bytes))
+}
+
+async fn load_or_render_public_word_meta(
+  state: &ApiState,
+  service: &PublicService<PgPublicRepository>,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+) -> Result<(std::sync::Arc<myoxus_application::word_doc::WordDocPreviewMeta>, bool), StatusCode> {
+  let (key, record, yjs_bytes) = capture_public_word_snapshot(state, workspace_id, doc_id).await?;
+  if let Some(cached) = state.word_doc_preview_cache.get_meta(&key) {
+    let allow = service
+      .decide_document(workspace_id, doc_id)
+      .await
+      .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+      .allowed()
+      .filter(|a| {
+        a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+          && !a
+            .public_mode
+            .as_deref()
+            .is_some_and(|m| m.eq_ignore_ascii_case("edgeless"))
+      })
+      .ok_or(StatusCode::NOT_FOUND)?;
+    return Ok((cached, allow.noindex));
+  }
+  let _permit = state
+    .word_doc_semaphores
+    .public_preview
+    .clone()
+    .try_acquire_owned()
+    .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+  let state_clone = state.clone();
+  let key_clone = key.clone();
+  let title = record.title.clone();
+  let task = tokio::spawn(async move {
+    let _p = _permit;
+    let (fonts, all_fonts_ok) = crate::handlers::docx::load_approved_word_doc_font_blobs(&state_clone).await;
+    let wd_doc = state_clone
+      .word_doc_service()
+      .load_word_model_for_verified_public_doc(workspace_id, doc_id, &record, yjs_bytes)
+      .await
+      .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let metrics = tokio::task::spawn_blocking(move || {
+      let _ = myoxus_application::word_doc::register_approved_server_fonts(&fonts);
+      myoxus_application::word_doc::inspect_layout_metrics(
+        &wd_doc,
+        myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+        false,
+      )
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let meta = std::sync::Arc::new(myoxus_application::word_doc::WordDocPreviewMeta::from_layout(
+      title, metrics, &key_clone,
+    ));
+    if all_fonts_ok {
+      state_clone.word_doc_preview_cache.insert_meta(key_clone, meta.clone());
+    }
+    Ok::<_, StatusCode>(meta)
+  });
+  let meta = tokio::time::timeout(std::time::Duration::from_secs(30), task)
+    .await
+    .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+  let final_allow = service
+    .decide_document(workspace_id, doc_id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .allowed()
+    .filter(|a| {
+      a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+        && !a
+          .public_mode
+          .as_deref()
+          .is_some_and(|m| m.eq_ignore_ascii_case("edgeless"))
+    })
+    .ok_or(StatusCode::NOT_FOUND)?;
+  Ok((meta, final_allow.noindex))
+}
+
+fn public_binary_headers(
+  content_type: &'static str,
+  noindex: bool,
+  disposition: Option<String>,
+) -> axum::http::HeaderMap {
+  let mut headers = axum::http::HeaderMap::new();
+  headers.insert(header::CONTENT_TYPE, content_type.parse().expect("static header"));
+  headers.insert(
+    header::CACHE_CONTROL,
+    PUBLIC_REVOCABLE_CACHE_CONTROL.parse().expect("static header"),
+  );
+  headers.insert(
+    header::X_CONTENT_TYPE_OPTIONS,
+    "nosniff".parse().expect("static header"),
+  );
+  headers.insert(
+    header::HeaderName::from_static("x-robots-tag"),
+    if noindex { "noindex,nofollow" } else { "index,follow" }
+      .parse()
+      .expect("static header"),
+  );
+  if let Some(disp) = disposition
+    && let Ok(val) = disp.parse()
+  {
+    headers.insert(header::CONTENT_DISPOSITION, val);
+  }
+  headers
+}
+
+/// `GET /public/{workspace_id}/{doc_id}/word-meta`
+#[instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id))]
+pub(crate) async fn public_word_meta_handler(
+  State(state): State<ApiState>,
+  Path((workspace_id, doc_id)): Path<(String, String)>,
+) -> Result<Response, StatusCode> {
+  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_word_doc(&state, &workspace_id, &doc_id).await?;
+  let (meta, noindex) = load_or_render_public_word_meta(&state, &service, ws_id, resolved_doc_id).await?;
+  let body = PublicWordMetaResponse {
+    title: meta.title.clone(),
+    page_count: meta.page_count,
+    pages: meta
+      .pages
+      .iter()
+      .map(|p| PublicWordPageSize {
+        width_pt: p.width_pt,
+        height_pt: p.height_pt,
+      })
+      .collect(),
+    outline: meta
+      .outline
+      .iter()
+      .map(|o| PublicWordOutlineEntry {
+        title: o.title.clone(),
+        level: o.level,
+        page_index: o.page_index,
+      })
+      .collect(),
+  };
+  let json = serde_json::to_vec(&body).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+  Ok((public_binary_headers("application/json", noindex, None), json).into_response())
+}
+
+/// `GET /public/{workspace_id}/{doc_id}/word-pages/{page_index}`
+#[instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id, page_index))]
+pub(crate) async fn public_word_page_handler(
+  State(state): State<ApiState>,
+  Path((workspace_id, doc_id, page_index)): Path<(String, String, String)>,
+) -> Result<Response, StatusCode> {
+  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_word_doc(&state, &workspace_id, &doc_id).await?;
+  if page_index.is_empty() || !page_index.bytes().all(|b| b.is_ascii_digit()) {
+    return Err(StatusCode::BAD_REQUEST);
+  }
+  let page_idx = page_index.parse::<usize>().map_err(|_| StatusCode::BAD_REQUEST)?;
+  if page_idx >= myoxus_application::word_doc::MAX_LAYOUT_PAGES {
+    return Err(StatusCode::NOT_FOUND);
+  }
+  let (meta_key, record, yjs_bytes) = capture_public_word_snapshot(&state, ws_id, resolved_doc_id).await?;
+  let dpi = myoxus_application::word_doc::DEFAULT_PREVIEW_DPI;
+  let page_key = meta_key.for_page(page_idx, dpi);
+  if let Some(cached_png) = state.word_doc_preview_cache.get_page(&page_key) {
+    let final_allow = service
+      .decide_document(ws_id, resolved_doc_id)
+      .await
+      .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+      .allowed()
+      .filter(|a| {
+        a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+          && !a
+            .public_mode
+            .as_deref()
+            .is_some_and(|m| m.eq_ignore_ascii_case("edgeless"))
+      })
+      .ok_or(StatusCode::NOT_FOUND)?;
+    return Ok(
+      (
+        public_binary_headers("image/png", final_allow.noindex, None),
+        (*cached_png.png_bytes).clone(),
+      )
+        .into_response(),
+    );
+  }
+  let _permit = state
+    .word_doc_semaphores
+    .public_preview
+    .clone()
+    .try_acquire_owned()
+    .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+  let state_clone = state.clone();
+  let page_key_clone = page_key.clone();
+  let revision_key = meta_key.revision_key();
+  let task = tokio::spawn(async move {
+    let _p = _permit;
+    let (fonts, all_fonts_ok) = crate::handlers::docx::load_approved_word_doc_font_blobs(&state_clone).await;
+    let wd_doc = state_clone
+      .word_doc_service()
+      .load_word_model_for_verified_public_doc(ws_id, resolved_doc_id, &record, yjs_bytes)
+      .await
+      .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let rendered = tokio::task::spawn_blocking(move || {
+      let _ = myoxus_application::word_doc::register_approved_server_fonts(&fonts);
+      myoxus_application::word_doc::render_page_png(
+        &wd_doc,
+        page_idx,
+        &myoxus_application::word_doc::WordDocPreviewOptions {
+          markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+          show_comments: false,
+          dpi,
+          dark_mode: false,
+        },
+      )
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|err| match err {
+      myoxus_application::word_doc::WordDocLayoutError::PageOutOfBounds { .. } => StatusCode::NOT_FOUND,
+      _ => StatusCode::INTERNAL_SERVER_ERROR,
+    })?;
+    let png_bytes = rendered.png_bytes;
+    if all_fonts_ok {
+      state_clone.word_doc_preview_cache.insert_page(
+        page_key_clone,
+        std::sync::Arc::new(myoxus_application::word_doc::WordDocRenderedPagePng {
+          png_bytes: std::sync::Arc::new(png_bytes.clone()),
+          width_px: rendered.width_px,
+          height_px: rendered.height_px,
+          page_index: page_idx,
+          revision_key,
+        }),
+      );
+    }
+    Ok::<_, StatusCode>(png_bytes)
+  });
+  let png_bytes = tokio::time::timeout(std::time::Duration::from_secs(30), task)
+    .await
+    .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+  let final_allow = service
+    .decide_document(ws_id, resolved_doc_id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .allowed()
+    .filter(|a| {
+      a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+        && !a
+          .public_mode
+          .as_deref()
+          .is_some_and(|m| m.eq_ignore_ascii_case("edgeless"))
+    })
+    .ok_or(StatusCode::NOT_FOUND)?;
+  Ok((public_binary_headers("image/png", final_allow.noindex, None), png_bytes).into_response())
+}
+
+/// `GET /public/{workspace_id}/{doc_id}/export/pdf` (strictly `NoMarkup`, zero comments,
+/// ZERO public `.docx` route).
+#[instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id))]
+pub(crate) async fn public_word_pdf_handler(
+  State(state): State<ApiState>,
+  Path((workspace_id, doc_id)): Path<(String, String)>,
+) -> Result<Response, StatusCode> {
+  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_word_doc(&state, &workspace_id, &doc_id).await?;
+  let (_key, record, yjs_bytes) = capture_public_word_snapshot(&state, ws_id, resolved_doc_id).await?;
+  let _permit = state
+    .word_doc_semaphores
+    .public_export
+    .clone()
+    .try_acquire_owned()
+    .map_err(|_| StatusCode::TOO_MANY_REQUESTS)?;
+  let state_clone = state.clone();
+  let title = record.title.clone();
+  let title_for_pdf = title.clone();
+  let task = tokio::spawn(async move {
+    let _p = _permit;
+    let (fonts, _all_fonts_ok) = crate::handlers::docx::load_approved_word_doc_font_blobs(&state_clone).await;
+    let wd_doc = state_clone
+      .word_doc_service()
+      .load_word_model_for_verified_public_doc(ws_id, resolved_doc_id, &record, yjs_bytes)
+      .await
+      .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let pdf_bytes = tokio::task::spawn_blocking(move || {
+      let _ = myoxus_application::word_doc::register_approved_server_fonts(&fonts);
+      myoxus_application::word_doc::export_pdf_bytes(
+        &wd_doc,
+        &myoxus_application::word_doc::WordDocPdfOptions {
+          markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+          show_comments: false,
+          title: Some(title_for_pdf),
+          author: None,
+          tagged: true,
+        },
+      )
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok::<_, StatusCode>(pdf_bytes)
+  });
+  let pdf_bytes = tokio::time::timeout(std::time::Duration::from_secs(60), task)
+    .await
+    .map_err(|_| StatusCode::GATEWAY_TIMEOUT)?
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+  let final_allow = service
+    .decide_document(ws_id, resolved_doc_id)
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    .allowed()
+    .filter(|a| {
+      a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+        && !a
+          .public_mode
+          .as_deref()
+          .is_some_and(|m| m.eq_ignore_ascii_case("edgeless"))
+    })
+    .ok_or(StatusCode::NOT_FOUND)?;
+  let disp = crate::handlers::docx::office_content_disposition(&title, "pdf");
+  Ok(
+    (
+      public_binary_headers("application/pdf", final_allow.noindex, Some(disp)),
+      pdf_bytes,
+    )
+      .into_response(),
+  )
 }
 
 struct LoadedPublicDocument {
@@ -650,7 +1189,13 @@ pub(crate) async fn legacy_share_redirect_handler(
   if matches!(
     allow.doc_kind,
     Some(myoxus_domain::entities::DocKind::Overview | myoxus_domain::entities::DocKind::DatabaseRow)
-  ) {
+  ) || allow.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook
+    || (allow.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+      && allow
+        .public_mode
+        .as_deref()
+        .is_some_and(|m| m.eq_ignore_ascii_case("edgeless")))
+  {
     return Err(StatusCode::NOT_FOUND);
   }
   debug!(
@@ -660,7 +1205,7 @@ pub(crate) async fn legacy_share_redirect_handler(
     outcome = "redirect",
     "legacy share route redirected to public route"
   );
-  Ok(Redirect::temporary(&format!("/public/{workspace_id}/{route_doc_id}")).into_response())
+  Ok(Redirect::temporary(&public_document_path(workspace_id, &route_doc_id)).into_response())
 }
 
 #[allow(dead_code)]

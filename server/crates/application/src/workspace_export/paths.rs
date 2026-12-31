@@ -46,6 +46,16 @@ pub(crate) fn safe_markdown_path(path: &str, id: Uuid) -> String {
   }
 }
 
+pub(crate) fn strip_office_extension<'a>(title: &'a str, ext: &str) -> &'a str {
+  let trimmed = title.trim();
+  let suffix = format!(".{ext}");
+  if trimmed.len() > suffix.len() && trimmed.to_ascii_lowercase().ends_with(&suffix.to_ascii_lowercase()) {
+    &trimmed[..trimmed.len() - suffix.len()]
+  } else {
+    trimmed
+  }
+}
+
 pub(crate) fn portable_segment(value: &str) -> String {
   let value = value
     .trim()
@@ -126,6 +136,9 @@ pub struct OkfPlannedLayout {
   pub subfolder_order: Vec<String>,
   /// Maps each in-scope content `doc_id` to its bundle-relative `.md` path.
   pub doc_paths: HashMap<Uuid, String>,
+  /// Maps each in-scope `WordDocument` `doc_id` to its bundle-relative
+  /// `assets/documents/.../<slug>.<ext>` path.
+  pub word_doc_paths: HashMap<Uuid, String>,
   /// Maps each referenced `blob_key` to its bundle-relative `assets/...` path.
   pub asset_paths: HashMap<String, String>,
 }
@@ -136,6 +149,17 @@ pub struct OkfDocPathInput {
   pub doc_id: Uuid,
   pub external_id: String,
   pub title: String,
+  /// Direct parent Organizer folder ID, if filed inside an in-scope folder.
+  pub parent_folder_id: Option<String>,
+}
+
+/// Input descriptor for one `WordDocument` emitted under `assets/documents/...`.
+#[derive(Debug, Clone)]
+pub struct OkfWordDocPathInput {
+  pub doc_id: Uuid,
+  pub external_id: String,
+  pub title: String,
+  pub extension: &'static str,
   /// Direct parent Organizer folder ID, if filed inside an in-scope folder.
   pub parent_folder_id: Option<String>,
 }
@@ -265,8 +289,70 @@ pub fn plan_okf_bundle_paths(
     folder_dirs,
     subfolder_order,
     doc_paths,
+    word_doc_paths: HashMap::new(),
     asset_paths,
   })
+}
+
+/// Allocate collision-free `assets/documents/<folder>/<slug>.<ext>` paths for
+/// native `WordDocument` entries inside an already-planned [`OkfPlannedLayout`].
+pub fn plan_okf_word_doc_paths(
+  layout: &mut OkfPlannedLayout,
+  word_docs: &[OkfWordDocPathInput],
+) -> Result<(), WorkspaceExportError> {
+  let mut used: HashSet<String> = layout.asset_paths.values().map(|p| p.to_ascii_lowercase()).collect();
+  let mut ordered: Vec<&OkfWordDocPathInput> = word_docs.iter().collect();
+  ordered.sort_by(|a, b| {
+    let dir_a = a
+      .parent_folder_id
+      .as_deref()
+      .and_then(|fid| layout.folder_dirs.get(fid))
+      .map(String::as_str)
+      .unwrap_or("");
+    let dir_b = b
+      .parent_folder_id
+      .as_deref()
+      .and_then(|fid| layout.folder_dirs.get(fid))
+      .map(String::as_str)
+      .unwrap_or("");
+    dir_a
+      .cmp(dir_b)
+      .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
+      .then_with(|| a.external_id.cmp(&b.external_id))
+  });
+  for doc in ordered {
+    let folder_dir = doc
+      .parent_folder_id
+      .as_deref()
+      .and_then(|fid| layout.folder_dirs.get(fid))
+      .map(String::as_str)
+      .unwrap_or("");
+    let ext = match doc.extension {
+      "docx" | "docm" | "dotx" | "dotm" => doc.extension,
+      _ => "docx",
+    };
+    let stem = slugify(strip_office_extension(&doc.title, ext));
+    let prefix = if folder_dir.is_empty() {
+      "assets/documents".to_string()
+    } else {
+      format!("assets/documents/{folder_dir}")
+    };
+    let mut candidate = format!("{prefix}/{stem}.{ext}");
+    if !used.insert(candidate.to_ascii_lowercase()) {
+      let short_id = short_slug_id(&doc.doc_id.simple().to_string());
+      candidate = format!("{prefix}/{stem}--{short_id}.{ext}");
+      let mut n = 2usize;
+      while !used.insert(candidate.to_ascii_lowercase()) {
+        candidate = format!("{prefix}/{stem}--{short_id}-{n}.{ext}");
+        n += 1;
+      }
+    }
+    if !is_safe_relative_path(&candidate) {
+      return Err(WorkspaceExportError::Projection);
+    }
+    layout.word_doc_paths.insert(doc.doc_id, candidate);
+  }
+  Ok(())
 }
 
 fn short_slug_id(raw: &str) -> String {

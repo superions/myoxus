@@ -9,6 +9,8 @@ import { AIProvider } from "@myoxus/core/editor/ai/engine/runtime";
 import type { AIChatParams } from "@myoxus/core/editor/ai/engine/types";
 import { EditorOutlineViewer } from "@myoxus/core/editor/outline-viewer/editor-outline-viewer";
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
+import { WordDocPrintViewer } from "@myoxus/core/editor/virgultum/word-doc/print-viewer";
+import { DocsService } from "@myoxus/core/modules/doc";
 import { DebugLogger } from "@myoxus/debug";
 import { FrameworkScope, useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
@@ -16,7 +18,10 @@ import {
   DetailPageEditorViewport,
   PageDetailLoading,
   Scrollable,
+  SettingsNotice,
+  Stack,
 } from "@myoxus/ui-facade";
+import { useI18n } from "@myoxus/i18n";
 import { SidebarExtensionIdentifier } from "@virgultum/core/services";
 import { DisposableGroup } from "@virgultum/editor/global/disposable";
 import { Bound } from "@virgultum/editor/global/gfx";
@@ -278,7 +283,11 @@ function ScopedDocPeekPreview({
   xywh,
   onEditorReady,
   ownerPeekView,
-}: DocPeekPreviewProps & { readonly ownerPeekView?: PeekViewEntity }) {
+  canRead,
+}: DocPeekPreviewProps & {
+  readonly ownerPeekView?: PeekViewEntity;
+  readonly canRead: boolean | undefined;
+}) {
   const resolvedMode = mode ?? docRef.mode;
   const resolvedBlockIds = blockIds ?? docRef.blockIds;
   const resolvedElementIds = elementIds ?? docRef.elementIds;
@@ -300,7 +309,6 @@ function ScopedDocPeekPreview({
     selector,
     true,
   );
-  const canRead = useDocPermission("Doc_Read", docRef.docId);
 
   if (canRead === false) {
     return <PageNotFound noPermission />;
@@ -327,6 +335,119 @@ function ScopedDocPeekPreview({
       </FrameworkScope>
     </FrameworkScope>
   );
+}
+
+function WordDocPeekPreview({
+  docId,
+  workspaceId,
+  canRead,
+  isInTrash,
+}: {
+  readonly docId: string;
+  readonly workspaceId: string;
+  readonly canRead: boolean | undefined;
+  readonly isInTrash: boolean;
+}) {
+  const t = useI18n();
+
+  if (canRead === false) {
+    return <PageNotFound noPermission />;
+  }
+  if (isInTrash) {
+    return (
+      <Stack h="100%" align="center" justify="center" p="lg">
+        <SettingsNotice>
+          {t["com.myoxus.common.preview-unavailable"]()}
+        </SettingsNotice>
+      </Stack>
+    );
+  }
+  if (canRead !== true || !workspaceId) {
+    return <PageDetailLoading key="word-doc-peek-loading" />;
+  }
+
+  return (
+    <MyoxusErrorBoundary key={docId}>
+      <Box
+        h="100%"
+        bg="var(--myoxus-background-primary-color)"
+        data-testid="word-doc-peek-preview"
+        data-doc-id={docId}
+      >
+        <WordDocPrintViewer workspaceId={workspaceId} docId={docId} compact />
+      </Box>
+    </MyoxusErrorBoundary>
+  );
+}
+
+/**
+ * Target-workspace-scoped dispatcher that resolves `confirmedEditorKind`
+ * strictly BEFORE `props.reading` so `WordDocument`s always mount
+ * `WordDocPrintViewer` and never fall through to `DocReadingPreview` or
+ * `VirgultumEditor` (including across cross-workspace peeks), and `Workbook`s
+ * never mount a Virgultum store.
+ */
+function ScopedDocPeekDispatcher(
+  props: DocPeekPreviewProps & { readonly ownerPeekView?: PeekViewEntity },
+) {
+  const t = useI18n();
+  const docs = useServiceOptional(DocsService);
+  const workspace = useServiceOptional(WorkspaceService)?.workspace;
+  const canRead = useDocPermission("Doc_Read", props.docRef.docId);
+  const docRecord$ = useMemo(
+    () => docs?.list?.doc$?.(props.docRef.docId) ?? null,
+    [docs, props.docRef.docId],
+  );
+  const docRecord = useLiveData(docRecord$);
+  const isInTrash = Boolean(useLiveData(docRecord?.trash$));
+  const hasConfirmedKindStream = Boolean(docRecord?.confirmedEditorKind$);
+  const confirmedKind = useLiveData(docRecord?.confirmedEditorKind$ ?? null);
+  const docsReady = useLiveData(docs?.list?.isReady$ ?? null);
+
+  if (canRead === false) {
+    return <PageNotFound noPermission />;
+  }
+
+  if (confirmedKind === "word_document") {
+    return (
+      <WordDocPeekPreview
+        docId={props.docRef.docId}
+        workspaceId={workspace?.id ?? props.docRef.workspaceId ?? ""}
+        canRead={canRead}
+        isInTrash={isInTrash}
+      />
+    );
+  }
+
+  if (confirmedKind === "workbook") {
+    return (
+      <Stack h="100%" align="center" justify="center" p="lg">
+        <SettingsNotice>
+          {t["com.myoxus.common.reading-preview-page-only"]()}
+        </SettingsNotice>
+      </Stack>
+    );
+  }
+
+  if (hasConfirmedKindStream && confirmedKind === null) {
+    return <PageDetailLoading key="peek-editor-kind-pending" />;
+  }
+  if (!docRecord && docsReady === false) {
+    return <PageDetailLoading key="peek-docs-list-pending" />;
+  }
+
+  if (props.reading) {
+    return (
+      <Box h="100%" bg="var(--myoxus-background-primary-color)">
+        <DocReadingPreview
+          docId={props.docRef.docId}
+          attempt={props.attempt ?? 0}
+        />
+      </Box>
+    );
+  }
+
+  return <ScopedDocPeekPreview {...props} canRead={canRead} />;
 }
 
 /**
@@ -359,15 +480,8 @@ export function DocPeekPreview(props: DocPeekPreviewProps) {
     return () => reference?.dispose();
   }, [foreign, targetId, workspaces]);
 
-  const preview = props.reading ? (
-    <Box h="100%" bg="var(--myoxus-background-primary-color)">
-      <DocReadingPreview
-        docId={props.docRef.docId}
-        attempt={props.attempt ?? 0}
-      />
-    </Box>
-  ) : (
-    <ScopedDocPeekPreview {...props} ownerPeekView={ownerPeekView} />
+  const preview = (
+    <ScopedDocPeekDispatcher {...props} ownerPeekView={ownerPeekView} />
   );
 
   if (!foreign) {

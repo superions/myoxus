@@ -64,7 +64,7 @@ const NATIVE_METADATA_PROPERTY_KEYS = [
   "integrationType",
 ] as const;
 
-export type ResolvedDocEditorKind = "standard" | "workbook";
+export type ResolvedDocEditorKind = "standard" | "workbook" | "word_document";
 
 export type ResolvedDocKind =
   | "content"
@@ -189,7 +189,10 @@ export class DocsStore extends Store {
   private readonly abort = new AbortController();
   private readonly pendingServerCreateIds = new Set<string>();
   private readonly locallyCreatedContentIds = new Set<string>();
-  private readonly locallyCreatedWorkbookIds = new Set<string>();
+  private readonly locallyCreatedEditorKinds = new Map<
+    string,
+    Exclude<ResolvedDocEditorKind, "standard">
+  >();
   private readonly localCreateRevision$ = new BehaviorSubject(0);
   private readonly pendingServerCreates = new Map<
     string,
@@ -238,7 +241,7 @@ export class DocsStore extends Store {
               // Remote membership loss ends the same request generation as a
               // direct permanent delete, including retained comment consumers.
               this.locallyCreatedContentIds.delete(docId);
-              this.locallyCreatedWorkbookIds.delete(docId);
+              this.locallyCreatedEditorKinds.delete(docId);
               this.documentLifecycle.markNotFound(docId);
               this.clearDocTitleIntent(docId);
               this.bumpLocalCreateRevision();
@@ -260,7 +263,7 @@ export class DocsStore extends Store {
     }
     this.pendingServerCreateIds.clear();
     this.locallyCreatedContentIds.clear();
-    this.locallyCreatedWorkbookIds.clear();
+    this.locallyCreatedEditorKinds.clear();
     this.localCreateRevision$.complete();
     this.pendingServerCreates.clear();
     for (const subscription of this.remoteMembershipSubscriptions.values()) {
@@ -292,6 +295,20 @@ export class DocsStore extends Store {
   failDocTitleIntent(id: string, generation: number) {
     if (!this.isCurrentDocTitleIntent(id, generation)) return;
     this.clearDocTitleIntent(id);
+  }
+
+  settleDocTitleIntent(id: string, generation: number, canonicalTitle: string) {
+    if (!this.isCurrentDocTitleIntent(id, generation)) return;
+    const projectedTitle = this.getDocMetaSnapshot(id).title;
+    if (projectedTitle === canonicalTitle) {
+      this.clearDocTitleIntent(id);
+      return;
+    }
+    if (this.workspaceService.workspace.flavour !== "local") {
+      const previews = new Map(this.titlePreviews.value);
+      previews.set(id, { title: canonicalTitle, generation });
+      this.titlePreviews.next(previews);
+    }
   }
 
   isServerBackedWorkspace() {
@@ -1077,14 +1094,17 @@ export class DocsStore extends Store {
     return "unknown";
   }
 
-  markLocalWorkbookCreated(docId: string) {
+  markLocalEditorKindCreated(
+    docId: string,
+    kind: Exclude<ResolvedDocEditorKind, "standard">,
+  ) {
     if (!docId) return;
-    this.locallyCreatedWorkbookIds.add(docId);
+    this.locallyCreatedEditorKinds.set(docId, kind);
     this.bumpLocalCreateRevision();
     this.documentMetadataCache.invalidateIndex("document-created");
   }
 
-  resolveDocEditorKind(docId: string): ResolvedDocEditorKind {
+  resolveConfirmedDocEditorKind(docId: string): ResolvedDocEditorKind | null {
     if (this.workspaceService.workspace.flavour === "local") {
       return "standard";
     }
@@ -1093,26 +1113,52 @@ export class DocsStore extends Store {
       this.documentMetadataCache.getIndexRowByCanonicalId(docId);
     if (row) {
       if (row.editorKind === "WORKBOOK") {
-        this.locallyCreatedWorkbookIds.delete(docId);
+        this.locallyCreatedEditorKinds.delete(docId);
         return "workbook";
       }
-      if (!this.locallyCreatedWorkbookIds.has(docId)) {
+      if (row.editorKind === "WORD_DOCUMENT") {
+        this.locallyCreatedEditorKinds.delete(docId);
+        return "word_document";
+      }
+      if (!this.locallyCreatedEditorKinds.has(docId)) {
         return "standard";
       }
     }
-    return this.locallyCreatedWorkbookIds.has(docId) ? "workbook" : "standard";
+    const localEditorKind = this.locallyCreatedEditorKinds.get(docId);
+    if (localEditorKind) {
+      return localEditorKind;
+    }
+    if (
+      this.documentLifecycle.isLocalCreatePending(docId) ||
+      this.locallyCreatedContentIds.has(docId)
+    ) {
+      return "standard";
+    }
+    return null;
   }
 
-  watchDocEditorKind(docId: string) {
+  resolveDocEditorKind(docId: string): ResolvedDocEditorKind {
+    return this.resolveConfirmedDocEditorKind(docId) ?? "standard";
+  }
+
+  watchConfirmedDocEditorKind(docId: string) {
     if (this.workspaceService.workspace.flavour === "local") {
-      return of("standard" as ResolvedDocEditorKind);
+      return of("standard" as ResolvedDocEditorKind | null);
     }
     void this.documentMetadataCache.hydrateIndex().catch(() => undefined);
     return combineLatest([
       this.documentMetadataCache.watchIndexState(),
+      this.documentLifecycle.state$(docId),
       this.localCreateRevision$,
     ]).pipe(
-      map(() => this.resolveDocEditorKind(docId)),
+      map(() => this.resolveConfirmedDocEditorKind(docId)),
+      distinctUntilChanged(),
+    );
+  }
+
+  watchDocEditorKind(docId: string) {
+    return this.watchConfirmedDocEditorKind(docId).pipe(
+      map((kind) => kind ?? "standard"),
       distinctUntilChanged(),
     );
   }

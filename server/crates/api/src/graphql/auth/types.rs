@@ -2505,6 +2505,27 @@ pub struct BlobUploadPartInputType {
   pub etag: String,
 }
 
+/// External author metadata for imported Word (`.docx`) comments.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(name = "ExternalCommentAuthorType")]
+pub struct ExternalCommentAuthorType {
+  pub name: String,
+  pub initials: Option<String>,
+  pub email: Option<String>,
+  pub source: Option<String>,
+}
+
+impl From<myoxus_domain::entities::ExternalCommentAuthor> for ExternalCommentAuthorType {
+  fn from(a: myoxus_domain::entities::ExternalCommentAuthor) -> Self {
+    Self {
+      name: a.name,
+      initials: a.initials,
+      email: a.email,
+      source: a.source,
+    }
+  }
+}
+
 #[derive(SimpleObject)]
 #[graphql(name = "CommentType")]
 pub struct CommentType {
@@ -2512,7 +2533,12 @@ pub struct CommentType {
   pub workspace_id: ID,
   pub doc_id: ID,
   pub parent_comment_id: Option<ID>,
+  /// Author user ID (deterministic UUIDv5 for imported external comments).
   pub author_id: ID,
+  /// External author attribution when imported from `.docx` without a Myoxus user.
+  pub external_author: Option<ExternalCommentAuthorType>,
+  /// Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  pub word_durable_id: Option<String>,
   pub body: serde_json::Value,
   pub resolved: bool,
   pub created_at: DateTime<Utc>,
@@ -2531,6 +2557,10 @@ pub struct ReplyObjectType {
   pub created_at: DateTime<Utc>,
   pub updated_at: DateTime<Utc>,
   pub user: PublicUserType,
+  /// External author attribution when imported from `.docx` without a Myoxus user.
+  pub external_author: Option<ExternalCommentAuthorType>,
+  /// Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  pub word_durable_id: Option<String>,
 }
 
 /// A top-level document comment with its nested replies.
@@ -2544,6 +2574,10 @@ pub struct CommentObjectType {
   pub created_at: DateTime<Utc>,
   pub updated_at: DateTime<Utc>,
   pub user: PublicUserType,
+  /// External author attribution when imported from `.docx` without a Myoxus user.
+  pub external_author: Option<ExternalCommentAuthorType>,
+  /// Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  pub word_durable_id: Option<String>,
   pub replies: Vec<ReplyObjectType>,
 }
 
@@ -2605,12 +2639,15 @@ pub struct PaginatedCommentChangeObjectType {
 
 impl From<myoxus_domain::entities::Comment> for CommentType {
   fn from(c: myoxus_domain::entities::Comment) -> Self {
+    let author_id = ID::from(c.compat_author_id().to_string());
     Self {
       id: ID::from(c.id.to_string()),
       workspace_id: ID::from(c.workspace_id.to_string()),
       doc_id: ID::from(c.doc_id.to_string()),
       parent_comment_id: c.parent_comment_id.map(|id| ID::from(id.to_string())),
-      author_id: ID::from(c.author_id.to_string()),
+      author_id,
+      external_author: c.external_author.map(Into::into),
+      word_durable_id: c.word_durable_id,
       body: c.body,
       resolved: c.resolved,
       created_at: c.created_at,
@@ -2622,12 +2659,15 @@ impl From<myoxus_domain::entities::Comment> for CommentType {
 
 impl From<myoxus_application::comment::CommentThreadView> for CommentType {
   fn from(c: myoxus_application::comment::CommentThreadView) -> Self {
+    let author_id = ID::from(c.comment.compat_author_id().to_string());
     Self {
       id: ID::from(c.comment.id.to_string()),
       workspace_id: ID::from(c.comment.workspace_id.to_string()),
       doc_id: ID::from(c.comment.doc_id.to_string()),
       parent_comment_id: c.comment.parent_comment_id.map(|id| ID::from(id.to_string())),
-      author_id: ID::from(c.comment.author_id.to_string()),
+      author_id,
+      external_author: c.comment.external_author.map(Into::into),
+      word_durable_id: c.comment.word_durable_id,
       body: c.comment.body,
       resolved: c.comment.resolved,
       created_at: c.comment.created_at,
@@ -2701,6 +2741,26 @@ pub struct PaginationInputType {
   pub offset: Option<i32>,
   /// Return records after this cursor.
   pub after: Option<String>,
+}
+
+/// Word-specific anchor coordinates for `createWordDocComment`.
+#[derive(Debug, InputObject)]
+pub struct WordDocCommentAnchorInput {
+  pub story_id: String,
+  pub para_id: String,
+  pub start_rel_pos: i32,
+  pub end_rel_pos: i32,
+  pub quote: Option<String>,
+}
+
+/// Input for creating a comment anchored to a `WordDocument` Yjs paragraph range.
+#[derive(InputObject)]
+pub struct CreateWordDocCommentInput {
+  pub workspace_id: String,
+  pub doc_id: String,
+  pub content: serde_json::Value,
+  pub anchor: WordDocCommentAnchorInput,
+  pub attachment_keys: Option<Vec<String>>,
 }
 
 /// Input for creating a new top-level comment on a document.

@@ -390,6 +390,41 @@ pub async fn materialize_selected_document(
     .load
     .load_full_doc_with_revision_bounded(workspace_id, doc_id, max_bytes)
     .await?;
+  let extracted_word_doc = if metadata.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+    Some(
+      crate::word_doc::text_extract::extract_word_doc_text_from_yjs(&state.payload)
+        .map_err(|_| AuthError::InvalidInput("selected word document could not be extracted".into()))?,
+    )
+  } else if let Some(word_doc) = crate::word_doc::text_extract::decode_if_word_doc_yjs(&state.payload)
+    .map_err(|_| AuthError::InvalidInput("selected document could not be decoded".into()))?
+  {
+    Some(
+      crate::word_doc::text_extract::extract_word_doc_text_from_doc(&word_doc)
+        .map_err(|_| AuthError::InvalidInput("selected word document could not be extracted".into()))?,
+    )
+  } else {
+    None
+  };
+  if let Some(extracted) = extracted_word_doc {
+    let body = if extracted.markdown.trim().is_empty() {
+      extracted.plain_text
+    } else {
+      extracted.markdown
+    };
+    if body.len() > max_bytes {
+      return Err(AuthError::InvalidInput(
+        "selected document exceeds the configured output limit".into(),
+      ));
+    }
+    let is_empty = body.trim().is_empty();
+    return Ok(CopilotPromptDocument {
+      doc_id: metadata.external_id,
+      title: metadata.title,
+      markdown: body,
+      partial: extracted.partial,
+      is_empty,
+    });
+  }
   let projection = crate::markdown::project_document(&state.payload, metadata.title)
     .map_err(|_| AuthError::InvalidInput("selected document could not be projected".into()))?;
   if projection.markdown.len() > max_bytes {

@@ -233,6 +233,7 @@ pub struct DocumentTemplateCandidate {
   pub doc_id: Uuid,
   pub external_id: String,
   pub title: String,
+  pub editor_kind: myoxus_domain::entities::DocEditorKind,
 }
 
 /// Native source state read with template eligibility and presentation from one
@@ -244,6 +245,7 @@ pub struct DocumentTemplateSourceState {
   pub document_revision: i64,
   pub metadata_revision: i64,
   pub primary_mode: Option<String>,
+  pub editor_kind: myoxus_domain::entities::DocEditorKind,
   pub update: Vec<u8>,
 }
 
@@ -254,6 +256,11 @@ pub struct DocumentTemplateSummary {
   pub title: String,
   pub is_template: bool,
   pub required_variables: Vec<String>,
+  /// Internal editor kind carried for server-side callers (e.g. `sources.rs`).
+  /// Skipped during serialization so MCP `document_template_list`/`get` strict
+  /// `additionalProperties: false` contracts remain unchanged.
+  #[serde(skip_serializing)]
+  pub editor_kind: myoxus_domain::entities::DocEditorKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,6 +340,8 @@ pub struct PreparedDocumentTemplateInstantiation {
   source_external_id: String,
   destination: DocumentTemplateDestination,
   content: PreparedDocumentTemplateContent,
+  /// Set when instantiating a `DocEditorKind::WordDocument` template (`WD-04d`).
+  word_doc_source_id: Option<Uuid>,
 }
 
 impl PreparedDocumentTemplateInstantiation {
@@ -356,6 +365,9 @@ impl PreparedDocumentTemplateInstantiation {
   /// document after template substitution (reusable by assistants for
   /// `myoxus:event`, `myoxus:embed-synced-doc`, or task cards).
   pub fn with_prepend_blocks(mut self, blocks: Vec<yjs::DocumentFragmentBlock>) -> Result<Self, DocumentTemplateError> {
+    if self.word_doc_source_id.is_some() {
+      return Err(DocumentTemplateError::Content);
+    }
     yjs::validate_prepend_blocks(&blocks).map_err(|_| DocumentTemplateError::InvalidVariables)?;
     self.content.prepend_blocks = blocks;
     Ok(self)
@@ -364,6 +376,9 @@ impl PreparedDocumentTemplateInstantiation {
   /// Return `true` when the prepared template snapshot already contains a live
   /// `myoxus:event` block (optionally matching a specific `event_id`).
   pub fn has_event_block(&self, event_id: Option<&str>) -> Result<bool, DocumentTemplateError> {
+    if self.word_doc_source_id.is_some() {
+      return Ok(false);
+    }
     yjs::snapshot_has_event_block(&self.content.snapshot, event_id).map_err(|_| DocumentTemplateError::Content)
   }
 }
@@ -1383,7 +1398,7 @@ impl DocumentTemplateService {
       .await
       .map_err(|_| DocumentTemplateError::Content)?
       .ok_or(DocumentTemplateError::NotFound)?;
-    self
+    let candidate = self
       .repo
       .get_candidate(workspace_id, doc_id)
       .await?
@@ -1394,6 +1409,61 @@ impl DocumentTemplateService {
     // normal editors and does not protect any additional mutation here.
     self.assert_workspace_create(actor_id, workspace_id).await?;
     let destination = placement.resolve_destination(workspace_id, selector).await?;
+
+    if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+      if self.word_docs.is_none() {
+        return Err(DocumentTemplateError::MutationUnavailable);
+      }
+      // Enforce per-document read ACL before loading snapshot or probing blobs.
+      self
+        .permission
+        .assert(
+          &DocResource {
+            user_id: actor_id,
+            workspace_id,
+            doc_id,
+          },
+          DocAction::Read,
+        )
+        .await
+        .map_err(map_auth_error)?;
+      let target_title = match final_title {
+        Some(raw) => {
+          let trimmed = raw.trim();
+          if trimmed.is_empty() || trimmed.chars().count() > 1024 {
+            return Err(DocumentTemplateError::InvalidVariables);
+          }
+          trimmed.to_string()
+        }
+        None => candidate.title.clone(),
+      };
+      let source_snapshot = self
+        .docs
+        .load_full_doc(workspace_id, doc_id)
+        .await
+        .map_err(|_| DocumentTemplateError::Content)?;
+      self
+        .assert_word_doc_template_assets(actor_id, workspace_id, &source_snapshot)
+        .await?;
+      return Ok(PreparedDocumentTemplateInstantiation {
+        source_external_id: source_external_id.to_string(),
+        destination,
+        content: PreparedDocumentTemplateContent {
+          reference_targets: None,
+          authored_title: target_title.clone(),
+          context_parent_id: None,
+          title: target_title,
+          snapshot: Vec::new(),
+          pending_creation: BTreeSet::new(),
+          variables: HashMap::new(),
+          regional: None,
+          prepend_blocks: Vec::new(),
+          literal_title: None,
+        },
+        word_doc_source_id: Some(doc_id),
+      });
+    }
+
     let source_snapshot = self
       .docs
       .load_full_doc(workspace_id, doc_id)
@@ -1417,6 +1487,7 @@ impl DocumentTemplateService {
       source_external_id: source_external_id.to_string(),
       destination,
       content,
+      word_doc_source_id: None,
     })
   }
 
@@ -1482,6 +1553,9 @@ impl DocumentTemplateService {
           .get_candidate(workspace_id, *doc_id)
           .await?
           .ok_or(DocumentTemplateError::NotFound)?;
+        if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+          return Err(DocumentTemplateError::Content);
+        }
         let snapshot = self
           .docs
           .load_full_doc(workspace_id, *doc_id)
@@ -1584,6 +1658,7 @@ impl DocumentTemplateService {
       source_external_id,
       destination,
       content,
+      word_doc_source_id: None,
     })
   }
 
@@ -1610,11 +1685,14 @@ impl DocumentTemplateService {
     self.assert_workspace_create(actor_id, workspace_id).await?;
     let (resolved_source, snapshot) = match source {
       myoxus_domain::entities::CalendarProtocolTemplateSource::WorkspaceDoc { doc_id } => {
-        self
+        let candidate = self
           .repo
           .get_candidate(workspace_id, *doc_id)
           .await?
           .ok_or(DocumentTemplateError::NotFound)?;
+        if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+          return Err(DocumentTemplateError::Content);
+        }
         let snapshot = self
           .docs
           .load_full_doc(workspace_id, *doc_id)
@@ -2059,6 +2137,7 @@ impl DocumentTemplateService {
           source_external_id: document.source_revision_id.to_string(),
           destination,
           content: prepared.content,
+          word_doc_source_id: None,
         },
         Some(ReservedDocumentInstantiation {
           doc_id: reserved.doc_id,
@@ -2272,6 +2351,42 @@ impl DocumentTemplateService {
     Ok(())
   }
 
+  /// Fail-closed WordDocument asset check decoding via `decode_word_doc_yjs`
+  /// directly so oversized (`> WORD_DOC_MAX_UPDATE_BYTES`) snapshots reject cleanly.
+  async fn assert_word_doc_template_assets(
+    &self,
+    actor_id: Uuid,
+    workspace_id: Uuid,
+    source_snapshot: &[u8],
+  ) -> Result<(), DocumentTemplateError> {
+    let assets = self.assets.as_ref().ok_or(DocumentTemplateError::MutationUnavailable)?;
+    let word_doc = crate::word_doc::text_extract::decode_word_doc_yjs(source_snapshot)
+      .map_err(|_| DocumentTemplateError::Content)?;
+    let qualified_keys =
+      yjs::document_blob_keys_from_doc(workspace_id, &word_doc).map_err(|_| DocumentTemplateError::Content)?;
+    if !qualified_keys.is_empty() {
+      self
+        .permission
+        .assert(
+          &WorkspaceResource {
+            user_id: actor_id,
+            workspace_id,
+          },
+          WorkspaceAction::BlobsRead,
+        )
+        .await
+        .map_err(map_auth_error)?;
+      let ws_prefix = format!("{workspace_id}/");
+      for qualified in qualified_keys {
+        let Some(relative_key) = qualified.strip_prefix(&ws_prefix).filter(|k| !k.is_empty()) else {
+          return Err(DocumentTemplateError::Forbidden);
+        };
+        assets.assert_completed_asset(workspace_id, relative_key).await?;
+      }
+    }
+    Ok(())
+  }
+
   async fn assert_template_assets(
     &self,
     actor_id: Uuid,
@@ -2279,6 +2394,14 @@ impl DocumentTemplateService {
     source_snapshot: &[u8],
   ) -> Result<(), DocumentTemplateError> {
     let assets = self.assets.as_ref().ok_or(DocumentTemplateError::MutationUnavailable)?;
+    if crate::word_doc::text_extract::decode_if_word_doc_yjs(source_snapshot)
+      .map_err(|_| DocumentTemplateError::Content)?
+      .is_some()
+    {
+      return self
+        .assert_word_doc_template_assets(actor_id, workspace_id, source_snapshot)
+        .await;
+    }
     let referenced_assets =
       yjs::extract_portable_asset_references(source_snapshot).map_err(|_| DocumentTemplateError::Content)?;
     if !referenced_assets.is_empty() {
@@ -2557,6 +2680,12 @@ impl DocumentTemplateService {
 
   /// Read-only native body inspection; Database owns binding and source ACL checks.
   pub(crate) fn row_body_inputs(snapshot: &[u8]) -> Result<Vec<String>, DocumentTemplateError> {
+    if crate::word_doc::text_extract::decode_if_word_doc_yjs(snapshot)
+      .map_err(|_| DocumentTemplateError::Content)?
+      .is_some()
+    {
+      return Err(DocumentTemplateError::Content);
+    }
     let body = template_body_without_title(snapshot)?;
     let inspection =
       yjs::instantiate_native_template(&body, &HashMap::new()).map_err(|_| DocumentTemplateError::InvalidVariables)?;
@@ -2578,6 +2707,12 @@ impl DocumentTemplateService {
     snapshot: Vec<u8>,
     inputs: &std::collections::BTreeMap<String, String>,
   ) -> Result<PreparedDocumentTemplateContent, DocumentTemplateError> {
+    if crate::word_doc::text_extract::decode_if_word_doc_yjs(&snapshot)
+      .map_err(|_| DocumentTemplateError::Content)?
+      .is_some()
+    {
+      return Err(DocumentTemplateError::Content);
+    }
     if inputs.keys().any(|key| !key.starts_with("input.")) {
       return Err(DocumentTemplateError::InvalidVariables);
     }
@@ -2846,6 +2981,74 @@ impl DocumentTemplateService {
     reserved: Option<ReservedDocumentInstantiation>,
     reserved_doc_id: Option<Uuid>,
   ) -> Result<InstantiatedDocumentTemplate, DocumentTemplateError> {
+    if let Some(source_doc_id) = prepared.word_doc_source_id {
+      // Fail closed for Project Starters / Workspace Automation reserved targets.
+      if reserved.is_some() || reserved_doc_id.is_some() {
+        return Err(DocumentTemplateError::Content);
+      }
+      let word_docs = self
+        .word_docs
+        .as_ref()
+        .ok_or(DocumentTemplateError::MutationUnavailable)?;
+      let metadata = self
+        .metadata
+        .as_ref()
+        .ok_or(DocumentTemplateError::MutationUnavailable)?;
+      let placement = self
+        .placement
+        .as_ref()
+        .ok_or(DocumentTemplateError::MutationUnavailable)?;
+      self.assert_workspace_create(actor_id, workspace_id).await?;
+      let source = DocResource {
+        user_id: actor_id,
+        workspace_id,
+        doc_id: source_doc_id,
+      };
+      let created = word_docs
+        .instantiate_workspace_template(&source, &prepared.content.authored_title)
+        .await
+        .map_err(|err| match err {
+          crate::word_doc::WordDocServiceError::Auth(auth_err) => map_auth_error(auth_err),
+          _ => DocumentTemplateError::Content,
+        })?;
+      let doc_id = created.commit.document.id;
+      let external_id = created.commit.document.external_id;
+      let document_revision = created.commit.leaf.as_ref().map_or(0, |d| d.sequence);
+      let root_revision = created.commit.workspace_root.sequence;
+      let entry_id = if prepared.destination.folder_id.is_empty() {
+        String::new()
+      } else {
+        let entry_id = Uuid::new_v4().to_string();
+        if let Err(error) = placement
+          .create_entry(actor_id, workspace_id, &entry_id, &prepared.destination, &external_id)
+          .await
+        {
+          return Err(
+            self
+              .compensate_instantiation(
+                actor_id,
+                workspace_id,
+                doc_id,
+                Some(&entry_id),
+                metadata.as_ref(),
+                placement.as_ref(),
+                error,
+              )
+              .await,
+          );
+        }
+        entry_id
+      };
+      return Ok(InstantiatedDocumentTemplate {
+        doc_id,
+        external_id,
+        document_revision,
+        root_revision,
+        folder_id: prepared.destination.folder_id,
+        folder_path: prepared.destination.path,
+        entry_id,
+      });
+    }
     if reserved.is_none() {
       prepared.content.snapshot = yjs::bind_native_template_references(&prepared.content.snapshot, None)
         .map_err(|_| DocumentTemplateError::InvalidVariables)?;
@@ -3193,28 +3396,31 @@ impl DocumentTemplateService {
     workspace_id: Uuid,
     candidate: DocumentTemplateCandidate,
   ) -> Result<DocumentTemplateSummary, DocumentTemplateError> {
-    let snapshot = self
-      .docs
-      .get_snapshot(workspace_id, candidate.doc_id)
-      .await
-      .map_err(|_| DocumentTemplateError::Content)?;
     let mut required_variables = BTreeSet::new();
-    collect_required_template_variables(&candidate.title, &mut required_variables);
-    if let Some(snapshot) = snapshot {
-      // The native owner understands scoped fields and repeat metadata, which
-      // Markdown deliberately omits. Report the actionable collection once,
-      // not member fields as unrelated caller variables.
-      required_variables = yjs::inspect_native_template(&snapshot)
-        .map_err(|_| DocumentTemplateError::Content)?
-        .required_variables
-        .into_iter()
-        .collect();
+    if candidate.editor_kind != myoxus_domain::entities::DocEditorKind::WordDocument {
+      collect_required_template_variables(&candidate.title, &mut required_variables);
+      let snapshot = self
+        .docs
+        .get_snapshot(workspace_id, candidate.doc_id)
+        .await
+        .map_err(|_| DocumentTemplateError::Content)?;
+      if let Some(snapshot) = snapshot {
+        // The native owner understands scoped fields and repeat metadata, which
+        // Markdown deliberately omits. Report the actionable collection once,
+        // not member fields as unrelated caller variables.
+        required_variables = yjs::inspect_native_template(&snapshot)
+          .map_err(|_| DocumentTemplateError::Content)?
+          .required_variables
+          .into_iter()
+          .collect();
+      }
     }
     Ok(DocumentTemplateSummary {
       external_id: candidate.external_id,
       title: candidate.title,
       is_template: true,
       required_variables: required_variables.into_iter().collect(),
+      editor_kind: candidate.editor_kind,
     })
   }
 }

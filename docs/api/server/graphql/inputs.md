@@ -933,6 +933,19 @@ Input for \`createOrganizationProject\` — the manager-scoped project request e
 | `name` | `String` |  |  |
 | `password` | `String` |  |  |
 
+## CreateWordDocCommentInput
+
+Input for creating a comment anchored to a \`WordDocument\` Yjs paragraph range.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `anchor` | [WordDocCommentAnchorInput](./inputs.md#worddoccommentanchorinput)! |  |  |
+| `attachmentKeys` | \[`String`!\] |  |  |
+| `content` | [JSON](./scalars.md#json)! |  |  |
+| `docId` | `String`! |  |  |
+| `workspaceId` | `String`! |  |  |
+
 ## CreateWordDocInput
 
 <!-- prettier-ignore -->
@@ -3665,6 +3678,19 @@ Input for the \`updateWorkspace\` mutation.
 | `label` | `String`! |  |  |
 | `metadata` | [JSON](./scalars.md#json) |  |  |
 | `requiresAdminApproval` | `Boolean` |  |  |
+
+## WordDocCommentAnchorInput
+
+Word-specific anchor coordinates for \`createWordDocComment\`.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `endRelPos` | `Int`! |  |  |
+| `paraId` | `String`! |  |  |
+| `quote` | `String` |  |  |
+| `startRelPos` | `Int`! |  |  |
+| `storyId` | `String`! |  |  |
 
 ## WorkbenchToolLayoutInput
 

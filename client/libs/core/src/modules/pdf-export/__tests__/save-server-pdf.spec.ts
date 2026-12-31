@@ -25,7 +25,10 @@ import {
 } from "../../file-export/run-server-xlsx-export";
 import { saveServerPdf } from "../save-server-pdf";
 import {
+  DOCM_MIME,
   DOCX_MIME,
+  DOTM_MIME,
+  DOTX_MIME,
   XLSX_MIME,
   ODT_MIME,
   deliverExportBlob,
@@ -240,4 +243,20 @@ test("workbook delivery binds each request to the selected document revision", a
   );
   expect(mocks.download).toHaveBeenCalledTimes(2);
   expect(mocks.save).not.toHaveBeenCalled();
+});
+
+test("Word macro and template flavors accept canonical mixed-case MIME types", async () => {
+  BUILD_CONFIG.isElectron = false;
+  const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 7, 8]).buffer;
+  for (const [format, mime] of [
+    ["docm", DOCM_MIME],
+    ["dotx", DOTX_MIME],
+    ["dotm", DOTM_MIME],
+  ] as const) {
+    const blob = new Blob([bytes], { type: mime });
+    expect(await deliverExportBlob(blob, `sample.${format}`, format)).toBe(
+      "provided",
+    );
+    expect(mocks.download).toHaveBeenLastCalledWith(blob, `sample.${format}`);
+  }
 });

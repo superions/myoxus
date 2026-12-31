@@ -644,18 +644,82 @@ pub struct CommentAttachment {
   pub created_at: DateTime<Utc>,
 }
 
+/// Namespace used to derive deterministic UUIDv5 author IDs for imported
+/// external comments so GraphQL v1 and MCP v1 non-null UUID contracts hold.
+pub const EXTERNAL_COMMENT_AUTHOR_NAMESPACE: uuid::Uuid =
+  uuid::Uuid::from_u128(0x6e4d_7a2c_8b31_4f5d_a91c_3b2e_5f70_10a0);
+
+/// External author attribution persisted for imported `.docx` comments when
+/// no Myoxus user account matches (`comments.author_id IS NULL`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExternalCommentAuthor {
+  pub name: String,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub initials: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub email: Option<String>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub source: Option<String>,
+}
+
+impl ExternalCommentAuthor {
+  /// Derive a deterministic UUIDv5 identifier for v1 GraphQL/MCP compatibility.
+  pub fn compat_uuid(&self) -> uuid::Uuid {
+    let source = self.source.as_deref().unwrap_or("docx").trim();
+    let name = self.name.trim();
+    let initials = self.initials.as_deref().unwrap_or("").trim();
+    let key = format!("external-comment-author:{source}:{name}:{initials}");
+    uuid::Uuid::new_v5(&EXTERNAL_COMMENT_AUTHOR_NAMESPACE, key.as_bytes())
+  }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Comment {
   pub id: CommentId,
   pub workspace_id: WorkspaceId,
   pub doc_id: DocId,
   pub parent_comment_id: Option<CommentId>,
-  pub author_id: UserId,
+  /// Registered Myoxus author (`None` iff `external_author` is `Some`).
+  pub author_id: Option<UserId>,
+  /// Imported external author attribution (`Some` iff `author_id` is `None`).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub external_author: Option<ExternalCommentAuthor>,
+  /// Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub word_durable_id: Option<String>,
   pub body: Value,
   pub resolved: bool,
   pub created_at: DateTime<Utc>,
   pub updated_at: DateTime<Utc>,
   pub deleted_at: Option<DateTime<Utc>>,
+}
+
+impl Comment {
+  /// Return the real user UUID for internal comments or a deterministic UUIDv5
+  /// for imported external comments so v1 non-null UUID projections stay valid.
+  pub fn compat_author_id(&self) -> UserId {
+    if let Some(author_id) = self.author_id {
+      return author_id;
+    }
+    if let Some(external) = &self.external_author {
+      return external.compat_uuid();
+    }
+    uuid::Uuid::new_v5(
+      &EXTERNAL_COMMENT_AUTHOR_NAMESPACE,
+      format!("external-comment-fallback:{}", self.id).as_bytes(),
+    )
+  }
+
+  /// Display name fallback for imported external comments.
+  pub fn external_author_name(&self) -> Option<&str> {
+    self.external_author.as_ref().map(|a| a.name.as_str())
+  }
+
+  /// Whether this comment originated from an external author without a Myoxus account.
+  pub fn is_external(&self) -> bool {
+    self.author_id.is_none()
+  }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -84,6 +84,10 @@ pub struct WordDocSemaphores {
   pub import: Arc<Semaphore>,
   pub preview: Arc<Semaphore>,
   pub export: Arc<Semaphore>,
+  /// Dedicated anonymous public semaphores preventing public traffic from
+  /// starving authenticated workspace editors (`WD-04f`).
+  pub public_preview: Arc<Semaphore>,
+  pub public_export: Arc<Semaphore>,
 }
 
 impl Default for WordDocSemaphores {
@@ -93,6 +97,8 @@ impl Default for WordDocSemaphores {
       import: Arc::new(Semaphore::new(2)),
       preview: Arc::new(Semaphore::new(4)),
       export: Arc::new(Semaphore::new(2)),
+      public_preview: Arc::new(Semaphore::new(2)),
+      public_export: Arc::new(Semaphore::new(1)),
     }
   }
 }
@@ -207,7 +213,7 @@ async fn effective_mime_policy(state: &ApiState) -> MimePolicyConfig {
   resolve_mime_policy_config(&effective.overrides.overrides, &fallback)
 }
 
-fn map_word_doc_service_error(err: WordDocServiceError) -> Response {
+pub(crate) fn map_word_doc_service_error(err: WordDocServiceError) -> Response {
   match err {
     WordDocServiceError::Import(import_err) => match import_err {
       WordDocImportError::TooLarge => word_doc_error(
@@ -1009,107 +1015,89 @@ fn parse_markup_mode(raw: Option<&str>) -> Result<WordDocMarkupViewMode, Respons
 /// 2. `DocumentMetadataValidationService::validate(..., ExportPdf)` fail-closed,
 /// 3. Central approved server font registration (zero OS font scan, zero `.odttf` execution),
 /// 4. Durable document `AuditRecorder` event (never minting synthetic `pdf_export_jobs` rows).
-#[tracing::instrument(skip_all)]
-pub async fn export_word_pdf_handler(
-  State(state): State<ApiState>,
-  Path((workspace, guid)): Path<(String, String)>,
-  query: Result<Query<WordRenderQuery>, QueryRejection>,
-  headers: HeaderMap,
-) -> Response {
-  let auth = match authorize_word_doc_route(&state, &workspace, &guid, &headers, DocAction::Read).await {
-    Ok(auth) => auth,
-    Err(resp) => return resp,
-  };
-  let Query(query) = match query {
-    Ok(q) => q,
-    Err(_) => {
-      return word_doc_error(
-        StatusCode::BAD_REQUEST,
-        "invalid_query",
-        "Invalid Word PDF query parameters.",
-      );
-    }
-  };
-  let markup_mode = match parse_markup_mode(query.markup_mode.as_deref()) {
-    Ok(mode) => mode,
-    Err(resp) => return resp,
-  };
-  let show_comments = query.show_comments;
-
+/// Audited native WordCraft PDF rendering shared by the single-document PDF
+/// endpoint and multi-document selection ZIP exports (`WD-04c`).
+#[tracing::instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id))]
+pub(crate) async fn render_word_pdf_authorized(
+  state: &ApiState,
+  actor_id: Uuid,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+  markup_mode: WordDocMarkupViewMode,
+  show_comments: bool,
+) -> Result<(Vec<u8>, String), Response> {
   // Verify the document is an existing WordDocument before metadata validation.
   let source = DocResource {
-    user_id: auth.actor_id,
-    workspace_id: auth.workspace_id,
-    doc_id: auth.doc_id,
+    user_id: actor_id,
+    workspace_id,
+    doc_id,
   };
   let service = state.word_doc_service();
   if let Err(err) = service.read_record(&source, WordDocPackageSelection::Current).await {
-    return map_auth_error(err);
+    return Err(map_auth_error(err));
   }
 
   // Enforce DocumentMetadataValidationService::validate(..., ExportPdf) fail-closed.
   let (Some(policy_repo), Some(metadata_service)) =
     (state.document_metadata_policy_repo(), state.document_metadata_service())
   else {
-    return word_doc_error(
+    return Err(word_doc_error(
       StatusCode::SERVICE_UNAVAILABLE,
       "metadata_validation_unavailable",
       "Document metadata validation is not configured on this server.",
-    );
+    ));
   };
   let definitions = match policy_repo.list_metadata_field_definitions().await {
     Ok(defs) => defs,
     Err(_) => {
-      return word_doc_error(
+      return Err(word_doc_error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "metadata_validation_failed",
         "Document metadata policy could not be loaded.",
-      );
+      ));
     }
   };
   let projection = match metadata_service
-    .get_projection(
-      auth.doc_id,
-      auth.workspace_id,
-      DocumentMetadataProjectionMode::MyoxusNative,
-    )
+    .get_projection(doc_id, workspace_id, DocumentMetadataProjectionMode::MyoxusNative)
     .await
   {
     Ok(proj) => proj,
     Err(DocumentMetadataServiceError::NotFound) => {
-      return word_doc_error(
+      return Err(word_doc_error(
         StatusCode::NOT_FOUND,
         "not_found",
         "The document is not available in this workspace.",
-      );
+      ));
     }
     Err(_) => {
-      return word_doc_error(
+      return Err(word_doc_error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "metadata_validation_failed",
         "Document metadata projection could not be loaded.",
-      );
+      ));
     }
   };
   let validation =
     DocumentMetadataValidationService::new().validate(&definitions, &projection, DocumentMetadataAction::ExportPdf);
   if !validation.valid() {
-    return word_doc_metadata_blocked_error(validation.missing_required_metadata_fields);
+    return Err(word_doc_metadata_blocked_error(
+      validation.missing_required_metadata_fields,
+    ));
   }
 
   let Ok(export_permit) = state.word_doc_semaphores().export.clone().try_acquire_owned() else {
-    return word_doc_error(
+    return Err(word_doc_error(
       StatusCode::TOO_MANY_REQUESTS,
       "export_busy",
       "Word PDF export is busy. Try again shortly.",
-    );
+    ));
   };
 
   let state_clone = state.clone();
   let source_for_task = DocResource {
-    user_id: auth.actor_id,
-    workspace_id: auth.workspace_id,
-    doc_id: auth.doc_id,
+    user_id: actor_id,
+    workspace_id,
+    doc_id,
   };
 
   let task = tokio::spawn(async move {
@@ -1158,20 +1146,20 @@ pub async fn export_word_pdf_handler(
 
   let (pdf_bytes, title) = match tokio::time::timeout(EXPORT_TIMEOUT, task).await {
     Ok(Ok(Ok(out))) => out,
-    Ok(Ok(Err(resp))) => return resp,
+    Ok(Ok(Err(resp))) => return Err(resp),
     Ok(Err(_)) => {
-      return word_doc_error(
+      return Err(word_doc_error(
         StatusCode::INTERNAL_SERVER_ERROR,
         "export_failed",
         "Word PDF export worker failed.",
-      );
+      ));
     }
     Err(_) => {
-      return word_doc_error(
+      return Err(word_doc_error(
         StatusCode::GATEWAY_TIMEOUT,
         "export_timeout",
         "Exporting the Word document to PDF timed out.",
-      );
+      ));
     }
   };
 
@@ -1181,17 +1169,59 @@ pub async fn export_word_pdf_handler(
     .record(AuditEvent::mutation(
       "word_doc.pdf_exported",
       AuditCategory::Document,
-      Some(AuditTarget::entity("document", auth.doc_id, Some(title.clone()))),
-      AuditActor::user(auth.actor_id, None),
+      Some(AuditTarget::entity("document", doc_id, Some(title.clone()))),
+      AuditActor::user(actor_id, None),
       None,
       Some(serde_json::json!({
-        "workspaceId": auth.workspace_id,
+        "workspaceId": workspace_id,
         "markupMode": markup_mode.as_str(),
         "showComments": show_comments,
         "bytes": pdf_bytes.len(),
       })),
     ))
     .await;
+
+  Ok((pdf_bytes, title))
+}
+
+#[tracing::instrument(skip_all)]
+pub async fn export_word_pdf_handler(
+  State(state): State<ApiState>,
+  Path((workspace, guid)): Path<(String, String)>,
+  query: Result<Query<WordRenderQuery>, QueryRejection>,
+  headers: HeaderMap,
+) -> Response {
+  let auth = match authorize_word_doc_route(&state, &workspace, &guid, &headers, DocAction::Read).await {
+    Ok(auth) => auth,
+    Err(resp) => return resp,
+  };
+  let Query(query) = match query {
+    Ok(q) => q,
+    Err(_) => {
+      return word_doc_error(
+        StatusCode::BAD_REQUEST,
+        "invalid_query",
+        "Invalid Word PDF query parameters.",
+      );
+    }
+  };
+  let markup_mode = match parse_markup_mode(query.markup_mode.as_deref()) {
+    Ok(mode) => mode,
+    Err(resp) => return resp,
+  };
+  let (pdf_bytes, title) = match render_word_pdf_authorized(
+    &state,
+    auth.actor_id,
+    auth.workspace_id,
+    auth.doc_id,
+    markup_mode,
+    query.show_comments,
+  )
+  .await
+  {
+    Ok(out) => out,
+    Err(resp) => return resp,
+  };
 
   (
     [

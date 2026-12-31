@@ -90,6 +90,7 @@ function TextPreview(p: PagePreviewProps) {
     useMemo(() => docsService.list.doc$(pageId), [docsService, pageId]),
   );
   const primaryMode = useLiveData(rec?.primaryMode$ ?? null) ?? undefined;
+  const confirmedEditorKind = useLiveData(rec?.confirmedEditorKind$ ?? null);
   const summary = useLiveData(
     useMemo(
       () =>
@@ -113,7 +114,10 @@ function TextPreview(p: PagePreviewProps) {
     ),
   );
   const needLocal =
-    enableLocalTextFallback && summary === "" && primaryMode === "page";
+    enableLocalTextFallback &&
+    summary === "" &&
+    confirmedEditorKind === "standard" &&
+    primaryMode === "page";
   const [store, setStore] = useState<VirgultumStore | null>(null);
   useEffect(() => {
     if (!needLocal) return setStore(null);

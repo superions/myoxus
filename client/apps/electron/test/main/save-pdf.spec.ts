@@ -195,3 +195,31 @@ test("Excel cancellation and incompatible targets preserve the file until a succ
   expect(await readFile(target)).toEqual(Buffer.from(bytes));
   expect(await readdir(directory)).toEqual(["book.xlsx"]);
 });
+
+test("Word package flavors enforce matching extensions and filters", async () => {
+  directory = await mkdtemp(join(tmpdir(), "myoxus-word-flavors-"));
+  const sender = { isDestroyed: () => false } as Electron.WebContents;
+  mocks.windows = [{ webContents: sender, isDestroyed: () => false }];
+  const bytes = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 1, 2]);
+  for (const [format, label] of [
+    ["docm", "Word Macro-Enabled (.docm)"],
+    ["dotx", "Word Template (.dotx)"],
+    ["dotm", "Word Macro-Enabled Template (.dotm)"],
+  ] as const) {
+    const target = join(directory, `doc.${format}`);
+    mocks.dialog
+      .mockResolvedValueOnce({ canceled: false, filePath: `${target}.exe` })
+      .mockResolvedValueOnce({ canceled: false, filePath: target });
+    await expect(
+      saveExportFile(sender, format, `doc.${format}`, bytes.buffer),
+    ).rejects.toThrow("Invalid Word document file extension");
+    expect(
+      await saveExportFile(sender, format, `doc.${format}`, bytes.buffer),
+    ).toEqual({ status: "saved" });
+    expect(mocks.dialog).toHaveBeenLastCalledWith(mocks.windows[0], {
+      defaultPath: join("/downloads", `doc.${format}`),
+      filters: [{ name: label, extensions: [format] }],
+    });
+    expect(await readFile(target)).toEqual(Buffer.from(bytes));
+  }
+});

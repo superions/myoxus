@@ -125,6 +125,7 @@ impl SqlxTemplateRegistryStore {
         WHERE $13::boolean
           AND d.workspace_id=$1
           AND {NATIVE_TEMPLATE_SOURCE_PREDICATE}
+          AND NOT EXISTS (SELECT 1 FROM document_word_docs wd WHERE wd.doc_id=d.id)
           AND ($2::text IS NULL OR template.metadata->>'category'=$2)
           AND (NOT $3::boolean OR template.metadata->>'category' IS DISTINCT FROM 'building-blocks')
           AND NOT EXISTS (SELECT 1 FROM bindings bound WHERE bound.resolved_doc_id=d.id)

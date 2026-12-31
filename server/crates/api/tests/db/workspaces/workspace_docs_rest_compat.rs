@@ -1416,3 +1416,409 @@ fn dko11_okf_bundle_http_preview_and_export_support_workspace_and_folder_subtree
     helpers::cleanup_users(&pool, &[owner_id, external_id]).await;
   });
 }
+
+#[test]
+fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
+  helpers::block_on_large_stack("wd04c-word-doc-export-contract", || async {
+    use futures_util::FutureExt;
+    use myoxus_application::{
+      copilot::context_prompt::materialize_selected_document,
+      doc::preview::{DocumentPreviewSourceService, PreviewSourceRequest},
+      document_metadata::DocumentMetadataService,
+      organizer::{CreateOrganizerFolder, CreateOrganizerLink, OrganizerLinkType, OrganizerService},
+      word_doc::{BlankWordDocOptions, WordDocPackageSelection, craft_docx},
+      workspace_export::{
+        ObsidianVaultExportService, OkfBundleExportRequest, OkfBundleExportService, WorkspaceExportProvenance,
+        WorkspaceExportProvenancePort,
+      },
+      workspace_overview::WorkspaceOverviewStore,
+    };
+    use myoxus_domain::entities::DocEditorKind;
+    use std::io::{Cursor, Read};
+    use std::panic::AssertUnwindSafe;
+
+    struct EmptyProvenance;
+    #[async_trait::async_trait]
+    impl WorkspaceExportProvenancePort for EmptyProvenance {
+      async fn latest_obsidian_provenance(
+        &self,
+        _workspace_id: Uuid,
+      ) -> myoxus_application::auth::AuthResult<Vec<WorkspaceExportProvenance>> {
+        Ok(Vec::new())
+      }
+    }
+
+    let (_, pool, auth_store, state) = helpers::setup_app_with_state().await;
+    let starter_catalog = helpers::database_starter_catalog();
+    let workspace_store: Arc<dyn myoxus_application::workspace::WorkspaceStore> = Arc::new(
+      myoxus_infrastructure::workspace::SqlxWorkspaceStore::new(pool.clone(), starter_catalog.clone()),
+    );
+    let metadata_repo =
+      Arc::new(myoxus_infrastructure::document_metadata::PgDocumentMetadataRepository::new(pool.clone()));
+    let metadata_service = Arc::new(DocumentMetadataService::new(metadata_repo.clone()));
+    let tag_repo: Arc<dyn myoxus_domain::workspace_tags::WorkspaceTagRepository> = Arc::new(
+      myoxus_infrastructure::workspace_tags::PgWorkspaceTagRepository::new(pool.clone(), starter_catalog),
+    );
+    let overview_store: Arc<dyn WorkspaceOverviewStore> =
+      Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool.clone()));
+    let word_docs = state.word_doc_service();
+
+    let obsidian_service = Arc::new(
+      ObsidianVaultExportService::new(
+        state.permission_service(),
+        workspace_store.clone(),
+        state.doc().clone(),
+        metadata_service.clone(),
+        tag_repo.clone(),
+        state.blob_service(),
+        Arc::new(EmptyProvenance),
+      )
+      .with_word_docs(word_docs.clone()),
+    );
+    let okf_service = Arc::new(
+      OkfBundleExportService::new(
+        state.permission_service(),
+        workspace_store,
+        state.doc().clone(),
+        metadata_service.clone(),
+        tag_repo,
+        state.blob_service(),
+        overview_store,
+      )
+      .with_word_docs(word_docs.clone()),
+    );
+    let state = state.with_okf_bundle_export_service(okf_service.clone());
+    let app = myoxus_api::build_router_for_integration_tests(state.clone());
+
+    let (owner_cookie, owner_id) = bootstrap_admin_session(&pool, &auth_store).await;
+    let workspace_id = helpers::create_workspace(&pool, owner_id).await;
+    helpers::create_workspace_root_doc(&pool, workspace_id, owner_id).await;
+
+    let run = AssertUnwindSafe(async {
+      // Seed an Organizer folder and create a WordDocument whose title ends with `.docx`
+      // (proving no `.docx.docx` double-extension regression).
+      let organizer = OrganizerService::new(state.doc().clone());
+      organizer
+        .create_folder(
+          workspace_id,
+          CreateOrganizerFolder {
+            id: "folder-reports".into(),
+            parent_id: None,
+            name: "Reports".into(),
+            index: Some("a0".into()),
+          },
+        )
+        .await
+        .expect("create folder");
+
+      let created = word_docs
+        .create_blank(
+          workspace_id,
+          owner_id,
+          BlankWordDocOptions {
+            title: "Annual Report.docx".into(),
+            folder_id: None,
+            locale: Some("de-DE".into()),
+            body_font: None,
+            heading_font: None,
+            doc_kind: None,
+          },
+        )
+        .await
+        .expect("create word doc");
+      let word_doc_id = created.commit.document.id;
+      let word_doc_ext = created.commit.document.external_id.clone();
+
+      organizer
+        .create_link(
+          workspace_id,
+          CreateOrganizerLink {
+            id: "entry-word-report".into(),
+            parent_id: "folder-reports".into(),
+            link_type: OrganizerLinkType::Doc,
+            target_id: word_doc_ext.clone(),
+            target_workspace_id: None,
+            index: Some("a0".into()),
+          },
+        )
+        .await
+        .expect("link word doc into folder");
+
+      // Inject heading, body text, and an internal WordDoc image blob reference into Yjs state.
+      let internal_blob_key = "wd-internal-img";
+      let loose_blob_key = "loose-unlinked-blob";
+      let png_bytes: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 9, 8, 7, 6];
+      for key in [internal_blob_key, loose_blob_key] {
+        state
+          .blob_service()
+          .upload_single_part_blob(
+            workspace_id,
+            key,
+            bytes::Bytes::from(png_bytes.clone()),
+            "image/png",
+            Some("image/png".to_string()),
+            None,
+          )
+          .await
+          .expect("upload blob");
+      }
+
+      let current_yjs = state
+        .doc()
+        .load_full_doc(workspace_id, word_doc_id)
+        .await
+        .expect("load word doc yjs");
+      let ydoc = myoxus_application::word_doc::text_extract::decode_word_doc_yjs(&current_yjs).expect("decode word yjs");
+      let delta = {
+        use yrs::{Any, Map, MapPrelim, OffsetKind, Out, ReadTxn, StateVector, Text, Transact};
+        let _ = OffsetKind::Utf16;
+        let sv = ydoc.transact().state_vector();
+        let mut txn = ydoc.transact_mut();
+        let Some(root) = txn.get_map(yjs::WORD_DOC_ROOT_KEY) else {
+          panic!("missing word doc root");
+        };
+        if let Some(Out::YMap(stories)) = root.get(&txn, "stories")
+          && let Some(Out::YMap(body)) = stories.get(&txn, "body")
+          && let Some(Out::YMap(blocks)) = body.get(&txn, "blocks")
+        {
+          let first_block = blocks.iter(&txn).next().and_then(|(_, out)| match out {
+            Out::YMap(m) => Some(m),
+            _ => None,
+          });
+          if let Some(para) = first_block {
+            para.insert(
+              &mut txn,
+              "props",
+              Any::Map(Arc::new(std::collections::HashMap::from([(
+                "style".to_string(),
+                Any::String("Überschrift 1".into()),
+              )]))),
+            );
+            if let Some(Out::YText(text)) = para.get(&txn, "text") {
+              text.insert(&mut txn, 0, "Quarterly Summary Report");
+            }
+          }
+        }
+        if let Some(Out::YMap(objects)) = root.get(&txn, "objects") {
+          let img = objects.insert(&mut txn, "obj-wd-img", MapPrelim::default());
+          img.insert(&mut txn, "type", Any::String("image".into()));
+          img.insert(
+            &mut txn,
+            "blobKey",
+            Any::String(format!("{workspace_id}/{internal_blob_key}").into()),
+          );
+        }
+        txn.encode_state_as_update_v1(&sv)
+      };
+      state
+        .doc()
+        .push_update(
+          workspace_id,
+          word_doc_id,
+          delta,
+          chrono::Utc::now().timestamp_millis(),
+          myoxus_application::doc::DocSpaceKind::Workspace,
+        )
+        .await
+        .expect("push word doc update");
+
+      // 1. Copilot pure-Yjs extraction (`materialize_selected_document`).
+      let copilot_doc = materialize_selected_document(state.doc(), workspace_id, word_doc_id, 64 * 1024)
+        .await
+        .expect("copilot materialize");
+      assert!(!copilot_doc.is_empty);
+      assert!(
+        copilot_doc.markdown.contains("# Quarterly Summary Report"),
+        "expected heading markdown, got: {}",
+        copilot_doc.markdown
+      );
+
+      // 2. Hover preview returns `DocEditorKind::WordDocument` with non-empty excerpt.
+      let identities = state
+        .doc()
+        .preview_source_identities(workspace_id, &[word_doc_id])
+        .await
+        .expect("preview identities");
+      let preview_svc = DocumentPreviewSourceService::new(state.doc().load.clone(), state.blob_service());
+      let preview_src = preview_svc
+        .prepare(PreviewSourceRequest {
+          workspace_id,
+          doc_id: word_doc_id,
+          identity: identities[&word_doc_id].clone(),
+          limits: myoxus_public_render::PreviewProjectionLimits {
+            max_input_bytes: 1024 * 1024,
+            max_source_blocks: 64,
+            max_projected_blocks: 16,
+            max_text_chars: 120,
+            max_depth: 8,
+            max_table_rows: 10,
+            max_table_columns: 10,
+            max_visuals: 4,
+          },
+          max_media_bytes: 1024 * 1024,
+          max_svg_input_bytes: 1024 * 1024,
+        })
+        .await
+        .expect("preview prepare");
+      assert_eq!(preview_src.editor_kind, DocEditorKind::WordDocument);
+      assert!(!preview_src.empty);
+      assert!(!preview_src.ir.document.blocks.is_empty());
+
+      // 3. Obsidian Vault export emits `<folder>/<slug>.docx` (no `.docx.docx`)
+      //    and excludes `internal_blob_key` (while keeping `loose_blob_key`) in `sources.zip`.
+      let vault = obsidian_service
+        .export(owner_id, workspace_id)
+        .await
+        .expect("obsidian export");
+      let mut vault_zip = zip::ZipArchive::new(Cursor::new(&vault.bytes)).expect("open vault zip");
+      let vault_names: Vec<String> = (0..vault_zip.len())
+        .map(|i| vault_zip.by_index(i).unwrap().name().unwrap().to_string())
+        .collect();
+      assert!(
+        vault_names.iter().any(|n| n == "Reports/Annual Report.docx"),
+        "missing expected docx path in vault: {vault_names:?}"
+      );
+      assert!(
+        !vault_names.iter().any(|n| n.ends_with(".docx.docx")),
+        "double extension leaked in vault: {vault_names:?}"
+      );
+      let mut recovery_bytes = Vec::new();
+      vault_zip
+        .by_name(".myoxus-recovery/sources.zip")
+        .expect("sources.zip exists for loose blob")
+        .read_to_end(&mut recovery_bytes)
+        .expect("read sources.zip");
+      let mut recovery_zip = zip::ZipArchive::new(Cursor::new(&recovery_bytes)).expect("open sources.zip");
+      let recovery_names: Vec<String> = (0..recovery_zip.len())
+        .map(|i| recovery_zip.by_index(i).unwrap().name().unwrap().to_string())
+        .collect();
+      assert!(
+        !recovery_names.iter().any(|n| n.contains(internal_blob_key)),
+        "WordDoc internal image leaked into sources.zip: {recovery_names:?}"
+      );
+      assert!(
+        recovery_names.iter().any(|n| n.contains(loose_blob_key)),
+        "unrelated loose blob missing from sources.zip: {recovery_names:?}"
+      );
+
+      // 4. OKF bundle preview & export: `assets/documents/reports/annual-report.docx`, zero errors.
+      let source_ref = myoxus_application::permission::DocResource {
+        user_id: owner_id,
+        workspace_id,
+        doc_id: word_doc_id,
+      };
+      let wd_record = word_docs
+        .read_record(&source_ref, WordDocPackageSelection::Current)
+        .await
+        .expect("read word doc record");
+      let okf_preview = okf_service
+        .preview(owner_id, workspace_id, OkfBundleExportRequest::default())
+        .await
+        .expect("okf preview");
+      assert_eq!(okf_preview.validation.error_count, 0, "OKF findings: {:?}", okf_preview.validation.findings);
+      assert!(
+        okf_preview.estimated_uncompressed_bytes >= wd_record.selected_package.package_bytes as usize,
+        "OKF preview must include WordDoc package size"
+      );
+      let okf_artifact = okf_service
+        .export(owner_id, workspace_id, OkfBundleExportRequest::default())
+        .await
+        .expect("okf export");
+      assert_eq!(
+        okf_artifact.summary.validation.error_count, 0,
+        "OKF export findings: {:?}",
+        okf_artifact.summary.validation.findings
+      );
+      let okf_bytes = std::fs::read(okf_artifact.archive.file.path()).expect("read okf zip");
+      let mut okf_zip = zip::ZipArchive::new(Cursor::new(&okf_bytes)).expect("open okf zip");
+      let mut okf_names = Vec::new();
+      let mut docx_payload = Vec::new();
+      for i in 0..okf_zip.len() {
+        let mut entry = okf_zip.by_index(i).unwrap();
+        let name = entry.name().unwrap().to_string();
+        if name == "assets/documents/reports/annual-report.docx" {
+          entry.read_to_end(&mut docx_payload).unwrap();
+        }
+        okf_names.push(name);
+      }
+      assert!(
+        okf_names.iter().any(|n| n == "assets/documents/reports/annual-report.docx"),
+        "expected WordDoc asset in OKF zip: {okf_names:?}"
+      );
+      assert!(craft_docx::read(&docx_payload).is_ok(), "exported docx must parse cleanly");
+
+      // 5. Selection ZIP export: `.docx` and native `.pdf` (audited, zero `pdf_export_jobs`).
+      let sel_docx_resp = app
+        .clone()
+        .oneshot(
+          Request::builder()
+            .method("POST")
+            .uri(format!("/api/workspaces/{workspace_id}/export/selection"))
+            .header(COOKIE, &owner_cookie)
+            .header("content-type", "application/json")
+            .body(Body::from(
+              serde_json::json!({ "docIds": [word_doc_ext], "pageFormat": "docx" }).to_string(),
+            ))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+      assert_eq!(sel_docx_resp.status(), StatusCode::OK);
+      let sel_docx_bytes = sel_docx_resp.into_body().collect().await.unwrap().to_bytes();
+      let mut sel_docx_zip = zip::ZipArchive::new(Cursor::new(&sel_docx_bytes)).unwrap();
+      assert!(sel_docx_zip.by_index(0).unwrap().name().unwrap().ends_with(".docx"));
+
+      let sel_pdf_resp = app
+        .clone()
+        .oneshot(
+          Request::builder()
+            .method("POST")
+            .uri(format!("/api/workspaces/{workspace_id}/export/selection"))
+            .header(COOKIE, &owner_cookie)
+            .header("content-type", "application/json")
+            .body(Body::from(
+              serde_json::json!({ "docIds": [word_doc_ext], "pageFormat": "pdf" }).to_string(),
+            ))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+      assert_eq!(sel_pdf_resp.status(), StatusCode::OK);
+      let sel_pdf_bytes = sel_pdf_resp.into_body().collect().await.unwrap().to_bytes();
+      let mut sel_pdf_zip = zip::ZipArchive::new(Cursor::new(&sel_pdf_bytes)).unwrap();
+      let mut pdf_bytes = Vec::new();
+      let mut entry = sel_pdf_zip.by_index(0).unwrap();
+      assert!(entry.name().unwrap().ends_with(".pdf"));
+      entry.read_to_end(&mut pdf_bytes).unwrap();
+      assert!(pdf_bytes.starts_with(b"%PDF-"), "expected PDF header bytes");
+      let job_count: i64 = sqlx::query_scalar("SELECT count(*) FROM pdf_export_jobs WHERE doc_id = $1")
+        .bind(word_doc_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+      assert_eq!(job_count, 0);
+
+      // 6. Git-Sync CLI exclusion SQL predicate excludes `document_word_docs`.
+      let excluded_hits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM docs WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT blocked AND doc_kind = 'content' AND NOT EXISTS (SELECT 1 FROM document_word_docs wd WHERE wd.doc_id = docs.id)",
+      )
+      .bind(workspace_id)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+      assert_eq!(excluded_hits, 0);
+    })
+    .catch_unwind()
+    .await;
+
+    let _ = sqlx::query("DELETE FROM admin_audit_log WHERE event_key = 'word_doc.pdf_exported' AND actor_user_id = $1")
+      .bind(owner_id)
+      .execute(&pool)
+      .await;
+    helpers::cleanup_workspaces(&pool, &[workspace_id]).await;
+    helpers::cleanup_users(&pool, &[owner_id]).await;
+    if let Err(payload) = run {
+      std::panic::resume_unwind(payload);
+    }
+  });
+}

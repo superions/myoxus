@@ -70,9 +70,9 @@ struct TemplateContext<'a> {
   labels: &'a LocalizedLabels,
 }
 
-struct RenderedBody {
-  html: String,
-  toc: Vec<TocEntry>,
+pub(crate) struct RenderedBody {
+  pub(crate) html: String,
+  pub(crate) toc: Vec<TocEntry>,
 }
 
 struct HeadingAnchor {
@@ -468,7 +468,7 @@ pub fn render_workspace_index_html(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_shell(
+pub(crate) fn render_shell(
   renderer: &HtmlRenderer,
   seo: SeoMetadata,
   body: &RenderedBody,
@@ -1081,7 +1081,7 @@ fn esc(value: &str) -> String {
   v_htmlescape::escape_fmt(value).to_string()
 }
 
-fn esc_attr(value: &str) -> String {
+pub(crate) fn esc_attr(value: &str) -> String {
   // v_htmlescape intentionally escapes `/`. That is safe but makes generated
   // route URLs difficult to inspect, so path separators are restored after the
   // security-relevant characters have been escaped.

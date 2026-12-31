@@ -1929,3 +1929,236 @@ async fn calc_table_public_rendering_requires_explicit_opt_in_and_source_admissi
     std::panic::resume_unwind(panic);
   }
 }
+
+#[tokio::test]
+async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
+  use futures_util::FutureExt;
+  use myoxus_application::{
+    public::{DocumentPublicationService, PublicDocumentMode, PublicService},
+    word_doc::{UploadWordDocRequest, craft_docx},
+  };
+  use myoxus_infrastructure::public::PgPublicRepository;
+  use std::panic::AssertUnwindSafe;
+
+  let (_, pool, auth, state) = helpers::setup_app_with_state().await;
+  let app = myoxus_api::build_router_for_integration_tests(state.clone());
+  let (owner, session) = helpers::seed_user(&pool, &auth, "wd04f-owner").await;
+  let workspace = helpers::create_workspace(&pool, owner).await;
+  helpers::create_workspace_root_doc(&pool, workspace, owner).await;
+  sqlx::query("UPDATE workspaces SET public = true, enable_sharing = true WHERE id = $1")
+    .bind(workspace)
+    .execute(&pool)
+    .await
+    .expect("enable public workspace");
+
+  let outcome = AssertUnwindSafe(async {
+    // Build a `.docx` containing a secret author & body text.
+    let mut doc = myoxus_application::word_doc::build_blank_word_document("Public Handbook", Some("en-US"), None, None);
+    doc.core.creator = "Secret Author Name".to_string();
+    doc.core.description = "Internal Draft Memo".to_string();
+    let docx_bytes = craft_docx::write(&doc).expect("write docx");
+    let effective = state.effective_config().await;
+    let mime_fallback = myoxus_infrastructure::mime_policy_config::MimePolicyFallback {
+      allowlist: &effective.base.git_sync.mime_allowlist_admin,
+      blocklist: &effective.base.git_sync.mime_blocklist_admin,
+      validation_mode: &effective.base.git_sync.mime_validation_mode,
+    };
+    let mime_policy = myoxus_infrastructure::mime_policy_config::resolve_mime_policy_config(
+      &effective.overrides.overrides,
+      &mime_fallback,
+    );
+    let created = state
+      .word_doc_service()
+      .upload(
+        workspace,
+        owner,
+        UploadWordDocRequest {
+          filename: "handbook.docx".into(),
+          declared_mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document".into(),
+          bytes: docx_bytes,
+          title: Some("Public Handbook".into()),
+          folder_id: None,
+          password: None,
+          doc_kind: None,
+        },
+        &mime_policy,
+      )
+      .await
+      .expect("upload word doc");
+    let doc_id = created.commit.document.id;
+    let doc_ext = created.commit.document.external_id.clone();
+
+    let pub_repo = Arc::new(PgPublicRepository::new(pool.clone()));
+    let pub_svc = DocumentPublicationService::new(
+      state.permission_service(),
+      Arc::new(state.doc().clone()),
+      pub_repo,
+      true,
+    );
+
+    // 1. Edgeless publish on WordDocument fails closed; Page publish succeeds.
+    assert!(
+      pub_svc
+        .set_mode(owner, workspace, doc_id, Some(PublicDocumentMode::Edgeless))
+        .await
+        .is_err()
+    );
+    pub_svc
+      .set_mode(owner, workspace, doc_id, Some(PublicDocumentMode::Page))
+      .await
+      .expect("publish word doc in Page mode");
+
+    // 2. Authenticated HEAD emits `editor-kind: word_document`; anonymous returns 401.
+    let unauth_head = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("HEAD")
+          .uri(format!("/api/workspaces/{workspace}/docs/{doc_ext}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(unauth_head.status(), http::StatusCode::UNAUTHORIZED);
+
+    let auth_head = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("HEAD")
+          .uri(format!("/api/workspaces/{workspace}/docs/{doc_ext}"))
+          .header("Cookie", format!("affine_session={session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(auth_head.status(), http::StatusCode::OK);
+    assert_eq!(
+      auth_head.headers().get("editor-kind").and_then(|v| v.to_str().ok()),
+      Some("word_document")
+    );
+
+    // 3. Anonymous SSR HTML renders paginated images + PDF link, zero `.docx` link.
+    let (html_status, html, html_headers) = get(&app, format!("/public/{workspace}/{doc_ext}")).await;
+    assert_eq!(html_status, http::StatusCode::OK);
+    assert!(html.contains(&format!("/public/{workspace}/{doc_ext}/word-pages/0")));
+    assert!(html.contains(&format!("/public/{workspace}/{doc_ext}/export/pdf")));
+    assert!(!html.to_ascii_lowercase().contains(".docx"));
+    assert!(html_headers.get("content-security-policy").is_some());
+    assert!(html_headers.get("x-robots-tag").is_some());
+
+    // 4. Anonymous `word-meta` exposes strictly 4 sanitized keys.
+    let (meta_status, meta_body, _) = get(&app, format!("/public/{workspace}/{doc_ext}/word-meta")).await;
+    assert_eq!(meta_status, http::StatusCode::OK);
+    let meta: serde_json::Value = serde_json::from_str(&meta_body).expect("parse word-meta");
+    let obj = meta.as_object().expect("word-meta object");
+    assert_eq!(obj.len(), 4);
+    assert_eq!(obj["title"], "Public Handbook");
+    assert!(obj["pageCount"].as_u64().unwrap_or(0) >= 1);
+    assert!(obj.contains_key("pages"));
+    assert!(obj.contains_key("outline"));
+
+    // 5. Anonymous PNG page route: valid PNG on 0, 400 on `+0`, 404 on out-of-bounds.
+    let png_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!("/public/{workspace}/{doc_ext}/word-pages/0"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(png_resp.status(), http::StatusCode::OK);
+    let png_bytes = png_resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+
+    let bad_page = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!("/public/{workspace}/{doc_ext}/word-pages/+0"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(bad_page.status(), http::StatusCode::BAD_REQUEST);
+
+    let oob_page = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!("/public/{workspace}/{doc_ext}/word-pages/99"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(oob_page.status(), http::StatusCode::NOT_FOUND);
+
+    // 6. Anonymous PDF strips creator/description metadata.
+    let pdf_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!("/public/{workspace}/{doc_ext}/export/pdf"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(pdf_resp.status(), http::StatusCode::OK);
+    let pdf_bytes = pdf_resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(pdf_bytes.starts_with(b"%PDF-"));
+    let pdf_lossy = String::from_utf8_lossy(&pdf_bytes);
+    assert!(
+      !pdf_lossy.contains("Secret Author Name"),
+      "author leaked into public PDF"
+    );
+    assert!(
+      !pdf_lossy.contains("Internal Draft Memo"),
+      "description leaked into public PDF"
+    );
+
+    // 7. Directly forcing `Edgeless` in SQL returns 404 across all public routes.
+    sqlx::query("UPDATE docs SET public_mode = 'Edgeless' WHERE id = $1")
+      .bind(doc_id)
+      .execute(&pool)
+      .await
+      .unwrap();
+    for path in [
+      format!("/public/{workspace}/{doc_ext}"),
+      format!("/public/{workspace}/{doc_ext}/word-meta"),
+      format!("/public/{workspace}/{doc_ext}/word-pages/0"),
+      format!("/public/{workspace}/{doc_ext}/export/pdf"),
+    ] {
+      let resp = app
+        .clone()
+        .oneshot(Request::builder().uri(&path).body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+      assert_eq!(
+        resp.status(),
+        http::StatusCode::NOT_FOUND,
+        "Edgeless must 404 on {path}"
+      );
+    }
+
+    // 8. Revoking publication returns 404 everywhere.
+    pub_svc.set_mode(owner, workspace, doc_id, None).await.expect("revoke");
+    let _ = PublicService::new(PgPublicRepository::new(pool.clone()));
+    let (revoked_status, _, _) = get(&app, format!("/public/{workspace}/{doc_ext}")).await;
+    assert_eq!(revoked_status, http::StatusCode::NOT_FOUND);
+  })
+  .catch_unwind()
+  .await;
+
+  helpers::cleanup_workspaces(&pool, &[workspace]).await;
+  helpers::cleanup_users(&pool, &[owner]).await;
+  if let Err(panic) = outcome {
+    std::panic::resume_unwind(panic);
+  }
+}

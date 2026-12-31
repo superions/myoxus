@@ -8,7 +8,7 @@ import {
   WorkspaceDialogService,
 } from "@myoxus/core/modules/dialogs";
 import type { WORKSPACE_DIALOG_SCHEMA } from "@myoxus/core/modules/dialogs/constant";
-import { type Doc, DocService, DocsService } from "@myoxus/core/modules/doc";
+import { DocsService } from "@myoxus/core/modules/doc";
 import {
   historySearch,
   type HistoryMode,
@@ -26,40 +26,21 @@ import {
 } from "@myoxus/core/modules/server";
 import { WorkbenchService } from "@myoxus/core/modules/workbench/services/workbench";
 import { useI18n } from "@myoxus/i18n";
-import {
-  FrameworkScope,
-  useLiveData,
-  useService,
-  useServiceOptional,
-} from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import { Modal } from "@myoxus/ui-facade";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 interface DialogState {
-  activeDoc: Doc | null;
   visible: boolean;
   shouldRestoreFocus: boolean;
 }
 
-function useDocumentDialogLifecycle(docId: string | undefined) {
-  const docs = useService(DocsService);
+function useDocumentDialogLifecycle() {
   const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const [state, setState] = useState<DialogState>({
-    activeDoc: null,
     shouldRestoreFocus: true,
     visible: true,
   });
-
-  useEffect(() => {
-    if (!docId) return;
-    const opened = docs.open(docId);
-    if (!opened) return;
-    setState((prev) => ({ ...prev, activeDoc: opened.doc }));
-    return () => {
-      opened.release();
-      setState((prev) => ({ ...prev, activeDoc: null }));
-    };
-  }, [docId, docs]);
 
   useEffect(() => {
     if (!workbench) return;
@@ -92,18 +73,12 @@ function useDocumentDialogLifecycle(docId: string | undefined) {
   return { ...state, setVisible, closeWithoutRestoreFocus };
 }
 
-function DocumentTitleHeader() {
-  const docService = useService(DocService);
-  const rawTitle = useLiveData(docService.doc.record.title$);
-  const i18n = useI18n();
-  return rawTitle ? rawTitle : i18n["Untitled"]();
-}
-
 /** Desktop document-metadata modal bound to the server metadata editor view. */
 export function DocInfoDialog(
   props: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA["doc-info"]>,
 ) {
   const i18n = useI18n();
+  const docs = useService(DocsService);
   const metadataCacheService = useService(DocumentMetadataCacheService);
   const graphql = useService(GraphQLService);
   const server = useService(ServerService);
@@ -114,14 +89,14 @@ export function DocInfoDialog(
   const allowDocumentUpdate = useGuard("Doc_Update", props.docId);
   const allowWorkspaceDefaults = useGuard("Workspace_Settings_Update");
   const isServerAdmin = Boolean(useLiveData(userFeatures.userFeature.isAdmin$));
-  const {
-    activeDoc,
-    setVisible,
-    closeWithoutRestoreFocus,
-    shouldRestoreFocus,
-    visible,
-  } = useDocumentDialogLifecycle(props.docId);
-  const reactiveTitle = useLiveData(activeDoc?.record.title$);
+  const { setVisible, closeWithoutRestoreFocus, shouldRestoreFocus, visible } =
+    useDocumentDialogLifecycle();
+  const docRecord$ = useMemo(
+    () => (props.docId ? docs.list.doc$(props.docId) : null),
+    [docs, props.docId],
+  );
+  const docRecord = useLiveData(docRecord$);
+  const reactiveTitle = useLiveData(docRecord?.title$);
   const [returnTab, setReturnTab] = useState(props.initialTab);
   const [reviewRequestPrefill, setReviewRequestPrefill] = useState<
     DocumentReviewRequestPrefill | null | undefined
@@ -177,7 +152,7 @@ export function DocInfoDialog(
     metadataCacheService.invalidateIndex();
   }, [metadataCacheService, props.docId]);
 
-  if (!activeDoc || !props.docId) {
+  if (!docRecord || !props.docId) {
     return null;
   }
 
@@ -186,7 +161,7 @@ export function DocInfoDialog(
   const allowEditingPolicy = !props.readonly;
 
   return (
-    <FrameworkScope scope={activeDoc.scope}>
+    <>
       <Modal
         contentOptions={{
           "aria-label": i18n["com.myoxus.document-metadata.title"](),
@@ -199,7 +174,7 @@ export function DocInfoDialog(
         open={visible && !reviewRequestOpen}
         returnFocus={shouldRestoreFocus && !reviewRequestOpen}
         returnFocusRef={reviewRequestOpen ? undefined : props.returnFocusRef}
-        title={<DocumentTitleHeader />}
+        title={docTitle}
         width="xl"
       >
         <DocumentMetadataEditorView
@@ -257,6 +232,6 @@ export function DocInfoDialog(
         onCreated={handleReviewCreated}
         returnFocus={false}
       />
-    </FrameworkScope>
+    </>
   );
 }

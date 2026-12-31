@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use crate::auth::{AuthError, AuthResult, AuthStore};
 use crate::permission::{PermissionService, WorkspaceAccess};
-use myoxus_domain::entities::{Comment, DocRole};
+use myoxus_domain::entities::{Comment, DocRole, ExternalCommentAuthor};
 use myoxus_domain::permission::DocAction;
 
 /// A text-range anchor identifying where in a document a comment is anchored.
@@ -267,7 +267,12 @@ pub struct NewComment {
   pub workspace_id: Uuid,
   pub doc_id: Uuid,
   pub parent_comment_id: Option<Uuid>,
-  pub author_id: Uuid,
+  /// Registered Myoxus author (`None` iff `external_author` is `Some`).
+  pub author_id: Option<Uuid>,
+  /// Imported external author attribution (`Some` iff `author_id` is `None`).
+  pub external_author: Option<ExternalCommentAuthor>,
+  /// Optional stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  pub word_durable_id: Option<String>,
   pub body: Value,
   pub now: DateTime<Utc>,
   pub notification_intents: Vec<CommentNotificationIntent>,
@@ -629,19 +634,29 @@ impl CommentService {
     user_id: Uuid,
     workspace_id: Uuid,
     doc_id: Uuid,
-    author_id: Uuid,
+    author_id: Option<Uuid>,
     action: DocAction,
   ) -> AuthResult<()> {
+    // External imported comments are strictly immutable: body edits are never permitted.
+    if action == DocAction::CommentsUpdate && author_id.is_none() {
+      warn!(
+        %user_id,
+        %workspace_id,
+        %doc_id,
+        "external comment body edit rejected to preserve authorship immutability"
+      );
+      return Err(AuthError::ActionForbidden);
+    }
     let role = self.effective_doc_role(user_id, workspace_id, doc_id).await?;
     if role.can(action) {
       return Ok(());
     }
-    if user_id == author_id && role.can(DocAction::CommentsCreate) {
+    if author_id == Some(user_id) && role.can(DocAction::CommentsCreate) {
       debug!(
           %user_id,
           %workspace_id,
           %doc_id,
-          author_id = %author_id,
+          ?author_id,
           ?action,
           ?role,
           "allowing comment operation for original author via create permission fallback"
@@ -652,7 +667,7 @@ impl CommentService {
         %user_id,
         %workspace_id,
         %doc_id,
-        author_id = %author_id,
+        ?author_id,
         ?action,
         ?role,
         "comment operation forbidden by ACL"
@@ -684,7 +699,9 @@ impl CommentService {
         workspace_id,
         doc_id,
         parent_comment_id,
-        author_id: user_id,
+        author_id: Some(user_id),
+        external_author: None,
+        word_durable_id: None,
         body,
         now: Utc::now(),
         notification_intents,
@@ -692,6 +709,70 @@ impl CommentService {
       .await?;
     info!(comment_id = %comment.id, %workspace_id, %doc_id, author_id = %user_id, "comment created");
     Ok(comment)
+  }
+
+  /// Create a top-level comment carrying a Word durable identifier for
+  /// `createWordDocComment` (`WD-10a`), preserving the exact `CommentsCreate`
+  /// check and atomic comment/outbox transaction.
+  #[instrument(skip(self, body))]
+  pub async fn create_word_doc_comment(
+    &self,
+    user_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    body: Value,
+    word_durable_id: String,
+  ) -> AuthResult<Comment> {
+    self.assert_can_create_comment(user_id, workspace_id, doc_id).await?;
+    let notification_intents = self
+      .notification_intents(user_id, workspace_id, doc_id, None, &body)
+      .await?;
+    let comment = self
+      .store
+      .create_comment(NewComment {
+        workspace_id,
+        doc_id,
+        parent_comment_id: None,
+        author_id: Some(user_id),
+        external_author: None,
+        word_durable_id: Some(word_durable_id),
+        body,
+        now: Utc::now(),
+        notification_intents,
+      })
+      .await?;
+    info!(comment_id = %comment.id, %workspace_id, %doc_id, author_id = %user_id, "word doc comment created");
+    Ok(comment)
+  }
+
+  /// Persist the initial structured Word comment anchor JSON for a freshly
+  /// created `WordDocument` comment (`WD-10a`), scoped to `(workspace_id, doc_id)`
+  /// and requiring current `CommentsCreate` ownership without overwriting an
+  /// existing anchor.
+  #[instrument(skip(self, anchor))]
+  pub async fn set_initial_word_doc_comment_anchor(
+    &self,
+    user_id: Uuid,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    comment_id: Uuid,
+    anchor: Value,
+  ) -> AuthResult<()> {
+    self.assert_can_create_comment(user_id, workspace_id, doc_id).await?;
+    let existing = self
+      .comment_in_document(comment_id, workspace_id, doc_id)
+      .await?
+      .ok_or_else(|| AuthError::InvalidInput("comment not found".to_string()))?;
+    if existing.author_id != Some(user_id) {
+      return Err(AuthError::ActionForbidden);
+    }
+    if self.store.get_comment_anchor(comment_id).await?.is_some() {
+      return Err(AuthError::InvalidInput("comment anchor already exists".to_string()));
+    }
+    self
+      .store
+      .upsert_comment_anchor(comment_id, anchor, user_id, Utc::now())
+      .await
   }
 
   /// Create with the existing GraphQL attachment and anchor composition.
@@ -820,9 +901,10 @@ impl CommentService {
     if let Some(parent) = self
       .validate_comment_parent(workspace_id, doc_id, parent_comment_id)
       .await?
-      && parent.author_id != author_id
+      && let Some(parent_author_id) = parent.author_id
+      && parent_author_id != author_id
     {
-      recipients.insert(parent.author_id, CommentNotificationKind::Reply);
+      recipients.insert(parent_author_id, CommentNotificationKind::Reply);
     }
     for mention in self.resolve_mentions_from_body(body).await? {
       if let Some(user_id) = mention.user_id
@@ -1225,6 +1307,8 @@ impl CommentStore for InMemoryCommentStore {
       doc_id,
       parent_comment_id,
       author_id,
+      external_author,
+      word_durable_id,
       body,
       now,
       notification_intents,
@@ -1235,6 +1319,8 @@ impl CommentStore for InMemoryCommentStore {
       doc_id,
       parent_comment_id,
       author_id,
+      external_author,
+      word_durable_id,
       body,
       resolved: false,
       created_at: now,
@@ -1384,7 +1470,7 @@ impl CommentStore for InMemoryCommentStore {
             CommentThreadFilter::All => true,
             CommentThreadFilter::Open => !comment.resolved,
             CommentThreadFilter::Resolved => comment.resolved,
-            CommentThreadFilter::Mine => comment.author_id == actor,
+            CommentThreadFilter::Mine => comment.author_id == Some(actor),
           })
       })
       .cloned()
@@ -1570,6 +1656,8 @@ mod tests {
         doc_id,
         parent_comment_id,
         author_id,
+        external_author,
+        word_durable_id,
         body,
         now,
         notification_intents,
@@ -1580,6 +1668,8 @@ mod tests {
         doc_id,
         parent_comment_id,
         author_id,
+        external_author,
+        word_durable_id,
         body,
         resolved: false,
         created_at: now,
@@ -1695,7 +1785,7 @@ mod tests {
               CommentThreadFilter::All => true,
               CommentThreadFilter::Open => !comment.resolved,
               CommentThreadFilter::Resolved => comment.resolved,
-              CommentThreadFilter::Mine => comment.author_id == actor,
+              CommentThreadFilter::Mine => comment.author_id == Some(actor),
             })
         })
         .cloned()
@@ -1945,7 +2035,7 @@ mod tests {
       )
       .await
       .expect("comment creation should not fail due to unresolved mentions");
-    assert_eq!(comment.author_id, user_id);
+    assert_eq!(comment.author_id, Some(user_id));
   }
 
   #[tokio::test]

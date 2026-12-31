@@ -992,6 +992,9 @@ export const CardViewDoc = memo(function CardViewDoc({
   const docsSvc = useService(DocsService);
   const metaSvc = useService(DocumentMetadataCacheService);
   const doc = useLiveData(docsSvc.list.doc$(docId));
+  const isTrashed = Boolean(useLiveData(doc?.trash$));
+  const hasConfirmedKindStream = Boolean(doc?.confirmedEditorKind$);
+  const confirmedEditorKind = useLiveData(doc?.confirmedEditorKind$ ?? null);
   useLiveData(
     useMemo(() => docsSvc.list.primaryMode$(docId), [docId, docsSvc]),
   );
@@ -1002,8 +1005,11 @@ export const CardViewDoc = memo(function CardViewDoc({
       : undefined;
   const canRead =
     Boolean(row) &&
-    (docsSvc.list.getPrimaryMode(docId) ?? row?.primaryMode ?? "page") ===
-      "page";
+    !isTrashed &&
+    (confirmedEditorKind === "word_document" ||
+      ((!hasConfirmedKindStream || confirmedEditorKind === "standard") &&
+        (docsSvc.list.getPrimaryMode(docId) ?? row?.primaryMode ?? "page") ===
+          "page"));
   const searchCtx = useLiveData(ctx.searchContext$);
   const searchHit = searchCtx?.hitsByDocId.get(docId);
   const isDatabaseRowHit = Boolean(

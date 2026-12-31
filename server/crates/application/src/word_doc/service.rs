@@ -771,6 +771,166 @@ impl WordDocService {
       .await
   }
 
+  /// Instantiate a fresh editable `.docx` `DocKind::Content` `Textdokument`
+  /// from a workspace `WordDocument` template (`WD-04d`), enforcing
+  /// `DocAction::Read` and `WorkspaceAction::CreateDoc` without requiring
+  /// `OrganizeUpdate` (callers manage Organizer placement separately).
+  ///
+  /// Reuses the immutable `object_key` zero-copy **only** when the source is
+  /// unedited, `.docx`, unprotected, free of comments/comment anchors, and has
+  /// default `CoreProps` matching `title`; otherwise materializes a fresh clean
+  /// `.docx` into `WordDocPackages`.
+  #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
+  pub async fn instantiate_workspace_template(
+    &self,
+    source: &DocResource,
+    title: &str,
+  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+    self.permission.assert(source, DocAction::Read).await?;
+    let ws = WorkspaceResource {
+      workspace_id: source.workspace_id,
+      user_id: source.user_id,
+    };
+    self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
+
+    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
+    let target_title = {
+      let trimmed = title.trim();
+      if trimmed.is_empty() {
+        record.title.clone()
+      } else {
+        trimmed.to_string()
+      }
+    };
+
+    let yjs_bytes = if record.edited {
+      self
+        .documents
+        .load
+        .load_full_doc(source.workspace_id, source.doc_id)
+        .await?
+    } else {
+      Vec::new()
+    };
+    let workspace_media = if record.edited {
+      self
+        .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
+        .await?
+    } else {
+      BTreeMap::new()
+    };
+
+    self.permission.assert(source, DocAction::Read).await?;
+
+    let is_edited = record.edited;
+    let package_flavor = record.selected_package.package_flavor;
+    let protected_flags = record.protected_flags.clone();
+    let title_for_worker = target_title.clone();
+    let (prepared_doc, can_zero_copy, zero_copy_seed) = tokio::task::spawn_blocking(move || {
+      let mut doc = if is_edited {
+        let mut opts = MaterializeWordDocOptions {
+          doc_title: &title_for_worker,
+          package_flavor: WordDocPackageFlavor::Docx,
+          discard_unusable_mail_merge: true,
+          active_package_bytes: Some(&pkg_bytes),
+          active_package_password: None,
+          workspace_media,
+          comments_overlay: None,
+        };
+        let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+        doc
+      } else {
+        read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
+          .map_err(|_| AuthError::Storage("failed to parse template word package".into()))?
+      };
+
+      let has_comments = !doc.comments.is_empty()
+        || doc_has_comment_anchors(&doc)
+        || doc.parts.values().any(|p| p.kind == craft_wordmodel::PartKind::Comment);
+      let has_protection = !protected_flags.is_empty()
+        || doc.settings.protection.is_some()
+        || doc.settings.protect_formatting
+        || !doc.settings.protect_hash.is_empty();
+      let has_mail_merge = !is_edited && inspect_ooxml_word_package(&pkg_bytes).is_some_and(|i| i.has_mail_merge);
+      let mut expected_core = craft_wordmodel::CoreProps::default();
+      expected_core.title = title_for_worker.clone();
+      let core_props_reset_needed = doc.core != expected_core;
+
+      let can_zero_copy = !is_edited
+        && package_flavor == WordDocPackageFlavor::Docx
+        && !has_protection
+        && !has_comments
+        && !has_mail_merge
+        && !core_props_reset_needed;
+
+      if can_zero_copy {
+        let seeded_yjs = seed_word_doc_yjs(&doc).map_err(WordDocImportError::Seed)?;
+        return Ok::<_, WordDocServiceError>((None, true, Some(seeded_yjs)));
+      }
+
+      strip_all_protection(&mut doc);
+      strip_document_comments(&mut doc);
+      reset_core_props_for_instantiation(&mut doc, &title_for_worker);
+      Ok((Some(doc), false, None))
+    })
+    .await
+    .map_err(|_| AuthError::Storage("word template instantiation worker failed".into()))??;
+
+    if can_zero_copy && let Some(seeded_yjs) = zero_copy_seed {
+      let package_id = Uuid::new_v4();
+      let doc_id = Uuid::new_v4();
+      let seed = WordDocSeed {
+        package_id,
+        object_key: record.selected_package.object_key.clone(),
+        package_sha256: record.selected_package.package_sha256,
+        package_bytes: record.selected_package.package_bytes,
+        source_format: "docx".to_string(),
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags: WordDocProtectedFlags::default(),
+        seeded_yjs,
+        folder_id: None,
+      };
+      // Zero-copy reuse shares the template's immutable `object_key`, so do NOT
+      // delete the object on DB failure.
+      let commit = self
+        .documents
+        .page_lifecycle
+        .create_word_doc(
+          source.workspace_id,
+          doc_id,
+          source.user_id,
+          &target_title,
+          Some(DocKind::Content),
+          seed,
+        )
+        .await?;
+      return Ok(CreatedWordDoc {
+        commit,
+        package_id,
+        object_key: record.selected_package.object_key,
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags: WordDocProtectedFlags::default(),
+        diagnostics: WordDocImportDiagnostics::default(),
+      });
+    }
+
+    let doc = prepared_doc.ok_or_else(|| AuthError::Storage("missing materialized template document".into()))?;
+    self
+      .persist_materialized_copy(
+        source.workspace_id,
+        source.user_id,
+        &target_title,
+        None,
+        Some(DocKind::Content),
+        &doc,
+        WordDocProtectedFlags::default(),
+        "docx",
+        true,
+      )
+      .await
+  }
+
   /// Instantiate a clean editable `.docx` `WordDocument` from an existing
   /// workspace `.dotx` / `.dotm` or template `WordDocument`, resetting `CoreProps`
   /// and stripping comments/protection into a fresh `word-doc-packages/{object_id}`.
@@ -1151,6 +1311,74 @@ impl WordDocService {
       .load_word_model_from_snapshot(source, &record, load_raw, yjs_bytes, comments_overlay)
       .await?;
     Ok((record, doc))
+  }
+
+  /// Read a `WordDocument` record for a **pre-authorized public route** (`WD-04f`).
+  /// Callers MUST verify `PublicService::decide_document` before calling and again
+  /// before releasing rendered bytes.
+  #[instrument(skip_all, fields(%workspace_id, %doc_id))]
+  pub async fn read_record_for_verified_public_doc(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+  ) -> AuthResult<WordDocStoredRecord> {
+    self
+      .documents
+      .load
+      .word_doc_record(workspace_id, doc_id, WordDocPackageSelection::Current)
+      .await
+  }
+
+  /// Build a clean, comment-free `craft_wordmodel::Document` for a **pre-authorized
+  /// public route** (`WD-04f`) from an already-captured `(record, yjs_bytes)` snapshot.
+  /// Callers MUST verify `PublicService::decide_document` pre- and post-render.
+  #[instrument(skip_all, fields(%workspace_id, %doc_id))]
+  pub async fn load_word_model_for_verified_public_doc(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    record: &WordDocStoredRecord,
+    yjs_bytes: Vec<u8>,
+  ) -> Result<craft_wordmodel::Document, WordDocServiceError> {
+    let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
+    let title = record.title.clone();
+    let load_raw = !record.edited;
+
+    if load_raw {
+      let doc = tokio::task::spawn_blocking(move || {
+        let mut doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
+          .map_err(|_| AuthError::Storage("failed to read stored word package".into()))?;
+        strip_document_comments(&mut doc);
+        reset_core_props_for_instantiation(&mut doc, &title);
+        doc.settings.remove_personal_info = true;
+        Ok::<_, AuthError>(doc)
+      })
+      .await
+      .map_err(|_| AuthError::Storage("public word document decode worker failed".into()))??;
+      return Ok(doc);
+    }
+
+    let workspace_media = self.load_workspace_media_for_yjs(workspace_id, &yjs_bytes).await?;
+    let package_flavor = record.selected_package.package_flavor;
+    let doc = tokio::task::spawn_blocking(move || {
+      let mut opts = MaterializeWordDocOptions {
+        doc_title: &title,
+        package_flavor,
+        discard_unusable_mail_merge: true,
+        active_package_bytes: Some(&pkg_bytes),
+        active_package_password: None,
+        workspace_media,
+        comments_overlay: None,
+      };
+      let (mut doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      strip_document_comments(&mut doc);
+      reset_core_props_for_instantiation(&mut doc, &title);
+      doc.settings.remove_personal_info = true;
+      Ok::<_, WordDocMaterializeError>(doc)
+    })
+    .await
+    .map_err(|_| AuthError::Storage("public word document materialize worker failed".into()))??;
+    Ok(doc)
   }
 
   /// Build a `craft_wordmodel::Document` from an already-captured `(record, yjs_bytes)`

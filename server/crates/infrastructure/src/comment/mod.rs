@@ -15,7 +15,7 @@ use myoxus_application::auth::{AuthError, AuthResult};
 use myoxus_application::comment::{
   CommentNotificationKind, CommentStore as ApplicationCommentStore, CommentThreadFilter, NewComment,
 };
-use myoxus_domain::entities::Comment;
+use myoxus_domain::entities::{Comment, ExternalCommentAuthor};
 use myoxus_domain::ids::{CommentId, DocId};
 use myoxus_domain::repositories::{CommentRepository, PageRequest, RepoResult, RepositoryError};
 
@@ -31,7 +31,9 @@ struct NewCommentRow {
   workspace_id: Uuid,
   doc_id: Uuid,
   parent_comment_id: Option<Uuid>,
-  author_id: Uuid,
+  author_id: Option<Uuid>,
+  external_author: Option<ExternalCommentAuthor>,
+  word_durable_id: Option<String>,
   body: serde_json::Value,
   now: DateTime<Utc>,
 }
@@ -52,29 +54,43 @@ impl SqlxCommentRepository {
     AuthError::Storage(err.to_string())
   }
 
-  fn map_comment_row(row: sqlx::postgres::PgRow) -> Comment {
-    Comment {
+  fn map_comment_row(row: sqlx::postgres::PgRow) -> Result<Comment, sqlx::Error> {
+    let external_raw: Option<serde_json::Value> = row.get("external_author");
+    let external_author = match external_raw {
+      Some(value) => Some(serde_json::from_value(value).map_err(|err| {
+        error!(error = %err, "corrupt external_author JSON on comments row");
+        sqlx::Error::Decode(Box::new(err))
+      })?),
+      None => None,
+    };
+    Ok(Comment {
       id: row.get("id"),
       workspace_id: row.get("workspace_id"),
       doc_id: row.get("doc_id"),
       parent_comment_id: row.get("parent_comment_id"),
       author_id: row.get("author_id"),
+      external_author,
+      word_durable_id: row.get("word_durable_id"),
       body: row.get("body"),
       resolved: row.get("resolved"),
       created_at: row.get("created_at"),
       updated_at: row.get("updated_at"),
       deleted_at: row.get("deleted_at"),
-    }
+    })
   }
 
   async fn insert_comment_row<'a>(
     executor: impl sqlx::PgExecutor<'a>,
     row: NewCommentRow,
   ) -> Result<Option<sqlx::postgres::PgRow>, sqlx::Error> {
+    let external_json = match &row.external_author {
+      Some(author) => Some(serde_json::to_value(author).map_err(|err| sqlx::Error::Encode(Box::new(err)))?),
+      None => None,
+    };
     sqlx::query(
             r#"
-            INSERT INTO comments (id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at)
-            SELECT $1, $2, $3, $4, $5, $6, false, $7, $7, NULL
+            INSERT INTO comments (id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at)
+            SELECT $1, $2, $3, $4, $5, $6, $7, $8, false, $9, $9, NULL
             WHERE $4 IS NULL OR EXISTS (
                 SELECT 1
                 FROM comments parent
@@ -83,7 +99,7 @@ impl SqlxCommentRepository {
                   AND parent.doc_id = $3
                   AND parent.deleted_at IS NULL
             )
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
     .bind(row.id)
@@ -91,6 +107,8 @@ impl SqlxCommentRepository {
     .bind(row.doc_id)
     .bind(row.parent_comment_id)
     .bind(row.author_id)
+    .bind(external_json)
+    .bind(row.word_durable_id)
     .bind(row.body)
     .bind(row.now)
         .fetch_optional(executor)
@@ -111,6 +129,8 @@ impl CommentRepository for SqlxCommentRepository {
         doc_id: comment.doc_id,
         parent_comment_id: comment.parent_comment_id,
         author_id: comment.author_id,
+        external_author: comment.external_author.clone(),
+        word_durable_id: comment.word_durable_id.clone(),
         body: comment.body.clone(),
         now: comment.created_at,
       },
@@ -130,7 +150,7 @@ impl CommentRepository for SqlxCommentRepository {
         "invalid parent comment reference".to_string(),
       ));
     };
-    Ok(Self::map_comment_row(row))
+    Self::map_comment_row(row).map_err(Self::map_db_err)
   }
 
   /// Update a comment's body text (domain-layer variant).
@@ -146,7 +166,7 @@ impl CommentRepository for SqlxCommentRepository {
             UPDATE comments
             SET body = $2, updated_at = $3
             WHERE id = $1 AND deleted_at IS NULL
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
         .bind(comment_id)
@@ -156,9 +176,10 @@ impl CommentRepository for SqlxCommentRepository {
         .await
         .map_err(Self::map_db_err)?;
 
-    row
-      .map(Self::map_comment_row)
-      .ok_or(RepositoryError::NotFound("comment"))
+    match row {
+      Some(row) => Self::map_comment_row(row).map_err(Self::map_db_err),
+      None => Err(RepositoryError::NotFound("comment")),
+    }
   }
 
   /// Set the resolved/unresolved state of a comment thread.
@@ -174,7 +195,7 @@ impl CommentRepository for SqlxCommentRepository {
             UPDATE comments
             SET resolved = $2, updated_at = $3
             WHERE id = $1 AND deleted_at IS NULL
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
         .bind(comment_id)
@@ -184,9 +205,10 @@ impl CommentRepository for SqlxCommentRepository {
         .await
         .map_err(Self::map_db_err)?;
 
-    row
-      .map(Self::map_comment_row)
-      .ok_or(RepositoryError::NotFound("comment"))
+    match row {
+      Some(row) => Self::map_comment_row(row).map_err(Self::map_db_err),
+      None => Err(RepositoryError::NotFound("comment")),
+    }
   }
 
   /// Soft-delete a comment (domain-layer variant).
@@ -216,7 +238,7 @@ impl CommentRepository for SqlxCommentRepository {
   async fn list_comments_for_doc(&self, doc_id: DocId, page: PageRequest) -> RepoResult<Vec<Comment>> {
     let rows = sqlx::query(
             r#"
-            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at
+            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
             FROM comments
             WHERE doc_id = $1 AND deleted_at IS NULL
             ORDER BY created_at ASC
@@ -231,7 +253,11 @@ impl CommentRepository for SqlxCommentRepository {
         .await
         .map_err(Self::map_db_err)?;
 
-    Ok(rows.into_iter().map(Self::map_comment_row).collect())
+    rows
+      .into_iter()
+      .map(Self::map_comment_row)
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(Self::map_db_err)
   }
 }
 
@@ -250,6 +276,8 @@ impl ApplicationCommentStore for SqlxCommentRepository {
         doc_id: input.doc_id,
         parent_comment_id: input.parent_comment_id,
         author_id: input.author_id,
+        external_author: input.external_author,
+        word_durable_id: input.word_durable_id,
         body: input.body,
         now: input.now,
       },
@@ -259,7 +287,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
     let Some(row) = row else {
       return Err(AuthError::InvalidInput("invalid parent comment reference".into()));
     };
-    let comment = Self::map_comment_row(row);
+    let comment = Self::map_comment_row(row).map_err(Self::map_db_err_auth)?;
     for intent in input.notification_intents {
       let event_type = match intent.kind {
         CommentNotificationKind::Mention => "mention",
@@ -288,7 +316,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
   async fn get_comment(&self, comment_id: Uuid) -> AuthResult<Option<Comment>> {
     let row = sqlx::query(
             r#"
-            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at
+            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
             FROM comments
             WHERE id = $1
             "#
@@ -297,7 +325,10 @@ impl ApplicationCommentStore for SqlxCommentRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(Self::map_db_err_auth)?;
-    Ok(row.map(Self::map_comment_row))
+    row
+      .map(Self::map_comment_row)
+      .transpose()
+      .map_err(Self::map_db_err_auth)
   }
 
   /// Update a comment's body and record the edit history (application-layer).
@@ -340,7 +371,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
             UPDATE comments
             SET body = $2, updated_at = $3, last_edited_by = $4
             WHERE id = $1 AND deleted_at IS NULL
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
         .bind(comment_id)
@@ -351,7 +382,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
         .await
         .map_err(Self::map_db_err_auth)?;
     tx.commit().await.map_err(Self::map_db_err_auth)?;
-    Ok(Self::map_comment_row(row))
+    Self::map_comment_row(row).map_err(Self::map_db_err_auth)
   }
 
   /// Mark a comment thread as resolved or unresolved.
@@ -371,7 +402,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
                 resolved_by = CASE WHEN $2 THEN $4 ELSE NULL END,
                 resolved_at = CASE WHEN $2 THEN $3 ELSE NULL END
             WHERE id = $1 AND deleted_at IS NULL
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
         .bind(comment_id)
@@ -381,9 +412,10 @@ impl ApplicationCommentStore for SqlxCommentRepository {
         .fetch_optional(&self.pool)
         .await
         .map_err(Self::map_db_err_auth)?;
-    row
-      .map(Self::map_comment_row)
-      .ok_or_else(|| AuthError::InvalidInput("comment not found".to_string()))
+    match row {
+      Some(row) => Self::map_comment_row(row).map_err(Self::map_db_err_auth),
+      None => Err(AuthError::InvalidInput("comment not found".to_string())),
+    }
   }
 
   /// Soft-delete a comment (application-layer variant).  Returns `true` when
@@ -476,7 +508,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
     // Filter the same deterministic result set that OFFSET/LIMIT paginate.
     let rows = sqlx::query(
             r#"
-            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, body, resolved, created_at, updated_at, deleted_at
+            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
             FROM comments
             WHERE doc_id = $1
               AND (($2::uuid IS NULL AND parent_comment_id IS NULL) OR parent_comment_id = $2)
@@ -497,7 +529,11 @@ impl ApplicationCommentStore for SqlxCommentRepository {
         .fetch_all(&self.pool)
         .await
         .map_err(Self::map_db_err_auth)?;
-    Ok(rows.into_iter().map(Self::map_comment_row).collect())
+    rows
+      .into_iter()
+      .map(Self::map_comment_row)
+      .collect::<Result<Vec<_>, _>>()
+      .map_err(Self::map_db_err_auth)
   }
 
   #[instrument(skip(self), fields(%doc_id))]

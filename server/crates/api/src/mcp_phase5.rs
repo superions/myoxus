@@ -2959,6 +2959,64 @@ impl McpPhase5Services for ApiPhase5Services {
                 .await?;
               (output.title, "pptx", output.bytes, output.warnings)
             }
+            Source::WordDocument(id) if matches!(input.page_format, SelectionPageFormat::Pdf) => {
+              let (bytes, title) = crate::handlers::word_doc::render_word_pdf_authorized(
+                &self.state,
+                actor_id,
+                workspace_id,
+                id,
+                myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+                false,
+              )
+              .await
+              .map_err(|response| match response.status() {
+                axum::http::StatusCode::FORBIDDEN => McpPhase5Error::Forbidden("Permission denied".to_string()),
+                axum::http::StatusCode::NOT_FOUND => McpPhase5Error::NotFound("Document not found".to_string()),
+                axum::http::StatusCode::PAYLOAD_TOO_LARGE => {
+                  McpPhase5Error::TooLarge("Word document exceeds size limit".to_string())
+                }
+                axum::http::StatusCode::UNPROCESSABLE_ENTITY | axum::http::StatusCode::BAD_REQUEST => {
+                  McpPhase5Error::InvalidInput("Word PDF export blocked or invalid".to_string())
+                }
+                status => McpPhase5Error::Internal(format!("Word PDF export failed ({status})")),
+              })?;
+              (title, "pdf", bytes, vec![])
+            }
+            Source::WordDocument(id) => {
+              let source = myoxus_application::permission::DocResource {
+                user_id: actor_id,
+                workspace_id,
+                doc_id: id,
+              };
+              let (record, bytes) = self
+                .state
+                .word_doc_service()
+                .export_package_bytes(
+                  &source,
+                  myoxus_application::word_doc::WordDocPackageSelection::Current,
+                  false,
+                  None,
+                )
+                .await
+                .map_err(|err| match err {
+                  myoxus_application::word_doc::WordDocServiceError::Auth(auth_err) => map_auth_err(auth_err),
+                  myoxus_application::word_doc::WordDocServiceError::Materialize(
+                    myoxus_application::word_doc::WordDocMaterializeError::ExceedsMaxBytes,
+                  ) => McpPhase5Error::TooLarge("Word document exceeds size limit".to_string()),
+                  myoxus_application::word_doc::WordDocServiceError::Materialize(err) => {
+                    McpPhase5Error::InvalidInput(err.to_string())
+                  }
+                  myoxus_application::word_doc::WordDocServiceError::Import(err) => {
+                    McpPhase5Error::InvalidInput(err.to_string())
+                  }
+                })?;
+              (
+                record.title,
+                record.selected_package.package_flavor.extension(),
+                bytes,
+                vec![],
+              )
+            }
           };
           archive = tokio::task::spawn_blocking(move || {
             archive.add(index, &title, ext, &bytes, warnings)?;

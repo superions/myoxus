@@ -60,6 +60,8 @@ export function useDocReadingPreview(
   const ready = useLiveData(list.isReady$);
   const record = useLiveData(list.doc$(docId));
   const trash = useLiveData(record?.trash$);
+  const hasEditorKindStream = Boolean(record?.confirmedEditorKind$);
+  const confirmedEditorKind = useLiveData(record?.confirmedEditorKind$ ?? null);
   const mode$ = useMemo(() => list.primaryMode$(docId), [list, docId]);
   // DocRecord.primaryMode$ defaults to page before metadata has arrived.
   // Only the confirmed list setting can admit a Page snapshot.
@@ -104,11 +106,15 @@ export function useDocReadingPreview(
             ? "unavailable"
             : permission === false
               ? "denied"
-              : mode === "edgeless"
+              : confirmedEditorKind && confirmedEditorKind !== "standard"
                 ? "unsupported"
-                : mode !== "page" || permission !== true
+                : hasEditorKindStream && confirmedEditorKind === null
                   ? "loading"
-                  : undefined;
+                  : mode === "edgeless"
+                    ? "unsupported"
+                    : mode !== "page" || permission !== true
+                      ? "loading"
+                      : undefined;
   const blocked = blockedKind ? { kind: blockedKind } : undefined;
 
   useEffect(() => {
@@ -151,6 +157,8 @@ export function useDocReadingPreview(
           server.account$.value?.id !== accountId ||
           list.doc$(docId).value !== record ||
           record?.trash$.value ||
+          (hasEditorKindStream &&
+            record?.confirmedEditorKind$?.value !== "standard") ||
           confirmedMode() !== "page" ||
           permission$.value !== true
         ) {
@@ -184,11 +192,13 @@ export function useDocReadingPreview(
   }, [
     accountId,
     blockedKind,
+    confirmedEditorKind,
     confirmedMode,
     docId,
     features,
     fetch,
     guard,
+    hasEditorKindStream,
     key,
     index,
     list,

@@ -119,8 +119,12 @@ impl DocumentTemplateService {
       document_revision,
       metadata_revision,
       primary_mode,
+      editor_kind,
       update,
     } = source;
+    if editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+      return Err(DocumentTemplateCaptureError::UnsupportedContent);
+    }
     self
       .assert_capture_document_read(actor_id, workspace_id, doc_id)
       .await?;

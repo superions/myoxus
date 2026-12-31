@@ -139,6 +139,7 @@ struct PublicDocumentRow {
   route_key: String,
   title: String,
   public_mode: String,
+  editor_kind: myoxus_domain::entities::DocEditorKind,
 }
 
 #[derive(Clone)]
@@ -314,6 +315,206 @@ async fn export_public_into_staging(
         doc.workspace_id
       );
     }
+    if doc.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook {
+      bail!(
+        "workbook document {} in workspace {} cannot be exported to public HTML",
+        doc.doc_id,
+        doc.workspace_id
+      );
+    }
+    if doc.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+      if doc.public_mode.eq_ignore_ascii_case("edgeless") {
+        bail!(
+          "word document {} in workspace {} cannot be exported in Edgeless mode",
+          doc.doc_id,
+          doc.workspace_id
+        );
+      }
+      let storage_root_str = args
+        .storage_root
+        .to_str()
+        .ok_or_else(|| anyhow!("storage root is not valid UTF-8: {}", args.storage_root.display()))?;
+      let adapter = Arc::new(StorageAdapter::new_fs(storage_root_str)?);
+      let permissions = Arc::new(myoxus_application::permission::PermissionService::new(Arc::new(
+        myoxus_infrastructure::auth::SqlxAuthStore::from_pool(services.pool.clone()),
+      )));
+      let word_blobs = Arc::new(export_blob_service(&services.pool, &args.storage_root)?);
+      let word_docs = myoxus_application::word_doc::WordDocService::new(
+        Arc::new(services.doc.clone()),
+        permissions,
+        word_blobs,
+        Arc::new(myoxus_infrastructure::storage::WordDocPackageStore::new(
+          adapter.operator(),
+        )),
+        services.audit.clone(),
+      );
+      let record = word_docs
+        .read_record_for_verified_public_doc(doc.workspace_id, doc.doc_id)
+        .await
+        .with_context(|| format!("load public word document {} record", doc.doc_id))?;
+      let wd_doc = word_docs
+        .load_word_model_for_verified_public_doc(doc.workspace_id, doc.doc_id, &record, loaded.payload.clone())
+        .await
+        .with_context(|| format!("materialize public word document {}", doc.doc_id))?;
+      let approved_fonts = load_approved_cli_font_blobs(&services.pool, &args.storage_root).await;
+      let doc_title_for_pdf = doc.title.clone();
+      let (metrics, rendered_pages, pdf_bytes) = tokio::task::spawn_blocking(move || {
+        let _ = myoxus_application::word_doc::register_approved_server_fonts(&approved_fonts);
+        let metrics = myoxus_application::word_doc::inspect_layout_metrics(
+          &wd_doc,
+          myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+          false,
+        )?;
+        let mut pages = Vec::with_capacity(metrics.pages.len());
+        for idx in 0..metrics.pages.len() {
+          let rendered = myoxus_application::word_doc::render_page_png(
+            &wd_doc,
+            idx,
+            &myoxus_application::word_doc::WordDocPreviewOptions {
+              markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+              show_comments: false,
+              dpi: myoxus_application::word_doc::DEFAULT_PREVIEW_DPI,
+              dark_mode: false,
+            },
+          )?;
+          pages.push(rendered.png_bytes);
+        }
+        let pdf_bytes = myoxus_application::word_doc::export_pdf_bytes(
+          &wd_doc,
+          &myoxus_application::word_doc::WordDocPdfOptions {
+            markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+            show_comments: false,
+            title: Some(doc_title_for_pdf),
+            author: None,
+            tagged: true,
+          },
+        )?;
+        Ok::<_, myoxus_application::word_doc::WordDocLayoutError>((metrics, pages, pdf_bytes))
+      })
+      .await
+      .map_err(|err| anyhow!("public word export worker failed for {}: {err}", doc.doc_id))?
+      .map_err(|err| anyhow!("render public word document {}: {err}", doc.doc_id))?;
+      let route = format!(
+        "/public/{}/{}",
+        doc.workspace_id,
+        snapshot_document_segment(&doc.route_key)
+      );
+      let doc_dir = staging_dir.join(route.trim_start_matches('/'));
+      let pages_dir = doc_dir.join("word-pages");
+      fs::create_dir_all(&pages_dir).with_context(|| format!("create {}", pages_dir.display()))?;
+      let mut pages = Vec::with_capacity(metrics.pages.len());
+      let mut exported_assets = Vec::with_capacity(rendered_pages.len() + 1);
+      for (idx, (p, png_bytes)) in metrics.pages.iter().zip(rendered_pages.into_iter()).enumerate() {
+        let filename = format!("{idx}.png");
+        let rel_page = format!("word-pages/{filename}");
+        let size_bytes = png_bytes.len() as i64;
+        let asset_hash = hex::encode(Sha256::digest(&png_bytes));
+        fs::write(doc_dir.join(&rel_page), png_bytes).with_context(|| format!("write public word page {rel_page}"))?;
+        exported_assets.push(PublicStaticAsset {
+          asset_hash,
+          filename,
+          blob_key: rel_page.clone(),
+          route: format!("{route}/{rel_page}"),
+          content_type: "image/png".to_string(),
+          size_bytes,
+          cache_control: myoxus_application::public::PUBLIC_REVOCABLE_CACHE_CONTROL.to_string(),
+        });
+        pages.push(myoxus_public_render::word_doc::PublicWordPage {
+          page_index: idx,
+          width_pt: p.width_pt,
+          height_pt: p.height_pt,
+          image_url: format!("./{rel_page}"),
+        });
+      }
+      let pdf_size = pdf_bytes.len() as i64;
+      let pdf_hash = hex::encode(Sha256::digest(&pdf_bytes));
+      fs::write(doc_dir.join("document.pdf"), pdf_bytes).with_context(|| "write public word pdf")?;
+      exported_assets.push(PublicStaticAsset {
+        asset_hash: pdf_hash,
+        filename: "document.pdf".to_string(),
+        blob_key: "document.pdf".to_string(),
+        route: format!("{route}/document.pdf"),
+        content_type: "application/pdf".to_string(),
+        size_bytes: pdf_size,
+        cache_control: myoxus_application::public::PUBLIC_REVOCABLE_CACHE_CONTROL.to_string(),
+      });
+      let outline = metrics
+        .outline
+        .into_iter()
+        .map(|o| myoxus_public_render::word_doc::PublicWordOutlineItem {
+          title: o.title,
+          level: o.level,
+          page_index: o.page_index,
+        })
+        .collect();
+      let public_word = myoxus_public_render::word_doc::PublicWordDocument {
+        workspace_id: doc.workspace_id,
+        doc_id: doc.doc_id,
+        title: doc.title.clone(),
+        metadata_badges: Vec::new(),
+        pages,
+        outline,
+        pdf_url: "./document.pdf".to_string(),
+      };
+      let canonical_route = public_document_path(doc.workspace_id, &doc.route_key);
+      let rendered = myoxus_public_render::word_doc::render_word_document_html(
+        renderer,
+        &public_word,
+        &html_options(
+          args,
+          &canonical_route,
+          &format!("../../../theme/{theme_file}"),
+          "../../../favicon.ico",
+          &default_locale,
+          {
+            let (previous, next) = adjacent_pages(&documents, doc.workspace_id, doc.doc_id);
+            let workspace_title = workspaces
+              .iter()
+              .find(|workspace| workspace.workspace.id == doc.workspace_id)
+              .map(|workspace| workspace.workspace.name.clone())
+              .unwrap_or_else(|| "Workspace".to_string());
+            PublicSiteShellOptions {
+              asset_base_url: Some("../../../assets".to_string()),
+              search_bundle_url: search_bundle_url(args, "../../../"),
+              social_card_url: None,
+              footer_note: None,
+              breadcrumbs: vec![
+                PublicBreadcrumb {
+                  label: workspace_title,
+                  href: Some("../index.html".to_string()),
+                },
+                PublicBreadcrumb {
+                  label: doc.title.clone(),
+                  href: None,
+                },
+              ],
+              previous,
+              next,
+              ..PublicSiteShellOptions::default()
+            }
+          },
+        ),
+      )
+      .map_err(|err| anyhow!("render public word document {}: {err}", doc.doc_id))?;
+      write_html(staging_dir, &route, &rendered.html)?;
+      let mut source_hasher = Sha256::new();
+      source_hasher.update(record.selected_package.package_sha256);
+      source_hasher.update(b"|");
+      source_hasher.update(doc.title.as_bytes());
+      source_hasher.update(b"|");
+      source_hasher.update(&loaded.payload);
+      manifest.document_routes.push(PublicDocumentRoute {
+        workspace_id: doc.workspace_id,
+        doc_id: doc.doc_id,
+        route,
+        title: doc.title.clone(),
+        public_mode: doc.public_mode.clone(),
+        source_hash: hex::encode(source_hasher.finalize()),
+        assets: exported_assets,
+        social_card_route: None,
+      });
+      continue;
+    }
     myoxus_application::document_fields::validate_snapshot(&loaded.payload)?;
     let mut ir = document_from_yjs(
       doc.workspace_id,
@@ -450,6 +651,66 @@ async fn activate_release(args: PublicActivateReleaseArgs, services: &Services) 
   Ok(())
 }
 
+async fn load_approved_cli_font_blobs(pool: &PgPool, storage_root: &Path) -> Vec<Vec<u8>> {
+  let Some(root_str) = storage_root.to_str() else {
+    return Vec::new();
+  };
+  let pdf_store = StorageAdapter::new_fs(root_str)
+    .ok()
+    .map(|adapter| myoxus_infrastructure::pdf_export::PdfBlobStore::new(adapter.operator()));
+  let Ok(catalog) = myoxus_infrastructure::branding::list_font_families(pool, true).await else {
+    return Vec::new();
+  };
+  let bundled_dir = {
+    let relative = std::path::PathBuf::from("static/fonts");
+    if relative.is_dir() {
+      relative
+    } else {
+      std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(|path| path.parent())
+        .map(|server_root| server_root.join("static/fonts"))
+        .unwrap_or(relative)
+    }
+  };
+  let mut blobs = Vec::new();
+  let mut seen_sha = std::collections::BTreeSet::<String>::new();
+  for family in &catalog {
+    if family.license_status != "approved" {
+      continue;
+    }
+    for asset in &family.assets {
+      if asset.usage != "pdf" || !matches!(asset.format.as_str(), "ttf" | "otf") {
+        continue;
+      }
+      if !seen_sha.insert(asset.sha256.clone()) {
+        continue;
+      }
+      let raw = if family.source == "bundled" {
+        if asset.asset_key.contains(['/', '\\']) || asset.asset_key.contains("..") {
+          continue;
+        }
+        match tokio::fs::read(bundled_dir.join(&asset.asset_key)).await {
+          Ok(bytes) => bytes,
+          Err(_) => continue,
+        }
+      } else {
+        let Some(store) = pdf_store.as_ref() else {
+          continue;
+        };
+        match store.get_template_file(&asset.asset_key).await {
+          Ok(bytes) => bytes,
+          Err(_) => continue,
+        }
+      };
+      if !raw.is_empty() && hex::encode(Sha256::digest(&raw)) == asset.sha256 {
+        blobs.push(raw);
+      }
+    }
+  }
+  blobs
+}
+
 async fn load_public_projection(services: &Services) -> Result<(Vec<WorkspaceOverviewSource>, Vec<PublicDocumentRow>)> {
   let public = PublicService::new(PgPublicRepository::new(services.pool.clone()));
   let reader = overview_reader(services);
@@ -461,19 +722,26 @@ async fn load_public_projection(services: &Services) -> Result<(Vec<WorkspaceOve
     .context("load eligible public workspaces")?
   {
     let source = reader.read_public_source(&public, workspace.workspace_id).await?;
-    documents.extend(
-      source
-        .documents
-        .iter()
-        .filter(|document| document.reference.workspace_id() == source.workspace.id)
-        .map(|document| PublicDocumentRow {
-          workspace_id: source.workspace.id,
-          doc_id: document.doc_id,
-          route_key: document.reference.resource_id().to_string(),
-          title: document.title.clone(),
-          public_mode: document.public_mode.clone().unwrap_or_else(|| "Page".into()),
-        }),
-    );
+    for document in source
+      .documents
+      .iter()
+      .filter(|document| document.reference.workspace_id() == source.workspace.id)
+    {
+      let editor_kind = services
+        .doc
+        .get_doc_metadata(document.doc_id)
+        .await?
+        .map(|meta| meta.editor_kind)
+        .unwrap_or(myoxus_domain::entities::DocEditorKind::Standard);
+      documents.push(PublicDocumentRow {
+        workspace_id: source.workspace.id,
+        doc_id: document.doc_id,
+        route_key: document.reference.resource_id().to_string(),
+        title: document.title.clone(),
+        public_mode: document.public_mode.clone().unwrap_or_else(|| "Page".into()),
+        editor_kind,
+      });
+    }
     sources.push(source);
   }
   Ok((sources, documents))

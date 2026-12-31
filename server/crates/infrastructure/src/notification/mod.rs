@@ -47,11 +47,21 @@ impl SqlxNotificationRepository {
     let user_id = parse("userId")?;
     let doc_id = parse("docId")?;
     let comment_id = parse("commentId")?;
-    let author_id = parse("authorId")?;
-    let keys = vec![
-      format!("mention:{user_id}:{doc_id}:{comment_id}:{author_id}"),
-      format!("comment_reply:{user_id}:{comment_id}"),
-    ];
+    // External imported comments have no Myoxus authorId; guard null/missing
+    // authorId while still rejecting malformed non-null values.
+    let author_id = match data.get("authorId") {
+      None | Some(serde_json::Value::Null) => None,
+      Some(serde_json::Value::String(raw)) => Some(
+        raw
+          .parse::<Uuid>()
+          .map_err(|_| AuthError::InvalidInput("invalid comment notification authorId".into()))?,
+      ),
+      Some(_) => return Err(AuthError::InvalidInput("invalid comment notification authorId".into())),
+    };
+    let mut keys = vec![format!("comment_reply:{user_id}:{comment_id}")];
+    if let Some(author_id) = author_id {
+      keys.insert(0, format!("mention:{user_id}:{doc_id}:{comment_id}:{author_id}"));
+    }
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err_auth)?;
     let rows = sqlx::query(
       "SELECT id, idempotency_key, notification_type, read_at FROM notifications

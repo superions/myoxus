@@ -1,7 +1,7 @@
 import { useGuard } from "@myoxus/core/components/guard";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
-import { DocumentLifecycleStore } from "@myoxus/core/modules/doc";
+import { DocsService, DocumentLifecycleStore } from "@myoxus/core/modules/doc";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { ServerService } from "@myoxus/core/modules/server";
@@ -96,6 +96,19 @@ export const AllDocsPublicStatusAction = memo(
     const workspaceDialogService = useService(WorkspaceDialogService);
     const shareDocsListService = useService(ShareDocsListService);
     const workspaceService = useService(WorkspaceService);
+    const docsService = useServiceOptional(DocsService);
+    const docRecord$ = useMemo(
+      () => docsService?.list?.doc$(docId) ?? null,
+      [docId, docsService],
+    );
+    const docRecord = useLiveData(docRecord$);
+    const hasConfirmedKindStream = Boolean(docRecord?.confirmedEditorKind$);
+    const confirmedEditorKind = useLiveData(
+      docRecord?.confirmedEditorKind$ ?? null,
+    );
+    const effectiveAllowEdgeless =
+      allowEdgeless &&
+      (!hasConfirmedKindStream ? true : confirmedEditorKind === "standard");
     const metadataCache = useServiceOptional(DocumentMetadataCacheService);
     const documentLifecycle = useFramework().getOptional(
       DocumentLifecycleStore,
@@ -258,7 +271,7 @@ export const AllDocsPublicStatusAction = memo(
         }}
         items={
           <AllDocsPublicStatusMenuItems
-            allowEdgeless={allowEdgeless}
+            allowEdgeless={effectiveAllowEdgeless}
             actionDisabled={actionDisabled}
             publishDisabled={
               actionDisabled ||

@@ -6,6 +6,10 @@ import { download } from "@virgultum/editor/interchange";
 
 export const DOCX_MIME =
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const DOCM_MIME = "application/vnd.ms-word.document.macroEnabled.12";
+export const DOTX_MIME =
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.template";
+export const DOTM_MIME = "application/vnd.ms-word.template.macroEnabled.12";
 export const ODT_MIME = "application/vnd.oasis.opendocument.text";
 export const PPTX_MIME =
   "application/vnd.openxmlformats-officedocument.presentationml.presentation";
@@ -14,6 +18,9 @@ export const XLSX_MIME =
 export const ZIP_MIME = "application/zip";
 const packageMime = {
   docx: DOCX_MIME,
+  docm: DOCM_MIME,
+  dotx: DOTX_MIME,
+  dotm: DOTM_MIME,
   odt: ODT_MIME,
   pptx: PPTX_MIME,
   xlsx: XLSX_MIME,
@@ -78,7 +85,10 @@ export async function deliverExportBlob(
   if (format !== "pdf") {
     const expectedMime = packageMime[format];
     const label = format.toUpperCase();
-    if (blob.type.split(";", 1)[0].trim().toLowerCase() !== expectedMime) {
+    if (
+      blob.type.split(";", 1)[0].trim().toLowerCase() !==
+      expectedMime.toLowerCase()
+    ) {
       throw new Error(`Invalid ${label} download MIME type`);
     }
     bytes = await blob.arrayBuffer();

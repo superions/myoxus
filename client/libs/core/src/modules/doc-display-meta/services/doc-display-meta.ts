@@ -3,6 +3,7 @@ import {
   BlockLinkIcon,
   DiagramIcon,
   EdgelessIcon,
+  FileTextIcon,
   LinkIcon,
   PageIcon,
   PresentationIcon,
@@ -47,6 +48,7 @@ const rcIcons = {
   BlockLinkIcon,
   DiagramIcon,
   EdgelessIcon,
+  FileTextIcon,
   LinkIcon,
   PageIcon,
   PresentationIcon,
@@ -116,6 +118,10 @@ export class DocDisplayMetaService extends Service {
 
       if (editorKind === "workbook") {
         return "TableIcon" as const;
+      }
+
+      if (editorKind === "word_document") {
+        return "FileTextIcon" as const;
       }
 
       if (finalMode === "presentation") {

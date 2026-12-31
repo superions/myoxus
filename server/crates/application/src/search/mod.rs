@@ -725,6 +725,34 @@ impl SearchIndexerService {
       let plain_text = crate::xlsx::view::extract_workbook_search_text(source.doc_id, revision).await?;
       return Ok((title, plain_text, false, current.revision));
     }
+    if let Some(word_doc) = crate::word_doc::text_extract::decode_if_word_doc_yjs(&current.payload).map_err(|e| {
+      AuthError::Storage(format!(
+        "failed to decode word document {} for search indexing: {e}",
+        source.doc_id
+      ))
+    })? {
+      let extracted = crate::word_doc::text_extract::extract_word_doc_text_from_doc(&word_doc).map_err(|e| {
+        AuthError::Storage(format!(
+          "failed to extract search text for word document {}: {e}",
+          source.doc_id
+        ))
+      })?;
+      let mut plain_text = extracted.plain_text;
+      let blob_texts = self
+        .store
+        .list_document_blob_extracted_search_text(source.workspace_id, source.doc_id)
+        .await?;
+      for blob_text in blob_texts {
+        let trimmed = blob_text.trim();
+        if !trimmed.is_empty() {
+          if !plain_text.is_empty() {
+            plain_text.push('\n');
+          }
+          plain_text.push_str(trimmed);
+        }
+      }
+      return Ok((source.title.clone(), plain_text, false, current.revision));
+    }
     let fields = yjs::document_field::content::inspect(&current.payload)
       .map_err(|_| crate::document_fields::DocumentFieldError::InvalidField)?
       .into_iter()
