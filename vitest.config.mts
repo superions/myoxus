@@ -60,9 +60,16 @@ const virgultumAnnotationSpecs = [
 const isolatedVirgultumAnnotationSet = new Set(
   findIsolatedSpecFiles(rootDir, ["virgultum"]),
 );
-const virgultumAnnotationIsolatedSpecs = virgultumAnnotationSpecs.filter(
-  (file) => isolatedVirgultumAnnotationSet.has(file),
-);
+const virgultumAnnotationIsolatedSpecs = [
+  ...virgultumAnnotationSpecs.filter((file) =>
+    isolatedVirgultumAnnotationSet.has(file),
+  ),
+  ...[...isolatedVirgultumAnnotationSet].filter(
+    (f) =>
+      f.startsWith("virgultum/content/src/word-doc/") &&
+      f.endsWith(".unit.spec.ts"),
+  ),
+];
 const virgultumAnnotationSharedSpecs = virgultumAnnotationSpecs.filter(
   (file) => !isolatedVirgultumAnnotationSet.has(file),
 );
@@ -160,7 +167,11 @@ export default defineConfig({
           name: "virgultum-annotations",
           pool: "threads",
           isolate: false,
-          include: virgultumAnnotationSharedSpecs,
+          include: [
+            ...virgultumAnnotationSharedSpecs,
+            "virgultum/content/src/word-doc/**/*.unit.spec.ts",
+          ],
+          exclude: [...isolatedVirgultumAnnotationSet],
           environment: "happy-dom",
         },
       },

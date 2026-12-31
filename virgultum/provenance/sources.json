@@ -8056,7 +8056,7 @@
         },
         {
           "path": "virgultum/content/package.json",
-          "sha256": "b7d0c97d8109ee33851577127eee456b15395c41f8c4bd28ec73e7d4bb117079"
+          "sha256": "15f8fa0cd8f993d0327fbe832370e4a00bd8eb6524959c09550dd46bc9342c04"
         },
         {
           "path": "virgultum/content/scripts/generate-syntax-languages.mjs",
@@ -8317,6 +8317,42 @@
         {
           "path": "virgultum/content/src/syntax-highlighter/languages.gen.ts",
           "sha256": "c9fcccab09b7a3227a8337331bb9423fd14c7ce41e8464453c8760191a42aecf"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/clipboard.ts",
+          "sha256": "164456baccfcaacf179fec38e8428fd98c38e4233043894063be225206b28d1f"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/index.ts",
+          "sha256": "7e90c4efee46e0b345ab78c61d091881f07146e12faa3c8b546544c34fa58444"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/palettes.ts",
+          "sha256": "f050d6558450cf0446d5be130bf4620f21fcb53dc5a0408bef5c3025a2081b3e"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/sanitize.ts",
+          "sha256": "e4abe8d0b40436f3d4f5cbe5998eb098854408c20525f0771375c882cad169ff"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/selection.ts",
+          "sha256": "7ad44e6296b27e0256c10961f6bd207d25367f9ed944ff8ac5aaddff5701d9f3"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/session.ts",
+          "sha256": "a8f90a68cda41cc650cff6e7b950711ac6240bfff26019e0cabc9109c313fb31"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/story-ops.ts",
+          "sha256": "94bd7544fc98c8bbd4b4bb5ca2403e6beca5c235352958fc3f0232cfebd72c8f"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/undo.ts",
+          "sha256": "f2b02822f3034c4678836cb4462fb2985f2aeffe7d40b7970860f897a9098819"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/word-doc.unit.spec.ts",
+          "sha256": "65a5a983e356ed9fb332ef015d7d99bab3a677ca5afa013078ff1814defcac50"
         },
         {
           "path": "virgultum/content/src/workbook/clipboard.ts",

@@ -244,19 +244,164 @@ pub fn extract_portable_attachment_names(update: &[u8]) -> Result<HashMap<String
 /// Cleanup requires a complete materialization; unlike an import inventory,
 /// an unresolved CRDT dependency cannot be interpreted as an empty key set.
 pub fn document_blob_keys_from_doc(workspace: Uuid, doc: &Doc) -> Result<Vec<String>, String> {
-  let blocks = doc.get_or_insert_map("blocks");
-  let txn = doc.transact_mut();
+  // Read-only transaction: never `get_or_insert_map` so Standard Pages and
+  // WordDocuments are never mutated by asset scanning.
+  let txn = doc.transact();
   if txn.store().pending_update().is_some() || txn.store().pending_ds().is_some() {
     return Err("incomplete document asset projection".into());
   }
   let mut keys = BTreeSet::new();
-  for (_, block) in blocks.iter(&txn) {
-    let yrs::Out::YMap(_) = &block else {
-      return Err("invalid block in document asset projection".into());
-    };
-    collect_blob_properties(workspace, workspace, "", block, &txn, &mut keys);
+  if let Some(blocks) = txn.get_map("blocks") {
+    for (_, block) in blocks.iter(&txn) {
+      let yrs::Out::YMap(_) = &block else {
+        return Err("invalid block in document asset projection".into());
+      };
+      collect_blob_properties(workspace, workspace, "", block, &txn, &mut keys);
+    }
+  }
+  if let Some(word_doc) = txn.get_map(super::word_doc_guard::WORD_DOC_ROOT_KEY) {
+    collect_word_doc_blob_keys(workspace, &word_doc, &txn, &mut keys)?;
   }
   Ok(keys.into_iter().collect())
+}
+
+fn insert_word_doc_blob_key(local: Uuid, scope: Uuid, raw_key: &str, keys: &mut BTreeSet<String>) {
+  let key = raw_key.trim().trim_start_matches('/');
+  if key.is_empty() {
+    return;
+  }
+  if let Some((prefix, rest)) = key.split_once('/')
+    && !rest.is_empty()
+    && Uuid::parse_str(prefix).is_ok()
+  {
+    keys.insert(format!("{prefix}/{rest}"));
+    return;
+  }
+  for owner in [local, scope] {
+    keys.insert(format!("{owner}/{key}"));
+  }
+}
+
+fn collect_word_doc_object_blobs<T: ReadTxn>(
+  local: Uuid,
+  scope: Uuid,
+  field: &str,
+  value: yrs::Out,
+  txn: &T,
+  keys: &mut BTreeSet<String>,
+) {
+  match value {
+    yrs::Out::YMap(map) => {
+      let scope = native_block_workspace(&map, txn)
+        .and_then(|s| Uuid::parse_str(&s).ok())
+        .unwrap_or(scope);
+      for (name, inner) in map.iter(txn) {
+        collect_word_doc_object_blobs(local, scope, name, inner, txn, keys);
+      }
+    }
+    yrs::Out::Any(Any::Map(map)) => {
+      let scope = map
+        .get("workspaceId")
+        .and_then(yjs_any_to_string)
+        .and_then(|s| Uuid::parse_str(&s).ok())
+        .unwrap_or(scope);
+      for (name, inner) in map.iter() {
+        collect_word_doc_object_blobs(local, scope, name, inner.clone().into(), txn, keys);
+      }
+    }
+    yrs::Out::YArray(arr) => {
+      for inner in arr.iter(txn) {
+        collect_word_doc_object_blobs(local, scope, field, inner, txn, keys);
+      }
+    }
+    yrs::Out::Any(Any::Array(arr)) => {
+      for inner in arr.iter() {
+        collect_word_doc_object_blobs(local, scope, field, inner.clone().into(), txn, keys);
+      }
+    }
+    yrs::Out::Any(Any::String(raw_key)) if field == "blobKey" => {
+      insert_word_doc_blob_key(local, scope, &raw_key, keys);
+    }
+    _ => {}
+  }
+}
+
+fn collect_word_doc_blob_keys<T: ReadTxn>(
+  workspace: Uuid,
+  word_doc: &yrs::MapRef,
+  txn: &T,
+  keys: &mut BTreeSet<String>,
+) -> Result<(), String> {
+  match word_doc.get(txn, "objects") {
+    Some(yrs::Out::YMap(objects)) => {
+      for (_, obj) in objects.iter(txn) {
+        let yrs::Out::YMap(_) = &obj else {
+          return Err("invalid word-doc object in document asset projection".into());
+        };
+        collect_word_doc_object_blobs(workspace, workspace, "", obj, txn, keys);
+      }
+    }
+    Some(_) => return Err("invalid word-doc objects in document asset projection".into()),
+    None => {}
+  }
+
+  let svg_images = match word_doc.get(txn, "meta") {
+    Some(yrs::Out::YMap(meta)) => meta.get(txn, "svgImages"),
+    Some(yrs::Out::Any(Any::Map(meta))) => meta.get("svgImages").cloned().map(yrs::Out::Any),
+    Some(_) => return Err("invalid word-doc meta in document asset projection".into()),
+    None => None,
+  };
+
+  match svg_images {
+    Some(yrs::Out::YMap(map)) => {
+      for (_, value) in map.iter(txn) {
+        match value {
+          yrs::Out::Any(Any::String(raw_key)) => insert_word_doc_blob_key(workspace, workspace, &raw_key, keys),
+          yrs::Out::YMap(inner) => {
+            let scope = native_block_workspace(&inner, txn)
+              .and_then(|s| Uuid::parse_str(&s).ok())
+              .unwrap_or(workspace);
+            if let Some(yrs::Out::Any(Any::String(raw_key))) = inner.get(txn, "blobKey") {
+              insert_word_doc_blob_key(workspace, scope, &raw_key, keys);
+            }
+          }
+          yrs::Out::Any(Any::Map(inner)) => {
+            let scope = inner
+              .get("workspaceId")
+              .and_then(yjs_any_to_string)
+              .and_then(|s| Uuid::parse_str(&s).ok())
+              .unwrap_or(workspace);
+            if let Some(Any::String(raw_key)) = inner.get("blobKey") {
+              insert_word_doc_blob_key(workspace, scope, raw_key, keys);
+            }
+          }
+          _ => {}
+        }
+      }
+    }
+    Some(yrs::Out::Any(Any::Map(map))) => {
+      for value in map.values() {
+        match value {
+          Any::String(raw_key) => insert_word_doc_blob_key(workspace, workspace, raw_key, keys),
+          Any::Map(inner) => {
+            let scope = inner
+              .get("workspaceId")
+              .and_then(yjs_any_to_string)
+              .and_then(|s| Uuid::parse_str(&s).ok())
+              .unwrap_or(workspace);
+            if let Some(Any::String(raw_key)) = inner.get("blobKey") {
+              insert_word_doc_blob_key(workspace, scope, raw_key, keys);
+            }
+          }
+          _ => {}
+        }
+      }
+    }
+    Some(_) => return Err("invalid word-doc svgImages in document asset projection".into()),
+    None => {}
+  }
+
+  Ok(())
 }
 
 /// Cleanup requires a complete materialization; unlike an import inventory,

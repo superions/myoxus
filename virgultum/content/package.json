@@ -53,7 +53,9 @@
     "./page-table": "./src/entries/page-table.ts",
     "./workbook": "./src/entries/workbook.ts",
     "./citation-controls": "./src/inlines/footnote/citation-controls.ts",
-    "./disclosure": "./src/disclosure/index.ts"
+    "./disclosure": "./src/disclosure/index.ts",
+    "./word-doc": "./src/word-doc/index.ts",
+    "./word-doc/*": "./src/word-doc/*.ts"
   },
   "files": [
     "src",

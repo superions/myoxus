@@ -4709,6 +4709,7 @@ path = [
   "libs/core/src/modules/server/webauthn-browser.ts",
   "libs/core/src/modules/template-doc/__tests__/template-display-title.spec.ts",
   "libs/core/src/modules/template-doc/services/template-display-title.ts",
+  "libs/core/src/modules/word-doc/session.ts",
   "libs/core/src/modules/workbook/import.ts",
   "libs/core/src/modules/workbook/preview.ts",
   "libs/core/src/modules/workbook/reader.ts",

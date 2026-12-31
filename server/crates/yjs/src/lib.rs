@@ -54,8 +54,17 @@ pub mod native_snapshot;
 pub mod native_text;
 pub mod table_of_contents;
 pub mod table_spans;
+pub mod word_doc_guard;
 pub use native_snapshot::document_to_snapshot;
 pub use table_spans::TableCellSpan;
+pub use word_doc_guard::{
+  WORD_DOC_MAX_BLOCKS_PER_STORY, WORD_DOC_MAX_OBJECTS, WORD_DOC_MAX_REVISIONS, WORD_DOC_MAX_STORIES,
+  WORD_DOC_MAX_TABLE_COLS, WORD_DOC_MAX_TABLE_DEPTH, WORD_DOC_MAX_TABLE_ROWS, WORD_DOC_MAX_TEXT_BYTES,
+  WORD_DOC_MAX_TOTAL_BLOCKS, WORD_DOC_MAX_UPDATE_BYTES, WORD_DOC_ROOT_KEY, WORD_DOC_SCHEMA_VERSION, WordDocBlockKind,
+  WordDocExtractResult, WordDocExtractedBlock, WordDocGuardError, extract_word_doc_blocks,
+  extract_word_doc_blocks_from_doc, extract_word_doc_plain_text_from_doc, has_word_doc_root, validate_word_doc_bytes,
+  validate_word_doc_doc, validate_word_doc_update,
+};
 pub mod order_key;
 pub use document_restore::{DocumentRestoreError, restore_document_snapshot};
 pub use markdown::{
