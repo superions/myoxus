@@ -470,6 +470,8 @@ impl DocumentGraphService {
             && (matches!(property.as_str(), "prop:text" | "text")
               || raw.link_kind == yjs::DocumentReferenceLinkKind::DatabaseCellReference)
         }
+        yjs::NativeReferencePosition::WordDocObjectBlob { .. }
+        | yjs::NativeReferencePosition::WordDocMetaSvg { .. } => false,
       };
       if navigation && let Some(order) = extraction.navigation_order.get(&raw.source_block_id) {
         source_position["navigationOrder"] = (*order).into();

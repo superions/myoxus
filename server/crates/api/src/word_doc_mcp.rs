@@ -7,7 +7,10 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use myoxus_application::{doc::PageLifecycleCommit, word_doc::WordDocLivePublisher};
+use myoxus_application::{
+  doc::PageLifecycleCommit,
+  word_doc::{WordDocLivePublisher, WordDocPdfExportError},
+};
 use uuid::Uuid;
 
 use crate::state::ApiState;
@@ -71,5 +74,37 @@ impl WordDocLivePublisher for ApiWordDocLivePublisher {
     let _ = doc_id;
     self.state.resource_updates.wake(workspace_id);
     crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(self.state.clone());
+  }
+
+  #[tracing::instrument(skip_all, fields(workspace_id = %workspace_id, actor_id = %actor_id, doc_id = %doc_id))]
+  async fn export_audited_pdf(
+    &self,
+    workspace_id: Uuid,
+    actor_id: Uuid,
+    doc_id: Uuid,
+    markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode,
+    show_comments: bool,
+  ) -> Result<(Vec<u8>, String), WordDocPdfExportError> {
+    crate::handlers::word_doc::render_word_pdf_authorized(
+      &self.state,
+      actor_id,
+      workspace_id,
+      doc_id,
+      markup_mode,
+      show_comments,
+    )
+    .await
+    .map_err(|response| match response.status() {
+      axum::http::StatusCode::FORBIDDEN => WordDocPdfExportError::Forbidden,
+      axum::http::StatusCode::NOT_FOUND => WordDocPdfExportError::NotFound,
+      axum::http::StatusCode::PAYLOAD_TOO_LARGE => WordDocPdfExportError::TooLarge,
+      axum::http::StatusCode::UNPROCESSABLE_ENTITY | axum::http::StatusCode::BAD_REQUEST => {
+        WordDocPdfExportError::InvalidOrBlocked("Word PDF export blocked or invalid".to_string())
+      }
+      axum::http::StatusCode::SERVICE_UNAVAILABLE => {
+        WordDocPdfExportError::Unavailable("Word PDF export is unavailable on this server".to_string())
+      }
+      status => WordDocPdfExportError::Internal(format!("Word PDF export failed ({status})")),
+    })
   }
 }

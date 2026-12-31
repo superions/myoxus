@@ -300,6 +300,22 @@ pub(super) fn resource_kind(value: &str) -> AuthResult<WorkspaceContentResourceK
   }
 }
 
+pub(super) fn staging_kind(
+  value: &str,
+) -> AuthResult<(
+  WorkspaceContentResourceKind,
+  Option<myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind>,
+)> {
+  use myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind;
+  if value == WorkspaceContentStagingKind::WordDocPackage.as_str() {
+    return Ok((
+      WorkspaceContentResourceKind::Document,
+      Some(WorkspaceContentStagingKind::WordDocPackage),
+    ));
+  }
+  Ok((resource_kind(value)?, None))
+}
+
 pub(super) fn staging_status(value: &str) -> AuthResult<WorkspaceContentStagingStatus> {
   match value {
     "staged" => Ok(WorkspaceContentStagingStatus::Staged),
@@ -833,6 +849,7 @@ impl WorkspaceContentOperationRepository for PgWorkspaceContentOperationReposito
         WorkspaceContentErrorCode::StagingManifestInvalid.as_str(),
       ));
     }
+    let target_kind_str = intent.effective_target_kind().as_str();
     let inserted = sqlx::query(
       r#"
       INSERT INTO workspace_content_operation_compensations (
@@ -845,7 +862,7 @@ impl WorkspaceContentOperationRepository for PgWorkspaceContentOperationReposito
     .bind(intent.sequence)
     .bind(&intent.kind)
     .bind(intent.target.workspace_id())
-    .bind(intent.target.kind().as_str())
+    .bind(target_kind_str)
     .bind(intent.target.resource_id())
     .execute(&self.pool)
     .await
@@ -868,7 +885,7 @@ impl WorkspaceContentOperationRepository for PgWorkspaceContentOperationReposito
     .bind(intent.sequence)
     .bind(&intent.kind)
     .bind(intent.target.workspace_id())
-    .bind(intent.target.kind().as_str())
+    .bind(target_kind_str)
     .bind(intent.target.resource_id())
     .fetch_one(&self.pool)
     .await
@@ -1101,6 +1118,9 @@ impl WorkspaceContentControlRepository for PgWorkspaceContentOperationRepository
         WorkspaceContentErrorCode::PublicationStateInvalid.as_str(),
       ));
     }
+    // Keep blob cancellation targets strictly `blob`-typed so `word-doc-packages/*`
+    // are never routed through blob cleanup; sweep WordDocPackage intents separately
+    // via `cleanup_operation_word_doc_package_in_tx`.
     let rows = sqlx::query(
       "SELECT target_workspace_id, target_id FROM workspace_content_operation_compensations intent
        WHERE operation_id=$1 AND kind='delete_operation_blob' AND target_kind='blob'
@@ -1474,7 +1494,7 @@ impl WorkspaceContentStagingManifestRepository for PgWorkspaceContentOperationRe
       .bind(operation_id)
       .bind(entry.sequence)
       .bind(entry.resource.workspace_id())
-      .bind(entry.resource.kind().as_str())
+      .bind(entry.effective_storage_kind().as_str())
       .bind(entry.resource.resource_id())
       .bind(entry.object_key())
       .bind(entry.content_hash())
@@ -1563,19 +1583,23 @@ impl WorkspaceContentStagingManifestRepository for PgWorkspaceContentOperationRe
     rows
       .into_iter()
       .map(|row| {
+        let (rk, override_kind) = staging_kind(row.get::<String, _>("resource_kind").as_str())?;
+        let resource = WorkspaceContentResourceRef::new(
+          row.get("resource_workspace_id"),
+          rk,
+          row.get::<String, _>("resource_id"),
+        )
+        .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::MappingPlanInvalid.as_str().to_string()))?;
         let mut entry = WorkspaceContentStagingEntry::new(
           operation_id,
           row.get("sequence"),
-          make_resource(
-            row.get("resource_workspace_id"),
-            row.get("resource_kind"),
-            row.get("resource_id"),
-          )?,
+          resource,
           row.get::<String, _>("object_key"),
           row.get::<String, _>("content_hash"),
           row.get("size_bytes"),
         )
         .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string()))?;
+        entry.storage_kind = override_kind;
         entry.status = staging_status(row.get::<String, _>("publication_status").as_str())?;
         Ok(entry)
       })
@@ -1870,12 +1894,16 @@ pub(super) async fn verify_publication_manifest(
     ));
   }
   for (row, expected) in staging_rows.into_iter().zip(&batch.staging_entries) {
+    let (rk, override_kind) = staging_kind(row.get::<String, _>("resource_kind").as_str())?;
+    let row_resource = WorkspaceContentResourceRef::new(
+      row.get("resource_workspace_id"),
+      rk,
+      row.get::<String, _>("resource_id"),
+    )
+    .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::MappingPlanInvalid.as_str().to_string()))?;
     if row.get::<i32, _>("sequence") != expected.sequence
-      || make_resource(
-        row.get("resource_workspace_id"),
-        row.get("resource_kind"),
-        row.get("resource_id"),
-      )? != expected.resource
+      || row_resource != expected.resource
+      || override_kind != expected.storage_kind
       || row.get::<String, _>("object_key") != expected.object_key()
       || !row
         .get::<String, _>("content_hash")
@@ -2238,6 +2266,7 @@ pub(super) async fn materialize_operation_blobs(
               .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::ResourceCountInvalid.as_str().into()))?,
           kind: "delete_operation_blob".into(),
           target: resource.clone(),
+          target_kind_override: None,
         })
         .await?;
         newly_written_blob_keys.insert(storage_key.clone());
@@ -2407,6 +2436,66 @@ pub(super) async fn cleanup_operation_blob_keys_in_tx(
       .map_err(PgWorkspaceContentOperationRepository::storage)?;
     }
   }
+  Ok(())
+}
+
+/// Fenced compensation cleanup for unpublished `word-doc-packages/*` objects.
+/// Never feeds `word-doc-packages/*` keys into `cleanup_operation_blob_keys_in_tx`.
+pub(super) async fn cleanup_operation_word_doc_package_in_tx(
+  tx: &mut Transaction<'_, Postgres>,
+  storage: &dyn BlobStoragePort,
+  operation_id: Uuid,
+  object_key: &str,
+  target_workspace_id: Uuid,
+  target_doc_key: &str,
+) -> AuthResult<()> {
+  if !object_key.starts_with("word-doc-packages/") {
+    return Err(AuthError::InvalidInput(
+      WorkspaceContentErrorCode::MappingPlanInvalid.as_str().into(),
+    ));
+  }
+  let referenced: bool =
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_word_doc_packages WHERE object_key = $1)")
+      .bind(object_key)
+      .fetch_one(&mut **tx)
+      .await
+      .map_err(PgWorkspaceContentOperationRepository::storage)?;
+  if referenced {
+    return Ok(());
+  }
+  let published: bool = sqlx::query_scalar(
+    "SELECT EXISTS(SELECT 1 FROM workspace_content_publications WHERE operation_id = $1 AND kind <> 'link')",
+  )
+  .bind(operation_id)
+  .fetch_one(&mut **tx)
+  .await
+  .map_err(PgWorkspaceContentOperationRepository::storage)?;
+  if published {
+    return Ok(());
+  }
+  if let Err(error) = storage.delete_blob(object_key).await {
+    error!(
+      operation_id = %operation_id,
+      phase = "compensation",
+      error_kind = port_error_kind(&error),
+      "workspace_content.word_doc_package_compensation_failed"
+    );
+    return Err(AuthError::Storage(
+      WorkspaceContentErrorCode::BlobCompensationFailed.as_str().into(),
+    ));
+  }
+  sqlx::query(
+    "UPDATE workspace_content_operation_compensations
+        SET completed_at = now(), last_error_code = NULL, last_error_message = NULL
+      WHERE operation_id = $1 AND kind = 'delete_operation_word_doc_package'
+        AND target_workspace_id = $2 AND target_kind = 'word_doc_package' AND target_id = $3",
+  )
+  .bind(operation_id)
+  .bind(target_workspace_id)
+  .bind(target_doc_key)
+  .execute(&mut **tx)
+  .await
+  .map_err(PgWorkspaceContentOperationRepository::storage)?;
   Ok(())
 }
 

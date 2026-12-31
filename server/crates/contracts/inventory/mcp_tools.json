@@ -111625,7 +111625,7 @@
                 "type": "array"
               },
               "editorKind": {
-                "enum": ["standard", "workbook"],
+                "enum": ["standard", "workbook", "word_document"],
                 "type": "string"
               },
               "externalId": {
@@ -117271,6 +117271,10 @@
             "maxItems": 50,
             "type": "array"
           },
+          "editor_kind": {
+            "enum": ["standard", "workbook", "word_document", null],
+            "type": ["string", "null"]
+          },
           "is_template": {
             "type": ["boolean", "null"]
           },
@@ -117371,6 +117375,10 @@
                 },
                 "documentTypeLabel": {
                   "type": ["string", "null"]
+                },
+                "editorKind": {
+                  "enum": ["standard", "workbook", "word_document"],
+                  "type": "string"
                 },
                 "externalId": {
                   "type": "string"
@@ -125381,8 +125389,8 @@
             "type": "string"
           },
           "editor_kind": {
-            "description": "Optional editor surface filter (`standard` for Virgultum pages/edgeless/presentations, `workbook` for GridCraft spreadsheets).",
-            "enum": ["standard", "workbook"],
+            "description": "Optional editor surface filter (`standard` for Virgultum pages/edgeless/presentations, `workbook` for GridCraft spreadsheets, `word_document` for WordCraft Text documents).",
+            "enum": ["standard", "workbook", "word_document"],
             "type": "string"
           },
           "limit": {
@@ -125425,7 +125433,7 @@
                 "type": "string"
               },
               "editorKind": {
-                "enum": ["standard", "workbook"],
+                "enum": ["standard", "workbook", "word_document"],
                 "type": "string"
               },
               "externalId": {
@@ -135963,7 +135971,7 @@
                     "type": "array"
                   },
                   "editorKind": {
-                    "enum": ["standard", "workbook"],
+                    "enum": ["standard", "workbook", "word_document"],
                     "type": "string"
                   },
                   "externalId": {
@@ -136524,7 +136532,7 @@
             "type": "array"
           },
           "editor_kind": {
-            "enum": ["standard", "workbook", null],
+            "enum": ["standard", "workbook", "word_document", null],
             "type": ["string", "null"]
           },
           "folder_id": {
@@ -136628,7 +136636,7 @@
                   "type": "string"
                 },
                 "editorKind": {
-                  "enum": ["standard", "workbook"],
+                  "enum": ["standard", "workbook", "word_document"],
                   "type": "string"
                 },
                 "enrichment_diagnostics": {
@@ -145364,6 +145372,656 @@
       "requiredScope": "write:users",
       "targetType": "user",
       "title": "User Update"
+    },
+    {
+      "access": "write",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Creates a new native WordCraft Text document (`.docx`) in a workspace. Optionally seeds initial body paragraphs atomically after creation and requires `idempotency_key`.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "folder_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": ["string", "null"]
+          },
+          "idempotency_key": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "locale": {
+            "maxLength": 32,
+            "minLength": 2,
+            "type": ["string", "null"]
+          },
+          "paragraphs": {
+            "items": {
+              "maxLength": 262144,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": ["array", "null"]
+          },
+          "title": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "title", "idempotency_key"],
+        "type": "object"
+      },
+      "name": "word_doc_create",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "editorKind": {
+            "const": "word_document"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "packageFlavor": {
+            "type": "string"
+          },
+          "packageId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "title",
+          "editorKind",
+          "revision",
+          "packageId",
+          "packageFlavor"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "write:docs",
+      "targetType": "word_doc",
+      "title": "Word Document Create"
+    },
+    {
+      "access": "write",
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Applies 1..=50 live collaborative body mutations atomically to a native WordCraft Text document via `WordDocWriteMode::BodyMutate` with optimistic `expected_revision` checking, protection-lock enforcement, WebSocket peer wakeup, and required `idempotency_key`.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "external_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "operations": {
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "insert_paragraph"
+                    },
+                    "after_block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": ["string", "null"]
+                    },
+                    "text": {
+                      "maxLength": 262144,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "text"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "append_text"
+                    },
+                    "block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "text": {
+                      "maxLength": 262144,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "block_id", "text"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "replace_paragraph_text"
+                    },
+                    "block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "text": {
+                      "maxLength": 262144,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "block_id", "text"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "delete_paragraph"
+                    },
+                    "block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "block_id"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "set_heading_level"
+                    },
+                    "block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "level": {
+                      "maximum": 6,
+                      "minimum": 1,
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["action", "block_id", "level"],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "external_id",
+          "expected_revision",
+          "idempotency_key",
+          "operations"
+        ],
+        "type": "object"
+      },
+      "name": "word_doc_edit",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "affectedBlockIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "appliedCount": {
+            "maximum": 50,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "noop": {
+            "type": "boolean"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "revision",
+          "appliedCount",
+          "affectedBlockIds",
+          "noop"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "write:docs",
+      "targetType": "word_doc",
+      "title": "Word Document Edit"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Exports a native WordCraft Text document as `.docx` (or its native package flavor) or as an audited WordCraft PDF (reusing server metadata-policy validation and approved fonts). Returns SHA-256, Bearer download path/URL, and optional `inlineBase64` capped at 2 MiB.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "format": {
+            "enum": ["docx", "pdf"],
+            "type": "string"
+          },
+          "history_id": {
+            "minimum": 1,
+            "type": ["integer", "null"]
+          },
+          "inline_base64": {
+            "default": false,
+            "type": ["boolean", "null"]
+          },
+          "markup_mode": {
+            "default": "all_markup",
+            "enum": ["all_markup", "no_markup", "original", null],
+            "type": ["string", "null"]
+          },
+          "selection": {
+            "enum": ["current", "original", "history", null],
+            "type": ["string", "null"]
+          },
+          "show_comments": {
+            "default": false,
+            "type": ["boolean", "null"]
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "external_id", "format"],
+        "type": "object"
+      },
+      "name": "word_doc_export",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "downloadPath": {
+            "type": "string"
+          },
+          "downloadUrl": {
+            "type": "string"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "format": {
+            "enum": ["docx", "pdf"],
+            "type": "string"
+          },
+          "inlineBase64": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "sizeBytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "format",
+          "filename",
+          "mimeType",
+          "sizeBytes",
+          "sha256",
+          "downloadPath",
+          "downloadUrl"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:docs",
+      "targetType": "word_doc",
+      "title": "Word Document Export"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Reads authoritative metadata for a native WordCraft Text document: external ID, title, canonical Yjs revision, package flavor/size, edit state, protection flags, block/story counts, and word count. Requires `read:docs` scope and live document Read access.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "external_id"],
+        "type": "object"
+      },
+      "name": "word_doc_get",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "blocksCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "edited": {
+            "type": "boolean"
+          },
+          "editorKind": {
+            "const": "word_document"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "packageBytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageFlavor": {
+            "type": "string"
+          },
+          "protectedFlags": {
+            "additionalProperties": false,
+            "properties": {
+              "blocksEditing": {
+                "type": "boolean"
+              },
+              "editRestriction": {
+                "type": ["string", "null"]
+              },
+              "hasPasswordHash": {
+                "type": "boolean"
+              },
+              "protectFormatting": {
+                "type": "boolean"
+              },
+              "signed": {
+                "type": "boolean"
+              },
+              "writeProtected": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "signed",
+              "writeProtected",
+              "editRestriction",
+              "protectFormatting",
+              "hasPasswordHash",
+              "blocksEditing"
+            ],
+            "type": "object"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "sourceFormat": {
+            "type": "string"
+          },
+          "storyCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "wordCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "title",
+          "editorKind",
+          "revision",
+          "edited",
+          "sourceFormat",
+          "packageFlavor",
+          "packageBytes",
+          "protectedFlags",
+          "blocksCount",
+          "storyCount",
+          "wordCount"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:docs",
+      "targetType": "word_doc",
+      "title": "Word Document Get"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Reads content from a native WordCraft Text document directly from its canonical `myoxus:word-doc` Yjs state as bounded paginated blocks (default), Markdown, or plain text, along with extracted headings, canonical revision, and word count.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "format": {
+            "default": "blocks",
+            "enum": ["blocks", "markdown", "plain_text"],
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "external_id"],
+        "type": "object"
+      },
+      "name": "word_doc_read",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "blockId": {
+                  "type": "string"
+                },
+                "headingLevel": {
+                  "maximum": 9,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "kind": {
+                  "enum": ["paragraph", "table"],
+                  "type": "string"
+                },
+                "order": {
+                  "type": "string"
+                },
+                "storyId": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": ["blockId", "storyId", "order", "kind", "text"],
+              "type": "object"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "format": {
+            "enum": ["blocks", "markdown", "plain_text"],
+            "type": "string"
+          },
+          "headings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nextOffset": {
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "totalBlocks": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "wordCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "title",
+          "revision",
+          "format",
+          "headings",
+          "totalBlocks",
+          "nextOffset",
+          "truncated",
+          "partial",
+          "wordCount"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:docs",
+      "targetType": "word_doc",
+      "title": "Word Document Read"
     },
     {
       "access": "write",

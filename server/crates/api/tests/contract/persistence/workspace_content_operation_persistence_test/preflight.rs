@@ -543,6 +543,7 @@ pub(super) async fn run_durable_workspace_content_state_is_atomic_bounded_and_id
             WorkspaceContentResourceKind::Blob,
             "diagnostic-owned-blob",
           ),
+          target_kind_override: None,
         })
         .await
         .unwrap();
@@ -992,6 +993,7 @@ pub(super) async fn run_durable_workspace_content_state_is_atomic_bounded_and_id
         sequence: 0,
         kind: "delete_staged_document".to_string(),
         target: target_doc.clone(),
+        target_kind_override: None,
       };
       assert!(repository.append_compensation(compensation.clone()).await.unwrap());
       assert!(!repository.append_compensation(compensation.clone()).await.unwrap());
@@ -1134,6 +1136,7 @@ pub(super) async fn run_durable_workspace_content_state_is_atomic_bounded_and_id
             sequence,
             kind: "delete_operation_blob".into(),
             target: resource(target_workspace_id, WorkspaceContentResourceKind::Blob, key),
+            target_kind_override: None,
           })
           .await
           .expect("durable private materialization intent");

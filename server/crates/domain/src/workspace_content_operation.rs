@@ -66,6 +66,48 @@ impl WorkspaceContentResourceKind {
   }
 }
 
+/// Internal staging/compensation kind extending [`WorkspaceContentResourceKind`]
+/// with binary `'word_doc_package'` support without changing public GraphQL/MCP
+/// or exhaustive organizer/preflight enums (`WD-04e`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WorkspaceContentStagingKind {
+  Document,
+  Database,
+  Collection,
+  Folder,
+  Tag,
+  Blob,
+  WordDocPackage,
+}
+
+impl WorkspaceContentStagingKind {
+  pub const fn as_str(self) -> &'static str {
+    match self {
+      Self::Document => "document",
+      Self::Database => "database",
+      Self::Collection => "collection",
+      Self::Folder => "folder",
+      Self::Tag => "tag",
+      Self::Blob => "blob",
+      Self::WordDocPackage => "word_doc_package",
+    }
+  }
+}
+
+impl From<WorkspaceContentResourceKind> for WorkspaceContentStagingKind {
+  fn from(kind: WorkspaceContentResourceKind) -> Self {
+    match kind {
+      WorkspaceContentResourceKind::Document => Self::Document,
+      WorkspaceContentResourceKind::Database => Self::Database,
+      WorkspaceContentResourceKind::Collection => Self::Collection,
+      WorkspaceContentResourceKind::Folder => Self::Folder,
+      WorkspaceContentResourceKind::Tag => Self::Tag,
+      WorkspaceContentResourceKind::Blob => Self::Blob,
+    }
+  }
+}
+
 /// A resource identity qualified by its authoritative workspace.
 ///
 /// The resource id remains textual because document keys and folder row ids
@@ -1340,6 +1382,8 @@ pub struct WorkspaceContentStagingEntry {
   pub operation_id: WorkspaceContentOperationId,
   pub sequence: i32,
   pub resource: WorkspaceContentResourceRef,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub storage_kind: Option<WorkspaceContentStagingKind>,
   object_key: String,
   content_hash: String,
   pub size_bytes: i64,
@@ -1377,11 +1421,23 @@ impl WorkspaceContentStagingEntry {
       operation_id,
       sequence,
       resource,
+      storage_kind: None,
       object_key,
       content_hash,
       size_bytes,
       status: WorkspaceContentStagingStatus::Staged,
     })
+  }
+
+  /// Effective staging resource kind persisted in `workspace_content_operation_staging.resource_kind`.
+  pub fn effective_storage_kind(&self) -> WorkspaceContentStagingKind {
+    self.storage_kind.unwrap_or_else(|| self.resource.kind().into())
+  }
+
+  /// Attach an explicit storage kind override (used for binary `'word_doc_package'` entries).
+  pub fn with_storage_kind(mut self, kind: WorkspaceContentStagingKind) -> Self {
+    self.storage_kind = Some(kind);
+    self
   }
 
   pub fn object_key(&self) -> &str {

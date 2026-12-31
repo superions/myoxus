@@ -600,7 +600,7 @@ describe("document metadata contract guards", () => {
     expect(dialog).toContain("canOpenGlobalPolicy=");
     expect(dialog).toContain('width="xl"');
     expect(dialog).toContain('"document-metadata-dialog"');
-    expect(dialog).toContain("<DocumentTitleHeader />");
+    expect(dialog).toContain("title={docTitle}");
     expect(dialog).not.toContain('typographySlot="h5"');
     expect(dialog).not.toContain("lineClamp={1}");
     expect(dialog).not.toContain("VirgultumHeaderTitle");

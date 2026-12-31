@@ -410,6 +410,12 @@ impl CommentService {
     }
   }
 
+  /// Clone the underlying [`CommentStore`] handle for cross-service composition
+  /// (e.g. `WordDocService` `.docx` comment ingestion and overlay).
+  pub fn store_arc(&self) -> Arc<dyn CommentStore> {
+    self.store.clone()
+  }
+
   pub fn new_with_mentions(
     store: Arc<dyn CommentStore>,
     acl_store: Arc<dyn CommentAclStore>,

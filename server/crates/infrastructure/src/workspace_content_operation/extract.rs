@@ -505,9 +505,31 @@ impl WorkspaceContentExtractRecoveryPort for PgWorkspaceContentOperationReposito
     // The receipt lock also fences publication while private bytes are removed.
     // A failed deletion retains both the intent and hidden target for recovery.
     cleanup_operation_blob_keys_in_tx(&mut tx, storage, operation_id, &private_keys).await?;
+    let word_doc_pkg_keys: Vec<(Uuid, String)> = sqlx::query_as(
+      "SELECT target_workspace_id, target_id
+         FROM workspace_content_operation_compensations
+        WHERE operation_id = $1 AND kind = 'delete_operation_word_doc_package' AND target_kind = 'word_doc_package'
+          AND completed_at IS NULL
+        ORDER BY sequence",
+    )
+    .bind(operation_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(Self::storage)?;
+    for (ws_id, pkg_key) in word_doc_pkg_keys {
+      super::operation_control::cleanup_operation_word_doc_package_in_tx(
+        &mut tx,
+        storage,
+        operation_id,
+        &pkg_key,
+        ws_id,
+        &pkg_key,
+      )
+      .await?;
+    }
     let pending_private_objects: bool = sqlx::query_scalar(
       "SELECT EXISTS(SELECT 1 FROM workspace_content_operation_compensations
-         WHERE operation_id = $1 AND kind = 'delete_operation_blob' AND completed_at IS NULL)",
+         WHERE operation_id = $1 AND kind IN ('delete_operation_blob', 'delete_operation_word_doc_package') AND completed_at IS NULL)",
     )
     .bind(operation_id)
     .fetch_one(&mut *tx)

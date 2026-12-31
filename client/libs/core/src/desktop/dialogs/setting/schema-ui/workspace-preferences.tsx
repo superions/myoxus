@@ -510,7 +510,18 @@ function TemplateSelector({
     <TemplateListMenu
       categoryFilter={SKIP_ONBOARDING_CATEGORY}
       contentOptions={{ align: "end" }}
-      onSelect={(docId: string) => onChange(docId)}
+      onSelect={(docId: string) => {
+        const record = docsService.list.doc$(docId).value;
+        const confirmed = record?.confirmedEditorKind$?.value;
+        if (
+          confirmed !== undefined
+            ? confirmed !== "standard"
+            : record?.editorKind$.value === "word_document"
+        ) {
+          return;
+        }
+        onChange(docId);
+      }}
       suffixItems={
         current ? (
           <>

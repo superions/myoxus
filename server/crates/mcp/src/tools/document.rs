@@ -513,6 +513,58 @@ pub(crate) async fn project_document_for_user(
   let metadata_badges = document_metadata_badges(&metadata, &policy.definitions);
 
   if representation != DocumentRepresentation::RawYjs {
+    if doc_meta.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+      let okf_context = if include_okf {
+        let tags = state
+          .workspace_tag_service
+          .as_ref()
+          .ok_or_else(|| (-32002, "Canonical tag service unavailable".to_owned()))?;
+        let ids = tags
+          .document_tag_ids(user_id, workspace_id, doc_id)
+          .await
+          .map_err(|_| (-32002, "Canonical tag assignments unavailable".to_owned()))?;
+        let tags = tags
+          .resolve_tags(user_id, workspace_id, &ids)
+          .await
+          .map_err(|_| (-32002, "Canonical tags unavailable".to_owned()))?;
+        let status_mapping = metadata
+          .fields
+          .iter()
+          .find(|field| field.key == "status")
+          .and_then(|field| field.text_value.as_ref())
+          .and_then(|value| serde_json::from_value(json!(value)).ok());
+        Some(myoxus_application::document_metadata::okf::OkfReadContext {
+          workspace_id,
+          external_id: resolved.external_id.clone(),
+          title: doc_meta.title.clone(),
+          imported_properties: myoxus_application::doc::custom_properties::read_imported_okf_declarations(
+            &doc_meta.meta,
+          ),
+          metadata,
+          status_mapping,
+          tags,
+          markdown_references: None,
+        })
+      } else {
+        None
+      };
+      return project_word_document(
+        state,
+        workspace_id,
+        doc_id,
+        user_id,
+        &doc_meta,
+        &resolved.external_id,
+        metadata_badges,
+        representation,
+        selector,
+        cursor,
+        limit,
+        okf_context,
+      )
+      .await;
+    }
+
     let workbook_service = myoxus_application::xlsx::WorkbookService {
       documents: &state.doc_service,
       permission: state.permission_service.as_ref(),
@@ -693,6 +745,272 @@ pub(crate) async fn project_document_for_user(
     document.insert("externalId".to_string(), json!(resolved.external_id));
   }
   super::document_semantics::redact_mentions(&mut structured, workspace_id, user_id, state).await;
+  Ok(structured)
+}
+
+/// Honest bounded projection for native WordCraft Text documents (`read_doc`),
+/// keeping `projection.source = "yjs"` for strict v1 contract compatibility.
+#[allow(clippy::too_many_arguments)]
+async fn project_word_document(
+  state: &McpToolState,
+  workspace_id: Uuid,
+  doc_id: Uuid,
+  user_id: Uuid,
+  doc_meta: &myoxus_domain::entities::Doc,
+  external_id: &str,
+  metadata_badges: Vec<myoxus_public_render::DocumentBadge>,
+  representation: DocumentRepresentation,
+  selector: Option<DocumentSelector>,
+  cursor: Option<String>,
+  limit: Option<usize>,
+  okf_context: Option<myoxus_application::document_metadata::okf::OkfReadContext>,
+) -> Result<Value, (i32, String)> {
+  use myoxus_application::doc::{
+    DOCUMENT_PROJECTION_SCHEMA, DocumentExportEnvelope, DocumentProjectionEnvelope, DocumentSelection,
+    ProjectedDocument, ProjectionPage, ProjectionState, escape_html,
+  };
+  use myoxus_application::word_doc::{edit::read_word_doc_blocks, text_extract::extract_word_doc_text_from_yjs};
+  use myoxus_public_render::{Block, InlineText};
+
+  let doc_state = state
+    .doc_service
+    .load
+    .load_full_doc_with_revision(workspace_id, doc_id)
+    .await
+    .map_err(|error| match error {
+      AuthError::ActionForbidden => (-32003, "Permission denied: document action Read required".to_string()),
+      AuthError::NotFound(_) => (-32004, "Document not found".to_string()),
+      _ => (
+        -32002,
+        "MIX_MCP_DOCUMENT_PROJECTION_FAILED: word document load failed".to_string(),
+      ),
+    })?;
+  let snapshot = doc_state.payload;
+  let revision = doc_state.revision;
+
+  let projection = match representation {
+    DocumentRepresentation::Structured => {
+      let view = read_word_doc_blocks(&snapshot).map_err(|err| {
+        (
+          -32002,
+          format!("MIX_MCP_DOCUMENT_PROJECTION_FAILED: word document read failed: {err}"),
+        )
+      })?;
+      let page_size = limit.unwrap_or(50).clamp(1, 200);
+      let offset = match cursor.as_deref() {
+        None | Some("") => 0usize,
+        Some(raw) => raw.parse::<usize>().map_err(|_| {
+          (
+            -32602,
+            "MIX_MCP_DOCUMENT_CURSOR_INVALID: invalid structured cursor".to_string(),
+          )
+        })?,
+      };
+      let is_outline = matches!(selector, Some(DocumentSelector::Outline));
+      let filtered: Vec<_> = match &selector {
+        None => view.blocks,
+        Some(DocumentSelector::Outline) => view.blocks.into_iter().filter(|b| b.heading_level.is_some()).collect(),
+        Some(DocumentSelector::Block(id)) => {
+          let found: Vec<_> = view.blocks.into_iter().filter(|b| &b.block_id == id).collect();
+          if found.is_empty() {
+            return Err(map_projection_error(DocumentProjectionError::SelectedBlockNotFound));
+          }
+          found
+        }
+        Some(DocumentSelector::Section(id)) => {
+          let Some(start_idx) = view.blocks.iter().position(|b| &b.block_id == id) else {
+            return Err(map_projection_error(DocumentProjectionError::SelectedBlockNotFound));
+          };
+          let start_level = view.blocks[start_idx].heading_level;
+          let story = view.blocks[start_idx].story_id.clone();
+          let mut end_idx = start_idx + 1;
+          while end_idx < view.blocks.len() {
+            let candidate = &view.blocks[end_idx];
+            if candidate.story_id != story {
+              break;
+            }
+            if let (Some(sl), Some(cl)) = (start_level, candidate.heading_level)
+              && cl <= sl
+            {
+              break;
+            }
+            end_idx += 1;
+          }
+          view
+            .blocks
+            .into_iter()
+            .skip(start_idx)
+            .take(end_idx - start_idx)
+            .collect()
+        }
+      };
+      let total = filtered.len();
+      let page_items: Vec<_> = filtered.into_iter().skip(offset).take(page_size).collect();
+      let next_offset = offset.saturating_add(page_items.len());
+      let next_cursor = (next_offset < total).then(|| next_offset.to_string());
+      let blocks: Vec<Block> = page_items
+        .into_iter()
+        .map(|b| match b.heading_level {
+          Some(level) => Block::Heading {
+            block_id: b.block_id,
+            level: level.clamp(1, 6),
+            text: vec![InlineText::plain(b.text)],
+          },
+          None => Block::Paragraph {
+            block_id: b.block_id,
+            text: vec![InlineText::plain(b.text)],
+          },
+        })
+        .collect();
+      let is_complete = offset == 0 && next_cursor.is_none() && !view.partial;
+      let selection = if is_outline {
+        Some(DocumentSelection {
+          selector: DocumentSelector::Outline,
+          complete: is_complete,
+          total_blocks: total,
+          identities: Vec::new(),
+        })
+      } else {
+        selector.map(|sel| DocumentSelection {
+          selector: sel,
+          complete: is_complete,
+          total_blocks: total,
+          identities: Vec::new(),
+        })
+      };
+      DocumentContentProjection::Structured(DocumentProjectionEnvelope {
+        schema_version: DOCUMENT_PROJECTION_SCHEMA,
+        revision,
+        document: ProjectedDocument {
+          workspace_id,
+          doc_id,
+          title: doc_meta.title.clone(),
+          metadata_badges,
+          editor_kind: Some(myoxus_domain::entities::DocEditorKind::WordDocument),
+          primary_mode: None,
+          workbook_summary: None,
+          presentation_summary: None,
+          blocks,
+          native_text: Default::default(),
+          table_identities: Default::default(),
+          assets: Vec::new(),
+        },
+        projection: ProjectionState {
+          // Keep source="yjs" for strict compatibility with mcp_v1_baseline.json.
+          source: "yjs",
+          complete: is_complete,
+          diagnostics: Vec::new(),
+        },
+        page: ProjectionPage { next_cursor },
+        selection,
+      })
+    }
+    DocumentRepresentation::Markdown | DocumentRepresentation::PlainText | DocumentRepresentation::Html => {
+      let extracted = extract_word_doc_text_from_yjs(&snapshot).map_err(|err| {
+        (
+          -32002,
+          format!("MIX_MCP_DOCUMENT_PROJECTION_FAILED: word document extraction failed: {err}"),
+        )
+      })?;
+      match representation {
+        DocumentRepresentation::Markdown => {
+          let body = extracted.markdown;
+          let mut okf = okf_context.as_ref().map(|context| {
+            myoxus_application::document_metadata::okf::project(
+              context,
+              myoxus_public_render::seo::knowledge_excerpt(&body, &context.title),
+              &[],
+            )
+          });
+          let data = if let Some(okf_projection) = &mut okf {
+            myoxus_application::document_metadata::okf::enrich_sources(
+              okf_projection,
+              user_id,
+              &state.doc_service,
+              &state.permission_service,
+              &state.document_services,
+              None,
+              state.blob_service.as_deref(),
+            )
+            .await;
+            okf_projection
+              .markdown(&body)
+              .map_err(|_| (-32002, "OKF serialization failed".to_owned()))?
+          } else {
+            body
+          };
+          DocumentContentProjection::Export(DocumentExportEnvelope {
+            schema_version: DOCUMENT_PROJECTION_SCHEMA,
+            revision,
+            format: DocumentRepresentation::Markdown.as_str(),
+            media_type: "text/markdown",
+            renderer_version: None,
+            okf,
+            data,
+            lossy: true,
+            complete: !extracted.partial,
+            diagnostics: Vec::new(),
+            assets: Vec::new(),
+          })
+        }
+        DocumentRepresentation::PlainText => DocumentContentProjection::Export(DocumentExportEnvelope {
+          schema_version: DOCUMENT_PROJECTION_SCHEMA,
+          revision,
+          format: DocumentRepresentation::PlainText.as_str(),
+          media_type: "text/plain",
+          renderer_version: None,
+          okf: None,
+          data: extracted.plain_text,
+          lossy: true,
+          complete: !extracted.partial,
+          diagnostics: Vec::new(),
+          assets: Vec::new(),
+        }),
+        DocumentRepresentation::Html => {
+          let mut html = String::from("<article data-myoxus-kind=\"word_document\">");
+          if !doc_meta.title.trim().is_empty() {
+            html.push_str(&format!("<h1>{}</h1>", escape_html(doc_meta.title.trim())));
+          }
+          for para in extracted.markdown.split("\n\n").filter(|p| !p.trim().is_empty()) {
+            html.push_str(&format!("<p>{}</p>", escape_html(para)));
+          }
+          html.push_str("</article>");
+          DocumentContentProjection::Export(DocumentExportEnvelope {
+            schema_version: DOCUMENT_PROJECTION_SCHEMA,
+            revision,
+            format: DocumentRepresentation::Html.as_str(),
+            media_type: "text/html",
+            renderer_version: None,
+            okf: None,
+            data: html,
+            lossy: true,
+            complete: !extracted.partial,
+            diagnostics: Vec::new(),
+            assets: Vec::new(),
+          })
+        }
+        DocumentRepresentation::Structured | DocumentRepresentation::RawYjs => unreachable!(),
+      }
+    }
+    DocumentRepresentation::RawYjs => unreachable!(),
+  };
+
+  if serde_json::to_vec(&projection).map_or(true, |value| value.len() > state.document_export_max_bytes) {
+    return Err((
+      -32002,
+      "MIX_MCP_DOCUMENT_EXPORT_TOO_LARGE: document export exceeds the configured output limit".to_string(),
+    ));
+  }
+  let mut structured = serde_json::to_value(projection).map_err(|_| {
+    (
+      -32002,
+      "MIX_MCP_DOCUMENT_PROJECTION_SERIALIZATION: document projection could not be serialized".to_string(),
+    )
+  })?;
+  if let Some(document) = structured.get_mut("document").and_then(Value::as_object_mut) {
+    document.remove("docId");
+    document.insert("externalId".to_string(), json!(external_id));
+  }
   Ok(structured)
 }
 
@@ -2378,6 +2696,10 @@ pub(super) fn map_mutation_error(error: AuthError) -> (i32, String) {
     AuthError::InvalidInput(code) if code == "MIX_WORKBOOK_COMMAND_REQUIRED" => (
       -32602,
       "MIX_WORKBOOK_COMMAND_REQUIRED: spreadsheet workbooks cannot be edited with doc_patch or update_doc; use workbook_edit (or workbook_get and workbook_read_range to inspect)".to_string(),
+    ),
+    AuthError::InvalidInput(code) if code == "MIX_WORD_DOC_COMMAND_REQUIRED" => (
+      -32602,
+      "MIX_WORD_DOC_COMMAND_REQUIRED: Word documents cannot be edited with doc_patch or update_doc; use word_doc_edit (or word_doc_get and word_doc_read to inspect)".to_string(),
     ),
     AuthError::InvalidInput(code) if code.starts_with("MIX_") => (-32602, code),
     AuthError::NotFound(_) => (-32004, "MIX_MCP_DOCUMENT_NOT_FOUND: document not found".to_string()),

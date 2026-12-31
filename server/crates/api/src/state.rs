@@ -2721,13 +2721,16 @@ impl ApiState {
 
   /// Authoritative native `WordDocument` service bound to current state services.
   pub fn word_doc_service(&self) -> Arc<myoxus_application::word_doc::WordDocService> {
-    Arc::new(myoxus_application::word_doc::WordDocService::new(
-      Arc::new(self.doc().clone()),
-      self.permission_service(),
-      self.blob_service(),
-      self.word_doc_package_store(),
-      self.audit_recorder().clone(),
-    ))
+    Arc::new(
+      myoxus_application::word_doc::WordDocService::new(
+        Arc::new(self.doc().clone()),
+        self.permission_service(),
+        self.blob_service(),
+        self.word_doc_package_store(),
+        self.audit_recorder().clone(),
+      )
+      .with_comments(self.comment().store_arc(), self.auth().store.clone()),
+    )
   }
 
   /// Bounded private preview cache for `WordDocument` metadata and page PNGs.

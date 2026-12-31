@@ -107,10 +107,12 @@ pub fn seed_word_doc_yjs_with_options(
 
   let rev_ids = build_revision_id_map(doc.revisions.len());
   let root = ydoc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+  let comment_durable_ids = super::comments::assign_word_durable_ids(doc);
   let mut ctx = SeedCtx {
     doc,
     opts,
     rev_ids: &rev_ids,
+    comment_durable_ids: &comment_durable_ids,
     stories_map: root.clone(),
     objects_map: root.clone(),
     story_count: 0,
@@ -420,6 +422,7 @@ struct SeedCtx<'a> {
   doc: &'a Document,
   opts: &'a WordYjsSeedOptions,
   rev_ids: &'a BTreeMap<u32, String>,
+  comment_durable_ids: &'a BTreeMap<u32, String>,
   stories_map: yrs::MapRef,
   objects_map: yrs::MapRef,
   story_count: usize,
@@ -1035,7 +1038,7 @@ impl<'a> SeedCtx<'a> {
         map.insert("type".into(), serde_json::json!("commentStart"));
         map.insert("pairId".into(), serde_json::json!(pair_id));
         map.insert("commentId".into(), serde_json::json!(id));
-        if let Some(durable_id) = self.doc.comments.get(id).and_then(|c| c.durable_id.as_deref()) {
+        if let Some(durable_id) = self.comment_durable_ids.get(id) {
           map.insert("wordDurableId".into(), serde_json::json!(durable_id));
         }
         Ok(serde_json::Value::Object(map))
@@ -1050,7 +1053,7 @@ impl<'a> SeedCtx<'a> {
         map.insert("type".into(), serde_json::json!("commentEnd"));
         map.insert("pairId".into(), serde_json::json!(pair_id));
         map.insert("commentId".into(), serde_json::json!(id));
-        if let Some(durable_id) = self.doc.comments.get(id).and_then(|c| c.durable_id.as_deref()) {
+        if let Some(durable_id) = self.comment_durable_ids.get(id) {
           map.insert("wordDurableId".into(), serde_json::json!(durable_id));
         }
         Ok(serde_json::Value::Object(map))

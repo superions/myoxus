@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCreatePresentation } from "./use-create-presentation";
+import { useCreateWordDoc } from "./use-create-word-doc";
 import { useCreateWorkbook } from "./use-create-workbook";
 import { TemplateListMenuContentScrollable } from "@myoxus/core/modules/template-doc/view/template-list-menu";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
@@ -10,6 +11,7 @@ import { useI18n } from "@myoxus/i18n";
 import {
   DiagramIcon,
   EdgelessIcon,
+  FileTextIcon,
   PageIcon,
   PlusIcon,
   PresentationIcon,
@@ -65,10 +67,13 @@ export function PageListNewPageMenuItems({
     workbookContext,
     onWorkbookCreated,
   );
+  const wordDoc = useCreateWordDoc(undefined, onWorkbookCreated);
   const presentation = useCreatePresentation({
     onCreated: onWorkbookCreated,
   });
-  const busy = Boolean(disabled || workbook.pending || presentation.pending);
+  const busy = Boolean(
+    disabled || workbook.pending || wordDoc.pending || presentation.pending,
+  );
   const invoke =
     <P extends unknown[]>(
       fn: (...args: P) => boolean | void | Promise<boolean | void>,
@@ -87,7 +92,21 @@ export function PageListNewPageMenuItems({
       PageIcon,
       onPage,
       "new-page-button-in-all-page",
+      false,
     ],
+    ...(wordDoc.create
+      ? [
+          [
+            "word-doc",
+            "com.myoxus.word-doc.new",
+            "com.myoxus.word-doc.new-description",
+            FileTextIcon,
+            invoke(wordDoc.create),
+            "new-word-doc-button-in-all-page",
+            wordDoc.offline,
+          ] as const,
+        ]
+      : []),
     ...(workbook.create
       ? [
           [
@@ -97,6 +116,7 @@ export function PageListNewPageMenuItems({
             TableIcon,
             invoke(workbook.create),
             "new-workbook-button-in-all-page",
+            false,
           ] as const,
         ]
       : []),
@@ -109,6 +129,7 @@ export function PageListNewPageMenuItems({
             PresentationIcon,
             invoke(presentation.create),
             "new-presentation-button-in-all-page",
+            false,
           ] as const,
         ]
       : []),
@@ -124,6 +145,7 @@ export function PageListNewPageMenuItems({
               return true;
             }),
             "new-diagram-button-in-all-page",
+            false,
           ] as const,
         ]
       : []),
@@ -134,6 +156,7 @@ export function PageListNewPageMenuItems({
       EdgelessIcon,
       invoke(onCreateEdgeless, "edgeless"),
       "new-edgeless-button-in-all-page",
+      false,
     ],
   ] as const;
 
@@ -149,11 +172,11 @@ export function PageListNewPageMenuItems({
       }}
       items={
         <UI.MenuPanel data-testid="new-page-menu">
-          {modes.map(([mode, title, desc, Icon, run, testId]) => (
+          {modes.map(([mode, title, desc, Icon, run, testId, itemDisabled]) => (
             <UI.MenuItem
               key={mode}
               data-testid={testId}
-              disabled={busy}
+              disabled={busy || itemDisabled}
               onAuxClick={run}
               onClick={run}
               suffixIcon={<Icon />}

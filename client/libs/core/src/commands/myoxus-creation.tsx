@@ -5,6 +5,7 @@ import {
   DatabaseTableViewIcon,
   EdgelessIcon,
   FileSpreadsheetIcon,
+  FileTextIcon,
   ImportIcon,
   JournalIcon,
   PageIcon,
@@ -20,6 +21,7 @@ import { registerMyoxusCommand } from "./registry";
 
 export const CURATED_WORKSPACE_COMMAND_IDS = [
   "myoxus:new-page",
+  "myoxus:new-word-doc",
   "myoxus:new-edgeless-page",
   "myoxus:new-workbook",
   "myoxus:today-journal",
@@ -32,8 +34,10 @@ export const CURATED_WORKSPACE_COMMAND_IDS = [
 export function registerMyoxusCreationCommands({
   canCreateDatabase,
   canCreateDocument,
+  canCreateWordDoc = false,
   canCreateWorkbook = false,
   canScheduleMeeting = false,
+  createWordDoc,
   createWorkbook,
   pageHelper,
   t,
@@ -46,8 +50,10 @@ export function registerMyoxusCreationCommands({
 }: {
   canCreateDatabase: boolean;
   canCreateDocument: boolean;
+  canCreateWordDoc?: boolean;
   canCreateWorkbook?: boolean;
   canScheduleMeeting?: boolean;
+  createWordDoc?: () => Promise<boolean>;
   createWorkbook?: () => Promise<boolean>;
   t: ReturnType<typeof useI18n>;
   pageHelper: ReturnType<typeof usePageHelper>;
@@ -76,6 +82,19 @@ export function registerMyoxusCreationCommands({
         track.$.cmdk.creation.createDoc({ mode: "page" });
 
         pageHelper.createPage("page" as DocMode);
+      },
+    }),
+  );
+
+  unsubs.push(
+    registerMyoxusCommand({
+      id: "myoxus:new-word-doc",
+      category: "myoxus:creation",
+      icon: <FileTextIcon />,
+      label: t["com.myoxus.word-doc.new"](),
+      preconditionStrategy: () => Boolean(canCreateWordDoc && createWordDoc),
+      run() {
+        void createWordDoc?.();
       },
     }),
   );

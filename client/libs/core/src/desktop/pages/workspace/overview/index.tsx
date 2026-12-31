@@ -2,6 +2,7 @@
 
 import { useGuard } from "@myoxus/core/components/guard";
 import { useCreatePresentation } from "@myoxus/core/components/page-list/use-create-presentation";
+import { useCreateWordDoc } from "@myoxus/core/components/page-list/use-create-word-doc";
 import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
 import { useCreatePageInFolder } from "@myoxus/core/components/structure-tree/nodes/folder/use-create-page-in-folder";
 import { WorkspaceContentOperationMenuItems } from "@myoxus/core/components/workspace-content-operation/menu-items";
@@ -42,6 +43,7 @@ import {
   ExportIcon,
   FavoritedIcon,
   FavoriteIcon,
+  FileTextIcon,
   FolderIcon,
   GlobeIcon,
   ImportIcon,
@@ -338,6 +340,11 @@ export const WorkspaceOverview = () => {
   const isFolderFavorite = useLiveData(folderFavorite$);
 
   const createPageInFolder = useCreatePageInFolder();
+  const {
+    create: createWordDoc,
+    offline: wordDocOffline,
+    pending: creatingWordDoc,
+  } = useCreateWordDoc(validatedFolderId ?? undefined);
   const { create: createWorkbook, pending: creatingWorkbook } =
     useCreateWorkbook(validatedFolderId ?? undefined);
   const { create: createPresentation, pending: creatingPresentation } =
@@ -897,6 +904,7 @@ export const WorkspaceOverview = () => {
   const hasNewSubmenuItems =
     isFolderOverview &&
     (canCreateNewDocInFolder ||
+      (canOrganizeFolder && Boolean(createWordDoc)) ||
       (canOrganizeFolder && Boolean(createWorkbook)) ||
       (canOrganizeFolder && Boolean(createPresentation)) ||
       canCreateNewDatabaseInFolder);
@@ -977,6 +985,25 @@ export const WorkspaceOverview = () => {
                                         }}
                                       >
                                         {t["com.myoxus.common.kind.document"]()}
+                                      </MenuItem>
+                                    ) : null}
+                                    {canOrganizeFolder && createWordDoc ? (
+                                      <MenuItem
+                                        data-testid="workspace-overview-new-word-doc"
+                                        prefixIcon={<FileTextIcon />}
+                                        disabled={
+                                          isCloudOffline ||
+                                          wordDocOffline ||
+                                          creatingWordDoc
+                                        }
+                                        onClick={(ev) => {
+                                          void createWordDoc(ev);
+                                        }}
+                                        onAuxClick={(ev) => {
+                                          void createWordDoc(ev);
+                                        }}
+                                      >
+                                        {t["com.myoxus.word-doc.noun"]()}
                                       </MenuItem>
                                     ) : null}
                                     {canOrganizeFolder && createWorkbook ? (

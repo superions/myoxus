@@ -2,6 +2,7 @@
 //! Flavour resolution, block extraction, portable asset references, and native document reference rewriting.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::sync::Arc;
 
 use tracing::{debug, instrument, warn};
 use uuid::Uuid;
@@ -127,6 +128,16 @@ pub enum NativeReferencePosition {
     length: u32,
     attribute: String,
     path: Vec<String>,
+  },
+  /// Blob key reference inside a `myoxus:word-doc` `objects[object_id]` entry.
+  WordDocObjectBlob {
+    object_id: String,
+    /// Key/index path inside `objects[object_id]` ending in `"blobKey"`.
+    path: Vec<String>,
+  },
+  /// Blob key reference inside a `myoxus:word-doc` `meta.svgImages[media_key]` entry.
+  WordDocMetaSvg {
+    media_key: String,
   },
 }
 
@@ -562,11 +573,15 @@ pub(crate) fn extract_asset_references(update: &[u8]) -> Result<Vec<PortableAsse
       }
     }
   }
+  if let Some(word_doc) = txn.get_map(super::word_doc_guard::WORD_DOC_ROOT_KEY) {
+    collect_word_doc_portable_asset_references(&word_doc, &txn, &mut references);
+  }
   references.sort_by(|left, right| {
     left
       .block_id
       .cmp(&right.block_id)
       .then_with(|| left.source_key.cmp(&right.source_key))
+      .then_with(|| left.position.cmp(&right.position))
   });
   Ok(references)
 }
@@ -1126,12 +1141,398 @@ pub fn rewrite_native_references(
           }
         }
       }
+      NativeReferencePosition::WordDocObjectBlob { object_id, path } => {
+        let Some(root) = txn.get_map(super::word_doc_guard::WORD_DOC_ROOT_KEY) else {
+          return Err("word-doc root map is missing".into());
+        };
+        let Some(yrs::Out::YMap(objects)) = root.get(&txn, "objects") else {
+          return Err("word-doc objects map is missing".into());
+        };
+        let Some(yrs::Out::YMap(obj)) = objects.get(&txn, object_id) else {
+          return Err("word-doc reference object is missing".into());
+        };
+        rewrite_word_doc_object_blob(&mut txn, &obj, path, rewrite, None)?;
+      }
+      NativeReferencePosition::WordDocMetaSvg { media_key } => {
+        let Some(root) = txn.get_map(super::word_doc_guard::WORD_DOC_ROOT_KEY) else {
+          return Err("word-doc root map is missing".into());
+        };
+        rewrite_word_doc_meta_svg(&mut txn, &root, media_key, rewrite)?;
+      }
     }
   }
   Ok(NativeReferenceRewriteResult {
     full_state: txn.encode_state_as_update_v1(&StateVector::default()),
     incremental_update: txn.encode_state_as_update_v1(&before),
   })
+}
+
+fn split_word_doc_blob_key(raw_key: &str) -> (Option<String>, String) {
+  let trimmed = raw_key.trim().trim_start_matches('/');
+  if let Some((prefix, rest)) = trimmed.split_once('/')
+    && !rest.is_empty()
+    && let Ok(parsed_ws) = Uuid::parse_str(prefix)
+  {
+    return (Some(parsed_ws.to_string()), rest.to_string());
+  }
+  (None, trimmed.to_string())
+}
+
+fn collect_word_doc_object_asset_refs<T: ReadTxn>(
+  object_id: &str,
+  path: &mut Vec<String>,
+  scope: Option<String>,
+  value: yrs::Out,
+  txn: &T,
+  out: &mut Vec<PortableAssetReference>,
+) {
+  match value {
+    yrs::Out::YMap(map) => {
+      let next_scope = native_block_workspace(&map, txn).or(scope);
+      for (name, inner) in map.iter(txn) {
+        path.push(name.to_string());
+        collect_word_doc_object_asset_refs(object_id, path, next_scope.clone(), inner, txn, out);
+        path.pop();
+      }
+    }
+    yrs::Out::Any(Any::Map(map)) => {
+      let next_scope = map.get("workspaceId").and_then(yjs_any_to_string).or(scope);
+      for (name, inner) in map.iter() {
+        path.push(name.to_string());
+        collect_word_doc_object_asset_refs(object_id, path, next_scope.clone(), inner.clone().into(), txn, out);
+        path.pop();
+      }
+    }
+    yrs::Out::YArray(arr) => {
+      for (idx, inner) in arr.iter(txn).enumerate() {
+        path.push(idx.to_string());
+        collect_word_doc_object_asset_refs(object_id, path, scope.clone(), inner, txn, out);
+        path.pop();
+      }
+    }
+    yrs::Out::Any(Any::Array(arr)) => {
+      for (idx, inner) in arr.iter().enumerate() {
+        path.push(idx.to_string());
+        collect_word_doc_object_asset_refs(object_id, path, scope.clone(), inner.clone().into(), txn, out);
+        path.pop();
+      }
+    }
+    yrs::Out::Any(Any::String(raw_key)) if path.last().is_some_and(|k| k == "blobKey") => {
+      let (prefix_ws, key) = split_word_doc_blob_key(&raw_key);
+      if !key.is_empty() && portable_asset_key(&key) {
+        let workspace_id = prefix_ws.or(scope);
+        out.push(PortableAssetReference {
+          block_id: format!("word-obj:{object_id}"),
+          raw_source_key: key.clone(),
+          source_key: key,
+          workspace_id,
+          position: NativeReferencePosition::WordDocObjectBlob {
+            object_id: object_id.to_string(),
+            path: path.clone(),
+          },
+        });
+      }
+    }
+    _ => {}
+  }
+}
+
+fn collect_word_doc_portable_asset_references<T: ReadTxn>(
+  word_doc: &yrs::MapRef,
+  txn: &T,
+  out: &mut Vec<PortableAssetReference>,
+) {
+  if let Some(yrs::Out::YMap(objects)) = word_doc.get(txn, "objects") {
+    for (object_id, value) in objects.iter(txn) {
+      let mut path = Vec::new();
+      collect_word_doc_object_asset_refs(object_id, &mut path, None, value, txn, out);
+    }
+  }
+  let svg_images = match word_doc.get(txn, "meta") {
+    Some(yrs::Out::YMap(meta)) => meta.get(txn, "svgImages"),
+    Some(yrs::Out::Any(Any::Map(meta))) => meta.get("svgImages").cloned().map(yrs::Out::Any),
+    _ => None,
+  };
+  let push_svg = |media_key: &str, raw_key: &str, map_ws: Option<String>, out: &mut Vec<PortableAssetReference>| {
+    let (prefix_ws, key) = split_word_doc_blob_key(raw_key);
+    if !key.is_empty() && portable_asset_key(&key) {
+      out.push(PortableAssetReference {
+        block_id: format!("word-svg:{media_key}"),
+        raw_source_key: key.clone(),
+        source_key: key,
+        workspace_id: prefix_ws.or(map_ws),
+        position: NativeReferencePosition::WordDocMetaSvg {
+          media_key: media_key.to_string(),
+        },
+      });
+    }
+  };
+  match svg_images {
+    Some(yrs::Out::YMap(map)) => {
+      for (media_key, value) in map.iter(txn) {
+        match value {
+          yrs::Out::Any(Any::String(raw_key)) => push_svg(media_key, &raw_key, None, out),
+          yrs::Out::YMap(inner) => {
+            if let Some(yrs::Out::Any(Any::String(raw_key))) = inner.get(txn, "blobKey") {
+              push_svg(media_key, &raw_key, native_block_workspace(&inner, txn), out);
+            }
+          }
+          yrs::Out::Any(Any::Map(inner)) => {
+            if let Some(Any::String(raw_key)) = inner.get("blobKey") {
+              push_svg(
+                media_key,
+                raw_key,
+                inner.get("workspaceId").and_then(yjs_any_to_string),
+                out,
+              );
+            }
+          }
+          _ => {}
+        }
+      }
+    }
+    Some(yrs::Out::Any(Any::Map(map))) => {
+      for (media_key, value) in map.iter() {
+        match value {
+          Any::String(raw_key) => push_svg(media_key, raw_key, None, out),
+          Any::Map(inner) => {
+            if let Some(Any::String(raw_key)) = inner.get("blobKey") {
+              push_svg(
+                media_key,
+                raw_key,
+                inner.get("workspaceId").and_then(yjs_any_to_string),
+                out,
+              );
+            }
+          }
+          _ => {}
+        }
+      }
+    }
+    _ => {}
+  }
+}
+
+fn rewrite_word_doc_any_path(
+  current: &mut Any,
+  path: &[String],
+  rewrite: &NativeReferenceRewrite,
+  scope: Option<String>,
+) -> Result<bool, String> {
+  let Some((head, tail)) = path.split_first() else {
+    return Err("word-doc reference path is empty".into());
+  };
+  match current {
+    Any::Map(arc_map) => {
+      let mut map = (**arc_map).clone();
+      let cur_scope = map.get("workspaceId").and_then(yjs_any_to_string).or(scope);
+      if tail.is_empty() {
+        let raw = map
+          .get(head.as_str())
+          .and_then(yjs_any_to_string)
+          .ok_or("word-doc blobKey is missing")?;
+        let (prefix_ws, actual_key) = split_word_doc_blob_key(&raw);
+        let actual_ws = prefix_ws.or(cur_scope);
+        if actual_key != rewrite.expected_id || actual_ws != rewrite.expected_workspace_id {
+          return Err("word-doc reference selector is stale".into());
+        }
+        match &rewrite.replacement {
+          Some(target) => {
+            let next_val = match &target.workspace_id {
+              Some(ws) if raw.contains('/') && Uuid::parse_str(raw.split('/').next().unwrap_or("")).is_ok() => {
+                format!("{ws}/{}", target.id)
+              }
+              _ => target.id.clone(),
+            };
+            map.insert(head.clone(), Any::String(next_val.into()));
+            if let Some(ws) = &target.workspace_id {
+              map.insert("workspaceId".to_string(), Any::String(ws.clone().into()));
+            } else {
+              map.remove("workspaceId");
+            }
+          }
+          None => {
+            map.remove(head.as_str());
+            if map.len() == 1 && map.contains_key("workspaceId") {
+              map.remove("workspaceId");
+            }
+          }
+        }
+        *arc_map = Arc::new(map);
+        return Ok(true);
+      }
+      let Some(child) = map.get_mut(head.as_str()) else {
+        return Err("word-doc reference path is stale".into());
+      };
+      let changed = rewrite_word_doc_any_path(child, tail, rewrite, cur_scope)?;
+      *arc_map = Arc::new(map);
+      Ok(changed)
+    }
+    Any::Array(arc_arr) => {
+      let idx: usize = head
+        .parse()
+        .map_err(|_| "word-doc array index is invalid".to_string())?;
+      let mut arr = arc_arr.to_vec();
+      let Some(child) = arr.get_mut(idx) else {
+        return Err("word-doc array index is out of bounds".into());
+      };
+      let changed = rewrite_word_doc_any_path(child, tail, rewrite, scope)?;
+      *arc_arr = Arc::from(arr);
+      Ok(changed)
+    }
+    _ => Err("word-doc reference container is malformed".into()),
+  }
+}
+
+fn rewrite_word_doc_object_blob(
+  txn: &mut yrs::TransactionMut<'_>,
+  obj: &yrs::MapRef,
+  path: &[String],
+  rewrite: &NativeReferenceRewrite,
+  inherited_scope: Option<String>,
+) -> Result<(), String> {
+  let Some((head, tail)) = path.split_first() else {
+    return Err("word-doc reference path is empty".into());
+  };
+  let cur_scope = native_block_workspace(obj, txn).or(inherited_scope);
+  if tail.is_empty() {
+    let raw = match obj.get(txn, head.as_str()) {
+      Some(yrs::Out::Any(Any::String(s))) => s.to_string(),
+      _ => return Err("word-doc blobKey is missing".into()),
+    };
+    let (prefix_ws, actual_key) = split_word_doc_blob_key(&raw);
+    let actual_ws = prefix_ws.or(cur_scope);
+    if actual_key != rewrite.expected_id || actual_ws != rewrite.expected_workspace_id {
+      return Err("word-doc reference selector is stale".into());
+    }
+    match &rewrite.replacement {
+      Some(target) => {
+        let next_val = match &target.workspace_id {
+          Some(ws) if raw.contains('/') && Uuid::parse_str(raw.split('/').next().unwrap_or("")).is_ok() => {
+            format!("{ws}/{}", target.id)
+          }
+          _ => target.id.clone(),
+        };
+        obj.insert(txn, head.as_str(), next_val.as_str());
+        if let Some(ws) = &target.workspace_id {
+          obj.insert(txn, "workspaceId", ws.as_str());
+        } else {
+          obj.remove(txn, "workspaceId");
+        }
+      }
+      None => {
+        obj.remove(txn, head.as_str());
+        if obj.len(txn) == 1 && obj.contains_key(txn, "workspaceId") {
+          obj.remove(txn, "workspaceId");
+        }
+      }
+    }
+    return Ok(());
+  }
+  match obj.get(txn, head.as_str()) {
+    Some(yrs::Out::YMap(child)) => rewrite_word_doc_object_blob(txn, &child, tail, rewrite, cur_scope),
+    Some(yrs::Out::Any(mut any)) => {
+      rewrite_word_doc_any_path(&mut any, tail, rewrite, cur_scope)?;
+      obj.insert(txn, head.as_str(), any);
+      Ok(())
+    }
+    Some(yrs::Out::YArray(arr)) => {
+      let (idx_str, rest) = tail.split_first().ok_or("word-doc array path is empty")?;
+      let idx: u32 = idx_str
+        .parse()
+        .map_err(|_| "word-doc array index is invalid".to_string())?;
+      match arr.get(txn, idx) {
+        Some(yrs::Out::YMap(child)) => rewrite_word_doc_object_blob(txn, &child, rest, rewrite, cur_scope),
+        Some(yrs::Out::Any(mut any)) => {
+          rewrite_word_doc_any_path(&mut any, rest, rewrite, cur_scope)?;
+          arr.remove(txn, idx);
+          arr.insert(txn, idx, any);
+          Ok(())
+        }
+        _ => Err("word-doc array target is missing".into()),
+      }
+    }
+    _ => Err("word-doc reference path is stale".into()),
+  }
+}
+
+fn rewrite_word_doc_meta_svg(
+  txn: &mut yrs::TransactionMut<'_>,
+  root: &yrs::MapRef,
+  media_key: &str,
+  rewrite: &NativeReferenceRewrite,
+) -> Result<(), String> {
+  let Some(yrs::Out::YMap(meta)) = root.get(txn, "meta") else {
+    return Err("word-doc meta map is missing".into());
+  };
+  let Some(svg_val) = meta.get(txn, "svgImages") else {
+    return Err("word-doc meta.svgImages is missing".into());
+  };
+  match svg_val {
+    yrs::Out::YMap(svg_map) => match svg_map.get(txn, media_key) {
+      Some(yrs::Out::Any(Any::String(raw))) => {
+        let (actual_ws, actual_key) = split_word_doc_blob_key(&raw);
+        if actual_key != rewrite.expected_id || actual_ws != rewrite.expected_workspace_id {
+          return Err("word-doc svgImages selector is stale".into());
+        }
+        match &rewrite.replacement {
+          Some(target) => {
+            let next_val = match &target.workspace_id {
+              Some(ws) => format!("{ws}/{}", target.id),
+              None => target.id.clone(),
+            };
+            svg_map.insert(txn, media_key, next_val.as_str());
+          }
+          None => {
+            svg_map.remove(txn, media_key);
+          }
+        }
+        Ok(())
+      }
+      Some(yrs::Out::YMap(inner)) => rewrite_word_doc_object_blob(txn, &inner, &["blobKey".to_string()], rewrite, None),
+      Some(yrs::Out::Any(Any::Map(arc_map))) => {
+        let mut any = Any::Map(arc_map);
+        rewrite_word_doc_any_path(&mut any, &["blobKey".to_string()], rewrite, None)?;
+        svg_map.insert(txn, media_key, any);
+        Ok(())
+      }
+      _ => Err("word-doc meta.svgImages entry is missing".into()),
+    },
+    yrs::Out::Any(Any::Map(arc_svg)) => {
+      let mut svg_map = (*arc_svg).clone();
+      let Some(entry) = svg_map.get_mut(media_key) else {
+        return Err("word-doc meta.svgImages entry is missing".into());
+      };
+      match entry {
+        Any::String(raw) => {
+          let raw_str = raw.to_string();
+          let (actual_ws, actual_key) = split_word_doc_blob_key(&raw_str);
+          if actual_key != rewrite.expected_id || actual_ws != rewrite.expected_workspace_id {
+            return Err("word-doc svgImages selector is stale".into());
+          }
+          match &rewrite.replacement {
+            Some(target) => {
+              let next_val = match &target.workspace_id {
+                Some(ws) => format!("{ws}/{}", target.id),
+                None => target.id.clone(),
+              };
+              *entry = Any::String(next_val.into());
+            }
+            None => {
+              svg_map.remove(media_key);
+            }
+          }
+        }
+        Any::Map(_) => {
+          rewrite_word_doc_any_path(entry, &["blobKey".to_string()], rewrite, None)?;
+        }
+        _ => return Err("word-doc meta.svgImages entry is malformed".into()),
+      }
+      meta.insert(txn, "svgImages", Any::Map(Arc::new(svg_map)));
+      Ok(())
+    }
+    _ => Err("word-doc meta.svgImages is malformed".into()),
+  }
 }
 
 /// Extract a deterministic block projection from a Yjs v1 snapshot.
@@ -1285,5 +1686,86 @@ mod tests {
 
     let keys = document_blob_keys_from_doc(ws, &doc).expect("extract blob keys");
     assert_eq!(keys, vec![format!("{other_ws}/images/Hero.png")]);
+  }
+
+  #[test]
+  fn word_doc_portable_asset_references_extract_rewrite_and_omit() {
+    let ws = Uuid::new_v4();
+    let other_ws = Uuid::new_v4();
+    let target_ws = Uuid::new_v4();
+    let doc = Doc::with_options(yrs::Options {
+      offset_kind: yrs::OffsetKind::Utf16,
+      ..Default::default()
+    });
+    {
+      let root = doc.get_or_insert_map(crate::word_doc_guard::WORD_DOC_ROOT_KEY);
+      let mut txn = doc.transact_mut();
+      let objects = root.insert(&mut txn, "objects", MapPrelim::default());
+      let img = objects.insert(&mut txn, "img-1", MapPrelim::default());
+      img.insert(&mut txn, "type", Any::String("image".into()));
+      img.insert(&mut txn, "blobKey", Any::String("img/hero.png".into()));
+      let meta = root.insert(&mut txn, "meta", MapPrelim::default());
+      let svgs = meta.insert(&mut txn, "svgImages", MapPrelim::default());
+      svgs.insert(
+        &mut txn,
+        "diagram.svg",
+        Any::String(format!("{other_ws}/svg/diagram.svg").into()),
+      );
+    }
+    let snapshot = doc.transact().encode_state_as_update_v1(&StateVector::default());
+    let refs = extract_portable_asset_references(&snapshot).expect("extract word doc refs");
+    assert_eq!(refs.len(), 2);
+    let obj_ref = refs
+      .iter()
+      .find(
+        |r| matches!(&r.position, NativeReferencePosition::WordDocObjectBlob { object_id, .. } if object_id == "img-1"),
+      )
+      .expect("obj ref");
+    assert_eq!(obj_ref.source_key, "img/hero.png");
+    let svg_ref = refs
+      .iter()
+      .find(
+        |r| matches!(&r.position, NativeReferencePosition::WordDocMetaSvg { media_key } if media_key == "diagram.svg"),
+      )
+      .expect("svg ref");
+    assert_eq!(svg_ref.raw_source_key, "svg/diagram.svg");
+    assert_eq!(svg_ref.source_key, "svg/diagram.svg");
+    assert_eq!(svg_ref.workspace_id.as_deref(), Some(other_ws.to_string().as_str()));
+
+    let rewritten = rewrite_native_references(
+      &snapshot,
+      &[
+        NativeReferenceRewrite {
+          position: obj_ref.position.clone(),
+          expected_id: obj_ref.raw_source_key.clone(),
+          expected_workspace_id: None,
+          replacement: Some(NativeReferenceReplacement {
+            id: "copied/hero.png".into(),
+            workspace_id: Some(target_ws.to_string()),
+          }),
+        },
+        NativeReferenceRewrite {
+          position: svg_ref.position.clone(),
+          expected_id: svg_ref.raw_source_key.clone(),
+          expected_workspace_id: Some(other_ws.to_string()),
+          replacement: Some(NativeReferenceReplacement {
+            id: "copied/diagram.svg".into(),
+            workspace_id: Some(target_ws.to_string()),
+          }),
+        },
+      ],
+      42,
+    )
+    .expect("rewrite word doc refs");
+    let after = extract_portable_asset_references(&rewritten.full_state).expect("re-extract");
+    assert_eq!(after.len(), 2);
+    assert!(after.iter().any(|r| r.source_key == "copied/hero.png"
+      && r.workspace_id.as_deref() == Some(target_ws.to_string().as_str())));
+    assert!(after.iter().any(
+      |r| r.source_key == "copied/diagram.svg" && r.workspace_id.as_deref() == Some(target_ws.to_string().as_str())
+    ));
+    let keys = document_blob_keys(ws, &rewritten.full_state).expect("blob keys");
+    assert!(keys.contains(&format!("{target_ws}/copied/hero.png")));
+    assert!(keys.contains(&format!("{target_ws}/copied/diagram.svg")));
   }
 }

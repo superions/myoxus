@@ -9,6 +9,7 @@ import {
   deriveDocumentSyncStatus,
   type DocumentSyncBadgeStatus,
 } from "@myoxus/core/desktop/pages/workspace/detail-page/document-status-bar";
+import { EditorLinkEditor } from "@myoxus/core/editor/view-extensions/editor-view/editor-chrome/link-editor";
 import type {
   WordDocImportDiagnostics,
   WordDocMarkupViewMode,
@@ -35,7 +36,17 @@ import {
 } from "@myoxus/ui-facade";
 import {
   BODY_STORY_ID,
+  createParagraphRelPos,
   extractStoryText,
+  getParagraphDelta,
+  isCollapsedWordSelection,
+  isSafeWordUrl,
+  listOrderedStoryBlocks,
+  normalizeTextSelectionOrder,
+  resolveParagraphRelPos,
+  sanitizeWordUrl,
+  type WordDocCharProps,
+  type WordDocParaBlock,
   type WordDocSession,
 } from "@virgultum/content/word-doc";
 import type { WordDocNoteRefEntry } from "@virgultum/content/word-doc/notes-ops";
@@ -44,6 +55,7 @@ import {
   resolveEffectiveHeaderFooterStoryId,
   type WordDocSectionDescriptor,
 } from "@virgultum/content/word-doc/section-ops";
+import type { EditorLinkEditorControls } from "@virgultum/editor/shared/services";
 import {
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
@@ -54,15 +66,33 @@ import {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 
+import {
+  WordDocContextMenu,
+  type WordDocContextMenuPosition,
+} from "./context-menu";
 import { WordDocNotesPane } from "./notes-pane";
 import { WordDocPrintViewer } from "./print-viewer";
+import { WordDocRibbon } from "./ribbon";
 import { WordDocRuler } from "./ruler";
 import {
   type WordDocActiveHeaderFooterBand,
   WordDocSectionSheet,
 } from "./section-sheet";
+import {
+  applyPendingMarksToAttrs,
+  clearWordFormatting,
+  deleteTextSelectionInSession,
+  extractInlineEmbedText,
+  getResolvedTypingAttrsAt,
+  paragraphAlignedText,
+  restoreWordStoryFocus,
+  serializeSelectionForClipboard,
+  toggleWordQuickMark,
+} from "./selection-ops";
 import { WORD_DOC_PEER_PALETTE_HEXES } from "./story-editor";
+import { WordDocTabsDialog } from "./tabs-dialog";
 
 export { WORD_DOC_PEER_PALETTE_HEXES };
 
@@ -96,6 +126,13 @@ export interface WordDocWorkspaceSurfaceProps {
   readonly onContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void;
   readonly onEstimatedPagesChange?: (totalPages: number) => void;
   readonly onActiveSectionChange?: (sectionIndex: number) => void;
+  readonly onViewModeChange?: (next: WordDocWorkspaceViewMode) => void;
+  readonly onMarkupModeChange?: (next: WordDocMarkupViewMode) => void;
+  readonly onOpenStylesInspector?: () => void;
+  readonly onOpenCommentsSidecard?: () => void;
+  readonly onOpenReviewSidecard?: () => void;
+  readonly onOpenFindReplaceSidecard?: () => void;
+  readonly onPrint?: () => void;
 }
 
 export interface WordDocStatusBarProps {
@@ -107,6 +144,29 @@ export interface WordDocStatusBarProps {
   readonly showPageGuides: boolean;
   readonly onToggleRuler: () => void;
   readonly onTogglePageGuides: () => void;
+}
+
+const PX_TO_PT = 72 / 96;
+
+interface LinkEditorTargetSpan {
+  readonly storyId: string;
+  readonly startBlockId: string;
+  readonly endBlockId: string;
+  readonly startOffset: number;
+  readonly endOffset: number;
+  readonly startRelPos: Record<string, unknown> | null;
+  readonly endRelPos: Record<string, unknown> | null;
+  readonly isRange: boolean;
+  readonly preservedAttrs?: WordDocCharProps;
+}
+
+interface LinkEditorState {
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly text: string;
+  readonly url: string;
+  readonly target: LinkEditorTargetSpan | null;
 }
 
 const SYNC_STATUS_META = {
@@ -395,7 +455,8 @@ export function WordDocStatusBar({
  * Primary WordCraft Studio workspace host switching between the sanitized
  * Per-Section Continuous Paper Edit Canvas (`WD-06b`) and pixel-exact Print
  * Preview (`WordDocPrintViewer`, switch wired in `WD-12`), together with the
- * optional Ribbon slot (`WD-07a-2`), 5-mode protection banner ("Edit copy" +
+ * modular 2-row Word Ribbon (`WD-07a-2`), Tabs dialog, reused `EditorLinkEditor`
+ * and `EditorActionMenu` context menu, 5-mode protection banner ("Edit copy" +
  * in-place password unlock), Ruler, and Page Guides (default ON via
  * `UserPreferences`).
  */
@@ -415,7 +476,7 @@ export function WordDocWorkspaceSurface({
   importDiagnostics,
   infoLoadError = false,
   onRetryInfoLoad,
-  showFormattingMarks = false,
+  showFormattingMarks,
   ribbonSlot,
   onCanvasContainerChange,
   onMetaLoaded,
@@ -425,13 +486,30 @@ export function WordDocWorkspaceSurface({
   onContextMenu,
   onEstimatedPagesChange,
   onActiveSectionChange,
+  onViewModeChange,
+  onMarkupModeChange,
+  onOpenStylesInspector,
+  onOpenCommentsSidecard,
+  onOpenReviewSidecard,
+  onOpenFindReplaceSidecard,
+  onPrint,
 }: WordDocWorkspaceSurfaceProps) {
   const t = useI18n();
   const online = useSystemOnline();
-  const { effectivePreferences } = useUserPreferences();
+  const { effectivePreferences, updatePreferences } = useUserPreferences();
 
   const showRuler = effectivePreferences?.wordDocShowRuler ?? true;
   const showPageGuides = effectivePreferences?.wordDocShowPageGuides ?? true;
+
+  const [internalFormattingMarks, setInternalFormattingMarks] = useState(false);
+  const effectiveFormattingMarks =
+    showFormattingMarks ?? internalFormattingMarks;
+  const [tabsDialogOpen, setTabsDialogOpen] = useState(false);
+  const [contextMenuPos, setContextMenuPos] =
+    useState<WordDocContextMenuPosition | null>(null);
+  const [linkEditorState, setLinkEditorState] =
+    useState<LinkEditorState | null>(null);
+  const linkEditorSeqRef = useRef(0);
 
   const [docVersion, setDocVersion] = useState(0);
   const [activeStoryId, setActiveStoryId] = useState<string>(BODY_STORY_ID);
@@ -466,13 +544,28 @@ export function WordDocWorkspaceSurface({
     }
   }, []);
 
+  const handleRestoreEditorFocus = useCallback(() => {
+    restoreWordStoryFocus(canvasScrollRef.current, session, activeStoryId);
+  }, [activeStoryId, session]);
+
   useEffect(() => {
     setActiveStoryId(BODY_STORY_ID);
     setActiveBand(null);
     setPinnedSectionIndex(0);
+    setContextMenuPos(null);
+    setLinkEditorState(null);
+    setTabsDialogOpen(false);
     sectionPagesRef.current.clear();
     setSectionPagesVersion((v) => v + 1);
   }, [docId]);
+
+  useEffect(() => {
+    if (viewMode === "print") {
+      setContextMenuPos(null);
+      setLinkEditorState(null);
+      setTabsDialogOpen(false);
+    }
+  }, [viewMode]);
 
   useEffect(() => {
     if (!session) return;
@@ -487,26 +580,35 @@ export function WordDocWorkspaceSurface({
     return listDocumentSections(session.ydoc);
   }, [docVersion, session]);
 
-  // Clear `activeBand` if a remote edit deletes its section or unlinks its story
-  // so the body is never trapped dimmed/readonly without a visible Close button.
+  // Clear `activeBand` or stale non-body `activeStoryId` if a remote edit
+  // deletes the owning section, header/footer, table cell, note, or textbox.
   useEffect(() => {
-    if (!activeBand || !session?.root) return;
-    if (activeBand.sectionIndex >= sections.length) {
-      setActiveBand(null);
-      setActiveStoryId(BODY_STORY_ID);
-      return;
+    if (!session?.root) return;
+    if (activeBand) {
+      if (activeBand.sectionIndex >= sections.length) {
+        setActiveBand(null);
+        setActiveStoryId(BODY_STORY_ID);
+        return;
+      }
+      const currentEffective = resolveEffectiveHeaderFooterStoryId(
+        session.ydoc,
+        activeBand.sectionIndex,
+        activeBand.kind,
+        "default",
+      );
+      if (currentEffective !== activeBand.storyId) {
+        setActiveBand(null);
+        setActiveStoryId(BODY_STORY_ID);
+        return;
+      }
     }
-    const currentEffective = resolveEffectiveHeaderFooterStoryId(
-      session.ydoc,
-      activeBand.sectionIndex,
-      activeBand.kind,
-      "default",
-    );
-    if (currentEffective !== activeBand.storyId) {
-      setActiveBand(null);
-      setActiveStoryId(BODY_STORY_ID);
+    if (activeStoryId !== BODY_STORY_ID) {
+      const blocks = session.getOrderedBlocks(activeStoryId);
+      if (blocks.length === 0) {
+        setActiveStoryId(BODY_STORY_ID);
+      }
     }
-  }, [activeBand, docVersion, sections.length, session]);
+  }, [activeBand, activeStoryId, docVersion, sections.length, session]);
 
   const handleActivateBody = useCallback(
     (storyId: string, sectionIndex: number) => {
@@ -648,6 +750,699 @@ export function WordDocWorkspaceSurface({
     }
   }, [onUnlockProtection, t, unlockBusy, unlockPassword]);
 
+  const handleToggleRulerPref = useCallback(() => {
+    void updatePreferences({ wordDocShowRuler: !showRuler });
+  }, [showRuler, updatePreferences]);
+
+  const handleTogglePageGuidesPref = useCallback(() => {
+    void updatePreferences({ wordDocShowPageGuides: !showPageGuides });
+  }, [showPageGuides, updatePreferences]);
+
+  const handleToggleFormattingMarks = useCallback(() => {
+    setInternalFormattingMarks((prev) => !prev);
+  }, []);
+
+  const handleCloseHeaderFooter = useCallback(() => {
+    setActiveBand(null);
+    setActiveStoryId(BODY_STORY_ID);
+  }, []);
+
+  const writeClipboardSelection = useCallback(async (): Promise<boolean> => {
+    if (!session) return false;
+    const payload = serializeSelectionForClipboard(session, activeStoryId);
+    if (!payload) return false;
+    const navClip =
+      typeof navigator !== "undefined" ? navigator.clipboard : null;
+    if (!navClip) return false;
+    if (
+      typeof ClipboardItem !== "undefined" &&
+      typeof navClip.write === "function"
+    ) {
+      try {
+        const item = new ClipboardItem({
+          "text/plain": new Blob([payload.plain], { type: "text/plain" }),
+          "text/html": new Blob([payload.html], { type: "text/html" }),
+        });
+        await navClip.write([item]);
+        return true;
+      } catch {
+        // Fall through to plain-text writeText when HTML clipboard item is blocked.
+      }
+    }
+    if (typeof navClip.writeText === "function") {
+      try {
+        await navClip.writeText(payload.plain);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  }, [activeStoryId, session]);
+
+  const handleClipboardCopy = useCallback(() => {
+    void writeClipboardSelection().then((ok) => {
+      if (!ok && session) {
+        const hasRange =
+          session.selection?.kind === "text" &&
+          !isCollapsedWordSelection(session.selection);
+        if (hasRange) {
+          notify.error({
+            title: t["com.myoxus.common.operation-failed"](),
+          });
+        }
+      }
+    });
+  }, [session, t, writeClipboardSelection]);
+
+  const handleClipboardCut = useCallback(() => {
+    if (!session || readonly || session.readonly) return;
+    const storyId = activeStoryId || BODY_STORY_ID;
+    const sel = session.selection;
+    if (!sel || sel.kind !== "text" || sel.storyId !== storyId) return;
+    if (isCollapsedWordSelection(sel)) return;
+    const capturedSel = structuredClone(sel);
+    const anchorRelPos =
+      capturedSel.anchor.relPos ??
+      createParagraphRelPos(
+        session.ydoc,
+        storyId,
+        capturedSel.anchor.blockId,
+        capturedSel.anchor.offset,
+      );
+    const focusRelPos =
+      capturedSel.focus.relPos ??
+      createParagraphRelPos(
+        session.ydoc,
+        storyId,
+        capturedSel.focus.blockId,
+        capturedSel.focus.offset,
+      );
+
+    void writeClipboardSelection().then((ok) => {
+      if (!ok) {
+        notify.error({
+          title: t["com.myoxus.common.operation-failed"](),
+        });
+        return;
+      }
+      if (readonly || session.readonly) return;
+      const anchorBlk = session.getBlock(storyId, capturedSel.anchor.blockId);
+      const focusBlk = session.getBlock(storyId, capturedSel.focus.blockId);
+      if (anchorBlk?.kind !== "para" || focusBlk?.kind !== "para") return;
+
+      const resolvedAnchorOffset =
+        (anchorRelPos
+          ? resolveParagraphRelPos(
+              session.ydoc,
+              storyId,
+              capturedSel.anchor.blockId,
+              anchorRelPos,
+            )
+          : null) ?? capturedSel.anchor.offset;
+      const resolvedFocusOffset =
+        (focusRelPos
+          ? resolveParagraphRelPos(
+              session.ydoc,
+              storyId,
+              capturedSel.focus.blockId,
+              focusRelPos,
+            )
+          : null) ?? capturedSel.focus.offset;
+
+      const liveSel = {
+        ...capturedSel,
+        anchor: {
+          blockId: capturedSel.anchor.blockId,
+          offset: resolvedAnchorOffset,
+        },
+        focus: {
+          blockId: capturedSel.focus.blockId,
+          offset: resolvedFocusOffset,
+        },
+      };
+      if (isCollapsedWordSelection(liveSel)) return;
+
+      let point = {
+        blockId: liveSel.anchor.blockId,
+        offset: liveSel.anchor.offset,
+      };
+      session.transactLocal(() => {
+        point = deleteTextSelectionInSession(session, storyId, liveSel);
+      });
+      session.setSelection({
+        kind: "text",
+        storyId,
+        anchor: point,
+        focus: point,
+      });
+    });
+  }, [activeStoryId, readonly, session, t, writeClipboardSelection]);
+
+  const handleClipboardPaste = useCallback(() => {
+    if (!session || readonly || session.readonly) return;
+    const navClip =
+      typeof navigator !== "undefined" ? navigator.clipboard : null;
+    if (!navClip) {
+      notify.error({
+        title: t["com.myoxus.common.operation-failed"](),
+      });
+      return;
+    }
+
+    const storyId = activeStoryId || BODY_STORY_ID;
+    // Ensure paste lands in the active story (e.g. header/footer/note) when no
+    // selection is currently stored on `session`.
+    if (!session.selection || session.selection.storyId !== storyId) {
+      const firstPara = session
+        .getOrderedBlocks(storyId)
+        .find((b): b is WordDocParaBlock => b.kind === "para");
+      if (firstPara) {
+        const endOff = paragraphAlignedText(
+          session,
+          storyId,
+          firstPara.blockId,
+        ).length;
+        session.setSelection({
+          kind: "text",
+          storyId,
+          anchor: { blockId: firstPara.blockId, offset: endOff },
+          focus: { blockId: firstPara.blockId, offset: endOff },
+        });
+      }
+    }
+
+    const applyPaste = (input: {
+      readonly html: string;
+      readonly text: string;
+      readonly files: readonly File[];
+    }) => {
+      void session
+        .pasteClipboardData(input)
+        .then((res) => {
+          if (res.blockedUrls > 0 || res.blockedExternalImages > 0) {
+            notify({
+              title: t["com.myoxus.word-doc.canvas.paste-sanitized"](),
+            });
+          }
+        })
+        .catch(() => {
+          notify.error({
+            title: t["com.myoxus.common.operation-failed"](),
+          });
+        });
+    };
+
+    const fallbackReadText = () => {
+      if (typeof navClip.readText === "function") {
+        void navClip
+          .readText()
+          .then((text) => applyPaste({ html: "", text, files: [] }))
+          .catch(() => {
+            notify.error({
+              title: t["com.myoxus.common.operation-failed"](),
+            });
+          });
+      } else {
+        notify.error({
+          title: t["com.myoxus.common.operation-failed"](),
+        });
+      }
+    };
+
+    if (typeof navClip.read === "function") {
+      void navClip
+        .read()
+        .then(async (items) => {
+          let html = "";
+          let text = "";
+          const files: File[] = [];
+          for (const item of items) {
+            if (!html && item.types.includes("text/html")) {
+              const blob = await item.getType("text/html");
+              html = await blob.text();
+            }
+            if (!text && item.types.includes("text/plain")) {
+              const blob = await item.getType("text/plain");
+              text = await blob.text();
+            }
+            for (const mime of item.types) {
+              if (mime.toLowerCase().startsWith("image/")) {
+                const blob = await item.getType(mime);
+                const ext = mime.split("/")[1]?.split(";")[0] || "png";
+                files.push(
+                  new File([blob], `clipboard.${ext}`, { type: mime }),
+                );
+              }
+            }
+          }
+          applyPaste({ html, text, files });
+        })
+        .catch(fallbackReadText);
+    } else {
+      fallbackReadText();
+    }
+  }, [activeStoryId, readonly, session, t]);
+
+  const handleToggleQuickMark = useCallback(
+    (mark: "bold" | "italic" | "underline") => {
+      if (!session || readonly || session.readonly) return;
+      toggleWordQuickMark(session, activeStoryId, mark);
+    },
+    [activeStoryId, readonly, session],
+  );
+
+  const handleClearFormatting = useCallback(() => {
+    if (!session || readonly || session.readonly) return;
+    clearWordFormatting(session, activeStoryId);
+  }, [activeStoryId, readonly, session]);
+
+  const handleOpenLinkEditor = useCallback(
+    (anchor: HTMLElement | WordDocContextMenuPosition | null) => {
+      if (!session || readonly || session.readonly) return;
+      setContextMenuPos(null);
+
+      const storyId = activeStoryId || BODY_STORY_ID;
+      let x = 320;
+      let y = 140;
+      if (anchor instanceof HTMLElement) {
+        const rect = anchor.getBoundingClientRect();
+        x = rect.left;
+        y = rect.bottom + 4;
+      } else if (anchor && typeof anchor.x === "number") {
+        x = anchor.x;
+        y = anchor.y;
+      } else if (canvasScrollRef.current) {
+        const rect = canvasScrollRef.current.getBoundingClientRect();
+        x = rect.left + Math.min(240, rect.width / 3);
+        y = rect.top + 32;
+      }
+
+      const sel = session.selection;
+      let selectedText = "";
+      let existingUrl = "";
+      let target: LinkEditorTargetSpan | null = null;
+
+      if (sel?.kind === "text" && sel.storyId === storyId) {
+        const { start, end } = normalizeTextSelectionOrder(session.ydoc, sel);
+        const collapsed = isCollapsedWordSelection(sel);
+
+        if (collapsed) {
+          const blk = session.getBlock(storyId, start.blockId);
+          if (blk?.kind === "para") {
+            const delta = getParagraphDelta(session.ydoc, storyId, blk.blockId);
+            // Detect whether caret lies inside (or on boundary of) an existing link run
+            // and expand to the contiguous runs sharing that exact URL.
+            let pos = 0;
+            let hitIndex = -1;
+            const spans: Array<{
+              readonly from: number;
+              readonly to: number;
+              readonly text: string;
+              readonly link: string;
+              readonly attrs?: WordDocCharProps;
+            }> = [];
+            for (const op of delta) {
+              const len = typeof op.insert === "string" ? op.insert.length : 1;
+              const opEnd = pos + len;
+              if (typeof op.insert === "string") {
+                const idx = spans.length;
+                const link =
+                  typeof op.attributes?.link === "string"
+                    ? op.attributes.link
+                    : "";
+                spans.push({
+                  from: pos,
+                  to: opEnd,
+                  text: op.insert,
+                  link,
+                  attrs: op.attributes,
+                });
+                if (
+                  hitIndex === -1 &&
+                  link &&
+                  start.offset >= pos &&
+                  start.offset <= opEnd &&
+                  opEnd > pos
+                ) {
+                  hitIndex = idx;
+                }
+              }
+              pos = opEnd;
+            }
+
+            if (hitIndex !== -1) {
+              const hitSpan = spans[hitIndex]!;
+              existingUrl = hitSpan.link;
+              let lo = hitIndex;
+              while (
+                lo > 0 &&
+                spans[lo - 1]!.link === existingUrl &&
+                spans[lo - 1]!.to === spans[lo]!.from
+              ) {
+                lo -= 1;
+              }
+              let hi = hitIndex;
+              while (
+                hi + 1 < spans.length &&
+                spans[hi + 1]!.link === existingUrl &&
+                spans[hi + 1]!.from === spans[hi]!.to
+              ) {
+                hi += 1;
+              }
+              const spanStart = spans[lo]!.from;
+              const spanEnd = spans[hi]!.to;
+              selectedText = spans
+                .slice(lo, hi + 1)
+                .map((s) => s.text)
+                .join("");
+              target = {
+                storyId,
+                startBlockId: blk.blockId,
+                endBlockId: blk.blockId,
+                startOffset: spanStart,
+                endOffset: spanEnd,
+                startRelPos: createParagraphRelPos(
+                  session.ydoc,
+                  storyId,
+                  blk.blockId,
+                  spanStart,
+                ),
+                endRelPos: createParagraphRelPos(
+                  session.ydoc,
+                  storyId,
+                  blk.blockId,
+                  spanEnd,
+                ),
+                isRange: true,
+                preservedAttrs: applyPendingMarksToAttrs(
+                  hitSpan.attrs,
+                  undefined,
+                ),
+              };
+            } else {
+              target = {
+                storyId,
+                startBlockId: blk.blockId,
+                endBlockId: blk.blockId,
+                startOffset: start.offset,
+                endOffset: start.offset,
+                startRelPos: createParagraphRelPos(
+                  session.ydoc,
+                  storyId,
+                  blk.blockId,
+                  start.offset,
+                ),
+                endRelPos: createParagraphRelPos(
+                  session.ydoc,
+                  storyId,
+                  blk.blockId,
+                  start.offset,
+                ),
+                isRange: false,
+                preservedAttrs: getResolvedTypingAttrsAt(
+                  session,
+                  storyId,
+                  blk.blockId,
+                  start.offset,
+                ),
+              };
+            }
+          }
+        } else {
+          // Non-collapsed range: inspect strictly inside `[start, end)` so a
+          // selection starting at a run boundary never reads the preceding link.
+          const blocks = listOrderedStoryBlocks(session.ydoc, storyId);
+          const sIdx = blocks.findIndex((b) => b.blockId === start.blockId);
+          const eIdx = blocks.findIndex((b) => b.blockId === end.blockId);
+          let firstAttrs: WordDocCharProps | undefined;
+          const parts: string[] = [];
+
+          if (sIdx !== -1 && eIdx >= sIdx) {
+            for (let i = sIdx; i <= eIdx; i += 1) {
+              const blk = blocks[i];
+              if (!blk || blk.kind !== "para") continue;
+              const delta = getParagraphDelta(
+                session.ydoc,
+                storyId,
+                blk.blockId,
+              );
+              const alignedLen = delta.reduce(
+                (acc, op) =>
+                  acc + (typeof op.insert === "string" ? op.insert.length : 1),
+                0,
+              );
+              const sliceStart = i === sIdx ? start.offset : 0;
+              const sliceEnd = i === eIdx ? end.offset : alignedLen;
+              let pos = 0;
+              let line = "";
+              for (const op of delta) {
+                const len =
+                  typeof op.insert === "string" ? op.insert.length : 1;
+                const opEnd = pos + len;
+                if (typeof op.insert === "string") {
+                  const from = Math.max(sliceStart, pos);
+                  const to = Math.min(sliceEnd, opEnd);
+                  if (to > from) {
+                    if (!firstAttrs && op.attributes) {
+                      firstAttrs = applyPendingMarksToAttrs(
+                        op.attributes,
+                        undefined,
+                      );
+                    }
+                    if (
+                      !existingUrl &&
+                      typeof op.attributes?.link === "string"
+                    ) {
+                      existingUrl = op.attributes.link;
+                    }
+                    line += op.insert.slice(from - pos, to - pos);
+                  }
+                } else if (pos >= sliceStart && pos < sliceEnd) {
+                  line += extractInlineEmbedText(session, op.insert);
+                }
+                pos = opEnd;
+              }
+              parts.push(line);
+            }
+          }
+          selectedText = parts.join(" ");
+          target = {
+            storyId,
+            startBlockId: start.blockId,
+            endBlockId: end.blockId,
+            startOffset: start.offset,
+            endOffset: end.offset,
+            startRelPos: createParagraphRelPos(
+              session.ydoc,
+              storyId,
+              start.blockId,
+              start.offset,
+            ),
+            endRelPos: createParagraphRelPos(
+              session.ydoc,
+              storyId,
+              end.blockId,
+              end.offset,
+            ),
+            isRange: true,
+            preservedAttrs: firstAttrs,
+          };
+        }
+      }
+
+      linkEditorSeqRef.current += 1;
+      setLinkEditorState({
+        id: linkEditorSeqRef.current,
+        x,
+        y,
+        text: selectedText,
+        url: existingUrl,
+        target,
+      });
+    },
+    [activeStoryId, readonly, session],
+  );
+
+  const linkEditorControls = useMemo<EditorLinkEditorControls | null>(() => {
+    if (!linkEditorState || !session) return null;
+    const closeAndFocus = () => {
+      setLinkEditorState(null);
+      requestAnimationFrame(() => handleRestoreEditorFocus());
+    };
+
+    return {
+      url: linkEditorState.url,
+      text: linkEditorState.text,
+      editing: true,
+      isValidUrl: (raw: string) => isSafeWordUrl(raw),
+      close: closeAndFocus,
+      setAnchor: (node) => {
+        if (!node) return;
+        Object.assign(node.style, {
+          position: "fixed",
+          display: "block",
+          left: `${linkEditorState.x * PX_TO_PT}pt`,
+          top: `${linkEditorState.y * PX_TO_PT}pt`,
+          width: "0",
+          height: "0",
+          pointerEvents: "none",
+        });
+      },
+      confirm: (rawUrl: string, rawText?: string) => {
+        const checked = sanitizeWordUrl(rawUrl);
+        if (!checked.ok || readonly || session.readonly) return;
+
+        const target = linkEditorState.target;
+        const storyId = target?.storyId ?? (activeStoryId || BODY_STORY_ID);
+        const editedText = rawText ?? "";
+        const textChanged =
+          editedText !== linkEditorState.text &&
+          editedText.trim() !== linkEditorState.text.trim();
+
+        session.transactLocal(() => {
+          let targetBlockId: string | null = null;
+          let insertOffset = 0;
+
+          if (target) {
+            const startBlk = session.getBlock(storyId, target.startBlockId);
+            const endBlk = session.getBlock(storyId, target.endBlockId);
+            if (startBlk?.kind === "para" && endBlk?.kind === "para") {
+              const resolvedStart =
+                (target.startRelPos
+                  ? resolveParagraphRelPos(
+                      session.ydoc,
+                      storyId,
+                      target.startBlockId,
+                      target.startRelPos,
+                    )
+                  : null) ?? target.startOffset;
+              const resolvedEnd =
+                (target.endRelPos
+                  ? resolveParagraphRelPos(
+                      session.ydoc,
+                      storyId,
+                      target.endBlockId,
+                      target.endRelPos,
+                    )
+                  : null) ?? target.endOffset;
+
+              if (
+                target.isRange &&
+                target.startBlockId === target.endBlockId &&
+                resolvedEnd > resolvedStart &&
+                !textChanged
+              ) {
+                session.insertSanitizedLink(
+                  storyId,
+                  target.startBlockId,
+                  resolvedStart,
+                  resolvedEnd - resolvedStart,
+                  checked.href,
+                );
+                return;
+              }
+
+              if (target.isRange) {
+                const collapsed = deleteTextSelectionInSession(
+                  session,
+                  storyId,
+                  {
+                    kind: "text",
+                    storyId,
+                    anchor: {
+                      blockId: target.startBlockId,
+                      offset: resolvedStart,
+                    },
+                    focus: {
+                      blockId: target.endBlockId,
+                      offset: resolvedEnd,
+                    },
+                  },
+                );
+                targetBlockId = collapsed.blockId;
+                insertOffset = collapsed.offset;
+              } else {
+                targetBlockId = target.startBlockId;
+                insertOffset = resolvedStart;
+              }
+            }
+          }
+
+          if (!targetBlockId) {
+            const firstPara = session
+              .getOrderedBlocks(storyId)
+              .find((b): b is WordDocParaBlock => b.kind === "para");
+            if (firstPara) {
+              targetBlockId = firstPara.blockId;
+              insertOffset = paragraphAlignedText(
+                session,
+                storyId,
+                firstPara.blockId,
+              ).length;
+            }
+          }
+
+          if (!targetBlockId) return;
+          const linkLabel =
+            editedText.replaceAll("\uFFFC", "").trim() || checked.href;
+          const afterOffset = session.insertText(
+            storyId,
+            targetBlockId,
+            insertOffset,
+            linkLabel,
+            target?.preservedAttrs,
+          );
+          const insertedLen = afterOffset - insertOffset;
+          if (insertedLen > 0) {
+            session.insertSanitizedLink(
+              storyId,
+              targetBlockId,
+              insertOffset,
+              insertedLen,
+              checked.href,
+            );
+          }
+          session.setSelection({
+            kind: "text",
+            storyId,
+            anchor: { blockId: targetBlockId, offset: afterOffset },
+            focus: { blockId: targetBlockId, offset: afterOffset },
+          });
+        });
+
+        closeAndFocus();
+      },
+    };
+  }, [
+    activeStoryId,
+    handleRestoreEditorFocus,
+    linkEditorState,
+    readonly,
+    session,
+  ]);
+
+  const handleCanvasContextMenu = useCallback(
+    (event: ReactMouseEvent<HTMLDivElement>) => {
+      onContextMenu?.(event);
+      if (event.defaultPrevented || !session) return;
+      event.preventDefault();
+      setLinkEditorState(null);
+      setContextMenuPos({ x: event.clientX, y: event.clientY });
+    },
+    [onContextMenu, session],
+  );
+
+  const handleCloseContextMenu = useCallback(
+    (restoreFocus = true) => {
+      setContextMenuPos(null);
+      if (restoreFocus) {
+        requestAnimationFrame(() => handleRestoreEditorFocus());
+      }
+    },
+    [handleRestoreEditorFocus],
+  );
+
   const handleNavigateNote = useCallback(
     (noteStoryId: string) => {
       setActiveBand(null);
@@ -744,13 +1539,64 @@ export function WordDocWorkspaceSurface({
 
   let cumulativePage = 1;
 
+  const linkEditorOverlay =
+    session && linkEditorState && linkEditorControls ? (
+      <EditorLinkEditor
+        key={linkEditorState.id}
+        controls={linkEditorControls}
+      />
+    ) : null;
+
   return (
     <div
       className="word-doc-workspace"
       data-testid="word-doc-edit-workspace"
       data-view-mode={viewMode}
     >
-      {ribbonSlot ?? null}
+      {ribbonSlot !== undefined ? (
+        ribbonSlot
+      ) : session ? (
+        <WordDocRibbon
+          session={session}
+          activeStoryId={activeStoryId}
+          activeSectionIndex={activeSection?.sectionIndex ?? 0}
+          activeBand={activeBand}
+          viewMode={viewMode}
+          readonly={readonly}
+          showRuler={showRuler}
+          showPageGuides={showPageGuides}
+          showFormattingMarks={effectiveFormattingMarks}
+          markupMode={markupMode}
+          showComments={showComments}
+          protectedFlags={protectedFlags}
+          workspaceId={workspaceId}
+          docId={docId}
+          onViewModeChange={onViewModeChange}
+          onToggleRuler={handleToggleRulerPref}
+          onTogglePageGuides={handleTogglePageGuidesPref}
+          onToggleFormattingMarks={handleToggleFormattingMarks}
+          onMarkupModeChange={onMarkupModeChange}
+          onToggleShowComments={onToggleShowComments}
+          onActivateStory={handleActivateNoteStory}
+          onActivateBand={handleActivateBand}
+          onCloseHeaderFooter={handleCloseHeaderFooter}
+          onOpenTabsDialog={() => {
+            setContextMenuPos(null);
+            setLinkEditorState(null);
+            setTabsDialogOpen(true);
+          }}
+          onOpenLinkEditor={(anchorEl) => handleOpenLinkEditor(anchorEl)}
+          onOpenStylesInspector={onOpenStylesInspector}
+          onOpenCommentsSidecard={onOpenCommentsSidecard}
+          onOpenReviewSidecard={onOpenReviewSidecard}
+          onOpenFindReplaceSidecard={onOpenFindReplaceSidecard}
+          onPrint={onPrint}
+          onClipboardCut={handleClipboardCut}
+          onClipboardCopy={handleClipboardCopy}
+          onClipboardPaste={handleClipboardPaste}
+          onRestoreEditorFocus={handleRestoreEditorFocus}
+        />
+      ) : null}
 
       {hasAnyBanner ? (
         <div className="word-doc-banners" data-testid="word-doc-banners">
@@ -889,7 +1735,7 @@ export function WordDocWorkspaceSurface({
                   activeBand={activeBand}
                   readonly={readonly}
                   showPageGuides={showPageGuides}
-                  showFormattingMarks={showFormattingMarks}
+                  showFormattingMarks={effectiveFormattingMarks}
                   markupMode={markupMode}
                   showComments={showComments}
                   workspaceId={workspaceId}
@@ -898,7 +1744,7 @@ export function WordDocWorkspaceSurface({
                   onActivateBand={handleActivateBand}
                   onNavigateNote={handleNavigateNote}
                   onEstimatedPagesChange={handleSectionEstimatedPages}
-                  onContextMenu={onContextMenu}
+                  onContextMenu={handleCanvasContextMenu}
                 />
               );
             })}
@@ -909,17 +1755,53 @@ export function WordDocWorkspaceSurface({
               activeStoryId={activeStoryId}
               editingHeaderOrFooter={activeBand !== null}
               readonly={readonly}
-              showFormattingMarks={showFormattingMarks}
+              showFormattingMarks={effectiveFormattingMarks}
               markupMode={markupMode}
               showComments={showComments}
               workspaceId={workspaceId}
               docId={docId}
               onActivateStory={handleActivateNoteStory}
               onReturnToAnchor={handleReturnToNoteAnchor}
+              onContextMenu={handleCanvasContextMenu}
             />
           </div>
         )}
       </div>
+
+      {session ? (
+        <>
+          <WordDocTabsDialog
+            open={tabsDialogOpen}
+            onOpenChange={setTabsDialogOpen}
+            session={session}
+            activeStoryId={activeStoryId}
+            readonly={readonly}
+            onRestoreEditorFocus={handleRestoreEditorFocus}
+          />
+          <WordDocContextMenu
+            position={contextMenuPos}
+            session={session}
+            activeStoryId={activeStoryId}
+            readonly={readonly}
+            onClose={handleCloseContextMenu}
+            onCut={handleClipboardCut}
+            onCopy={handleClipboardCopy}
+            onPaste={handleClipboardPaste}
+            onToggleMark={handleToggleQuickMark}
+            onClearFormatting={handleClearFormatting}
+            onOpenLinkEditor={(pos) => handleOpenLinkEditor(pos)}
+            onOpenTabsDialog={() => {
+              setLinkEditorState(null);
+              setTabsDialogOpen(true);
+            }}
+          />
+          {linkEditorOverlay
+            ? typeof document !== "undefined"
+              ? createPortal(linkEditorOverlay, document.body)
+              : linkEditorOverlay
+            : null}
+        </>
+      ) : null}
 
       <Modal
         open={unlockOpen}

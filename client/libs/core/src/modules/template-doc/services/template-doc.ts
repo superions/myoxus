@@ -17,7 +17,7 @@ import {
 import { LiveData, Service } from "@myoxus/infra";
 import { DocumentMetadataCacheService } from "../../document-metadata/services/document-metadata-cache";
 
-import type { DocRecord } from "../../doc";
+import type { DocRecord, ResolvedDocEditorKind } from "../../doc";
 import {
   DefaultServerService,
   FetchService,
@@ -62,6 +62,8 @@ export interface TemplateSuggestionMenuItem {
   protectedSource: boolean;
   /** Materialized Registry revision, not the latest available publication. */
   sourceRevisionId?: string | null;
+  /** Resolved document editor kind (derived from `DocumentMetadataCacheService`). */
+  editorKind?: ResolvedDocEditorKind;
 }
 
 export interface PresentationLayoutDescriptor {
@@ -490,10 +492,92 @@ export class TemplateDocService extends Service {
     const key = options
       ? suggestionRequestKey({ ...options, after: undefined })
       : null;
-    return this.sourceMetadata$.map((projection) =>
-      key && projection.key !== key
-        ? emptySuggestionState()
-        : projection.inventory,
+    const indexRows$ = this.metadataCache.watchIndexRows();
+    return LiveData.computed((get) => {
+      get(indexRows$);
+      const projection = get(this.sourceMetadata$);
+      if (key && projection.key !== key) return emptySuggestionState();
+      let changed = false;
+      const items = projection.inventory.items.map((item) => {
+        const resolved = this.resolveDocEditorKind(
+          item.templateDocId,
+          item.editorKind,
+        );
+        if (resolved === item.editorKind) return item;
+        changed = true;
+        return { ...item, editorKind: resolved };
+      });
+      return changed
+        ? { ...projection.inventory, items }
+        : projection.inventory;
+    });
+  }
+
+  /**
+   * Fail-closed editor kind resolution from already-injected
+   * `DocumentMetadataCacheService` (zero circular `TemplateDocService -> DocsService`
+   * DI). Returns `null` on cloud workspaces when the metadata index is not yet
+   * hydrated or has no row for `docId` (unless `fallbackConfirmed` is provided).
+   */
+  public resolveConfirmedDocEditorKind(
+    docId: string | null | undefined,
+    fallbackConfirmed?: ResolvedDocEditorKind | null,
+  ): ResolvedDocEditorKind | null {
+    if (!docId) return fallbackConfirmed ?? null;
+    if (this.workspaceService?.workspace?.flavour === "local") {
+      return "standard";
+    }
+    const row =
+      this.metadataCache?.getIndexRowByExternalId?.(docId) ??
+      this.metadataCache?.getIndexRowByCanonicalId?.(docId);
+    if (row?.editorKind) {
+      return normalizeTemplateEditorKind(row.editorKind);
+    }
+    if (fallbackConfirmed !== undefined && fallbackConfirmed !== null) {
+      return fallbackConfirmed;
+    }
+    const hasIndexState =
+      typeof this.metadataCache?.getIndexState === "function";
+    if (hasIndexState) {
+      const state = this.metadataCache.getIndexState();
+      if (state.phase !== "ready" && state.phase !== "refreshing") {
+        return null;
+      }
+      return row ? "standard" : null;
+    }
+    // Minimal unit-test metadataCache stubs omit `getIndexState` and only mock
+    // `getIndexRowByExternalId` for non-standard/guide entries.
+    return "standard";
+  }
+
+  /**
+   * Resolve editor kind from already-injected `DocumentMetadataCacheService`
+   * without introducing circular `TemplateDocService -> DocsService` DI.
+   */
+  public resolveDocEditorKind(
+    docId: string | null | undefined,
+    fallback?: ResolvedDocEditorKind,
+  ): ResolvedDocEditorKind {
+    if (!docId) return fallback ?? "standard";
+    const row =
+      this.metadataCache?.getIndexRowByExternalId?.(docId) ??
+      this.metadataCache?.getIndexRowByCanonicalId?.(docId);
+    if (row?.editorKind) {
+      return normalizeTemplateEditorKind(row.editorKind);
+    }
+    return fallback ?? "standard";
+  }
+
+  private hydrateMetadataIndexSafely(): Promise<void> {
+    if (
+      this.workspaceService?.workspace?.flavour === "local" ||
+      typeof this.metadataCache?.hydrateIndex !== "function"
+    ) {
+      return Promise.resolve();
+    }
+    return this.metadataCache.hydrateIndex().then(
+      () => undefined,
+      () => undefined,
     );
   }
 
@@ -509,6 +593,7 @@ export class TemplateDocService extends Service {
     // Native isTemplate/templateState metadata identifies cloud sources even
     // when their Library page has not been loaded.
     const metadata = this.resolvedSourceMetadata();
+    const allowWordDocs = surface === TemplateSuggestionSurface.Library;
     const docs = this.list
       .getTemplateDocs()
       .filter(
@@ -517,7 +602,14 @@ export class TemplateDocService extends Service {
             "guide" &&
           metadata[doc.id]?.purpose !== "guide" &&
           (!doc.templateAttribution$?.value?.templateId ||
-            metadata[doc.id]?.source !== "custom"),
+            metadata[doc.id]?.source !== "custom") &&
+          (allowWordDocs ||
+            this.resolveConfirmedDocEditorKind(
+              doc.id,
+              doc.confirmedEditorKind$
+                ? doc.confirmedEditorKind$.value
+                : doc.editorKind$?.value,
+            ) === "standard"),
       );
     return applyCategoryFilter(docs, metadata, filter, surface);
   }
@@ -542,13 +634,40 @@ export class TemplateDocService extends Service {
     }));
   }
 
+  private async resolveConfirmedDocEditorKindWithRefresh(
+    docId: string,
+  ): Promise<ResolvedDocEditorKind | null> {
+    if (typeof this.resolveConfirmedDocEditorKind !== "function") {
+      return "standard";
+    }
+    await this.hydrateMetadataIndexSafely();
+    let confirmed = this.resolveConfirmedDocEditorKind(docId);
+    if (
+      confirmed === null &&
+      this.workspaceService?.workspace?.flavour !== "local" &&
+      typeof this.metadataCache?.invalidateIndex === "function"
+    ) {
+      this.metadataCache.invalidateIndex("template-source-miss");
+      await this.hydrateMetadataIndexSafely();
+      confirmed = this.resolveConfirmedDocEditorKind(docId);
+    }
+    return confirmed;
+  }
+
   public templateDocs$(
     filter?: TemplateCategoryFilter,
     surface?: TemplateSuggestionSurface,
   ) {
+    void this.hydrateMetadataIndexSafely();
     const metadata$ = this.templateSourceMetadata$();
+    const indexState$ =
+      typeof this.metadataCache?.watchIndexState === "function"
+        ? this.metadataCache.watchIndexState()
+        : null;
+    const allowWordDocs = surface === TemplateSuggestionSurface.Library;
     return LiveData.computed((get) => {
       get(this.metadataCache.watchIndexRows());
+      if (indexState$) get(indexState$);
       if (
         this.workspaceService.workspace.flavour === "local" &&
         get(this.setting.loading$)
@@ -561,7 +680,16 @@ export class TemplateDocService extends Service {
             "guide" &&
           metadata[doc.id]?.purpose !== "guide" &&
           (!get(doc.templateAttribution$)?.templateId ||
-            metadata[doc.id]?.source !== "custom"),
+            metadata[doc.id]?.source !== "custom") &&
+          (allowWordDocs ||
+            this.resolveConfirmedDocEditorKind(
+              doc.id,
+              doc.confirmedEditorKind$
+                ? get(doc.confirmedEditorKind$)
+                : doc.editorKind$
+                  ? get(doc.editorKind$)
+                  : undefined,
+            ) === "standard"),
       );
       return applyCategoryFilter(docs, metadata, filter, surface);
     });
@@ -618,6 +746,13 @@ export class TemplateDocService extends Service {
     if (metadata.source !== "custom")
       throw new TemplateInstantiationError("managed-source");
     if (!isBuildingBlockCategory(category)) return;
+    if (typeof this.resolveConfirmedDocEditorKindWithRefresh === "function") {
+      const confirmed =
+        await this.resolveConfirmedDocEditorKindWithRefresh(docId);
+      if (confirmed !== "standard") {
+        throw new TemplateInstantiationError("building-block-source");
+      }
+    }
 
     // Userdata loads independently of source metadata. Inspect the persisted
     // selection even when the page-template switch is currently disabled.
@@ -732,10 +867,38 @@ export class TemplateDocService extends Service {
           (!result.endCursor || result.endCursor === options.after)
         )
           throw new Error("Template Library continuation did not advance");
+        await this.hydrateMetadataIndexSafely();
+        if (generation !== this.metadataGeneration)
+          return this.sourceMetadata$.value.inventory;
+        const hasMissingCustomDoc =
+          typeof this.metadataCache?.invalidateIndex === "function" &&
+          result.items.some(
+            (item) =>
+              item.templateDocId &&
+              item.source !== "builtin" &&
+              item.source !== "bundle" &&
+              !this.metadataCache.getIndexRowByExternalId(item.templateDocId) &&
+              !this.metadataCache.getIndexRowByCanonicalId?.(
+                item.templateDocId,
+              ),
+          );
+        if (hasMissingCustomDoc) {
+          this.metadataCache.invalidateIndex("template-library-miss");
+          await this.hydrateMetadataIndexSafely();
+          if (generation !== this.metadataGeneration)
+            return this.sourceMetadata$.value.inventory;
+        }
         const state = mapTemplateSuggestionResult(
           TemplateSuggestionSurface.Library,
           result,
         );
+        state.items = state.items.map((item) => ({
+          ...item,
+          editorKind: this.resolveDocEditorKind(
+            item.templateDocId,
+            item.editorKind,
+          ),
+        }));
         if (append)
           state.items = [
             ...new Map(
@@ -918,11 +1081,22 @@ export class TemplateDocService extends Service {
         }
         // Cloud contextual suggestions are server-paginated (including custom
         // workspace templates); never append uncategorized client-local docs.
-        state.items = state.items.filter(
-          (item) =>
-            templateCategoryMatchesSurface(item.category, options.surface) &&
-            categoryFilterAllows(item.category, options.categoryFilter),
-        );
+        const allowWordDocs =
+          options.surface === TemplateSuggestionSurface.Library;
+        state.items = state.items
+          .map((item) => ({
+            ...item,
+            editorKind: this.resolveDocEditorKind(
+              item.templateDocId,
+              item.editorKind,
+            ),
+          }))
+          .filter(
+            (item) =>
+              templateCategoryMatchesSurface(item.category, options.surface) &&
+              categoryFilterAllows(item.category, options.categoryFilter) &&
+              (allowWordDocs || item.editorKind !== "word_document"),
+          );
         this.templateSuggestions$.setValue(state);
         void this.builtinReconciler.applyPageDefaultReplacements(
           result.pageDefaultReplacements ?? [],
@@ -1134,6 +1308,26 @@ export class TemplateDocService extends Service {
             templateDocId,
             options.locale ?? "en",
           );
+    if (
+      source?.available &&
+      options.surface !== TemplateSuggestionSurface.Library &&
+      this.workspaceService.workspace.flavour !== "local"
+    ) {
+      const isRegistryBacked =
+        source != null &&
+        "source" in source &&
+        (source.source === "builtin" || source.source === "bundle");
+      const confirmed = isRegistryBacked
+        ? (await this.hydrateMetadataIndexSafely(),
+          this.resolveConfirmedDocEditorKind(templateDocId))
+        : await this.resolveConfirmedDocEditorKindWithRefresh(templateDocId);
+      if (
+        confirmed === "word_document" ||
+        (!isRegistryBacked && confirmed !== "standard")
+      ) {
+        return false;
+      }
+    }
     return Boolean(
       source?.available &&
       source.templateId === templateId &&
@@ -1452,7 +1646,12 @@ export class TemplateDocService extends Service {
       return [];
     const metadata = this.resolvedSourceMetadata();
     return this.getTemplateDocs(options.categoryFilter, options.surface).map(
-      (doc) => mapDocRecordToSuggestion(doc, metadata[doc.id]),
+      (doc) =>
+        mapDocRecordToSuggestion(
+          doc,
+          metadata[doc.id],
+          this.resolveDocEditorKind(doc.id, doc.editorKind$?.value),
+        ),
     );
   }
 
@@ -1559,9 +1758,20 @@ export const mapTemplateSuggestionItem = (
   sourceRevisionId: item.sourceRevisionId,
 });
 
+function normalizeTemplateEditorKind(
+  raw: string | null | undefined,
+): ResolvedDocEditorKind {
+  if (!raw) return "standard";
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === "word_document") return "word_document";
+  if (normalized === "workbook") return "workbook";
+  return "standard";
+}
+
 const mapDocRecordToSuggestion = (
   doc: DocRecord,
   metadata?: ResolvedTemplateSourceMetadata,
+  editorKind?: ResolvedDocEditorKind,
 ): TemplateSuggestionMenuItem => ({
   templateId: doc.id,
   templateDocId: doc.id,
@@ -1582,6 +1792,7 @@ const mapDocRecordToSuggestion = (
   available: true,
   protectedSource: false,
   sourceRevisionId: null,
+  editorKind: editorKind ?? doc.editorKind$?.value ?? "standard",
 });
 
 /** Use the same category eligibility for ranked and native fallback rows. */

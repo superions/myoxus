@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCreatePresentation } from "@myoxus/core/components/page-list/use-create-presentation";
+import { useCreateWordDoc } from "@myoxus/core/components/page-list/use-create-word-doc";
 import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
 import { registerMyoxusCommand } from "@myoxus/core/commands";
 import { useGuard } from "@myoxus/core/components/guard";
@@ -1516,6 +1517,7 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
   const { mutate } = useSWRConfig();
   const createPageInFolder = useCreatePageInFolder();
   const folderId = folder.id ?? "";
+  const { create: createWordDoc } = useCreateWordDoc(folderId);
   const { create: createWorkbook } = useCreateWorkbook(folderId);
   const { create: createPresentation } = useCreatePresentation({ folder });
   const path = useMemo(
@@ -1721,6 +1723,13 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
               createPageInFolder(folder);
             }
           : undefined,
+        onCreateWordDoc:
+          canOrganize && Boolean(folderId) && createWordDoc
+            ? () => {
+                setCollapsed(false);
+                void createWordDoc();
+              }
+            : undefined,
         onCreateWorkbook:
           canOrganize && createWorkbook
             ? () => {
@@ -1921,6 +1930,7 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
     canOrganize,
     createPageInFolder,
     createPresentation,
+    createWordDoc,
     createWorkbook,
     docsService,
     favoriteService,

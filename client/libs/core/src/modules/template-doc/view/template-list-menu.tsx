@@ -276,11 +276,20 @@ const EMPTY_TEMPLATE_DOCS: DocRecord[] = [];
  * or below "Load more". Pickers without a surface (e.g. workspace settings)
  * keep their existing `DocItem` list.
  */
+const isExcludedFromRemainingTemplateDocs = (doc: DocRecord) =>
+  doc.confirmedEditorKind$
+    ? doc.confirmedEditorKind$.value !== "standard"
+    : doc.editorKind$?.value === "word_document";
+
 export function selectRemainingTemplateDocs(
   suggestionSurface: TemplateSuggestionSurface | undefined,
   templateDocs: DocRecord[],
 ): DocRecord[] {
-  return suggestionSurface ? EMPTY_TEMPLATE_DOCS : templateDocs;
+  if (suggestionSurface) return EMPTY_TEMPLATE_DOCS;
+  const hasExcluded = templateDocs.some(isExcludedFromRemainingTemplateDocs);
+  return hasExcluded
+    ? templateDocs.filter((doc) => !isExcludedFromRemainingTemplateDocs(doc))
+    : templateDocs;
 }
 
 /**
@@ -356,8 +365,15 @@ export const TemplateListMenuContent = ({
     suggestions.surface === suggestionSurface &&
     suggestions.status === "error";
   const suggestionItems = useMemo(
-    () => (shouldUseSuggestions ? suggestions.items : []),
-    [shouldUseSuggestions, suggestions.items],
+    () =>
+      shouldUseSuggestions
+        ? suggestionSurface === TemplateSuggestionSurface.Library
+          ? suggestions.items
+          : suggestions.items.filter(
+              (item) => item.editorKind !== "word_document",
+            )
+        : [],
+    [shouldUseSuggestions, suggestionSurface, suggestions.items],
   );
   const hasContinuation = Boolean(
     shouldUseSuggestions && suggestions.hasNextPage,

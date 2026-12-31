@@ -26,6 +26,8 @@ use tracing::instrument;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
+use super::comments::{build_doc_comment_content, extract_comment_plain_text, extract_imported_word_doc_comments};
+use super::comments_overlay::{OverlayCommentRecord, PostgresWordDocCommentsOverlay};
 use super::import::{
   WordDocImportDiagnostics, WordDocImportError, build_blank_word_document, clear_yjs_protection_settings,
   doc_has_comment_anchors, prepare_word_doc_import, reset_core_props_for_instantiation, settings_has_password_hash,
@@ -37,13 +39,15 @@ use super::materialize::{
 };
 use super::yjs_seed::{WordDocSeed, seed_word_doc_yjs};
 use crate::audit::AuditRecorder;
-use crate::auth::{AuthError, AuthResult};
+use crate::auth::{AuthError, AuthResult, AuthStore};
+use crate::comment::{CommentStore, NewComment};
 use crate::doc::{DocService, PageLifecycleCommit};
 use crate::docx::shared::{SharedOfficeLimits, inspect_ooxml_word_package, read_shared_ooxml_bounded};
 use crate::mime_policy::MimePolicyConfig;
 use crate::permission::{AccessController, DocResource, PermissionService, WorkspaceResource};
 use crate::ports::blob::{BlobKey, WordDocPackageStoragePort};
 use crate::ports::blob_service::{AttachmentBlobError, BlobService};
+use myoxus_domain::entities::ExternalCommentAuthor;
 
 /// Selects which package snapshot of a `WordDocument` to load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,6 +142,7 @@ pub struct WordDocService {
   blobs: Arc<BlobService>,
   packages: Arc<dyn WordDocPackageStoragePort>,
   audit: AuditRecorder,
+  comments: Option<(Arc<dyn CommentStore>, Arc<dyn AuthStore>)>,
 }
 
 impl WordDocService {
@@ -154,7 +159,15 @@ impl WordDocService {
       blobs,
       packages,
       audit,
+      comments: None,
     }
+  }
+
+  /// Attach optional Postgres comment + profile stores so `.docx` imports ingest
+  /// external comment threads and materialization overlays live Postgres comments.
+  pub fn with_comments(mut self, comments: Arc<dyn CommentStore>, auth: Arc<dyn AuthStore>) -> Self {
+    self.comments = Some((comments, auth));
+    self
   }
 
   /// Access the underlying [`DocService`].
@@ -299,6 +312,21 @@ impl WordDocService {
     actor_user_id: Uuid,
     opts: BlankWordDocOptions,
   ) -> AuthResult<CreatedWordDoc> {
+    self
+      .create_blank_with_paragraphs(workspace_id, actor_user_id, opts, &[])
+      .await
+  }
+
+  /// Create a blank native `WordDocument` seeded atomically with optional initial
+  /// body paragraphs in one package write and one database commit.
+  #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
+  pub async fn create_blank_with_paragraphs(
+    &self,
+    workspace_id: Uuid,
+    actor_user_id: Uuid,
+    opts: BlankWordDocOptions,
+    initial_paragraphs: &[String],
+  ) -> AuthResult<CreatedWordDoc> {
     let ws = WorkspaceResource {
       workspace_id,
       user_id: actor_user_id,
@@ -316,12 +344,29 @@ impl WordDocService {
         trimmed.to_string()
       }
     };
-    let doc = build_blank_word_document(
+    let mut doc = build_blank_word_document(
       &title,
       opts.locale.as_deref(),
       opts.body_font.as_deref(),
       opts.heading_font.as_deref(),
     );
+    if !initial_paragraphs.is_empty() {
+      doc.body = initial_paragraphs
+        .iter()
+        .map(|text| {
+          let mut para = craft_wordmodel::Paragraph::new();
+          para.text = text.clone().into();
+          if !para.text.is_empty() {
+            para.runs.push(craft_wordmodel::Run {
+              len: para.text.len(),
+              props: Default::default(),
+            });
+          }
+          craft_wordmodel::para_block(para)
+        })
+        .collect();
+      doc.ensure_nonempty();
+    }
     let docx_bytes = craft_docx::write_as_with_options(&doc, Flavor::Document, WriteOptions::default())
       .map_err(|e| AuthError::Storage(format!("failed to encode blank word document: {e}")))?;
     let seeded_yjs =
@@ -433,14 +478,22 @@ impl WordDocService {
       .create_word_doc(workspace_id, doc_id, actor_user_id, &prepared.title, req.doc_kind, seed)
       .await
     {
-      Ok(commit) => Ok(CreatedWordDoc {
-        commit,
-        package_id,
-        object_key,
-        package_flavor: prepared.package_flavor,
-        protected_flags: prepared.protected_flags,
-        diagnostics: prepared.diagnostics,
-      }),
+      Ok(commit) => {
+        if let Err(err) = self
+          .ingest_imported_comments(workspace_id, doc_id, actor_user_id, &prepared.document)
+          .await
+        {
+          tracing::warn!(error = %err, %workspace_id, %doc_id, "failed to ingest imported docx comments");
+        }
+        Ok(CreatedWordDoc {
+          commit,
+          package_id,
+          object_key,
+          package_flavor: prepared.package_flavor,
+          protected_flags: prepared.protected_flags,
+          diagnostics: prepared.diagnostics,
+        })
+      }
       Err(err) => {
         let _ = self.packages.delete_package(&object_key).await;
         Err(err.into())
@@ -1046,6 +1099,13 @@ impl WordDocService {
     .await
     .map_err(|_| AuthError::Storage("word document import worker failed".into()))??;
 
+    if !matches!(
+      prepared.package_flavor,
+      WordDocPackageFlavor::Dotx | WordDocPackageFlavor::Dotm
+    ) {
+      return Err(WordDocImportError::Invalid.into());
+    }
+
     let mut doc = prepared.document;
     strip_all_protection(&mut doc);
     strip_document_comments(&mut doc);
@@ -1219,20 +1279,79 @@ impl WordDocService {
     source: &DocResource,
     selection: WordDocPackageSelection,
     discard_unusable_mail_merge: bool,
-    mut comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
+    comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
   ) -> Result<(WordDocStoredRecord, Vec<u8>), WordDocServiceError> {
     let record = self.read_record(source, selection).await?;
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
 
     let return_raw = match selection {
       WordDocPackageSelection::Original => true,
-      WordDocPackageSelection::Current => !record.edited,
+      WordDocPackageSelection::Current => !record.edited && self.comments.is_none(),
       WordDocPackageSelection::History(_) => record.history_is_original,
     };
     if return_raw {
       self.permission.assert(source, DocAction::Read).await?;
       return Ok((record, pkg_bytes));
     }
+
+    // For unedited `Current` docs with Postgres comment store attached, overlay
+    // Postgres comments onto the raw package only when package comments or live
+    // Postgres comments exist (preserving raw byte identity when neither exists).
+    if selection == WordDocPackageSelection::Current && !record.edited {
+      let (overlay, has_pg_comments) = match comments_overlay {
+        Some(o) => (Some(o), true),
+        None => match self.build_comments_overlay(source.doc_id, true).await? {
+          Some((o, has_rows)) => (Some(o), has_rows),
+          None => (None, false),
+        },
+      };
+      self.permission.assert(source, DocAction::Read).await?;
+      let title = record.title.clone();
+      let pkg_flavor = record.selected_package.package_flavor;
+      let bytes = tokio::task::spawn_blocking(move || {
+        let mut doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
+          .map_err(|_| AuthError::Storage("failed to read stored word package".into()))?;
+        let has_pkg_comments = !doc.comments.is_empty();
+        if !has_pkg_comments && !has_pg_comments {
+          return Ok::<_, WordDocServiceError>(pkg_bytes);
+        }
+        doc.core.title = title;
+        if let Some(mut ov) = overlay {
+          ov.apply(&mut doc)?;
+        }
+        let flavor = match pkg_flavor {
+          WordDocPackageFlavor::Docx => Flavor::Document,
+          WordDocPackageFlavor::Docm => Flavor::MacroDocument,
+          WordDocPackageFlavor::Dotx => Flavor::Template,
+          WordDocPackageFlavor::Dotm => Flavor::MacroTemplate,
+        };
+        let encoded = craft_docx::write_as_with_options(
+          &doc,
+          flavor,
+          WriteOptions {
+            discard_unusable_mail_merge,
+          },
+        )
+        .map_err(|err| match err {
+          craft_docx::DocxError::MailMerge(reason) => {
+            WordDocServiceError::Materialize(WordDocMaterializeError::MailMerge(reason))
+          }
+          other => WordDocServiceError::Import(WordDocImportError::Conversion(other.to_string())),
+        })?;
+        Ok::<_, WordDocServiceError>(encoded)
+      })
+      .await
+      .map_err(|_| AuthError::Storage("word document export worker failed".into()))??;
+      self.permission.assert(source, DocAction::Read).await?;
+      return Ok((record, bytes));
+    }
+
+    let auto_overlay = if comments_overlay.is_none() {
+      self.build_comments_overlay(source.doc_id, false).await?.map(|(o, _)| o)
+    } else {
+      None
+    };
+    let mut comments_overlay = comments_overlay.or(auto_overlay);
 
     let yjs_bytes = match selection {
       WordDocPackageSelection::History(_) => record
@@ -1391,8 +1510,18 @@ impl WordDocService {
     record: &WordDocStoredRecord,
     load_raw: bool,
     yjs_bytes: Vec<u8>,
-    mut comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
+    comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
   ) -> Result<craft_wordmodel::Document, WordDocServiceError> {
+    let auto_overlay = if comments_overlay.is_none() {
+      self
+        .build_comments_overlay(source.doc_id, load_raw)
+        .await?
+        .map(|(o, _)| o)
+    } else {
+      None
+    };
+    let mut comments_overlay = comments_overlay.or(auto_overlay);
+
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
     let title = record.title.clone();
 
@@ -1403,6 +1532,11 @@ impl WordDocService {
           .map_err(|_| AuthError::Storage("failed to read stored word package".into()))?;
         // Single-truth title for PDF/preview even while `edited = false`.
         doc.core.title = title;
+        if let Some(overlay) = comments_overlay.as_deref_mut() {
+          overlay
+            .apply(&mut doc)
+            .map_err(|e| AuthError::Storage(format!("failed to overlay comments: {e}")))?;
+        }
         Ok::<_, AuthError>(doc)
       })
       .await
@@ -1434,6 +1568,168 @@ impl WordDocService {
     .await
     .map_err(|_| AuthError::Storage("word document materialize worker failed".into()))??;
     Ok(doc)
+  }
+
+  async fn ingest_imported_comments(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Uuid,
+    doc: &craft_wordmodel::Document,
+  ) -> Result<(), AuthError> {
+    let Some((comment_store, _)) = &self.comments else {
+      return Ok(());
+    };
+    let imported = extract_imported_word_doc_comments(doc);
+    if imported.is_empty() {
+      return Ok(());
+    }
+    let mut durable_to_uuid: std::collections::HashMap<String, Uuid> =
+      std::collections::HashMap::with_capacity(imported.len());
+    for entry in imported {
+      let parent_comment_id = entry
+        .parent_word_durable_id
+        .as_deref()
+        .and_then(|pid| durable_to_uuid.get(pid).copied());
+      let now = entry
+        .date_utc
+        .as_deref()
+        .and_then(|raw| chrono::DateTime::parse_from_rfc3339(raw).ok())
+        .map(|dt| dt.with_timezone(&chrono::Utc))
+        .unwrap_or_else(chrono::Utc::now);
+      let body = build_doc_comment_content(&entry.body_text, None);
+      let external_author = ExternalCommentAuthor {
+        name: entry.external_author,
+        initials: entry.author_initials,
+        email: None,
+        source: Some("docx".to_owned()),
+      };
+      let created = comment_store
+        .create_comment(NewComment {
+          workspace_id,
+          doc_id,
+          parent_comment_id,
+          author_id: None,
+          external_author: Some(external_author),
+          word_durable_id: Some(entry.word_durable_id.clone()),
+          body,
+          now,
+          notification_intents: Vec::new(),
+        })
+        .await?;
+      if entry.resolved {
+        comment_store
+          .set_comment_resolved(created.id, true, actor_user_id, now)
+          .await?;
+      }
+      durable_to_uuid.insert(entry.word_durable_id, created.id);
+    }
+    Ok(())
+  }
+
+  async fn build_comments_overlay(
+    &self,
+    doc_id: Uuid,
+    for_raw_package: bool,
+  ) -> Result<Option<(Box<dyn WordDocCommentsOverlay + Send>, bool)>, AuthError> {
+    let Some((comment_store, auth_store)) = self.comments.as_ref() else {
+      return Ok(None);
+    };
+    let mut all_comments = Vec::new();
+    let mut skip = 0i64;
+    loop {
+      let page = comment_store.list_comments(doc_id, None, skip, 200, None).await?;
+      if page.is_empty() {
+        break;
+      }
+      skip += page.len() as i64;
+      for root in page {
+        let root_id = root.id;
+        all_comments.push(root);
+        let mut reply_skip = 0i64;
+        loop {
+          let replies = comment_store
+            .list_comments(doc_id, Some(root_id), reply_skip, 200, None)
+            .await?;
+          if replies.is_empty() {
+            break;
+          }
+          reply_skip += replies.len() as i64;
+          all_comments.extend(replies);
+        }
+      }
+    }
+    if all_comments.is_empty() {
+      // Still return an empty overlay so deleted package comments stay suppressed.
+      let overlay = if for_raw_package {
+        PostgresWordDocCommentsOverlay::for_raw_package(Vec::new())
+      } else {
+        PostgresWordDocCommentsOverlay::new(Vec::new())
+      };
+      return Ok(Some((Box::new(overlay), false)));
+    }
+    let mut author_ids: Vec<Uuid> = all_comments.iter().filter_map(|c| c.author_id).collect();
+    author_ids.sort_unstable();
+    author_ids.dedup();
+    let profiles = auth_store.get_historical_profiles(&author_ids).await?;
+
+    let mut records = Vec::with_capacity(all_comments.len());
+    for comment in all_comments {
+      let (author_name, author_initials) = match comment.author_id {
+        Some(uid) => {
+          let name = profiles
+            .get(&uid)
+            .and_then(|p| p.name.clone().or_else(|| Some(p.email.clone())))
+            .unwrap_or_else(|| "Myoxus User".to_owned());
+          let initials = name
+            .split_whitespace()
+            .filter_map(|w| w.chars().next())
+            .take(2)
+            .collect::<String>()
+            .to_uppercase();
+          (name, initials)
+        }
+        None => {
+          let name = comment
+            .external_author
+            .as_ref()
+            .map(|a| a.name.clone())
+            .unwrap_or_else(|| "External Author".to_owned());
+          let initials = comment
+            .external_author
+            .as_ref()
+            .and_then(|a| a.initials.clone())
+            .unwrap_or_default();
+          (name, initials)
+        }
+      };
+      let quote = if comment.parent_comment_id.is_none() {
+        comment_store.get_comment_anchor(comment.id).await?.and_then(|v| {
+          v.get("quote")
+            .and_then(serde_json::Value::as_str)
+            .map(ToOwned::to_owned)
+        })
+      } else {
+        None
+      };
+      records.push(OverlayCommentRecord {
+        id: comment.id,
+        parent_id: comment.parent_comment_id,
+        word_durable_id: comment.word_durable_id,
+        author_name,
+        author_initials,
+        created_at_iso: comment.created_at.to_rfc3339(),
+        resolved: comment.resolved,
+        body_text: extract_comment_plain_text(&comment.body),
+        quote,
+      });
+    }
+    let overlay = if for_raw_package {
+      PostgresWordDocCommentsOverlay::for_raw_package(records)
+    } else {
+      PostgresWordDocCommentsOverlay::new(records)
+    };
+    Ok(Some((Box::new(overlay), true)))
   }
 
   #[allow(clippy::too_many_arguments)]

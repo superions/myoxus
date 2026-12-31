@@ -1499,9 +1499,9 @@ async fn load_graph_resource(
         let Some(row) = row else {
           return Ok(None);
         };
-        // A Yjs-only copy or move would strand the private package. Reject
-        // direct and transitive selections while building the preflight graph.
-        if row.get::<bool, _>("workbook") || row.get::<bool, _>("word_doc") {
+        // A Yjs-only copy or move would strand a workbook's private package.
+        // WordDocuments travel with their immutable package and history pins (`WD-04e`).
+        if row.get::<bool, _>("workbook") {
           return Err(AuthError::InvalidInput(
             WorkspaceContentErrorCode::SelectedResourceUnsupported.as_str().into(),
           ));

@@ -181,7 +181,7 @@ fn bounded_excerpt(input: &str, max_chars: usize) -> String {
 /// Checks direct paragraph `props.outlineLevel` / `props.outlineLvl` first (Word uses
 /// 0-based `0..=8`), then falls back to `props.style` matched against `meta.styles`
 /// and standard built-in heading style names (`Heading1`..`Heading9`, `Title`).
-fn collect_body_heading_levels(doc: &Doc) -> BTreeMap<String, u8> {
+pub(crate) fn collect_body_heading_levels(doc: &Doc) -> BTreeMap<String, u8> {
   let mut levels = BTreeMap::new();
   let txn = doc.transact();
   let Some(root) = txn.get_map(WORD_DOC_ROOT_KEY) else {

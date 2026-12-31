@@ -44,8 +44,8 @@ use super::operation_control::{
   materialize_operation_blobs, operation_publication_receipt, parse_target_uuid,
   persist_materialization_cleanup_failure, port_error_kind, publication_database_error, publication_failure,
   publication_repository_error, publication_storage, publication_tag_error, publication_transaction_retry_cause,
-  publish_operation_blob_catalog, publish_operation_overviews, verify_operation_blob_quota, workspace_overview_state,
-  workspace_role_name,
+  publish_operation_blob_catalog, publish_operation_overviews, verify_operation_blob_and_doc_quota,
+  workspace_overview_state, workspace_role_name,
 };
 use super::redirect::{resolve_document_reference_in_tx, resolve_resource_reference_in_tx};
 use super::{git_handoff, git_undo};
@@ -967,7 +967,123 @@ impl PgWorkspaceContentMovePublicationRepository {
           ));
         }
 
-        verify_operation_blob_quota(&mut tx, target_workspace_id, &blob_proofs, self.default_workspace_quota_mb).await?;
+        // WD-04e Step (a): ensure `workspace_storage_stats` rows exist for both
+        // workspaces and lock both in sorted UUID order before quota checks.
+        let mut locked_ws_ids = vec![source_workspace_id, target_workspace_id];
+        locked_ws_ids.sort_unstable();
+        locked_ws_ids.dedup();
+        for ws_id in &locked_ws_ids {
+          sqlx::query(
+            "INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size, updated_at)
+             VALUES ($1, 0, 0, now())
+             ON CONFLICT (workspace_id) DO NOTHING",
+          )
+          .bind(*ws_id)
+          .execute(&mut *tx)
+          .await
+          .map_err(PgWorkspaceContentOperationRepository::storage)?;
+        }
+        sqlx::query(
+          "SELECT w.id FROM workspaces w
+           JOIN workspace_storage_stats s ON s.workspace_id = w.id
+           WHERE w.id = ANY($1)
+           ORDER BY w.id
+           FOR UPDATE OF w, s",
+        )
+        .bind(&locked_ws_ids)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(PgWorkspaceContentOperationRepository::storage)?;
+
+        // WD-04e Step (b): compute target net-new unique WordDocument package
+        // bytes excluding `moved_docs` so quota enforcement accounts for newly
+        // arriving `word-doc-packages/*` objects without double-counting shared keys.
+        let extra_doc_bytes: i64 = if moved_docs.is_empty() {
+          0
+        } else {
+          sqlx::query_scalar(
+            "SELECT COALESCE(SUM(pkg.package_bytes), 0)::BIGINT
+             FROM (
+               SELECT p.object_key, MAX(p.package_bytes) AS package_bytes
+               FROM document_word_doc_packages p
+               WHERE p.doc_id = ANY($1)
+                 AND NOT EXISTS (
+                   SELECT 1
+                   FROM document_word_doc_packages p2
+                   JOIN docs d2 ON d2.id = p2.doc_id
+                   WHERE d2.workspace_id = $2
+                     AND d2.id <> ALL($1)
+                     AND p2.object_key = p.object_key
+                 )
+               GROUP BY p.object_key
+             ) pkg",
+          )
+          .bind(&moved_docs)
+          .bind(target_workspace_id)
+          .fetch_one(&mut *tx)
+          .await
+          .map_err(PgWorkspaceContentOperationRepository::storage)?
+        };
+        let extra_doc_bytes = u64::try_from(extra_doc_bytes.max(0)).unwrap_or(0);
+
+        // Remap `doc_history_blob_pins` strictly from per-history lineage decisions
+        // (preserving `Decision::Keep` pins, remapping `Decision::Remap` pins, and
+        // dropping `Decision::Omit`/`Decision::Unavailable` pins without mutating
+        // immutable `document_word_doc_packages` or `doc_histories.snapshot` rows).
+        if !moved_docs.is_empty() {
+          use myoxus_application::workspace_content_operation::WorkspaceContentReferenceDecision as Decision;
+          for lineage in &batch.revision_manifest.history_reference_lineage {
+            if !moved_docs.contains(&lineage.doc_id) {
+              continue;
+            }
+            let mut desired_pins: std::collections::BTreeSet<(Uuid, String)> = std::collections::BTreeSet::new();
+            for occ in &lineage.plan.occurrences {
+              let is_word_asset = matches!(
+                occ.position,
+                yjs::NativeReferencePosition::WordDocObjectBlob { .. }
+                  | yjs::NativeReferencePosition::WordDocMetaSvg { .. }
+              );
+              if !is_word_asset {
+                continue;
+              }
+              match &occ.decision {
+                Decision::Keep { target } | Decision::Remap { target } => {
+                  desired_pins.insert((target.workspace_id(), target.resource_id().to_string()));
+                }
+                Decision::Omit | Decision::Unavailable => {}
+              }
+            }
+            sqlx::query("DELETE FROM doc_history_blob_pins WHERE doc_id = $1 AND history_id = $2")
+              .bind(lineage.doc_id)
+              .bind(lineage.history_id)
+              .execute(&mut *tx)
+              .await
+              .map_err(move_conflict)?;
+            for (pin_ws, pin_key) in desired_pins {
+              sqlx::query(
+                "INSERT INTO doc_history_blob_pins (doc_id, history_id, blob_workspace_id, blob_key)
+                 VALUES ($1, $2, $3, $4)
+                 ON CONFLICT DO NOTHING",
+              )
+              .bind(lineage.doc_id)
+              .bind(lineage.history_id)
+              .bind(pin_ws)
+              .bind(pin_key)
+              .execute(&mut *tx)
+              .await
+              .map_err(move_conflict)?;
+            }
+          }
+        }
+
+        verify_operation_blob_and_doc_quota(
+          &mut tx,
+          target_workspace_id,
+          &blob_proofs,
+          extra_doc_bytes,
+          self.default_workspace_quota_mb,
+        )
+        .await?;
         publish_operation_blob_catalog(&mut tx, target_workspace_id, &blob_proofs).await?;
 
         publish_move_database_references(&mut tx, &batch).await?;
@@ -1221,6 +1337,12 @@ impl PgWorkspaceContentMovePublicationRepository {
               return Err(publication_failure(WorkspaceContentErrorCode::ExtractBlobStagingStateChanged));
             }
           }
+        }
+
+        // WD-04e Step (c): recompute authoritative `snapshot_size` on BOTH
+        // workspaces strictly AFTER `ExtractFolder` activates the target workspace.
+        for ws_id in [source_workspace_id, target_workspace_id] {
+          crate::doc::SqlxDocStore::recompute_workspace_snapshot_storage_stats_in_tx(&mut tx, ws_id).await?;
         }
 
         let mut resources = batch.mappings.iter()

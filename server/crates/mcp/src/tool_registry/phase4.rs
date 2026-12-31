@@ -220,6 +220,7 @@ pub(super) fn tools() -> Vec<Value> {
             "maxItems": 10,
             "items": { "type": "string", "enum": ["content", "overview", "database_row", "template", "guide"] }
           },
+          "editor_kind": { "type": ["string", "null"], "enum": ["standard", "workbook", "word_document", null] },
           "is_workbook": { "type": ["boolean", "null"] },
           "is_template": { "type": ["boolean", "null"] },
           "primary_mode": { "type": ["string", "null"], "enum": ["page", "edgeless", "presentation", null] },
@@ -523,6 +524,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
               "externalId": { "type": "string" },
               "title": { "type": "string" },
               "docKind": { "type": "string", "enum": ["content", "overview", "database_row", "template", "guide"] },
+              "editorKind": { "type": "string", "enum": ["standard", "workbook", "word_document"] },
               "isWorkbook": { "type": "boolean" },
               "isTemplate": { "type": "boolean" },
               "primaryMode": { "type": ["string", "null"] },

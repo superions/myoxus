@@ -480,6 +480,7 @@ pub async fn import_word_doc_handler(
     let mut password: Option<zeroize::Zeroizing<String>> = None;
     let mut folder_id: Option<String> = None;
     let mut title_override: Option<String> = None;
+    let mut instantiate_template: Option<bool> = None;
     loop {
       let field = match multipart.next_field().await {
         Ok(field) => field,
@@ -576,15 +577,43 @@ pub async fn import_word_doc_handler(
             }
           }
         }
+        Some("instantiateTemplate") | Some("instantiate_template") if instantiate_template.is_none() => {
+          match read_capped_multipart_text(field, 16).await {
+            Ok(value) => match value.trim().to_ascii_lowercase().as_str() {
+              "true" | "1" => instantiate_template = Some(true),
+              "false" | "0" | "" => instantiate_template = Some(false),
+              _ => {
+                return Err(word_doc_error(
+                  StatusCode::BAD_REQUEST,
+                  "invalid_upload",
+                  "The instantiateTemplate flag must be a boolean.",
+                ));
+              }
+            },
+            Err(_) => {
+              return Err(word_doc_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_upload",
+                "The instantiateTemplate flag is invalid.",
+              ));
+            }
+          }
+        }
         _ => {}
       }
     }
-    Ok((file, password, folder_id, title_override))
+    Ok((
+      file,
+      password,
+      folder_id,
+      title_override,
+      instantiate_template.unwrap_or(false),
+    ))
   })
   .await;
   drop(upload_permit);
 
-  let (file, password, folder_id, title_override) = match parsed_form {
+  let (file, password, folder_id, title_override, instantiate_template) = match parsed_form {
     Ok(Ok(parts)) => parts,
     Ok(Err(resp)) => return resp,
     Err(_) => {
@@ -616,22 +645,22 @@ pub async fn import_word_doc_handler(
   // release the permit while CPU-bound import work is still running.
   let task = tokio::spawn(async move {
     let _permit = import_permit;
-    service
-      .upload(
-        workspace_id,
-        actor_id,
-        UploadWordDocRequest {
-          filename,
-          declared_mime,
-          bytes,
-          title: title_override,
-          folder_id,
-          password,
-          doc_kind: None,
-        },
-        &mime_policy,
-      )
-      .await
+    let request = UploadWordDocRequest {
+      filename,
+      declared_mime,
+      bytes,
+      title: title_override,
+      folder_id,
+      password,
+      doc_kind: None,
+    };
+    if instantiate_template {
+      service
+        .instantiate_dotx_bytes(workspace_id, actor_id, request, &mime_policy)
+        .await
+    } else {
+      service.upload(workspace_id, actor_id, request, &mime_policy).await
+    }
   });
 
   match tokio::time::timeout(IMPORT_TIMEOUT, task).await {

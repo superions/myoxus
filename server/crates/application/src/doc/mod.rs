@@ -2405,6 +2405,46 @@ impl DocService {
       .await
   }
 
+  /// Commit one validated `WordDocument` body delta with optional optimistic
+  /// `expected_revision` checking, invalidating snapshot/metadata caches and
+  /// triggering non-fatal compaction.
+  pub async fn push_word_doc_body_update(
+    &self,
+    workspace_id: Uuid,
+    actor_user_id: Uuid,
+    doc_id: Uuid,
+    expected_revision: Option<String>,
+    payload: Vec<u8>,
+  ) -> AuthResult<DocUpdatePersistenceResult> {
+    let result = self
+      .store
+      .push_update(DocUpdateWrite {
+        sync_operation_id: None,
+        connection_context: None,
+        workspace_id,
+        target: DocWriteTarget::Internal(doc_id),
+        payload,
+        space_kind: DocSpaceKind::Workspace,
+        actor_user_id: Some(actor_user_id),
+        client_format: None,
+        client_capabilities: None,
+        initial_provenance: None,
+        validated_external_update: None,
+        word_doc_write_mode: WordDocWriteMode::BodyMutate,
+        expected_revision,
+      })
+      .await?;
+    if let Some(cache) = &self.write.doc_cache {
+      cache.invalidate_snapshot(workspace_id, doc_id).await;
+      cache.invalidate_metadata(doc_id).await;
+      cache.invalidate_timestamps(workspace_id).await;
+    }
+    if let Err(error) = self.write.compaction.maybe_compact(workspace_id, doc_id).await {
+      tracing::warn!(%workspace_id, %doc_id, error = %error, "WordDocument body-update compaction failed");
+    }
+    Ok(result)
+  }
+
   /// Commit one native accepted Organizer projection through the existing
   /// system-document writer, then retain ordinary cache/compaction behavior.
   pub(crate) async fn commit_project_placement(

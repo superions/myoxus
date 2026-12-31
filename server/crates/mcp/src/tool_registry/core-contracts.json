@@ -2162,7 +2162,7 @@
         },
         "editorKind": {
           "type": "string",
-          "enum": ["standard", "workbook"]
+          "enum": ["standard", "workbook", "word_document"]
         },
         "primaryMode": {
           "type": ["string", "null"],

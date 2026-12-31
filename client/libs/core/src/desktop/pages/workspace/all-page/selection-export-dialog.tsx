@@ -1,13 +1,26 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { DocsService } from "@myoxus/core/modules/doc";
 import {
   FetchService,
   WorkspaceServerService,
 } from "@myoxus/core/modules/server";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
-import { useService } from "@myoxus/infra";
+import {
+  LiveData,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from "@myoxus/infra";
 import * as UI from "@myoxus/ui-facade";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+
+interface SelectionFormatClassification {
+  readonly hasPages: boolean;
+  readonly hasWordDocs: boolean;
+}
 
 /** Hold the menu's exact selection while the underlying inventory refreshes. */
 export function SelectionExportDialog({
@@ -20,16 +33,68 @@ export function SelectionExportDialog({
   const t = useI18n();
   const server = useService(WorkspaceServerService).server;
   const workspaceId = useService(WorkspaceService).workspace.id;
+  const docsService = useServiceOptional(DocsService);
+
+  // Mirror server `Selection::source` (`workspace_export/selection.rs`) using
+  // authoritative `confirmedEditorKind$` + `primaryMode$` so WordDocument+Workbook
+  // or WordDocument+Presentation selections never advertise inapplicable Markdown
+  // or page-template PDF copy.
+  const classification: SelectionFormatClassification = useLiveData(
+    useMemo(() => {
+      if (!docsService || docIds.length === 0) return null;
+      return LiveData.computed<SelectionFormatClassification>((get) => {
+        let hasPages = false;
+        let hasWordDocs = false;
+        for (const id of docIds) {
+          const record = get(docsService.list.doc$(id));
+          if (!record) {
+            hasPages = true;
+            continue;
+          }
+          const kind = get(record.confirmedEditorKind$);
+          if (kind === null) {
+            hasPages = true;
+            continue;
+          }
+          if (kind === "word_document") {
+            hasWordDocs = true;
+            continue;
+          }
+          if (kind === "workbook") {
+            continue;
+          }
+          const primaryMode = get(record.primaryMode$);
+          if (primaryMode !== "edgeless" && primaryMode !== "presentation") {
+            hasPages = true;
+          }
+        }
+        return { hasPages, hasWordDocs };
+      });
+    }, [docIds, docsService]),
+  ) ?? { hasPages: true, hasWordDocs: false };
+
+  const wordDocOnlyFormat =
+    classification.hasWordDocs && !classification.hasPages;
+  const showFormatSelector =
+    classification.hasPages || classification.hasWordDocs;
+
   const [pageFormat, setFormat] = useState<"docx" | "pdf" | "markdown">("docx");
+  const effectiveFormat: "docx" | "pdf" | "markdown" = !showFormatSelector
+    ? "docx"
+    : wordDocOnlyFormat && pageFormat === "markdown"
+      ? "docx"
+      : pageFormat;
   const [phase, setPhase] = useState<"idle" | "fetching" | "saving">("idle");
   const [error, setError] = useState<string>();
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
+
   const close = () => {
     if (phase === "saving") return;
     active.current?.abort();
     onClose();
   };
+
   const submit = async () => {
     if (active.current || !server) return;
     const controller = new AbortController();
@@ -48,7 +113,7 @@ export function SelectionExportDialog({
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ docIds, pageFormat }),
+            body: JSON.stringify({ docIds, pageFormat: effectiveFormat }),
             throwOnHttpError: false,
             timeout: 300_000,
             signal,
@@ -76,15 +141,23 @@ export function SelectionExportDialog({
         setError(
           [401, 403, 404].includes(status)
             ? t["com.myoxus.export.selection.access"]()
-            : status === 412
-              ? t["com.myoxus.export.selection.template"]()
-              : status === 413
-                ? t["com.myoxus.export.selection.size"]()
-                : status === 424
-                  ? t["com.myoxus.export.selection.asset"]()
-                  : status === 422
-                    ? t["com.myoxus.export.selection.conversion"]()
-                    : t["com.myoxus.export.selection.failed"](),
+            : status === 409
+              ? t["com.myoxus.export.selection.mail-merge"]()
+              : status === 412
+                ? t["com.myoxus.export.selection.template"]()
+                : status === 413
+                  ? t["com.myoxus.export.selection.size"]()
+                  : status === 424
+                    ? t["com.myoxus.export.selection.asset"]()
+                    : status === 429
+                      ? t["com.myoxus.export.selection.busy-limit"]()
+                      : status === 422
+                        ? wordDocOnlyFormat
+                          ? t[
+                              "com.myoxus.export.selection.word-doc-conversion"
+                            ]()
+                          : t["com.myoxus.export.selection.conversion"]()
+                        : t["com.myoxus.export.selection.failed"](),
         );
       }
     } catch {
@@ -94,7 +167,26 @@ export function SelectionExportDialog({
       if (!signal.aborted) setPhase("idle");
     }
   };
+
   const busy = phase !== "idle";
+  const formatLabel = wordDocOnlyFormat
+    ? t["com.myoxus.export.selection.word-doc-format"]()
+    : t["com.myoxus.export.selection.pages"]();
+  const formatOptions = wordDocOnlyFormat
+    ? [
+        { value: "docx", label: "Word (.docx)" },
+        { value: "pdf", label: "PDF" },
+      ]
+    : [
+        { value: "docx", label: "Word" },
+        { value: "pdf", label: "PDF" },
+        { value: "markdown", label: "Markdown" },
+      ];
+  const formatDescription =
+    wordDocOnlyFormat && effectiveFormat === "pdf"
+      ? t["com.myoxus.export.selection.word-doc-pdf"]()
+      : t[`com.myoxus.export.selection.${effectiveFormat}`]();
+
   return (
     <UI.Modal
       open
@@ -109,31 +201,29 @@ export function SelectionExportDialog({
       }}
     >
       <UI.Stack gap="md">
-        <UI.Stack gap="xs">
-          <UI.MyoxusText>
-            {t["com.myoxus.export.selection.pages"]()}
-          </UI.MyoxusText>
-          <UI.MyoxusSegmentedControl
-            aria-label={t["com.myoxus.export.selection.pages"]()}
-            layout="fluid"
-            disabled={busy}
-            value={pageFormat}
-            data={[
-              { value: "docx", label: "Word" },
-              { value: "pdf", label: "PDF" },
-              { value: "markdown", label: "Markdown" },
-            ]}
-            onChange={(value) => {
-              if (value === "docx" || value === "pdf" || value === "markdown") {
-                setFormat(value);
-                setError(undefined);
-              }
-            }}
-          />
-          <UI.MyoxusText tone="secondary">
-            {t[`com.myoxus.export.selection.${pageFormat}`]()}
-          </UI.MyoxusText>
-        </UI.Stack>
+        {showFormatSelector ? (
+          <UI.Stack gap="xs">
+            <UI.MyoxusText>{formatLabel}</UI.MyoxusText>
+            <UI.MyoxusSegmentedControl
+              aria-label={formatLabel}
+              layout="fluid"
+              disabled={busy}
+              value={effectiveFormat}
+              data={formatOptions}
+              onChange={(value) => {
+                if (
+                  value === "docx" ||
+                  value === "pdf" ||
+                  (!wordDocOnlyFormat && value === "markdown")
+                ) {
+                  setFormat(value);
+                  setError(undefined);
+                }
+              }}
+            />
+            <UI.MyoxusText tone="secondary">{formatDescription}</UI.MyoxusText>
+          </UI.Stack>
+        ) : null}
         <UI.MyoxusText>
           {t["com.myoxus.export.selection.other"]()}
         </UI.MyoxusText>
@@ -152,6 +242,7 @@ export function SelectionExportDialog({
           <UI.Button
             variant="primary"
             disabled={!server || busy}
+            data-testid="selection-export-download"
             onClick={() => void submit()}
           >
             {busy

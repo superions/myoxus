@@ -95,6 +95,14 @@ pub(super) const PRESENTATIONS: &[ToolService] = &[ToolService::Presentations];
 
 pub(super) const PRESENTATIONS_WRITE: &[ToolService] = &[ToolService::Presentations, ToolService::Idempotency];
 
+pub(super) const WORD_DOCS: &[ToolService] = &[ToolService::DocumentPersistence, ToolService::WordDocs];
+
+pub(super) const WORD_DOCS_WRITE: &[ToolService] = &[
+  ToolService::DocumentPersistence,
+  ToolService::WordDocs,
+  ToolService::Idempotency,
+];
+
 pub(super) const WORKBOOKS: &[ToolService] = &[ToolService::DocumentPersistence, ToolService::Workbooks];
 
 pub(super) const WORKBOOKS_WRITE: &[ToolService] = &[
@@ -923,6 +931,23 @@ pub(super) fn policy(name: &str) -> Option<ToolPolicy> {
       "document",
       Some("mcp.presentation.import_pptx"),
       false,
+      true,
+    ),
+    "word_doc_get" | "word_doc_read" | "word_doc_export" => read("read:docs", WORD_DOCS, "word_doc"),
+    "word_doc_create" => write(
+      "write:docs",
+      WORD_DOCS_WRITE,
+      "word_doc",
+      Some("mcp.word_doc.create"),
+      false,
+      true,
+    ),
+    "word_doc_edit" => write(
+      "write:docs",
+      WORD_DOCS_WRITE,
+      "word_doc",
+      Some("mcp.word_doc.edit"),
+      true,
       true,
     ),
     "workbook_list"

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCreatePresentation } from "@myoxus/core/components/page-list/use-create-presentation";
+import { useCreateWordDoc } from "@myoxus/core/components/page-list/use-create-word-doc";
 import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
@@ -28,6 +29,7 @@ import {
   DiagramIcon,
   EdgelessIcon,
   EditIcon,
+  FileTextIcon,
   PageIcon,
   PresentationIcon,
   SidebarIcon,
@@ -360,6 +362,7 @@ export function AddPageButton(props: AddPageButtonProps) {
   const regionalPreferences = useRegionalPreferences();
   const templateAction = useTemplateApplicationAction("sidebar");
   const workbook = useCreateWorkbook();
+  const wordDoc = useCreateWordDoc();
   const presentation = useCreatePresentation();
   const pageHelper = usePageHelper(workspace.docCollection);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -426,7 +429,10 @@ export function AddPageButton(props: AddPageButtonProps) {
   );
 
   const busy =
-    templateAction.pending || workbook.pending || presentation.pending;
+    templateAction.pending ||
+    workbook.pending ||
+    wordDoc.pending ||
+    presentation.pending;
   const label = copy["New Page"]();
 
   const menuItems = (
@@ -440,6 +446,17 @@ export function AddPageButton(props: AddPageButtonProps) {
       >
         {copy["Page"]()}
       </UI.MenuItem>
+      {wordDoc.create && (
+        <UI.MenuItem
+          data-testid="sidebar-new-menu-word-doc"
+          prefixIcon={<FileTextIcon />}
+          disabled={busy || wordDoc.offline}
+          onClick={wordDoc.create}
+          onAuxClick={wordDoc.create}
+        >
+          {copy["com.myoxus.word-doc.noun"]()}
+        </UI.MenuItem>
+      )}
       {workbook.create && (
         <UI.MenuItem
           data-testid="sidebar-new-menu-workbook"

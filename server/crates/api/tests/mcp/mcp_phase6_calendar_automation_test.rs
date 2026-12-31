@@ -1005,13 +1005,44 @@ async fn inv_mcp_phase6_automation_create_get_disable_redacts_secrets_and_enforc
       assert!(names.contains(&expected), "missing MCP automation tool: {expected}");
     }
 
-    // 2. automation_create with webhook signing secret + credential-bearing URL
+    // 2. automation_create rejects embedded URL credentials and redacts query secrets + signing secret
     let secret_markers = [
       "whsec_TOP_SECRET_SIGNING_KEY_12345",
       "TOPSECRET_URL_PASS",
       "sk_live_SECRET999",
       "tok_SECRET888",
     ];
+    let bad_cred_url_err = call_failure(
+      &app,
+      &manager_rw,
+      9,
+      "automation_create",
+      json!({
+        "workspace_id": ws_a,
+        "name": "Rejected Credential URL Rule",
+        "trigger": {
+          "trigger_type": "row_created",
+          "database_id": db_id
+        },
+        "actions": [
+          {
+            "position": 0,
+            "config": {
+              "kind": "notify_webhook",
+              "url": "https://hookuser:TOPSECRET_URL_PASS@hooks.example.test/events"
+            }
+          }
+        ],
+        "idempotency_key": format!("auto-create-bad-cred-{ws_a}")
+      }),
+    )
+    .await;
+    assert_eq!(bad_cred_url_err["code"], "INVALID_ARGUMENT");
+    assert!(
+      !bad_cred_url_err.to_string().contains("TOPSECRET_URL_PASS"),
+      "rejection error must not leak URL password: {bad_cred_url_err}"
+    );
+
     let create_args = json!({
       "workspace_id": ws_a,
       "name": "Ops Escalation Rule",
@@ -1034,7 +1065,7 @@ async fn inv_mcp_phase6_automation_create_get_disable_redacts_secrets_and_enforc
           "position": 1,
           "config": {
             "kind": "notify_webhook",
-            "url": "https://hookuser:TOPSECRET_URL_PASS@hooks.example.test/events?api_key=sk_live_SECRET999&mode=async&token=tok_SECRET888",
+            "url": "https://hooks.example.test/events?api_key=sk_live_SECRET999&mode=async&token=tok_SECRET888",
             "secret_ref": "whsec_TOP_SECRET_SIGNING_KEY_12345"
           }
         }

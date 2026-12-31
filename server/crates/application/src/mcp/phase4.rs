@@ -160,6 +160,7 @@ pub struct McpMetadataIndexQueryRequest {
   pub user_id: Uuid,
   pub workspace_id: Uuid,
   pub doc_kinds: Vec<DocKind>,
+  pub editor_kind: Option<DocEditorKind>,
   pub is_workbook: Option<bool>,
   pub is_template: Option<bool>,
   pub primary_mode: Option<String>,
@@ -182,6 +183,8 @@ pub struct McpMetadataIndexEntry {
   pub external_id: String,
   pub title: String,
   pub doc_kind: String,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub editor_kind: Option<String>,
   pub is_workbook: bool,
   pub is_template: bool,
   pub primary_mode: Option<String>,

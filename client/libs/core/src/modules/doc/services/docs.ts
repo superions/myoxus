@@ -82,7 +82,9 @@ import {
 import {
   createWordDoc as createWordDocApi,
   duplicateWordDoc as duplicateWordDocApi,
+  instantiateWordDocTemplate as instantiateWordDocTemplateApi,
   renameWordDoc as renameWordDocApi,
+  type WordDocImportResponse,
 } from "../../word-doc/api";
 import { WorkbookImport } from "../../workbook/import";
 import { WorkbookReader } from "../../workbook/reader";
@@ -445,6 +447,151 @@ export class DocsService extends Service {
     return duplicated.docId;
   }
 
+  /**
+   * Instantiate a clean editable `.docx` `WordDocument` from an existing
+   * workspace `WordDocument` template (or `.dotx`/`.dotm`) without opening a
+   * Virgultum store.
+   */
+  async instantiateWordDocTemplate(
+    templateDocId: string,
+    options?: {
+      title?: string;
+      folderId?: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<string> {
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (!server || !this.store.isServerBackedWorkspace()) {
+      throw new TemplateInstantiationError("local-only-incompatible");
+    }
+    const workspaceId = this.framework.get(WorkspaceService).workspace.id;
+    const deadline = new AbortController();
+    const timer = setTimeout(
+      () => deadline.abort(new TemplateInstantiationError("sync-timeout")),
+      30_000,
+    );
+    const signal = AbortSignal.any([
+      this.templateAbort.signal,
+      deadline.signal,
+      ...(options?.signal ? [options.signal] : []),
+    ]);
+    try {
+      const created = await waitForTemplateOperation(
+        instantiateWordDocTemplateApi(
+          server,
+          {
+            workspaceId,
+            templateDocId,
+            title: options?.title,
+            folderId: options?.folderId,
+          },
+          signal,
+        ),
+        signal,
+      );
+      this.store.markLocalEditorKindCreated(created.docId, "word_document");
+      await waitForTemplateOperation(
+        this.list.doc$(created.docId).waitFor(Boolean, signal),
+        signal,
+      );
+      return created.docId;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
+   * Instantiate a clean editable `.docx` `WordDocument` directly from an
+   * uploaded standalone `.dotx`/`.dotm` file without leaving a template copy
+   * in the workspace.
+   */
+  async instantiateWordDocFromDotxFile(
+    file: File,
+    options?: {
+      password?: string;
+      title?: string;
+      folderId?: string;
+      signal?: AbortSignal;
+    },
+  ): Promise<WordDocImportResponse> {
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (!server || !this.store.isServerBackedWorkspace()) {
+      throw Object.assign(new Error("MIX_WORD_DOC_UNAVAILABLE"), {
+        code: "unavailable",
+        status: 503,
+      });
+    }
+    const workspaceId = this.framework.get(WorkspaceService).workspace.id;
+    // Align client timeout with server multipart read (60s) + import worker (120s).
+    const timeout = AbortSignal.timeout(180_000);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, timeout])
+      : timeout;
+    const body = new FormData();
+    body.append("file", file, file.name || "template.dotx");
+    body.append("instantiateTemplate", "true");
+    if (options?.password !== undefined) {
+      body.append("password", options.password);
+    }
+    if (options?.title?.trim()) {
+      body.append("title", options.title.trim());
+    }
+    if (options?.folderId?.trim()) {
+      body.append("folderId", options.folderId.trim());
+    }
+    const response = await server.scope
+      .get(FetchService)
+      .fetch(
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/import/word-doc`,
+        {
+          method: "POST",
+          body,
+          signal,
+        },
+      );
+    signal.throwIfAborted();
+    if (!response.ok) {
+      let code: string | undefined;
+      let message = `Word template instantiation failed (${response.status})`;
+      try {
+        const payload = (await response.json()) as {
+          code?: unknown;
+          message?: unknown;
+        };
+        if (typeof payload.code === "string" && payload.code) {
+          code = payload.code;
+        }
+        if (typeof payload.message === "string" && payload.message) {
+          message = payload.message;
+        }
+      } catch {
+        // Retain HTTP status when response body is not JSON.
+      }
+      throw Object.assign(new Error(message), {
+        code,
+        status: response.status,
+      });
+    }
+    const created = (await response.json()) as WordDocImportResponse;
+    if (!created || typeof created.id !== "string" || !created.id) {
+      throw Object.assign(new Error("Invalid Word template response"), {
+        code: "invalid_response",
+        status: 502,
+      });
+    }
+    this.store.markLocalEditorKindCreated(created.id, "word_document");
+    await this.list.doc$(created.id).waitFor(Boolean, signal);
+    return created;
+  }
+
+  /** Authoritatively resolve a document's editor kind before template or mutation boundaries. */
+  async resolveDocEditorKindAuthoritative(
+    docId: string,
+    signal?: AbortSignal,
+  ): Promise<ResolvedDocEditorKind | null> {
+    return this.resolveAuthoritativeEditorKind(docId, signal);
+  }
+
   /** Resolve the authoritative server editor kind without binding a format-specific reader. */
   async getDocumentEditorKind(
     docId: string,
@@ -540,6 +687,16 @@ export class DocsService extends Service {
     category: string | null,
     tags: string[] | null,
   ) {
+    if (category?.trim().toLowerCase() === "building-blocks") {
+      const signal = AbortSignal.any([
+        this.templateAbort.signal,
+        AbortSignal.timeout(30_000),
+      ]);
+      const editorKind = await this.resolveAuthoritativeEditorKind(id, signal);
+      if (editorKind !== "standard") {
+        throw new TemplateInstantiationError("building-block-source");
+      }
+    }
     const templates = this.framework.get(TemplateDocService);
     await templates.assertCustomClassificationChange(id, category);
     await this.store.setDocTemplateClassification(id, category, tags);
@@ -1599,6 +1756,63 @@ export class DocsService extends Service {
       this.templateAbort.signal,
       AbortSignal.timeout(30_000),
     ]);
+    const editorKind = await this.resolveAuthoritativeEditorKind(
+      sourceDocId,
+      signal,
+    );
+    if (editorKind === "word_document") {
+      const sourceRecord = this.list.doc$(sourceDocId).value;
+      const templates = this.framework.get(TemplateDocService);
+      if (
+        !sourceRecord ||
+        sourceRecord.trash$.value ||
+        !(await waitForTemplateOperation(
+          templates.list.isTemplate(sourceDocId),
+          signal,
+        ))
+      ) {
+        throw new TemplateInstantiationError("source-unavailable");
+      }
+      const classification = await templates.resolveSourceMetadataForDoc(
+        sourceDocId,
+        signal,
+      );
+      const copyId = await this.duplicateWordDoc(sourceDocId, {
+        title: getDuplicatedDocTitle(sourceRecord.title$.value),
+        signal,
+      });
+      try {
+        await waitForTemplateOperation(
+          this.store.setDocTemplateStateSetting(
+            copyId,
+            true,
+            signal,
+            "custom",
+            {
+              category:
+                classification.category === "building-blocks"
+                  ? null
+                  : classification.category,
+              tags: classification.tags ?? [],
+            },
+          ),
+          signal,
+        );
+        signal.throwIfAborted();
+        const copyRecord = this.list.doc$(copyId).value;
+        if (!copyRecord) {
+          throw new TemplateInstantiationError("application-failed");
+        }
+        templates.invalidateTemplateSuggestions();
+        return copyRecord;
+      } catch (error) {
+        this.moveManyToTrash([copyId]);
+        throw error;
+      }
+    }
+    if (editorKind !== "standard") {
+      throw new TemplateInstantiationError("source-unavailable");
+    }
     const ref = this.open(sourceDocId, { readonly: true });
     if (!ref) throw new TemplateInstantiationError("source-unavailable");
     try {
@@ -2473,6 +2687,46 @@ export class DocsService extends Service {
     }
     if (sourceDocId === requestedTargetDocId) {
       throw new TemplateInstantiationError("source-is-target");
+    }
+    const precheckDeadline = operationSignal
+      ? undefined
+      : new AbortController();
+    const precheckTimer = precheckDeadline
+      ? setTimeout(
+          () =>
+            precheckDeadline.abort(
+              new TemplateInstantiationError("sync-timeout"),
+            ),
+          30_000,
+        )
+      : undefined;
+    const precheckSignal = AbortSignal.any([
+      this.templateAbort.signal,
+      ...(operationSignal ? [operationSignal] : []),
+      ...(precheckDeadline ? [precheckDeadline.signal] : []),
+    ]);
+    try {
+      const sourceEditorKind = await waitForTemplateOperation(
+        this.resolveAuthoritativeEditorKind(sourceDocId, precheckSignal),
+        precheckSignal,
+      );
+      if (sourceEditorKind !== "standard") {
+        throw new TemplateInstantiationError("source-unavailable");
+      }
+      if (requestedTargetDocId) {
+        const targetEditorKind = await waitForTemplateOperation(
+          this.resolveAuthoritativeEditorKind(
+            requestedTargetDocId,
+            precheckSignal,
+          ),
+          precheckSignal,
+        );
+        if (targetEditorKind !== "standard") {
+          throw new TemplateInstantiationError("source-unavailable");
+        }
+      }
+    } finally {
+      clearTimeout(precheckTimer);
     }
 
     const createdTarget = requestedTargetDocId === undefined;

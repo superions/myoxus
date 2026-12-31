@@ -52,6 +52,28 @@ pub struct WorkspaceContentCopyDocument {
   pub tag_ids: Vec<Uuid>,
 }
 
+/// Raw binary `WordDocument` package carried alongside a staged document (`WD-04e`).
+#[derive(Debug, Clone)]
+pub struct WorkspaceContentCopyWordDocPackage {
+  pub source_format: String,
+  pub package_flavor: String,
+  pub protected_flags: serde_json::Value,
+  pub edited: bool,
+  pub bytes: Bytes,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct WorkspaceContentStagedWordDocPackageMeta {
+  pub(crate) source_format: String,
+  pub(crate) package_flavor: String,
+  pub(crate) protected_flags: serde_json::Value,
+  pub(crate) edited: bool,
+  pub(crate) package_sha256: String,
+  pub(crate) package_bytes: i64,
+  pub(crate) staging_sequence: i32,
+}
+
 #[derive(serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct WorkspaceContentStagedDocument {
@@ -66,6 +88,8 @@ pub(crate) struct WorkspaceContentStagedDocument {
   pub(crate) yjs_update_base64: String,
   pub(crate) metadata: Option<serde_json::Value>,
   pub(crate) tag_ids: Vec<Uuid>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) word_doc_package: Option<WorkspaceContentStagedWordDocPackageMeta>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -110,6 +134,14 @@ pub trait WorkspaceContentCopySourcePort: Send + Sync {
     Ok(self.reference_exists(resource).await?.then(|| resource.clone()))
   }
   async fn load_blob(&self, source: &WorkspaceContentResourceRef) -> AuthResult<WorkspaceContentCopyBlob>;
+  /// Load raw binary `.docx` package bytes for a `WordDocument` source (`WD-04e`).
+  async fn load_word_doc_package(
+    &self,
+    _actor_id: Uuid,
+    _source: &WorkspaceContentResourceRef,
+  ) -> AuthResult<Option<WorkspaceContentCopyWordDocPackage>> {
+    Ok(None)
+  }
 }
 
 /// Narrow compensation boundary used by Copy staging.
@@ -136,6 +168,7 @@ pub struct WorkspaceContentCopySourceService {
   metadata: DocumentMetadataService,
   tags: Option<Arc<WorkspaceTagService>>,
   reference_repository: Option<Arc<dyn WorkspaceContentRedirectRepository>>,
+  word_docs: Option<Arc<crate::word_doc::WordDocService>>,
 }
 
 impl WorkspaceContentCopySourceService {
@@ -152,7 +185,13 @@ impl WorkspaceContentCopySourceService {
       metadata,
       tags: None,
       reference_repository: None,
+      word_docs: None,
     }
+  }
+
+  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
+    self.word_docs = Some(word_docs);
+    self
   }
 
   pub fn with_reference_repository(mut self, repository: Arc<dyn WorkspaceContentRedirectRepository>) -> Self {
@@ -302,6 +341,50 @@ impl WorkspaceContentCopySourcePort for WorkspaceContentCopySourceService {
     }
   }
 
+  async fn load_word_doc_package(
+    &self,
+    actor_id: Uuid,
+    source: &WorkspaceContentResourceRef,
+  ) -> AuthResult<Option<WorkspaceContentCopyWordDocPackage>> {
+    let Some(word_docs) = &self.word_docs else {
+      return Ok(None);
+    };
+    let document_key = DocumentKey::parse(source.resource_id())
+      .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::MappingPlanInvalid.as_str().to_string()))?;
+    let Some(doc_id) = self
+      .doc
+      .resolve_document_key(source.workspace_id(), DocSpaceKind::Workspace, &document_key)
+      .await?
+    else {
+      return Err(AuthError::NotFound(
+        WorkspaceContentErrorCode::SourceDocumentMissing.as_str().to_string(),
+      ));
+    };
+    let doc_res = DocResource {
+      user_id: actor_id,
+      workspace_id: source.workspace_id(),
+      doc_id,
+    };
+    let record = match word_docs
+      .read_record(&doc_res, crate::word_doc::WordDocPackageSelection::Current)
+      .await
+    {
+      Ok(record) => record,
+      Err(AuthError::NotFound(_)) => return Ok(None),
+      Err(err) => return Err(err),
+    };
+    let bytes = word_docs.read_verified_package_bytes(&record.selected_package).await?;
+    let protected_flags = serde_json::to_value(&record.protected_flags)
+      .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::DocumentSnapshotInvalid.as_str().to_string()))?;
+    Ok(Some(WorkspaceContentCopyWordDocPackage {
+      source_format: record.selected_package.source_format,
+      package_flavor: record.selected_package.package_flavor.as_str().to_string(),
+      protected_flags,
+      edited: record.edited,
+      bytes: Bytes::from(bytes),
+    }))
+  }
+
   async fn load_blob(&self, source: &WorkspaceContentResourceRef) -> AuthResult<WorkspaceContentCopyBlob> {
     if source.kind() != WorkspaceContentResourceKind::Blob {
       return Err(AuthError::InvalidInput(
@@ -447,10 +530,12 @@ impl WorkspaceContentCopyExecutor {
     let existing_entries = self.manifests.list_staging_entries(record.id).await?;
     let existing_by_resource = existing_entries
       .iter()
-      .map(|entry| (&entry.resource, entry))
+      .map(|entry| ((&entry.resource, entry.effective_storage_kind()), entry))
       .collect::<BTreeMap<_, _>>();
     for entry in &existing_entries {
-      if entry.resource.kind() == WorkspaceContentResourceKind::Document {
+      if entry.effective_storage_kind()
+        == myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::Document
+      {
         let existing = match self.staging.read_blob(entry.object_key()).await {
           Ok(existing) => existing,
           Err(PortError::NotFound(_)) => continue,
@@ -551,6 +636,76 @@ impl WorkspaceContentCopyExecutor {
           serde_json::Value::String(mapping.target.workspace_id().to_string()),
         );
       }
+      let word_doc_pkg = match super::diagnostics::in_phase(
+        record,
+        "source_read",
+        self.source.load_word_doc_package(record.actor_id, &mapping.source),
+      )
+      .await
+      {
+        Ok(pkg) => pkg,
+        Err(error) => {
+          self.cleanup_staged(record, &newly_written_keys).await;
+          return Err(error);
+        }
+      };
+      let doc_sequence = i32::try_from(staged.len())
+        .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string()))?;
+      let word_doc_meta = if let Some(pkg) = word_doc_pkg {
+        let pkg_seq = doc_sequence.checked_add(1).ok_or_else(|| {
+          AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string())
+        })?;
+        let pkg_hash = sha256_hex(&pkg.bytes);
+        let pkg_bytes_len = i64::try_from(pkg.bytes.len())
+          .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().to_string()))?;
+        let prior_pkg = existing_by_resource
+          .get(&(
+            &mapping.target,
+            myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::WordDocPackage,
+          ))
+          .copied();
+        let (pkg_entry, pkg_written) = match super::diagnostics::in_phase(
+          record,
+          "blob_materialization",
+          self.stage_bytes_with_kind(
+            record.id,
+            pkg_seq,
+            mapping.target.clone(),
+            Some(myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::WordDocPackage),
+            COMPENSATION_DELETE_STAGED_OBJECT,
+            prior_pkg,
+            pkg.bytes,
+            Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string()),
+          ),
+        )
+        .await
+        {
+          Ok(entry) => entry,
+          Err(error) => {
+            self.cleanup_staged(record, &newly_written_keys).await;
+            return Err(error);
+          }
+        };
+        if pkg_written {
+          newly_written_keys.insert(pkg_entry.object_key().to_string());
+        }
+        staged_bytes = staged_bytes
+          .checked_add(pkg_entry.size_bytes as u64)
+          .ok_or_else(|| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().to_string()))?;
+        let meta = WorkspaceContentStagedWordDocPackageMeta {
+          source_format: pkg.source_format,
+          package_flavor: pkg.package_flavor,
+          protected_flags: pkg.protected_flags,
+          edited: pkg.edited,
+          package_sha256: pkg_hash,
+          package_bytes: pkg_bytes_len,
+          staging_sequence: pkg_seq,
+        };
+        Some((pkg_entry, meta))
+      } else {
+        None
+      };
+
       let staged_document = WorkspaceContentStagedDocument {
         schema_version: 3,
         reference_plan: Some(reference_plan),
@@ -561,6 +716,7 @@ impl WorkspaceContentCopyExecutor {
         yjs_update_base64: STANDARD.encode(rewritten.full_state),
         metadata,
         tag_ids: source.tag_ids,
+        word_doc_package: word_doc_meta.as_ref().map(|(_, m)| m.clone()),
       };
       let staged_document = serde_json::to_vec(&staged_document)
         .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::DocumentSnapshotInvalid.as_str().to_string()))?;
@@ -569,11 +725,14 @@ impl WorkspaceContentCopyExecutor {
         "blob_materialization",
         self.stage_bytes(
           record.id,
-          i32::try_from(staged.len()).map_err(|_| {
-            AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string())
-          })?,
+          doc_sequence,
           mapping.target.clone(),
-          existing_by_resource.get(&mapping.target).copied(),
+          existing_by_resource
+            .get(&(
+              &mapping.target,
+              myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::Document,
+            ))
+            .copied(),
           Bytes::from(staged_document),
           Some(STAGING_DOCUMENT_CONTENT_TYPE.to_string()),
         ),
@@ -594,6 +753,9 @@ impl WorkspaceContentCopyExecutor {
         .ok_or_else(|| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().to_string()))?;
       document_count += 1;
       staged.push(entry);
+      if let Some((pkg_entry, _)) = word_doc_meta {
+        staged.push(pkg_entry);
+      }
     }
 
     for mapping in mappings
@@ -626,7 +788,12 @@ impl WorkspaceContentCopyExecutor {
             AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string())
           })?,
           mapping.target.clone(),
-          existing_by_resource.get(&mapping.target).copied(),
+          existing_by_resource
+            .get(&(
+              &mapping.target,
+              myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::Blob,
+            ))
+            .copied(),
           Bytes::from(staged_blob),
           Some("application/vnd.myoxus.workspace-content-blob+json".to_string()),
         ),
@@ -667,6 +834,7 @@ impl WorkspaceContentCopyExecutor {
   }
 
   #[tracing::instrument(skip_all, fields(operation_id = %operation_id, phase = "blob_materialization"))]
+  #[allow(clippy::too_many_arguments)]
   async fn stage_bytes(
     &self,
     operation_id: Uuid,
@@ -677,12 +845,39 @@ impl WorkspaceContentCopyExecutor {
     content_type: Option<String>,
   ) -> AuthResult<(WorkspaceContentStagingEntry, bool)> {
     self
+      .stage_bytes_with_kind(
+        operation_id,
+        sequence,
+        resource,
+        None,
+        COMPENSATION_DELETE_STAGED_OBJECT,
+        prior,
+        body,
+        content_type,
+      )
+      .await
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  async fn stage_bytes_with_kind(
+    &self,
+    operation_id: Uuid,
+    sequence: i32,
+    resource: WorkspaceContentResourceRef,
+    storage_kind: Option<myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind>,
+    compensation_kind: &str,
+    prior: Option<&WorkspaceContentStagingEntry>,
+    body: Bytes,
+    content_type: Option<String>,
+  ) -> AuthResult<(WorkspaceContentStagingEntry, bool)> {
+    self
       .compensations
       .append_copy_compensation(WorkspaceContentCompensationIntent {
         operation_id,
         sequence: i64::from(sequence),
-        kind: COMPENSATION_DELETE_STAGED_OBJECT.into(),
+        kind: compensation_kind.into(),
         target: resource.clone(),
+        target_kind_override: storage_kind,
       })
       .await?;
     let hash = sha256_hex(&body);
@@ -748,8 +943,10 @@ impl WorkspaceContentCopyExecutor {
       }
       Err(error) => return Err(port_storage(error)),
     };
-    let entry = WorkspaceContentStagingEntry::new(operation_id, sequence, resource, object_key, hash, size_bytes)
-      .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string()))?;
+    let mut entry =
+      WorkspaceContentStagingEntry::new(operation_id, sequence, resource, object_key, hash, size_bytes)
+        .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string()))?;
+    entry.storage_kind = storage_kind;
     Ok((entry, newly_written))
   }
 
@@ -987,12 +1184,13 @@ fn merge_staging_entries(
   current: &[WorkspaceContentStagingEntry],
   existing: &[WorkspaceContentStagingEntry],
 ) -> AuthResult<Vec<WorkspaceContentStagingEntry>> {
-  let current_by_resource = current
+  let current_by_key = current
     .iter()
-    .map(|entry| (entry.resource.clone(), entry))
+    .map(|entry| ((entry.resource.clone(), entry.effective_storage_kind()), entry))
     .collect::<BTreeMap<_, _>>();
   for entry in existing {
-    if let Some(expected) = current_by_resource.get(&entry.resource)
+    let key = (entry.resource.clone(), entry.effective_storage_kind());
+    if let Some(expected) = current_by_key.get(&key)
       && *expected != entry
     {
       return Err(AuthError::InvalidInput(
@@ -1004,7 +1202,7 @@ fn merge_staging_entries(
   combined.extend(
     existing
       .iter()
-      .filter(|entry| !current_by_resource.contains_key(&entry.resource))
+      .filter(|entry| !current_by_key.contains_key(&(entry.resource.clone(), entry.effective_storage_kind())))
       .cloned(),
   );
   combined.sort_by_key(|entry| entry.sequence);

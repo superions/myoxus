@@ -3,6 +3,7 @@
 
 import { ServerPagePreview } from "@myoxus/core/components/page-list/server-page-preview";
 import { DocsService } from "@myoxus/core/modules/doc";
+import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import {
   formatTemplateDisplayTitle,
   TemplateDocService,
@@ -20,7 +21,7 @@ import {
   TemplateLibraryKind,
 } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import {
   Box,
   Card,
@@ -178,6 +179,13 @@ export function TemplateChoicePicker({
   const t = useI18n();
   const templateDocService = useService(TemplateDocService);
   const docsService = useService(DocsService);
+  const metadataCache = useServiceOptional(DocumentMetadataCacheService);
+  const metadataState = useLiveData(
+    useMemo(
+      () => (metadataCache ? metadataCache.watchIndexState() : null),
+      [metadataCache],
+    ),
+  );
   const workspace = useService(WorkspaceService).workspace;
   const [showAll, setShowAll] = useState(!defaultCategory);
   const [loading, setLoading] = useState(true);
@@ -255,8 +263,28 @@ export function TemplateChoicePicker({
         const seen = new Set<string>();
         const choices: TemplateChoiceSelection[] = [];
         for (const item of state.items) {
-          if (item.category === "building-block" || item.category === "guide") {
+          if (
+            item.category === "building-block" ||
+            item.category === "building-blocks" ||
+            item.category === "guide" ||
+            item.editorKind === "word_document"
+          ) {
             continue;
+          }
+          const isRegistryBacked =
+            item.origin === "builtin" || item.origin === "imported";
+          if (!isRegistryBacked && item.templateDocId) {
+            const docConfirmed =
+              docsService.list.doc$(item.templateDocId).value
+                ?.confirmedEditorKind$?.value ?? null;
+            const resolved =
+              docConfirmed ??
+              templateDocService.resolveConfirmedDocEditorKind(
+                item.templateDocId,
+              );
+            if (resolved !== "standard") {
+              continue;
+            }
           }
           const choice = toChoiceSelection(item, untitled);
           if (!choice) continue;
@@ -279,7 +307,15 @@ export function TemplateChoicePicker({
     return () => {
       active = false;
     };
-  }, [localDocs, t, templateDocService, workspace.flavour]);
+  }, [
+    docsService,
+    localDocs,
+    metadataState?.generation,
+    metadataState?.phase,
+    t,
+    templateDocService,
+    workspace.flavour,
+  ]);
 
   const filteredItems = useMemo(() => {
     if (showAll || !defaultCategory) return items;

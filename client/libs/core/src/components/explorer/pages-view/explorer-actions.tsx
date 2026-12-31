@@ -2,16 +2,21 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useGuard } from "@myoxus/core/components/guard";
+import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { type DocRecord, DocsService } from "@myoxus/core/modules/doc";
+import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { CompatibleFavoriteItemsAdapter } from "@myoxus/core/modules/favorite";
 import { GuardService } from "@myoxus/core/modules/permissions";
+import { TemplateDocService } from "@myoxus/core/modules/template-doc";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
+import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { UserFriendlyError } from "@myoxus/error";
 import { WorkspaceContentResourceKindType } from "@myoxus/graphql";
 import { type I18nString, useI18n } from "@myoxus/i18n";
 import {
   ArchiveRestoreIcon,
+  BookTemplateIcon,
   DeleteIcon,
   DuplicateIcon,
   InformationIcon,
@@ -19,10 +24,24 @@ import {
   OpenInNewIcon,
   SplitViewIcon,
 } from "@myoxus/icons/react";
-import { type LiveData, useLiveData, useService } from "@myoxus/infra";
+import {
+  type LiveData,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from "@myoxus/infra";
 import track from "@myoxus/track";
 import * as UI from "@myoxus/ui-facade";
-import { type FC, memo, type MouseEvent, useContext } from "react";
+import {
+  type FC,
+  memo,
+  type MouseEvent,
+  useCallback,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { useDocumentOperations } from "../../hooks/myoxus/use-document-operations";
 import { IsFavoriteIcon } from "../../pure/icons";
@@ -320,12 +339,67 @@ export const MoreMenuContent = (props: { docId: string }) => {
   const i18n = useI18n();
   const fav = useService(CompatibleFavoriteItemsAdapter);
   const wb = useService(WorkbenchService).workbench;
+  const workspace = useServiceOptional(WorkspaceService)?.workspace;
   const doc = useLiveData(useService(DocsService).list.doc$(docId));
+  const templateDocService = useServiceOptional(TemplateDocService);
+  const metadataCache = useServiceOptional(DocumentMetadataCacheService);
+  const online = useSystemOnline();
   const starred = useLiveData(fav.isFavorite$(docId, "doc"));
+  const isTemplate = Boolean(useLiveData(doc?.isTemplate$ ?? null));
+  const docKind = useLiveData(doc?.docKind$ ?? null);
+  const confirmedEditorKind = useLiveData(doc?.confirmedEditorKind$ ?? null);
+  const templateAttribution = useLiveData(doc?.templateAttribution$ ?? null);
+  const templateOrigins = useLiveData(
+    templateDocService?.list.templateOrigins$ ?? null,
+  );
+  useLiveData(
+    useMemo(() => metadataCache?.watchIndexRows() ?? null, [metadataCache]),
+  );
+  const indexRow = metadataCache?.getIndexRowByExternalId(docId);
+  const canUpdate = useGuard("Doc_Update", docId);
   const canTrash = useGuard("Doc_Trash", docId);
   const { duplicate, moveToTrash } = useDocumentOperations();
   const { openConfirmModal } = UI.useConfirmModal();
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const templateBusyRef = useRef(false);
   const openAt = (at: "new-tab" | "tail") => openDocInWorkbench(wb, docId, at);
+  const isCloudOffline = workspace?.flavour !== "local" && !online;
+  const isGuide = indexRow?.templateState === "guide";
+  const resolvedOrigin =
+    templateAttribution?.origin ??
+    templateOrigins?.get(docId) ??
+    indexRow?.templateOrigin ??
+    undefined;
+  const isManagedTemplate =
+    isTemplate &&
+    (Boolean(resolvedOrigin && resolvedOrigin !== "custom") ||
+      indexRow?.templateState === "seeded" ||
+      isGuide);
+  const hideTemplateAction =
+    confirmedEditorKind === "workbook" || docKind === "overview" || isGuide;
+  const templateActionDisabled =
+    !doc ||
+    !canUpdate ||
+    confirmedEditorKind === null ||
+    isManagedTemplate ||
+    isCloudOffline ||
+    templateBusy;
+  const toggleTemplateMark = useCallback(async () => {
+    if (templateActionDisabled || templateBusyRef.current) return;
+    templateBusyRef.current = true;
+    setTemplateBusy(true);
+    try {
+      await doc.setTemplateState(!isTemplate);
+      templateDocService?.invalidateTemplateSuggestions();
+    } catch {
+      UI.notify.error({
+        title: i18n["com.myoxus.common.operation-failed"](),
+      });
+    } finally {
+      templateBusyRef.current = false;
+      setTemplateBusy(false);
+    }
+  }, [doc, i18n, isTemplate, templateActionDisabled, templateDocService]);
   return (
     <>
       <UI.MenuItem
@@ -364,6 +438,20 @@ export const MoreMenuContent = (props: { docId: string }) => {
       >
         {i18n["com.myoxus.header.option.duplicate"]()}
       </UI.MenuItem>
+      {!hideTemplateAction ? (
+        <UI.MenuItem
+          data-testid="doc-list-operation-template"
+          disabled={templateActionDisabled}
+          prefixIcon={<BookTemplateIcon />}
+          onSelect={() => void toggleTemplateMark()}
+        >
+          {i18n[
+            isTemplate
+              ? "com.myoxus.word-doc.menu.unmark-template"
+              : "com.myoxus.word-doc.menu.mark-template"
+          ]()}
+        </UI.MenuItem>
+      ) : null}
       <WorkspaceContentOperationMenuItems
         selection={{
           resources: [

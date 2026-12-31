@@ -293,7 +293,7 @@ pub(super) fn raw_tool_definitions() -> Value {
             "cursor":       { "type": "string", "description": "Opaque pagination cursor from a previous response" },
             "limit":        { "type": "integer", "minimum": 1, "maximum": 200, "default": 50 },
             "doc_kind":     { "type": "string", "enum": ["content", "overview", "database_row", "template", "guide"], "default": "content", "description": "Optional document kind filter. Defaults to ordinary content documents; internal/system documents are never exposed." },
-            "editor_kind":  { "type": "string", "enum": ["standard", "workbook"], "description": "Optional editor surface filter (`standard` for Virgultum pages/edgeless/presentations, `workbook` for GridCraft spreadsheets)." },
+            "editor_kind":  { "type": "string", "enum": ["standard", "workbook", "word_document"], "description": "Optional editor surface filter (`standard` for Virgultum pages/edgeless/presentations, `workbook` for GridCraft spreadsheets, `word_document` for WordCraft Text documents)." },
             "primary_mode": { "type": "string", "enum": ["page", "edgeless", "presentation"], "description": "Optional authoritative primary view mode filter." }
           }
         }
@@ -346,7 +346,7 @@ pub(super) fn raw_tool_definitions() -> Value {
             "status_ids": { "type": "array", "maxItems": 20, "items": { "type": "string", "format": "uuid" } },
             "document_type_ids": { "type": "array", "maxItems": 20, "items": { "type": "string", "format": "uuid" } },
             "doc_kinds": { "type": "array", "maxItems": 10, "items": { "type": "string", "enum": ["content", "overview", "database_row", "template", "guide"] } },
-            "editor_kind": { "type": ["string", "null"], "enum": ["standard", "workbook", null] },
+            "editor_kind": { "type": ["string", "null"], "enum": ["standard", "workbook", "word_document", null] },
             "primary_mode": { "type": ["string", "null"], "enum": ["page", "edgeless", "presentation", null] },
             "sort_by": { "type": "string", "enum": ["relevance", "updated_at"], "default": "relevance" },
             "sort_direction": { "type": "string", "enum": ["desc", "asc"], "default": "desc" }
@@ -1190,6 +1190,7 @@ pub(super) fn raw_tool_definitions() -> Value {
   tools.extend(comment_tool_definitions());
   tools.extend(pdf_export_tool_definitions());
   tools.extend(super::presentation::tools());
+  tools.extend(super::word_doc::tools());
   tools.extend(super::workbook::tools());
   tools.extend(super::phase4::tools());
   tools.extend(super::phase5::tools());

@@ -29,10 +29,11 @@ use crate::workspace_tags::PgWorkspaceTagRepository;
 use super::move_publication::{load_full_move_doc, lock_reuse_target, materialize_operation_tag, parse_move_uuid};
 use super::operation_control::{
   PgWorkspaceContentOperationRepository, RECORD_COLUMNS, RECORD_SELECT, apply_operation_memberships,
-  cleanup_operation_blob_keys, ensure_system_document, map_record, materialize_operation_blobs,
-  operation_publication_receipt, parse_target_uuid, persist_materialization_cleanup_failure, port_error_kind,
-  publication_database_error, publication_failure, publication_tag_error, publish_operation_blob_catalog,
-  publish_operation_overviews, verify_operation_blob_quota, verify_publication_manifest,
+  cleanup_operation_blob_keys, cleanup_operation_word_doc_package_in_tx, ensure_system_document, map_record,
+  materialize_operation_blobs, operation_publication_receipt, parse_target_uuid,
+  persist_materialization_cleanup_failure, port_error_kind, publication_database_error, publication_failure,
+  publication_tag_error, publish_operation_blob_catalog, publish_operation_overviews,
+  verify_operation_blob_and_doc_quota, verify_publication_manifest,
 };
 
 /// Singular SQL/object-store publication boundary for a staged XWS Copy.
@@ -123,6 +124,264 @@ impl PgWorkspaceContentCopyPublicationRepository {
       }
     };
 
+    let mut written_word_doc_packages: Vec<(
+      String,
+      String,
+      Uuid,
+      Uuid,
+      i64,
+      Vec<u8>,
+      String,
+      String,
+      serde_json::Value,
+      bool,
+    )> = Vec::new();
+    let mut extra_word_doc_bytes: u64 = 0;
+    let mut validated_word_docs = Vec::new();
+    // Pre-validate every WordDocPackage entry before materializing any blob or package object.
+    for object in &batch.objects {
+      let WorkspaceContentPublicationObject::WordDocPackage {
+        resource,
+        internal_doc_id,
+        source_format,
+        package_flavor,
+        protected_flags,
+        edited,
+        bytes,
+        sha256,
+      } = object
+      else {
+        continue;
+      };
+      let content_type = match package_flavor.as_str() {
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "docm" => "application/vnd.ms-word.document.macroEnabled.12",
+        "dotx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+        "dotm" => "application/vnd.ms-word.template.macroEnabled.12",
+        _ => {
+          if cleanup_copy_artifacts_on_abort(
+            &self.pool,
+            self.storage.as_ref(),
+            batch.operation.id,
+            target_workspace_id,
+            &newly_written_blob_keys,
+            &written_word_doc_packages,
+          )
+          .await
+          .is_err()
+          {
+            *cleanup_required = true;
+          }
+          return Err(AuthError::InvalidInput(
+            WorkspaceContentErrorCode::StagingManifestInvalid.as_str().into(),
+          ));
+        }
+      };
+      if !protected_flags.is_object()
+        || bytes.is_empty()
+        || (bytes.len() as u64) > myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES
+      {
+        if cleanup_copy_artifacts_on_abort(
+          &self.pool,
+          self.storage.as_ref(),
+          batch.operation.id,
+          target_workspace_id,
+          &newly_written_blob_keys,
+          &written_word_doc_packages,
+        )
+        .await
+        .is_err()
+        {
+          *cleanup_required = true;
+        }
+        return Err(AuthError::InvalidInput(
+          WorkspaceContentErrorCode::StagingManifestInvalid.as_str().into(),
+        ));
+      }
+      let sha_bytes = hex::decode(sha256)
+        .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().into()))?;
+      if sha_bytes.len() != 32 {
+        return Err(AuthError::InvalidInput(
+          WorkspaceContentErrorCode::StagingManifestInvalid.as_str().into(),
+        ));
+      }
+      let size_i64 = i64::try_from(bytes.len())
+        .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().into()))?;
+      extra_word_doc_bytes = extra_word_doc_bytes
+        .checked_add(bytes.len() as u64)
+        .ok_or_else(|| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().into()))?;
+      validated_word_docs.push((
+        resource,
+        *internal_doc_id,
+        source_format,
+        package_flavor,
+        content_type,
+        protected_flags,
+        *edited,
+        bytes,
+        sha256,
+        sha_bytes,
+        size_i64,
+      ));
+    }
+
+    let mut word_doc_seq = 2_000_000_i64;
+    for (
+      resource,
+      internal_doc_id,
+      source_format,
+      package_flavor,
+      content_type,
+      protected_flags,
+      edited,
+      bytes,
+      sha256,
+      sha_bytes,
+      size_i64,
+    ) in validated_word_docs
+    {
+      let package_id = Uuid::new_v5(
+        &batch.operation.id,
+        format!(
+          "word-doc-package:{}:{}",
+          resource.workspace_id(),
+          resource.resource_id()
+        )
+        .as_bytes(),
+      );
+      let object_key = format!("word-doc-packages/{package_id}");
+
+      let intent_seq = word_doc_seq;
+      word_doc_seq += 1;
+      use myoxus_application::workspace_content_operation::WorkspaceContentOperationRepository;
+      if let Err(err) = PgWorkspaceContentOperationRepository::new(self.pool.clone(), self.database_templates.clone())
+        .append_compensation(
+          myoxus_application::workspace_content_operation::WorkspaceContentCompensationIntent {
+            operation_id: batch.operation.id,
+            sequence: intent_seq,
+            kind: "delete_operation_word_doc_package".into(),
+            target: WorkspaceContentResourceRef::new(
+              target_workspace_id,
+              WorkspaceContentResourceKind::Document,
+              object_key.clone(),
+            )
+            .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::MappingPlanInvalid.as_str().into()))?,
+            target_kind_override: Some(
+              myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::WordDocPackage,
+            ),
+          },
+        )
+        .await
+      {
+        if cleanup_copy_artifacts_on_abort(
+          &self.pool,
+          self.storage.as_ref(),
+          batch.operation.id,
+          target_workspace_id,
+          &newly_written_blob_keys,
+          &written_word_doc_packages,
+        )
+        .await
+        .is_err()
+        {
+          *cleanup_required = true;
+        }
+        return Err(err);
+      }
+
+      let already_matching = match self.storage.read_blob(&object_key).await {
+        Ok(existing) => {
+          let actual_sha = hex::encode(Sha256::digest(&existing.data));
+          if !actual_sha.eq_ignore_ascii_case(sha256) || existing.data.len() != bytes.len() {
+            if cleanup_copy_artifacts_on_abort(
+              &self.pool,
+              self.storage.as_ref(),
+              batch.operation.id,
+              target_workspace_id,
+              &newly_written_blob_keys,
+              &written_word_doc_packages,
+            )
+            .await
+            .is_err()
+            {
+              *cleanup_required = true;
+            }
+            return Err(AuthError::InvalidInput(
+              WorkspaceContentErrorCode::TargetBlobBytesConflict.as_str().into(),
+            ));
+          }
+          true
+        }
+        Err(myoxus_application::ports::PortError::NotFound(_)) => false,
+        Err(error) => {
+          if cleanup_copy_artifacts_on_abort(
+            &self.pool,
+            self.storage.as_ref(),
+            batch.operation.id,
+            target_workspace_id,
+            &newly_written_blob_keys,
+            &written_word_doc_packages,
+          )
+          .await
+          .is_err()
+          {
+            *cleanup_required = true;
+          }
+          return Err(super::operation_control::publication_storage(error));
+        }
+      };
+
+      if !already_matching
+        && let Err(error) = self
+          .storage
+          .write_blob(myoxus_application::ports::BlobWriteRequest {
+            key: object_key.clone(),
+            content_type: Some(content_type.into()),
+            body: bytes.clone(),
+          })
+          .await
+      {
+        written_word_doc_packages.push((
+          object_key,
+          resource.resource_id().to_string(),
+          internal_doc_id,
+          package_id,
+          size_i64,
+          sha_bytes,
+          source_format.clone(),
+          package_flavor.clone(),
+          protected_flags.clone(),
+          edited,
+        ));
+        if cleanup_copy_artifacts_on_abort(
+          &self.pool,
+          self.storage.as_ref(),
+          batch.operation.id,
+          target_workspace_id,
+          &newly_written_blob_keys,
+          &written_word_doc_packages,
+        )
+        .await
+        .is_err()
+        {
+          *cleanup_required = true;
+        }
+        return Err(super::operation_control::publication_storage(error));
+      }
+      written_word_doc_packages.push((
+        object_key,
+        resource.resource_id().to_string(),
+        internal_doc_id,
+        package_id,
+        size_i64,
+        sha_bytes,
+        source_format.clone(),
+        package_flavor.clone(),
+        protected_flags.clone(),
+        edited,
+      ));
+    }
+
     *phase = "publication";
     let publication = async {
       let mut tx = self
@@ -177,7 +436,14 @@ impl PgWorkspaceContentCopyPublicationRepository {
         ));
       }
       verify_publication_manifest(&mut tx, &batch).await?;
-      verify_operation_blob_quota(&mut tx, target_workspace_id, &blob_proofs, self.default_workspace_quota_mb).await?;
+      verify_operation_blob_and_doc_quota(
+        &mut tx,
+        target_workspace_id,
+        &blob_proofs,
+        extra_word_doc_bytes,
+        self.default_workspace_quota_mb,
+      )
+      .await?;
       apply_operation_memberships(&mut tx, batch.operation.id, target_workspace_id).await?;
 
       for object in &batch.objects {
@@ -249,6 +515,52 @@ impl PgWorkspaceContentCopyPublicationRepository {
         ));
         tag_assignments.push((*internal_doc_id, tag_ids.clone()));
         doc_updates.push((*internal_doc_id, 1_i64));
+      }
+
+      if !written_word_doc_packages.is_empty() {
+        for (
+          object_key,
+          _doc_key,
+          doc_id,
+          package_id,
+          package_bytes,
+          package_sha256,
+          source_format,
+          package_flavor,
+          protected_flags,
+          edited,
+        ) in &written_word_doc_packages
+        {
+          sqlx::query(
+            "INSERT INTO document_word_docs (
+               doc_id, original_package_id, head_package_id, edited, protected_flags, created_at, updated_at
+             ) VALUES ($1, $2, $2, $3, $4, now(), now())",
+          )
+          .bind(*doc_id)
+          .bind(*package_id)
+          .bind(*edited)
+          .bind(protected_flags)
+          .execute(&mut *tx)
+          .await
+          .map_err(PgWorkspaceContentOperationRepository::storage)?;
+          sqlx::query(
+            "INSERT INTO document_word_doc_packages (
+               doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at
+             ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
+          )
+          .bind(*doc_id)
+          .bind(*package_id)
+          .bind(object_key)
+          .bind(package_sha256)
+          .bind(*package_bytes)
+          .bind(source_format)
+          .bind(package_flavor)
+          .execute(&mut *tx)
+          .await
+          .map_err(PgWorkspaceContentOperationRepository::storage)?;
+        }
+        crate::doc::SqlxDocStore::recompute_workspace_snapshot_storage_stats_in_tx(&mut tx, target_workspace_id)
+          .await?;
       }
 
       for (doc_id, tag_ids) in tag_assignments {
@@ -505,11 +817,13 @@ envelope, bundle, .. } = object
           _ => None,
         };
         error!(operation_id = %batch.operation.id, phase = "publication", cause, "workspace_content.publication_aborted");
-        if let Err(cleanup_error) = cleanup_operation_blob_keys(
+        if let Err(cleanup_error) = cleanup_copy_artifacts_on_abort(
           &self.pool,
           self.storage.as_ref(),
           batch.operation.id,
+          target_workspace_id,
           &newly_written_blob_keys,
+          &written_word_doc_packages,
         )
         .await
         {
@@ -611,6 +925,65 @@ impl WorkspaceContentCopyPublicationPort for PgWorkspaceContentCopyPublicationRe
         Err(failure)
       }
     }
+  }
+}
+
+#[allow(clippy::type_complexity)]
+async fn cleanup_copy_artifacts_on_abort(
+  pool: &PgPool,
+  storage: &dyn BlobStoragePort,
+  operation_id: Uuid,
+  target_workspace_id: Uuid,
+  newly_written_blob_keys: &BTreeSet<String>,
+  written_word_doc_packages: &[(
+    String,
+    String,
+    Uuid,
+    Uuid,
+    i64,
+    Vec<u8>,
+    String,
+    String,
+    serde_json::Value,
+    bool,
+  )],
+) -> AuthResult<()> {
+  let mut first_err: Option<AuthError> = None;
+  if let Err(err) = cleanup_operation_blob_keys(pool, storage, operation_id, newly_written_blob_keys).await {
+    first_err = Some(err);
+  }
+  if !written_word_doc_packages.is_empty() {
+    let mut tx = pool
+      .begin()
+      .await
+      .map_err(PgWorkspaceContentOperationRepository::storage)?;
+    let _ = sqlx::query("SELECT id FROM workspace_content_operations WHERE id = $1 FOR UPDATE")
+      .bind(operation_id)
+      .fetch_optional(&mut *tx)
+      .await
+      .map_err(PgWorkspaceContentOperationRepository::storage)?;
+    for (object_key, _, _, _, _, _, _, _, _, _) in written_word_doc_packages {
+      if let Err(err) = cleanup_operation_word_doc_package_in_tx(
+        &mut tx,
+        storage,
+        operation_id,
+        object_key,
+        target_workspace_id,
+        object_key,
+      )
+      .await
+        && first_err.is_none()
+      {
+        first_err = Some(err);
+      }
+    }
+    tx.commit()
+      .await
+      .map_err(PgWorkspaceContentOperationRepository::storage)?;
+  }
+  match first_err {
+    Some(err) => Err(err),
+    None => Ok(()),
   }
 }
 

@@ -11,6 +11,7 @@ pub use {craft_docx, craft_pdf, craft_proof, wordcraft_fonts, wordcraft_layout, 
 
 pub mod comments;
 pub mod comments_overlay;
+pub mod edit;
 pub mod fields;
 pub mod import;
 pub mod layout;
@@ -23,8 +24,25 @@ pub mod text_extract;
 pub mod yjs_schema;
 pub mod yjs_seed;
 
-/// Optional live-broadcast wakeup adapter used by MCP and transport mutations
-/// to push committed `WordDocument` Yjs/lifecycle deltas to connected peers.
+/// Error returned by [`WordDocLivePublisher::export_audited_pdf`].
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum WordDocPdfExportError {
+  #[error("permission denied")]
+  Forbidden,
+  #[error("document not found")]
+  NotFound,
+  #[error("word document exceeds PDF export limit")]
+  TooLarge,
+  #[error("{0}")]
+  InvalidOrBlocked(String),
+  #[error("{0}")]
+  Unavailable(String),
+  #[error("{0}")]
+  Internal(String),
+}
+
+/// Optional live-broadcast wakeup and audited PDF-export adapter used by MCP
+/// and transport mutations.
 #[async_trait::async_trait]
 pub trait WordDocLivePublisher: Send + Sync {
   async fn publish_lifecycle_commit(
@@ -35,6 +53,21 @@ pub trait WordDocLivePublisher: Send + Sync {
   );
 
   async fn wake_workspace_doc(&self, workspace_id: uuid::Uuid, doc_id: uuid::Uuid);
+
+  /// Render an audited PDF reusing the API layer's metadata-validation gate,
+  /// approved server fonts, and export semaphore.
+  async fn export_audited_pdf(
+    &self,
+    _workspace_id: uuid::Uuid,
+    _actor_id: uuid::Uuid,
+    _doc_id: uuid::Uuid,
+    _markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode,
+    _show_comments: bool,
+  ) -> Result<(Vec<u8>, String), WordDocPdfExportError> {
+    Err(WordDocPdfExportError::Unavailable(
+      "Word document PDF export adapter is not configured".to_string(),
+    ))
+  }
 }
 
 pub use import::{

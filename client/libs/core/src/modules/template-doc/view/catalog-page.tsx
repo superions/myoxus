@@ -3,7 +3,9 @@
 
 import { useTaskIdentity } from "@myoxus/core/modules/database/tasks/use-workspace-tasks";
 import { useGuard } from "@myoxus/core/components/guard/use-guard";
+import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
 import { useUserPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
+import { WorkspaceServerService } from "@myoxus/core/modules/server";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { ServerPagePreview } from "@myoxus/core/components/page-list/server-page-preview";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
@@ -22,7 +24,9 @@ import {
   DatabaseIcon,
   DeleteIcon,
   DiagramIcon,
+  DuplicateIcon,
   EditIcon,
+  FileTextIcon,
   GitBranchIcon,
   MindmapIcon,
   MoreHorizontalIcon,
@@ -32,7 +36,12 @@ import {
   TimelineIcon,
   WorkflowIcon,
 } from "@myoxus/icons/react";
-import { LiveData, useLiveData, useService } from "@myoxus/infra";
+import {
+  LiveData,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from "@myoxus/infra";
 import {
   TemplateLibraryKind,
   TemplateLibraryOrigin,
@@ -68,6 +77,7 @@ import {
   MyoxusText,
   notify,
   PageContentRail,
+  PasswordInput,
   Scrollable,
   SearchInput,
   Stack,
@@ -88,7 +98,7 @@ import {
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitle,
 } from "@myoxus/ui-facade";
-import type { ComponentType, MouseEvent, ReactNode } from "react";
+import type { ChangeEvent, ComponentType, MouseEvent, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useDocumentOperations } from "../../../components/hooks/myoxus/use-document-operations";
@@ -168,6 +178,7 @@ export function useTemplateCatalogInventory(state: TemplateCatalogRouteState) {
           origin:
             attribution?.origin ??
             get(templateDocService.list.templateOrigins$).get(doc.id),
+          editorKind: get(doc.editorKind$),
         };
       }),
     );
@@ -351,9 +362,28 @@ function useTemplateCatalogViewMode() {
   return { catalogView, changeCatalogView };
 }
 
+const MAX_DOTX_BYTES = 100 * 1024 * 1024;
+const DOTX_ACCEPT =
+  ".dotx,.dotm,application/vnd.openxmlformats-officedocument.wordprocessingml.template,application/vnd.ms-word.template.macroEnabled.12";
+
+function isDotxTemplateFile(file: File): boolean {
+  const trimmed = file.name.trim();
+  if (/\.(dotx|dotm)$/i.test(trimmed)) return true;
+  const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase();
+  return (
+    mime ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template" ||
+    mime === "application/vnd.ms-word.template.macroEnabled.12"
+  );
+}
+
 function TemplateCatalogHeader() {
   const t = useI18n();
   const canCreate = useGuard("Workspace_CreateDoc");
+  const online = useSystemOnline();
+  const workspace = useService(WorkspaceService).workspace;
+  const serverService = useServiceOptional(WorkspaceServerService);
+  const server = useLiveData(serverService?.server$ ?? null);
   const docsService = useService(DocsService);
   const workbench = useService(WorkbenchService).workbench;
   const location = useLiveData(useService(ViewService).view.location$);
@@ -371,7 +401,31 @@ function TemplateCatalogHeader() {
         : "com.myoxus.template-list.create-new"
     ]();
   const [pending, setPending] = useState(false);
+  const [dotxPending, setDotxPending] = useState(false);
+  const [passwordPromptFile, setPasswordPromptFile] = useState<File | null>(
+    null,
+  );
+  const [passwordDraft, setPasswordDraft] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const dotxTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const dotxInputRef = useRef<HTMLInputElement | null>(null);
+  const dotxInFlightRef = useRef(false);
+  const dotxAbortRef = useRef<AbortController | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      dotxAbortRef.current?.abort();
+      dotxAbortRef.current = null;
+    };
+  }, []);
+  const restoreDotxTriggerFocus = useCallback(() => {
+    requestAnimationFrame(() => {
+      dotxTriggerRef.current?.focus();
+    });
+  }, []);
   const createTemplate = useCallback(async () => {
     if (pending) return;
     setPending(true);
@@ -398,54 +452,253 @@ function TemplateCatalogHeader() {
     }
   }, [docsService, pending, state.type, state.tag, t, workbench]);
 
+  const instantiateDotx = useCallback(
+    async (file: File, password?: string) => {
+      if (dotxInFlightRef.current || !online || !canCreate) return;
+      dotxInFlightRef.current = true;
+      setDotxPending(true);
+      setPasswordError(null);
+      const controller = new AbortController();
+      dotxAbortRef.current = controller;
+      try {
+        const created = await docsService.instantiateWordDocFromDotxFile(file, {
+          password,
+          signal: controller.signal,
+        });
+        if (!mountedRef.current) return;
+        setPasswordPromptFile(null);
+        setPasswordDraft("");
+        workbench.openDoc(created.id, { at: "active" });
+      } catch (cause) {
+        if (!mountedRef.current || controller.signal.aborted) return;
+        const err = cause as { code?: string; status?: number };
+        if (
+          err.code === "password_required" ||
+          err.code === "invalid_password"
+        ) {
+          setPasswordPromptFile(file);
+          setPasswordError(
+            err.code === "invalid_password"
+              ? t["com.myoxus.word-doc.protection.unlock-failed"]()
+              : null,
+          );
+          return;
+        }
+        const message =
+          err.code === "mime_policy_blocked"
+            ? t["com.myoxus.word-doc.templates.from-dotx-policy-denied"]()
+            : err.code === "create_denied" ||
+                err.code === "access_denied" ||
+                err.status === 403
+              ? t["com.myoxus.import.word.permission"]()
+              : err.code === "word_doc_too_large" || err.status === 413
+                ? t["com.myoxus.word-doc.templates.from-dotx-too-large"]()
+                : err.code === "import_busy" || err.status === 429
+                  ? t["com.myoxus.word-doc.templates.from-dotx-busy"]()
+                  : err.code === "empty_word_doc" ||
+                      err.code === "unreadable_word_doc"
+                    ? t["com.myoxus.word-doc.templates.from-dotx-invalid"]()
+                    : t["com.myoxus.word-doc.templates.from-dotx-failed"]();
+        setPasswordPromptFile(null);
+        setPasswordDraft("");
+        notify.error({
+          title: t["com.myoxus.word-doc.templates.from-dotx"](),
+          message,
+        });
+        restoreDotxTriggerFocus();
+      } finally {
+        if (dotxAbortRef.current === controller) {
+          dotxAbortRef.current = null;
+        }
+        dotxInFlightRef.current = false;
+        if (mountedRef.current) {
+          setDotxPending(false);
+        }
+      }
+    },
+    [canCreate, docsService, online, restoreDotxTriggerFocus, t, workbench],
+  );
+
+  const handleDotxFileChange = useCallback(
+    (event: ChangeEvent<HTMLInputElement>) => {
+      const file = event.currentTarget.files?.[0];
+      event.currentTarget.value = "";
+      if (!file) return;
+      if (!isDotxTemplateFile(file) || file.size === 0) {
+        notify.error({
+          title: t["com.myoxus.word-doc.templates.from-dotx"](),
+          message: t["com.myoxus.word-doc.templates.from-dotx-invalid"](),
+        });
+        restoreDotxTriggerFocus();
+        return;
+      }
+      if (file.size > MAX_DOTX_BYTES) {
+        notify.error({
+          title: t["com.myoxus.word-doc.templates.from-dotx"](),
+          message: t["com.myoxus.word-doc.templates.from-dotx-too-large"](),
+        });
+        restoreDotxTriggerFocus();
+        return;
+      }
+      void instantiateDotx(file);
+    },
+    [instantiateDotx, restoreDotxTriggerFocus, t],
+  );
+
+  const canUseDotx =
+    assistantRoute.kind === "none" &&
+    state.type === "documents" &&
+    workspace.flavour !== "local" &&
+    Boolean(server);
+
   return (
-    <WorkbenchHeaderFrame
-      data-myoxus-ui-role="template-catalog-header-frame"
-      left={
-        assistantRoute.kind === "none" && state.type === "documents" ? (
-          <ViewSwitcher<"list" | "gallery">
-            aria-label={t["com.myoxus.templates.library.title"]()}
-            value={catalogView}
-            onChange={(value) => void changeCatalogView(value)}
-            items={[
-              {
-                value: "list",
-                label: t["com.myoxus.all-docs.view.list"](),
-                icon: <AllDocsListViewIcon />,
-              },
-              {
-                value: "gallery",
-                label: t["com.myoxus.database.view.gallery"](),
-                icon: <AllDocsGridViewIcon />,
-              },
-            ]}
-          />
-        ) : undefined
-      }
-      title={
-        <WorkbenchHeaderTitle>
-          {t["com.myoxus.templates.library.title"]()}
-        </WorkbenchHeaderTitle>
-      }
-      right={
-        canCreate &&
-        state.type !== "presentations" &&
-        state.type !== "diagrams" ? (
-          <Button
-            ref={triggerRef}
-            data-testid="template-catalog-create"
-            prefix={<PlusIcon />}
-            variant="primary"
-            aria-busy={pending}
-            loading={pending}
-            disabled={pending}
-            onClick={() => void createTemplate()}
+    <>
+      <WorkbenchHeaderFrame
+        data-myoxus-ui-role="template-catalog-header-frame"
+        left={
+          assistantRoute.kind === "none" && state.type === "documents" ? (
+            <ViewSwitcher<"list" | "gallery">
+              aria-label={t["com.myoxus.templates.library.title"]()}
+              value={catalogView}
+              onChange={(value) => void changeCatalogView(value)}
+              items={[
+                {
+                  value: "list",
+                  label: t["com.myoxus.all-docs.view.list"](),
+                  icon: <AllDocsListViewIcon />,
+                },
+                {
+                  value: "gallery",
+                  label: t["com.myoxus.database.view.gallery"](),
+                  icon: <AllDocsGridViewIcon />,
+                },
+              ]}
+            />
+          ) : undefined
+        }
+        title={
+          <WorkbenchHeaderTitle>
+            {t["com.myoxus.templates.library.title"]()}
+          </WorkbenchHeaderTitle>
+        }
+        right={
+          canCreate &&
+          state.type !== "presentations" &&
+          state.type !== "diagrams" ? (
+            <Group gap="xs" wrap="nowrap">
+              {canUseDotx ? (
+                <>
+                  <input
+                    ref={dotxInputRef}
+                    type="file"
+                    accept={DOTX_ACCEPT}
+                    hidden
+                    data-testid="template-catalog-dotx-input"
+                    onChange={handleDotxFileChange}
+                  />
+                  <Button
+                    ref={dotxTriggerRef}
+                    data-testid="template-catalog-from-dotx"
+                    prefix={<FileTextIcon />}
+                    variant="secondary"
+                    aria-busy={dotxPending}
+                    loading={dotxPending}
+                    disabled={pending || dotxPending || !online}
+                    onClick={() => dotxInputRef.current?.click()}
+                  >
+                    {t["com.myoxus.word-doc.templates.from-dotx"]()}
+                  </Button>
+                </>
+              ) : null}
+              <Button
+                ref={triggerRef}
+                data-testid="template-catalog-create"
+                prefix={<PlusIcon />}
+                variant="primary"
+                aria-busy={pending}
+                loading={pending}
+                disabled={pending || dotxPending}
+                onClick={() => void createTemplate()}
+              >
+                {createLabel}
+              </Button>
+            </Group>
+          ) : null
+        }
+      />
+      {passwordPromptFile ? (
+        <Modal
+          open
+          title={t["com.myoxus.word-doc.templates.from-dotx-password-title"]()}
+          persistent={dotxPending}
+          onOpenChange={(open) => {
+            if (!open && !dotxPending) {
+              setPasswordPromptFile(null);
+              setPasswordDraft("");
+              setPasswordError(null);
+              restoreDotxTriggerFocus();
+            }
+          }}
+        >
+          <Stack
+            component="form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!passwordPromptFile || dotxPending || !online || !canCreate)
+                return;
+              void instantiateDotx(passwordPromptFile, passwordDraft);
+            }}
           >
-            {createLabel}
-          </Button>
-        ) : null
-      }
-    />
+            <MyoxusText tone="secondary">
+              {t[
+                "com.myoxus.word-doc.templates.from-dotx-password-description"
+              ]()}
+            </MyoxusText>
+            <PasswordInput
+              autoFocus
+              autoComplete="off"
+              aria-label={t[
+                "com.myoxus.word-doc.protection.unlock-password-label"
+              ]()}
+              placeholder={t[
+                "com.myoxus.word-doc.protection.unlock-password-label"
+              ]()}
+              status={passwordError ? "error" : "default"}
+              value={passwordDraft}
+              onChange={setPasswordDraft}
+              disabled={dotxPending || !online}
+            />
+            {passwordError ? (
+              <Alert role="alert" title={passwordError} />
+            ) : null}
+            <Group justify="flex-end">
+              <Button
+                variant="secondary"
+                disabled={dotxPending}
+                onClick={() => {
+                  setPasswordPromptFile(null);
+                  setPasswordDraft("");
+                  setPasswordError(null);
+                  restoreDotxTriggerFocus();
+                }}
+              >
+                {t.Cancel()}
+              </Button>
+              <Button
+                type="submit"
+                variant="primary"
+                loading={dotxPending}
+                disabled={
+                  dotxPending || !passwordDraft || !online || !canCreate
+                }
+              >
+                {t["com.myoxus.templates.library.use"]()}
+              </Button>
+            </Group>
+          </Stack>
+        </Modal>
+      ) : null}
+    </>
   );
 }
 
@@ -490,9 +743,15 @@ function TemplateClassificationDialog({
 }) {
   const t = useI18n();
   const docs = useService(DocsService);
+  const doc = useLiveData(docs.list.doc$(row.docId));
+  const docEditorKind = useLiveData(doc?.editorKind$ ?? null);
+  const isWordDoc =
+    row.editorKind === "word_document" || docEditorKind === "word_document";
   const labels = useTemplateWorkAreaLabels();
   const [type, setType] = useState<TemplateCatalogType>(
-    row.category === "building-blocks" ? "building-blocks" : "documents",
+    !isWordDoc && row.category === "building-blocks"
+      ? "building-blocks"
+      : "documents",
   );
   const [tags, setTags] = useState([...row.tags]);
   const [pending, setPending] = useState(false);
@@ -502,15 +761,13 @@ function TemplateClassificationDialog({
     setPending(true);
     setError(null);
     try {
-      await docs.setTemplateClassification(
-        row.docId,
-        type === "building-blocks"
+      const nextCategory =
+        !isWordDoc && type === "building-blocks"
           ? "building-blocks"
           : row.category === "building-blocks"
             ? null
-            : row.category,
-        tags,
-      );
+            : row.category;
+      await docs.setTemplateClassification(row.docId, nextCategory, tags);
       await onSaved();
       onClosed();
     } catch (cause) {
@@ -551,11 +808,16 @@ function TemplateClassificationDialog({
             {
               value: "building-blocks",
               label: t["com.myoxus.templates.library.type.building-blocks"](),
+              disabled: isWordDoc,
             },
           ]}
-          value={type}
+          value={isWordDoc ? "documents" : type}
           disabled={pending}
-          onChange={(value) => value && setType(value as TemplateCatalogType)}
+          onChange={(value) => {
+            if (!value) return;
+            if (isWordDoc && value === "building-blocks") return;
+            setType(value as TemplateCatalogType);
+          }}
         />
         <MultiSelect
           label={t["com.myoxus.templates.library.work-area.label"]()}
@@ -596,6 +858,9 @@ function TemplateCatalogSourceActions({
   const docsService = useService(DocsService);
   const workbench = useService(WorkbenchService).workbench;
   const doc = useLiveData(docsService.list.doc$(row.docId));
+  const docEditorKind = useLiveData(doc?.editorKind$ ?? null);
+  const isWordDoc =
+    row.editorKind === "word_document" || docEditorKind === "word_document";
   const { moveToTrash, restoreFromTrash } = useDocumentOperations();
   const { openConfirmModal } = useConfirmModal();
   const [usePending, setUsePending] = useState(false);
@@ -622,7 +887,7 @@ function TemplateCatalogSourceActions({
         try {
           eligible = await revalidateCatalogTemplateSource(
             templateDocService,
-            row,
+            isWordDoc ? { ...row, editorKind: "word_document" } : row,
             t.language,
           );
         } catch {
@@ -654,6 +919,7 @@ function TemplateCatalogSourceActions({
     },
     [
       application,
+      isWordDoc,
       refresh,
       regionalPreferences,
       row,
@@ -779,12 +1045,14 @@ function TemplateCatalogSourceActions({
 
   return (
     <Group gap="xs" justify="flex-end" wrap="nowrap">
-      <TemplateCheckDialog
-        sourceDocId={row.docId}
-        open={checkOpen}
-        onOpenChange={setCheckOpen}
-        returnFocusRef={menuTriggerRef}
-      />
+      {!isWordDoc ? (
+        <TemplateCheckDialog
+          sourceDocId={row.docId}
+          open={checkOpen}
+          onOpenChange={setCheckOpen}
+          returnFocusRef={menuTriggerRef}
+        />
+      ) : null}
       {classificationOpen ? (
         <TemplateClassificationDialog
           row={row}
@@ -826,13 +1094,15 @@ function TemplateCatalogSourceActions({
             <MenuItem disabled={!canRead} onClick={openSource}>
               {t["com.myoxus.workspace-pages.action.open"]()}
             </MenuItem>
-            <MenuItem
-              disabled={!canRead}
-              onClick={() => setCheckOpen(true)}
-              data-testid="template-check-action"
-            >
-              {t["com.myoxus.template-check.action"]()}
-            </MenuItem>
+            {!isWordDoc ? (
+              <MenuItem
+                disabled={!canRead}
+                onClick={() => setCheckOpen(true)}
+                data-testid="template-check-action"
+              >
+                {t["com.myoxus.template-check.action"]()}
+              </MenuItem>
+            ) : null}
             <MenuItem
               prefixIcon={<EditIcon />}
               disabled={!canRead || !canEdit}
@@ -840,6 +1110,18 @@ function TemplateCatalogSourceActions({
             >
               {t["com.myoxus.templates.library.edit"]()}
             </MenuItem>
+            {row.category !== "building-blocks" ? (
+              <MenuItem
+                prefixIcon={<DuplicateIcon />}
+                disabled={
+                  !canRead || !canCreate || !row.available || lifecyclePending
+                }
+                onClick={() => void copySource()}
+                data-testid="template-catalog-copy-action"
+              >
+                {t["com.myoxus.templates.blocks.own-copy"]()}
+              </MenuItem>
+            ) : null}
             <MenuItem
               disabled={
                 row.registryBacked ||
@@ -978,15 +1260,26 @@ function TemplateCatalogSourceName({
 }: {
   row: TemplateCatalogRow & { docId: string };
 }) {
+  const t = useI18n();
+  const docsService = useService(DocsService);
+  const doc = useLiveData(docsService.list.doc$(row.docId));
+  const docEditorKind = useLiveData(doc?.editorKind$ ?? null);
+  const isWordDoc =
+    row.editorKind === "word_document" || docEditorKind === "word_document";
   const content = (
     <Group gap="sm" wrap="nowrap" align="flex-start">
       <SurfaceListItemIcon>
-        <TemplateIcon />
+        {isWordDoc ? <FileTextIcon /> : <TemplateIcon />}
       </SurfaceListItemIcon>
       <Stack gap={0} miw={0}>
-        <SurfaceListText kind="title" truncate={false}>
-          {row.title}
-        </SurfaceListText>
+        <Group gap="xs" wrap="wrap" align="center">
+          <SurfaceListText kind="title" truncate={false}>
+            {row.title}
+          </SurfaceListText>
+          {isWordDoc ? (
+            <Badge tone="info">{t["com.myoxus.word-doc.noun"]()}</Badge>
+          ) : null}
+        </Group>
         {row.description ? (
           <SurfaceListText kind="description" truncate={false}>
             {row.description}
@@ -1547,6 +1840,90 @@ function DiagramTemplateCatalogGrid({
   );
 }
 
+function TemplateCatalogGalleryCard({
+  row,
+  originLabel,
+  dateFormatter,
+  refresh,
+  recover,
+}: {
+  row: TemplateCatalogRow;
+  originLabel: string;
+  dateFormatter: Intl.DateTimeFormat;
+  refresh: () => Promise<void>;
+  recover: () => Promise<void>;
+}) {
+  const t = useI18n();
+  const docsService = useService(DocsService);
+  const doc = useLiveData(row.docId ? docsService.list.doc$(row.docId) : null);
+  const docEditorKind = useLiveData(doc?.editorKind$ ?? null);
+  const isWordDoc =
+    row.editorKind === "word_document" || docEditorKind === "word_document";
+  return (
+    <Card
+      withBorder
+      fullHeight
+      padding="default"
+      data-testid={`template-catalog-row-${row.key}`}
+    >
+      <Stack h="100%" justify="space-between">
+        <Stack>
+          {row.docId && row.available ? (
+            isWordDoc ? (
+              <MediaPreviewFrame aspectRatio="640 / 400" fit="contain">
+                <Stack align="center" gap="2xs">
+                  <ThemeIcon variant="light" size="md">
+                    <FileTextIcon />
+                  </ThemeIcon>
+                  <MyoxusText
+                    tone="secondary"
+                    typographySlot="caption"
+                    truncate
+                  >
+                    {t["com.myoxus.word-doc.noun"]()}
+                  </MyoxusText>
+                </Stack>
+              </MediaPreviewFrame>
+            ) : (
+              <ServerPagePreview
+                pageId={row.docId}
+                sanitizeTemplatePlaceholders
+              />
+            )
+          ) : null}
+          <Stack gap="xs">
+            <Group gap="xs" wrap="wrap" align="center">
+              {row.docId ? (
+                <WorkbenchLink to={`/${row.docId}`}>
+                  <CardTitle>{row.title}</CardTitle>
+                </WorkbenchLink>
+              ) : (
+                <CardTitle>{row.title}</CardTitle>
+              )}
+              {isWordDoc ? (
+                <Badge tone="info">{t["com.myoxus.word-doc.noun"]()}</Badge>
+              ) : null}
+            </Group>
+            {row.description ? (
+              <CardDescription>{row.description}</CardDescription>
+            ) : null}
+            <TemplateCatalogReadinessText readiness={row.readiness} />
+            <Group justify="space-between">
+              <MyoxusText tone="secondary">{originLabel}</MyoxusText>
+              {row.updatedAt ? (
+                <MyoxusText tone="secondary">
+                  {dateFormatter.format(row.updatedAt)}
+                </MyoxusText>
+              ) : null}
+            </Group>
+          </Stack>
+        </Stack>
+        <TemplateCatalogActions row={row} refresh={refresh} recover={recover} />
+      </Stack>
+    </Card>
+  );
+}
+
 /** Presentation only: inventory, source permissions and commands keep their existing owners. */
 function TemplateCatalogGallery({
   rows,
@@ -1574,52 +1951,14 @@ function TemplateCatalogGallery({
       data-testid="template-catalog-gallery"
     >
       {rows.map((row) => (
-        <Card
+        <TemplateCatalogGalleryCard
           key={row.key}
-          withBorder
-          fullHeight
-          padding="default"
-          data-testid={`template-catalog-row-${row.key}`}
-        >
-          <Stack h="100%" justify="space-between">
-            <Stack>
-              {row.docId && row.available ? (
-                <ServerPagePreview
-                  pageId={row.docId}
-                  sanitizeTemplatePlaceholders
-                />
-              ) : null}
-              <Stack gap="xs">
-                {row.docId ? (
-                  <WorkbenchLink to={`/${row.docId}`}>
-                    <CardTitle>{row.title}</CardTitle>
-                  </WorkbenchLink>
-                ) : (
-                  <CardTitle>{row.title}</CardTitle>
-                )}
-                {row.description ? (
-                  <CardDescription>{row.description}</CardDescription>
-                ) : null}
-                <TemplateCatalogReadinessText readiness={row.readiness} />
-                <Group justify="space-between">
-                  <MyoxusText tone="secondary">
-                    {origins[row.origin]}
-                  </MyoxusText>
-                  {row.updatedAt ? (
-                    <MyoxusText tone="secondary">
-                      {dateFormatter.format(row.updatedAt)}
-                    </MyoxusText>
-                  ) : null}
-                </Group>
-              </Stack>
-            </Stack>
-            <TemplateCatalogActions
-              row={row}
-              refresh={refresh}
-              recover={recover}
-            />
-          </Stack>
-        </Card>
+          row={row}
+          originLabel={origins[row.origin]}
+          dateFormatter={dateFormatter}
+          refresh={refresh}
+          recover={recover}
+        />
       ))}
     </SimpleGrid>
   );

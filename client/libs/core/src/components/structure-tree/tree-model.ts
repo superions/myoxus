@@ -161,6 +161,7 @@ export interface TreeActionItem {
 export interface TreeActionRuntime {
   t: ReturnType<typeof useI18n>;
   onCreateDoc?: () => void;
+  onCreateWordDoc?: () => void;
   onCreateWorkbook?: () => void;
   onCreatePresentation?: () => void;
   onCreateSubfolder?: () => void;
@@ -198,6 +199,14 @@ export function resolveNodeActions(
         onSelect: ctx.onCreateDoc,
       });
     }
+    if (ctx.onCreateWordDoc)
+      actions.push({
+        id: "folder-new-word-doc",
+        section: "create",
+        label: t["com.myoxus.word-doc.new"](),
+        icon: "wordDoc",
+        onSelect: ctx.onCreateWordDoc,
+      });
     if (ctx.onCreateWorkbook)
       actions.push({
         id: "folder-new-workbook",

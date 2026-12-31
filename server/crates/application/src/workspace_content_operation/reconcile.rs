@@ -564,6 +564,7 @@ impl WorkspaceContentReconcileExecutor {
           sequence: i64::from(entry.sequence),
           kind: DELETE_STAGED_OBJECT.to_string(),
           target: entry.resource.clone(),
+          target_kind_override: None,
         })
         .await
       {

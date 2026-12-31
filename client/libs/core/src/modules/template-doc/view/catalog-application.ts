@@ -10,6 +10,7 @@ export function revalidateCatalogTemplateSource(
   row: Pick<TemplateCatalogRow, "templateId" | "docId" | "registryBacked"> & {
     category?: TemplateCatalogRow["category"];
     docId: string;
+    editorKind?: TemplateCatalogRow["editorKind"];
     assistantSource?: TemplateCatalogRow["assistantSource"];
     sourceRevisionId?: TemplateCatalogRow["sourceRevisionId"];
   },
@@ -35,7 +36,9 @@ export function revalidateCatalogTemplateSource(
       surface:
         row.category === "building-blocks"
           ? TemplateSuggestionSurface.BuildingBlock
-          : TemplateSuggestionSurface.AllPagesNewPage,
+          : row.editorKind === "word_document"
+            ? TemplateSuggestionSurface.Library
+            : TemplateSuggestionSurface.AllPagesNewPage,
       categoryFilter: { exclude: ["onboarding"] },
       locale,
     },

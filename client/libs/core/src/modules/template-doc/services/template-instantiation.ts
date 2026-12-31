@@ -3,7 +3,7 @@
 
 import { Service } from "@myoxus/infra";
 
-import type { DocsService } from "../../doc";
+import type { DocsService, ResolvedDocEditorKind } from "../../doc";
 import {
   buildTemplateVariables,
   type TemplateDateInput,
@@ -87,7 +87,44 @@ export class TemplateInstantiationService extends Service {
     super.dispose();
   }
 
+  private async resolveEditorKind(
+    docId: string,
+    signal?: AbortSignal,
+  ): Promise<ResolvedDocEditorKind | null> {
+    if (
+      typeof this.docsService.resolveDocEditorKindAuthoritative === "function"
+    ) {
+      return await this.docsService.resolveDocEditorKindAuthoritative(
+        docId,
+        signal,
+      );
+    }
+    const record = this.docsService.list?.doc$(docId)?.value;
+    if (record?.confirmedEditorKind$) {
+      return record.confirmedEditorKind$.value;
+    }
+    if (record?.editorKind$?.value) {
+      return record.editorKind$.value;
+    }
+    if (
+      typeof this.templateDocService.resolveConfirmedDocEditorKind ===
+      "function"
+    ) {
+      return this.templateDocService.resolveConfirmedDocEditorKind(docId);
+    }
+    return "standard";
+  }
+
   async updatePageDefault(id?: string): Promise<void> {
+    if (id) {
+      const signal = AbortSignal.any([
+        this.abort.signal,
+        AbortSignal.timeout(30_000),
+      ]);
+      if ((await this.resolveEditorKind(id, signal)) !== "standard") {
+        throw new TemplateInstantiationError("source-unavailable");
+      }
+    }
     await this.templateDocService.setting.updatePageTemplateDocId(id);
   }
 
@@ -97,6 +134,9 @@ export class TemplateInstantiationService extends Service {
         this.abort.signal,
         AbortSignal.timeout(30_000),
       ]);
+      if ((await this.resolveEditorKind(id, signal)) !== "standard") {
+        throw new TemplateInstantiationError("source-unavailable");
+      }
       if ((await this.docsService.readJournalTemplateInputs(id, signal)).length)
         throw new TemplateInstantiationError("invalid-syntax");
     }
@@ -139,6 +179,33 @@ export class TemplateInstantiationService extends Service {
         options.date,
         options.regionalPreferences,
       );
+      const editorKind = await this.resolveEditorKind(sourceDocId, signal);
+      if (editorKind === "word_document") {
+        // WordDocument templates can only instantiate new standalone Text
+        // documents, never overwrite an existing Virgultum Page target.
+        if (options.targetDocId) {
+          throw new TemplateInstantiationError("source-unavailable");
+        }
+        // Re-verify live server template authority before invoking instantiate_dotx,
+        // matching standard Page instantiation's fail-closed server boundary.
+        await this.templateDocService.assertDocumentTemplateSource(
+          sourceDocId,
+          signal,
+        );
+        const resolvedTitle = resolveTemplateDocumentTitle({
+          sourceTitle: source.title$.value ?? "",
+          dateLabel: variables.date_long,
+          titlePolicy: options.titlePolicy ?? "template",
+        });
+        return await this.docsService.instantiateWordDocTemplate(sourceDocId, {
+          title: resolvedTitle,
+          folderId: options.creationContext.folderId,
+          signal,
+        });
+      }
+      if (editorKind !== "standard") {
+        throw new TemplateInstantiationError("source-unavailable");
+      }
       // This protected value is resolved inside the guarded document operation
       // from the explicit day, not admitted through the legacy variable map.
       delete variables["calendar.iso_week_year"];

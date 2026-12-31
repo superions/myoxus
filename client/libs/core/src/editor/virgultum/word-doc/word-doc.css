@@ -26,6 +26,77 @@
   flex-shrink: 0;
 }
 
+/* Modular 2-row WordCraft Ribbon */
+.word-doc-ribbon-shell {
+  flex-shrink: 0;
+}
+
+.word-doc-ribbon-panel {
+  min-height: 5.125rem;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.word-doc-swatch-indicator-icon {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.word-doc-swatch-indicator-icon::after {
+  content: "";
+  display: block;
+  width: 0.85rem;
+  height: 0.16rem;
+  margin-top: 0.0625rem;
+  border-radius: 0.0625rem;
+  background-color: var(--word-swatch-bg, currentColor);
+}
+
+.word-doc-color-matrix {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+}
+
+.word-doc-color-row {
+  display: grid;
+  grid-template-columns: repeat(12, 1.1rem);
+  gap: 0.15rem;
+}
+
+.word-doc-highlight-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1.25rem);
+  gap: 0.2rem;
+}
+
+.word-doc-color-swatch {
+  width: 100%;
+  height: 1.1rem;
+  padding: 0;
+  border: thin solid var(--myoxus-border-color);
+  border-radius: var(--mantine-radius-xs);
+  background-color: var(--word-swatch-bg, transparent);
+  cursor: pointer;
+}
+
+.word-doc-color-swatch[data-none="true"] {
+  background-image: linear-gradient(
+    to top right,
+    transparent calc(50% - 0.0625rem),
+    var(--mantine-color-red-6) 50%,
+    transparent calc(50% + 0.0625rem)
+  );
+}
+
+.word-doc-color-swatch:hover,
+.word-doc-color-swatch:focus-visible {
+  outline: 0.125rem solid var(--mantine-primary-color-filled);
+  outline-offset: 0.0625rem;
+}
+
 /* Horizontal Ruler */
 .word-doc-ruler-shell {
   display: flex;

@@ -1942,6 +1942,7 @@ fn exercise_extract_publication(
         repository.append_compensation(WorkspaceContentCompensationIntent {
           operation_id: recovery_draft.id, sequence: 1_000_000,
           kind: "delete_operation_blob".into(), target: private_blob.clone(),
+          target_kind_override: None,
         }).await.expect("durable private Blob cleanup intent");
         let private_key = format!("{recovery_target_id}/private-recovery-blob");
         storage.write_blob(BlobWriteRequest {

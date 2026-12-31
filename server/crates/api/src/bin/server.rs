@@ -2063,6 +2063,7 @@ async fn run(
           state.permission_service(),
           document_metadata_service,
         )
+        .with_word_docs(state.word_doc_service())
         .with_workspace_tags(workspace_tag_service.clone())
         .with_reference_repository(workspace_content_reference_repository.clone()),
       );

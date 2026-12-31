@@ -109,8 +109,9 @@ fn external_document_keys_are_never_globally_derived() {
     fs::read_to_string(repo_root.join("client/libs/core/src/modules/permissions/services/doc-granted-users.ts"))
       .expect("read Core permission client");
   assert!(core_doc.contains("return this.scope.props.docId"));
-  assert!(permission_client.contains("externalDocId: this.docService.doc.id"));
+  assert!(permission_client.contains("externalDocId: this.props.docId"));
   assert!(!permission_client.contains("docId: this.docService.doc.id"));
+  assert!(!permission_client.contains("docId: this.props.docId"));
 
   let permission_mutations = graphql_doc_compat
     .split("async fn grant_doc_user_roles")

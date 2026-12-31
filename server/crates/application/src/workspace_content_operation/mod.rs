@@ -451,6 +451,14 @@ pub struct WorkspaceContentCompensationIntent {
   pub sequence: i64,
   pub kind: String,
   pub target: WorkspaceContentResourceRef,
+  /// Optional storage/compensation kind override (e.g. `WordDocPackage`).
+  pub target_kind_override: Option<myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind>,
+}
+
+impl WorkspaceContentCompensationIntent {
+  pub fn effective_target_kind(&self) -> myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind {
+    self.target_kind_override.unwrap_or_else(|| self.target.kind().into())
+  }
 }
 
 /// Durable, content-free placement for exactly one cross-workspace link.

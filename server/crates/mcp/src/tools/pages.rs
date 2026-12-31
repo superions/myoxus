@@ -506,9 +506,12 @@ pub(super) async fn list_pages(
   };
   let editor_kind = match params.get("editor_kind") {
     None | Some(Value::Null) => None,
-    Some(Value::String(raw)) => {
-      Some(DocEditorKind::parse(raw).ok_or_else(|| (-32602, "editor_kind must be standard or workbook".to_string()))?)
-    }
+    Some(Value::String(raw)) => Some(DocEditorKind::parse(raw).ok_or_else(|| {
+      (
+        -32602,
+        "editor_kind must be standard, workbook, or word_document".to_string(),
+      )
+    })?),
     Some(_) => return Err((-32602, "editor_kind must be a string".to_string())),
   };
   let primary_mode = match params.get("primary_mode") {
@@ -645,9 +648,12 @@ pub(super) async fn search_docs_for_user(
   let doc_kinds = parse_optional_doc_kinds(params, "doc_kinds")?;
   let editor_kind = match params.get("editor_kind") {
     None | Some(Value::Null) => None,
-    Some(Value::String(raw)) => {
-      Some(DocEditorKind::parse(raw).ok_or_else(|| (-32602, "editor_kind must be standard or workbook".to_string()))?)
-    }
+    Some(Value::String(raw)) => Some(DocEditorKind::parse(raw).ok_or_else(|| {
+      (
+        -32602,
+        "editor_kind must be standard, workbook, or word_document".to_string(),
+      )
+    })?),
     Some(_) => return Err((-32602, "editor_kind must be a string".to_string())),
   };
   let primary_mode = match params.get("primary_mode") {
@@ -891,6 +897,16 @@ pub(super) async fn document_metadata_index_query(
   assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::Read).await?;
 
   let doc_kinds = parse_optional_doc_kinds(params, "doc_kinds")?;
+  let editor_kind = match params.get("editor_kind") {
+    None | Some(Value::Null) => None,
+    Some(Value::String(raw)) => Some(DocEditorKind::parse(raw).ok_or_else(|| {
+      (
+        -32602,
+        "editor_kind must be standard, workbook, or word_document".to_string(),
+      )
+    })?),
+    Some(_) => return Err((-32602, "editor_kind must be a string".to_string())),
+  };
   let is_workbook = parse_optional_bool_tri(params, "is_workbook")?;
   let is_template = parse_optional_bool_tri(params, "is_template")?;
   let primary_mode = match params.get("primary_mode") {
@@ -929,6 +945,7 @@ pub(super) async fn document_metadata_index_query(
       user_id: auth.user_id,
       workspace_id,
       doc_kinds,
+      editor_kind,
       is_workbook,
       is_template,
       primary_mode,

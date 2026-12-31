@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { AssistantDocumentSourceInput } from "@myoxus/graphql";
 
+import type { ResolvedDocEditorKind } from "../../doc";
 import type {
   DiagramTemplateCategory,
   DiagramTemplateFormat,
@@ -40,6 +41,7 @@ export type TemplateCatalogNativeSource = {
   category?: string | null;
   tags?: readonly string[];
   registryBacked?: boolean;
+  editorKind?: ResolvedDocEditorKind;
 };
 
 export type TemplateCatalogRow = {
@@ -56,6 +58,7 @@ export type TemplateCatalogRow = {
   managed: boolean;
   registryBacked: boolean;
   sourceRevisionId?: string | null;
+  editorKind?: ResolvedDocEditorKind;
   readiness: TemplateCatalogReadiness;
   readinessReasons: readonly string[];
   assistantSource?: {
@@ -218,6 +221,7 @@ export function mergeTemplateCatalogRows(
       return {
         ...mapTemplateCatalogRow(item),
         updatedAt: native?.updatedAt ?? item.updatedAt,
+        editorKind: native?.editorKind ?? item.editorKind ?? "standard",
       } satisfies TemplateCatalogRow;
     });
 
@@ -236,6 +240,7 @@ export function mergeTemplateCatalogRows(
       available: true,
       managed: false,
       registryBacked: false,
+      editorKind: source.editorKind ?? "standard",
       readiness: "ready",
       readinessReasons: [],
     });
@@ -266,6 +271,7 @@ export function mapTemplateCatalogRow(
     managed: item.protectedSource,
     registryBacked,
     sourceRevisionId: item.sourceRevisionId,
+    editorKind: item.editorKind ?? "standard",
     readiness: catalogReadiness(item),
     readinessReasons: item.reasons,
   };

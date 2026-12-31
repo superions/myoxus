@@ -1079,7 +1079,7 @@ async fn inv_mcp_phase5_rich_blocks_attachment_page_mermaid_and_templates() {
     workspace_id,
     "diagrams",
     "myoxus-mermaid-templates",
-    "1.0.1.zip",
+    "1.0.2.zip",
   )
   .await;
   let (bpmn_tpl_id, _bpmn_slug, bpmn_rev_id) = seed_shipped_template(

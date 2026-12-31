@@ -9,7 +9,7 @@ import {
   listWordNotes,
   type WordDocNoteRefEntry,
 } from "@virgultum/content/word-doc/notes-ops";
-import type { CSSProperties } from "react";
+import type { CSSProperties, MouseEvent as ReactMouseEvent } from "react";
 
 import { WordDocStoryEditor } from "./story-editor";
 
@@ -28,6 +28,7 @@ export interface WordDocNotesPaneProps {
   readonly docId?: string;
   readonly onActivateStory: (storyId: string) => void;
   readonly onReturnToAnchor?: (entry: WordDocNoteRefEntry) => void;
+  readonly onContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void;
 }
 
 /**
@@ -47,6 +48,7 @@ export function WordDocNotesPane({
   docId,
   onActivateStory,
   onReturnToAnchor,
+  onContextMenu,
 }: WordDocNotesPaneProps) {
   const t = useI18n();
   const footnotes = listWordNotes(session.ydoc, "footnote");
@@ -94,6 +96,7 @@ export function WordDocNotesPane({
               workspaceId={workspaceId}
               docId={docId}
               onActivateStory={onActivateStory}
+              onContextMenu={onContextMenu}
             />
           </div>
         </div>

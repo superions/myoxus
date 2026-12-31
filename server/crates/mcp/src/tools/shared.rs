@@ -380,6 +380,8 @@ pub(super) fn mcp_audit_target_id(tool_name: &str, params: &Value, result: &Valu
     | "presentation_create"
     | "presentation_patch"
     | "presentation_import_pptx"
+    | "word_doc_create"
+    | "word_doc_edit"
     | "workbook_create"
     | "workbook_edit"
     | "workbook_import"

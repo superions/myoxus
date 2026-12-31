@@ -1201,6 +1201,24 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
       {
         return Err(RepositoryError::Validation("MIX_WORKBOOK_COMMAND_REQUIRED".into()));
       }
+      if patch
+        .template_category
+        .as_ref()
+        .and_then(|v| v.as_deref())
+        .is_some_and(|category| category.trim().eq_ignore_ascii_case("building-blocks"))
+      {
+        let is_word_doc =
+          sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM document_word_docs WHERE doc_id = $1)")
+            .bind(doc_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        if is_word_doc {
+          return Err(RepositoryError::Validation(
+            "WORD_DOC_BUILDING_BLOCK_UNSUPPORTED".into(),
+          ));
+        }
+      }
       let explicit_delete = matches!(patch.template_state, Some(None));
       if explicit_delete {
         Self::clear_template_state_in_tx(&mut tx, doc_id).await?;

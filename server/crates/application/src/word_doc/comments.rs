@@ -20,8 +20,7 @@ pub const MAX_WORD_COMMENT_ID_BYTES: usize = 256;
 pub const MAX_WORD_COMMENT_QUOTE_BYTES: usize = 8192;
 const MAX_DURABLE_ID_RETRIES: usize = 8;
 
-/// Extracted external `.docx` comment metadata ready for Postgres ingestion
-/// (full extraction implemented in `WD-10b`).
+/// Extracted external `.docx` comment metadata ready for Postgres ingestion (`WD-10b`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ImportedWordDocComment {
   pub word_durable_id: String,
@@ -33,9 +32,290 @@ pub struct ImportedWordDocComment {
   pub body_text: String,
 }
 
-/// Extract imported `.docx` comments for Postgres ingestion (stub until `WD-10b`).
-pub fn extract_imported_word_doc_comments(_doc: &craft_wordmodel::Document) -> Vec<ImportedWordDocComment> {
-  Vec::new()
+/// Maximum number of `.docx` comments ingested into Postgres on a single upload.
+const MAX_IMPORTED_COMMENTS: usize = 2000;
+/// Maximum UTF-8 byte length kept per imported comment body.
+const MAX_IMPORTED_COMMENT_BODY_BYTES: usize = 256 * 1024;
+/// Maximum UTF-8 byte length kept for imported external author names / initials.
+const MAX_IMPORTED_COMMENT_AUTHOR_BYTES: usize = 512;
+
+/// Assign deterministic, collision-free 8-uppercase-hex Word durable IDs for
+/// every comment in `doc` (reusing valid `comment.durable_id` when present).
+///
+/// Shared by `extract_imported_word_doc_comments`, `yjs_seed.rs`, and raw
+/// package overlay remapping so durable IDs agree across every layer.
+pub fn assign_word_durable_ids(doc: &craft_wordmodel::Document) -> std::collections::BTreeMap<u32, String> {
+  use std::collections::{BTreeMap, HashSet};
+
+  let mut used_durable: HashSet<String> = HashSet::new();
+  let mut id_to_durable: BTreeMap<u32, String> = BTreeMap::new();
+  for (&cid, comment) in &doc.comments {
+    let preferred = comment
+      .durable_id
+      .as_deref()
+      .map(str::trim)
+      .filter(|s| {
+        !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+      })
+      .map(ToOwned::to_owned);
+    let durable = match preferred {
+      Some(d) if used_durable.insert(d.clone()) => d,
+      _ => {
+        let mut seed = (cid & 0x7FFF_FFFE).max(1);
+        loop {
+          let candidate = format!("{seed:08X}");
+          if used_durable.insert(candidate.clone()) {
+            break candidate;
+          }
+          seed = seed.wrapping_add(1) & 0x7FFF_FFFE;
+          if seed == 0 {
+            seed = 1;
+          }
+        }
+      }
+    };
+    id_to_durable.insert(cid, durable);
+  }
+  id_to_durable
+}
+
+fn truncate_utf8(input: &str, max_bytes: usize) -> String {
+  if input.len() <= max_bytes {
+    return input.to_owned();
+  }
+  let mut end = max_bytes;
+  while end > 0 && !input.is_char_boundary(end) {
+    end -= 1;
+  }
+  input[..end].to_owned()
+}
+
+/// Extract imported `.docx` comment threads in topological order (parents before
+/// replies) with unique 8-hex `word_durable_id`s, ready for Postgres ingestion.
+pub fn extract_imported_word_doc_comments(doc: &craft_wordmodel::Document) -> Vec<ImportedWordDocComment> {
+  use std::collections::HashSet;
+
+  if doc.comments.is_empty() {
+    return Vec::new();
+  }
+  let id_to_durable = assign_word_durable_ids(doc);
+
+  // Two-pass topological ordering (roots first, then replies whose parent is emitted).
+  let mut ordered_ids: Vec<u32> = Vec::with_capacity(doc.comments.len());
+  let mut emitted: HashSet<u32> = HashSet::new();
+  let mut remaining: Vec<u32> = doc.comments.keys().copied().collect();
+  while !remaining.is_empty() {
+    let before = remaining.len();
+    remaining.retain(|&cid| {
+      let parent = doc.comments.get(&cid).and_then(|c| c.parent);
+      let ready = match parent {
+        None => true,
+        Some(pid) if !doc.comments.contains_key(&pid) => true,
+        Some(pid) => emitted.contains(&pid),
+      };
+      if ready {
+        emitted.insert(cid);
+        ordered_ids.push(cid);
+        false
+      } else {
+        true
+      }
+    });
+    if remaining.len() == before {
+      // Break malformed cycles deterministically.
+      for cid in remaining.drain(..) {
+        ordered_ids.push(cid);
+      }
+    }
+  }
+
+  let mut out = Vec::with_capacity(ordered_ids.len().min(MAX_IMPORTED_COMMENTS));
+  for cid in ordered_ids.into_iter().take(MAX_IMPORTED_COMMENTS) {
+    let Some(comment) = doc.comments.get(&cid) else {
+      continue;
+    };
+    let Some(word_durable_id) = id_to_durable.get(&cid).cloned() else {
+      continue;
+    };
+    let parent_word_durable_id = comment
+      .parent
+      .and_then(|pid| id_to_durable.get(&pid).cloned())
+      .filter(|pd| *pd != word_durable_id);
+    let author = {
+      let trimmed = comment.author.trim();
+      if trimmed.is_empty() {
+        "External Author".to_owned()
+      } else {
+        truncate_utf8(trimmed, MAX_IMPORTED_COMMENT_AUTHOR_BYTES)
+      }
+    };
+    let initials = {
+      let trimmed = comment.initials.trim();
+      (!trimmed.is_empty()).then(|| truncate_utf8(trimmed, 32))
+    };
+    let date_utc = comment
+      .date_utc
+      .as_deref()
+      .map(str::trim)
+      .filter(|s| !s.is_empty())
+      .or_else(|| {
+        let d = comment.date.trim();
+        (!d.is_empty()).then_some(d)
+      })
+      .map(ToOwned::to_owned);
+    let raw_body = doc
+      .parts
+      .get(&comment.part)
+      .map(|part| extract_blocks_plain_text(&part.blocks))
+      .unwrap_or_default();
+    let body_text = truncate_utf8(&raw_body, MAX_IMPORTED_COMMENT_BODY_BYTES);
+
+    out.push(ImportedWordDocComment {
+      word_durable_id,
+      parent_word_durable_id,
+      external_author: author,
+      author_initials: initials,
+      date_utc,
+      resolved: comment.resolved,
+      body_text,
+    });
+  }
+  out
+}
+
+fn extract_blocks_plain_text(blocks: &[Arc<craft_wordmodel::Block>]) -> String {
+  let mut lines = Vec::new();
+  collect_blocks_plain_text(blocks, &mut lines);
+  lines.join("\n")
+}
+
+fn collect_blocks_plain_text(blocks: &[Arc<craft_wordmodel::Block>], lines: &mut Vec<String>) {
+  for block in blocks {
+    match &**block {
+      craft_wordmodel::Block::Para(p) => {
+        let cleaned: String = p.text.chars().filter(|&c| c != craft_wordmodel::para::OBJ).collect();
+        lines.push(cleaned);
+      }
+      craft_wordmodel::Block::Table(t) => {
+        for row in &t.rows {
+          for cell in &row.cells {
+            collect_blocks_plain_text(&cell.blocks, lines);
+          }
+        }
+      }
+    }
+  }
+}
+
+/// Build a valid wrapped `DocCommentContent` JSON envelope matching
+/// `client/libs/core/src/modules/comment/types.ts`, `doc-comment-store.ts`,
+/// and Virgultum's canonical `myoxus:page` -> `myoxus:note` -> `myoxus:paragraph` schema.
+pub fn build_doc_comment_content(body_text: &str, preview: Option<&str>) -> serde_json::Value {
+  let page_id = uuid::Uuid::new_v4().to_string();
+  let note_id = uuid::Uuid::new_v4().to_string();
+  let excerpt = preview
+    .map(str::trim)
+    .filter(|s| !s.is_empty())
+    .unwrap_or_else(|| body_text.trim());
+  let preview_str: String = excerpt.chars().take(140).collect();
+  let paragraphs: Vec<serde_json::Value> = body_text
+    .split('\n')
+    .map(|line| {
+      serde_json::json!({
+        "id": uuid::Uuid::new_v4().to_string(),
+        "flavour": "myoxus:paragraph",
+        "type": "block",
+        "props": {
+          "type": "text",
+          "text": {
+            "$virgultum:internal:text$": true,
+            "delta": [{ "insert": line }]
+          }
+        },
+        "children": []
+      })
+    })
+    .collect();
+  serde_json::json!({
+    "snapshot": {
+      "type": "page",
+      "version": 2,
+      "meta": {
+        "id": page_id,
+        "title": "",
+        "createDate": 0,
+        "tags": []
+      },
+      "blocks": {
+        "id": page_id,
+        "flavour": "myoxus:page",
+        "type": "block",
+        "props": {
+          "title": {
+            "$virgultum:internal:text$": true,
+            "delta": []
+          }
+        },
+        "children": [
+          {
+            "id": note_id,
+            "flavour": "myoxus:note",
+            "type": "block",
+            "props": {
+              "xywh": "[0,0,800,95]",
+              "background": "--myoxus-background-secondary-color",
+              "index": "a0",
+              "hidden": false,
+              "displayMode": "both"
+            },
+            "children": paragraphs
+          }
+        ]
+      }
+    },
+    "preview": preview_str
+  })
+}
+
+/// Extract plain text from a persisted `DocCommentContent` JSON body for
+/// round-trip materialization into native OOXML `comments.xml` parts.
+pub fn extract_comment_plain_text(body: &serde_json::Value) -> String {
+  let mut parts = Vec::new();
+  if let Some(blocks) = body.get("snapshot").and_then(|s| s.get("blocks")) {
+    collect_snapshot_text(blocks, &mut parts);
+  }
+  if !parts.is_empty() {
+    return parts.join("\n");
+  }
+  if let Some(text) = body.get("text").and_then(serde_json::Value::as_str) {
+    return text.to_owned();
+  }
+  if let Some(preview) = body.get("preview").and_then(serde_json::Value::as_str) {
+    return preview.to_owned();
+  }
+  String::new()
+}
+
+fn collect_snapshot_text(node: &serde_json::Value, out: &mut Vec<String>) {
+  if let Some(delta) = node
+    .get("props")
+    .and_then(|p| p.get("text"))
+    .and_then(|t| t.get("delta"))
+    .and_then(serde_json::Value::as_array)
+  {
+    let mut line = String::new();
+    for op in delta {
+      if let Some(ins) = op.get("insert").and_then(serde_json::Value::as_str) {
+        line.push_str(ins);
+      }
+    }
+    out.push(line);
+  }
+  if let Some(children) = node.get("children").and_then(serde_json::Value::as_array) {
+    for child in children {
+      collect_snapshot_text(child, out);
+    }
+  }
 }
 
 /// Coordinates referencing a paragraph range inside a `WordDocument` Yjs snapshot.

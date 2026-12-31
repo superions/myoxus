@@ -116,6 +116,8 @@ mod presentation;
 mod tag;
 #[path = "tools/transcription.rs"]
 mod transcription;
+#[path = "tools/word_doc.rs"]
+mod word_doc;
 #[path = "tools/workbook.rs"]
 mod workbook;
 #[path = "tools/xws.rs"]
@@ -368,6 +370,7 @@ impl McpToolState {
       blob: self.blob_service.is_some(),
       blob_upload: self.upload_policy.is_some(),
       presentations: self.presentation_service.is_some(),
+      word_docs: self.word_doc_service.is_some(),
       workbooks: self.workbook_publisher.is_some(),
       phase4: self.phase4_services.is_some(),
       phase5: self.phase5_services.is_some(),
@@ -847,6 +850,11 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("presentation_preview", presentation::preview);
   bind!("presentation_import_pptx", presentation::import_pptx);
   bind!("presentation_export_pptx", presentation::export_pptx);
+  bind!("word_doc_create", word_doc::create);
+  bind!("word_doc_get", word_doc::get);
+  bind!("word_doc_read", word_doc::read);
+  bind!("word_doc_edit", word_doc::edit);
+  bind!("word_doc_export", word_doc::export);
   bind!("workbook_list", workbook::list);
   bind!("workbook_create", workbook::create);
   bind!("workbook_get", workbook::get, native_read workbook::get_for_user);

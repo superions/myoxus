@@ -1161,6 +1161,7 @@ impl McpPhase4Services for ApiMcpPhase4Services {
 
     let fingerprint = serde_json::to_vec(&json!({
       "doc_kinds": req.doc_kinds.iter().map(|k| k.as_str()).collect::<Vec<_>>(),
+      "editor_kind": req.editor_kind.map(|k| k.as_str()),
       "is_workbook": req.is_workbook,
       "is_template": req.is_template,
       "primary_mode": req.primary_mode,
@@ -1235,6 +1236,11 @@ impl McpPhase4Services for ApiMcpPhase4Services {
     // Apply structured filters.
     rows.retain(|row| {
       if !req.doc_kinds.is_empty() && !req.doc_kinds.contains(&row.doc_kind) {
+        return false;
+      }
+      if let Some(editor_kind) = req.editor_kind
+        && row.editor_kind != editor_kind
+      {
         return false;
       }
       if let Some(is_workbook) = req.is_workbook
@@ -1355,6 +1361,7 @@ impl McpPhase4Services for ApiMcpPhase4Services {
           external_id: row.external_id,
           title: titles.get(&row.doc_id).cloned().unwrap_or_default(),
           doc_kind: row.doc_kind.as_str().to_string(),
+          editor_kind: Some(row.editor_kind.as_str().to_string()),
           is_workbook: row.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook,
           is_template: row.is_template,
           primary_mode: row.primary_mode,

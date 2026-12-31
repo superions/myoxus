@@ -9,7 +9,6 @@ import {
   attachRelPosToSelection,
   clampUtf16Offset,
   DEFAULT_WORD_THEME_COLORS,
-  extractTableText,
   formatCssFontFamily,
   getParagraphDelta,
   getParagraphYText,
@@ -62,6 +61,12 @@ import {
 import type * as Y from "yjs";
 
 import { renderWordDocInlineObject, WordDocTableView } from "./node-renderers";
+import {
+  deleteTextSelectionInSession,
+  getResolvedTypingAttrsAt,
+  serializeSelectionForClipboard,
+  toggleWordQuickMark,
+} from "./selection-ops";
 import { applyCommentStoryDecorations } from "./story-decorations/comments";
 import { applyFindReplaceStoryDecorations } from "./story-decorations/find-replace";
 import { applyRevisionStoryDecorations } from "./story-decorations/revisions";
@@ -138,14 +143,6 @@ function sameTextSelection(
     a.focus.blockId === b.focus.blockId &&
     a.focus.offset === b.focus.offset
   );
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;");
 }
 
 function borderToCss(border: WordDocBorder | null | undefined): string {
@@ -447,32 +444,7 @@ function readTypingAttributesAt(
   blockId: string,
   offset: number,
 ): WordDocCharProps | undefined {
-  const delta = getParagraphDelta(session.ydoc, storyId, blockId);
-  let pos = 0;
-  let candidate: WordDocCharProps | undefined;
-  for (const op of delta) {
-    const len = getDeltaLength(op);
-    const end = pos + len;
-    if (typeof op.insert === "string") {
-      if (offset > pos && offset <= end) {
-        candidate = op.attributes ? { ...op.attributes } : undefined;
-        break;
-      }
-      if (offset === 0 && pos === 0 && len > 0) {
-        candidate = op.attributes ? { ...op.attributes } : undefined;
-        break;
-      }
-    }
-    pos = end;
-  }
-  if (!candidate) return undefined;
-  delete candidate.link;
-  delete candidate.linkTooltip;
-  delete candidate.linkHistory;
-  delete candidate.ins;
-  delete candidate.del;
-  delete candidate.fmtChange;
-  return Object.keys(candidate).length > 0 ? candidate : undefined;
+  return getResolvedTypingAttrsAt(session, storyId, blockId, offset);
 }
 
 function listOwnParagraphElements(rootEl: HTMLElement): HTMLElement[] {
@@ -754,35 +726,6 @@ function extractClipboardFiles(dt: DataTransfer): File[] {
   return out;
 }
 
-function extractEmbedTextForClipboard(
-  session: WordDocSession,
-  insert: Exclude<WordDocTextDeltaOp["insert"], string>,
-): string {
-  if ("kind" in insert && insert.kind === "break") {
-    return "\n";
-  }
-  if ("objId" in insert && typeof insert.objId === "string") {
-    const obj = readInlineObject(session, insert.objId);
-    if (!obj) return "";
-    if (obj.type === "field" && typeof obj.result === "string") {
-      return obj.result;
-    }
-    if (obj.type === "equation" && typeof obj.linear === "string") {
-      return obj.linear;
-    }
-    if (obj.type === "ruby" && typeof obj.base === "string") {
-      return obj.base;
-    }
-    if (obj.type === "positionalTab") {
-      return "\t";
-    }
-    if (obj.type === "opaque" && typeof obj.text === "string") {
-      return obj.text;
-    }
-  }
-  return "";
-}
-
 function resolveDropPoint(
   rootEl: HTMLElement,
   clientX: number,
@@ -1004,47 +947,8 @@ export function WordDocStoryEditor({
   const deleteSelectionInTransaction = useCallback(
     (
       sel: WordDocTextSelection,
-    ): { readonly blockId: string; readonly offset: number } => {
-      const { start, end } = normalizeTextSelectionOrder(session.ydoc, sel);
-      const startYText = getParagraphYText(
-        session.ydoc,
-        storyId,
-        start.blockId,
-      );
-      if (!startYText) return { blockId: start.blockId, offset: 0 };
-      const s = clampUtf16Offset(startYText, start.offset);
-
-      if (start.blockId === end.blockId) {
-        const e = clampUtf16Offset(startYText, end.offset);
-        if (e > s) {
-          session.deleteRange(storyId, start.blockId, s, e - s);
-        }
-        return { blockId: start.blockId, offset: s };
-      }
-
-      const blocks = listOrderedStoryBlocks(session.ydoc, storyId);
-      const startIdx = blocks.findIndex((b) => b.blockId === start.blockId);
-      const endIdx = blocks.findIndex((b) => b.blockId === end.blockId);
-      const endYText = getParagraphYText(session.ydoc, storyId, end.blockId);
-
-      if (startIdx === -1 || endIdx <= startIdx || !endYText) {
-        return { blockId: start.blockId, offset: s };
-      }
-
-      const e = clampUtf16Offset(endYText, end.offset);
-      const tailLen = Math.max(0, startYText.length - s);
-      if (tailLen > 0) {
-        session.deleteRange(storyId, start.blockId, s, tailLen);
-      }
-      if (e > 0) {
-        session.deleteRange(storyId, end.blockId, 0, e);
-      }
-      for (let i = startIdx + 1; i < endIdx; i += 1) {
-        session.deleteBlock(storyId, blocks[i]!.blockId);
-      }
-      session.mergeWithNextParagraph(storyId, start.blockId);
-      return { blockId: start.blockId, offset: s };
-    },
+    ): { readonly blockId: string; readonly offset: number } =>
+      deleteTextSelectionInSession(session, storyId, sel),
     [session, storyId],
   );
 
@@ -1098,58 +1002,10 @@ export function WordDocStoryEditor({
     (mark: "bold" | "italic" | "underline") => {
       if (readonly || session.readonly) return;
       const sel = resolveCurrentTextSelection();
-      if (!sel || isCollapsedWordSelection(sel)) return;
-      const { start, end } = normalizeTextSelectionOrder(session.ydoc, sel);
-      const blocks = listOrderedStoryBlocks(session.ydoc, storyId);
-      const startIdx = blocks.findIndex((b) => b.blockId === start.blockId);
-      const endIdx = blocks.findIndex((b) => b.blockId === end.blockId);
-      if (startIdx === -1 || endIdx < startIdx) return;
-
-      const sheet = getWordDocStyleSheet(session.ydoc);
-      let currentlyActive = false;
-      for (let i = startIdx; i <= endIdx; i += 1) {
-        const blk = blocks[i];
-        if (!blk || blk.kind !== "para") continue;
-        const from = i === startIdx ? start.offset : 0;
-        const to = i === endIdx ? end.offset : blk.text.length;
-        if (to <= from) continue;
-        const delta = getParagraphDelta(session.ydoc, storyId, blk.blockId);
-        let pos = 0;
-        for (const op of delta) {
-          const len = getDeltaLength(op);
-          if (pos + len > from && pos < to) {
-            const resolved = resolveEffectiveCharProps(
-              sheet,
-              blk.props?.style,
-              op.attributes,
-            ).resolved;
-            currentlyActive =
-              mark === "underline"
-                ? resolved.underline !== "none"
-                : Boolean(resolved[mark]);
-            break;
-          }
-          pos += len;
-        }
-        break;
+      if (sel) {
+        session.setSelection(sel);
       }
-
-      const patch =
-        mark === "underline"
-          ? { underline: currentlyActive ? "none" : "single" }
-          : { [mark]: !currentlyActive };
-
-      session.transactLocal(() => {
-        for (let i = startIdx; i <= endIdx; i += 1) {
-          const blk = blocks[i];
-          if (!blk || blk.kind !== "para") continue;
-          const from = i === startIdx ? start.offset : 0;
-          const to = i === endIdx ? end.offset : blk.text.length;
-          if (to > from) {
-            session.formatRange(storyId, blk.blockId, from, to - from, patch);
-          }
-        }
-      });
+      toggleWordQuickMark(session, storyId, mark);
     },
     [readonly, resolveCurrentTextSelection, session, storyId],
   );
@@ -2022,86 +1878,11 @@ export function WordDocStoryEditor({
     ): WordDocTextSelection | null => {
       const sel = resolveCurrentTextSelection();
       if (!sel || isCollapsedWordSelection(sel)) return null;
-
-      const { start, end } = normalizeTextSelectionOrder(session.ydoc, sel);
-      const blocks = listOrderedStoryBlocks(session.ydoc, storyId);
-      const startIdx = blocks.findIndex((b) => b.blockId === start.blockId);
-      const endIdx = blocks.findIndex((b) => b.blockId === end.blockId);
-      if (startIdx === -1 || endIdx < startIdx) return null;
-
-      const plainLines: string[] = [];
-      const htmlParts: string[] = [];
-
-      for (let i = startIdx; i <= endIdx; i += 1) {
-        const blk = blocks[i];
-        if (!blk) continue;
-        if (blk.kind === "table") {
-          const tablePlain = extractTableText(session.ydoc, blk.map, "final");
-          if (tablePlain) {
-            plainLines.push(tablePlain);
-            const htmlRows = tablePlain
-              .split("\n")
-              .map(
-                (row) =>
-                  `<tr>${row
-                    .split("\t")
-                    .map((cell) => `<td>${escapeHtml(cell)}</td>`)
-                    .join("")}</tr>`,
-              )
-              .join("");
-            htmlParts.push(`<table><tbody>${htmlRows}</tbody></table>`);
-          }
-          continue;
-        }
-        const delta = getParagraphDelta(session.ydoc, storyId, blk.blockId);
-        const sliceStart = i === startIdx ? start.offset : 0;
-        const sliceEnd = i === endIdx ? end.offset : blk.text.length;
-        let pos = 0;
-        let linePlain = "";
-        let lineHtml = "";
-
-        for (const op of delta) {
-          const len = getDeltaLength(op);
-          const opEnd = pos + len;
-          if (typeof op.insert === "string") {
-            const from = Math.max(sliceStart, pos);
-            const to = Math.min(sliceEnd, opEnd);
-            if (to > from) {
-              const seg = op.insert.slice(from - pos, to - pos);
-              linePlain += seg;
-              let frag = escapeHtml(seg);
-              if (op.attributes?.bold) frag = `<strong>${frag}</strong>`;
-              if (op.attributes?.italic) frag = `<em>${frag}</em>`;
-              if (
-                op.attributes?.underline &&
-                op.attributes.underline !== "none"
-              ) {
-                frag = `<u>${frag}</u>`;
-              }
-              if (op.attributes?.link) {
-                const safe = trySanitizeWordUrl(op.attributes.link);
-                if (safe) {
-                  frag = `<a href="${escapeHtml(safe)}">${frag}</a>`;
-                }
-              }
-              lineHtml += frag;
-            }
-          } else if (pos >= sliceStart && pos < sliceEnd) {
-            const embedText = extractEmbedTextForClipboard(session, op.insert);
-            if (embedText) {
-              linePlain += embedText;
-              lineHtml += escapeHtml(embedText);
-            }
-          }
-          pos = opEnd;
-        }
-        plainLines.push(linePlain);
-        htmlParts.push(`<p>${lineHtml}</p>`);
-      }
-
+      const payload = serializeSelectionForClipboard(session, storyId, sel);
+      if (!payload) return null;
       event.preventDefault();
-      event.clipboardData.setData("text/plain", plainLines.join("\n"));
-      event.clipboardData.setData("text/html", htmlParts.join(""));
+      event.clipboardData.setData("text/plain", payload.plain);
+      event.clipboardData.setData("text/html", payload.html);
       return sel;
     },
     [resolveCurrentTextSelection, session, storyId],
@@ -2378,14 +2159,17 @@ export function WordDocStoryEditor({
           const physicalPadLeftPt = resolvedPara.bidi ? endPadPt : startPadPt;
           const physicalPadRightPt = resolvedPara.bidi ? startPadPt : endPadPt;
 
+          // `craft_wordmodel::Align` is logical (`left` = start, `right` = end),
+          // so mapping to CSS `start`/`end` matches `Align::visual(bidi)` on both
+          // LTR (`dir="ltr"`) and RTL (`dir="rtl"`) paragraphs unconditionally.
           const textAlignValue: CSSProperties["textAlign"] =
             resolvedPara.align === "distribute"
               ? "justify"
-              : resolvedPara.bidi &&
-                  resolvedPara.align === "left" &&
-                  block.props?.align === undefined
+              : resolvedPara.align === "left"
                 ? "start"
-                : resolvedPara.align;
+                : resolvedPara.align === "right"
+                  ? "end"
+                  : resolvedPara.align;
 
           const paraStyle: CssVarsStyle = {
             textAlign: textAlignValue,
