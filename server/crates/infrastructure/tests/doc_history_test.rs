@@ -399,6 +399,14 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
     )
     .await
     .expect("create user");
+  let outsider = auth_store
+    .fulfill_user(
+      &format!("word-history-outsider-{}@example.com", Uuid::new_v4()),
+      Some("Word History Outsider"),
+      None,
+    )
+    .await
+    .expect("create outsider");
   let ws = workspace_store
     .create_workspace(user.id, myoxus_application::workspace::WorkspaceName::default_name())
     .await
@@ -586,12 +594,30 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
     assert_eq!(h2_pkg, Some(pkg2_id));
     assert!(!h2_orig);
 
-    // 4. restore_word_doc_in_tx rejects protected documents with WORD_DOC_PROTECTED_READ_ONLY.
+    // 4. restore_word_doc_in_tx enforces DocAction::Restore BEFORE protected_flags (no ACL oracle),
+    //    and rejects authorized restore of protected documents with WORD_DOC_PROTECTED_READ_ONLY.
     sqlx::query("UPDATE document_word_docs SET protected_flags = '{\"signed\": true}'::jsonb WHERE doc_id = $1")
       .bind(doc_id)
       .execute(&pool)
       .await
       .expect("mark word doc signed");
+    let unauth_err = doc_service
+      .history
+      .restore(HistoryRestoreRequest {
+        workspace_id: ws.id,
+        doc_id,
+        history_id: h1,
+        expected_sequence: None,
+        actor: AuditActor::user(outsider.id, None),
+        named: None,
+      })
+      .await
+      .err()
+      .expect("unauthorized user must be denied before checking protected_flags");
+    assert!(
+      matches!(unauth_err, HistoryCaptureError::Document(AuthError::ActionForbidden)),
+      "expected ActionForbidden before protection check, got: {unauth_err:?}"
+    );
     let protected_err = doc_service
       .history
       .restore(HistoryRestoreRequest {
@@ -618,20 +644,67 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
       .await
       .expect("clear protected flags");
 
-    // 5. Restoring h1 (word_doc_is_original = true) sets head_package_id = pkg1_id and edited = false,
+    // 5. Restoring h1 (word_doc_is_original = true) retries through a real REPEATABLE READ SQLSTATE 40001
+    //    conflict on workspace_storage_stats, sets head_package_id = pkg1_id and edited = false,
     //    and records a recovery snapshot pinning pkg2_id.
-    let restore1 = doc_service
-      .history
-      .restore(HistoryRestoreRequest {
-        workspace_id: ws.id,
-        doc_id,
-        history_id: h1,
-        expected_sequence: None,
-        actor: AuditActor::user(user.id, None),
-        named: None,
-      })
+    let mut conflict_tx = pool.begin().await.expect("begin blocker tx");
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+      .fetch_one(&mut *conflict_tx)
       .await
-      .expect("restore h1");
+      .expect("read blocker backend pid");
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id = $1 FOR UPDATE")
+      .bind(ws.id)
+      .fetch_one(&mut *conflict_tx)
+      .await
+      .expect("lock workspace_storage_stats in blocker tx");
+    let restore_service = doc_service.clone();
+    let restore_ws = ws.id;
+    let restore_actor = user.id;
+    let restore_handle = tokio::spawn(async move {
+      restore_service
+        .history
+        .restore(HistoryRestoreRequest {
+          workspace_id: restore_ws,
+          doc_id,
+          history_id: h1,
+          expected_sequence: None,
+          actor: AuditActor::user(restore_actor, None),
+          named: None,
+        })
+        .await
+    });
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+      let waiting: bool = sqlx::query_scalar(
+        "SELECT EXISTS(
+           SELECT 1 FROM pg_stat_activity
+           WHERE datname = current_database()
+             AND $1 = ANY(pg_blocking_pids(pid))
+         )",
+      )
+      .bind(blocker_pid)
+      .fetch_one(&pool)
+      .await
+      .expect("poll pg_blocking_pids for storage wait");
+      if waiting {
+        break;
+      }
+      assert!(
+        tokio::time::Instant::now() < deadline,
+        "timed out waiting for restore_history to block on workspace_storage_stats"
+      );
+      tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+    sqlx::query("UPDATE workspace_storage_stats SET snapshot_size = snapshot_size WHERE workspace_id = $1")
+      .bind(ws.id)
+      .execute(&mut *conflict_tx)
+      .await
+      .expect("update workspace_storage_stats to trigger 40001");
+    conflict_tx.commit().await.expect("commit blocker tx");
+    let restore1 = restore_handle
+      .await
+      .expect("join restore task")
+      .expect("restore h1 after 40001 retry");
     let (head_r1, edited_r1): (Uuid, bool) = sqlx::query_as(
       "SELECT head_package_id, edited FROM document_word_docs WHERE doc_id = $1",
     )
@@ -853,11 +926,11 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
     .execute(&pool)
     .await
     .expect("cleanup workspace");
-  sqlx::query("DELETE FROM users WHERE id = $1")
-    .bind(user.id)
+  sqlx::query("DELETE FROM users WHERE id = ANY($1)")
+    .bind([user.id, outsider.id].as_slice())
     .execute(&pool)
     .await
-    .expect("cleanup user");
+    .expect("cleanup users");
   if let Err(panic) = result {
     std::panic::resume_unwind(panic);
   }

@@ -279,6 +279,26 @@ impl SqlxDocStore {
   /// (`workspace_storage_stats FOR UPDATE` before `document_word_docs`), restoring
   /// `head_package_id`, `edited = !target.word_doc_is_original`, and Yjs snapshot
   /// via `yjs::restore_document_snapshot`, while rejecting protected documents.
+  pub(super) async fn lock_storage_for_history_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    workspace_id: Uuid,
+  ) -> Result<(), myoxus_application::doc::history::HistoryCaptureError> {
+    sqlx::query(
+      "INSERT INTO workspace_storage_stats (workspace_id,snapshot_size,blob_size)
+      SELECT id,0,0 FROM workspaces WHERE id=$1 ON CONFLICT(workspace_id) DO NOTHING",
+    )
+    .bind(workspace_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(super::history_capture_lock_error)?;
+    sqlx::query("SELECT workspace_id FROM workspace_storage_stats WHERE workspace_id=$1 FOR UPDATE")
+      .bind(workspace_id)
+      .execute(&mut **tx)
+      .await
+      .map_err(super::history_capture_lock_error)?;
+    Ok(())
+  }
+
   pub(super) async fn restore_word_doc_in_tx(
     &self,
     tx: &mut Transaction<'_, Postgres>,
@@ -293,7 +313,7 @@ impl SqlxDocStore {
     // Canonical lock order: acquire `workspace_storage_stats FOR UPDATE` before
     // locking `document_word_docs` (whose `head_package_id` UPDATE trigger calls
     // `release_word_doc_package`).
-    Self::lock_storage_in_tx(tx, workspace_id).await?;
+    Self::lock_storage_for_history_in_tx(tx, workspace_id).await?;
 
     let row: Option<(serde_json::Value, Option<Uuid>, bool, Option<Uuid>)> = sqlx::query_as(
       "SELECT wd.protected_flags, h.word_doc_package_id, h.word_doc_is_original, p.package_id
@@ -320,18 +340,10 @@ impl SqlxDocStore {
       return Err(HistoryCaptureError::StaleEntry);
     };
 
-    let protected_flags: WordDocProtectedFlags = serde_json::from_value(protected_flags_json)
-      .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
-    if !protected_flags.is_empty() {
-      return Err(AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into()).into());
-    }
-
-    let (Some(target_package_id), Some(_)) = (target_package_id, verified_package_id) else {
-      return Err(AuthError::Storage("word document history entry has no pinned package".into()).into());
-    };
-
+    // Enforce DocAction::Restore BEFORE checking protected_flags so unauthorized
+    // actors cannot probe document protection flags via restore errors.
     if let Some(actor) = request.actor.user_id {
-      Self::check_workbook_access(
+      Self::check_workbook_access_for_history(
         tx,
         &DocResource {
           user_id: actor,
@@ -342,6 +354,16 @@ impl SqlxDocStore {
       )
       .await?;
     }
+
+    let protected_flags: WordDocProtectedFlags = serde_json::from_value(protected_flags_json)
+      .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
+    if !protected_flags.is_empty() {
+      return Err(AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into()).into());
+    }
+
+    let (Some(target_package_id), Some(_)) = (target_package_id, verified_package_id) else {
+      return Err(AuthError::Storage("word document history entry has no pinned package".into()).into());
+    };
 
     crate::document_metadata::reject_guide_content_write_locked(tx, doc_id)
       .await
@@ -456,7 +478,7 @@ impl SqlxDocStore {
       &[accepted],
     )
     .await
-    .map_err(AuthError::from)?;
+    .map_err(super::history_mutation_error)?;
     Self::append_doc_updated_outbox(tx, doc_id, workspace_id).await?;
 
     Ok((sequence, recovery_history_id))

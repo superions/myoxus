@@ -51,6 +51,31 @@ impl SqlxDocStore {
     source: &DocResource,
     action: DocAction,
   ) -> AuthResult<()> {
+    Self::check_workbook_access_with(tx, source, action, Self::map_db_err, std::convert::identity).await
+  }
+
+  pub(in crate::doc) async fn check_workbook_access_for_history(
+    tx: &mut Transaction<'_, Postgres>,
+    source: &DocResource,
+    action: DocAction,
+  ) -> Result<(), myoxus_application::doc::history::HistoryCaptureError> {
+    Self::check_workbook_access_with(
+      tx,
+      source,
+      action,
+      super::super::history_capture_lock_error,
+      myoxus_application::doc::history::HistoryCaptureError::from,
+    )
+    .await
+  }
+
+  async fn check_workbook_access_with<E>(
+    tx: &mut Transaction<'_, Postgres>,
+    source: &DocResource,
+    action: DocAction,
+    map_db: fn(sqlx::Error) -> E,
+    map_auth: fn(AuthError) -> E,
+  ) -> Result<(), E> {
     sqlx::query(
       "SELECT w.id FROM workspaces w JOIN users u ON u.id=$2
       WHERE w.id=$1 AND w.lifecycle_state='active' AND w.deleted_at IS NULL AND u.status='active'
@@ -60,8 +85,8 @@ impl SqlxDocStore {
     .bind(source.user_id)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(Self::map_db_err)?
-    .ok_or(AuthError::ActionForbidden)?;
+    .map_err(map_db)?
+    .ok_or_else(|| map_auth(AuthError::ActionForbidden))?;
     let access = sqlx::query(
       "SELECT direct_role, role, owner_ou_manager FROM workspace_effective_roles
        WHERE workspace_id=$1 AND user_id=$2 FOR SHARE",
@@ -70,10 +95,11 @@ impl SqlxDocStore {
     .bind(source.user_id)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(Self::map_db_err)?
+    .map_err(map_db)?
     .as_ref()
     .map(crate::workspace::map_workspace_access)
-    .transpose()?
+    .transpose()
+    .map_err(map_auth)?
     .unwrap_or_default();
     let explicit =
       sqlx::query_scalar::<_, String>("SELECT role FROM doc_user_permissions WHERE doc_id=$1 AND user_id=$2 FOR SHARE")
@@ -81,12 +107,12 @@ impl SqlxDocStore {
         .bind(source.user_id)
         .fetch_optional(&mut **tx)
         .await
-        .map_err(Self::map_db_err)?;
+        .map_err(map_db)?;
     if !access
       .document_role(explicit.as_deref().map(Self::parse_doc_role))
       .can(action)
     {
-      return Err(AuthError::ActionForbidden);
+      return Err(map_auth(AuthError::ActionForbidden));
     }
     Ok(())
   }

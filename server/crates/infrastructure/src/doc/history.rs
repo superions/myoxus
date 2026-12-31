@@ -147,11 +147,26 @@ impl DocHistoryStore for SqlxDocStore {
     use crate::document_version::PgDocumentVersionRepository;
     use myoxus_application::doc::history::{HistoryCapture, HistoryRestoreCommit};
     use myoxus_domain::audit::{AuditCategory, AuditEvent, AuditTarget};
-    let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
-    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
-      .execute(&mut *tx)
-      .await
-      .map_err(Self::map_db_err)?;
+
+    // Retry the full repeatable-read restore transaction when a competing
+    // storage/document writer triggers SQLSTATE 40001 on row lock or commit.
+    for attempt in 0..5 {
+      let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
+      sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::map_db_err)?;
+      let attempt_request = myoxus_application::doc::history::HistoryRestoreRequest {
+        workspace_id: request.workspace_id,
+        doc_id: request.doc_id,
+        history_id: request.history_id,
+        expected_sequence: request.expected_sequence,
+        actor: request.actor.clone(),
+        named: request.named.clone(),
+      };
+      let attempt_outcome: Result<(HistoryRestoreCommit, bool), myoxus_application::doc::history::HistoryCaptureError> =
+        async {
+          let request = attempt_request;
     Self::lock_page_lifecycle_documents(&mut tx, request.workspace_id, request.doc_id).await?;
     let snapshot: Vec<u8> = sqlx::query_scalar(
       "SELECT snapshot FROM doc_histories WHERE id = $1 AND doc_id = $2 AND workspace_id = $3 FOR SHARE",
@@ -161,7 +176,7 @@ impl DocHistoryStore for SqlxDocStore {
     .bind(request.workspace_id)
     .fetch_optional(&mut *tx)
     .await
-    .map_err(Self::map_db_err)?
+    .map_err(history_capture_lock_error)?
     .ok_or(myoxus_application::doc::history::HistoryCaptureError::StaleEntry)?;
     let snapshot = reference_lineage::project_snapshot_in_tx(
       &mut tx,
@@ -199,7 +214,7 @@ impl DocHistoryStore for SqlxDocStore {
       let row = sqlx::query(
         "SELECT label, description, created_by, created_at, is_pinned FROM document_version WHERE id = $1 AND doc_id = $2 AND workspace_id = $3 AND doc_history_id = $4 FOR SHARE",
       ).bind(source_id).bind(request.doc_id).bind(request.workspace_id).bind(request.history_id)
-        .fetch_optional(&mut *tx).await.map_err(Self::map_db_err)?
+        .fetch_optional(&mut *tx).await.map_err(history_capture_lock_error)?
         .ok_or_else(|| AuthError::NotFound("source version".into()))?;
       serde_json::json!({
         "id": source_id, "label": row.get::<String, _>("label"),
@@ -229,7 +244,7 @@ impl DocHistoryStore for SqlxDocStore {
           true,
         )
         .await
-        .map_err(AuthError::from)?;
+        .map_err(super::history_mutation_error)?;
       let recovery_history_id = applied
         .recovery_history_id
         .ok_or_else(|| AuthError::Storage("restore recovery snapshot missing".into()))?;
@@ -316,14 +331,33 @@ impl DocHistoryStore for SqlxDocStore {
       myoxus_application::mcp::McpDocumentWriteCommit::HistoryRestore(&committed),
     )
     .await
-    .map_err(AuthError::from)?;
-    tx.commit().await.map_err(Self::map_db_err)?;
-    if (workbook || word_doc)
-      && let Some(cache) = &self.quota_cache
-    {
-      cache.invalidate_usage(request.workspace_id).await;
+    .map_err(super::history_mutation_error)?;
+    Ok((committed, workbook || word_doc))
+        }
+        .await;
+
+      match attempt_outcome {
+        Ok((committed, invalidate_quota)) => {
+          if let Err(error) = tx.commit().await {
+            if attempt < 4 && is_serialization_failure(&error) {
+              tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
+              continue;
+            }
+            return Err(history_capture_lock_error(error));
+          }
+          if invalidate_quota && let Some(cache) = &self.quota_cache {
+            cache.invalidate_usage(request.workspace_id).await;
+          }
+          return Ok(committed);
+        }
+        Err(error) if attempt < 4 && is_history_serialization_conflict(&error) => {
+          tx.rollback().await.map_err(Self::map_db_err)?;
+          tokio::time::sleep(std::time::Duration::from_millis(15 * (attempt as u64 + 1))).await;
+        }
+        Err(error) => return Err(error),
+      }
     }
-    Ok(committed)
+    unreachable!("history restore retry loop always returns")
   }
   #[instrument(skip(self, request), fields(workspace_id = %request.workspace_id, doc_id = %request.doc_id, request_key = %request.idempotency.request_key))]
   async fn save_history(

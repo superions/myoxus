@@ -187,7 +187,15 @@ pub fn validate_word_doc_update(
     let mut txn = doc.transact_mut();
     txn.apply_update(inc).map_err(|_| WordDocGuardError::InvalidUpdate)?;
   }
-  validate_word_doc_doc(&doc)?;
+  match validate_word_doc_doc(&doc) {
+    Ok(()) => {}
+    Err(WordDocGuardError::InvalidStructure("unexpected top-level Yjs root")) if comment_anchor_only => {
+      return Err(WordDocGuardError::CommentAnchorDeltaRejected(
+        "unexpected top-level Yjs root",
+      ));
+    }
+    Err(err) => return Err(err),
+  }
 
   if let Some((before_no_comments, before_comment_objects, before_with_existing)) = before_state {
     let (after_no_comments, after_comment_objects) = snapshot_without_comment_anchors(&doc)?;
@@ -229,20 +237,23 @@ pub fn validate_word_doc_doc(doc: &Doc) -> Result<(), WordDocGuardError> {
     return Err(WordDocGuardError::MissingRoot);
   };
 
-  // Ensure no root shared type introduces XmlFragment/XmlElement/XmlText/Subdoc.
+  // Ensure no root shared type introduces XmlFragment/XmlElement/XmlText/Subdoc
+  // and reject any top-level root map/array/text other than `myoxus:word-doc`.
   if txn.subdocs().next().is_some() {
     return Err(WordDocGuardError::UnsupportedType);
   }
-  for (_name, root_ref) in txn.root_refs() {
+  for (name, root_ref) in txn.root_refs() {
     match root_ref {
       Out::YMap(_) | Out::YArray(_) | Out::YText(_) | Out::UndefinedRef(_) => {}
       _ => return Err(WordDocGuardError::UnsupportedType),
     }
+    if name != WORD_DOC_ROOT_KEY {
+      return Err(WordDocGuardError::InvalidStructure("unexpected top-level Yjs root"));
+    }
   }
-
-  validate_no_unsupported_nested(&Out::YMap(root.clone()), &txn, 0)?;
-  for (key, _) in root.iter(&txn) {
+  for (key, val) in root.iter(&txn) {
     if !matches!(key, "schemaVersion" | "meta" | "revisions" | "objects" | "stories") {
+      validate_no_unsupported_nested(&val, &txn, 0)?;
       return Err(WordDocGuardError::InvalidStructure("unexpected word-doc root key"));
     }
   }
@@ -426,6 +437,7 @@ fn validate_stories_map<T: ReadTxn>(
   let mut total_blocks = 0usize;
   let mut total_text_bytes = 0usize;
   let mut cell_story_edges: HashMap<String, Vec<String>> = HashMap::new();
+  let mut claimed_cell_stories: HashSet<String> = HashSet::new();
 
   for (story_id, story_out) in stories.iter(txn) {
     if story_id == "body" {
@@ -434,6 +446,11 @@ fn validate_stories_map<T: ReadTxn>(
     let Out::YMap(story_map) = story_out else {
       return Err(WordDocGuardError::InvalidStructure("story must be a Y.Map"));
     };
+    for (k, v) in story_map.iter(txn) {
+      if !matches!(k, "kind" | "partBody" | "blocks") {
+        validate_no_unsupported_nested(&v, txn, 0)?;
+      }
+    }
     match story_map.get(txn, "kind") {
       Some(Out::Any(Any::String(kind)))
         if matches!(
@@ -476,7 +493,7 @@ fn validate_stories_map<T: ReadTxn>(
           validate_para_block(&block_map, objects, txn, &mut total_text_bytes)?;
         }
         Some(Out::Any(Any::String(k))) if k.as_ref() == "table" => {
-          let edges = validate_table_block(&block_map, &stories, txn)?;
+          let edges = validate_table_block(&block_map, &stories, &mut claimed_cell_stories, txn)?;
           if !edges.is_empty() {
             cell_story_edges.entry(story_id.to_string()).or_default().extend(edges);
           }
@@ -552,6 +569,11 @@ fn validate_para_block<T: ReadTxn>(
   txn: &T,
   total_text_bytes: &mut usize,
 ) -> Result<(), WordDocGuardError> {
+  for (k, v) in block_map.iter(txn) {
+    if !matches!(k, "order" | "kind" | "props" | "mark" | "section" | "text") {
+      validate_no_unsupported_nested(&v, txn, 0)?;
+    }
+  }
   for optional_map in ["props", "mark", "section"] {
     if let Some(val) = block_map.get(txn, optional_map) {
       match val {
@@ -599,8 +621,17 @@ fn validate_para_block<T: ReadTxn>(
 fn validate_table_block<T: ReadTxn>(
   block_map: &yrs::MapRef,
   stories: &yrs::MapRef,
+  claimed_cell_stories: &mut HashSet<String>,
   txn: &T,
 ) -> Result<Vec<String>, WordDocGuardError> {
+  for (k, v) in block_map.iter(txn) {
+    if !matches!(
+      k,
+      "order" | "kind" | "props" | "controls" | "gridCols" | "rows" | "cells"
+    ) {
+      validate_no_unsupported_nested(&v, txn, 0)?;
+    }
+  }
   for optional_map in ["props", "controls"] {
     if let Some(val) = block_map.get(txn, optional_map) {
       match val {
@@ -667,7 +698,13 @@ fn validate_table_block<T: ReadTxn>(
   let Some(Out::YMap(cells)) = block_map.get(txn, "cells") else {
     return Err(WordDocGuardError::InvalidStructure("table.cells must be a Y.Map"));
   };
-  let mut cell_stories = Vec::new();
+  let cell_count = cells.len(txn) as usize;
+  let max_cells_for_grid = row_ids.len().saturating_mul(col_ids.len());
+  if cell_count > max_cells_for_grid || cell_count > WORD_DOC_MAX_TOTAL_BLOCKS {
+    return Err(WordDocGuardError::BoundsExceeded("table cells"));
+  }
+  let mut seen_positions: HashSet<(String, String)> = HashSet::with_capacity(cell_count);
+  let mut cell_stories = Vec::with_capacity(cell_count);
   for (_cell_key, cell_out) in cells.iter(txn) {
     validate_no_unsupported_nested(&cell_out, txn, 0)?;
     let (row_id, start_col_id, end_col_id, vmerge, story_id) = match cell_out {
@@ -701,6 +738,9 @@ fn validate_table_block<T: ReadTxn>(
         "cell references unknown row or column",
       ));
     }
+    if !seen_positions.insert((row_id, start_col_id)) {
+      return Err(WordDocGuardError::InvalidStructure("duplicate table cell position"));
+    }
     if !matches!(vmerge.as_deref(), Some("none" | "restart" | "continue")) {
       return Err(WordDocGuardError::InvalidStructure("cell invalid vmerge"));
     }
@@ -709,6 +749,11 @@ fn validate_table_block<T: ReadTxn>(
     };
     if stories.get(txn, &story_id).is_none() {
       return Err(WordDocGuardError::InvalidStructure("cell references missing story"));
+    }
+    if !claimed_cell_stories.insert(story_id.clone()) {
+      return Err(WordDocGuardError::InvalidStructure(
+        "cell story already claimed by another cell",
+      ));
     }
     cell_stories.push(story_id);
   }
@@ -739,6 +784,20 @@ fn snapshot_projection(
   strip_ids: Option<&HashSet<String>>,
 ) -> Result<(serde_json::Value, BTreeMap<String, serde_json::Value>), WordDocGuardError> {
   let txn = doc.transact();
+  if txn.subdocs().next().is_some() {
+    return Err(WordDocGuardError::UnsupportedType);
+  }
+  for (name, root_ref) in txn.root_refs() {
+    match root_ref {
+      Out::YMap(_) | Out::YArray(_) | Out::YText(_) | Out::UndefinedRef(_) => {}
+      _ => return Err(WordDocGuardError::UnsupportedType),
+    }
+    if name != WORD_DOC_ROOT_KEY {
+      return Err(WordDocGuardError::CommentAnchorDeltaRejected(
+        "unexpected top-level Yjs root",
+      ));
+    }
+  }
   let Some(root) = txn.get_map(WORD_DOC_ROOT_KEY) else {
     return Err(WordDocGuardError::MissingRoot);
   };
@@ -904,6 +963,7 @@ pub fn extract_word_doc_blocks_from_doc(doc: &Doc) -> Result<WordDocExtractResul
   let mut body_final_parts = Vec::new();
   let mut all_plain_parts = Vec::new();
   let mut partial = false;
+  let mut budget = ExtractBudget::default();
 
   for (story_id, story_kind) in &story_ids {
     let Some(Out::YMap(story_map)) = stories.get(&txn, story_id) else {
@@ -919,6 +979,7 @@ pub fn extract_word_doc_blocks_from_doc(doc: &Doc) -> Result<WordDocExtractResul
       &mut extracted_blocks,
       &mut partial,
       0,
+      &mut budget,
     );
     if story_id == "body" {
       if !story_plain.is_empty() {
@@ -962,10 +1023,30 @@ fn story_sort_key<'a>(story_id: &'a str, kind: &'a str) -> (u8, &'a str) {
   (rank, story_id)
 }
 
+#[derive(Default)]
+struct ExtractBudget {
+  active_stories: HashSet<String>,
+  visited_cell_stories: HashSet<String>,
+  output_bytes: usize,
+  steps: usize,
+}
+
+impl ExtractBudget {
+  fn charge_output(&mut self, bytes: usize) -> bool {
+    self.output_bytes = self.output_bytes.saturating_add(bytes);
+    self.output_bytes <= WORD_DOC_MAX_TEXT_BYTES
+  }
+
+  fn step(&mut self) -> bool {
+    self.steps = self.steps.saturating_add(1);
+    self.steps <= WORD_DOC_MAX_TOTAL_BLOCKS.saturating_mul(2)
+  }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn extract_story_blocks<T: ReadTxn>(
   story_id: &str,
-  _story_kind: &str,
+  story_kind: &str,
   story_map: &yrs::MapRef,
   stories: &yrs::MapRef,
   objects: &yrs::MapRef,
@@ -973,8 +1054,17 @@ fn extract_story_blocks<T: ReadTxn>(
   out_blocks: &mut Vec<WordDocExtractedBlock>,
   partial: &mut bool,
   depth: usize,
+  budget: &mut ExtractBudget,
 ) -> (String, String) {
+  if !budget.step()
+    || !budget.active_stories.insert(story_id.to_string())
+    || (story_kind == "cell" && !budget.visited_cell_stories.insert(story_id.to_string()))
+  {
+    *partial = true;
+    return (String::new(), String::new());
+  }
   let Some(Out::YMap(blocks)) = story_map.get(txn, "blocks") else {
+    budget.active_stories.remove(story_id);
     *partial = true;
     return (String::new(), String::new());
   };
@@ -998,6 +1088,10 @@ fn extract_story_blocks<T: ReadTxn>(
     match kind.as_str() {
       "para" => {
         let (plain_text, final_text, children_ids) = extract_para_text(&block_map, objects, txn, partial);
+        if !budget.charge_output(plain_text.len().max(final_text.len())) {
+          *partial = true;
+          break;
+        }
         if !plain_text.is_empty() {
           story_plain_lines.push(plain_text.clone());
         }
@@ -1017,7 +1111,7 @@ fn extract_story_blocks<T: ReadTxn>(
       }
       "table" => {
         let (plain_text, final_text, children_ids) =
-          extract_table_text(&block_map, stories, objects, txn, partial, depth);
+          extract_table_text(&block_map, stories, objects, txn, partial, depth, budget);
         if !plain_text.is_empty() {
           story_plain_lines.push(plain_text.clone());
         }
@@ -1041,6 +1135,7 @@ fn extract_story_blocks<T: ReadTxn>(
     }
   }
 
+  budget.active_stories.remove(story_id);
   (story_plain_lines.join("\n"), story_final_lines.join("\n"))
 }
 
@@ -1124,8 +1219,9 @@ fn extract_table_text<T: ReadTxn>(
   txn: &T,
   partial: &mut bool,
   depth: usize,
+  budget: &mut ExtractBudget,
 ) -> (String, String, Vec<String>) {
-  if depth > WORD_DOC_MAX_TABLE_DEPTH {
+  if depth > WORD_DOC_MAX_TABLE_DEPTH || !budget.step() {
     *partial = true;
     return (String::new(), String::new(), Vec::new());
   }
@@ -1211,6 +1307,10 @@ fn extract_table_text<T: ReadTxn>(
     let mut plain_cells = Vec::new();
     let mut final_cells = Vec::new();
     for (_col_key, story_id) in cells_in_row {
+      if budget.active_stories.contains(&story_id) || budget.visited_cell_stories.contains(&story_id) {
+        *partial = true;
+        continue;
+      }
       children_ids.push(story_id.clone());
       if let Some(Out::YMap(cell_story)) = stories.get(txn, &story_id) {
         let (cell_plain, cell_final) = extract_story_blocks(
@@ -1223,6 +1323,7 @@ fn extract_table_text<T: ReadTxn>(
           &mut dummy_blocks,
           partial,
           depth + 1,
+          budget,
         );
         plain_cells.push(cell_plain);
         if !row_deleted {
@@ -1851,5 +1952,223 @@ mod tests {
       validate_word_doc_bytes(&svg_bytes),
       Err(WordDocGuardError::InvalidStructure(_))
     ));
+  }
+
+  #[test]
+  fn rejects_table_cell_cap_duplicate_position_shared_story_and_extract_cycles() {
+    // 1. Extra top-level Yjs root in validate_word_doc_doc & CommentAnchor.
+    for (is_xml, root_name) in [(false, "blocks"), (true, "rogueXml")] {
+      let doc = build_sample_word_doc(Uuid::new_v4());
+      let sv = doc.transact().state_vector();
+      let base_snap = doc.transact().encode_state_as_update_v1(&StateVector::default());
+      if is_xml {
+        let xml = doc.get_or_insert_xml_fragment(root_name);
+        let mut txn = doc.transact_mut();
+        yrs::XmlFragment::insert(&xml, &mut txn, 0, yrs::XmlElementPrelim::empty("p"));
+      } else {
+        let extra = doc.get_or_insert_map(root_name);
+        let mut txn = doc.transact_mut();
+        extra.insert(&mut txn, "k", Any::String("v".into()));
+      }
+      let snap = doc.transact().encode_state_as_update_v1(&StateVector::default());
+      let delta = doc.transact().encode_state_as_update_v1(&sv);
+      if is_xml {
+        assert!(matches!(
+          validate_word_doc_doc(&doc),
+          Err(WordDocGuardError::UnsupportedType)
+        ));
+      }
+      assert_eq!(
+        validate_word_doc_bytes(&snap),
+        Err(WordDocGuardError::InvalidStructure("unexpected top-level Yjs root"))
+      );
+      assert_eq!(
+        validate_word_doc_update(&base_snap, &delta, true),
+        Err(WordDocGuardError::CommentAnchorDeltaRejected(
+          "unexpected top-level Yjs root"
+        ))
+      );
+    }
+
+    // 2. Duplicate (rowId, startColId) cell position and cell-count cap.
+    {
+      let doc = build_sample_word_doc(Uuid::new_v4());
+      {
+        let root = doc.get_or_insert_map(WORD_DOC_ROOT_KEY);
+        let mut txn = doc.transact_mut();
+        let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+          unreachable!()
+        };
+        let c2_story = stories.insert(&mut txn, "cell:c2", MapPrelim::default());
+        c2_story.insert(&mut txn, "kind", Any::String("cell".into()));
+        let cb = c2_story.insert(&mut txn, "blocks", MapPrelim::default());
+        let cp = cb.insert(&mut txn, "cp2", MapPrelim::default());
+        cp.insert(&mut txn, "order", Any::String("a0".into()));
+        cp.insert(&mut txn, "kind", Any::String("para".into()));
+        cp.insert(&mut txn, "text", TextPrelim::new("Dup"));
+
+        let Some(Out::YMap(body)) = stories.get(&txn, "body") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(blocks)) = body.get(&txn, "blocks") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(tbl)) = blocks.get(&txn, "blk-2") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(cells)) = tbl.get(&txn, "cells") else {
+          unreachable!()
+        };
+        let c2 = cells.insert(&mut txn, "row-1:col-1-dup", MapPrelim::default());
+        c2.insert(&mut txn, "rowId", Any::String("row-1".into()));
+        c2.insert(&mut txn, "startColId", Any::String("col-1".into()));
+        c2.insert(&mut txn, "endColId", Any::String("col-1".into()));
+        c2.insert(&mut txn, "vmerge", Any::String("none".into()));
+        c2.insert(&mut txn, "storyId", Any::String("cell:c2".into()));
+      }
+      // 2 cells in a 1x1 grid hits the table cells cap first.
+      assert_eq!(
+        validate_word_doc_doc(&doc),
+        Err(WordDocGuardError::BoundsExceeded("table cells"))
+      );
+      // Add a 2nd column so cell count (2 <= 1*2) passes cap and hits duplicate (rowId, startColId).
+      {
+        let root = doc.get_or_insert_map(WORD_DOC_ROOT_KEY);
+        let mut txn = doc.transact_mut();
+        let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(body)) = stories.get(&txn, "body") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(blocks)) = body.get(&txn, "blocks") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(tbl)) = blocks.get(&txn, "blk-2") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(gcols)) = tbl.get(&txn, "gridCols") else {
+          unreachable!()
+        };
+        gcols.insert(
+          &mut txn,
+          "col-2",
+          Any::Map(Arc::new(HashMap::from([(
+            "order".to_string(),
+            Any::String("a1".into()),
+          )]))),
+        );
+      }
+      assert_eq!(
+        validate_word_doc_doc(&doc),
+        Err(WordDocGuardError::InvalidStructure("duplicate table cell position"))
+      );
+
+      // Fix startColId to col-2, but point both cells to the same storyId (`cell:c1`) -> single-owner check rejects.
+      {
+        let root = doc.get_or_insert_map(WORD_DOC_ROOT_KEY);
+        let mut txn = doc.transact_mut();
+        let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(body)) = stories.get(&txn, "body") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(blocks)) = body.get(&txn, "blocks") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(tbl)) = blocks.get(&txn, "blk-2") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(cells)) = tbl.get(&txn, "cells") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(c2)) = cells.get(&txn, "row-1:col-1-dup") else {
+          unreachable!()
+        };
+        c2.insert(&mut txn, "startColId", Any::String("col-2".into()));
+        c2.insert(&mut txn, "endColId", Any::String("col-2".into()));
+        c2.insert(&mut txn, "storyId", Any::String("cell:c1".into()));
+      }
+      assert_eq!(
+        validate_word_doc_doc(&doc),
+        Err(WordDocGuardError::InvalidStructure(
+          "cell story already claimed by another cell"
+        ))
+      );
+    }
+
+    // 3. Direct extract_table_text cycle / duplicate guard terminates with partial = true.
+    {
+      let doc = build_sample_word_doc(Uuid::new_v4());
+      {
+        let root = doc.get_or_insert_map(WORD_DOC_ROOT_KEY);
+        let mut txn = doc.transact_mut();
+        let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(c1_story)) = stories.get(&txn, "cell:c1") else {
+          unreachable!()
+        };
+        let Some(Out::YMap(c1_blocks)) = c1_story.get(&txn, "blocks") else {
+          unreachable!()
+        };
+        let tbl = c1_blocks.insert(&mut txn, "nested-self-tbl", MapPrelim::default());
+        tbl.insert(&mut txn, "order", Any::String("a1".into()));
+        tbl.insert(&mut txn, "kind", Any::String("table".into()));
+        let gcols = tbl.insert(&mut txn, "gridCols", MapPrelim::default());
+        gcols.insert(
+          &mut txn,
+          "col-1",
+          Any::Map(Arc::new(HashMap::from([(
+            "order".to_string(),
+            Any::String("a0".into()),
+          )]))),
+        );
+        let rows = tbl.insert(&mut txn, "rows", MapPrelim::default());
+        rows.insert(
+          &mut txn,
+          "row-1",
+          Any::Map(Arc::new(HashMap::from([(
+            "order".to_string(),
+            Any::String("a0".into()),
+          )]))),
+        );
+        let cells = tbl.insert(&mut txn, "cells", MapPrelim::default());
+        let c = cells.insert(&mut txn, "r1:c1", MapPrelim::default());
+        c.insert(&mut txn, "rowId", Any::String("row-1".into()));
+        c.insert(&mut txn, "startColId", Any::String("col-1".into()));
+        c.insert(&mut txn, "endColId", Any::String("col-1".into()));
+        c.insert(&mut txn, "vmerge", Any::String("none".into()));
+        c.insert(&mut txn, "storyId", Any::String("cell:c1".into()));
+      }
+      let txn = doc.transact();
+      let root = txn.get_map(WORD_DOC_ROOT_KEY).unwrap();
+      let Out::YMap(stories) = root.get(&txn, "stories").unwrap() else {
+        unreachable!()
+      };
+      let Out::YMap(objects) = root.get(&txn, "objects").unwrap() else {
+        unreachable!()
+      };
+      let Out::YMap(c1_story) = stories.get(&txn, "cell:c1").unwrap() else {
+        unreachable!()
+      };
+      let mut out_blocks = Vec::new();
+      let mut partial = false;
+      let mut budget = ExtractBudget::default();
+      let _ = extract_story_blocks(
+        "cell:c1",
+        "cell",
+        &c1_story,
+        &stories,
+        &objects,
+        &txn,
+        &mut out_blocks,
+        &mut partial,
+        0,
+        &mut budget,
+      );
+      assert!(partial, "cyclic cell table must terminate cleanly with partial = true");
+    }
   }
 }

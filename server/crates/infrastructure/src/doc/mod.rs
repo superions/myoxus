@@ -61,6 +61,15 @@ fn history_capture_lock_error(error: sqlx::Error) -> myoxus_application::doc::hi
   SqlxDocStore::map_db_err(error).into()
 }
 
+fn history_mutation_error(error: MutationWriteError) -> myoxus_application::doc::history::HistoryCaptureError {
+  match error {
+    MutationWriteError::Serialization => {
+      myoxus_domain::repositories::RepositoryError::Conflict(HISTORY_SERIALIZATION_CONFLICT).into()
+    }
+    MutationWriteError::Operation(err) => err.into(),
+  }
+}
+
 fn is_serialization_failure(error: &sqlx::Error) -> bool {
   error.as_database_error().and_then(|error| error.code()).as_deref() == Some("40001")
 }

@@ -160,7 +160,15 @@ pub fn seed_word_doc_yjs_with_options(
     } else {
       &doc.body
     };
-    ctx.seed_story(&mut txn, BODY_STORY_ID, WordDocStoryKind::Body, None, body_blocks)?;
+    let mut body_stacks = StoryPairStacks::default();
+    ctx.seed_story(
+      &mut txn,
+      BODY_STORY_ID,
+      WordDocStoryKind::Body,
+      None,
+      body_blocks,
+      &mut body_stacks,
+    )?;
 
     for (&part_id, part) in &doc.parts {
       let Some(story_id) = part_story_id(part.kind, part_id) else {
@@ -186,7 +194,8 @@ pub fn seed_word_doc_yjs_with_options(
       } else {
         &part.blocks
       };
-      ctx.seed_story(&mut txn, &story_id, kind, part_body_json, part_blocks)?;
+      let mut part_stacks = StoryPairStacks::default();
+      ctx.seed_story(&mut txn, &story_id, kind, part_body_json, part_blocks, &mut part_stacks)?;
     }
   }
 
@@ -435,6 +444,7 @@ impl<'a> SeedCtx<'a> {
     kind: WordDocStoryKind,
     part_body: Option<serde_json::Value>,
     blocks: &[Arc<Block>],
+    stacks: &mut StoryPairStacks,
   ) -> Result<(), WordDocSeedError> {
     self.story_count += 1;
     let story_map = self.stories_map.insert(txn, story_id, MapPrelim::default());
@@ -443,7 +453,6 @@ impl<'a> SeedCtx<'a> {
       story_map.insert(txn, story_keys::PART_BODY, json_to_yrs_any(&pb)?);
     }
     let blocks_map = story_map.insert(txn, story_keys::BLOCKS, MapPrelim::default());
-    let mut stacks = StoryPairStacks::default();
     let mut prev_order: Option<String> = None;
 
     for (idx, block) in blocks.iter().enumerate() {
@@ -455,10 +464,10 @@ impl<'a> SeedCtx<'a> {
 
       match &**block {
         Block::Para(para) => {
-          self.seed_para_block(txn, &blocks_map, story_id, &block_id, &order, para, &mut stacks)?;
+          self.seed_para_block(txn, &blocks_map, story_id, &block_id, &order, para, stacks)?;
         }
         Block::Table(table) => {
-          self.seed_table_block(txn, &blocks_map, story_id, &block_id, &order, table)?;
+          self.seed_table_block(txn, &blocks_map, story_id, &block_id, &order, table, stacks)?;
         }
       }
     }
@@ -605,6 +614,7 @@ impl<'a> SeedCtx<'a> {
     Ok(())
   }
 
+  #[allow(clippy::too_many_arguments)]
   fn seed_table_block(
     &mut self,
     txn: &mut TransactionMut<'_>,
@@ -613,6 +623,7 @@ impl<'a> SeedCtx<'a> {
     block_id: &str,
     order: &str,
     table: &Table,
+    stacks: &mut StoryPairStacks,
   ) -> Result<(), WordDocSeedError> {
     let block_map = blocks_map.insert(txn, block_id, MapPrelim::default());
     block_map.insert(txn, "order", Any::String(order.into()));
@@ -729,7 +740,7 @@ impl<'a> SeedCtx<'a> {
         } else {
           &cell.blocks
         };
-        self.seed_story(txn, &cell_story_id, WordDocStoryKind::Cell, None, cell_blocks)?;
+        self.seed_story(txn, &cell_story_id, WordDocStoryKind::Cell, None, cell_blocks, stacks)?;
       }
     }
 
@@ -1980,6 +1991,65 @@ mod tests {
       seeded.initial_yjs_update.len()
     );
     write_or_verify_fixture("hundred-page-stress", &seeded);
+  }
+
+  #[test]
+  fn cross_cell_comment_and_bookmark_share_pair_id() {
+    let mut start_text = String::new();
+    start_text.push(OBJ);
+    start_text.push(OBJ);
+    start_text.push_str("Start");
+    let start_para = Paragraph {
+      text: start_text.clone(),
+      runs: vec![Run {
+        len: start_text.len(),
+        props: CharProps::default(),
+      }],
+      objects: vec![
+        InlineObject::CommentStart { id: 7 },
+        InlineObject::BookmarkStart {
+          name: "bm_cross_cell".into(),
+        },
+      ],
+      ..Paragraph::new()
+    };
+
+    let mut end_text = String::from("End");
+    end_text.push(OBJ);
+    end_text.push(OBJ);
+    let end_para = Paragraph {
+      text: end_text.clone(),
+      runs: vec![Run {
+        len: end_text.len(),
+        props: CharProps::default(),
+      }],
+      objects: vec![
+        InlineObject::BookmarkEnd {
+          name: "bm_cross_cell".into(),
+        },
+        InlineObject::CommentEnd { id: 7 },
+      ],
+      ..Paragraph::new()
+    };
+
+    let mut cell0 = Cell::empty();
+    cell0.blocks = vec![craft_wordmodel::para_block(start_para)];
+    let mut cell1 = Cell::empty();
+    cell1.blocks = vec![craft_wordmodel::para_block(end_para)];
+
+    let mut table = Table::new(1, 2, 300.0);
+    table.rows[0].cells = vec![cell0, cell1];
+
+    let mut doc = Document::new();
+    doc.body = vec![Arc::new(Block::Table(table))];
+
+    let seeded = seed_word_doc_yjs(&doc).expect("seed cross-cell markers");
+    let inspected = inspect_seeded_expectations("cross-cell", &seeded, Uuid::new_v4());
+    let marker_pairs = inspected["markerPairs"].as_object().expect("markerPairs map");
+    assert_eq!(marker_pairs.get("commentStart"), marker_pairs.get("commentEnd"));
+    assert_eq!(marker_pairs.get("bookmarkStart"), marker_pairs.get("bookmarkEnd"));
+    assert_eq!(marker_pairs["commentStart"].as_array().map(Vec::len), Some(1));
+    assert_eq!(marker_pairs["bookmarkStart"].as_array().map(Vec::len), Some(1));
   }
 
   #[test]

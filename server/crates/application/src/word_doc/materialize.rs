@@ -3400,8 +3400,7 @@ mod tests {
         p.insert(&mut txn, "kind", Any::String("para".into()));
         p.insert(&mut txn, "text", TextPrelim::new(text_val));
       };
-      make_para_story("cell:r0c0-dup", "cell", "DupContent");
-      make_para_story("cell:r0c1-empty", "cell", "");
+      make_para_story("cell:r0c1", "cell", "DupContent");
       make_para_story("cell:r1c0", "cell", "Row1Col0");
       make_para_story("cell:nested-leaf", "cell", "Inner");
 
@@ -3501,12 +3500,8 @@ mod tests {
           serde_json::json!({ "rowId": "r0", "startColId": "c0", "endColId": "c1", "vmerge": "continue", "storyId": "cell:r0c0" }),
         ),
         (
-          "r0:c0-dup",
-          serde_json::json!({ "rowId": "r0", "startColId": "c0", "endColId": "c0", "vmerge": "none", "storyId": "cell:r0c0-dup" }),
-        ),
-        (
           "r0:c1",
-          serde_json::json!({ "rowId": "r0", "startColId": "c1", "endColId": "c1", "vmerge": "none", "storyId": "cell:r0c1-empty" }),
+          serde_json::json!({ "rowId": "r0", "startColId": "c1", "endColId": "c1", "vmerge": "none", "storyId": "cell:r0c1" }),
         ),
         (
           "r1:c0",
@@ -3539,24 +3534,26 @@ mod tests {
     // Verify normalized table:
     let tbl = out.document.body[1].as_table().expect("tbl");
     assert_eq!(tbl.rows.len(), 2);
-    // Row 0 absorbed the empty concurrent c1 cell into [c0..c1] span=2 and cleared invalid row-0 vmerge=continue
-    assert_eq!(tbl.rows[0].cells.len(), 1);
-    assert_eq!(tbl.rows[0].cells[0].props.span, 2);
+    // Row 0 clamped overlapping [c0..c1] to [c0..c0] span=1 before non-empty c1 ("DupContent")
+    // and cleared invalid row-0 vmerge=continue.
+    assert_eq!(tbl.rows[0].cells.len(), 2);
+    assert_eq!(tbl.rows[0].cells[0].props.span, 1);
     assert_eq!(tbl.rows[0].cells[0].props.vmerge, VMerge::None);
-    // Duplicate cell content merged + trailing paragraph after nested table
+    // Trailing paragraph added after nested table + overlapping c1 content preserved.
     assert!(
       tbl.rows[0].cells[0]
         .blocks
         .last()
         .is_some_and(|b| b.as_para().is_some())
     );
+    assert_eq!(tbl.rows[0].cells[1].props.span, 1);
     assert!(
-      tbl.rows[0].cells[0]
+      tbl.rows[0].cells[1]
         .blocks
         .iter()
         .any(|b| b.as_para().is_some_and(|p| p.text == "DupContent"))
     );
-    // Row 1 filled the missing c1 gap cell and cleared invalid vmerge=continue (parent spanned 2 cols != 1)
+    // Row 1 filled the missing c1 gap cell and cleared invalid vmerge=continue.
     assert_eq!(tbl.rows[1].cells.len(), 2);
     assert_eq!(tbl.rows[1].cells[0].props.vmerge, VMerge::None);
 

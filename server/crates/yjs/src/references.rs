@@ -272,9 +272,9 @@ fn insert_word_doc_blob_key(local: Uuid, scope: Uuid, raw_key: &str, keys: &mut 
   }
   if let Some((prefix, rest)) = key.split_once('/')
     && !rest.is_empty()
-    && Uuid::parse_str(prefix).is_ok()
+    && let Ok(parsed_ws) = Uuid::parse_str(prefix)
   {
-    keys.insert(format!("{prefix}/{rest}"));
+    keys.insert(format!("{parsed_ws}/{rest}"));
     return;
   }
   for owner in [local, scope] {
@@ -1256,4 +1256,34 @@ pub fn extract_blocks_from_yjs(data: &[u8]) -> Result<YjsBlockExtractResult, Str
     blocks,
     extraction_partial: partial,
   })
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use yrs::{Map, MapPrelim};
+
+  #[test]
+  fn word_doc_blob_keys_normalize_uppercase_uuid_prefix_to_lowercase() {
+    let ws = Uuid::parse_str("550e8400-e29b-41d4-a716-446655440000").unwrap();
+    let other_ws = Uuid::parse_str("aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee").unwrap();
+    let other_upper = other_ws.to_string().to_ascii_uppercase();
+
+    let doc = Doc::new();
+    {
+      let root = doc.get_or_insert_map(crate::word_doc_guard::WORD_DOC_ROOT_KEY);
+      let mut txn = doc.transact_mut();
+      let objects = root.insert(&mut txn, "objects", MapPrelim::default());
+      let img = objects.insert(&mut txn, "img-1", MapPrelim::default());
+      img.insert(&mut txn, "type", Any::String("image".into()));
+      img.insert(
+        &mut txn,
+        "blobKey",
+        Any::String(format!("{other_upper}/images/Hero.png").into()),
+      );
+    }
+
+    let keys = document_blob_keys_from_doc(ws, &doc).expect("extract blob keys");
+    assert_eq!(keys, vec![format!("{other_ws}/images/Hero.png")]);
+  }
 }

@@ -239,7 +239,7 @@ impl SqlxDocStore {
     if signed {
       return Err(AuthError::InvalidInput("MIX_WORKBOOK_SIGNED_READ_ONLY".into()).into());
     }
-    Self::check_workbook_access(
+    Self::check_workbook_access_for_history(
       tx,
       &myoxus_application::permission::DocResource {
         user_id: actor,
@@ -250,7 +250,7 @@ impl SqlxDocStore {
     )
     .await?;
     Self::check_content_revision_in_tx(tx, workspace_id, doc_id, request.expected_sequence).await?;
-    Self::lock_storage_in_tx(tx, workspace_id).await?;
+    Self::lock_storage_for_history_in_tx(tx, workspace_id).await?;
     sqlx::query("DELETE FROM workbook_undo_revisions WHERE doc_id=$1")
       .bind(doc_id)
       .execute(&mut **tx)
