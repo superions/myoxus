@@ -23,6 +23,7 @@ pub mod search_query;
 pub mod template_suggestions;
 pub mod types;
 pub mod user;
+pub mod word_doc;
 pub(super) mod workbook;
 pub mod workspace;
 pub mod workspace_automation;

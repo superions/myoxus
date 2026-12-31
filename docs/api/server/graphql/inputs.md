@@ -933,6 +933,16 @@ Input for \`createOrganizationProject\` — the manager-scoped project request e
 | `name` | `String` |  |  |
 | `password` | `String` |  |  |
 
+## CreateWordDocInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `folderId` | `String` |  |  |
+| `locale` | `String` |  |  |
+| `title` | `String` |  |  |
+| `workspaceId` | `ID`! |  |  |
+
 ## CreateWorkbookInput
 
 <!-- prettier-ignore -->
@@ -1969,6 +1979,18 @@ Input for deleting one or more Copilot chat sessions.
 | --- | --- | --- | --- |
 | `runId` | `ID`! |  |  |
 
+## DuplicateWordDocInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `discardMailMerge` | `Boolean`! |  = false | Explicit consent to drop unusable mail-merge links when materializing a copy. |
+| `docId` | `ID`! |  |  |
+| `editCopy` | `Boolean`! |  = false | When \`true\`, strips digital signatures, \`w:writeProtection\`, \`w:documentProtection\`, and comments ("Edit copy"). |
+| `folderId` | `String` |  |  |
+| `title` | `String` |  |  |
+| `workspaceId` | `ID`! |  |  |
+
 ## EmptyWorkspaceTrashInput
 
 <!-- prettier-ignore -->
@@ -2130,6 +2152,16 @@ Portable metadata is parsed by the same Rust transfer owner as full-workspace im
 | `documents` | [JSON](./scalars.md#json)! |  |  |
 | `importId` | `ID`! |  | SHA-256 of the immutable source archive, scoped to the destination workspace. |
 | `validateOnly` | `Boolean`! |  | Validate before document creation; false applies to the supplied external target keys. |
+| `workspaceId` | `ID`! |  |  |
+
+## InstantiateWordDocTemplateInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `folderId` | `String` |  |  |
+| `templateDocId` | `ID`! |  |  |
+| `title` | `String` |  |  |
 | `workspaceId` | `ID`! |  |  |
 
 ## LegacyDatabaseMigrationInput
@@ -2561,6 +2593,15 @@ Exactly one civil value; a local timestamp must not carry a UTC offset.
 | --- | --- | --- | --- |
 | `contextId` | `String`! |  |  |
 | `fileId` | `String`! |  |  |
+
+## RenameWordDocInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `docId` | `ID`! |  |  |
+| `title` | `String`! |  |  |
+| `workspaceId` | `ID`! |  |  |
 
 ## RenameWorkspaceTagInput
 
@@ -3147,6 +3188,15 @@ Input for \`setWorkspaceTemplateOverride\`.
 | `sizePx` | `Float` |  |  |
 | `styleKey` | `String`! |  |  |
 | `textTransform` | `String` |  |  |
+
+## UnlockWordDocProtectionInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `docId` | `ID`! |  |  |
+| `password` | `String` |  |  |
+| `workspaceId` | `ID`! |  |  |
 
 ## UpdateAppConfigInput
 

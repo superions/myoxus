@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 731 |
-| [Input objects](./inputs.md) | 376 |
-| [Enums](./enums.md) | 247 |
+| [Objects](./objects.md) | 736 |
+| [Input objects](./inputs.md) | 381 |
+| [Enums](./enums.md) | 249 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -342,6 +342,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CreateOrganizationProjectInput](./inputs.md#createorganizationprojectinput) | Input objects |
 | [CreateProjectInput](./inputs.md#createprojectinput) | Input objects |
 | [CreateUserInput](./inputs.md#createuserinput) | Input objects |
+| [CreateWordDocInput](./inputs.md#createworddocinput) | Input objects |
 | [CreateWorkbookInput](./inputs.md#createworkbookinput) | Input objects |
 | [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput) | Input objects |
 | [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput) | Input objects |
@@ -717,6 +718,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DocumentVersionTextDiffType](./objects.md#documentversiontextdifftype) | Objects |
 | [DocumentVersionType](./objects.md#documentversiontype) | Objects |
 | [DocumentVersioningSettingsType](./objects.md#documentversioningsettingstype) | Objects |
+| [DuplicateWordDocInput](./inputs.md#duplicateworddocinput) | Input objects |
 | [EditorType](./objects.md#editortype) | Objects |
 | [EffectiveAssistanceType](./objects.md#effectiveassistancetype) | Objects |
 | [EffectiveUserPreferenceValuesType](./objects.md#effectiveuserpreferencevaluestype) | Objects |
@@ -778,6 +780,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [InitialDatabaseViewKind](./enums.md#initialdatabaseviewkind) | Enums |
 | [InstanceEditScope](./enums.md#instanceeditscope) | Enums |
 | [InstanceStateType](./enums.md#instancestatetype) | Enums |
+| [InstantiateWordDocTemplateInput](./inputs.md#instantiateworddoctemplateinput) | Input objects |
 | [InvalidAppConfigDataType](./objects.md#invalidappconfigdatatype) | Objects |
 | [InvalidAppConfigInputDataType](./objects.md#invalidappconfiginputdatatype) | Objects |
 | [InvalidEmailDataType](./objects.md#invalidemaildatatype) | Objects |
@@ -954,6 +957,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [RemoveContextCategoryInput](./inputs.md#removecontextcategoryinput) | Input objects |
 | [RemoveContextDocInput](./inputs.md#removecontextdocinput) | Input objects |
 | [RemoveContextFileInput](./inputs.md#removecontextfileinput) | Input objects |
+| [RenameWordDocInput](./inputs.md#renameworddocinput) | Input objects |
+| [RenameWordDocResultType](./objects.md#renameworddocresulttype) | Objects |
 | [RenameWorkspaceTagInput](./inputs.md#renameworkspacetaginput) | Input objects |
 | [ReorderDatabaseFieldsInput](./inputs.md#reorderdatabasefieldsinput) | Input objects |
 | [ReorderDatabaseViewsInput](./inputs.md#reorderdatabaseviewsinput) | Input objects |
@@ -1118,6 +1123,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [TypographyStylePatchInput](./inputs.md#typographystylepatchinput) | Input objects |
 | [UUID](./scalars.md#uuid) | Scalars |
 | [UnknownOauthProviderDataType](./objects.md#unknownoauthproviderdatatype) | Objects |
+| [UnlockWordDocProtectionInput](./inputs.md#unlockworddocprotectioninput) | Input objects |
+| [UnlockWordDocProtectionResultType](./objects.md#unlockworddocprotectionresulttype) | Objects |
 | [UnsupportedClientVersionDataType](./objects.md#unsupportedclientversiondatatype) | Objects |
 | [UnsupportedSubscriptionPlanDataType](./objects.md#unsupportedsubscriptionplandatatype) | Objects |
 | [UnusedBlobPage](./objects.md#unusedblobpage) | Objects |
@@ -1174,6 +1181,11 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [ValidationErrorType](./objects.md#validationerrortype) | Objects |
 | [ValidationSeverityType](./enums.md#validationseveritytype) | Enums |
 | [VersionRejectedDataType](./objects.md#versionrejecteddatatype) | Objects |
+| [WordDocEditProtection](./enums.md#worddoceditprotection) | Enums |
+| [WordDocInfoType](./objects.md#worddocinfotype) | Objects |
+| [WordDocMutationResultType](./objects.md#worddocmutationresulttype) | Objects |
+| [WordDocPackageFlavor](./enums.md#worddocpackageflavor) | Enums |
+| [WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype) | Objects |
 | [WorkbenchToolId](./enums.md#workbenchtoolid) | Enums |
 | [WorkbenchToolLayoutInput](./inputs.md#workbenchtoollayoutinput) | Input objects |
 | [WorkbenchToolLayoutType](./objects.md#workbenchtoollayouttype) | Objects |

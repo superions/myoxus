@@ -16,6 +16,9 @@ pub use preview::{
   MAX_PREVIEW_BLOCKS, MAX_PREVIEW_MEDIA_BYTES, MAX_SINGLE_PREVIEW_IMAGE_BYTES, OfficePreviewBlock,
   OfficePreviewDocument, OfficePreviewFootnote, OfficePreviewInline, OfficePreviewListItem, prepare_office_preview,
 };
+pub(crate) mod shared;
+use shared::MAX_IMPORT_TABLE_COLS;
+pub use shared::{register_server_catalog_fonts, resolve_server_document_fonts, sanitize_office_svg};
 pub mod vector_media;
 pub use vector_media::PreviewVisuals;
 
@@ -175,56 +178,6 @@ fn is_odf_text_mime(mime: &str) -> bool {
   )
 }
 
-/// Decode bounded XML bytes supporting UTF-8 as well as UTF-16LE/BE (with or
-/// without BOM), as permitted by ECMA-376 Part 2 §9.1.4 and XML 1.0.
-fn decode_xml_bytes_lossy(bytes: &[u8]) -> std::borrow::Cow<'_, str> {
-  if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
-    let units: Vec<u16> = rest
-      .as_chunks::<2>()
-      .0
-      .iter()
-      .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-      .collect();
-    return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
-  }
-  if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
-    let units: Vec<u16> = rest
-      .as_chunks::<2>()
-      .0
-      .iter()
-      .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
-      .collect();
-    return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
-  }
-  if bytes.len() >= 4 && bytes[0] == 0 && bytes[1] != 0 && bytes[2] == 0 {
-    let units: Vec<u16> = bytes
-      .as_chunks::<2>()
-      .0
-      .iter()
-      .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
-      .collect();
-    return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
-  }
-  if bytes.len() >= 4 && bytes[0] != 0 && bytes[1] == 0 && bytes[3] == 0 {
-    let units: Vec<u16> = bytes
-      .as_chunks::<2>()
-      .0
-      .iter()
-      .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
-      .collect();
-    return std::borrow::Cow::Owned(String::from_utf16_lossy(&units));
-  }
-  String::from_utf8_lossy(bytes)
-}
-
-fn is_wordprocessingml_main_content_type(xml: &str) -> bool {
-  let lower = xml.to_ascii_lowercase();
-  lower.contains("application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml")
-    || lower.contains("application/vnd.ms-word.document.macroenabled.main+xml")
-    || lower.contains("application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml")
-    || lower.contains("application/vnd.ms-word.template.macroenabledtemplate.main+xml")
-}
-
 fn detect_zip_office_format(bytes: &[u8]) -> Option<OfficeImportFormat> {
   use std::io::Read;
   // Preflight ZIP central-directory entry count before ZipArchive allocates an index map.
@@ -255,8 +208,8 @@ fn detect_zip_office_format(bytes: &[u8]) -> Option<OfficeImportFormat> {
   {
     let mut buf = Vec::new();
     let _ = entry.take(64 * 1024).read_to_end(&mut buf);
-    let xml = decode_xml_bytes_lossy(&buf);
-    if is_wordprocessingml_main_content_type(&xml) {
+    let xml = shared::decode_xml_bytes_lossy(&buf);
+    if shared::is_wordprocessingml_main_content_type(&xml) {
       return Some(OfficeImportFormat::Docx);
     }
   }
@@ -335,74 +288,6 @@ fn is_flat_odt_xml(bytes: &[u8]) -> bool {
   )
 }
 
-fn map_odf_error(message: String) -> ImportError {
-  let lower = message.to_ascii_lowercase();
-  if lower.contains("larger than") || lower.contains("too many") || lower.contains("limit") {
-    ImportError::TooLarge
-  } else {
-    ImportError::Invalid
-  }
-}
-
-const MAX_IMPORT_TABLE_COLS: usize = 63;
-
-fn count_shared_blocks_bounded(
-  blocks: &[std::sync::Arc<craft_wordmodel::Block>],
-  cap: usize,
-  count: &mut usize,
-) -> bool {
-  for block in blocks {
-    *count = count.saturating_add(1);
-    if *count > cap {
-      return false;
-    }
-    if let craft_wordmodel::Block::Table(table) = block.as_ref() {
-      let max_cols = table
-        .rows
-        .iter()
-        .map(|row| {
-          let span_sum: usize = row.cells.iter().map(|cell| cell.span()).sum();
-          row
-            .first_grid()
-            .saturating_add(span_sum)
-            .saturating_add(row.grid_after())
-        })
-        .max()
-        .unwrap_or(0)
-        .min(MAX_IMPORT_TABLE_COLS);
-      let expanded_cells = table.rows.len().saturating_mul(max_cols);
-      *count = count.saturating_add(expanded_cells);
-      if *count > cap {
-        return false;
-      }
-      for row in &table.rows {
-        for cell in &row.cells {
-          if !count_shared_blocks_bounded(&cell.blocks, cap, count) {
-            return false;
-          }
-        }
-      }
-    }
-  }
-  true
-}
-
-fn shared_document_within_block_cap(doc: &craft_wordmodel::Document, max_blocks: usize) -> bool {
-  // Allow modest headroom for table-cell paragraphs & secondary stories before Yjs mapping,
-  // while rejecting multi-million-block bombs before `from_shared_model` runs.
-  let cap = max_blocks.saturating_mul(2).max(1_000);
-  let mut count = 0usize;
-  if !count_shared_blocks_bounded(&doc.body, cap, &mut count) {
-    return false;
-  }
-  for part in doc.parts.values() {
-    if !count_shared_blocks_bounded(&part.blocks, cap, &mut count) {
-      return false;
-    }
-  }
-  true
-}
-
 pub(crate) fn decode_office_document(
   bytes: &[u8],
   filename: &str,
@@ -410,59 +295,13 @@ pub(crate) fn decode_office_document(
   limits: OfficeDocumentLimits,
 ) -> Result<(OfficeImportFormat, Document), ImportError> {
   let format = OfficeImportFormat::detect(bytes, filename).ok_or(ImportError::Invalid)?;
-  let max_part = limits.max_document_bytes;
-  let max_total = limits.max_document_bytes.saturating_add(limits.max_asset_bytes);
-  let max_xml_elements = limits.max_blocks.saturating_mul(20).clamp(100_000, 2_000_000);
-  let max_doc_paragraphs = limits.max_blocks.saturating_mul(2).clamp(20_000, 200_000);
-  let odt_limits = craft_odf::text::TextLimits {
-    max_entry: max_part,
-    max_total,
-    max_xml_elements,
-    max_blocks: max_doc_paragraphs,
+  let shared_limits = shared::SharedOfficeLimits {
+    max_part_bytes: limits.max_document_bytes,
+    max_total_bytes: limits.max_document_bytes.saturating_add(limits.max_asset_bytes),
+    max_xml_elements: limits.max_blocks.saturating_mul(20).clamp(100_000, 2_000_000),
+    max_blocks: limits.max_blocks,
   };
-  let rtf_max_bytes = usize::try_from(max_total).unwrap_or(usize::MAX);
-
-  let shared = match format {
-    OfficeImportFormat::Docx => {
-      wordcraft_docx::read_shared_with_limits(bytes, password, max_part, max_total, max_xml_elements).map_err(
-        |error| match error {
-          wordcraft_docx::DocxError::PasswordRequired => ImportError::PasswordRequired,
-          wordcraft_docx::DocxError::WrongPassword => ImportError::InvalidPassword,
-          wordcraft_docx::DocxError::Limit(_) => ImportError::TooLarge,
-          _ => ImportError::Invalid,
-        },
-      )?
-    }
-    OfficeImportFormat::Doc => {
-      craft_doc_binary::read_limited(bytes, password, max_doc_paragraphs).map_err(|error| match error {
-        craft_doc_binary::DocbinError::PasswordRequired => ImportError::PasswordRequired,
-        craft_doc_binary::DocbinError::WrongPassword => ImportError::InvalidPassword,
-        craft_doc_binary::DocbinError::Limit(_) => ImportError::TooLarge,
-        _ => ImportError::Invalid,
-      })?
-    }
-    OfficeImportFormat::Odt => {
-      if craft_odf::text::is_encrypted(bytes) {
-        let Some(pw) = password else {
-          return Err(ImportError::PasswordRequired);
-        };
-        let decrypted = craft_odf::text::decrypt(bytes, pw).map_err(|error| match error {
-          craft_odf::text::CryptError::WrongPassword => ImportError::InvalidPassword,
-          craft_odf::text::CryptError::Unsupported(_) => ImportError::Invalid,
-        })?;
-        craft_odf::text::import_with_limits(&decrypted, odt_limits).map_err(map_odf_error)?
-      } else {
-        craft_odf::text::import_with_limits(bytes, odt_limits).map_err(map_odf_error)?
-      }
-    }
-    OfficeImportFormat::Fodt => craft_odf::text::import_flat_with_limits(bytes, odt_limits).map_err(map_odf_error)?,
-    OfficeImportFormat::Rtf => {
-      craft_rtf::doc::import_with_limits(bytes, max_doc_paragraphs, rtf_max_bytes).map_err(map_odf_error)?
-    }
-  };
-  if !shared_document_within_block_cap(&shared, limits.max_blocks) {
-    return Err(ImportError::TooLarge);
-  }
+  let shared = shared::decode_shared_office_model(bytes, format, password, shared_limits)?;
   let document = wordcraft_docx::from_shared_model(shared).map_err(|_| ImportError::Conversion)?;
   Ok((format, document))
 }

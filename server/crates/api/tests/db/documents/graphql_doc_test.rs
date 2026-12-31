@@ -1132,3 +1132,521 @@ async fn inv_workspace_doc_and_quota_compat_fields_are_available() {
   // Cleanup
   helpers::cleanup_users(&pool, &[user_id]).await;
 }
+
+#[tokio::test]
+async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
+  use futures_util::FutureExt;
+  use myoxus_application::{
+    ports::blob_service::BlobService,
+    word_doc::{build_blank_word_document, craft_docx},
+  };
+  use myoxus_infrastructure::{blob::SqlxBlobStore, storage::StorageAdapter};
+  use sha2::{Digest, Sha256};
+  use std::{panic::AssertUnwindSafe, sync::Arc};
+
+  let storage_dir = tempfile::tempdir().expect("tempdir");
+  let (app, pool, auth) = helpers::setup_app_with_audit_and_storage_root(storage_dir.path()).await;
+  let (owner, session) = helpers::seed_user(&pool, &auth, "wd04b-owner").await;
+  let (outsider, outsider_session) = helpers::seed_user(&pool, &auth, "wd04b-outsider").await;
+  let ws = helpers::create_workspace(&pool, owner).await;
+  helpers::create_workspace_root_doc(&pool, ws, owner).await;
+
+  let run = AssertUnwindSafe(async {
+    // 1. GraphQL createWordDoc + preview meta BEFORE rename + wordDocInfo + renameWordDoc without mutating unedited package bytes.
+    let created = helpers::gql(
+      &app,
+      session,
+      json!({
+        "query": "mutation($input: CreateWordDocInput!) { createWordDoc(input: $input) { docId title packageFlavor protectedFlags { isProtected canUnlockInPlace } } }",
+        "variables": { "input": { "workspaceId": ws.to_string(), "title": "Quarterly Report", "locale": "de-DE" } }
+      }),
+    )
+    .await;
+    assert!(created.get("errors").is_none(), "createWordDoc failed: {created}");
+    let doc_key = created["data"]["createWordDoc"]["docId"]
+      .as_str()
+      .expect("docId")
+      .to_string();
+    assert_eq!(created["data"]["createWordDoc"]["title"], "Quarterly Report");
+    assert_eq!(created["data"]["createWordDoc"]["packageFlavor"], "Docx");
+    assert_eq!(created["data"]["createWordDoc"]["protectedFlags"]["isProtected"], false);
+
+    // Populate preview cache BEFORE renameWordDoc so we prove cache invalidation on rename.
+    let meta_before_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!(
+            "/api/workspaces/{ws}/docs/{doc_key}/word-preview/meta?markupMode=no_markup&showComments=false"
+          ))
+          .header("Cookie", format!("affine_session={session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(meta_before_resp.status(), axum::http::StatusCode::OK);
+    let meta_before: serde_json::Value =
+      serde_json::from_slice(&meta_before_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(meta_before["title"], "Quarterly Report");
+    let rev_before = meta_before["revisionKey"].as_str().unwrap().to_string();
+
+  let export_before = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(format!(
+          "/api/workspaces/{ws}/docs/{doc_key}/export/word-doc?selection=original"
+        ))
+        .header("Cookie", format!("affine_session={session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(export_before.status(), axum::http::StatusCode::OK);
+  assert_eq!(
+    export_before
+      .headers()
+      .get("cache-control")
+      .and_then(|v| v.to_str().ok()),
+    Some("private, no-store")
+  );
+  let bytes_before = export_before.into_body().collect().await.unwrap().to_bytes();
+  let sha_before = Sha256::digest(&bytes_before);
+
+  let renamed = helpers::gql(
+    &app,
+    session,
+    json!({
+      "query": "mutation($input: RenameWordDocInput!) { renameWordDoc(input: $input) { docId title } }",
+      "variables": { "input": { "workspaceId": ws.to_string(), "docId": doc_key, "title": "Q4 Board Report" } }
+    }),
+  )
+  .await;
+  assert!(renamed.get("errors").is_none(), "renameWordDoc failed: {renamed}");
+  assert_eq!(renamed["data"]["renameWordDoc"]["title"], "Q4 Board Report");
+
+  let info = helpers::gql(
+    &app,
+    session,
+    json!({
+      "query": "query($w: ID!, $d: ID!) { wordDocInfo(workspaceId: $w, docId: $d) { docId title edited packageFlavor originalPackageBytes headPackageBytes } }",
+      "variables": { "w": ws.to_string(), "d": doc_key }
+    }),
+  )
+  .await;
+  assert!(info.get("errors").is_none(), "wordDocInfo failed: {info}");
+  assert_eq!(info["data"]["wordDocInfo"]["title"], "Q4 Board Report");
+  assert_eq!(info["data"]["wordDocInfo"]["edited"], false);
+
+  let export_after = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(format!(
+          "/api/workspaces/{ws}/docs/{doc_key}/export/word-doc?selection=current"
+        ))
+        .header("Cookie", format!("affine_session={session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(export_after.status(), axum::http::StatusCode::OK);
+  let bytes_after = export_after.into_body().collect().await.unwrap().to_bytes();
+  assert_eq!(
+    Sha256::digest(&bytes_after),
+    sha_before,
+    "renameWordDoc must not mutate original package bytes when edited=false"
+  );
+
+  // 2. Outsider ACL fail-closed + private, no-store on all WordDocument routes.
+  for uri in [
+    format!("/api/workspaces/{ws}/docs/{doc_key}/export/word-doc"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/export/word-pdf"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/word-preview/meta"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/word-preview/pages/0"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/word-media/image1.png"),
+  ] {
+    let resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(&uri)
+          .header("Cookie", format!("affine_session={outsider_session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(
+      resp.status(),
+      axum::http::StatusCode::FORBIDDEN,
+      "outsider denied on {uri}"
+    );
+    assert_eq!(
+      resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+      Some("private, no-store")
+    );
+  }
+
+  // 3. Private cached preview meta + PNG page render.
+  let meta_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(format!(
+          "/api/workspaces/{ws}/docs/{doc_key}/word-preview/meta?markupMode=no_markup&showComments=false"
+        ))
+        .header("Cookie", format!("affine_session={session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(meta_resp.status(), axum::http::StatusCode::OK);
+  assert_eq!(
+    meta_resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+    Some("private, no-store")
+  );
+    let meta_json: serde_json::Value =
+      serde_json::from_slice(&meta_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(meta_json["title"], "Q4 Board Report");
+    assert_ne!(
+      meta_json["revisionKey"].as_str().unwrap_or(""),
+      rev_before,
+      "renameWordDoc must invalidate preview cache and rotate revisionKey"
+    );
+    assert!(meta_json["pageCount"].as_u64().unwrap_or(0) >= 1);
+
+  let page_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(format!(
+          "/api/workspaces/{ws}/docs/{doc_key}/word-preview/pages/0?dpi=96"
+        ))
+        .header("Cookie", format!("affine_session={session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(page_resp.status(), axum::http::StatusCode::OK);
+  assert_eq!(
+    page_resp.headers().get("content-type").and_then(|v| v.to_str().ok()),
+    Some("image/png")
+  );
+  assert_eq!(
+    page_resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+    Some("private, no-store")
+  );
+  assert_eq!(
+    page_resp
+      .headers()
+      .get("x-content-type-options")
+      .and_then(|v| v.to_str().ok()),
+    Some("nosniff")
+  );
+  let png_bytes = page_resp.into_body().collect().await.unwrap().to_bytes();
+  assert!(
+    png_bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+    "preview page must return valid PNG"
+  );
+
+  // 4. Audited native WordCraft PDF export without synthetic pdf_export_jobs rows.
+  let pdf_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .uri(format!(
+          "/api/workspaces/{ws}/docs/{doc_key}/export/word-pdf?markupMode=no_markup&showComments=false"
+        ))
+        .header("Cookie", format!("affine_session={session}"))
+        .body(Body::empty())
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(pdf_resp.status(), axum::http::StatusCode::OK);
+  assert_eq!(
+    pdf_resp.headers().get("content-type").and_then(|v| v.to_str().ok()),
+    Some("application/pdf")
+  );
+  assert_eq!(
+    pdf_resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+    Some("private, no-store")
+  );
+  let pdf_bytes = pdf_resp.into_body().collect().await.unwrap().to_bytes();
+  assert!(pdf_bytes.starts_with(b"%PDF-"), "word-pdf must return valid PDF");
+
+  let doc_uuid: Uuid = sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
+    .bind(ws)
+    .bind(&doc_key)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let pdf_audit_count: i64 = sqlx::query_scalar(
+      "SELECT COUNT(*) FROM admin_audit_log WHERE event_key = 'word_doc.pdf_exported' AND target_id = $1",
+    )
+    .bind(doc_uuid.to_string())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(pdf_audit_count, 1, "word-pdf export must record durable audit event");
+    let synthetic_jobs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pdf_export_jobs WHERE doc_id = $1")
+      .bind(doc_uuid)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(
+      synthetic_jobs, 0,
+      "word-pdf must never mint synthetic pdf_export_jobs rows"
+    );
+
+    // 4b. Document-local expired `valid_until` metadata policy blocks word-pdf fail-closed (HTTP 422)
+    // without touching global `document_metadata_field_definition` rows shared by parallel DB tests.
+    sqlx::query("UPDATE docs SET valid_until = NOW() - INTERVAL '1 day' WHERE id = $1")
+      .bind(doc_uuid)
+      .execute(&pool)
+      .await
+      .unwrap();
+    let blocked_pdf = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .uri(format!("/api/workspaces/{ws}/docs/{doc_key}/export/word-pdf"))
+          .header("Cookie", format!("affine_session={session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(blocked_pdf.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+      blocked_pdf.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+      Some("private, no-store")
+    );
+    let blocked_json: serde_json::Value =
+      serde_json::from_slice(&blocked_pdf.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(blocked_json["code"], "document_metadata_incomplete");
+    sqlx::query("UPDATE docs SET valid_until = NULL WHERE id = $1")
+      .bind(doc_uuid)
+      .execute(&pool)
+      .await
+      .unwrap();
+
+    // 5. Typst exportPdf fails closed on WordDocument.
+    let typst_resp = helpers::gql(
+      &app,
+      session,
+      json!({
+        "query": "mutation($input: PdfExportInputV2Input!) { exportPdf(input: $input) { id } }",
+        "variables": { "input": { "workspaceId": ws.to_string(), "docId": doc_key, "templateId": "default" } }
+      }),
+    )
+    .await;
+    let typst_err = typst_resp["errors"][0]["message"].as_str().unwrap_or("");
+    assert!(
+      typst_err.contains("/export/word-pdf"),
+      "Typst exportPdf must fail closed on WordDocument with native guidance: {typst_resp}"
+    );
+
+  // 6. Multipart upload of a protected .docx + editCopy + unlock + instantiateWordDocTemplate.
+  let mut prot_doc = build_blank_word_document("Protected Spec", Some("en-US"), None, None);
+  prot_doc.settings.protection = Some("readOnly".into());
+  prot_doc.settings.protect_hash = craft_docx::protection_hash("secret123", 100).unwrap();
+  let prot_bytes = craft_docx::write_as_with_options(
+    &prot_doc,
+    craft_docx::Flavor::Document,
+    craft_docx::WriteOptions::default(),
+  )
+  .unwrap();
+  let boundary = "----wd04bboundary";
+  let mut multipart_body = Vec::new();
+  multipart_body.extend_from_slice(
+    format!(
+      "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"Protected.docx\"\r\nContent-Type: application/vnd.openxmlformats-officedocument.wordprocessingml.document\r\n\r\n"
+    )
+    .as_bytes(),
+  );
+  multipart_body.extend_from_slice(&prot_bytes);
+  multipart_body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+  let upload_resp = app
+    .clone()
+    .oneshot(
+      Request::builder()
+        .method("POST")
+        .uri(format!("/api/workspaces/{ws}/docs/import/word-doc"))
+        .header("Cookie", format!("affine_session={session}"))
+        .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
+        .body(Body::from(multipart_body))
+        .unwrap(),
+    )
+    .await
+    .unwrap();
+  assert_eq!(upload_resp.status(), axum::http::StatusCode::CREATED);
+  let upload_json: serde_json::Value =
+    serde_json::from_slice(&upload_resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+  let prot_key = upload_json["id"].as_str().unwrap().to_string();
+  assert_eq!(upload_json["protectedFlags"]["editRestriction"], "readOnly");
+
+  let edit_copy = helpers::gql(
+    &app,
+    session,
+    json!({
+      "query": "mutation($input: DuplicateWordDocInput!) { duplicateWordDoc(input: $input) { docId title protectedFlags { isProtected } } }",
+      "variables": { "input": { "workspaceId": ws.to_string(), "docId": prot_key, "title": "Editable Copy", "editCopy": true } }
+    }),
+  )
+  .await;
+  assert!(edit_copy.get("errors").is_none(), "editCopy failed: {edit_copy}");
+  assert_eq!(
+    edit_copy["data"]["duplicateWordDoc"]["protectedFlags"]["isProtected"],
+    false
+  );
+
+  let unlocked = helpers::gql(
+    &app,
+    session,
+    json!({
+      "query": "mutation($input: UnlockWordDocProtectionInput!) { unlockWordDocProtection(input: $input) { docId protectedFlags { isProtected } } }",
+      "variables": { "input": { "workspaceId": ws.to_string(), "docId": prot_key, "password": "secret123" } }
+    }),
+  )
+  .await;
+  assert!(
+    unlocked.get("errors").is_none(),
+    "unlockWordDocProtection failed: {unlocked}"
+  );
+  assert_eq!(
+    unlocked["data"]["unlockWordDocProtection"]["protectedFlags"]["isProtected"],
+    false
+  );
+
+  let instantiated = helpers::gql(
+    &app,
+    session,
+    json!({
+      "query": "mutation($input: InstantiateWordDocTemplateInput!) { instantiateWordDocTemplate(input: $input) { docId title packageFlavor } }",
+      "variables": { "input": { "workspaceId": ws.to_string(), "templateDocId": doc_key, "title": "From Template" } }
+    }),
+  )
+  .await;
+  assert!(
+    instantiated.get("errors").is_none(),
+    "instantiateWordDocTemplate failed: {instantiated}"
+  );
+  assert_eq!(
+    instantiated["data"]["instantiateWordDocTemplate"]["title"],
+    "From Template"
+  );
+  assert_eq!(
+    instantiated["data"]["instantiateWordDocTemplate"]["packageFlavor"],
+    "Docx"
+  );
+
+    // 7. POST /import/word-doc/from-blob promotes a completed workspace blob cleanly.
+    let blob_service = BlobService::new(
+      Arc::new(SqlxBlobStore::new(pool.clone())),
+      Arc::new(StorageAdapter::new_fs(storage_dir.path().to_str().expect("utf8 path")).expect("storage adapter")),
+      "test-sign-key".to_string(),
+    );
+    let blob_key = format!("attachments/wd04b-promote-{}.docx", Uuid::new_v4());
+    blob_service
+      .upload_single_part_blob(
+        ws,
+        &blob_key,
+        bytes::Bytes::from(bytes_before.to_vec()),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        None,
+        None,
+      )
+      .await
+      .expect("seed attachment blob");
+    let promote_resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri(format!("/api/workspaces/{ws}/docs/import/word-doc/from-blob"))
+          .header("Cookie", format!("affine_session={session}"))
+          .header("Content-Type", "application/json")
+          .body(Body::from(
+            json!({
+              "blobKey": blob_key,
+              "filename": "Promoted.docx"
+            })
+            .to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(promote_resp.status(), axum::http::StatusCode::CREATED);
+    assert_eq!(
+      promote_resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+      Some("private, no-store")
+    );
+
+    // 8. Malformed query & pageIndex errors carry private, no-store; authenticated 501 stubs hold.
+    for (method, uri, expected) in [
+      (
+        "GET",
+        format!("/api/workspaces/{ws}/docs/{doc_key}/word-preview/pages/notanumber"),
+        axum::http::StatusCode::BAD_REQUEST,
+      ),
+      (
+        "GET",
+        format!("/api/workspaces/{ws}/docs/{doc_key}/export/word-doc?historyId=bad"),
+        axum::http::StatusCode::BAD_REQUEST,
+      ),
+      (
+        "GET",
+        format!("/api/workspaces/{ws}/docs/{doc_key}/word-media/image1.png"),
+        axum::http::StatusCode::NOT_IMPLEMENTED,
+      ),
+      (
+        "GET",
+        format!("/api/workspaces/{ws}/docs/{doc_key}/word-graphics/g1/preview"),
+        axum::http::StatusCode::NOT_IMPLEMENTED,
+      ),
+      (
+        "POST",
+        format!("/api/workspaces/{ws}/docs/{doc_key}/word-fields/refresh"),
+        axum::http::StatusCode::NOT_IMPLEMENTED,
+      ),
+    ] {
+      let resp = app
+        .clone()
+        .oneshot(
+          Request::builder()
+            .method(method)
+            .uri(&uri)
+            .header("Cookie", format!("affine_session={session}"))
+            .body(Body::empty())
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+      assert_eq!(resp.status(), expected, "unexpected status on {uri}");
+      assert_eq!(
+        resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
+        Some("private, no-store")
+      );
+    }
+  })
+  .catch_unwind()
+  .await;
+
+  sqlx::query("DELETE FROM admin_audit_log WHERE actor_user_id = $1")
+    .bind(owner)
+    .execute(&pool)
+    .await
+    .expect("cleanup word_doc audit rows");
+  helpers::cleanup_users(&pool, &[owner, outsider]).await;
+  if let Err(panic) = run {
+    std::panic::resume_unwind(panic);
+  }
+}

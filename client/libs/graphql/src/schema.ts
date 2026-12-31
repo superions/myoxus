@@ -1090,6 +1090,13 @@ export interface CreateUserInput {
   password?: InputMaybe<Scalars["String"]["input"]>;
 }
 
+export interface CreateWordDocInput {
+  folderId?: InputMaybe<Scalars["String"]["input"]>;
+  locale?: InputMaybe<Scalars["String"]["input"]>;
+  title?: InputMaybe<Scalars["String"]["input"]>;
+  workspaceId: Scalars["ID"]["input"];
+}
+
 export interface CreateWorkbookInput {
   folderId?: InputMaybe<Scalars["String"]["input"]>;
   operationId: Scalars["String"]["input"];
@@ -2842,6 +2849,15 @@ export enum DocumentVersionBlockDiffKindType {
   removed = "removed",
 }
 
+export interface DuplicateWordDocInput {
+  discardMailMerge?: Scalars["Boolean"]["input"];
+  docId: Scalars["ID"]["input"];
+  editCopy?: Scalars["Boolean"]["input"];
+  folderId?: InputMaybe<Scalars["String"]["input"]>;
+  title?: InputMaybe<Scalars["String"]["input"]>;
+  workspaceId: Scalars["ID"]["input"];
+}
+
 export interface EmptyWorkspaceTrashInput {
   clientVisibleDocIds?: InputMaybe<Array<Scalars["String"]["input"]>>;
   workspaceId: Scalars["ID"]["input"];
@@ -3227,6 +3243,13 @@ export enum InstanceStateType {
   Ok = "Ok",
   Retired = "Retired",
   UpdateAvailable = "UpdateAvailable",
+}
+
+export interface InstantiateWordDocTemplateInput {
+  folderId?: InputMaybe<Scalars["String"]["input"]>;
+  templateDocId: Scalars["ID"]["input"];
+  title?: InputMaybe<Scalars["String"]["input"]>;
+  workspaceId: Scalars["ID"]["input"];
 }
 
 export enum JobStateType {
@@ -3729,6 +3752,12 @@ export interface RemoveContextDocInput {
 export interface RemoveContextFileInput {
   contextId: Scalars["String"]["input"];
   fileId: Scalars["String"]["input"];
+}
+
+export interface RenameWordDocInput {
+  docId: Scalars["ID"]["input"];
+  title: Scalars["String"]["input"];
+  workspaceId: Scalars["ID"]["input"];
 }
 
 export interface RenameWorkspaceTagInput {
@@ -4324,6 +4353,12 @@ export interface TypographyStylePatchInput {
   textTransform?: InputMaybe<Scalars["String"]["input"]>;
 }
 
+export interface UnlockWordDocProtectionInput {
+  docId: Scalars["ID"]["input"];
+  password?: InputMaybe<Scalars["String"]["input"]>;
+  workspaceId: Scalars["ID"]["input"];
+}
+
 export interface UpdateAppConfigInput {
   key: Scalars["String"]["input"];
   module: Scalars["String"]["input"];
@@ -4678,6 +4713,21 @@ export interface UpsertOrganizationUnitTypeInput {
 export enum ValidationSeverityType {
   Error = "Error",
   Warning = "Warning",
+}
+
+export enum WordDocEditProtection {
+  Comments = "Comments",
+  FormattingOnly = "FormattingOnly",
+  Forms = "Forms",
+  ReadOnly = "ReadOnly",
+  TrackedChanges = "TrackedChanges",
+}
+
+export enum WordDocPackageFlavor {
+  Docm = "Docm",
+  Docx = "Docx",
+  Dotm = "Dotm",
+  Dotx = "Dotx",
 }
 
 export enum WorkbenchToolId {

@@ -2404,6 +2404,31 @@ Validation severity as a GraphQL enum.
 | `Error` |  |
 | `Warning` |  |
 
+## WordDocEditProtection
+
+Active Word \`w:documentProtection\` edit restriction mode.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Comments` |  |
+| `FormattingOnly` |  |
+| `Forms` |  |
+| `ReadOnly` |  |
+| `TrackedChanges` |  |
+
+## WordDocPackageFlavor
+
+OOXML package flavor stored for a native \`WordDocument\`.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Docm` |  |
+| `Docx` |  |
+| `Dotm` |  |
+| `Dotx` |  |
+
 ## WorkbenchToolId
 
 Stable product tool identifiers. Arbitrary client-defined IDs are rejected by the schema before they can reach the preference aggregate.

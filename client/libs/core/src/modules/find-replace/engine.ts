@@ -1369,6 +1369,11 @@ export function extractMatchSnippet(
       const opEnd = offset + opLen;
       offset = opEnd;
 
+      if (op.attributes?.del !== undefined && op.attributes?.del !== null) {
+        // Elide WordDoc tracked-deleted runs cleanly without leaking deleted text into snippets.
+        continue;
+      }
+
       if (!isString || hasInlineSentinelAttribute(op.attributes)) {
         // Elide inline-object sentinels while keeping a single space between
         // neighboring words so surrounding text never collapses together.

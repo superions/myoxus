@@ -361,7 +361,7 @@ fn normalize_primary_media(
 /// normalization whenever workspace-configured fonts were unavailable for text nodes.
 /// Both paths explicitly disable `usvg::ImageHrefResolver::resolve_string` (`None`),
 /// blocking local filesystem and external URL reads (LRN-20261011-SVG-RESOURCE-DIRECTORY-IS-NOT-A-SANDBOX).
-fn sanitize_vector_svg(
+pub(crate) fn sanitize_vector_svg(
   svg_bytes: &[u8],
   visuals: Option<&PreviewVisuals>,
   max_asset_bytes: u64,

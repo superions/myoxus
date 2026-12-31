@@ -952,6 +952,9 @@ async fn run(
   // remains the distributed ownership layer.
   let git_sync_locks = myoxus_api::git_sync_engine::locking::new_locks();
 
+  let word_doc_package_store: Arc<dyn myoxus_application::ports::blob::WordDocPackageStoragePort> = Arc::new(
+    myoxus_infrastructure::storage::WordDocPackageStore::new(storage_adapter.operator()),
+  );
   let state = ApiState::with_services_comment_and_permission(
     config.clone(),
     auth_service,
@@ -964,6 +967,7 @@ async fn run(
     storage,
     permission_service,
   )
+  .with_word_doc_package_store(word_doc_package_store)
   .with_mail_template_renderer(mail_template_renderer)
   .with_html_catalog(html_catalog)
   .with_instance_id(instance_id)
@@ -1581,19 +1585,23 @@ async fn run(
     .with_task_recurrence_service(task_recurrence)
     .with_assistant_packages(assistant_packages);
 
+  let word_doc_service = state.word_doc_service();
   let workspace_import_repository: Arc<dyn myoxus_application::workspace_import::WorkspaceImportRepository> = Arc::new(
     myoxus_infrastructure::workspace_import::PgWorkspaceImportRepository::new(pool.clone())
       .with_quota_config(default_ws_quota_mb),
   );
-  let workspace_export_service = Arc::new(myoxus_application::workspace_export::ObsidianVaultExportService::new(
-    state.permission_service(),
-    workspace_store.clone(),
-    state.doc().clone(),
-    Arc::new(document_metadata_service.clone()),
-    workspace_tag_repo.clone(),
-    state.blob_service(),
-    Arc::new(myoxus_infrastructure::workspace_import::PgWorkspaceImportRepository::new(pool.clone())),
-  ));
+  let workspace_export_service = Arc::new(
+    myoxus_application::workspace_export::ObsidianVaultExportService::new(
+      state.permission_service(),
+      workspace_store.clone(),
+      state.doc().clone(),
+      Arc::new(document_metadata_service.clone()),
+      workspace_tag_repo.clone(),
+      state.blob_service(),
+      Arc::new(myoxus_infrastructure::workspace_import::PgWorkspaceImportRepository::new(pool.clone())),
+    )
+    .with_word_docs(word_doc_service.clone()),
+  );
   let okf_bundle_export_service = Arc::new(
     myoxus_application::workspace_export::OkfBundleExportService::new(
       state.permission_service(),
@@ -1605,7 +1613,8 @@ async fn run(
       Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool.clone())),
     )
     .with_version_repo(document_version_repo.clone())
-    .with_auth_store(Arc::new(SqlxAuthStore::from_pool(pool.clone()))),
+    .with_auth_store(Arc::new(SqlxAuthStore::from_pool(pool.clone())))
+    .with_word_docs(word_doc_service),
   );
   let workspace_import_policy: Arc<dyn myoxus_application::workspace_import::WorkspaceImportPolicyProvider> = Arc::new(
     myoxus_api::workspace_import::ApiWorkspaceImportPolicyProvider::new(config.clone(), state.config_overrides.clone()),

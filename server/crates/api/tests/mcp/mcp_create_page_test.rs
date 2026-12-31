@@ -1085,6 +1085,8 @@ fn build_tool_state_with_observability(
     document_services: Arc::new(document_services),
     presentation_service: None,
     workbook_publisher: None,
+    word_doc_service: None,
+    word_doc_publisher: None,
     phase4_services: None,
     phase5_services: None,
     phase6_database_services: None,

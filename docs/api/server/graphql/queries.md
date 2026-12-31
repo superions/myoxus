@@ -84,6 +84,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `serverSetupStatus`<br>[ServerSetupStatusType](./objects.md#serversetupstatustype)! |  |
 | `serverUsers`<br>\[[ServerUserSearchResult](./objects.md#serverusersearchresult)!\]! | `search`: `String`!<br>`skip`: `Int`<br>`take`: `Int` |
 | `user`<br>[UserOrLimitedUser](./unions.md#userorlimiteduser) | `email`: `String`! |
+| `wordDocInfo`<br>[WordDocInfoType](./objects.md#worddocinfotype)! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>Read authoritative metadata and protection state for a native \`WordDocument\`. |
 | `workspace`<br>[WorkspaceType](./objects.md#workspacetype) | `docId`: `String`<br>`id`: `String`! |
 | `workspaceCalendarSeries`<br>\[[CalendarEventType](./objects.md#calendareventtype)!\]! | `workspaceId`: `String`!<br><br>Authored native series, independent of their current projected window. |
 | `workspaceCalendarSettings`<br>[WorkspaceCalendarSettingsType](./objects.md#workspacecalendarsettingstype) | `workspaceId`: `String`!<br><br>Get workspace calendar settings (writeback target + default reminder). |

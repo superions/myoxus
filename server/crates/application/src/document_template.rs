@@ -674,6 +674,7 @@ pub struct DocumentTemplateService {
   organization_context: Option<Arc<OrganizationTemplateContextService>>,
   workspace_context: Option<WorkspaceService>,
   account: Option<Arc<dyn DocumentTemplateAccount>>,
+  word_docs: Option<Arc<crate::word_doc::WordDocService>>,
 }
 
 pub struct PreparedRegistryDocumentTemplate {
@@ -717,6 +718,7 @@ impl DocumentTemplateService {
       organization_context: None,
       workspace_context: None,
       account: None,
+      word_docs: None,
     }
   }
 
@@ -758,6 +760,17 @@ impl DocumentTemplateService {
   pub fn with_account(mut self, account: Arc<dyn DocumentTemplateAccount>) -> Self {
     self.account = Some(account);
     self
+  }
+
+  /// Attach the authoritative `WordDocService` for `WordDocument` template flows (`WD-04d`).
+  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
+    self.word_docs = Some(word_docs);
+    self
+  }
+
+  /// Access the attached `WordDocService` when configured.
+  pub fn word_docs(&self) -> Option<&Arc<crate::word_doc::WordDocService>> {
+    self.word_docs.as_ref()
   }
 
   /// Resolve only requested template facts. Creation values are committed

@@ -1,0 +1,1298 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Authoritative `WordDocService` for native collaborative Text documents
+//! (`DocEditorKind::WordDocument`).
+//!
+//! Enforces permission-first access control (before and after reads),
+//! `StorageObjectNamespace::WordDocPackages` isolation, safe zero-copy vs
+//! materialized duplication/instantiation without comment or protection leaks,
+//! audited in-place password unlock in zeroized memory, and fail-closed
+//! `.docx` materialization.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use craft_docx::{Flavor, PasswordCheck, WriteOptions};
+use myoxus_domain::audit::{AuditActor, AuditCategory, AuditEvent, AuditTarget};
+use myoxus_domain::entities::DocKind;
+use myoxus_domain::permission::{DocAction, WorkspaceAction};
+use myoxus_domain::word_doc::{
+  WORD_DOC_MAX_PACKAGE_BYTES, WordDocPackageFlavor, WordDocPackageRef, WordDocProtectedFlags,
+};
+use sha2::{Digest, Sha256};
+use tracing::instrument;
+use uuid::Uuid;
+use zeroize::Zeroizing;
+
+use super::import::{
+  WordDocImportDiagnostics, WordDocImportError, build_blank_word_document, clear_yjs_protection_settings,
+  doc_has_comment_anchors, prepare_word_doc_import, reset_core_props_for_instantiation, settings_has_password_hash,
+  strip_all_protection, strip_digital_signatures, strip_document_comments,
+};
+use super::materialize::{
+  MaterializeWordDocOptions, MaterializedWordDoc, WordDocCommentsOverlay, WordDocMaterializeError,
+  materialize_word_doc_bytes, materialize_word_doc_to_model,
+};
+use super::yjs_seed::{WordDocSeed, seed_word_doc_yjs};
+use crate::audit::AuditRecorder;
+use crate::auth::{AuthError, AuthResult};
+use crate::doc::{DocService, PageLifecycleCommit};
+use crate::docx::shared::{SharedOfficeLimits, inspect_ooxml_word_package, read_shared_ooxml_bounded};
+use crate::mime_policy::MimePolicyConfig;
+use crate::permission::{AccessController, DocResource, PermissionService, WorkspaceResource};
+use crate::ports::blob::{BlobKey, WordDocPackageStoragePort};
+use crate::ports::blob_service::{AttachmentBlobError, BlobService};
+
+/// Selects which package snapshot of a `WordDocument` to load.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WordDocPackageSelection {
+  Current,
+  Original,
+  History(i64),
+}
+
+/// Persisted `document_word_docs` + selected `document_word_doc_packages` record
+/// loaded consistently in one database statement.
+#[derive(Clone, Debug)]
+pub struct WordDocStoredRecord {
+  pub doc_id: Uuid,
+  pub workspace_id: Uuid,
+  pub title: String,
+  pub doc_kind: DocKind,
+  pub original_package_id: Uuid,
+  pub head_package_id: Uuid,
+  pub edited: bool,
+  pub protected_flags: WordDocProtectedFlags,
+  pub selected_package: WordDocPackageRef,
+  pub sequence: i64,
+  pub updated_at: DateTime<Utc>,
+  pub has_postgres_comments: bool,
+  pub history_snapshot: Option<Vec<u8>>,
+  pub history_is_original: bool,
+}
+
+/// Payload persisted atomically when clearing `w:documentProtection` in place.
+#[derive(Clone, Debug)]
+pub struct WordDocProtectionUnlockWrite {
+  pub expected_head_package_id: Uuid,
+  pub expected_sequence: i64,
+  pub package_id: Uuid,
+  pub object_key: String,
+  pub package_sha256: [u8; 32],
+  pub package_bytes: u64,
+  pub source_format: String,
+  pub package_flavor: WordDocPackageFlavor,
+  pub yjs_delta: Vec<u8>,
+}
+
+/// Committed result of an in-place protection password unlock.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WordDocProtectionUnlockCommit {
+  pub doc_id: Uuid,
+  pub head_package_id: Uuid,
+  pub sequence: i64,
+}
+
+/// Options for creating a new blank `WordDocument`.
+#[derive(Clone, Debug)]
+pub struct BlankWordDocOptions {
+  pub title: String,
+  pub folder_id: Option<String>,
+  pub locale: Option<String>,
+  pub body_font: Option<String>,
+  pub heading_font: Option<String>,
+  pub doc_kind: Option<DocKind>,
+}
+
+/// Request payload for uploading an Office word-processing file as a native `WordDocument`.
+pub struct UploadWordDocRequest {
+  pub filename: String,
+  pub declared_mime: String,
+  pub bytes: Vec<u8>,
+  pub title: Option<String>,
+  pub folder_id: Option<String>,
+  pub password: Option<Zeroizing<String>>,
+  pub doc_kind: Option<DocKind>,
+}
+
+/// Result returned when creating, uploading, promoting, duplicating, or instantiating a `WordDocument`.
+#[derive(Clone, Debug)]
+pub struct CreatedWordDoc {
+  pub commit: PageLifecycleCommit,
+  pub package_id: Uuid,
+  pub object_key: String,
+  pub package_flavor: WordDocPackageFlavor,
+  pub protected_flags: WordDocProtectedFlags,
+  pub diagnostics: WordDocImportDiagnostics,
+}
+
+/// Authoritative application service owning `WordDocument` creation, import,
+/// promotion, duplication, "Edit copy", `.dotx` instantiation, audited in-place
+/// password unlock, and fail-closed materialization.
+#[derive(Clone)]
+pub struct WordDocService {
+  documents: Arc<DocService>,
+  permission: Arc<PermissionService>,
+  blobs: Arc<BlobService>,
+  packages: Arc<dyn WordDocPackageStoragePort>,
+  audit: AuditRecorder,
+}
+
+impl WordDocService {
+  pub fn new(
+    documents: Arc<DocService>,
+    permission: Arc<PermissionService>,
+    blobs: Arc<BlobService>,
+    packages: Arc<dyn WordDocPackageStoragePort>,
+    audit: AuditRecorder,
+  ) -> Self {
+    Self {
+      documents,
+      permission,
+      blobs,
+      packages,
+      audit,
+    }
+  }
+
+  /// Access the underlying [`DocService`].
+  pub fn documents(&self) -> &Arc<DocService> {
+    &self.documents
+  }
+
+  /// Access the underlying [`PermissionService`].
+  pub fn permission(&self) -> &Arc<PermissionService> {
+    &self.permission
+  }
+
+  /// Access the underlying [`BlobService`].
+  pub fn blobs(&self) -> &Arc<BlobService> {
+    &self.blobs
+  }
+
+  /// Access the underlying [`WordDocPackageStoragePort`].
+  pub fn packages(&self) -> &Arc<dyn WordDocPackageStoragePort> {
+    &self.packages
+  }
+
+  /// Access the underlying [`AuditRecorder`].
+  pub fn audit(&self) -> &AuditRecorder {
+    &self.audit
+  }
+
+  /// Read a `WordDocument` record with permission-first and post-read ACL checks.
+  #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
+  pub async fn read_record(
+    &self,
+    source: &DocResource,
+    selection: WordDocPackageSelection,
+  ) -> AuthResult<WordDocStoredRecord> {
+    self.permission.assert(source, DocAction::Read).await?;
+    let record = self
+      .documents
+      .load
+      .word_doc_record(source.workspace_id, source.doc_id, selection)
+      .await?;
+    self.permission.assert(source, DocAction::Read).await?;
+    Ok(record)
+  }
+
+  /// Read verified package bytes from `StorageObjectNamespace::WordDocPackages`,
+  /// verifying SHA-256 integrity and size bounds.
+  #[instrument(skip_all, fields(object_key = %package.object_key))]
+  pub async fn read_verified_package_bytes(&self, package: &WordDocPackageRef) -> AuthResult<Vec<u8>> {
+    let bytes = self
+      .packages
+      .get_package(&package.object_key)
+      .await
+      .map_err(|e| AuthError::Storage(format!("failed to read word doc package: {e}")))?;
+    if bytes.is_empty()
+      || (bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES
+      || Sha256::digest(&bytes)[..] != package.package_sha256
+    {
+      return Err(AuthError::Storage(
+        "stored word document package failed integrity check".into(),
+      ));
+    }
+    Ok(bytes)
+  }
+
+  /// Load workspace-stored image/SVG blobs referenced by `yjs_bytes` (only those
+  /// owned by `workspace_id`, strictly without external network fetches), under
+  /// bounded cumulative byte and blob-count caps, propagating real storage errors.
+  pub async fn load_workspace_media_for_yjs(
+    &self,
+    workspace_id: Uuid,
+    yjs_bytes: &[u8],
+  ) -> AuthResult<BTreeMap<String, Arc<Vec<u8>>>> {
+    const MAX_MEDIA_BLOBS: usize = 1_000;
+    let max_total_bytes = SharedOfficeLimits::IMPORT.max_total_bytes;
+
+    let mut media = BTreeMap::new();
+    if yjs_bytes.is_empty() {
+      return Ok(media);
+    }
+    let ydoc = yrs::Doc::new();
+    let Ok(update) = yrs::Update::decode_v1_with_limits(
+      yjs_bytes,
+      &yrs::updates::decoder::DecodeLimits::default().with_reject_trailing_bytes(true),
+    ) else {
+      return Ok(media);
+    };
+    {
+      use yrs::Transact;
+      if ydoc.transact_mut().apply_update(update).is_err() {
+        return Ok(media);
+      }
+    }
+    let qualified_keys = yjs::document_blob_keys_from_doc(workspace_id, &ydoc).map_err(AuthError::Storage)?;
+    let prefix = format!("{workspace_id}/");
+    let mut cumulative_bytes = 0u64;
+    for qualified in qualified_keys {
+      let Some(rel_key) = qualified.strip_prefix(&prefix) else {
+        continue;
+      };
+      if media.len() >= MAX_MEDIA_BLOBS {
+        return Err(AuthError::InvalidInput(
+          "word document references too many workspace media blobs".into(),
+        ));
+      }
+      let remaining = max_total_bytes.saturating_sub(cumulative_bytes);
+      if remaining == 0 {
+        return Err(AuthError::InvalidInput(
+          "word document workspace media exceeds total byte budget".into(),
+        ));
+      }
+      let Ok(blob_key) = BlobKey::parse(rel_key) else {
+        continue;
+      };
+      let per_blob_cap = remaining.min(WORD_DOC_MAX_PACKAGE_BYTES);
+      match self
+        .blobs
+        .read_attachment_blob_bounded(workspace_id, &blob_key, per_blob_cap)
+        .await
+      {
+        Ok(content) => {
+          cumulative_bytes = cumulative_bytes.saturating_add(content.data.len() as u64);
+          media.insert(rel_key.to_string(), Arc::new(content.data.to_vec()));
+        }
+        Err(AttachmentBlobError::NotFound | AttachmentBlobError::DisallowedKey | AttachmentBlobError::Empty) => {}
+        Err(AttachmentBlobError::TooLarge) => {
+          return Err(AuthError::InvalidInput(
+            "word document workspace media exceeds size budget".into(),
+          ));
+        }
+        Err(AttachmentBlobError::Storage(err)) => return Err(err),
+      }
+    }
+    Ok(media)
+  }
+
+  /// Create a blank native `WordDocument` configured with locale page size/margins,
+  /// active Server Document Branding font, and locale BCP-47 proofing language.
+  #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
+  pub async fn create_blank(
+    &self,
+    workspace_id: Uuid,
+    actor_user_id: Uuid,
+    opts: BlankWordDocOptions,
+  ) -> AuthResult<CreatedWordDoc> {
+    let ws = WorkspaceResource {
+      workspace_id,
+      user_id: actor_user_id,
+    };
+    self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
+    if opts.folder_id.is_some() {
+      self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
+    }
+
+    let title = {
+      let trimmed = opts.title.trim();
+      if trimmed.is_empty() {
+        "Untitled".to_string()
+      } else {
+        trimmed.to_string()
+      }
+    };
+    let doc = build_blank_word_document(
+      &title,
+      opts.locale.as_deref(),
+      opts.body_font.as_deref(),
+      opts.heading_font.as_deref(),
+    );
+    let docx_bytes = craft_docx::write_as_with_options(&doc, Flavor::Document, WriteOptions::default())
+      .map_err(|e| AuthError::Storage(format!("failed to encode blank word document: {e}")))?;
+    let seeded_yjs =
+      seed_word_doc_yjs(&doc).map_err(|e| AuthError::Storage(format!("failed to seed blank word document: {e}")))?;
+
+    let (object_key, package_sha256, package_bytes) = self
+      .packages
+      .put_package(&docx_bytes)
+      .await
+      .map_err(|e| AuthError::Storage(format!("failed to persist blank word doc package: {e}")))?;
+    let package_id = Uuid::new_v4();
+    let doc_id = Uuid::new_v4();
+    let seed = WordDocSeed {
+      package_id,
+      object_key: object_key.clone(),
+      package_sha256,
+      package_bytes,
+      source_format: "blank".to_string(),
+      package_flavor: WordDocPackageFlavor::Docx,
+      protected_flags: WordDocProtectedFlags::default(),
+      seeded_yjs,
+      folder_id: opts.folder_id,
+    };
+
+    match self
+      .documents
+      .page_lifecycle
+      .create_word_doc(workspace_id, doc_id, actor_user_id, &title, opts.doc_kind, seed)
+      .await
+    {
+      Ok(commit) => Ok(CreatedWordDoc {
+        commit,
+        package_id,
+        object_key,
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags: WordDocProtectedFlags::default(),
+        diagnostics: WordDocImportDiagnostics::default(),
+      }),
+      Err(err) => {
+        let _ = self.packages.delete_package(&object_key).await;
+        Err(err)
+      }
+    }
+  }
+
+  /// Upload and store an Office word-processing file (`<= 100 MiB`) as a native
+  /// `WordDocument` in `StorageObjectNamespace::WordDocPackages`, enforcing live
+  /// `MimePolicyConfig` both pre- and post-decryption.
+  #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
+  pub async fn upload(
+    &self,
+    workspace_id: Uuid,
+    actor_user_id: Uuid,
+    req: UploadWordDocRequest,
+    mime_policy: &MimePolicyConfig,
+  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+    let ws = WorkspaceResource {
+      workspace_id,
+      user_id: actor_user_id,
+    };
+    self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
+    if req.folder_id.is_some() {
+      self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
+    }
+
+    let bytes = req.bytes;
+    let filename = req.filename;
+    let declared_mime = req.declared_mime;
+    let title = req.title;
+    let password = req.password;
+    let policy = mime_policy.clone();
+    let prepared = tokio::task::spawn_blocking(move || {
+      prepare_word_doc_import(
+        &bytes,
+        &filename,
+        &declared_mime,
+        title.as_deref(),
+        password.as_deref().map(String::as_str),
+        &policy,
+      )
+    })
+    .await
+    .map_err(|_| AuthError::Storage("word document import worker failed".into()))??;
+
+    let (object_key, package_sha256, package_bytes) =
+      self
+        .packages
+        .put_package(&prepared.stored_package_bytes)
+        .await
+        .map_err(|e| AuthError::Storage(format!("failed to store uploaded word doc package: {e}")))?;
+
+    let package_id = Uuid::new_v4();
+    let doc_id = Uuid::new_v4();
+    let seed = WordDocSeed {
+      package_id,
+      object_key: object_key.clone(),
+      package_sha256,
+      package_bytes,
+      source_format: prepared.source_format,
+      package_flavor: prepared.package_flavor,
+      protected_flags: prepared.protected_flags.clone(),
+      seeded_yjs: prepared.seeded_yjs,
+      folder_id: req.folder_id,
+    };
+
+    match self
+      .documents
+      .page_lifecycle
+      .create_word_doc(workspace_id, doc_id, actor_user_id, &prepared.title, req.doc_kind, seed)
+      .await
+    {
+      Ok(commit) => Ok(CreatedWordDoc {
+        commit,
+        package_id,
+        object_key,
+        package_flavor: prepared.package_flavor,
+        protected_flags: prepared.protected_flags,
+        diagnostics: prepared.diagnostics,
+      }),
+      Err(err) => {
+        let _ = self.packages.delete_package(&object_key).await;
+        Err(err.into())
+      }
+    }
+  }
+
+  /// Promote a workspace attachment stored in `blobs` into a standalone native
+  /// `WordDocument` backed by a fresh `word-doc-packages/{object_id}` object
+  /// (isolating it from `blobs` overwrite, soft-delete, hard-delete, and ACL leaks).
+  #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
+  #[allow(clippy::too_many_arguments)]
+  pub async fn promote_blob(
+    &self,
+    workspace_id: Uuid,
+    actor_user_id: Uuid,
+    blob_key: &str,
+    filename: &str,
+    declared_mime: &str,
+    title: Option<String>,
+    folder_id: Option<String>,
+    password: Option<Zeroizing<String>>,
+    source_doc_id: Option<Uuid>,
+    mime_policy: &MimePolicyConfig,
+  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+    let ws = WorkspaceResource {
+      workspace_id,
+      user_id: actor_user_id,
+    };
+    self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
+    self.permission.assert(&ws, WorkspaceAction::BlobsRead).await?;
+    if folder_id.is_some() {
+      self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
+    }
+    if let Some(doc_id) = source_doc_id {
+      let src = DocResource {
+        user_id: actor_user_id,
+        workspace_id,
+        doc_id,
+      };
+      self.permission.assert(&src, DocAction::Read).await?;
+    }
+
+    let key = BlobKey::parse(blob_key).map_err(|_| AuthError::InvalidInput("invalid blob key".into()))?;
+    let content = self
+      .blobs
+      .read_attachment_blob_bounded(workspace_id, &key, WORD_DOC_MAX_PACKAGE_BYTES)
+      .await
+      .map_err(|err| match err {
+        AttachmentBlobError::DisallowedKey => {
+          WordDocServiceError::Auth(AuthError::InvalidInput("disallowed attachment blob key".into()))
+        }
+        AttachmentBlobError::NotFound => WordDocServiceError::Auth(AuthError::NotFound("blob".into())),
+        AttachmentBlobError::Empty => WordDocServiceError::Import(WordDocImportError::Empty),
+        AttachmentBlobError::TooLarge => WordDocServiceError::Import(WordDocImportError::TooLarge),
+        AttachmentBlobError::Storage(e) => WordDocServiceError::Auth(e),
+      })?;
+
+    // Re-check permissions after reading blob bytes.
+    self.permission.assert(&ws, WorkspaceAction::BlobsRead).await?;
+    if let Some(doc_id) = source_doc_id {
+      let src = DocResource {
+        user_id: actor_user_id,
+        workspace_id,
+        doc_id,
+      };
+      self.permission.assert(&src, DocAction::Read).await?;
+    }
+
+    if content.data.is_empty() {
+      return Err(WordDocImportError::Empty.into());
+    }
+    if (content.data.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
+      return Err(WordDocImportError::TooLarge.into());
+    }
+
+    self
+      .upload(
+        workspace_id,
+        actor_user_id,
+        UploadWordDocRequest {
+          filename: filename.to_string(),
+          declared_mime: if declared_mime.trim().is_empty() {
+            content.content_type.unwrap_or_default()
+          } else {
+            declared_mime.to_string()
+          },
+          bytes: content.data.to_vec(),
+          title,
+          folder_id,
+          password,
+          doc_kind: None,
+        },
+        mime_policy,
+      )
+      .await
+  }
+
+  /// Duplicate an existing `WordDocument` within the same workspace without comments.
+  ///
+  /// Reuses `object_key` zero-copy ONLY when:
+  /// `edited == false && package_flavor == Docx && protected_flags.is_empty() && !has_package_comments && !core_props_reset_needed`.
+  /// Otherwise materializes a fresh clean `.docx` (stripping comments) into a new
+  /// `word-doc-packages/{object_id}` object.
+  #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
+  pub async fn duplicate(
+    &self,
+    source: &DocResource,
+    title: &str,
+    folder_id: Option<String>,
+    discard_unusable_mail_merge: bool,
+  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+    self.permission.assert(source, DocAction::Duplicate).await?;
+    let ws = WorkspaceResource {
+      workspace_id: source.workspace_id,
+      user_id: source.user_id,
+    };
+    self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
+    if folder_id.is_some() {
+      self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
+    }
+
+    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
+    let target_title = {
+      let trimmed = title.trim();
+      if trimmed.is_empty() {
+        record.title.clone()
+      } else {
+        trimmed.to_string()
+      }
+    };
+
+    let pkg_inspection = inspect_ooxml_word_package(&pkg_bytes);
+    let pkg_doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
+      .map_err(|_| AuthError::Storage("failed to parse source word document package".into()))?;
+    let has_package_comments = record.has_postgres_comments
+      || !pkg_doc.comments.is_empty()
+      || pkg_inspection.is_none_or(|i| i.has_comments_part)
+      || doc_has_comment_anchors(&pkg_doc);
+    let core_props_reset_needed =
+      pkg_doc.core.title.trim() != target_title.trim() || record.doc_kind == DocKind::Template;
+
+    let can_zero_copy = !record.edited
+      && record.selected_package.package_flavor == WordDocPackageFlavor::Docx
+      && record.protected_flags.is_empty()
+      && !has_package_comments
+      && !core_props_reset_needed;
+
+    let package_id = Uuid::new_v4();
+    let doc_id = Uuid::new_v4();
+
+    if can_zero_copy {
+      // Re-check Duplicate permission after reading source artifacts.
+      self.permission.assert(source, DocAction::Duplicate).await?;
+      let seeded_yjs = seed_word_doc_yjs(&pkg_doc).map_err(WordDocImportError::Seed)?;
+      let seed = WordDocSeed {
+        package_id,
+        object_key: record.selected_package.object_key.clone(),
+        package_sha256: record.selected_package.package_sha256,
+        package_bytes: record.selected_package.package_bytes,
+        source_format: record.selected_package.source_format.clone(),
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags: WordDocProtectedFlags::default(),
+        seeded_yjs,
+        folder_id,
+      };
+      let commit = self
+        .documents
+        .page_lifecycle
+        .create_word_doc(source.workspace_id, doc_id, source.user_id, &target_title, None, seed)
+        .await?;
+      return Ok(CreatedWordDoc {
+        commit,
+        package_id,
+        object_key: record.selected_package.object_key,
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags: WordDocProtectedFlags::default(),
+        diagnostics: WordDocImportDiagnostics::default(),
+      });
+    }
+
+    let mut clean_doc = if record.edited {
+      let yjs_bytes = self
+        .documents
+        .load
+        .load_full_doc(source.workspace_id, source.doc_id)
+        .await?;
+      let workspace_media = self
+        .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
+        .await?;
+      let mut opts = MaterializeWordDocOptions {
+        doc_title: &target_title,
+        package_flavor: WordDocPackageFlavor::Docx,
+        discard_unusable_mail_merge,
+        active_package_bytes: Some(&pkg_bytes),
+        active_package_password: None,
+        workspace_media,
+        comments_overlay: None,
+      };
+      let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      doc
+    } else {
+      let mut doc = pkg_doc;
+      doc.core.title = target_title.clone();
+      doc
+    };
+
+    // Re-check Duplicate permission AFTER all source artifact reads (incl. Yjs + media).
+    self.permission.assert(source, DocAction::Duplicate).await?;
+
+    // Duplicates start without comments and preserve existing `w:writeProtection`
+    // and `w:documentProtection` unless caller invokes `edit_copy`.
+    strip_document_comments(&mut clean_doc);
+    // Materializing a fresh `.docx` invalidates original XML signatures (strip only
+    // signatures here, preserving `w:writeProtection` & `w:documentProtection`).
+    if record.protected_flags.signed {
+      strip_digital_signatures(&mut clean_doc);
+    }
+    if record.doc_kind == DocKind::Template {
+      reset_core_props_for_instantiation(&mut clean_doc, &target_title);
+    }
+
+    let clean_flags = WordDocProtectedFlags {
+      signed: false,
+      write_protected: record.protected_flags.write_protected,
+      edit_restriction: clean_doc
+        .settings
+        .protection
+        .as_deref()
+        .and_then(myoxus_domain::word_doc::WordDocEditProtection::from_ooxml),
+      protect_formatting: clean_doc.settings.protect_formatting,
+      has_password_hash: settings_has_password_hash(&clean_doc.settings.protect_hash),
+    };
+
+    self
+      .persist_materialized_copy(
+        source.workspace_id,
+        source.user_id,
+        &target_title,
+        folder_id,
+        None,
+        &clean_doc,
+        clean_flags,
+        "docx",
+        discard_unusable_mail_merge,
+      )
+      .await
+  }
+
+  /// Create an unprotected, editable copy ("Edit copy") of a protected or signed
+  /// `WordDocument`, stripping `_xmlsignatures/*`, `w:writeProtection`,
+  /// `w:documentProtection`, and comments into a fresh `word-doc-packages/{object_id}`.
+  #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
+  pub async fn edit_copy(
+    &self,
+    source: &DocResource,
+    title: &str,
+    folder_id: Option<String>,
+    discard_unusable_mail_merge: bool,
+  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+    self.permission.assert(source, DocAction::Duplicate).await?;
+    let ws = WorkspaceResource {
+      workspace_id: source.workspace_id,
+      user_id: source.user_id,
+    };
+    self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
+    if folder_id.is_some() {
+      self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
+    }
+
+    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
+    let target_title = {
+      let trimmed = title.trim();
+      if trimmed.is_empty() {
+        format!("{} (Copy)", record.title)
+      } else {
+        trimmed.to_string()
+      }
+    };
+
+    let mut clean_doc = if record.edited {
+      let yjs_bytes = self
+        .documents
+        .load
+        .load_full_doc(source.workspace_id, source.doc_id)
+        .await?;
+      let workspace_media = self
+        .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
+        .await?;
+      let mut opts = MaterializeWordDocOptions {
+        doc_title: &target_title,
+        package_flavor: WordDocPackageFlavor::Docx,
+        discard_unusable_mail_merge,
+        active_package_bytes: Some(&pkg_bytes),
+        active_package_password: None,
+        workspace_media,
+        comments_overlay: None,
+      };
+      let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      doc
+    } else {
+      let mut doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
+        .map_err(|_| AuthError::Storage("failed to parse source word document package".into()))?;
+      doc.core.title = target_title.clone();
+      doc
+    };
+
+    self.permission.assert(source, DocAction::Duplicate).await?;
+
+    strip_all_protection(&mut clean_doc);
+    strip_document_comments(&mut clean_doc);
+    clean_doc.core.title = target_title.clone();
+
+    self
+      .persist_materialized_copy(
+        source.workspace_id,
+        source.user_id,
+        &target_title,
+        folder_id,
+        None,
+        &clean_doc,
+        WordDocProtectedFlags::default(),
+        "docx",
+        discard_unusable_mail_merge,
+      )
+      .await
+  }
+
+  /// Instantiate a clean editable `.docx` `WordDocument` from an existing
+  /// workspace `.dotx` / `.dotm` or template `WordDocument`, resetting `CoreProps`
+  /// and stripping comments/protection into a fresh `word-doc-packages/{object_id}`.
+  #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
+  pub async fn instantiate_dotx(
+    &self,
+    source: &DocResource,
+    title: &str,
+    folder_id: Option<String>,
+  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+    self.permission.assert(source, DocAction::Read).await?;
+    let ws = WorkspaceResource {
+      workspace_id: source.workspace_id,
+      user_id: source.user_id,
+    };
+    self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
+    if folder_id.is_some() {
+      self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
+    }
+
+    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
+    let target_title = {
+      let trimmed = title.trim();
+      if trimmed.is_empty() {
+        record.title.clone()
+      } else {
+        trimmed.to_string()
+      }
+    };
+
+    let mut doc = if record.edited {
+      let yjs_bytes = self
+        .documents
+        .load
+        .load_full_doc(source.workspace_id, source.doc_id)
+        .await?;
+      let workspace_media = self
+        .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
+        .await?;
+      let mut opts = MaterializeWordDocOptions {
+        doc_title: &target_title,
+        package_flavor: WordDocPackageFlavor::Docx,
+        discard_unusable_mail_merge: true,
+        active_package_bytes: Some(&pkg_bytes),
+        active_package_password: None,
+        workspace_media,
+        comments_overlay: None,
+      };
+      let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      doc
+    } else {
+      read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
+        .map_err(|_| AuthError::Storage("failed to parse template word package".into()))?
+    };
+
+    self.permission.assert(source, DocAction::Read).await?;
+
+    strip_all_protection(&mut doc);
+    strip_document_comments(&mut doc);
+    reset_core_props_for_instantiation(&mut doc, &target_title);
+
+    self
+      .persist_materialized_copy(
+        source.workspace_id,
+        source.user_id,
+        &target_title,
+        folder_id,
+        Some(DocKind::Content),
+        &doc,
+        WordDocProtectedFlags::default(),
+        "docx",
+        true,
+      )
+      .await
+  }
+
+  /// Instantiate a clean editable `.docx` directly from uploaded `.dotx`/`.dotm`
+  /// template bytes (subject to live `MimePolicyConfig`).
+  #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
+  pub async fn instantiate_dotx_bytes(
+    &self,
+    workspace_id: Uuid,
+    actor_user_id: Uuid,
+    req: UploadWordDocRequest,
+    mime_policy: &MimePolicyConfig,
+  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+    let ws = WorkspaceResource {
+      workspace_id,
+      user_id: actor_user_id,
+    };
+    self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
+    if req.folder_id.is_some() {
+      self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
+    }
+
+    let bytes = req.bytes;
+    let filename = req.filename;
+    let declared_mime = req.declared_mime;
+    let title = req.title;
+    let password = req.password;
+    let policy = mime_policy.clone();
+    let prepared = tokio::task::spawn_blocking(move || {
+      prepare_word_doc_import(
+        &bytes,
+        &filename,
+        &declared_mime,
+        title.as_deref(),
+        password.as_deref().map(String::as_str),
+        &policy,
+      )
+    })
+    .await
+    .map_err(|_| AuthError::Storage("word document import worker failed".into()))??;
+
+    let mut doc = prepared.document;
+    strip_all_protection(&mut doc);
+    strip_document_comments(&mut doc);
+    reset_core_props_for_instantiation(&mut doc, &prepared.title);
+
+    self
+      .persist_materialized_copy(
+        workspace_id,
+        actor_user_id,
+        &prepared.title,
+        req.folder_id,
+        Some(DocKind::Content),
+        &doc,
+        WordDocProtectedFlags::default(),
+        "docx",
+        true,
+      )
+      .await
+  }
+
+  /// Permanently unlock `w:documentProtection` in place after verifying the
+  /// Restrict-Editing password in zeroized memory via `craft_docx::check_protection_password`.
+  ///
+  /// Requires `DocAction::Update`, preserves canonical lock order
+  /// (`workspace_storage_stats FOR UPDATE` before `document_word_docs`), clears
+  /// `protected_flags` + `Settings.protection` in SQL, head package, and live
+  /// Yjs, and records a durable audit event via [`AuditRecorder`].
+  #[instrument(skip_all)]
+  pub async fn unlock_protection(
+    &self,
+    source: &DocResource,
+    password: Zeroizing<String>,
+  ) -> Result<WordDocProtectionUnlockCommit, WordDocServiceError> {
+    self.permission.assert(source, DocAction::Update).await?;
+
+    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    if record.protected_flags.signed || record.protected_flags.write_protected {
+      return Err(AuthError::InvalidInput("WORD_DOC_CANNOT_UNLOCK_SIGNED_IN_PLACE".into()).into());
+    }
+    if record.protected_flags.is_empty() {
+      return Err(AuthError::InvalidInput("WORD_DOC_NOT_PROTECTED".into()).into());
+    }
+
+    let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
+    let pkg_doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
+      .map_err(|_| AuthError::Storage("failed to parse protected word document package".into()))?;
+
+    match craft_docx::check_protection_password(&pkg_doc.settings.protect_hash, &password) {
+      PasswordCheck::Correct | PasswordCheck::NoPassword => {}
+      PasswordCheck::Incorrect => {
+        return Err(WordDocImportError::InvalidPassword.into());
+      }
+      PasswordCheck::Unsupported => {
+        return Err(AuthError::InvalidInput("WORD_DOC_UNSUPPORTED_PROTECTION_HASH".into()).into());
+      }
+    }
+
+    let current_yjs = self
+      .documents
+      .load
+      .load_full_doc(source.workspace_id, source.doc_id)
+      .await?;
+
+    let mut unlocked_doc = if record.edited {
+      let workspace_media = self
+        .load_workspace_media_for_yjs(source.workspace_id, &current_yjs)
+        .await?;
+      let mut opts = MaterializeWordDocOptions {
+        doc_title: &record.title,
+        package_flavor: record.selected_package.package_flavor,
+        discard_unusable_mail_merge: true,
+        active_package_bytes: Some(&pkg_bytes),
+        active_package_password: None,
+        workspace_media,
+        comments_overlay: None,
+      };
+      let (doc, _) = materialize_word_doc_to_model(&current_yjs, &mut opts)?;
+      doc
+    } else {
+      pkg_doc
+    };
+
+    unlocked_doc.settings.protection = None;
+    unlocked_doc.settings.protect_formatting = false;
+    unlocked_doc.settings.protect_hash.clear();
+
+    let flavor = match record.selected_package.package_flavor {
+      WordDocPackageFlavor::Docx => Flavor::Document,
+      WordDocPackageFlavor::Docm => Flavor::MacroDocument,
+      WordDocPackageFlavor::Dotx => Flavor::Template,
+      WordDocPackageFlavor::Dotm => Flavor::MacroTemplate,
+    };
+    let unlocked_bytes = craft_docx::write_as_with_options(
+      &unlocked_doc,
+      flavor,
+      WriteOptions {
+        discard_unusable_mail_merge: true,
+      },
+    )
+    .map_err(|e| WordDocImportError::Conversion(e.to_string()))?;
+    if unlocked_bytes.is_empty() || (unlocked_bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
+      return Err(WordDocImportError::TooLarge.into());
+    }
+
+    let yjs_delta = clear_yjs_protection_settings(&current_yjs)?;
+
+    // Re-check Update permission immediately before committing.
+    self.permission.assert(source, DocAction::Update).await?;
+
+    let (object_key, package_sha256, package_bytes) = self
+      .packages
+      .put_package(&unlocked_bytes)
+      .await
+      .map_err(|e| AuthError::Storage(format!("failed to store unlocked word package: {e}")))?;
+
+    let write = WordDocProtectionUnlockWrite {
+      expected_head_package_id: record.head_package_id,
+      expected_sequence: record.sequence,
+      package_id: Uuid::new_v4(),
+      object_key: object_key.clone(),
+      package_sha256,
+      package_bytes,
+      source_format: record.selected_package.source_format.clone(),
+      package_flavor: record.selected_package.package_flavor,
+      yjs_delta,
+    };
+
+    let commit = match self
+      .documents
+      .store()
+      .unlock_word_doc_protection(source.workspace_id, source.doc_id, source.user_id, write)
+      .await
+    {
+      Ok(commit) => commit,
+      Err(err) => {
+        let _ = self.packages.delete_package(&object_key).await;
+        return Err(err.into());
+      }
+    };
+
+    self
+      .audit
+      .record(AuditEvent::mutation(
+        "word_doc.protection_unlocked",
+        AuditCategory::Document,
+        Some(AuditTarget::entity(
+          "document",
+          source.doc_id,
+          Some(record.title.clone()),
+        )),
+        AuditActor::user(source.user_id, None),
+        None,
+        Some(serde_json::json!({
+          "workspaceId": source.workspace_id,
+          "headPackageId": commit.head_package_id,
+          "sequence": commit.sequence,
+        })),
+      ))
+      .await;
+
+    Ok(commit)
+  }
+
+  /// Materialize the current or historical `WordDocument` bytes for download or
+  /// export. When `selection == Original` (or `Current && !edited`, or
+  /// `History` with `history_is_original == true`), returns the exact active
+  /// immutable package bytes with 100 % byte identity.
+  #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
+  pub async fn export_package_bytes(
+    &self,
+    source: &DocResource,
+    selection: WordDocPackageSelection,
+    discard_unusable_mail_merge: bool,
+    mut comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
+  ) -> Result<(WordDocStoredRecord, Vec<u8>), WordDocServiceError> {
+    let record = self.read_record(source, selection).await?;
+    let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
+
+    let return_raw = match selection {
+      WordDocPackageSelection::Original => true,
+      WordDocPackageSelection::Current => !record.edited,
+      WordDocPackageSelection::History(_) => record.history_is_original,
+    };
+    if return_raw {
+      self.permission.assert(source, DocAction::Read).await?;
+      return Ok((record, pkg_bytes));
+    }
+
+    let yjs_bytes = match selection {
+      WordDocPackageSelection::History(_) => record
+        .history_snapshot
+        .clone()
+        .ok_or_else(|| AuthError::NotFound("history snapshot".into()))?,
+      WordDocPackageSelection::Current | WordDocPackageSelection::Original => {
+        self
+          .documents
+          .load
+          .load_full_doc(source.workspace_id, source.doc_id)
+          .await?
+      }
+    };
+    let workspace_media = self
+      .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
+      .await?;
+    self.permission.assert(source, DocAction::Read).await?;
+    let title = record.title.clone();
+    let package_flavor = record.selected_package.package_flavor;
+    let materialized: MaterializedWordDoc = tokio::task::spawn_blocking(move || {
+      let overlay = comments_overlay
+        .as_deref_mut()
+        .map(|c| c as &mut dyn WordDocCommentsOverlay);
+      let mut opts = MaterializeWordDocOptions {
+        doc_title: &title,
+        package_flavor,
+        discard_unusable_mail_merge,
+        active_package_bytes: Some(&pkg_bytes),
+        active_package_password: None,
+        workspace_media,
+        comments_overlay: overlay,
+      };
+      materialize_word_doc_bytes(&yjs_bytes, &mut opts)
+    })
+    .await
+    .map_err(|_| AuthError::Storage("word document export worker failed".into()))??;
+    self.permission.assert(source, DocAction::Read).await?;
+    Ok((record, materialized.docx_bytes))
+  }
+
+  /// Load a `craft_wordmodel::Document` representing the requested selection
+  /// (ready for layout, PNG page preview, or WordCraft PDF export), executing
+  /// CPU-heavy OOXML parsing and Yjs materialization off the async runtime.
+  #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
+  pub async fn load_word_model(
+    &self,
+    source: &DocResource,
+    selection: WordDocPackageSelection,
+    comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
+  ) -> Result<(WordDocStoredRecord, craft_wordmodel::Document), WordDocServiceError> {
+    let record = self.read_record(source, selection).await?;
+    let load_raw = match selection {
+      WordDocPackageSelection::Original => true,
+      WordDocPackageSelection::Current => !record.edited,
+      WordDocPackageSelection::History(_) => record.history_is_original,
+    };
+    let yjs_bytes = if load_raw {
+      Vec::new()
+    } else {
+      match selection {
+        WordDocPackageSelection::History(_) => record
+          .history_snapshot
+          .clone()
+          .ok_or_else(|| AuthError::NotFound("history snapshot".into()))?,
+        WordDocPackageSelection::Current | WordDocPackageSelection::Original => {
+          self
+            .documents
+            .load
+            .load_full_doc(source.workspace_id, source.doc_id)
+            .await?
+        }
+      }
+    };
+    let doc = self
+      .load_word_model_from_snapshot(source, &record, load_raw, yjs_bytes, comments_overlay)
+      .await?;
+    Ok((record, doc))
+  }
+
+  /// Build a `craft_wordmodel::Document` from an already-captured `(record, yjs_bytes)`
+  /// snapshot (eliminating double DB reads and TOCTOU cache-key drift in preview
+  /// endpoints), offloading OOXML decode and Yjs materialization via `spawn_blocking`.
+  #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
+  pub async fn load_word_model_from_snapshot(
+    &self,
+    source: &DocResource,
+    record: &WordDocStoredRecord,
+    load_raw: bool,
+    yjs_bytes: Vec<u8>,
+    mut comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
+  ) -> Result<craft_wordmodel::Document, WordDocServiceError> {
+    let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
+    let title = record.title.clone();
+
+    if load_raw {
+      self.permission.assert(source, DocAction::Read).await?;
+      let doc = tokio::task::spawn_blocking(move || {
+        let mut doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
+          .map_err(|_| AuthError::Storage("failed to read stored word package".into()))?;
+        // Single-truth title for PDF/preview even while `edited = false`.
+        doc.core.title = title;
+        Ok::<_, AuthError>(doc)
+      })
+      .await
+      .map_err(|_| AuthError::Storage("word document decode worker failed".into()))??;
+      return Ok(doc);
+    }
+
+    let workspace_media = self
+      .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
+      .await?;
+    self.permission.assert(source, DocAction::Read).await?;
+    let package_flavor = record.selected_package.package_flavor;
+    let doc = tokio::task::spawn_blocking(move || {
+      let overlay = comments_overlay
+        .as_deref_mut()
+        .map(|c| c as &mut dyn WordDocCommentsOverlay);
+      let mut opts = MaterializeWordDocOptions {
+        doc_title: &title,
+        package_flavor,
+        discard_unusable_mail_merge: true,
+        active_package_bytes: Some(&pkg_bytes),
+        active_package_password: None,
+        workspace_media,
+        comments_overlay: overlay,
+      };
+      let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      Ok::<_, WordDocMaterializeError>(doc)
+    })
+    .await
+    .map_err(|_| AuthError::Storage("word document materialize worker failed".into()))??;
+    Ok(doc)
+  }
+
+  #[allow(clippy::too_many_arguments)]
+  async fn persist_materialized_copy(
+    &self,
+    workspace_id: Uuid,
+    actor_user_id: Uuid,
+    title: &str,
+    folder_id: Option<String>,
+    doc_kind: Option<DocKind>,
+    doc: &craft_wordmodel::Document,
+    mut protected_flags: WordDocProtectedFlags,
+    source_format: &str,
+    discard_unusable_mail_merge: bool,
+  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+    let docx_bytes = craft_docx::write_as_with_options(
+      doc,
+      Flavor::Document,
+      WriteOptions {
+        discard_unusable_mail_merge,
+      },
+    )
+    .map_err(|err| match err {
+      craft_docx::DocxError::MailMerge(reason) => {
+        WordDocServiceError::Materialize(WordDocMaterializeError::MailMerge(reason))
+      }
+      other => WordDocServiceError::Import(WordDocImportError::Conversion(other.to_string())),
+    })?;
+    if docx_bytes.is_empty() || (docx_bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
+      return Err(WordDocImportError::TooLarge.into());
+    }
+    // Verify `write_protected` against the actual serialized `.docx` bytes so
+    // SQL `protected_flags` and the persisted package can never diverge.
+    if protected_flags.write_protected {
+      protected_flags.write_protected = inspect_ooxml_word_package(&docx_bytes).is_some_and(|i| i.has_write_protection);
+    }
+    let seeded_yjs = seed_word_doc_yjs(doc).map_err(WordDocImportError::Seed)?;
+
+    let (object_key, package_sha256, package_bytes) = self
+      .packages
+      .put_package(&docx_bytes)
+      .await
+      .map_err(|e| AuthError::Storage(format!("failed to persist materialized word package: {e}")))?;
+
+    let package_id = Uuid::new_v4();
+    let doc_id = Uuid::new_v4();
+    let seed = WordDocSeed {
+      package_id,
+      object_key: object_key.clone(),
+      package_sha256,
+      package_bytes,
+      source_format: source_format.to_string(),
+      package_flavor: WordDocPackageFlavor::Docx,
+      protected_flags: protected_flags.clone(),
+      seeded_yjs,
+      folder_id,
+    };
+
+    match self
+      .documents
+      .page_lifecycle
+      .create_word_doc(workspace_id, doc_id, actor_user_id, title, doc_kind, seed)
+      .await
+    {
+      Ok(commit) => Ok(CreatedWordDoc {
+        commit,
+        package_id,
+        object_key,
+        package_flavor: WordDocPackageFlavor::Docx,
+        protected_flags,
+        diagnostics: WordDocImportDiagnostics::default(),
+      }),
+      Err(err) => {
+        let _ = self.packages.delete_package(&object_key).await;
+        Err(err.into())
+      }
+    }
+  }
+}
+
+/// Top-level error returned by [`WordDocService`] flows.
+#[derive(Debug, thiserror::Error)]
+pub enum WordDocServiceError {
+  #[error(transparent)]
+  Auth(#[from] AuthError),
+  #[error(transparent)]
+  Import(#[from] WordDocImportError),
+  #[error(transparent)]
+  Materialize(#[from] WordDocMaterializeError),
+}

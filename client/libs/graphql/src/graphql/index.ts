@@ -133,6 +133,7 @@ const _f_TaskPreparationSourceFragment = `fragment TaskPreparationSourceFragment
 const _f_TaskRecurrenceFields = `fragment TaskRecurrenceFields on TaskRecurrence { id workspaceId actorId currentMemberId revision generation lifecycle rule { ...RecurrenceRuleFields } recipe { databaseId title description { plainText document } assignees priority } pausedAt blockedReason next { ...RecurrenceOccurrenceFields } pending { ...RecurrenceOccurrenceFields } preservedNext { ...TaskRecurrenceMemberFields } effectiveAfter { ...TaskRecurrenceMemberFields } members { ...TaskRecurrenceMemberFields } }`;
 const _f_TaskRecurrenceMemberFields = `fragment TaskRecurrenceMemberFields on TaskRecurrenceMember { id occurrenceId rowId capturedDatabaseId slot { ...RecurrenceOccurrenceFields } advancedAt advanceKind successorOccurrenceId }`;
 const _f_TemplateSuggestionItemFields = `fragment TemplateSuggestionItemFields on TemplateSuggestionItem { templateId templateDocId slug title description source updatedAt category titlePolicy sourceRevisionId tags score reasons instanceState available protectedSource }`;
+const _f_WordDocProtectedFlagsFields = `fragment WordDocProtectedFlagsFields on WordDocProtectedFlagsType { signed writeProtected editRestriction protectFormatting hasPasswordHash isProtected canUnlockInPlace }`;
 const _f_WorkbookCellFields = `fragment WorkbookCellFields on WorkbookCell { row column kind number text boolean error display entry styleId hasFormula result preservedOnly spill conditional { foreground background bold italic underline strike dataBarFraction dataBarColor hideValue } }`;
 const _f_WorkspaceAutomation = `fragment WorkspaceAutomation on WorkspaceAutomationType { id workspaceId name description status trigger { ...WorkspaceAutomationTrigger } actions { ...WorkspaceAutomationAction } createdAt updatedAt }`;
 const _f_WorkspaceAutomationAction = `fragment WorkspaceAutomationAction on WorkspaceAutomationActionType { position actionType config }`;
@@ -6301,6 +6302,71 @@ export const readNotificationMutation: GraphQLQuery<
   op: "readNotification",
   kind: "mutation",
   query: `mutation readNotification($id: String!) { readNotification(id: $id) }`,
+};
+
+export const wordDocInfoQuery: GraphQLQuery<
+  Ops.WordDocInfoQuery,
+  Ops.WordDocInfoQueryVariables
+> = {
+  id: "wordDocInfoQuery",
+  op: "wordDocInfo",
+  kind: "query",
+  query: `query wordDocInfo($workspaceId: ID!, $docId: ID!) { wordDocInfo(workspaceId: $workspaceId, docId: $docId) { workspaceId docId title edited sourceFormat packageFlavor originalPackageBytes headPackageBytes protectedFlags { ...WordDocProtectedFlagsFields } createdAt updatedAt } }
+${_f_WordDocProtectedFlagsFields}`,
+};
+
+export const createWordDocMutation: GraphQLQuery<
+  Ops.CreateWordDocMutation,
+  Ops.CreateWordDocMutationVariables
+> = {
+  id: "createWordDocMutation",
+  op: "createWordDoc",
+  kind: "mutation",
+  query: `mutation createWordDoc($input: CreateWordDocInput!) { createWordDoc(input: $input) { docId title packageFlavor protectedFlags { ...WordDocProtectedFlagsFields } } }
+${_f_WordDocProtectedFlagsFields}`,
+};
+
+export const renameWordDocMutation: GraphQLQuery<
+  Ops.RenameWordDocMutation,
+  Ops.RenameWordDocMutationVariables
+> = {
+  id: "renameWordDocMutation",
+  op: "renameWordDoc",
+  kind: "mutation",
+  query: `mutation renameWordDoc($input: RenameWordDocInput!) { renameWordDoc(input: $input) { docId title } }`,
+};
+
+export const duplicateWordDocMutation: GraphQLQuery<
+  Ops.DuplicateWordDocMutation,
+  Ops.DuplicateWordDocMutationVariables
+> = {
+  id: "duplicateWordDocMutation",
+  op: "duplicateWordDoc",
+  kind: "mutation",
+  query: `mutation duplicateWordDoc($input: DuplicateWordDocInput!) { duplicateWordDoc(input: $input) { docId title packageFlavor protectedFlags { ...WordDocProtectedFlagsFields } } }
+${_f_WordDocProtectedFlagsFields}`,
+};
+
+export const instantiateWordDocTemplateMutation: GraphQLQuery<
+  Ops.InstantiateWordDocTemplateMutation,
+  Ops.InstantiateWordDocTemplateMutationVariables
+> = {
+  id: "instantiateWordDocTemplateMutation",
+  op: "instantiateWordDocTemplate",
+  kind: "mutation",
+  query: `mutation instantiateWordDocTemplate($input: InstantiateWordDocTemplateInput!) { instantiateWordDocTemplate(input: $input) { docId title packageFlavor protectedFlags { ...WordDocProtectedFlagsFields } } }
+${_f_WordDocProtectedFlagsFields}`,
+};
+
+export const unlockWordDocProtectionMutation: GraphQLQuery<
+  Ops.UnlockWordDocProtectionMutation,
+  Ops.UnlockWordDocProtectionMutationVariables
+> = {
+  id: "unlockWordDocProtectionMutation",
+  op: "unlockWordDocProtection",
+  kind: "mutation",
+  query: `mutation unlockWordDocProtection($input: UnlockWordDocProtectionInput!) { unlockWordDocProtection(input: $input) { docId protectedFlags { ...WordDocProtectedFlagsFields } } }
+${_f_WordDocProtectedFlagsFields}`,
 };
 
 export const getDocumentEditorKindQuery: GraphQLQuery<

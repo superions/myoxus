@@ -318,6 +318,16 @@ impl ApiQueryRoot {
     auth::QueryRoot
   }
 
+  /// Read authoritative metadata and protection state for a native `WordDocument`.
+  async fn word_doc_info(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: ID,
+    doc_id: ID,
+  ) -> Result<auth::word_doc::WordDocInfoType> {
+    auth::word_doc::word_doc_info(ctx, workspace_id, doc_id).await
+  }
+
   /// MCP API key management queries.
   async fn api_keys(&self) -> api_key::ApiKeyQueryRoot {
     api_key::ApiKeyQueryRoot
@@ -1173,6 +1183,56 @@ impl ApiMutationRoot {
     input: auth::workbook::command::WorkbookCommandInput,
   ) -> async_graphql::Result<auth::workbook::command::WorkbookCommandResult> {
     auth::workbook::command::execute(ctx, input).await
+  }
+
+  /// Create a blank native `WordDocument` (`Textdokument`) with locale paper
+  /// defaults and active branding font.
+  async fn create_word_doc(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::word_doc::CreateWordDocInput,
+  ) -> Result<auth::word_doc::WordDocMutationResultType> {
+    auth::word_doc::create_word_doc(ctx, input).await
+  }
+
+  /// Rename a native `WordDocument` (`docs.title` + workspace root) without
+  /// mutating original package bytes when `edited = false`.
+  async fn rename_word_doc(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::word_doc::RenameWordDocInput,
+  ) -> Result<auth::word_doc::RenameWordDocResultType> {
+    auth::word_doc::rename_word_doc(ctx, input).await
+  }
+
+  /// Duplicate a native `WordDocument` (or strip signatures/protection via
+  /// `editCopy: true`) without copying comments.
+  async fn duplicate_word_doc(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::word_doc::DuplicateWordDocInput,
+  ) -> Result<auth::word_doc::WordDocMutationResultType> {
+    auth::word_doc::duplicate_word_doc(ctx, input).await
+  }
+
+  /// Instantiate a clean editable `WordDocument` from a `.dotx` or workspace
+  /// Word template, resetting `CoreProps` and stripping comments/protection.
+  async fn instantiate_word_doc_template(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::word_doc::InstantiateWordDocTemplateInput,
+  ) -> Result<auth::word_doc::WordDocMutationResultType> {
+    auth::word_doc::instantiate_word_doc_template(ctx, input).await
+  }
+
+  /// Verify a Word document protection password in zeroized memory and
+  /// permanently clear `w:documentProtection` with a durable audit record.
+  async fn unlock_word_doc_protection(
+    &self,
+    ctx: &Context<'_>,
+    input: auth::word_doc::UnlockWordDocProtectionInput,
+  ) -> Result<auth::word_doc::UnlockWordDocProtectionResultType> {
+    auth::word_doc::unlock_word_doc_protection(ctx, input).await
   }
 
   /// Admin operations sub-root. All admin mutations are accessible via this field.

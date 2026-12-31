@@ -16,6 +16,7 @@
 //!   work/time, geometry, curve/dash/pattern/clip, pixel, and DPI caps with zero
 //!   network fetches.
 
+use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
@@ -90,23 +91,72 @@ pub const MAX_PREVIEW_HEIGHT_PX: u32 = 4_096;
 /// Maximum total pixels in a rendered preview surface (`16 MP`).
 pub const MAX_PREVIEW_PIXELS: u64 = 16_000_000;
 
-const BUNDLED_SERVER_FONTS: &[&[u8]] = &[
-  include_bytes!("../../../../static/fonts/source-sans-3-vf.ttf"),
-  include_bytes!("../../../../static/fonts/source-serif-4-word-400.ttf"),
-  include_bytes!("../../../../static/fonts/source-serif-4-word-700.ttf"),
-  include_bytes!("../../../../static/fonts/inter-word-400.ttf"),
-  include_bytes!("../../../../static/fonts/inter-word-700.ttf"),
-  include_bytes!("../../../../static/fonts/jetbrains-mono-word-400.ttf"),
+/// Regular central server font filenames loaded at runtime from `static/fonts/`
+/// (matching the central server bundle used by DeckCraft and Typst PDF export,
+/// without baking duplicate font bytes into compiled Rust binaries).
+const BASELINE_SERVER_FONT_FILES: &[&str] = &[
+  "source-sans-3-vf.ttf",
+  "source-serif-4-word-400.ttf",
+  "source-serif-4-word-700.ttf",
+  "inter-word-400.ttf",
+  "inter-word-700.ttf",
+  "jetbrains-mono-word-400.ttf",
 ];
 
+fn resolve_bundled_static_fonts_dir() -> Option<PathBuf> {
+  let relative = PathBuf::from("static/fonts");
+  if relative.is_dir() {
+    return Some(relative);
+  }
+  let manifest_relative = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    .parent()
+    .and_then(|path| path.parent())
+    .map(|server_root| server_root.join("static/fonts"));
+  if let Some(path) = manifest_relative
+    && path.is_dir()
+  {
+    return Some(path);
+  }
+  let container_default = PathBuf::from("/opt/myoxus/static/fonts");
+  if container_default.is_dir() {
+    return Some(container_default);
+  }
+  None
+}
+
 /// Registers Myoxus's baseline server fonts into the isolated `wordcraft-fonts`
-/// catalog exactly once without scanning host OS font directories.
+/// catalog exactly once from the regular central `static/fonts/` bundle without
+/// scanning host OS font directories. Falls back to the crate's existing
+/// embedded Inter baseline only if `static/fonts/` is unavailable.
 fn ensure_baseline_server_fonts() {
   static INIT: OnceLock<()> = OnceLock::new();
   INIT.get_or_init(|| {
     let db = FontDb::global();
-    for &bytes in BUNDLED_SERVER_FONTS {
-      let _ = db.add_font(bytes.to_vec());
+    let mut loaded_any = false;
+    if let Some(fonts_dir) = resolve_bundled_static_fonts_dir() {
+      for filename in BASELINE_SERVER_FONT_FILES {
+        let path = fonts_dir.join(filename);
+        match std::fs::read(&path) {
+          Ok(bytes) if !bytes.is_empty() => match validate_font_bytes(&bytes) {
+            Ok(_) => {
+              if db.add_font(bytes) > 0 {
+                loaded_any = true;
+              }
+            }
+            Err(err) => {
+              warn!(file = filename, error = %err, "word_doc::layout: skipping invalid baseline server font");
+            }
+          },
+          Ok(_) => {}
+          Err(err) => {
+            warn!(file = filename, error = %err, "word_doc::layout: baseline server font unreadable");
+          }
+        }
+      }
+    }
+    if !loaded_any || !db.has_family("Inter") {
+      let _ = db.add_font(crate::svg_sanitizer::BUNDLED_INTER_REGULAR.to_vec());
+      let _ = db.add_font(crate::svg_sanitizer::BUNDLED_INTER_BOLD.to_vec());
     }
   });
 }

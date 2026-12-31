@@ -95,6 +95,12 @@ impl ObsidianVaultExportService {
     }
   }
 
+  /// Attach the authoritative `WordDocService` for native `.docx` vault export (`WD-04c`).
+  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
+    self.capture = self.capture.with_word_docs(word_docs);
+    self
+  }
+
   /// Capture each document and blob once, then serialize only from that
   /// operation-local snapshot. Authorization is checked both before capture
   /// and immediately before the bytes are released.

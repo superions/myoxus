@@ -2199,3 +2199,395 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
     .expect("cleanup admin_audit_log");
   helpers::cleanup_users(&pool, &[user_id]).await;
 }
+
+#[tokio::test]
+async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unlock() {
+  use myoxus_application::{
+    audit::AuditRecorder,
+    mime_policy::{MimePolicyConfig, MimeValidationMode},
+    permission::{DocResource, PermissionService},
+    ports::{BlobStoragePort, BlobWriteRequest},
+    word_doc::{
+      BlankWordDocOptions, UploadWordDocRequest, WordDocImportError, WordDocPackageSelection, WordDocService,
+      WordDocServiceError, build_blank_word_document, craft_docx,
+    },
+    workspace::WorkspaceService,
+  };
+  use myoxus_domain::word_doc::{WordDocEditProtection, WordDocPackageFlavor};
+  use myoxus_infrastructure::{audit::PgAuditLogStore, storage::WordDocPackageStore};
+  use std::io::Write;
+  use zeroize::Zeroizing;
+
+  let pool = helpers::setup_pool().await;
+  let temp_root = tempfile::tempdir().expect("tempdir for word doc service test");
+  let adapter = Arc::new(StorageAdapter::new_fs(temp_root.path().to_str().unwrap()).expect("fs storage"));
+  let pkg_store = Arc::new(WordDocPackageStore::new(adapter.operator()));
+
+  let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
+  let (user_id, _) = helpers::seed_user(&pool, &auth_store, "word-doc-svc").await;
+  let ws_id = helpers::create_workspace(&pool, user_id).await;
+  WorkspaceService::new(Arc::new(SqlxWorkspaceStore::new(
+    pool.clone(),
+    helpers::database_starter_catalog(),
+  )))
+  .seed_root_doc(ws_id, user_id, yjs::create_initial_workspace_doc("Word Svc WS"))
+  .await
+  .expect("seed workspace root");
+
+  let doc_service = Arc::new(DocService::new(Arc::new(SqlxDocStore::new(pool.clone()))));
+  let permission = Arc::new(PermissionService::new(auth_store.clone()));
+  let blob_store = Arc::new(SqlxBlobStore::new(pool.clone()));
+  let blob_service = Arc::new(BlobService::new(
+    blob_store.clone(),
+    adapter.clone(),
+    "test-sign-key".to_string(),
+  ));
+  let audit = AuditRecorder::new(Arc::new(PgAuditLogStore::new(pool.clone())));
+  let service = WordDocService::new(doc_service.clone(), permission, blob_service.clone(), pkg_store, audit);
+
+  let warn_policy = MimePolicyConfig {
+    allowlist: vec![
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document".into(),
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template".into(),
+      "application/rtf".into(),
+      "text/rtf".into(),
+    ],
+    blocklist: vec![],
+    mode: MimeValidationMode::Warn,
+  };
+
+  let mut created_doc_ids = Vec::new();
+
+  // 1. Blank creation (locale A4 + branding font + WordDocPackages storage).
+  let blank = service
+    .create_blank(
+      ws_id,
+      user_id,
+      BlankWordDocOptions {
+        title: "Quartalsbericht".into(),
+        folder_id: None,
+        locale: Some("de-DE".into()),
+        body_font: Some("Source Serif 4".into()),
+        heading_font: Some("Inter".into()),
+        doc_kind: None,
+      },
+    )
+    .await
+    .expect("create blank word doc");
+  created_doc_ids.push(blank.commit.document.id);
+  assert!(blank.object_key.starts_with("word-doc-packages/"));
+  assert_eq!(blank.package_flavor, WordDocPackageFlavor::Docx);
+
+  let snap_after_blank: i64 =
+    sqlx::query_scalar("SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $1")
+      .bind(ws_id)
+      .fetch_one(&pool)
+      .await
+      .expect("snapshot_size after blank");
+  assert!(snap_after_blank > 0);
+
+  // 2. Duplicate: safe zero-copy when same title + unedited + clean .docx (0 extra snapshot_size).
+  let blank_src = DocResource {
+    user_id,
+    workspace_id: ws_id,
+    doc_id: blank.commit.document.id,
+  };
+  let dup_zc = service
+    .duplicate(&blank_src, "Quartalsbericht", None, false)
+    .await
+    .expect("zero-copy duplicate");
+  created_doc_ids.push(dup_zc.commit.document.id);
+  assert_eq!(dup_zc.object_key, blank.object_key);
+  let snap_after_zc: i64 =
+    sqlx::query_scalar("SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $1")
+      .bind(ws_id)
+      .fetch_one(&pool)
+      .await
+      .expect("snapshot_size after zero-copy duplicate");
+  assert_eq!(snap_after_zc, snap_after_blank);
+
+  // Duplicate with new title materializes a fresh object_key with updated CoreProps.title.
+  let dup_renamed = service
+    .duplicate(&blank_src, "Quartalsbericht Kopie", None, false)
+    .await
+    .expect("materialized duplicate");
+  created_doc_ids.push(dup_renamed.commit.document.id);
+  assert_ne!(dup_renamed.object_key, blank.object_key);
+
+  // 3. Attachment promotion: copies from `blobs` into fresh `word-doc-packages/{id}`;
+  //    deleting the source blob leaves the promoted WordDocument intact & readable.
+  let (_, blank_pkg_bytes) = service
+    .export_package_bytes(&blank_src, WordDocPackageSelection::Original, false, None)
+    .await
+    .expect("read blank package bytes");
+  let src_blob_key = format!("promote-src-{}.docx", uuid::Uuid::new_v4().simple());
+  sqlx::query(
+    "INSERT INTO blobs (workspace_id, key, size, mime, status)
+     VALUES ($1, $2, $3, $4, 'completed')",
+  )
+  .bind(ws_id)
+  .bind(&src_blob_key)
+  .bind(blank_pkg_bytes.len() as i64)
+  .bind("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
+  .execute(&pool)
+  .await
+  .expect("insert source attachment blob");
+  adapter
+    .write_blob(BlobWriteRequest {
+      key: format!("{ws_id}/{src_blob_key}"),
+      content_type: Some("application/vnd.openxmlformats-officedocument.wordprocessingml.document".into()),
+      body: Bytes::from(blank_pkg_bytes.clone()),
+    })
+    .await
+    .expect("write source attachment blob bytes");
+
+  let promoted = service
+    .promote_blob(
+      ws_id,
+      user_id,
+      &src_blob_key,
+      "promoted.docx",
+      "",
+      Some("Promoted Doc".into()),
+      None,
+      None,
+      None,
+      &warn_policy,
+    )
+    .await
+    .expect("promote blob to native WordDocument");
+  created_doc_ids.push(promoted.commit.document.id);
+  assert!(promoted.object_key.starts_with("word-doc-packages/"));
+  assert_ne!(promoted.object_key, blank.object_key);
+
+  // Delete source attachment blob and confirm promoted WordDocument remains readable.
+  assert!(
+    blob_service
+      .hard_delete_blob(ws_id, &src_blob_key)
+      .await
+      .expect("delete src blob")
+  );
+  let promoted_src = DocResource {
+    user_id,
+    workspace_id: ws_id,
+    doc_id: promoted.commit.document.id,
+  };
+  let (_, promoted_bytes) = service
+    .export_package_bytes(&promoted_src, WordDocPackageSelection::Current, false, None)
+    .await
+    .expect("promoted doc stays readable after source blob deletion");
+  assert_eq!(promoted_bytes, blank_pkg_bytes);
+
+  // 4. Upload protected document (readOnly + password hash) -> wrong password fails,
+  //    Edit Copy strips protection & comments, in-place password unlock succeeds & audits.
+  let mut prot_doc = build_blank_word_document("Protected Spec", Some("en-US"), None, None);
+  prot_doc.settings.protection = Some("readOnly".into());
+  prot_doc.settings.protect_formatting = true;
+  prot_doc.settings.protect_hash = craft_docx::protection_hash("open-sesame", 100).expect("hash");
+  let prot_bytes = craft_docx::write_as_with_options(
+    &prot_doc,
+    craft_docx::Flavor::Document,
+    craft_docx::WriteOptions::default(),
+  )
+  .expect("write protected docx");
+
+  // Inject XML digital signature + w:writeProtection for Edit Copy test.
+  let signed_bytes = {
+    let mut src = zip::ZipArchive::new(std::io::Cursor::new(&prot_bytes)).unwrap();
+    let mut out = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let opts = zip::write::SimpleFileOptions::default();
+    for i in 0..src.len() {
+      let mut entry = src.by_index(i).unwrap();
+      let name = entry.name().unwrap().into_owned();
+      if name == "_rels/.rels" {
+        continue;
+      }
+      let mut buf = Vec::new();
+      std::io::Read::read_to_end(&mut entry, &mut buf).unwrap();
+      if name == "word/settings.xml" {
+        let xml = String::from_utf8(buf).expect("settings utf8");
+        let injected = xml.replace("</w:settings>", "<w:writeProtection w:recommended=\"1\"/></w:settings>");
+        buf = injected.into_bytes();
+      }
+      out.start_file(&name, opts).unwrap();
+      out.write_all(&buf).unwrap();
+    }
+    out.start_file("_rels/.rels", opts).unwrap();
+    out.write_all(
+      br#"<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+  <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/digital-signature/origin" Target="_xmlsignatures/origin.sigs"/>
+</Relationships>"#,
+    ).unwrap();
+    out.start_file("_xmlsignatures/origin.sigs", opts).unwrap();
+    out.write_all(b"").unwrap();
+    out.finish().unwrap().into_inner()
+  };
+
+  let signed = service
+    .upload(
+      ws_id,
+      user_id,
+      UploadWordDocRequest {
+        filename: "signed.docx".into(),
+        declared_mime: String::new(),
+        bytes: signed_bytes,
+        title: None,
+        folder_id: None,
+        password: None,
+        doc_kind: None,
+      },
+      &warn_policy,
+    )
+    .await
+    .expect("upload signed doc");
+  created_doc_ids.push(signed.commit.document.id);
+  assert!(signed.protected_flags.signed);
+  assert!(signed.protected_flags.write_protected);
+  assert_eq!(
+    signed.protected_flags.edit_restriction,
+    Some(WordDocEditProtection::ReadOnly)
+  );
+
+  let signed_src = DocResource {
+    user_id,
+    workspace_id: ws_id,
+    doc_id: signed.commit.document.id,
+  };
+  let edited_copy = service
+    .edit_copy(&signed_src, "Editable Copy", None, true)
+    .await
+    .expect("edit copy strips signature & protection");
+  created_doc_ids.push(edited_copy.commit.document.id);
+  assert!(edited_copy.protected_flags.is_empty());
+  let edited_copy_src = DocResource {
+    user_id,
+    workspace_id: ws_id,
+    doc_id: edited_copy.commit.document.id,
+  };
+  let (_, edited_copy_bytes) = service
+    .export_package_bytes(&edited_copy_src, WordDocPackageSelection::Original, false, None)
+    .await
+    .expect("export edit copy bytes");
+  let reimported_copy = myoxus_application::word_doc::prepare_word_doc_import(
+    &edited_copy_bytes,
+    "copy.docx",
+    "",
+    None,
+    None,
+    &warn_policy,
+  )
+  .expect("reimport edit copy");
+  assert!(reimported_copy.protected_flags.is_empty());
+
+  // Upload unsigned password-protected doc for in-place unlock + audit check.
+  let prot_uploaded = service
+    .upload(
+      ws_id,
+      user_id,
+      UploadWordDocRequest {
+        filename: "protected.docx".into(),
+        declared_mime: String::new(),
+        bytes: prot_bytes,
+        title: None,
+        folder_id: None,
+        password: None,
+        doc_kind: None,
+      },
+      &warn_policy,
+    )
+    .await
+    .expect("upload password-protected doc");
+  created_doc_ids.push(prot_uploaded.commit.document.id);
+  let prot_src = DocResource {
+    user_id,
+    workspace_id: ws_id,
+    doc_id: prot_uploaded.commit.document.id,
+  };
+
+  let wrong_err = service
+    .unlock_protection(&prot_src, Zeroizing::new("wrong-pass".into()))
+    .await
+    .expect_err("wrong protection password must fail");
+  assert!(matches!(
+    wrong_err,
+    WordDocServiceError::Import(WordDocImportError::InvalidPassword)
+  ));
+
+  let unlock_commit = service
+    .unlock_protection(&prot_src, Zeroizing::new("open-sesame".into()))
+    .await
+    .expect("correct protection password unlocks in place");
+  assert_eq!(unlock_commit.doc_id, prot_uploaded.commit.document.id);
+  let unlocked_rec = service
+    .read_record(&prot_src, WordDocPackageSelection::Current)
+    .await
+    .expect("read unlocked record");
+  assert!(unlocked_rec.protected_flags.is_empty());
+  assert!(unlocked_rec.edited);
+  assert_eq!(unlocked_rec.head_package_id, unlock_commit.head_package_id);
+
+  let audit_count: i64 = sqlx::query_scalar(
+    "SELECT COUNT(*) FROM admin_audit_log WHERE event_key = 'word_doc.protection_unlocked' AND target_id = $1",
+  )
+  .bind(prot_uploaded.commit.document.id.to_string())
+  .fetch_one(&pool)
+  .await
+  .expect("check audit log for unlock");
+  assert_eq!(audit_count, 1);
+
+  // 5. `.dotx` instantiation produces clean `Docx` with reset CoreProps.
+  let mut tmpl_doc = build_blank_word_document("Template Title", Some("de-DE"), None, None);
+  tmpl_doc.core.creator = "Template Author".into();
+  let dotx_bytes = craft_docx::write_as_with_options(
+    &tmpl_doc,
+    craft_docx::Flavor::Template,
+    craft_docx::WriteOptions::default(),
+  )
+  .expect("write dotx");
+  let instantiated = service
+    .instantiate_dotx_bytes(
+      ws_id,
+      user_id,
+      UploadWordDocRequest {
+        filename: "letter.dotx".into(),
+        declared_mime: String::new(),
+        bytes: dotx_bytes,
+        title: Some("New Letter".into()),
+        folder_id: None,
+        password: None,
+        doc_kind: None,
+      },
+      &warn_policy,
+    )
+    .await
+    .expect("instantiate dotx bytes");
+  created_doc_ids.push(instantiated.commit.document.id);
+  assert_eq!(instantiated.package_flavor, WordDocPackageFlavor::Docx);
+  let inst_src = DocResource {
+    user_id,
+    workspace_id: ws_id,
+    doc_id: instantiated.commit.document.id,
+  };
+  let (_, inst_model) = service
+    .load_word_model(&inst_src, WordDocPackageSelection::Current, None)
+    .await
+    .expect("load instantiated model");
+  assert_eq!(inst_model.core.title, "New Letter");
+  assert!(inst_model.core.creator.is_empty());
+
+  for id in &created_doc_ids {
+    sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = $1")
+      .bind(id.to_string())
+      .execute(&pool)
+      .await
+      .expect("cleanup outbox");
+    sqlx::query("DELETE FROM admin_audit_log WHERE target_id = $1")
+      .bind(id.to_string())
+      .execute(&pool)
+      .await
+      .expect("cleanup audit");
+  }
+  helpers::cleanup_users(&pool, &[user_id]).await;
+}

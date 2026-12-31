@@ -10797,6 +10797,95 @@ export interface ReadNotificationMutation {
   readNotification: boolean;
 }
 
+export type WordDocProtectedFlagsFieldsFragment = {
+  signed: boolean;
+  writeProtected: boolean;
+  editRestriction: Types.WordDocEditProtection | null;
+  protectFormatting: boolean;
+  hasPasswordHash: boolean;
+  isProtected: boolean;
+  canUnlockInPlace: boolean;
+};
+
+export type WordDocInfoQueryVariables = Exact<{
+  workspaceId: string;
+  docId: string;
+}>;
+
+export interface WordDocInfoQuery {
+  wordDocInfo: {
+    workspaceId: string;
+    docId: string;
+    title: string;
+    edited: boolean;
+    sourceFormat: string;
+    packageFlavor: Types.WordDocPackageFlavor;
+    originalPackageBytes: number;
+    headPackageBytes: number;
+    createdAt: string;
+    updatedAt: string;
+    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+  };
+}
+
+export type CreateWordDocMutationVariables = Exact<{
+  input: Types.CreateWordDocInput;
+}>;
+
+export interface CreateWordDocMutation {
+  createWordDoc: {
+    docId: string;
+    title: string;
+    packageFlavor: Types.WordDocPackageFlavor;
+    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+  };
+}
+
+export type RenameWordDocMutationVariables = Exact<{
+  input: Types.RenameWordDocInput;
+}>;
+
+export interface RenameWordDocMutation {
+  renameWordDoc: { docId: string; title: string };
+}
+
+export type DuplicateWordDocMutationVariables = Exact<{
+  input: Types.DuplicateWordDocInput;
+}>;
+
+export interface DuplicateWordDocMutation {
+  duplicateWordDoc: {
+    docId: string;
+    title: string;
+    packageFlavor: Types.WordDocPackageFlavor;
+    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+  };
+}
+
+export type InstantiateWordDocTemplateMutationVariables = Exact<{
+  input: Types.InstantiateWordDocTemplateInput;
+}>;
+
+export interface InstantiateWordDocTemplateMutation {
+  instantiateWordDocTemplate: {
+    docId: string;
+    title: string;
+    packageFlavor: Types.WordDocPackageFlavor;
+    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+  };
+}
+
+export type UnlockWordDocProtectionMutationVariables = Exact<{
+  input: Types.UnlockWordDocProtectionInput;
+}>;
+
+export interface UnlockWordDocProtectionMutation {
+  unlockWordDocProtection: {
+    docId: string;
+    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+  };
+}
+
 export type GetDocumentEditorKindQueryVariables = Exact<{
   workspaceId: string;
   docId: string;

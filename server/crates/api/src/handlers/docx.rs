@@ -347,6 +347,141 @@ pub(crate) async fn load_global_approved_pptx_fonts(state: &ApiState) -> Vec<Vec
   }
 }
 
+/// Resolve the active Server Document Branding body & heading font families for
+/// a workspace, used when creating blank native `WordDocument`s.
+pub(crate) async fn resolve_workspace_word_fonts(
+  state: &ApiState,
+  workspace: Uuid,
+) -> (Option<String>, Option<String>) {
+  let Some(pool) = state.metrics_pool() else {
+    return (None, None);
+  };
+  let Ok(profile) = myoxus_infrastructure::branding::load_effective_theme_profile(&pool, Some(workspace)).await else {
+    return (None, None);
+  };
+  let find_role = |role: &str| {
+    profile
+      .theme
+      .typography_styles
+      .iter()
+      .find(|style| style.pdf_role.as_deref() == Some(role))
+      .map(|style| style.font_family.trim().to_string())
+      .filter(|family| !family.is_empty())
+  };
+  (find_role("body"), find_role("heading"))
+}
+
+/// Compute a deterministic SHA-256 `font_catalog_epoch` digest from database
+/// metadata ONLY (zero font-file disk/S3 reads) so preview cache hits never
+/// perform font binary I/O, while any catalog update immediately invalidates
+/// cached previews.
+pub(crate) async fn compute_word_doc_font_catalog_epoch(state: &ApiState) -> String {
+  let Some(pool) = state.metrics_pool() else {
+    return "bundled-only".to_string();
+  };
+  let Ok(catalog) = myoxus_infrastructure::branding::list_font_families(&pool, true).await else {
+    return "bundled-only".to_string();
+  };
+  let mut epoch_entries = Vec::<(String, String, String)>::new();
+  for family in &catalog {
+    if family.license_status != "approved" {
+      continue;
+    }
+    for asset in &family.assets {
+      if asset.usage == "pdf" && matches!(asset.format.as_str(), "ttf" | "otf") {
+        epoch_entries.push((family.css_family.clone(), asset.asset_key.clone(), asset.sha256.clone()));
+      }
+    }
+  }
+  epoch_entries.sort();
+  let mut hasher = Sha256::new();
+  hasher.update(b"word-doc-fonts-v1:");
+  for (family, key, sha) in epoch_entries {
+    hasher.update(family.as_bytes());
+    hasher.update(b"|");
+    hasher.update(key.as_bytes());
+    hasher.update(b"|");
+    hasher.update(sha.as_bytes());
+    hasher.update(b"\n");
+  }
+  hex::encode(hasher.finalize())
+}
+
+/// Loads every approved PDF TTF/OTF font binary across all weights and styles
+/// from the central server font catalog (called only on preview cache miss or
+/// native Word PDF export).
+///
+/// Tolerates individual failed assets (logging a warning and returning
+/// `all_succeeded = false`) so one missing custom font never drops every other
+/// approved family, while signaling preview callers not to poison the cache
+/// under the full `font_catalog_epoch`.
+pub(crate) async fn load_approved_word_doc_font_blobs(state: &ApiState) -> (Vec<Vec<u8>>, bool) {
+  let Some(pool) = state.metrics_pool() else {
+    return (Vec::new(), true);
+  };
+  let Ok(catalog) = myoxus_infrastructure::branding::list_font_families(&pool, true).await else {
+    return (Vec::new(), false);
+  };
+  let mut blobs = Vec::new();
+  let mut seen_sha = std::collections::BTreeSet::<String>::new();
+  let mut all_succeeded = true;
+
+  for family in &catalog {
+    if family.license_status != "approved" {
+      continue;
+    }
+    for asset in &family.assets {
+      if asset.usage != "pdf" || !matches!(asset.format.as_str(), "ttf" | "otf") {
+        continue;
+      }
+      if !seen_sha.insert(asset.sha256.clone()) {
+        continue;
+      }
+      let raw = if family.source == "bundled" {
+        if asset.asset_key.contains(['/', '\\']) || asset.asset_key.contains("..") {
+          tracing::warn!(asset_key = %asset.asset_key, "word_doc font loader: invalid bundled font key");
+          all_succeeded = false;
+          continue;
+        }
+        match tokio::fs::read(super::fonts::bundled_fonts_dir().join(&asset.asset_key)).await {
+          Ok(bytes) => bytes,
+          Err(err) => {
+            tracing::warn!(asset_key = %asset.asset_key, error = %err, "word_doc font loader: failed reading bundled font");
+            all_succeeded = false;
+            continue;
+          }
+        }
+      } else {
+        let Some(store) = state.pdf_blob_store() else {
+          tracing::warn!(asset_key = %asset.asset_key, "word_doc font loader: pdf_blob_store unavailable for custom font");
+          all_succeeded = false;
+          continue;
+        };
+        match store.get_template_file(&asset.asset_key).await {
+          Ok(bytes) => bytes,
+          Err(err) => {
+            tracing::warn!(asset_key = %asset.asset_key, error = %err, "word_doc font loader: failed loading custom font");
+            all_succeeded = false;
+            continue;
+          }
+        }
+      };
+      if hex::encode(Sha256::digest(&raw)) != asset.sha256 {
+        tracing::warn!(asset_key = %asset.asset_key, "word_doc font loader: font checksum mismatch");
+        all_succeeded = false;
+        continue;
+      }
+      if myoxus_application::pdf_export::font_validator::validate_font_bytes(&raw).is_err() {
+        tracing::warn!(asset_key = %asset.asset_key, "word_doc font loader: SFNT validation failed");
+        all_succeeded = false;
+        continue;
+      }
+      blobs.push(raw);
+    }
+  }
+  (blobs, all_succeeded)
+}
+
 #[tracing::instrument(skip_all)]
 pub async fn export_docx_handler(
   State(state): State<ApiState>,

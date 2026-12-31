@@ -1,0 +1,75 @@
+// SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Concrete API live-broadcast adapter for `WordDocument` lifecycle and MCP
+//! edit commits (pre-wired in `WD-04b` for GraphQL/HTTP and Wave 2 `WD-13`).
+
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use myoxus_application::{doc::PageLifecycleCommit, word_doc::WordDocLivePublisher};
+use uuid::Uuid;
+
+use crate::state::ApiState;
+
+/// Publish a committed `WordDocument` lifecycle delta sequence (leaf -> workspace
+/// root -> organizer) to live Socket.IO peers and wake outbox/resource listeners.
+///
+/// Failures in live fan-out are logged and never roll back an already committed
+/// database write; reconnecting peers pull the exact same persisted deltas.
+#[tracing::instrument(skip_all, fields(workspace_id = %workspace_id, actor_id = %actor_id))]
+pub(crate) async fn publish_word_doc_lifecycle_commit(
+  state: &ApiState,
+  workspace_id: Uuid,
+  actor_id: Uuid,
+  commit: &PageLifecycleCommit,
+) {
+  let mut updates: Vec<(String, &[u8])> = Vec::with_capacity(3);
+  if let Some(leaf) = &commit.leaf {
+    updates.push((commit.document.external_id.clone(), leaf.delta.as_slice()));
+  }
+  updates.push((workspace_id.to_string(), commit.workspace_root.delta.as_slice()));
+  if let Some(organizer) = &commit.organizer {
+    updates.push((format!("db${workspace_id}$folders"), organizer.delta.as_slice()));
+  }
+  for (key, delta) in updates {
+    if crate::websocket::publish_persisted_workspace_doc_update(state, workspace_id, &key, delta, actor_id)
+      .await
+      .is_err()
+    {
+      tracing::warn!(
+        workspace_id = %workspace_id,
+        "WordDocument lifecycle committed with delayed live publication"
+      );
+      break;
+    }
+  }
+  state.resource_updates.wake(workspace_id);
+  crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(Arc::new(state.clone()));
+}
+
+/// Live WebSocket/outbox wakeup adapter injected into `McpToolState`.
+pub struct ApiWordDocLivePublisher {
+  state: Arc<ApiState>,
+}
+
+impl ApiWordDocLivePublisher {
+  pub fn new(state: Arc<ApiState>) -> Self {
+    Self { state }
+  }
+}
+
+#[async_trait]
+impl WordDocLivePublisher for ApiWordDocLivePublisher {
+  #[tracing::instrument(skip_all, fields(workspace_id = %workspace_id, actor_id = %actor_id))]
+  async fn publish_lifecycle_commit(&self, workspace_id: Uuid, actor_id: Uuid, commit: &PageLifecycleCommit) {
+    publish_word_doc_lifecycle_commit(&self.state, workspace_id, actor_id, commit).await;
+  }
+
+  #[tracing::instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id))]
+  async fn wake_workspace_doc(&self, workspace_id: Uuid, doc_id: Uuid) {
+    let _ = doc_id;
+    self.state.resource_updates.wake(workspace_id);
+    crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(self.state.clone());
+  }
+}

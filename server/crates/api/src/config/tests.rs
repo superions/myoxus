@@ -1893,6 +1893,7 @@ fn git_sync_file_handling_policy_defaults_and_mime_allowlist_expansion() {
     "application/xml",
     "text/xml",
     "text/html",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
     "audio/mpeg",
     "audio/wav",
     "audio/ogg",

@@ -7044,6 +7044,16 @@ Result of a \`removeAvatar\` mutation.
 | --- | --- |
 | `success`<br>`Boolean`! | Always \`true\` on success. |
 
+## RenameWordDocResultType
+
+Result returned by \`renameWordDoc\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
+| `title`<br>`String`! |  |
+
 ## ReplyObjectType
 
 A reply to a document comment thread.
@@ -8061,6 +8071,16 @@ Provider timing and speakers remain unknown when absent.
 | --- | --- |
 | `message`<br>`String`! |  |
 
+## UnlockWordDocProtectionResultType
+
+Result returned by \`unlockWordDocProtection\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
+| `protectedFlags`<br>[WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype)! |  |
+
 ## UnsupportedClientVersionDataType
 
 <!-- prettier-ignore -->
@@ -8289,6 +8309,52 @@ A validation error/warning from bundle import.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `message`<br>`String`! |  |
+
+## WordDocInfoType
+
+Metadata snapshot returned by \`wordDocInfo\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
+| `edited`<br>`Boolean`! |  |
+| `headPackageBytes`<br>`Int`! |  |
+| `originalPackageBytes`<br>`Int`! |  |
+| `packageFlavor`<br>[WordDocPackageFlavor](./enums.md#worddocpackageflavor)! |  |
+| `protectedFlags`<br>[WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype)! |  |
+| `sourceFormat`<br>`String`! |  |
+| `title`<br>`String`! |  |
+| `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `workspaceId`<br>`ID`! |  |
+
+## WordDocMutationResultType
+
+Result returned by \`createWordDoc\`, \`duplicateWordDoc\`, and \`instantiateWordDocTemplate\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
+| `packageFlavor`<br>[WordDocPackageFlavor](./enums.md#worddocpackageflavor)! |  |
+| `protectedFlags`<br>[WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype)! |  |
+| `title`<br>`String`! |  |
+
+## WordDocProtectedFlagsType
+
+Structured protection, signature, privacy, and mail-merge state of a \`WordDocument\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `canUnlockInPlace`<br>`Boolean`! |  |
+| `editRestriction`<br>[WordDocEditProtection](./enums.md#worddoceditprotection) |  |
+| `hasPasswordHash`<br>`Boolean`! |  |
+| `isProtected`<br>`Boolean`! |  |
+| `protectFormatting`<br>`Boolean`! |  |
+| `signed`<br>`Boolean`! |  |
+| `writeProtected`<br>`Boolean`! |  |
 
 ## WorkbenchToolLayoutType
 

@@ -1321,6 +1321,24 @@ impl WordDocPackageStore {
   }
 }
 
+#[async_trait]
+impl myoxus_application::ports::blob::WordDocPackageStoragePort for WordDocPackageStore {
+  async fn put_package(
+    &self,
+    bytes: &[u8],
+  ) -> Result<(String, [u8; 32], u64), myoxus_domain::repositories::RepositoryError> {
+    Self::put_package(self, bytes).await
+  }
+
+  async fn get_package(&self, object_key: &str) -> Result<Vec<u8>, myoxus_domain::repositories::RepositoryError> {
+    Self::get_package(self, object_key).await
+  }
+
+  async fn delete_package(&self, object_key: &str) -> Result<(), myoxus_domain::repositories::RepositoryError> {
+    Self::delete(self, object_key).await
+  }
+}
+
 #[cfg(test)]
 mod tests {
   use super::*;

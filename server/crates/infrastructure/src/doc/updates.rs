@@ -71,6 +71,19 @@ impl DocUpdateStore for SqlxDocStore {
     self.push_update_with_project_placement(update, Some(ack)).await
   }
 
+  #[instrument(skip_all)]
+  async fn unlock_word_doc_protection(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Uuid,
+    write: myoxus_application::word_doc::WordDocProtectionUnlockWrite,
+  ) -> AuthResult<myoxus_application::word_doc::WordDocProtectionUnlockCommit> {
+    self
+      .unlock_word_doc_protection_in_tx(workspace_id, doc_id, actor_user_id, write)
+      .await
+  }
+
   #[instrument(skip(self, payload), fields(%workspace_id, %doc_id))]
   async fn push_revision_checked_update(
     &self,

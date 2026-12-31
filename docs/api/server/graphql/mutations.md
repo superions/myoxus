@@ -90,6 +90,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `createProject`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateProjectInput](./inputs.md#createprojectinput)! |
 | `createReply`<br>[ReplyObjectType](./objects.md#replyobjecttype)! | `input`: [ReplyCreateInput](./inputs.md#replycreateinput)! |
 | `createSelfhostWorkspaceCustomerPortal`<br>`String`! | `workspaceId`: `String`! |
+| `createWordDoc`<br>[WordDocMutationResultType](./objects.md#worddocmutationresulttype)! | `input`: [CreateWordDocInput](./inputs.md#createworddocinput)!<br><br>Create a blank native \`WordDocument\` (\`Textdokument\`) with locale paper defaults and active branding font. |
 | `createWorkbook`<br>`String`! | `input`: [CreateWorkbookInput](./inputs.md#createworkbookinput)!<br><br>Create an empty, server-backed workbook and return its document key. |
 | `createWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `init`: [Upload](./scalars.md#upload)<br>`input`: [CreateWorkspaceInput](./inputs.md#createworkspaceinput) |
 | `createWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput)! |
@@ -131,6 +132,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `disableGitSyncSshHostKey`<br>`Boolean`! | `host`: `String`!<br>`keyType`: `String`!<br>`port`: `Int`!<br><br>Admin-only: disable a persisted Git-Sync SSH host key without deleting audit context. |
 | `disableTotpMfa`<br>`Boolean`! | `code`: `String`! |
 | `disableWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [DisableWorkspaceAutomationInput](./inputs.md#disableworkspaceautomationinput)! |
+| `duplicateWordDoc`<br>[WordDocMutationResultType](./objects.md#worddocmutationresulttype)! | `input`: [DuplicateWordDocInput](./inputs.md#duplicateworddocinput)!<br><br>Duplicate a native \`WordDocument\` (or strip signatures/protection via \`editCopy: true\`) without copying comments. |
 | `emptyWorkspaceTrash`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [EmptyWorkspaceTrashInput](./inputs.md#emptyworkspacetrashinput)! |
 | `endTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [TaskRecurrenceControlInput](./inputs.md#taskrecurrencecontrolinput)! |
 | `enrichAudioTranscription`<br>[TranscriptionEnrichmentType](./objects.md#transcriptionenrichmenttype)! | `actions`: `Boolean`!<br>`jobId`: `String`!<br>`summary`: `Boolean`!<br>`workspaceId`: `String`!<br><br>Explicit, independently gated generation; never submits or retries speech. |
@@ -152,6 +154,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `importWorkspaceCalendarIcs`<br>[CalendarIcsImportResult](./objects.md#calendaricsimportresult)! | `icsBody`: `String`!<br>`workspaceId`: `String`! |
 | `importWorkspaceTags`<br>[WorkspaceTagTransfer](./objects.md#workspacetagtransfer)! | `input`: [ImportWorkspaceTagsInput](./inputs.md#importworkspacetagsinput)! |
 | `installLicense`<br>[LicenseType](./objects.md#licensetype)! | `license`: [Upload](./scalars.md#upload)!<br>`workspaceId`: `String`! |
+| `instantiateWordDocTemplate`<br>[WordDocMutationResultType](./objects.md#worddocmutationresulttype)! | `input`: [InstantiateWordDocTemplateInput](./inputs.md#instantiateworddoctemplateinput)!<br><br>Instantiate a clean editable \`WordDocument\` from a \`.dotx\` or workspace Word template, resetting \`CoreProps\` and stripping comments/protection. |
 | `inviteMembers`<br>\[[InviteResult](./objects.md#inviteresult)!\]! | `emails`: \[`String`!\]!<br>`workspaceId`: `String`! |
 | `inviteServerUserById`<br>`String`! | `role`: `String`<br>`userId`: `String`!<br>`workspaceId`: `String`! |
 | `leaveWorkspace`<br>`Boolean`! | `sendLeaveMail`: `Boolean`<br>`workspaceId`: `String`!<br>`workspaceName`: `String` |
@@ -187,6 +190,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `removeOrganizationUnitMemberAsManager`<br>`Boolean`! | `unitId`: `ID`!<br>`userId`: `ID`!<br><br>Manager-scoped: remove a non-manager OU member. |
 | `removeWorkspaceEmbeddingFiles`<br>`Boolean`! | `fileId`: `String`!<br>`workspaceId`: `String`! |
 | `renamePasskey`<br>[PasskeyCredentialType](./objects.md#passkeycredentialtype)! | `id`: `ID`!<br>`label`: `String`! |
+| `renameWordDoc`<br>[RenameWordDocResultType](./objects.md#renameworddocresulttype)! | `input`: [RenameWordDocInput](./inputs.md#renameworddocinput)!<br><br>Rename a native \`WordDocument\` (\`docs.title\` + workspace root) without mutating original package bytes when \`edited = false\`. |
 | `renameWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RenameWorkspaceTagInput](./inputs.md#renameworkspacetaginput)! |
 | `reopenComment`<br>[CommentType](./objects.md#commenttype)! | `commentId`: `String`! |
 | `reorderDatabaseFields`<br>\[[DatabaseFieldType](./objects.md#databasefieldtype)!\]! | `input`: [ReorderDatabaseFieldsInput](./inputs.md#reorderdatabasefieldsinput)! |
@@ -259,6 +263,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `triggerGitSync`<br>[GitSyncRunType](./objects.md#gitsyncruntype)! | `direction`: [GitSyncDirection](./enums.md#gitsyncdirection)<br>`workspaceId`: `String`!<br><br>Trigger a manual sync run. Creates a \`Pending\` run record and queues a worker job. Requires workspace admin/owner permission. |
 | `undoWorkspaceContentOperation`<br>[WorkspaceContentPreflightType](./objects.md#workspacecontentpreflighttype)! | `idempotencyId`: [UUID](./scalars.md#uuid)!<br>`originOperationId`: [UUID](./scalars.md#uuid)!<br><br>Preflight Undo as a separately authorized counter-operation. |
 | `unlinkCalendarAccount`<br>`Boolean`! | `accountId`: `String`! |
+| `unlockWordDocProtection`<br>[UnlockWordDocProtectionResultType](./objects.md#unlockworddocprotectionresulttype)! | `input`: [UnlockWordDocProtectionInput](./inputs.md#unlockworddocprotectioninput)!<br><br>Verify a Word document protection password in zeroized memory and permanently clear \`w:documentProtection\` with a durable audit record. |
 | `unpinDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `id`: `ID`!<br><br>Unpin a named document version. |
 | `updateCalendarAccount`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype) | `accountId`: `String`<br>`input`: [UpdateCalendarAccountInput](./inputs.md#updatecalendaraccountinput)<br>`refreshIntervalMinutes`: `Int` |
 | `updateCalendarAccountFreeBusy`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype)! | `accountId`: `ID`!<br>`shareFreeBusy`: `Boolean`!<br><br>Toggle anonymized external calendar free/busy sharing on one self-owned account. |

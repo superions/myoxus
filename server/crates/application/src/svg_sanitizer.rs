@@ -30,8 +30,8 @@ use std::sync::{Arc, OnceLock};
 use thiserror::Error;
 use usvg::{Options, WriteOptions};
 
-const BUNDLED_INTER_REGULAR: &[u8] = include_bytes!("../../../static/fonts/inter-word-400.ttf");
-const BUNDLED_INTER_BOLD: &[u8] = include_bytes!("../../../static/fonts/inter-word-700.ttf");
+pub(crate) const BUNDLED_INTER_REGULAR: &[u8] = include_bytes!("../../../static/fonts/inter-word-400.ttf");
+pub(crate) const BUNDLED_INTER_BOLD: &[u8] = include_bytes!("../../../static/fonts/inter-word-700.ttf");
 
 fn bundled_svg_fontdb() -> &'static Arc<usvg::fontdb::Database> {
   static FONTDB: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();

@@ -87,6 +87,20 @@ impl DocLoadService {
     Ok(revision)
   }
 
+  /// Read one `WordDocument` metadata + selected package reference consistently.
+  pub(crate) async fn word_doc_record(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    selection: crate::word_doc::WordDocPackageSelection,
+  ) -> AuthResult<crate::word_doc::WordDocStoredRecord> {
+    self
+      .store
+      .word_doc_record(workspace_id, doc_id, selection)
+      .await?
+      .ok_or_else(|| AuthError::NotFound("word document".into()))
+  }
+
   pub fn new(store: Arc<dyn DocStore>) -> Self {
     Self::new_with_decoder_gate(
       store,

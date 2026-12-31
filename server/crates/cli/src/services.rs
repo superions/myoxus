@@ -914,7 +914,8 @@ impl Services {
     let database_limits = load_database_limits(&config_overrides, runtime.database_limits());
     // Template repair commands must resolve the same persisted bundles as the
     // API; the isolated auth adapter above is intentionally CLI-local.
-    let template_blob_storage = configured_blob_storage_from(&runtime.storage, additional_ca.as_ref())?;
+    let template_storage_adapter = configured_storage_adapter_from(&runtime.storage, additional_ca.as_ref())?;
+    let template_blob_storage: Arc<dyn myoxus_application::ports::BlobStoragePort> = template_storage_adapter.clone();
     let template_assets = Arc::new(myoxus_application::ports::blob_service::BlobService::new(
       Arc::new(
         myoxus_infrastructure::blob::SqlxBlobStore::new(pool.clone())
@@ -1014,6 +1015,15 @@ impl Services {
       pool.clone(),
       database_starter_catalog.clone(),
     ));
+    let word_docs = Arc::new(myoxus_application::word_doc::WordDocService::new(
+      Arc::new(doc_service.clone()),
+      permission_service.clone(),
+      template_assets.clone(),
+      Arc::new(myoxus_infrastructure::storage::WordDocPackageStore::new(
+        template_storage_adapter.operator(),
+      )),
+      audit_recorder.clone(),
+    ));
     let documents = Arc::new(
       myoxus_application::document_template::DocumentTemplateService::new(
         Arc::new(PgDocumentMetadataRepository::new(pool.clone())),
@@ -1050,7 +1060,8 @@ impl Services {
             .unwrap_or(true),
           ..Default::default()
         },
-      })),
+      }))
+      .with_word_docs(word_docs),
     );
     let sources = feature_sources.clone();
     let templates = database_starter_catalog.clone();
@@ -1388,7 +1399,8 @@ impl Services {
 
   /// Build the same server-owned vault projection used by the authenticated API.
   pub fn workspace_export(&self) -> anyhow::Result<Arc<ObsidianVaultExportService>> {
-    let storage = self.blob_storage()?;
+    let adapter = configured_storage_adapter_from(&self.runtime.storage, self.additional_ca.as_ref())?;
+    let storage: Arc<dyn myoxus_application::ports::BlobStoragePort> = adapter.clone();
     let blob_store = Arc::new(
       myoxus_infrastructure::blob::SqlxBlobStore::new(self.pool.clone())
         .with_quota_config(self.runtime.storage.default_workspace_quota_mb),
@@ -1398,23 +1410,37 @@ impl Services {
       storage,
       self.runtime.server.origin.clone(),
     ));
-    Ok(Arc::new(ObsidianVaultExportService::new(
-      Arc::new(PermissionService::new(Arc::new(SqlxAuthStore::from_pool(
-        self.pool.clone(),
-      )))),
-      self.workspace_store.clone(),
-      self.doc.clone(),
-      self.document_metadata.clone(),
-      self.workspace_tag_repository.clone(),
-      blobs,
-      Arc::new(PgWorkspaceImportRepository::new(self.pool.clone())),
-    )))
+    let permissions = Arc::new(PermissionService::new(Arc::new(SqlxAuthStore::from_pool(
+      self.pool.clone(),
+    ))));
+    let word_docs = Arc::new(myoxus_application::word_doc::WordDocService::new(
+      Arc::new(self.doc.clone()),
+      permissions.clone(),
+      blobs.clone(),
+      Arc::new(myoxus_infrastructure::storage::WordDocPackageStore::new(
+        adapter.operator(),
+      )),
+      self.audit.clone(),
+    ));
+    Ok(Arc::new(
+      ObsidianVaultExportService::new(
+        permissions,
+        self.workspace_store.clone(),
+        self.doc.clone(),
+        self.document_metadata.clone(),
+        self.workspace_tag_repository.clone(),
+        blobs,
+        Arc::new(PgWorkspaceImportRepository::new(self.pool.clone())),
+      )
+      .with_word_docs(word_docs),
+    ))
   }
 
   /// Build the server-owned OKF v0.3 bundle export service with overview,
   /// version-history, and display-name lookups.
   pub fn okf_bundle_export(&self) -> anyhow::Result<Arc<OkfBundleExportService>> {
-    let storage = self.blob_storage()?;
+    let adapter = configured_storage_adapter_from(&self.runtime.storage, self.additional_ca.as_ref())?;
+    let storage: Arc<dyn myoxus_application::ports::BlobStoragePort> = adapter.clone();
     let blob_store = Arc::new(
       myoxus_infrastructure::blob::SqlxBlobStore::new(self.pool.clone())
         .with_quota_config(self.runtime.storage.default_workspace_quota_mb),
@@ -1425,9 +1451,19 @@ impl Services {
       self.runtime.server.origin.clone(),
     ));
     let auth_store = Arc::new(SqlxAuthStore::from_pool(self.pool.clone()));
+    let permissions = Arc::new(PermissionService::new(auth_store.clone()));
+    let word_docs = Arc::new(myoxus_application::word_doc::WordDocService::new(
+      Arc::new(self.doc.clone()),
+      permissions.clone(),
+      blobs.clone(),
+      Arc::new(myoxus_infrastructure::storage::WordDocPackageStore::new(
+        adapter.operator(),
+      )),
+      self.audit.clone(),
+    ));
     Ok(Arc::new(
       OkfBundleExportService::new(
-        Arc::new(PermissionService::new(auth_store.clone())),
+        permissions,
         self.workspace_store.clone(),
         self.doc.clone(),
         self.document_metadata.clone(),
@@ -1438,15 +1474,16 @@ impl Services {
       .with_version_repo(Arc::new(
         myoxus_infrastructure::document_version::PgDocumentVersionRepository::new(self.pool.clone()),
       ))
-      .with_auth_store(auth_store),
+      .with_auth_store(auth_store)
+      .with_word_docs(word_docs),
     ))
   }
 }
 
-fn configured_blob_storage_from(
+fn configured_storage_adapter_from(
   storage: &CliStorageConfig,
   additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
-) -> anyhow::Result<Arc<dyn myoxus_application::ports::BlobStoragePort>> {
+) -> anyhow::Result<Arc<StorageAdapter>> {
   let adapter = match storage.backend.as_str() {
     "local" => Arc::new(StorageAdapter::new_fs(storage.root.as_deref().unwrap_or("./storage"))?),
     "s3" | "r2" => Arc::new(StorageAdapter::new_s3(
@@ -1468,6 +1505,13 @@ fn configured_blob_storage_from(
     backend => anyhow::bail!("unsupported storage backend `{backend}`"),
   };
   Ok(adapter)
+}
+
+fn configured_blob_storage_from(
+  storage: &CliStorageConfig,
+  additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
+) -> anyhow::Result<Arc<dyn myoxus_application::ports::BlobStoragePort>> {
+  Ok(configured_storage_adapter_from(storage, additional_ca)?)
 }
 
 pub async fn queue_adapter(

@@ -193,6 +193,7 @@ pub(super) fn default_git_mime_allowlist_admin() -> Vec<String> {
     "image/svg+xml".to_string(),
     "application/pdf".to_string(),
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document".to_string(),
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template".to_string(),
     "application/vnd.openxmlformats-officedocument.presentationml.presentation".to_string(),
     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet".to_string(),
     "application/vnd.oasis.opendocument.text".to_string(),

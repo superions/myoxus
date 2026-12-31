@@ -301,6 +301,10 @@ pub struct McpToolState {
   pub presentation_service: Option<Arc<myoxus_application::pptx::PresentationService>>,
   /// Optional live WebSocket publisher for committed MCP workbook lifecycle & edit signals.
   pub workbook_publisher: Option<Arc<dyn myoxus_application::xlsx::WorkbookLivePublisher>>,
+  /// Authoritative native Word document service (pre-wired in `WD-04b` for `WD-13`).
+  pub word_doc_service: Option<Arc<myoxus_application::word_doc::WordDocService>>,
+  /// Optional live WebSocket publisher for committed MCP Word document lifecycle & edit signals.
+  pub word_doc_publisher: Option<Arc<dyn myoxus_application::word_doc::WordDocLivePublisher>>,
   /// Phase 4 search, metadata taxonomy/custom properties/review planning, and OKF v0.3 services.
   pub phase4_services: Option<Arc<dyn myoxus_application::mcp::phase4::McpPhase4Services>>,
   /// Phase 5 document governance, version diff/lifecycle, diagrams, and Office Hub services.

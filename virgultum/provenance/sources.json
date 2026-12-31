@@ -8323,8 +8323,24 @@
           "sha256": "434d5806e83a36f37c1f7917598d3b8d0c8ce27ff749af817f8fbe8f977a7d1a"
         },
         {
+          "path": "virgultum/content/src/word-doc/fields-ops.ts",
+          "sha256": "235fe722ddada09bf132aaa7c1153b8c240364716906b81595a932c53a0b202b"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/image-ops.ts",
+          "sha256": "6e73f72a2745227263466e1a426825f1765a54fcb00d1d847c65e160d20f92fc"
+        },
+        {
           "path": "virgultum/content/src/word-doc/index.ts",
           "sha256": "7e90c4efee46e0b345ab78c61d091881f07146e12faa3c8b546544c34fa58444"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/notes-ops.ts",
+          "sha256": "f13f85a1579c4b110a5082dbf061fafa1d947e3e22a5dbb111753d9ad7f24ea6"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/objects-ops.ts",
+          "sha256": "de5a3b329ae2838c06abc5139ec61217100799ce6decad1586eca0b7c2a6b8f8"
         },
         {
           "path": "virgultum/content/src/word-doc/palettes.ts",
@@ -8377,6 +8393,10 @@
         {
           "path": "virgultum/content/src/word-doc/undo.ts",
           "sha256": "f2b02822f3034c4678836cb4462fb2985f2aeffe7d40b7970860f897a9098819"
+        },
+        {
+          "path": "virgultum/content/src/word-doc/wave3-ops.unit.spec.ts",
+          "sha256": "f2039fd2271414423904aaa88cdda8c7eb9d4bc4fc7eb0f66487bcf1852b07ae"
         },
         {
           "path": "virgultum/content/src/word-doc/word-doc.unit.spec.ts",

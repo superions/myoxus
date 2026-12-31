@@ -2513,6 +2513,11 @@ type ApiMutationRoot {
   createReply(input: ReplyCreateInput!): ReplyObjectType!
   createSelfhostWorkspaceCustomerPortal(workspaceId: String!): String!
   """
+  Create a blank native `WordDocument` (`Textdokument`) with locale paper
+  defaults and active branding font.
+  """
+  createWordDoc(input: CreateWordDocInput!): WordDocMutationResultType!
+  """
   Create an empty, server-backed workbook and return its document key.
   """
   createWorkbook(input: CreateWorkbookInput!): String!
@@ -2634,6 +2639,11 @@ type ApiMutationRoot {
   disableWorkspaceAutomation(
     input: DisableWorkspaceAutomationInput!
   ): WorkspaceAutomationType!
+  """
+  Duplicate a native `WordDocument` (or strip signatures/protection via
+  `editCopy: true`) without copying comments.
+  """
+  duplicateWordDoc(input: DuplicateWordDocInput!): WordDocMutationResultType!
   emptyWorkspaceTrash(
     input: EmptyWorkspaceTrashInput!
   ): DeleteDocumentsPermanentlyPayload!
@@ -2694,6 +2704,13 @@ type ApiMutationRoot {
   ): CalendarIcsImportResult!
   importWorkspaceTags(input: ImportWorkspaceTagsInput!): WorkspaceTagTransfer!
   installLicense(license: Upload!, workspaceId: String!): LicenseType!
+  """
+  Instantiate a clean editable `WordDocument` from a `.dotx` or workspace
+  Word template, resetting `CoreProps` and stripping comments/protection.
+  """
+  instantiateWordDocTemplate(
+    input: InstantiateWordDocTemplateInput!
+  ): WordDocMutationResultType!
   inviteMembers(emails: [String!]!, workspaceId: String!): [InviteResult!]!
   inviteServerUserById(
     role: String
@@ -2780,6 +2797,11 @@ type ApiMutationRoot {
   removeOrganizationUnitMemberAsManager(unitId: ID!, userId: ID!): Boolean!
   removeWorkspaceEmbeddingFiles(fileId: String!, workspaceId: String!): Boolean!
   renamePasskey(id: ID!, label: String!): PasskeyCredentialType!
+  """
+  Rename a native `WordDocument` (`docs.title` + workspace root) without
+  mutating original package bytes when `edited = false`.
+  """
+  renameWordDoc(input: RenameWordDocInput!): RenameWordDocResultType!
   renameWorkspaceTag(input: RenameWorkspaceTagInput!): WorkspaceTag!
   reopenComment(commentId: String!): CommentType!
   reorderDatabaseFields(
@@ -2971,6 +2993,13 @@ type ApiMutationRoot {
     originOperationId: UUID!
   ): WorkspaceContentPreflightType!
   unlinkCalendarAccount(accountId: String!): Boolean!
+  """
+  Verify a Word document protection password in zeroized memory and
+  permanently clear `w:documentProtection` with a durable audit record.
+  """
+  unlockWordDocProtection(
+    input: UnlockWordDocProtectionInput!
+  ): UnlockWordDocProtectionResultType!
   """
   Unpin a named document version.
   """
@@ -3407,6 +3436,10 @@ type ApiQueryRoot {
   serverSetupStatus: ServerSetupStatusType!
   serverUsers(search: String!, skip: Int, take: Int): [ServerUserSearchResult!]!
   user(email: String!): UserOrLimitedUser
+  """
+  Read authoritative metadata and protection state for a native `WordDocument`.
+  """
+  wordDocInfo(docId: ID!, workspaceId: ID!): WordDocInfoType!
   workspace(docId: String, id: String!): WorkspaceType
   """
   Authored native series, independent of their current projected window.
@@ -5864,6 +5897,13 @@ input CreateUserInput {
   email: String!
   name: String
   password: String
+}
+
+input CreateWordDocInput {
+  folderId: String
+  locale: String
+  title: String
+  workspaceId: ID!
 }
 
 input CreateWorkbookInput {
@@ -9350,6 +9390,22 @@ type DocumentVersioningSettingsType {
   retentionCount: Int!
 }
 
+input DuplicateWordDocInput {
+  """
+  Explicit consent to drop unusable mail-merge links when materializing a copy.
+  """
+  discardMailMerge: Boolean! = false
+  docId: ID!
+  """
+  When `true`, strips digital signatures, `w:writeProtection`,
+  `w:documentProtection`, and comments ("Edit copy").
+  """
+  editCopy: Boolean! = false
+  folderId: String
+  title: String
+  workspaceId: ID!
+}
+
 """
 Brief user info returned in pageMeta and history entries.
 """
@@ -10473,6 +10529,13 @@ enum InstanceStateType {
   Ok
   Retired
   UpdateAvailable
+}
+
+input InstantiateWordDocTemplateInput {
+  folderId: String
+  templateDocId: ID!
+  title: String
+  workspaceId: ID!
 }
 
 type InvalidAppConfigDataType {
@@ -13254,6 +13317,23 @@ input RemoveContextFileInput {
   fileId: String!
 }
 
+input RenameWordDocInput {
+  docId: ID!
+  title: String!
+  workspaceId: ID!
+}
+
+"""
+Result returned by `renameWordDoc`.
+"""
+type RenameWordDocResultType {
+  """
+  Canonical workspace-scoped document key (`docs.external_id`).
+  """
+  docId: String!
+  title: String!
+}
+
 input RenameWorkspaceTagInput {
   name: String!
   tagId: ID!
@@ -15026,6 +15106,23 @@ type UnknownOauthProviderDataType {
   message: String!
 }
 
+input UnlockWordDocProtectionInput {
+  docId: ID!
+  password: String
+  workspaceId: ID!
+}
+
+"""
+Result returned by `unlockWordDocProtection`.
+"""
+type UnlockWordDocProtectionResultType {
+  """
+  Canonical workspace-scoped document key (`docs.external_id`).
+  """
+  docId: String!
+  protectedFlags: WordDocProtectedFlagsType!
+}
+
 type UnsupportedClientVersionDataType {
   message: String!
 }
@@ -15811,6 +15908,73 @@ enum ValidationSeverityType {
 
 type VersionRejectedDataType {
   message: String!
+}
+
+"""
+Active Word `w:documentProtection` edit restriction mode.
+"""
+enum WordDocEditProtection {
+  Comments
+  FormattingOnly
+  Forms
+  ReadOnly
+  TrackedChanges
+}
+
+"""
+Metadata snapshot returned by `wordDocInfo`.
+"""
+type WordDocInfoType {
+  createdAt: DateTime!
+  """
+  Canonical workspace-scoped document key (`docs.external_id`).
+  """
+  docId: String!
+  edited: Boolean!
+  headPackageBytes: Int!
+  originalPackageBytes: Int!
+  packageFlavor: WordDocPackageFlavor!
+  protectedFlags: WordDocProtectedFlagsType!
+  sourceFormat: String!
+  title: String!
+  updatedAt: DateTime!
+  workspaceId: ID!
+}
+
+"""
+Result returned by `createWordDoc`, `duplicateWordDoc`, and `instantiateWordDocTemplate`.
+"""
+type WordDocMutationResultType {
+  """
+  Canonical workspace-scoped document key (`docs.external_id`).
+  """
+  docId: String!
+  packageFlavor: WordDocPackageFlavor!
+  protectedFlags: WordDocProtectedFlagsType!
+  title: String!
+}
+
+"""
+OOXML package flavor stored for a native `WordDocument`.
+"""
+enum WordDocPackageFlavor {
+  Docm
+  Docx
+  Dotm
+  Dotx
+}
+
+"""
+Structured protection, signature, privacy, and mail-merge state of a `WordDocument`.
+"""
+type WordDocProtectedFlagsType {
+  canUnlockInPlace: Boolean!
+  editRestriction: WordDocEditProtection
+  hasPasswordHash: Boolean!
+  isProtected: Boolean!
+  protectFormatting: Boolean!
+  signed: Boolean!
+  writeProtected: Boolean!
 }
 
 """

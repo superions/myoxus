@@ -414,6 +414,97 @@ impl BlobKey {
   }
 }
 
+/// Typed object-storage port for immutable `WordDocument` packages stored under
+/// `StorageObjectNamespace::WordDocPackages` (`word-doc-packages/{object_id}`).
+#[async_trait]
+pub trait WordDocPackageStoragePort: Send + Sync {
+  /// Store an immutable Word package under a fresh `word-doc-packages/{object_id}`
+  /// key, returning `(object_key, sha256, package_bytes)`.
+  async fn put_package(
+    &self,
+    bytes: &[u8],
+  ) -> Result<(String, [u8; 32], u64), myoxus_domain::repositories::RepositoryError>;
+  /// Download an immutable Word package by its `word-doc-packages/{object_id}` key.
+  async fn get_package(&self, object_key: &str) -> Result<Vec<u8>, myoxus_domain::repositories::RepositoryError>;
+  /// Delete an unreferenced Word package object idempotently.
+  async fn delete_package(&self, object_key: &str) -> Result<(), myoxus_domain::repositories::RepositoryError>;
+}
+
+/// In-memory [`WordDocPackageStoragePort`] implementation for isolated unit tests.
+#[derive(Debug, Default)]
+pub struct InMemoryWordDocPackageStore {
+  objects: std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>,
+}
+
+impl InMemoryWordDocPackageStore {
+  pub fn new() -> Self {
+    Self::default()
+  }
+
+  /// Return the number of stored package objects.
+  pub fn len(&self) -> usize {
+    self.objects.lock().map(|g| g.len()).unwrap_or(0)
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.len() == 0
+  }
+
+  pub fn contains_key(&self, key: &str) -> bool {
+    self.objects.lock().map(|g| g.contains_key(key)).unwrap_or(false)
+  }
+}
+
+#[async_trait]
+impl WordDocPackageStoragePort for InMemoryWordDocPackageStore {
+  async fn put_package(
+    &self,
+    bytes: &[u8],
+  ) -> Result<(String, [u8; 32], u64), myoxus_domain::repositories::RepositoryError> {
+    use myoxus_domain::repositories::RepositoryError;
+    use myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES;
+    use sha2::{Digest, Sha256};
+
+    let size = u64::try_from(bytes.len())
+      .map_err(|_| RepositoryError::Validation("word document package exceeds byte limit".into()))?;
+    if size == 0 || size > WORD_DOC_MAX_PACKAGE_BYTES {
+      return Err(RepositoryError::Validation(
+        "word document package size must be between 1 and 104857600 bytes".into(),
+      ));
+    }
+    let sha256: [u8; 32] = Sha256::digest(bytes).into();
+    let key = format!("word-doc-packages/{}", Uuid::new_v4());
+    let mut guard = self
+      .objects
+      .lock()
+      .map_err(|_| RepositoryError::Storage("word doc package store mutex poisoned".into()))?;
+    guard.insert(key.clone(), bytes.to_vec());
+    Ok((key, sha256, size))
+  }
+
+  async fn get_package(&self, object_key: &str) -> Result<Vec<u8>, myoxus_domain::repositories::RepositoryError> {
+    use myoxus_domain::repositories::RepositoryError;
+    let guard = self
+      .objects
+      .lock()
+      .map_err(|_| RepositoryError::Storage("word doc package store mutex poisoned".into()))?;
+    guard
+      .get(object_key)
+      .cloned()
+      .ok_or(RepositoryError::NotFound("word_doc_package"))
+  }
+
+  async fn delete_package(&self, object_key: &str) -> Result<(), myoxus_domain::repositories::RepositoryError> {
+    use myoxus_domain::repositories::RepositoryError;
+    let mut guard = self
+      .objects
+      .lock()
+      .map_err(|_| RepositoryError::Storage("word doc package store mutex poisoned".into()))?;
+    guard.remove(object_key);
+    Ok(())
+  }
+}
+
 /// Domain-level blob persistence and business-logic port.
 ///
 /// Unlike [`super::BlobStoragePort`] (which deals with raw bytes), this trait

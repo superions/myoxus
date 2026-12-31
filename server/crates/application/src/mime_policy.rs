@@ -110,14 +110,38 @@ const MAX_ZIP_REFINE_ENTRIES: u64 = 20_000;
 /// multi-GB files are never buffered into RAM.
 const MAX_OLE_CFB_PATH_INSPECT_BYTES: u64 = 16 * 1024 * 1024;
 
-/// Inspect an opened ZIP archive's central directory (and small `mimetype`
-/// entry for ODF) to classify OOXML, macro-enabled OOXML, and ODF containers
-/// strictly by content structure.
+/// Returns `true` when `mime` names a macro-enabled OOXML Office format (`*.macroEnabled.12`).
+#[must_use]
+pub fn is_macro_enabled_office_mime(mime: &str) -> bool {
+  matches!(
+    mime.trim().to_ascii_lowercase().as_str(),
+    "application/vnd.ms-word.document.macroenabled.12"
+      | "application/vnd.ms-word.template.macroenabled.12"
+      | "application/vnd.ms-excel.sheet.macroenabled.12"
+      | "application/vnd.ms-excel.template.macroenabled.12"
+      | "application/vnd.ms-powerpoint.presentation.macroenabled.12"
+      | "application/vnd.ms-powerpoint.template.macroenabled.12"
+  )
+}
+
+/// Inspect an opened ZIP archive's central directory (and small `mimetype` /
+/// `[Content_Types].xml` / `word/_rels/*.rels` entries) to classify OOXML,
+/// template, macro-enabled OOXML, and ODF containers strictly by content structure.
+///
+/// Fails closed to `"application/zip"` when `[Content_Types].xml` is duplicated
+/// (case-insensitively), exceeds the bounded read limit, or cannot be parsed.
 fn refine_zip_archive_mime<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> String {
+  use crate::docx::shared::{
+    MAX_CONTENT_TYPES_INSPECT_BYTES, MAX_RELS_INSPECT_BYTES, WordContentTypesKind, inspect_content_types_xml,
+    inspect_rels_xml, read_zip_entry_strict,
+  };
+
   if (archive.len() as u64) > MAX_ZIP_REFINE_ENTRIES {
     return "application/zip".to_string();
   }
-  let mut has_content_types = false;
+  let mut content_types_entries: Vec<String> = Vec::new();
+  let mut doc_rels_entries: Vec<String> = Vec::new();
+  let mut other_word_rels_entries: Vec<String> = Vec::new();
   let mut has_word_doc = false;
   let mut has_ppt_pres = false;
   let mut has_xl_workbook = false;
@@ -125,23 +149,77 @@ fn refine_zip_archive_mime<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> 
   let mut has_odf_mimetype = false;
   for name in archive.file_names().take(MAX_ZIP_REFINE_ENTRIES as usize).flatten() {
     let lower = name.as_ref().replace('\\', "/").to_ascii_lowercase();
-    if lower == "[content_types].xml" {
-      has_content_types = true;
-    } else if lower == "word/document.xml" {
+    let trimmed = lower.trim_start_matches('/');
+    if trimmed == "[content_types].xml" {
+      content_types_entries.push(name.into_owned());
+    } else if trimmed == "word/document.xml" {
       has_word_doc = true;
-    } else if lower == "ppt/presentation.xml" {
+    } else if trimmed == "word/_rels/document.xml.rels" {
+      doc_rels_entries.push(name.into_owned());
+    } else if trimmed.starts_with("word/_rels/") && trimmed.ends_with(".rels") {
+      if other_word_rels_entries.len() < 32 {
+        other_word_rels_entries.push(name.into_owned());
+      }
+    } else if trimmed == "ppt/presentation.xml" {
       has_ppt_pres = true;
-    } else if lower == "xl/workbook.xml" {
+    } else if trimmed == "xl/workbook.xml" {
       has_xl_workbook = true;
-    } else if lower == "mimetype" {
+    } else if trimmed == "mimetype" {
       has_odf_mimetype = true;
-    } else if lower.ends_with("/vbaproject.bin") || lower == "vbaproject.bin" {
+    } else if trimmed.ends_with("/vbaproject.bin") || trimmed == "vbaproject.bin" {
       has_vba_macro = true;
     }
   }
-  if has_content_types {
+  if content_types_entries.len() > 1 || doc_rels_entries.len() > 1 {
+    // Fail closed on duplicate case-variant `[Content_Types].xml` or `word/_rels/document.xml.rels`.
+    return "application/zip".to_string();
+  }
+  if let Some(ct_name) = content_types_entries.first() {
+    let Some(ct_buf) = read_zip_entry_strict(archive, ct_name, MAX_CONTENT_TYPES_INSPECT_BYTES) else {
+      return "application/zip".to_string();
+    };
+    let Some((word_ct_kind, ct_has_vba)) = inspect_content_types_xml(&ct_buf) else {
+      return "application/zip".to_string();
+    };
+    let mut rels_has_vba = false;
+    for rels_name in doc_rels_entries.iter().chain(other_word_rels_entries.iter()) {
+      let Some(rels_buf) = read_zip_entry_strict(archive, rels_name, MAX_RELS_INSPECT_BYTES) else {
+        return "application/zip".to_string();
+      };
+      let Some((vba, _)) = inspect_rels_xml(&rels_buf) else {
+        return "application/zip".to_string();
+      };
+      rels_has_vba |= vba;
+    }
+    let has_macro = has_vba_macro || ct_has_vba || rels_has_vba;
+
+    match word_ct_kind {
+      WordContentTypesKind::MacroTemplate => {
+        return "application/vnd.ms-word.template.macroEnabled.12".to_string();
+      }
+      WordContentTypesKind::MacroDocument => {
+        return "application/vnd.ms-word.document.macroEnabled.12".to_string();
+      }
+      WordContentTypesKind::Template => {
+        return if has_macro {
+          "application/vnd.ms-word.template.macroEnabled.12"
+        } else {
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+        }
+        .to_string();
+      }
+      WordContentTypesKind::Document => {
+        return if has_macro {
+          "application/vnd.ms-word.document.macroEnabled.12"
+        } else {
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        }
+        .to_string();
+      }
+      WordContentTypesKind::None => {}
+    }
     if has_word_doc {
-      return if has_vba_macro {
+      return if has_macro {
         "application/vnd.ms-word.document.macroEnabled.12"
       } else {
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -149,7 +227,7 @@ fn refine_zip_archive_mime<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> 
       .to_string();
     }
     if has_ppt_pres {
-      return if has_vba_macro {
+      return if has_macro {
         "application/vnd.ms-powerpoint.presentation.macroEnabled.12"
       } else {
         "application/vnd.openxmlformats-officedocument.presentationml.presentation"
@@ -157,7 +235,7 @@ fn refine_zip_archive_mime<R: Read + Seek>(archive: &mut zip::ZipArchive<R>) -> 
       .to_string();
     }
     if has_xl_workbook {
-      return if has_vba_macro {
+      return if has_macro {
         "application/vnd.ms-excel.sheet.macroEnabled.12"
       } else {
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
@@ -223,6 +301,9 @@ fn refine_container_mime(bytes: &[u8], detected: &str) -> String {
   match detected {
     "application/zip"
     | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    | "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+    | "application/vnd.ms-word.document.macroEnabled.12"
+    | "application/vnd.ms-word.template.macroEnabled.12"
     | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
     | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
     | "application/vnd.oasis.opendocument.text"
@@ -329,6 +410,9 @@ fn refine_ole_cfb_mime(bytes: &[u8], file_name: &str) -> String {
       .map(str::to_ascii_lowercase);
     return match ext.as_deref() {
       Some("docx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      Some("dotx") => "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+      Some("docm") => "application/vnd.ms-word.document.macroEnabled.12",
+      Some("dotm") => "application/vnd.ms-word.template.macroEnabled.12",
       Some("pptx") => "application/vnd.openxmlformats-officedocument.presentationml.presentation",
       Some("xlsx") => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       _ => "application/x-ole-storage",
@@ -525,6 +609,9 @@ pub fn detect_mime_from_path(
     let detected = match kind.mime_type() {
       "application/zip"
       | "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      | "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+      | "application/vnd.ms-word.document.macroEnabled.12"
+      | "application/vnd.ms-word.template.macroEnabled.12"
       | "application/vnd.openxmlformats-officedocument.presentationml.presentation"
       | "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       | "application/vnd.oasis.opendocument.text"
@@ -905,6 +992,50 @@ mod tests {
       detect_mime(&backslash_docm, "macro-bs.docx", "").effective_mime,
       "application/vnd.ms-word.document.macroEnabled.12"
     );
+    // `[Content_Types].xml` macro main-part and template main-part detection
+    // even when no `vbaProject.bin` entry is present.
+    let ct_macro_docm = build_zip(&[
+      (
+        "[Content_Types].xml",
+        br#"<Types><Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.document.macroEnabled.main+xml"/></Types>"#,
+      ),
+      ("word/document.xml", b"<w:document/>"),
+    ]);
+    assert_eq!(
+      detect_mime(&ct_macro_docm, "renamed.docx", "").effective_mime,
+      "application/vnd.ms-word.document.macroEnabled.12"
+    );
+    let ct_dotx = build_zip(&[
+      (
+        "[Content_Types].xml",
+        br#"<Types><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.template.main+xml"/></Types>"#,
+      ),
+      ("word/document.xml", b"<w:document/>"),
+    ]);
+    assert_eq!(
+      detect_mime(&ct_dotx, "template.dotx", "").effective_mime,
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+    );
+    let ct_dotm = build_zip(&[
+      (
+        "[Content_Types].xml",
+        br#"<Types><Override PartName="/word/document.xml" ContentType="application/vnd.ms-word.template.macroEnabledTemplate.main+xml"/></Types>"#,
+      ),
+      ("word/document.xml", b"<w:document/>"),
+    ]);
+    assert_eq!(
+      detect_mime(&ct_dotm, "template.dotx", "").effective_mime,
+      "application/vnd.ms-word.template.macroEnabled.12"
+    );
+    assert!(is_macro_enabled_office_mime(
+      "application/vnd.ms-word.document.macroEnabled.12"
+    ));
+    assert!(is_macro_enabled_office_mime(
+      "application/vnd.ms-word.template.macroEnabled.12"
+    ));
+    assert!(!is_macro_enabled_office_mime(
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+    ));
     // Truncated/malformed ZIP with 35-byte `PK\x03\x04...word/` prefix must fail
     // closed to `application/zip`, never macro-free `.docx`.
     let mut forged_prefix = b"PK\x03\x04".to_vec();
@@ -1038,6 +1169,18 @@ mod tests {
     assert_eq!(
       detect_mime(&valid_enc, "secret.docx", "").effective_mime,
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    );
+    assert_eq!(
+      detect_mime(&valid_enc, "secret.dotx", "").effective_mime,
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+    );
+    assert_eq!(
+      detect_mime(&valid_enc, "secret.docm", "").effective_mime,
+      "application/vnd.ms-word.document.macroEnabled.12"
+    );
+    assert_eq!(
+      detect_mime(&valid_enc, "secret.dotm", "").effective_mime,
+      "application/vnd.ms-word.template.macroEnabled.12"
     );
     assert_eq!(
       detect_mime(&valid_enc, "secret.pptx", "").effective_mime,

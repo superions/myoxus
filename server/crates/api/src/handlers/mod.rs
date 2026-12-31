@@ -38,6 +38,7 @@ pub mod rpc;
 pub mod scim;
 pub mod search;
 pub mod template_export;
+pub mod word_doc;
 pub mod workspace_doc;
 pub mod workspace_export;
 pub mod workspace_import;

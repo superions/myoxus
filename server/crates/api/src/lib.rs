@@ -57,6 +57,7 @@ pub mod state;
 pub mod telemetry_worker;
 pub mod transcription_runtime;
 pub mod websocket;
+pub mod word_doc_mcp;
 pub mod workbook_mcp;
 pub mod workspace_automation_worker;
 pub mod workspace_content_coordination;
@@ -524,6 +525,10 @@ fn build_mcp_tool_state(
     workbook_publisher: Some(Arc::new(crate::workbook_mcp::ApiWorkbookLivePublisher::new(
       state_arc.clone(),
     ))),
+    word_doc_service: Some(state.word_doc_service()),
+    word_doc_publisher: Some(Arc::new(crate::word_doc_mcp::ApiWordDocLivePublisher::new(
+      state_arc.clone(),
+    ))),
     phase4_services: Some(crate::mcp_phase4::build_phase4_services(state)),
     phase5_services: Some(crate::mcp_phase5::build_phase5_services(state)),
     phase6_database_services: Some(crate::mcp_phase6_database::build_phase6_database_services(state)),
@@ -813,6 +818,43 @@ fn build_router_with_options(
     .route(
       "/api/workspaces/{workspace_id}/docs/{guid}/export/xlsx",
       post(handlers::xlsx::export).layer(DefaultBodyLimit::max(4096)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/import/word-doc",
+      post(handlers::word_doc::import_word_doc_handler)
+        .layer(DefaultBodyLimit::max(handlers::word_doc::WORD_DOC_UPLOAD_BODY_LIMIT)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/import/word-doc/from-blob",
+      post(handlers::word_doc::import_word_doc_from_blob_handler).layer(DefaultBodyLimit::max(16 * 1024)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/export/word-doc",
+      get(handlers::word_doc::export_word_doc_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/export/word-pdf",
+      get(handlers::word_doc::export_word_pdf_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/word-preview/meta",
+      get(handlers::word_doc::word_preview_meta_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/word-preview/pages/{pageIndex}",
+      get(handlers::word_doc::word_preview_page_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/word-media/{*media_key}",
+      get(handlers::word_doc::media::word_doc_media_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/word-graphics/{graphic_id}/preview",
+      get(handlers::word_doc::media::word_doc_graphic_preview_handler),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/{guid}/word-fields/refresh",
+      post(handlers::word_doc::fields::word_doc_fields_refresh_handler).layer(DefaultBodyLimit::max(16 * 1024)),
     )
     .route(
       "/api/workspaces/{workspace_id}/docs/preview-excerpts",

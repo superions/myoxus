@@ -113,6 +113,7 @@ pub struct WorkspaceExportCapture {
   pub(crate) metadata: Arc<DocumentMetadataService>,
   pub(crate) tags: Arc<dyn WorkspaceTagRepository>,
   pub(crate) blobs: Arc<BlobService>,
+  pub(crate) word_docs: Option<Arc<crate::word_doc::WordDocService>>,
 }
 
 impl WorkspaceExportCapture {
@@ -131,7 +132,20 @@ impl WorkspaceExportCapture {
       metadata,
       tags,
       blobs,
+      word_docs: None,
     }
+  }
+
+  /// Attach the authoritative `WordDocService` used by Wave 2 `.docx` workspace
+  /// export flows (`WD-04c`).
+  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
+    self.word_docs = Some(word_docs);
+    self
+  }
+
+  /// Access the attached `WordDocService` when configured.
+  pub fn word_docs(&self) -> Option<&Arc<crate::word_doc::WordDocService>> {
+    self.word_docs.as_ref()
   }
 
   /// Assert workspace-level permissions required for export.

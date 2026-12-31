@@ -284,6 +284,10 @@ pub struct ServiceRegistry {
   /// PDF-Export V2 blob store (templates/brand/fonts/icc). Optional for the
   /// same reason as `pdf_icc_repo`.
   pub(crate) pdf_blob_store: Option<Arc<myoxus_infrastructure::pdf_export::PdfBlobStore>>,
+  /// Authoritative `WordDocPackages` object-storage adapter for native Text documents.
+  /// Narrow in-memory tests fall back to `word_doc_in_memory_package_store`; production
+  /// composition requires wiring `WordDocPackageStore`.
+  pub(crate) word_doc_package_store: Option<Arc<dyn myoxus_application::ports::blob::WordDocPackageStoragePort>>,
   /// PDF-Export V2 template registry (P-PDF-TPL-08). Backs both admin
   /// templated CRUD and the workspace-scoped read-only listing
   /// (`P-PDF-TPL-10`). Optional for the same reason as `pdf_icc_repo`.
@@ -736,6 +740,13 @@ pub struct ApiStateInner {
   /// Bounded private Page-preview caches and admission controls. Construction-
   /// bound capacities are captured from the startup configuration.
   pub preview_runtime: Arc<PreviewRuntime>,
+  /// Shared per-state in-memory fallback package store used only in narrow tests
+  /// where production `WordDocPackageStore` is not attached.
+  pub(crate) word_doc_in_memory_package_store: Arc<myoxus_application::ports::blob::InMemoryWordDocPackageStore>,
+  /// Bounded private cache for `WordDocument` preview metadata and page PNGs.
+  pub(crate) word_doc_preview_cache: Arc<myoxus_application::word_doc::WordDocPreviewCache>,
+  /// Bounded concurrency permits for `WordDocument` upload, import, preview, and export routes.
+  pub(crate) word_doc_semaphores: crate::handlers::word_doc::WordDocSemaphores,
   /// Runtime-configurable logging service (P33-B).
   ///
   /// `None` only in minimal test configurations where no reload handle
@@ -1035,6 +1046,7 @@ impl ApiState {
           pdf_icc_repo: None,
           pdf_font_repo: None,
           pdf_blob_store: None,
+          word_doc_package_store: None,
           pdf_template_repo: None,
           pdf_assignment_repo: None,
           pdf_brand_repo: None,
@@ -1088,6 +1100,9 @@ impl ApiState {
         },
         query_cache,
         preview_runtime,
+        word_doc_in_memory_package_store: Arc::new(myoxus_application::ports::blob::InMemoryWordDocPackageStore::new()),
+        word_doc_preview_cache: Arc::new(myoxus_application::word_doc::WordDocPreviewCache::default()),
+        word_doc_semaphores: crate::handlers::word_doc::WordDocSemaphores::default(),
         socket_io: Arc::new(std::sync::RwLock::new(None)),
         logging: None,
         redis_ws_adapter: None,
@@ -1267,6 +1282,7 @@ impl ApiState {
           pdf_icc_repo: None,
           pdf_font_repo: None,
           pdf_blob_store: None,
+          word_doc_package_store: None,
           pdf_template_repo: None,
           pdf_assignment_repo: None,
           pdf_brand_repo: None,
@@ -1320,6 +1336,9 @@ impl ApiState {
         },
         query_cache,
         preview_runtime,
+        word_doc_in_memory_package_store: Arc::new(myoxus_application::ports::blob::InMemoryWordDocPackageStore::new()),
+        word_doc_preview_cache: Arc::new(myoxus_application::word_doc::WordDocPreviewCache::default()),
+        word_doc_semaphores: crate::handlers::word_doc::WordDocSemaphores::default(),
         socket_io: Arc::new(std::sync::RwLock::new(None)),
         logging: None,
         redis_ws_adapter: None,
@@ -1486,6 +1505,7 @@ impl ApiState {
         self.services.template_registry_service.is_none(),
       ),
       ("webauthn_service", self.services.webauthn_service.is_none()),
+      ("word_doc_package_store", self.services.word_doc_package_store.is_none()),
       (
         "workspace_automation_service",
         self.services.workspace_automation_service.is_none(),
@@ -2237,7 +2257,8 @@ impl ApiState {
       .with_instantiation_assets(self.blob_service())
       .with_organization_context(self.organization_template_context_service())
       .with_workspace_context(self.workspace().clone())
-      .with_account(Arc::new(self.clone())),
+      .with_account(Arc::new(self.clone()))
+      .with_word_docs(self.word_doc_service()),
     ))
   }
 
@@ -2676,6 +2697,47 @@ impl ApiState {
 
   pub fn pdf_blob_store(&self) -> Option<Arc<myoxus_infrastructure::pdf_export::PdfBlobStore>> {
     self.services.pdf_blob_store.clone()
+  }
+
+  /// Wire the production `WordDocPackageStore` for native Text documents (`WD-04b`).
+  pub fn with_word_doc_package_store(
+    mut self,
+    store: Arc<dyn myoxus_application::ports::blob::WordDocPackageStoragePort>,
+  ) -> Self {
+    let inner = self.inner_mut();
+    inner.services.word_doc_package_store = Some(store);
+    self
+  }
+
+  /// Resolve the active `WordDocPackages` storage port (falling back to the
+  /// state-scoped in-memory store only in narrow tests).
+  pub fn word_doc_package_store(&self) -> Arc<dyn myoxus_application::ports::blob::WordDocPackageStoragePort> {
+    self
+      .services
+      .word_doc_package_store
+      .clone()
+      .unwrap_or_else(|| self.word_doc_in_memory_package_store.clone())
+  }
+
+  /// Authoritative native `WordDocument` service bound to current state services.
+  pub fn word_doc_service(&self) -> Arc<myoxus_application::word_doc::WordDocService> {
+    Arc::new(myoxus_application::word_doc::WordDocService::new(
+      Arc::new(self.doc().clone()),
+      self.permission_service(),
+      self.blob_service(),
+      self.word_doc_package_store(),
+      self.audit_recorder().clone(),
+    ))
+  }
+
+  /// Bounded private preview cache for `WordDocument` metadata and page PNGs.
+  pub fn word_doc_preview_cache(&self) -> Arc<myoxus_application::word_doc::WordDocPreviewCache> {
+    self.word_doc_preview_cache.clone()
+  }
+
+  /// Bounded concurrency semaphores for `WordDocument` HTTP routes.
+  pub fn word_doc_semaphores(&self) -> &crate::handlers::word_doc::WordDocSemaphores {
+    &self.word_doc_semaphores
   }
 
   /// P-PDF-TPL-08: wire the template registry repository.
@@ -3657,6 +3719,7 @@ oauth:
         "task_recurrence_service",
         "template_registry_service",
         "webauthn_service",
+        "word_doc_package_store",
         "workspace_automation_service",
         "workspace_content_cluster_coordinator",
         "workspace_content_control_service",

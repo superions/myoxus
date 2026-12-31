@@ -467,6 +467,20 @@ pub trait DocUpdateStore: Send + Sync {
     Err(AuthError::Storage("accepted Project placement unavailable".into()))
   }
 
+  /// Permanently clear `w:documentProtection` on a `WordDocument` under
+  /// canonical lock order (`workspace_storage_stats FOR UPDATE` before
+  /// `document_word_docs`), advancing `head_package_id`, flipping `edited = true`,
+  /// clearing `protected_flags`, and appending the unlocked Yjs delta + broadcast outbox.
+  async fn unlock_word_doc_protection(
+    &self,
+    _workspace_id: Uuid,
+    _doc_id: Uuid,
+    _actor_user_id: Uuid,
+    _write: crate::word_doc::WordDocProtectionUnlockWrite,
+  ) -> AuthResult<crate::word_doc::WordDocProtectionUnlockCommit> {
+    Err(AuthError::Storage("word document protection unlock unavailable".into()))
+  }
+
   /// Append a Yjs binary update to the update log for a document.
   ///
   /// The server assigns the sequence number from the current persisted document
@@ -668,6 +682,16 @@ pub trait DocLoadStore: Send + Sync {
     _selection: crate::xlsx::WorkbookSelection,
   ) -> AuthResult<Option<crate::xlsx::WorkbookRevision>> {
     Err(AuthError::Storage("workbook storage unavailable".into()))
+  }
+
+  /// Read one `WordDocument` metadata + selected package reference consistently.
+  async fn word_doc_record(
+    &self,
+    _workspace_id: Uuid,
+    _doc_id: Uuid,
+    _selection: crate::word_doc::WordDocPackageSelection,
+  ) -> AuthResult<Option<crate::word_doc::WordDocStoredRecord>> {
+    Err(AuthError::Storage("word document storage unavailable".into()))
   }
 
   /// Stream one document state in snapshot-then-sequence order.

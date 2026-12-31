@@ -208,6 +208,12 @@ impl OkfBundleExportService {
     self
   }
 
+  /// Attach the authoritative `WordDocService` for native `.docx` OKF bundle export (`WD-04c`).
+  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
+    self.capture = self.capture.with_word_docs(word_docs);
+    self
+  }
+
   /// Build an authorized preview of an OKF v0.3 bundle with **zero** blob
   /// downloads, running full path planning, OKF projection, and
   /// `myoxus_okf::validate_bundle`.
