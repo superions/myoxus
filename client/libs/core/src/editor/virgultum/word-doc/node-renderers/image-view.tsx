@@ -843,7 +843,6 @@ export function WordDocImageView({
       tabIndex={0}
       role="figure"
       aria-label={ariaLabel}
-      aria-selected={selected ? true : undefined}
       style={figureStyle}
       data-word-obj-id={objId}
       data-word-obj-type="image"

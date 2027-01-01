@@ -2,21 +2,18 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
-import { WorkspaceTagsInlineEditor } from "@myoxus/core/components/tags";
+import {
+  InlineTagList,
+  type TagLike,
+  WorkspaceTagsInlineEditor,
+} from "@myoxus/core/components/tags";
 import { TagService } from "@myoxus/core/modules/tag";
 import { WorkspaceService } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
 import { PlusIcon } from "@myoxus/icons/react";
 import { useLiveData, useService } from "@myoxus/infra";
-import {
-  Button,
-  Divider,
-  EmptyState,
-  Group,
-  type MenuRef,
-  Stack,
-} from "@myoxus/ui-facade";
-import { useCallback, useRef } from "react";
+import { Button, Divider, EmptyState, Group, Stack } from "@myoxus/ui-facade";
+import { useCallback, useMemo } from "react";
 
 export function DocumentTagsSidecard({
   docId,
@@ -29,12 +26,30 @@ export function DocumentTagsSidecard({
   const tagService = useService(TagService);
   const workspace = useService(WorkspaceService).workspace;
   const navigator = useNavigateHelper();
-  const editorRef = useRef<MenuRef>(null);
   const catalogState = useLiveData(tagService.tagList.catalogState$);
   const assignmentState = useLiveData(
     tagService.tagList.assignmentState$(docId),
   );
+  const tagMetas = useLiveData(tagService.tagList.tagMetas$);
   const selectedTags = useLiveData(tagService.tagList.tagIdsByPageId$(docId));
+
+  const selectedEntries = useMemo<TagLike[]>(() => {
+    const byId = new Map(tagMetas.map((entry) => [entry.id, entry]));
+    const matched: TagLike[] = [];
+    for (const id of selectedTags) {
+      const meta = byId.get(id);
+      if (meta) {
+        matched.push({
+          archived: meta.archived,
+          color: meta.color,
+          description: meta.description ?? undefined,
+          id: meta.id,
+          name: meta.name,
+        });
+      }
+    }
+    return matched;
+  }, [selectedTags, tagMetas]);
 
   const commit = useCallback(
     (nextIds: string[]) => tagService.tagList.setPageTags(docId, nextIds),
@@ -46,19 +61,17 @@ export function DocumentTagsSidecard({
     },
     [navigator, workspace.id],
   );
-  const openSelector = useCallback(() => {
-    editorRef.current?.changeOpen(true);
-  }, []);
+
+  const ready =
+    catalogState.status === "ready" && assignmentState.status === "ready";
+  const hasVisibleTags = selectedEntries.length > 0;
 
   const addButton =
-    !readonly &&
-    catalogState.status === "ready" &&
-    assignmentState.status === "ready" ? (
+    !readonly && ready ? (
       <Button
         aria-haspopup="menu"
         data-myoxus-ui-role="document-tags-add-action"
         data-testid="document-tags-add"
-        onClick={openSelector}
         prefix={<PlusIcon />}
         variant="primary"
       >
@@ -72,35 +85,55 @@ export function DocumentTagsSidecard({
       data-testid="document-tags-sidecard"
       pt="sm"
     >
-      <WorkspaceTagsInlineEditor
-        commit={commit}
-        assignmentState={assignmentState}
-        jumpToTag={jumpToTag}
-        placeholder={
-          <EmptyState
-            title={
-              readonly
-                ? t["com.myoxus.tags.assignment.readonly-empty"]()
-                : t["com.myoxus.tags.assignment.empty"]()
-            }
-            cta={readonly ? null : addButton}
-            data-testid="document-tags-empty"
-          />
-        }
-        readonly={readonly}
-        ref={editorRef}
-        menuPanelWidth="display"
-        selectedTags={selectedTags}
-        tagMode="inline-tag"
-      />
-      {selectedTags.length > 0 ? (
+      {!ready ? (
+        <WorkspaceTagsInlineEditor
+          commit={commit}
+          assignmentState={assignmentState}
+          jumpToTag={jumpToTag}
+          readonly
+          menuPanelWidth="display"
+          selectedTags={selectedTags}
+          tagMode="inline-tag"
+        />
+      ) : (
         <>
-          <Divider />
-          <Group justify="flex-end" data-myoxus-ui-role="document-tags-actions">
-            {addButton}
-          </Group>
+          {hasVisibleTags ? (
+            <>
+              <InlineTagList tagMode="inline-tag" tags={selectedEntries} />
+              {!readonly ? <Divider /> : null}
+            </>
+          ) : (
+            <EmptyState
+              title={
+                readonly
+                  ? t["com.myoxus.tags.assignment.readonly-empty"]()
+                  : t["com.myoxus.tags.assignment.empty"]()
+              }
+              cta={null}
+              data-testid="document-tags-empty"
+            />
+          )}
+          {!readonly && addButton ? (
+            <Group
+              justify={hasVisibleTags ? "flex-end" : "center"}
+              data-myoxus-ui-role={
+                hasVisibleTags ? "document-tags-actions" : undefined
+              }
+            >
+              <WorkspaceTagsInlineEditor
+                commit={commit}
+                assignmentState={assignmentState}
+                jumpToTag={jumpToTag}
+                readonly={false}
+                menuPanelWidth="display"
+                selectedTags={selectedTags}
+                tagMode="inline-tag"
+                trigger={addButton}
+              />
+            </Group>
+          ) : null}
         </>
-      ) : null}
+      )}
     </Stack>
   );
 }

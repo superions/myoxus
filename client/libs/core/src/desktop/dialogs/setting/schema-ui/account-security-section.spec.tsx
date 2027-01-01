@@ -146,7 +146,7 @@ describe("AccountSecuritySection", () => {
       currentRow.querySelector(
         `[title="${initialSnapshot.activeSessions[0].userAgent}"]`,
       ),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(screen.queryByTestId("revoke-session-sess-1")).toBeNull();
 
     const otherRow = screen.getByTestId("active-session-row-sess-2");
@@ -155,8 +155,8 @@ describe("AccountSecuritySection", () => {
       otherRow.querySelector(
         `[title="${initialSnapshot.activeSessions[1].userAgent}"]`,
       ),
-    ).toBeTruthy();
-    expect(screen.getByTestId("revoke-session-sess-2")).toBeTruthy();
+    ).not.toBeNull();
+    expect(screen.getByTestId("revoke-session-sess-2")).not.toBeNull();
     expect(
       formatSessionClientLabel(
         "Mozilla/5.0 (Macintosh; Intel Mac OS X) Myoxus/1.0 Electron/35",

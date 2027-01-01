@@ -1211,7 +1211,13 @@ fn preview_table_wraps_cells_in_place_and_only_admits_complete_rows() {
   let parse_rect_height = |path: &str| -> Option<(f32, f32)> {
     // Format: ... d="M X0 Y0 L X1 Y0 L X1 Y1 L X0 Y1 Z"/>
     let d = path.split("d=\"").nth(1)?.split('"').next()?;
-    let nums: Vec<f32> = d.split_whitespace().filter_map(|tok| tok.parse::<f32>().ok()).collect();
+    let nums: Vec<f32> = d
+      .split_whitespace()
+      .filter_map(|tok| match tok.parse::<f32>() {
+        Ok(value) => Some(value),
+        Err(_) => None,
+      })
+      .collect();
     if nums.len() >= 8 {
       Some((nums[0], nums[5] - nums[1]))
     } else {

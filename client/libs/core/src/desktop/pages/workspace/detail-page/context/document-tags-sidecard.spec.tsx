@@ -182,7 +182,7 @@ describe("DocumentTagsSidecard", () => {
     const { setPageTags } = configureTags();
     renderSidecard();
 
-    expect(screen.getByTestId("document-tags-sidecard")).toBeTruthy();
+    expect(screen.getByTestId("document-tags-sidecard")).not.toBeNull();
     expect(
       screen.queryByPlaceholderText("com.myoxus.search-tags.placeholder"),
     ).toBeNull();
@@ -213,7 +213,7 @@ describe("DocumentTagsSidecard", () => {
 
     expect(
       screen.getByLabelText("Historical, com.myoxus.tags.status.archived"),
-    ).toBeTruthy();
+    ).not.toBeNull();
     fireEvent.click(screen.getByTestId("document-tags-add"));
     fireEvent.click(
       await screen.findByRole("button", {
@@ -286,7 +286,7 @@ describe("DocumentTagsSidecard", () => {
 
     expect(
       screen.getByText("com.myoxus.tags.assignment.readonly-empty"),
-    ).toBeTruthy();
+    ).not.toBeNull();
     expect(screen.queryByTestId("document-tags-add")).toBeNull();
     expect(
       screen.queryByPlaceholderText("com.myoxus.search-tags.placeholder"),
@@ -297,7 +297,7 @@ describe("DocumentTagsSidecard", () => {
     configureTags({ status: "loading" });
     renderSidecard();
 
-    expect(screen.getByTestId("workspace-tags-loading")).toBeTruthy();
+    expect(screen.getByTestId("workspace-tags-loading")).not.toBeNull();
     expect(screen.queryByTestId("document-tags-empty")).toBeNull();
     expect(screen.queryByTestId("document-tags-add")).toBeNull();
   });

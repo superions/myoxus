@@ -268,18 +268,77 @@ und [Design & Erscheinungsbild (Englisch)](../../ops/administration/design.md).
 
 ## Import und Export: Wissen flexibel mitnehmen
 
-| Quelle oder Ziel                                                         | Weg in Myoxus                                                                                                                                                                                                                                                                                                                               | Worauf du achten solltest                                                                                    |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| Markdown                                                                 | Einzelne Dokumentdateien und unterstützte ZIP-Sammlungen                                                                                                                                                                                                                                                                                    | Verknüpfungen, Medienanhänge und syntaxspezifische Umwandlungen                                              |
-| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.pptx`) | Dokument- und Präsentationsimport (einschließlich flüchtiger Passwortentsperrung, vektorgetreuer Grafiken und PowerPoint-Foliensätze); Seiten-Export nach Word (`.docx`) und OpenDocument Text (`.odt`), Edgeless-Präsentations-Export nach PowerPoint (`.pptx`) sowie HTML-Leseexport                                                      | Struktur- und Formatierungsunterschiede                                                                      |
-| Obsidian-Vault                                                           | Expliziter Vault-ZIP-Import; kompatibler Vault-ZIP-Export                                                                                                                                                                                                                                                                                   | Vorschaudiagnosen und `myoxus-export-report.json`                                                            |
-| Open Knowledge Format (OKF v0.3)                                         | Strukturierter Wissens-Bundle-Export und -Import (`index.md`, `x-myoxus-*`-Frontmatter, Unterordner-Hierarchien und verlustfreie Anhänge)                                                                                                                                                                                                   | Validierungsdiagnosen (`E*`/`W*`/`I*`) und erhaltene Übersichtsprosa                                         |
-| Notion-Arbeitsbereich-ZIP                                                | Vollständiger serverseitiger HTML- oder Markdown-&-CSV-Import in einen neuen Arbeitsbereich mit Ordnern, formatierten Seiten, mehreren eingebetteten Datenbanken (inkl. datenbankübergreifender Relationen) und Anhängen ([Migrationsleitfaden (Englisch)](../../ops/data/backup-and-restore.md#notion-workspace-import))                   | Vorschauzahlen, herabgestufte Formeln/Rollups sowie ausgelassene Berechtigungen und Kommentare               |
-| Confluence-Space-ZIP                                                     | Vollständiger serverseitiger HTML- oder XML-Import in einen neuen Arbeitsbereich mit Seitenbaum, Space-Startseite, Standard-Makros (`code`, `mermaid`, Callouts, `expand`, `toc`, `status`, Aufgabenlisten), Tabellen, Labels und Anhängen ([Migrationsleitfaden (Englisch)](../../ops/data/backup-and-restore.md#confluence-space-import)) | Vorschaudiagnosen für Drittanbieter-Makros, Space-übergreifende Links sowie ausgelassene Historie/Kommentare |
-| Einzelner Notion-Datenbankexport                                         | Unterstützter CSV-/HTML-/ZIP-Import einer einzelnen Datenbank in einen bestehenden Arbeitsbereich                                                                                                                                                                                                                                           | Feldzuordnung, Relationen und nicht unterstützte Inhalte                                                     |
-| Bestehender AFFiNE-Arbeitsbereichs-Export                                | Unterstützter Legacy-SQLite-/Snapshot-ZIP-Importer                                                                                                                                                                                                                                                                                          | Akzeptiertes Format und Konvertierungsdiagnosen                                                              |
-| Tabellarische Daten                                                      | CSV und Myoxus-Datenbank-JSON                                                                                                                                                                                                                                                                                                               | Verluste bei CSV im Vergleich zu strukturierten Snapshot-Inhalten                                            |
-| Mermaid- & BPMN-Diagramme                                                | `.mmd`- und `.bpmn`-Import; `.mmd`-, `.bpmn`- und `.svg`-Export aus Diagramm-Studios und dem BPMN-Editor                                                                                                                                                                                                                                    | Reifegrad-Kennzeichnungen und exakte XML- bzw. quellbasierte Erhaltung                                       |
+| Quelle oder Ziel                                                                           | Weg in Myoxus                                                                                                                                                                                                                                                                                                                               | Worauf du achten solltest                                                                                            |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| Markdown                                                                                   | Einzelne Dokumentdateien und unterstützte ZIP-Sammlungen                                                                                                                                                                                                                                                                                    | Verknüpfungen, Medienanhänge und syntaxspezifische Umwandlungen                                                      |
+| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.dotx`, `.docm`, `.pptx`) | Native kollaborative **Textdokumente** (`.docx`- / `.docm`- / `.dotx`-Pakete im WordCraft Studio sowie `.doc`- / `.odt`- / `.fodt`- / `.rtf`-Konvertierung beim Import inkl. flüchtiger Passwortentsperrung), Präsentations-Import/-Export (`.pptx`) sowie Seiten-Export nach Word (`.docx`), OpenDocument Text (`.odt`) und HTML           | Erhaltsgrenzen unten; ältere `.doc`- / `.odt`- / `.fodt`- / `.rtf`-Dateien werden beim Import in `.docx` umgewandelt |
+| Obsidian-Vault                                                                             | Expliziter Vault-ZIP-Import; kompatibler Vault-ZIP-Export                                                                                                                                                                                                                                                                                   | Vorschaudiagnosen und `myoxus-export-report.json`                                                                    |
+| Open Knowledge Format (OKF v0.3)                                                           | Strukturierter Wissens-Bundle-Export und -Import (`index.md`, `x-myoxus-*`-Frontmatter, Unterordner-Hierarchien und verlustfreie Anhänge)                                                                                                                                                                                                   | Validierungsdiagnosen (`E*`/`W*`/`I*`) und erhaltene Übersichtsprosa                                                 |
+| Notion-Arbeitsbereich-ZIP                                                                  | Vollständiger serverseitiger HTML- oder Markdown-&-CSV-Import in einen neuen Arbeitsbereich mit Ordnern, formatierten Seiten, mehreren eingebetteten Datenbanken (inkl. datenbankübergreifender Relationen) und Anhängen ([Migrationsleitfaden (Englisch)](../../ops/data/backup-and-restore.md#notion-workspace-import))                   | Vorschauzahlen, herabgestufte Formeln/Rollups sowie ausgelassene Berechtigungen und Kommentare                       |
+| Confluence-Space-ZIP                                                                       | Vollständiger serverseitiger HTML- oder XML-Import in einen neuen Arbeitsbereich mit Seitenbaum, Space-Startseite, Standard-Makros (`code`, `mermaid`, Callouts, `expand`, `toc`, `status`, Aufgabenlisten), Tabellen, Labels und Anhängen ([Migrationsleitfaden (Englisch)](../../ops/data/backup-and-restore.md#confluence-space-import)) | Vorschaudiagnosen für Drittanbieter-Makros, Space-übergreifende Links sowie ausgelassene Historie/Kommentare         |
+| Einzelner Notion-Datenbankexport                                                           | Unterstützter CSV-/HTML-/ZIP-Import einer einzelnen Datenbank in einen bestehenden Arbeitsbereich                                                                                                                                                                                                                                           | Feldzuordnung, Relationen und nicht unterstützte Inhalte                                                             |
+| Bestehender AFFiNE-Arbeitsbereichs-Export                                                  | Unterstützter Legacy-SQLite-/Snapshot-ZIP-Importer                                                                                                                                                                                                                                                                                          | Akzeptiertes Format und Konvertierungsdiagnosen                                                                      |
+| Tabellarische Daten                                                                        | CSV und Myoxus-Datenbank-JSON                                                                                                                                                                                                                                                                                                               | Verluste bei CSV im Vergleich zu strukturierten Snapshot-Inhalten                                                    |
+| Mermaid- & BPMN-Diagramme                                                                  | `.mmd`- und `.bpmn`-Import; `.mmd`-, `.bpmn`- und `.svg`-Export aus Diagramm-Studios und dem BPMN-Editor                                                                                                                                                                                                                                    | Reifegrad-Kennzeichnungen und exakte XML- bzw. quellbasierte Erhaltung                                               |
+
+### Textdokumente (WordCraft Studio) und ehrliche Erhaltsgrenzen
+
+Servergestützte Arbeitsbereiche bieten neben fließenden Seiten native
+kollaborative **Textdokumente** (`.docx`, `.docm`, `.dotx`) im **WordCraft
+Studio** – mit zweizeiligem Menüband, Live-Cursorn, Formatvorlagen, Tabellen
+(verbunden und verschachtelt), Bildern, Formen, Textfeldern,
+Inhaltssteuerelementen, Gleichungen, Feldern, Lesezeichen, Fuß-/Endnoten,
+Kopf-/Fußzeilen, verankerten Kommentaren (inkl. Rolle **Kommentator**),
+**Änderungen nachverfolgen** (4 Markup-Modi + Annehmen/Ablehnen), Live-Wechsel
+zwischen Bearbeiten und Druckvorschau, `Cmd/Strg + P`-Druck sowie PDF- und
+`.docx`-Export.
+
+Myoxus setzt dabei auf **verlässlichen Paketerhalt und transparente Grenzen**
+statt auf unhaltbare 100-%-Word-Desktop-Versprechen:
+
+- **Byte-identischer Erhalt vor Bearbeitung:** **Hochgeladene Originaldatei**
+  bewahrt die exakt hochgeladene `.docx`-, `.docm`- oder `.dotx`-Datei auch nach
+  späteren Bearbeitungen. Der Download des aktuellen Stands eines unbearbeiteten
+  Imports ist ebenfalls byte-identisch, solange weder eingebettete
+  Word-Kommentare noch Myoxus-Kommentare vorhanden sind; sobald Kommentare
+  vorliegen, projiziert der aktuelle Export die aktiven Myoxus-Kommentare in das
+  Paket. Ältere `.doc`-, `.odt`-, `.fodt`- und `.rtf`-Dateien werden beim Import
+  sauber in `.docx` überführt und klar als konvertiert markiert.
+- **Über Bearbeitungen hinweg erhalten (schreibgeschützt auf der Arbeitsfläche,
+  verlustfrei beim Export):** Eingebettete SmartArt-Grafiken, OOXML-Diagramme,
+  Zeichnungsgruppen, OLE-Objekte (`word/embeddings/*`), benutzerdefinierte
+  XML-Teile, Designs, Seriendruck-Einstellungen (defekte oder nicht nutzbare
+  externe Seriendruck-Verknüpfungen blockieren den Export sicher, bis du sie
+  ausdrücklich verwirfst) sowie VBA-Makroteile (bleiben beim Export als `.docm`
+  erhalten, sofern die Server-MIME-Richtlinie `.docm` zulässt – Makros werden
+  **niemals ausgeführt**).
+- **Dokumentschutz & digitale Signaturen:** Digital signierte,
+  schreibgeschützte und formularbeschränkte Dokumente werden sicher
+  schreibgeschützt mit klarem Schutzhinweis geöffnet; auf Kommentare beschränkte
+  Dokumente bleiben im Textkörper schreibgeschützt und erlauben weiterhin
+  verankerte Kommentare. Berechtigte können passwortgeschützte
+  Bearbeitungseinschränkungen direkt aufheben oder über **Kopie bearbeiten** ein
+  bearbeitbares Duplikat anlegen (digitale Signaturen werden in der Kopie sauber
+  entfernt, damit niemals ungültige Signaturen entstehen). Dokumente mit
+  erzwungenem **Änderungen nachverfolgen** bleiben bearbeitbar, während die
+  Änderungsaufzeichnung dauerhaft aktiviert bleibt und Annehmen/Ablehnen bis zum
+  Entsperren gesperrt sind.
+- **Schriften & Layout-Konvergenz:** Serverseitig projizierte Schriften sowie
+  mitgelieferte metrikkompatible WordCraft-Schriften halten Bearbeitungsfläche,
+  serverseitige Druckvorschau, `Cmd/Strg + P`-Druck und PDF-Export im Einklang;
+  proprietäre Arbeitsplatzschriften ohne Server-Installation bleiben in der
+  Schriftauswahl als **Importiert** markiert (im `.docx`-XML erhalten) und
+  werden mit dem nächstliegenden metrischen Ersatz gerendert.
+- **Öffentliche Freigabe & Speicherisolation:** Veröffentlichte Textdokumente
+  liefern anonym ausschließlich eine schreibgeschützte Seitenansicht samt
+  **PDF**-Download aus – Kommentare, nachverfolgte Änderungen und das
+  `.docx`-Quellpaket gelangen niemals über öffentliche Links nach außen. Aktive
+  und historische Paketrevisionen liegen isoliert in dediziertem Paketspeicher
+  und sind durch Versions-Pinning vor der automatischen Speicherbereinigung
+  geschützt.
+
+Alle alltäglichen Arbeitsabläufe beschreibt
+[Schreiben, Lesen und Wissen organisieren](./writing-and-organizing.md#textdokumente-wordcraft-studio).
 
 ### Tabellenkalkulation, Live-`/calc`-Tabellen, Präsentationen und Stapel-Export
 

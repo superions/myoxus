@@ -198,7 +198,7 @@ describe("Workbench tool content ownership", () => {
         </TestProviders>,
       );
 
-      expect(await screen.findByTestId(expected)).toBeTruthy();
+      expect(await screen.findByTestId(expected)).not.toBeNull();
       for (const testId of excluded) {
         expect(screen.queryByTestId(testId)).toBeNull();
       }
@@ -230,7 +230,7 @@ describe("Workbench tool content ownership", () => {
           <Body />
         </TestProviders>,
       );
-      expect(screen.getByTestId(expected)).toBeTruthy();
+      expect(screen.getByTestId(expected)).not.toBeNull();
       for (const testId of excluded) {
         expect(screen.queryByTestId(testId)).toBeNull();
       }

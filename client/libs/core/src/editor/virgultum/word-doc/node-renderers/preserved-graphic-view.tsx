@@ -298,7 +298,6 @@ export function WordDocPreservedGraphicView({
       tabIndex={0}
       role="figure"
       aria-label={altText ? `${badgeText} — ${altText}` : badgeText}
-      aria-selected={selected ? true : undefined}
       style={frameStyle}
       data-word-obj-id={objId}
       data-word-obj-type={objectData.type}

@@ -31,6 +31,7 @@ import {
 } from "@myoxus/ui-facade";
 import {
   type CSSProperties,
+  type ReactElement,
   type ReactNode,
   type Ref,
   useCallback,
@@ -79,6 +80,8 @@ export type TagsEditorProps = TagSelectionCallbacks &
 
 type InlineOverlayProps = {
   placeholder?: ReactNode;
+  /** Custom menu trigger element (avoids wrapping interactive buttons in a secondary role="button" box). */
+  trigger?: ReactElement;
   className?: string;
   block?: boolean;
   readonly?: boolean;
@@ -366,6 +369,7 @@ export function TagsInlineEditor(props: TagsInlineEditorProps) {
     readonly,
     ref,
     title,
+    trigger,
     ...editorProps
   } = props;
 
@@ -382,7 +386,8 @@ export function TagsInlineEditor(props: TagsInlineEditorProps) {
 
   // Preserve a stable native button trigger in desktop block mode for focus restoration.
   const triggerElement =
-    !readonly && block && !BUILD_CONFIG.isMobileEdition ? (
+    (!readonly ? trigger : undefined) ??
+    (!readonly && block && !BUILD_CONFIG.isMobileEdition ? (
       <InlineContentTrigger
         className={className}
         data-empty={hasNoTags}
@@ -404,7 +409,7 @@ export function TagsInlineEditor(props: TagsInlineEditorProps) {
       >
         {triggerBody}
       </Box>
-    );
+    ));
 
   if (readonly) {
     return triggerElement;

@@ -79,10 +79,10 @@ describe("AssistantDialogShell", () => {
       </MyoxusUIProvider>,
     );
 
-    expect(screen.getByTestId("main-slot")).toBeTruthy();
-    expect(screen.getByTestId("aside-slot")).toBeTruthy();
-    expect(screen.getByText("Schedule & Availability")).toBeTruthy();
-    expect(screen.getByText("Protocol & Confirmation")).toBeTruthy();
+    expect(screen.getByTestId("main-slot").textContent).toBe("Main form");
+    expect(screen.getByTestId("aside-slot").textContent).toBe("Live summary");
+    expect(screen.getByText("Schedule & Availability")).not.toBeNull();
+    expect(screen.getByText("Protocol & Confirmation")).not.toBeNull();
 
     await user.click(screen.getByTestId("assistant-dialog-back"));
     expect(onBack).toHaveBeenCalledTimes(1);
@@ -164,9 +164,11 @@ describe("AssistantDialogShell", () => {
       </MyoxusUIProvider>,
     );
 
-    expect(screen.getByTestId("assistant-dialog-error")).toBeTruthy();
-    expect(screen.getByText("Network temporarily unavailable")).toBeTruthy();
-    expect(screen.getByTestId("preserved-form")).toBeTruthy();
+    expect(screen.getByTestId("assistant-dialog-error")).not.toBeNull();
+    expect(screen.getByText("Network temporarily unavailable")).not.toBeNull();
+    expect(screen.getByTestId("preserved-form").textContent).toBe(
+      "Answers retained",
+    );
 
     await user.click(screen.getByTestId("assistant-dialog-error-retry"));
     expect(onRetry).toHaveBeenCalledTimes(1);
@@ -209,8 +211,8 @@ describe("AssistantDialogShell", () => {
     );
 
     expect(screen.queryByTestId("main-hidden")).toBeNull();
-    expect(screen.getByTestId("assistant-dialog-completion")).toBeTruthy();
-    expect(screen.getByText("Meeting scheduled")).toBeTruthy();
+    expect(screen.getByTestId("assistant-dialog-completion")).not.toBeNull();
+    expect(screen.getByText("Meeting scheduled")).not.toBeNull();
 
     await user.click(screen.getByTestId("open-protocol-btn"));
     expect(onOpenProtocol).toHaveBeenCalledTimes(1);

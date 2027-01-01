@@ -426,7 +426,7 @@ export function WordDocNotesPane({
                 data-testid={`word-doc-note-return-${entry.objId}`}
                 onMouseDown={(event) => event.stopPropagation()}
                 onClick={() => onReturnToAnchor?.(entry)}
-                aria-label={t["com.myoxus.editor.footnote.return"]()}
+                aria-label={`${t["com.myoxus.editor.footnote.return"]()} · ${entry.displayNumber}`}
               >
                 {entry.displayNumber}
               </Button>
@@ -435,6 +435,15 @@ export function WordDocNotesPane({
               <WordDocStoryEditor
                 session={session}
                 storyId={entry.storyId}
+                ariaLabel={
+                  entry.noteKind === "footnote"
+                    ? t["com.myoxus.editor.footnote.reference"]({
+                        label: entry.displayNumber,
+                      })
+                    : t["com.myoxus.editor.endnote.reference"]({
+                        label: entry.displayNumber,
+                      })
+                }
                 readonly={readonly || editingHeaderOrFooter}
                 active={!editingHeaderOrFooter}
                 showFormattingMarks={showFormattingMarks}

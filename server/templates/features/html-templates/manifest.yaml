@@ -1,6 +1,6 @@
 formatVersion: 1
 id: myoxus.features.html-templates
-version: 1.0.0
+version: 1.0.1
 capabilities:
   htmlCatalog: 1
 components:

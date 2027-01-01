@@ -453,9 +453,9 @@ export function WordDocReviewRibbon({
                   }
                 >
                   <ToolbarRibbonSelect
-                    aria-label={t[
+                    aria-label={`${t[
                       "com.myoxus.word-doc.review.markup-mode.label"
-                    ]()}
+                    ]()} · ${t[activeMarkupOption.labelKey]()}`}
                     data-testid="word-doc-markup-mode-select"
                     onMouseDown={keepEditorFocus}
                   >

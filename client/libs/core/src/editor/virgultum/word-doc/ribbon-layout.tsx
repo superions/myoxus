@@ -625,9 +625,13 @@ export function WordDocLayoutRibbon({
                   <ToolbarRibbonSelect
                     width="7.25rem"
                     disabled={disabled}
-                    aria-label={t[
-                      "com.myoxus.word-doc.layout.orientation.label"
-                    ]()}
+                    aria-label={`${t["com.myoxus.word-doc.layout.orientation.label"]()} · ${
+                      section.landscape
+                        ? t[
+                            "com.myoxus.word-doc.layout.orientation.landscape"
+                          ]()
+                        : t["com.myoxus.word-doc.layout.orientation.portrait"]()
+                    }`}
                     tooltip={t[
                       "com.myoxus.word-doc.layout.orientation.label"
                     ]()}

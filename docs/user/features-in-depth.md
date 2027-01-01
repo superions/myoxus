@@ -235,18 +235,68 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 
 ## Import and export: bring your knowledge along
 
-| Source or destination                                                    | Myoxus route                                                                                                                                                                                                                                                                                                 | What to inspect                                                                             |
-| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------- |
-| Markdown                                                                 | Document files and supported ZIP collections                                                                                                                                                                                                                                                                 | Links, assets and syntax-specific conversions                                               |
-| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.pptx`) | Document and presentation import (including ephemeral password unlock, vector-preserving figures, and PowerPoint slide decks); Page export to Word (`.docx`) and OpenDocument Text (`.odt`), Edgeless presentation export to PowerPoint (`.pptx`), plus HTML reading export                                  | Structural and formatting differences                                                       |
-| Obsidian vault                                                           | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                                                                                                                                                       | Preview diagnostics and `myoxus-export-report.json`                                         |
-| Open Knowledge Format (OKF v0.3)                                         | Structured knowledge-bundle export and import (`index.md`, `x-myoxus-*` frontmatter, subfolder hierarchies, and lossless assets)                                                                                                                                                                             | Validation diagnostics (`E*`/`W*`/`I*`) and preserved overview prose                        |
-| Notion workspace ZIP                                                     | Full server-side HTML or Markdown & CSV workspace import into a new workspace with folders, rich pages, multiple embedded databases (including cross-database relations), and assets ([migration guide](../ops/data/backup-and-restore.md#notion-workspace-import))                                          | Preview counts, downgraded formulas/rollups, and omitted permissions/comments               |
-| Confluence space ZIP                                                     | Full server-side HTML or XML space import into a new workspace with page tree, space homepage overview, standard macros (`code`, `mermaid`, callouts, `expand`, `toc`, `status`, task lists), tables, labels, and attachments ([migration guide](../ops/data/backup-and-restore.md#confluence-space-import)) | Preview diagnostics for third-party macros, cross-space links, and omitted history/comments |
-| Notion single-database export                                            | Supported CSV/HTML/ZIP single-database import into an existing workspace                                                                                                                                                                                                                                     | Field mapping, relations and unsupported content                                            |
-| Existing AFFiNE workspace export                                         | Supported legacy SQLite / snapshot ZIP importer                                                                                                                                                                                                                                                              | Accepted format and conversion diagnostics                                                  |
-| Tabular data                                                             | CSV and Myoxus database JSON                                                                                                                                                                                                                                                                                 | CSV losses versus structured snapshot content                                               |
-| Mermaid & BPMN diagrams                                                  | `.mmd` and `.bpmn` import; `.mmd`, `.bpmn` and `.svg` export from Diagram Studios and the BPMN editor                                                                                                                                                                                                        | Family maturity labels and exact XML / source-first preservation                            |
+| Source or destination                                                                      | Myoxus route                                                                                                                                                                                                                                                                                                 | What to inspect                                                                                 |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
+| Markdown                                                                                   | Document files and supported ZIP collections                                                                                                                                                                                                                                                                 | Links, assets and syntax-specific conversions                                                   |
+| HTML / Word & Office (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`, `.dotx`, `.docm`, `.pptx`) | Native collaborative **Text documents** (`.docx`/`.docm`/`.dotx` packages in WordCraft Studio, plus `.doc`/`.odt`/`.fodt`/`.rtf` conversion on import with ephemeral password unlock), presentation import/export (`.pptx`), and Page export to Word (`.docx`), OpenDocument Text (`.odt`) and HTML          | Preservation boundaries below; legacy `.doc`/`.odt`/`.fodt`/`.rtf` convert to `.docx` on import |
+| Obsidian vault                                                                             | Explicit vault ZIP import; compatible vault ZIP export                                                                                                                                                                                                                                                       | Preview diagnostics and `myoxus-export-report.json`                                             |
+| Open Knowledge Format (OKF v0.3)                                                           | Structured knowledge-bundle export and import (`index.md`, `x-myoxus-*` frontmatter, subfolder hierarchies, and lossless assets)                                                                                                                                                                             | Validation diagnostics (`E*`/`W*`/`I*`) and preserved overview prose                            |
+| Notion workspace ZIP                                                                       | Full server-side HTML or Markdown & CSV workspace import into a new workspace with folders, rich pages, multiple embedded databases (including cross-database relations), and assets ([migration guide](../ops/data/backup-and-restore.md#notion-workspace-import))                                          | Preview counts, downgraded formulas/rollups, and omitted permissions/comments                   |
+| Confluence space ZIP                                                                       | Full server-side HTML or XML space import into a new workspace with page tree, space homepage overview, standard macros (`code`, `mermaid`, callouts, `expand`, `toc`, `status`, task lists), tables, labels, and attachments ([migration guide](../ops/data/backup-and-restore.md#confluence-space-import)) | Preview diagnostics for third-party macros, cross-space links, and omitted history/comments     |
+| Notion single-database export                                                              | Supported CSV/HTML/ZIP single-database import into an existing workspace                                                                                                                                                                                                                                     | Field mapping, relations and unsupported content                                                |
+| Existing AFFiNE workspace export                                                           | Supported legacy SQLite / snapshot ZIP importer                                                                                                                                                                                                                                                              | Accepted format and conversion diagnostics                                                      |
+| Tabular data                                                                               | CSV and Myoxus database JSON                                                                                                                                                                                                                                                                                 | CSV losses versus structured snapshot content                                                   |
+| Mermaid & BPMN diagrams                                                                    | `.mmd` and `.bpmn` import; `.mmd`, `.bpmn` and `.svg` export from Diagram Studios and the BPMN editor                                                                                                                                                                                                        | Family maturity labels and exact XML / source-first preservation                                |
+
+### Text Documents (WordCraft Studio) and honest preservation boundaries
+
+Server-backed workspaces support native collaborative **Text documents**
+(`.docx`, `.docm`, `.dotx`) alongside flowing Pages, edited in **WordCraft
+Studio** with a two-row Word ribbon, real-time cursors, styles, tables (merged
+and nested), images, shapes, text boxes, content controls, equations, fields,
+bookmarks, footnotes/endnotes, headers/footers, anchored comments (`Commenter`
+role), Track Changes (4 markup views + Accepting/Rejecting), live Edit ↔ Print
+Preview, `Cmd/Ctrl + P` high-DPI Print, and PDF / `.docx` export.
+
+Myoxus prioritizes **trustworthy package preservation and transparent
+boundaries** over claiming 100% Microsoft Word desktop parity:
+
+- **Byte-for-byte preservation before edit:** **Original uploaded file** always
+  preserves the exact uploaded `.docx`, `.docm` or `.dotx` bytes even after
+  later edits. Downloading the current file of an unmodified upload is also
+  byte-for-byte identical when no embedded Word comments or Myoxus comments
+  exist; once comments are present, the current download overlays live Myoxus
+  comments onto the package. Legacy `.doc`, `.odt`, `.fodt` and `.rtf` files
+  convert cleanly to `.docx` on import with a visible conversion banner.
+- **Preserved intact across edits (read-only on canvas, round-tripped on
+  export):** Embedded SmartArt, OOXML charts, grouped drawings, OLE objects
+  (`word/embeddings/*`), custom XML parts, themes, mail-merge settings (broken
+  or unusable external mail-merge links fail closed on export until you
+  explicitly choose to discard them), and VBA macro parts (preserved in `.docm`
+  when admitted by the server MIME policy — macros are **never executed**).
+- **Document protection & digital signatures:** Digitally signed,
+  write-protected, read-only and forms-restricted documents open safely
+  read-only with clear protection notices; comments-only documents keep the
+  document body read-only while still permitting anchored comments. Editors can
+  unlock password-protected editing restrictions in place (when permitted) or
+  use **Edit copy** to create an editable derivative (digital signatures are
+  stripped on the derivative copy so no invalid signature is ever emitted).
+  Documents enforcing **Track Changes** remain editable while locking revision
+  recording on and disabling Accept/Reject until unlocked.
+- **Fonts & layout convergence:** Server-projected fonts and bundled WordCraft
+  metric-compatible fallback fonts align Edit Canvas, server-rendered Print
+  Preview, `Cmd/Ctrl + P` Print and PDF export; proprietary workstation fonts
+  not installed on the server stay tagged as **Imported** in the font picker
+  (preserved in `.docx` XML) and render with the closest metric fallback.
+- **Public Share & export isolation:** Published Text documents serve
+  anonymous read-only paginated views and **PDF** download only — comments,
+  tracked changes and the source `.docx` package are never exposed over public
+  links. Active and historical package revisions stay isolated in dedicated
+  package storage and are protected from automatic storage cleanup via revision
+  pinning.
+
+For day-to-day workflows, see
+[Writing, reading and organizing knowledge](./writing-and-organizing.md#text-documents-wordcraft-studio).
 
 ### Spreadsheets, live `/calc` tables, presentations and batch export
 

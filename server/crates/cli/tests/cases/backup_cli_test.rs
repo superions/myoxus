@@ -83,7 +83,10 @@ fn host_pg_tool_is_at_least_18(tool: &str) -> bool {
   let stdout = String::from_utf8_lossy(&out.stdout);
   stdout
     .split_whitespace()
-    .find_map(|tok| tok.split('.').next()?.parse::<u32>().ok())
+    .find_map(|tok| match tok.split('.').next()?.parse::<u32>() {
+      Ok(major) => Some(major),
+      Err(_) => None,
+    })
     .is_some_and(|major| major >= 18)
 }
 

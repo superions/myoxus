@@ -429,7 +429,7 @@ export function FindReplacePanel({
             size="small"
             variant={options.matchCase ? "soft" : "plain"}
             aria-pressed={options.matchCase}
-            aria-label={t["com.myoxus.find-replace.option.match-case"]()}
+            aria-label={`${t["com.myoxus.find-replace.option.match-case"]()} · Aa`}
             tooltip={t["com.myoxus.find-replace.option.match-case"]()}
             onClick={() => findReplace.toggleOption("matchCase")}
             data-testid="find-replace-opt-case"
@@ -440,7 +440,7 @@ export function FindReplacePanel({
             size="small"
             variant={options.wholeWord ? "soft" : "plain"}
             aria-pressed={options.wholeWord}
-            aria-label={t["com.myoxus.find-replace.option.whole-word"]()}
+            aria-label={`${t["com.myoxus.find-replace.option.whole-word"]()} · ab`}
             tooltip={t["com.myoxus.find-replace.option.whole-word"]()}
             onClick={() => findReplace.toggleOption("wholeWord")}
             data-testid="find-replace-opt-word"
@@ -580,9 +580,9 @@ export function FindReplacePanel({
                           : "plain"
                       }
                       aria-pressed={options.preserveCase && !options.useRegex}
-                      aria-label={t[
+                      aria-label={`${t[
                         "com.myoxus.find-replace.option.preserve-case"
-                      ]()}
+                      ]()} · AB`}
                       disabled={options.useRegex}
                       onClick={() => findReplace.toggleOption("preserveCase")}
                       data-testid="find-replace-opt-preserve-case"

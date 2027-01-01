@@ -106,8 +106,8 @@ describe("AvailabilityTimeline", () => {
 
     expect(
       screen.getByRole("grid", { name: "Participant availability" }),
-    ).toBeTruthy();
-    expect(screen.getByText("Sprint Planning")).toBeTruthy();
+    ).not.toBeNull();
+    expect(screen.getByText("Sprint Planning")).not.toBeNull();
     expect(screen.queryByText(/SECRET EXTERNAL TITLE/)).toBeNull();
     expect(
       screen.getByTestId("availability-block-anon-1").textContent,

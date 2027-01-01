@@ -2146,6 +2146,7 @@ export function WordDocWorkspaceSurface({
             ref={setCanvasRef}
             className="word-doc-canvas-scroll"
             data-testid="word-doc-canvas-scroll"
+            tabIndex={0}
             onScroll={handleCanvasScroll}
           >
             {!session || sections.length === 0 ? (

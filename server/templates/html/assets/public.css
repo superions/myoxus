@@ -92,7 +92,7 @@ img {
 }
 
 .mx-public-badge dt {
-  color: var(--myoxus-sem-text-muted);
+  color: var(--myoxus-sem-text-secondary);
   font-family: var(--myoxus-typography-label-compact-family);
   font-size: var(--myoxus-typography-label-compact-size);
   font-weight: var(--myoxus-typography-label-compact-weight);
@@ -121,7 +121,7 @@ img {
 .mx-public-adjacent span,
 .mx-public-index small,
 .mx-public-code-language {
-  color: var(--myoxus-sem-text-muted);
+  color: var(--myoxus-sem-text-secondary);
   font-family: var(--myoxus-typography-label-compact-family);
   font-size: var(--myoxus-typography-label-compact-size);
   font-weight: var(--myoxus-typography-label-compact-weight);
@@ -880,5 +880,5 @@ img {
 
 .public-word-empty {
   margin: 0;
-  color: var(--myoxus-sem-text-muted);
+  color: var(--myoxus-sem-text-secondary);
 }

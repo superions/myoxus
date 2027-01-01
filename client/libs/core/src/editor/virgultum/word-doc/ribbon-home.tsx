@@ -1295,7 +1295,7 @@ export function WordDocHomeRibbon({
                 }
                 aria-pressed={activeChar?.vertAlign === "subscript"}
                 disabled={disabled}
-                aria-label={t["com.myoxus.word-doc.ribbon.subscript"]()}
+                aria-label={`${t["com.myoxus.word-doc.ribbon.subscript"]()} · x2`}
                 tooltip={t["com.myoxus.word-doc.ribbon.subscript"]()}
                 data-testid="word-doc-ribbon-subscript"
                 onMouseDown={keepEditorFocus}
@@ -1321,7 +1321,7 @@ export function WordDocHomeRibbon({
                 }
                 aria-pressed={activeChar?.vertAlign === "superscript"}
                 disabled={disabled}
-                aria-label={t["com.myoxus.word-doc.ribbon.superscript"]()}
+                aria-label={`${t["com.myoxus.word-doc.ribbon.superscript"]()} · x2`}
                 tooltip={t["com.myoxus.word-doc.ribbon.superscript"]()}
                 data-testid="word-doc-ribbon-superscript"
                 onMouseDown={keepEditorFocus}

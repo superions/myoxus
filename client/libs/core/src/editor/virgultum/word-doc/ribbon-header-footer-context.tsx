@@ -629,7 +629,7 @@ export function WordDocHeaderFooterContextRibbon({
                 size="compact"
                 variant="secondary"
                 suffix={<ChevronDownIcon />}
-                aria-label={t["com.myoxus.word-doc.hf.slot-menu-label"]()}
+                aria-label={`${t["com.myoxus.word-doc.hf.slot-menu-label"]()} · ${slotDisplayLabel(t, currentSlot)}`}
                 data-testid="word-doc-hf-slot-menu"
                 onMouseDown={keepEditorFocus}
               >

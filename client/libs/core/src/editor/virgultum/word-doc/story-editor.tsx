@@ -2031,7 +2031,10 @@ export function WordDocStoryEditor({
         activeEl.closest('[data-testid="word-doc-canvas-scroll"]') === myCanvas,
       );
       const droppedAfterLocalMove =
-        prevSel !== null && (activeEl === document.body || activeEl === null);
+        prevSel !== null &&
+        (activeEl === document.body ||
+          activeEl === null ||
+          activeEl === myCanvas);
       if (!sameCanvasStory && !droppedAfterLocalMove) {
         return;
       }
@@ -2982,6 +2985,27 @@ export function WordDocStoryEditor({
     i += 1;
   }
 
+  const resolvedAriaLabel =
+    ariaLabel && ariaLabel.trim().length > 0
+      ? ariaLabel
+      : storyId.startsWith("cell:")
+        ? `${t["com.myoxus.editor.slash.table"]()} · ${t["com.myoxus.word-doc.canvas.body-label"]()}`
+        : storyId.startsWith("textbox:")
+          ? t["com.myoxus.word-doc.object.textbox"]()
+          : storyId.startsWith("footnote:")
+            ? t["com.myoxus.word-doc.notes.footnotes"]()
+            : storyId.startsWith("endnote:")
+              ? t["com.myoxus.word-doc.notes.endnotes"]()
+              : storyId.startsWith("header:") || storyId.startsWith("hdr:")
+                ? t["com.myoxus.word-doc.canvas.header-label"]({
+                    section: "1",
+                  })
+                : storyId.startsWith("footer:") || storyId.startsWith("ftr:")
+                  ? t["com.myoxus.word-doc.canvas.footer-label"]({
+                      section: "1",
+                    })
+                  : t["com.myoxus.word-doc.canvas.body-label"]();
+
   return (
     <div
       ref={rootRef}
@@ -2992,7 +3016,7 @@ export function WordDocStoryEditor({
       role="textbox"
       aria-multiline="true"
       aria-readonly={readonly || !active || isOriginalMode}
-      aria-label={ariaLabel}
+      aria-label={resolvedAriaLabel}
       data-word-story-root={storyId}
       data-word-story-active={active ? "true" : "false"}
       data-testid={testId ?? `word-doc-story-${storyId}`}

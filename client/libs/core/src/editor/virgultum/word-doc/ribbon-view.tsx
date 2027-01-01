@@ -302,7 +302,7 @@ export function WordDocViewRibbon({
                 }
               >
                 <ToolbarRibbonSelect
-                  aria-label={t["com.myoxus.word-doc.print.zoom-label"]()}
+                  aria-label={`${t["com.myoxus.word-doc.print.zoom-label"]()} · ${zoomDisplayLabel}`}
                   disabled={!onZoomChange}
                   data-testid="word-doc-view-zoom-select"
                   onMouseDown={keepEditorFocus}

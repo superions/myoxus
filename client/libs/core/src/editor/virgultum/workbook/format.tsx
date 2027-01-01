@@ -564,7 +564,7 @@ export function FormatActions({
             <IconButton
               variant="plain"
               data-testid="workbook-font-size-increase"
-              aria-label={incFontTitle}
+              aria-label={`${incFontTitle} · A+`}
               disabled={disabled}
               aria-disabled={blocked}
               tooltip={hint ?? incFontTitle}
@@ -578,7 +578,7 @@ export function FormatActions({
             <IconButton
               variant="plain"
               data-testid="workbook-font-size-decrease"
-              aria-label={decFontTitle}
+              aria-label={`${decFontTitle} · A-`}
               disabled={disabled}
               aria-disabled={blocked}
               tooltip={hint ?? decFontTitle}
@@ -966,7 +966,7 @@ export function FormatActions({
             <IconButton
               variant="plain"
               data-testid="workbook-decimals-increase"
-              aria-label={incDecimalTitle}
+              aria-label={`${incDecimalTitle} · .00`}
               disabled={disabled}
               aria-disabled={blocked}
               tooltip={hint ?? incDecimalTitle}
@@ -983,7 +983,7 @@ export function FormatActions({
             <IconButton
               variant="plain"
               data-testid="workbook-decimals-decrease"
-              aria-label={decDecimalTitle}
+              aria-label={`${decDecimalTitle} · .0`}
               disabled={disabled}
               aria-disabled={blocked}
               tooltip={hint ?? decDecimalTitle}

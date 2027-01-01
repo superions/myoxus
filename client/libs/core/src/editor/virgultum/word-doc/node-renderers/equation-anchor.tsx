@@ -280,7 +280,9 @@ export function WordDocEquationAnchor({
             : "word-doc-equation"
         }
         contentEditable={false}
-        aria-label={t["com.myoxus.word-doc.fields.equation-edit"]()}
+        title={
+          disabled ? undefined : t["com.myoxus.word-doc.fields.equation-edit"]()
+        }
         data-word-obj-id={objId}
         data-word-obj-type="equation"
         data-equation-display={equation.display ? "true" : undefined}
@@ -292,6 +294,11 @@ export function WordDocEquationAnchor({
         }}
         onKeyDown={handleKeyDown}
       >
+        {!disabled ? (
+          <span className="word-doc-sr-only">
+            {t["com.myoxus.word-doc.fields.equation-edit"]()}:{" "}
+          </span>
+        ) : null}
         <span ref={outputRef} className="word-doc-equation-render" />
       </span>
       {open && !disabled ? (

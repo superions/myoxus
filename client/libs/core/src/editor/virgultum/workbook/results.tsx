@@ -185,7 +185,7 @@ export function Results({
         variant="plain"
         suffix={<ChevronDownIcon />}
         title={limited ? t["com.myoxus.workbook.limited"]() : label}
-        aria-label={t["com.myoxus.workbook.results"]()}
+        aria-label={`${t["com.myoxus.workbook.results"]()} · ${label}`}
       >
         {label}
       </Button>
