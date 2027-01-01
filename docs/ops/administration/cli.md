@@ -142,9 +142,10 @@ libpq system trust. Connection values that cannot be represented safely in a
 single-line libpq service file fail explicitly without echoing their contents.
 
 `myoxus-cli backup create --output <dir>` stages a complete schema v2
-checkpoint (`dump.sql`, primary object-storage `storage/` tree excluding
-`startup-probe/`, local `branding/style_static/` and `templates/` directories,
-and SHA-256 `manifest.json`) with `0700`/`0600` permissions and publishes it
+checkpoint (`dump.sql`, primary object-storage `storage/` tree including
+`word-doc-packages/` and excluding `startup-probe/`, local
+`branding/style_static/` and `templates/` directories, and SHA-256
+`manifest.json`) with `0700`/`0600` permissions and publishes it
 atomically via directory rename. `myoxus-cli backup verify <dir>` runs
 completely offline (no PostgreSQL connection required) and fails closed on
 missing, corrupted, symlinked, or unlisted extra files; legacy v1 manifests
@@ -153,6 +154,12 @@ checkpoint before mutating any target, enforces version and schema-migration
 compatibility, and refuses non-empty target databases, object storage, or local
 asset directories unless `--force` is passed. See
 [Backup and restore](../data/backup-and-restore.md) for the complete procedure.
+
+For static public-renderer snapshot diagnostics, `myoxus-cli public export`
+renders currently public workspaces and documents—including native Text
+documents (`WordDocument`, rendered as paginated HTML snapshots using the same
+layout renderer)—into a versioned release directory, and
+`myoxus-cli public activate-release` switches `current` after ACL validation.
 
 ## Configuration YAML
 

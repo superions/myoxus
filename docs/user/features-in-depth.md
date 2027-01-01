@@ -251,20 +251,21 @@ See [PDF templates and fonts](../ops/data/pdf-export-templates.md) and
 ### Text Documents (WordCraft Studio) and honest preservation boundaries
 
 Server-backed workspaces support native collaborative **Text documents**
-(`.docx`, `.docm`, `.dotx`) alongside flowing Pages, edited in **WordCraft
-Studio** with a two-row Word ribbon, real-time cursors, styles, tables (merged
-and nested), images, shapes, text boxes, content controls, equations, fields,
-bookmarks, footnotes/endnotes, headers/footers, anchored comments (`Commenter`
-role), Track Changes (4 markup views + Accepting/Rejecting), live Edit ↔ Print
-Preview, `Cmd/Ctrl + P` high-DPI Print, and PDF / `.docx` export.
+(`.docx`, `.docm`, `.dotx`, `.dotm`) alongside flowing Pages, edited in
+**WordCraft Studio** with a two-row Word ribbon, contextual right-click menus,
+real-time cursors, styles, tables (merged and nested), images, shapes, text
+boxes, content controls, equations, fields, bookmarks, footnotes/endnotes,
+headers/footers, anchored comments (`Commenter` workspace role / `Can comment`
+share permission), Track Changes (4 markup views + Accepting/Rejecting), live
+Edit ↔ Print Preview, `Cmd/Ctrl + P` high-DPI Print, and PDF / `.docx` export.
 
 Myoxus prioritizes **trustworthy package preservation and transparent
 boundaries** over claiming 100% Microsoft Word desktop parity:
 
 - **Byte-for-byte preservation before edit:** **Original uploaded file** always
-  preserves the exact uploaded `.docx`, `.docm` or `.dotx` bytes even after
-  later edits. Downloading the current file of an unmodified upload is also
-  byte-for-byte identical when no embedded Word comments or Myoxus comments
+  preserves the exact uploaded `.docx`, `.docm`, `.dotx` or `.dotm` bytes even
+  after later edits. Downloading the current file of an unmodified upload is
+  also byte-for-byte identical when no embedded Word comments or Myoxus comments
   exist; once comments are present, the current download overlays live Myoxus
   comments onto the package. Legacy `.doc`, `.odt`, `.fodt` and `.rtf` files
   convert cleanly to `.docx` on import with a visible conversion banner.
@@ -272,22 +273,28 @@ boundaries** over claiming 100% Microsoft Word desktop parity:
   export):** Embedded SmartArt, OOXML charts, grouped drawings, OLE objects
   (`word/embeddings/*`), custom XML parts, themes, mail-merge settings (broken
   or unusable external mail-merge links fail closed on export until you
-  explicitly choose to discard them), and VBA macro parts (preserved in `.docm`
-  when admitted by the server MIME policy — macros are **never executed**).
+  explicitly choose to discard them), and VBA macro parts (preserved in
+  `.docm`/`.dotm` when explicitly admitted by the server MIME allowlist —
+  macros are **never executed**).
 - **Document protection & digital signatures:** Digitally signed,
   write-protected, read-only and forms-restricted documents open safely
   read-only with clear protection notices; comments-only documents keep the
-  document body read-only while still permitting anchored comments. Editors can
-  unlock password-protected editing restrictions in place (when permitted) or
-  use **Edit copy** to create an editable derivative (digital signatures are
+  document body read-only while still permitting anchored comments, and
+  formatting-only protection displays a clear formatting-restriction notice and
+  preserves the OOXML formatting-protection flag on `.docx` export. Editors can
+  click **Unlock** to remove password-protected editing restrictions in place (when permitted) or use
+  **Edit copy** to create an editable derivative (digital signatures are
   stripped on the derivative copy so no invalid signature is ever emitted).
   Documents enforcing **Track Changes** remain editable while locking revision
   recording on and disabling Accept/Reject until unlocked.
-- **Fonts & layout convergence:** Server-projected fonts and bundled WordCraft
-  metric-compatible fallback fonts align Edit Canvas, server-rendered Print
-  Preview, `Cmd/Ctrl + P` Print and PDF export; proprietary workstation fonts
-  not installed on the server stay tagged as **Imported** in the font picker
-  (preserved in `.docx` XML) and render with the closest metric fallback.
+- **Fonts & layout convergence:** Myoxus uses its centrally managed
+  **server-owned font catalog** (bundled static weights, approved Google Fonts
+  and administrator-uploaded custom fonts, with zero host OS font scanning) to
+  align Edit Canvas, server-rendered Print Preview, `Cmd/Ctrl + P` Print and
+  PDF export; proprietary workstation fonts not installed on the server stay
+  tagged as **Imported** in the font picker (preserved in `.docx` XML) and
+  render with the closest available server font (administrators can upload
+  metric-compatible custom fonts when exact workstation metrics are required).
 - **Public Share & export isolation:** Published Text documents serve
   anonymous read-only paginated views and **PDF** download only — comments,
   tracked changes and the source `.docx` package are never exposed over public

@@ -9,14 +9,14 @@ signing in, choosing or creating a workspace, exploring a prebuilt showcase
 with **Explore Myoxus**, navigating the interface, and personalizing your
 appearance and language.
 
-| Section                                                                     | What it covers                                                                         |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| [Sign in to your Myoxus server](#sign-in-to-your-myoxus-server)             | Password, Magic Link, Passkeys, 2FA, OIDC/OAuth and SAML 2.0 sign-in                   |
-| [Personal and shared workspaces](#personal-and-shared-workspaces)           | How workspaces isolate content and how starter templates work (`Explore Myoxus`)       |
-| [Navigate the interface](#navigate-the-interface)                           | Left sidebar, workspace views, single-open accordion sections and right-sidebar panels |
-| [Create your first content](#create-your-first-content)                     | Creating pages, spreadsheets, presentations, diagrams, databases and tasks             |
-| [Search and switch fast](#search-and-switch-fast)                           | Quick Search (`Cmd/Ctrl + K`), Command Palette and Favorites                           |
-| [Personalize appearance and language](#personalize-appearance-and-language) | Light/Dark/System mode, personal workspace theme and interface language                |
+| Section                                                                     | What it covers                                                                             |
+| --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| [Sign in to your Myoxus server](#sign-in-to-your-myoxus-server)             | Password, Magic Link, Passkeys, 2FA, OIDC/OAuth and SAML 2.0 sign-in                       |
+| [Personal and shared workspaces](#personal-and-shared-workspaces)           | How workspaces isolate content and how starter templates work (`Explore Myoxus`)           |
+| [Navigate the interface](#navigate-the-interface)                           | Left sidebar, workspace views, single-open accordion sections and right-sidebar panels     |
+| [Create your first content](#create-your-first-content)                     | Creating pages, text documents, spreadsheets, presentations, diagrams, databases and tasks |
+| [Search and switch fast](#search-and-switch-fast)                           | Quick Search (`Cmd/Ctrl + K`), Command Palette and Favorites                               |
+| [Personalize appearance and language](#personalize-appearance-and-language) | Light/Dark/System mode, personal workspace theme and interface language                    |
 
 ## Sign in to your Myoxus server
 
@@ -80,8 +80,8 @@ flowchart LR
    - **Workspace switcher:** Lists personal workspaces first, then shared
      workspaces alphabetically, plus **New Workspace**, **Import Workspace**,
      **Invite members** and **Workspace settings**.
-   - **New doc** split button: Click to create a page immediately, or open the
-     arrow to create a **Page**, **Spreadsheet**, **Presentation**, **Diagram**,
+   - **New doc** menu button: Click **New doc** to create a **Page**,
+     **Text document**, **Spreadsheet**, **Presentation**, **Diagram**,
      **Edgeless** canvas or choose a **Template**.
    - **Home:** Personalized workspace entry point with recent items, tasks and
      notifications.
@@ -108,6 +108,9 @@ contextual right-sidebar panels. Available panels adapt to what is open:
   history** (or daily **Activity** on journals), **PDF exports**, **Comments**,
   **AI chat** _(when enabled by your operator)_, **Analytics** and **Active
   people**.
+- **Text documents (WordCraft Studio):** **Structure** (live outline),
+  **Tags**, **Information**, **Styles**, **Find & Replace**, **Comments** and
+  **Reviewing** (Track Changes).
 - **Edgeless & Presentations:** **Frames** (slide thumbnails, ordering, speaker
   notes and transitions) replaces **Structure**.
 - **Workbooks:** **Tags** and **Information**.
@@ -119,15 +122,16 @@ contextual right-sidebar panels. Available panels adapt to what is open:
 
 ## Create your first content
 
-| What you want to create                  | Fastest path                                                                          |
-| ---------------------------------------- | ------------------------------------------------------------------------------------- |
-| Rich text document (**Page**)            | Click **New doc** in the left sidebar                                                 |
-| Freeform visual board (**Edgeless**)     | Open the **New doc** dropdown → **Edgeless**, or press `Alt/Option + S` inside a page |
-| **Spreadsheet** (Workbook)               | Open the **New doc** dropdown → **Spreadsheet** _(server-backed workspaces)_          |
-| **Presentation** slide deck              | Open the **New doc** dropdown → **Presentation**                                      |
-| **Diagram** (Mermaid Studio or BPMN 2.0) | Open **Diagrams** in the left sidebar or **New doc** → **Diagram**                    |
-| **Database** or **Project**              | Open **Databases** → **New database** (or **New project**)                            |
-| **Task**                                 | Open **Tasks** → **New task**, or type `/new task` inside any page                    |
+| What you want to create                  | Fastest path                                                                           |
+| ---------------------------------------- | -------------------------------------------------------------------------------------- |
+| Flowing document (**Page**)              | Click **New doc** in the left sidebar → **Page**                                       |
+| Native **Text document** (`.docx`)       | Click **New doc** in the left sidebar → **Text document** _(server-backed workspaces)_ |
+| Freeform visual board (**Edgeless**)     | Click **New doc** → **Edgeless**, or press `Alt/Option + S` inside a page              |
+| **Spreadsheet** (Workbook)               | Click **New doc** → **Spreadsheet** _(server-backed workspaces)_                       |
+| **Presentation** slide deck              | Click **New doc** → **Presentation**                                                   |
+| **Diagram** (Mermaid Studio or BPMN 2.0) | Open **Diagrams** in the left sidebar or **New doc** → **Diagram**                     |
+| **Database** or **Project**              | Open **Databases** → **New database** (or **New project**)                             |
+| **Task**                                 | Open **Tasks** → **New task**, or type `/new task` inside any page                     |
 
 ## Search and switch fast
 

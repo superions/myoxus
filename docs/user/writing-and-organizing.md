@@ -66,33 +66,48 @@ menu**, search by keyword, or press `Escape` to close it.
 ## Text Documents (WordCraft Studio)
 
 Alongside flowing Pages, server-backed workspaces support native collaborative
-**Text documents** (`.docx` / `.docm` / `.dotx` packages) in **WordCraft
-Studio**:
+**Text documents** (`.docx`, `.docm`, `.dotx` and `.dotm` packages) in
+**WordCraft Studio**:
 
-- **Create & import:** Open the arrow beside **New doc** in the left sidebar →
-  **Text document** (blank A4/Letter paper canvas), pick a **Workspace
-  Template** or click **New Text document from `.dotx`** in the Templates
-  gallery, or import `.docx`, `.doc`, `.odt`, `.rtf`, `.dotx` and `.docm`
-  files via **All content → Import** or drag-and-drop onto a workspace view
-  (up to 100 MiB). Unmodified imports download byte-for-byte unchanged.
-- **Modular two-row Word ribbon & ruler:** Format text, styles, lists,
-  paragraphs, tab stops, tables (including cell merging and nested tables),
-  inline/floating images, shapes, text boxes, content controls, equations,
-  fields, bookmarks, footnotes, endnotes, multi-section page layouts, headers,
-  footers, watermarks and page borders across the **Home**, **Insert**,
-  **Layout**, **Review** and **View** tabs plus contextual **Table**, **Image**
-  and **Header & Footer** tabs.
+- **Create & import:** Click **New doc** in the left sidebar → **Text document**
+  (blank A4/Letter paper canvas), pick a **Workspace Template** or click **New
+  Text document from `.dotx`** in the Templates gallery (accepts `.dotx` and
+  `.dotm`, including password-protected templates), or import `.docx`, `.docm`,
+  `.dotx`, `.dotm`, `.doc`, `.odt`, `.fodt` and `.rtf` files (up to 100 MiB) via
+  **All content → Import** (including its drag-and-drop zone) or by dropping a
+  file onto an open cloud Page. Native OOXML imports keep their package intact
+  and **Original uploaded file** always downloads the unmodified original bytes;
+  legacy `.doc`, `.odt`, `.fodt` and `.rtf` files convert into native `.docx` on
+  import, and `.docm`/`.dotm` uploads require explicit server MIME allowlisting
+  (macros are never executed).
+- **Modular two-row Word ribbon, ruler & contextual right-click menus:** Format
+  text, styles, lists, paragraphs, tab stops, tables (including cell merging,
+  column/row resizing and nested tables), inline and floating images, shapes,
+  text boxes, content controls, equations, fields, bookmarks, footnotes,
+  endnotes, multi-section page layouts, headers, footers, watermarks and page
+  borders across the **Home**, **Insert**, **Layout**, **Review** and **View**
+  tabs plus contextual **Table**, **Image** and **Header & Footer** tabs.
+  Right-clicking adapts to the element under the pointer: prose formatting and
+  tabs on body text; row/column insert, merge/split, header row, column
+  distribution, caption and delete actions inside tables; text wrap, rotation,
+  flip, caption, link and delete actions on images and shapes; follow, edit and
+  remove actions on hyperlinks; field code toggle and lock/unlock on fields; and
+  direct **Accept** / **Reject** actions on tracked changes.
 - **Real-time collaboration & protection:** Multiple editors can co-author the
   same Text document simultaneously with live remote cursors, version history
-  (preview, diff, restore and download of historical package revisions), and
-  full OOXML protection awareness (read-only, forms, comments-only,
-  write-protected, digitally signed, password unlock in place, **Edit copy**,
-  and enforced Track Changes).
-- **Anchored Comments & `Commenter` role:** Select text and add anchored
-  comments from the **Review** tab or right-sidebar **Comments** panel; reply
-  in threads, resolve or reopen discussions, and invite collaborators with the
-  dedicated **Commenter** role so reviewers can comment without editing the
-  document body. Imported Word comments round-trip cleanly on `.docx` export.
+  (preview, diff, restore and **Download this version** for historical package
+  revisions), and full OOXML protection awareness across all five edit
+  restrictions (**Read-only**, **Comments-only**, **Tracked changes**, **Forms**
+  and **Formatting-only**) plus **write-protected** and **digitally signed**
+  packages, with in-place **Unlock** (including password prompt where permitted),
+  **Edit copy**, and enforced Track Changes.
+- **Anchored Comments & `Commenter` / `Can comment` permissions:** Select text
+  and add anchored comments from the **Review** tab, context menu or
+  right-sidebar **Comments** panel; reply in threads, resolve or reopen
+  discussions, and invite reviewers with the workspace **Commenter** role or
+  per-document **Can comment** share permission so they can comment without
+  editing the document body. Imported Word comments round-trip cleanly on
+  `.docx` export.
 - **Track Changes & Reviewing:** Enable **Track Changes** in the **Review**
   tab to record insertions, deletions, formatting changes and paragraph/table
   edits with author and timestamp. Switch between **All Markup**, **Simple
@@ -102,7 +117,7 @@ Studio**:
 - **View tab, live Outline, Print Preview & Print (`Cmd/Ctrl + P`):**
   - Toggle the **Ruler**, **Page guides**, **Field codes (`Shift + F9`)**,
     and **Show comments** (off by default for clean reading/printing), and zoom
-    from `50%` to `200%` using crisp physical CSS layout sizing.
+    from `50%` to `200%` (plus **Fit width** in Print Preview).
   - The right-sidebar **Structure** (outline) stays live in sync as headings
     change in **Edit** mode and jumps directly to rendered pages in **Print
     Preview**.
@@ -110,10 +125,10 @@ Studio**:
     inspect exact paginated server-rendered pages matching your latest edits,
     active markup mode and **Show comments** setting.
   - Press **`Cmd/Ctrl + P`** (or click **Print** in the **View** tab or header
-    Download menu) to print exact high-DPI rendered pages directly in browsers
-    and the Electron desktop app, or export **Current file (`.docx`)**,
-    **Original uploaded file (`.docx`)** and **PDF** from the header Download
-    menu.
+    **Download document** menu) to print exact high-DPI rendered pages directly
+    in browsers and the Electron desktop app. The **Download document** menu
+    (and `… → Export`) offers **Current file (`.docx`/`.docm`/`.dotx`/`.dotm`)**,
+    **Original uploaded file**, **Download as PDF** and **Print**.
 - **Public Share:** Publish a Text document from the **Share** menu to expose
   a read-only paginated web view with **PDF** download — comments, tracked
   changes and the source `.docx` package are never exposed on public links.
@@ -154,8 +169,11 @@ heading sections.
 Press `Cmd/Ctrl + F` to open **Find** or `Cmd/Ctrl + Shift + H` (`Ctrl + H` on
 Windows/Linux, `Cmd + Option + F` on macOS) for **Find & Replace** in the right
 context panel. Any short single-line selection (up to 200 characters) pre-fills
-the search field automatically. In **Reading mode** or read-only documents,
-search works normally while replacement controls stay safely disabled.
+the search field automatically. On **Text documents**, Find & Replace searches
+across the document body as well as headers, footers, footnotes, endnotes and
+text boxes (respecting **Original** and read-only protection modes). In
+**Reading mode** or read-only documents, search works normally while replacement
+controls stay safely disabled.
 
 ## Organizing with Folders and Overviews
 
@@ -262,34 +280,36 @@ preset).
 
 ### Keymap preset differences
 
-| Action                        | `Myoxus default`       | `Obsidian-compatible`  |
-| ----------------------------- | ---------------------- | ---------------------- |
-| Quick Search / Quick Switcher | `Cmd/Ctrl + K`         | `Cmd/Ctrl + O`         |
-| Command Palette (`>` mode)    | `Cmd/Ctrl + Shift + P` | `Cmd/Ctrl + P`         |
-| Toggle Reading / Editing view | `Cmd/Ctrl + Shift + E` | `Cmd/Ctrl + E`         |
-| Open Workspace Document Graph | _(unassigned)_         | `Cmd/Ctrl + G`         |
-| Open Today's Journal          | `Alt + D`              | `Alt + D`              |
-| Full-text Search Results      | `Cmd/Ctrl + Shift + F` | `Cmd/Ctrl + Shift + F` |
+| Action                        | `Myoxus default`       | `Obsidian-compatible`                           |
+| ----------------------------- | ---------------------- | ----------------------------------------------- |
+| Quick Search / Quick Switcher | `Cmd/Ctrl + K`         | `Cmd/Ctrl + O`                                  |
+| Command Palette (`>` mode)    | `Cmd/Ctrl + Shift + P` | `Cmd/Ctrl + P` _(prints inside Text documents)_ |
+| Toggle Reading / Editing view | `Cmd/Ctrl + Shift + E` | `Cmd/Ctrl + E`                                  |
+| Open Workspace Document Graph | _(unassigned)_         | `Cmd/Ctrl + G`                                  |
+| Open Today's Journal          | `Alt + D`              | `Alt + D`                                       |
+| Full-text Search Results      | `Cmd/Ctrl + Shift + F` | `Cmd/Ctrl + Shift + F`                          |
 
 ### Essential everyday shortcuts
 
-| Category       | Action                                    | Shortcut                                                                                        |
-| -------------- | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| **Navigation** | Toggle left sidebar                       | `Cmd/Ctrl + /`                                                                                  |
-| **Navigation** | Go back / Go forward                      | `Cmd/Ctrl + [` / `Cmd/Ctrl + ]`                                                                 |
-| **Navigation** | Open Settings                             | `Cmd/Ctrl + ,`                                                                                  |
-| **Navigation** | Toggle Focus mode                         | `Cmd/Ctrl + Shift + \`                                                                          |
-| **Navigation** | Switch Page ↔ Edgeless                    | `Alt/Option + S`                                                                                |
-| **Navigation** | Copy private link                         | `Cmd/Ctrl + Shift + C`                                                                          |
-| **Search**     | Find / Find & Replace                     | `Cmd/Ctrl + F` / `Cmd/Ctrl + Shift + H` _(also `Ctrl + H` Win/Linux, `Cmd + Option + F` macOS)_ |
-| **Editing**    | Undo / Redo                               | `Cmd/Ctrl + Z` / `Cmd + Shift + Z` _(macOS)_ or `Ctrl + Y` _(Win/Linux)_                        |
-| **Editing**    | Bold / Italic / Underline / Strikethrough | `Cmd/Ctrl + B` / `I` / `U` / `Cmd/Ctrl + Shift + S`                                             |
-| **Editing**    | Inline code / Code block                  | `Cmd/Ctrl + E` _(default preset)_ / `Cmd/Ctrl + Alt/Option + C`                                 |
-| **Editing**    | Body text & Headings H1–H6                | `Cmd + Option + 0..6` _(macOS)_ / `Ctrl + Shift + 0..6` _(Win/Linux)_                           |
-| **Editing**    | Indent / Outdent list                     | `Tab` / `Shift + Tab`                                                                           |
-| **Editing**    | Highlight selection                       | `Cmd/Ctrl + Shift + M`                                                                          |
-| **WordCraft**  | Toggle field codes (Text document)        | `Shift + F9`                                                                                    |
-| **WordCraft**  | Print Text document                       | `Cmd/Ctrl + P`                                                                                  |
+| Category       | Action                                                         | Shortcut                                                                                            |
+| -------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Navigation** | Toggle left sidebar                                            | `Cmd/Ctrl + /`                                                                                      |
+| **Navigation** | Go back / Go forward                                           | `Cmd/Ctrl + [` / `Cmd/Ctrl + ]`                                                                     |
+| **Navigation** | Open Settings                                                  | `Cmd/Ctrl + ,`                                                                                      |
+| **Navigation** | Toggle Focus mode                                              | `Cmd/Ctrl + Shift + \`                                                                              |
+| **Navigation** | Switch Page ↔ Edgeless                                         | `Alt/Option + S`                                                                                    |
+| **Navigation** | Copy private link                                              | `Cmd/Ctrl + Shift + C`                                                                              |
+| **Search**     | Find / Find & Replace                                          | `Cmd/Ctrl + F` / `Cmd/Ctrl + Shift + H` _(also `Ctrl + H` Win/Linux, `Cmd + Option + F` macOS)_     |
+| **Editing**    | Undo / Redo                                                    | `Cmd/Ctrl + Z` / `Cmd + Shift + Z` _(macOS)_ or `Ctrl + Y` _(Win/Linux)_                            |
+| **Editing**    | Bold / Italic / Underline / Strikethrough                      | `Cmd/Ctrl + B` / `I` / `U` / `Cmd/Ctrl + Shift + S`                                                 |
+| **Editing**    | Inline code / Code block                                       | `Cmd/Ctrl + E` _(default preset)_ / `Cmd/Ctrl + Alt/Option + C`                                     |
+| **Editing**    | Body text & Headings H1–H6                                     | `Cmd + Option + 0..6` _(macOS)_ / `Ctrl + Shift + 0..6` _(Win/Linux)_                               |
+| **Editing**    | Indent / Outdent list                                          | `Tab` / `Shift + Tab`                                                                               |
+| **Editing**    | Highlight selection                                            | `Cmd/Ctrl + Shift + M`                                                                              |
+| **WordCraft**  | Toggle field codes (Text document)                             | `Shift + F9`                                                                                        |
+| **WordCraft**  | Print Text document                                            | `Cmd/Ctrl + P` _(overrides Command Palette in the Obsidian preset while a Text document is active)_ |
+| **WordCraft**  | Next / previous table cell (appends row at end)                | `Tab` / `Shift + Tab`                                                                               |
+| **WordCraft**  | Follow link while editing / Cancel Format Painter or selection | `Cmd/Ctrl + Click` / `Escape`                                                                       |
 
 ## Related guides
 

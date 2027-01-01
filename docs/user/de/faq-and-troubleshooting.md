@@ -89,9 +89,18 @@ vertraulich` (`Restricted`)** und (5) neu erstelltes Dokument ist bereits
 - **Importieren (Word/Office, PowerPoint, Excel, OKF-Bundle):** Gesperrt in
   Offline- oder lokalen Electron-Arbeitsbereichen sowie ohne
   `Workspace_CreateDoc` (bzw. `Workspace_Properties_Update` für
-  OKF-Ordnerablage). Verschlüsselte `.pptx`/`.xlsx`, `.xlsm`-Makros, alte
-  `.xls`/`.xlsb` und Dateien über dem Größenlimit (100 MiB Office/PPTX, 32 MiB
-  XLSX, 64 MiB Notion-Einzeldatenbank) werden abgewiesen.
+  OKF-Ordnerablage). Makrofähige `.docm`- und `.dotm`-Dateien werden
+  standardmäßig sicher abgewiesen, solange der Betreiber sie nicht ausdrücklich
+  in der Server-MIME-Freigabeliste ergänzt. Verschlüsselte `.pptx`/`.xlsx`,
+  `.xlsm`-Makros, alte `.xls`/`.xlsb` und Dateien über dem Größenlimit (100 MiB
+  Office/PPTX, 32 MiB XLSX, 64 MiB Notion-Einzeldatenbank) werden abgewiesen.
+- **Textdokumente (WordCraft Studio) nicht verfügbar oder schreibgeschützt:**
+  Native Textdokumente stehen nur in servergestützten Arbeitsbereichen bereit
+  (Druckvorschau und Downloads erfordern eine bestehende Serververbindung).
+  Zeigt ein geöffnetes Textdokument ein Schutzbanner (schreibgeschützt,
+  Formulare, nur Kommentare, Formatierungsschutz oder digital signiert), nutze
+  **Entsperren** (sofern zulässig, ggf. mit Passwort) oder **Kopie bearbeiten**,
+  um eine bearbeitbare Kopie zu erzeugen.
 - **KI / Chat fehlt oder `Zugriff verweigert`:** Mindestens eine der 4
   Freigaben ist aus (Server-KI, Arbeitsbereich-KI, `Workspace_Copilot`-Recht
   oder persönlicher Schalter unter **Einstellungen → Editor → KI aktivieren**).
@@ -102,8 +111,11 @@ vertraulich` (`Restricted`)** und (5) neu erstelltes Dokument ist bereits
     (`.docx`/`.odt` erfordern Online-Serververbindung).
   - **PowerPoint (`.pptx`):** Nur im **Edgeless-Modus** mit **mindestens einem
     Folienrahmen** auf der Fläche (Online-Serververbindung).
-  - **Typst-PDF:** Dem Arbeitsbereich ist keine PDF-Vorlage zugewiesen, oder
-    ein Pflichtfeld unter **Dokumentinfo** fehlt und sperrt den Export.
+  - **Typst-PDF / Textdokument-PDF & Auswahl-Export:** Dem Arbeitsbereich ist
+    keine PDF-Vorlage zugewiesen, ein Pflichtfeld unter **Dokumentinfo** fehlt
+    und sperrt den PDF-Export, oder ein markiertes Textdokument enthält externe
+    Serienbrief-Verknüpfungen (**Auswahl exportieren** bricht mit `HTTP 409` ab,
+    bis du das Dokument einzeln exportierst und das Entfernen bestätigst).
 
 ## PDF-Export- und Importfehler
 

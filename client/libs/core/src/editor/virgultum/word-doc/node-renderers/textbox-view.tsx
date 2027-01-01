@@ -1059,7 +1059,7 @@ export function WordDocTextboxView({
       data-selected={selected ? "true" : undefined}
       data-testid={`word-doc-shape-${objId}`}
       onMouseDown={(event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 && event.button !== 2) return;
         if (
           !(event.target instanceof Node) ||
           !frameRef.current?.contains(event.target)

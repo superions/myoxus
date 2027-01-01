@@ -88,9 +88,13 @@ export function findLiveEmbedOffset(
   blockId: string,
   objId: string,
   fallbackOffset: number,
-): { readonly offset: number; readonly textLength: number } {
+): {
+  readonly offset: number;
+  readonly textLength: number;
+  readonly found: boolean;
+} {
   const ytext = getParagraphYText(ydoc, storyId, blockId);
-  if (!ytext) return { offset: 0, textLength: 0 };
+  if (!ytext) return { offset: 0, textLength: 0, found: false };
   let cursor = 0;
   for (const op of ytext.toDelta() as WordDocTextDeltaOp[]) {
     if (typeof op.insert === "string") {
@@ -101,7 +105,7 @@ export function findLiveEmbedOffset(
       "objId" in op.insert &&
       op.insert.objId === objId
     ) {
-      return { offset: cursor, textLength: ytext.length };
+      return { offset: cursor, textLength: ytext.length, found: true };
     } else {
       cursor += 1;
     }
@@ -109,6 +113,7 @@ export function findLiveEmbedOffset(
   return {
     offset: Math.max(0, Math.min(ytext.length, fallbackOffset)),
     textLength: ytext.length,
+    found: false,
   };
 }
 
@@ -853,7 +858,7 @@ export function WordDocImageView({
       data-selected={selected ? "true" : undefined}
       data-testid={`word-doc-image-${objId}`}
       onMouseDown={(event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 && event.button !== 2) return;
         event.stopPropagation();
         if (
           event.target instanceof Element &&

@@ -17,6 +17,7 @@ import {
   type WordDocSession,
   type WordDocTextEmbed,
 } from "@virgultum/content/word-doc";
+import { checkControlRangeEditability } from "@virgultum/content/word-doc/objects-ops";
 import {
   getWordDocStyleSheet,
   resolveEffectiveCharProps,
@@ -974,6 +975,119 @@ export function readSelectedQuoteInDeltaSpace(
 }
 
 /**
+ * Locate the contiguous hyperlink span covering `offset` in `(storyId, blockId)`
+ * (matching `handleOpenLinkEditor`'s exact run expansion rule).
+ */
+export function findWordTextLinkSpanAt(
+  session: WordDocSession,
+  storyId: string,
+  blockId: string,
+  offset: number,
+): {
+  readonly href: string;
+  readonly startOffset: number;
+  readonly endOffset: number;
+} | null {
+  const delta = getParagraphDelta(session.ydoc, storyId, blockId);
+  let pos = 0;
+  let hitIndex = -1;
+  const spans: Array<{
+    readonly from: number;
+    readonly to: number;
+    readonly link: string;
+  }> = [];
+
+  for (const op of delta) {
+    const len = typeof op.insert === "string" ? op.insert.length : 1;
+    const opEnd = pos + len;
+    if (typeof op.insert === "string") {
+      const idx = spans.length;
+      const link =
+        typeof op.attributes?.link === "string" ? op.attributes.link : "";
+      spans.push({ from: pos, to: opEnd, link });
+      if (
+        hitIndex === -1 &&
+        link &&
+        offset >= pos &&
+        offset <= opEnd &&
+        opEnd > pos
+      ) {
+        hitIndex = idx;
+      }
+    }
+    pos = opEnd;
+  }
+
+  if (hitIndex === -1) return null;
+  const hitLink = spans[hitIndex]!.link;
+  const safeHref = trySanitizeWordUrl(hitLink);
+  if (!safeHref) return null;
+
+  let lo = hitIndex;
+  while (
+    lo > 0 &&
+    spans[lo - 1]!.link === hitLink &&
+    spans[lo - 1]!.to === spans[lo]!.from
+  ) {
+    lo -= 1;
+  }
+  let hi = hitIndex;
+  while (
+    hi + 1 < spans.length &&
+    spans[hi + 1]!.link === hitLink &&
+    spans[hi + 1]!.from === spans[hi]!.to
+  ) {
+    hi += 1;
+  }
+
+  return {
+    href: safeHref,
+    startOffset: spans[lo]!.from,
+    endOffset: spans[hi]!.to,
+  };
+}
+
+/**
+ * Remove hyperlink metadata (`link`, `linkTooltip`, `linkHistory`) across the
+ * contiguous link span at `(storyId, blockId, offset)`, honoring content
+ * control editability locks.
+ */
+export function removeWordTextLink(
+  session: WordDocSession,
+  storyId: string,
+  blockId: string,
+  offset: number,
+): boolean {
+  if (session.readonly) return false;
+  const span = findWordTextLinkSpanAt(session, storyId, blockId, offset);
+  if (!span || span.endOffset <= span.startOffset) return false;
+  const check = checkControlRangeEditability(
+    session.ydoc,
+    storyId,
+    blockId,
+    span.startOffset,
+    blockId,
+    span.endOffset,
+    "insert",
+  );
+  if (!check.allowed) return false;
+  session.transactLocal(() => {
+    session.formatRange(
+      storyId,
+      blockId,
+      span.startOffset,
+      span.endOffset - span.startOffset,
+      {
+        link: null,
+        linkTooltip: null,
+        linkHistory: null,
+      },
+    );
+  });
+  return true;
+}
+
+/**
  * Restore DOM focus to the active `WordDocStoryEditor` inside `container` and
  * re-assert `session.selection` when focus returns from an external `<Input>`
  * overlay so the browser never resets the caret to offset 0.
@@ -992,6 +1106,40 @@ export function restoreWordStoryFocus(
   const escapedStory = escapeAttr(storyId);
 
   const savedSel = session?.selection ?? null;
+
+  // Preserve non-text object and multi-cell table selections by focusing their
+  // dedicated non-contentEditable containers instead of the enclosing story root,
+  // which would otherwise synthesize a collapsed text caret and overwrite selection.
+  if (savedSel?.kind === "object") {
+    const objEl = container.querySelector<HTMLElement>(
+      `[data-word-obj-id="${escapeAttr(savedSel.objId)}"]`,
+    );
+    if (objEl) {
+      if (
+        typeof document === "undefined" ||
+        !document.activeElement ||
+        !objEl.contains(document.activeElement)
+      ) {
+        objEl.focus({ preventScroll: true });
+      }
+      return;
+    }
+  } else if (savedSel?.kind === "tableCells") {
+    const tableEl = container.querySelector<HTMLElement>(
+      `[data-word-table-block-id="${escapeAttr(savedSel.tableBlockId)}"]`,
+    );
+    if (tableEl) {
+      if (
+        typeof document === "undefined" ||
+        !document.activeElement ||
+        !tableEl.contains(document.activeElement)
+      ) {
+        tableEl.focus({ preventScroll: true });
+      }
+      return;
+    }
+  }
+
   let target: HTMLElement | null = null;
 
   if (savedSel && savedSel.storyId === storyId) {

@@ -281,61 +281,68 @@ und [Design & Erscheinungsbild (Englisch)](../../ops/administration/design.md).
 | Tabellarische Daten                                                                        | CSV und Myoxus-Datenbank-JSON                                                                                                                                                                                                                                                                                                               | Verluste bei CSV im Vergleich zu strukturierten Snapshot-Inhalten                                                    |
 | Mermaid- & BPMN-Diagramme                                                                  | `.mmd`- und `.bpmn`-Import; `.mmd`-, `.bpmn`- und `.svg`-Export aus Diagramm-Studios und dem BPMN-Editor                                                                                                                                                                                                                                    | Reifegrad-Kennzeichnungen und exakte XML- bzw. quellbasierte Erhaltung                                               |
 
-### Textdokumente (WordCraft Studio) und ehrliche Erhaltsgrenzen
+### Textdokumente (WordCraft Studio) und klare Kompatibilitätsgrenzen
 
 Servergestützte Arbeitsbereiche bieten neben fließenden Seiten native
-kollaborative **Textdokumente** (`.docx`, `.docm`, `.dotx`) im **WordCraft
-Studio** – mit zweizeiligem Menüband, Live-Cursorn, Formatvorlagen, Tabellen
-(verbunden und verschachtelt), Bildern, Formen, Textfeldern,
-Inhaltssteuerelementen, Gleichungen, Feldern, Lesezeichen, Fuß-/Endnoten,
-Kopf-/Fußzeilen, verankerten Kommentaren (inkl. Rolle **Kommentator**),
-**Änderungen nachverfolgen** (4 Markup-Modi + Annehmen/Ablehnen), Live-Wechsel
-zwischen Bearbeiten und Druckvorschau, `Cmd/Strg + P`-Druck sowie PDF- und
-`.docx`-Export.
+kollaborative **Textdokumente** (`.docx`, `.docm`, `.dotx`, `.dotm`) im
+**WordCraft Studio** – mit zweizeiligem Menüband, kontextabhängigen
+Rechtsklick-Menüs, Live-Cursorn, Formatvorlagen, Tabellen (verbunden und
+verschachtelt), Bildern, Formen, Textfeldern, Inhaltssteuerelementen,
+Gleichungen, Feldern, Textmarken, Fuß-/Endnoten, Kopf-/Fußzeilen, verankerten
+Kommentaren (Arbeitsbereichs-Rolle **Kommentator** bzw. Dokumentberechtigung
+**Kann kommentieren**), **Änderungen nachverfolgen** (4 Markup-Modi +
+Annehmen/Ablehnen), Live-Wechsel zwischen Bearbeiten und Druckvorschau,
+`Cmd/Strg + P`-Druck sowie PDF- und `.docx`-Export.
 
-Myoxus setzt dabei auf **verlässlichen Paketerhalt und transparente Grenzen**
+Myoxus setzt dabei auf **verlässliche Formattreue und transparente Grenzen**
 statt auf unhaltbare 100-%-Word-Desktop-Versprechen:
 
 - **Byte-identischer Erhalt vor Bearbeitung:** **Hochgeladene Originaldatei**
-  bewahrt die exakt hochgeladene `.docx`-, `.docm`- oder `.dotx`-Datei auch nach
-  späteren Bearbeitungen. Der Download des aktuellen Stands eines unbearbeiteten
-  Imports ist ebenfalls byte-identisch, solange weder eingebettete
-  Word-Kommentare noch Myoxus-Kommentare vorhanden sind; sobald Kommentare
-  vorliegen, projiziert der aktuelle Export die aktiven Myoxus-Kommentare in das
-  Paket. Ältere `.doc`-, `.odt`-, `.fodt`- und `.rtf`-Dateien werden beim Import
-  sauber in `.docx` überführt und klar als konvertiert markiert.
+  bewahrt die exakt hochgeladene `.docx`-, `.docm`-, `.dotx`- oder
+  `.dotm`-Datei auch nach späteren Bearbeitungen. Der Download des aktuellen
+  Stands eines unbearbeiteten Imports ist ebenfalls byte-identisch, solange
+  weder eingebettete Word-Kommentare noch Myoxus-Kommentare vorhanden sind;
+  sobald Kommentare vorliegen, übernimmt der Export des aktuellen Stands die
+  aktiven Myoxus-Kommentare direkt in die Datei. Ältere `.doc`-, `.odt`-,
+  `.fodt`- und `.rtf`-Dateien werden beim Import sauber in `.docx` überführt
+  und klar als konvertiert markiert.
 - **Über Bearbeitungen hinweg erhalten (schreibgeschützt auf der Arbeitsfläche,
   verlustfrei beim Export):** Eingebettete SmartArt-Grafiken, OOXML-Diagramme,
   Zeichnungsgruppen, OLE-Objekte (`word/embeddings/*`), benutzerdefinierte
-  XML-Teile, Designs, Seriendruck-Einstellungen (defekte oder nicht nutzbare
-  externe Seriendruck-Verknüpfungen blockieren den Export sicher, bis du sie
+  XML-Teile, Designs, Serienbrief-Verknüpfungen (defekte oder nicht nutzbare
+  externe Serienbrief-Verknüpfungen blockieren den Export sicher, bis du sie
   ausdrücklich verwirfst) sowie VBA-Makroteile (bleiben beim Export als `.docm`
-  erhalten, sofern die Server-MIME-Richtlinie `.docm` zulässt – Makros werden
-  **niemals ausgeführt**).
+  oder `.dotm` erhalten, sofern die Server-MIME-Freigabeliste sie ausdrücklich
+  zulässt – Makros werden **niemals ausgeführt**).
 - **Dokumentschutz & digitale Signaturen:** Digital signierte,
-  schreibgeschützte und formularbeschränkte Dokumente werden sicher
-  schreibgeschützt mit klarem Schutzhinweis geöffnet; auf Kommentare beschränkte
-  Dokumente bleiben im Textkörper schreibgeschützt und erlauben weiterhin
-  verankerte Kommentare. Berechtigte können passwortgeschützte
-  Bearbeitungseinschränkungen direkt aufheben oder über **Kopie bearbeiten** ein
-  bearbeitbares Duplikat anlegen (digitale Signaturen werden in der Kopie sauber
-  entfernt, damit niemals ungültige Signaturen entstehen). Dokumente mit
-  erzwungenem **Änderungen nachverfolgen** bleiben bearbeitbar, während die
-  Änderungsaufzeichnung dauerhaft aktiviert bleibt und Annehmen/Ablehnen bis zum
-  Entsperren gesperrt sind.
-- **Schriften & Layout-Konvergenz:** Serverseitig projizierte Schriften sowie
-  mitgelieferte metrikkompatible WordCraft-Schriften halten Bearbeitungsfläche,
-  serverseitige Druckvorschau, `Cmd/Strg + P`-Druck und PDF-Export im Einklang;
-  proprietäre Arbeitsplatzschriften ohne Server-Installation bleiben in der
-  Schriftauswahl als **Importiert** markiert (im `.docx`-XML erhalten) und
-  werden mit dem nächstliegenden metrischen Ersatz gerendert.
+  schreibgeschützte, änderungsgeschützte und formularbeschränkte Dokumente
+  werden sicher schreibgeschützt mit klarem Schutzhinweis geöffnet; auf
+  Kommentare beschränkte Dokumente bleiben im Textkörper schreibgeschützt und
+  erlauben weiterhin verankerte Kommentare, und bei **Formatierungsschutz**
+  zeigt der Editor einen klaren Hinweis und erhält das Schutzflag beim
+  `.docx`-Export. Berechtigte können über **Entsperren** passwortgeschützte
+  Bearbeitungseinschränkungen direkt aufheben (sofern zulässig) oder über
+  **Kopie bearbeiten** ein bearbeitbares Duplikat anlegen (digitale Signaturen
+  werden in der Kopie sauber entfernt, damit niemals ungültige Signaturen
+  entstehen). Dokumente mit erzwungenem **Änderungen nachverfolgen** bleiben
+  bearbeitbar, während die Änderungsaufzeichnung dauerhaft aktiviert bleibt und
+  Annehmen/Ablehnen bis zum Entsperren gesperrt sind.
+- **Schriften & einheitliches Druckbild:** Myoxus nutzt seinen zentral
+  verwalteten **Server-Schriftkatalog** (mitgelieferte Basisschriften,
+  freigegebene Google Fonts sowie vom Administrator hochgeladene eigene
+  Schriften – ohne Zugriff auf lokale Betriebssystem-Schriften), damit
+  Bearbeitungsfläche, serverseitige Druckvorschau, `Cmd/Strg + P`-Druck und
+  PDF-Export übereinstimmen. Proprietäre Arbeitsplatzschriften ohne
+  Server-Installation bleiben in der Schriftauswahl als **Importiert** markiert
+  (im `.docx`-XML erhalten) und werden mit der nächstpassenden Ersatzschrift
+  dargestellt; bei Bedarf können Administratoren metrikkompatible Schriften
+  zentral hinterlegen.
 - **Öffentliche Freigabe & Speicherisolation:** Veröffentlichte Textdokumente
   liefern anonym ausschließlich eine schreibgeschützte Seitenansicht samt
   **PDF**-Download aus – Kommentare, nachverfolgte Änderungen und das
   `.docx`-Quellpaket gelangen niemals über öffentliche Links nach außen. Aktive
-  und historische Paketrevisionen liegen isoliert in dediziertem Paketspeicher
-  und sind durch Versions-Pinning vor der automatischen Speicherbereinigung
-  geschützt.
+  und historische Paketstände liegen getrennt vom übrigen Dateispeicher und sind
+  durch Versionsbindung vor der automatischen Speicherbereinigung geschützt.
 
 Alle alltäglichen Arbeitsabläufe beschreibt
 [Schreiben, Lesen und Wissen organisieren](./writing-and-organizing.md#textdokumente-wordcraft-studio).

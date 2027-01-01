@@ -1108,7 +1108,7 @@ export function WordDocTableView({
       cell: WordDocTableCell,
       event: ReactPointerEvent<HTMLTableCellElement>,
     ) => {
-      if (event.button !== 0 || !snapshot || !isOwnTableEvent(event.target)) {
+      if (!snapshot || !isOwnTableEvent(event.target)) {
         return;
       }
       if (
@@ -1120,6 +1120,38 @@ export function WordDocTableView({
       }
 
       const thisBounds = cellVisualBounds(snapshot, snapshotRowIdx, cell);
+
+      if (event.button === 2) {
+        const insideMultiSelection = Boolean(
+          activeSelectionBounds &&
+          thisBounds.minR <= activeSelectionBounds.maxR &&
+          thisBounds.maxR >= activeSelectionBounds.minR &&
+          thisBounds.minC <= activeSelectionBounds.maxC &&
+          thisBounds.maxC >= activeSelectionBounds.minC,
+        );
+        if (insideMultiSelection) {
+          // Keep the active multi-cell `tableCells` selection intact so a
+          // right-click can invoke Merge cells or multi-row/column actions.
+          event.preventDefault();
+          event.stopPropagation();
+          return;
+        }
+        if (
+          !isReadonly &&
+          !isTableRowDeleted(snapshot.rows[snapshotRowIdx]!) &&
+          (session.selection?.kind !== "text" ||
+            session.selection.storyId !== cell.storyId)
+        ) {
+          // Move caret into the right-clicked cell when it is not already the
+          // active cell story so table commands target the cell under pointer.
+          focusCellStory(cell.storyId, false);
+        }
+        return;
+      }
+
+      if (event.button !== 0) {
+        return;
+      }
 
       if (event.shiftKey) {
         let anchorBounds: GridRectBounds | null = null;
@@ -1267,12 +1299,14 @@ export function WordDocTableView({
       }
     },
     [
+      activeSelectionBounds,
       block.blockId,
       buildNormalizedCellSelection,
       enterTableCellsSelection,
       flatVisibleCells,
       focusCellStory,
       isOwnTableEvent,
+      isReadonly,
       session,
       snapshot,
       storyId,
@@ -1503,6 +1537,24 @@ export function WordDocTableView({
       data-testid={`word-doc-table-${block.blockId}`}
       onKeyDownCapture={handleKeyDownCapture}
       onPointerUpCapture={handlePointerUpCapture}
+      onMouseDownCapture={(event) => {
+        if (
+          event.button !== 2 ||
+          !activeSelectionBounds ||
+          !snapshot ||
+          !isOwnTableEvent(event.target)
+        ) {
+          return;
+        }
+        const selectedCellEl = (event.target as Element).closest<HTMLElement>(
+          '[data-cell-selected="true"]',
+        );
+        if (selectedCellEl && isOwnTableEvent(selectedCellEl)) {
+          // Prevent Blink from focusing the cell's contentEditable on right-click
+          // so the active multi-cell selection stays intact for Merge/Delete.
+          event.preventDefault();
+        }
+      }}
       onMouseDown={(event) => {
         if (!isOwnTableEvent(event.target)) return;
         // Keep clicks on table chrome/empty cell areas inside the table so

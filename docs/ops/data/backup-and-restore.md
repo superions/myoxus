@@ -40,11 +40,11 @@ sequenceDiagram
 
 ## Required backup set
 
-| Target                    | Contains                                                                                                                                                                   | Recovery consequence when omitted                                                                                                                                       |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PostgreSQL                | Users, workspaces, documents, organization state, configuration, audit state, durable jobs, templates, and blob keys                                                       | No authoritative application state                                                                                                                                      |
-| Configured blob namespace | Uploads, attachments, Copilot outputs, uploaded PDF fonts/ICC/templates/branding (`pdf-fonts/`, `pdf-icc/`, `pdf-templates/`, `pdf-brand/`), and template registry objects | Database references resolve to missing bytes                                                                                                                            |
-| Feature Bundle root       | Release-pinned and operator `optional:` Feature Bundles under `MYOXUS_TEMPLATE_HOST_DIR` (`features/`; Swarm default: `$MYOXUS_SWARM_STATE_ROOT/templates`)                | Operator `optional:` bundles are lost (first-party bundles regenerate from release image; Mail/HTML sparse overrides and custom PDF uploads live in PostgreSQL + blobs) |
+| Target                    | Contains                                                                                                                                                                                                                               | Recovery consequence when omitted                                                                                                                                       |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PostgreSQL                | Users, workspaces, documents, organization state, configuration, audit state, durable jobs, templates, and blob keys                                                                                                                   | No authoritative application state                                                                                                                                      |
+| Configured blob namespace | Uploads, attachments, native Text document OOXML packages (`word-doc-packages/`), Copilot outputs, uploaded PDF fonts/ICC/templates/branding (`pdf-fonts/`, `pdf-icc/`, `pdf-templates/`, `pdf-brand/`), and template registry objects | Database references resolve to missing bytes                                                                                                                            |
+| Feature Bundle root       | Release-pinned and operator `optional:` Feature Bundles under `MYOXUS_TEMPLATE_HOST_DIR` (`features/`; Swarm default: `$MYOXUS_SWARM_STATE_ROOT/templates`)                                                                            | Operator `optional:` bundles are lost (first-party bundles regenerate from release image; Mail/HTML sparse overrides and custom PDF uploads live in PostgreSQL + blobs) |
 
 The `myoxus-cli backup create` command produces a complete, SHA-256-verified
 schema v2 checkpoint directory published via atomic directory rename (`0700`
@@ -53,10 +53,10 @@ directories / `0600` files). One checkpoint bundles:
 - `dump.sql` — plain-text `pg_dump --clean --if-exists` output via process-owned
   `PGSERVICEFILE`
 - `storage/` — the complete primary `BlobStoragePort` object tree (including
-  workspace blobs, `avatars/`, `copilot-output/`, `copilot/`, `pdf-export/`,
-  `pdf-fonts/`, `pdf-icc/`, `pdf-templates/`, `pdf-brand/`,
-  `template-registry/`, and active staging keys; excluding only ephemeral
-  `startup-probe/`)
+  workspace blobs, `word-doc-packages/`, `avatars/`, `copilot-output/`,
+  `copilot/`, `pdf-export/`, `pdf-fonts/`, `pdf-icc/`, `pdf-templates/`,
+  `pdf-brand/`, `template-registry/`, and active staging keys; excluding only
+  ephemeral `startup-probe/`)
 - `branding/style_static/` and `templates/` — local filesystem branding assets
   (`branding.style_dir`) and external operator template files
   (`templates.root_dir`) when present

@@ -139,8 +139,10 @@ flowchart TD
   members to **Can manage**, **Can edit**, **Can read**, or **No access**
   (workspace owners and admins always retain management access).
 - **Specific collaborators:** Grant individual members **Can manage**, **Can
-  edit**, or **Can read** roles, remove explicit grants, or transfer document
-  ownership when authorized.
+  edit**, **Can comment** _(permits anchored comments without editing body
+  content)_, or **Can read** roles, remove explicit grants, or transfer document
+  ownership when authorized. _(Workspace membership also provides a dedicated
+  **Commenter** role.)_
 - **Copy internal link:** Copies a private workspace URL (or link to **Page**,
   **Edgeless**, or **selected block** via the split button or
   `Cmd/Ctrl + Shift + C`). Copying a link never grants permission — recipients
@@ -153,7 +155,10 @@ from the Rust server using the workspace's runtime theme (no collaborative
 editor bundle loaded):
 
 - **Actions (requires `Doc_Publish`):** **Publish as page**, **Publish as
-  edgeless**, **Copy public URL**, and **Revoke public link**.
+  edgeless**, **Copy public URL**, and **Revoke public link**. On **Text
+  documents**, publishing exposes an anonymous read-only paginated web view
+  with **PDF** download only (no Edgeless view; comments, tracked changes and
+  the source `.docx` package are never exposed).
 - **3-level opt-in required:** Publishing works only when (1) the server enables
   public publishing, (2) Workspace Settings enables **Workspace page sharing**,
   and (3) **Public workspace** is enabled. Disabling workspace sharing suspends
@@ -244,6 +249,11 @@ highlights` — always printed in light document branding regardless of UI dark
 - **Page mode:** **Typst PDF**, **Word (`.docx`)** _(online)_, **OpenDocument
   Text (`.odt`)** _(online)_, **HTML** _(standalone reading copy)_,
   **Markdown**, **PNG**, **Snapshot (`.zip`)**, and **Print**.
+- **Text documents (WordCraft Studio):** Header **Download document** menu (and
+  `… → Export`) offers **Current file (`.docx`/`.docm`/`.dotx`/`.dotm`)**,
+  **Original uploaded file**, **Download as PDF** _(WordCraft layout PDF)_ and
+  **Print** (`Cmd/Ctrl + P`); Version History also supports **Download this
+  version**.
 - **Edgeless / Presentations:** **PowerPoint (`.pptx`)** _(requires ≥ 1 slide
   frame, online)_, **Typst PDF**, **HTML**, **Markdown**, and **Snapshot**.
 - **Diagrams:** `.mmd`, Mermaid Markdown, `.svg`, `.png` (BPMN: `.bpmn`,
@@ -258,6 +268,11 @@ header menu → **Export selection**:
 
 - Choose the Page output format: **Word (`.docx`)**, **PDF** _(uses the
   workspace's default Typst template)_, or **Markdown**.
+- Selected **Text documents** export as current `.docx` or WordCraft layout
+  **PDF** (**Text document format** is offered directly when only Text documents
+  are selected; no Markdown option). If any selected Text document contains
+  external mail-merge links, batch export fails closed (`HTTP 409`) — export
+  that document individually to confirm removing those links.
 - Selected **Workbooks** export automatically as current `.xlsx`; selected
   framed **Presentations** export automatically as `.pptx`.
 - Downloads one atomic ZIP (up to **256 MiB**). Whenever conversions emit

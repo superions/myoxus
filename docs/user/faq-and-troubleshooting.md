@@ -86,9 +86,18 @@ Check these six causes in order before assuming data loss:
   and (5) newly created document has finished initial server sync (`Synced`).
 - **Import (Word/Office, PowerPoint, Excel, OKF bundle):** Disabled in offline
   or local Electron workspaces, or when missing `Workspace_CreateDoc` (and
-  `Workspace_Properties_Update` for OKF folder placement). Encrypted `.pptx`/`.xlsx`,
-  `.xlsm` macros, legacy `.xls`/`.xlsb` and files above size limits (100 MiB
-  Office/PPTX, 32 MiB XLSX, 64 MiB single-DB Notion) are rejected.
+  `Workspace_Properties_Update` for OKF folder placement). Macro-enabled
+  `.docm`/`.dotm` uploads fail closed unless explicitly added to the server's
+  MIME allowlist. Encrypted `.pptx`/`.xlsx`, `.xlsm` macros, legacy
+  `.xls`/`.xlsb` and files above size limits (100 MiB Office/PPTX, 32 MiB XLSX,
+  64 MiB single-DB Notion) are rejected.
+- **Text documents (WordCraft Studio) unavailable or read-only:** Native Text
+  documents require a server-backed workspace (Print Preview and downloads
+  require an active server connection). If an opened Text document displays a
+  protection banner (read-only, write-protected, forms, comments-only,
+  formatting-only or digitally signed), click **Unlock** (when permitted, with
+  password prompt if password-protected) or **Edit copy** to create an editable
+  derivative.
 - **AI / Workspace Chat missing or `Access denied`:** Any of the 4 required
   gates is off (server AI, workspace AI switch, `Workspace_Copilot` permission,
   or personal **Settings → Editor → Enable AI**).
@@ -99,8 +108,11 @@ Check these six causes in order before assuming data loss:
     only (`.docx`/`.odt` require online server connection).
   - **PowerPoint (`.pptx`):** Available in **Edgeless mode** only and requires
     **at least one slide Frame** on the canvas (online server connection).
-  - **Typst PDF:** Workspace has no assigned PDF template, or a required
-    **Document Info** metadata field is missing and blocks export.
+  - **Typst PDF / Text document PDF & batch export:** Workspace has no assigned
+    PDF template, a required **Document Info** metadata field is missing and
+    blocks PDF export, or a selected Text document contains external mail-merge
+    links (batch **Export selection** fails closed with `HTTP 409` until you
+    export that document individually and confirm discarding the links).
 
 ## PDF export and import errors
 

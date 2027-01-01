@@ -11,6 +11,9 @@ canonical Myoxus delivery path is dynamic API rendering:
 ```text
 GET /public/{workspace_id}
 GET /public/{workspace_id}/{doc_id}
+GET /public/{workspace_id}/{doc_id}/word-meta
+GET /public/{workspace_id}/{doc_id}/word-pages/{page_index}
+GET /public/{workspace_id}/{doc_id}/export/pdf
 GET /public-assets/{workspace_id}/{doc_id}/{asset_hash}/{filename}
 GET /share/{workspace_id}/{doc_id} -> 307 /public/{workspace_id}/{doc_id}
 ```
@@ -22,7 +25,13 @@ Rendered documents are produced from the editor/Yjs block model by
 `myoxus-public-render`, not from a Markdown-to-HTML pass. Operators should
 expect semantic HTML for headings, tables, links, inline marks and images. If a
 public page shows raw pipe-table rows, missing headings, broken images or
-placeholder workspace labels, treat it as a renderer regression.
+placeholder workspace labels, treat it as a renderer regression. Published native
+**Text documents** (`WordDocument`) render through
+`myoxus_public_render::word_doc::render_word_document_html` as anonymous
+paginated pages (`/word-meta`, `/word-pages/{page_index}`) plus `/export/pdf`,
+strictly in `No Markup` mode with zero comments, zero tracked changes, and no
+source `.docx` download link, protected by dedicated `public_preview` and
+`public_export` concurrency semaphores.
 
 Public HTML uses the active server-owned theme projection. Dynamic routes link
 the workspace-scoped runtime CSS:

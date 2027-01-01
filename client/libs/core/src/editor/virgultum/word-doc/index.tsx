@@ -85,8 +85,11 @@ import { createPortal } from "react-dom";
 
 import {
   WordDocContextMenu,
+  type WordDocContextMenuLinkTarget,
+  type WordDocContextMenuObjectTarget,
   type WordDocContextMenuPosition,
 } from "./context-menu";
+import { openSafeWordDrawingLink } from "./node-renderers/image-view";
 import { useWordDocImagePasteHook } from "./insert-groups/image";
 import { WordDocNotesPane } from "./notes-pane";
 import { WordDocPrintViewer } from "./print-viewer";
@@ -1303,12 +1306,32 @@ export function WordDocWorkspaceSurface({
   }, [activeStoryId, markupMode, readonly, session]);
 
   const handleOpenLinkEditor = useCallback(
-    (anchor: HTMLElement | WordDocContextMenuPosition | null) => {
+    (
+      anchor: HTMLElement | WordDocContextMenuPosition | null,
+      explicitLinkTarget?: WordDocContextMenuLinkTarget | null,
+      explicitObjectTarget?: WordDocContextMenuObjectTarget | null,
+    ) => {
       if (!session || readonly || session.readonly || markupMode === "original")
         return;
       setContextMenuPos(null);
 
-      const storyId = activeStoryId || BODY_STORY_ID;
+      if (explicitLinkTarget) {
+        session.setSelection({
+          kind: "text",
+          storyId: explicitLinkTarget.storyId,
+          anchor: {
+            blockId: explicitLinkTarget.blockId,
+            offset: explicitLinkTarget.offset,
+          },
+          focus: {
+            blockId: explicitLinkTarget.blockId,
+            offset: explicitLinkTarget.offset,
+          },
+        });
+      }
+
+      const storyId =
+        explicitLinkTarget?.storyId ?? (activeStoryId || BODY_STORY_ID);
       let x = 320;
       let y = 140;
       if (anchor instanceof HTMLElement) {
@@ -1329,21 +1352,37 @@ export function WordDocWorkspaceSurface({
       let existingUrl = "";
       let target: LinkEditorTarget | null = null;
 
-      if (sel?.kind === "object") {
-        const rawObj = getWordDocObjects(session.ydoc)?.get(sel.objId);
+      const resolvedObjectSel =
+        explicitObjectTarget ??
+        (sel?.kind === "object"
+          ? {
+              objId: sel.objId,
+              storyId: sel.storyId,
+              blockId: sel.blockId,
+            }
+          : null);
+
+      if (resolvedObjectSel) {
+        const rawObj = getWordDocObjects(session.ydoc)?.get(
+          resolvedObjectSel.objId,
+        );
         const plainObj = toPlainObject(rawObj);
         const objType = typeof plainObj?.type === "string" ? plainObj.type : "";
         if (!LINKABLE_DRAWING_TYPES.has(objType)) {
           return;
         }
         let existingTooltip: string | undefined;
-        const delta = getParagraphDelta(session.ydoc, sel.storyId, sel.blockId);
+        const delta = getParagraphDelta(
+          session.ydoc,
+          resolvedObjectSel.storyId,
+          resolvedObjectSel.blockId,
+        );
         for (const op of delta) {
           if (
             op.insert &&
             typeof op.insert === "object" &&
             "objId" in op.insert &&
-            op.insert.objId === sel.objId
+            op.insert.objId === resolvedObjectSel.objId
           ) {
             if (typeof op.attributes?.link === "string") {
               existingUrl = op.attributes.link;
@@ -1359,9 +1398,9 @@ export function WordDocWorkspaceSurface({
         }
         target = {
           kind: "object",
-          storyId: sel.storyId,
-          blockId: sel.blockId,
-          objId: sel.objId,
+          storyId: resolvedObjectSel.storyId,
+          blockId: resolvedObjectSel.blockId,
+          objId: resolvedObjectSel.objId,
           tooltip: existingTooltip,
         };
       } else if (sel?.kind === "text" && sel.storyId === storyId) {
@@ -1781,9 +1820,122 @@ export function WordDocWorkspaceSurface({
       if (event.defaultPrevented || !session) return;
       event.preventDefault();
       setLinkEditorState(null);
-      setContextMenuPos({ x: event.clientX, y: event.clientY });
+
+      const targetEl =
+        event.target instanceof Element
+          ? event.target
+          : event.target instanceof Node
+            ? event.target.parentElement
+            : null;
+
+      // 1. Detect right-clicked tracked revision element (`ins`/`del`/`fmt`/row/para-mark).
+      const revEl = targetEl?.closest<HTMLElement>(
+        "[data-word-rev-del], [data-word-rev-ins], [data-word-rev-fmt], [data-word-para-mark-del-rev], [data-word-para-mark-ins-rev]",
+      );
+      const revisionId =
+        revEl?.dataset.wordRevDel ||
+        revEl?.dataset.wordRevIns ||
+        revEl?.dataset.wordRevFmt ||
+        revEl?.dataset.wordParaMarkDelRev ||
+        revEl?.dataset.wordParaMarkInsRev ||
+        null;
+
+      // 2. Detect right-clicked inline object (`image`, `shape` frame, `graphic`, `field`).
+      //    Skip outer shape wrapper when right-clicking text inside its nested textbox story.
+      let objectTarget: WordDocContextMenuObjectTarget | null = null;
+      const objEl = targetEl?.closest<HTMLElement>(
+        "[data-word-obj-id][data-word-obj-type]",
+      );
+      if (objEl) {
+        const objId = objEl.dataset.wordObjId;
+        const objType = objEl.dataset.wordObjType;
+        const nestedStoryRoot = targetEl?.closest<HTMLElement>(
+          "[data-word-story-root]",
+        );
+        const insideOwnNestedStory = Boolean(
+          nestedStoryRoot && objEl.contains(nestedStoryRoot),
+        );
+        if (objId && objType && !insideOwnNestedStory) {
+          const owningStoryId =
+            objEl.closest<HTMLElement>("[data-word-story-root]")?.dataset
+              .wordStoryRoot ??
+            (session.selection?.kind === "object" &&
+            session.selection.objId === objId
+              ? session.selection.storyId
+              : activeStoryId || BODY_STORY_ID);
+          const owningBlockId =
+            objEl.closest<HTMLElement>("[data-word-run-block-id]")?.dataset
+              .wordRunBlockId ??
+            objEl.closest<HTMLElement>('[data-word-block-kind="para"]')?.dataset
+              .wordBlockId ??
+            (session.selection?.kind === "object" &&
+            session.selection.objId === objId
+              ? session.selection.blockId
+              : null);
+          if (owningBlockId) {
+            objectTarget = {
+              objId,
+              objType,
+              storyId: owningStoryId,
+              blockId: owningBlockId,
+            };
+          }
+        }
+      }
+
+      // 3. Detect right-clicked hyperlink (`<a class="word-doc-run-link">`).
+      let linkTarget: WordDocContextMenuLinkTarget | null = null;
+      const linkEl = targetEl?.closest<HTMLAnchorElement>(
+        "a.word-doc-run-link[href]",
+      );
+      if (linkEl) {
+        const rawHref = linkEl.getAttribute("href") ?? "";
+        const checkedHref = sanitizeWordUrl(rawHref);
+        const runEl = linkEl.closest<HTMLElement>("[data-word-offset]");
+        const linkStoryId =
+          linkEl.closest<HTMLElement>("[data-word-story-root]")?.dataset
+            .wordStoryRoot ??
+          activeStoryId ??
+          BODY_STORY_ID;
+        const linkBlockId =
+          runEl?.dataset.wordRunBlockId ??
+          linkEl.closest<HTMLElement>('[data-word-block-kind="para"]')?.dataset
+            .wordBlockId ??
+          null;
+        const linkOffset = Number(runEl?.dataset.wordOffset ?? "0");
+        if (checkedHref.ok && linkBlockId && Number.isFinite(linkOffset)) {
+          linkTarget = {
+            href: checkedHref.href,
+            storyId: linkStoryId,
+            blockId: linkBlockId,
+            offset: linkOffset,
+          };
+        }
+      }
+
+      // 4. Detect whether the clicked surface lives in an inactive/readonly story
+      //    (inactive header/footer band, dimmed body during H/F editing, or a
+      //    tracked-deleted table row) so mutating actions stay disabled there.
+      const clickedStoryRoot = targetEl?.closest<HTMLElement>(
+        "[data-word-story-root]",
+      );
+      const targetReadonly =
+        Boolean(
+          clickedStoryRoot &&
+          (clickedStoryRoot.getAttribute("aria-readonly") === "true" ||
+            clickedStoryRoot.dataset.wordStoryActive === "false"),
+        ) || Boolean(targetEl?.closest("tr[data-word-rev-del]"));
+
+      setContextMenuPos({
+        x: event.clientX,
+        y: event.clientY,
+        revisionId,
+        linkTarget,
+        objectTarget,
+        targetReadonly,
+      });
     },
-    [onContextMenu, session],
+    [activeStoryId, onContextMenu, session],
   );
 
   const handleCloseContextMenu = useCallback(
@@ -2225,17 +2377,29 @@ export function WordDocWorkspaceSurface({
                 session={session}
                 activeStoryId={activeStoryId}
                 readonly={readonly || markupMode === "original"}
+                trackChangesLocked={
+                  session.isTrackChangesLocked() ||
+                  protectedFlags?.editRestriction ===
+                    WordDocEditProtection.TrackedChanges
+                }
                 onClose={handleCloseContextMenu}
                 onCut={handleClipboardCut}
                 onCopy={handleClipboardCopy}
                 onPaste={handleClipboardPaste}
                 onToggleMark={handleToggleQuickMark}
                 onClearFormatting={handleClearFormatting}
-                onOpenLinkEditor={(pos) => handleOpenLinkEditor(pos)}
+                onOpenLinkEditor={(pos, linkTarget, objectTarget) =>
+                  handleOpenLinkEditor(pos, linkTarget, objectTarget)
+                }
+                onFollowLink={(href) =>
+                  openSafeWordDrawingLink(href, canvasScrollRef.current)
+                }
                 onOpenTabsDialog={() => {
                   setLinkEditorState(null);
                   setTabsDialogOpen(true);
                 }}
+                onToggleFieldCodes={handleToggleFieldCodes}
+                onRefreshPreview={onRefreshPreview}
               />
               {linkEditorOverlay
                 ? typeof document !== "undefined"

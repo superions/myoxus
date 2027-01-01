@@ -9,14 +9,14 @@ die Anmeldung, persönliche und gemeinsame Arbeitsbereiche, den Beispielbestand
 **Myoxus entdecken**, die Benutzeroberfläche sowie deine persönlichen
 Darstellungs- und Spracheinstellungen.
 
-| Abschnitt                                                                                 | Inhalt                                                                             |
-| ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| [Am Myoxus-Server anmelden](#am-myoxus-server-anmelden)                                   | Passwort, Magic Link, Passkeys, 2FA, OIDC/OAuth und SAML 2.0                       |
-| [Persönliche und gemeinsame Arbeitsbereiche](#persönliche-und-gemeinsame-arbeitsbereiche) | Abgrenzung von Inhalten und Starter-Vorlagen (`Myoxus entdecken`)                  |
-| [Oberfläche verstehen](#oberfläche-verstehen)                                             | Linke Seitenleiste, Ansichten, Akkordeon-Bereiche und rechte Kontextleiste         |
-| [Erste Inhalte anlegen](#erste-inhalte-anlegen)                                           | Seiten, Tabellenkalkulationen, Präsentationen, Diagramme, Datenbanken und Aufgaben |
-| [Schnell suchen und wechseln](#schnell-suchen-und-wechseln)                               | Schnelle Suche (`Cmd/Strg + K`), Befehlspalette und Favoriten                      |
-| [Erscheinungsbild und Sprache anpassen](#erscheinungsbild-und-sprache-anpassen)           | Hell/Dunkel/System, persönliches Theme und Oberflächensprache                      |
+| Abschnitt                                                                                 | Inhalt                                                                                            |
+| ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [Am Myoxus-Server anmelden](#am-myoxus-server-anmelden)                                   | Passwort, Magic Link, Passkeys, 2FA, OIDC/OAuth und SAML 2.0                                      |
+| [Persönliche und gemeinsame Arbeitsbereiche](#persönliche-und-gemeinsame-arbeitsbereiche) | Abgrenzung von Inhalten und Starter-Vorlagen (`Myoxus entdecken`)                                 |
+| [Oberfläche verstehen](#oberfläche-verstehen)                                             | Linke Seitenleiste, Ansichten, Akkordeon-Bereiche und rechte Kontextleiste                        |
+| [Erste Inhalte anlegen](#erste-inhalte-anlegen)                                           | Seiten, Textdokumente, Tabellenkalkulationen, Präsentationen, Diagramme, Datenbanken und Aufgaben |
+| [Schnell suchen und wechseln](#schnell-suchen-und-wechseln)                               | Schnelle Suche (`Cmd/Strg + K`), Befehlspalette und Favoriten                                     |
+| [Erscheinungsbild und Sprache anpassen](#erscheinungsbild-und-sprache-anpassen)           | Hell/Dunkel/System, persönliches Theme und Oberflächensprache                                     |
 
 ## Am Myoxus-Server anmelden
 
@@ -81,9 +81,9 @@ flowchart LR
      Arbeitsbereiche alphabetisch, dazu **Neuer Arbeitsbereich**,
      **Arbeitsbereich importieren**, **Mitglieder einladen** und
      **Arbeitsbereich-Einstellungen**.
-   - **Neues Dokument** (Split-Button): Ein Klick erstellt sofort eine neue
-     Seite; das Pfeilmenü bietet **Seite**, **Tabellenkalkulation**,
-     **Präsentation**, **Diagramm**, **Edgeless** und **Vorlage**.
+   - **Neues Dokument**: Öffnet das Erstellmenü für **Seite**, **Textdokument**,
+     **Tabellenkalkulation**, **Präsentation**, **Diagramm**, **Edgeless** und
+     **Vorlage**.
    - **Start:** Personalisierte Startseite mit zuletzt bearbeiteten Inhalten,
      Aufgaben und Benachrichtigungen.
    - **Alle Inhalte:** Einheitliche Übersicht aller Dokumente mit Umschalter
@@ -110,6 +110,9 @@ kontextbezogene Werkzeuge rechts ein:
   **Versionsverlauf** (bei Journalen stattdessen **Aktivität**),
   **PDF-Exporte**, **Kommentare**, **KI-Chat** _(nur wenn vom Betreiber aktiviert)_,
   **Analyse** und **Aktive Personen**.
+- **Textdokumente (WordCraft Studio):** **Struktur** (Live-Gliederung),
+  **Tags**, **Information**, **Formatvorlagen**, **Suchen & Ersetzen**,
+  **Kommentare** und **Überprüfung** (Änderungen nachverfolgen).
 - **Edgeless & Präsentationen:** **Rahmen** (Folienliste, Reihenfolge,
   Sprechernotizen und Übergänge) ersetzt **Struktur**.
 - **Tabellenkalkulationen:** **Tags** und **Information**.
@@ -123,15 +126,16 @@ kontextbezogene Werkzeuge rechts ein:
 
 ## Erste Inhalte anlegen
 
-| Gewünschter Inhalt                          | Schnellster Weg                                                                              |
-| ------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| Textdokument (**Seite**)                    | Klick auf **Neues Dokument** links in der Seitenleiste                                       |
-| Freie Arbeitsfläche (**Edgeless**)          | Pfeil neben **Neues Dokument** → **Edgeless** oder `Alt/Option + S` im Dokument              |
-| **Tabellenkalkulation** (Workbook)          | Pfeil neben **Neues Dokument** → **Tabellenkalkulation** _(servergestützte Arbeitsbereiche)_ |
-| **Präsentation**                            | Pfeil neben **Neues Dokument** → **Präsentation**                                            |
-| **Diagramm** (Mermaid Studio oder BPMN 2.0) | **Diagramme** in der Seitenleiste oder **Neues Dokument** → **Diagramm**                     |
-| **Datenbank** oder **Projekt**              | **Datenbanken** → **Neue Datenbank** (oder **Neues Projekt**)                                |
-| **Aufgabe**                                 | **Aufgaben** → **Neue Aufgabe** oder `/neue aufgabe` direkt auf einer Seite                  |
+| Gewünschter Inhalt                          | Schnellster Weg                                                                            |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Fließtextdokument (**Seite**)               | Klick auf **Neues Dokument** links in der Seitenleiste → **Seite**                         |
+| Natives **Textdokument** (`.docx`)          | Klick auf **Neues Dokument** → **Textdokument** _(servergestützte Arbeitsbereiche)_        |
+| Freie Arbeitsfläche (**Edgeless**)          | Klick auf **Neues Dokument** → **Edgeless** oder `Alt/Option + S` im Dokument              |
+| **Tabellenkalkulation** (Workbook)          | Klick auf **Neues Dokument** → **Tabellenkalkulation** _(servergestützte Arbeitsbereiche)_ |
+| **Präsentation**                            | Klick auf **Neues Dokument** → **Präsentation**                                            |
+| **Diagramm** (Mermaid Studio oder BPMN 2.0) | **Diagramme** in der Seitenleiste oder **Neues Dokument** → **Diagramm**                   |
+| **Datenbank** oder **Projekt**              | **Datenbanken** → **Neue Datenbank** (oder **Neues Projekt**)                              |
+| **Aufgabe**                                 | **Aufgaben** → **Neue Aufgabe** oder `/neue aufgabe` direkt auf einer Seite                |
 
 ## Schnell suchen und wechseln
 

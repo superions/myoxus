@@ -69,36 +69,54 @@ um das **Slash-Menü** zu öffnen, filtere per Suchbegriff oder schließe es mit
 ## Textdokumente (WordCraft Studio)
 
 Neben fließenden Seiten unterstützen servergestützte Arbeitsbereiche native
-kollaborative **Textdokumente** (`.docx`-, `.docm`- und `.dotx`-Pakete) im
-**WordCraft Studio**:
+kollaborative **Textdokumente** (`.docx`-, `.docm`-, `.dotx`- und `.dotm`-Pakete)
+im **WordCraft Studio**:
 
-- **Erstellen & importieren:** Öffne den Pfeil neben **Neues Dokument** in der
-  linken Seitenleiste → **Textdokument** (leere Seitenfläche), nutze eine
+- **Erstellen & importieren:** Klicke in der linken Seitenleiste auf **Neues
+  Dokument** → **Textdokument** (leere A4-/Letter-Seite), wähle eine
   **Arbeitsbereichs-Vorlage** oder **Neues Textdokument aus `.dotx`** in der
-  Vorlagengalerie oder importiere `.docx`-, `.doc`-, `.odt`-, `.rtf`-, `.dotx`-
-  und `.docm`-Dateien über **Alle Inhalte → Importieren** bzw. per
-  Drag-and-Drop (bis 100 MiB). Unbearbeitete Importe bleiben byte-identisch
-  herunterladbar.
-- **Zweizeiliges Menüband & Lineal:** Formatiere Text, Formatvorlagen, Listen,
-  Absätze, Tabstopps, Tabellen (samt verbundenen Zellen und verschachtelten
-  Tabellen), Inline-/Fließbilder, Formen, Textfelder, Inhaltssteuerelemente,
-  Gleichungen, Felder, Lesezeichen, Fuß- und Endnoten sowie mehrteilige
-  Seitenlayouts, Kopf-/Fußzeilen, Wasserzeichen und Seitenrahmen über die
-  Registerkarten **Start**, **Einfügen**, **Layout**, **Überprüfen** und
-  **Ansicht** samt kontextbezogenen Tabs (**Tabelle**, **Bild**, **Kopf- und
-  Fußzeile**).
+  Vorlagengalerie (unterstützt `.dotx` und `.dotm`, auch passwortgeschützte
+  Vorlagen) oder importiere `.docx`-, `.docm`-, `.dotx`-, `.dotm`-, `.doc`-,
+  `.odt`-, `.fodt`- und `.rtf`-Dateien (bis 100 MiB) über **Alle Inhalte →
+  Importieren** (samt Ablagebereich) oder per Drag-and-Drop auf eine geöffnete
+  Cloud-Seite. Native OOXML-Importe behalten ihr Paket unverändert bei und über
+  **Hochgeladene Originaldatei** lädst du jederzeit die unveränderten
+  Original-Bytes herunter; ältere `.doc`-, `.odt`-, `.fodt`- und `.rtf`-Dateien
+  werden beim Import in natives `.docx` überführt, und `.docm`- bzw.
+  `.dotm`-Uploads erfordern eine ausdrückliche MIME-Freigabe auf dem Server
+  (Makros werden niemals ausgeführt).
+- **Zweizeiliges Menüband, Lineal & kontextabhängige Rechtsklick-Menüs:**
+  Formatiere Text, Formatvorlagen, Listen, Absätze, Tabstopps, Tabellen (samt
+  verbundenen Zellen, Spalten-/Zeilengrößen und verschachtelten Tabellen),
+  eingebundene und textumflossene Bilder, Formen, Textfelder,
+  Inhaltssteuerelemente, Gleichungen, Felder, Textmarken, Fuß- und Endnoten
+  sowie mehrteilige Seitenlayouts, Kopf-/Fußzeilen, Wasserzeichen und
+  Seitenrahmen über die Tabs **Start**, **Einfügen**, **Layout**, **Überprüfen**
+  und **Ansicht** samt kontextbezogenen Tabs (**Tabelle**, **Bild**, **Kopf- und
+  Fußzeile**). Das Kontextmenü per Rechtsklick passt sich direkt an das
+  angeklickte Element an: Textformatierung und Tabstopps im Fließtext; Zeilen
+  und Spalten einfügen/löschen, Zellen verbinden/teilen, Kopfzeile wiederholen,
+  Spalten gleichmäßig verteilen und Beschriftung in Tabellen; Textumbruch, Drehen,
+  Spiegeln, Beschriftung, Verknüpfung und Löschen bei Bildern und Formen;
+  Öffnen, Bearbeiten und Entfernen bei Hyperlinks; Feldfunktion umschalten und
+  Sperren/Entsperren bei Feldern sowie direktes **Annehmen** und **Ablehnen**
+  bei nachverfolgten Änderungen.
 - **Echtzeit-Zusammenarbeit & Dokumentschutz:** Mehrere Personen bearbeiten
   dasselbe Textdokument gleichzeitig mit Live-Cursorn, **Versionsverlauf**
-  (Vorschau, Versionsvergleich, Wiederherstellen und Download älterer
-  Paketstände) sowie vollem OOXML-Schutz (Schreibschutz, Formularschutz,
-  Kommentar-Modus, digitale Signatur, direktes Entsperren per Passwort,
-  **Kopie bearbeiten** und erzwungene Änderungsverfolgung).
-- **Verankerte Kommentare & Rolle „Kommentieren“:** Markiere Text und lege über
-  **Überprüfen** oder die rechte Seitenleiste **Kommentare** verankerte
-  Diskussionsstränge an, antworte oder schließe Kommentare ab und lade
-  Prüferinnen und Prüfer mit der eigenen Rolle **Kommentieren** ein, ohne den
-  Fließtext freizugeben. Importierte Word-Kommentare bleiben beim
-  `.docx`-Export erhalten.
+  (Vorschau, Versionsvergleich, Wiederherstellen und **Diese Version
+  herunterladen** für ältere Paketstände) sowie vollem OOXML-Schutz für alle
+  fünf Bearbeitungsbeschränkungen (**Schreibgeschützt**, **Nur Kommentare**,
+  **Änderungen nachverfolgen**, **Formulare** und **Formatierungsschutz**)
+  sowie **Änderungsschutz** und **digitale Signatur** – samt direktem
+  **Entsperren** (ggf. mit Passwortabfrage), **Kopie bearbeiten** und
+  erzwungener Änderungsverfolgung.
+- **Verankerte Kommentare & Rolle „Kommentator“ / „Kann kommentieren“:**
+  Markiere Text und lege über **Überprüfen**, das Kontextmenü oder die rechte
+  Seitenleiste **Kommentare** verankerte Diskussionsstränge an, antworte oder
+  schließe Kommentare ab und lade Prüferinnen und Prüfer mit der
+  Arbeitsbereichs-Rolle **Kommentator** oder der Dokumentberechtigung **Kann
+  kommentieren** ein, ohne den Fließtext freizugeben. Importierte
+  Word-Kommentare bleiben beim `.docx`-Export erhalten.
 - **Änderungen nachverfolgen & Überprüfung:** Aktiviere **Änderungen
   nachverfolgen** unter **Überprüfen**, um Einfügungen, Löschungen,
   Formatierungen sowie Absatz- und Tabellenänderungen mit Autor und Zeitstempel
@@ -109,19 +127,20 @@ kollaborative **Textdokumente** (`.docx`-, `.docm`- und `.dotx`-Pakete) im
 - **Ansicht, Live-Gliederung, Druckvorschau & Drucken (`Cmd/Strg + P`):**
   - Schalte **Lineal**, **Seitenhilfslinien**, **Feldfunktionen
     (`Umschalt + F9`)** und **Kommentare anzeigen** (standardmäßig aus für ein
-    sauberes Druck- und Lesebild) um und zoome von `50 %` bis `200 %` über
-    echte physische Layout-Skalierung.
-  - Die rechte **Struktur**-Gliederung aktualisiert sich im
-    **Bearbeitungsmodus** live bei jeder Überschriftenänderung und springt in
-    der **Druckvorschau** direkt zur passenden Seite.
+    sauberes Druck- und Lesebild) um und zoome stufenlos und gestochen scharf
+    von `50 %` bis `200 %` (in der Druckvorschau zusätzlich **Seitenbreite**).
+  - Die rechte **Struktur**-Gliederung aktualisiert sich unter **Bearbeiten**
+    live bei jeder Überschriftenänderung und springt in der **Druckvorschau**
+    direkt zur passenden Seite.
   - Wechsle im Tab **Ansicht** zwischen **Bearbeiten** und **Druckvorschau**,
-    um exakt umbrochene Seiten passend zu deinen jüngsten Änderungen, dem
+    um exakt umbrochene Seiten passend zu deinen aktuellen Änderungen, dem
     aktiven Markup-Modus und der Einstellung **Kommentare anzeigen** zu prüfen.
   - Mit **`Cmd/Strg + P`** (oder über **Drucken** im Tab **Ansicht** bzw. im
-    Download-Menü) druckst du exakt gerenderte hochauflösende Seiten direkt im
-    Browser und in der Electron-Desktop-App; im Download-Menü stehen zudem
-    **Aktuelle Datei (`.docx`)**, **Hochgeladene Originaldatei (`.docx`)** und
-    **PDF** bereit.
+    Menü **Dokument herunterladen**) druckst du exakt gerenderte
+    hochauflösende Seiten direkt im Browser und in der Electron-Desktop-App; im
+    Menü **Dokument herunterladen** (und unter `… → Exportieren`) stehen
+    **Aktuelle Datei (`.docx`/`.docm`/`.dotx`/`.dotm`)**, **Hochgeladene
+    Originaldatei**, **Als PDF herunterladen** und **Drucken** bereit.
 - **Öffentliche Freigabe:** Veröffentliche ein Textdokument über **Teilen** als
   schreibgeschützte Seitenansicht mit **PDF**-Download – Kommentare,
   nachverfolgte Änderungen und die Original-`.docx`-Datei werden über
@@ -165,9 +184,12 @@ Befehlspaletten-Aktionen **Alle einklappen** / **Alle ausklappen**.
 Mit `Cmd/Strg + F` öffnest du **Suchen**, mit `Cmd/Strg + Umschalt + H`
 (`Strg + H` unter Windows/Linux, `Cmd + Option + F` unter macOS) **Suchen &
 Ersetzen** in der rechten Kontextleiste. Eine kurze einzeilige Textauswahl
-(bis 200 Zeichen) wird automatisch als Suchbegriff übernommen. Im **Lesemodus**
-oder bei schreibgeschützten Dokumenten funktioniert die Suche normal, während
-Ersetzen sicher deaktiviert bleibt.
+(bis 200 Zeichen) wird automatisch als Suchbegriff übernommen. In
+**Textdokumenten** durchsucht Suchen & Ersetzen neben dem Haupttext auch Kopf-
+und Fußzeilen, Fuß- und Endnoten sowie Textfelder (unter Wahrung von
+**Original**-Ansicht und Dokumentschutz). Im **Lesemodus** oder bei
+schreibgeschützten Dokumenten funktioniert die Suche normal, während Ersetzen
+sicher deaktiviert bleibt.
 
 ## Strukturieren mit Ordnern und Übersichtsseiten
 
@@ -281,34 +303,36 @@ Anpassungen haben stets Vorrang vor dem Schema).
 
 ### Vergleich der Tastaturschemata
 
-| Aktion                                   | `Myoxus-Standard`         | `Obsidian-kompatibel`     |
-| ---------------------------------------- | ------------------------- | ------------------------- |
-| Schnelle Suche / Schnellwechsel          | `Cmd/Strg + K`            | `Cmd/Strg + O`            |
-| Befehlspalette (`>`-Modus)               | `Cmd/Strg + Umschalt + P` | `Cmd/Strg + P`            |
-| Lesemodus / Bearbeitungsmodus umschalten | `Cmd/Strg + Umschalt + E` | `Cmd/Strg + E`            |
-| Dokumentgraph des Arbeitsbereichs öffnen | _(nicht belegt)_          | `Cmd/Strg + G`            |
-| Heutiges Journal öffnen                  | `Alt + D`                 | `Alt + D`                 |
-| Volltext-Suchergebnisse öffnen           | `Cmd/Strg + Umschalt + F` | `Cmd/Strg + Umschalt + F` |
+| Aktion                                   | `Myoxus-Standard`         | `Obsidian-kompatibel`                       |
+| ---------------------------------------- | ------------------------- | ------------------------------------------- |
+| Schnelle Suche / Schnellwechsel          | `Cmd/Strg + K`            | `Cmd/Strg + O`                              |
+| Befehlspalette (`>`-Modus)               | `Cmd/Strg + Umschalt + P` | `Cmd/Strg + P` _(druckt in Textdokumenten)_ |
+| Lesemodus / Bearbeitungsmodus umschalten | `Cmd/Strg + Umschalt + E` | `Cmd/Strg + E`                              |
+| Dokumentgraph des Arbeitsbereichs öffnen | _(nicht belegt)_          | `Cmd/Strg + G`                              |
+| Heutiges Journal öffnen                  | `Alt + D`                 | `Alt + D`                                   |
+| Volltext-Suchergebnisse öffnen           | `Cmd/Strg + Umschalt + F` | `Cmd/Strg + Umschalt + F`                   |
 
 ### Wichtigste Kürzel im Alltag
 
-| Bereich         | Aktion                                          | Tastenkürzel                                                                                       |
-| --------------- | ----------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| **Navigation**  | Linke Seitenleiste ein-/ausblenden              | `Cmd/Strg + /`                                                                                     |
-| **Navigation**  | Zurück / Vorwärts                               | `Cmd/Strg + [` / `Cmd/Strg + ]`                                                                    |
-| **Navigation**  | Einstellungen öffnen                            | `Cmd/Strg + ,`                                                                                     |
-| **Navigation**  | Fokusmodus umschalten                           | `Cmd/Strg + Umschalt + \`                                                                          |
-| **Navigation**  | Seite ↔ Edgeless umschalten                     | `Alt/Option + S`                                                                                   |
-| **Navigation**  | Privaten Link kopieren                          | `Cmd/Strg + Umschalt + C`                                                                          |
-| **Suche**       | Suchen / Suchen & Ersetzen                      | `Cmd/Strg + F` / `Cmd/Strg + Umschalt + H` _(auch `Strg + H` Win/Linux, `Cmd + Option + F` macOS)_ |
-| **Bearbeitung** | Rückgängig / Wiederholen                        | `Cmd/Strg + Z` / `Cmd + Umschalt + Z` _(macOS)_ bzw. `Strg + Y` _(Win/Linux)_                      |
-| **Bearbeitung** | Fett / Kursiv / Unterstrichen / Durchgestrichen | `Cmd/Strg + B` / `I` / `U` / `Cmd/Strg + Umschalt + S`                                             |
-| **Bearbeitung** | Inline-Code / Codeblock                         | `Cmd/Strg + E` _(Standardschema)_ / `Cmd/Strg + Alt/Option + C`                                    |
-| **Bearbeitung** | Fließtext & Überschriften H1–H6                 | `Cmd + Option + 0..6` _(macOS)_ / `Strg + Umschalt + 0..6` _(Win/Linux)_                           |
-| **Bearbeitung** | Liste einrücken / ausrücken                     | `Tab` / `Umschalt + Tab`                                                                           |
-| **Bearbeitung** | Auswahl hervorheben                             | `Cmd/Strg + Umschalt + M`                                                                          |
-| **WordCraft**   | Feldfunktionen umschalten (Textdokument)        | `Umschalt + F9`                                                                                    |
-| **WordCraft**   | Textdokument drucken                            | `Cmd/Strg + P`                                                                                     |
+| Bereich         | Aktion                                                               | Tastenkürzel                                                                                       |
+| --------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| **Navigation**  | Linke Seitenleiste ein-/ausblenden                                   | `Cmd/Strg + /`                                                                                     |
+| **Navigation**  | Zurück / Vorwärts                                                    | `Cmd/Strg + [` / `Cmd/Strg + ]`                                                                    |
+| **Navigation**  | Einstellungen öffnen                                                 | `Cmd/Strg + ,`                                                                                     |
+| **Navigation**  | Fokusmodus umschalten                                                | `Cmd/Strg + Umschalt + \`                                                                          |
+| **Navigation**  | Seite ↔ Edgeless umschalten                                          | `Alt/Option + S`                                                                                   |
+| **Navigation**  | Privaten Link kopieren                                               | `Cmd/Strg + Umschalt + C`                                                                          |
+| **Suche**       | Suchen / Suchen & Ersetzen                                           | `Cmd/Strg + F` / `Cmd/Strg + Umschalt + H` _(auch `Strg + H` Win/Linux, `Cmd + Option + F` macOS)_ |
+| **Bearbeitung** | Rückgängig / Wiederholen                                             | `Cmd/Strg + Z` / `Cmd + Umschalt + Z` _(macOS)_ bzw. `Strg + Y` _(Win/Linux)_                      |
+| **Bearbeitung** | Fett / Kursiv / Unterstrichen / Durchgestrichen                      | `Cmd/Strg + B` / `I` / `U` / `Cmd/Strg + Umschalt + S`                                             |
+| **Bearbeitung** | Inline-Code / Codeblock                                              | `Cmd/Strg + E` _(Standardschema)_ / `Cmd/Strg + Alt/Option + C`                                    |
+| **Bearbeitung** | Fließtext & Überschriften H1–H6                                      | `Cmd + Option + 0..6` _(macOS)_ / `Strg + Umschalt + 0..6` _(Win/Linux)_                           |
+| **Bearbeitung** | Liste einrücken / ausrücken                                          | `Tab` / `Umschalt + Tab`                                                                           |
+| **Bearbeitung** | Auswahl hervorheben                                                  | `Cmd/Strg + Umschalt + M`                                                                          |
+| **WordCraft**   | Feldfunktionen umschalten (Textdokument)                             | `Umschalt + F9`                                                                                    |
+| **WordCraft**   | Textdokument drucken                                                 | `Cmd/Strg + P` _(hat in Textdokumenten Vorrang vor der Befehlspalette im Obsidian-Schema)_         |
+| **WordCraft**   | Nächste / vorherige Tabellenzelle (hängt am Ende eine Zeile an)      | `Tab` / `Umschalt + Tab`                                                                           |
+| **WordCraft**   | Link beim Bearbeiten öffnen / Format übertragen bzw. Auswahl beenden | `Cmd/Strg + Klick` / `Esc`                                                                         |
 
 ## Weiterführende Anleitungen
 

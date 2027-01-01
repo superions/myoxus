@@ -423,6 +423,12 @@ export function WordDocFieldView({
               ? t["com.myoxus.word-doc.canvas.blocked-link-title"]()
               : instr || undefined
           }
+          onMouseDown={(event) => {
+            if (event.button === 2) {
+              event.stopPropagation();
+              onSelectObject?.(objId);
+            }
+          }}
           onClick={(event) => {
             event.stopPropagation();
             if (

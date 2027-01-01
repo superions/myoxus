@@ -149,8 +149,10 @@ flowchart TD
   oder **Kein Zugriff** (Eigentümer und Administratoren des Arbeitsbereichs
   behalten immer Verwaltungsrechte).
 - **Einzelpersonen einladen:** Vergib gezielte Rollen (**Kann verwalten**,
-  **Kann bearbeiten**, **Kann lesen**), entziehe Einzelfreigaben oder übertrage
-  die Eigentümerschaft (sofern berechtigt).
+  **Kann bearbeiten**, **Kann kommentieren** _(erlaubt verankerte Kommentare
+  ohne Bearbeitung des Fließtexts)_, **Kann lesen**), entziehe Einzelfreigaben
+  oder übertrage die Eigentümerschaft (sofern berechtigt). _(Auf
+  Arbeitsbereichsebene gibt es zudem die eigene Rolle **Kommentator**.)_
 - **Internen Link kopieren:** Kopiert die private URL (über das Pfeilmenü auch
   gezielt für **Seite**, **Edgeless** oder **markierten Block**; Kürzel
   `Cmd/Strg + Umschalt + C`). Das Kopieren eines Links erteilt niemals
@@ -164,7 +166,10 @@ kollaborativen Editor zu laden):
 
 - **Aktionen (erfordert `Doc_Publish`):** **Als Seite veröffentlichen**, **Als
   Edgeless veröffentlichen**, **Öffentliche URL kopieren** und **Öffentlichen
-  Link widerrufen**.
+  Link widerrufen**. Bei **Textdokumenten** stellt die Veröffentlichung
+  ausschließlich eine anonyme, schreibgeschützte Seitenansicht mit
+  **PDF**-Download bereit (keine Edgeless-Ansicht; Kommentare, nachverfolgte
+  Änderungen und das `.docx`-Quellpaket werden niemals offengelegt).
 - **3-stufiges Opt-in erforderlich:** Veröffentlichen funktioniert erst, wenn
   (1) der Server öffentliches Publizieren erlaubt, (2) in den
   Arbeitsbereich-Einstellungen **Seitenfreigabe im Arbeitsbereich** aktiviert
@@ -262,6 +267,11 @@ können eigene Typst-Vorlagen und Schriften hinterlegen.)_
 - **Seitenmodus:** **Typst-PDF**, **Word (`.docx`)** _(online)_, **OpenDocument
   Text (`.odt`)** _(online)_, **HTML** _(eigenständige Lesekopie)_,
   **Markdown**, **PNG**, **Snapshot (`.zip`)** und **Drucken**.
+- **Textdokumente (WordCraft Studio):** Über **Dokument herunterladen** in der
+  Kopfzeile (und `… → Exportieren`) stehen **Aktuelle Datei
+  (`.docx`/`.docm`/`.dotx`/`.dotm`)**, **Hochgeladene Originaldatei**, **Als
+  PDF herunterladen** _(WordCraft-Layout-PDF)_ und **Drucken** (`Cmd/Strg + P`)
+  bereit; im Versionsverlauf zusätzlich **Diese Version herunterladen**.
 - **Edgeless / Präsentationen:** **PowerPoint (`.pptx`)** _(erfordert ≥ 1
   Folienrahmen, online)_, **Typst-PDF**, **HTML**, **Markdown** und **Snapshot**.
 - **Diagramme:** `.mmd`, Mermaid-Markdown, `.svg`, `.png` (BPMN: `.bpmn`,
@@ -277,6 +287,12 @@ wähle im Kopfmenü **Auswahl exportieren**:
 
 - Wähle das Zielformat für Seiten: **Word (`.docx`)**, **PDF** _(nutzt die
   Standard-Typst-Vorlage des Arbeitsbereichs)_ oder **Markdown**.
+- Markierte **Textdokumente** werden als aktuelle `.docx`-Datei oder als
+  WordCraft-Layout-**PDF** exportiert (sind ausschließlich Textdokumente
+  markiert, erscheint direkt **Format für Textdokumente** ohne Markdown-Option).
+  Enthält ein markiertes Textdokument externe Serienbrief-Verknüpfungen, bricht
+  der Auswahl-Export sicher ab (`HTTP 409`) – exportiere dieses Dokument
+  einzeln, um das Entfernen der Verknüpfungen gezielt zu bestätigen.
 - Markierte **Tabellenkalkulationen** werden automatisch als aktuelle `.xlsx`
   und gerahmte **Präsentationen** als `.pptx` mit eingepackt.
 - Ergebnis ist ein einzelnes atomares ZIP (bis **256 MiB**). Bei

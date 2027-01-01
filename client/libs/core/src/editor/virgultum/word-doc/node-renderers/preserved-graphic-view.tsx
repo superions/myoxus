@@ -307,7 +307,7 @@ export function WordDocPreservedGraphicView({
       data-selected={selected ? "true" : undefined}
       data-testid={`word-doc-preserved-graphic-${objId}`}
       onMouseDown={(event) => {
-        if (event.button !== 0) return;
+        if (event.button !== 0 && event.button !== 2) return;
         event.stopPropagation();
         selectThisGraphic();
       }}
