@@ -5,6 +5,7 @@ import { PeekViewService } from "@myoxus/core/modules/peek-view";
 import { useServiceOptional } from "@myoxus/infra";
 import { useCallback } from "react";
 
+import { isPageConvertibleOfficeFile } from "../virgultum/doc-editor/office-block-insert";
 import { classifyAttachment } from "./attachment-actions";
 import { AudioBlockEmbedded } from "./audio/audio-player-block";
 import type { AttachmentEmbedPreviewProps } from "./contracts";
@@ -39,6 +40,14 @@ export function AttachmentEmbedPreview({ model }: AttachmentEmbedPreviewProps) {
     );
   }
   if (kind === "office") {
+    if (
+      !isPageConvertibleOfficeFile({
+        name: model.props?.name,
+        type: model.props?.type,
+      })
+    ) {
+      return null;
+    }
     return (
       <AttachmentPreviewErrorBoundary>
         <OfficeAttachmentEmbedded

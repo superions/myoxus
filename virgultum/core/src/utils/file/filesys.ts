@@ -115,6 +115,22 @@ const FileTypes: NonNullable<OpenFilePickerOptions["types"]> = [
     accept: {
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
         [".docx"],
+      "application/vnd.ms-word.document.macroEnabled.12": [".docm"],
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template":
+        [".dotx"],
+      "application/vnd.ms-word.template.macroEnabled.12": [".dotm"],
+      "application/msword": [".doc"],
+      "application/vnd.oasis.opendocument.text": [".odt"],
+      "application/vnd.oasis.opendocument.text-flat-xml": [".fodt"],
+      "application/rtf": [".rtf"],
+      "text/rtf": [".rtf"],
+    },
+  },
+  {
+    description: "OfficePage",
+    accept: {
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document":
+        [".docx"],
       "application/msword": [".doc"],
       "application/vnd.oasis.opendocument.text": [".odt"],
       "application/vnd.oasis.opendocument.text-flat-xml": [".fodt"],
@@ -166,6 +182,7 @@ type AcceptTypes =
   | "Zip"
   | "Docx"
   | "Office"
+  | "OfficePage"
   | "Excel"
   | "PowerPoint"
   | "MindMap";
@@ -227,6 +244,7 @@ export async function openFilesWith(
         FileTypes.find((i) => i.description === acceptType)?.accept ?? {};
       input.accept =
         acceptType === "Office" ||
+        acceptType === "OfficePage" ||
         acceptType === "PowerPoint" ||
         acceptType === "Excel"
           ? Array.from(

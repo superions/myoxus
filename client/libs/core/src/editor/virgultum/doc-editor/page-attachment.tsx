@@ -18,6 +18,7 @@ import { WorkspaceServerService } from "../../../modules/server";
 import { WorkbenchService } from "../../../modules/workbench/services/workbench";
 import { WorkspaceService } from "../../../modules/workspace";
 import {
+  isPageConvertibleOfficeFile,
   isSupportedOfficeFile,
   isSupportedPresentationFile,
   isSupportedSmartDropOfficeFile,
@@ -196,6 +197,13 @@ export default function PageAttachment({
     }
   }, [guardService, model.props.name, model.props.type, online]);
   const block = useRef<HTMLDivElement>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const [selected, select] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
@@ -317,11 +325,102 @@ export default function PageAttachment({
   const isOfficeAttachment = convertState.visible;
   const convertUploading = convertState.uploading;
   const convertAllowed = convertState.enabled;
+  const canConvertOfficeToPage =
+    isOfficeAttachment &&
+    !isPresentation &&
+    isPageConvertibleOfficeFile({ name, type });
+  const canEmbedServerPreview =
+    media !== "office" || isPageConvertibleOfficeFile({ name, type });
+  const declaredOfficeMime =
+    model.props.type && model.props.type !== "application/octet-stream"
+      ? model.props.type
+      : undefined;
+  const rawStoreId =
+    typeof model.store?.id === "string" ? model.store.id.trim() : "";
+  const storeWorkspaceId = (
+    model.store as { workspace?: { id?: string } } | undefined
+  )?.workspace?.id;
+  const sourceDocId =
+    rawStoreId.length > 0 &&
+    !rawStoreId.startsWith("db$") &&
+    Boolean(workspace?.id) &&
+    storeWorkspaceId === workspace?.id &&
+    (!docsService?.list?.doc$ ||
+      Boolean(docsService.list.doc$(rawStoreId).value))
+      ? rawStoreId
+      : undefined;
+  const triggerOfficeConvert = (mode: "word_doc" | "page") => {
+    if (!convertAllowed || !docsService || !sourceId) return;
+    const origin = workbench?.location$?.value?.pathname ?? "/";
+    const originView = workbench?.activeView$?.value;
+    const jump = (workspaceId: string, docId: string) => {
+      if (navigate) {
+        void navigate(`/workspace/${workspaceId}/${docId}`);
+      } else {
+        workbench?.open(`/${docId}`);
+      }
+    };
+    const existingAttempt = docsService.docxImport$?.value ?? null;
+    if (
+      existingAttempt?.status === "selecting" ||
+      existingAttempt?.status === "importing" ||
+      (existingAttempt?.status === "error" &&
+        existingAttempt.reason === "unknown")
+    ) {
+      if (docsService.docxImport$) {
+        showDocxImportNotification(docsService, jump);
+      }
+      select(false);
+      return;
+    }
+    const priorAttemptId = existingAttempt?.attemptId;
+    const request = docsService.convertBlobToDoc({
+      blobKey: sourceId,
+      filename: normalizeOfficeFilename(name, model.props.type),
+      origin,
+      mode,
+      ...(mode === "word_doc" && declaredOfficeMime
+        ? { declaredMime: declaredOfficeMime }
+        : {}),
+      ...(mode === "word_doc" && sourceDocId ? { sourceDocId } : {}),
+    });
+    if (docsService.docxImport$) {
+      showDocxImportNotification(docsService, jump);
+    }
+    select(false);
+    void request.then((result) => {
+      if (
+        mountedRef.current &&
+        result &&
+        result.attemptId !== priorAttemptId &&
+        result.status === "complete" &&
+        result.ready &&
+        !result.detached &&
+        workbench?.activeView$?.value === originView &&
+        (workbench?.location$?.value?.pathname ?? "/") === origin
+      ) {
+        jump(result.workspaceId, result.id);
+      }
+    });
+  };
   const snapshot: EditorSelectionState = {
     open: selected && !renaming && !readonly,
     key: model.id,
     placement: "top",
     more: [
+      ...(canConvertOfficeToPage && !readonly
+        ? [
+            {
+              id: "convert-to-page",
+              label: convertUploading
+                ? t["com.myoxus.office.convert-to-page.uploading"]()
+                : t["com.myoxus.office.preview.edit-as-page"](),
+              icon: "FileTextIcon" as const,
+              disabled: !convertAllowed,
+              run: () => triggerOfficeConvert("page"),
+            },
+          ]
+        : []),
       {
         id: "copy",
         label: t["Copy"](),
@@ -384,6 +483,7 @@ export default function PageAttachment({
               disabled:
                 !!embed ||
                 !media ||
+                !canEmbedServerPreview ||
                 (serverPreview
                   ? !sourceId ||
                     state.needUpload ||
@@ -398,6 +498,7 @@ export default function PageAttachment({
             if (
               value === "embed" &&
               (!media ||
+                !canEmbedServerPreview ||
                 (serverPreview
                   ? !model.props.sourceId ||
                     state.needUpload ||
@@ -462,20 +563,20 @@ export default function PageAttachment({
                 ? t["com.myoxus.office.convert-to-page.uploading"]()
                 : isPresentation
                   ? t["com.myoxus.pptx.convert-to-presentation"]()
-                  : t["com.myoxus.office.convert-to-page"](),
+                  : t["com.myoxus.office.convert-to-word-doc"](),
               icon: "FileTextIcon" as const,
               disabled: !convertAllowed,
               run: () => {
                 if (!convertAllowed || !docsService || !sourceId) return;
-                const origin = workbench?.location$.value.pathname ?? "/";
-                const jump = (workspaceId: string, docId: string) => {
-                  if (navigate) {
-                    void navigate(`/workspace/${workspaceId}/${docId}`);
-                  } else {
-                    workbench?.open(`/${docId}`);
-                  }
-                };
                 if (isPresentation) {
+                  const origin = workbench?.location$.value.pathname ?? "/";
+                  const jump = (workspaceId: string, docId: string) => {
+                    if (navigate) {
+                      void navigate(`/workspace/${workspaceId}/${docId}`);
+                    } else {
+                      workbench?.open(`/${docId}`);
+                    }
+                  };
                   void docsService.convertPptxBlobToDoc({
                     blobKey: sourceId,
                     filename: normalizePresentationFilename(
@@ -485,15 +586,10 @@ export default function PageAttachment({
                     origin,
                   });
                   showPptxImportNotification(docsService, jump);
+                  select(false);
                 } else {
-                  void docsService.convertBlobToDoc({
-                    blobKey: sourceId,
-                    filename: normalizeOfficeFilename(name, model.props.type),
-                    origin,
-                  });
-                  showDocxImportNotification(docsService, jump);
+                  triggerOfficeConvert("word_doc");
                 }
-                select(false);
               },
             },
           ]
@@ -616,6 +712,7 @@ export default function PageAttachment({
       <PageCitationBadge identifier={footnoteIdentifier} />
       {embed &&
       media &&
+      canEmbedServerPreview &&
       size <= attachmentFileLimit.maxFileSize &&
       !state.error &&
       (serverPreview

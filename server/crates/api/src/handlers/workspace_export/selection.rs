@@ -178,32 +178,24 @@ pub async fn export_selection(
 struct PagePdf {
   service: PdfExportService,
   workspace_id: Uuid,
-  template_id: String,
   accepts_title: bool,
 }
 
 impl PagePdf {
   async fn new(state: &ApiState, workspace_id: Uuid) -> Result<Self, StatusCode> {
     let service = crate::pdf_export_adapter::create_get_service(Arc::new(state.clone()));
-    let template_id = service
-      .pdf_assignment_repo
-      .as_ref()
-      .ok_or(StatusCode::SERVICE_UNAVAILABLE)?
-      .list_for_workspace(workspace_id)
-      .await
-      .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?
-      .into_iter()
-      .find(|a| a.is_default)
-      .ok_or(StatusCode::PRECONDITION_FAILED)?
-      .template_id
-      .to_string();
     // Only send declared template fields. A strict schema can reject extra
     // properties, while the standard cover requires the Page title.
     let accepts_title = service
-      .backend
-      .template(&template_id)
+      .resolve_workspace_default_template(workspace_id)
       .await
-      .map_err(|_| StatusCode::PRECONDITION_FAILED)?
+      .map_err(|err| {
+        if err.message.contains("not configured") {
+          StatusCode::SERVICE_UNAVAILABLE
+        } else {
+          StatusCode::PRECONDITION_FAILED
+        }
+      })?
       .manifest
       .inputs_schema
       .pointer("/properties/title")
@@ -212,7 +204,6 @@ impl PagePdf {
       accepts_title,
       service,
       workspace_id,
-      template_id,
     })
   }
 
@@ -227,7 +218,9 @@ impl PagePdf {
     let request = PdfExportCreateRequest {
       workspace_id: self.workspace_id,
       doc_id,
-      template_id: self.template_id.clone(),
+      // Empty selector delegates to `PdfExportService`'s authorized workspace
+      // default lookup (including fail-safe fallback to system `default`).
+      template_id: String::new(),
       locale: None,
       paper_size: None,
       orientation: None,

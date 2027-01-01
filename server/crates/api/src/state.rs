@@ -292,6 +292,10 @@ pub struct ServiceRegistry {
   /// templated CRUD and the workspace-scoped read-only listing
   /// (`P-PDF-TPL-10`). Optional for the same reason as `pdf_icc_repo`.
   pub(crate) pdf_template_repo: Option<Arc<dyn myoxus_domain::repositories::PdfTemplateRepository>>,
+  /// Immutable in-memory catalog of bundled first-party PDF templates.
+  /// System-owned rows (`created_by IS NULL`) materialize directly from RAM
+  /// without querying `pdf_template_files` or `PdfBlobStore`.
+  pub(crate) pdf_system_catalog: Option<Arc<myoxus_application::feature_bundle::CapturedPdfCatalog>>,
   /// PDF-Export V2 workspace ↔ template assignments (P-PDF-TPL-09). The
   /// workspace-scoped GraphQL surface filters templates through this repo
   /// so non-assigned templates never leak across workspaces.
@@ -1048,6 +1052,7 @@ impl ApiState {
           pdf_blob_store: None,
           word_doc_package_store: None,
           pdf_template_repo: None,
+          pdf_system_catalog: None,
           pdf_assignment_repo: None,
           pdf_brand_repo: None,
           pdf_render_audit_repo: None,
@@ -1284,6 +1289,7 @@ impl ApiState {
           pdf_blob_store: None,
           word_doc_package_store: None,
           pdf_template_repo: None,
+          pdf_system_catalog: None,
           pdf_assignment_repo: None,
           pdf_brand_repo: None,
           pdf_render_audit_repo: None,
@@ -1494,6 +1500,7 @@ impl ApiState {
       ("pdf_font_repo", self.services.pdf_font_repo.is_none()),
       ("pdf_icc_repo", self.services.pdf_icc_repo.is_none()),
       ("pdf_render_audit_repo", self.services.pdf_render_audit_repo.is_none()),
+      ("pdf_system_catalog", self.services.pdf_system_catalog.is_none()),
       ("pdf_template_repo", self.services.pdf_template_repo.is_none()),
       ("redis_queue", self.runtime.redis_queue.is_none()),
       ("saml_service", self.services.saml_service.is_none()),
@@ -2750,6 +2757,16 @@ impl ApiState {
     self
   }
 
+  /// Wire the immutable in-memory system PDF template catalog.
+  pub fn with_pdf_system_catalog(
+    mut self,
+    catalog: Arc<myoxus_application::feature_bundle::CapturedPdfCatalog>,
+  ) -> Self {
+    let inner = self.inner_mut();
+    inner.services.pdf_system_catalog = Some(catalog);
+    self
+  }
+
   /// P-PDF-TPL-09: wire the workspace ↔ template assignments repository.
   pub fn with_pdf_assignment_repo(
     mut self,
@@ -2772,6 +2789,10 @@ impl ApiState {
 
   pub fn pdf_template_repo(&self) -> Option<Arc<dyn myoxus_domain::repositories::PdfTemplateRepository>> {
     self.services.pdf_template_repo.clone()
+  }
+
+  pub fn pdf_system_catalog(&self) -> Option<Arc<myoxus_application::feature_bundle::CapturedPdfCatalog>> {
+    self.services.pdf_system_catalog.clone()
   }
 
   pub fn pdf_assignment_repo(
@@ -3713,6 +3734,7 @@ oauth:
         "pdf_font_repo",
         "pdf_icc_repo",
         "pdf_render_audit_repo",
+        "pdf_system_catalog",
         "pdf_template_repo",
         "redis_queue",
         "saml_service",

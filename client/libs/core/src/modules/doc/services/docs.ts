@@ -163,10 +163,12 @@ const logger = new DebugLogger("DocsService");
 const READONLY_DOC_HOST_ID = "core:readonly-doc-host";
 
 export type ConversionWarning = { code: string; count: number };
+export type OfficeImportMode = "word_doc" | "page";
 export type DocxImportErrorReason =
   | "format"
   | "empty"
   | "size"
+  | "policy"
   | "permission"
   | "unavailable"
   | "conversion"
@@ -185,6 +187,7 @@ export type DocxImportAttempt = {
   workspaceName: string;
   origin: string;
   filename?: string;
+  mode?: OfficeImportMode;
 } & (
   | { status: "selecting" | "importing" }
   | {
@@ -236,13 +239,22 @@ export type PptxImportAttempt = {
 );
 
 type PendingOfficePasswordRetry =
-  | { attemptId: string; kind: "file"; file: File; origin: string }
+  | {
+      attemptId: string;
+      kind: "file";
+      file: File;
+      origin: string;
+      mode: OfficeImportMode;
+    }
   | {
       attemptId: string;
       kind: "blob";
       blobKey: string;
       filename: string;
       origin: string;
+      mode: OfficeImportMode;
+      declaredMime?: string;
+      sourceDocId?: string;
     };
 
 export class DocsService extends Service {
@@ -729,18 +741,24 @@ export class DocsService extends Service {
     super();
   }
 
-  /** One workspace-owned picker/request lifetime. Repeated triggers share the
-   * active attempt; only a server-acknowledged key is ever opened locally. */
+  /**
+   * One workspace-owned picker/request lifetime. Defaults to native
+   * `Textdokument` import (`mode: "word_doc"`, `/docs/import/word-doc`); passes
+   * `mode: "page"` for explicit secondary conversion into a Myoxus Page
+   * (`/docs/import/office`). Repeated triggers share the active attempt; only a
+   * server-acknowledged key is ever opened locally.
+   */
   importDocx(
     select: () => Promise<File | undefined>,
     origin: string,
-    options?: { password?: string },
+    options?: { password?: string; mode?: OfficeImportMode },
   ) {
     if (this.docxRequest) return this.docxRequest;
     const previous = this.docxImport$.value;
     if (previous?.status === "error" && previous.reason === "unknown")
       return Promise.resolve(previous);
     this.pendingOfficePasswordRetry = null;
+    const mode: OfficeImportMode = options?.mode ?? "word_doc";
     const workspace = this.framework.get(WorkspaceService).workspace;
     const server = this.framework.get(WorkspaceServerService).server;
     const context = {
@@ -748,6 +766,7 @@ export class DocsService extends Service {
       workspaceId: workspace.id,
       workspaceName: workspace.name$.value ?? "",
       origin,
+      mode,
     };
     this.docxImport$.next({ ...context, status: "selecting" });
     const request = (async (): Promise<DocxImportAttempt | null> => {
@@ -766,6 +785,7 @@ export class DocsService extends Service {
                 kind: "file",
                 file: selectedFile,
                 origin,
+                mode,
               }
             : null;
         const result: DocxImportAttempt = {
@@ -801,32 +821,7 @@ export class DocsService extends Service {
         }
         selectedFile = file;
         filename = file.name;
-        const trimmedName = file.name.trim();
-        const normalizedName = /\.(docx|doc|odt|fodt|rtf)$/i.test(trimmedName)
-          ? trimmedName
-          : (() => {
-              const mime = (file.type ?? "")
-                .split(";")[0]
-                ?.trim()
-                .toLowerCase();
-              const ext =
-                mime ===
-                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                  ? ".docx"
-                  : mime === "application/msword"
-                    ? ".doc"
-                    : mime === "application/vnd.oasis.opendocument.text"
-                      ? ".odt"
-                      : mime ===
-                          "application/vnd.oasis.opendocument.text-flat-xml"
-                        ? ".fodt"
-                        : mime === "application/rtf" || mime === "text/rtf"
-                          ? ".rtf"
-                          : null;
-              if (!ext) return null;
-              const base = trimmedName.replace(/\.+$/, "") || "document";
-              return `${base}${ext}`;
-            })();
+        const normalizedName = this.normalizeOfficeUploadFilename(file, mode);
         if (!normalizedName) return fail("format");
         if (
           !(await this.framework.get(GuardService).can("Workspace_CreateDoc"))
@@ -842,19 +837,19 @@ export class DocsService extends Service {
         if (options?.password !== undefined) {
           body.append("password", options.password);
         }
+        const endpoint =
+          mode === "word_doc"
+            ? `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/word-doc`
+            : `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office`;
+        const timeout = mode === "word_doc" ? 180_000 : 130_000;
         sent = true;
-        const response = await server.scope
-          .get(FetchService)
-          .fetch(
-            `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office`,
-            {
-              method: "POST",
-              body,
-              credentials: "include",
-              timeout: 130_000,
-              throwOnHttpError: false,
-            },
-          );
+        const response = await server.scope.get(FetchService).fetch(endpoint, {
+          method: "POST",
+          body,
+          credentials: "include",
+          timeout,
+          throwOnHttpError: false,
+        });
         const payload: unknown = await response.json().catch(() => ({}));
         const value =
           payload && typeof payload === "object"
@@ -864,6 +859,15 @@ export class DocsService extends Service {
           return fail(this.mapOfficeImportError(response.status, value.code));
         }
         this.pendingOfficePasswordRetry = null;
+        if (mode === "word_doc") {
+          return await this.finalizeCreatedWordDoc(
+            context,
+            filename,
+            value,
+            response.status,
+            fail,
+          );
+        }
         return await this.finalizeCreatedOfficePage(
           context,
           filename,
@@ -882,19 +886,162 @@ export class DocsService extends Service {
     return request;
   }
 
+  private normalizeOfficeUploadFilename(
+    file: { name?: string | null; type?: string | null },
+    mode: OfficeImportMode,
+  ): string | null {
+    const trimmedName = (file.name ?? "").trim();
+    const extPattern =
+      mode === "word_doc"
+        ? /\.(docx|docm|dotx|dotm|doc|odt|fodt|rtf)$/i
+        : /\.(docx|doc|odt|fodt|rtf)$/i;
+    if (extPattern.test(trimmedName)) {
+      return trimmedName;
+    }
+    if (mode === "page" && /\.(docm|dotx|dotm)$/i.test(trimmedName)) {
+      return null;
+    }
+    const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+    const ext =
+      mime ===
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ? ".docx"
+        : mode === "word_doc" &&
+            mime === "application/vnd.ms-word.document.macroenabled.12"
+          ? ".docm"
+          : mode === "word_doc" &&
+              mime ===
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+            ? ".dotx"
+            : mode === "word_doc" &&
+                mime === "application/vnd.ms-word.template.macroenabled.12"
+              ? ".dotm"
+              : mime === "application/msword"
+                ? ".doc"
+                : mime === "application/vnd.oasis.opendocument.text"
+                  ? ".odt"
+                  : mime === "application/vnd.oasis.opendocument.text-flat-xml"
+                    ? ".fodt"
+                    : mime === "application/rtf" || mime === "text/rtf"
+                      ? ".rtf"
+                      : null;
+    if (!ext) return null;
+    const base = trimmedName.replace(/\.+$/, "") || "document";
+    return `${base}${ext}`;
+  }
+
   private mapOfficeImportError(
     status: number,
     code: unknown,
   ): DocxImportErrorReason {
     if (status === 401 || status === 403) return "permission";
-    if (status === 413) return "size";
+    if (
+      status === 413 ||
+      status === 507 ||
+      code === "word_doc_too_large" ||
+      code === "docx_too_large" ||
+      code === "payload_too_large" ||
+      code === "quota_exceeded"
+    ) {
+      return "size";
+    }
     if (code === "password_required") return "password_required";
     if (code === "invalid_password") return "invalid_password";
-    if (code === "empty_docx" || code === "empty_office") return "empty";
+    if (code === "mime_policy_blocked") return "policy";
+    if (
+      code === "empty_docx" ||
+      code === "empty_office" ||
+      code === "empty_word_doc"
+    ) {
+      return "empty";
+    }
+    if (
+      code === "materialize_failed" ||
+      code === "conversion_failed" ||
+      code === "import_failed"
+    ) {
+      return "conversion";
+    }
+    if (
+      status === 408 ||
+      code === "upload_timeout" ||
+      status === 404 ||
+      status === 429 ||
+      code === "import_busy"
+    ) {
+      return "unavailable";
+    }
+    if (
+      code === "invalid_document" ||
+      code === "invalid_workspace" ||
+      code === "invalid_blob_key" ||
+      code === "invalid_request"
+    ) {
+      return "conversion";
+    }
     if (status === 422 || status === 400) return "format";
-    if (code === "conversion_failed") return "conversion";
-    if (status === 404 || status === 429) return "unavailable";
     return "unknown";
+  }
+
+  /**
+   * Finalize a server-created native `WordDocument` without opening or
+   * bootstrapping a Virgultum Page store for its document ID.
+   */
+  private async finalizeCreatedWordDoc(
+    context: {
+      attemptId: string;
+      workspaceId: string;
+      workspaceName: string;
+      origin: string;
+      mode: OfficeImportMode;
+    },
+    filename: string,
+    value: Record<string, unknown>,
+    status: number,
+    fail: (reason: DocxImportErrorReason) => DocxImportAttempt,
+  ): Promise<DocxImportAttempt> {
+    if (
+      status !== 201 ||
+      typeof value.id !== "string" ||
+      !value.id ||
+      typeof value.title !== "string"
+    ) {
+      return fail("unknown");
+    }
+    this.store.markLocalEditorKindCreated?.(value.id, "word_document");
+    let ready = false;
+    if (!this.docxDisposed) {
+      const release = this.store.addPriorityLoad(value.id, 10);
+      try {
+        const signal = AbortSignal.any([
+          this.templateAbort.signal,
+          AbortSignal.timeout(30_000),
+        ]);
+        await this.list
+          .doc$(value.id)
+          .waitFor((record) => Boolean(record), signal);
+        if (this.docxDisposed) throw new Error("Disposed");
+        ready = true;
+      } catch {
+        logger.warn(
+          "Word document committed but root membership synchronization is incomplete",
+        );
+      } finally {
+        release();
+      }
+    }
+    const result: DocxImportAttempt = {
+      ...context,
+      filename,
+      status: "complete",
+      id: value.id,
+      title: value.title,
+      warnings: [],
+      ready,
+      detached: this.docxDisposed,
+    };
+    this.docxImport$.next(result);
+    return result;
   }
 
   private async finalizeCreatedOfficePage(
@@ -903,6 +1050,7 @@ export class DocsService extends Service {
       workspaceId: string;
       workspaceName: string;
       origin: string;
+      mode: OfficeImportMode;
     },
     filename: string,
     value: Record<string, unknown>,
@@ -995,24 +1143,10 @@ export class DocsService extends Service {
     if (workspace.flavour === "local" || !server || !navigator.onLine) {
       return { ok: false, reason: "unavailable" };
     }
-    const trimmedName = file.name.trim();
-    const normalizedName = /\.(docx|doc|odt|fodt|rtf)$/i.test(trimmedName)
-      ? trimmedName
-      : (() => {
-          const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase();
-          const ext =
-            mime === "application/msword"
-              ? ".doc"
-              : mime === "application/vnd.oasis.opendocument.text"
-                ? ".odt"
-                : mime === "application/vnd.oasis.opendocument.text-flat-xml"
-                  ? ".fodt"
-                  : mime === "application/rtf" || mime === "text/rtf"
-                    ? ".rtf"
-                    : ".docx";
-          const base = trimmedName.replace(/\.+$/, "") || "document";
-          return `${base}${ext}`;
-        })();
+    const normalizedName = this.normalizeOfficeUploadFilename(file, "page");
+    if (!normalizedName) {
+      return { ok: false, reason: "format" };
+    }
     // Always append `targetDocId` before `file` so the server can authorize
     // `DocAction::Update` before buffering the uploaded document payload.
     const body = new FormData();
@@ -1078,18 +1212,30 @@ export class DocsService extends Service {
     }
   }
 
-  /** Convert an already-stored workspace attachment blob into a new editable
-   * Page, reusing the single workspace-owned import status & readonly leaf sync. */
+  /**
+   * Promote or convert an already-stored workspace attachment blob into a new
+   * document, reusing the single workspace-owned import status surface.
+   * Defaults to native `Textdokument` (`mode: "word_doc"`,
+   * `/docs/import/word-doc/from-blob`) without mounting a Virgultum Page store;
+   * explicit `mode: "page"` converts into a Myoxus Page via
+   * `/docs/import/office/from-blob`.
+   */
   convertBlobToDoc({
     blobKey,
     filename,
     origin,
     password,
+    mode = "word_doc",
+    declaredMime,
+    sourceDocId,
   }: {
     blobKey: string;
     filename: string;
     origin: string;
     password?: string;
+    mode?: OfficeImportMode;
+    declaredMime?: string;
+    sourceDocId?: string;
   }) {
     if (this.docxRequest) return this.docxRequest;
     const previous = this.docxImport$.value;
@@ -1103,6 +1249,7 @@ export class DocsService extends Service {
       workspaceId: workspace.id,
       workspaceName: workspace.name$.value ?? "",
       origin,
+      mode,
     };
     // Publish the live attempt synchronously before any async permission await
     // so immediate `showDocxImportNotification()` callers bind to this attempt
@@ -1121,6 +1268,9 @@ export class DocsService extends Service {
               blobKey,
               filename,
               origin,
+              mode,
+              ...(declaredMime ? { declaredMime } : {}),
+              ...(sourceDocId ? { sourceDocId } : {}),
             }
           : null;
         const result: DocxImportAttempt = {
@@ -1136,6 +1286,11 @@ export class DocsService extends Service {
       try {
         if (workspace.flavour === "local" || !server || !navigator.onLine)
           return fail("unavailable");
+        const normalizedName = this.normalizeOfficeUploadFilename(
+          { name: filename, type: declaredMime },
+          mode,
+        );
+        if (!normalizedName) return fail("format");
         if (
           !(await this.framework.get(GuardService).can("Workspace_CreateDoc"))
         )
@@ -1144,24 +1299,34 @@ export class DocsService extends Service {
           this.docxImport$.next(null);
           return null;
         }
-        sent = true;
-        const response = await server.scope
-          .get(FetchService)
-          .fetch(
-            `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office/from-blob`,
-            {
-              method: "POST",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify({
+        const endpoint =
+          mode === "word_doc"
+            ? `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/word-doc/from-blob`
+            : `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office/from-blob`;
+        const timeout = mode === "word_doc" ? 180_000 : 130_000;
+        const bodyPayload =
+          mode === "word_doc"
+            ? {
                 blobKey,
-                filename,
+                filename: normalizedName,
+                ...(declaredMime ? { declaredMime } : {}),
                 ...(password !== undefined ? { password } : {}),
-              }),
-              credentials: "include",
-              timeout: 130_000,
-              throwOnHttpError: false,
-            },
-          );
+                ...(sourceDocId ? { sourceDocId } : {}),
+              }
+            : {
+                blobKey,
+                filename: normalizedName,
+                ...(password !== undefined ? { password } : {}),
+              };
+        sent = true;
+        const response = await server.scope.get(FetchService).fetch(endpoint, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(bodyPayload),
+          credentials: "include",
+          timeout,
+          throwOnHttpError: false,
+        });
         const payload: unknown = await response.json().catch(() => ({}));
         const value =
           payload && typeof payload === "object"
@@ -1171,6 +1336,15 @@ export class DocsService extends Service {
           return fail(this.mapOfficeImportError(response.status, value.code));
         }
         this.pendingOfficePasswordRetry = null;
+        if (mode === "word_doc") {
+          return await this.finalizeCreatedWordDoc(
+            context,
+            filename,
+            value,
+            response.status,
+            fail,
+          );
+        }
         return await this.finalizeCreatedOfficePage(
           context,
           filename,
@@ -1203,6 +1377,7 @@ export class DocsService extends Service {
     if (pending.kind === "file") {
       return this.importDocx(async () => pending.file, pending.origin, {
         password,
+        mode: pending.mode,
       });
     }
     return this.convertBlobToDoc({
@@ -1210,6 +1385,9 @@ export class DocsService extends Service {
       filename: pending.filename,
       origin: pending.origin,
       password,
+      mode: pending.mode,
+      declaredMime: pending.declaredMime,
+      sourceDocId: pending.sourceDocId,
     });
   }
 

@@ -15,10 +15,21 @@ import { EditorOutlineViewer } from "@myoxus/core/editor/outline-viewer/editor-o
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
 import { VirgultumHeaderTitle } from "@myoxus/core/editor/virgultum/doc-header/title";
 import { EditorModeSwitch } from "@myoxus/core/editor/virgultum/mode-switch";
+import { WordDocPrintViewer } from "@myoxus/core/editor/virgultum/word-doc/print-viewer";
 import { type Doc, DocsService } from "@myoxus/core/modules/doc";
 import { type Editor, EditorsService } from "@myoxus/core/modules/editor";
 import { PeekViewManagerModal } from "@myoxus/core/modules/peek-view";
-import { FetchService, ServerService } from "@myoxus/core/modules/server";
+import {
+  AuthService,
+  FetchService,
+  ServerService,
+} from "@myoxus/core/modules/server";
+import {
+  createPublicWordDocPreviewTransport,
+  WordDocPreviewError,
+  type WordDocPreviewMeta,
+  type WordDocPreviewTransport,
+} from "@myoxus/core/modules/word-doc/preview-transport";
 import {
   ViewIcon,
   ViewTitle,
@@ -29,8 +40,13 @@ import {
   WorkspacesService,
 } from "@myoxus/core/modules/workspace";
 import { useI18n } from "@myoxus/i18n";
-import { ArrowRightBigIcon } from "@myoxus/icons/react";
-import { FrameworkScope, useLiveData, useService } from "@myoxus/infra";
+import { ArrowRightBigIcon, FileTextIcon } from "@myoxus/icons/react";
+import {
+  FrameworkScope,
+  useLiveData,
+  useService,
+  useServiceOptional,
+} from "@myoxus/infra";
 import type { WorkerInitOptions } from "@myoxus/storage/worker/client";
 import * as UI from "@myoxus/ui-facade";
 import { RefNodeSlotsProvider } from "@virgultum/editor/inlines/reference";
@@ -59,12 +75,95 @@ type SharedSessionState =
   | { kind: "loading" }
   | { kind: "denied" }
   | {
+      kind: "word_doc";
+      transport: WordDocPreviewTransport;
+      initialTitle: string;
+    }
+  | {
       kind: "ready";
       workspace: Workspace;
       doc: Doc;
       editor: Editor;
       initialMode: DocMode;
     };
+
+type PrimedWordMetaResult =
+  | { readonly kind: "meta"; readonly meta: WordDocPreviewMeta }
+  | { readonly kind: "error"; readonly error: WordDocPreviewError };
+
+/**
+ * Reuses the already-settled `word-meta` probe result (success or transient
+ * 429/504 failure) on the viewer's initial mount while surviving React
+ * `<StrictMode>` double-mount / aborted signals and allowing subsequent user
+ * retries to hit the live `/public/{ws}/{doc}/word-meta` endpoint.
+ */
+function createPrimedPublicWordDocTransport(
+  base: WordDocPreviewTransport,
+  initialResult: PrimedWordMetaResult,
+): WordDocPreviewTransport {
+  let cached: PrimedWordMetaResult | null = initialResult;
+  return {
+    isPublic: true,
+    async fetchMeta(options) {
+      if (options.signal?.aborted) {
+        throw (
+          options.signal.reason ?? new DOMException("Aborted", "AbortError")
+        );
+      }
+      if (cached) {
+        const hit = cached;
+        await Promise.resolve();
+        if (options.signal?.aborted) {
+          throw (
+            options.signal.reason ?? new DOMException("Aborted", "AbortError")
+          );
+        }
+        if (cached === hit) {
+          cached = null;
+        }
+        if (hit.kind === "error") {
+          throw hit.error;
+        }
+        return hit.meta;
+      }
+      return base.fetchMeta(options);
+    },
+    fetchPagePng: (options) => base.fetchPagePng(options),
+    downloadPdf: (options) => base.downloadPdf(options),
+  };
+}
+
+function PublicWordDocBrandingFooter() {
+  const t = useI18n();
+  const authService = useServiceOptional(AuthService);
+  const loginStatus = useLiveData(authService?.session.status$ ?? null);
+  if (loginStatus === "authenticated") {
+    return null;
+  }
+  return (
+    <UI.PublicShareFloatingBrandLink
+      href={BUILD_CONFIG.websiteUrl}
+      target="_blank"
+      rel="noreferrer"
+    >
+      <UI.PublicShareFloatingBrandText>
+        {t["com.myoxus.share-page.footer.built-with"]()}
+      </UI.PublicShareFloatingBrandText>
+      <UI.PublicShareFloatingBrandIcon>
+        <UI.BrandAssetImage
+          slot="productMark"
+          alt="Myoxus Product Mark"
+          style={{
+            display: "block",
+            height: "100%",
+            objectFit: "contain",
+            width: "100%",
+          }}
+        />
+      </UI.PublicShareFloatingBrandIcon>
+    </UI.PublicShareFloatingBrandLink>
+  );
+}
 
 function resolveHeaderMode(rawHeader: string | null | undefined): DocMode {
   return rawHeader === "edgeless" ? "edgeless" : "page";
@@ -151,6 +250,7 @@ export function PublicShareView({
   const [session, setSession] = useState<SharedSessionState>({
     kind: "loading",
   });
+  const [wordDocTitle, setWordDocTitle] = useState("");
   const [mountedEditor, setActiveEditor] = useActiveVirgultumEditor();
   const viewportScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -174,13 +274,13 @@ export function PublicShareView({
     const controller = new AbortController();
 
     setSession({ kind: "loading" });
+    setWordDocTitle("");
     setActiveEditor(null);
 
     const bootstrapSharedSession = async () => {
       try {
-        // Probe with HEAD and throwOnHttpError=false so we resolve publish-mode
-        // and collapse unauthorized/missing docs without downloading the Yjs
-        // payload twice (StaticCloudDocStorage fetches the binary snapshot).
+        // Probe with HEAD and throwOnHttpError=false so we resolve editor-kind
+        // and publish-mode before downloading any Yjs snapshot.
         const probe = await httpFetch.fetch(
           `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/${encodeURIComponent(docId)}`,
           {
@@ -190,6 +290,65 @@ export function PublicShareView({
           },
         );
         if (cancelled) return;
+
+        const rawEditorKind = probe.ok
+          ? probe.headers.get("editor-kind")?.trim().toLowerCase()
+          : null;
+        const shouldProbePublicWordDoc =
+          rawEditorKind === "word_document" ||
+          probe.status === 401 ||
+          probe.status === 403;
+
+        if (shouldProbePublicWordDoc) {
+          const publicTransport = createPublicWordDocPreviewTransport(
+            workspaceId,
+            docId,
+            { fetchImpl: httpFetch.fetch.bind(httpFetch) },
+          );
+          try {
+            const initialMeta = await publicTransport.fetchMeta({
+              markupMode: "no_markup",
+              showComments: false,
+              signal: controller.signal,
+            });
+            if (cancelled) return;
+            setWordDocTitle(initialMeta.title);
+            setSession({
+              kind: "word_doc",
+              transport: createPrimedPublicWordDocTransport(publicTransport, {
+                kind: "meta",
+                meta: initialMeta,
+              }),
+              initialTitle: initialMeta.title,
+            });
+            return;
+          } catch (error) {
+            if (cancelled || controller.signal.aborted) return;
+            // 429/504 on `/public/{ws}/{doc}/word-meta` occurs strictly after
+            // `authorize_public_word_doc` succeeded; prime the transient error
+            // so the viewer immediately shows its busy/Retry state without a
+            // duplicate back-to-back request.
+            if (
+              error instanceof WordDocPreviewError &&
+              (error.status === 429 || error.status === 504)
+            ) {
+              setSession({
+                kind: "word_doc",
+                transport: createPrimedPublicWordDocTransport(publicTransport, {
+                  kind: "error",
+                  error,
+                }),
+                initialTitle: "",
+              });
+              return;
+            }
+            // Never fall through to StaticCloudDocStorage for a WordDocument or
+            // an unauthorized HEAD probe.
+            setSession({ kind: "denied" });
+            return;
+          }
+        }
+
         if (!probe.ok) {
           setSession({ kind: "denied" });
           return;
@@ -367,6 +526,21 @@ export function PublicShareView({
     [activeEditor, jumpToPageBlock, openPage, setActiveEditor, workspaceId],
   );
 
+  const handleWordDocMetaLoaded = useCallback((meta: WordDocPreviewMeta) => {
+    setWordDocTitle(meta.title);
+  }, []);
+
+  useEffect(() => {
+    if (session.kind !== "word_doc" || typeof document === "undefined") return;
+    const prevTitle = document.title;
+    const nextTitle =
+      wordDocTitle.trim() || session.initialTitle.trim() || copy["unnamed"]();
+    document.title = nextTitle;
+    return () => {
+      document.title = prevTitle;
+    };
+  }, [copy, session, wordDocTitle]);
+
   if (session.kind === "denied") {
     return <PageNotFound noPermission />;
   }
@@ -376,6 +550,45 @@ export function PublicShareView({
       <UI.PublicSharePageRoot>
         <UI.PublicSharePageMain>
           <UI.Loading />
+        </UI.PublicSharePageMain>
+      </UI.PublicSharePageRoot>
+    );
+  }
+
+  if (session.kind === "word_doc") {
+    const resolvedTitle =
+      wordDocTitle.trim() || session.initialTitle.trim() || copy["unnamed"]();
+    return (
+      <UI.PublicSharePageRoot>
+        <UI.PublicSharePageMain>
+          <UI.PublicShareHeaderBar>
+            <UI.Group align="center" gap="xs" wrap="nowrap" miw={0}>
+              <FileTextIcon aria-hidden="true" style={{ flexShrink: 0 }} />
+              <UI.MyoxusText
+                typographySlot="card-title"
+                truncate="end"
+                data-testid="public-word-doc-title"
+              >
+                {resolvedTitle}
+              </UI.MyoxusText>
+            </UI.Group>
+            <UI.PublicShareHeaderSpacer />
+          </UI.PublicShareHeaderBar>
+          <ErrorBoundary
+            fallbackRender={({ resetErrorBoundary }) => (
+              <SharedEditorCrashFallback
+                resetErrorBoundary={resetErrorBoundary}
+              />
+            )}
+          >
+            <WordDocPrintViewer
+              workspaceId={workspaceId}
+              docId={docId}
+              publicTransport={session.transport}
+              onMetaLoaded={handleWordDocMetaLoaded}
+            />
+          </ErrorBoundary>
+          {!BUILD_CONFIG.isElectron ? <PublicWordDocBrandingFooter /> : null}
         </UI.PublicSharePageMain>
       </UI.PublicSharePageRoot>
     );

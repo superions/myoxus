@@ -88,6 +88,7 @@ export type ImportType =
   | "snapshot"
   | "html"
   | "docx"
+  | "docxPage"
   | "pptx"
   | "xlsx"
   | "workspace";
@@ -153,6 +154,12 @@ function getFormats(t: ReturnType<typeof useI18n>): FormatDef[] {
       label: t["com.myoxus.import.office"](),
       testId: "editor-option-menu-import-docx",
       icon: <Icons.FileIconDocxIcon />,
+    },
+    {
+      key: "docxPage",
+      label: t["com.myoxus.import.office-as-page"](),
+      testId: "editor-option-menu-import-docx-page",
+      icon: <Icons.FileTextIcon />,
     },
     {
       key: "xlsx",
@@ -245,7 +252,7 @@ export function ImportMenuItems({
     <>
       {getFormats(t).map((opt) => {
         const unavailableReason =
-          opt.key === "docx"
+          opt.key === "docx" || opt.key === "docxPage"
             ? wordUnavailable
             : opt.key === "xlsx"
               ? xlsxUnavailable
@@ -561,7 +568,11 @@ export function useWorkspaceImport({
         return;
       }
       if (type === "docx") {
-        await runDocx(droppedFiles?.[0]);
+        await runDocx(droppedFiles?.[0], "word_doc");
+        return undefined;
+      }
+      if (type === "docxPage") {
+        await runDocx(droppedFiles?.[0], "page");
         return undefined;
       }
       if (type === "pptx") {
@@ -583,7 +594,7 @@ export function useWorkspaceImport({
         const specs: Record<
           Exclude<
             ImportType,
-            "docx" | "xlsx" | "pptx" | "workspace" | "okfBundle"
+            "docx" | "docxPage" | "xlsx" | "pptx" | "workspace" | "okfBundle"
           >,
           [
             Parameters<typeof openFilesWith>[0],
@@ -838,7 +849,7 @@ export function ImportDialog({
       return;
     }
     setWorkbookId(undefined);
-    setWordActive(type === "docx");
+    setWordActive(type === "docx" || type === "docxPage");
     setPptxActive(type === "pptx");
     void runImport(type, droppedFiles);
   };
@@ -957,7 +968,11 @@ export function ImportDialog({
               jumpToPage(wordAttempt.workspaceId, "all");
               showDocxImportNotification(docsService, jumpToPage);
             }}
-            onSelect={() => handleSelectOption("docx")}
+            onSelect={() =>
+              handleSelectOption(
+                wordAttempt.mode === "page" ? "docxPage" : "docx",
+              )
+            }
             onUnlock={(password) => {
               void docsService.retryOfficeImportWithPassword(
                 wordAttempt.attemptId,

@@ -36884,6 +36884,14 @@
           "deprecated": false,
           "type": "DateTime"
         },
+        "engineCompatible": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "engineIncompatibilityReason": {
+          "deprecated": false,
+          "type": "String"
+        },
         "id": {
           "deprecated": false,
           "type": "ID!"
@@ -36917,6 +36925,10 @@
         "blobKey": {
           "deprecated": false,
           "type": "String!"
+        },
+        "byteSize": {
+          "deprecated": false,
+          "type": "Int"
         },
         "contentHash": {
           "deprecated": false,

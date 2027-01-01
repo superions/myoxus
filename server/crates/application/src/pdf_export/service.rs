@@ -635,7 +635,9 @@ impl PdfExportService {
 
     // Resolve the template via the V2 registry — accepts slug or UUID.
     // The registry's caching layer is shared with the worker/sync render path.
-    if source.is_some() && input.template_id.is_empty() {
+    let mut fell_back_to_system_default = false;
+    let implicit_default = input.template_id.trim().is_empty();
+    if implicit_default {
       input.template_id = self
         .pdf_assignment_repo
         .as_ref()
@@ -653,7 +655,22 @@ impl PdfExportService {
           )
         })?;
     }
-    let loaded = state.backend.template(&input.template_id).await?;
+    let loaded = match state.backend.template(&input.template_id).await {
+      Ok(loaded) => loaded,
+      Err(err) if implicit_default && is_engine_incompatibility_error(&err) => {
+        warn!(
+          workspace_id = %workspace_uuid,
+          incompatible_default = %input.template_id,
+          error = %err,
+          "workspace default PDF template is engine-incompatible; falling back to system default"
+        );
+        fell_back_to_system_default = true;
+        let fallback = state.backend.template("default").await?;
+        input.template_id = fallback.id.to_string();
+        fallback
+      }
+      Err(err) => return Err(err),
+    };
 
     // Resolve the physical format before capability validation. This keeps
     // workspace/global defaults backward compatible while ensuring a narrowed
@@ -797,6 +814,7 @@ impl PdfExportService {
         dispatch_input,
         source,
         template_bundle_digest(&loaded),
+        fell_back_to_system_default,
       )
       .await
   }
@@ -808,6 +826,7 @@ impl PdfExportService {
     mut input: PdfExportDispatchInput,
     source: Option<ReplayablePdfSource>,
     template_digest: String,
+    fell_back_to_system_default: bool,
   ) -> Result<PdfExportJob> {
     let state = self;
     let workspace_uuid =
@@ -837,8 +856,11 @@ impl PdfExportService {
     )?;
 
     // Public selections are resolved to a canonical UUID before dispatch;
-    // aliases must not bypass the workspace assignment boundary.
-    {
+    // aliases must not bypass the workspace assignment boundary. When an
+    // implicit workspace default became engine-incompatible after an upgrade,
+    // fail-safe fallback to the system `default` template is already authorized
+    // by the workspace's existing default assignment.
+    if !fell_back_to_system_default {
       let tpl_uuid = Uuid::parse_str(&template_id)
         .map_err(|_| PdfExportError::new("PDF dispatch requires a resolved template UUID"))?;
       let assignment_repo = state
@@ -1593,6 +1615,41 @@ impl PdfExportService {
     Ok((Some(prepared), Some(latest), captured.payload, Some(captured.revision)))
   }
 
+  /// Resolve the workspace's default PDF template, falling back fail-safe to
+  /// system `default` if the assigned workspace default became incompatible
+  /// with the embedded Typst engine.
+  pub async fn resolve_workspace_default_template(&self, workspace_id: Uuid) -> Result<LoadedTemplate> {
+    let default_id = self
+      .pdf_assignment_repo
+      .as_ref()
+      .ok_or_else(|| PdfExportError::new("PDF template assignment repository is not configured"))?
+      .list_for_workspace(workspace_id)
+      .await
+      .map_err(|e| PdfExportError::new(e.to_string()))?
+      .into_iter()
+      .find(|assignment| assignment.is_default)
+      .map(|assignment| assignment.template_id.to_string())
+      .ok_or_else(|| {
+        validation_error(
+          "select template_id; this workspace has no default PDF template",
+          "template_id",
+        )
+      })?;
+    match self.backend.template(&default_id).await {
+      Ok(loaded) => Ok(loaded),
+      Err(err) if is_engine_incompatibility_error(&err) => {
+        warn!(
+          workspace_id = %workspace_id,
+          incompatible_default = %default_id,
+          error = %err,
+          "workspace default PDF template is engine-incompatible; falling back to system default"
+        );
+        self.backend.template("default").await
+      }
+      Err(err) => Err(err),
+    }
+  }
+
   /// Capture default assignment, template bytes and theme before rendering an
   /// ephemeral source. The identity is not a persisted document/history row.
   pub async fn prepare_snapshot_render(
@@ -1602,17 +1659,7 @@ impl PdfExportService {
     locale: String,
     title: &str,
   ) -> Result<PdfExportRenderRequest> {
-    let assignment = self
-      .pdf_assignment_repo
-      .as_ref()
-      .ok_or_else(|| PdfExportError::new("PDF assignment repository unavailable"))?
-      .list_for_workspace(workspace_id)
-      .await
-      .map_err(|_| PdfExportError::new("PDF assignments unavailable"))?
-      .into_iter()
-      .find(|a| a.is_default)
-      .ok_or_else(|| validation_error("This workspace has no default PDF template", "template_id"))?;
-    let loaded = self.backend.template(&assignment.template_id.to_string()).await?;
+    let loaded = self.resolve_workspace_default_template(workspace_id).await?;
     let theme = self.backend.theme(workspace_id).await?;
     let mut input = PdfExportDispatchInput {
       workspace_id: workspace_id.to_string(),
@@ -1668,4 +1715,17 @@ impl PdfExportService {
       template_files: Some(loaded.files),
     })
   }
+}
+
+fn is_engine_incompatibility_error(err: &PdfExportError) -> bool {
+  if err
+    .extensions
+    .as_ref()
+    .and_then(|ext| ext.0.get("reason"))
+    .and_then(serde_json::Value::as_str)
+    == Some("engine_incompatible")
+  {
+    return true;
+  }
+  err.message.contains("embeds typst") || err.message.contains("incompatible Typst")
 }

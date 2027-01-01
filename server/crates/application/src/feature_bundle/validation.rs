@@ -63,6 +63,9 @@ pub fn validate_feature_manifest(
             | "documentTemplate"
             | "presentationTemplate"
             | "diagramTemplate"
+            | "pdfTemplate"
+            | "mailCatalog"
+            | "htmlCatalog"
             | "artwork"
             | "workflow"
         )
@@ -100,6 +103,9 @@ pub fn validate_feature_manifest(
       FeatureComponentKind::DocumentTemplate => "documentTemplate",
       FeatureComponentKind::PresentationTemplate => "presentationTemplate",
       FeatureComponentKind::DiagramTemplate => "diagramTemplate",
+      FeatureComponentKind::PdfTemplate => "pdfTemplate",
+      FeatureComponentKind::MailCatalog => "mailCatalog",
+      FeatureComponentKind::HtmlCatalog => "htmlCatalog",
       FeatureComponentKind::Artwork => "artwork",
       FeatureComponentKind::Workflow => "workflow",
     };
@@ -113,6 +119,7 @@ pub fn validate_feature_manifest(
         FeatureComponentKind::DocumentTemplate
           | FeatureComponentKind::PresentationTemplate
           | FeatureComponentKind::DiagramTemplate
+          | FeatureComponentKind::PdfTemplate
           | FeatureComponentKind::TaskCore
           | FeatureComponentKind::Workflow
       ) != component.native_identity.is_some()

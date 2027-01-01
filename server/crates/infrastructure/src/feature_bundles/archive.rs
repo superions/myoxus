@@ -3,12 +3,14 @@
 use crate::{
   assistant_packages::{decode_assistant_package_catalog, decode_assistant_package_sources},
   database_templates::decode_database_template_sources_with_core_provider,
+  mail::{MailTemplateRenderer, required_mail_catalog_files},
   template_files::{decode_yaml, read_confined_file},
 };
 use myoxus_application::{
   feature_bundle::{
-    CapturedFeatureBundle, FeatureArchive, FeatureAssistantSources, FeatureDatabaseSources, FeatureInventory,
-    canonical_feature_path, resolve_feature_task_core,
+    CapturedFeatureBundle, CapturedHtmlCatalog, CapturedMailCatalog, CapturedPdfBundle, FeatureArchive,
+    FeatureAssistantSources, FeatureDatabaseSources, FeatureInventory, canonical_feature_path,
+    resolve_feature_task_core,
   },
   template_registry::bundle::{
     NestedArchiveBudget, TemplateBundleZipLimits, TemplateInputFormat, ValidationSeverity, parse_bundle_with_limits,
@@ -18,8 +20,11 @@ use myoxus_application::{
 use myoxus_domain::{
   database::{DatabaseTemplateCatalogSource, DatabaseTemplateTaskCore},
   feature_bundle::*,
+  pdf_template_manifest::PdfTemplateManifest,
   repositories::{RepoResult, RepositoryError},
 };
+use myoxus_pdf_export::template_v2::TYPST_ENGINE_VERSION;
+use myoxus_public_render::{HTML_CATALOG_FILES, HtmlRenderer};
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -133,6 +138,9 @@ pub(super) fn read_feature_bundle_with_budget(
   let mut databases = BTreeMap::new();
   let mut assistants = BTreeMap::new();
   let mut workflows = BTreeMap::new();
+  let mut pdf_templates = BTreeMap::new();
+  let mut mail_catalogs = BTreeMap::new();
+  let mut html_catalogs = BTreeMap::new();
   let mut documents: BTreeMap<(FeatureComponentKind, String), FeatureBundleIdentity> = BTreeMap::new();
   for component in &manifest.components {
     let component_bytes = payload(files, &component.path, &mut used)?;
@@ -268,6 +276,79 @@ pub(super) fn read_feature_bundle_with_budget(
           return Err(invalid(&component.path, "native diagram identity/version mismatch"));
         }
       }
+      FeatureComponentKind::PdfTemplate => {
+        let (pdf_root, slug_dir, expected_slug) = pdf_manifest_prefixes(&component.path)?;
+        let manifest = parse_and_validate_pdf_manifest(component_bytes, expected_slug, &component.path)?;
+        if component
+          .native_identity
+          .as_ref()
+          .is_none_or(|identity| identity.id != manifest.id || identity.version != manifest.version)
+        {
+          return Err(invalid(&component.path, "PDF template identity/version mismatch"));
+        }
+        let mut pdf_files = BTreeMap::new();
+        let mut pdf_total = component_bytes.len();
+        for asset in &manifest.assets {
+          let archive_path = if manifest.id.starts_with("presentation-") && asset.starts_with("vendor/") {
+            format!("{pdf_root}{asset}")
+          } else {
+            format!("{slug_dir}{asset}")
+          };
+          let bytes = payload(files, &archive_path, &mut used)?;
+          pdf_total = pdf_total
+            .checked_add(bytes.len())
+            .ok_or_else(|| invalid(&component.path, "PDF template byte size overflow"))?;
+          if bytes.len() > 4 * 1024 * 1024 || pdf_total > 16 * 1024 * 1024 {
+            return Err(invalid(&component.path, "PDF template bundle exceeds byte limit"));
+          }
+          pdf_files.insert(asset.clone(), bytes.to_vec());
+        }
+        pdf_templates.insert(
+          component.id.clone(),
+          CapturedPdfBundle {
+            slug: manifest.id.clone(),
+            manifest,
+            manifest_bytes: component_bytes.to_vec(),
+            files: pdf_files,
+          },
+        );
+      }
+      FeatureComponentKind::MailCatalog => {
+        let prefix = mail_catalog_prefix(&component.path)?;
+        let mut mail_files = BTreeMap::new();
+        let mut mail_total = 0usize;
+        for relative in required_mail_catalog_files() {
+          let archive_path = format!("{prefix}{relative}");
+          let bytes = payload(files, &archive_path, &mut used)?;
+          mail_total = mail_total
+            .checked_add(bytes.len())
+            .ok_or_else(|| invalid(&component.path, "Mail catalog byte size overflow"))?;
+          if bytes.len() > 4 * 1024 * 1024 || mail_total > 16 * 1024 * 1024 {
+            return Err(invalid(&component.path, "Mail catalog exceeds byte limit"));
+          }
+          mail_files.insert(relative, bytes.to_vec());
+        }
+        MailTemplateRenderer::from_files(&mail_files).map_err(|error| invalid(&component.path, error))?;
+        mail_catalogs.insert(component.id.clone(), CapturedMailCatalog { files: mail_files });
+      }
+      FeatureComponentKind::HtmlCatalog => {
+        let prefix = html_catalog_prefix(&component.path)?;
+        let mut html_files = BTreeMap::new();
+        let mut html_total = 0usize;
+        for &relative in HTML_CATALOG_FILES {
+          let archive_path = format!("{prefix}{relative}");
+          let bytes = payload(files, &archive_path, &mut used)?;
+          html_total = html_total
+            .checked_add(bytes.len())
+            .ok_or_else(|| invalid(&component.path, "HTML catalog byte size overflow"))?;
+          if bytes.len() > 1024 * 1024 || html_total > 8 * 1024 * 1024 {
+            return Err(invalid(&component.path, "HTML catalog exceeds byte limit"));
+          }
+          html_files.insert(relative.to_string(), bytes.to_vec());
+        }
+        HtmlRenderer::from_files(html_files.clone()).map_err(|error| invalid(&component.path, error))?;
+        html_catalogs.insert(component.id.clone(), CapturedHtmlCatalog { files: html_files });
+      }
       FeatureComponentKind::Workflow => {
         if component_bytes.len() > 4 * 1024 * 1024 {
           return Err(invalid(&component.path, "native workflow byte limit exceeded"));
@@ -297,6 +378,9 @@ pub(super) fn read_feature_bundle_with_budget(
     databases,
     assistants,
     workflows,
+    pdf_templates,
+    mail_catalogs,
+    html_catalogs,
   })
 }
 fn payload<'a>(files: &'a BTreeMap<String, Vec<u8>>, path: &str, used: &mut BTreeSet<String>) -> RepoResult<&'a [u8]> {
@@ -314,6 +398,100 @@ pub(super) fn catalog_prefix(path: &str) -> RepoResult<&str> {
     .strip_suffix("catalog.yaml")
     .filter(|prefix| prefix.is_empty() || prefix.ends_with('/'))
     .ok_or_else(|| invalid(path, "native catalog component root must be catalog.yaml"))
+}
+
+/// Split `pdf/<slug>/manifest.json` into `("pdf/", "pdf/<slug>/", "<slug>")`.
+pub(super) fn pdf_manifest_prefixes(path: &str) -> RepoResult<(&str, &str, &str)> {
+  let slug_dir = path
+    .strip_suffix("manifest.json")
+    .filter(|dir| dir.ends_with('/'))
+    .ok_or_else(|| invalid(path, "PDF template component path must end with <slug>/manifest.json"))?;
+  let without_trailing = &slug_dir[..slug_dir.len() - 1];
+  let (pdf_root, slug) = match without_trailing.rsplit_once('/') {
+    Some((parent, slug)) if !slug.is_empty() => (&slug_dir[..=parent.len()], slug),
+    None if !without_trailing.is_empty() => ("", without_trailing),
+    _ => {
+      return Err(invalid(
+        path,
+        "PDF template component path must include a template slug",
+      ));
+    }
+  };
+  Ok((pdf_root, slug_dir, slug))
+}
+
+pub(super) fn mail_catalog_prefix(path: &str) -> RepoResult<&str> {
+  path
+    .strip_suffix("_layout.html")
+    .filter(|prefix| prefix.is_empty() || prefix.ends_with('/'))
+    .ok_or_else(|| invalid(path, "Mail catalog component path must end with _layout.html"))
+}
+
+pub(super) fn html_catalog_prefix(path: &str) -> RepoResult<&str> {
+  path
+    .strip_suffix("public_page.html.tera")
+    .filter(|prefix| prefix.is_empty() || prefix.ends_with('/'))
+    .ok_or_else(|| invalid(path, "HTML catalog component path must end with public_page.html.tera"))
+}
+
+/// Shared strict parser/validator for first-party system Typst PDF manifests.
+pub(super) fn parse_and_validate_pdf_manifest(
+  bytes: &[u8],
+  expected_slug: &str,
+  path: &str,
+) -> RepoResult<PdfTemplateManifest> {
+  if bytes.is_empty() || bytes.len() > 256 * 1024 {
+    return Err(invalid(path, "PDF manifest is empty or exceeds size limit"));
+  }
+  let manifest: PdfTemplateManifest = serde_json::from_slice(bytes).map_err(|error| invalid(path, error))?;
+  manifest
+    .validate_package_metadata()
+    .and_then(|_| manifest.validate_locale())
+    .and_then(|_| manifest.validate_engine_compatibility(TYPST_ENGINE_VERSION))
+    .map_err(|error| invalid(path, error))?;
+  if manifest.id != expected_slug
+    || !manifest.entry.ends_with(".typ")
+    || manifest.assets.is_empty()
+    || manifest.assets.len() > 256
+    || !manifest.assets.contains(&manifest.entry)
+  {
+    return Err(invalid(path, "PDF manifest has invalid identity, entry, or assets"));
+  }
+  let language = &manifest.capabilities.language;
+  let mut locales = std::collections::HashSet::new();
+  if language.kind != "enum" || language.values.is_empty() || !language.values.contains(&language.default) {
+    return Err(invalid(path, "PDF manifest has invalid locale capabilities"));
+  }
+  for locale in &language.values {
+    let mut parts = locale.split('-');
+    let base = parts.next().unwrap_or_default();
+    let mut locale_manifest = manifest.clone();
+    locale_manifest.capabilities.language.default = base.to_ascii_lowercase();
+    if !(2..=8).contains(&base.len())
+      || !base.bytes().all(|c| c.is_ascii_alphabetic())
+      || parts.any(|part| part.is_empty() || part.len() > 8 || !part.bytes().all(|c| c.is_ascii_alphanumeric()))
+      || locale_manifest.validate_locale().is_err()
+      || !locales.insert(locale.to_ascii_lowercase())
+    {
+      return Err(invalid(path, format!("PDF manifest has invalid locale: {locale}")));
+    }
+  }
+  let mut seen_assets = BTreeSet::new();
+  for asset in &manifest.assets {
+    if asset.is_empty()
+      || asset == "manifest.json"
+      || asset.len() > 256
+      || asset.split('/').any(|p| p.is_empty() || p == "." || p == "..")
+      || asset.chars().any(|c| !c.is_ascii_alphanumeric() && !"/._-".contains(c))
+      || !seen_assets.insert(asset.as_str())
+    {
+      return Err(invalid(
+        path,
+        format!("PDF manifest has invalid or duplicate asset path: {asset}"),
+      ));
+    }
+  }
+  Ok(manifest)
 }
 pub(super) fn document_identity(
   bytes: &[u8],

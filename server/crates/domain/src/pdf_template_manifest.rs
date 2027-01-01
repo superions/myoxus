@@ -168,24 +168,54 @@ impl PdfTemplateManifest {
   /// embedded in the running server. Accepted declarations are the exact
   /// version or a patch wildcard for the same major/minor line.
   pub fn validate_engine_compatibility(&self, renderer_version: &str) -> Result<(), &'static str> {
-    if self.engine.name != "typst" {
-      return Err("engine.name must be typst");
-    }
-    let Some((renderer_major, renderer_minor, renderer_patch)) = parse_version_triplet(renderer_version) else {
-      return Err("server Typst renderer version is invalid");
-    };
-    let declared = self.engine.version.as_str();
-    if let Some(prefix) = declared.strip_suffix(".x") {
-      return (prefix == format!("{renderer_major}.{renderer_minor}"))
-        .then_some(())
-        .ok_or("template targets an incompatible Typst major/minor version");
-    }
-    let Some((major, minor, patch)) = parse_version_triplet(declared) else {
-      return Err("engine.version must be an exact version or patch wildcard");
-    };
-    (major == renderer_major && minor == renderer_minor && patch == renderer_patch)
+    validate_engine_spec(&self.engine.name, &self.engine.version, renderer_version)
+  }
+}
+
+/// Validate a `(engine.name, engine.version)` pair against the embedded Typst
+/// `renderer_version` (exact SemVer match or `<major>.<minor>.x` wildcard).
+pub fn validate_engine_spec(name: &str, declared: &str, renderer_version: &str) -> Result<(), &'static str> {
+  if name != "typst" {
+    return Err("engine.name must be typst");
+  }
+  let Some((renderer_major, renderer_minor, renderer_patch)) = parse_version_triplet(renderer_version) else {
+    return Err("server Typst renderer version is invalid");
+  };
+  if let Some(prefix) = declared.strip_suffix(".x") {
+    return (prefix == format!("{renderer_major}.{renderer_minor}"))
       .then_some(())
-      .ok_or("template targets an incompatible Typst version")
+      .ok_or("template targets an incompatible Typst major/minor version");
+  }
+  let Some((major, minor, patch)) = parse_version_triplet(declared) else {
+    return Err("engine.version must be an exact version or patch wildcard");
+  };
+  (major == renderer_major && minor == renderer_minor && patch == renderer_patch)
+    .then_some(())
+    .ok_or("template targets an incompatible Typst version")
+}
+
+/// Check whether a persisted `pdf_templates.manifest` JSON document declares a
+/// Typst engine compatible with `renderer_version`.
+///
+/// Shared across startup fail-safe verification, Admin GraphQL projections,
+/// workspace template filtering, and export dispatch so all surfaces report
+/// identical compatibility status and actionable migration guidance.
+pub fn check_manifest_json_engine_compatibility(
+  manifest: &serde_json::Value,
+  renderer_version: &str,
+) -> Result<(), String> {
+  let engine_name = manifest.pointer("/engine/name").and_then(serde_json::Value::as_str);
+  let engine_version = manifest.pointer("/engine/version").and_then(serde_json::Value::as_str);
+  match (engine_name, engine_version) {
+    (Some(name), Some(version)) => validate_engine_spec(name, version, renderer_version).map_err(|_| {
+      format!(
+        "template targets {name} {version}, but this server embeds typst {renderer_version}; \
+         run `myoxus-cli pdf templates migrate-engine` or upload an updated bundle"
+      )
+    }),
+    _ => Err(format!(
+      "template manifest is missing engine declaration; this server embeds typst {renderer_version}"
+    )),
   }
 }
 

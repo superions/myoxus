@@ -540,6 +540,198 @@ pub async fn template_export_handler(
   ))
 }
 
+/// `GET /api/admin/pdf-templates/export/{template_id}` — export a system or
+/// custom PDF template bundle as a deterministic canonical `.zip`.
+///
+/// Admin-only. System-owned templates are packaged directly from the in-memory
+/// system catalog (zero `pdf_template_files`/blob queries); custom uploads are
+/// read from PostgreSQL + `PdfBlobStore`. Emits a durable `pdf_template.export`
+/// audit event and returns `x-template-export-container-sha256`.
+#[instrument(skip_all)]
+pub async fn pdf_template_export_handler(
+  State(state): State<ApiState>,
+  Path(template_id): Path<String>,
+  headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, axum::Json<serde_json::Value>)> {
+  let request_id = request_id_from_headers(&headers);
+  let admin_user_id = crate::require_admin_user(&state, &headers).await.map_err(|status| {
+    warn!(
+      request_id = %request_id.as_deref().unwrap_or("unavailable"),
+      request_id_available = request_id.is_some(),
+      status = %status.as_u16(),
+      raw_template_id = %template_id,
+      "unauthorized PDF template export attempt"
+    );
+    (status, axum::Json(serde_json::json!({ "error": "unauthorized" })))
+  })?;
+
+  let tid = Uuid::parse_str(&template_id).map_err(|_| {
+    (
+      StatusCode::BAD_REQUEST,
+      axum::Json(serde_json::json!({ "error": "invalid PDF template ID" })),
+    )
+  })?;
+
+  let repo = state.pdf_template_repo().ok_or_else(|| {
+    (
+      StatusCode::SERVICE_UNAVAILABLE,
+      axum::Json(serde_json::json!({ "error": "PDF template repository is unavailable" })),
+    )
+  })?;
+
+  let Some(tpl) = repo.get_by_id(tid).await.map_err(|e| {
+    warn!(template_id = %tid, error = %e, "failed to load PDF template for export");
+    (
+      StatusCode::INTERNAL_SERVER_ERROR,
+      axum::Json(serde_json::json!({ "error": format!("failed to load PDF template: {e}") })),
+    )
+  })?
+  else {
+    return Err((
+      StatusCode::NOT_FOUND,
+      axum::Json(serde_json::json!({ "error": "PDF template not found" })),
+    ));
+  };
+  if tpl.deleted_at.is_some() {
+    return Err((
+      StatusCode::NOT_FOUND,
+      axum::Json(serde_json::json!({ "error": "PDF template not found" })),
+    ));
+  }
+
+  let permits = TEMPLATE_ASSET_PERMITS.get_or_init(|| Arc::new(Semaphore::new(8)));
+  let _permit = permits.clone().acquire_owned().await.map_err(|_| {
+    (
+      StatusCode::SERVICE_UNAVAILABLE,
+      axum::Json(serde_json::json!({ "error": "template export temporarily unavailable" })),
+    )
+  })?;
+
+  let system_catalog = state.pdf_system_catalog();
+  let (manifest_bytes, files) = if myoxus_infrastructure::pdf_export::is_system_pdf_template_row(&tpl) {
+    let bundle = system_catalog
+      .as_deref()
+      .and_then(|catalog| catalog.get(&tpl.slug))
+      .ok_or_else(|| {
+        (
+          StatusCode::INTERNAL_SERVER_ERROR,
+          axum::Json(serde_json::json!({ "error": "system PDF template catalog unavailable" })),
+        )
+      })?;
+    (bundle.manifest_bytes.clone(), bundle.files.clone())
+  } else {
+    let blob_store = state.pdf_blob_store().ok_or_else(|| {
+      (
+        StatusCode::SERVICE_UNAVAILABLE,
+        axum::Json(serde_json::json!({ "error": "PDF blob store is unavailable" })),
+      )
+    })?;
+    let pool = state.metrics_pool().ok_or_else(|| {
+      (
+        StatusCode::SERVICE_UNAVAILABLE,
+        axum::Json(serde_json::json!({ "error": "database pool is unavailable" })),
+      )
+    })?;
+    let manifest_bytes = serde_json::to_vec_pretty(&tpl.manifest).map_err(|e| {
+      (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        axum::Json(serde_json::json!({ "error": format!("failed to serialize PDF manifest: {e}") })),
+      )
+    })?;
+    let rows = myoxus_infrastructure::pdf_export::list_files_for_template(&pool, tpl.id)
+      .await
+      .map_err(|e| {
+        (
+          StatusCode::INTERNAL_SERVER_ERROR,
+          axum::Json(serde_json::json!({ "error": format!("failed to list PDF template files: {e}") })),
+        )
+      })?;
+    let mut files = std::collections::BTreeMap::new();
+    for row in rows {
+      let bytes = blob_store.get_template_file(&row.blob_key).await.map_err(|e| {
+        warn!(template_id = %tpl.id, file_path = %row.file_path, error = %e, "failed to read PDF template blob for export");
+        (
+          StatusCode::INTERNAL_SERVER_ERROR,
+          axum::Json(serde_json::json!({ "error": format!("failed to read PDF template file: {e}") })),
+        )
+      })?;
+      files.insert(row.file_path, bytes);
+    }
+    (manifest_bytes, files)
+  };
+
+  let slug_for_zip = tpl.slug.clone();
+  let version_for_zip = tpl.version.clone();
+  let exported = tokio::task::spawn_blocking(move || {
+    myoxus_infrastructure::pdf_export::build_pdf_template_export_zip(
+      &slug_for_zip,
+      &version_for_zip,
+      &manifest_bytes,
+      &files,
+    )
+  })
+  .await
+  .map_err(|_| {
+    (
+      StatusCode::INTERNAL_SERVER_ERROR,
+      axum::Json(serde_json::json!({ "error": "PDF template export task failed" })),
+    )
+  })?
+  .map_err(|e| {
+    (
+      StatusCode::INTERNAL_SERVER_ERROR,
+      axum::Json(serde_json::json!({ "error": format!("failed to build PDF template export ZIP: {e}") })),
+    )
+  })?;
+
+  let actor = myoxus_domain::audit::AuditActor::user(admin_user_id, None);
+  let audit_event = myoxus_domain::audit::AuditEvent::mutation(
+    "pdf_template.export",
+    myoxus_domain::audit::AuditCategory::PdfExportConfig,
+    Some(myoxus_domain::audit::AuditTarget::entity(
+      "pdf_template",
+      tpl.id,
+      Some(tpl.slug.clone()),
+    )),
+    actor,
+    None,
+    Some(serde_json::json!({
+      "templateId": tpl.id.to_string(),
+      "slug": tpl.slug,
+      "version": tpl.version,
+      "fileCount": exported.file_count,
+      "containerSha256": exported.sha256,
+    })),
+  );
+  state.audit_recorder().record(audit_event).await;
+
+  tracing::info!(
+    request_id = %request_id.as_deref().unwrap_or("unavailable"),
+    request_id_available = request_id.is_some(),
+    admin_user_id = %admin_user_id,
+    template_id = %tpl.id,
+    slug = %tpl.slug,
+    version = %tpl.version,
+    file_count = exported.file_count,
+    container_checksum = %exported.sha256,
+    "PDF template export completed"
+  );
+
+  Ok((
+    StatusCode::OK,
+    [
+      (EXPORT_CONTAINER_CHECKSUM_HEADER, exported.sha256),
+      (header::CACHE_CONTROL, "no-store".to_string()),
+      (header::CONTENT_TYPE, "application/zip".to_string()),
+      (
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename=\"{}\"", exported.filename),
+      ),
+    ],
+    exported.bytes,
+  ))
+}
+
 fn request_id_from_headers(headers: &HeaderMap) -> Option<String> {
   headers
     .get(REQUEST_ID_HEADER)

@@ -616,7 +616,8 @@ impl PdfExportQueryRoot {
     let blob_store = state
       .pdf_blob_store()
       .ok_or_else(|| async_graphql::Error::new("pdf blob store is not configured on this server"))?;
-    let registry = myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(pool, template_repo, blob_store);
+    let registry = myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(pool, template_repo, blob_store)
+      .with_optional_system_catalog(state.pdf_system_catalog());
     use myoxus_pdf_export::template_v2::PdfTemplateRegistry as _;
     let loaded = match if let Ok(tpl_uuid) = Uuid::parse_str(&template_id) {
       registry.load(tpl_uuid).await

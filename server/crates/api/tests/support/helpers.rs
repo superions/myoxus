@@ -419,7 +419,7 @@ use myoxus_infrastructure::outbox::SqlxOutboxEventPublisher;
 use myoxus_infrastructure::pdf_export::{
   PdfBlobStore, PgPdfExportRenderAuditRepository, PgPdfFontRepository, PgPdfIccProfileRepository,
   PgPdfTemplateRepository, PgPdfWorkspaceBrandAssetRepository, PgPdfWorkspaceTemplateAssignmentRepository,
-  seed_system_pdf_templates,
+  reconcile_system_pdf_templates,
 };
 use myoxus_infrastructure::redis::RedisAdapter;
 use myoxus_infrastructure::search::SqlxSearchRepository;
@@ -1594,15 +1594,15 @@ where
   if wire_pdf_admin_repos {
     let pdf_blob_store = Arc::new(PdfBlobStore::new(storage.operator()));
     let pdf_template_repo = Arc::new(PgPdfTemplateRepository::new(pool.clone()));
-    seed_system_pdf_templates(
-      pdf_template_repo.clone(),
-      pdf_blob_store.clone(),
-      &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
-      32 * 1024 * 1024,
-      std::time::Duration::from_secs(120),
-    )
-    .await
-    .expect("seed system PDF templates for PDF-export test app");
+    let pdf_system_catalog = Arc::new(
+      myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
+        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
+      )
+      .expect("capture system PDF templates for PDF-export test app"),
+    );
+    reconcile_system_pdf_templates(pdf_template_repo.clone(), &pool, &pdf_system_catalog)
+      .await
+      .expect("reconcile system PDF templates for PDF-export test app");
     myoxus_infrastructure::pdf_export::ensure_default_pdf_template_assignments(&pool)
       .await
       .expect("assign default PDF template for PDF-export test app");
@@ -1611,6 +1611,7 @@ where
       .with_pdf_font_repo(Arc::new(PgPdfFontRepository::new(pool.clone())))
       .with_pdf_blob_store(pdf_blob_store)
       .with_pdf_template_repo(pdf_template_repo)
+      .with_pdf_system_catalog(pdf_system_catalog)
       .with_pdf_assignment_repo(Arc::new(PgPdfWorkspaceTemplateAssignmentRepository::new(pool.clone())))
       .with_pdf_brand_repo(Arc::new(PgPdfWorkspaceBrandAssetRepository::new(pool.clone())))
       .with_pdf_render_audit_repo(Arc::new(PgPdfExportRenderAuditRepository::new(pool.clone())));

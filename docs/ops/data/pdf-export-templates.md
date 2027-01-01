@@ -44,9 +44,9 @@ normalization; use native/HTML for placement fidelity.
 
 ## 1. System-templates
 
-The bundled system-template set ships with every server build and is
-reconciled with `pdf_templates` on every boot via
-`infrastructure::pdf_export::template_bootstrap::seed_system_pdf_templates`.
+The bundled system-template set ships with every server release and is
+reconciled with `pdf_templates` metadata on every boot via
+`infrastructure::pdf_export::template_bootstrap::reconcile_system_pdf_templates`.
 
 | Slug                     | Use case                                                                                 |
 | ------------------------ | ---------------------------------------------------------------------------------------- |
@@ -76,34 +76,26 @@ default/
   i18n/de.json
 ```
 
-The server captures all seven manifests and declared assets from the configured
-`templates.root_dir/pdf` at startup. It rejects missing, escaping, symlinked,
-oversized or invalid inputs before any PDF write. Every system-owned bundle
-that needs insertion or replacement must compile with the packaged compiler and
-configured render deadline before any catalog entry is uploaded or activated.
-Unchanged, Admin-owned and newer stored bundles do not trigger compilation.
-Exports use the captured database/blob bundle, including queued, CLI and MCP
-exports; they never read the host catalog while rendering.
+The server loads all seven validated system manifests and declared assets into
+an immutable in-memory system catalog at startup. System-owned templates
+(`created_by IS NULL` with deterministic system UUIDs) store **zero** rows in
+`pdf_template_files` and **zero** blobs in `PdfBlobStore`; only the seven
+lightweight `pdf_templates` metadata rows are reconciled in PostgreSQL to
+preserve foreign keys (`pdf_workspace_template_assignments`,
+`pdf_export_settings`, `branding_profiles`). Any legacy `pdf_template_files`
+rows belonging to system templates from older releases are deleted during
+reconciliation so existing blob garbage collection can reclaim those blobs.
+Custom templates uploaded by administrators (`created_by IS NOT NULL`) continue
+persisting their bundle files in `pdf_template_files` and `PdfBlobStore`.
 
-**Idempotency and updates.** Existing system-owned rows are compared with the
-manifest and complete file-hash set. Both initial creation and replacement use
-content-addressed revision keys. The database transaction rechecks the observed
-owner, header and files before swapping the stable UUID's bundle; workspace
-assignments remain intact. Matching concurrent writers are idempotent, while
-incompatible same-version winners cause an explicit startup conflict. Admin-owned
-rows and newer versions are preserved, including under reserved system slugs.
-Revision keys are not deleted as upload compensation: concurrent writers and
-in-flight exports can still reference those bytes.
-
-Maintain the complete root with the common
-[template preparation workflow](../integrations/document-template-bundles.md#distribution).
-Review changes in a separate extraction; preparation does not overwrite operator
-files. Restart after editing external PDF files. Manifest versions retain the
-PDF SemVer/downgrade rules; unlike native Registry revisions, system PDF
-reconciliation also detects changed bytes under the same version. A pure path
-relocation with unchanged manifests and file hashes performs no replacement or
-version bump and never rewrites existing documents. Invalid required input stops
-readiness while the previously active database/blob bundle remains intact.
+**Customizing and exporting templates.** Never edit shipped system files on the
+host; system bundles are overwritten cleanly on release upgrades. To customize
+a system or custom template, export its deterministic canonical `.zip` archive
+via the Admin UI, `GET /api/admin/pdf-templates/export/{template_id}`, or
+`myoxus-cli pdf templates export <slug-or-id> -o <file.zip>`, adjust the files
+locally, and upload the result as a custom administrator template. Admin-owned
+rows and newer stored versions are preserved untouched across upgrades,
+including under reserved system slugs.
 
 The `myoxus-doc` bundle vendors ilm 2.1.1 at revision
 `b8429f456ec519717a11e24656ceaf0cc1435d82`. Its `vendor/NOTICE` records upstream
@@ -240,15 +232,26 @@ does not remove production's requirement for the theme/preamble pair.
 
 The server embeds Typst `0.15.1`; persisted manifests declare the compatible
 line `0.15.x`. Template registry loads reject every other line. Startup first
-reconciles the stable `default`, `report`, `letter`, `myoxus-doc`,
-`presentation-clean`, `presentation-focus`, and `presentation-navigator` UUIDs
-and then runs a
-bounded metadata guard over every active template. A missing system template,
-an incompatible administrator template, or a failed system-bundle write stops
-startup before HTTP readiness.
+reconciles the seven lightweight system `pdf_templates` metadata rows (`default`,
+`report`, `letter`, `myoxus-doc`, `presentation-clean`, `presentation-focus`,
+and `presentation-navigator`) and then runs a bounded metadata guard over every
+active template:
 
-Administrator-owned bundles are migrated with the configured production
-storage adapter, not a CLI-only filesystem shortcut:
+- **System templates fail closed:** a missing required system slug or an
+  incompatible system bundle stops startup before HTTP readiness.
+- **Custom administrator uploads degrade fail-safe:** an Admin-uploaded
+  template (`created_by IS NOT NULL`) targeting an older Typst line does **not**
+  block server startup. Startup logs a warning and records a durable
+  `pdf_template.engine_incompatible` audit event, projects
+  `engineCompatible = false` with migration guidance in Admin GraphQL, hides
+  the incompatible template from workspace-facing `availablePdfTemplates`,
+  returns an actionable error if explicitly requested, and falls back to the
+  system `default` template if a workspace default became incompatible.
+
+Administrator-owned bundles can be exported for inspection
+(`myoxus-cli pdf templates export <slug-or-id> -o <file.zip>`) and migrated
+with the configured production storage adapter, not a CLI-only filesystem
+shortcut:
 
 ```bash
 # Verify hashes, schema, assets, and target-renderer compilation without writes.
@@ -575,30 +578,30 @@ The mutation returns failures as GraphQL errors with a stable
 `extensions.class` field. **Pin user-facing translations on the
 class, never on the error message** — the message is for log lines.
 
-| `class`         | Cause                                                                                        | Operator action                                                              |
-| --------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| `Forbidden`     | Caller lacks workspace Read OR template not assigned                                         | Verify assignment via `pdfWorkspaceAssignments`                              |
-| `Throttled`     | Workspace already has `max_concurrent_per_workspace` jobs in `queued`/`running` (1 h window) | Wait, or raise the limit in `pdf_export.limits.max_concurrent_per_workspace` |
-| `TooLarge`      | Document exceeds `max_input_blocks` OR rendered PDF exceeds `max_pages`                      | Split the document                                                           |
-| `Timeout`       | Typst render exceeded `pdf_export.limits.render_timeout_seconds`                             | Inspect the doc for runaway recursion / template infinite loops              |
-| `RenderError`   | Typst compile failure during render                                                          | Inspect the `error_detail` log line; usually a template bug                  |
-| `DecodeError`   | Source Yjs blob could not be parsed                                                          | Run `myoxus-cli workspaces compact-doc <workspace-uuid> <document-uuid>`     |
-| `AssetError`    | Embedded image / asset failed to load                                                        | Check the workspace's blob store availability                                |
-| `TemplateError` | Template registry could not load the bundle                                                  | Check `pdf_template_files` rows + blob-store integrity                       |
-| `StorageError`  | Output blob write failed                                                                     | Inspect storage backend health                                               |
-| `EnqueueError`  | Redis queue push failed; row marked `failed`                                                 | Check Redis connectivity                                                     |
-| `Stalled`       | Job sat in `running` past the stall threshold                                                | Worker died; the nightly reaper cleans these up                              |
+| `class`         | Cause                                                                                                                       | Operator action                                                                                                      |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| `Forbidden`     | Caller lacks workspace Read OR template not assigned                                                                        | Verify assignment via `pdfWorkspaceAssignments`                                                                      |
+| `Throttled`     | Workspace already has `max_concurrent_per_workspace` jobs in `queued`/`running` (1 h window)                                | Wait, or raise the limit in `pdf_export.limits.max_concurrent_per_workspace`                                         |
+| `TooLarge`      | Document exceeds `max_input_blocks` OR rendered PDF exceeds `max_pages`                                                     | Split the document                                                                                                   |
+| `Timeout`       | Typst render exceeded `pdf_export.limits.render_timeout_seconds`                                                            | Inspect the doc for runaway recursion / template infinite loops                                                      |
+| `RenderError`   | Typst compile failure during render                                                                                         | Inspect the `error_detail` log line; usually a template bug                                                          |
+| `DecodeError`   | Source Yjs blob could not be parsed                                                                                         | Run `myoxus-cli workspaces compact-doc <workspace-uuid> <document-uuid>`                                             |
+| `AssetError`    | Embedded image / asset failed to load                                                                                       | Check the workspace's blob store availability                                                                        |
+| `TemplateError` | Template registry could not load the bundle or an explicitly requested custom template targets an incompatible Typst engine | Inspect Admin → Templates → PDF for compatibility status or check custom `pdf_template_files` + blob-store integrity |
+| `StorageError`  | Output blob write failed                                                                                                    | Inspect storage backend health                                                                                       |
+| `EnqueueError`  | Redis queue push failed; row marked `failed`                                                                                | Check Redis connectivity                                                                                             |
+| `Stalled`       | Job sat in `running` past the stall threshold                                                                               | Worker died; the nightly reaper cleans these up                                                                      |
 
 ### 4.2 Common symptoms
 
-| Symptom                                               | Likely cause                                                                                                    | Fix                                                                                                              |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Global theme font not honoured in PDF                 | Family is not bundled as TTF/OTF/VF or not approved                                                             | Pick a family exposed by `GET /api/fonts` / approve upload                                                       |
-| Brand logo doesn't show up after upload               | SVG sanitiser stripped the relevant element                                                                     | Re-upload as PNG, or simplify SVG (no `<foreignObject>`)                                                         |
-| Audit log silent for PDF Export                       | `admin_audit_log_category_check` constraint missing entry                                                       | Stop the API; restore a schema matching its SQLx ledger and rerun normal startup validation                      |
-| `exportPdf` aborts with audit-write failure           | `pdf_export_render_audit` table missing or storage error                                                        | Check storage first; if the table is absent, restore a schema matching its ledger                                |
-| Server does not become ready after a template release | System reconciliation failed, a stable system UUID is missing, or an active manifest targets another Typst line | Inspect the fatal startup error; repair storage or run the documented engine preflight/confirm before restarting |
-| Workspace UI shows no templates available             | No assignment rows for the workspace                                                                            | Use `assignPdfTemplateToWorkspace` to wire each template                                                         |
+| Symptom                                               | Likely cause                                                                                                       | Fix                                                                                                                                                                                           |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Global theme font not honoured in PDF                 | Family is not bundled as TTF/OTF/VF or not approved                                                                | Pick a family exposed by `GET /api/fonts` / approve upload                                                                                                                                    |
+| Brand logo doesn't show up after upload               | SVG sanitiser stripped the relevant element                                                                        | Re-upload as PNG, or simplify SVG (no `<foreignObject>`)                                                                                                                                      |
+| Audit log silent for PDF Export                       | `admin_audit_log_category_check` constraint missing entry                                                          | Stop the API; restore a schema matching its SQLx ledger and rerun normal startup validation                                                                                                   |
+| `exportPdf` aborts with audit-write failure           | `pdf_export_render_audit` table missing or storage error                                                           | Check storage first; if the table is absent, restore a schema matching its ledger                                                                                                             |
+| Server does not become ready after a template release | System PDF reconciliation failed, a required system slug is missing, or a system bundle targets another Typst line | Inspect the fatal startup error and verify the shipped system PDF bundle (incompatible custom admin uploads do not block startup; migrate them via `myoxus-cli pdf templates migrate-engine`) |
+| Workspace UI shows no templates available             | No assignment rows for the workspace                                                                               | Use `assignPdfTemplateToWorkspace` to wire each template                                                                                                                                      |
 
 ### 4.3 Document storage issues
 
@@ -817,16 +820,17 @@ as the normal stack runs.
 ### 6.1 Re-seeding system templates
 
 If bundled `default` / `report` / `letter` / `myoxus-doc` /
-`presentation-clean` / `presentation-focus` / `presentation-navigator` rows are
-missing or their stored
-system bundle differs from the server build, restart the server. The
-`seed_system_pdf_templates` bootstrap inserts or atomically reconciles them;
-repeated runs are safe.
+`presentation-clean` / `presentation-focus` / `presentation-navigator` metadata
+rows are missing or out of date, restart the server. The
+`reconcile_system_pdf_templates` bootstrap inserts or reconciles the lightweight
+`pdf_templates` rows from the shipped system catalog (with zero rows in
+`pdf_template_files` and zero system blobs); repeated runs are safe.
 
-If reconciliation still fails after a restart, preserve the logs and restore
-the matching database and blob-storage backup set. Do not delete system
-template rows: their stable identifiers, file rows, blob revisions and
-workspace assignments form one transactionally reconciled bundle.
+If reconciliation still fails after a restart, verify that the shipped PDF
+template bundle is intact, preserve the logs, and restore the database backup
+if custom rows or workspace assignments were damaged. Do not delete system
+template rows: their deterministic UUIDv5 identifiers anchor existing
+workspace assignments and PDF export settings.
 
 ### 6.2 Re-seeding the bundled sRGB profile
 

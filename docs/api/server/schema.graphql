@@ -12497,6 +12497,16 @@ type PdfTemplateAdminType {
   """
   createdBy: ID
   deletedAt: DateTime
+  """
+  Whether this template's declared Typst engine is compatible with the
+  server's embedded renderer. Custom uploads become `false` in fail-safe
+  mode after an engine upgrade until migrated.
+  """
+  engineCompatible: Boolean!
+  """
+  Concrete migration guidance when `engine_compatible` is `false`.
+  """
+  engineIncompatibilityReason: String
   id: ID!
   """
   Full L2 manifest JSON. Surfaced verbatim so the admin UI can render
@@ -12510,12 +12520,17 @@ type PdfTemplateAdminType {
 }
 
 """
-One row from `pdf_template_files` — the manifest-declared bundle files
-of a template. The blob key + sha256 let an admin page link straight
-to the storage backend for diagnostics.
+One bundle file of a PDF template — either persisted in `pdf_template_files`
+(custom Admin uploads) or synthesized directly from the in-memory system
+catalog (`blob_key = ""`).
 """
 type PdfTemplateFileType {
   blobKey: String!
+  """
+  Byte size of the bundle file when known (always populated for system
+  templates served from the in-memory catalog).
+  """
+  byteSize: Int
   contentHash: String!
   filePath: String!
   templateId: ID!

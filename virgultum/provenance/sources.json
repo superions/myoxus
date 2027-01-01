@@ -5089,7 +5089,7 @@
         },
         {
           "path": "virgultum/core/src/utils/file/filesys.ts",
-          "sha256": "5961c69a866af8538eb563bf8f759eb4f820aa581ed680fb08830a0a16a628f1",
+          "sha256": "fd6525b0de6205804493a347ecfa3ae3d15e71aac6352b9fb3c08ee6a5689083",
           "originalPath": "blocksuite/affine/shared/src/utils/file/filesys.ts",
           "originalGitBlob": "0258545be65697d21965ed3eee242b1adb0a36d4"
         },

@@ -189,9 +189,11 @@ pub fn render_preserved_graphic_preview(
   });
   para.objects.push(inline);
 
-  let mut preview_settings = Settings::default();
-  preview_settings.major_font = doc.settings.major_font.clone();
-  preview_settings.minor_font = doc.settings.minor_font.clone();
+  let preview_settings = Settings {
+    major_font: doc.settings.major_font.clone(),
+    minor_font: doc.settings.minor_font.clone(),
+    ..Settings::default()
+  };
 
   let mut preview_doc = Document::default();
   preview_doc.media = doc.media.clone();

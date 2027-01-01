@@ -21,12 +21,12 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use myoxus_application::ports::{BlobStoragePort, BlobWriteRequest};
+use myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root;
 use myoxus_infrastructure::pdf_export::{
-  SYSTEM_TEMPLATE_SLUGS, TemplateEngineMigrationAction, TemplateEngineMigrationError, TemplateEngineMigrationService,
-  seed_system_pdf_templates as seed_system_pdf_templates_from_root, verify_active_pdf_template_engines,
+  PgPdfTemplateRepository, SYSTEM_TEMPLATE_SLUGS, TemplateEngineMigrationAction, TemplateEngineMigrationError,
+  TemplateEngineMigrationService, reconcile_system_pdf_templates, verify_active_pdf_template_engines,
 };
 use myoxus_infrastructure::storage::{S3StorageConfig, StorageAdapter};
-use myoxus_infrastructure::{pdf_export::PdfBlobStore, pdf_export::PgPdfTemplateRepository};
 
 const DEFAULT_TEST_DATABASE_URL: &str = "postgres://myoxus_test:myoxus_test@localhost:5434/myoxus_test";
 const REQUIRED_FILES: &[(&str, &[u8])] = &[
@@ -292,15 +292,34 @@ async fn concurrent_manifest_write_aborts_publication_and_startup_guard_tracks_c
   );
   let (template_id, before) = insert_template(&pool, &blobs, owner_id, "migration-race", "0.14.x").await;
 
-  // Seed the three stable binary-owned templates so the guard's only failure
-  // is the deliberately old administrator template.
-  let fs_adapter =
-    StorageAdapter::new_fs(_storage.path().to_str().expect("UTF-8 blob root")).expect("create seed storage adapter");
+  // Reconcile the stable system templates so the only engine mismatch is the
+  // deliberately old administrator template — which must now degrade fail-safe
+  // (returning Ok with an incompatible report + audit event instead of aborting boot).
   let repository = Arc::new(PgPdfTemplateRepository::new(pool.clone()));
-  seed_system_pdf_templates(repository, Arc::new(PdfBlobStore::new(fs_adapter.operator())))
+  let system_catalog =
+    capture_pdf_catalog_from_root(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"))
+      .expect("capture system PDF templates");
+  reconcile_system_pdf_templates(repository, &pool, &system_catalog)
     .await
-    .expect("seed current system templates");
-  assert!(verify_active_pdf_template_engines(&pool).await.is_err());
+    .expect("reconcile current system templates");
+  let report = verify_active_pdf_template_engines(&pool)
+    .await
+    .expect("incompatible admin PDF template must degrade fail-safe without blocking startup");
+  assert!(
+    report
+      .incompatible_admin_templates
+      .iter()
+      .any(|item| item.id == template_id && item.slug == "migration-race"),
+    "fail-safe verification must surface the incompatible admin template: {report:?}"
+  );
+  let audit_count: i64 = sqlx::query_scalar(
+    "SELECT count(*) FROM admin_audit_log WHERE event_key = 'pdf_template.engine_incompatible' AND target_id = $1",
+  )
+  .bind(template_id.to_string())
+  .fetch_one(&pool)
+  .await
+  .expect("check fail-safe audit event");
+  assert!(audit_count >= 1, "fail-safe startup must record an audit event");
 
   let mut blocker = pool.begin().await.expect("begin race transaction");
   // Hold a table-level SHARE lock so confirm completes its external preflight
@@ -349,7 +368,16 @@ async fn concurrent_manifest_write_aborts_publication_and_startup_guard_tracks_c
 
   let service = TemplateEngineMigrationService::new(pool.clone(), blobs);
   service.confirm("0.14", "0.15").await.expect("retry after drift");
-  assert!(verify_active_pdf_template_engines(&pool).await.is_ok());
+  let post_report = verify_active_pdf_template_engines(&pool)
+    .await
+    .expect("migrated admin template must verify cleanly");
+  assert!(
+    post_report
+      .incompatible_admin_templates
+      .iter()
+      .all(|item| item.id != template_id),
+    "migrated admin template must no longer report incompatible: {post_report:?}"
+  );
 
   cleanup(&pool, owner_id).await;
   for slug in SYSTEM_TEMPLATE_SLUGS {
@@ -401,18 +429,4 @@ async fn configured_s3_storage_materialises_the_same_atomic_cutover() {
       .expect("clean MinIO fixture blob");
   }
   cleanup(&pool, owner_id).await;
-}
-
-async fn seed_system_pdf_templates(
-  repository: Arc<dyn myoxus_domain::repositories::PdfTemplateRepository>,
-  blob_store: Arc<PdfBlobStore>,
-) -> Result<usize, myoxus_domain::repositories::RepositoryError> {
-  seed_system_pdf_templates_from_root(
-    repository,
-    blob_store,
-    &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
-    16 * 1024 * 1024,
-    std::time::Duration::from_secs(120),
-  )
-  .await
 }

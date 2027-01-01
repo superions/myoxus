@@ -25,7 +25,7 @@ pub use references::{resolve_feature_task_core, validate_feature_references};
 pub use validation::{canonical_feature_path, validate_feature_manifest};
 pub use workflows::validate_assistant_workflow_source;
 
-use myoxus_domain::{assistant_package::*, database::*, feature_bundle::*};
+use myoxus_domain::{assistant_package::*, database::*, feature_bundle::*, pdf_template_manifest::PdfTemplateManifest};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, ops::Deref, sync::Arc};
 
@@ -46,6 +46,52 @@ pub struct FeatureDatabaseSources {
 pub struct FeatureAssistantSources {
   pub catalog: AssistantPackageCatalogSource,
   pub definitions: Vec<(AssistantPackageSource, String)>,
+}
+
+/// Captured immutable system Typst PDF template bundle (manifest + manifest-relative files).
+#[derive(Debug, Clone)]
+pub struct CapturedPdfBundle {
+  pub slug: String,
+  pub manifest: PdfTemplateManifest,
+  pub manifest_bytes: Vec<u8>,
+  /// Keyed by manifest-relative asset paths (e.g. `main.typ`, `i18n/en.json`, `vendor/...`).
+  pub files: BTreeMap<String, Vec<u8>>,
+}
+
+/// In-memory catalog of all release-delivered system Typst PDF templates, keyed by slug.
+#[derive(Debug, Clone, Default)]
+pub struct CapturedPdfCatalog {
+  pub bundles: BTreeMap<String, CapturedPdfBundle>,
+}
+
+impl CapturedPdfCatalog {
+  pub fn get(&self, slug: &str) -> Option<&CapturedPdfBundle> {
+    self.bundles.get(slug)
+  }
+
+  pub fn iter(&self) -> impl Iterator<Item = (&str, &CapturedPdfBundle)> {
+    self.bundles.iter().map(|(slug, bundle)| (slug.as_str(), bundle))
+  }
+
+  pub fn len(&self) -> usize {
+    self.bundles.len()
+  }
+
+  pub fn is_empty(&self) -> bool {
+    self.bundles.is_empty()
+  }
+}
+
+/// In-memory release mail catalog keyed by `mail/`-relative paths (`_layout.html`, `en/_copy.json`, ...).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CapturedMailCatalog {
+  pub files: BTreeMap<String, Vec<u8>>,
+}
+
+/// In-memory release HTML catalog keyed by `html/`-relative paths (`public_page.html.tera`, ...).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CapturedHtmlCatalog {
+  pub files: BTreeMap<String, Vec<u8>>,
 }
 
 #[derive(Debug, Clone)]
@@ -108,6 +154,9 @@ pub struct CapturedFeatureBundle {
   pub databases: BTreeMap<String, FeatureDatabaseSources>,
   pub assistants: BTreeMap<String, FeatureAssistantSources>,
   pub workflows: BTreeMap<String, AssistantWorkflowSource>,
+  pub pdf_templates: BTreeMap<String, CapturedPdfBundle>,
+  pub mail_catalogs: BTreeMap<String, CapturedMailCatalog>,
+  pub html_catalogs: BTreeMap<String, CapturedHtmlCatalog>,
 }
 impl Deref for CapturedFeatureBundle {
   type Target = FeatureInventory;

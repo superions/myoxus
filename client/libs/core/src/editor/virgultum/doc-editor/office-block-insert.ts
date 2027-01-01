@@ -27,20 +27,34 @@ export type OfficeBlocksPayload = {
   bestEffort: boolean;
 };
 
-const SUPPORTED_OFFICE_EXTENSIONS = [
+const SUPPORTED_PAGE_OFFICE_EXTENSIONS = [
   ".docx",
   ".doc",
   ".odt",
   ".fodt",
   ".rtf",
 ] as const;
-const SUPPORTED_OFFICE_MIMES = new Set([
+const SUPPORTED_WORD_ONLY_EXTENSIONS = [".docm", ".dotx", ".dotm"] as const;
+const SUPPORTED_OFFICE_EXTENSIONS = [
+  ...SUPPORTED_PAGE_OFFICE_EXTENSIONS,
+  ...SUPPORTED_WORD_ONLY_EXTENSIONS,
+] as const;
+const SUPPORTED_PAGE_OFFICE_MIMES = new Set([
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/msword",
   "application/vnd.oasis.opendocument.text",
   "application/vnd.oasis.opendocument.text-flat-xml",
   "application/rtf",
   "text/rtf",
+]);
+const SUPPORTED_WORD_ONLY_MIMES = new Set([
+  "application/vnd.ms-word.document.macroenabled.12",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+  "application/vnd.ms-word.template.macroenabled.12",
+]);
+const SUPPORTED_OFFICE_MIMES = new Set([
+  ...SUPPORTED_PAGE_OFFICE_MIMES,
+  ...SUPPORTED_WORD_ONLY_MIMES,
 ]);
 
 /** Returns true when a dropped/pasted/attached file is a supported Office document. */
@@ -54,6 +68,27 @@ export function isSupportedOfficeFile(file: {
   }
   const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   return SUPPORTED_OFFICE_MIMES.has(mime);
+}
+
+/**
+ * Returns true when an Office text file is supported by the Myoxus Page
+ * conversion/preview routes (`.docx`, `.doc`, `.odt`, `.fodt`, `.rtf`).
+ * Macro-enabled and template formats (`.docm`, `.dotx`, `.dotm`) are handled
+ * exclusively by the native Text document import routes.
+ */
+export function isPageConvertibleOfficeFile(file: {
+  name?: string | null;
+  type?: string | null;
+}): boolean {
+  const name = (file.name ?? "").trim().toLowerCase();
+  if (SUPPORTED_WORD_ONLY_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+    return false;
+  }
+  if (SUPPORTED_PAGE_OFFICE_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+    return true;
+  }
+  const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  return SUPPORTED_PAGE_OFFICE_MIMES.has(mime);
 }
 
 /**
@@ -71,16 +106,24 @@ export function normalizeOfficeFilename(
   }
   const normalizedMime = (mime ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
   const inferredExt =
-    normalizedMime === "application/msword"
-      ? ".doc"
-      : normalizedMime === "application/vnd.oasis.opendocument.text"
-        ? ".odt"
-        : normalizedMime === "application/vnd.oasis.opendocument.text-flat-xml"
-          ? ".fodt"
-          : normalizedMime === "application/rtf" ||
-              normalizedMime === "text/rtf"
-            ? ".rtf"
-            : ".docx";
+    normalizedMime === "application/vnd.ms-word.document.macroenabled.12"
+      ? ".docm"
+      : normalizedMime ===
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+        ? ".dotx"
+        : normalizedMime === "application/vnd.ms-word.template.macroenabled.12"
+          ? ".dotm"
+          : normalizedMime === "application/msword"
+            ? ".doc"
+            : normalizedMime === "application/vnd.oasis.opendocument.text"
+              ? ".odt"
+              : normalizedMime ===
+                  "application/vnd.oasis.opendocument.text-flat-xml"
+                ? ".fodt"
+                : normalizedMime === "application/rtf" ||
+                    normalizedMime === "text/rtf"
+                  ? ".rtf"
+                  : ".docx";
   const base = trimmed.replace(/\.+$/, "") || "document";
   return `${base}${inferredExt}`;
 }
@@ -201,13 +244,16 @@ export function presentationFileFormatBadge(
   return null;
 }
 
-/** Short uppercase format badge label (`DOCX`, `DOC`, `ODT`, `RTF`) derived from filename or MIME. */
+/** Short uppercase format badge label derived from filename or MIME. */
 export function officeFileFormatBadge(
   filename?: string | null,
   mime?: string | null,
-): "DOCX" | "DOC" | "ODT" | "RTF" | null {
+): "DOCX" | "DOCM" | "DOTX" | "DOTM" | "DOC" | "ODT" | "RTF" | null {
   const lower = (filename ?? "").trim().toLowerCase();
   if (lower.endsWith(".docx")) return "DOCX";
+  if (lower.endsWith(".docm")) return "DOCM";
+  if (lower.endsWith(".dotx")) return "DOTX";
+  if (lower.endsWith(".dotm")) return "DOTM";
   if (lower.endsWith(".doc")) return "DOC";
   if (lower.endsWith(".odt") || lower.endsWith(".fodt")) return "ODT";
   if (lower.endsWith(".rtf")) return "RTF";
@@ -217,6 +263,18 @@ export function officeFileFormatBadge(
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
   ) {
     return "DOCX";
+  }
+  if (normalizedMime === "application/vnd.ms-word.document.macroenabled.12") {
+    return "DOCM";
+  }
+  if (
+    normalizedMime ===
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
+  ) {
+    return "DOTX";
+  }
+  if (normalizedMime === "application/vnd.ms-word.template.macroenabled.12") {
+    return "DOTM";
   }
   if (normalizedMime === "application/msword") return "DOC";
   if (

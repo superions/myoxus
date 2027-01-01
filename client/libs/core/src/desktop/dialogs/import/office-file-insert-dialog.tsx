@@ -33,6 +33,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import {
+  isPageConvertibleOfficeFile,
   isSupportedPresentationFile,
   officeFileFormatBadge,
   presentationFileFormatBadge,
@@ -40,12 +41,13 @@ import {
 import { showDocxImportNotification } from "./docx-result";
 import { pptxImportErrorText, showPptxImportNotification } from "./pptx-result";
 
-type InsertChoice = "insert" | "subpage" | "attachment";
+type InsertChoice = "word_doc" | "insert" | "subpage" | "attachment";
 
 const subpageErrorKeys = {
   format: "com.myoxus.import.word.format",
   empty: "com.myoxus.import.word.empty",
   size: "com.myoxus.import.word.size",
+  policy: "com.myoxus.import.word.policy",
   permission: "com.myoxus.import.word.permission",
   unavailable: "com.myoxus.import.word.unavailable",
   conversion: "com.myoxus.import.word.conversion",
@@ -56,16 +58,24 @@ const subpageErrorKeys = {
 
 const insertErrorKeys = {
   ...subpageErrorKeys,
+  format: "com.myoxus.import.word.page-format",
   permission: "com.myoxus.no-permission",
   unknown: "com.myoxus.import.status.failed.message",
+} as const satisfies Record<DocxImportErrorReason, string>;
+
+const pageSubpageErrorKeys = {
+  ...subpageErrorKeys,
+  format: "com.myoxus.import.word.page-format",
 } as const satisfies Record<DocxImportErrorReason, string>;
 
 /**
  * Workspace-lifecycle dialog shown when a single Office document or PowerPoint
  * presentation is dropped or pasted onto a writable online cloud Page.
  *
- * - Word/ODT/RTF documents offer direct editable block insertion, linked
- *   sub-page creation, or keeping the original file attachment.
+ * - Word/ODT/RTF documents default to storing as a linked native Text document,
+ *   with secondary options for direct editable block insertion, linked Myoxus
+ *   page creation (for `.docx`/`.doc`/`.odt`/`.fodt`/`.rtf`), or keeping the
+ *   original file attachment.
  * - PowerPoint presentations (`.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, `.pps`)
  *   offer importing as a linked editable presentation (Edgeless deck) or
  *   keeping the original file attachment.
@@ -83,8 +93,9 @@ export function OfficeFileInsertDialog({
   const workbench = useService(WorkbenchService).workbench;
   const { jumpToPage } = useNavigateHelper();
   const isPresentation = isSupportedPresentationFile(file);
+  const canConvertToPage = !isPresentation && isPageConvertibleOfficeFile(file);
   const [selected, setSelected] = useState<InsertChoice>(
-    isPresentation ? "subpage" : "insert",
+    isPresentation ? "subpage" : "word_doc",
   );
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState("");
@@ -102,6 +113,9 @@ export function OfficeFileInsertDialog({
   const needsPassword =
     !isPresentation &&
     (errorReason === "password_required" || errorReason === "invalid_password");
+  const isUncertainOutcome =
+    errorReason === "unknown" &&
+    (selected === "word_doc" || selected === "subpage");
 
   useEffect(() => {
     mountedRef.current = true;
@@ -130,7 +144,7 @@ export function OfficeFileInsertDialog({
     setPassword("");
     setBusy(true);
     try {
-      if (choice === "insert" && !isPresentation) {
+      if (choice === "insert" && canConvertToPage) {
         abortRef.current?.abort();
         const controller = new AbortController();
         abortRef.current = controller;
@@ -218,7 +232,7 @@ export function OfficeFileInsertDialog({
         finishBusy();
         return;
       }
-      if (choice === "subpage") {
+      if (choice === "word_doc" || (choice === "subpage" && canConvertToPage)) {
         // Refuse to share an already-running or unknown-outcome DocsService
         // import attempt so we never link an unrelated document into this page.
         const existingAttempt = docs.docxImport$?.value ?? null;
@@ -240,13 +254,13 @@ export function OfficeFileInsertDialog({
         }
         const priorAttemptId = existingAttempt?.attemptId;
         const originPath = workbench.location$.value.pathname;
-        const result = await docs.importDocx(
-          async () => file,
-          originPath,
-          submittedPassword !== undefined
+        const importMode = choice === "word_doc" ? "word_doc" : "page";
+        const result = await docs.importDocx(async () => file, originPath, {
+          mode: importMode,
+          ...(submittedPassword !== undefined
             ? { password: submittedPassword }
-            : undefined,
-        );
+            : {}),
+        });
         if (!result || result.attemptId === priorAttemptId) {
           finishBusy();
           return;
@@ -263,15 +277,14 @@ export function OfficeFileInsertDialog({
         }
         if (result.status === "error") {
           setErrorReason(result.reason);
-          if (
-            result.reason === "password_required" ||
-            result.reason === "invalid_password"
-          ) {
-            // Keep password recovery inline inside this modal instead of
-            // duplicating it in a toast notification.
-            docs.dismissDocxImportResult(result.attemptId);
-          } else {
+          if (result.reason === "unknown") {
+            // Retain unknown-outcome attempts in the persistent toast host so
+            // the user can inspect the workspace without blindly retrying.
             showDocxImportNotification(docs, jumpToPage);
+          } else {
+            // Deterministic errors (including password prompts) are handled
+            // inline inside this dialog without duplicating a toast notice.
+            docs.dismissDocxImportResult(result.attemptId);
           }
           finishBusy();
           return;
@@ -341,19 +354,39 @@ export function OfficeFileInsertDialog({
             {!isPresentation ? (
               <SelectableCardRow
                 type="button"
-                data-testid="office-insert-choice-blocks"
-                selected={selected === "insert"}
-                onClick={() => void runChoice("insert")}
+                data-testid="office-insert-choice-word-doc"
+                selected={selected === "word_doc"}
+                onClick={() => void runChoice("word_doc")}
               >
                 <Stack>
                   <Group justify="space-between" wrap="nowrap">
                     <Title order={6}>
-                      {t["com.myoxus.office.insert-dialog.insert-here.title"]()}
+                      {t["com.myoxus.office.insert-dialog.word-doc.title"]()}
                     </Title>
                     <Badge>
                       {t["com.myoxus.office.insert-dialog.recommended"]()}
                     </Badge>
                   </Group>
+                  <MyoxusText tone="secondary" typographySlot="body-small">
+                    {t[
+                      "com.myoxus.office.insert-dialog.word-doc.description"
+                    ]()}
+                  </MyoxusText>
+                </Stack>
+              </SelectableCardRow>
+            ) : null}
+
+            {canConvertToPage ? (
+              <SelectableCardRow
+                type="button"
+                data-testid="office-insert-choice-blocks"
+                selected={selected === "insert"}
+                onClick={() => void runChoice("insert")}
+              >
+                <Stack>
+                  <Title order={6}>
+                    {t["com.myoxus.office.insert-dialog.insert-here.title"]()}
+                  </Title>
                   <MyoxusText tone="secondary" typographySlot="body-small">
                     {t[
                       "com.myoxus.office.insert-dialog.insert-here.description"
@@ -363,38 +396,40 @@ export function OfficeFileInsertDialog({
               </SelectableCardRow>
             ) : null}
 
-            <SelectableCardRow
-              type="button"
-              data-testid="office-insert-choice-subpage"
-              selected={selected === "subpage"}
-              onClick={() => void runChoice("subpage")}
-            >
-              <Stack>
-                <Group justify="space-between" wrap="nowrap">
-                  <Title order={6}>
+            {isPresentation || canConvertToPage ? (
+              <SelectableCardRow
+                type="button"
+                data-testid="office-insert-choice-subpage"
+                selected={selected === "subpage"}
+                onClick={() => void runChoice("subpage")}
+              >
+                <Stack>
+                  <Group justify="space-between" wrap="nowrap">
+                    <Title order={6}>
+                      {isPresentation
+                        ? t[
+                            "com.myoxus.pptx.insert-dialog.linked-presentation.title"
+                          ]()
+                        : t["com.myoxus.office.insert-dialog.sub-page.title"]()}
+                    </Title>
+                    {isPresentation ? (
+                      <Badge>
+                        {t["com.myoxus.office.insert-dialog.recommended"]()}
+                      </Badge>
+                    ) : null}
+                  </Group>
+                  <MyoxusText tone="secondary" typographySlot="body-small">
                     {isPresentation
                       ? t[
-                          "com.myoxus.pptx.insert-dialog.linked-presentation.title"
+                          "com.myoxus.pptx.insert-dialog.linked-presentation.description"
                         ]()
-                      : t["com.myoxus.office.insert-dialog.sub-page.title"]()}
-                  </Title>
-                  {isPresentation ? (
-                    <Badge>
-                      {t["com.myoxus.office.insert-dialog.recommended"]()}
-                    </Badge>
-                  ) : null}
-                </Group>
-                <MyoxusText tone="secondary" typographySlot="body-small">
-                  {isPresentation
-                    ? t[
-                        "com.myoxus.pptx.insert-dialog.linked-presentation.description"
-                      ]()
-                    : t[
-                        "com.myoxus.office.insert-dialog.sub-page.description"
-                      ]()}
-                </MyoxusText>
-              </Stack>
-            </SelectableCardRow>
+                      : t[
+                          "com.myoxus.office.insert-dialog.sub-page.description"
+                        ]()}
+                  </MyoxusText>
+                </Stack>
+              </SelectableCardRow>
+            ) : null}
 
             <SelectableCardRow
               type="button"
@@ -432,17 +467,25 @@ export function OfficeFileInsertDialog({
         {errorReason ? (
           <Stack>
             <Notice
-              tone={errorReason === "password_required" ? "warning" : "error"}
+              tone={
+                isUncertainOutcome || errorReason === "password_required"
+                  ? "warning"
+                  : "error"
+              }
               title={
-                needsPassword
-                  ? t["com.myoxus.office.password.title"]()
-                  : t["com.myoxus.import.status.failed.title"]()
+                isUncertainOutcome
+                  ? t["com.myoxus.import.word.unknown-title"]()
+                  : needsPassword
+                    ? t["com.myoxus.office.password.title"]()
+                    : t["com.myoxus.import.status.failed.title"]()
               }
             >
               {t[
-                (selected === "subpage" ? subpageErrorKeys : insertErrorKeys)[
-                  errorReason
-                ]
+                (selected === "word_doc"
+                  ? subpageErrorKeys
+                  : selected === "subpage"
+                    ? pageSubpageErrorKeys
+                    : insertErrorKeys)[errorReason]
               ]()}
             </Notice>
             {needsPassword && !busy ? (

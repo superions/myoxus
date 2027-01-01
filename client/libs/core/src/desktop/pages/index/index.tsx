@@ -1,8 +1,12 @@
 import { DesktopApiService } from "@myoxus/core/modules/desktop-api";
 import { GlobalDialogService } from "@myoxus/core/modules/dialogs";
-import { DefaultServerService } from "@myoxus/core/modules/server";
+import {
+  DefaultServerService,
+  FetchService,
+} from "@myoxus/core/modules/server";
 import { WorkspacesService } from "@myoxus/core/modules/workspace";
 import { canUseLocalWorkspaces } from "@myoxus/core/modules/workspace/local-workspace-capability";
+import { workbenchRoutes } from "@myoxus/core/desktop/workbench-router";
 import {
   buildShowcaseWorkspace,
   createFirstAppData,
@@ -18,7 +22,12 @@ import {
   useRef,
   useState,
 } from "react";
-import { useLocation, useNavigate, useSearchParams } from "react-router";
+import {
+  matchPath,
+  useLocation,
+  useNavigate,
+  useSearchParams,
+} from "react-router";
 
 import {
   RouteLogic,
@@ -29,6 +38,30 @@ import { AuthService } from "../../../modules/server";
 import { AppContainer } from "../../components/app-container";
 import { selectDefaultWorkspace } from "./model";
 import { consumeWorkspaceRedirectCookie } from "./redirect-cookie";
+
+function matchWorkspaceDetailDocRoute(
+  target: string,
+): { workspaceId: string; docId: string } | null {
+  try {
+    const pathname = new URL(target, "https://myoxus.local").pathname;
+    const match = matchPath("/workspace/:workspaceId/:docId", pathname);
+    if (
+      match?.params.workspaceId &&
+      match.params.docId &&
+      workbenchRoutes.find((route) =>
+        matchPath(route.path, `/${match.params.docId}`),
+      )?.path === "/:pageId"
+    ) {
+      return {
+        workspaceId: match.params.workspaceId,
+        docId: match.params.docId,
+      };
+    }
+  } catch {
+    // Malformed redirect target falls back to sign-in.
+  }
+  return null;
+}
 
 export function Component({
   defaultIndexRoute = "home",
@@ -103,7 +136,7 @@ export function Component({
 
   useLayoutEffect(() => {
     if (!navigating) {
-      return;
+      return undefined;
     }
 
     // Consume the one-shot nginx redirect cookie before async list revalidation
@@ -117,38 +150,76 @@ export function Component({
         : redirectedPath;
 
     if (listIsLoading) {
-      return;
+      return undefined;
     }
 
     if (!enableLocalWorkspace && !loggedIn) {
+      const publicDocCandidate = redirectedTarget
+        ? matchWorkspaceDetailDocRoute(redirectedTarget)
+        : null;
+      if (publicDocCandidate && redirectedTarget) {
+        let cancelled = false;
+        const controller = new AbortController();
+        const fetchService =
+          defaultServerService.server.scope.get(FetchService);
+        void fetchService
+          .fetch(
+            `/public/${encodeURIComponent(publicDocCandidate.workspaceId)}/${encodeURIComponent(publicDocCandidate.docId)}/word-meta`,
+            {
+              method: "HEAD",
+              credentials: "omit",
+              signal: controller.signal,
+              timeout: 35_000,
+              throwOnHttpError: false,
+            },
+          )
+          .then((res) => {
+            if (cancelled) return;
+            if (res.ok || res.status === 429 || res.status === 504) {
+              navigate(redirectedTarget, { replace: true });
+              return;
+            }
+            localStorage.removeItem("last_workspace_id");
+            jumpToSignIn(redirectedTarget, RouteLogic.REPLACE);
+          })
+          .catch(() => {
+            if (cancelled || controller.signal.aborted) return;
+            localStorage.removeItem("last_workspace_id");
+            jumpToSignIn(redirectedTarget, RouteLogic.REPLACE);
+          });
+        return () => {
+          cancelled = true;
+          controller.abort();
+        };
+      }
       localStorage.removeItem("last_workspace_id");
       jumpToSignIn(redirectedTarget ?? undefined, RouteLogic.REPLACE);
-      return;
+      return undefined;
     }
 
     if (redirectedTarget) {
       navigate(redirectedTarget, { replace: true });
-      return;
+      return undefined;
     }
 
     if (searchParams.get("initCloud") === "true") {
       if (!loggedIn) {
-        return;
+        return undefined;
       }
       const serverId = defaultServerService.server.id;
       if (list.every((workspace) => workspace.flavour !== serverId)) {
         createCloudWorkspace();
-        return;
+        return undefined;
       }
       const target =
         list.find((workspace) => workspace.flavour === serverId) ?? list[0];
       openPage(target.id, defaultIndexRoute);
-      return;
+      return undefined;
     }
 
     if (list.length === 0) {
       setNavigating(false);
-      return;
+      return undefined;
     }
 
     const lastId = localStorage.getItem("last_workspace_id");
@@ -156,10 +227,11 @@ export function Component({
     if (targetWorkspace) {
       openPage(targetWorkspace.id, defaultIndexRoute, RouteLogic.REPLACE);
     }
+    return undefined;
   }, [
     createCloudWorkspace,
     defaultIndexRoute,
-    defaultServerService.server.id,
+    defaultServerService,
     enableLocalWorkspace,
     jumpToSignIn,
     list,

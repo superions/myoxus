@@ -3,7 +3,8 @@
 //! Historical captures supply immutable facts, never active defaults or offers.
 use super::validation::valid_pin;
 use super::{
-  CapturedFeatureBundle, MAX_RELEASE_SHIPPED_BUNDLES, resolve_feature_task_core, validate_feature_references,
+  CapturedFeatureBundle, CapturedHtmlCatalog, CapturedMailCatalog, CapturedPdfCatalog, MAX_RELEASE_SHIPPED_BUNDLES,
+  resolve_feature_task_core, validate_feature_references,
 };
 use crate::database::definition::templates::{
   DatabaseStarterTemplateCatalog, DatabaseTemplateCatalogSelection, DatabaseTemplateCurrentTarget,
@@ -14,24 +15,42 @@ use crate::workspace::assistant_packages::{AssistantPackageCatalog, AssistantPac
 use myoxus_domain::{assistant_package::*, database::*, feature_bundle::*};
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 #[derive(Debug, Clone)]
 pub struct ResolvedFeatureCatalogs {
   pub databases: DatabaseStarterTemplateCatalog,
   pub assistants: AssistantPackageCatalog,
+  /// In-memory system Typst PDF catalog assembled from release-pinned `PdfTemplate` components.
+  pub pdf_catalog: Option<Arc<CapturedPdfCatalog>>,
+  /// In-memory release Mail catalog assembled from the release-pinned `MailCatalog` component.
+  pub mail_catalog: Option<Arc<CapturedMailCatalog>>,
+  /// In-memory release HTML catalog assembled from the release-pinned `HtmlCatalog` component.
+  pub html_catalog: Option<Arc<CapturedHtmlCatalog>>,
   /// Required base first, then release-pinned thematic bundles, then explicitly ordered optional providers.
   pub active: Vec<FeatureBundlePin>,
   pub retained: Vec<FeatureBundlePin>,
   pub(super) providers: BTreeMap<(FeatureComponentKind, String), String>,
 }
 
-/// First-party ownership transfer during release upgrades is restricted to template document kinds.
+/// First-party ownership transfer during release upgrades is restricted to template kinds.
 pub(super) fn is_transferable_template_kind(kind: FeatureComponentKind) -> bool {
   matches!(
     kind,
     FeatureComponentKind::DocumentTemplate
       | FeatureComponentKind::PresentationTemplate
       | FeatureComponentKind::DiagramTemplate
+      | FeatureComponentKind::PdfTemplate
+      | FeatureComponentKind::MailCatalog
+      | FeatureComponentKind::HtmlCatalog
+  )
+}
+
+/// System template delivery kinds strictly restricted to release-pinned first-party bundles.
+pub(super) fn is_first_party_only_system_kind(kind: FeatureComponentKind) -> bool {
+  matches!(
+    kind,
+    FeatureComponentKind::PdfTemplate | FeatureComponentKind::MailCatalog | FeatureComponentKind::HtmlCatalog
   )
 }
 
@@ -194,10 +213,15 @@ pub(super) fn native_identities(bundle: &CapturedFeatureBundle) -> BTreeSet<(Fea
         .map(|(source, _)| (FeatureComponentKind::AssistantCatalog, source.id.clone()))
     }))
     .chain(bundle.manifest.components.iter().filter_map(|component| {
-      component
-        .native_identity
-        .as_ref()
-        .map(|identity| (component.kind, identity.id.clone()))
+      if let Some(identity) = &component.native_identity {
+        Some((component.kind, identity.id.clone()))
+      } else if component.kind == FeatureComponentKind::MailCatalog {
+        Some((FeatureComponentKind::MailCatalog, "mail-catalog".into()))
+      } else if component.kind == FeatureComponentKind::HtmlCatalog {
+        Some((FeatureComponentKind::HtmlCatalog, "html-catalog".into()))
+      } else {
+        None
+      }
     }))
     .collect()
 }
@@ -504,6 +528,7 @@ pub fn validate_feature_native_sources(
       return Err("workflow native identity changed".into());
     }
   }
+  validate_decoded_system_templates(bundle)?;
   validate_feature_references(bundle, platform)?;
   validate_active_exports(bundle)?;
   validate_active_document_exports(&[bundle])?;
@@ -573,11 +598,31 @@ pub fn assemble_feature_catalogs(
   validate_active_document_exports(&active)?;
   let mut assistant_entries = Vec::new();
   let mut assistant_ids = BTreeSet::new();
+  let mut pdf_bundles = BTreeMap::new();
+  let mut mail_catalog: Option<CapturedMailCatalog> = None;
+  let mut html_catalog: Option<CapturedHtmlCatalog> = None;
   for (bundle, is_active) in &selected {
+    validate_decoded_system_templates(bundle)?;
     validate_feature_references(bundle, &platform)?;
     let base_provider = bundle.manifest.id == release.base.id;
+    let is_first_party = first_party.contains(bundle.manifest.id.as_str());
     if *is_active {
       validate_active_exports(bundle)?;
+    }
+    if !is_first_party
+      && (bundle
+        .manifest
+        .components
+        .iter()
+        .any(|component| is_first_party_only_system_kind(component.kind))
+        || !bundle.pdf_templates.is_empty()
+        || !bundle.mail_catalogs.is_empty()
+        || !bundle.html_catalogs.is_empty())
+    {
+      return Err(format!(
+        "optional provider {} cannot own first-party system template catalogs",
+        bundle.manifest.id
+      ));
     }
     if !base_provider {
       for (component_id, sources) in &bundle.databases {
@@ -613,7 +658,19 @@ pub fn assemble_feature_catalogs(
       ));
     }
     for component in &bundle.manifest.components {
-      if let Some(identity) = &component.native_identity {
+      if let Some((identity_id, identity_version, digest)) =
+        system_template_component_identity_and_digest(bundle, component)?
+      {
+        owners.admit(
+          component.kind,
+          &identity_id,
+          &identity_version,
+          &digest,
+          &bundle.manifest.id,
+          *is_active,
+          &first_party,
+        )?;
+      } else if let Some(identity) = &component.native_identity {
         if component.kind == FeatureComponentKind::TaskCore && !base_provider {
           return Err(format!(
             "optional provider {} cannot own platform Task core",
@@ -629,6 +686,38 @@ pub fn assemble_feature_catalogs(
           *is_active,
           &first_party,
         )?;
+      }
+      if *is_active {
+        match component.kind {
+          FeatureComponentKind::PdfTemplate => {
+            let pdf = bundle
+              .pdf_templates
+              .get(&component.id)
+              .ok_or("declared PDF template component unavailable")?;
+            if pdf_bundles.insert(pdf.slug.clone(), pdf.clone()).is_some() {
+              return Err(format!("duplicate active PDF template slug: {}", pdf.slug));
+            }
+          }
+          FeatureComponentKind::MailCatalog => {
+            let mail = bundle
+              .mail_catalogs
+              .get(&component.id)
+              .ok_or("declared Mail catalog component unavailable")?;
+            if mail_catalog.replace(mail.clone()).is_some() {
+              return Err("duplicate active Mail catalog provider".into());
+            }
+          }
+          FeatureComponentKind::HtmlCatalog => {
+            let html = bundle
+              .html_catalogs
+              .get(&component.id)
+              .ok_or("declared HTML catalog component unavailable")?;
+            if html_catalog.replace(html.clone()).is_some() {
+              return Err("duplicate active HTML catalog provider".into());
+            }
+          }
+          _ => {}
+        }
       }
     }
     for (definition, reference) in database_pairs(bundle)? {
@@ -748,13 +837,133 @@ pub fn assemble_feature_catalogs(
   for bundle in &active {
     validate_active_native_links(bundle, &platform, &databases)?;
   }
+  let pdf_catalog = (!pdf_bundles.is_empty()).then(|| Arc::new(CapturedPdfCatalog { bundles: pdf_bundles }));
+  let mail_catalog = mail_catalog.map(Arc::new);
+  let html_catalog = html_catalog.map(Arc::new);
   Ok(ResolvedFeatureCatalogs {
     databases,
     assistants,
+    pdf_catalog,
+    mail_catalog,
+    html_catalog,
     active: active_pins,
     retained: catalog.retained.clone(),
     providers: owners.identities,
   })
+}
+
+fn validate_decoded_system_templates(bundle: &CapturedFeatureBundle) -> Result<(), String> {
+  let declared_pdf = bundle
+    .manifest
+    .components
+    .iter()
+    .filter(|c| c.kind == FeatureComponentKind::PdfTemplate)
+    .collect::<Vec<_>>();
+  if declared_pdf.len() != bundle.pdf_templates.len() {
+    return Err("decoded PDF template components differ from declared components".into());
+  }
+  let mut seen_pdf_slugs = BTreeSet::new();
+  for component in declared_pdf {
+    let pdf = bundle
+      .pdf_templates
+      .get(&component.id)
+      .ok_or("missing decoded PDF template component")?;
+    if component
+      .native_identity
+      .as_ref()
+      .is_none_or(|identity| identity.id != pdf.slug || identity.version != pdf.manifest.version)
+    {
+      return Err(format!("PDF template native identity mismatch: {}", component.id));
+    }
+    if !seen_pdf_slugs.insert(pdf.slug.as_str()) {
+      return Err(format!("duplicate PDF template slug in bundle: {}", pdf.slug));
+    }
+  }
+  let declared_mail = bundle
+    .manifest
+    .components
+    .iter()
+    .filter(|c| c.kind == FeatureComponentKind::MailCatalog)
+    .collect::<Vec<_>>();
+  if declared_mail.len() != bundle.mail_catalogs.len() || declared_mail.len() > 1 {
+    return Err("decoded Mail catalog components differ from declared components".into());
+  }
+  for component in declared_mail {
+    if !bundle.mail_catalogs.contains_key(&component.id) {
+      return Err(format!("missing decoded Mail catalog component: {}", component.id));
+    }
+  }
+  let declared_html = bundle
+    .manifest
+    .components
+    .iter()
+    .filter(|c| c.kind == FeatureComponentKind::HtmlCatalog)
+    .collect::<Vec<_>>();
+  if declared_html.len() != bundle.html_catalogs.len() || declared_html.len() > 1 {
+    return Err("decoded HTML catalog components differ from declared components".into());
+  }
+  for component in declared_html {
+    if !bundle.html_catalogs.contains_key(&component.id) {
+      return Err(format!("missing decoded HTML catalog component: {}", component.id));
+    }
+  }
+  Ok(())
+}
+
+fn files_aggregate_sha256(prefix: &[u8], files: &BTreeMap<String, Vec<u8>>) -> String {
+  use sha2::{Digest, Sha256};
+  let mut hasher = Sha256::new();
+  hasher.update((prefix.len() as u64).to_be_bytes());
+  hasher.update(prefix);
+  for (path, bytes) in files {
+    hasher.update((path.len() as u64).to_be_bytes());
+    hasher.update(path.as_bytes());
+    hasher.update((bytes.len() as u64).to_be_bytes());
+    hasher.update(bytes);
+  }
+  hex::encode(hasher.finalize())
+}
+
+/// Return `(identity_id, version, aggregate_sha256)` for first-party system
+/// template catalog components (`PdfTemplate`, `MailCatalog`, `HtmlCatalog`).
+/// The digest covers every decoded file belonging to that component so valid
+/// cross-bundle transfers preserve identical content at equal version while any
+/// asset mutation fails closed.
+pub(super) fn system_template_component_identity_and_digest(
+  bundle: &CapturedFeatureBundle,
+  component: &FeatureComponent,
+) -> Result<Option<(String, String, String)>, String> {
+  match component.kind {
+    FeatureComponentKind::PdfTemplate => {
+      let identity = component
+        .native_identity
+        .as_ref()
+        .ok_or("PDF template component missing native identity")?;
+      let pdf = bundle
+        .pdf_templates
+        .get(&component.id)
+        .ok_or("PDF template component missing decoded payload")?;
+      let digest = files_aggregate_sha256(component.sha256.as_bytes(), &pdf.files);
+      Ok(Some((identity.id.clone(), identity.version.clone(), digest)))
+    }
+    FeatureComponentKind::MailCatalog => {
+      let mail = bundle
+        .mail_catalogs
+        .get(&component.id)
+        .ok_or("Mail catalog component missing decoded payload")?;
+      let digest = files_aggregate_sha256(b"mail-catalog", &mail.files);
+      Ok(Some(("mail-catalog".into(), bundle.manifest.version.clone(), digest)))
+    }
+    FeatureComponentKind::HtmlCatalog => {
+      let html = bundle
+        .html_catalogs
+        .get(&component.id)
+        .ok_or("HTML catalog component missing decoded payload")?;
+      let digest = files_aggregate_sha256(b"html-catalog", &html.files);
+      Ok(Some(("html-catalog".into(), bundle.manifest.version.clone(), digest)))
+    }
+    _ => Ok(None),
+  }
 }
 
 fn validate_active_exports(bundle: &CapturedFeatureBundle) -> Result<(), String> {

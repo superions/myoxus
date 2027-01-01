@@ -1689,6 +1689,14 @@ async fn run(
     state.audit_recorder().clone(),
   ));
 
+  // Capture the immutable in-memory system PDF template catalog up front so
+  // API state validation, startup reconciliation, and the worker registry all
+  // share the exact same snapshot.
+  let pdf_system_catalog = std::sync::Arc::new(
+    myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(&template_root.join("pdf"))
+      .map_err(|error| format!("failed to capture bundled PDF templates: {error}"))?,
+  );
+
   let state = state
     .with_blob_gc_service(blob_gc_service.clone())
     .with_saml_service(saml_service)
@@ -1700,6 +1708,7 @@ async fn run(
     .with_pdf_font_repo(pdf_font_repo.clone())
     .with_pdf_blob_store(pdf_blob_store.clone())
     .with_pdf_template_repo(pdf_template_repo.clone())
+    .with_pdf_system_catalog(pdf_system_catalog.clone())
     .with_pdf_assignment_repo(pdf_assignment_repo)
     .with_pdf_brand_repo(pdf_brand_repo)
     .with_pdf_render_audit_repo(pdf_render_audit_repo)
@@ -1744,15 +1753,15 @@ async fn run(
     Err(e) => warn!(error = %e, "P-PDF-TPL-COLOR-01-06: failed to seed bundled ICC profiles (non-fatal)"),
   }
 
-  // PDF templates are executable renderer inputs. Reconcile the binary-owned
-  // bundles and reject an incompatible active catalog before accepting HTTP
-  // traffic; deferring this error would make exports fail nondeterministically.
-  let reconciled = myoxus_infrastructure::pdf_export::seed_system_pdf_templates(
+  // PDF templates are executable renderer inputs. Reconcile lightweight
+  // `pdf_templates` metadata rows (zero system DB/blob files) and verify
+  // engine compatibility before accepting HTTP traffic. System templates fail
+  // closed; incompatible custom Admin uploads degrade fail-safe with warnings
+  // and durable audit events.
+  let reconciled = myoxus_infrastructure::pdf_export::reconcile_system_pdf_templates(
     pdf_template_repo.clone(),
-    pdf_blob_store.clone(),
-    &template_root.join("pdf"),
-    config.pdf_export.max_template_bytes(),
-    std::time::Duration::from_secs(config.pdf_export.limits.render_timeout_seconds),
+    &pool,
+    &pdf_system_catalog,
   )
   .await
   .map_err(|error| format!("failed to reconcile bundled PDF templates: {error}"))?;
@@ -1761,9 +1770,15 @@ async fn run(
   } else {
     info!(changed = reconciled, "bundled PDF templates reconciled");
   }
-  myoxus_infrastructure::pdf_export::verify_active_pdf_template_engines(&pool)
+  let engine_report = myoxus_infrastructure::pdf_export::verify_active_pdf_template_engines(&pool)
     .await
     .map_err(|error| format!("PDF template engine compatibility check failed: {error}"))?;
+  if !engine_report.incompatible_admin_templates.is_empty() {
+    warn!(
+      count = engine_report.incompatible_admin_templates.len(),
+      "startup completed with incompatible custom PDF templates in fail-safe mode; inspect Admin -> Templates -> PDF or run `myoxus-cli pdf templates migrate-engine`"
+    );
+  }
   match myoxus_infrastructure::pdf_export::ensure_default_pdf_template_assignments(&pool).await {
     Ok(0) => debug!("all active workspaces already have the default PDF template assigned"),
     Ok(n) => info!(assigned = n, "assigned the default PDF template to existing workspaces"),
@@ -2409,11 +2424,14 @@ async fn run(
   // registry to materialise the bundle bytes; without it the worker
   // can't render. Same components as the GraphQL admin surface.
   let pdf_worker_registry: std::sync::Arc<dyn myoxus_pdf_export::template_v2::PdfTemplateRegistry> =
-    std::sync::Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(
-      pool.clone(),
-      pdf_template_repo.clone(),
-      pdf_blob_store.clone(),
-    ));
+    std::sync::Arc::new(
+      myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(
+        pool.clone(),
+        pdf_template_repo.clone(),
+        pdf_blob_store.clone(),
+      )
+      .with_system_catalog(pdf_system_catalog.clone()),
+    );
   redis_worker_runtime.register(
     myoxus_worker::PdfExportJobHandler {
       job_store: state.pdf_export_jobs(),

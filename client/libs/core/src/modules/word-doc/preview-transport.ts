@@ -240,17 +240,33 @@ function validatePreviewMeta(
   for (const item of raw.outline) {
     if (!item || typeof item !== "object") continue;
     const target = item as Record<string, unknown>;
+    const pageIndex =
+      typeof target.pageIndex === "number" &&
+      Number.isSafeInteger(target.pageIndex) &&
+      target.pageIndex >= 0
+        ? target.pageIndex
+        : null;
+    const pageNumber =
+      typeof target.pageNumber === "number" &&
+      Number.isSafeInteger(target.pageNumber) &&
+      target.pageNumber >= 1
+        ? target.pageNumber
+        : options.isPublic &&
+            target.pageNumber === undefined &&
+            pageIndex !== null
+          ? pageIndex + 1
+          : null;
     if (
       typeof target.level === "number" &&
       typeof target.title === "string" &&
-      typeof target.pageIndex === "number" &&
-      typeof target.pageNumber === "number"
+      pageIndex !== null &&
+      pageNumber !== null
     ) {
       outline.push({
         level: target.level,
         title: target.title,
-        pageIndex: target.pageIndex,
-        pageNumber: target.pageNumber,
+        pageIndex,
+        pageNumber,
       });
     }
   }
@@ -422,14 +438,12 @@ export function createPublicWordDocPreviewTransport(
       return validatePreviewMeta(payload, { isPublic: true });
     },
 
-    async fetchPagePng({ pageIndex, dpi, signal }) {
+    async fetchPagePng({ pageIndex, signal }) {
       if (!Number.isSafeInteger(pageIndex) || pageIndex < 0) {
         throw new WordDocPreviewError(400, "invalid_page_index");
       }
-      const clampedDpi = normalizeDpi(dpi);
-      const query = clampedDpi !== undefined ? `?dpi=${clampedDpi}` : "";
       const response = await doFetch(
-        `${basePath}/word-pages/${pageIndex}${query}`,
+        `${basePath}/word-pages/${pageIndex}`,
         65_000,
         signal,
       );

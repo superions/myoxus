@@ -4,7 +4,10 @@
 import { isWorkbookFile } from "@myoxus/core/modules/workbook/preview";
 import { AttachmentEmbedPreview } from "@myoxus/core/editor/attachment-viewer";
 import type { MountReactPortal } from "@myoxus/core/editor/portal";
-import { isSupportedSmartDropOfficeFile } from "@myoxus/core/editor/virgultum/doc-editor/office-block-insert";
+import {
+  isPageConvertibleOfficeFile,
+  isSupportedPresentationFile,
+} from "@myoxus/core/editor/virgultum/doc-editor/office-block-insert";
 import { AttachmentEmbedConfigIdentifier } from "@virgultum/editor/blocks/attachment";
 import { Bound } from "@virgultum/editor/global/gfx";
 import {
@@ -23,7 +26,11 @@ export function patchOfficeAttachmentPreview(
         shouldShowStatus: true,
         check: (model, maxFileSize) =>
           (isWorkbookFile(model.props) ||
-            isSupportedSmartDropOfficeFile({
+            isSupportedPresentationFile({
+              name: model.props.name,
+              type: model.props.type,
+            }) ||
+            isPageConvertibleOfficeFile({
               name: model.props.name,
               type: model.props.type,
             })) &&

@@ -288,6 +288,16 @@ impl PdfWorkspaceQueryRoot {
       if template.deleted_at.is_some() {
         continue;
       }
+      // Hide engine-incompatible custom templates from workspace users while
+      // Admins still inspect and migrate them under Admin -> Templates -> PDF.
+      if myoxus_domain::pdf_template_manifest::check_manifest_json_engine_compatibility(
+        &template.manifest,
+        myoxus_pdf_export::template_v2::TYPST_ENGINE_VERSION,
+      )
+      .is_err()
+      {
+        continue;
+      }
       let mut public = template_public(template, &assignment);
       if let Some(locale) = locale.as_deref() {
         use myoxus_pdf_export::template_v2::PdfTemplateRegistry;
@@ -298,7 +308,8 @@ impl PdfWorkspaceQueryRoot {
           .metrics_pool()
           .ok_or_else(|| async_graphql::Error::new("DB unavailable"))?;
         let registry =
-          myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(pool.clone(), template_repo.clone(), blobs);
+          myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(pool.clone(), template_repo.clone(), blobs)
+            .with_optional_system_catalog(state.pdf_system_catalog());
         let bundle = registry
           .load(assignment.template_id)
           .await

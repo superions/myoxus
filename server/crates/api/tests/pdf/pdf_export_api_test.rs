@@ -2634,6 +2634,12 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
           storage.clone(),
           "test-key".into(),
         ));
+        let pdf_system_catalog = Arc::new(
+          myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
+          )
+          .expect("capture system PDF templates"),
+        );
         let mut handler = myoxus_worker::PdfExportJobHandler::new(
           Arc::new(myoxus_infrastructure::pdf_export::PgPdfExportJobStore::new(
             pool.clone(),
@@ -2650,13 +2656,16 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
             storage: storage.clone(),
           }),
           myoxus_worker::PdfExportLimits::default(),
-          Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(
-            pool.clone(),
-            Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(
+          Arc::new(
+            myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(
               pool.clone(),
-            )),
-            Arc::new(myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator())),
-          )),
+              Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(
+                pool.clone(),
+              )),
+              Arc::new(myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator())),
+            )
+            .with_system_catalog(pdf_system_catalog.clone()),
+          ),
         );
         handler.font_reader = Some(Arc::new(myoxus_api::pdf_export_adapter::PdfExportFontReaderAdapter {
           storage: storage.clone(),
@@ -2731,17 +2740,32 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
         use myoxus_application::pdf_export::jobs::{PdfExportJobStore, PdfExportJobInsert};
         let templates = myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(pool.clone());
         let mut expensive = templates.get_by_id(template_id).await.unwrap().unwrap();
+        let system_source = pdf_system_catalog
+          .get(&expensive.slug)
+          .expect("system bundle for custom lifetime fixture");
         expensive.id = lifetime_template_id;
         expensive.slug = format!("lifetime-{}", lifetime_template_id.simple());
         expensive.manifest["id"] = json!(expensive.slug);
         expensive.created_by = Some(owner_id);
-        let mut files = templates.list_files(template_id).await.unwrap();
         let blob_store = myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator());
-        let (key, hash) = blob_store.put_template_revision_file(lifetime_template_id, "preamble.typ", b"#for n in range(10000) { for m in range(10000) { let s = str(n + m) } }").await.expect("expensive private revision");
-        lifetime_blobs.push(key.clone());
-        for file in &mut files {
-          file.template_id = lifetime_template_id;
-          if file.file_path == "preamble.typ" { file.blob_key = key.clone(); file.content_hash = hash.clone(); }
+        let mut files = Vec::with_capacity(system_source.files.len());
+        for (path, bytes) in &system_source.files {
+          let payload = if path == "preamble.typ" {
+            b"#for n in range(10000) { for m in range(10000) { let s = str(n + m) } }".as_slice()
+          } else {
+            bytes.as_slice()
+          };
+          let (key, hash) = blob_store
+            .put_template_revision_file(lifetime_template_id, path, payload)
+            .await
+            .expect("upload custom lifetime fixture file");
+          lifetime_blobs.push(key.clone());
+          files.push(myoxus_domain::entities::PdfTemplateFile {
+            template_id: lifetime_template_id,
+            file_path: path.clone(),
+            blob_key: key,
+            content_hash: hash,
+          });
         }
         templates.create(&expensive, &files, None).await.expect("private template fixture");
         let jobs = myoxus_infrastructure::pdf_export::PgPdfExportJobStore::new(pool.clone());
@@ -2775,9 +2799,7 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
         assert_eq!(diagnostic.error_class.as_deref(), Some("RenderError"));
         assert!(diagnostic.error_detail.as_deref().unwrap().contains(marker), "protected operator detail retains diagnostics");
         assert!(diagnostic.output_blob_id.is_none());
-        let original_files = templates.list_files(template_id).await.unwrap();
-        let original_preamble = original_files.iter().find(|file| file.file_path == "preamble.typ").unwrap();
-        let mut memory_source = blob_store.get_template_file(&original_preamble.blob_key).await.unwrap();
+        let mut memory_source = system_source.files["preamble.typ"].clone();
         memory_source.extend_from_slice(b"\n#let heap = range(12000000)");
         let (memory_key, memory_hash) = blob_store.put_template_revision_file(lifetime_template_id, "preamble.typ", &memory_source).await.unwrap();
         lifetime_blobs.push(memory_key.clone());
@@ -3878,13 +3900,21 @@ mod mcp_export {
           storage: storage.clone(),
         }),
         myoxus_worker::PdfExportLimits::default(),
-        Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(
-          pool.clone(),
-          Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(
+        Arc::new(
+          myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(
             pool.clone(),
+            Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(
+              pool.clone(),
+            )),
+            Arc::new(myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator())),
+          )
+          .with_system_catalog(Arc::new(
+            myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
+              &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
+            )
+            .expect("capture system PDF templates"),
           )),
-          Arc::new(myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator())),
-        )),
+        ),
       );
       handler.font_reader = Some(Arc::new(myoxus_api::pdf_export_adapter::PdfExportFontReaderAdapter {
         storage: storage.clone(),
@@ -3985,19 +4015,34 @@ fn inv_same_version_bundle_changes_invalidate_pdf_reuse() {
     let doc = helpers::create_doc(&pool, ws, owner).await;
     insert_doc_snapshot(&pool, ws, doc, build_pdf_doc_yjs(1)).await;
     let templates = myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(pool.clone());
+    let pdf_system_catalog = myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
+      &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
+    )
+    .expect("capture system PDF catalog");
+    let default_bundle = pdf_system_catalog.get("default").expect("default system PDF bundle");
     let template_id = Uuid::new_v4();
     let mut template = templates.get_by_slug("default").await.unwrap().unwrap();
-    let mut files = templates.list_files(template.id).await.unwrap();
     template.id = template_id;
     template.slug = format!("pdf-reuse-{}", template_id.simple());
     template.manifest["id"] = template.slug.clone().into();
     template.created_by = Some(owner);
-    for file in &mut files {
-      file.template_id = template_id;
-    }
     let storage = myoxus_infrastructure::storage::StorageAdapter::new_fs("./test-storage").unwrap();
     let blobs = myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator());
     let mut written = Vec::new();
+    let mut files = Vec::with_capacity(default_bundle.files.len());
+    for (path, bytes) in &default_bundle.files {
+      let (key, hash) = blobs
+        .put_template_revision_file(template_id, path, bytes)
+        .await
+        .unwrap();
+      written.push(key.clone());
+      files.push(myoxus_domain::entities::PdfTemplateFile {
+        template_id,
+        file_path: path.clone(),
+        blob_key: key,
+        content_hash: hash,
+      });
+    }
     let result = std::panic::AssertUnwindSafe(async {
       templates.create(&template, &files, None).await.unwrap();
       super::pdf_export_v2_mutation_test::assign_template(&pool, ws, template_id, owner).await;
@@ -4177,9 +4222,21 @@ fn inv_pdfexp_validator_verdict_gates_sync_and_queued_publication() {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../../static/fonts"),
         Arc::new(myoxus_api::pdf_export_adapter::PdfExportBlobWriterAdapter { storage: storage.clone() }),
         myoxus_worker::PdfExportLimits::default(),
-        Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(pool.clone(),
-          Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(pool.clone())),
-          Arc::new(myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator())))));
+        Arc::new(
+          myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(
+            pool.clone(),
+            Arc::new(myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(
+              pool.clone(),
+            )),
+            Arc::new(myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator())),
+          )
+          .with_system_catalog(Arc::new(
+            myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
+              &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
+            )
+            .expect("capture system PDF templates"),
+          )),
+        ),);
       handler.font_reader = Some(Arc::new(myoxus_api::pdf_export_adapter::PdfExportFontReaderAdapter { storage: storage.clone() }));
       handler.asset_reader = Some(Arc::new(myoxus_api::pdf_export_adapter::PdfExportAssetReaderAdapter { storage: storage.clone() }));
       let validator: Arc<dyn myoxus_pdf_export::render_v2::pdfa::VerapdfClient> = Arc::new(

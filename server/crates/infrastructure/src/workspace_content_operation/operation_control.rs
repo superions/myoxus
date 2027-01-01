@@ -1996,15 +1996,6 @@ pub(crate) async fn publish_operation_blob_catalog(
   Ok(())
 }
 
-pub(crate) async fn verify_operation_blob_quota(
-  tx: &mut Transaction<'_, Postgres>,
-  workspace_id: Uuid,
-  objects: &[OperationBlobMaterialization],
-  default_workspace_quota_mb: u64,
-) -> AuthResult<()> {
-  verify_operation_blob_and_doc_quota(tx, workspace_id, objects, 0, default_workspace_quota_mb).await
-}
-
 pub(crate) async fn verify_operation_blob_and_doc_quota(
   tx: &mut Transaction<'_, Postgres>,
   workspace_id: Uuid,

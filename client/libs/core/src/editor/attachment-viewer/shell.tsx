@@ -5,7 +5,10 @@ import { NavigateContext } from "@myoxus/core/components/hooks/use-navigate-help
 import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
 import { showDocxImportNotification } from "@myoxus/core/desktop/dialogs/import/docx-result";
 import { showPptxImportNotification } from "@myoxus/core/desktop/dialogs/import/pptx-result";
-import { DocsService } from "@myoxus/core/modules/doc/services/docs";
+import {
+  DocsService,
+  type OfficeImportMode,
+} from "@myoxus/core/modules/doc/services/docs";
 import { PeekViewService } from "@myoxus/core/modules/peek-view";
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
@@ -19,6 +22,7 @@ import { useI18n } from "@myoxus/i18n";
 import {
   DownloadIcon,
   EditIcon,
+  FileTextIcon,
   MoreHorizontalIcon,
 } from "@myoxus/icons/react";
 import { LiveData, useLiveData, useServiceOptional } from "@myoxus/infra";
@@ -52,6 +56,7 @@ import {
 } from "react";
 
 import {
+  isPageConvertibleOfficeFile,
   normalizeOfficeFilename,
   normalizePresentationFilename,
   officeFileFormatBadge,
@@ -246,49 +251,133 @@ function useOfficeConvertAction(
     workspace?.flavour,
   ]);
 
-  const handleConvert = useCallback(() => {
-    if (
-      !isConvertible ||
-      disabledReason ||
-      !docsService ||
-      !sourceId ||
-      converting
-    ) {
-      return;
-    }
-    const origin = workbench?.location$?.value?.pathname ?? "/";
-    const originView = workbench?.activeView$?.value;
-    const jump = (workspaceId: string, docId: string) => {
-      peekView?.close();
-      if (navigate) {
-        void navigate(`/workspace/${workspaceId}/${docId}`);
-      } else {
-        workbench?.open(`/${docId}`);
+  const dispatchConvert = useCallback(
+    (mode: OfficeImportMode = "word_doc") => {
+      if (
+        !isConvertible ||
+        disabledReason ||
+        !docsService ||
+        !sourceId ||
+        converting
+      ) {
+        return;
       }
-    };
+      const origin = workbench?.location$?.value?.pathname ?? "/";
+      const originView = workbench?.activeView$?.value;
+      const jump = (workspaceId: string, docId: string) => {
+        peekView?.close();
+        if (navigate) {
+          void navigate(`/workspace/${workspaceId}/${docId}`);
+        } else {
+          workbench?.open(`/${docId}`);
+        }
+      };
 
-    if (isPresentation) {
-      const existingAttempt = docsService.pptxImport$?.value ?? null;
+      if (isPresentation) {
+        const existingAttempt = docsService.pptxImport$?.value ?? null;
+        if (
+          existingAttempt?.status === "selecting" ||
+          existingAttempt?.status === "importing" ||
+          (existingAttempt?.status === "error" &&
+            existingAttempt.reason === "unknown")
+        ) {
+          if (docsService.pptxImport$) {
+            showPptxImportNotification(docsService, jump);
+          }
+          return;
+        }
+        setConverting(true);
+        const priorAttemptId = existingAttempt?.attemptId;
+        const request = docsService.convertPptxBlobToDoc({
+          blobKey: sourceId,
+          filename: normalizePresentationFilename(filename, model.props?.type),
+          origin,
+        });
+        if (docsService.pptxImport$) {
+          showPptxImportNotification(docsService, jump);
+        }
+        void request
+          .then((result) => {
+            if (
+              mountedRef.current &&
+              result &&
+              result.attemptId !== priorAttemptId &&
+              result.status === "complete" &&
+              result.ready &&
+              !result.detached &&
+              workbench?.activeView$?.value === originView &&
+              (workbench?.location$?.value?.pathname ?? "/") === origin
+            ) {
+              jump(result.workspaceId, result.id);
+            }
+          })
+          .finally(() => {
+            if (mountedRef.current) setConverting(false);
+          });
+        return;
+      }
+
+      // If another import is already running or awaiting confirmation, surface
+      // its notification without wiping this preview's unlocked password.
+      const existingAttempt = docsService.docxImport$?.value ?? null;
       if (
         existingAttempt?.status === "selecting" ||
         existingAttempt?.status === "importing" ||
         (existingAttempt?.status === "error" &&
           existingAttempt.reason === "unknown")
       ) {
-        if (docsService.pptxImport$) {
-          showPptxImportNotification(docsService, jump);
+        if (docsService.docxImport$) {
+          showDocxImportNotification(docsService, jump);
         }
         return;
       }
+
       setConverting(true);
+      const unlockedEntry = unlockedPasswordRef?.current ?? null;
+      const unlockedPassword =
+        unlockedEntry &&
+        unlockedEntry.modelId === model.id &&
+        unlockedEntry.sourceId === sourceId
+          ? unlockedEntry.password
+          : undefined;
+      if (unlockedPasswordRef) {
+        unlockedPasswordRef.current = null;
+      }
+      const declaredMime =
+        mode === "word_doc" &&
+        model.props?.type &&
+        model.props.type !== "application/octet-stream"
+          ? model.props.type
+          : undefined;
+      const rawStoreId =
+        typeof model.store?.id === "string" ? model.store.id.trim() : "";
+      const storeWorkspaceId = (
+        model.store as { workspace?: { id?: string } } | undefined
+      )?.workspace?.id;
+      const sourceDocId =
+        mode === "word_doc" &&
+        rawStoreId.length > 0 &&
+        !rawStoreId.startsWith("db$") &&
+        Boolean(workspace?.id) &&
+        storeWorkspaceId === workspace?.id &&
+        (!docsService.list?.doc$ ||
+          Boolean(docsService.list.doc$(rawStoreId).value))
+          ? rawStoreId
+          : undefined;
       const priorAttemptId = existingAttempt?.attemptId;
-      const request = docsService.convertPptxBlobToDoc({
+      const request = docsService.convertBlobToDoc({
         blobKey: sourceId,
-        filename: normalizePresentationFilename(filename, model.props?.type),
+        filename: normalizeOfficeFilename(filename, model.props?.type),
         origin,
+        mode,
+        ...(declaredMime ? { declaredMime } : {}),
+        ...(sourceDocId ? { sourceDocId } : {}),
+        ...(unlockedPassword !== undefined
+          ? { password: unlockedPassword }
+          : {}),
       });
-      if (docsService.pptxImport$) {
-        showPptxImportNotification(docsService, jump);
+      if (docsService.docxImport$) {
+        showDocxImportNotification(docsService, jump);
       }
       void request
         .then((result) => {
@@ -308,81 +397,42 @@ function useOfficeConvertAction(
         .finally(() => {
           if (mountedRef.current) setConverting(false);
         });
-      return;
-    }
+    },
+    [
+      converting,
+      disabledReason,
+      docsService,
+      filename,
+      isConvertible,
+      isPresentation,
+      model.id,
+      model.props?.type,
+      model.store,
+      navigate,
+      peekView,
+      sourceId,
+      unlockedPasswordRef,
+      workbench,
+      workspace?.id,
+    ],
+  );
 
-    // If another import is already running or awaiting confirmation, surface
-    // its notification without wiping this preview's unlocked password.
-    const existingAttempt = docsService.docxImport$?.value ?? null;
-    if (
-      existingAttempt?.status === "selecting" ||
-      existingAttempt?.status === "importing" ||
-      (existingAttempt?.status === "error" &&
-        existingAttempt.reason === "unknown")
-    ) {
-      if (docsService.docxImport$) {
-        showDocxImportNotification(docsService, jump);
-      }
-      return;
-    }
-
-    setConverting(true);
-    const unlockedEntry = unlockedPasswordRef?.current ?? null;
-    const unlockedPassword =
-      unlockedEntry &&
-      unlockedEntry.modelId === model.id &&
-      unlockedEntry.sourceId === sourceId
-        ? unlockedEntry.password
-        : undefined;
-    if (unlockedPasswordRef) {
-      unlockedPasswordRef.current = null;
-    }
-    const priorAttemptId = existingAttempt?.attemptId;
-    const request = docsService.convertBlobToDoc({
-      blobKey: sourceId,
-      filename: normalizeOfficeFilename(filename, model.props?.type),
-      origin,
-      ...(unlockedPassword !== undefined ? { password: unlockedPassword } : {}),
-    });
-    if (docsService.docxImport$) {
-      showDocxImportNotification(docsService, jump);
-    }
-    void request
-      .then((result) => {
-        if (
-          mountedRef.current &&
-          result &&
-          result.attemptId !== priorAttemptId &&
-          result.status === "complete" &&
-          result.ready &&
-          !result.detached &&
-          workbench?.activeView$?.value === originView &&
-          (workbench?.location$?.value?.pathname ?? "/") === origin
-        ) {
-          jump(result.workspaceId, result.id);
-        }
-      })
-      .finally(() => {
-        if (mountedRef.current) setConverting(false);
-      });
-  }, [
-    converting,
-    disabledReason,
-    docsService,
-    filename,
-    isConvertible,
-    isPresentation,
-    model.id,
-    model.props?.type,
-    navigate,
-    peekView,
-    sourceId,
-    unlockedPasswordRef,
-    workbench,
-  ]);
+  const handleConvert = useCallback(
+    () => dispatchConvert("word_doc"),
+    [dispatchConvert],
+  );
+  const handleConvertToPage = useCallback(
+    () => dispatchConvert("page"),
+    [dispatchConvert],
+  );
+  const canConvertToPage =
+    !isPresentation &&
+    kind === "office" &&
+    isPageConvertibleOfficeFile({ name: filename, type: model.props?.type });
 
   return {
     isOffice: isConvertible,
+    canConvertToPage,
     formatBadge,
     converting,
     disabled: Boolean(disabledReason) || converting,
@@ -390,9 +440,13 @@ function useOfficeConvertAction(
     label: isPresentation
       ? t["com.myoxus.pptx.preview.edit-as-presentation"]()
       : isConvertible
-        ? t["com.myoxus.office.preview.edit-as-page"]()
+        ? t["com.myoxus.office.convert-to-word-doc"]()
         : "",
+    secondaryLabel: canConvertToPage
+      ? t["com.myoxus.office.preview.edit-as-page"]()
+      : "",
     handleConvert,
+    handleConvertToPage,
   };
 }
 
@@ -465,6 +519,16 @@ export function AttachmentWorkbenchHeader({
                     onSelect={office.handleConvert}
                   >
                     {office.label}
+                  </MenuItem>
+                ) : null}
+                {office.canConvertToPage ? (
+                  <MenuItem
+                    data-testid="office-attachment-convert-to-page"
+                    prefixIcon={<FileTextIcon />}
+                    disabled={office.disabled}
+                    onSelect={office.handleConvertToPage}
+                  >
+                    {office.secondaryLabel}
                   </MenuItem>
                 ) : null}
                 <MenuItem
@@ -549,6 +613,16 @@ export function Titlebar({
                   {office.label}
                 </MenuItem>
               ) : null}
+              {office.canConvertToPage ? (
+                <MenuItem
+                  data-testid="office-attachment-convert-to-page"
+                  prefixIcon={<FileTextIcon />}
+                  disabled={office.disabled}
+                  onSelect={office.handleConvertToPage}
+                >
+                  {office.secondaryLabel}
+                </MenuItem>
+              ) : null}
               <MenuItem prefixIcon={<DownloadIcon />} onSelect={handleDownload}>
                 {downloadLabel}
               </MenuItem>
@@ -573,16 +647,24 @@ export function Titlebar({
  */
 function AttachmentViewerBody({
   model,
+  filename,
   onUnlockedPassword,
 }: AttachmentViewerProps & {
+  readonly filename?: string;
   readonly onUnlockedPassword?: (password: string | null) => void;
 }) {
   const kind = classifyAttachment(model);
+  const canPreviewOffice =
+    kind === "office" &&
+    isPageConvertibleOfficeFile({
+      name: filename ?? model.props?.name,
+      type: model.props?.type,
+    });
   return (
     <AttachmentPreviewErrorBoundary>
       {kind === "pdf" ? (
         <PDFViewer model={model} />
-      ) : kind === "office" ? (
+      ) : canPreviewOffice ? (
         <OfficeAttachmentPreview
           model={model}
           onUnlockedPassword={onUnlockedPassword}
@@ -618,9 +700,8 @@ function useAttachmentHeaderState(model: AttachmentBlockModel) {
   const liveName = useLiveData(name$);
   const liveSize = useLiveData(size$);
   const sourceId = liveSourceId ?? model.props?.sourceId;
-  const { stem, extension } = splitAttachmentFilename(
-    liveName ?? model.props?.name ?? "",
-  );
+  const rawFilename = liveName ?? model.props?.name ?? "";
+  const { stem, extension } = splitAttachmentFilename(rawFilename);
   const formattedSize = formatAttachmentSize(liveSize ?? model.props?.size);
   const unlockedPasswordRef = useRef<UnlockedOfficePassword | null>(null);
 
@@ -649,6 +730,7 @@ function useAttachmentHeaderState(model: AttachmentBlockModel) {
   );
 
   return {
+    filename: rawFilename,
     stem,
     extension,
     formattedSize,
@@ -662,6 +744,7 @@ function useAttachmentHeaderState(model: AttachmentBlockModel) {
  */
 export function AttachmentViewer({ model }: AttachmentViewerProps) {
   const {
+    filename,
     stem,
     extension,
     formattedSize,
@@ -680,6 +763,7 @@ export function AttachmentViewer({ model }: AttachmentViewerProps) {
       />
       <AttachmentViewerBody
         model={model}
+        filename={filename}
         onUnlockedPassword={handleUnlockedPassword}
       />
     </AttachmentViewerContainer>
@@ -697,6 +781,7 @@ export function AttachmentViewer({ model }: AttachmentViewerProps) {
  */
 export function AttachmentViewerView({ model }: AttachmentViewerProps) {
   const {
+    filename,
     stem,
     extension,
     formattedSize,
@@ -719,6 +804,7 @@ export function AttachmentViewerView({ model }: AttachmentViewerProps) {
         <AttachmentViewerContainer>
           <AttachmentViewerBody
             model={model}
+            filename={filename}
             onUnlockedPassword={handleUnlockedPassword}
           />
         </AttachmentViewerContainer>

@@ -40,7 +40,7 @@ use uuid::Uuid;
 
 use myoxus_application::auth::AuthError;
 use myoxus_domain::entities::{PdfTemplate, PdfTemplateFile};
-use myoxus_domain::pdf_template_manifest::PdfTemplateManifest;
+use myoxus_domain::pdf_template_manifest::{PdfTemplateManifest, check_manifest_json_engine_compatibility};
 use myoxus_domain::repositories::{PdfTemplateRepository, RepositoryError};
 use myoxus_pdf_export::template_v2::{CompileError, TYPST_ENGINE_VERSION};
 
@@ -73,10 +73,21 @@ pub struct PdfTemplateAdminType {
   pub created_by: Option<ID>,
   pub created_at: DateTime<Utc>,
   pub deleted_at: Option<DateTime<Utc>>,
+  /// Whether this template's declared Typst engine is compatible with the
+  /// server's embedded renderer. Custom uploads become `false` in fail-safe
+  /// mode after an engine upgrade until migrated.
+  pub engine_compatible: bool,
+  /// Concrete migration guidance when `engine_compatible` is `false`.
+  pub engine_incompatibility_reason: Option<String>,
 }
 
 impl From<PdfTemplate> for PdfTemplateAdminType {
   fn from(t: PdfTemplate) -> Self {
+    let (engine_compatible, engine_incompatibility_reason) =
+      match check_manifest_json_engine_compatibility(&t.manifest, TYPST_ENGINE_VERSION) {
+        Ok(()) => (true, None),
+        Err(reason) => (false, Some(reason)),
+      };
     Self {
       id: ID(t.id.to_string()),
       slug: t.slug,
@@ -87,19 +98,24 @@ impl From<PdfTemplate> for PdfTemplateAdminType {
       created_by: t.created_by.map(|id| ID(id.to_string())),
       created_at: t.created_at,
       deleted_at: t.deleted_at,
+      engine_compatible,
+      engine_incompatibility_reason,
     }
   }
 }
 
-/// One row from `pdf_template_files` — the manifest-declared bundle files
-/// of a template. The blob key + sha256 let an admin page link straight
-/// to the storage backend for diagnostics.
+/// One bundle file of a PDF template — either persisted in `pdf_template_files`
+/// (custom Admin uploads) or synthesized directly from the in-memory system
+/// catalog (`blob_key = ""`).
 #[derive(SimpleObject, Clone)]
 pub struct PdfTemplateFileType {
   pub template_id: ID,
   pub file_path: String,
   pub blob_key: String,
   pub content_hash: String,
+  /// Byte size of the bundle file when known (always populated for system
+  /// templates served from the in-memory catalog).
+  pub byte_size: Option<i64>,
 }
 
 impl From<PdfTemplateFile> for PdfTemplateFileType {
@@ -109,6 +125,7 @@ impl From<PdfTemplateFile> for PdfTemplateFileType {
       file_path: f.file_path,
       blob_key: f.blob_key,
       content_hash: f.content_hash,
+      byte_size: None,
     }
   }
 }
@@ -453,8 +470,32 @@ impl PdfTemplateAdminQueryRoot {
     // Verify the template exists first so callers get a "template not found"
     // instead of an empty list when they pass a wrong id.
     let repo = require_template_repo(&state)?;
-    if repo.get_by_id(uuid).await.map_err(map_repo_err)?.is_none() {
+    let Some(row) = repo.get_by_id(uuid).await.map_err(map_repo_err)? else {
       return Err(async_graphql::Error::new("pdf_template not found"));
+    };
+
+    // System-owned templates carry zero `pdf_template_files` rows; synthesize
+    // their exact inventory directly from the in-memory system catalog.
+    if myoxus_infrastructure::pdf_export::is_system_pdf_template_row(&row) {
+      let catalog = state
+        .pdf_system_catalog()
+        .ok_or_else(|| async_graphql::Error::new("system PDF template catalog is not configured on this server"))?;
+      let bundle = catalog
+        .get(&row.slug)
+        .ok_or_else(|| async_graphql::Error::new(format!("system PDF template `{}` not found in catalog", row.slug)))?;
+      return Ok(
+        bundle
+          .files
+          .iter()
+          .map(|(file_path, bytes)| PdfTemplateFileType {
+            template_id: ID(uuid.to_string()),
+            file_path: file_path.clone(),
+            blob_key: String::new(),
+            content_hash: hex::encode(Sha256::digest(bytes)),
+            byte_size: i64::try_from(bytes.len()).ok(),
+          })
+          .collect(),
+      );
     }
 
     let pool = state

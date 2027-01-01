@@ -6,6 +6,34 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tera::{Context, Tera};
 
+/// Standard public/workspace/private/RSVP/social-card design slots eligible for
+/// Admin sparse overrides. Security, OAuth, and JS runtime assets are excluded.
+pub const HTML_STANDARD_EDITABLE_SLOTS: &[&str] = &[
+  "public_page.html.tera",
+  "workspace_page.html.tera",
+  "private_page.html.tera",
+  "rsvp_page.html.tera",
+  "social_card.svg.tera",
+  "assets/public.css",
+  "i18n/en.json",
+  "i18n/de.json",
+  "i18n/fr.json",
+  "i18n/es.json",
+];
+
+/// Security-critical OAuth templates, client-side JavaScript runtimes, and OAuth
+/// localization files. Strictly release-managed and never overridable.
+pub const HTML_SYSTEM_LOCKED_FILES: &[&str] = &[
+  "mcp_oauth.html.tera",
+  "assets/mcp-oauth.js",
+  "assets/public.js",
+  "i18n/mcp_oauth/en.json",
+  "i18n/mcp_oauth/de.json",
+  "i18n/mcp_oauth/fr.json",
+  "i18n/mcp_oauth/es.json",
+];
+
+/// Complete closed HTML catalog file inventory (standard editable + system locked).
 pub const HTML_CATALOG_FILES: &[&str] = &[
   "public_page.html.tera",
   "private_page.html.tera",
@@ -20,6 +48,10 @@ pub const HTML_CATALOG_FILES: &[&str] = &[
   "i18n/de.json",
   "i18n/fr.json",
   "i18n/es.json",
+  "i18n/mcp_oauth/en.json",
+  "i18n/mcp_oauth/de.json",
+  "i18n/mcp_oauth/fr.json",
+  "i18n/mcp_oauth/es.json",
 ];
 
 /// Immutable, process-local capture. Host paths and runtime configuration belong
@@ -27,6 +59,7 @@ pub const HTML_CATALOG_FILES: &[&str] = &[
 pub struct HtmlRenderer {
   templates: Tera,
   locales: BTreeMap<String, LocalizedLabels>,
+  mcp_oauth_locales: BTreeMap<String, McpOAuthLabels>,
   pub(crate) css: String,
   pub(crate) js: String,
   pub(crate) mcp_oauth_js: String,
@@ -154,11 +187,30 @@ pub(crate) struct LocalizedLabels {
   count_other: String,
   updated: String,
   months: [String; 12],
-  pub mcp_oauth: McpOAuthLabels,
 }
 
 impl HtmlRenderer {
+  /// Build an [`HtmlRenderer`] from a complete closed file map with zero
+  /// compile-time fallback. Every required label key must be present.
   pub fn from_files(files: BTreeMap<String, Vec<u8>>) -> Result<Self, String> {
+    Self::from_files_inner(&files, None)
+  }
+
+  /// Build an [`HtmlRenderer`] where standard-page `i18n/{lang}.json` entries
+  /// may be sparse overrides merged against `defaults["i18n/{lang}.json"]` from
+  /// the release catalog. System-locked `i18n/mcp_oauth/{lang}.json` files are
+  /// always parsed strictly without sparse fallback.
+  pub fn from_files_with_defaults(
+    files: &BTreeMap<String, Vec<u8>>,
+    defaults: &BTreeMap<String, Vec<u8>>,
+  ) -> Result<Self, String> {
+    Self::from_files_inner(files, Some(defaults))
+  }
+
+  fn from_files_inner(
+    files: &BTreeMap<String, Vec<u8>>,
+    defaults: Option<&BTreeMap<String, Vec<u8>>>,
+  ) -> Result<Self, String> {
     let mut digest = Sha256::new();
     let mut templates = Tera::default();
     templates.autoescape_on(vec![".html.tera", ".svg.tera"]);
@@ -177,6 +229,7 @@ impl HtmlRenderer {
       },
     );
     let mut locales = BTreeMap::new();
+    let mut mcp_oauth_locales = BTreeMap::new();
     let mut decoded = BTreeMap::new();
     for &name in HTML_CATALOG_FILES {
       let bytes = files
@@ -191,8 +244,25 @@ impl HtmlRenderer {
         templates
           .add_raw_template(name, text)
           .map_err(|err| format!("HTML catalog template {name}: {err}"))?;
-      } else if let Some(locale) = name.strip_prefix("i18n/").and_then(|name| name.strip_suffix(".json")) {
-        let labels = read_locale(locale, text, &mut digest)?;
+      } else if let Some(locale) = name
+        .strip_prefix("i18n/mcp_oauth/")
+        .and_then(|n| n.strip_suffix(".json"))
+      {
+        let oauth_labels: McpOAuthLabels =
+          serde_json::from_str(text).map_err(|err| format!("HTML catalog mcp_oauth locale {locale}: {err}"))?;
+        oauth_labels.validate(locale)?;
+        mcp_oauth_locales.insert(locale.to_string(), oauth_labels);
+      } else if let Some(locale) = name.strip_prefix("i18n/").and_then(|n| n.strip_suffix(".json")) {
+        let default_text = match defaults {
+          Some(base) => {
+            let raw = base
+              .get(name)
+              .ok_or_else(|| format!("missing default HTML catalog file: {name}"))?;
+            Some(std::str::from_utf8(raw).map_err(|_| format!("default HTML catalog file is not UTF-8: {name}"))?)
+          }
+          None => None,
+        };
+        let labels = read_locale(locale, text, default_text, &mut digest)?;
         labels.validate(locale)?;
         locales.insert(locale.to_string(), labels);
       }
@@ -201,6 +271,7 @@ impl HtmlRenderer {
     let renderer = Self {
       templates,
       locales,
+      mcp_oauth_locales,
       css: decoded.remove("assets/public.css").unwrap(),
       js: decoded.remove("assets/public.js").unwrap(),
       mcp_oauth_js: decoded.remove("assets/mcp-oauth.js").unwrap(),
@@ -230,10 +301,13 @@ impl HtmlRenderer {
 
   /// Localized confirmation notice shown after revoking a connected MCP OAuth client.
   pub fn mcp_oauth_connections_revoked_notice(&self, locale: &str) -> &str {
-    &self.labels(locale).mcp_oauth.connections_revoked_notice
+    &self.mcp_oauth_labels(locale).connections_revoked_notice
   }
   pub fn mcp_oauth_labels(&self, locale: &str) -> &McpOAuthLabels {
-    &self.labels(locale).mcp_oauth
+    self
+      .mcp_oauth_locales
+      .get(language(locale))
+      .unwrap_or(&self.mcp_oauth_locales["en"])
   }
   pub fn normalized_language(&self, locale: &str) -> &'static str {
     match language(locale) {
@@ -300,59 +374,48 @@ impl HtmlRenderer {
   }
 }
 
-/// Existing operator catalogs survive additive labels. The defaults are a
-/// projection of the same authored JSON, not another translation dictionary.
-fn read_locale(locale: &str, text: &str, digest: &mut Sha256) -> Result<LocalizedLabels, String> {
-  let defaults = match locale {
-    "en" => include_str!("../../../templates/html/i18n/en.json"),
-    "de" => include_str!("../../../templates/html/i18n/de.json"),
-    "fr" => include_str!("../../../templates/html/i18n/fr.json"),
-    "es" => include_str!("../../../templates/html/i18n/es.json"),
-    _ => return Err(format!("unsupported HTML catalog locale: {locale}")),
-  };
+/// Merge sparse operator standard-page locale JSON against the release catalog's
+/// own default JSON bytes (no compile-time `include_str!` fallback).
+fn read_locale(
+  locale: &str,
+  text: &str,
+  default_text: Option<&str>,
+  digest: &mut Sha256,
+) -> Result<LocalizedLabels, String> {
+  if !matches!(locale, "en" | "de" | "fr" | "es") {
+    return Err(format!("unsupported HTML catalog locale: {locale}"));
+  }
   let parse = |value: &str| {
     serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(value)
       .map_err(|err| format!("HTML catalog locale {locale}: {err}"))
   };
   let mut projected = parse(text)?;
-  let defaults = parse(defaults)?;
-  for key in [
-    "introduction",
-    "folders",
-    "register_columns",
-    "register_changed",
-    "register_unversioned",
-    "register_timestamp",
-    "mcp_oauth",
-  ] {
-    if !projected.contains_key(key) {
-      let value = defaults
-        .get(key)
-        .ok_or_else(|| format!("missing HTML default label: {key}"))?
-        .clone();
-      // Effective default changes must also change the captured renderer identity.
-      let encoded = serde_json::to_vec(&value).map_err(|err| err.to_string())?;
-      digest.update((key.len() as u64).to_be_bytes());
-      digest.update(key.as_bytes());
-      digest.update((encoded.len() as u64).to_be_bytes());
-      digest.update(encoded);
-      projected.insert(key.to_string(), value);
-    }
-  }
-  for nested in ["register_columns", "mcp_oauth"] {
-    if let (Some(defaults_map), Some(authored_map)) = (
-      defaults.get(nested).and_then(|value| value.as_object()),
-      projected.get_mut(nested).and_then(|value| value.as_object_mut()),
-    ) {
-      for (key, value) in defaults_map {
-        if !authored_map.contains_key(key) {
-          let encoded = serde_json::to_vec(value).map_err(|err| err.to_string())?;
-          digest.update(nested.as_bytes());
-          digest.update((key.len() as u64).to_be_bytes());
-          digest.update(key.as_bytes());
-          digest.update((encoded.len() as u64).to_be_bytes());
-          digest.update(&encoded);
-          authored_map.insert(key.clone(), value.clone());
+  if let Some(default_raw) = default_text {
+    let defaults = parse(default_raw)?;
+    for (key, default_val) in &defaults {
+      if !projected.contains_key(key) {
+        // Effective inherited default changes must also change the renderer hash.
+        let encoded = serde_json::to_vec(default_val).map_err(|err| err.to_string())?;
+        digest.update((key.len() as u64).to_be_bytes());
+        digest.update(key.as_bytes());
+        digest.update((encoded.len() as u64).to_be_bytes());
+        digest.update(&encoded);
+        projected.insert(key.clone(), default_val.clone());
+      } else if let (Some(defaults_map), Some(authored_map)) = (
+        default_val.as_object(),
+        projected.get_mut(key).and_then(|v| v.as_object_mut()),
+      ) {
+        for (nested_key, nested_val) in defaults_map {
+          if !authored_map.contains_key(nested_key) {
+            let encoded = serde_json::to_vec(nested_val).map_err(|err| err.to_string())?;
+            digest.update((key.len() as u64).to_be_bytes());
+            digest.update(key.as_bytes());
+            digest.update((nested_key.len() as u64).to_be_bytes());
+            digest.update(nested_key.as_bytes());
+            digest.update((encoded.len() as u64).to_be_bytes());
+            digest.update(&encoded);
+            authored_map.insert(nested_key.clone(), nested_val.clone());
+          }
         }
       }
     }
@@ -365,13 +428,22 @@ fn language(locale: &str) -> &str {
   locale.split(['-', '_']).next().unwrap_or("en")
 }
 
+impl McpOAuthLabels {
+  fn validate(&self, locale: &str) -> Result<(), String> {
+    let value = serde_json::to_value(self).map_err(|err| err.to_string())?;
+    let empty = value
+      .as_object()
+      .is_none_or(|map| map.values().any(|v| v.as_str().is_none_or(|s| s.trim().is_empty())));
+    if empty {
+      return Err(format!("HTML catalog mcp_oauth locale {locale}: empty required label"));
+    }
+    Ok(())
+  }
+}
+
 impl LocalizedLabels {
   fn validate(&self, locale: &str) -> Result<(), String> {
     let value = serde_json::to_value(self).map_err(|err| err.to_string())?;
-    let mcp_oauth_empty = serde_json::to_value(&self.mcp_oauth)
-      .ok()
-      .and_then(|v| v.as_object().cloned())
-      .is_none_or(|map| map.values().any(|v| v.as_str().is_none_or(|s| s.trim().is_empty())));
     if value
       .as_object()
       .unwrap()
@@ -379,7 +451,6 @@ impl LocalizedLabels {
       .any(|value| value.as_str().is_some_and(|text| text.trim().is_empty()))
       || self.months.iter().any(|month| month.trim().is_empty())
       || self.register_columns.values().any(|label| label.trim().is_empty())
-      || mcp_oauth_empty
     {
       return Err(format!("HTML catalog locale {locale}: empty required label"));
     }
@@ -543,12 +614,13 @@ mod tests {
     assert!(!workspace_html.contains("&amp;lt;") && !workspace_html.contains("<aside class=\"mx-public-aside\""));
   }
   #[test]
-  fn deployed_locale_files_keep_custom_copy_and_gain_additive_overview_labels() {
+  fn sparse_standard_locale_overrides_merge_against_release_defaults_and_reject_mcp_oauth_leakage() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html");
-    let mut files: BTreeMap<String, Vec<u8>> = HTML_CATALOG_FILES
+    let defaults: BTreeMap<String, Vec<u8>> = HTML_CATALOG_FILES
       .iter()
       .map(|name| (name.to_string(), std::fs::read(root.join(name)).unwrap()))
       .collect();
+    let mut files = defaults.clone();
     for locale in ["en", "de", "fr", "es"] {
       let name = format!("i18n/{locale}.json");
       let mut labels: serde_json::Value = serde_json::from_slice(&files[&name]).unwrap();
@@ -564,7 +636,11 @@ mod tests {
       }
       files.insert(name, serde_json::to_vec(&labels).unwrap());
     }
-    let renderer = HtmlRenderer::from_files(files).unwrap();
+    // Strict `from_files` rejects incomplete release catalogs without defaults.
+    assert!(HtmlRenderer::from_files(files.clone()).is_err());
+
+    // Sparse override merge against release defaults inherits missing keys cleanly.
+    let renderer = HtmlRenderer::from_files_with_defaults(&files, &defaults).unwrap();
     for (locale, introduction, folders) in [
       ("en", "Introduction", "Custom chapters"),
       ("de", "Einleitung", "Ordner"),
@@ -575,6 +651,41 @@ mod tests {
       assert_eq!(labels.public_workspace, format!("Custom {locale}"));
       assert_eq!(labels.introduction, introduction);
       assert_eq!(labels.folders, folders);
+      assert!(!renderer.mcp_oauth_labels(locale).page_title.is_empty());
+    }
+
+    // Standard-page i18n JSON must reject unknown `mcp_oauth` keys fail-closed.
+    let mut poisoned = defaults.clone();
+    let mut en_obj: serde_json::Map<String, serde_json::Value> =
+      serde_json::from_slice(&poisoned["i18n/en.json"]).unwrap();
+    en_obj.insert("mcp_oauth".into(), serde_json::json!({ "page_title": "Injected" }));
+    poisoned.insert("i18n/en.json".into(), serde_json::to_vec(&en_obj).unwrap());
+    assert!(HtmlRenderer::from_files_with_defaults(&poisoned, &defaults).is_err());
+  }
+
+  #[test]
+  fn editable_and_locked_html_slots_partition_catalog_files_disjointly() {
+    use std::collections::BTreeSet;
+    let editable: BTreeSet<&str> = HTML_STANDARD_EDITABLE_SLOTS.iter().copied().collect();
+    let locked: BTreeSet<&str> = HTML_SYSTEM_LOCKED_FILES.iter().copied().collect();
+    let all: BTreeSet<&str> = HTML_CATALOG_FILES.iter().copied().collect();
+
+    assert_eq!(editable.len(), HTML_STANDARD_EDITABLE_SLOTS.len());
+    assert_eq!(locked.len(), HTML_SYSTEM_LOCKED_FILES.len());
+    assert!(editable.is_disjoint(&locked));
+    let union: BTreeSet<&str> = editable.union(&locked).copied().collect();
+    assert_eq!(union, all);
+    for forbidden in [
+      "mcp_oauth.html.tera",
+      "assets/mcp-oauth.js",
+      "assets/public.js",
+      "i18n/mcp_oauth/en.json",
+      "i18n/mcp_oauth/de.json",
+      "i18n/mcp_oauth/fr.json",
+      "i18n/mcp_oauth/es.json",
+    ] {
+      assert!(!editable.contains(forbidden), "{forbidden} must never be editable");
+      assert!(locked.contains(forbidden), "{forbidden} must be system-locked");
     }
   }
 }

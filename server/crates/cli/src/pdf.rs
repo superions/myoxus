@@ -16,6 +16,7 @@
 //! | `pdf templates assign …`                           | `P-PDF-TPL-24-04`               |
 //! | `pdf templates unassign …`                         | `P-PDF-TPL-24-05`               |
 //! | `pdf templates migrate-engine --from … --to …`     | `P-DEPS-20260802-01`             |
+//! | `pdf templates export <template> -o <file.zip>`    | `UT10-02`                        |
 //! | `pdf brand show --workspace <uuid>`                | `P-PDF-TPL-25-01`               |
 //! | `pdf brand set-logo …`                             | `P-PDF-TPL-25-02`               |
 //! | `pdf brand set-text …`                             | `P-PDF-TPL-25-03`               |
@@ -139,6 +140,17 @@ pub enum TemplatesCommand {
   Unassign(TemplatesUnassignArgs),
   /// Validate or atomically migrate stored templates to a new Typst line.
   MigrateEngine(TemplatesMigrateEngineArgs),
+  /// Export a system or custom PDF template bundle as a canonical `.zip`.
+  Export(TemplatesExportArgs),
+}
+
+#[derive(Args)]
+pub struct TemplatesExportArgs {
+  /// Template slug (e.g. `default`, `report`) or UUID.
+  pub template: String,
+  /// Destination `.zip` file path.
+  #[arg(short = 'o', long = "output")]
+  pub output: PathBuf,
 }
 
 #[derive(Args)]
@@ -1209,6 +1221,7 @@ pub async fn run(cmd: PdfCommand, services: &Services, json: bool) -> anyhow::Re
     PdfCommand::Templates(TemplatesCommand::MigrateEngine(args)) => {
       templates_migrate_engine(args, services, json).await
     }
+    PdfCommand::Templates(TemplatesCommand::Export(args)) => templates_export(args, services, json).await,
     PdfCommand::Brand(BrandCommand::Show(args)) => brand_show(args, pool, json).await,
     PdfCommand::Brand(BrandCommand::SetLogo(args)) => brand_set_logo(args, pool, json).await,
     PdfCommand::Brand(BrandCommand::SetText(args)) => brand_set_text(args, pool, json).await,
@@ -1218,6 +1231,92 @@ pub async fn run(cmd: PdfCommand, services: &Services, json: bool) -> anyhow::Re
     PdfCommand::Fonts(FontsCommand::Approve(args)) => fonts_approve(args, pool, json).await,
     PdfCommand::Fonts(FontsCommand::Reject(args)) => fonts_reject(args, pool, json).await,
   }
+}
+
+#[derive(Serialize)]
+struct TemplatesExportSummary {
+  template_id: Uuid,
+  slug: String,
+  version: String,
+  output: String,
+  file_count: usize,
+  bytes: usize,
+  sha256: String,
+}
+
+async fn templates_export(args: TemplatesExportArgs, services: &Services, json: bool) -> anyhow::Result<()> {
+  let pool = &services.pool;
+  let repo: Arc<dyn PdfTemplateRepository> = Arc::new(PgPdfTemplateRepository::new(pool.clone()));
+  let tpl = if let Ok(id) = Uuid::parse_str(args.template.trim()) {
+    repo.get_by_id(id).await?
+  } else {
+    repo.get_by_slug(args.template.trim()).await?
+  }
+  .filter(|row| row.deleted_at.is_none())
+  .ok_or_else(|| anyhow::anyhow!("PDF template `{}` not found", args.template))?;
+
+  let system_catalog = if myoxus_infrastructure::pdf_export::is_system_pdf_template_row(&tpl) {
+    Some(
+      services
+        .pdf_system_catalog
+        .get()
+        .map_err(|e| anyhow::anyhow!("load system PDF template catalog: {e}"))?
+        .as_ref(),
+    )
+  } else {
+    None
+  };
+  let blobs = if system_catalog.is_none() {
+    Some(services.blob_storage()?)
+  } else {
+    None
+  };
+
+  let exported = myoxus_infrastructure::pdf_export::export_pdf_template_zip(pool, &tpl, system_catalog, |blob_key| {
+    let blobs = blobs.clone();
+    async move {
+      let store = blobs
+        .ok_or_else(|| myoxus_domain::repositories::RepositoryError::Storage("blob storage unavailable".into()))?;
+      store
+        .read_blob(&blob_key)
+        .await
+        .map(|blob| blob.data.to_vec())
+        .map_err(|e| myoxus_domain::repositories::RepositoryError::Storage(e.to_string()))
+    }
+  })
+  .await?;
+
+  if let Some(parent) = args.output.parent()
+    && !parent.as_os_str().is_empty()
+  {
+    std::fs::create_dir_all(parent)?;
+  }
+  std::fs::write(&args.output, &exported.bytes)?;
+
+  let summary = TemplatesExportSummary {
+    template_id: tpl.id,
+    slug: tpl.slug,
+    version: tpl.version,
+    output: args.output.display().to_string(),
+    file_count: exported.file_count,
+    bytes: exported.bytes.len(),
+    sha256: exported.sha256,
+  };
+  if json {
+    print_json(&summary);
+  } else {
+    println!(
+      "Exported PDF template {} ({} v{}) -> {} ({} files, {} bytes, sha256={}) ✓",
+      summary.template_id,
+      summary.slug,
+      summary.version,
+      summary.output,
+      summary.file_count,
+      summary.bytes,
+      summary.sha256,
+    );
+  }
+  Ok(())
 }
 
 async fn templates_migrate_engine(

@@ -6594,6 +6594,8 @@ Admin-facing projection of \[\`PdfTemplate\`\]. Mirrors the DB row shape 1:1 —
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `createdBy`<br>`ID` | Author of the upload; \`None\` for system-seeded entries (\`default\`, \`report\`, \`letter\`). |
 | `deletedAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `engineCompatible`<br>`Boolean`! | Whether this template's declared Typst engine is compatible with the server's embedded renderer. Custom uploads become \`false\` in fail-safe mode after an engine upgrade until migrated. |
+| `engineIncompatibilityReason`<br>`String` | Concrete migration guidance when \`engine\_compatible\` is \`false\`. |
 | `id`<br>`ID`! |  |
 | `manifest`<br>[JSON](./scalars.md#json)! | Full L2 manifest JSON. Surfaced verbatim so the admin UI can render the capability matrix without an extra query. |
 | `name`<br>`String`! |  |
@@ -6603,12 +6605,13 @@ Admin-facing projection of \[\`PdfTemplate\`\]. Mirrors the DB row shape 1:1 —
 
 ## PdfTemplateFileType
 
-One row from \`pdf\_template\_files\` — the manifest-declared bundle files of a template. The blob key + sha256 let an admin page link straight to the storage backend for diagnostics.
+One bundle file of a PDF template — either persisted in \`pdf\_template\_files\` (custom Admin uploads) or synthesized directly from the in-memory system catalog (\`blob\_key = ""\`).
 
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
 | `blobKey`<br>`String`! |  |
+| `byteSize`<br>`Int` | Byte size of the bundle file when known (always populated for system templates served from the in-memory catalog). |
 | `contentHash`<br>`String`! |  |
 | `filePath`<br>`String`! |  |
 | `templateId`<br>`ID`! |  |

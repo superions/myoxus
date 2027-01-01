@@ -333,7 +333,8 @@ impl PdfExportBackend for PdfCreateGetAdapter {
       .state
       .metrics_pool()
       .ok_or_else(|| PdfExportError::new("DB unavailable"))?;
-    let registry = myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(pool, template_repo, blob_store);
+    let registry = myoxus_infrastructure::pdf_export::PgPdfTemplateRegistry::new(pool, template_repo, blob_store)
+      .with_optional_system_catalog(self.state.pdf_system_catalog());
     let loaded = if let Ok(id) = Uuid::parse_str(selector) {
       registry.load(id).await
     } else {
@@ -341,9 +342,17 @@ impl PdfExportBackend for PdfCreateGetAdapter {
     };
     loaded.map_err(|e| {
       tracing::warn!(template_id = %selector, error = %e, "pdf export: registry load failed");
+      let is_engine_incompatible = matches!(
+        &e,
+        myoxus_pdf_export::template_v2::RegistryError::InvalidManifest { reason, .. }
+          if reason.contains("embeds typst") || reason.contains("incompatible Typst")
+      );
       let mut error = PdfExportError::new(format!("template registry: {e}"));
       let mut details = PdfExportErrorDetails::default();
       details.set("class", "TemplateError");
+      if is_engine_incompatible {
+        details.set("reason", "engine_incompatible");
+      }
       error.extensions = Some(details);
       error
     })

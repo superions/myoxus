@@ -355,7 +355,7 @@ impl WordDocService {
         .iter()
         .map(|text| {
           let mut para = craft_wordmodel::Paragraph::new();
-          para.text = text.clone().into();
+          para.text = text.clone();
           if !para.text.is_empty() {
             para.runs.push(craft_wordmodel::Run {
               len: para.text.len(),
@@ -906,8 +906,10 @@ impl WordDocService {
         || doc.settings.protect_formatting
         || !doc.settings.protect_hash.is_empty();
       let has_mail_merge = !is_edited && inspect_ooxml_word_package(&pkg_bytes).is_some_and(|i| i.has_mail_merge);
-      let mut expected_core = craft_wordmodel::CoreProps::default();
-      expected_core.title = title_for_worker.clone();
+      let expected_core = craft_wordmodel::CoreProps {
+        title: title_for_worker.clone(),
+        ..craft_wordmodel::CoreProps::default()
+      };
       let core_props_reset_needed = doc.core != expected_core;
 
       let can_zero_copy = !is_edited

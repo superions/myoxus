@@ -5,7 +5,7 @@ use super::{
   CapturedFeatureBundle,
   catalog::{
     ResolvedFeatureCatalogs, assemble_feature_catalogs, first_party_ids, is_transferable_template_kind,
-    native_identities, selected_captures, validate_historical_ownership,
+    native_identities, selected_captures, system_template_component_identity_and_digest, validate_historical_ownership,
   },
 };
 use crate::database::definition::templates::compare_template_versions;
@@ -76,13 +76,9 @@ pub fn validate_feature_release_candidate(
       continue;
     }
     for component in &old.manifest.components {
-      if is_transferable_template_kind(component.kind)
-        && let Some(identity) = &component.native_identity
+      if let Some((identity_id, identity_version, digest)) = transferable_component_identity_and_digest(old, component)?
       {
-        old_shipped_digests.insert(
-          (component.kind, identity.id.clone(), identity.version.clone()),
-          component.sha256.as_str(),
-        );
+        old_shipped_digests.insert((component.kind, identity_id, identity_version), digest);
       }
     }
     if *was_active {
@@ -99,16 +95,14 @@ pub fn validate_feature_release_candidate(
       continue;
     }
     for component in &new.manifest.components {
-      if is_transferable_template_kind(component.kind)
-        && let Some(identity) = &component.native_identity
+      if let Some((identity_id, identity_version, digest)) = transferable_component_identity_and_digest(new, component)?
       {
-        let key = (component.kind, identity.id.clone(), identity.version.clone());
+        let key = (component.kind, identity_id.clone(), identity_version.clone());
         if let Some(previous_digest) = old_shipped_digests.get(&key)
-          && *previous_digest != component.sha256.as_str()
+          && *previous_digest != digest
         {
           return Err(format!(
-            "immutable native source changed: {}@{}",
-            identity.id, identity.version
+            "immutable native source changed: {identity_id}@{identity_version}"
           ));
         }
       }
@@ -231,6 +225,24 @@ fn admit_forward_pin(old: &FeatureBundlePin, new: &FeatureBundlePin) -> Result<(
   }
 }
 
+fn transferable_component_identity_and_digest(
+  bundle: &CapturedFeatureBundle,
+  component: &FeatureComponent,
+) -> Result<Option<(String, String, String)>, String> {
+  if !is_transferable_template_kind(component.kind) {
+    return Ok(None);
+  }
+  if let Some(triple) = system_template_component_identity_and_digest(bundle, component)? {
+    return Ok(Some(triple));
+  }
+  Ok(
+    component
+      .native_identity
+      .as_ref()
+      .map(|identity| (identity.id.clone(), identity.version.clone(), component.sha256.clone())),
+  )
+}
+
 fn native_current_sources(
   bundle: &CapturedFeatureBundle,
 ) -> Result<std::collections::BTreeMap<(FeatureComponentKind, String), String>, String> {
@@ -249,6 +261,12 @@ fn native_current_sources(
         (FeatureComponentKind::AssistantCatalog, entry.id.clone()),
         entry.current.clone(),
       );
+    }
+  }
+  for component in &bundle.manifest.components {
+    if let Some((identity_id, identity_version, _)) = system_template_component_identity_and_digest(bundle, component)?
+    {
+      current.insert((component.kind, identity_id), identity_version);
     }
   }
   for export in &bundle.manifest.exports {

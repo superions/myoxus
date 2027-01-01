@@ -25,6 +25,7 @@ import {
   DocsService,
   type DocxImportAttempt,
   type DocxImportErrorReason,
+  type OfficeImportMode,
 } from "../../../modules/doc/services/docs";
 import { ConversionDiagnostics } from "../../../modules/file-export/conversion-diagnostics";
 
@@ -32,6 +33,7 @@ const errorKeys = {
   format: "com.myoxus.import.word.format",
   empty: "com.myoxus.import.word.empty",
   size: "com.myoxus.import.word.size",
+  policy: "com.myoxus.import.word.policy",
   permission: "com.myoxus.import.word.permission",
   unavailable: "com.myoxus.import.word.unavailable",
   conversion: "com.myoxus.import.word.conversion",
@@ -88,7 +90,10 @@ export function DocxImportStatus({
         <Text title={attempt.filename}>
           {attempt.status === "complete"
             ? attempt.title
-            : (attempt.filename ?? t["com.myoxus.import.office"]())}
+            : (attempt.filename ??
+              (attempt.mode === "page"
+                ? t["com.myoxus.import.office-as-page"]()
+                : t["com.myoxus.import.office"]()))}
         </Text>
         {formatBadge ? <Badge>{formatBadge}</Badge> : null}
       </Group>
@@ -101,7 +106,9 @@ export function DocxImportStatus({
           </Group>
           <Text>
             {attempt.status === "selecting"
-              ? t["com.myoxus.import.word.selecting"]()
+              ? attempt.mode === "page"
+                ? t["com.myoxus.import.word.page-selecting"]()
+                : t["com.myoxus.import.word.selecting"]()
               : t["com.myoxus.import.word.pending"]()}
           </Text>
         </>
@@ -115,7 +122,13 @@ export function DocxImportStatus({
                 : t["com.myoxus.import.status.success.title"]()
             }
           >
-            <ConversionDiagnostics warnings={attempt.warnings} bestEffort />
+            {attempt.mode === "page" || attempt.warnings.length > 0 ? (
+              <ConversionDiagnostics warnings={attempt.warnings} bestEffort />
+            ) : (
+              <MyoxusText>
+                {t["com.myoxus.import.word-doc.complete"]()}
+              </MyoxusText>
+            )}
           </Notice>
           {!attempt.ready && !attempt.detached && (
             <Text>{t["com.myoxus.import.word.sync"]()}</Text>
@@ -146,7 +159,9 @@ export function DocxImportStatus({
                   : t["com.myoxus.import.status.failed.title"]()
             }
           >
-            {t[errorKeys[attempt.reason]]()}
+            {attempt.reason === "format" && attempt.mode === "page"
+              ? t["com.myoxus.import.word.page-format"]()
+              : t[errorKeys[attempt.reason]]()}
           </Notice>
           {canInlineUnlock ? (
             <Stack data-testid="office-import-password-form">
@@ -204,14 +219,12 @@ export function DocxImportStatus({
 
 function ImportNotification({
   docs,
-  onOpen,
-  onInspect,
+  navigate,
   id,
   attemptId,
 }: {
   docs: DocsService;
-  onOpen: (attempt: Extract<DocxImportAttempt, { status: "complete" }>) => void;
-  onInspect: (workspace: string) => void;
+  navigate: (workspace: string, document: string) => void;
   id: string;
   attemptId: string;
 }) {
@@ -224,28 +237,17 @@ function ImportNotification({
     <DocxImportStatus
       attempt={attempt}
       onOpen={() => {
-        if (attempt.status === "complete") onOpen(attempt);
+        if (attempt.status === "complete") {
+          navigate(attempt.workspaceId, attempt.id);
+        }
       }}
-      onInspect={() => onInspect(attempt.workspaceId)}
+      onInspect={() => navigate(attempt.workspaceId, "all")}
       onUnlock={async (password) => {
         const next = docs.retryOfficeImportWithPassword(
           attempt.attemptId,
           password,
         );
-        showDocxImportNotification(docs, (workspaceId, docId) => {
-          if (docId === "all") {
-            onInspect(workspaceId);
-          } else {
-            onOpen({
-              ...attempt,
-              status: "complete",
-              id: docId,
-              title: attempt.filename ?? "",
-              warnings: [],
-              ready: true,
-            });
-          }
-        });
+        showDocxImportNotification(docs, navigate);
         await next;
       }}
     />
@@ -271,8 +273,7 @@ export function showDocxImportNotification(
           docs={docs}
           id={id}
           attemptId={attempt.attemptId}
-          onOpen={(result) => navigate(result.workspaceId, result.id)}
-          onInspect={(workspace) => navigate(workspace, "all")}
+          navigate={navigate}
         />
       ),
       onDismiss: () => {
@@ -298,7 +299,7 @@ export function useOwnedDocxImport({
   const { jumpToPage } = useNavigateHelper();
   const workbench = useService(WorkbenchService).workbench;
   return useCallback(
-    async (droppedFile?: File) => {
+    async (droppedFile?: File, mode: OfficeImportMode = "word_doc") => {
       const state = docs.docxImport$.value;
       if (
         state?.status === "selecting" ||
@@ -311,11 +312,13 @@ export function useOwnedDocxImport({
       }
       const originView = workbench.activeView$.value;
       const originPath = workbench.location$.value.pathname;
+      const acceptType = mode === "page" ? "OfficePage" : "Office";
       const request = docs.importDocx(
         droppedFile
           ? async () => droppedFile
-          : async () => (await openFilesWith("Office", false))?.[0],
+          : async () => (await openFilesWith(acceptType, false))?.[0],
         originPath,
+        { mode },
       );
       if (presentation === "notification")
         showDocxImportNotification(docs, jumpToPage);

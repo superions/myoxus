@@ -524,6 +524,8 @@ pub struct Services {
   pub template_registry: Arc<TemplateRegistryService>,
   /// All catalog consumers share this invocation’s validated release snapshot.
   pub feature_sources: FeatureInput<myoxus_infrastructure::feature_bundles::CapturedFeatureSourceSet>,
+  /// Immutable in-memory system PDF template catalog (served without DB/blob files).
+  pub pdf_system_catalog: FeatureInput<myoxus_application::feature_bundle::CapturedPdfCatalog>,
   /// Contextual Template Suggestions service.
   pub template_suggestions: TemplateSuggestionService,
   /// Workspace Automation service for final contract diagnostics.
@@ -821,6 +823,10 @@ impl Services {
     let template_root = Self::template_root(&runtime.templates.root_dir, config_overrides.get("templates.root_dir"))?;
     let root = template_root.clone();
     let feature_sources = FeatureInput::deferred(move || Self::load_feature_sources(&root).map(Arc::new));
+    let pdf_root = template_root.join("pdf");
+    let pdf_system_catalog = FeatureInput::deferred(move || {
+      myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(&pdf_root).map(Arc::new)
+    });
     let database_starter_catalog = feature_sources
       .clone()
       .map(|sources| sources.resolved.databases.clone());
@@ -1181,6 +1187,7 @@ impl Services {
       document_metadata: document_metadata_service,
       template_registry,
       feature_sources,
+      pdf_system_catalog,
       template_suggestions,
       workspace_automation,
       automation_runtime,

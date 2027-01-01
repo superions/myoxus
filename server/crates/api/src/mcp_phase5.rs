@@ -939,27 +939,18 @@ impl ApiPhase5Services {
     title: &str,
   ) -> McpPhase5Result<(Vec<u8>, Vec<ConversionWarning>)> {
     let service: PdfExportService = crate::pdf_export_adapter::create_get_service(Arc::new(self.state.clone()));
-    let template_id = service
-      .pdf_assignment_repo
-      .as_ref()
-      .ok_or_else(|| McpPhase5Error::Unavailable("PDF template assignment repository is unavailable".to_string()))?
-      .list_for_workspace(workspace_id)
-      .await
-      .map_err(map_repo_err)?
-      .into_iter()
-      .find(|a| a.is_default)
-      .ok_or_else(|| {
-        McpPhase5Error::InvalidInput(
-          "Workspace has no default PDF template assigned for PDF selection export".to_string(),
-        )
-      })?
-      .template_id
-      .to_string();
     let accepts_title = service
-      .backend
-      .template(&template_id)
+      .resolve_workspace_default_template(workspace_id)
       .await
-      .map_err(|_| McpPhase5Error::Unavailable("Assigned default PDF template is unavailable".to_string()))?
+      .map_err(|err| {
+        if err.message.contains("no default PDF template") {
+          McpPhase5Error::InvalidInput(
+            "Workspace has no default PDF template assigned for PDF selection export".to_string(),
+          )
+        } else {
+          McpPhase5Error::Unavailable("Assigned default PDF template is unavailable".to_string())
+        }
+      })?
       .manifest
       .inputs_schema
       .pointer("/properties/title")
@@ -968,7 +959,9 @@ impl ApiPhase5Services {
     let request = PdfExportCreateRequest {
       workspace_id,
       doc_id,
-      template_id,
+      // Empty selector lets `PdfExportService::create` resolve the workspace
+      // default with the same fail-safe fallback to system `default`.
+      template_id: String::new(),
       locale: None,
       paper_size: None,
       orientation: None,

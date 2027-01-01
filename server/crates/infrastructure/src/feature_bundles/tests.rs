@@ -778,3 +778,227 @@ fn capture_shipped_feature_source_set_loads_multi_bundle_index_and_rejects_dupli
     "{dup_err}"
   );
 }
+
+#[test]
+fn pdf_mail_and_html_feature_bundles_capture_pack_decode_and_reject_tamper_or_stray_files() {
+  use myoxus_application::feature_bundle::assemble_feature_catalogs;
+  use myoxus_public_render::HTML_CATALOG_FILES;
+
+  let root = tempfile::tempdir().unwrap();
+  for dir in ["pdf", "mail", "html"] {
+    copy_tree(&shipped().join(dir), &root.path().join(dir));
+  }
+  std::fs::create_dir_all(root.path().join("features/pdf-templates")).unwrap();
+  std::fs::create_dir_all(root.path().join("features/mail-templates")).unwrap();
+  std::fs::create_dir_all(root.path().join("features/html-templates")).unwrap();
+
+  // 1. PDF templates bundle with all 7 system slugs + deduplicated shared presentation vendor files.
+  let pdf_source = FeatureBundleSource {
+    format_version: 1,
+    id: "myoxus.features.pdf-templates".into(),
+    version: "1.0.0".into(),
+    capabilities: BTreeMap::from([("pdfTemplate".into(), 1)]),
+    components: crate::pdf_export::SYSTEM_TEMPLATE_SLUGS
+      .iter()
+      .map(|slug| {
+        component(
+          &format!("pdf.{slug}"),
+          FeatureComponentKind::PdfTemplate,
+          &format!("pdf/{slug}/manifest.json"),
+        )
+      })
+      .collect(),
+    links: vec![],
+    exports: vec![],
+  };
+  std::fs::write(
+    root.path().join("features/pdf-templates/manifest.yaml"),
+    encode_config_yaml(&pdf_source).unwrap(),
+  )
+  .unwrap();
+  let pdf_bundle = capture_feature_source(root.path(), "features/pdf-templates/manifest.yaml").unwrap();
+  assert_eq!(pdf_bundle.pdf_templates.len(), 7);
+  // `myoxus-doc` keeps slug-local `vendor/ilm.typ` distinct from shared `pdf/vendor/...`.
+  assert!(pdf_bundle.files.contains_key("pdf/myoxus-doc/vendor/ilm.typ"));
+  assert!(
+    pdf_bundle.pdf_templates["pdf.myoxus-doc"]
+      .files
+      .contains_key("vendor/ilm.typ")
+  );
+  // Shared presentation adapter lives once in `pdf/vendor/...` and is mapped into every presentation bundle.
+  assert!(
+    pdf_bundle
+      .files
+      .contains_key("pdf/vendor/myoxus/presentation-adapter.typ")
+  );
+  assert!(
+    pdf_bundle.pdf_templates["pdf.presentation-clean"]
+      .files
+      .contains_key("vendor/myoxus/presentation-adapter.typ")
+  );
+  assert!(
+    pdf_bundle.pdf_templates["pdf.presentation-focus"]
+      .files
+      .contains_key("vendor/myoxus/presentation-adapter.typ")
+  );
+  // Transitional root helper matches bundle contents 1:1.
+  let root_pdf = capture_pdf_catalog_from_root(&root.path().join("pdf")).unwrap();
+  assert_eq!(root_pdf.len(), 7);
+  assert_eq!(
+    root_pdf.get("default").unwrap().files["main.typ"],
+    pdf_bundle.pdf_templates["pdf.default"].files["main.typ"]
+  );
+
+  // 2. Mail catalog bundle: exact closed inventory, zero `assets/inter-OFL.txt` archive member.
+  let mail_source = FeatureBundleSource {
+    format_version: 1,
+    id: "myoxus.features.mail-templates".into(),
+    version: "1.0.0".into(),
+    capabilities: BTreeMap::from([("mailCatalog".into(), 1)]),
+    components: vec![component(
+      "mail.catalog",
+      FeatureComponentKind::MailCatalog,
+      "mail/_layout.html",
+    )],
+    links: vec![],
+    exports: vec![],
+  };
+  std::fs::write(
+    root.path().join("features/mail-templates/manifest.yaml"),
+    encode_config_yaml(&mail_source).unwrap(),
+  )
+  .unwrap();
+  let mail_bundle = capture_feature_source(root.path(), "features/mail-templates/manifest.yaml").unwrap();
+  assert_eq!(mail_bundle.mail_catalogs.len(), 1);
+  assert!(!mail_bundle.files.contains_key("mail/assets/inter-OFL.txt"));
+  let root_mail = capture_mail_catalog_from_root(&root.path().join("mail")).unwrap();
+  assert_eq!(root_mail.files, mail_bundle.mail_catalogs["mail.catalog"].files);
+
+  // 3. HTML catalog bundle: all 17 files including split `i18n/mcp_oauth/{en,de,fr,es}.json`.
+  let html_source = FeatureBundleSource {
+    format_version: 1,
+    id: "myoxus.features.html-templates".into(),
+    version: "1.0.0".into(),
+    capabilities: BTreeMap::from([("htmlCatalog".into(), 1)]),
+    components: vec![component(
+      "html.catalog",
+      FeatureComponentKind::HtmlCatalog,
+      "html/public_page.html.tera",
+    )],
+    links: vec![],
+    exports: vec![],
+  };
+  std::fs::write(
+    root.path().join("features/html-templates/manifest.yaml"),
+    encode_config_yaml(&html_source).unwrap(),
+  )
+  .unwrap();
+  let html_bundle = capture_feature_source(root.path(), "features/html-templates/manifest.yaml").unwrap();
+  assert_eq!(html_bundle.html_catalogs.len(), 1);
+  assert_eq!(html_bundle.files.len(), HTML_CATALOG_FILES.len());
+  assert!(html_bundle.files.contains_key("html/i18n/mcp_oauth/de.json"));
+  let root_html = capture_html_catalog_from_root(&root.path().join("html")).unwrap();
+  assert_eq!(root_html.files, html_bundle.html_catalogs["html.catalog"].files);
+
+  // 4. First-party assembly wires all 3 catalogs; optional provider claim fails closed.
+  let base = capture_feature_source(&shipped(), "features/base/manifest.yaml").unwrap();
+  let release = FeatureReleaseDescriptor {
+    format_version: 1,
+    base: base.pin(),
+    bundles: vec![pdf_bundle.pin(), mail_bundle.pin(), html_bundle.pin()],
+  };
+  let catalog = FeatureBundleCatalogSource {
+    format_version: 1,
+    base: base.pin(),
+    bundles: vec![pdf_bundle.pin(), mail_bundle.pin(), html_bundle.pin()],
+    optional: vec![],
+    retained: vec![],
+  };
+  let resolved = assemble_feature_catalogs(
+    &release,
+    &catalog,
+    &[
+      base.clone(),
+      pdf_bundle.clone(),
+      mail_bundle.clone(),
+      html_bundle.clone(),
+    ],
+  )
+  .expect("first-party assembly with PDF, Mail, HTML bundles");
+  assert_eq!(resolved.pdf_catalog.as_ref().unwrap().len(), 7);
+  assert!(resolved.mail_catalog.is_some());
+  assert!(resolved.html_catalog.is_some());
+
+  // Optional provider attempting to ship any system template kind must be rejected fail-closed.
+  for (label, forbidden) in [
+    ("pdf", pdf_bundle.clone()),
+    ("mail", mail_bundle.clone()),
+    ("html", html_bundle.clone()),
+  ] {
+    let opt_release = FeatureReleaseDescriptor {
+      format_version: 1,
+      base: base.pin(),
+      bundles: vec![],
+    };
+    let opt_catalog = FeatureBundleCatalogSource {
+      format_version: 1,
+      base: base.pin(),
+      bundles: vec![],
+      optional: vec![forbidden.pin()],
+      retained: vec![],
+    };
+    let err = assemble_feature_catalogs(&opt_release, &opt_catalog, &[base.clone(), forbidden])
+      .err()
+      .unwrap_or_else(|| panic!("optional {label} bundle must be rejected"));
+    assert!(
+      err.contains("optional provider") && err.contains("cannot own first-party system template catalogs"),
+      "{label}: {err}"
+    );
+  }
+
+  // 5. Tampering with a packed HTML file breaks SHA-256 verification fail-closed
+  // at both pack time and archive read time.
+  let mut bad_files = html_bundle.files.clone();
+  bad_files.insert("html/assets/public.css".into(), b"/* tampered */".to_vec());
+  assert!(
+    pack_captured_feature_bundle(&html_bundle.manifest, &bad_files)
+      .unwrap_err()
+      .to_string()
+      .contains("SHA-256")
+  );
+  let valid_zip = pack_captured_feature_bundle(&html_bundle.manifest, &html_bundle.files).unwrap();
+  assert!(read_feature_bundle(&valid_zip).is_ok());
+  let mut reader = zip::ZipArchive::new(std::io::Cursor::new(&valid_zip)).unwrap();
+  let mut tampered_zip = Vec::new();
+  {
+    let mut writer = zip::ZipWriter::new(std::io::Cursor::new(&mut tampered_zip));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for i in 0..reader.len() {
+      let mut entry = reader.by_index(i).unwrap();
+      let name = entry.name().unwrap().into_owned();
+      writer.start_file(&name, options).unwrap();
+      if name == "html/assets/public.css" {
+        std::io::Write::write_all(&mut writer, b"/* tampered */").unwrap();
+      } else {
+        std::io::copy(&mut entry, &mut writer).unwrap();
+      }
+    }
+    writer.finish().unwrap();
+  }
+  assert!(read_feature_bundle(&tampered_zip).is_err());
+
+  // 6. Undeclared stray file (`mail/assets/inter-OFL.txt`) inside a Mail archive is rejected fail-closed.
+  let mut stray_manifest = mail_bundle.manifest.clone();
+  let mut stray_files = mail_bundle.files.clone();
+  let ofl = b"SIL OFL".to_vec();
+  stray_manifest.files.insert(
+    "mail/assets/inter-OFL.txt".into(),
+    hex::encode(sha2::Sha256::digest(&ofl)),
+  );
+  stray_files.insert("mail/assets/inter-OFL.txt".into(), ofl);
+  let stray_archive = pack_captured_feature_bundle(&stray_manifest, &stray_files).unwrap();
+  let stray_err = read_feature_bundle(&stray_archive)
+    .expect_err("stray archive member must fail")
+    .to_string();
+  assert!(stray_err.contains("undeclared native closure member"), "{stray_err}");
+}

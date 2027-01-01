@@ -3,10 +3,42 @@
 use myoxus_application::ports::{MailTemplate, PortError, PortResult};
 use scraper::{Html, Selector};
 use serde_json::Value;
-use std::{collections::HashMap, fs};
+use std::{
+  collections::{BTreeMap, HashMap},
+  fs,
+};
 use tera::{Context, Tera};
 
 pub const MAIL_LANGUAGES: [&str; 5] = ["en", "de", "fr", "es", "it"];
+
+/// Exact runtime inline mail assets shipped inside `myoxus.features.mail-templates`.
+/// `assets/inter-OFL.txt` stays in Git as license provenance only.
+pub const MAIL_INLINE_ASSETS: &[(&str, &str, &str)] = &[
+  ("assets/product-mark.png", "myoxus-mark", "image/png"),
+  ("assets/inter-regular-latin.woff2", "myoxus-inter-latin", "font/woff2"),
+  (
+    "assets/inter-regular-latin-ext.woff2",
+    "myoxus-inter-latin-ext",
+    "font/woff2",
+  ),
+];
+
+/// Closed file inventory required for a complete Mail template catalog (relative to `mail/`).
+pub fn required_mail_catalog_files() -> Vec<String> {
+  let mut files =
+    Vec::with_capacity(1 + MAIL_LANGUAGES.len() * (1 + MailTemplate::ALL.len()) + MAIL_INLINE_ASSETS.len());
+  files.push("_layout.html".to_string());
+  for language in MAIL_LANGUAGES {
+    files.push(format!("{language}/_copy.json"));
+    for template in MailTemplate::ALL {
+      files.push(format!("{language}/{}.html", template.name()));
+    }
+  }
+  for &(path, _, _) in MAIL_INLINE_ASSETS {
+    files.push(path.to_string());
+  }
+  files
+}
 
 #[derive(Clone)]
 pub struct InlineMailAsset {
@@ -59,31 +91,26 @@ impl MailTemplateRenderer {
   pub fn directory(&self) -> &str {
     &self.directory
   }
-  /// Load and validate the complete catalog once. Reloading requires an API restart.
-  pub fn new(directory: &str) -> PortResult<Self> {
-    let root = fs::canonicalize(directory)
-      .map_err(|error| PortError::InvalidInput(format!("Mail root {directory}: {error}")))?;
-    // All captured dependencies, including operator file links, must stay inside
-    // this catalog. Resolve before reading so an external mount cannot leak bytes.
-    let resolve = |relative: &str| -> PortResult<std::path::PathBuf> {
-      let path = root.join(relative);
-      let resolved = fs::canonicalize(&path)
-        .map_err(|error| PortError::InvalidInput(format!("Mail file {}: {error}", path.display())))?;
-      if !resolved.starts_with(&root) {
-        return Err(PortError::InvalidInput(format!(
-          "Mail file escapes mail root: {}",
-          path.display()
-        )));
-      }
-      Ok(resolved)
-    };
-    let mut files = vec![(resolve("_layout.html")?, Some("_layout.html".to_string()))];
+  /// Load and validate the complete catalog strictly from an in-memory file map
+  /// keyed by `mail/`-relative paths (`_layout.html`, `<lang>/_copy.json`,
+  /// `<lang>/<template>.html`, and [`MAIL_INLINE_ASSETS`]).
+  pub fn from_files(files: &BTreeMap<String, Vec<u8>>) -> PortResult<Self> {
+    let layout_bytes = files
+      .get("_layout.html")
+      .ok_or_else(|| PortError::InvalidInput("Missing mail layout: _layout.html".into()))?;
+    let layout_str = std::str::from_utf8(layout_bytes)
+      .map_err(|_| PortError::InvalidInput("Mail layout _layout.html is not valid UTF-8".into()))?;
+    let mut raw_templates: Vec<(String, &str)> = vec![("_layout.html".to_string(), layout_str)];
     let mut copy = HashMap::new();
     for language in MAIL_LANGUAGES {
-      let localized_copy = fs::read_to_string(resolve(&format!("{language}/_copy.json"))?)
-        .map_err(|_| PortError::InvalidInput(format!("Missing mail copy: {language}/_copy.json")))?;
-      let mut localized_copy: Value = serde_json::from_str(&localized_copy)
-        .map_err(|_| PortError::InvalidInput(format!("Invalid mail copy: {language}/_copy.json")))?;
+      let copy_path = format!("{language}/_copy.json");
+      let copy_bytes = files
+        .get(&copy_path)
+        .ok_or_else(|| PortError::InvalidInput(format!("Missing mail copy: {copy_path}")))?;
+      let copy_str = std::str::from_utf8(copy_bytes)
+        .map_err(|_| PortError::InvalidInput(format!("Invalid mail copy UTF-8: {copy_path}")))?;
+      let mut localized_copy: Value = serde_json::from_str(copy_str)
+        .map_err(|_| PortError::InvalidInput(format!("Invalid mail copy: {copy_path}")))?;
       for key in [
         "greeting",
         "fallbackLabel",
@@ -128,34 +155,95 @@ impl MailTemplateRenderer {
       copy.insert(language.into(), localized_copy);
       for template in MailTemplate::ALL {
         let name = format!("{language}/{}.html", template.name());
-        if !root.join(&name).is_file() {
-          return Err(PortError::InvalidInput(format!("Missing mail template: {name}")));
-        }
-        files.push((resolve(&name)?, Some(name)));
+        let tpl_bytes = files
+          .get(&name)
+          .ok_or_else(|| PortError::InvalidInput(format!("Missing mail template: {name}")))?;
+        let tpl_str = std::str::from_utf8(tpl_bytes)
+          .map_err(|_| PortError::InvalidInput(format!("Mail template is not valid UTF-8: {name}")))?;
+        raw_templates.push((name, tpl_str));
       }
     }
     let mut tera = Tera::default();
-    // Tera 2 validates syntax, inheritance, blocks, and include references when finalizing templates.
-    tera.add_template_files(files).map_err(catalog_error)?;
-    let mut assets = Vec::new();
-    for (name, id, content_type) in [
-      ("product-mark.png", "myoxus-mark", "image/png"),
-      ("inter-regular-latin.woff2", "myoxus-inter-latin", "font/woff2"),
-      ("inter-regular-latin-ext.woff2", "myoxus-inter-latin-ext", "font/woff2"),
-    ] {
+    tera.add_raw_templates(raw_templates).map_err(catalog_error)?;
+    let mut assets = Vec::with_capacity(MAIL_INLINE_ASSETS.len());
+    for &(path, id, content_type) in MAIL_INLINE_ASSETS {
+      let bytes = files
+        .get(path)
+        .filter(|b| !b.is_empty())
+        .ok_or_else(|| PortError::InvalidInput(format!("Missing mail asset: {path}")))?;
       assets.push(InlineMailAsset {
         id,
         content_type,
-        bytes: fs::read(resolve(&format!("assets/{name}"))?)
-          .map_err(|_| PortError::InvalidInput(format!("Missing mail asset: assets/{name}")))?,
+        bytes: bytes.clone(),
       });
     }
     Ok(Self {
-      directory: directory.into(),
+      directory: String::new(),
       tera,
       copy,
       assets,
     })
+  }
+
+  /// Load and validate the complete catalog once from disk.
+  pub fn new(directory: &str) -> PortResult<Self> {
+    fn missing_mail_error(relative: &str) -> PortError {
+      let message = if relative == "_layout.html" {
+        format!("Missing mail layout: {relative}")
+      } else if relative.ends_with("/_copy.json") {
+        format!("Missing mail copy: {relative}")
+      } else if relative.starts_with("assets/") {
+        format!("Missing mail asset: {relative}")
+      } else {
+        format!("Missing mail template: {relative}")
+      };
+      PortError::InvalidInput(message)
+    }
+
+    let root = fs::canonicalize(directory)
+      .map_err(|error| PortError::InvalidInput(format!("Mail root {directory}: {error}")))?;
+    // All captured dependencies, including operator file links, must stay inside
+    // this catalog. Resolve before reading so an external mount cannot leak bytes.
+    let resolve = |relative: &str| -> PortResult<std::path::PathBuf> {
+      let path = root.join(relative);
+      let resolved = match fs::canonicalize(&path) {
+        Ok(resolved) => resolved,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+          return match fs::symlink_metadata(&path) {
+            Err(meta_err) if meta_err.kind() == std::io::ErrorKind::NotFound => Err(missing_mail_error(relative)),
+            _ => Err(PortError::InvalidInput(format!(
+              "Mail file {}: {error}",
+              path.display()
+            ))),
+          };
+        }
+        Err(error) => {
+          return Err(PortError::InvalidInput(format!(
+            "Mail file {}: {error}",
+            path.display()
+          )));
+        }
+      };
+      if !resolved.starts_with(&root) {
+        return Err(PortError::InvalidInput(format!(
+          "Mail file escapes mail root: {}",
+          path.display()
+        )));
+      }
+      if !resolved.is_file() {
+        return Err(missing_mail_error(relative));
+      }
+      Ok(resolved)
+    };
+    let mut files = BTreeMap::new();
+    for relative in required_mail_catalog_files() {
+      let resolved = resolve(&relative)?;
+      let bytes = fs::read(&resolved).map_err(|_| missing_mail_error(&relative))?;
+      files.insert(relative, bytes);
+    }
+    let mut renderer = Self::from_files(&files)?;
+    renderer.directory = directory.into();
+    Ok(renderer)
   }
 
   pub fn language(locale: Option<&str>, default_locale: &str) -> &'static str {

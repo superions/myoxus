@@ -356,24 +356,23 @@ fn attach_quote_anchor(blocks: &mut [Arc<Block>], cid: u32, quote: &str) -> bool
           let match_end_inclusive = match_start + quote.len() - 1;
           let para_start = plain_start_to_para[match_start];
           let para_end = plain_end_to_para[match_end_inclusive];
-          if let Block::Para(p_mut) = Arc::make_mut(block) {
-            if p_mut
+          if let Block::Para(p_mut) = Arc::make_mut(block)
+            && p_mut
               .insert_object(para_end, InlineObject::CommentEnd { id: cid }, &CharProps::default())
               .is_ok()
+          {
+            if p_mut
+              .insert_object(
+                para_start,
+                InlineObject::CommentStart { id: cid },
+                &CharProps::default(),
+              )
+              .is_ok()
             {
-              if p_mut
-                .insert_object(
-                  para_start,
-                  InlineObject::CommentStart { id: cid },
-                  &CharProps::default(),
-                )
-                .is_ok()
-              {
-                return true;
-              }
-              // Roll back CommentEnd so no dangling marker remains.
-              let _ = p_mut.delete(para_end, para_end + craft_wordmodel::para::OBJ.len_utf8());
+              return true;
             }
+            // Roll back CommentEnd so no dangling marker remains.
+            let _ = p_mut.delete(para_end, para_end + craft_wordmodel::para::OBJ.len_utf8());
           }
         }
       }

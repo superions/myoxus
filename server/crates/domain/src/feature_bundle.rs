@@ -77,6 +77,9 @@ pub enum FeatureComponentKind {
   DocumentTemplate,
   PresentationTemplate,
   DiagramTemplate,
+  PdfTemplate,
+  MailCatalog,
+  HtmlCatalog,
   Workflow,
   Artwork,
 }

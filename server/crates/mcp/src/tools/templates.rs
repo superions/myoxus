@@ -193,7 +193,9 @@ pub(super) async fn pdf_template_list(
       tracing::debug!(template_id = %assignment.template_id, "pdf_template_list: skipping orphan assignment");
       continue;
     };
-    if tpl.deleted_at.is_some() {
+    if tpl.deleted_at.is_some()
+      || !myoxus_application::pdf_export::is_pdf_template_manifest_engine_compatible(&tpl.manifest)
+    {
       continue;
     }
     let capabilities = tpl

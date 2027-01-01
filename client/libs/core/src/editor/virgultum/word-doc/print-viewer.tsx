@@ -90,7 +90,7 @@ export interface WordDocPrintViewerProps {
    * Optional anonymous Public Share transport targeting
    * `/public/{ws}/{doc}/{word-meta,word-pages/{i},export/pdf}`.
    * When set, `WordDocPrintViewer` invokes zero `WorkspaceScope` services,
-   * forces `showComments` OFF, disables the comments toggle, and exposes only
+   * forces `showComments` OFF, hides the comments toggle, and exposes only
    * PDF download (never `.docx`).
    */
   readonly publicTransport?: WordDocPreviewTransport;
@@ -551,7 +551,7 @@ export function WordDocPrintViewer({
           setMetaErrorKind("offline");
         } else if (
           error instanceof WordDocPreviewError &&
-          error.status === 429
+          (error.status === 429 || error.status === 504)
         ) {
           setMetaErrorKind("busy");
         } else {
@@ -993,7 +993,7 @@ export function WordDocPrintViewer({
           ? t["com.myoxus.export.word.save-failed"]()
           : status === 403
             ? t["com.myoxus.export.pdf.error.permission"]()
-            : status === 429
+            : status === 429 || status === 504
               ? t["com.myoxus.word-doc.print.busy-error"]()
               : t["com.myoxus.export.pdf.error.generic"]();
       notify.error({
@@ -1142,10 +1142,9 @@ export function WordDocPrintViewer({
         </Group>
 
         <Group align="center" gap="sm" wrap="nowrap">
-          {!compact ? (
+          {!compact && !isPublic ? (
             <Checkbox
               checked={effectiveShowComments}
-              disabled={isPublic}
               data-testid="word-doc-show-comments-toggle"
               label={t["com.myoxus.word-doc.print.show-comments"]()}
               onChange={(event) =>
@@ -1157,7 +1156,7 @@ export function WordDocPrintViewer({
             <Button
               size="sm"
               variant="secondary"
-              disabled={pdfBusy || !online}
+              disabled={pdfBusy || !online || !activeMeta}
               aria-busy={pdfBusy}
               prefix={<ExportToPdfIcon />}
               data-testid="word-doc-public-pdf-download"
@@ -1347,6 +1346,11 @@ export function WordDocPrintViewer({
                   align="center"
                   gap="lg"
                   p="lg"
+                  pb={
+                    isPublic && !BUILD_CONFIG.isElectron
+                      ? "calc(var(--mantine-spacing-2xl) * 2)"
+                      : "lg"
+                  }
                   miw="fit-content"
                   w="100%"
                 >

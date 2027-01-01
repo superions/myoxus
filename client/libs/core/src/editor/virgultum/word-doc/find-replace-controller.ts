@@ -29,6 +29,10 @@ import {
   type WordDocControlRange,
 } from "@virgultum/content/word-doc/objects-ops";
 import {
+  listDocumentSections,
+  type WordDocHeaderFooterSlot,
+} from "@virgultum/content/word-doc/section-ops";
+import {
   getWordDocStyleSheet,
   resolveEffectiveParaProps,
   resolveStyleChain,
@@ -83,6 +87,8 @@ export interface WordDocFindMatchLocation {
 export interface WordDocStoryGroupLabels {
   readonly header?: string;
   readonly footer?: string;
+  readonly headerForSection?: (sectionNumber: string) => string;
+  readonly footerForSection?: (sectionNumber: string) => string;
   readonly footnote?: string;
   readonly endnote?: string;
   readonly textbox?: string;
@@ -99,7 +105,8 @@ export interface WordDocFindReplaceControllerOptions {
    */
   readonly revisionActor?:
     WordDocRevisionActor | (() => WordDocRevisionActor | null);
-  readonly storyGroupLabels?: WordDocStoryGroupLabels;
+  readonly storyGroupLabels?:
+    WordDocStoryGroupLabels | (() => WordDocStoryGroupLabels);
   readonly onJumpToMatch?: (location: WordDocFindMatchLocation) => void;
   readonly onRestoreFocus?: () => void;
   readonly maxMatches?: number;
@@ -271,22 +278,57 @@ function truncateLabel(text: string): string {
   return `${normalized.slice(0, MAX_GROUP_LABEL_CHARS - 1).trimEnd()}…`;
 }
 
+const HF_SLOTS: readonly WordDocHeaderFooterSlot[] = [
+  "default",
+  "first",
+  "even",
+];
+
+function buildHeaderFooterSectionNumbers(ydoc: Y.Doc): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const section of listDocumentSections(ydoc)) {
+    const secNumber = section.sectionIndex + 1;
+    for (const slot of HF_SLOTS) {
+      const headerId = section.props.headers?.[slot];
+      if (headerId && !map.has(headerId)) {
+        map.set(headerId, secNumber);
+      }
+      const footerId = section.props.footers?.[slot];
+      if (footerId && !map.has(footerId)) {
+        map.set(footerId, secNumber);
+      }
+    }
+  }
+  return map;
+}
+
 function groupForStory(
   storyId: string,
   labels: WordDocStoryGroupLabels | undefined,
+  hfSectionNumbers: ReadonlyMap<string, number>,
 ): FindSegmentGroup {
   if (storyId.startsWith(HEADER_STORY_PREFIX)) {
+    const secNum = hfSectionNumbers.get(storyId);
+    const label =
+      secNum !== undefined && labels?.headerForSection
+        ? labels.headerForSection(String(secNum))
+        : labels?.header;
     return {
       key: `word-story:${storyId}`,
       kind: "body",
-      ...(labels?.header ? { label: labels.header } : {}),
+      ...(label ? { label } : {}),
     };
   }
   if (storyId.startsWith(FOOTER_STORY_PREFIX)) {
+    const secNum = hfSectionNumbers.get(storyId);
+    const label =
+      secNum !== undefined && labels?.footerForSection
+        ? labels.footerForSection(String(secNum))
+        : labels?.footer;
     return {
       key: `word-story:${storyId}`,
       kind: "body",
-      ...(labels?.footer ? { label: labels.footer } : {}),
+      ...(label ? { label } : {}),
     };
   }
   if (storyId.startsWith(FOOTNOTE_STORY_PREFIX)) {
@@ -467,6 +509,7 @@ function collectStorySegments(
   inheritedGroup: FindSegmentGroup | null,
   inheritedProtected: boolean,
   storyGroupLabels: WordDocStoryGroupLabels | undefined,
+  hfSectionNumbers: ReadonlyMap<string, number>,
   depth: number,
   out: WordDocFindSegmentMeta[],
   visitedStories: Set<string>,
@@ -476,7 +519,11 @@ function collectStorySegments(
 
   const blocks = listOrderedStoryBlocks(ydoc, storyId);
   let activeHeading: FindSegmentGroup | null = inheritedGroup;
-  const fallbackGroup = groupForStory(storyId, storyGroupLabels);
+  const fallbackGroup = groupForStory(
+    storyId,
+    storyGroupLabels,
+    hfSectionNumbers,
+  );
 
   for (const block of blocks) {
     if (block.kind === "para") {
@@ -599,6 +646,7 @@ function collectStorySegments(
               tableGroup,
               cellProtected,
               storyGroupLabels,
+              hfSectionNumbers,
               depth + 1,
               out,
               visitedStories,
@@ -628,6 +676,7 @@ export function collectWordDocFindSegments(
   storyGroupLabels?: WordDocStoryGroupLabels,
 ): WordDocFindSegmentMeta[] {
   const sheet = getWordDocStyleSheet(ydoc);
+  const hfSectionNumbers = buildHeaderFooterSectionNumbers(ydoc);
   const out: WordDocFindSegmentMeta[] = [];
   const visited = new Set<string>();
 
@@ -638,6 +687,7 @@ export function collectWordDocFindSegments(
     null,
     false,
     storyGroupLabels,
+    hfSectionNumbers,
     0,
     out,
     visited,
@@ -676,6 +726,7 @@ export function collectWordDocFindSegments(
       null,
       false,
       storyGroupLabels,
+      hfSectionNumbers,
       0,
       out,
       visited,
@@ -878,11 +929,13 @@ export class WordDocFindReplaceController implements FindReplaceController {
   private readonly isReadonlyFn: () => boolean;
   private readonly revisionActorOption?:
     WordDocRevisionActor | (() => WordDocRevisionActor | null);
-  private readonly storyGroupLabels?: WordDocStoryGroupLabels;
+  private readonly storyGroupLabelsOption?:
+    WordDocStoryGroupLabels | (() => WordDocStoryGroupLabels);
   private readonly onJumpToMatch?: (location: WordDocFindMatchLocation) => void;
   private readonly onRestoreFocus?: () => void;
   private readonly maxMatches: number;
-  private selectionScope: WordDocSelectionScope | null = null;
+  private latestSelectionScope: WordDocSelectionScope | null = null;
+  private lockedSelectionScope: WordDocSelectionScope | null = null;
   private lastObservedSelection: WordDocSelection | null = null;
   private segmentMetaById = new Map<string, WordDocFindSegmentMeta>();
   private activeAnchor: {
@@ -900,7 +953,7 @@ export class WordDocFindReplaceController implements FindReplaceController {
     this.session = options.session;
     this.isReadonlyFn = options.isReadonly ?? (() => this.session.readonly);
     this.revisionActorOption = options.revisionActor;
-    this.storyGroupLabels = options.storyGroupLabels;
+    this.storyGroupLabelsOption = options.storyGroupLabels;
     this.onJumpToMatch = options.onJumpToMatch;
     this.onRestoreFocus = options.onRestoreFocus;
     this.maxMatches = options.maxMatches ?? MAX_FIND_MATCHES;
@@ -940,6 +993,7 @@ export class WordDocFindReplaceController implements FindReplaceController {
 
     if (options?.resetOptions) {
       this.options$.next({ ...DEFAULT_FIND_OPTIONS });
+      this.lockedSelectionScope = null;
     }
     this.refreshSelectionAvailability({ preserveLastWhenEmpty: true });
 
@@ -975,7 +1029,8 @@ export class WordDocFindReplaceController implements FindReplaceController {
     this.clearDebounceTimer();
     this.pendingJumpOnActivate = false;
     this.activeAnchor = null;
-    this.selectionScope = null;
+    this.latestSelectionScope = null;
+    this.lockedSelectionScope = null;
     this.lastObservedSelection = null;
     this.segmentMetaById.clear();
     this.query$.next("");
@@ -1025,10 +1080,17 @@ export class WordDocFindReplaceController implements FindReplaceController {
     if (this.disposed) return;
     const current = this.options$.value;
     const nextValue = !current[key];
-    if (key === "inSelection" && nextValue) {
-      this.refreshSelectionAvailability({ preserveLastWhenEmpty: true });
-      if (!this.selectionScope) {
-        return;
+    if (key === "inSelection") {
+      if (nextValue) {
+        const scope = this.refreshSelectionAvailability({
+          preserveLastWhenEmpty: true,
+        });
+        if (!scope) {
+          return;
+        }
+        this.lockedSelectionScope = scope;
+      } else {
+        this.lockedSelectionScope = null;
       }
     }
     this.options$.next({ ...current, [key]: nextValue });
@@ -1214,7 +1276,7 @@ export class WordDocFindReplaceController implements FindReplaceController {
 
     if (sel && sel.kind === "text" && !isCollapsedWordSelection(sel)) {
       const normalized = normalizeTextSelectionOrder(this.session.ydoc, sel);
-      this.selectionScope = {
+      this.latestSelectionScope = {
         kind: "text",
         storyId: sel.storyId,
         startBlockId: normalized.start.blockId,
@@ -1223,7 +1285,7 @@ export class WordDocFindReplaceController implements FindReplaceController {
         endOffset: normalized.end.offset,
       };
       this.hasSelection$.next(true);
-      return this.selectionScope;
+      return this.latestSelectionScope;
     }
 
     if (sel && sel.kind === "tableCells") {
@@ -1232,17 +1294,17 @@ export class WordDocFindReplaceController implements FindReplaceController {
         sel,
       );
       if (allowedStoryIds.size > 0) {
-        this.selectionScope = { kind: "tableCells", allowedStoryIds };
+        this.latestSelectionScope = { kind: "tableCells", allowedStoryIds };
         this.hasSelection$.next(true);
-        return this.selectionScope;
+        return this.latestSelectionScope;
       }
     }
 
     if (!opts?.preserveLastWhenEmpty) {
-      this.selectionScope = null;
+      this.latestSelectionScope = null;
     }
-    this.hasSelection$.next(this.selectionScope !== null);
-    return this.selectionScope;
+    this.hasSelection$.next(this.latestSelectionScope !== null);
+    return this.latestSelectionScope;
   }
 
   showReadonlyNotice(): void {
@@ -1275,6 +1337,48 @@ export class WordDocFindReplaceController implements FindReplaceController {
       start: match.start,
       end: match.end,
     };
+  }
+
+  /**
+   * Read-only pre-flight check for `?find=` search handoffs: returns `true`
+   * iff `query` matches at least one live run across any Word document story
+   * under default literal case-insensitive options, without mutating state.
+   */
+  hasSearchHandoffMatch(query: string): boolean {
+    if (this.disposed) return false;
+    if (!query.trim()) return false;
+    const compiled = compileMatcher(query, DEFAULT_FIND_OPTIONS);
+    if (compiled.error !== null) return false;
+    const segments = collectWordDocFindSegments(this.session.ydoc);
+    for (const meta of segments) {
+      const runs = extractWordSearchableRuns(meta.yText);
+      for (const run of runs) {
+        if (run.text.length === 0) continue;
+        compiled.regex.lastIndex = 0;
+        if (compiled.regex.test(run.text)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Re-project localized story group labels on open matches (e.g. after a
+   * dynamic UI language change) while preserving the active match anchor.
+   */
+  refreshLabels(): void {
+    if (this.disposed || !this.active$.value || !this.query$.value) return;
+    this.clearDebounceTimer();
+    this.recompute({ preserveAnchor: true });
+  }
+
+  private resolveStoryGroupLabels(): WordDocStoryGroupLabels | undefined {
+    if (!this.storyGroupLabelsOption) return undefined;
+    if (typeof this.storyGroupLabelsOption === "function") {
+      return this.storyGroupLabelsOption();
+    }
+    return this.storyGroupLabelsOption;
   }
 
   private resolveRevisionActor(): WordDocRevisionActor | null {
@@ -1366,15 +1470,15 @@ export class WordDocFindReplaceController implements FindReplaceController {
     this.regexError$.next(null);
     const segments = collectWordDocFindSegments(
       this.session.ydoc,
-      this.storyGroupLabels,
+      this.resolveStoryGroupLabels(),
     );
     this.segmentMetaById = new Map(segments.map((s) => [s.segment.id, s]));
     const { intervalsBySeg: lockedBySeg, lockedStoryIds } =
       buildLockedControlIndex(this.session.ydoc);
 
     const selectionFilter =
-      options.inSelection && this.selectionScope
-        ? this.buildSelectionPredicate(segments, this.selectionScope)
+      options.inSelection && this.lockedSelectionScope
+        ? this.buildSelectionPredicate(segments, this.lockedSelectionScope)
         : null;
 
     const matches: FindMatch[] = [];
@@ -1505,10 +1609,13 @@ export class WordDocFindReplaceController implements FindReplaceController {
 
   private measureSelectionEndBlockLength(): number | null {
     if (!this.options$.value.inSelection) return null;
-    if (!this.selectionScope || this.selectionScope.kind !== "text") {
+    if (
+      !this.lockedSelectionScope ||
+      this.lockedSelectionScope.kind !== "text"
+    ) {
       return null;
     }
-    const segId = `word:${this.selectionScope.storyId}:${this.selectionScope.endBlockId}`;
+    const segId = `word:${this.lockedSelectionScope.storyId}:${this.lockedSelectionScope.endBlockId}`;
     const meta = this.segmentMetaById.get(segId);
     return meta ? meta.yText.length : null;
   }
@@ -1517,23 +1624,24 @@ export class WordDocFindReplaceController implements FindReplaceController {
     if (
       lengthBefore === null ||
       !this.options$.value.inSelection ||
-      !this.selectionScope ||
-      this.selectionScope.kind !== "text"
+      !this.lockedSelectionScope ||
+      this.lockedSelectionScope.kind !== "text"
     ) {
       return;
     }
-    const segId = `word:${this.selectionScope.storyId}:${this.selectionScope.endBlockId}`;
+    const segId = `word:${this.lockedSelectionScope.storyId}:${this.lockedSelectionScope.endBlockId}`;
     const meta = this.segmentMetaById.get(segId);
     if (!meta) return;
     const delta = meta.yText.length - lengthBefore;
     if (delta === 0) return;
     const minEnd =
-      this.selectionScope.startBlockId === this.selectionScope.endBlockId
-        ? this.selectionScope.startOffset
+      this.lockedSelectionScope.startBlockId ===
+      this.lockedSelectionScope.endBlockId
+        ? this.lockedSelectionScope.startOffset
         : 0;
-    this.selectionScope.endOffset = Math.max(
+    this.lockedSelectionScope.endOffset = Math.max(
       minEnd,
-      this.selectionScope.endOffset + delta,
+      this.lockedSelectionScope.endOffset + delta,
     );
   }
 

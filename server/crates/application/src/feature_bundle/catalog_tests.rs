@@ -352,6 +352,9 @@ fn bundle(id: &str, version: &str, base: bool, include_assets: bool) -> Captured
     databases: BTreeMap::from([("databases".into(), sources)]),
     assistants,
     workflows: BTreeMap::new(),
+    pdf_templates: BTreeMap::new(),
+    mail_catalogs: BTreeMap::new(),
+    html_catalogs: BTreeMap::new(),
   }
 }
 fn source(
@@ -928,6 +931,9 @@ fn doc_only_bundle(id: &str, version: &str, slug: &str, doc_version: &str, bytes
     databases: BTreeMap::new(),
     assistants: BTreeMap::new(),
     workflows: BTreeMap::new(),
+    pdf_templates: BTreeMap::new(),
+    mail_catalogs: BTreeMap::new(),
+    html_catalogs: BTreeMap::new(),
   }
 }
 
@@ -1050,4 +1056,266 @@ fn first_party_multi_bundle_transfer_enforces_fencing_non_downgrade_and_immutabi
     .unwrap_err()
     .contains("immutable native source changed")
   );
+}
+
+fn pdf_only_bundle(
+  bundle_id: &str,
+  bundle_version: &str,
+  slug: &str,
+  pdf_version: &str,
+  main_typ: &[u8],
+) -> CapturedFeatureBundle {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf");
+  let manifest_raw = std::fs::read(root.join(format!("{slug}/manifest.json"))).unwrap();
+  let mut manifest_json: serde_json::Value = serde_json::from_slice(&manifest_raw).unwrap();
+  manifest_json["version"] = serde_json::Value::String(pdf_version.into());
+  let manifest_bytes = serde_json::to_vec(&manifest_json).unwrap();
+  let parsed: myoxus_domain::pdf_template_manifest::PdfTemplateManifest =
+    serde_json::from_slice(&manifest_bytes).unwrap();
+
+  let manifest_path = format!("pdf/{slug}/manifest.json");
+  let main_path = format!("pdf/{slug}/main.typ");
+  let mut files = BTreeMap::from([
+    (manifest_path.clone(), manifest_bytes.clone()),
+    (main_path.clone(), main_typ.to_vec()),
+  ]);
+  let mut pdf_files = BTreeMap::from([("main.typ".into(), main_typ.to_vec())]);
+  for asset in &parsed.assets {
+    if asset == "main.typ" {
+      continue;
+    }
+    let bytes = std::fs::read(root.join(format!("{slug}/{asset}"))).unwrap();
+    files.insert(format!("pdf/{slug}/{asset}"), bytes.clone());
+    pdf_files.insert(asset.clone(), bytes);
+  }
+  let manifest_sha = hex::encode(Sha256::digest(&manifest_bytes));
+  let component_id = format!("pdf.{slug}");
+  let manifest = FeatureBundleManifest {
+    format_version: 1,
+    id: bundle_id.into(),
+    version: bundle_version.into(),
+    capabilities: BTreeMap::from([("pdfTemplate".into(), 1)]),
+    components: vec![FeatureComponent {
+      id: component_id.clone(),
+      kind: FeatureComponentKind::PdfTemplate,
+      path: manifest_path,
+      sha256: manifest_sha,
+      native_identity: Some(FeatureBundleIdentity {
+        id: slug.into(),
+        version: pdf_version.into(),
+      }),
+      artwork: None,
+    }],
+    files: files
+      .iter()
+      .map(|(path, bytes)| (path.clone(), hex::encode(Sha256::digest(bytes))))
+      .collect(),
+    links: vec![],
+    exports: vec![],
+  };
+  let archive = FeatureArchive::new(serde_json::to_vec(&manifest).unwrap());
+  CapturedFeatureBundle {
+    inventory: FeatureInventory { manifest, files }.validate().unwrap(),
+    archive,
+    databases: BTreeMap::new(),
+    assistants: BTreeMap::new(),
+    workflows: BTreeMap::new(),
+    pdf_templates: BTreeMap::from([(
+      component_id,
+      super::super::CapturedPdfBundle {
+        slug: slug.into(),
+        manifest: parsed,
+        manifest_bytes,
+        files: pdf_files,
+      },
+    )]),
+    mail_catalogs: BTreeMap::new(),
+    html_catalogs: BTreeMap::new(),
+  }
+}
+
+#[test]
+fn pdf_system_bundle_enforces_first_party_ownership_non_downgrade_and_asset_immutability() {
+  let base = bundle("platform", "1.0.0", true, false);
+  let pdf_v17 = pdf_only_bundle("myoxus.features.pdf-templates", "1.0.0", "default", "1.7.0", b"// v1.7");
+  let (rel_v17, cat_v17) = source_with_bundles(&base, std::slice::from_ref(&pdf_v17), &[], &[]);
+
+  // Valid first-party assembly surfaces the in-memory PDF catalog.
+  let resolved = assemble_feature_catalogs(&rel_v17, &cat_v17, &[base.clone(), pdf_v17.clone()]).unwrap();
+  assert!(resolved.pdf_catalog.as_ref().unwrap().get("default").is_some());
+
+  // Optional provider attempting to ship a PdfTemplate is rejected fail-closed.
+  let (opt_rel, opt_cat) = source(&base, std::slice::from_ref(&pdf_v17), &[]);
+  assert!(
+    assemble_feature_catalogs(&opt_rel, &opt_cat, &[base.clone(), pdf_v17.clone()])
+      .unwrap_err()
+      .contains("cannot own first-party system template catalogs")
+  );
+
+  // Downgrading a first-party PDF template version is rejected fail-closed.
+  let pdf_v16 = pdf_only_bundle("myoxus.features.pdf-templates", "1.1.0", "default", "1.6.0", b"// v1.6");
+  let (rel_v16, cat_v16) = source_with_bundles(&base, std::slice::from_ref(&pdf_v16), &[], &[]);
+  assert!(
+    validate_feature_release_candidate(
+      &rel_v16,
+      &cat_v16,
+      &[base.clone(), pdf_v16],
+      Some((&rel_v17, &cat_v17, &[base.clone(), pdf_v17.clone()])),
+    )
+    .unwrap_err()
+    .contains("native current source cannot downgrade")
+  );
+
+  // Mutating an asset byte (`main.typ`) at equal PDF template version `1.7.0` is rejected fail-closed.
+  let pdf_tampered = pdf_only_bundle(
+    "myoxus.features.pdf-templates",
+    "1.1.0",
+    "default",
+    "1.7.0",
+    b"// tampered",
+  );
+  let (rel_tampered, cat_tampered) = source_with_bundles(&base, std::slice::from_ref(&pdf_tampered), &[], &[]);
+  assert!(
+    validate_feature_release_candidate(
+      &rel_tampered,
+      &cat_tampered,
+      &[base.clone(), pdf_tampered],
+      Some((&rel_v17, &cat_v17, &[base.clone(), pdf_v17.clone()])),
+    )
+    .unwrap_err()
+    .contains("immutable native source changed")
+  );
+
+  // Duplicate active PDF template slug across two first-party bundles fails closed.
+  let pdf_dup = pdf_only_bundle("myoxus.features.pdf-extra", "1.0.0", "default", "1.8.0", b"// v1.8");
+  let (rel_dup, cat_dup) = source_with_bundles(&base, &[pdf_v17.clone(), pdf_dup.clone()], &[], &[]);
+  let dup_err = assemble_feature_catalogs(&rel_dup, &cat_dup, &[base.clone(), pdf_v17, pdf_dup]).unwrap_err();
+  assert!(
+    dup_err.contains("duplicate active native provider: default")
+      || dup_err.contains("duplicate active PDF template slug"),
+    "{dup_err}"
+  );
+
+  // MailCatalog & HtmlCatalog: identical content transfers across first-party bundles at equal version,
+  // while mutated bytes at equal version, version downgrades, and duplicate active providers fail closed.
+  let system_catalog_bundle = |bundle_id: &str, bundle_version: &str, kind: FeatureComponentKind, body: &[u8]| {
+    let (cap, comp_id, path, file_key) = match kind {
+      FeatureComponentKind::MailCatalog => ("mailCatalog", "mail.catalog", "mail/_layout.html", "_layout.html"),
+      FeatureComponentKind::HtmlCatalog => (
+        "htmlCatalog",
+        "html.catalog",
+        "html/public_page.html.tera",
+        "public_page.html.tera",
+      ),
+      _ => unreachable!(),
+    };
+    let files = BTreeMap::from([(path.to_string(), body.to_vec())]);
+    let manifest = FeatureBundleManifest {
+      format_version: 1,
+      id: bundle_id.into(),
+      version: bundle_version.into(),
+      capabilities: BTreeMap::from([(cap.into(), 1)]),
+      components: vec![FeatureComponent {
+        id: comp_id.into(),
+        kind,
+        path: path.into(),
+        sha256: hex::encode(Sha256::digest(body)),
+        native_identity: None,
+        artwork: None,
+      }],
+      files: BTreeMap::from([(path.into(), hex::encode(Sha256::digest(body)))]),
+      links: vec![],
+      exports: vec![],
+    };
+    let archive = FeatureArchive::new(serde_json::to_vec(&manifest).unwrap());
+    let mut mail_catalogs = BTreeMap::new();
+    let mut html_catalogs = BTreeMap::new();
+    let catalog_files = BTreeMap::from([(file_key.to_string(), body.to_vec())]);
+    match kind {
+      FeatureComponentKind::MailCatalog => {
+        mail_catalogs.insert(
+          comp_id.into(),
+          super::super::CapturedMailCatalog { files: catalog_files },
+        );
+      }
+      FeatureComponentKind::HtmlCatalog => {
+        html_catalogs.insert(
+          comp_id.into(),
+          super::super::CapturedHtmlCatalog { files: catalog_files },
+        );
+      }
+      _ => unreachable!(),
+    }
+    CapturedFeatureBundle {
+      inventory: FeatureInventory { manifest, files }.validate().unwrap(),
+      archive,
+      databases: BTreeMap::new(),
+      assistants: BTreeMap::new(),
+      workflows: BTreeMap::new(),
+      pdf_templates: BTreeMap::new(),
+      mail_catalogs,
+      html_catalogs,
+    }
+  };
+
+  for (kind, dup_msg) in [
+    (
+      FeatureComponentKind::MailCatalog,
+      "duplicate active native provider: mail-catalog",
+    ),
+    (
+      FeatureComponentKind::HtmlCatalog,
+      "duplicate active native provider: html-catalog",
+    ),
+  ] {
+    let old_b = system_catalog_bundle("myoxus.features.sys-a", "1.1.0", kind, b"v1.1");
+    let same_transfer = system_catalog_bundle("myoxus.features.sys-b", "1.1.0", kind, b"v1.1");
+    let mutated_transfer = system_catalog_bundle("myoxus.features.sys-b", "1.1.0", kind, b"tampered");
+    let downgraded = system_catalog_bundle("myoxus.features.sys-b", "1.0.0", kind, b"v1.0");
+    let (rel_old, cat_old) = source_with_bundles(&base, std::slice::from_ref(&old_b), &[], &[]);
+    let (rel_same, cat_same) = source_with_bundles(&base, std::slice::from_ref(&same_transfer), &[], &[]);
+    // Identical catalog files transferred across first-party bundles at equal version succeed.
+    validate_feature_release_candidate(
+      &rel_same,
+      &cat_same,
+      &[base.clone(), same_transfer],
+      Some((&rel_old, &cat_old, &[base.clone(), old_b.clone()])),
+    )
+    .expect("identical first-party catalog transfer at equal version must succeed");
+
+    // Mutated bytes at equal version across first-party bundles fail closed.
+    let (rel_mut, cat_mut) = source_with_bundles(&base, std::slice::from_ref(&mutated_transfer), &[], &[]);
+    assert!(
+      validate_feature_release_candidate(
+        &rel_mut,
+        &cat_mut,
+        &[base.clone(), mutated_transfer],
+        Some((&rel_old, &cat_old, &[base.clone(), old_b.clone()])),
+      )
+      .unwrap_err()
+      .contains("immutable native source changed")
+    );
+
+    // Downgrade fails closed.
+    let (rel_down, cat_down) = source_with_bundles(&base, std::slice::from_ref(&downgraded), &[], &[]);
+    assert!(
+      validate_feature_release_candidate(
+        &rel_down,
+        &cat_down,
+        &[base.clone(), downgraded],
+        Some((&rel_old, &cat_old, &[base.clone(), old_b.clone()])),
+      )
+      .unwrap_err()
+      .contains("native current source cannot downgrade")
+    );
+
+    // Duplicate active providers fail closed.
+    let other_active = system_catalog_bundle("myoxus.features.sys-c", "1.2.0", kind, b"v1.2");
+    let (rel_dup2, cat_dup2) = source_with_bundles(&base, &[old_b.clone(), other_active.clone()], &[], &[]);
+    assert!(
+      assemble_feature_catalogs(&rel_dup2, &cat_dup2, &[base.clone(), old_b, other_active])
+        .unwrap_err()
+        .contains(dup_msg)
+    );
+  }
 }

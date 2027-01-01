@@ -17,7 +17,9 @@ mod mime;
 mod render;
 mod smtp;
 mod templates;
-pub use templates::{MAIL_LANGUAGES, MailTemplateRenderer, RenderedMail};
+pub use templates::{
+  MAIL_INLINE_ASSETS, MAIL_LANGUAGES, MailTemplateRenderer, RenderedMail, required_mail_catalog_files,
+};
 
 pub use smtp::{SmtpClient, SmtpDeliveryError, SmtpFailurePhase, SmtpTransportConfig, SmtpTransportMode};
 

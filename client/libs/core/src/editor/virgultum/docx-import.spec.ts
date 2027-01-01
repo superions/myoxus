@@ -54,6 +54,7 @@ function setup(options?: { canCreate?: () => Promise<boolean> }) {
     },
   );
   const waitForDocSynced = vi.fn(async () => {});
+  const markLocalEditorKindCreated = vi.fn();
   const release = vi.fn();
   const createDoc = vi.fn(() => {
     throw new Error("DOCX must never create a client page");
@@ -73,6 +74,7 @@ function setup(options?: { canCreate?: () => Promise<boolean> }) {
     ])
     .store(DocsStore, {
       addPriorityLoad: vi.fn(() => release),
+      markLocalEditorKindCreated,
       waitForCreateAcknowledgement,
       waitForDocSynced,
       watchDocIds: () => new LiveData<string[]>([]),
@@ -111,6 +113,7 @@ function setup(options?: { canCreate?: () => Promise<boolean> }) {
     fetch,
     createDoc,
     release,
+    markLocalEditorKindCreated,
     waitForCreateAcknowledgement,
     waitForDocSynced,
     waitForSyncReady,
@@ -177,12 +180,13 @@ test.each(["file", "attachment"])(
   },
 );
 
-test("DOCX shares one owned request and opens only a synchronized server-created page", async () => {
+test("DOCX shares one owned request, defaults to native Textdokument without mounting Virgultum, and preserves secondary Page conversion", async () => {
   const {
     docs,
     fetch,
     createDoc,
     release,
+    markLocalEditorKindCreated,
     waitForCreateAcknowledgement,
     waitForDocSynced,
     waitForSyncReady,
@@ -207,6 +211,7 @@ test("DOCX shares one owned request and opens only a synchronized server-created
   const result = await first;
   expect(result).toMatchObject({
     status: "complete",
+    mode: "word_doc",
     id: "server-page",
     filename: "Überblick.docx",
     workspaceId: "origin-workspace",
@@ -218,21 +223,34 @@ test("DOCX shares one owned request and opens only a synchronized server-created
     string,
     RequestInit,
   ];
-  expect(url).toBe("/api/workspaces/origin-workspace/docs/import/office");
+  expect(url).toBe("/api/workspaces/origin-workspace/docs/import/word-doc");
   expect(options.credentials).toBe("include");
   expect((options.body as FormData).get("file")).toBeInstanceOf(File);
+  expect(markLocalEditorKindCreated).toHaveBeenCalledWith(
+    "server-page",
+    "word_document",
+  );
+  expect(open).not.toHaveBeenCalled();
+  expect(waitForCreateAcknowledgement).not.toHaveBeenCalled();
+  expect(waitForSyncReady).not.toHaveBeenCalled();
+  expect(waitForDocSynced).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledTimes(1);
+  expect(createDoc).not.toHaveBeenCalled();
+  const next = await docs.importDocx(async () => file, "/next-origin", {
+    mode: "page",
+  });
+  expect(next?.status).toBe("complete");
+  expect(next?.mode).toBe("page");
+  expect(next?.attemptId).not.toBe(result?.attemptId);
+  expect(fetch.mock.calls[1]?.[0]).toBe(
+    "/api/workspaces/origin-workspace/docs/import/office",
+  );
+  expect(open).toHaveBeenCalledWith("server-page", { readonly: true });
   expect(waitForCreateAcknowledgement).toHaveBeenCalledWith(
     "server-page",
     expect.any(AbortSignal),
   );
-  expect(open).toHaveBeenCalledWith("server-page", { readonly: true });
   expect(waitForSyncReady).toHaveBeenCalledWith(expect.any(AbortSignal));
-  expect(waitForDocSynced).not.toHaveBeenCalled();
-  expect(release).toHaveBeenCalledTimes(1);
-  expect(createDoc).not.toHaveBeenCalled();
-  const next = await docs.importDocx(async () => file, "/next-origin");
-  expect(next?.status).toBe("complete");
-  expect(next?.attemptId).not.toBe(result?.attemptId);
   docs.dismissDocxImportResult(result!.attemptId);
   expect(docs.docxImport$.value).toBe(next);
   docs.dismissDocxImportResult(next!.attemptId);
@@ -522,6 +540,17 @@ test("DocsService.importOfficeBlocks and convertBlobToDoc call dedicated endpoin
   });
   expect(blobRes?.status).toBe("complete");
   expect(fetch.mock.calls[1]?.[0]).toBe(
+    "/api/workspaces/origin-workspace/docs/import/word-doc/from-blob",
+  );
+
+  const pageBlobRes = await docs.convertBlobToDoc({
+    blobKey: "attachments/doc.docx",
+    filename: "doc.docx",
+    origin: "/page-1",
+    mode: "page",
+  });
+  expect(pageBlobRes?.status).toBe("complete");
+  expect(fetch.mock.calls[2]?.[0]).toBe(
     "/api/workspaces/origin-workspace/docs/import/office/from-blob",
   );
 
@@ -670,6 +699,72 @@ test("DocsService.importDocx handles .odt/.doc/.rtf and ephemeral password unloc
   const callsAfterUnlock = fetch.mock.calls.length;
   await docs.retryOfficeImportWithPassword(second!.attemptId, "correct-pw");
   expect(fetch.mock.calls.length).toBe(callsAfterUnlock);
+
+  // `.docm`/`.dotx`/`.dotm` are accepted in native `word_doc` mode (honoring MIME policy)
+  // and rejected client-side in `page` mode without hitting `/docs/import/office`.
+  const dotm = new File(["macro-template"], "letter.dotm", {
+    type: "application/vnd.ms-word.template.macroEnabled.12",
+  });
+  const rejectedPage = await docs.importDocx(async () => dotm, "/all", {
+    mode: "page",
+  });
+  expect(rejectedPage).toMatchObject({ status: "error", reason: "format" });
+  expect(fetch.mock.calls.length).toBe(callsAfterUnlock);
+
+  fetch.mockResolvedValueOnce(
+    new Response(JSON.stringify({ code: "mime_policy_blocked" }), {
+      status: 422,
+    }),
+  );
+  const blocked = await docs.importDocx(async () => dotm, "/all");
+  expect(blocked).toMatchObject({ status: "error", reason: "policy" });
+
+  // Encrypted blob promotion retry preserves mode, declaredMime, and sourceDocId.
+  fetch.mockResolvedValueOnce(
+    new Response(JSON.stringify({ code: "password_required" }), {
+      status: 422,
+    }),
+  );
+  fetch.mockResolvedValueOnce(
+    new Response(JSON.stringify({ id: "promoted-doc", title: "Promoted" }), {
+      status: 201,
+    }),
+  );
+  const lockedBlob = await docs.convertBlobToDoc({
+    blobKey: "blob-secret",
+    filename: "memo.dotx",
+    origin: "/doc-1",
+    mode: "word_doc",
+    declaredMime:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    sourceDocId: "page-origin",
+  });
+  expect(lockedBlob).toMatchObject({
+    status: "error",
+    reason: "password_required",
+    canRetryWithPassword: true,
+  });
+  const unlockedBlob = await docs.retryOfficeImportWithPassword(
+    lockedBlob!.attemptId,
+    "unlock-123",
+  );
+  expect(unlockedBlob).toMatchObject({
+    status: "complete",
+    mode: "word_doc",
+    id: "promoted-doc",
+  });
+  const retryReq = fetch.mock.calls.at(-1) as unknown as [string, RequestInit];
+  expect(retryReq[0]).toBe(
+    "/api/workspaces/origin-workspace/docs/import/word-doc/from-blob",
+  );
+  expect(JSON.parse(String(retryReq[1].body))).toEqual({
+    blobKey: "blob-secret",
+    filename: "memo.dotx",
+    declaredMime:
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    password: "unlock-123",
+    sourceDocId: "page-origin",
+  });
 });
 
 test("convertBlobToDoc publishes importing state synchronously and importOfficeBlocks orders targetDocId before file", async () => {

@@ -294,11 +294,14 @@ describe("ImportDialog", () => {
     });
 
     await waitFor(() => expect(importDocx).toHaveBeenCalledTimes(1));
-    const [selectFile, originPath] = importDocx.mock.calls[0] as unknown as [
+    const [selectFile, originPath, options] = importDocx.mock
+      .calls[0] as unknown as [
       () => Promise<File | undefined>,
       string,
+      { mode?: string } | undefined,
     ];
     expect(originPath).toBe("/all");
+    expect(options).toEqual({ mode: "word_doc" });
     expect(await selectFile()).toBe(dropped);
     expect(state.openFilesWith).not.toHaveBeenCalled();
   });
@@ -357,11 +360,50 @@ describe("ImportDialog", () => {
     view.unmount();
     close.mockReset();
     importDocx.mockResolvedValueOnce({
+      attemptId: "a0",
+      workspaceId: "ws-1",
+      workspaceName: "Main",
+      origin: "/all",
+      filename: "proposal.docx",
+      mode: "word_doc",
+      status: "complete",
+      id: "new-word-doc-1",
+      title: "Proposal",
+      warnings: [],
+      ready: true,
+    } as never);
+
+    const viewWord = render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={file}
+          targetDocId="page-1"
+          onInsertBlocks={onInsertBlocks}
+          onInsertLinkedSubPage={onInsertLinkedSubPage}
+          onKeepAttachment={onKeepAttachment}
+          close={close}
+        />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("office-insert-choice-word-doc"));
+    await waitFor(() =>
+      expect(onInsertLinkedSubPage).toHaveBeenCalledWith("new-word-doc-1"),
+    );
+    expect(importDocx).toHaveBeenLastCalledWith(expect.any(Function), "/all", {
+      mode: "word_doc",
+    });
+    expect(close).toHaveBeenCalledTimes(1);
+
+    viewWord.unmount();
+    close.mockReset();
+    importDocx.mockResolvedValueOnce({
       attemptId: "a1",
       workspaceId: "ws-1",
       workspaceName: "Main",
       origin: "/all",
       filename: "proposal.docx",
+      mode: "page",
       status: "complete",
       id: "new-subpage-1",
       title: "Proposal",
@@ -386,6 +428,9 @@ describe("ImportDialog", () => {
     await waitFor(() =>
       expect(onInsertLinkedSubPage).toHaveBeenCalledWith("new-subpage-1"),
     );
+    expect(importDocx).toHaveBeenLastCalledWith(expect.any(Function), "/all", {
+      mode: "page",
+    });
     expect(close).toHaveBeenCalledTimes(1);
 
     view2.unmount();
@@ -431,6 +476,29 @@ describe("ImportDialog", () => {
       "com.myoxus.import.word.unknown",
     );
     view3.unmount();
+
+    // `.dotx`/`.docm` offer native Text document and attachment only (no Page choices).
+    const dotxFile = new File(["dotx"], "template.dotx", {
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    });
+    const viewDotx = render(
+      <MyoxusUIProvider>
+        <OfficeFileInsertDialog
+          file={dotxFile}
+          targetDocId="page-1"
+          onInsertBlocks={onInsertBlocks}
+          onInsertLinkedSubPage={onInsertLinkedSubPage}
+          onKeepAttachment={onKeepAttachment}
+          close={close}
+        />
+      </MyoxusUIProvider>,
+    );
+    expect(screen.getByText("DOTX")).toBeTruthy();
+    expect(screen.getByTestId("office-insert-choice-word-doc")).toBeTruthy();
+    expect(screen.getByTestId("office-insert-choice-attachment")).toBeTruthy();
+    expect(screen.queryByTestId("office-insert-choice-blocks")).toBeNull();
+    expect(screen.queryByTestId("office-insert-choice-subpage")).toBeNull();
+    viewDotx.unmount();
   });
 
   test("dropping .odt/.rtf/.doc files onto ImportDialog imports directly and OfficeFileInsertDialog unlocks password-protected files inline", async () => {

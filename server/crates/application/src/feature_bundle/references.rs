@@ -20,6 +20,9 @@ enum NativeKind {
   Document,
   Presentation,
   Diagram,
+  PdfTemplate,
+  MailCatalog,
+  HtmlCatalog,
   Workflow,
   Artwork,
   Group,
@@ -345,6 +348,7 @@ fn native_reference<'a>(
     | FeatureComponentKind::DocumentTemplate
     | FeatureComponentKind::PresentationTemplate
     | FeatureComponentKind::DiagramTemplate
+    | FeatureComponentKind::PdfTemplate
     | FeatureComponentKind::Workflow => {
       resolved.digest = Some(component.sha256.clone());
       let identity = component
@@ -359,7 +363,18 @@ fn native_reference<'a>(
         FeatureComponentKind::Workflow => NativeKind::Workflow,
         FeatureComponentKind::PresentationTemplate => NativeKind::Presentation,
         FeatureComponentKind::DiagramTemplate => NativeKind::Diagram,
+        FeatureComponentKind::PdfTemplate => NativeKind::PdfTemplate,
         _ => NativeKind::Document,
+      };
+    }
+    FeatureComponentKind::MailCatalog | FeatureComponentKind::HtmlCatalog => {
+      resolved.digest = Some(component.sha256.clone());
+      if reference.export != component.id || reference.key.is_some() {
+        return Err("system template catalog export identity/key mismatch".into());
+      }
+      resolved.kind = match component.kind {
+        FeatureComponentKind::MailCatalog => NativeKind::MailCatalog,
+        _ => NativeKind::HtmlCatalog,
       };
     }
     FeatureComponentKind::Artwork => {

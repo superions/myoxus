@@ -709,7 +709,7 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
 
     await screen.findByText("Unlocked content body");
 
-    // Click sibling header CTA -> converts in one click with ephemeral password and closes Peek.
+    // Click sibling header CTA -> promotes to native Textdokument in one click with ephemeral password and closes Peek.
     const editBtn = screen.getByTestId("office-attachment-edit-as-page");
     fireEvent.click(editBtn);
 
@@ -718,6 +718,9 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
         blobKey: "blob-office-1",
         filename: "secret.docx",
         origin: "/doc-1",
+        mode: "word_doc",
+        declaredMime:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         password: "correct-pass",
       }),
     );
@@ -793,6 +796,43 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       "office-attachment-edit-as-page",
     ) as HTMLButtonElement;
     expect(writableBtn.disabled).toBe(false);
+    cleanup();
+
+    // `.dotx`/`.docm`/`.dotm` skip `/docs/office-preview`, hide secondary Page conversion,
+    // and retain the primary native Text document CTA.
+    const dotxFetch = vi.fn();
+    const dotxConvert = vi.fn().mockResolvedValue(null);
+    const dotxProvider = createOfficeFramework({
+      fetchMock: dotxFetch,
+      convertBlobToDoc: dotxConvert,
+    });
+    const dotxModel = createOfficeAttachmentModel({
+      name: "letterhead.dotx",
+      type: "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+      sourceId: "blob-dotx-1",
+    });
+    renderWithProvider(
+      <FrameworkRoot framework={dotxProvider as never}>
+        <AttachmentViewer model={dotxModel} />
+      </FrameworkRoot>,
+    );
+    expect(dotxFetch).not.toHaveBeenCalled();
+    expect(
+      screen.getByTestId("office-attachment-format-badge").textContent,
+    ).toBe("DOTX");
+    fireEvent.click(screen.getByRole("button", { name: "Menü öffnen" }));
+    expect(
+      screen.queryByTestId("office-attachment-convert-to-page"),
+    ).toBeNull();
+    fireEvent.click(screen.getByTestId("office-attachment-edit-as-page"));
+    expect(dotxConvert).toHaveBeenCalledWith({
+      blobKey: "blob-dotx-1",
+      filename: "letterhead.dotx",
+      origin: "/doc-1",
+      mode: "word_doc",
+      declaredMime:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    });
   });
 
   test("AttachmentEmbedPreview dispatches Office files to OfficeAttachmentEmbedded with Peek action", async () => {
@@ -898,6 +938,9 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       blobKey: "blob-b",
       filename: "secret.docx",
       origin: "/doc-1",
+      mode: "word_doc",
+      declaredMime:
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
   });
 

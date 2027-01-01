@@ -404,7 +404,7 @@ async fn export_public_into_staging(
       fs::create_dir_all(&pages_dir).with_context(|| format!("create {}", pages_dir.display()))?;
       let mut pages = Vec::with_capacity(metrics.pages.len());
       let mut exported_assets = Vec::with_capacity(rendered_pages.len() + 1);
-      for (idx, (p, png_bytes)) in metrics.pages.iter().zip(rendered_pages.into_iter()).enumerate() {
+      for (idx, (p, png_bytes)) in metrics.pages.iter().zip(rendered_pages).enumerate() {
         let filename = format!("{idx}.png");
         let rel_page = format!("word-pages/{filename}");
         let size_bytes = png_bytes.len() as i64;

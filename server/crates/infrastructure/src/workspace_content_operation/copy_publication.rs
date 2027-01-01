@@ -124,18 +124,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
       }
     };
 
-    let mut written_word_doc_packages: Vec<(
-      String,
-      String,
-      Uuid,
-      Uuid,
-      i64,
-      Vec<u8>,
-      String,
-      String,
-      serde_json::Value,
-      bool,
-    )> = Vec::new();
+    let mut written_word_doc_packages: Vec<WrittenWordDocPackage> = Vec::new();
     let mut extra_word_doc_bytes: u64 = 0;
     let mut validated_word_docs = Vec::new();
     // Pre-validate every WordDocPackage entry before materializing any blob or package object.
@@ -225,20 +214,22 @@ impl PgWorkspaceContentCopyPublicationRepository {
       ));
     }
 
-    let mut word_doc_seq = 2_000_000_i64;
     for (
-      resource,
-      internal_doc_id,
-      source_format,
-      package_flavor,
-      content_type,
-      protected_flags,
-      edited,
-      bytes,
-      sha256,
-      sha_bytes,
-      size_i64,
-    ) in validated_word_docs
+      intent_seq,
+      (
+        resource,
+        internal_doc_id,
+        source_format,
+        package_flavor,
+        content_type,
+        protected_flags,
+        edited,
+        bytes,
+        sha256,
+        sha_bytes,
+        size_i64,
+      ),
+    ) in (2_000_000_i64..).zip(validated_word_docs)
     {
       let package_id = Uuid::new_v5(
         &batch.operation.id,
@@ -251,8 +242,6 @@ impl PgWorkspaceContentCopyPublicationRepository {
       );
       let object_key = format!("word-doc-packages/{package_id}");
 
-      let intent_seq = word_doc_seq;
-      word_doc_seq += 1;
       use myoxus_application::workspace_content_operation::WorkspaceContentOperationRepository;
       if let Err(err) = PgWorkspaceContentOperationRepository::new(self.pool.clone(), self.database_templates.clone())
         .append_compensation(
@@ -929,24 +918,26 @@ impl WorkspaceContentCopyPublicationPort for PgWorkspaceContentCopyPublicationRe
 }
 
 #[allow(clippy::type_complexity)]
+type WrittenWordDocPackage = (
+  String,
+  String,
+  Uuid,
+  Uuid,
+  i64,
+  Vec<u8>,
+  String,
+  String,
+  serde_json::Value,
+  bool,
+);
+
 async fn cleanup_copy_artifacts_on_abort(
   pool: &PgPool,
   storage: &dyn BlobStoragePort,
   operation_id: Uuid,
   target_workspace_id: Uuid,
   newly_written_blob_keys: &BTreeSet<String>,
-  written_word_doc_packages: &[(
-    String,
-    String,
-    Uuid,
-    Uuid,
-    i64,
-    Vec<u8>,
-    String,
-    String,
-    serde_json::Value,
-    bool,
-  )],
+  written_word_doc_packages: &[WrittenWordDocPackage],
 ) -> AuthResult<()> {
   let mut first_err: Option<AuthError> = None;
   if let Err(err) = cleanup_operation_blob_keys(pool, storage, operation_id, newly_written_blob_keys).await {

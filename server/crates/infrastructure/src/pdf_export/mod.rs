@@ -20,6 +20,7 @@
 pub mod assignments_repo;
 pub mod blob_store;
 pub mod brand_repo;
+pub mod export_zip;
 pub mod fonts_repo;
 pub mod icc_bootstrap;
 pub mod icc_repo;
@@ -35,6 +36,7 @@ pub mod verapdf_client;
 pub use assignments_repo::PgPdfWorkspaceTemplateAssignmentRepository;
 pub use blob_store::PdfBlobStore;
 pub use brand_repo::PgPdfWorkspaceBrandAssetRepository;
+pub use export_zip::{ExportedPdfTemplateZip, build_pdf_template_export_zip, export_pdf_template_zip};
 pub use fonts_repo::PgPdfFontRepository;
 pub use icc_bootstrap::{
   SYSTEM_CMYK_SWOP_PROFILE_NAME, SYSTEM_ICC_PROFILE_NAMES, SYSTEM_POSTSCRIPT_CMYK_PROFILE_NAME,
@@ -42,11 +44,12 @@ pub use icc_bootstrap::{
 };
 pub use icc_repo::PgPdfIccProfileRepository;
 pub use jobs_repo::PgPdfExportJobStore;
-pub use registry::PgPdfTemplateRegistry;
+pub use registry::{PgPdfTemplateRegistry, is_system_pdf_template_row};
 pub use registry_cache::{CachingPdfTemplateRegistry, PDF_TEMPLATE_INVALIDATE_CHANNEL};
 pub use render_audit_repo::PgPdfExportRenderAuditRepository;
 pub use template_bootstrap::{
-  SYSTEM_TEMPLATE_SLUGS, ensure_default_pdf_template_assignments, seed_system_pdf_templates, system_template_id,
+  IncompatibleAdminPdfTemplate, PdfTemplateEngineVerificationReport, SYSTEM_TEMPLATE_SLUGS,
+  ensure_default_pdf_template_assignments, reconcile_system_pdf_templates, system_template_id,
   verify_active_pdf_template_engines,
 };
 pub use template_engine_migration::{

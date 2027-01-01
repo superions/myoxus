@@ -36,7 +36,16 @@ export const SharePageBrandingFooter = () => {
         {t["com.myoxus.share-page.footer.built-with"]()}
       </PublicShareFloatingBrandText>
       <PublicShareFloatingBrandIcon>
-        <BrandAssetImage slot="productMark" alt="Myoxus Product Mark" />
+        <BrandAssetImage
+          slot="productMark"
+          alt="Myoxus Product Mark"
+          style={{
+            display: "block",
+            height: "100%",
+            objectFit: "contain",
+            width: "100%",
+          }}
+        />
       </PublicShareFloatingBrandIcon>
     </PublicShareFloatingBrandLink>
   );
