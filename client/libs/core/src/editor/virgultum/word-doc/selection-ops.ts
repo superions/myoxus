@@ -24,6 +24,11 @@ import {
   type WordDocResolvedChar,
   type WordDocResolvedPara,
 } from "@virgultum/content/word-doc/styles-ops";
+import {
+  trackedDeleteParagraphMark,
+  trackedDeleteTableRow,
+} from "@virgultum/content/word-doc/track-changes";
+import * as Y from "yjs";
 
 /** Unicode word character matcher including combining diacritical marks (`\p{M}`). */
 export const WORD_CHAR_RE = /[\p{L}\p{N}\p{M}_]/u;
@@ -594,33 +599,53 @@ export function clearWordFormatting(
 
 /**
  * Delete a text selection across one or more blocks (including intermediate
- * tables) inside an active transaction, merging boundary paragraphs cleanly.
+ * tables) inside an active transaction, merging boundary paragraphs cleanly
+ * (or marking runs & paragraph marks with `del` when Track Changes is active).
  */
 export function deleteTextSelectionInSession(
   session: WordDocSession,
   storyId: string,
   sel: Extract<WordDocSelection, { kind: "text" }>,
-): { readonly blockId: string; readonly offset: number } {
+  options: { readonly forReplacement?: boolean } = {},
+): {
+  readonly blockId: string;
+  readonly offset: number;
+  readonly deletedPhysically: boolean;
+} {
   const { start, end } = normalizeTextSelectionOrder(session.ydoc, sel);
   if (start.blockId === end.blockId) {
     if (end.offset > start.offset) {
-      session.deleteRange(
+      const res = session.deleteRangeWithResult(
         storyId,
         start.blockId,
         start.offset,
         end.offset - start.offset,
       );
+      return {
+        blockId: start.blockId,
+        offset: options.forReplacement ? res.endOffsetAfter : start.offset,
+        deletedPhysically: res.deletedPhysically,
+      };
     }
-    return { blockId: start.blockId, offset: start.offset };
+    return {
+      blockId: start.blockId,
+      offset: start.offset,
+      deletedPhysically: true,
+    };
   }
 
   const blocks = listOrderedStoryBlocks(session.ydoc, storyId);
   const startIdx = blocks.findIndex((b) => b.blockId === start.blockId);
   const endIdx = blocks.findIndex((b) => b.blockId === end.blockId);
   if (startIdx === -1 || endIdx <= startIdx) {
-    return { blockId: start.blockId, offset: start.offset };
+    return {
+      blockId: start.blockId,
+      offset: start.offset,
+      deletedPhysically: true,
+    };
   }
 
+  const tracking = session.isTrackingChanges();
   const startBlk = blocks[startIdx]!;
   if (startBlk.kind === "para") {
     const startLen = paragraphAlignedText(
@@ -629,7 +654,7 @@ export function deleteTextSelectionInSession(
       startBlk.blockId,
     ).length;
     if (startLen > start.offset) {
-      session.deleteRange(
+      session.deleteRangeWithResult(
         storyId,
         start.blockId,
         start.offset,
@@ -638,9 +663,73 @@ export function deleteTextSelectionInSession(
     }
   }
   const endBlk = blocks[endIdx]!;
+  let endAfterOffset = 0;
   if (endBlk.kind === "para" && end.offset > 0) {
-    session.deleteRange(storyId, end.blockId, 0, end.offset);
+    const endRes = session.deleteRangeWithResult(
+      storyId,
+      end.blockId,
+      0,
+      end.offset,
+    );
+    endAfterOffset = endRes.endOffsetAfter;
   }
+
+  if (tracking) {
+    const actor = session.getRevisionActor();
+    if (startBlk.kind === "para") {
+      trackedDeleteParagraphMark(session.ydoc, storyId, start.blockId, actor, {
+        origin: session.localOrigin,
+        trackChanges: true,
+      });
+    }
+    for (let i = startIdx + 1; i < endIdx; i += 1) {
+      const mid = blocks[i];
+      if (!mid) continue;
+      if (mid.kind === "para") {
+        if (mid.text.length > 0) {
+          session.deleteRangeWithResult(
+            storyId,
+            mid.blockId,
+            0,
+            mid.text.length,
+          );
+        }
+        trackedDeleteParagraphMark(session.ydoc, storyId, mid.blockId, actor, {
+          origin: session.localOrigin,
+          trackChanges: true,
+        });
+      } else if (mid.kind === "table") {
+        const rowsMap = mid.map.get("rows");
+        if (rowsMap instanceof Y.Map) {
+          for (const rowId of rowsMap.keys()) {
+            trackedDeleteTableRow(
+              session.ydoc,
+              storyId,
+              mid.blockId,
+              rowId,
+              actor,
+              {
+                origin: session.localOrigin,
+                trackChanges: true,
+              },
+            );
+          }
+        }
+      }
+    }
+    return options.forReplacement && endBlk.kind === "para"
+      ? {
+          blockId: end.blockId,
+          offset: endAfterOffset,
+          deletedPhysically: false,
+        }
+      : {
+          blockId: start.blockId,
+          offset: start.offset,
+          deletedPhysically: false,
+        };
+  }
+
   for (let i = endIdx - 1; i > startIdx; i -= 1) {
     const mid = blocks[i];
     if (mid) session.deleteBlock(storyId, mid.blockId);
@@ -648,7 +737,11 @@ export function deleteTextSelectionInSession(
   if (startBlk.kind === "para" && endBlk.kind === "para") {
     session.mergeWithNextParagraph(storyId, start.blockId);
   }
-  return { blockId: start.blockId, offset: start.offset };
+  return {
+    blockId: start.blockId,
+    offset: start.offset,
+    deletedPhysically: true,
+  };
 }
 
 // ---------------------------------------------------------------------------

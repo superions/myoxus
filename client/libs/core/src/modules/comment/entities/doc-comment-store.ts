@@ -1,6 +1,7 @@
 import {
   createCommentMutation,
   createReplyMutation,
+  createWordDocCommentMutation,
   deleteCommentMutation,
   deleteReplyMutation,
   listCommentChangesQuery,
@@ -26,6 +27,8 @@ import type {
   DocCommentContent,
   DocCommentListResult,
   DocCommentReply,
+  ExternalCommentAuthor,
+  WordDocCommentAnchor,
 } from "../types";
 import { findMentions } from "./utils";
 
@@ -69,6 +72,36 @@ const normalizeContent = (
     : undefined,
 });
 
+const normalizeExternalAuthor = (
+  raw: unknown,
+): ExternalCommentAuthor | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  const name = typeof rec.name === "string" ? rec.name.trim() : "";
+  if (!name) return null;
+  return {
+    name,
+    initials: typeof rec.initials === "string" ? rec.initials : null,
+    email: typeof rec.email === "string" ? rec.email : null,
+    source: typeof rec.source === "string" ? rec.source : null,
+  };
+};
+
+const readWordDurableId = (raw: unknown): string | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  const value = rec.wordDurableId ?? rec.word_durable_id;
+  return typeof value === "string" && value.trim().length > 0
+    ? value.trim()
+    : null;
+};
+
+const readExternalAuthor = (raw: unknown): ExternalCommentAuthor | null => {
+  if (!raw || typeof raw !== "object") return null;
+  const rec = raw as Record<string, unknown>;
+  return normalizeExternalAuthor(rec.externalAuthor ?? rec.external_author);
+};
+
 const normalizeReply = (
   reply: GQLReplyType,
   resolveAttachmentUrl: (url: string) => string,
@@ -83,6 +116,8 @@ const normalizeReply = (
     createdAt: new Date(reply.createdAt).getTime(),
     updatedAt: new Date(reply.updatedAt).getTime(),
     user: normalizeUser(reply.user),
+    externalAuthor: readExternalAuthor(reply),
+    wordDurableId: readWordDurableId(reply),
     mentions: findMentions(rawContent?.snapshot?.blocks),
   };
 };
@@ -101,6 +136,8 @@ const normalizeComment = (
     createdAt: new Date(comment.createdAt).getTime(),
     updatedAt: new Date(comment.updatedAt).getTime(),
     user: normalizeUser(comment.user),
+    externalAuthor: readExternalAuthor(comment),
+    wordDurableId: readWordDurableId(comment),
     mentions: findMentions(rawContent?.snapshot?.blocks),
     replies: Array.isArray(comment.replies)
       ? comment.replies.map((reply) =>
@@ -278,6 +315,52 @@ export class DocCommentStore extends Entity<{
     });
 
     const comment = response.createComment;
+    return normalizeComment(comment, this.resolveAttachmentUrl);
+  }
+
+  async createWordDocComment(commentInput: {
+    content: DocCommentContent;
+    anchor: WordDocCommentAnchor;
+    mentions?: string[];
+  }): Promise<DocComment> {
+    const graphql = this.graphqlService;
+    if (!graphql) {
+      throw new Error("GraphQL service not found");
+    }
+
+    const serializedContent = normalizeContent(
+      commentInput.content,
+      this.serializeAttachmentUrl,
+    );
+    const attachmentKeys = (serializedContent.attachments ?? [])
+      .map((a) => a.url)
+      .filter(
+        (url): url is string =>
+          typeof url === "string" && url.startsWith("comment-attachments/"),
+      );
+
+    const response = await graphql.gql({
+      query: createWordDocCommentMutation,
+      variables: {
+        input: {
+          workspaceId: this.currentWorkspaceId,
+          docId: this.props.docId,
+          content: serializedContent,
+          anchor: {
+            storyId: commentInput.anchor.storyId,
+            paraId: commentInput.anchor.paraId,
+            startRelPos: commentInput.anchor.startRelPos,
+            endRelPos: commentInput.anchor.endRelPos,
+            ...(commentInput.anchor.quote
+              ? { quote: commentInput.anchor.quote }
+              : {}),
+          },
+          ...(attachmentKeys.length > 0 ? { attachmentKeys } : {}),
+        },
+      },
+    });
+
+    const comment = response.createWordDocComment;
     return normalizeComment(comment, this.resolveAttachmentUrl);
   }
 

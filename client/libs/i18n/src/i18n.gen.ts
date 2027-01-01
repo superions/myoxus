@@ -6459,6 +6459,10 @@ export interface MyoxusI18nFunctions {
   ["admin.spotlight.keywords.audit-log"](): string;
   /** Git repository branch webhook auto-sync SSH */
   ["admin.spotlight.keywords.git-sync-policy"](): string;
+  /** HTML public pages CSS stylesheet social card RSVP overrides Tera */
+  ["admin.spotlight.keywords.html-templates"](): string;
+  /** email mail transactional notifications layout overrides Tera */
+  ["admin.spotlight.keywords.mail-templates"](): string;
   /** ICC CMYK RGB color profile print */
   ["admin.spotlight.keywords.pdf-icc"](): string;
   /** Typst PDF layout templates print */
@@ -7477,6 +7481,14 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.export.unsupported-content"](): string;
   /** Export workspace template */
   ["admin.templates.export.workspace-title"](): string;
+  /** Customize standard public, workspace, private export, and RSVP page design, stylesheet, social card, and UI strings. */
+  ["admin.templates.html.description"](): string;
+  /** Only standard page design slots (public_page, workspace_page, private_page, rsvp_page, social_card, assets/public.css, and standard-page i18n/*.json) can be customized here. OAuth, security, and JavaScript runtime assets remain immutable system files. */
+  ["admin.templates.html.scope-notice-description"](): string;
+  /** Standard page design scope */
+  ["admin.templates.html.scope-notice-title"](): string;
+  /** Public HTML pages */
+  ["admin.templates.html.title"](): string;
   /** Compatibility note: snapshot export ZIPs without a manifest are normalized during import and receive generated Myoxus metadata. */
   ["admin.templates.import.bundle.compatibility-note"](): string;
   /** Expected ZIP entries: manifest.json (kind: diagram) and templates/*.mmd or templates/*.bpmn. Optional: previews/*.svg. */
@@ -7609,6 +7621,10 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.jobs.refresh"](): string;
   /** Template Jobs */
   ["admin.templates.jobs.title"](): string;
+  /** Customize localized transactional emails and shared layout overrides. Unmodified slots stay on the immutable system bundle. */
+  ["admin.templates.mail.description"](): string;
+  /** Email templates */
+  ["admin.templates.mail.title"](): string;
   /** scope */
   ["admin.templates.nav.scope"](): string;
   /** registry */
@@ -7655,6 +7671,170 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.settings.metric.state"](): string;
   /** Template Settings */
   ["admin.templates.settings.title"](): string;
+  /** Download file */
+  ["admin.templates.slots.action.download-file"](): string;
+  /** Export effective state (ZIP) */
+  ["admin.templates.slots.action.export-effective"](): string;
+  /** Export system defaults (ZIP) */
+  ["admin.templates.slots.action.export-system"](): string;
+  /** Import ZIP */
+  ["admin.templates.slots.action.import-zip"](): string;
+  /** Load file */
+  ["admin.templates.slots.action.load-file"](): string;
+  /** Load system default */
+  ["admin.templates.slots.action.load-system-default"](): string;
+  /** Reset all overrides */
+  ["admin.templates.slots.action.reset-all"](): string;
+  /** Reset to system default */
+  ["admin.templates.slots.action.reset-slot"](): string;
+  /** Language / Group */
+  ["admin.templates.slots.column.group"](): string;
+  /** Template slot */
+  ["admin.templates.slots.column.slot"](): string;
+  /** The custom override for {{slotPath}} will be deleted and the shipped system template becomes active immediately. */
+  ["admin.templates.slots.drawer.reset-confirm-description"](options: { readonly ["slotPath"]: string; }): string;
+  /** Reset slot to system default? */
+  ["admin.templates.slots.drawer.reset-confirm-title"](): string;
+  /** System default */
+  ["admin.templates.slots.drawer.tab.system"](): string;
+  /** You have unsaved edits in {{slotPath}}. Leaving now discards your changes. */
+  ["admin.templates.slots.drawer.unsaved-description"](options: { readonly ["slotPath"]: string; }): string;
+  /** Discard unsaved template draft? */
+  ["admin.templates.slots.drawer.unsaved-title"](): string;
+  /** Template source code */
+  ["admin.templates.slots.editor.aria"](): string;
+  /** No template slots match the current filters. */
+  ["admin.templates.slots.empty"](): string;
+  /** All languages & groups */
+  ["admin.templates.slots.filter.all-groups"](): string;
+  /** Search slots or paths... */
+  ["admin.templates.slots.filter.search-placeholder"](): string;
+  /** Shared copy */
+  ["admin.templates.slots.group.copy"](): string;
+  /** UI strings */
+  ["admin.templates.slots.group.i18n"](): string;
+  /** Shared layout */
+  ["admin.templates.slots.group.layout"](): string;
+  /** HTML page */
+  ["admin.templates.slots.group.page"](): string;
+  /** Social card */
+  ["admin.templates.slots.group.social-card"](): string;
+  /** Stylesheet */
+  ["admin.templates.slots.group.stylesheet"](): string;
+  /** Email template */
+  ["admin.templates.slots.group.template"](): string;
+  /** Choose ZIP archive */
+  ["admin.templates.slots.import.choose-zip"](): string;
+  /** Upload a ZIP archive containing only the editable template files you want to customize. Files identical to system defaults are skipped automatically. */
+  ["admin.templates.slots.import.description"](): string;
+  /** Only canonical editable paths from the exported ZIP structure are accepted. */
+  ["admin.templates.slots.import.hint"](): string;
+  /** Import sparse template ZIP */
+  ["admin.templates.slots.import.title"](): string;
+  /** {{count}} override(s) failed validation against the current system release. The system default remains active until you update or reset each affected slot. */
+  ["admin.templates.slots.incompatible.banner-description"](options: { readonly ["count"]: string; }): string;
+  /** Incompatible template overrides detected */
+  ["admin.templates.slots.incompatible.banner-title"](): string;
+  /** Template validation error */
+  ["admin.templates.slots.preview.error-title"](): string;
+  /** HTML preview */
+  ["admin.templates.slots.preview.html"](): string;
+  /** Plain text extract */
+  ["admin.templates.slots.preview.plain-text"](): string;
+  /** Subject */
+  ["admin.templates.slots.preview.subject"](): string;
+  /** All {{count}} active override(s) will be removed and shipped system defaults will become active immediately. */
+  ["admin.templates.slots.reset-all.confirm-description"](options: { readonly ["count"]: string; }): string;
+  /** Reset all overrides in this category? */
+  ["admin.templates.slots.reset-all.confirm-title"](): string;
+  /** Overridden */
+  ["admin.templates.slots.status.overridden"](): string;
+  /** Calendar cancellation */
+  ["admin.templates.slots.title.mail.calendar-cancellation"](): string;
+  /** Calendar invitation */
+  ["admin.templates.slots.title.mail.calendar-invitation"](): string;
+  /** Calendar reminder */
+  ["admin.templates.slots.title.mail.calendar-reminder"](): string;
+  /** Calendar update */
+  ["admin.templates.slots.title.mail.calendar-update"](): string;
+  /** Change email address */
+  ["admin.templates.slots.title.mail.change-email"](): string;
+  /** Comment mention */
+  ["admin.templates.slots.title.mail.comment-mention"](): string;
+  /** Comment reply */
+  ["admin.templates.slots.title.mail.comment-reply"](): string;
+  /** Database row assigned */
+  ["admin.templates.slots.title.mail.database-row-assigned"](): string;
+  /** Database row reminder */
+  ["admin.templates.slots.title.mail.database-row-reminder"](): string;
+  /** Document shared */
+  ["admin.templates.slots.title.mail.doc-shared"](): string;
+  /** Document review approved */
+  ["admin.templates.slots.title.mail.document-review-approved"](): string;
+  /** Document review attention required */
+  ["admin.templates.slots.title.mail.document-review-attention-required"](): string;
+  /** Document review changes requested */
+  ["admin.templates.slots.title.mail.document-review-changes-requested"](): string;
+  /** Document review reminder */
+  ["admin.templates.slots.title.mail.document-review-reminder"](): string;
+  /** Document review requested */
+  ["admin.templates.slots.title.mail.document-review-requested"](): string;
+  /** General notification */
+  ["admin.templates.slots.title.mail.general-notification"](): string;
+  /** Invitation accepted */
+  ["admin.templates.slots.title.mail.invitation-accepted"](): string;
+  /** Invitation request approved */
+  ["admin.templates.slots.title.mail.invitation-review-approved"](): string;
+  /** Invitation request declined */
+  ["admin.templates.slots.title.mail.invitation-review-declined"](): string;
+  /** Invitation approval request */
+  ["admin.templates.slots.title.mail.invitation-review-request"](): string;
+  /** MCP API key created */
+  ["admin.templates.slots.title.mail.mcp-api-key-created"](): string;
+  /** Workspace member added */
+  ["admin.templates.slots.title.mail.member-added"](): string;
+  /** Workspace member removed */
+  ["admin.templates.slots.title.mail.member-removed"](): string;
+  /** Password reset */
+  ["admin.templates.slots.title.mail.password-reset"](): string;
+  /** Workspace role changed */
+  ["admin.templates.slots.title.mail.role-changed"](): string;
+  /** Set initial password */
+  ["admin.templates.slots.title.mail.set-password"](): string;
+  /** Magic sign-in link */
+  ["admin.templates.slots.title.mail.sign-in"](): string;
+  /** SMTP connection test */
+  ["admin.templates.slots.title.mail.smtp-test"](): string;
+  /** Verify email address */
+  ["admin.templates.slots.title.mail.verify-email"](): string;
+  /** Welcome email */
+  ["admin.templates.slots.title.mail.welcome"](): string;
+  /** Workspace invitation */
+  ["admin.templates.slots.title.mail.workspace-invitation"](): string;
+  /** Private document export page */
+  ["admin.templates.slots.title.private-page"](): string;
+  /** Public document page */
+  ["admin.templates.slots.title.public-page"](): string;
+  /** Event RSVP response page */
+  ["admin.templates.slots.title.rsvp-page"](): string;
+  /** Public workspace page */
+  ["admin.templates.slots.title.workspace-page"](): string;
+  /** Failed to export template slots */
+  ["admin.templates.slots.toast.export-failed"](): string;
+  /** Template slots exported as ZIP. */
+  ["admin.templates.slots.toast.exported"](): string;
+  /** Failed to import template ZIP */
+  ["admin.templates.slots.toast.import-failed"](): string;
+  /** ZIP imported: {{imported}} updated, {{skipped}} unchanged, {{deleted}} reset. */
+  ["admin.templates.slots.toast.imported"](options: { readonly ["imported"]: string; readonly ["skipped"]: string; readonly ["deleted"]: string; }): string;
+  /** Slot reset to system default. */
+  ["admin.templates.slots.toast.reset"](): string;
+  /** All overrides reset to system defaults. */
+  ["admin.templates.slots.toast.reset-all"](): string;
+  /** Template override saved and activated. */
+  ["admin.templates.slots.toast.saved"](): string;
+  /** Content matches system default; custom override removed. */
+  ["admin.templates.slots.toast.saved-unchanged"](): string;
   /** Built-in */
   ["admin.templates.source.builtin"](): string;
   /** Bundle */
@@ -7677,6 +7857,8 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.tab.content"](): string;
   /** Default Policies */
   ["admin.templates.tab.default-policies"](): string;
+  /** HTML pages */
+  ["admin.templates.tab.html"](): string;
   /** Import */
   ["admin.templates.tab.import"](): string;
   /** Jobs */
@@ -24329,6 +24511,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.color.lt1"](): string;
   /** Text/Background – Light 2 */
   ["com.myoxus.word-doc.color.lt2"](): string;
+  /** {{name}} (Word) */
+  ["com.myoxus.word-doc.comment.external-author"](options: { readonly ["name"]: string; }): string;
   /** Document actions */
   ["com.myoxus.word-doc.context-menu.label"](): string;
   /** New comment */
@@ -24955,6 +25139,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.print.diagnostics-converted"](options: { readonly ["format"]: string; }): string;
   /** This document has no pages to preview. */
   ["com.myoxus.word-doc.print.empty"](): string;
+  /** This document has no pages to print. */
+  ["com.myoxus.word-doc.print.empty-print"](): string;
+  /** Could not prepare pages for printing. Check your connection and try again. */
+  ["com.myoxus.word-doc.print.failed"](): string;
   /** Fit width */
   ["com.myoxus.word-doc.print.fit-width"](): string;
   /** Jump to page */
@@ -24965,6 +25153,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.print.offline-notice"](): string;
   /** Page {{page}} of {{total}} */
   ["com.myoxus.word-doc.print.page-of"](options: { readonly ["page"]: string; readonly ["total"]: string; }): string;
+  /** Preparing pages for print… */
+  ["com.myoxus.word-doc.print.preparing"](): string;
   /** editing restrictions */
   ["com.myoxus.word-doc.print.protected-edit"](): string;
   /** formatting lock */
@@ -25015,6 +25205,90 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.rename.failed"](): string;
   /** Rename document */
   ["com.myoxus.word-doc.rename.title"](): string;
+  /** Accept */
+  ["com.myoxus.word-doc.review.accept"](): string;
+  /** Accept all changes */
+  ["com.myoxus.word-doc.review.accept-all"](): string;
+  /** Accept and move to next */
+  ["com.myoxus.word-doc.review.accept-and-next"](): string;
+  /** Deleted by {{author}}, {{date}} */
+  ["com.myoxus.word-doc.review.aria.delete"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
+  /** Formatted by {{author}}, {{date}} */
+  ["com.myoxus.word-doc.review.aria.format"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
+  /** Inserted by {{author}}, {{date}} */
+  ["com.myoxus.word-doc.review.aria.insert"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
+  /** Inserted by {{insertAuthor}}, deleted by {{deleteAuthor}} */
+  ["com.myoxus.word-doc.review.aria.insert-delete"](options: { readonly ["insertAuthor"]: string; readonly ["deleteAuthor"]: string; }): string;
+  /** Paragraph break deleted by {{author}} */
+  ["com.myoxus.word-doc.review.aria.para-mark-del"](options: { readonly ["author"]: string; }): string;
+  /** Paragraph break inserted by {{author}} */
+  ["com.myoxus.word-doc.review.aria.para-mark-ins"](options: { readonly ["author"]: string; }): string;
+  /** Comments */
+  ["com.myoxus.word-doc.review.comments.open"](): string;
+  /** Turn on Track Changes in the Review tab to record edits. */
+  ["com.myoxus.word-doc.review.empty.description"](): string;
+  /** No tracked changes */
+  ["com.myoxus.word-doc.review.empty.title"](): string;
+  /** Deleted */
+  ["com.myoxus.word-doc.review.kind.delete"](): string;
+  /** Formatted */
+  ["com.myoxus.word-doc.review.kind.format"](): string;
+  /** Inserted */
+  ["com.myoxus.word-doc.review.kind.insert"](): string;
+  /** Moved from */
+  ["com.myoxus.word-doc.review.kind.move-from"](): string;
+  /** Moved to */
+  ["com.myoxus.word-doc.review.kind.move-to"](): string;
+  /** Tracked changes are enforced by document protection. Accept, Reject, and disabling Track Changes remain locked until protection is unlocked. */
+  ["com.myoxus.word-doc.review.locked.notice"](): string;
+  /** All Markup */
+  ["com.myoxus.word-doc.review.markup-mode.all"](): string;
+  /** Markup display mode */
+  ["com.myoxus.word-doc.review.markup-mode.label"](): string;
+  /** No Markup */
+  ["com.myoxus.word-doc.review.markup-mode.none"](): string;
+  /** Original */
+  ["com.myoxus.word-doc.review.markup-mode.original"](): string;
+  /** Simple Markup */
+  ["com.myoxus.word-doc.review.markup-mode.simple"](): string;
+  /** Next */
+  ["com.myoxus.word-doc.review.next"](): string;
+  /** Reviewing */
+  ["com.myoxus.word-doc.review.pane.title"](): string;
+  /** Open Reviewing pane */
+  ["com.myoxus.word-doc.review.pane.tooltip"](): string;
+  /** Previous */
+  ["com.myoxus.word-doc.review.prev"](): string;
+  /** Reject */
+  ["com.myoxus.word-doc.review.reject"](): string;
+  /** Reject all changes */
+  ["com.myoxus.word-doc.review.reject-all"](): string;
+  /** Reject and move to next */
+  ["com.myoxus.word-doc.review.reject-and-next"](): string;
+  /** Changes: {{count}} */
+  ["com.myoxus.word-doc.review.summary.count"](options: { readonly ["count"]: string; }): string;
+  /** Formatting change */
+  ["com.myoxus.word-doc.review.target.formatting"](): string;
+  /** Paragraph break */
+  ["com.myoxus.word-doc.review.target.para-break"](): string;
+  /** Page layout change */
+  ["com.myoxus.word-doc.review.target.section"](): string;
+  /** Style change */
+  ["com.myoxus.word-doc.review.target.style"](): string;
+  /** Table change */
+  ["com.myoxus.word-doc.review.target.table"](): string;
+  /** Track Changes */
+  ["com.myoxus.word-doc.review.track-changes"](): string;
+  /** Track Changes is locked on by document protection. */
+  ["com.myoxus.word-doc.review.track-changes.locked-tooltip"](): string;
+  /** Unknown author */
+  ["com.myoxus.word-doc.review.unknown-author"](): string;
+  /** Changes */
+  ["com.myoxus.word-doc.ribbon.review.group.changes"](): string;
+  /** Comments */
+  ["com.myoxus.word-doc.ribbon.review.group.comments"](): string;
+  /** Tracking */
+  ["com.myoxus.word-doc.ribbon.review.group.tracking"](): string;
   /** Add space after paragraph */
   ["com.myoxus.word-doc.ribbon.add-space-after"](): string;
   /** Add space before paragraph */
@@ -25113,6 +25387,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.ribbon.underline.wave"](): string;
   /** Words only */
   ["com.myoxus.word-doc.ribbon.underline.words"](): string;
+  /** Print & Find */
+  ["com.myoxus.word-doc.ribbon.view.group.print"](): string;
+  /** Show */
+  ["com.myoxus.word-doc.ribbon.view.group.show"](): string;
+  /** Views */
+  ["com.myoxus.word-doc.ribbon.view.group.views"](): string;
+  /** Zoom */
+  ["com.myoxus.word-doc.ribbon.view.group.zoom"](): string;
   /** First-line indent */
   ["com.myoxus.word-doc.ruler.indent-first"](): string;
   /** Left indent */
@@ -25433,6 +25715,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.templates.from-dotx-policy-denied"](): string;
   /** The template file exceeds the 100 MiB size limit. */
   ["com.myoxus.word-doc.templates.from-dotx-too-large"](): string;
+  /** Field codes */
+  ["com.myoxus.word-doc.view.field-codes"](): string;
+  /** Print Preview */
+  ["com.myoxus.word-doc.view.print-preview"](): string;
+  /** Print document (Ctrl/Cmd+P) */
+  ["com.myoxus.word-doc.view.print-shortcut"](): string;
   /** Tools */
   ["com.myoxus.workbench.contextPanel.title"](): string;
   /** Your account cannot open this item in this workspace. */

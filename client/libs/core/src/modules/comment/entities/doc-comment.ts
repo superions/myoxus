@@ -42,6 +42,7 @@ import type {
   DocCommentListResult,
   DocCommentReply,
   PendingComment,
+  WordDocCommentAnchor,
 } from "../types";
 import { DocCommentStore } from "./doc-comment-store";
 import { findMentions } from "./utils";
@@ -69,13 +70,15 @@ export class DocCommentEntity extends Entity<{
       .subscribe((state) => {
         if (state !== "available") {
           this.terminal = true;
-          this.stop();
+          this.pausePolling();
           this.comments$.setValue([]);
           this.startCursor = undefined;
           this.loading$.setValue(false);
         } else if (this.terminal) {
           this.terminal = false;
-          this.start();
+          if (this.activePollingRefs > 0) {
+            this.resumePolling();
+          }
         }
       });
   }
@@ -124,6 +127,7 @@ export class DocCommentEntity extends Entity<{
   });
 
   private pollingDisposable?: DisposeCallback;
+  private activePollingRefs = 0;
   private lifecycleSubscription?: Subscription;
   private terminal = false;
   private startCursor?: string;
@@ -254,7 +258,18 @@ export class DocCommentEntity extends Entity<{
     return this.framework.get(GlobalContextService).globalContext.docMode.$;
   }
 
-  async commitComment(id: string): Promise<void> {
+  async createWordDocComment(input: {
+    content: DocCommentContent;
+    anchor: WordDocCommentAnchor;
+    mentions?: string[];
+  }): Promise<DocComment> {
+    return this.store.createWordDocComment(input);
+  }
+
+  async commitComment(
+    id: string,
+    createCommentOverride?: CreateCommentHook,
+  ): Promise<void> {
     const pendingComment = this.pendingComment$.value;
     if (!pendingComment || pendingComment.id !== id) {
       console.warn("Pending comment not found:", id);
@@ -266,16 +281,15 @@ export class DocCommentEntity extends Entity<{
       throw new Error("Failed to get snapshot");
     }
     const mentions = findMentions(snapshot.blocks);
+    const createHook = createCommentOverride ?? this.optionalCreateCommentHook;
     const content: DocCommentContent = {
       snapshot,
       preview,
-      mode: this.optionalCreateCommentHook
-        ? undefined
-        : (this.docMode$.value ?? "page"),
+      mode: createHook ? undefined : (this.docMode$.value ?? "page"),
       attachments,
     };
-    const comment = this.optionalCreateCommentHook
-      ? await this.optionalCreateCommentHook({
+    const comment = createHook
+      ? await createHook({
           content,
           mentions,
           customAnchor,
@@ -531,15 +545,20 @@ export class DocCommentEntity extends Entity<{
     return () => subscription.unsubscribe();
   }
 
-  // Start polling comments every 10s
-  // 1. when comments$ is empty, fetch all comments
-  // 2. when comments$ is not empty, fetch changes (using end cursor)
-  // 3. loop. when doc is not loaded, skip
+  // Start ref-counted polling every 10s so concurrent hosts (e.g. an
+  // always-mounted WordDocCommentsSidecard + open CommentSidebar or Split View
+  // panes) share one polling loop without one unmount killing live updates.
   start(): void {
-    if (this.pollingDisposable) {
-      this.pollingDisposable();
+    this.activePollingRefs += 1;
+    if (this.activePollingRefs === 1 || !this.pollingDisposable) {
+      this.resumePolling();
+    } else if (this.documentLifecycle.isAvailable(this.props.docId)) {
+      this.revalidate();
     }
-    this.pollingDisposable = undefined;
+  }
+
+  private resumePolling(): void {
+    this.pausePolling();
     if (!this.documentLifecycle.isAvailable(this.props.docId)) {
       return;
     }
@@ -626,10 +645,19 @@ export class DocCommentEntity extends Entity<{
     this.pollingDisposable = () => subscription.unsubscribe();
   }
 
-  stop(): void {
+  private pausePolling(): void {
     if (this.pollingDisposable) {
       this.pollingDisposable();
       this.pollingDisposable = undefined;
+    }
+  }
+
+  stop(): void {
+    if (this.activePollingRefs > 0) {
+      this.activePollingRefs -= 1;
+    }
+    if (this.activePollingRefs === 0) {
+      this.pausePolling();
     }
   }
 
@@ -661,8 +689,14 @@ export class DocCommentEntity extends Entity<{
             // Update existing comment or add new comment if it doesn't exist
             const updateIndex = currentComments.findIndex((c) => c.id === id);
             if (updateIndex !== -1) {
-              // Update existing comment
-              currentComments[updateIndex] = comment;
+              // Update existing comment while preserving external/Word attribution
+              // when edit-history change items omit top-level metadata fields.
+              const prev = currentComments[updateIndex]!;
+              currentComments[updateIndex] = {
+                ...comment,
+                externalAuthor: comment.externalAuthor ?? prev.externalAuthor,
+                wordDurableId: comment.wordDurableId ?? prev.wordDurableId,
+              };
               commentsUpdated = true;
             } else {
               // Add new comment if it doesn't exist (create event)
@@ -716,8 +750,13 @@ export class DocCommentEntity extends Entity<{
         // Update existing reply or add new reply if it doesn't exist
         const updateIndex = replies.findIndex((r) => r.id === reply.id);
         if (updateIndex !== -1) {
-          // Update existing reply
-          replies[updateIndex] = reply;
+          // Update existing reply while preserving external/Word attribution.
+          const prevReply = replies[updateIndex]!;
+          replies[updateIndex] = {
+            ...reply,
+            externalAuthor: reply.externalAuthor ?? prevReply.externalAuthor,
+            wordDurableId: reply.wordDurableId ?? prevReply.wordDurableId,
+          };
           currentComments[parentIndex] = { ...parentComment, replies };
         } else {
           // Add new reply if it doesn't exist (create event)
@@ -808,7 +847,8 @@ export class DocCommentEntity extends Entity<{
   optionalCreateCommentHook?: CreateCommentHook;
 
   override dispose(): void {
-    this.stop();
+    this.activePollingRefs = 0;
+    this.pausePolling();
     this.revalidate.unsubscribe();
     this.lifecycleSubscription?.unsubscribe();
     this.commentAdded$.complete();

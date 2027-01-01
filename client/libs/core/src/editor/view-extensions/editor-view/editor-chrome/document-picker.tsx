@@ -210,6 +210,7 @@ export function EditorDocumentPicker({
       <CommandCombobox.Dropdown
         // A previous viewport cap must not constrain a newly grown async list before native flip measures it.
         key={snapshot.query + ":" + snapshot.groups.length + ":" + items.length}
+        data-myoxus-ui-role="editor-document-picker"
         onPointerDown={(event) => event.preventDefault()}
         onMouseDown={(event) => event.preventDefault()}
       >

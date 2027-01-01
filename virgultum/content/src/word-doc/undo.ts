@@ -9,6 +9,7 @@ import { ensureWordDocRoot, getWordDocRoot } from "./story-ops";
 export const WORD_DOC_LOCAL_ORIGIN = "word-doc:local";
 export const WORD_DOC_COMMENT_ANCHOR_ORIGIN = "word-doc:comment-anchor";
 export const WORD_DOC_REVISION_RECONCILE_ORIGIN = "word-doc:revision-reconcile";
+export const WORD_DOC_SETTINGS_ORIGIN = "word-doc:settings";
 
 export interface WordDocUndoOptions {
   readonly localOrigin?: unknown;

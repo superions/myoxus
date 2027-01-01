@@ -1443,7 +1443,7 @@ export function formatParagraphRange(
   }, origin);
 }
 
-const CLEARABLE_CHAR_PROP_KEYS = [
+export const CLEARABLE_CHAR_PROP_KEYS = [
   "style",
   "font",
   "fontAsciiTheme",
@@ -1618,6 +1618,57 @@ function createDefaultListLevels(
   return levels;
 }
 
+/**
+ * Resolve or lazily create a `meta.numbering` num ID for `"bullet"` or
+ * `"decimal"` list formatting inside a Yjs transaction.
+ */
+export function ensureListNumIdForKind(
+  ydoc: Y.Doc,
+  listKind: "bullet" | "decimal",
+  origin?: unknown,
+): number | undefined {
+  ensureWordDocRoot(ydoc, origin);
+  const meta = getWordDocMeta(ydoc);
+  if (!meta) return undefined;
+
+  let targetNumId: number | undefined;
+  ydoc.transact(() => {
+    const numbering = readNumberingData(meta);
+    for (const num of numbering.nums) {
+      const abs = numbering.abstracts.find((a) => a.id === num.abstractId);
+      const fmt = abs?.levels?.[0]?.format;
+      if (
+        (listKind === "bullet" && fmt === "bullet") ||
+        (listKind === "decimal" && fmt === "decimal")
+      ) {
+        targetNumId = num.id;
+        return;
+      }
+    }
+
+    const nextAbsId =
+      numbering.abstracts.reduce((max, a) => Math.max(max, a.id), 0) + 1;
+    const nextNumId =
+      numbering.nums.reduce((max, n) => Math.max(max, n.id), 0) + 1;
+    numbering.abstracts.push({
+      id: nextAbsId,
+      name: listKind === "bullet" ? "BulletList" : "NumberedList",
+      levels: createDefaultListLevels(listKind),
+      multiLevelType: "hybridMultilevel",
+    });
+    numbering.nums.push({
+      id: nextNumId,
+      abstractId: nextAbsId,
+      startOverrides: [],
+      levelOverrides: [],
+    });
+    meta.set("numbering", numbering);
+    targetNumId = nextNumId;
+  }, origin);
+
+  return targetNumId;
+}
+
 export function toggleParagraphList(
   ydoc: Y.Doc,
   storyId: string,
@@ -1637,41 +1688,8 @@ export function toggleParagraphList(
       return;
     }
 
-    const numbering = readNumberingData(meta);
-    let targetNumId: number | undefined;
-
-    for (const num of numbering.nums) {
-      const abs = numbering.abstracts.find((a) => a.id === num.abstractId);
-      const fmt = abs?.levels?.[0]?.format;
-      if (
-        (listKind === "bullet" && fmt === "bullet") ||
-        (listKind === "decimal" && fmt === "decimal")
-      ) {
-        targetNumId = num.id;
-        break;
-      }
-    }
-
-    if (targetNumId === undefined) {
-      const nextAbsId =
-        numbering.abstracts.reduce((max, a) => Math.max(max, a.id), 0) + 1;
-      const nextNumId =
-        numbering.nums.reduce((max, n) => Math.max(max, n.id), 0) + 1;
-      numbering.abstracts.push({
-        id: nextAbsId,
-        name: listKind === "bullet" ? "BulletList" : "NumberedList",
-        levels: createDefaultListLevels(listKind),
-        multiLevelType: "hybridMultilevel",
-      });
-      numbering.nums.push({
-        id: nextNumId,
-        abstractId: nextAbsId,
-        startOverrides: [],
-        levelOverrides: [],
-      });
-      meta.set("numbering", numbering);
-      targetNumId = nextNumId;
-    }
+    const targetNumId = ensureListNumIdForKind(ydoc, listKind, origin);
+    if (targetNumId === undefined) return;
 
     setParagraphProps(
       ydoc,

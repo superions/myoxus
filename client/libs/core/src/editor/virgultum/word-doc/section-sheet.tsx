@@ -57,7 +57,10 @@ export interface WordDocSectionSheetProps {
   readonly activeBand: WordDocActiveHeaderFooterBand | null;
   readonly readonly: boolean;
   readonly showPageGuides: boolean;
+  readonly zoom?: number;
   readonly showFormattingMarks?: boolean;
+  readonly showFieldCodes?: boolean;
+  readonly onToggleFieldCodes?: () => void;
   readonly markupMode?: WordDocMarkupViewMode;
   readonly showComments?: boolean;
   readonly workspaceId?: string;
@@ -132,7 +135,10 @@ export function WordDocSectionSheet({
   activeBand,
   readonly,
   showPageGuides,
+  zoom = 1,
   showFormattingMarks,
+  showFieldCodes,
+  onToggleFieldCodes,
   markupMode = "no_markup",
   showComments = false,
   workspaceId,
@@ -182,8 +188,10 @@ export function WordDocSectionSheet({
   useEffect(() => {
     const el = sheetRef.current;
     if (!el || typeof ResizeObserver === "undefined") return;
+    const effectiveZoom = Math.max(0.25, zoom);
     const update = () => {
-      const heightPt = el.getBoundingClientRect().height * PX_TO_PT;
+      const heightPt =
+        (el.getBoundingClientRect().height * PX_TO_PT) / effectiveZoom;
       const heightPages = Math.max(
         1,
         Math.ceil((heightPt - 4) / Math.max(72, props.pageH)),
@@ -203,6 +211,7 @@ export function WordDocSectionSheet({
     onEstimatedPagesChange,
     props.pageH,
     section.sectionIndex,
+    zoom,
   ]);
 
   const hfConfig = getHeaderFooterConfig(session.ydoc, section.sectionIndex);
@@ -473,6 +482,8 @@ export function WordDocSectionSheet({
             readonly={readonly || !editingHeader}
             active={editingHeader}
             showFormattingMarks={showFormattingMarks}
+            showFieldCodes={showFieldCodes}
+            onToggleFieldCodes={onToggleFieldCodes}
             markupMode={markupMode}
             showComments={showComments}
             workspaceId={workspaceId}
@@ -527,6 +538,8 @@ export function WordDocSectionSheet({
             readonly={readonly || editingAnyHeaderOrFooter}
             active={!editingAnyHeaderOrFooter}
             showFormattingMarks={showFormattingMarks}
+            showFieldCodes={showFieldCodes}
+            onToggleFieldCodes={onToggleFieldCodes}
             markupMode={markupMode}
             showComments={showComments}
             workspaceId={workspaceId}
@@ -581,6 +594,8 @@ export function WordDocSectionSheet({
             readonly={readonly || !editingFooter}
             active={editingFooter}
             showFormattingMarks={showFormattingMarks}
+            showFieldCodes={showFieldCodes}
+            onToggleFieldCodes={onToggleFieldCodes}
             markupMode={markupMode}
             showComments={showComments}
             workspaceId={workspaceId}

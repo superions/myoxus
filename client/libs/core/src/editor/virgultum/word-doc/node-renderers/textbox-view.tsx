@@ -524,6 +524,19 @@ export function WordDocTextboxView({
       const origW = shape.w;
       const origH = shape.h;
       const handleEl = event.currentTarget;
+      const rawZoom =
+        typeof window !== "undefined"
+          ? Number.parseFloat(
+              window
+                .getComputedStyle(handleEl)
+                .getPropertyValue("--word-zoom")
+                .trim(),
+            )
+          : 1;
+      const zoom =
+        Number.isFinite(rawZoom) && rawZoom >= 0.25 && rawZoom <= 4
+          ? rawZoom
+          : 1;
       const pointerId = event.pointerId;
       try {
         handleEl.setPointerCapture(pointerId);
@@ -536,8 +549,8 @@ export function WordDocTextboxView({
       let moved = false;
 
       const onMove = (moveEvent: PointerEvent) => {
-        const dxPt = (moveEvent.clientX - startX) * PX_TO_PT;
-        const dyPt = (moveEvent.clientY - startY) * PX_TO_PT;
+        const dxPt = ((moveEvent.clientX - startX) * PX_TO_PT) / zoom;
+        const dyPt = ((moveEvent.clientY - startY) * PX_TO_PT) / zoom;
         let nextW = origW;
         let nextH = origH;
         if (corner === "e" || corner === "ne" || corner === "se") {
@@ -612,6 +625,19 @@ export function WordDocTextboxView({
       const origX = shape.float.wrap === "inline" ? 0 : (shape.float.x ?? 0);
       const origY = shape.float.wrap === "inline" ? 0 : (shape.float.y ?? 0);
       const handleEl = event.currentTarget;
+      const rawZoom =
+        typeof window !== "undefined"
+          ? Number.parseFloat(
+              window
+                .getComputedStyle(handleEl)
+                .getPropertyValue("--word-zoom")
+                .trim(),
+            )
+          : 1;
+      const zoom =
+        Number.isFinite(rawZoom) && rawZoom >= 0.25 && rawZoom <= 4
+          ? rawZoom
+          : 1;
       const pointerId = event.pointerId;
       try {
         handleEl.setPointerCapture(pointerId);
@@ -625,10 +651,10 @@ export function WordDocTextboxView({
 
       const onMove = (moveEvent: PointerEvent) => {
         latestX = clampOffsetPt(
-          origX + (moveEvent.clientX - startX) * PX_TO_PT,
+          origX + ((moveEvent.clientX - startX) * PX_TO_PT) / zoom,
         );
         latestY = clampOffsetPt(
-          origY + (moveEvent.clientY - startY) * PX_TO_PT,
+          origY + ((moveEvent.clientY - startY) * PX_TO_PT) / zoom,
         );
         moved = true;
         setLiveOffset({ x: latestX, y: latestY });

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { WordDocMarkupViewMode } from "@myoxus/core/modules/word-doc/api";
 import type {
   WordDocInlineObject,
   WordDocSession,
@@ -22,6 +23,7 @@ export interface WordDocTableViewProps {
   readonly storyId: string;
   readonly block: WordDocTableBlock;
   readonly readonly: boolean;
+  readonly markupMode?: WordDocMarkupViewMode;
   readonly showFormattingMarks?: boolean;
   readonly onActivateStory?: (storyId: string) => void;
   readonly renderStory?: (
@@ -39,6 +41,8 @@ export interface WordDocInlineObjectViewProps {
   readonly objectData: WordDocInlineObject;
   readonly readonly: boolean;
   readonly selected?: boolean;
+  /** Pure view-local field-code display toggle (never mutates Y.Doc). */
+  readonly showFieldCodes?: boolean;
   readonly workspaceId?: string;
   readonly docId?: string;
   readonly onSelectObject?: (objId: string) => void;

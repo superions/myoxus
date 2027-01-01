@@ -23,6 +23,12 @@ import {
   type WordDocPropChange,
   type WordDocVMerge,
 } from "./story-ops";
+import {
+  trackedDeleteTableRow,
+  trackedFormatCellProps,
+  trackedFormatRowProps,
+  trackedFormatTableProps,
+} from "./track-changes";
 import { WORD_DOC_LOCAL_ORIGIN } from "./undo";
 
 export type WordDocTableTarget = Y.Doc | WordDocSession;
@@ -1521,6 +1527,17 @@ export function deleteTableRow(
   origin?: unknown,
 ): boolean {
   const { ydoc, origin: resolvedOrigin } = resolveWriteContext(target, origin);
+  if (isWordDocSession(target) && target.isTrackingChanges()) {
+    const res = trackedDeleteTableRow(
+      ydoc,
+      storyId,
+      blockId,
+      rowId,
+      target.getRevisionActor(),
+      { origin: resolvedOrigin, trackChanges: true },
+    );
+    return Boolean(res.revId || res.deletedPhysically);
+  }
   const snapshot = readTableSnapshot(ydoc, storyId, blockId);
   const tableMap = getTableBlockMap(ydoc, storyId, blockId);
   if (!snapshot || !tableMap) return false;
@@ -2633,6 +2650,17 @@ export function setTableProps(
   origin?: unknown,
 ): void {
   const { ydoc, origin: resolvedOrigin } = resolveWriteContext(target, origin);
+  if (isWordDocSession(target) && target.isTrackingChanges()) {
+    trackedFormatTableProps(
+      ydoc,
+      storyId,
+      blockId,
+      normalizeTablePropsPatch(patch),
+      target.getRevisionActor(),
+      { origin: resolvedOrigin, trackChanges: true },
+    );
+    return;
+  }
   const tableMap = getTableBlockMap(ydoc, storyId, blockId);
   if (!tableMap) {
     throw new Error(`Table not found: ${storyId}/${blockId}`);
@@ -2687,6 +2715,18 @@ export function setRowProps(
   origin?: unknown,
 ): void {
   const { ydoc, origin: resolvedOrigin } = resolveWriteContext(target, origin);
+  if (isWordDocSession(target) && target.isTrackingChanges()) {
+    trackedFormatRowProps(
+      ydoc,
+      storyId,
+      blockId,
+      rowId,
+      normalizeRowPropsPatch(patch),
+      target.getRevisionActor(),
+      { origin: resolvedOrigin, trackChanges: true },
+    );
+    return;
+  }
   const tableMap = getTableBlockMap(ydoc, storyId, blockId);
   const rowsMap = tableMap?.get("rows");
   if (!(rowsMap instanceof Y.Map) || !rowsMap.has(rowId)) {
@@ -2928,9 +2968,21 @@ export function setCellProps(
   origin?: unknown,
 ): void {
   const { ydoc, origin: resolvedOrigin } = resolveWriteContext(target, origin);
+  const key = makeTableCellKey(rowId, startColId);
+  if (isWordDocSession(target) && target.isTrackingChanges()) {
+    trackedFormatCellProps(
+      ydoc,
+      storyId,
+      blockId,
+      key,
+      normalizeCellPropsPatch(patch),
+      target.getRevisionActor(),
+      { origin: resolvedOrigin, trackChanges: true },
+    );
+    return;
+  }
   const tableMap = getTableBlockMap(ydoc, storyId, blockId);
   const cellsMap = tableMap?.get("cells");
-  const key = makeTableCellKey(rowId, startColId);
   if (!(cellsMap instanceof Y.Map) || !cellsMap.has(key)) {
     throw new Error(`Table cell not found: ${storyId}/${blockId}/${key}`);
   }

@@ -148,15 +148,6 @@ export function useCommentThreads(options?: UseCommentThreadsOptions) {
   }, [doc, docId, manager, panel]);
 
   const createCommentHook = optionalAnchorBridge?.createComment;
-  useEffect(() => {
-    if (!entity || !createCommentHook) return;
-    entity.optionalCreateCommentHook = createCommentHook;
-    return () => {
-      if (entity.optionalCreateCommentHook === createCommentHook) {
-        entity.optionalCreateCommentHook = undefined;
-      }
-    };
-  }, [createCommentHook, entity]);
 
   const rawAccount = useLiveData(auth.session.account$);
   const account = useMemo(
@@ -291,11 +282,17 @@ export function useCommentThreads(options?: UseCommentThreadsOptions) {
       ) => {
         if (!permissions.canCreate || thread.resolved || mutatingRef.current)
           return;
+        // Immutable external Word comments/replies can never be edited.
+        const target =
+          kind === "comment"
+            ? thread
+            : thread.replies?.find((r) => r.id === id);
+        if (target?.externalAuthor != null) return;
         entity?.dismissDraftReply();
         await entity?.startEdit(id, kind, snap, files);
       },
       commitComment: (id: CommentId) =>
-        runMutation(() => entity?.commitComment(id)),
+        runMutation(() => entity?.commitComment(id, createCommentHook)),
       commitReply: (id: CommentId) =>
         runMutation(() => entity?.commitReply(id)),
       commitEditing: () => runMutation(() => entity?.commitEditing()),
@@ -342,6 +339,7 @@ export function useCommentThreads(options?: UseCommentThreadsOptions) {
       },
     }),
     [
+      createCommentHook,
       doc,
       docId,
       editor,

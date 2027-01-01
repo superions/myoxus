@@ -100,7 +100,6 @@
 /* Horizontal Ruler */
 .word-doc-ruler-shell {
   display: flex;
-  justify-content: center;
   align-items: center;
   overflow-x: auto;
   overflow-y: hidden;
@@ -114,8 +113,9 @@
 
 .word-doc-ruler {
   position: relative;
-  width: var(--word-ruler-width, 612pt);
-  min-width: var(--word-ruler-width, 612pt);
+  width: calc(var(--word-ruler-width, 612pt) * var(--word-zoom, 1));
+  min-width: calc(var(--word-ruler-width, 612pt) * var(--word-zoom, 1));
+  margin-inline: auto;
   height: 1.75rem;
   background-color: var(--myoxus-background-secondary-color);
   border: thin solid var(--myoxus-border-color);
@@ -128,8 +128,8 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  left: var(--word-ruler-margin-left, 72pt);
-  right: var(--word-ruler-margin-right, 72pt);
+  left: calc(var(--word-ruler-margin-left, 72pt) * var(--word-zoom, 1));
+  right: calc(var(--word-ruler-margin-right, 72pt) * var(--word-zoom, 1));
   background-color: var(--myoxus-background-primary-color);
 }
 
@@ -143,7 +143,7 @@
 .word-doc-ruler-tick {
   position: absolute;
   bottom: 0;
-  left: var(--word-tick-pos, 0pt);
+  left: calc(var(--word-tick-pos, 0pt) * var(--word-zoom, 1));
   width: 0;
   border-left: thin solid var(--myoxus-border-color);
   height: 0.35rem;
@@ -157,7 +157,7 @@
 .word-doc-ruler-tick-label {
   position: absolute;
   top: 0.08rem;
-  left: var(--word-tick-pos, 0pt);
+  left: calc(var(--word-tick-pos, 0pt) * var(--word-zoom, 1));
   transform: translateX(-50%);
   font-size: 0.625rem;
   line-height: 1;
@@ -172,7 +172,7 @@
   bottom: 0;
   width: 0.45rem;
   margin-left: -0.225rem;
-  left: var(--word-handle-pos, 0pt);
+  left: calc(var(--word-handle-pos, 0pt) * var(--word-zoom, 1));
   cursor: ew-resize;
   background-color: transparent;
   border: 0;
@@ -192,7 +192,7 @@
 
 .word-doc-ruler-indent-handle {
   position: absolute;
-  left: var(--word-handle-pos, 0pt);
+  left: calc(var(--word-handle-pos, 0pt) * var(--word-zoom, 1));
   transform: translateX(-50%);
   width: 0.65rem;
   height: 0.55rem;
@@ -225,7 +225,7 @@
 .word-doc-ruler-tab-stop {
   position: absolute;
   bottom: 0.125rem;
-  left: var(--word-tab-pos, 0pt);
+  left: calc(var(--word-tab-pos, 0pt) * var(--word-zoom, 1));
   transform: translateX(-50%);
   width: 0.45rem;
   height: 0.45rem;
@@ -278,12 +278,12 @@
   padding-bottom: var(--mantine-spacing-xl);
 }
 
-/* Individual Paper Sheet */
+/* Individual Paper Sheet (physical CSS sizing zoom via `--word-zoom`, never `transform: scale`) */
 .word-doc-paper-sheet {
   position: relative;
   box-sizing: border-box;
-  width: var(--word-page-w, 612pt);
-  min-height: var(--word-page-h, 792pt);
+  width: calc(var(--word-page-w, 612pt) * var(--word-zoom, 1));
+  min-height: calc(var(--word-page-h, 792pt) * var(--word-zoom, 1));
   background-color: var(--word-page-bg, var(--myoxus-pure-white));
   color: var(--mantine-color-dark-9);
   border-style: solid;
@@ -314,7 +314,7 @@
 }
 
 .word-doc-watermark-text {
-  font-size: 48pt;
+  font-size: calc(48pt * var(--word-zoom, 1));
   font-weight: 600;
   color: var(--word-watermark-color, var(--mantine-color-gray-5));
   opacity: var(--word-watermark-opacity, 0.25);
@@ -331,7 +331,7 @@
   position: absolute;
   left: 0;
   right: 0;
-  top: var(--word-guide-top, 792pt);
+  top: calc(var(--word-guide-top, 792pt) * var(--word-zoom, 1));
   border-top: thin dashed var(--mantine-color-gray-5);
   pointer-events: none;
   z-index: 4;
@@ -356,20 +356,20 @@
   position: relative;
   z-index: 1;
   box-sizing: border-box;
-  min-height: var(--word-hf-min-h, 36pt);
-  padding-left: var(--word-margin-left, 72pt);
-  padding-right: var(--word-margin-right, 72pt);
+  min-height: calc(var(--word-hf-min-h, 36pt) * var(--word-zoom, 1));
+  padding-left: calc(var(--word-margin-left, 72pt) * var(--word-zoom, 1));
+  padding-right: calc(var(--word-margin-right, 72pt) * var(--word-zoom, 1));
   padding-block: 0.35rem;
   transition: background-color 120ms ease;
 }
 
 .word-doc-hf-band[data-kind="header"] {
-  padding-top: var(--word-header-dist, 24pt);
+  padding-top: calc(var(--word-header-dist, 24pt) * var(--word-zoom, 1));
 }
 
 .word-doc-hf-band[data-kind="footer"] {
   margin-top: auto;
-  padding-bottom: var(--word-footer-dist, 24pt);
+  padding-bottom: calc(var(--word-footer-dist, 24pt) * var(--word-zoom, 1));
 }
 
 .word-doc-hf-band[data-active="false"] {
@@ -423,10 +423,10 @@
   z-index: 1;
   flex: 1 1 auto;
   box-sizing: border-box;
-  padding-left: var(--word-margin-left, 72pt);
-  padding-right: var(--word-margin-right, 72pt);
-  padding-top: var(--word-body-pad-top, 12pt);
-  padding-bottom: var(--word-body-pad-bottom, 12pt);
+  padding-left: calc(var(--word-margin-left, 72pt) * var(--word-zoom, 1));
+  padding-right: calc(var(--word-margin-right, 72pt) * var(--word-zoom, 1));
+  padding-top: calc(var(--word-body-pad-top, 12pt) * var(--word-zoom, 1));
+  padding-bottom: calc(var(--word-body-pad-bottom, 12pt) * var(--word-zoom, 1));
 }
 
 .word-doc-paper-body[data-dimmed="true"] {
@@ -435,7 +435,7 @@
 
 .word-doc-paper-columns[data-columns="multi"] {
   column-count: var(--word-col-count, 1);
-  column-gap: var(--word-col-gap, 36pt);
+  column-gap: calc(var(--word-col-gap, 36pt) * var(--word-zoom, 1));
 }
 
 .word-doc-paper-columns[data-col-separator="true"] {
@@ -529,10 +529,12 @@
   height: 1.5rem;
   margin-block: 0.85rem;
   margin-left: calc(
-    -1 * var(--word-margin-left, 72pt) - var(--word-para-pad-left, 0pt)
+    (-1 * var(--word-margin-left, 72pt) - var(--word-para-pad-left, 0pt)) *
+      var(--word-zoom, 1)
   );
   margin-right: calc(
-    -1 * var(--word-margin-right, 72pt) - var(--word-para-pad-right, 0pt)
+    (-1 * var(--word-margin-right, 72pt) - var(--word-para-pad-right, 0pt)) *
+      var(--word-zoom, 1)
   );
   background-color: var(--myoxus-background-secondary-color);
   border-top: thin solid var(--myoxus-border-color);
@@ -601,10 +603,10 @@
   box-sizing: border-box;
   vertical-align: var(--word-cell-valign, top);
   background-color: var(--word-cell-bg, transparent);
-  padding-top: var(--word-cell-pt, 3pt);
-  padding-left: var(--word-cell-pl, 5pt);
-  padding-bottom: var(--word-cell-pb, 3pt);
-  padding-right: var(--word-cell-pr, 5pt);
+  padding-top: calc(var(--word-cell-pt, 3pt) * var(--word-zoom, 1));
+  padding-left: calc(var(--word-cell-pl, 5pt) * var(--word-zoom, 1));
+  padding-bottom: calc(var(--word-cell-pb, 3pt) * var(--word-zoom, 1));
+  padding-right: calc(var(--word-cell-pr, 5pt) * var(--word-zoom, 1));
   border-top: var(--word-cb-top, thin dashed var(--mantine-color-gray-4));
   border-right: var(--word-cb-right, thin dashed var(--mantine-color-gray-4));
   border-bottom: var(--word-cb-bottom, thin dashed var(--mantine-color-gray-4));
@@ -955,7 +957,7 @@
 /* Footnotes & Endnotes Pane */
 .word-doc-notes-pane {
   box-sizing: border-box;
-  width: var(--word-page-w, 612pt);
+  width: calc(var(--word-page-w, 612pt) * var(--word-zoom, 1));
   background-color: var(--myoxus-background-primary-color);
   color: var(--myoxus-text-primary-color);
   border: thin solid var(--myoxus-border-color);
@@ -1029,22 +1031,170 @@
   );
 }
 
+::highlight(word-comment-anchor-active) {
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-color-yellow-5) 58%,
+    transparent
+  );
+}
+
 ::highlight(word-rev-ins) {
   background-color: color-mix(
     in srgb,
-    var(--mantine-color-teal-3) 35%,
+    var(--mantine-color-teal-0) 25%,
     transparent
   );
-  text-decoration: underline;
 }
 
 ::highlight(word-rev-del) {
   background-color: color-mix(
     in srgb,
-    var(--mantine-color-red-3) 35%,
+    var(--mantine-color-red-0) 25%,
+    transparent
+  );
+}
+
+::highlight(word-rev-active) {
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-color-orange-2) 55%,
+    transparent
+  );
+}
+
+/* WordCraft Track Changes semantic `<ins>` / `<del>` & left revision bars (`WD-11b`)
+ * Foreground ink shades are darkened with `dark-9` to guarantee >= 4.5:1 WCAG AA
+ * contrast against white paper and light revision tints in both Light & Dark themes. */
+.word-doc-rev-ins {
+  color: color-mix(
+    in srgb,
+    var(--mantine-color-teal-9) 78%,
+    var(--mantine-color-dark-9)
+  );
+  text-decoration: underline;
+  text-decoration-thickness: 0.09em;
+  text-underline-offset: 0.14em;
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-color-teal-0) 65%,
+    transparent
+  );
+  border-radius: 0.125rem;
+}
+
+.word-doc-rev-del {
+  color: color-mix(
+    in srgb,
+    var(--mantine-color-red-9) 82%,
+    var(--mantine-color-dark-9)
+  );
+  text-decoration: line-through;
+  text-decoration-thickness: 0.09em;
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-color-red-0) 65%,
+    transparent
+  );
+  border-radius: 0.125rem;
+}
+
+.word-doc-rev-ins-del {
+  color: color-mix(
+    in srgb,
+    var(--mantine-color-red-9) 82%,
+    var(--mantine-color-dark-9)
+  );
+  text-decoration: line-through;
+  text-decoration-thickness: 0.11em;
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-color-orange-0) 70%,
+    transparent
+  );
+  border-radius: 0.125rem;
+}
+
+.word-doc-rev-ins-nested {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 0.08em;
+  text-underline-offset: 0.14em;
+  background: transparent;
+}
+
+.word-doc-rev-fmt {
+  border-bottom: 0.125rem dotted var(--mantine-color-indigo-7);
+}
+
+.word-doc-rev-selected {
+  outline: 0.125rem solid var(--mantine-color-orange-7);
+  outline-offset: 0.0625rem;
+}
+
+.word-doc-paragraph[data-word-has-revision="true"] {
+  position: relative;
+}
+
+.word-doc-paragraph[data-word-has-revision="true"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0.125rem;
+  inset-inline-start: -0.75rem;
+  width: 0.1875rem;
+  border-radius: var(--mantine-radius-xs);
+  background-color: var(--mantine-color-red-8);
+  pointer-events: none;
+}
+
+.word-doc-table-cell
+  .word-doc-paragraph[data-word-has-revision="true"]::before {
+  inset-inline-start: -0.25rem;
+  width: 0.125rem;
+}
+
+.word-doc-table-row-del {
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-color-red-0) 70%,
     transparent
   );
   text-decoration: line-through;
+}
+
+.word-doc-table-row-del .word-doc-run {
+  color: color-mix(
+    in srgb,
+    var(--mantine-color-red-9) 82%,
+    var(--mantine-color-dark-9)
+  );
+  text-decoration: line-through;
+}
+
+.word-doc-para-mark-del {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  color: color-mix(
+    in srgb,
+    var(--mantine-color-red-9) 82%,
+    var(--mantine-color-dark-9)
+  );
+  text-decoration: line-through;
+  font-weight: 600;
+  user-select: none;
+}
+
+.word-doc-para-mark-ins {
+  display: inline-block;
+  margin-inline-start: 0.25rem;
+  color: color-mix(
+    in srgb,
+    var(--mantine-color-teal-9) 78%,
+    var(--mantine-color-dark-9)
+  );
+  text-decoration: underline;
+  font-weight: 600;
+  user-select: none;
 }
 
 /* WordCraft Images & Preserved Graphics (`WD-08b-2`) */
@@ -1052,7 +1202,7 @@
   position: relative;
   display: inline-block;
   vertical-align: baseline;
-  width: var(--word-img-w, 144pt);
+  width: calc(var(--word-img-w, 144pt) * var(--word-zoom, 1));
   max-width: 100%;
   aspect-ratio: var(--word-img-aspect, 4 / 3);
   height: auto;
@@ -1071,7 +1221,8 @@
 .word-doc-image-frame[data-wrap-mode="behindText"],
 .word-doc-image-frame[data-wrap-mode="inFrontOfText"] {
   display: block;
-  margin-block: var(--word-img-dist-t, 4pt) var(--word-img-dist-b, 4pt);
+  margin-block: calc(var(--word-img-dist-t, 4pt) * var(--word-zoom, 1))
+    calc(var(--word-img-dist-b, 4pt) * var(--word-zoom, 1));
 }
 
 .word-doc-image-frame[data-wrap-mode="topAndBottom"][data-float-align="center"],
@@ -1090,9 +1241,9 @@
 .word-doc-image-frame[data-wrap-mode="tight"],
 .word-doc-image-frame[data-wrap-mode="through"] {
   float: left;
-  margin-top: var(--word-img-dist-t, 4pt);
-  margin-bottom: var(--word-img-dist-b, 4pt);
-  margin-right: var(--word-img-dist-x, 6pt);
+  margin-top: calc(var(--word-img-dist-t, 4pt) * var(--word-zoom, 1));
+  margin-bottom: calc(var(--word-img-dist-b, 4pt) * var(--word-zoom, 1));
+  margin-right: calc(var(--word-img-dist-x, 6pt) * var(--word-zoom, 1));
 }
 
 .word-doc-image-frame[data-wrap-mode="square"][data-float-align="center"],
@@ -1108,7 +1259,7 @@
 .word-doc-image-frame[data-wrap-mode="through"][data-float-align="end"] {
   float: right;
   margin-right: 0;
-  margin-left: var(--word-img-dist-x, 6pt);
+  margin-left: calc(var(--word-img-dist-x, 6pt) * var(--word-zoom, 1));
 }
 
 .word-doc-image-frame[data-wrap-mode="behindText"] {
@@ -1278,27 +1429,31 @@
 .word-doc-shape-frame {
   position: relative;
   display: inline-block;
-  width: min(var(--word-shape-w, 180pt), 100%);
-  height: var(--word-shape-h, 84pt);
+  width: min(calc(var(--word-shape-w, 180pt) * var(--word-zoom, 1)), 100%);
+  height: calc(var(--word-shape-h, 84pt) * var(--word-zoom, 1));
   max-width: 100%;
   vertical-align: middle;
   box-sizing: border-box;
-  margin-block: var(--word-img-dist-t, 4pt) var(--word-img-dist-b, 4pt);
-  transform: translate(var(--word-shape-x, 0pt), var(--word-shape-y, 0pt));
+  margin-block: calc(var(--word-img-dist-t, 4pt) * var(--word-zoom, 1))
+    calc(var(--word-img-dist-b, 4pt) * var(--word-zoom, 1));
+  transform: translate(
+    calc(var(--word-shape-x, 0pt) * var(--word-zoom, 1)),
+    calc(var(--word-shape-y, 0pt) * var(--word-zoom, 1))
+  );
   user-select: none;
   border-radius: var(--mantine-radius-xs);
 }
 
 .word-doc-shape-frame[data-autofit="true"] {
   height: auto;
-  min-height: var(--word-shape-h, 84pt);
+  min-height: calc(var(--word-shape-h, 84pt) * var(--word-zoom, 1));
 }
 
 .word-doc-shape-frame[data-wrap-mode="square"],
 .word-doc-shape-frame[data-wrap-mode="tight"],
 .word-doc-shape-frame[data-wrap-mode="through"] {
   float: inline-start;
-  margin-inline-end: var(--word-img-dist-x, 6pt);
+  margin-inline-end: calc(var(--word-img-dist-x, 6pt) * var(--word-zoom, 1));
 }
 
 .word-doc-shape-frame[data-wrap-mode="square"][data-float-align="end"],
@@ -1306,7 +1461,7 @@
 .word-doc-shape-frame[data-wrap-mode="through"][data-float-align="end"] {
   float: inline-end;
   margin-inline-end: 0;
-  margin-inline-start: var(--word-img-dist-x, 6pt);
+  margin-inline-start: calc(var(--word-img-dist-x, 6pt) * var(--word-zoom, 1));
 }
 
 .word-doc-shape-frame[data-wrap-mode="square"][data-float-align="center"],
@@ -1369,8 +1524,10 @@
   height: 100%;
   min-height: inherit;
   box-sizing: border-box;
-  padding: var(--word-tb-pad-t, 3.6pt) var(--word-tb-pad-r, 7.2pt)
-    var(--word-tb-pad-b, 3.6pt) var(--word-tb-pad-l, 7.2pt);
+  padding: calc(var(--word-tb-pad-t, 3.6pt) * var(--word-zoom, 1))
+    calc(var(--word-tb-pad-r, 7.2pt) * var(--word-zoom, 1))
+    calc(var(--word-tb-pad-b, 3.6pt) * var(--word-zoom, 1))
+    calc(var(--word-tb-pad-l, 7.2pt) * var(--word-zoom, 1));
   overflow: auto;
   user-select: text;
   color: var(--word-tb-auto-color, inherit);
@@ -1559,4 +1716,84 @@
   width: 18rem;
   max-height: 28rem;
   overflow-y: auto;
+}
+
+/* WordCraft Studio Print-Only Page Container (`WD-12`).
+   Hidden on screen; revealed under `@media print` + `@page` rendering exact
+   high-DPI `wordcraft-layout` PNG `<img>` sheets. Zero raw color literals,
+   zero hardcoded px values, zero iframes (`INV-CSP-03`). */
+.word-doc-print-pages {
+  display: none;
+}
+
+@media print {
+  /* Named `@page` rules keep WordCraft zero-margin printing scoped strictly
+     to `.word-doc-print-sheet` without altering print margins of other routes
+     and support mixed portrait/landscape sections cleanly. */
+  @page word-doc-print-portrait {
+    size: portrait;
+    margin: 0;
+  }
+
+  @page word-doc-print-landscape {
+    size: landscape;
+    margin: 0;
+  }
+
+  html[data-word-doc-printing="true"],
+  html[data-word-doc-printing="true"] body {
+    margin: 0 !important;
+    padding: 0 !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background-color: Canvas !important;
+    color: CanvasText !important;
+  }
+
+  html[data-word-doc-printing="true"] body > *:not(.word-doc-print-pages) {
+    display: none !important;
+  }
+
+  html[data-word-doc-printing="true"] body > .word-doc-print-pages {
+    display: block !important;
+    position: static !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background-color: transparent !important;
+  }
+
+  .word-doc-print-sheet {
+    display: block;
+    page: word-doc-print-portrait;
+    width: 100%;
+    height: 99.8vh;
+    max-width: 100%;
+    max-height: 99.8vh;
+    margin: 0 auto;
+    padding: 0;
+    box-sizing: border-box;
+    break-after: page;
+    page-break-after: always;
+    break-inside: avoid;
+    page-break-inside: avoid;
+    overflow: hidden;
+    background-color: Canvas;
+  }
+
+  .word-doc-print-sheet[data-orientation="landscape"] {
+    page: word-doc-print-landscape;
+  }
+
+  .word-doc-print-sheet:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+
+  .word-doc-print-page-img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
 }

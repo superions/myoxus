@@ -71,6 +71,7 @@ import {
 } from "@virgultum/content/word-doc/section-ops";
 import type { EditorLinkEditorControls } from "@virgultum/editor/shared/services";
 import {
+  type CSSProperties,
   type MouseEvent as ReactMouseEvent,
   type MutableRefObject,
   type ReactNode,
@@ -147,12 +148,17 @@ export interface WordDocWorkspaceSurfaceProps {
   readonly onOpenCommentsSidecard?: () => void;
   readonly onOpenReviewSidecard?: () => void;
   readonly onOpenFindReplaceSidecard?: () => void;
+  readonly onRefreshPreview?: () => void;
   readonly onPrint?: () => void;
+  readonly printBusy?: boolean;
+  readonly viewSwitching?: boolean;
+  readonly onDownloadPdf?: () => void;
 }
 
 export interface WordDocStatusBarProps {
   readonly docId: string;
   readonly session: WordDocSession | null;
+  readonly viewMode?: WordDocWorkspaceViewMode;
   readonly estimatedPages: number;
   readonly activeSectionIndex: number;
   readonly showRuler: boolean;
@@ -266,8 +272,8 @@ function protectionBannerMessage(
 
 /**
  * Determine whether OOXML protection flags require blocking direct body edits
- * in the Edit Canvas (matching `WordDocProtectedFlags::blocks_body_mutate` plus
- * `TrackedChanges` enforcement until `WD-11b` wires tracked-change editing).
+ * in the Edit Canvas (matching `WordDocProtectedFlags::blocks_body_mutate`;
+ * `TrackedChanges` remains editable with enforced tracked-change recording).
  */
 export function isWordDocProtectionBodyReadonly(
   flags: WordDocProtectedFlags | null | undefined,
@@ -277,8 +283,7 @@ export function isWordDocProtectionBodyReadonly(
   return (
     flags.editRestriction === WordDocEditProtection.ReadOnly ||
     flags.editRestriction === WordDocEditProtection.Forms ||
-    flags.editRestriction === WordDocEditProtection.Comments ||
-    flags.editRestriction === WordDocEditProtection.TrackedChanges
+    flags.editRestriction === WordDocEditProtection.Comments
   );
 }
 
@@ -290,6 +295,7 @@ export function isWordDocProtectionBodyReadonly(
 export function WordDocStatusBar({
   docId,
   session,
+  viewMode = "edit",
   estimatedPages,
   activeSectionIndex,
   showRuler,
@@ -459,6 +465,7 @@ export function WordDocStatusBar({
             size="compact"
             variant={showRuler ? "secondary" : "plain"}
             aria-pressed={showRuler}
+            disabled={viewMode === "print"}
             data-testid="word-doc-toggle-ruler"
             onClick={onToggleRuler}
           >
@@ -468,6 +475,7 @@ export function WordDocStatusBar({
             size="compact"
             variant={showPageGuides ? "secondary" : "plain"}
             aria-pressed={showPageGuides}
+            disabled={viewMode === "print"}
             data-testid="word-doc-toggle-page-guides"
             onClick={onTogglePageGuides}
           >
@@ -520,7 +528,11 @@ export function WordDocWorkspaceSurface({
   onOpenCommentsSidecard,
   onOpenReviewSidecard,
   onOpenFindReplaceSidecard,
+  onRefreshPreview,
   onPrint,
+  printBusy = false,
+  viewSwitching = false,
+  onDownloadPdf,
 }: WordDocWorkspaceSurfaceProps) {
   const t = useI18n();
   const online = useSystemOnline();
@@ -549,6 +561,14 @@ export function WordDocWorkspaceSurface({
   const [unlockPassword, setUnlockPassword] = useState("");
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [showFieldCodes, setShowFieldCodes] = useState(false);
+  const [editZoom, setEditZoom] = useState<number>(1);
+  const [printIsFitWidth, setPrintIsFitWidth] = useState(true);
+  const [printZoomRequest, setPrintZoomRequest] = useState<{
+    readonly scale: number;
+    readonly seq: number;
+  } | null>(null);
+  const printZoomSeqRef = useRef(0);
 
   const canvasScrollRef = useRef<HTMLDivElement | null>(null);
   const rulerShellRef = useRef<HTMLDivElement | null>(null);
@@ -583,17 +603,38 @@ export function WordDocWorkspaceSurface({
     setContextMenuPos(null);
     setLinkEditorState(null);
     setTabsDialogOpen(false);
+    setShowFieldCodes(false);
+    setEditZoom(1);
+    setPrintIsFitWidth(true);
+    setPrintZoomRequest(null);
     sectionPagesRef.current.clear();
     setSectionPagesVersion((v) => v + 1);
   }, [docId]);
 
   useEffect(() => {
+    setPrintIsFitWidth(true);
+    setPrintZoomRequest(null);
     if (viewMode === "print") {
+      setActiveBand(null);
       setContextMenuPos(null);
       setLinkEditorState(null);
       setTabsDialogOpen(false);
     }
   }, [viewMode]);
+
+  // Keep the horizontal ruler scroll position synced after Edit <-> Print
+  // switches, zoom changes, or ruler visibility toggles.
+  useEffect(() => {
+    if (viewMode !== "edit" || !showRuler) return;
+    const raf = requestAnimationFrame(() => {
+      const canvas = canvasScrollRef.current;
+      const rulerShell = rulerShellRef.current;
+      if (canvas && rulerShell) {
+        rulerShell.scrollLeft = canvas.scrollLeft;
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editZoom, showRuler, viewMode]);
 
   useEffect(() => {
     if (!session) return;
@@ -815,6 +856,9 @@ export function WordDocWorkspaceSurface({
 
   useEffect(() => {
     void sectionPagesVersion;
+    // In Print Preview, `WordDocPrintViewer`'s authoritative `meta.pageCount`
+    // owns the status bar page count; avoid overwriting it with Edit estimates.
+    if (viewMode === "print") return;
     if (sections.length === 0) {
       onEstimatedPagesChange?.(1);
       return;
@@ -824,7 +868,7 @@ export function WordDocWorkspaceSurface({
       total += sectionPagesRef.current.get(sec.sectionIndex) ?? 1;
     }
     onEstimatedPagesChange?.(Math.max(1, total));
-  }, [onEstimatedPagesChange, sectionPagesVersion, sections]);
+  }, [onEstimatedPagesChange, sectionPagesVersion, sections, viewMode]);
 
   const handleEditCopyClick = useCallback(async () => {
     if (!onEditCopy || editCopyBusy) return;
@@ -985,7 +1029,7 @@ export function WordDocWorkspaceSurface({
         });
         return;
       }
-      if (readonly || session.readonly) return;
+      if (readonly || session.readonly || markupMode === "original") return;
       const anchorBlk = session.getBlock(storyId, capturedSel.anchor.blockId);
       const focusBlk = session.getBlock(storyId, capturedSel.focus.blockId);
       if (anchorBlk?.kind !== "para" || focusBlk?.kind !== "para") return;
@@ -1046,10 +1090,18 @@ export function WordDocWorkspaceSurface({
         focus: point,
       });
     });
-  }, [activeStoryId, readonly, session, t, writeClipboardSelection]);
+  }, [
+    activeStoryId,
+    markupMode,
+    readonly,
+    session,
+    t,
+    writeClipboardSelection,
+  ]);
 
   const handleClipboardPaste = useCallback(() => {
-    if (!session || readonly || session.readonly) return;
+    if (!session || readonly || session.readonly || markupMode === "original")
+      return;
     const navClip =
       typeof navigator !== "undefined" ? navigator.clipboard : null;
     if (!navClip) {
@@ -1143,6 +1195,7 @@ export function WordDocWorkspaceSurface({
               session,
               pasteStoryId,
               targetSel,
+              { forReplacement: true },
             );
             selectionUpdated = true;
           }
@@ -1232,24 +1285,27 @@ export function WordDocWorkspaceSurface({
     } else {
       fallbackReadText();
     }
-  }, [activeStoryId, readonly, session, t]);
+  }, [activeStoryId, markupMode, readonly, session, t]);
 
   const handleToggleQuickMark = useCallback(
     (mark: "bold" | "italic" | "underline") => {
-      if (!session || readonly || session.readonly) return;
+      if (!session || readonly || session.readonly || markupMode === "original")
+        return;
       toggleWordQuickMark(session, activeStoryId, mark);
     },
-    [activeStoryId, readonly, session],
+    [activeStoryId, markupMode, readonly, session],
   );
 
   const handleClearFormatting = useCallback(() => {
-    if (!session || readonly || session.readonly) return;
+    if (!session || readonly || session.readonly || markupMode === "original")
+      return;
     clearWordFormatting(session, activeStoryId);
-  }, [activeStoryId, readonly, session]);
+  }, [activeStoryId, markupMode, readonly, session]);
 
   const handleOpenLinkEditor = useCallback(
     (anchor: HTMLElement | WordDocContextMenuPosition | null) => {
-      if (!session || readonly || session.readonly) return;
+      if (!session || readonly || session.readonly || markupMode === "original")
+        return;
       setContextMenuPos(null);
 
       const storyId = activeStoryId || BODY_STORY_ID;
@@ -1526,7 +1582,7 @@ export function WordDocWorkspaceSurface({
         target,
       });
     },
-    [activeStoryId, readonly, session],
+    [activeStoryId, markupMode, readonly, session],
   );
 
   const linkEditorControls = useMemo<EditorLinkEditorControls | null>(() => {
@@ -1655,6 +1711,7 @@ export function WordDocWorkspaceSurface({
                       offset: resolvedEnd,
                     },
                   },
+                  { forReplacement: true },
                 );
                 targetBlockId = collapsed.blockId;
                 insertOffset = collapsed.offset;
@@ -1845,22 +1902,22 @@ export function WordDocWorkspaceSurface({
     [session],
   );
 
-  if (viewMode === "print") {
-    return (
-      <WordDocPrintViewer
-        workspaceId={workspaceId}
-        docId={docId}
-        markupMode={markupMode}
-        showComments={showComments}
-        onToggleShowComments={onToggleShowComments}
-        revisionKey={revisionKey}
-        protectedFlags={protectedFlags}
-        importDiagnostics={importDiagnostics}
-        onMetaLoaded={onMetaLoaded}
-        scrollToPageRef={scrollToPageRef}
-      />
-    );
-  }
+  const handleToggleFieldCodes = useCallback(() => {
+    setShowFieldCodes((prev) => !prev);
+  }, []);
+
+  const handleViewZoomChange = useCallback(
+    (next: number) => {
+      const clamped = Math.min(2, Math.max(0.5, next));
+      setEditZoom(clamped);
+      if (viewMode === "print") {
+        setPrintIsFitWidth(false);
+        printZoomSeqRef.current += 1;
+        setPrintZoomRequest({ scale: clamped, seq: printZoomSeqRef.current });
+      }
+    },
+    [viewMode],
+  );
 
   const showProtectionBanner = Boolean(protectedFlags?.isProtected);
   const showConvertedBanner = Boolean(importDiagnostics?.convertedFromFormat);
@@ -1875,18 +1932,28 @@ export function WordDocWorkspaceSurface({
   let cumulativePage = 1;
 
   const linkEditorOverlay =
-    session && linkEditorState && linkEditorControls ? (
+    viewMode === "edit" && session && linkEditorState && linkEditorControls ? (
       <EditorLinkEditor
         key={linkEditorState.id}
         controls={linkEditorControls}
       />
     ) : null;
 
+  const workspaceStyle = useMemo(
+    () =>
+      ({
+        "--word-zoom": editZoom,
+      }) as CSSProperties & Record<string, string | number>,
+    [editZoom],
+  );
+
   return (
     <div
       className="word-doc-workspace"
+      style={workspaceStyle}
       data-testid="word-doc-edit-workspace"
       data-view-mode={viewMode}
+      data-word-zoom={String(editZoom)}
     >
       {ribbonSlot !== undefined ? (
         ribbonSlot
@@ -1895,12 +1962,17 @@ export function WordDocWorkspaceSurface({
           session={session}
           activeStoryId={activeStoryId}
           activeSectionIndex={activeSection?.sectionIndex ?? 0}
-          activeBand={activeBand}
+          activeBand={viewMode === "print" ? null : activeBand}
           viewMode={viewMode}
+          viewSwitching={viewSwitching}
           readonly={readonly}
           showRuler={showRuler}
           showPageGuides={showPageGuides}
           showFormattingMarks={effectiveFormattingMarks}
+          showFieldCodes={showFieldCodes}
+          zoom={editZoom}
+          isFitWidth={printIsFitWidth}
+          printBusy={printBusy}
           markupMode={markupMode}
           showComments={showComments}
           protectedFlags={protectedFlags}
@@ -1910,6 +1982,8 @@ export function WordDocWorkspaceSurface({
           onToggleRuler={handleToggleRulerPref}
           onTogglePageGuides={handleTogglePageGuidesPref}
           onToggleFormattingMarks={handleToggleFormattingMarks}
+          onToggleFieldCodes={handleToggleFieldCodes}
+          onZoomChange={handleViewZoomChange}
           onMarkupModeChange={onMarkupModeChange}
           onToggleShowComments={onToggleShowComments}
           onActivateStory={handleRibbonActivateStory}
@@ -1925,6 +1999,7 @@ export function WordDocWorkspaceSurface({
           onOpenCommentsSidecard={onOpenCommentsSidecard}
           onOpenReviewSidecard={onOpenReviewSidecard}
           onOpenFindReplaceSidecard={onOpenFindReplaceSidecard}
+          onRefreshPreview={onRefreshPreview}
           onPrint={onPrint}
           onClipboardCut={handleClipboardCut}
           onClipboardCopy={handleClipboardCopy}
@@ -1933,211 +2008,243 @@ export function WordDocWorkspaceSurface({
         />
       ) : null}
 
-      {hasAnyBanner ? (
-        <div className="word-doc-banners" data-testid="word-doc-banners">
-          {showInfoErrorBanner ? (
-            <SettingsNotice
-              tone="warning"
-              data-testid="word-doc-info-error-banner"
-            >
-              <Group
-                justify="space-between"
-                align="center"
-                gap="sm"
-                wrap="wrap"
-              >
-                <MyoxusText typographySlot="body-small">
-                  {t["com.myoxus.word-doc.canvas.info-load-error"]()}
-                </MyoxusText>
-                {onRetryInfoLoad ? (
-                  <Button
-                    size="compact"
-                    variant="secondary"
-                    data-testid="word-doc-info-retry"
-                    onClick={onRetryInfoLoad}
-                  >
-                    {t["Retry"]()}
-                  </Button>
-                ) : null}
-              </Group>
-            </SettingsNotice>
-          ) : null}
-
-          {showProtectionBanner && protectedFlags ? (
-            <SettingsNotice
-              tone="warning"
-              data-testid="word-doc-protection-banner"
-            >
-              <Group
-                justify="space-between"
-                align="center"
-                gap="sm"
-                wrap="wrap"
-              >
-                <Group gap="xs" align="center" wrap="nowrap">
-                  <LockIcon aria-hidden />
-                  <MyoxusText typographySlot="body-small">
-                    {protectionBannerMessage(protectedFlags, t)}
-                  </MyoxusText>
-                </Group>
-                <Group gap="xs" align="center" wrap="nowrap">
-                  {protectedFlags.canUnlockInPlace &&
-                  canEdit &&
-                  online &&
-                  onUnlockProtection ? (
-                    <Button
-                      size="compact"
-                      variant="secondary"
-                      prefix={<LockKeyholeIcon />}
-                      disabled={unlockBusy}
-                      aria-busy={unlockBusy}
-                      data-testid="word-doc-unlock-protection"
-                      onClick={() => void handleUnlockTrigger()}
-                    >
-                      {t["com.myoxus.editor.context-menu.unlock"]()}
-                    </Button>
-                  ) : null}
-                  {canCreateDoc && online && onEditCopy ? (
-                    <Button
-                      size="compact"
-                      variant="primary"
-                      prefix={<DuplicateIcon />}
-                      disabled={editCopyBusy}
-                      aria-busy={editCopyBusy}
-                      data-testid="word-doc-edit-copy"
-                      onClick={() => void handleEditCopyClick()}
-                    >
-                      {t["com.myoxus.word-doc.protection.edit-copy"]()}
-                    </Button>
-                  ) : null}
-                </Group>
-              </Group>
-            </SettingsNotice>
-          ) : null}
-
-          {showConvertedBanner && importDiagnostics?.convertedFromFormat ? (
-            <SettingsNotice tone="info">
-              {t["com.myoxus.word-doc.print.diagnostics-converted"]({
-                format: importDiagnostics.convertedFromFormat.toUpperCase(),
-              })}
-            </SettingsNotice>
-          ) : null}
-
-          {showOfflineBanner ? (
-            <SettingsNotice tone="warning">
-              {t["com.myoxus.word-doc.print.offline-notice"]()}
-            </SettingsNotice>
-          ) : null}
-        </div>
-      ) : null}
-
-      {session && activeSection && showRuler ? (
-        <WordDocRuler
-          session={session}
-          section={activeSection}
-          activeStoryId={activeStoryId}
-          activeBlockId={activeBlockId}
-          readonly={readonly}
-          shellRef={rulerShellRef}
+      {viewMode === "print" ? (
+        <WordDocPrintViewer
+          workspaceId={workspaceId}
+          docId={docId}
+          markupMode={markupMode}
+          showComments={showComments}
+          onToggleShowComments={onToggleShowComments}
+          revisionKey={revisionKey}
+          protectedFlags={protectedFlags}
+          importDiagnostics={importDiagnostics}
+          onMetaLoaded={onMetaLoaded}
+          scrollToPageRef={scrollToPageRef}
+          onDownloadPdf={onDownloadPdf}
+          controlledZoomRequest={printZoomRequest}
+          onZoomSelectionChange={(selection) => {
+            if (selection === "fit-width") {
+              setPrintIsFitWidth(true);
+            } else {
+              setPrintIsFitWidth(false);
+              setEditZoom(selection);
+            }
+          }}
         />
-      ) : null}
+      ) : (
+        <>
+          {hasAnyBanner ? (
+            <div className="word-doc-banners" data-testid="word-doc-banners">
+              {showInfoErrorBanner ? (
+                <SettingsNotice
+                  tone="warning"
+                  data-testid="word-doc-info-error-banner"
+                >
+                  <Group
+                    justify="space-between"
+                    align="center"
+                    gap="sm"
+                    wrap="wrap"
+                  >
+                    <MyoxusText typographySlot="body-small">
+                      {t["com.myoxus.word-doc.canvas.info-load-error"]()}
+                    </MyoxusText>
+                    {onRetryInfoLoad ? (
+                      <Button
+                        size="compact"
+                        variant="secondary"
+                        data-testid="word-doc-info-retry"
+                        onClick={onRetryInfoLoad}
+                      >
+                        {t["Retry"]()}
+                      </Button>
+                    ) : null}
+                  </Group>
+                </SettingsNotice>
+              ) : null}
 
-      <div
-        ref={setCanvasRef}
-        className="word-doc-canvas-scroll"
-        data-testid="word-doc-canvas-scroll"
-        onScroll={handleCanvasScroll}
-      >
-        {!session || sections.length === 0 ? (
-          <Stack align="center" justify="center" gap="sm" py="xl">
-            <Loading />
-            <MyoxusText tone="secondary" typographySlot="body-small">
-              {t["com.myoxus.word-doc.canvas.loading"]()}
-            </MyoxusText>
-          </Stack>
-        ) : (
-          <div className="word-doc-canvas-stack">
-            {sections.map((section) => {
-              const startPage = cumulativePage;
-              cumulativePage +=
-                sectionPagesRef.current.get(section.sectionIndex) ?? 1;
-              return (
-                <WordDocSectionSheet
-                  key={section.sectionIndex}
+              {showProtectionBanner && protectedFlags ? (
+                <SettingsNotice
+                  tone="warning"
+                  data-testid="word-doc-protection-banner"
+                >
+                  <Group
+                    justify="space-between"
+                    align="center"
+                    gap="sm"
+                    wrap="wrap"
+                  >
+                    <Group gap="xs" align="center" wrap="nowrap">
+                      <LockIcon aria-hidden />
+                      <MyoxusText typographySlot="body-small">
+                        {protectionBannerMessage(protectedFlags, t)}
+                      </MyoxusText>
+                    </Group>
+                    <Group gap="xs" align="center" wrap="nowrap">
+                      {protectedFlags.canUnlockInPlace &&
+                      canEdit &&
+                      online &&
+                      onUnlockProtection ? (
+                        <Button
+                          size="compact"
+                          variant="secondary"
+                          prefix={<LockKeyholeIcon />}
+                          disabled={unlockBusy}
+                          aria-busy={unlockBusy}
+                          data-testid="word-doc-unlock-protection"
+                          onClick={() => void handleUnlockTrigger()}
+                        >
+                          {t["com.myoxus.editor.context-menu.unlock"]()}
+                        </Button>
+                      ) : null}
+                      {canCreateDoc && online && onEditCopy ? (
+                        <Button
+                          size="compact"
+                          variant="primary"
+                          prefix={<DuplicateIcon />}
+                          disabled={editCopyBusy}
+                          aria-busy={editCopyBusy}
+                          data-testid="word-doc-edit-copy"
+                          onClick={() => void handleEditCopyClick()}
+                        >
+                          {t["com.myoxus.word-doc.protection.edit-copy"]()}
+                        </Button>
+                      ) : null}
+                    </Group>
+                  </Group>
+                </SettingsNotice>
+              ) : null}
+
+              {showConvertedBanner && importDiagnostics?.convertedFromFormat ? (
+                <SettingsNotice tone="info">
+                  {t["com.myoxus.word-doc.print.diagnostics-converted"]({
+                    format: importDiagnostics.convertedFromFormat.toUpperCase(),
+                  })}
+                </SettingsNotice>
+              ) : null}
+
+              {showOfflineBanner ? (
+                <SettingsNotice tone="warning">
+                  {t["com.myoxus.word-doc.print.offline-notice"]()}
+                </SettingsNotice>
+              ) : null}
+            </div>
+          ) : null}
+
+          {session && activeSection && showRuler ? (
+            <WordDocRuler
+              session={session}
+              section={activeSection}
+              activeStoryId={activeStoryId}
+              activeBlockId={activeBlockId}
+              readonly={readonly || markupMode === "original"}
+              shellRef={rulerShellRef}
+            />
+          ) : null}
+
+          <div
+            ref={setCanvasRef}
+            className="word-doc-canvas-scroll"
+            data-testid="word-doc-canvas-scroll"
+            onScroll={handleCanvasScroll}
+          >
+            {!session || sections.length === 0 ? (
+              <Stack align="center" justify="center" gap="sm" py="xl">
+                <Loading />
+                <MyoxusText tone="secondary" typographySlot="body-small">
+                  {t["com.myoxus.word-doc.canvas.loading"]()}
+                </MyoxusText>
+              </Stack>
+            ) : (
+              <div className="word-doc-canvas-stack">
+                {sections.map((section) => {
+                  const startPage = cumulativePage;
+                  cumulativePage +=
+                    sectionPagesRef.current.get(section.sectionIndex) ?? 1;
+                  return (
+                    <WordDocSectionSheet
+                      key={section.sectionIndex}
+                      session={session}
+                      section={section}
+                      startPageNumber={startPage}
+                      activeBand={activeBand}
+                      readonly={readonly || markupMode === "original"}
+                      showPageGuides={showPageGuides}
+                      zoom={editZoom}
+                      showFormattingMarks={effectiveFormattingMarks}
+                      showFieldCodes={showFieldCodes}
+                      onToggleFieldCodes={handleToggleFieldCodes}
+                      markupMode={markupMode}
+                      showComments={showComments}
+                      workspaceId={workspaceId}
+                      docId={docId}
+                      onActivateBody={handleActivateBody}
+                      onActivateBand={handleActivateBand}
+                      onNavigateNote={handleNavigateNote}
+                      onEstimatedPagesChange={handleSectionEstimatedPages}
+                      onContextMenu={handleCanvasContextMenu}
+                    />
+                  );
+                })}
+
+                <WordDocNotesPane
                   session={session}
-                  section={section}
-                  startPageNumber={startPage}
-                  activeBand={activeBand}
-                  readonly={readonly}
-                  showPageGuides={showPageGuides}
+                  pageWidthPt={activeSection?.props.pageW ?? 612}
+                  activeStoryId={activeStoryId}
+                  activeSectionIndex={activeSection?.sectionIndex ?? 0}
+                  editingHeaderOrFooter={activeBand !== null}
+                  readonly={readonly || markupMode === "original"}
                   showFormattingMarks={effectiveFormattingMarks}
+                  showFieldCodes={showFieldCodes}
+                  onToggleFieldCodes={handleToggleFieldCodes}
                   markupMode={markupMode}
                   showComments={showComments}
                   workspaceId={workspaceId}
                   docId={docId}
-                  onActivateBody={handleActivateBody}
-                  onActivateBand={handleActivateBand}
-                  onNavigateNote={handleNavigateNote}
-                  onEstimatedPagesChange={handleSectionEstimatedPages}
+                  onActivateStory={handleActivateNoteStory}
+                  onReturnToAnchor={handleReturnToNoteAnchor}
                   onContextMenu={handleCanvasContextMenu}
                 />
-              );
-            })}
-
-            <WordDocNotesPane
-              session={session}
-              pageWidthPt={activeSection?.props.pageW ?? 612}
-              activeStoryId={activeStoryId}
-              activeSectionIndex={activeSection?.sectionIndex ?? 0}
-              editingHeaderOrFooter={activeBand !== null}
-              readonly={readonly}
-              showFormattingMarks={effectiveFormattingMarks}
-              markupMode={markupMode}
-              showComments={showComments}
-              workspaceId={workspaceId}
-              docId={docId}
-              onActivateStory={handleActivateNoteStory}
-              onReturnToAnchor={handleReturnToNoteAnchor}
-              onContextMenu={handleCanvasContextMenu}
-            />
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      {session ? (
-        <>
-          <WordDocTabsDialog
-            open={tabsDialogOpen}
-            onOpenChange={setTabsDialogOpen}
-            session={session}
-            activeStoryId={activeStoryId}
-            readonly={readonly}
-            onRestoreEditorFocus={handleRestoreEditorFocus}
-          />
-          <WordDocContextMenu
-            position={contextMenuPos}
-            session={session}
-            activeStoryId={activeStoryId}
-            readonly={readonly}
-            onClose={handleCloseContextMenu}
-            onCut={handleClipboardCut}
-            onCopy={handleClipboardCopy}
-            onPaste={handleClipboardPaste}
-            onToggleMark={handleToggleQuickMark}
-            onClearFormatting={handleClearFormatting}
-            onOpenLinkEditor={(pos) => handleOpenLinkEditor(pos)}
-            onOpenTabsDialog={() => {
-              setLinkEditorState(null);
-              setTabsDialogOpen(true);
-            }}
-          />
-          {linkEditorOverlay
-            ? typeof document !== "undefined"
-              ? createPortal(linkEditorOverlay, document.body)
-              : linkEditorOverlay
-            : null}
+          {session ? (
+            <>
+              <WordDocTabsDialog
+                open={tabsDialogOpen}
+                onOpenChange={setTabsDialogOpen}
+                session={session}
+                activeStoryId={activeStoryId}
+                readonly={readonly || markupMode === "original"}
+                onRestoreEditorFocus={handleRestoreEditorFocus}
+              />
+              <WordDocContextMenu
+                position={contextMenuPos}
+                session={session}
+                activeStoryId={activeStoryId}
+                readonly={readonly || markupMode === "original"}
+                onClose={handleCloseContextMenu}
+                onCut={handleClipboardCut}
+                onCopy={handleClipboardCopy}
+                onPaste={handleClipboardPaste}
+                onToggleMark={handleToggleQuickMark}
+                onClearFormatting={handleClearFormatting}
+                onOpenLinkEditor={(pos) => handleOpenLinkEditor(pos)}
+                onOpenTabsDialog={() => {
+                  setLinkEditorState(null);
+                  setTabsDialogOpen(true);
+                }}
+              />
+              {linkEditorOverlay
+                ? typeof document !== "undefined"
+                  ? createPortal(linkEditorOverlay, document.body)
+                  : linkEditorOverlay
+                : null}
+            </>
+          ) : null}
         </>
-      ) : null}
+      )}
 
       <Modal
         open={unlockOpen}

@@ -12,6 +12,7 @@ Tagesjournalen und erkunde Zusammenhänge visuell im Dokumentgraph.
 | Abschnitt                                                                                         | Inhalt                                                                                   |
 | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | [Schreiben im Virgultum-Editor](#schreiben-im-virgultum-editor)                                   | Blöcke, Slash-Menü (`/`), Callouts, Verweise, Einbettungen, Mathe, Fußnoten und Tabellen |
+| [Textdokumente (WordCraft Studio)](#textdokumente-wordcraft-studio)                               | Native `.docx`-Bearbeitung, Menüband, Kommentare, Änderungen nachverfolgen, Druck & PDF  |
 | [Lesemodus, Fokusmodus und Suchen & Ersetzen](#lesemodus-fokusmodus-und-suchen--ersetzen)         | Sicheres Lesen, Statusleiste, Seitenbreite, Überschriften falten und Suchen & Ersetzen   |
 | [Strukturieren mit Ordnern und Übersichtsseiten](#strukturieren-mit-ordnern-und-übersichtsseiten) | Verschachtelte Ordnerverweise, manuelle Sortierung und Register-Übersichten              |
 | [Sammlungen, Tags und Tagesjournale](#sammlungen-tags-und-tagesjournale)                          | Manuelle + regelbasierte Sammlungen, zentraler Tag-Katalog, Baum-Tags und Journale       |
@@ -64,6 +65,67 @@ um das **Slash-Menü** zu öffnen, filtere per Suchbegriff oder schließe es mit
 - **Seite vs. Edgeless:** Mit `Alt/Option + S` (oder dem Kopfzeilen-Umschalter)
   wechselst du ein Dokument zwischen fließender **Seite** und freier
   **Edgeless**-Arbeitsfläche, ohne eine Kopie anzulegen.
+
+## Textdokumente (WordCraft Studio)
+
+Neben fließenden Seiten unterstützen servergestützte Arbeitsbereiche native
+kollaborative **Textdokumente** (`.docx`-, `.docm`- und `.dotx`-Pakete) im
+**WordCraft Studio**:
+
+- **Erstellen & importieren:** Öffne den Pfeil neben **Neues Dokument** in der
+  linken Seitenleiste → **Textdokument** (leere Seitenfläche), nutze eine
+  **Arbeitsbereichs-Vorlage** oder **Neues Textdokument aus `.dotx`** in der
+  Vorlagengalerie oder importiere `.docx`-, `.doc`-, `.odt`-, `.rtf`-, `.dotx`-
+  und `.docm`-Dateien über **Alle Inhalte → Importieren** bzw. per
+  Drag-and-Drop (bis 100 MiB). Unbearbeitete Importe bleiben byte-identisch
+  herunterladbar.
+- **Zweizeiliges Menüband & Lineal:** Formatiere Text, Formatvorlagen, Listen,
+  Absätze, Tabstopps, Tabellen (samt verbundenen Zellen und verschachtelten
+  Tabellen), Inline-/Fließbilder, Formen, Textfelder, Inhaltssteuerelemente,
+  Gleichungen, Felder, Lesezeichen, Fuß- und Endnoten sowie mehrteilige
+  Seitenlayouts, Kopf-/Fußzeilen, Wasserzeichen und Seitenrahmen über die
+  Registerkarten **Start**, **Einfügen**, **Layout**, **Überprüfen** und
+  **Ansicht** samt kontextbezogenen Tabs (**Tabelle**, **Bild**, **Kopf- und
+  Fußzeile**).
+- **Echtzeit-Zusammenarbeit & Dokumentschutz:** Mehrere Personen bearbeiten
+  dasselbe Textdokument gleichzeitig mit Live-Cursorn, **Versionsverlauf**
+  (Vorschau, Versionsvergleich, Wiederherstellen und Download älterer
+  Paketstände) sowie vollem OOXML-Schutz (Schreibschutz, Formularschutz,
+  Kommentar-Modus, digitale Signatur, direktes Entsperren per Passwort,
+  **Kopie bearbeiten** und erzwungene Änderungsverfolgung).
+- **Verankerte Kommentare & Rolle „Kommentieren“:** Markiere Text und lege über
+  **Überprüfen** oder die rechte Seitenleiste **Kommentare** verankerte
+  Diskussionsstränge an, antworte oder schließe Kommentare ab und lade
+  Prüferinnen und Prüfer mit der eigenen Rolle **Kommentieren** ein, ohne den
+  Fließtext freizugeben. Importierte Word-Kommentare bleiben beim
+  `.docx`-Export erhalten.
+- **Änderungen nachverfolgen & Überprüfung:** Aktiviere **Änderungen
+  nachverfolgen** unter **Überprüfen**, um Einfügungen, Löschungen,
+  Formatierungen sowie Absatz- und Tabellenänderungen mit Autor und Zeitstempel
+  aufzuzeichnen. Wechsle zwischen **Alle Markups**, **Einfaches Markup**,
+  **Kein Markup** und schreibgeschütztem **Original**, springe über die rechte
+  Seitenleiste **Überprüfung** von Änderung zu Änderung und nimm einzelne oder
+  alle Änderungen an bzw. lehne sie ab.
+- **Ansicht, Live-Gliederung, Druckvorschau & Drucken (`Cmd/Strg + P`):**
+  - Schalte **Lineal**, **Seitenhilfslinien**, **Feldfunktionen
+    (`Umschalt + F9`)** und **Kommentare anzeigen** (standardmäßig aus für ein
+    sauberes Druck- und Lesebild) um und zoome von `50 %` bis `200 %` über
+    echte physische Layout-Skalierung.
+  - Die rechte **Struktur**-Gliederung aktualisiert sich im
+    **Bearbeitungsmodus** live bei jeder Überschriftenänderung und springt in
+    der **Druckvorschau** direkt zur passenden Seite.
+  - Wechsle im Tab **Ansicht** zwischen **Bearbeiten** und **Druckvorschau**,
+    um exakt umbrochene Seiten passend zu deinen jüngsten Änderungen, dem
+    aktiven Markup-Modus und der Einstellung **Kommentare anzeigen** zu prüfen.
+  - Mit **`Cmd/Strg + P`** (oder über **Drucken** im Tab **Ansicht** bzw. im
+    Download-Menü) druckst du exakt gerenderte hochauflösende Seiten direkt im
+    Browser und in der Electron-Desktop-App; im Download-Menü stehen zudem
+    **Aktuelle Datei (`.docx`)**, **Hochgeladene Originaldatei (`.docx`)** und
+    **PDF** bereit.
+- **Öffentliche Freigabe:** Veröffentliche ein Textdokument über **Teilen** als
+  schreibgeschützte Seitenansicht mit **PDF**-Download – Kommentare,
+  nachverfolgte Änderungen und die Original-`.docx`-Datei werden über
+  öffentliche Links niemals offengelegt.
 
 ## Lesemodus, Fokusmodus und Suchen & Ersetzen
 
@@ -245,6 +307,8 @@ Anpassungen haben stets Vorrang vor dem Schema).
 | **Bearbeitung** | Fließtext & Überschriften H1–H6                 | `Cmd + Option + 0..6` _(macOS)_ / `Strg + Umschalt + 0..6` _(Win/Linux)_                           |
 | **Bearbeitung** | Liste einrücken / ausrücken                     | `Tab` / `Umschalt + Tab`                                                                           |
 | **Bearbeitung** | Auswahl hervorheben                             | `Cmd/Strg + Umschalt + M`                                                                          |
+| **WordCraft**   | Feldfunktionen umschalten (Textdokument)        | `Umschalt + F9`                                                                                    |
+| **WordCraft**   | Textdokument drucken                            | `Cmd/Strg + P`                                                                                     |
 
 ## Weiterführende Anleitungen
 

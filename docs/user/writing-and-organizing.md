@@ -12,6 +12,7 @@ connections visually through the Document Graph.
 | Section                                                                                   | What it covers                                                                      |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | [Authoring in the Virgultum editor](#authoring-in-the-virgultum-editor)                   | Blocks, Slash menu (`/`), Callouts, links, embeds, math, footnotes and tables       |
+| [Text Documents (WordCraft Studio)](#text-documents-wordcraft-studio)                     | Native `.docx` authoring, Word ribbon, Comments, Track Changes, Print & PDF export  |
 | [Reading view, Focus mode and Find & Replace](#reading-view-focus-mode-and-find--replace) | Safe browsing, status bar metrics, page width, heading folding and Find & Replace   |
 | [Organizing with Folders and Overviews](#organizing-with-folders-and-overviews)           | Nested folder links, manual sort and Folder Overview registers                      |
 | [Collections, Tags and Daily Journals](#collections-tags-and-daily-journals)              | Manual + rule-based Collections, shared Tag catalog, hierarchical tags and Journals |
@@ -61,6 +62,61 @@ menu**, search by keyword, or press `Escape` to close it.
 - **Page vs. Edgeless:** Press `Alt/Option + S` (or use the header toggle) to
   switch a document between flowing **Page** mode and a freeform **Edgeless**
   canvas without creating a separate copy.
+
+## Text Documents (WordCraft Studio)
+
+Alongside flowing Pages, server-backed workspaces support native collaborative
+**Text documents** (`.docx` / `.docm` / `.dotx` packages) in **WordCraft
+Studio**:
+
+- **Create & import:** Open the arrow beside **New doc** in the left sidebar →
+  **Text document** (blank A4/Letter paper canvas), pick a **Workspace
+  Template** or click **New Text document from `.dotx`** in the Templates
+  gallery, or import `.docx`, `.doc`, `.odt`, `.rtf`, `.dotx` and `.docm`
+  files via **All content → Import** or drag-and-drop onto a workspace view
+  (up to 100 MiB). Unmodified imports download byte-for-byte unchanged.
+- **Modular two-row Word ribbon & ruler:** Format text, styles, lists,
+  paragraphs, tab stops, tables (including cell merging and nested tables),
+  inline/floating images, shapes, text boxes, content controls, equations,
+  fields, bookmarks, footnotes, endnotes, multi-section page layouts, headers,
+  footers, watermarks and page borders across the **Home**, **Insert**,
+  **Layout**, **Review** and **View** tabs plus contextual **Table**, **Image**
+  and **Header & Footer** tabs.
+- **Real-time collaboration & protection:** Multiple editors can co-author the
+  same Text document simultaneously with live remote cursors, version history
+  (preview, diff, restore and download of historical package revisions), and
+  full OOXML protection awareness (read-only, forms, comments-only,
+  write-protected, digitally signed, password unlock in place, **Edit copy**,
+  and enforced Track Changes).
+- **Anchored Comments & `Commenter` role:** Select text and add anchored
+  comments from the **Review** tab or right-sidebar **Comments** panel; reply
+  in threads, resolve or reopen discussions, and invite collaborators with the
+  dedicated **Commenter** role so reviewers can comment without editing the
+  document body. Imported Word comments round-trip cleanly on `.docx` export.
+- **Track Changes & Reviewing:** Enable **Track Changes** in the **Review**
+  tab to record insertions, deletions, formatting changes and paragraph/table
+  edits with author and timestamp. Switch between **All Markup**, **Simple
+  Markup**, **No Markup** and read-only **Original**, jump through revisions
+  in the right-sidebar **Reviewing** pane, and **Accept** or **Reject**
+  individual or all changes.
+- **View tab, live Outline, Print Preview & Print (`Cmd/Ctrl + P`):**
+  - Toggle the **Ruler**, **Page guides**, **Field codes (`Shift + F9`)**,
+    and **Show comments** (off by default for clean reading/printing), and zoom
+    from `50%` to `200%` using crisp physical CSS layout sizing.
+  - The right-sidebar **Structure** (outline) stays live in sync as headings
+    change in **Edit** mode and jumps directly to rendered pages in **Print
+    Preview**.
+  - Switch between **Edit** and **Print Preview** from the **View** tab to
+    inspect exact paginated server-rendered pages matching your latest edits,
+    active markup mode and **Show comments** setting.
+  - Press **`Cmd/Ctrl + P`** (or click **Print** in the **View** tab or header
+    Download menu) to print exact high-DPI rendered pages directly in browsers
+    and the Electron desktop app, or export **Current file (`.docx`)**,
+    **Original uploaded file (`.docx`)** and **PDF** from the header Download
+    menu.
+- **Public Share:** Publish a Text document from the **Share** menu to expose
+  a read-only paginated web view with **PDF** download — comments, tracked
+  changes and the source `.docx` package are never exposed on public links.
 
 ## Reading view, Focus mode and Find & Replace
 
@@ -232,6 +288,8 @@ preset).
 | **Editing**    | Body text & Headings H1–H6                | `Cmd + Option + 0..6` _(macOS)_ / `Ctrl + Shift + 0..6` _(Win/Linux)_                           |
 | **Editing**    | Indent / Outdent list                     | `Tab` / `Shift + Tab`                                                                           |
 | **Editing**    | Highlight selection                       | `Cmd/Ctrl + Shift + M`                                                                          |
+| **WordCraft**  | Toggle field codes (Text document)        | `Shift + F9`                                                                                    |
+| **WordCraft**  | Print Text document                       | `Cmd/Ctrl + P`                                                                                  |
 
 ## Related guides
 

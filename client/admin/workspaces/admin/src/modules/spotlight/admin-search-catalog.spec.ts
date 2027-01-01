@@ -87,6 +87,8 @@ describe("admin-search-catalog", () => {
     expect(matchTo("Typst")).toContain(
       "/adminfrontend/templates?tab=pdf&subtab=templates",
     );
+    expect(matchTo("Mail")).toContain("/adminfrontend/templates?tab=mail");
+    expect(matchTo("HTML")).toContain("/adminfrontend/templates?tab=html");
     expect(matchTo("MCP")).toContain("/adminfrontend/ai?tab=mcp");
     expect(matchTo("Ollama")).toContain("/adminfrontend/ai?tab=copilot");
     expect(matchTo("Orphaned")).toContain(
@@ -113,6 +115,12 @@ describe("admin-search-catalog", () => {
     );
     expect(matchTo("Farbprofil", deGroups)).toContain(
       "/adminfrontend/pdf-export?tab=icc",
+    );
+    expect(matchTo("E-Mail", deGroups)).toContain(
+      "/adminfrontend/templates?tab=mail",
+    );
+    expect(matchTo("Öffentliche Seiten", deGroups)).toContain(
+      "/adminfrontend/templates?tab=html",
     );
 
     const frGroups = buildAdminSearchGroups(createTranslator("fr"));

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type * as Y from "yjs";
+import * as Y from "yjs";
 
 import {
   parsePlainTextToWordClipboard,
@@ -22,10 +22,12 @@ import {
 import {
   BODY_STORY_ID,
   clampUtf16Offset,
+  CLEARABLE_CHAR_PROP_KEYS,
   clearParagraphRangeFormatting,
   deleteInlineEmbedAtOffset,
   deleteRangeInParagraph,
   deleteStoryBlock,
+  ensureListNumIdForKind,
   ensureWordDocRoot,
   extractParagraphText,
   extractStoryText,
@@ -37,13 +39,10 @@ import {
   getWordDocRevisions,
   getWordDocRoot,
   getWordDocStories,
-  insertBreakInParagraph,
-  insertInlineObjectInParagraph,
   insertParagraph,
   type InsertInlineObjectOptions,
   type InsertParagraphOptions,
   type InsertParagraphResult,
-  insertTextInParagraph,
   listOrderedStoryBlocks,
   mergeParagraphWithNext,
   type MergeParagraphResult,
@@ -58,7 +57,36 @@ import {
   type WordDocInlineObject,
   type WordDocParaProps,
 } from "./story-ops";
-import { WORD_DOC_LOCAL_ORIGIN, WordDocUndoController } from "./undo";
+import {
+  WORD_DOC_LOCAL_ORIGIN,
+  WORD_DOC_REVISION_RECONCILE_ORIGIN,
+  WORD_DOC_SETTINGS_ORIGIN,
+  WordDocUndoController,
+} from "./undo";
+import {
+  acceptAllRevisions,
+  acceptRevision,
+  attachRevisionUndoReconciler,
+  getRevisionMeta,
+  isTrackChangesEnabled,
+  isTrackChangesLocked,
+  rejectAllRevisions,
+  rejectRevision,
+  setTrackChangesEnabled,
+  trackedDeleteParagraphMark,
+  trackedDeleteRange,
+  trackedDeleteTableRow,
+  trackedFormatParagraphMark,
+  trackedFormatParagraphProps,
+  trackedFormatRange,
+  trackedInsertBreak,
+  trackedInsertInlineObject,
+  trackedInsertParagraph,
+  trackedInsertText,
+  trackedSplitParagraph,
+  type WordDocRevisionActor,
+  type WordDocRevisionMutationResult,
+} from "./track-changes";
 
 export interface WordDocSessionOptions {
   readonly localOrigin?: unknown;
@@ -66,6 +94,8 @@ export interface WordDocSessionOptions {
   readonly captureTimeoutMs?: number;
   readonly readonly?: boolean;
   readonly ensureRoot?: boolean;
+  /** Default author display name for Track Changes revisions when awareness has none. */
+  readonly actorName?: string;
 }
 
 export interface WordDocSelectionCommitEvent {
@@ -123,6 +153,10 @@ export class WordDocSession {
   private readonly selectionCommitHooks = new Set<WordDocSelectionCommitHook>();
   private readonly pasteImageHooks = new Set<WordDocPasteImageHook>();
   private readonly newCommentHooks = new Set<WordDocNewCommentHook>();
+  private readonly detachRevisionUndoReconciler: () => void;
+  private readonly fallbackActorName: string;
+  private lastLocalInsertRevId: string | null = null;
+  private lastLocalDeleteRevId: string | null = null;
   private currentSelection: WordDocSelection | null = null;
   private readonlyState: boolean;
   private disposed = false;
@@ -146,6 +180,7 @@ export class WordDocSession {
   ) {
     this.localOrigin = options.localOrigin ?? WORD_DOC_LOCAL_ORIGIN;
     this.readonlyState = Boolean(options.readonly);
+    this.fallbackActorName = options.actorName?.trim() || "Unknown";
 
     if (options.ensureRoot !== false) {
       ensureWordDocRoot(ydoc, "word-doc:init");
@@ -163,6 +198,10 @@ export class WordDocSession {
     });
 
     this.awarenessTracker = new WordDocAwarenessTracker(ydoc, awareness);
+    this.detachRevisionUndoReconciler = attachRevisionUndoReconciler(
+      ydoc,
+      this.undoController,
+    );
 
     this.ydoc.on("afterTransaction", this.handleAfterTransaction);
     this.undoController.onChange(this.handleAwarenessOrUndoChange);
@@ -243,8 +282,13 @@ export class WordDocSession {
 
   registerNewCommentHook(hook: WordDocNewCommentHook): () => void {
     this.newCommentHooks.add(hook);
+    if (!this.disposed) {
+      this.notify();
+    }
     return () => {
-      this.newCommentHooks.delete(hook);
+      if (this.newCommentHooks.delete(hook) && !this.disposed) {
+        this.notify();
+      }
     };
   }
 
@@ -303,6 +347,168 @@ export class WordDocSession {
     return this.ydoc.transact(fn, origin);
   }
 
+  /** Resolve the live author metadata for Track Changes revisions. */
+  getRevisionActor(): WordDocRevisionActor {
+    const localState = this.awareness?.getLocalState();
+    const rawUser =
+      localState && typeof localState.user === "object" && localState.user
+        ? (localState.user as { name?: unknown })
+        : null;
+    const liveName =
+      typeof rawUser?.name === "string" && rawUser.name.trim().length > 0
+        ? rawUser.name.trim()
+        : this.fallbackActorName;
+    return {
+      author: liveName,
+      date: new Date().toISOString(),
+    };
+  }
+
+  /** True when Track Changes is enabled or enforced via `w:edit="trackedChanges"`. */
+  isTrackingChanges(): boolean {
+    return isTrackChangesEnabled(this.ydoc) || isTrackChangesLocked(this.ydoc);
+  }
+
+  /** True when `w:documentProtection w:edit="trackedChanges"` locks Track Changes on. */
+  isTrackChangesLocked(): boolean {
+    return isTrackChangesLocked(this.ydoc);
+  }
+
+  /** Enable or disable Track Changes recording (respecting document protection). */
+  setTrackChangesEnabled(enabled: boolean): void {
+    this.assertWritable();
+    setTrackChangesEnabled(this.ydoc, enabled, {
+      origin: WORD_DOC_SETTINGS_ORIGIN,
+      respectProtection: true,
+    });
+    if (!enabled) {
+      this.lastLocalInsertRevId = null;
+      this.lastLocalDeleteRevId = null;
+    }
+  }
+
+  acceptRevision(revId: string): WordDocRevisionMutationResult {
+    this.assertWritable();
+    const res = acceptRevision(this.ydoc, revId, {
+      origin: WORD_DOC_REVISION_RECONCILE_ORIGIN,
+      undo: this.undoController,
+      respectProtection: true,
+    });
+    if (res.changed) {
+      this.lastLocalInsertRevId = null;
+      this.lastLocalDeleteRevId = null;
+    }
+    return res;
+  }
+
+  rejectRevision(revId: string): WordDocRevisionMutationResult {
+    this.assertWritable();
+    const res = rejectRevision(this.ydoc, revId, {
+      origin: WORD_DOC_REVISION_RECONCILE_ORIGIN,
+      undo: this.undoController,
+      respectProtection: true,
+    });
+    if (res.changed) {
+      this.lastLocalInsertRevId = null;
+      this.lastLocalDeleteRevId = null;
+    }
+    return res;
+  }
+
+  acceptAllRevisions(): WordDocRevisionMutationResult {
+    this.assertWritable();
+    const res = acceptAllRevisions(this.ydoc, {
+      origin: WORD_DOC_REVISION_RECONCILE_ORIGIN,
+      undo: this.undoController,
+      respectProtection: true,
+    });
+    if (res.changed) {
+      this.lastLocalInsertRevId = null;
+      this.lastLocalDeleteRevId = null;
+    }
+    return res;
+  }
+
+  rejectAllRevisions(): WordDocRevisionMutationResult {
+    this.assertWritable();
+    const res = rejectAllRevisions(this.ydoc, {
+      origin: WORD_DOC_REVISION_RECONCILE_ORIGIN,
+      undo: this.undoController,
+      respectProtection: true,
+    });
+    if (res.changed) {
+      this.lastLocalInsertRevId = null;
+      this.lastLocalDeleteRevId = null;
+    }
+    return res;
+  }
+
+  private resolveCoalescedInsertRevId(
+    storyId: string,
+    blockId: string,
+    utf16Offset: number,
+    author: string,
+  ): string | undefined {
+    const candidate = this.lastLocalInsertRevId;
+    if (!candidate) return undefined;
+    const meta = getRevisionMeta(this.ydoc, candidate);
+    if (!meta || meta.kind !== "insert" || meta.author !== author) {
+      this.lastLocalInsertRevId = null;
+      return undefined;
+    }
+    const ytext = getParagraphYText(this.ydoc, storyId, blockId);
+    if (!ytext || utf16Offset <= 0) return undefined;
+    let cursor = 0;
+    for (const op of ytext.toDelta() as Array<{
+      insert?: unknown;
+      attributes?: Record<string, unknown>;
+    }>) {
+      const len = typeof op.insert === "string" ? op.insert.length : 1;
+      const end = cursor + len;
+      if (utf16Offset > cursor && utf16Offset <= end) {
+        return op.attributes?.ins === candidate && !op.attributes?.del
+          ? candidate
+          : undefined;
+      }
+      cursor = end;
+    }
+    return undefined;
+  }
+
+  private resolveCoalescedDeleteRevId(
+    storyId: string,
+    blockId: string,
+    startOffset: number,
+    endOffset: number,
+    author: string,
+  ): string | undefined {
+    const candidate = this.lastLocalDeleteRevId;
+    if (!candidate) return undefined;
+    const meta = getRevisionMeta(this.ydoc, candidate);
+    if (!meta || meta.kind !== "delete" || meta.author !== author) {
+      this.lastLocalDeleteRevId = null;
+      return undefined;
+    }
+    const ytext = getParagraphYText(this.ydoc, storyId, blockId);
+    if (!ytext) return undefined;
+    let cursor = 0;
+    for (const op of ytext.toDelta() as Array<{
+      insert?: unknown;
+      attributes?: Record<string, unknown>;
+    }>) {
+      const len = typeof op.insert === "string" ? op.insert.length : 1;
+      const end = cursor + len;
+      if (
+        (end === startOffset || cursor === endOffset) &&
+        op.attributes?.del === candidate
+      ) {
+        return candidate;
+      }
+      cursor = end;
+    }
+    return undefined;
+  }
+
   insertText(
     storyId: string,
     blockId: string,
@@ -311,15 +517,108 @@ export class WordDocSession {
     attrs?: WordDocCharProps,
   ): number {
     this.assertWritable();
-    return insertTextInParagraph(
+    const tracking = this.isTrackingChanges();
+    const actor = this.getRevisionActor();
+    const reuseRevId = tracking
+      ? this.resolveCoalescedInsertRevId(
+          storyId,
+          blockId,
+          utf16Offset,
+          actor.author,
+        )
+      : undefined;
+    // Always route through `trackedInsertText` so `trackChanges: false` also
+    // explicitly clears inherited `ins`/`del`/`fmtChange` attributes after a
+    // revised run in Y.Text.
+    const res = trackedInsertText(
       this.ydoc,
       storyId,
       blockId,
       utf16Offset,
       text,
       attrs,
+      actor,
+      {
+        origin: this.localOrigin,
+        trackChanges: tracking,
+        ...(reuseRevId ? { revId: reuseRevId } : {}),
+      },
+    );
+    if (res.revId) {
+      this.lastLocalInsertRevId = res.revId;
+    }
+    return res.nextOffset;
+  }
+
+  deleteRangeWithResult(
+    storyId: string,
+    blockId: string,
+    utf16Offset: number,
+    length: number,
+    options: { readonly collapseOwnInsert?: boolean } = {},
+  ): {
+    readonly revId?: string;
+    readonly deletedPhysically: boolean;
+    readonly removedCount: number;
+    readonly endOffsetAfter: number;
+  } {
+    this.assertWritable();
+    const ytext = getParagraphYText(this.ydoc, storyId, blockId);
+    const beforeLen = ytext?.length ?? 0;
+    const start = ytext ? clampUtf16Offset(ytext, utf16Offset) : utf16Offset;
+    const effectiveLen = ytext
+      ? Math.max(0, clampUtf16Offset(ytext, start + length) - start)
+      : Math.max(0, length);
+    if (this.isTrackingChanges()) {
+      const actor = this.getRevisionActor();
+      const reuseRevId = this.resolveCoalescedDeleteRevId(
+        storyId,
+        blockId,
+        start,
+        start + effectiveLen,
+        actor.author,
+      );
+      const res = trackedDeleteRange(
+        this.ydoc,
+        storyId,
+        blockId,
+        start,
+        effectiveLen,
+        actor,
+        {
+          origin: this.localOrigin,
+          trackChanges: true,
+          collapseOwnInsert: options.collapseOwnInsert ?? true,
+          ...(reuseRevId ? { revId: reuseRevId } : {}),
+        },
+      );
+      if (res.revId) {
+        this.lastLocalDeleteRevId = res.revId;
+      }
+      const afterLen = ytext?.length ?? beforeLen;
+      const removedCount = Math.max(0, beforeLen - afterLen);
+      return {
+        ...(res.revId ? { revId: res.revId } : {}),
+        deletedPhysically: res.deletedPhysically,
+        removedCount,
+        endOffsetAfter: start + Math.max(0, effectiveLen - removedCount),
+      };
+    }
+    deleteRangeInParagraph(
+      this.ydoc,
+      storyId,
+      blockId,
+      start,
+      effectiveLen,
       this.localOrigin,
     );
+    const afterLen = ytext?.length ?? beforeLen;
+    const removedCount = Math.max(0, beforeLen - afterLen);
+    return {
+      deletedPhysically: true,
+      removedCount,
+      endOffsetAfter: start,
+    };
   }
 
   deleteRange(
@@ -328,15 +627,7 @@ export class WordDocSession {
     utf16Offset: number,
     length: number,
   ): void {
-    this.assertWritable();
-    deleteRangeInParagraph(
-      this.ydoc,
-      storyId,
-      blockId,
-      utf16Offset,
-      length,
-      this.localOrigin,
-    );
+    this.deleteRangeWithResult(storyId, blockId, utf16Offset, length);
   }
 
   formatRange(
@@ -347,6 +638,22 @@ export class WordDocSession {
     attrs: Record<string, unknown>,
   ): void {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      trackedFormatRange(
+        this.ydoc,
+        storyId,
+        blockId,
+        utf16Offset,
+        length,
+        attrs as Partial<Record<keyof WordDocCharProps, unknown>>,
+        this.getRevisionActor(),
+        {
+          origin: this.localOrigin,
+          trackChanges: true,
+        },
+      );
+      return;
+    }
     formatParagraphRange(
       this.ydoc,
       storyId,
@@ -365,6 +672,26 @@ export class WordDocSession {
     length: number,
   ): void {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      const clearPatch: Partial<Record<keyof WordDocCharProps, unknown>> = {};
+      for (const key of CLEARABLE_CHAR_PROP_KEYS) {
+        clearPatch[key] = null;
+      }
+      trackedFormatRange(
+        this.ydoc,
+        storyId,
+        blockId,
+        utf16Offset,
+        length,
+        clearPatch,
+        this.getRevisionActor(),
+        {
+          origin: this.localOrigin,
+          trackChanges: true,
+        },
+      );
+      return;
+    }
     clearParagraphRangeFormatting(
       this.ydoc,
       storyId,
@@ -409,6 +736,18 @@ export class WordDocSession {
     options: Omit<InsertParagraphOptions, "origin"> = {},
   ): InsertParagraphResult {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      return trackedInsertParagraph(
+        this.ydoc,
+        storyId,
+        this.getRevisionActor(),
+        {
+          ...options,
+          origin: this.localOrigin,
+          trackChanges: true,
+        },
+      );
+    }
     return insertParagraph(this.ydoc, storyId, {
       ...options,
       origin: this.localOrigin,
@@ -422,6 +761,20 @@ export class WordDocSession {
     options: Omit<SplitParagraphOptions, "origin"> = {},
   ): SplitParagraphResult {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      return trackedSplitParagraph(
+        this.ydoc,
+        storyId,
+        blockId,
+        utf16Offset,
+        this.getRevisionActor(),
+        {
+          ...options,
+          origin: this.localOrigin,
+          trackChanges: true,
+        },
+      );
+    }
     return splitParagraph(this.ydoc, storyId, blockId, utf16Offset, {
       ...options,
       origin: this.localOrigin,
@@ -433,6 +786,29 @@ export class WordDocSession {
     blockId: string,
   ): MergeParagraphResult | null {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      const ytext = getParagraphYText(this.ydoc, storyId, blockId);
+      const joinOffset = ytext?.length ?? 0;
+      const blocks = listOrderedStoryBlocks(this.ydoc, storyId);
+      const idx = blocks.findIndex((b) => b.blockId === blockId);
+      const next = idx >= 0 ? blocks[idx + 1] : undefined;
+      if (!next || next.kind !== "para") return null;
+      trackedDeleteParagraphMark(
+        this.ydoc,
+        storyId,
+        blockId,
+        this.getRevisionActor(),
+        {
+          origin: this.localOrigin,
+          trackChanges: true,
+        },
+      );
+      return {
+        mergedBlockId: blockId,
+        removedBlockId: next.blockId,
+        joinOffset,
+      };
+    }
     return mergeParagraphWithNext(
       this.ydoc,
       storyId,
@@ -452,6 +828,20 @@ export class WordDocSession {
     patch: Partial<Record<keyof WordDocParaProps, unknown>>,
   ): void {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      trackedFormatParagraphProps(
+        this.ydoc,
+        storyId,
+        blockId,
+        patch,
+        this.getRevisionActor(),
+        {
+          origin: this.localOrigin,
+          trackChanges: true,
+        },
+      );
+      return;
+    }
     setParagraphProps(this.ydoc, storyId, blockId, patch, this.localOrigin);
   }
 
@@ -461,6 +851,20 @@ export class WordDocSession {
     patch: Partial<Record<keyof WordDocCharProps, unknown>>,
   ): void {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      trackedFormatParagraphMark(
+        this.ydoc,
+        storyId,
+        blockId,
+        patch,
+        this.getRevisionActor(),
+        {
+          origin: this.localOrigin,
+          trackChanges: true,
+        },
+      );
+      return;
+    }
     setParagraphMark(this.ydoc, storyId, blockId, patch, this.localOrigin);
   }
 
@@ -471,6 +875,25 @@ export class WordDocSession {
     level = 0,
   ): void {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      const clampedLevel = Math.max(0, Math.min(8, Math.floor(level)));
+      this.transactLocal(() => {
+        if (listKind === "none") {
+          this.setParagraphProps(storyId, blockId, { numbering: null });
+          return;
+        }
+        const targetNumId = ensureListNumIdForKind(
+          this.ydoc,
+          listKind,
+          this.localOrigin,
+        );
+        if (targetNumId === undefined) return;
+        this.setParagraphProps(storyId, blockId, {
+          numbering: { num: targetNumId, level: clampedLevel },
+        });
+      });
+      return;
+    }
     toggleParagraphList(
       this.ydoc,
       storyId,
@@ -489,14 +912,19 @@ export class WordDocSession {
     options: Omit<InsertInlineObjectOptions, "origin"> = {},
   ): string {
     this.assertWritable();
-    return insertInlineObjectInParagraph(
+    return trackedInsertInlineObject(
       this.ydoc,
       storyId,
       blockId,
       utf16Offset,
       objectPayload,
-      { ...options, origin: this.localOrigin },
-    );
+      this.getRevisionActor(),
+      {
+        ...options,
+        origin: this.localOrigin,
+        trackChanges: this.isTrackingChanges(),
+      },
+    ).objId;
   }
 
   insertBreak(
@@ -507,15 +935,19 @@ export class WordDocSession {
     attrs?: WordDocCharProps,
   ): number {
     this.assertWritable();
-    return insertBreakInParagraph(
+    return trackedInsertBreak(
       this.ydoc,
       storyId,
       blockId,
       utf16Offset,
       breakType,
-      attrs,
-      this.localOrigin,
-    );
+      this.getRevisionActor(),
+      {
+        attrs,
+        origin: this.localOrigin,
+        trackChanges: this.isTrackingChanges(),
+      },
+    ).nextOffset;
   }
 
   deleteInlineEmbed(
@@ -524,6 +956,10 @@ export class WordDocSession {
     utf16Offset: number,
   ): boolean {
     this.assertWritable();
+    if (this.isTrackingChanges()) {
+      this.deleteRangeWithResult(storyId, blockId, utf16Offset, 1);
+      return true;
+    }
     return deleteInlineEmbedAtOffset(
       this.ydoc,
       storyId,
@@ -602,71 +1038,121 @@ export class WordDocSession {
     let finalOffset = target.offset;
 
     this.transactLocal(() => {
+      const tracking = this.isTrackingChanges();
+      let cursorBlockId = target.blockId;
+      let cursorOffset = target.offset;
+
       if (target.deleteLength > 0) {
-        deleteRangeInParagraph(
-          this.ydoc,
+        const delRes = this.deleteRangeWithResult(
           target.storyId,
           target.blockId,
           target.offset,
           target.deleteLength,
-          this.localOrigin,
         );
+        cursorOffset = delRes.endOffsetAfter;
       }
       if (target.endBlockId) {
+        let endOffsetAfterDelete = 0;
         if ((target.endDeleteLength ?? 0) > 0) {
-          deleteRangeInParagraph(
-            this.ydoc,
+          const endDelRes = this.deleteRangeWithResult(
             target.storyId,
             target.endBlockId,
             0,
             target.endDeleteLength!,
+          );
+          endOffsetAfterDelete = endDelRes.endOffsetAfter;
+        }
+        if (tracking) {
+          const actor = this.getRevisionActor();
+          trackedDeleteParagraphMark(
+            this.ydoc,
+            target.storyId,
+            target.blockId,
+            actor,
+            { origin: this.localOrigin, trackChanges: true },
+          );
+          for (const midId of target.intermediateBlockIds ?? []) {
+            const midBlk = this.getBlock(target.storyId, midId);
+            if (midBlk?.kind === "para") {
+              if (midBlk.text.length > 0) {
+                this.deleteRangeWithResult(
+                  target.storyId,
+                  midId,
+                  0,
+                  midBlk.text.length,
+                );
+              }
+              trackedDeleteParagraphMark(
+                this.ydoc,
+                target.storyId,
+                midId,
+                actor,
+                { origin: this.localOrigin, trackChanges: true },
+              );
+            } else if (midBlk?.kind === "table") {
+              const rowsMap = midBlk.map.get("rows");
+              if (rowsMap instanceof Y.Map) {
+                for (const rowId of rowsMap.keys()) {
+                  trackedDeleteTableRow(
+                    this.ydoc,
+                    target.storyId,
+                    midId,
+                    rowId,
+                    actor,
+                    { origin: this.localOrigin, trackChanges: true },
+                  );
+                }
+              }
+            }
+          }
+          cursorBlockId = target.endBlockId;
+          const endYText = getParagraphYText(
+            this.ydoc,
+            target.storyId,
+            target.endBlockId,
+          );
+          cursorOffset = endYText
+            ? clampUtf16Offset(endYText, endOffsetAfterDelete)
+            : 0;
+        } else {
+          for (const midId of target.intermediateBlockIds ?? []) {
+            deleteStoryBlock(
+              this.ydoc,
+              target.storyId,
+              midId,
+              this.localOrigin,
+            );
+          }
+          mergeParagraphWithNext(
+            this.ydoc,
+            target.storyId,
+            target.blockId,
             this.localOrigin,
           );
         }
-        for (const midId of target.intermediateBlockIds ?? []) {
-          deleteStoryBlock(this.ydoc, target.storyId, midId, this.localOrigin);
-        }
-        mergeParagraphWithNext(
-          this.ydoc,
-          target.storyId,
-          target.blockId,
-          this.localOrigin,
-        );
       }
 
       const first = slice.paragraphs[0];
-      let cursorBlockId = target.blockId;
-      let cursorOffset = target.offset;
 
       if (slice.paragraphs.length === 1) {
         for (const run of first.runs) {
-          cursorOffset = insertTextInParagraph(
-            this.ydoc,
+          cursorOffset = this.insertText(
             target.storyId,
             cursorBlockId,
             cursorOffset,
             run.text,
             run.props,
-            this.localOrigin,
           );
         }
         if (first.props) {
-          setParagraphProps(
-            this.ydoc,
-            target.storyId,
-            cursorBlockId,
-            first.props,
-            this.localOrigin,
-          );
+          this.setParagraphProps(target.storyId, cursorBlockId, first.props);
         }
         if (first.listKind) {
-          toggleParagraphList(
-            this.ydoc,
+          this.toggleList(
             target.storyId,
             cursorBlockId,
             first.listKind,
             first.listLevel ?? 0,
-            this.localOrigin,
           );
         }
         finalBlockId = cursorBlockId;
@@ -677,73 +1163,56 @@ export class WordDocSession {
       // Multi-paragraph paste: split target paragraph, append first slice runs
       // onto left paragraph, insert middle paragraphs, prepend last slice runs
       // onto the split right paragraph.
-      const split = splitParagraph(
-        this.ydoc,
+      const split = this.splitParagraph(
         target.storyId,
-        target.blockId,
-        target.offset,
-        { origin: this.localOrigin },
+        cursorBlockId,
+        cursorOffset,
       );
 
       for (const run of first.runs) {
-        cursorOffset = insertTextInParagraph(
-          this.ydoc,
+        cursorOffset = this.insertText(
           target.storyId,
           split.leftBlockId,
           cursorOffset,
           run.text,
           run.props,
-          this.localOrigin,
         );
       }
       if (first.props) {
-        setParagraphProps(
-          this.ydoc,
-          target.storyId,
-          split.leftBlockId,
-          first.props,
-          this.localOrigin,
-        );
+        this.setParagraphProps(target.storyId, split.leftBlockId, first.props);
       }
       if (first.listKind) {
-        toggleParagraphList(
-          this.ydoc,
+        this.toggleList(
           target.storyId,
           split.leftBlockId,
           first.listKind,
           first.listLevel ?? 0,
-          this.localOrigin,
         );
       }
 
       let afterId = split.leftBlockId;
       for (let i = 1; i < slice.paragraphs.length - 1; i++) {
         const para = slice.paragraphs[i];
-        const inserted = insertParagraph(this.ydoc, target.storyId, {
+        const inserted = this.insertParagraph(target.storyId, {
           afterBlockId: afterId,
           props: para.props,
-          origin: this.localOrigin,
         });
         let offset = 0;
         for (const run of para.runs) {
-          offset = insertTextInParagraph(
-            this.ydoc,
+          offset = this.insertText(
             target.storyId,
             inserted.blockId,
             offset,
             run.text,
             run.props,
-            this.localOrigin,
           );
         }
         if (para.listKind) {
-          toggleParagraphList(
-            this.ydoc,
+          this.toggleList(
             target.storyId,
             inserted.blockId,
             para.listKind,
             para.listLevel ?? 0,
-            this.localOrigin,
           );
         }
         afterId = inserted.blockId;
@@ -752,33 +1221,23 @@ export class WordDocSession {
       const last = slice.paragraphs[slice.paragraphs.length - 1];
       let rightOffset = 0;
       for (const run of last.runs) {
-        rightOffset = insertTextInParagraph(
-          this.ydoc,
+        rightOffset = this.insertText(
           target.storyId,
           split.rightBlockId,
           rightOffset,
           run.text,
           run.props,
-          this.localOrigin,
         );
       }
       if (last.props) {
-        setParagraphProps(
-          this.ydoc,
-          target.storyId,
-          split.rightBlockId,
-          last.props,
-          this.localOrigin,
-        );
+        this.setParagraphProps(target.storyId, split.rightBlockId, last.props);
       }
       if (last.listKind) {
-        toggleParagraphList(
-          this.ydoc,
+        this.toggleList(
           target.storyId,
           split.rightBlockId,
           last.listKind,
           last.listLevel ?? 0,
-          this.localOrigin,
         );
       }
 
@@ -876,11 +1335,15 @@ export class WordDocSession {
 
   undo(): boolean {
     if (this.readonlyState) return false;
+    this.lastLocalInsertRevId = null;
+    this.lastLocalDeleteRevId = null;
     return this.undoController.undo();
   }
 
   redo(): boolean {
     if (this.readonlyState) return false;
+    this.lastLocalInsertRevId = null;
+    this.lastLocalDeleteRevId = null;
     return this.undoController.redo();
   }
 
@@ -921,6 +1384,7 @@ export class WordDocSession {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.detachRevisionUndoReconciler();
     this.ydoc.off("afterTransaction", this.handleAfterTransaction);
     this.undoController.destroy();
     this.awarenessTracker.dispose();

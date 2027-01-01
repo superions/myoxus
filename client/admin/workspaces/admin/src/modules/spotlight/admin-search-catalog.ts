@@ -269,6 +269,16 @@ export const ADMIN_SEARCH_ROUTES: readonly AdminSearchRouteDef[] = [
         subtab: "workspaces",
         labelKey: "admin.pdf-export.tab.workspaces",
       },
+      {
+        id: "mail",
+        labelKey: "admin.templates.mail.title",
+        keywordsKey: "admin.spotlight.keywords.mail-templates",
+      },
+      {
+        id: "html",
+        labelKey: "admin.templates.html.title",
+        keywordsKey: "admin.spotlight.keywords.html-templates",
+      },
       { id: "settings", labelKey: "admin.templates.tab.settings" },
     ],
   },
@@ -459,10 +469,13 @@ export interface AdminSearchGroup {
 }
 
 function splitKeywords(raw: string): string[] {
-  return raw
+  const normalized = raw.trim().replace(/\s+/g, " ");
+  if (!normalized) return [];
+  const tokens = normalized
     .split(/[\s,]+/)
     .map((token) => token.trim())
     .filter(Boolean);
+  return tokens.includes(normalized) ? tokens : [normalized, ...tokens];
 }
 
 /**

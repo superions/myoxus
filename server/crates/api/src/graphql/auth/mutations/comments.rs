@@ -260,14 +260,16 @@ pub(super) async fn create_word_doc_comment(
     return Err(map_gql_error(err));
   }
 
-  if let Some(delta) = yjs_delta
-    && let Err(err) = state
+  if let Some(delta) = yjs_delta {
+    if let Err(err) = state
       .doc()
       .push_word_doc_comment_anchor(snapshot.user.id, workspace_uuid, doc_uuid, delta)
       .await
-  {
-    let _ = state.comment().delete_comment(snapshot.user.id, comment.id).await;
-    return Err(map_gql_error(err));
+    {
+      let _ = state.comment().delete_comment(snapshot.user.id, comment.id).await;
+      return Err(map_gql_error(err));
+    }
+    crate::document_broadcast_outbox::wake_workspace_doc_broadcast_consumer(state.clone());
   }
 
   for key in attachment_keys {

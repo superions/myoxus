@@ -288,7 +288,10 @@ export function WordDocFindReplaceSidecard({
   const isInTrash = Boolean(useLiveData(docRecord?.trash$));
 
   const effectiveReadonly =
-    readonly || Boolean(ctx?.readonly) || ctx?.viewMode === "print";
+    readonly ||
+    Boolean(ctx?.readonly) ||
+    ctx?.viewMode === "print" ||
+    ctx?.markupMode === "original";
 
   const effectiveReadonlyRef = useRef(effectiveReadonly);
   effectiveReadonlyRef.current = effectiveReadonly;

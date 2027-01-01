@@ -489,7 +489,15 @@ export function WordDocHomeRibbon({
           for (const op of delta) {
             const len = typeof op.insert === "string" ? op.insert.length : 1;
             const opEnd = pos + len;
-            if (typeof op.insert === "string" && opEnd > from && pos < to) {
+            const isDeletedRun =
+              typeof op.attributes?.del === "string" &&
+              op.attributes.del.trim().length > 0;
+            if (
+              typeof op.insert === "string" &&
+              !isDeletedRun &&
+              opEnd > from &&
+              pos < to
+            ) {
               const s = Math.max(from, pos);
               const e = Math.min(to, opEnd);
               segments.push({
@@ -510,8 +518,6 @@ export function WordDocHomeRibbon({
             readonly nextText: string;
             readonly attrs?: WordDocCharProps;
           }> = [];
-          let offsetDeltaBeforeCaret = 0;
-
           for (const seg of segments) {
             const nextText = transformSegmentCase(
               seg.text,
@@ -526,25 +532,32 @@ export function WordDocHomeRibbon({
                 nextText,
                 attrs: seg.attrs,
               });
-              if (!isRange && seg.pos + seg.len <= startOffset) {
-                offsetDeltaBeforeCaret += nextText.length - seg.len;
-              }
             }
           }
           if (replacements.length === 0) return;
 
           let paraDelta = 0;
+          let actualOffsetDeltaBeforeCaret = 0;
           for (let i = replacements.length - 1; i >= 0; i -= 1) {
             const item = replacements[i]!;
-            session.deleteRange(storyId, para.blockId, item.pos, item.len);
-            session.insertText(
+            const delRes = session.deleteRangeWithResult(
               storyId,
               para.blockId,
               item.pos,
+              item.len,
+            );
+            session.insertText(
+              storyId,
+              para.blockId,
+              delRes.endOffsetAfter,
               item.nextText,
               item.attrs,
             );
-            paraDelta += item.nextText.length - item.len;
+            const netDelta = item.nextText.length - delRes.removedCount;
+            paraDelta += netDelta;
+            if (!isRange && item.pos + item.len <= startOffset) {
+              actualOffsetDeltaBeforeCaret += netDelta;
+            }
           }
           if (idx === paragraphs.length - 1) {
             finalEndDelta = paraDelta;
@@ -552,7 +565,10 @@ export function WordDocHomeRibbon({
           if (!isRange) {
             collapsedNextOffset = Math.max(
               from,
-              Math.min(to + paraDelta, startOffset + offsetDeltaBeforeCaret),
+              Math.min(
+                to + paraDelta,
+                startOffset + actualOffsetDeltaBeforeCaret,
+              ),
             );
           }
         });
@@ -685,6 +701,7 @@ export function WordDocHomeRibbon({
             session,
             storyId,
             activeSel,
+            { forReplacement: true },
           );
           targetBlockId = collapsed.blockId;
           insertOffset = collapsed.offset;

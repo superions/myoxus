@@ -20,6 +20,7 @@ import {
 import type { WordDocSession } from "./session";
 import {
   clampUtf16Offset,
+  CLEARABLE_CHAR_PROP_KEYS,
   clearParagraphRangeFormatting,
   ensureWordDocRoot,
   formatParagraphRange,
@@ -40,6 +41,12 @@ import {
   type WordDocPropChange,
   type WordDocTabStop,
 } from "./story-ops";
+import {
+  trackedFormatParagraphMark,
+  trackedFormatParagraphProps,
+  trackedFormatRange,
+  type WordDocRevisionActor,
+} from "./track-changes";
 
 export const WORD_DOC_DEFAULT_BODY_FONT = "Aptos";
 export const WORD_DOC_DEFAULT_HEADING_FONT = "Aptos Display";
@@ -1884,25 +1891,33 @@ export function captureFormatPainterSnapshot(
   return null;
 }
 
+export interface WordDocFormatPainterTrackContext {
+  readonly actor: WordDocRevisionActor;
+  readonly trackChanges: boolean;
+}
+
 function replaceParaFormattingProps(
   ydoc: Y.Doc,
   storyId: string,
   blockId: string,
   nextParaProps: WordDocParaProps | undefined,
   origin?: unknown,
+  trackCtx?: WordDocFormatPainterTrackContext,
 ): void {
   const clearPatch: Partial<Record<keyof WordDocParaProps, unknown>> = {};
   for (const key of PARA_FORMATTING_KEYS) {
     clearPatch[key] = null;
   }
   const cleanNext = stripNonFormattingParaProps(nextParaProps);
-  setParagraphProps(
-    ydoc,
-    storyId,
-    blockId,
-    { ...clearPatch, ...cleanNext },
-    origin,
-  );
+  const patch = { ...clearPatch, ...cleanNext };
+  if (trackCtx?.trackChanges) {
+    trackedFormatParagraphProps(ydoc, storyId, blockId, patch, trackCtx.actor, {
+      origin,
+      trackChanges: true,
+    });
+    return;
+  }
+  setParagraphProps(ydoc, storyId, blockId, patch, origin);
 }
 
 function replaceParagraphMarkFormatting(
@@ -1911,6 +1926,7 @@ function replaceParagraphMarkFormatting(
   blockId: string,
   cleanChar: WordDocCharProps,
   origin?: unknown,
+  trackCtx?: WordDocFormatPainterTrackContext,
 ): void {
   const block = getStoryBlock(ydoc, storyId, blockId);
   if (!block || block.kind !== "para") return;
@@ -1922,13 +1938,15 @@ function replaceParagraphMarkFormatting(
       }
     }
   }
-  setParagraphMark(
-    ydoc,
-    storyId,
-    blockId,
-    { ...clearPatch, ...cleanChar },
-    origin,
-  );
+  const patch = { ...clearPatch, ...cleanChar };
+  if (trackCtx?.trackChanges) {
+    trackedFormatParagraphMark(ydoc, storyId, blockId, patch, trackCtx.actor, {
+      origin,
+      trackChanges: true,
+    });
+    return;
+  }
+  setParagraphMark(ydoc, storyId, blockId, patch, origin);
 }
 
 function applyCharSnapshotToParagraphRange(
@@ -1939,6 +1957,7 @@ function applyCharSnapshotToParagraphRange(
   endOffset: number,
   charProps: WordDocCharProps,
   origin?: unknown,
+  trackCtx?: WordDocFormatPainterTrackContext,
 ): void {
   const ytext = getParagraphYText(ydoc, storyId, blockId);
   if (!ytext) return;
@@ -1947,8 +1966,29 @@ function applyCharSnapshotToParagraphRange(
   const len = end - start;
   if (len <= 0) return;
 
-  clearParagraphRangeFormatting(ydoc, storyId, blockId, start, len, origin);
   const cleanChar = stripNonFormattingCharProps(charProps);
+  if (trackCtx?.trackChanges) {
+    const combinedPatch: Partial<Record<keyof WordDocCharProps, unknown>> = {};
+    for (const key of CLEARABLE_CHAR_PROP_KEYS) {
+      combinedPatch[key] = null;
+    }
+    for (const [key, val] of Object.entries(cleanChar)) {
+      combinedPatch[key as keyof WordDocCharProps] = val;
+    }
+    trackedFormatRange(
+      ydoc,
+      storyId,
+      blockId,
+      start,
+      len,
+      combinedPatch,
+      trackCtx.actor,
+      { origin, trackChanges: true },
+    );
+    return;
+  }
+
+  clearParagraphRangeFormatting(ydoc, storyId, blockId, start, len, origin);
   if (Object.keys(cleanChar).length > 0) {
     formatParagraphRange(
       ydoc,
@@ -1971,6 +2011,7 @@ export function applyFormatPainterSnapshot(
   selection: WordDocSelection,
   snapshot: WordDocFormatPainterSnapshot,
   origin?: unknown,
+  trackCtx?: WordDocFormatPainterTrackContext,
 ): boolean {
   const cleanChar = stripNonFormattingCharProps(snapshot.charProps);
 
@@ -1993,6 +2034,7 @@ export function applyFormatPainterSnapshot(
             start.blockId,
             cleanChar,
             origin,
+            trackCtx,
           );
         }
         if (snapshot.includePara) {
@@ -2002,6 +2044,7 @@ export function applyFormatPainterSnapshot(
             start.blockId,
             snapshot.paraProps,
             origin,
+            trackCtx,
           );
         }
         return;
@@ -2016,6 +2059,7 @@ export function applyFormatPainterSnapshot(
           end.offset,
           cleanChar,
           origin,
+          trackCtx,
         );
         if (snapshot.includePara) {
           replaceParaFormattingProps(
@@ -2024,6 +2068,7 @@ export function applyFormatPainterSnapshot(
             paraIds[0],
             snapshot.paraProps,
             origin,
+            trackCtx,
           );
         }
         return;
@@ -2043,6 +2088,7 @@ export function applyFormatPainterSnapshot(
           rangeEnd,
           cleanChar,
           origin,
+          trackCtx,
         );
         if (snapshot.includePara) {
           replaceParaFormattingProps(
@@ -2051,6 +2097,7 @@ export function applyFormatPainterSnapshot(
             pid,
             snapshot.paraProps,
             origin,
+            trackCtx,
           );
         }
       }
@@ -2070,6 +2117,7 @@ export function applyFormatPainterSnapshot(
         selection.offset + 1,
         cleanChar,
         origin,
+        trackCtx,
       );
       if (snapshot.includePara) {
         replaceParaFormattingProps(
@@ -2078,6 +2126,7 @@ export function applyFormatPainterSnapshot(
           selection.blockId,
           snapshot.paraProps,
           origin,
+          trackCtx,
         );
       }
     }, origin);
@@ -2107,6 +2156,7 @@ export function applyFormatPainterSnapshot(
             ytext.length,
             cleanChar,
             origin,
+            trackCtx,
           );
         } else {
           replaceParagraphMarkFormatting(
@@ -2115,6 +2165,7 @@ export function applyFormatPainterSnapshot(
             target.blockId,
             cleanChar,
             origin,
+            trackCtx,
           );
         }
         if (snapshot.includePara) {
@@ -2124,6 +2175,7 @@ export function applyFormatPainterSnapshot(
             target.blockId,
             snapshot.paraProps,
             origin,
+            trackCtx,
           );
         }
       }
@@ -2161,6 +2213,9 @@ export function attachFormatPainterOneShot(
       selection,
       snapshot,
       session.localOrigin,
+      session.isTrackingChanges()
+        ? { actor: session.getRevisionActor(), trackChanges: true }
+        : undefined,
     );
     if (applied) {
       options.onApplied?.(selection);

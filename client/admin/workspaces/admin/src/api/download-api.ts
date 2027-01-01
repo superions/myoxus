@@ -44,6 +44,28 @@ export function fetchPdfTemplateExport(templateId: string): Promise<Response> {
   );
 }
 
+/**
+ * Download editable Mail or Standard HTML template slots as a canonical ZIP
+ * (`variant`: `"system"` for shipped bundle defaults, `"effective"` for active merged state).
+ */
+export function fetchTemplateSlotsExport(
+  scope: "mail" | "html",
+  variant: "system" | "effective",
+): Promise<Response> {
+  const params = new URLSearchParams({ variant });
+  return adminFetch(
+    adminApiPath(
+      `/api/admin/templates/slots/${encodeURIComponent(scope)}/export?${params.toString()}`,
+    ),
+    {
+      admin: {
+        channel: "download",
+        operationName: "templateSlotsExport",
+      },
+    },
+  );
+}
+
 export type WorkspaceTemplateSourceSelection = {
   docId: string;
 };

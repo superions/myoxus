@@ -15,7 +15,11 @@ assignment and pin/disable policies retain their ordinary owners. In the
 workspace Library they appear under the **Building blocks** type filter and
 are inserted from an existing document, rather than used to create a whole page.
 
-**Admin UI location:** `/adminfrontend/templates`
+**Admin UI location:** `/adminfrontend/templates` (consolidated 5-tab workspace:
+`content` — document/building-block/presentation/diagram registry, `pdf` — Typst
+PDF templates & workspace assignments, `mail` — sparse email template overrides,
+`html` — standard public/workspace/private/RSVP HTML page overrides, and
+`settings` — shared `templates.root_dir` & registry settings)
 
 **Worker queue:** `template-registry` (concurrency 1 by default)
 

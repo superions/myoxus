@@ -17,7 +17,7 @@ import {
   SurfaceList,
   SurfaceListItem,
 } from "@myoxus/ui-facade";
-import { type MouseEvent, useCallback, useState } from "react";
+import { type MouseEvent, type ReactNode, useCallback, useState } from "react";
 
 import { ReplyComposer, ThreadCard } from "./thread-card";
 import { THREAD_FILTER_SPECS, useCommentThreads } from "./use-comment-threads";
@@ -25,6 +25,7 @@ import { THREAD_FILTER_SPECS, useCommentThreads } from "./use-comment-threads";
 export interface CommentSidebarProps {
   docId?: string;
   optionalAnchorBridge?: CommentAnchorBridge;
+  headerAction?: ReactNode;
 }
 
 /** Unified right-sidebar comment panel built on @myoxus/ui-facade primitives. */
@@ -61,7 +62,8 @@ export function CommentSidebar(props?: CommentSidebarProps) {
       }
       if (
         entity.pendingComment$.value &&
-        !target?.closest("[data-pending-comment]")
+        !target?.closest("[data-pending-comment]") &&
+        !target?.closest("[data-comment-header-action]")
       ) {
         entity.dismissDraftComment();
       }
@@ -76,6 +78,7 @@ export function CommentSidebar(props?: CommentSidebarProps) {
   );
   const empty = threads.length === 0 && !showPending;
   const showFilter = totalCount > 0 || hasActiveFilter;
+  const headerAction = props?.headerAction;
   const filterLabel = t["com.myoxus.filter"]();
 
   return (
@@ -85,38 +88,46 @@ export function CommentSidebar(props?: CommentSidebarProps) {
       data-myoxus-ui-role="comment-sidebar-root"
       onClick={handleContainerClick}
     >
-      {showFilter ? (
-        <Group justify="flex-end" align="center" wrap="nowrap">
-          <Menu
-            noPortal
-            rootOptions={{
-              modal: false,
-              open: filterMenuOpen,
-              onOpenChange: setFilterMenuOpen,
-            }}
-            items={THREAD_FILTER_SPECS.filter(
-              (spec) => controller.hasModes || spec.key !== "onlyCurrentMode",
-            ).map((spec) => (
-              <MenuItem
-                key={spec.key}
-                checked={controller.filters[spec.key]}
-                onSelect={() => controller.toggleFilter(spec.key)}
-              >
-                {t[spec.labelKey]()}
-              </MenuItem>
-            ))}
-          >
-            <IconButton
-              size="xs"
-              variant={hasActiveFilter ? "primary" : "plain"}
-              aria-label={filterLabel}
-              tooltip={filterLabel}
-              tooltipOptions={{ opened: filterMenuOpen ? false : undefined }}
-              data-testid="comment-filter-trigger"
-              icon={<FilterIcon />}
-              onClick={(e) => e.stopPropagation()}
-            />
-          </Menu>
+      {headerAction || showFilter ? (
+        <Group
+          justify={headerAction ? "space-between" : "flex-end"}
+          align="center"
+          wrap="nowrap"
+          data-comment-header-action={headerAction ? "true" : undefined}
+        >
+          {headerAction ?? null}
+          {showFilter ? (
+            <Menu
+              noPortal
+              rootOptions={{
+                modal: false,
+                open: filterMenuOpen,
+                onOpenChange: setFilterMenuOpen,
+              }}
+              items={THREAD_FILTER_SPECS.filter(
+                (spec) => controller.hasModes || spec.key !== "onlyCurrentMode",
+              ).map((spec) => (
+                <MenuItem
+                  key={spec.key}
+                  checked={controller.filters[spec.key]}
+                  onSelect={() => controller.toggleFilter(spec.key)}
+                >
+                  {t[spec.labelKey]()}
+                </MenuItem>
+              ))}
+            >
+              <IconButton
+                size="xs"
+                variant={hasActiveFilter ? "primary" : "plain"}
+                aria-label={filterLabel}
+                tooltip={filterLabel}
+                tooltipOptions={{ opened: filterMenuOpen ? false : undefined }}
+                data-testid="comment-filter-trigger"
+                icon={<FilterIcon />}
+                onClick={(e) => e.stopPropagation()}
+              />
+            </Menu>
+          ) : null}
         </Group>
       ) : null}
 

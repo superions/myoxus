@@ -102,6 +102,12 @@ export interface WordDocPrintViewerProps {
     ((pageIndex: number) => void) | null
   >;
   readonly onDownloadPdf?: () => void;
+  /** Optional monotonic numeric zoom command driven by the View ribbon. */
+  readonly controlledZoomRequest?: {
+    readonly scale: number;
+    readonly seq: number;
+  } | null;
+  readonly onZoomSelectionChange?: (selection: number | "fit-width") => void;
   readonly compact?: boolean;
 }
 
@@ -291,6 +297,8 @@ export function WordDocPrintViewer({
   onActivePageChange,
   scrollToPageRef,
   onDownloadPdf,
+  controlledZoomRequest,
+  onZoomSelectionChange,
   compact = false,
 }: WordDocPrintViewerProps) {
   const t = useI18n();
@@ -476,6 +484,17 @@ export function WordDocPrintViewer({
       setRetryCounter((count) => count + 1);
     }
   }, [metaErrorKind, online]);
+
+  // Sync external numeric zoom requests from the View ribbon into Print Preview.
+  useEffect(() => {
+    if (!controlledZoomRequest) return;
+    const { scale } = controlledZoomRequest;
+    if (!Number.isFinite(scale)) return;
+    const matched = ZOOM_STEPS.find((step) => Math.abs(step - scale) < 0.01);
+    if (matched !== undefined) {
+      setZoom(String(matched) as ZoomSelection);
+    }
+  }, [controlledZoomRequest]);
 
   // Reset per-document thumbnail preference only when switching documents.
   useEffect(() => {
@@ -929,14 +948,17 @@ export function WordDocPrintViewer({
           ZOOM_STEPS.find((step) => step > currentScale + 0.04) ??
           ZOOM_STEPS[ZOOM_STEPS.length - 1];
         setZoom(String(next) as ZoomSelection);
+        onZoomSelectionChange?.(next);
       } else {
-        const lower = [...ZOOM_STEPS]
-          .reverse()
-          .find((step) => step < currentScale - 0.04);
-        setZoom(String(lower ?? ZOOM_STEPS[0]) as ZoomSelection);
+        const lower =
+          [...ZOOM_STEPS]
+            .reverse()
+            .find((step) => step < currentScale - 0.04) ?? ZOOM_STEPS[0];
+        setZoom(String(lower) as ZoomSelection);
+        onZoomSelectionChange?.(lower);
       }
     },
-    [firstPage, viewportWidth, zoom],
+    [firstPage, onZoomSelectionChange, viewportWidth, zoom],
   );
 
   const commitPageInput = useCallback(
@@ -1125,7 +1147,16 @@ export function WordDocPrintViewer({
               value={zoom}
               allowDeselect={false}
               onChange={(next) => {
-                if (next) setZoom(next as ZoomSelection);
+                if (!next) return;
+                setZoom(next as ZoomSelection);
+                if (next === "fit-width") {
+                  onZoomSelectionChange?.("fit-width");
+                } else {
+                  const parsed = Number(next);
+                  if (Number.isFinite(parsed) && parsed > 0) {
+                    onZoomSelectionChange?.(parsed);
+                  }
+                }
               }}
             />
           </Box>

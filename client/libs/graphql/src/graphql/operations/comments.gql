@@ -33,8 +33,6 @@ mutation createComment($input: CommentCreateInput!) {
     updatedAt
     externalAuthor {
       name
-      initials
-      email
       source
     }
     wordDurableId
@@ -51,11 +49,44 @@ mutation createComment($input: CommentCreateInput!) {
       updatedAt
       externalAuthor {
         name
-        initials
-        email
         source
       }
-      wordDurableId
+      user {
+        id
+        name
+        avatarUrl
+      }
+    }
+  }
+}
+
+mutation createWordDocComment($input: CreateWordDocCommentInput!) {
+  createWordDocComment(input: $input) {
+    id
+    content
+    resolved
+    createdAt
+    updatedAt
+    externalAuthor {
+      name
+      source
+    }
+    wordDurableId
+    user {
+      id
+      name
+      avatarUrl
+    }
+    replies {
+      commentId
+      id
+      content
+      createdAt
+      updatedAt
+      externalAuthor {
+        name
+        source
+      }
       user {
         id
         name
@@ -83,8 +114,6 @@ query listComments($workspaceId: String!, $docId: String!, $pagination: Paginati
           updatedAt
           externalAuthor {
             name
-            initials
-            email
             source
           }
           wordDurableId
@@ -101,11 +130,8 @@ query listComments($workspaceId: String!, $docId: String!, $pagination: Paginati
             updatedAt
             externalAuthor {
               name
-              initials
-              email
               source
             }
-            wordDurableId
             user {
               id
               name
@@ -133,11 +159,8 @@ mutation createReply($input: ReplyCreateInput!) {
     updatedAt
     externalAuthor {
       name
-      initials
-      email
       source
     }
-    wordDurableId
     user {
       id
       name

@@ -94,6 +94,8 @@ export interface WordDocNotesPaneProps {
   readonly editingHeaderOrFooter: boolean;
   readonly readonly: boolean;
   readonly showFormattingMarks?: boolean;
+  readonly showFieldCodes?: boolean;
+  readonly onToggleFieldCodes?: () => void;
   readonly markupMode?: WordDocMarkupViewMode;
   readonly showComments?: boolean;
   readonly workspaceId?: string;
@@ -116,6 +118,8 @@ export function WordDocNotesPane({
   editingHeaderOrFooter,
   readonly,
   showFormattingMarks,
+  showFieldCodes,
+  onToggleFieldCodes,
   markupMode = "no_markup",
   showComments = false,
   workspaceId,
@@ -434,6 +438,8 @@ export function WordDocNotesPane({
                 readonly={readonly || editingHeaderOrFooter}
                 active={!editingHeaderOrFooter}
                 showFormattingMarks={showFormattingMarks}
+                showFieldCodes={showFieldCodes}
+                onToggleFieldCodes={onToggleFieldCodes}
                 markupMode={markupMode}
                 showComments={showComments}
                 workspaceId={workspaceId}

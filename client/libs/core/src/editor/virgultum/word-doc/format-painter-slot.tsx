@@ -170,6 +170,9 @@ export function WordDocFormatPainterSlot({
             target,
             snapshot,
             session.localOrigin,
+            session.isTrackingChanges()
+              ? { actor: session.getRevisionActor(), trackChanges: true }
+              : undefined,
           );
           if (!applied) return;
           session.undoController.stopCapturing();

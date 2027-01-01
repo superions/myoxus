@@ -1656,6 +1656,97 @@ export const serverSetupStatusQuery: GraphQLQuery<
   query: `query serverSetupStatus { serverSetupStatus { setupCompleted operationalReady bootstrapAvailable authMethods { method supported usable reasonCode } findings { code severity } } }`,
 };
 
+export const adminTemplateSlotOverridesQuery: GraphQLQuery<
+  Ops.AdminTemplateSlotOverridesQuery,
+  Ops.AdminTemplateSlotOverridesQueryVariables
+> = {
+  id: "adminTemplateSlotOverridesQuery",
+  op: "adminTemplateSlotOverrides",
+  kind: "query",
+  query: `query adminTemplateSlotOverrides($scope: TemplateSlotScope!) { admin { templateSlotOverrides(scope: $scope) { scope slotPath group locale status systemSha256 overrideSha256 incompatibilityReason updatedBy updatedAt } } }`,
+};
+
+export const adminTemplateSlotContentQuery: GraphQLQuery<
+  Ops.AdminTemplateSlotContentQuery,
+  Ops.AdminTemplateSlotContentQueryVariables
+> = {
+  id: "adminTemplateSlotContentQuery",
+  op: "adminTemplateSlotContent",
+  kind: "query",
+  query: `query adminTemplateSlotContent($scope: TemplateSlotScope!, $slotPath: String!) { admin { templateSlotContent(scope: $scope, slotPath: $slotPath) { scope slotPath systemContent effectiveContent overrideContent status incompatibilityReason updatedBy updatedAt } } }`,
+};
+
+export const adminUpsertTemplateSlotOverrideMutation: GraphQLQuery<
+  Ops.AdminUpsertTemplateSlotOverrideMutation,
+  Ops.AdminUpsertTemplateSlotOverrideMutationVariables
+> = {
+  id: "adminUpsertTemplateSlotOverrideMutation",
+  op: "adminUpsertTemplateSlotOverride",
+  kind: "mutation",
+  query: `mutation adminUpsertTemplateSlotOverride($scope: TemplateSlotScope!, $slotPath: String!, $content: String!) { admin { upsertTemplateSlotOverride( scope: $scope slotPath: $slotPath content: $content ) { scope slotPath group locale status systemSha256 overrideSha256 incompatibilityReason updatedBy updatedAt } } }`,
+};
+
+export const adminImportTemplateSlotOverridesZipMutation: GraphQLQuery<
+  Ops.AdminImportTemplateSlotOverridesZipMutation,
+  Ops.AdminImportTemplateSlotOverridesZipMutationVariables
+> = {
+  id: "adminImportTemplateSlotOverridesZipMutation",
+  op: "adminImportTemplateSlotOverridesZip",
+  kind: "mutation",
+  query: `mutation adminImportTemplateSlotOverridesZip($scope: TemplateSlotScope!, $file: Upload!) { admin { importTemplateSlotOverridesZip(scope: $scope, file: $file) { importedCount skippedUnchangedCount deletedCount activeOverrideCount diagnostics { scope slotPath group locale status systemSha256 overrideSha256 incompatibilityReason updatedBy updatedAt } } } }`,
+  file: true,
+};
+
+export const adminResetTemplateSlotOverrideMutation: GraphQLQuery<
+  Ops.AdminResetTemplateSlotOverrideMutation,
+  Ops.AdminResetTemplateSlotOverrideMutationVariables
+> = {
+  id: "adminResetTemplateSlotOverrideMutation",
+  op: "adminResetTemplateSlotOverride",
+  kind: "mutation",
+  query: `mutation adminResetTemplateSlotOverride($scope: TemplateSlotScope!, $slotPath: String!) { admin { resetTemplateSlotOverride(scope: $scope, slotPath: $slotPath) { scope slotPath group locale status systemSha256 overrideSha256 incompatibilityReason updatedBy updatedAt } } }`,
+};
+
+export const adminResetAllTemplateSlotOverridesMutation: GraphQLQuery<
+  Ops.AdminResetAllTemplateSlotOverridesMutation,
+  Ops.AdminResetAllTemplateSlotOverridesMutationVariables
+> = {
+  id: "adminResetAllTemplateSlotOverridesMutation",
+  op: "adminResetAllTemplateSlotOverrides",
+  kind: "mutation",
+  query: `mutation adminResetAllTemplateSlotOverrides($scope: TemplateSlotScope!) { admin { resetAllTemplateSlotOverrides(scope: $scope) } }`,
+};
+
+export const adminPreviewMailTemplateSlotMutation: GraphQLQuery<
+  Ops.AdminPreviewMailTemplateSlotMutation,
+  Ops.AdminPreviewMailTemplateSlotMutationVariables
+> = {
+  id: "adminPreviewMailTemplateSlotMutation",
+  op: "adminPreviewMailTemplateSlot",
+  kind: "mutation",
+  query: `mutation adminPreviewMailTemplateSlot($slotPath: String!, $draftContent: String, $locale: String) { admin { previewMailTemplateSlot( slotPath: $slotPath draftContent: $draftContent locale: $locale ) { valid error subject html text } } }`,
+};
+
+export const adminSendMailTemplateSlotTestMutation: GraphQLQuery<
+  Ops.AdminSendMailTemplateSlotTestMutation,
+  Ops.AdminSendMailTemplateSlotTestMutationVariables
+> = {
+  id: "adminSendMailTemplateSlotTestMutation",
+  op: "adminSendMailTemplateSlotTest",
+  kind: "mutation",
+  query: `mutation adminSendMailTemplateSlotTest($slotPath: String!, $draftContent: String, $locale: String) { admin { sendMailTemplateSlotTest( slotPath: $slotPath draftContent: $draftContent locale: $locale ) } }`,
+};
+
+export const adminPreviewHtmlTemplateSlotMutation: GraphQLQuery<
+  Ops.AdminPreviewHtmlTemplateSlotMutation,
+  Ops.AdminPreviewHtmlTemplateSlotMutationVariables
+> = {
+  id: "adminPreviewHtmlTemplateSlotMutation",
+  op: "adminPreviewHtmlTemplateSlot",
+  kind: "mutation",
+  query: `mutation adminPreviewHtmlTemplateSlot($slotPath: String!, $draftContent: String, $locale: String) { admin { previewHtmlTemplateSlot( slotPath: $slotPath draftContent: $draftContent locale: $locale ) { valid error html contentType } } }`,
+};
+
 export const templateAssignmentsQuery: GraphQLQuery<
   Ops.TemplateAssignmentsQuery,
   Ops.TemplateAssignmentsQueryVariables
@@ -5476,7 +5567,17 @@ export const createCommentMutation: GraphQLQuery<
   id: "createCommentMutation",
   op: "createComment",
   kind: "mutation",
-  query: `mutation createComment($input: CommentCreateInput!) { createComment(input: $input) { id content resolved createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } } } }`,
+  query: `mutation createComment($input: CommentCreateInput!) { createComment(input: $input) { id content resolved createdAt updatedAt externalAuthor { name source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } }`,
+};
+
+export const createWordDocCommentMutation: GraphQLQuery<
+  Ops.CreateWordDocCommentMutation,
+  Ops.CreateWordDocCommentMutationVariables
+> = {
+  id: "createWordDocCommentMutation",
+  op: "createWordDocComment",
+  kind: "mutation",
+  query: `mutation createWordDocComment($input: CreateWordDocCommentInput!) { createWordDocComment(input: $input) { id content resolved createdAt updatedAt externalAuthor { name source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } }`,
 };
 
 export const deleteCommentMutation: GraphQLQuery<
@@ -5496,7 +5597,7 @@ export const listCommentsQuery: GraphQLQuery<
   id: "listCommentsQuery",
   op: "listComments",
   kind: "query",
-  query: `query listComments($workspaceId: String!, $docId: String!, $pagination: PaginationInput) { workspace(id: $workspaceId) { comments(docId: $docId, pagination: $pagination) { totalCount edges { cursor node { id content resolved createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } } } } pageInfo { startCursor endCursor hasNextPage hasPreviousPage } } } }`,
+  query: `query listComments($workspaceId: String!, $docId: String!, $pagination: PaginationInput) { workspace(id: $workspaceId) { comments(docId: $docId, pagination: $pagination) { totalCount edges { cursor node { id content resolved createdAt updatedAt externalAuthor { name source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } } pageInfo { startCursor endCursor hasNextPage hasPreviousPage } } } }`,
 };
 
 export const createReplyMutation: GraphQLQuery<
@@ -5506,7 +5607,7 @@ export const createReplyMutation: GraphQLQuery<
   id: "createReplyMutation",
   op: "createReply",
   kind: "mutation",
-  query: `mutation createReply($input: ReplyCreateInput!) { createReply(input: $input) { commentId id content createdAt updatedAt externalAuthor { name initials email source } wordDurableId user { id name avatarUrl } } }`,
+  query: `mutation createReply($input: ReplyCreateInput!) { createReply(input: $input) { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } }`,
 };
 
 export const deleteReplyMutation: GraphQLQuery<

@@ -396,11 +396,13 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
       await waitForAdminColorScheme(page, "light");
 
       const cards = await page.evaluate(() => {
-        const read = (testId: string) => {
+        const read = (slug: string) => {
           const el = document.querySelector(
-            `[data-testid="${testId}"]`,
+            `[data-testid="theme-gallery-card-${slug}"]`,
           ) as HTMLElement;
-          const title = el.querySelector("h2") as HTMLElement;
+          const title = el.querySelector(
+            `[data-testid="theme-gallery-card-title-${slug}"]`,
+          ) as HTMLElement;
           const style = getComputedStyle(el);
           const titleStyle = getComputedStyle(title);
           return {
@@ -410,8 +412,8 @@ test.describe("P-AR-DOD — Admin role visual regression gates", () => {
           };
         };
         return {
-          stuttgart: read("theme-gallery-card-stuttgart"),
-          hamburg: read("theme-gallery-card-hamburg"),
+          stuttgart: read("stuttgart"),
+          hamburg: read("hamburg"),
         };
       });
 

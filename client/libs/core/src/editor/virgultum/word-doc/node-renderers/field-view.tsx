@@ -31,7 +31,6 @@ import {
   normalizeBookmarkName,
   sanitizeFieldInstruction,
   setFieldLocked,
-  toggleFieldCodeView,
   tokenizeWordFieldInstruction,
   type WordDocFieldToken,
 } from "@virgultum/content/word-doc/fields-ops";
@@ -203,11 +202,13 @@ export function WordDocFieldView({
   objectData,
   readonly,
   selected,
+  showFieldCodes = false,
   onSelectObject,
 }: WordDocInlineObjectViewProps) {
   const t = useI18n();
   const [objTick, setObjTick] = useState(0);
   const [popoverOpen, setPopoverOpen] = useState(false);
+  const [localCodeToggle, setLocalCodeToggle] = useState(false);
   const spanRef = useRef<HTMLSpanElement>(null);
 
   const isSimpleField = objectData.type === "field";
@@ -228,6 +229,10 @@ export function WordDocFieldView({
       objMap.unobserve(onObjChange);
     };
   }, [isObservableField, objId, session.ydoc]);
+
+  useEffect(() => {
+    setLocalCodeToggle(false);
+  }, [objId, showFieldCodes]);
 
   useEffect(() => {
     if (!selected) {
@@ -265,9 +270,11 @@ export function WordDocFieldView({
   );
 
   const handleToggleCode = useCallback(() => {
-    if (disabled || !isObservableField) return;
-    toggleFieldCodeView(session.ydoc, objId, undefined, session.localOrigin);
-  }, [disabled, isObservableField, objId, session]);
+    if (!isObservableField) return;
+    // Pure view-local toggle: never mutates Y.Doc, never pollutes Y.UndoManager,
+    // never dirties unmodified imports, and works in read-only/Original modes.
+    setLocalCodeToggle((prev) => !prev);
+  }, [isObservableField]);
 
   const handleToggleLock = useCallback(() => {
     if (disabled || !isObservableField || !liveField) return;
@@ -332,7 +339,10 @@ export function WordDocFieldView({
     );
   }
 
-  if (isFieldStart && !liveField?.code) {
+  const baseIsCode = Boolean(showFieldCodes) || liveField?.code === true;
+  const isCode = localCodeToggle ? !baseIsCode : baseIsCode;
+
+  if (isFieldStart && !isCode) {
     const pairId =
       typeof objectData.pairId === "string" ? objectData.pairId : undefined;
     return (
@@ -348,7 +358,6 @@ export function WordDocFieldView({
   }
 
   const instr = liveField?.instr ?? "";
-  const isCode = liveField?.code === true;
   const isLocked = liveField?.locked === true;
   const isEmptySimpleToc =
     isSimpleField && !isCode && liveField?.result === "" && isTocKeyword(instr);
@@ -362,7 +371,7 @@ export function WordDocFieldView({
         : instr || t["com.myoxus.word-doc.object.field"]();
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLSpanElement>) => {
-    if (event.shiftKey && event.key === "F9" && !disabled) {
+    if (event.shiftKey && event.key === "F9") {
       event.preventDefault();
       event.stopPropagation();
       handleToggleCode();
@@ -478,17 +487,17 @@ export function WordDocFieldView({
                   : t["com.myoxus.word-doc.fields.follow-link"]()}
               </Button>
             ) : null}
+            <Button
+              size="compact"
+              variant={isCode ? "primary" : "secondary"}
+              prefix={<CodeIcon />}
+              data-testid="word-doc-field-toggle-code"
+              onClick={handleToggleCode}
+            >
+              {t["com.myoxus.word-doc.fields.code-toggle"]()}
+            </Button>
             {!disabled ? (
               <>
-                <Button
-                  size="compact"
-                  variant={isCode ? "primary" : "secondary"}
-                  prefix={<CodeIcon />}
-                  data-testid="word-doc-field-toggle-code"
-                  onClick={handleToggleCode}
-                >
-                  {t["com.myoxus.word-doc.fields.code-toggle"]()}
-                </Button>
                 <Button
                   size="compact"
                   variant="secondary"

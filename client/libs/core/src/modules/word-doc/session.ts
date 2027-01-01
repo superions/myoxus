@@ -51,6 +51,7 @@ export function createWordDocSessionForDoc(
 
   return new WordDocSession(doc.spaceDoc, awareness, {
     ...options,
+    actorName: options.actorName ?? options.user?.name,
     readonly: options.readonly ?? doc.readonly ?? false,
     // Do not mutate untouched remote docs before sync unless caller opts in.
     ensureRoot: options.ensureRoot ?? false,

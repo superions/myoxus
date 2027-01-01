@@ -398,7 +398,6 @@ function ThemeCard({
 
   return (
     <AuthoringPreviewCard
-      aria-label={title}
       data-myoxus-ui-role="button:preview-card"
       data-authoring-preview-kind="theme-card"
       data-testid={`theme-gallery-card-${theme.slug}`}

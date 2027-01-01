@@ -500,7 +500,12 @@ pub fn render_html_sample_for_slot(
     | "i18n/fr.json"
     | "i18n/es.json" => {
       let out = render_document_html(renderer, &sample_ir(), &sample_options())?;
-      Ok((out.html, "text/html; charset=utf-8"))
+      // Sandboxed `<iframe sandbox="" srcDoc>` blocks scripts and logs a browser
+      // console error when inline `public.js` is present. Strip it for passive
+      // Admin previews only while keeping live `render_document_html` untouched.
+      let inline_script = format!("<script defer>{}</script>", renderer.public_js());
+      let html = out.html.replace(&inline_script, "");
+      Ok((html, "text/html; charset=utf-8"))
     }
     "workspace_page.html.tera" => {
       let html = render_workspace_page(
@@ -538,6 +543,13 @@ pub fn render_html_sample_for_slot(
           failure: None,
         },
       )?;
+      // Sandboxed `srcDoc` iframes have an opaque origin where relative stylesheet URLs fail to fetch.
+      let html = html
+        .replace(
+          r#"href="/api/branding/theme.css""#,
+          r#"href="data:text/css;charset=utf-8,""#,
+        )
+        .replace("href='/api/branding/theme.css'", "href='data:text/css;charset=utf-8,'");
       Ok((html, "text/html; charset=utf-8"))
     }
     "social_card.svg.tera" => {
@@ -692,6 +704,17 @@ mod tests {
     assert!(
       html.contains(r#"lang="de""#),
       "expected normalized German lang attribute"
+    );
+    assert!(
+      !html.contains("<script"),
+      "passive sandboxed public_page preview must not emit <script> tags"
+    );
+    let (rsvp_html, rsvp_ct) =
+      render_html_sample_for_slot(&renderer, "rsvp_page.html.tera", Some("en")).expect("render rsvp");
+    assert_eq!(rsvp_ct, "text/html; charset=utf-8");
+    assert!(
+      !rsvp_html.contains(r#"href="/api/branding/theme.css""#),
+      "sandboxed RSVP preview must not emit relative theme stylesheet fetches"
     );
   }
 

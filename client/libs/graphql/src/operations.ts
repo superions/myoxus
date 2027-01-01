@@ -2698,6 +2698,174 @@ export interface ServerSetupStatusQuery {
   };
 }
 
+export type AdminTemplateSlotOverridesQueryVariables = Exact<{
+  scope: Types.TemplateSlotScope;
+}>;
+
+export interface AdminTemplateSlotOverridesQuery {
+  admin: {
+    templateSlotOverrides: Array<{
+      scope: Types.TemplateSlotScope;
+      slotPath: string;
+      group: string;
+      locale: string | null;
+      status: Types.TemplateSlotStatus;
+      systemSha256: string;
+      overrideSha256: string | null;
+      incompatibilityReason: string | null;
+      updatedBy: string | null;
+      updatedAt: string | null;
+    }>;
+  };
+}
+
+export type AdminTemplateSlotContentQueryVariables = Exact<{
+  scope: Types.TemplateSlotScope;
+  slotPath: string;
+}>;
+
+export interface AdminTemplateSlotContentQuery {
+  admin: {
+    templateSlotContent: {
+      scope: Types.TemplateSlotScope;
+      slotPath: string;
+      systemContent: string;
+      effectiveContent: string;
+      overrideContent: string | null;
+      status: Types.TemplateSlotStatus;
+      incompatibilityReason: string | null;
+      updatedBy: string | null;
+      updatedAt: string | null;
+    };
+  };
+}
+
+export type AdminUpsertTemplateSlotOverrideMutationVariables = Exact<{
+  scope: Types.TemplateSlotScope;
+  slotPath: string;
+  content: string;
+}>;
+
+export interface AdminUpsertTemplateSlotOverrideMutation {
+  admin: {
+    upsertTemplateSlotOverride: {
+      scope: Types.TemplateSlotScope;
+      slotPath: string;
+      group: string;
+      locale: string | null;
+      status: Types.TemplateSlotStatus;
+      systemSha256: string;
+      overrideSha256: string | null;
+      incompatibilityReason: string | null;
+      updatedBy: string | null;
+      updatedAt: string | null;
+    };
+  };
+}
+
+export type AdminImportTemplateSlotOverridesZipMutationVariables = Exact<{
+  scope: Types.TemplateSlotScope;
+  file: File;
+}>;
+
+export interface AdminImportTemplateSlotOverridesZipMutation {
+  admin: {
+    importTemplateSlotOverridesZip: {
+      importedCount: number;
+      skippedUnchangedCount: number;
+      deletedCount: number;
+      activeOverrideCount: number;
+      diagnostics: Array<{
+        scope: Types.TemplateSlotScope;
+        slotPath: string;
+        group: string;
+        locale: string | null;
+        status: Types.TemplateSlotStatus;
+        systemSha256: string;
+        overrideSha256: string | null;
+        incompatibilityReason: string | null;
+        updatedBy: string | null;
+        updatedAt: string | null;
+      }>;
+    };
+  };
+}
+
+export type AdminResetTemplateSlotOverrideMutationVariables = Exact<{
+  scope: Types.TemplateSlotScope;
+  slotPath: string;
+}>;
+
+export interface AdminResetTemplateSlotOverrideMutation {
+  admin: {
+    resetTemplateSlotOverride: {
+      scope: Types.TemplateSlotScope;
+      slotPath: string;
+      group: string;
+      locale: string | null;
+      status: Types.TemplateSlotStatus;
+      systemSha256: string;
+      overrideSha256: string | null;
+      incompatibilityReason: string | null;
+      updatedBy: string | null;
+      updatedAt: string | null;
+    };
+  };
+}
+
+export type AdminResetAllTemplateSlotOverridesMutationVariables = Exact<{
+  scope: Types.TemplateSlotScope;
+}>;
+
+export interface AdminResetAllTemplateSlotOverridesMutation {
+  admin: { resetAllTemplateSlotOverrides: number };
+}
+
+export type AdminPreviewMailTemplateSlotMutationVariables = Exact<{
+  slotPath: string;
+  draftContent?: string | null | undefined;
+  locale?: string | null | undefined;
+}>;
+
+export interface AdminPreviewMailTemplateSlotMutation {
+  admin: {
+    previewMailTemplateSlot: {
+      valid: boolean;
+      error: string | null;
+      subject: string | null;
+      html: string | null;
+      text: string | null;
+    };
+  };
+}
+
+export type AdminSendMailTemplateSlotTestMutationVariables = Exact<{
+  slotPath: string;
+  draftContent?: string | null | undefined;
+  locale?: string | null | undefined;
+}>;
+
+export interface AdminSendMailTemplateSlotTestMutation {
+  admin: { sendMailTemplateSlotTest: boolean };
+}
+
+export type AdminPreviewHtmlTemplateSlotMutationVariables = Exact<{
+  slotPath: string;
+  draftContent?: string | null | undefined;
+  locale?: string | null | undefined;
+}>;
+
+export interface AdminPreviewHtmlTemplateSlotMutation {
+  admin: {
+    previewHtmlTemplateSlot: {
+      valid: boolean;
+      error: string | null;
+      html: string | null;
+      contentType: string | null;
+    };
+  };
+}
+
 export type TemplateAssignmentsQueryVariables = Exact<{
   workspaceId: string;
   skip?: number | null | undefined;
@@ -9554,12 +9722,7 @@ export interface CreateCommentMutation {
     createdAt: string;
     updatedAt: string;
     wordDurableId: string | null;
-    externalAuthor: {
-      name: string;
-      initials: string | null;
-      email: string | null;
-      source: string | null;
-    } | null;
+    externalAuthor: { name: string; source: string | null } | null;
     user: { id: string; name: string; avatarUrl: string | null };
     replies: Array<{
       commentId: string;
@@ -9567,13 +9730,33 @@ export interface CreateCommentMutation {
       content: any;
       createdAt: string;
       updatedAt: string;
-      wordDurableId: string | null;
-      externalAuthor: {
-        name: string;
-        initials: string | null;
-        email: string | null;
-        source: string | null;
-      } | null;
+      externalAuthor: { name: string; source: string | null } | null;
+      user: { id: string; name: string; avatarUrl: string | null };
+    }>;
+  };
+}
+
+export type CreateWordDocCommentMutationVariables = Exact<{
+  input: Types.CreateWordDocCommentInput;
+}>;
+
+export interface CreateWordDocCommentMutation {
+  createWordDocComment: {
+    id: string;
+    content: any;
+    resolved: boolean;
+    createdAt: string;
+    updatedAt: string;
+    wordDurableId: string | null;
+    externalAuthor: { name: string; source: string | null } | null;
+    user: { id: string; name: string; avatarUrl: string | null };
+    replies: Array<{
+      commentId: string;
+      id: string;
+      content: any;
+      createdAt: string;
+      updatedAt: string;
+      externalAuthor: { name: string; source: string | null } | null;
       user: { id: string; name: string; avatarUrl: string | null };
     }>;
   };
@@ -9606,12 +9789,7 @@ export interface ListCommentsQuery {
           createdAt: string;
           updatedAt: string;
           wordDurableId: string | null;
-          externalAuthor: {
-            name: string;
-            initials: string | null;
-            email: string | null;
-            source: string | null;
-          } | null;
+          externalAuthor: { name: string; source: string | null } | null;
           user: { id: string; name: string; avatarUrl: string | null };
           replies: Array<{
             commentId: string;
@@ -9619,13 +9797,7 @@ export interface ListCommentsQuery {
             content: any;
             createdAt: string;
             updatedAt: string;
-            wordDurableId: string | null;
-            externalAuthor: {
-              name: string;
-              initials: string | null;
-              email: string | null;
-              source: string | null;
-            } | null;
+            externalAuthor: { name: string; source: string | null } | null;
             user: { id: string; name: string; avatarUrl: string | null };
           }>;
         };
@@ -9651,13 +9823,7 @@ export interface CreateReplyMutation {
     content: any;
     createdAt: string;
     updatedAt: string;
-    wordDurableId: string | null;
-    externalAuthor: {
-      name: string;
-      initials: string | null;
-      email: string | null;
-      source: string | null;
-    } | null;
+    externalAuthor: { name: string; source: string | null } | null;
     user: { id: string; name: string; avatarUrl: string | null };
   };
 }

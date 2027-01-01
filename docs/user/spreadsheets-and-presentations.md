@@ -7,7 +7,9 @@
 Work with native server-backed **Spreadsheets (Workbooks)**, embed live
 **`/calc` calculation tables** right inside Pages, and author slide decks in
 the **Presentation Studio** with theme-adaptive templates, transitions and
-PowerPoint (`.pptx`) / PDF export.
+PowerPoint (`.pptx`) / PDF export. For native collaborative **Text documents**
+(`.docx` / WordCraft Studio), see
+[Writing, reading and organizing knowledge](./writing-and-organizing.md#text-documents-wordcraft-studio).
 
 | Section                                                                                                   | What it covers                                                                          |
 | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -201,6 +203,7 @@ Click **Present** to enter **Focus Mode** and fullscreen automatically:
 
 ## Related guides
 
+- Native collaborative Text documents (`.docx` / WordCraft Studio): [Writing, reading and organizing knowledge](./writing-and-organizing.md#text-documents-wordcraft-studio)
 - Diagrams inside pages & slides: [Diagrams and visual studios](./diagrams.md)
 - Importing Office, Notion, Confluence & Obsidian: [Migrating and importing](./migrating-and-importing.md)
 - Typst PDF export & batch selection exports: [Collaboration, sharing and publishing](./collaboration-and-publishing.md)

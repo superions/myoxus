@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { WordDocMarkupViewMode } from "@myoxus/core/modules/word-doc/api";
 import { useI18n } from "@myoxus/i18n";
 import {
   CELL_STORY_PREFIX,
@@ -35,6 +36,10 @@ import {
 } from "react";
 import type * as Y from "yjs";
 
+import {
+  getSelectedRevisionId,
+  subscribeSelectedRevisionId,
+} from "../story-decorations/revisions";
 import type { WordDocTableViewProps } from "./index";
 
 type CssVarsStyle = CSSProperties & Record<string, string | number | undefined>;
@@ -81,6 +86,16 @@ function escapeAttr(value: string): string {
     return CSS.escape(value);
   }
   return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+}
+
+function readWordZoom(el: Element | null): number {
+  if (!el || typeof window === "undefined") return 1;
+  const raw = window
+    .getComputedStyle(el)
+    .getPropertyValue("--word-zoom")
+    .trim();
+  const parsed = Number.parseFloat(raw);
+  return Number.isFinite(parsed) && parsed >= 0.25 && parsed <= 4 ? parsed : 1;
 }
 
 function isTableBorderDrawn(
@@ -547,11 +562,16 @@ interface VisibleRowModel {
   readonly cells: readonly VisibleCellModel[];
 }
 
-function buildVisibleRows(snapshot: WordDocTableSnapshot): VisibleRowModel[] {
+function buildVisibleRows(
+  snapshot: WordDocTableSnapshot,
+  markupMode?: WordDocMarkupViewMode,
+): VisibleRowModel[] {
+  const showDeletedRows =
+    markupMode === "all_markup" || markupMode === "original";
   const numCols = snapshot.gridCols.length;
   const visibleRowIndices: number[] = [];
   snapshot.rows.forEach((row, idx) => {
-    if (!isTableRowDeleted(row)) visibleRowIndices.push(idx);
+    if (showDeletedRows || !isTableRowDeleted(row)) visibleRowIndices.push(idx);
   });
   const visibleIndexSet = new Set<number>(visibleRowIndices);
 
@@ -663,6 +683,7 @@ export function WordDocTableView({
   storyId,
   block,
   readonly,
+  markupMode,
   showFormattingMarks,
   onActivateStory,
   renderStory,
@@ -689,6 +710,9 @@ export function WordDocTableView({
   const pendingFocusRafRef = useRef<number | null>(null);
 
   const [sessionTick, setSessionTick] = useState(0);
+  const [selectedRevId, setSelectedRevIdState] = useState<string | null>(() =>
+    getSelectedRevisionId(session),
+  );
   const [draggingCells, setDraggingCells] = useState(false);
   const [resizingCol, setResizingCol] = useState<{
     readonly colId: string;
@@ -699,12 +723,20 @@ export function WordDocTableView({
     readonly heightPt: number;
   } | null>(null);
 
-  const isReadonly = readonly || session.readonly;
+  const isReadonly = readonly || session.readonly || markupMode === "original";
 
   useEffect(() => {
-    return session.subscribe(() => {
+    setSelectedRevIdState(getSelectedRevisionId(session));
+    const unsubSession = session.subscribe(() => {
       setSessionTick((v) => v + 1);
     });
+    const unsubFocus = subscribeSelectedRevisionId(session, () => {
+      setSelectedRevIdState(getSelectedRevisionId(session));
+    });
+    return () => {
+      unsubSession();
+      unsubFocus();
+    };
   }, [session]);
 
   useEffect(() => {
@@ -728,8 +760,8 @@ export function WordDocTableView({
   }, [block.blockId, session.ydoc, sessionTick, storyId]);
 
   const visibleRows = useMemo(
-    () => (snapshot ? buildVisibleRows(snapshot) : []),
-    [snapshot],
+    () => (snapshot ? buildVisibleRows(snapshot, markupMode) : []),
+    [markupMode, snapshot],
   );
 
   const flatVisibleCells = useMemo(() => {
@@ -1328,11 +1360,12 @@ export function WordDocTableView({
       resizeCleanupRef.current?.();
 
       const startX = event.clientX;
+      const zoom = readWordZoom(wrapRef.current);
       let latestWidthPt = initialWidthPt;
       setResizingCol({ colId, widthPt: initialWidthPt });
 
       const onMove = (moveEvent: PointerEvent) => {
-        const deltaPt = (moveEvent.clientX - startX) * PX_TO_PT;
+        const deltaPt = ((moveEvent.clientX - startX) * PX_TO_PT) / zoom;
         latestWidthPt = Math.max(
           MIN_COL_WIDTH_PT,
           Math.min(
@@ -1372,11 +1405,12 @@ export function WordDocTableView({
       event.stopPropagation();
       resizeCleanupRef.current?.();
 
+      const zoom = readWordZoom(wrapRef.current);
       const trEl = wrapRef.current?.querySelector<HTMLTableRowElement>(
         `tr[data-word-row-id="${escapeAttr(row.rowId)}"]`,
       );
       const measuredPt = trEl
-        ? trEl.getBoundingClientRect().height * PX_TO_PT
+        ? (trEl.getBoundingClientRect().height * PX_TO_PT) / zoom
         : 24;
       const initialHeightPt = Math.max(
         MIN_ROW_HEIGHT_PT,
@@ -1387,7 +1421,7 @@ export function WordDocTableView({
       setResizingRow({ rowId: row.rowId, heightPt: initialHeightPt });
 
       const onMove = (moveEvent: PointerEvent) => {
-        const deltaPt = (moveEvent.clientY - startY) * PX_TO_PT;
+        const deltaPt = ((moveEvent.clientY - startY) * PX_TO_PT) / zoom;
         latestHeightPt = Math.max(
           MIN_ROW_HEIGHT_PT,
           Math.min(
@@ -1438,7 +1472,7 @@ export function WordDocTableView({
   const tableWidthCss =
     typeof tableProps?.widthPct === "number" && tableProps.widthPct > 0
       ? `${Math.min(100, Math.max(10, tableProps.widthPct))}%`
-      : `${Math.max(48, totalGridWidthPt)}pt`;
+      : `calc(${Math.max(48, totalGridWidthPt)}pt * var(--word-zoom, 1))`;
 
   const tableStyle: CssVarsStyle = {
     "--word-tbl-width": tableWidthCss,
@@ -1479,7 +1513,10 @@ export function WordDocTableView({
       <table className="word-doc-table-grid" style={tableStyle}>
         <colgroup>
           {effectiveCols.map((col) => (
-            <col key={col.colId} style={{ width: `${col.width}pt` }} />
+            <col
+              key={col.colId}
+              style={{ width: `calc(${col.width}pt * var(--word-zoom, 1))` }}
+            />
           ))}
         </colgroup>
         <tbody>
@@ -1490,17 +1527,26 @@ export function WordDocTableView({
                 : vr.row.props?.height;
             const rowStyle: CssVarsStyle =
               typeof liveHeightPt === "number" && liveHeightPt > 0
-                ? { "--word-row-h": `${liveHeightPt}pt` }
+                ? {
+                    "--word-row-h": `calc(${liveHeightPt}pt * var(--word-zoom, 1))`,
+                  }
                 : {};
             const isHeaderRow = Boolean(vr.row.props?.header);
             const isCantSplit = Boolean(vr.row.props?.cantSplit);
+            const rowDelRevId =
+              markupMode === "all_markup" && isTableRowDeleted(vr.row)
+                ? vr.row.props?.del
+                : undefined;
+            const isSelectedDelRow =
+              Boolean(rowDelRevId) && selectedRevId === rowDelRevId;
 
             return (
               <tr
                 key={vr.row.rowId}
-                className="word-doc-table-row"
+                className={`word-doc-table-row${rowDelRevId ? " word-doc-table-row-del" : ""}${isSelectedDelRow ? " word-doc-rev-selected" : ""}`}
                 style={rowStyle}
                 data-word-row-id={vr.row.rowId}
+                data-word-rev-del={rowDelRevId}
                 data-tbl-header={isHeaderRow ? "true" : undefined}
                 data-cant-split={isCantSplit ? "true" : undefined}
               >
@@ -1609,7 +1655,10 @@ export function WordDocTableView({
                   );
                   const targetRowModel = visibleRows[targetVisibleRowIdx]!;
                   const showRowHandle =
-                    !isReadonly && (rowSpan === 1 || isBottomEdge);
+                    !isReadonly &&
+                    !rowDelRevId &&
+                    !isTableRowDeleted(targetRowModel.row) &&
+                    (rowSpan === 1 || isBottomEdge);
                   const isPrimaryRowHandle =
                     showRowHandle &&
                     !claimedRowTestIds.has(targetVisibleRowIdx);
@@ -1649,7 +1698,10 @@ export function WordDocTableView({
                         handleCellPointerEnter(startSnapshotRowIndex, cell, e)
                       }
                     >
-                      {renderStory?.(cell.storyId, { compact: true })}
+                      {renderStory?.(cell.storyId, {
+                        compact: true,
+                        readonly: Boolean(rowDelRevId),
+                      })}
 
                       {showFormattingMarks &&
                       cellIdx === vr.cells.length - 1 &&

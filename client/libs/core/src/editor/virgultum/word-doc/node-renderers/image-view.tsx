@@ -607,6 +607,17 @@ export function WordDocImageView({
 
     const startX = event.clientX;
     const startY = event.clientY;
+    const rawZoom =
+      typeof window !== "undefined"
+        ? Number.parseFloat(
+            window
+              .getComputedStyle(event.currentTarget)
+              .getPropertyValue("--word-zoom")
+              .trim(),
+          )
+        : 1;
+    const zoom =
+      Number.isFinite(rawZoom) && rawZoom >= 0.25 && rawZoom <= 4 ? rawZoom : 1;
     const initW = image.w;
     const initH = image.h;
     const aspect = initH > 0 ? initW / initH : 1;
@@ -618,8 +629,8 @@ export function WordDocImageView({
     setLiveSize({ w: initW, h: initH });
 
     const onMove = (moveEvent: PointerEvent) => {
-      const dxPt = (moveEvent.clientX - startX) * PX_TO_PT;
-      const dyPt = (moveEvent.clientY - startY) * PX_TO_PT;
+      const dxPt = ((moveEvent.clientX - startX) * PX_TO_PT) / zoom;
+      const dyPt = ((moveEvent.clientY - startY) * PX_TO_PT) / zoom;
       if (Math.abs(dxPt) >= 0.5 || Math.abs(dyPt) >= 0.5) {
         moved = true;
       }

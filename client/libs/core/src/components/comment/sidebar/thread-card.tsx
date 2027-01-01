@@ -43,6 +43,19 @@ const COLLAPSE_THRESHOLD = 4;
 const fmtTime = (ts: number) =>
   i18nTime(ts, { relative: { max: [1, "day"], accuracy: "minute" } });
 
+function resolveAuthorDisplayName(
+  entry: Pick<DocComment | DocCommentReply, "user" | "externalAuthor">,
+  t: ReturnType<typeof useI18n>,
+): string {
+  const externalName = entry.externalAuthor?.name?.trim();
+  if (externalName) {
+    return t["com.myoxus.word-doc.comment.external-author"]({
+      name: externalName,
+    });
+  }
+  return entry.user.name;
+}
+
 /** Unified composer for new threads, nested replies, and inline editing. */
 export function ReplyComposer({
   kind,
@@ -129,14 +142,18 @@ function EntryActionMenu({
   const t = useI18n();
   const [open, setOpen] = useState(false);
   const { account, actions, permissions, isMutating } = controller;
-  const owned = Boolean(account && account.id === entry.user.id);
+  const isExternal = entry.externalAuthor != null;
+  const owned = Boolean(!isExternal && account && account.id === entry.user.id);
   const snap = entry.content?.snapshot;
   const replyTarget = kind === "reply" ? (entry as DocCommentReply) : undefined;
 
   const canReply = permissions.canCreate;
-  const canEdit = Boolean(owned && permissions.canCreate && snap);
+  // External Word comments & replies are immutable to preserve original authorship.
+  const canEdit = Boolean(
+    !isExternal && owned && permissions.canCreate && snap,
+  );
   const canDelete = Boolean(
-    (owned && permissions.canCreate) || permissions.canDelete,
+    (!isExternal && owned && permissions.canCreate) || permissions.canDelete,
   );
   const hasCopyLink = kind === "comment";
   if (!canReply && !hasCopyLink && !canEdit && !canDelete) return null;
@@ -343,35 +360,57 @@ export function ThreadCard({
       />
     ) : null;
 
-  const renderReplyItem = (reply: DocCommentReply) => (
-    <TimelineListItem
-      key={reply.id}
-      bullet={
-        <Avatar
-          size={18}
-          url={reply.user.avatarUrl ?? undefined}
-          name={reply.user.name}
-        />
-      }
-      title={
-        <Group justify="space-between" align="center" wrap="nowrap">
-          {renderAuthor(reply.user.name, reply.createdAt)}
-          <EntryActionMenu
-            kind="reply"
-            entry={reply}
-            thread={thread}
-            controller={controller}
+  const renderReplyItem = (reply: DocCommentReply) => {
+    const replyAuthorName = resolveAuthorDisplayName(reply, t);
+    const isExternalReply = reply.externalAuthor != null;
+    const replyAvatarName =
+      reply.externalAuthor?.name?.trim() || reply.user.name;
+    return (
+      <TimelineListItem
+        key={reply.id}
+        bullet={
+          <Avatar
+            size={18}
+            url={
+              isExternalReply ? undefined : (reply.user.avatarUrl ?? undefined)
+            }
+            name={replyAvatarName}
           />
-        </Group>
-      }
-    >
-      {renderBody(
-        editingDraft?.type === "reply" && editingDraft.id === reply.id,
-        reply.user,
-        reply.content,
-      )}
-    </TimelineListItem>
-  );
+        }
+        title={
+          <Group
+            justify="space-between"
+            align="center"
+            wrap="nowrap"
+            data-external-author={isExternalReply ? "true" : undefined}
+          >
+            {renderAuthor(replyAuthorName, reply.createdAt)}
+            <EntryActionMenu
+              kind="reply"
+              entry={reply}
+              thread={thread}
+              controller={controller}
+              testId={`comment-reply-menu-${reply.id}`}
+            />
+          </Group>
+        }
+      >
+        {renderBody(
+          editingDraft?.type === "reply" && editingDraft.id === reply.id,
+          {
+            name: replyAuthorName,
+            avatarUrl: isExternalReply ? undefined : reply.user.avatarUrl,
+          },
+          reply.content,
+        )}
+      </TimelineListItem>
+    );
+  };
+
+  const threadAuthorName = resolveAuthorDisplayName(thread, t);
+  const isExternalThread = thread.externalAuthor != null;
+  const threadAvatarName =
+    thread.externalAuthor?.name?.trim() || thread.user.name;
 
   const resolveLabel = thread.resolved
     ? t["com.myoxus.documentGraph.state.unresolved"]()
@@ -391,6 +430,7 @@ export function ThreadCard({
       style={{ overflow: "visible" }}
       data-comment-id={thread.id}
       data-resolved={thread.resolved ? "true" : "false"}
+      data-external-author={isExternalThread ? "true" : undefined}
       data-testid={`comment-thread-${thread.id}`}
       data-myoxus-ui-role="comment-thread-card"
       onClick={() => actions.focus(thread)}
@@ -399,10 +439,14 @@ export function ThreadCard({
         <Group gap="xs" align="center" miw={0} wrap="nowrap">
           <Avatar
             size={22}
-            url={thread.user.avatarUrl ?? undefined}
-            name={thread.user.name}
+            url={
+              isExternalThread
+                ? undefined
+                : (thread.user.avatarUrl ?? undefined)
+            }
+            name={threadAvatarName}
           />
-          {renderAuthor(thread.user.name, thread.createdAt)}
+          {renderAuthor(threadAuthorName, thread.createdAt)}
         </Group>
         <Group gap="2xs" wrap="nowrap">
           {permissions.canResolve ? (

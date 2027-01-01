@@ -8,11 +8,14 @@
  *     (`catalog | default-policies | import | versions | assignments | jobs | archive`)
  *   - **pdf** — Typst PDF Templates & Workspace Assignments
  *     (`templates | workspaces`)
+ *   - **mail** — Sparse Email Template & Layout Overrides
+ *   - **html** — Standard Public/Workspace/Private/RSVP HTML Page Overrides
  *   - **settings** — Shared template root & Template Registry configuration
  *
  * Preserves backward-compatible legacy top-level query aliases
  * (`?tab=catalog|default-policies|import|versions|assignments|jobs|archive`).
  */
+import { TemplateSlotScope, TemplateSlotStatus } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
 import {
   Badge,
@@ -36,8 +39,11 @@ import {
   CONTENT_SUBTAB_IDS,
   ContentTemplatesSection,
 } from "./content-templates-section";
+import { HtmlTemplatesTab } from "./html-templates-tab";
+import { MailTemplatesTab } from "./mail-templates-tab";
 import { PDF_SUBTAB_IDS, PdfTemplatesSection } from "./pdf-templates-section";
 import { SettingsTab } from "./settings-tab";
+import { useTemplateSlotOverridesQuery } from "./slot-overrides/api";
 
 // ---------------------------------------------------------------------------
 // Shared Props Interface
@@ -63,7 +69,7 @@ export interface TemplateSettingsTabProps {
 // Tab Contracts & Legacy URL Aliases
 // ---------------------------------------------------------------------------
 
-const TOP_TAB_IDS = ["content", "pdf", "settings"] as const;
+const TOP_TAB_IDS = ["content", "pdf", "mail", "html", "settings"] as const;
 type TopTabId = (typeof TOP_TAB_IDS)[number];
 
 function topTabLabel(i18n: ReturnType<typeof useI18n>, value: TopTabId): string {
@@ -72,6 +78,10 @@ function topTabLabel(i18n: ReturnType<typeof useI18n>, value: TopTabId): string 
       return i18n.t("admin.templates.tab.content");
     case "pdf":
       return i18n.t("admin.templates.tab.pdf");
+    case "mail":
+      return i18n.t("admin.common.email");
+    case "html":
+      return i18n.t("admin.templates.tab.html");
     case "settings":
       return i18n.t("admin.templates.tab.settings");
   }
@@ -177,6 +187,12 @@ export function TemplatesPage() {
 
   const catalogSummary = useTemplateCatalogQuery({ skip: 0, take: 1 });
   const pdfTemplatesSummary = usePdfTemplatesQuery(false);
+  const mailSlotsSummary = useTemplateSlotOverridesQuery(
+    TemplateSlotScope.MAIL,
+  );
+  const htmlSlotsSummary = useTemplateSlotOverridesQuery(
+    TemplateSlotScope.HTML,
+  );
 
   const formatNumber = (value: number) =>
     new Intl.NumberFormat(i18n.language).format(value);
@@ -201,6 +217,12 @@ export function TemplatesPage() {
       tpl.deletedAt === null &&
       "engineCompatible" in tpl &&
       tpl.engineCompatible === false,
+  ).length;
+  const incompatibleMailCount = mailSlotsSummary.slots.filter(
+    (slot) => slot.status === TemplateSlotStatus.INCOMPATIBLE,
+  ).length;
+  const incompatibleHtmlCount = htmlSlotsSummary.slots.filter(
+    (slot) => slot.status === TemplateSlotStatus.INCOMPATIBLE,
   ).length;
 
   const handleSaveGroup = useCallback(
@@ -293,12 +315,19 @@ export function TemplatesPage() {
               value === "settings" &&
               (isGroupDirty("templates") || isGroupDirty("template_registry"));
             const hasPdfWarning = value === "pdf" && incompatiblePdfCount > 0;
+            const hasMailWarning =
+              value === "mail" && incompatibleMailCount > 0;
+            const hasHtmlWarning =
+              value === "html" && incompatibleHtmlCount > 0;
             return {
               value,
               label: topTabLabel(i18n, value),
               testId: `templates-tab-${value}`,
               badge:
-                tabDirty || hasPdfWarning ? (
+                tabDirty ||
+                hasPdfWarning ||
+                hasMailWarning ||
+                hasHtmlWarning ? (
                   <StatusDot tone="warning" />
                 ) : undefined,
             };
@@ -322,6 +351,14 @@ export function TemplatesPage() {
                   onSubtabChange={setPdfSubtab}
                 />
               ) : null}
+            </TabsContent>
+
+            <TabsContent value="mail" layout="stack">
+              {activeTab === "mail" ? <MailTemplatesTab /> : null}
+            </TabsContent>
+
+            <TabsContent value="html" layout="stack">
+              {activeTab === "html" ? <HtmlTemplatesTab /> : null}
             </TabsContent>
 
             <TabsContent value="settings" layout="stack">

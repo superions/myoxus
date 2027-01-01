@@ -211,7 +211,7 @@ function findWordBlockElement(
   const escaped = escapeSelectorValue(blockId);
   return (
     scope.querySelector<HTMLElement>(
-      `[data-word-block-id="${escaped}"], [data-block-id="${escaped}"]`,
+      `[data-word-block-id="${escaped}"], [data-block-id="${escaped}"], [data-word-run-block-id="${escaped}"]`,
     ) ?? null
   );
 }

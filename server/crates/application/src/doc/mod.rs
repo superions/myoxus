@@ -2385,7 +2385,7 @@ impl DocService {
     doc_id: Uuid,
     payload: Vec<u8>,
   ) -> AuthResult<DocUpdatePersistenceResult> {
-    self
+    let result = self
       .store
       .push_update(DocUpdateWrite {
         sync_operation_id: None,
@@ -2402,7 +2402,16 @@ impl DocService {
         word_doc_write_mode: WordDocWriteMode::CommentAnchor,
         expected_revision: None,
       })
-      .await
+      .await?;
+    if let Some(cache) = &self.write.doc_cache {
+      cache.invalidate_snapshot(workspace_id, doc_id).await;
+      cache.invalidate_metadata(doc_id).await;
+      cache.invalidate_timestamps(workspace_id).await;
+    }
+    if let Err(error) = self.write.compaction.maybe_compact(workspace_id, doc_id).await {
+      tracing::warn!(%workspace_id, %doc_id, error = %error, "WordDocument comment-anchor compaction failed");
+    }
+    Ok(result)
   }
 
   /// Commit one validated `WordDocument` body delta with optional optimistic

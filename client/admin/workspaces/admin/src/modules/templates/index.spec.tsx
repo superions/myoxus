@@ -78,6 +78,19 @@ vi.mock("../pdf-export/components/templates-tab", () => ({
 vi.mock("../pdf-export/components/workspaces-tab", () => ({
   WorkspacesTab: () => <div data-testid="mock-pdf-workspaces-tab" />,
 }));
+vi.mock("./mail-templates-tab", () => ({
+  MailTemplatesTab: () => <div data-testid="mock-mail-templates-tab" />,
+}));
+vi.mock("./html-templates-tab", () => ({
+  HtmlTemplatesTab: () => <div data-testid="mock-html-templates-tab" />,
+}));
+vi.mock("./slot-overrides/api", () => ({
+  useTemplateSlotOverridesQuery: () => ({
+    slots: [],
+    isLoading: false,
+    error: undefined,
+  }),
+}));
 
 vi.mock("./catalog-tab", () => ({
   CatalogTab: () => <div data-testid="mock-catalog-tab" />,
@@ -196,7 +209,7 @@ describe("TemplatesPage consolidated 2-level IA and MetricStack", () => {
     ).not.toContain("admin.common.active");
   });
 
-  test("switches cleanly between Level-1 content, pdf, and settings tabs and Level-2 subtabs", () => {
+  test("switches cleanly between Level-1 content, pdf, mail, html, and settings tabs and Level-2 subtabs", () => {
     render(
       <MyoxusUIProvider>
         <MemoryRouter>
@@ -214,6 +227,14 @@ describe("TemplatesPage consolidated 2-level IA and MetricStack", () => {
     fireEvent.click(screen.getByTestId("templates-pdf-tab-workspaces"));
     expect(screen.queryByTestId("mock-pdf-workspaces-tab")).not.toBeNull();
     expect(window.location.search).toBe("?tab=pdf&subtab=workspaces");
+
+    fireEvent.click(screen.getByTestId("templates-tab-mail"));
+    expect(screen.queryByTestId("mock-mail-templates-tab")).not.toBeNull();
+    expect(window.location.search).toBe("?tab=mail");
+
+    fireEvent.click(screen.getByTestId("templates-tab-html"));
+    expect(screen.queryByTestId("mock-html-templates-tab")).not.toBeNull();
+    expect(window.location.search).toBe("?tab=html");
 
     fireEvent.click(screen.getByTestId("templates-tab-settings"));
     expect(screen.queryByTestId("mock-settings-tab")).not.toBeNull();

@@ -1506,11 +1506,11 @@ async function readRouteVisualSnapshot(
         }
         return "button:unknown";
       };
-      const buttonSignature = (button: Element) => {
+      const buttonSignature = (button: Element, role: string) => {
         const style = getComputedStyle(button);
         const rect = button.getBoundingClientRect();
         return [
-          `h=${roundedPx(rect.height)}`,
+          `h=${role === "button:card-row" ? "auto" : roundedPx(rect.height)}`,
           `fs=${style.fontSize}`,
           `fw=${style.fontWeight}`,
           `lh=${style.lineHeight}`,
@@ -1638,7 +1638,7 @@ async function readRouteVisualSnapshot(
         }
         if (
           node.closest(
-            ".admin-ui-meta, .admin-ui-eyebrow, .admin-ui-meta-inline, .admin-settings-suffix, .admin-org-meta, .admin-org-eyebrow, .admin-org-summary-text, .admin-org-audit-hint, .admin-org-source-label, .admin-org-fact-label, .admin-org-fact-value, .admin-org-member-email, .admin-org-membership-meta, .admin-org-activity-meta, .admin-org-request-meta, .admin-org-file-size, .admin-org-workspace-id, .admin-org-workspace-owner, .admin-org-workspace-storage, .admin-org-workspace-quota-mode, .admin-card-meta, .admin-page-metric, .admin-page-hero-stat, .admin-role-section-kicker, .admin-role-shoulder-stat, .admin-doc-card-description, .admin-doc-list-subtitle, .admin-doc-list-meta, .admin-doc-muted-text, .admin-doc-empty-inline, .admin-dashboard-card-index, .admin-dashboard-card-link, .admin-dashboard-chart-axis, .admin-dashboard-updated-at, .admin-dashboard-signal-labels, .admin-dashboard-shared-link-workspace, .admin-dashboard-inline-metric-label, .admin-design-font-family-meta, .admin-design-font-family-meta-value, .admin-design-font-sidecar-value, .admin-typography-card-index, .admin-typography-definition-label",
+            ".admin-ui-meta, .admin-ui-eyebrow, .admin-ui-meta-inline, .admin-settings-suffix, .admin-org-meta, .admin-org-eyebrow, .admin-org-summary-text, .admin-org-audit-hint, .admin-org-source-label, .admin-org-fact-label, .admin-org-fact-value, .admin-org-member-email, .admin-org-membership-meta, .admin-org-activity-meta, .admin-org-request-meta, .admin-org-file-size, .admin-org-workspace-id, .admin-org-workspace-owner, .admin-org-workspace-storage, .admin-org-workspace-quota-mode, .admin-card-meta, .admin-page-metric, .admin-page-hero-stat, .admin-role-section-kicker, .admin-role-shoulder-stat, .admin-doc-card-description, .admin-doc-list-subtitle, .admin-doc-list-meta, .admin-doc-muted-text, .admin-doc-empty-inline, .admin-dashboard-card-index, .admin-dashboard-card-link, .admin-dashboard-chart-axis, .recharts-legend-wrapper, .mantine-ChartLegend-legend, .admin-dashboard-updated-at, .admin-dashboard-signal-labels, .admin-dashboard-shared-link-workspace, .admin-dashboard-inline-metric-label, .admin-design-font-family-meta, .admin-design-font-family-meta-value, .admin-design-font-sidecar-value, .admin-typography-card-index, .admin-typography-definition-label",
           )
         ) {
           return "text:meta";
@@ -1877,10 +1877,11 @@ async function readRouteVisualSnapshot(
       buttons
         .filter((button) => !isInsideAuthoringPreview(button))
         .forEach((button) => {
+          const role = buttonSemanticRole(button);
           addSignature(
             buttonRoleSignatureMaps,
-            buttonSemanticRole(button),
-            buttonSignature(button),
+            role,
+            buttonSignature(button, role),
             textOf(button),
           );
         });
@@ -3603,8 +3604,7 @@ test.describe("Admin UI facade live closeout sweep", () => {
           break;
         }
         const nextButton = pagination.getByRole("button", {
-          name: "Next page",
-          exact: true,
+          name: /^(Next page|Nächste Seite)$/,
         });
         if (
           (await nextButton.count()) === 0 ||

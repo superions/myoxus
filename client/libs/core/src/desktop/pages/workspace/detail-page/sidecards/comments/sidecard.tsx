@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { lazy, Suspense } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
 const CommentSidebar = lazy(async () => ({
   default: (await import("@myoxus/core/components/comment/sidebar"))
     .CommentSidebar,
@@ -26,6 +26,7 @@ export interface CommentsSidecardProps {
   docId?: string;
   optionalAnchorBridge?: CommentAnchorBridge;
   viewFamilies?: ComponentProps<typeof ViewContextSurface>["viewFamilies"];
+  headerAction?: ReactNode;
 }
 
 export function CommentsSidecard({
@@ -33,6 +34,7 @@ export function CommentsSidecard({
   docId,
   optionalAnchorBridge,
   viewFamilies,
+  headerAction,
 }: CommentsSidecardProps) {
   const t = useI18n();
   const serverService = useService(ServerService);
@@ -58,6 +60,7 @@ export function CommentsSidecard({
         <CommentSidebar
           docId={docId}
           optionalAnchorBridge={optionalAnchorBridge}
+          headerAction={headerAction}
         />
       </Suspense>
     </ViewContextSurface>

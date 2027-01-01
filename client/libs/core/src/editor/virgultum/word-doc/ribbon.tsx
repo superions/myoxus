@@ -46,10 +46,15 @@ export interface WordDocRibbonProps {
   readonly activeSectionIndex: number;
   readonly activeBand: WordDocActiveHeaderFooterBand | null;
   readonly viewMode: "edit" | "print";
+  readonly viewSwitching?: boolean;
   readonly readonly: boolean;
   readonly showRuler: boolean;
   readonly showPageGuides: boolean;
   readonly showFormattingMarks: boolean;
+  readonly showFieldCodes?: boolean;
+  readonly zoom?: number;
+  readonly isFitWidth?: boolean;
+  readonly printBusy?: boolean;
   readonly markupMode?: WordDocMarkupViewMode;
   readonly showComments?: boolean;
   readonly protectedFlags?: WordDocProtectedFlags | null;
@@ -59,6 +64,8 @@ export interface WordDocRibbonProps {
   readonly onToggleRuler?: () => void;
   readonly onTogglePageGuides?: () => void;
   readonly onToggleFormattingMarks: () => void;
+  readonly onToggleFieldCodes?: () => void;
+  readonly onZoomChange?: (next: number) => void;
   readonly onMarkupModeChange?: (next: WordDocMarkupViewMode) => void;
   readonly onToggleShowComments?: (next: boolean) => void;
   readonly onActivateStory?: (storyId: string) => void;
@@ -73,6 +80,7 @@ export interface WordDocRibbonProps {
   readonly onOpenCommentsSidecard?: () => void;
   readonly onOpenReviewSidecard?: () => void;
   readonly onOpenFindReplaceSidecard?: () => void;
+  readonly onRefreshPreview?: () => void;
   readonly onPrint?: () => void;
   readonly onClipboardCut: () => void;
   readonly onClipboardCopy: () => void;
@@ -112,10 +120,15 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
     activeSectionIndex,
     activeBand,
     viewMode,
+    viewSwitching,
     readonly,
     showRuler,
     showPageGuides,
     showFormattingMarks,
+    showFieldCodes,
+    zoom,
+    isFitWidth,
+    printBusy,
     markupMode,
     showComments,
     protectedFlags,
@@ -125,6 +138,8 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
     onToggleRuler,
     onTogglePageGuides,
     onToggleFormattingMarks,
+    onToggleFieldCodes,
+    onZoomChange,
     onMarkupModeChange,
     onToggleShowComments,
     onActivateStory,
@@ -136,6 +151,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
     onOpenCommentsSidecard,
     onOpenReviewSidecard,
     onOpenFindReplaceSidecard,
+    onRefreshPreview,
     onPrint,
     onClipboardCut,
     onClipboardCopy,
@@ -146,6 +162,10 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
   const [activeTab, setActiveTab] = useState<WordDocRibbonTabId>("home");
   const [sessionTick, setSessionTick] = useState(0);
   const prevShowHeaderFooterRef = useRef(false);
+  // Original markup view and Print Preview are strictly read-only for authoring
+  // tools while keeping Review display-mode switching and View actions live.
+  const authoringReadonly =
+    readonly || markupMode === "original" || viewMode === "print";
 
   useEffect(() => {
     return session.subscribe(() => {
@@ -155,6 +175,13 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
 
   const { showTableTab, showImageTab, showHeaderFooterTab } = useMemo(() => {
     void sessionTick;
+    if (viewMode === "print") {
+      return {
+        showTableTab: false,
+        showImageTab: false,
+        showHeaderFooterTab: false,
+      };
+    }
     return {
       showTableTab:
         activeStoryId.startsWith(CELL_STORY_PREFIX) ||
@@ -163,7 +190,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
       showImageTab: isSelectedObjectGraphic(session),
       showHeaderFooterTab: activeBand !== null,
     };
-  }, [activeBand, activeStoryId, session, sessionTick]);
+  }, [activeBand, activeStoryId, session, sessionTick, viewMode]);
 
   // Auto-open contextual Header & Footer tab when entering a header/footer band,
   // and fall back to Home whenever a contextual tab disappears.
@@ -260,7 +287,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
           <WordDocHomeRibbon
             session={session}
             activeStoryId={activeStoryId}
-            readonly={readonly}
+            readonly={authoringReadonly}
             showFormattingMarks={showFormattingMarks}
             onToggleFormattingMarks={onToggleFormattingMarks}
             onOpenTabsDialog={onOpenTabsDialog}
@@ -284,7 +311,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
                 session,
                 activeStoryId,
                 activeSectionIndex,
-                readonly,
+                readonly: authoringReadonly,
                 markupMode,
                 showComments,
                 workspaceId,
@@ -305,7 +332,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
             session={session}
             activeStoryId={activeStoryId}
             activeSectionIndex={activeSectionIndex}
-            readonly={readonly}
+            readonly={authoringReadonly}
             workspaceId={workspaceId}
             docId={docId}
           />
@@ -319,7 +346,8 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
           <WordDocReviewRibbon
             session={session}
             activeStoryId={activeStoryId}
-            readonly={readonly}
+            readonly={readonly || viewMode === "print"}
+            viewMode={viewMode}
             workspaceId={workspaceId}
             docId={docId}
             markupMode={markupMode}
@@ -330,6 +358,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
             onOpenCommentsSidecard={onOpenCommentsSidecard}
             onOpenReviewSidecard={onOpenReviewSidecard}
             onOpenFindReplaceSidecard={onOpenFindReplaceSidecard}
+            onRefreshPreview={onRefreshPreview}
           />
         </ToolbarRibbonTabs.Panel>
 
@@ -341,15 +370,20 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
           <WordDocViewRibbon
             session={session}
             viewMode={viewMode}
+            viewSwitching={viewSwitching}
             onViewModeChange={onViewModeChange}
             showRuler={showRuler}
             onToggleRuler={onToggleRuler}
             showPageGuides={showPageGuides}
             onTogglePageGuides={onTogglePageGuides}
-            showFormattingMarks={showFormattingMarks}
-            onToggleFormattingMarks={onToggleFormattingMarks}
+            showFieldCodes={showFieldCodes}
+            onToggleFieldCodes={onToggleFieldCodes}
             showComments={showComments}
             onToggleShowComments={onToggleShowComments}
+            zoom={zoom}
+            isFitWidth={isFitWidth}
+            onZoomChange={onZoomChange}
+            printBusy={printBusy}
             onOpenFindReplaceSidecard={onOpenFindReplaceSidecard}
             onPrint={onPrint}
           />
@@ -364,7 +398,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
             <WordDocTableContextRibbon
               session={session}
               activeStoryId={activeStoryId}
-              readonly={readonly}
+              readonly={authoringReadonly}
             />
           </ToolbarRibbonTabs.Panel>
         ) : null}
@@ -378,7 +412,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
             <WordDocImageContextRibbon
               session={session}
               activeStoryId={activeStoryId}
-              readonly={readonly}
+              readonly={authoringReadonly}
               workspaceId={workspaceId}
               docId={docId}
               onOpenLinkEditor={onOpenLinkEditor}
@@ -396,7 +430,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
               session={session}
               activeStoryId={activeStoryId}
               activeBand={activeBand}
-              readonly={readonly}
+              readonly={authoringReadonly}
               onActivateBand={onActivateBand}
               onCloseHeaderFooter={onCloseHeaderFooter}
             />

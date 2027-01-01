@@ -18,7 +18,17 @@ export type CommentAttachment = {
 
 export interface ExternalCommentAuthor {
   name: string;
+  initials?: string | null;
   email?: string | null;
+  source?: string | null;
+}
+
+export interface WordDocCommentAnchor {
+  readonly storyId: string;
+  readonly paraId: string;
+  readonly startRelPos: number;
+  readonly endRelPos: number;
+  readonly quote?: string;
 }
 
 export interface BaseComment {
@@ -28,6 +38,7 @@ export interface BaseComment {
   updatedAt: number;
   user: PublicUserType;
   externalAuthor?: ExternalCommentAuthor | null;
+  wordDurableId?: string | null;
 }
 
 export interface DocComment extends BaseComment {

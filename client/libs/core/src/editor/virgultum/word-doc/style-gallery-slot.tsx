@@ -19,20 +19,17 @@ import {
   ToolbarRibbonSelect,
 } from "@myoxus/ui-facade";
 import {
-  formatParagraphRange,
   getParagraphDelta,
   getParagraphYText,
   getStoryBlock,
   isCollapsedWordSelection,
   listOrderedStoryBlocks,
   resolveWordTextColorCss,
-  setParagraphMark,
   toPlainObject,
   type WordDocSession,
   type WordDocTableCellsSelection,
 } from "@virgultum/content/word-doc";
 import {
-  applyStyleToParagraph,
   createCustomStyle,
   getWordDocStyleSheet,
   listGalleryStyles,
@@ -408,7 +405,7 @@ export function applyWordStyleToSelection(
       session.selection,
     );
     if (targets.length === 0) return;
-    session.ydoc.transact(() => {
+    session.transactLocal(() => {
       for (const target of targets) {
         if (style.kind === "character") {
           const ytext = getParagraphYText(
@@ -417,35 +414,27 @@ export function applyWordStyleToSelection(
             target.blockId,
           );
           if (ytext && ytext.length > 0) {
-            formatParagraphRange(
-              session.ydoc,
+            session.formatRange(
               target.storyId,
               target.blockId,
               0,
               ytext.length,
-              { style: style.id },
-              session.localOrigin,
+              {
+                style: style.id,
+              },
             );
           } else {
-            setParagraphMark(
-              session.ydoc,
-              target.storyId,
-              target.blockId,
-              { style: style.id },
-              session.localOrigin,
-            );
+            session.setParagraphMark(target.storyId, target.blockId, {
+              style: style.id,
+            });
           }
         } else {
-          applyStyleToParagraph(
-            session.ydoc,
-            target.storyId,
-            target.blockId,
-            style.id,
-            session.localOrigin,
-          );
+          session.setParagraphProps(target.storyId, target.blockId, {
+            style: style.id,
+          });
         }
       }
-    }, session.localOrigin);
+    });
     clearPendingTypingMarks(session);
     return;
   }
@@ -458,17 +447,13 @@ export function applyWordStyleToSelection(
   const resolved = resolveWordSelection(session, activeStoryId);
   if (resolved.paragraphs.length === 0) return;
 
-  session.ydoc.transact(() => {
+  session.transactLocal(() => {
     for (const para of resolved.paragraphs) {
-      applyStyleToParagraph(
-        session.ydoc,
-        resolved.storyId,
-        para.blockId,
-        style.id,
-        session.localOrigin,
-      );
+      session.setParagraphProps(resolved.storyId, para.blockId, {
+        style: style.id,
+      });
     }
-  }, session.localOrigin);
+  });
 
   if (
     !session.selection ||

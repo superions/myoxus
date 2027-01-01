@@ -265,7 +265,9 @@ describe("ThemeGallery", () => {
     expect(stuttgartTitle.style.letterSpacing).toContain(
       "--authoring-typography-h2-letter-spacing",
     );
-    expect(stuttgart.getAttribute("aria-label")).toBe("Stuttgart");
+    // WCAG 2.5.3: avoid aria-label overriding visible card text (causes label-content-name-mismatch).
+    expect(stuttgart.getAttribute("aria-label")).toBeNull();
+    expect(stuttgart.textContent).toContain("Stuttgart");
     expect(stuttgart.querySelector("h1, h2, h3, h4, h5, h6")).toBeNull();
     const sansHeading = within(
       screen.getByTestId("theme-gallery-section-sans-foundations"),

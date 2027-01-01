@@ -29,7 +29,11 @@ export function WordDocStylesSidecard({
   const ctx = useWordDocSessionContext();
   const session = ctx?.session ?? null;
   const isPrintMode = ctx?.viewMode === "print";
-  const effectiveReadonly = readonly || Boolean(ctx?.readonly) || isPrintMode;
+  const effectiveReadonly =
+    readonly ||
+    Boolean(ctx?.readonly) ||
+    isPrintMode ||
+    ctx?.markupMode === "original";
 
   return (
     <ViewContextSurface

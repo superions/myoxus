@@ -9,6 +9,7 @@ import { useDocumentViewContext } from "@myoxus/core/components/hooks/use-docume
 import { useSystemOnline } from "@myoxus/core/components/hooks/use-system-online";
 import { MoveToTrash } from "@myoxus/core/components/page-list";
 import { TrashPageFooter } from "@myoxus/core/components/pure/trash-page-footer";
+import { WorkbenchToolsMenuSub } from "@myoxus/core/components/workbench-tools-menu";
 import { FavoriteButton } from "@myoxus/core/editor/virgultum/doc-header/favorite";
 import { PublicStatusButton } from "@myoxus/core/editor/virgultum/doc-header/public-status";
 import {
@@ -19,6 +20,10 @@ import {
   type WordDocWorkspaceViewMode,
 } from "@myoxus/core/editor/virgultum/word-doc";
 import type { WordDocStaticOutlineItem } from "@myoxus/core/editor/virgultum/word-doc/outline-controller";
+import {
+  cleanupWordDocPrintContainer,
+  printWordDocument,
+} from "@myoxus/core/editor/virgultum/word-doc/print-action";
 import { DocumentActivePeopleTool } from "@myoxus/core/modules/content-presence/document-active-people-tool";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { DocsService } from "@myoxus/core/modules/doc";
@@ -49,7 +54,11 @@ import {
   type WordDocInfo,
   type WordDocMarkupViewMode,
 } from "@myoxus/core/modules/word-doc/api";
-import type { WordDocPreviewMeta } from "@myoxus/core/modules/word-doc/preview-transport";
+import {
+  createAuthenticatedWordDocPreviewTransport,
+  WordDocPreviewError,
+  type WordDocPreviewMeta,
+} from "@myoxus/core/modules/word-doc/preview-transport";
 import { createWordDocSessionForDoc } from "@myoxus/core/modules/word-doc/session";
 import {
   useIsActiveView,
@@ -57,6 +66,7 @@ import {
   ViewFooter,
   ViewHeader,
   ViewIcon,
+  ViewService,
   ViewTitle,
   WorkbenchService,
   WorkbenchToolLayoutBinding,
@@ -74,6 +84,7 @@ import {
   FileTextIcon,
   HistoryIcon,
   InformationIcon,
+  PrinterIcon,
   SplitViewIcon,
 } from "@myoxus/icons/react";
 import {
@@ -487,6 +498,7 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
   const { title, breadcrumbParents } = useDocumentBreadcrumb(pageId);
   const workspace = useService(WorkspaceService).workspace;
   const workbench = useService(WorkbenchService).workbench;
+  const view = useServiceOptional(ViewService)?.view;
   const docs = useService(DocsService);
   const templateDocService = useService(TemplateDocService);
   const dialogs = useService(WorkspaceDialogService);
@@ -529,7 +541,9 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
     readonly info: WordDocInfo;
   } | null>(null);
   const [wordInfoErrorKey, setWordInfoErrorKey] = useState<string | null>(null);
-  const [viewMode] = useState<WordDocWorkspaceViewMode>("edit");
+  const [viewMode, setViewMode] = useState<WordDocWorkspaceViewMode>("edit");
+  const [viewSwitching, setViewSwitching] = useState(false);
+  const [printBusy, setPrintBusy] = useState(false);
   const [docImplState, setDocImplState] = useState<{
     readonly docKey: string;
     readonly docImpl: DocImpl;
@@ -548,7 +562,8 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
   const [activeSectionIndex, setActiveSectionIndex] = useState(0);
   const [previewRevision, setPreviewRevision] = useState(0);
   const [infoRevision, setInfoRevision] = useState(0);
-  const [markupMode] = useState<WordDocMarkupViewMode>("no_markup");
+  const [markupMode, setMarkupMode] =
+    useState<WordDocMarkupViewMode>("all_markup");
   const [showComments, setShowComments] = useState(false);
   const [outlineEntries, setOutlineEntries] = useState<
     readonly WordDocStaticOutlineItem[]
@@ -567,12 +582,17 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
   const sessionRef = useRef<WordDocSession | null>(null);
   const scrollToPageRef = useRef<((pageIndex: number) => void) | null>(null);
   const headerMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const viewSwitchSeqRef = useRef(0);
+  const viewSwitchAbortRef = useRef<AbortController | null>(null);
+  const printAbortRef = useRef<AbortController | null>(null);
+  const docKeyRef = useRef("");
   const canvasContainer$ = useMemo(
     () => new LiveData<HTMLElement | null>(null),
     [],
   );
 
   const docKey = `${workspace.id}:${pageId}`;
+  docKeyRef.current = docKey;
   const wordInfo = wordInfoState?.docKey === docKey ? wordInfoState.info : null;
   const wordInfoLoadError = wordInfo === null && wordInfoErrorKey === docKey;
   const docImpl = docImplState?.docKey === docKey ? docImplState.docImpl : null;
@@ -684,8 +704,18 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
 
   // Reset per-document UI state whenever workspace or pageId changes.
   useEffect(() => {
+    viewSwitchSeqRef.current += 1;
+    viewSwitchAbortRef.current?.abort();
+    viewSwitchAbortRef.current = null;
+    printAbortRef.current?.abort();
+    printAbortRef.current = null;
+    cleanupWordDocPrintContainer();
+    setViewMode("edit");
+    setViewSwitching(false);
+    setPrintBusy(false);
     setOutlineEntries([]);
     setShowComments(false);
+    setMarkupMode("all_markup");
     setFallbackHistorySnapshotId(null);
     setDownloadMenuOpen(false);
     setHeaderMenuOpen(false);
@@ -696,6 +726,17 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
     setActiveSectionIndex(0);
     setWordInfoErrorKey(null);
   }, [docKey]);
+
+  useEffect(
+    () => () => {
+      viewSwitchAbortRef.current?.abort();
+      viewSwitchAbortRef.current = null;
+      printAbortRef.current?.abort();
+      printAbortRef.current = null;
+      cleanupWordDocPrintContainer();
+    },
+    [],
+  );
 
   useEffect(() => {
     if (!history.state.open) {
@@ -794,6 +835,9 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
   }, [pageId, workspace]);
 
   const handleMetaLoaded = useCallback((loaded: WordDocPreviewMeta) => {
+    if (loaded.pageCount > 0) {
+      setEstimatedPages(loaded.pageCount);
+    }
     setOutlineEntries(
       loaded.outline.map((entry, idx) => ({
         id: `word-outline:${idx}:${entry.pageIndex}`,
@@ -805,13 +849,198 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
     );
   }, []);
 
+  const handleViewModeChange = useCallback(
+    (next: WordDocWorkspaceViewMode) => {
+      if (next === viewMode) return;
+      if (next === "print") {
+        if (viewSwitching) return;
+        const seq = ++viewSwitchSeqRef.current;
+        const targetKey = docKey;
+        if (!online || !sessionRef.current) {
+          setOutlineEntries([]);
+          setPreviewRevision((rev) => rev + 1);
+          setViewMode("print");
+          return;
+        }
+        const controller = new AbortController();
+        viewSwitchAbortRef.current?.abort();
+        viewSwitchAbortRef.current = controller;
+        setViewSwitching(true);
+        void waitForDocumentVersionSync(workspace, pageId, controller.signal)
+          .then(() => {
+            if (
+              controller.signal.aborted ||
+              viewSwitchSeqRef.current !== seq ||
+              docKeyRef.current !== targetKey
+            ) {
+              return;
+            }
+            setOutlineEntries([]);
+            setPreviewRevision((rev) => rev + 1);
+            setViewMode("print");
+          })
+          .catch(() => {
+            if (
+              controller.signal.aborted ||
+              viewSwitchSeqRef.current !== seq ||
+              docKeyRef.current !== targetKey
+            ) {
+              return;
+            }
+            notify.warning({
+              title: t["com.myoxus.word-doc.view.print-preview"](),
+              message: t["com.myoxus.common.document-sync-required"](),
+            });
+            setOutlineEntries([]);
+            setPreviewRevision((rev) => rev + 1);
+            setViewMode("print");
+          })
+          .finally(() => {
+            if (viewSwitchAbortRef.current === controller) {
+              viewSwitchAbortRef.current = null;
+              setViewSwitching(false);
+            }
+          });
+        return;
+      }
+      viewSwitchSeqRef.current += 1;
+      viewSwitchAbortRef.current?.abort();
+      viewSwitchAbortRef.current = null;
+      setViewSwitching(false);
+      setViewMode("edit");
+    },
+    [docKey, online, pageId, t, viewMode, viewSwitching, workspace],
+  );
+
+  const handlePrint = useCallback(async () => {
+    if (printBusy || canRead === false) return;
+    if (!online || !server) {
+      notify.warning({
+        title: t["com.myoxus.export.print"](),
+        message: t["com.myoxus.word-doc.print.offline-notice"](),
+      });
+      return;
+    }
+
+    const controller = new AbortController();
+    printAbortRef.current?.abort();
+    printAbortRef.current = controller;
+    setPrintBusy(true);
+    const preparingToastId = notify(
+      {
+        title: t["com.myoxus.word-doc.print.preparing"](),
+      },
+      { duration: 0 },
+    );
+
+    try {
+      const transport = createAuthenticatedWordDocPreviewTransport(
+        server.scope.get(FetchService),
+        workspace.id,
+        pageId,
+      );
+      const result = await printWordDocument({
+        transport,
+        markupMode,
+        showComments,
+        signal: controller.signal,
+        beforeFetch: async (sig) => {
+          if (sessionRef.current) {
+            await waitForDocumentVersionSync(workspace, pageId, sig);
+          }
+        },
+      });
+      if (result.reason === "empty") {
+        notify.warning({
+          title: t["com.myoxus.export.print"](),
+          message: t["com.myoxus.word-doc.print.empty-print"](),
+        });
+      } else if (result.reason === "busy") {
+        notify.warning({
+          title: t["com.myoxus.export.print"](),
+          message: t["com.myoxus.word-doc.print.busy-error"](),
+        });
+      }
+    } catch (error: unknown) {
+      if (controller.signal.aborted) return;
+      const busy =
+        error instanceof WordDocPreviewError &&
+        (error.status === 429 || error.status === 504);
+      notify.error({
+        title: t["com.myoxus.export.print"](),
+        message: busy
+          ? t["com.myoxus.word-doc.print.busy-error"]()
+          : t["com.myoxus.word-doc.print.failed"](),
+      });
+    } finally {
+      notify.dismiss(preparingToastId);
+      if (printAbortRef.current === controller) {
+        printAbortRef.current = null;
+        setPrintBusy(false);
+      }
+    }
+  }, [
+    canRead,
+    markupMode,
+    online,
+    pageId,
+    printBusy,
+    server,
+    showComments,
+    t,
+    workspace,
+  ]);
+
+  // Intercept `Ctrl/Cmd+P` on active non-trashed WordCraft documents to print
+  // exact server-rendered high-DPI pages instead of browser chrome, yielding
+  // whenever a modal dialog or picker overlay sits above the workspace.
+  useEffect(() => {
+    if (!isActiveView || history.state.open || isInTrash) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.repeat) return;
+      if (!(
+        (event.ctrlKey || event.metaKey) &&
+        !event.shiftKey &&
+        !event.altKey &&
+        event.key.toLowerCase() === "p"
+      )) {
+        return;
+      }
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) {
+        return;
+      }
+      const targetEl = event.target instanceof Element ? event.target : null;
+      if (
+        targetEl?.closest(
+          '[role="dialog"], [role="alertdialog"], [role="listbox"], [role="menu"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      void handlePrint();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, [handlePrint, history.state.open, isActiveView, isInTrash]);
+
   const jumpToPage = useCallback((pageIndex: number) => {
     scrollToPageRef.current?.(pageIndex);
   }, []);
 
   const refreshPreview = useCallback(() => {
-    setPreviewRevision((rev) => rev + 1);
-  }, []);
+    const targetKey = docKey;
+    const flush =
+      online && sessionRef.current
+        ? waitForDocumentVersionSync(workspace, pageId).catch(() => undefined)
+        : Promise.resolve();
+    void flush.then(() => {
+      if (docKeyRef.current === targetKey) {
+        setPreviewRevision((rev) => rev + 1);
+      }
+    });
+  }, [docKey, online, pageId, workspace]);
 
   const handleCanvasContainerChange = useCallback(
     (el: HTMLElement | null) => {
@@ -906,6 +1135,9 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
       readonly: canvasReadonly,
       session: liveSession,
       viewMode,
+      markupMode,
+      onMarkupModeChange: setMarkupMode,
+      protectedFlags: wordInfo?.protectedFlags ?? null,
       outlineEntries,
       container$: canvasContainer$,
       jumpToPage,
@@ -916,10 +1148,12 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
       canvasReadonly,
       jumpToPage,
       liveSession,
+      markupMode,
       outlineEntries,
       pageId,
       refreshPreview,
       viewMode,
+      wordInfo?.protectedFlags,
       workspace.id,
     ],
   );
@@ -1191,6 +1425,14 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
                           >
                             {t["com.myoxus.word-doc.download.pdf"]()}
                           </MenuItem>
+                          <MenuItem
+                            data-testid="word-doc-menu-print"
+                            disabled={printBusy || !online || canRead === false}
+                            prefixIcon={<PrinterIcon />}
+                            onSelect={() => void handlePrint()}
+                          >
+                            {t["com.myoxus.export.print"]()}
+                          </MenuItem>
                         </>
                       }
                     >
@@ -1336,11 +1578,22 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
                                 >
                                   {t["com.myoxus.word-doc.download.pdf"]()}
                                 </MenuItem>
+                                <MenuItem
+                                  disabled={
+                                    printBusy || !online || canRead === false
+                                  }
+                                  prefixIcon={<PrinterIcon />}
+                                  onSelect={() => void handlePrint()}
+                                >
+                                  {t["com.myoxus.export.print"]()}
+                                </MenuItem>
                               </>
                             }
                           >
                             {t["Export"]()}
                           </MenuSub>
+                          <MenuSeparator />
+                          <WorkbenchToolsMenuSub />
                           <MenuSeparator />
                           <MoveToTrash
                             data-testid="editor-option-menu-delete"
@@ -1395,10 +1648,12 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
             docId={pageId}
             session={liveSession}
             viewMode={viewMode}
+            onViewModeChange={handleViewModeChange}
             readonly={canvasReadonly}
             canEdit={Boolean(canEdit)}
             canCreateDoc={Boolean(canCreateDoc)}
             markupMode={markupMode}
+            onMarkupModeChange={setMarkupMode}
             showComments={showComments}
             onToggleShowComments={setShowComments}
             revisionKey={previewRevision}
@@ -1413,6 +1668,15 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
             onUnlockProtection={handleUnlockProtection}
             onEstimatedPagesChange={setEstimatedPages}
             onActiveSectionChange={setActiveSectionIndex}
+            onOpenStylesInspector={() => view?.showTool("styles")}
+            onOpenCommentsSidecard={() => view?.showTool("comment")}
+            onOpenReviewSidecard={() => view?.showTool("review")}
+            onOpenFindReplaceSidecard={() => view?.showTool("find-replace")}
+            onRefreshPreview={refreshPreview}
+            onPrint={() => void handlePrint()}
+            printBusy={printBusy}
+            viewSwitching={viewSwitching}
+            onDownloadPdf={handleDownloadPdf}
           />
         )}
       </ViewBody>
@@ -1425,6 +1689,7 @@ export default function WordDocDetail({ pageId }: { readonly pageId: string }) {
             <WordDocStatusBar
               docId={pageId}
               session={liveSession}
+              viewMode={viewMode}
               estimatedPages={estimatedPages}
               activeSectionIndex={activeSectionIndex}
               showRuler={showRuler}
