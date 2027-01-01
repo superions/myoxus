@@ -28,12 +28,12 @@ impl FilesystemHtmlCatalog {
 }
 
 impl HtmlRendererProvider for FilesystemHtmlCatalog {
-  fn renderer(&self) -> Result<&HtmlRenderer, String> {
+  fn renderer(&self) -> Result<Arc<HtmlRenderer>, String> {
     self
       .captured
       .get_or_init(|| capture(&self.root).map(Arc::new))
       .as_ref()
-      .map(Arc::as_ref)
+      .map(Arc::clone)
       .map_err(Clone::clone)
   }
 }

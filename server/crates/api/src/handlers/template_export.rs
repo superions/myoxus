@@ -732,6 +732,157 @@ pub async fn pdf_template_export_handler(
   ))
 }
 
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateSlotExportQuery {
+  pub variant: Option<String>,
+}
+
+/// `GET /api/admin/templates/slots/{scope}/export?variant=system|effective` —
+/// deterministic canonical `.zip` export of editable Mail or Standard HTML
+/// template slots (`UT10-04`).
+///
+/// Admin-only. Excludes locked HTML OAuth/JS files and Mail binary assets so
+/// exported archives can be edited locally and re-imported verbatim through
+/// `importTemplateSlotOverridesZip` or `myoxus-cli templates overrides import`.
+#[instrument(skip_all)]
+pub async fn template_slot_export_handler(
+  State(state): State<ApiState>,
+  Path(scope_raw): Path<String>,
+  Query(query): Query<TemplateSlotExportQuery>,
+  headers: HeaderMap,
+) -> Result<impl IntoResponse, (StatusCode, axum::Json<serde_json::Value>)> {
+  let request_id = request_id_from_headers(&headers);
+  let admin_user_id = crate::require_admin_user(&state, &headers).await.map_err(|status| {
+    warn!(
+      request_id = %request_id.as_deref().unwrap_or("unavailable"),
+      request_id_available = request_id.is_some(),
+      status = %status.as_u16(),
+      scope = %scope_raw,
+      "unauthorized template slot export attempt"
+    );
+    (status, axum::Json(serde_json::json!({ "error": "unauthorized" })))
+  })?;
+
+  let scope: myoxus_domain::template_slot_override::TemplateSlotScope =
+    scope_raw
+      .trim()
+      .to_ascii_lowercase()
+      .parse()
+      .map_err(|err: String| (StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({ "error": err }))))?;
+
+  let variant = match query.variant.as_deref() {
+    Some(raw) if !raw.trim().is_empty() => {
+      myoxus_infrastructure::template_slot_override::TemplateSlotExportVariant::parse(raw)
+        .map_err(|err| (StatusCode::BAD_REQUEST, axum::Json(serde_json::json!({ "error": err }))))?
+    }
+    _ => myoxus_infrastructure::template_slot_override::TemplateSlotExportVariant::Effective,
+  };
+
+  let permits = TEMPLATE_ASSET_PERMITS.get_or_init(|| Arc::new(Semaphore::new(8)));
+  let _permit = permits.clone().acquire_owned().await.map_err(|_| {
+    (
+      StatusCode::SERVICE_UNAVAILABLE,
+      axum::Json(serde_json::json!({ "error": "template export temporarily unavailable" })),
+    )
+  })?;
+
+  let exported = match scope {
+    myoxus_domain::template_slot_override::TemplateSlotScope::Mail => {
+      let overlay = state.mail_overlay_catalog().ok_or_else(|| {
+        (
+          StatusCode::SERVICE_UNAVAILABLE,
+          axum::Json(serde_json::json!({ "error": "mail template overlay catalog is unavailable" })),
+        )
+      })?;
+      tokio::task::spawn_blocking(move || overlay.export_zip(variant))
+        .await
+        .map_err(|_| {
+          (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(serde_json::json!({ "error": "mail slot export task failed" })),
+          )
+        })?
+        .map_err(|err| {
+          (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(serde_json::json!({ "error": err })),
+          )
+        })?
+    }
+    myoxus_domain::template_slot_override::TemplateSlotScope::Html => {
+      let overlay = state.html_overlay_catalog().ok_or_else(|| {
+        (
+          StatusCode::SERVICE_UNAVAILABLE,
+          axum::Json(serde_json::json!({ "error": "HTML template overlay catalog is unavailable" })),
+        )
+      })?;
+      tokio::task::spawn_blocking(move || overlay.export_zip(variant))
+        .await
+        .map_err(|_| {
+          (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(serde_json::json!({ "error": "HTML slot export task failed" })),
+          )
+        })?
+        .map_err(|err| {
+          (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            axum::Json(serde_json::json!({ "error": err })),
+          )
+        })?
+    }
+  };
+
+  let actor = myoxus_domain::audit::AuditActor::user(admin_user_id, None);
+  let target_id = scope.as_str().to_owned();
+  state
+    .audit_recorder()
+    .record(myoxus_domain::audit::AuditEvent::mutation(
+      "template_slot_override.export_zip",
+      myoxus_domain::audit::AuditCategory::Template,
+      Some(myoxus_domain::audit::AuditTarget {
+        target_type: "template_slot_override".to_owned(),
+        target_id: target_id.clone(),
+        target_label: Some(target_id),
+      }),
+      actor,
+      None,
+      Some(serde_json::json!({
+        "scope": scope.as_str(),
+        "variant": variant.as_str(),
+        "fileCount": exported.file_count,
+        "containerSha256": exported.sha256,
+      })),
+    ))
+    .await;
+
+  tracing::info!(
+    request_id = %request_id.as_deref().unwrap_or("unavailable"),
+    request_id_available = request_id.is_some(),
+    admin_user_id = %admin_user_id,
+    scope = %scope,
+    variant = variant.as_str(),
+    file_count = exported.file_count,
+    container_checksum = %exported.sha256,
+    "template slot export completed"
+  );
+
+  Ok((
+    StatusCode::OK,
+    [
+      (EXPORT_CONTAINER_CHECKSUM_HEADER, exported.sha256),
+      (header::CACHE_CONTROL, "private, no-store".to_string()),
+      (header::CONTENT_TYPE, "application/zip".to_string()),
+      (
+        header::CONTENT_DISPOSITION,
+        format!("attachment; filename=\"{}\"", exported.filename),
+      ),
+    ],
+    exported.bytes,
+  ))
+}
+
 fn request_id_from_headers(headers: &HeaderMap) -> Option<String> {
   headers
     .get(REQUEST_ID_HEADER)

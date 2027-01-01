@@ -36,6 +36,7 @@ pub mod pdf_icc;
 pub mod pdf_template_admin;
 pub mod pdf_workspace;
 pub mod template_registry;
+pub mod template_slot_overrides;
 mod transcription;
 pub(crate) mod user_features;
 pub mod utils;

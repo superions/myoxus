@@ -10,6 +10,8 @@ query adminPdfTemplates($includeDeleted: Boolean) {
       createdBy
       createdAt
       deletedAt
+      engineCompatible
+      engineIncompatibilityReason
     }
   }
 }
@@ -26,6 +28,8 @@ query adminPdfTemplate($id: ID!) {
       createdBy
       createdAt
       deletedAt
+      engineCompatible
+      engineIncompatibilityReason
     }
   }
 }
@@ -37,6 +41,7 @@ query adminPdfTemplateFiles($templateId: ID!) {
       filePath
       blobKey
       contentHash
+      byteSize
     }
   }
 }

@@ -626,8 +626,9 @@ pub struct FallbackSmtpConfig {
 }
 
 impl MailConfig {
-  /// Build the SMTP adapter input with the startup-resolved mail directory.
-  pub fn into_adapter_config(self, template_dir: String) -> myoxus_infrastructure::mail::MailConfig {
+  /// Build the SMTP adapter transport config (mail templates come from a live
+  /// `MailTemplateProvider`, never a host filesystem path).
+  pub fn into_adapter_config(self) -> myoxus_infrastructure::mail::MailConfig {
     let c = self;
     let fallback_smtp = c
       .fallback_smtp
@@ -654,7 +655,6 @@ impl MailConfig {
       fallback_smtp,
       fallback_domains: c.fallback_domains,
       from_email: c.sender,
-      template_dir,
     }
   }
 }

@@ -20,6 +20,8 @@ mutation adminUploadPdfTemplate(
       createdBy
       createdAt
       deletedAt
+      engineCompatible
+      engineIncompatibilityReason
     }
   }
 }
@@ -48,6 +50,8 @@ mutation adminReplacePdfTemplateBundle(
       createdBy
       createdAt
       deletedAt
+      engineCompatible
+      engineIncompatibilityReason
     }
   }
 }
@@ -74,6 +78,8 @@ mutation adminUpdatePdfTemplateMetadata(
       createdBy
       createdAt
       deletedAt
+      engineCompatible
+      engineIncompatibilityReason
     }
   }
 }

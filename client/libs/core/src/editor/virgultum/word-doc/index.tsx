@@ -37,19 +37,29 @@ import {
 import {
   BODY_STORY_ID,
   createParagraphRelPos,
+  ENDNOTE_STORY_PREFIX,
   extractStoryText,
+  FOOTNOTE_STORY_PREFIX,
   getParagraphDelta,
+  getWordDocObjects,
   isCollapsedWordSelection,
   isSafeWordUrl,
   listOrderedStoryBlocks,
   normalizeTextSelectionOrder,
   resolveParagraphRelPos,
   sanitizeWordUrl,
+  toPlainObject,
   type WordDocCharProps,
   type WordDocParaBlock,
   type WordDocSession,
 } from "@virgultum/content/word-doc";
-import type { WordDocNoteRefEntry } from "@virgultum/content/word-doc/notes-ops";
+import { setWordDrawingLink } from "@virgultum/content/word-doc/image-ops";
+import {
+  getHeaderFooterConfig,
+  isStoryDescendantOf,
+  isStoryInsideHeaderOrFooter,
+  type WordDocNoteRefEntry,
+} from "@virgultum/content/word-doc/notes-ops";
 import {
   listDocumentSections,
   resolveEffectiveHeaderFooterStoryId,
@@ -72,6 +82,7 @@ import {
   WordDocContextMenu,
   type WordDocContextMenuPosition,
 } from "./context-menu";
+import { useWordDocImagePasteHook } from "./insert-groups/image";
 import { WordDocNotesPane } from "./notes-pane";
 import { WordDocPrintViewer } from "./print-viewer";
 import { WordDocRibbon } from "./ribbon";
@@ -148,7 +159,18 @@ export interface WordDocStatusBarProps {
 
 const PX_TO_PT = 72 / 96;
 
+interface LinkEditorTargetObject {
+  readonly kind: "object";
+  readonly storyId: string;
+  readonly blockId: string;
+  readonly objId: string;
+  readonly tooltip?: string;
+}
+
+const LINKABLE_DRAWING_TYPES = new Set(["image", "graphic", "shape", "group"]);
+
 interface LinkEditorTargetSpan {
+  readonly kind?: "text";
   readonly storyId: string;
   readonly startBlockId: string;
   readonly endBlockId: string;
@@ -160,13 +182,15 @@ interface LinkEditorTargetSpan {
   readonly preservedAttrs?: WordDocCharProps;
 }
 
+type LinkEditorTarget = LinkEditorTargetSpan | LinkEditorTargetObject;
+
 interface LinkEditorState {
   readonly id: number;
   readonly x: number;
   readonly y: number;
   readonly text: string;
   readonly url: string;
-  readonly target: LinkEditorTargetSpan | null;
+  readonly target: LinkEditorTarget | null;
 }
 
 const SYNC_STATUS_META = {
@@ -580,25 +604,109 @@ export function WordDocWorkspaceSurface({
     return listDocumentSections(session.ydoc);
   }, [docVersion, session]);
 
-  // Clear `activeBand` or stale non-body `activeStoryId` if a remote edit
-  // deletes the owning section, header/footer, table cell, note, or textbox.
+  // Clear `activeBand` or stale non-body `activeStoryId` / `session.selection`
+  // if a remote edit deletes the owning section, header/footer, table cell,
+  // note, or textbox.
   useEffect(() => {
     if (!session?.root) return;
+    const isStaleOrHfSelection = (storyId: string): boolean =>
+      isStoryInsideHeaderOrFooter(session.ydoc, storyId) ||
+      session.getOrderedBlocks(storyId).length === 0;
+
     if (activeBand) {
       if (activeBand.sectionIndex >= sections.length) {
         setActiveBand(null);
         setActiveStoryId(BODY_STORY_ID);
+        if (
+          session.selection &&
+          isStaleOrHfSelection(session.selection.storyId)
+        ) {
+          session.setSelection(null);
+        }
+        return;
+      }
+      const slot = activeBand.slot ?? "default";
+      const hfConfig = getHeaderFooterConfig(
+        session.ydoc,
+        activeBand.sectionIndex,
+      );
+      const slotDisabled =
+        (slot === "first" && !hfConfig?.titlePage) ||
+        (slot === "even" && !hfConfig?.evenOddHeaders);
+      if (slotDisabled) {
+        const fallback = resolveEffectiveHeaderFooterStoryId(
+          session.ydoc,
+          activeBand.sectionIndex,
+          activeBand.kind,
+          "default",
+        );
+        if (fallback) {
+          setActiveBand({
+            ...activeBand,
+            storyId: fallback,
+            slot: "default",
+          });
+          setActiveStoryId(fallback);
+          if (
+            session.selection &&
+            !isStoryDescendantOf(
+              session.ydoc,
+              session.selection.storyId,
+              fallback,
+            )
+          ) {
+            session.setSelection(null);
+          }
+        } else {
+          setActiveBand(null);
+          setActiveStoryId(BODY_STORY_ID);
+          if (
+            session.selection &&
+            isStaleOrHfSelection(session.selection.storyId)
+          ) {
+            session.setSelection(null);
+          }
+        }
         return;
       }
       const currentEffective = resolveEffectiveHeaderFooterStoryId(
         session.ydoc,
         activeBand.sectionIndex,
         activeBand.kind,
-        "default",
+        slot,
       );
       if (currentEffective !== activeBand.storyId) {
-        setActiveBand(null);
-        setActiveStoryId(BODY_STORY_ID);
+        if (currentEffective) {
+          setActiveBand({
+            ...activeBand,
+            storyId: currentEffective,
+          });
+          if (
+            activeStoryId === activeBand.storyId ||
+            !isStoryDescendantOf(session.ydoc, activeStoryId, currentEffective)
+          ) {
+            setActiveStoryId(currentEffective);
+            if (
+              session.selection &&
+              !isStoryDescendantOf(
+                session.ydoc,
+                session.selection.storyId,
+                currentEffective,
+              )
+            ) {
+              session.setSelection(null);
+            }
+          }
+        } else {
+          setActiveBand(null);
+          setActiveStoryId(BODY_STORY_ID);
+          if (
+            session.selection &&
+            isStaleOrHfSelection(session.selection.storyId)
+          ) {
+            session.setSelection(null);
+          }
+        }
         return;
       }
     }
@@ -608,6 +716,12 @@ export function WordDocWorkspaceSurface({
         setActiveStoryId(BODY_STORY_ID);
       }
     }
+    if (
+      session.selection &&
+      session.getOrderedBlocks(session.selection.storyId).length === 0
+    ) {
+      session.setSelection(null);
+    }
   }, [activeBand, activeStoryId, docVersion, sections.length, session]);
 
   const handleActivateBody = useCallback(
@@ -615,8 +729,15 @@ export function WordDocWorkspaceSurface({
       setActiveBand(null);
       setActiveStoryId(storyId);
       setPinnedSectionIndex(sectionIndex);
+      if (
+        session?.selection &&
+        (isStoryInsideHeaderOrFooter(session.ydoc, session.selection.storyId) ||
+          session.getOrderedBlocks(session.selection.storyId).length === 0)
+      ) {
+        session.setSelection(null);
+      }
     },
-    [],
+    [session],
   );
 
   const handleActivateBand = useCallback(
@@ -670,6 +791,13 @@ export function WordDocWorkspaceSurface({
       onActiveSectionChange?.(0);
     }
   }, [activeSection, onActiveSectionChange]);
+
+  useWordDocImagePasteHook(
+    session,
+    activeStoryId,
+    activeSection?.sectionIndex ?? pinnedSectionIndex,
+    readonly || viewMode === "print",
+  );
 
   const handleSectionEstimatedPages = useCallback(
     (sectionIndex: number, pageCount: number) => {
@@ -765,7 +893,14 @@ export function WordDocWorkspaceSurface({
   const handleCloseHeaderFooter = useCallback(() => {
     setActiveBand(null);
     setActiveStoryId(BODY_STORY_ID);
-  }, []);
+    if (
+      session?.selection &&
+      (isStoryInsideHeaderOrFooter(session.ydoc, session.selection.storyId) ||
+        session.getOrderedBlocks(session.selection.storyId).length === 0)
+    ) {
+      session.setSelection(null);
+    }
+  }, [session]);
 
   const writeClipboardSelection = useCallback(async (): Promise<boolean> => {
     if (!session) return false;
@@ -1041,9 +1176,44 @@ export function WordDocWorkspaceSurface({
       const sel = session.selection;
       let selectedText = "";
       let existingUrl = "";
-      let target: LinkEditorTargetSpan | null = null;
+      let target: LinkEditorTarget | null = null;
 
-      if (sel?.kind === "text" && sel.storyId === storyId) {
+      if (sel?.kind === "object") {
+        const rawObj = getWordDocObjects(session.ydoc)?.get(sel.objId);
+        const plainObj = toPlainObject(rawObj);
+        const objType = typeof plainObj?.type === "string" ? plainObj.type : "";
+        if (!LINKABLE_DRAWING_TYPES.has(objType)) {
+          return;
+        }
+        let existingTooltip: string | undefined;
+        const delta = getParagraphDelta(session.ydoc, sel.storyId, sel.blockId);
+        for (const op of delta) {
+          if (
+            op.insert &&
+            typeof op.insert === "object" &&
+            "objId" in op.insert &&
+            op.insert.objId === sel.objId
+          ) {
+            if (typeof op.attributes?.link === "string") {
+              existingUrl = op.attributes.link;
+            }
+            if (
+              typeof op.attributes?.linkTooltip === "string" &&
+              op.attributes.linkTooltip.trim().length > 0
+            ) {
+              existingTooltip = op.attributes.linkTooltip;
+            }
+            break;
+          }
+        }
+        target = {
+          kind: "object",
+          storyId: sel.storyId,
+          blockId: sel.blockId,
+          objId: sel.objId,
+          tooltip: existingTooltip,
+        };
+      } else if (sel?.kind === "text" && sel.storyId === storyId) {
         const { start, end } = normalizeTextSelectionOrder(session.ydoc, sel);
         const collapsed = isCollapsedWordSelection(sel);
 
@@ -1266,15 +1436,32 @@ export function WordDocWorkspaceSurface({
 
   const linkEditorControls = useMemo<EditorLinkEditorControls | null>(() => {
     if (!linkEditorState || !session) return null;
+    const objectTarget =
+      linkEditorState.target?.kind === "object" ? linkEditorState.target : null;
     const closeAndFocus = () => {
       setLinkEditorState(null);
-      requestAnimationFrame(() => handleRestoreEditorFocus());
+      requestAnimationFrame(() => {
+        if (objectTarget && canvasScrollRef.current) {
+          const escaped =
+            typeof CSS !== "undefined" && typeof CSS.escape === "function"
+              ? CSS.escape(objectTarget.objId)
+              : objectTarget.objId.replace(/["\\]/g, "\\$&");
+          const objEl = canvasScrollRef.current.querySelector<HTMLElement>(
+            `[data-word-obj-id="${escaped}"]`,
+          );
+          if (objEl) {
+            objEl.focus({ preventScroll: true });
+            return;
+          }
+        }
+        handleRestoreEditorFocus();
+      });
     };
 
     return {
       url: linkEditorState.url,
       text: linkEditorState.text,
-      editing: true,
+      editing: objectTarget === null,
       isValidUrl: (raw: string) => isSafeWordUrl(raw),
       close: closeAndFocus,
       setAnchor: (node) => {
@@ -1294,6 +1481,20 @@ export function WordDocWorkspaceSurface({
         if (!checked.ok || readonly || session.readonly) return;
 
         const target = linkEditorState.target;
+        if (target?.kind === "object") {
+          setWordDrawingLink(
+            session.ydoc,
+            target.storyId,
+            target.blockId,
+            target.objId,
+            checked.href,
+            target.tooltip,
+            session.localOrigin,
+          );
+          closeAndFocus();
+          return;
+        }
+
         const storyId = target?.storyId ?? (activeStoryId || BODY_STORY_ID);
         const editedText = rawText ?? "";
         const textChanged =
@@ -1460,22 +1661,45 @@ export function WordDocWorkspaceSurface({
           });
         }
       }
-      const root = canvasScrollRef.current;
-      if (!root) return;
-      const escaped =
-        typeof CSS !== "undefined" && typeof CSS.escape === "function"
-          ? CSS.escape(noteStoryId)
-          : noteStoryId.replaceAll('"', '\\"');
-      const target = root.querySelector<HTMLElement>(
-        `[data-word-note-story="${escaped}"]`,
-      );
-      target?.scrollIntoView({ behavior: "smooth", block: "center" });
-      const storyEl = target?.querySelector<HTMLElement>(
-        "[data-word-story-root]",
-      );
-      storyEl?.focus({ preventScroll: true });
+      const focusMountedNote = (): boolean => {
+        const root = canvasScrollRef.current;
+        if (!root) return false;
+        const escaped =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(noteStoryId)
+            : noteStoryId.replaceAll('"', '\\"');
+        const target = root.querySelector<HTMLElement>(
+          `.word-doc-notes-entry[data-word-note-story="${escaped}"]`,
+        );
+        if (!target) return false;
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        const storyEl = target.querySelector<HTMLElement>(
+          "[data-word-story-root]",
+        );
+        storyEl?.focus({ preventScroll: true });
+        return true;
+      };
+      if (!focusMountedNote()) {
+        requestAnimationFrame(() => {
+          focusMountedNote();
+        });
+      }
     },
     [session],
+  );
+
+  const handleRibbonActivateStory = useCallback(
+    (storyId: string) => {
+      if (
+        storyId.startsWith(FOOTNOTE_STORY_PREFIX) ||
+        storyId.startsWith(ENDNOTE_STORY_PREFIX)
+      ) {
+        handleNavigateNote(storyId);
+        return;
+      }
+      handleActivateNoteStory(storyId);
+    },
+    [handleActivateNoteStory, handleNavigateNote],
   );
 
   const handleReturnToNoteAnchor = useCallback(
@@ -1497,15 +1721,23 @@ export function WordDocWorkspaceSurface({
         });
       }
       const root = canvasScrollRef.current;
-      if (!root) return;
-      const escaped =
-        typeof CSS !== "undefined" && typeof CSS.escape === "function"
-          ? CSS.escape(entry.anchorBlockId)
-          : entry.anchorBlockId.replaceAll('"', '\\"');
-      const target = root.querySelector<HTMLElement>(
-        `[data-word-block-id="${escaped}"]`,
-      );
-      target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (root) {
+        const escaped =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(entry.anchorBlockId)
+            : entry.anchorBlockId.replaceAll('"', '\\"');
+        const target = root.querySelector<HTMLElement>(
+          `[data-word-block-id="${escaped}"]`,
+        );
+        target?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      requestAnimationFrame(() => {
+        restoreWordStoryFocus(
+          canvasScrollRef.current,
+          session,
+          entry.anchorStoryId,
+        );
+      });
     },
     [session],
   );
@@ -1577,7 +1809,7 @@ export function WordDocWorkspaceSurface({
           onToggleFormattingMarks={handleToggleFormattingMarks}
           onMarkupModeChange={onMarkupModeChange}
           onToggleShowComments={onToggleShowComments}
-          onActivateStory={handleActivateNoteStory}
+          onActivateStory={handleRibbonActivateStory}
           onActivateBand={handleActivateBand}
           onCloseHeaderFooter={handleCloseHeaderFooter}
           onOpenTabsDialog={() => {
@@ -1753,6 +1985,7 @@ export function WordDocWorkspaceSurface({
               session={session}
               pageWidthPt={activeSection?.props.pageW ?? 612}
               activeStoryId={activeStoryId}
+              activeSectionIndex={activeSection?.sectionIndex ?? 0}
               editingHeaderOrFooter={activeBand !== null}
               readonly={readonly}
               showFormattingMarks={effectiveFormattingMarks}

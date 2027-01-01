@@ -2596,12 +2596,22 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     if let Some(svg_blob_key) = svg_blob
       && let Some(svg_bytes) = self.workspace_media.get(svg_blob_key)
     {
-      let svg_media_key = sanitize_svg_media_key(svg_blob_key);
-      self
-        .media
-        .entry(svg_media_key.clone())
-        .or_insert_with(|| svg_bytes.clone());
-      self.svg_images.insert(raster_key.to_string(), svg_media_key);
+      match crate::svg_sanitizer::sanitize_svg(svg_bytes.as_slice()) {
+        Ok(sanitized) => {
+          let svg_media_key = sanitize_svg_media_key(svg_blob_key);
+          self
+            .media
+            .entry(svg_media_key.clone())
+            .or_insert_with(|| Arc::new(sanitized.bytes));
+          self.svg_images.insert(raster_key.to_string(), svg_media_key);
+        }
+        Err(_) => {
+          warn!(
+            svg_blob_key,
+            "word_doc::materialize: skipped unsafe workspace SVG blob; preserving raster fallback only"
+          );
+        }
+      }
       return;
     }
 

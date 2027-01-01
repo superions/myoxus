@@ -908,6 +908,46 @@ export function setHeaderFooterLinkToPrevious(
   return freshStoryId;
 }
 
+export function removeSectionHeaderFooterStory(
+  ydoc: Y.Doc,
+  sectionIndex: number,
+  kind: WordDocHeaderFooterKind,
+  slot?: WordDocHeaderFooterSlot,
+  origin?: unknown,
+): string[] {
+  ensureWordDocRoot(ydoc, origin);
+  const sections = listDocumentSections(ydoc);
+  const section = sections[sectionIndex];
+  if (!section) return [];
+
+  const slots: readonly WordDocHeaderFooterSlot[] = slot
+    ? [slot]
+    : ["default", "first", "even"];
+  const removed: string[] = [];
+
+  ydoc.transact(() => {
+    for (const s of slots) {
+      const own =
+        kind === "header" ? section.props.headers[s] : section.props.footers[s];
+      if (!own) continue;
+      unlinkSectionHeaderFooterStory(
+        ydoc,
+        sectionIndex,
+        kind,
+        s,
+        { pruneIfUnused: false },
+        origin,
+      );
+      removed.push(own);
+      if (!isHeaderFooterStoryReferencedByAnySection(ydoc, own)) {
+        pruneOwnedStoryCascade(ydoc, own, origin);
+      }
+    }
+  }, origin);
+
+  return removed;
+}
+
 export function setDifferentFirstPage(
   ydoc: Y.Doc,
   sectionIndex: number,
@@ -1120,7 +1160,92 @@ function findDirectParentStoryId(
   return parentStoryId;
 }
 
-function isDisallowedNoteAnchorStory(ydoc: Y.Doc, storyId: string): boolean {
+export function isStoryDescendantOf(
+  ydoc: Y.Doc,
+  storyId: string,
+  ancestorStoryId: string,
+): boolean {
+  let current: string | null = storyId;
+  const visited = new Set<string>();
+  while (current && !visited.has(current)) {
+    if (current === ancestorStoryId) return true;
+    visited.add(current);
+    if (
+      !current.startsWith(CELL_STORY_PREFIX) &&
+      !current.startsWith(TEXTBOX_STORY_PREFIX)
+    ) {
+      return false;
+    }
+    current = findDirectParentStoryId(ydoc, current);
+  }
+  return false;
+}
+
+export function isStoryInsideHeaderOrFooter(
+  ydoc: Y.Doc,
+  storyId: string,
+): boolean {
+  let current: string | null = storyId;
+  const visited = new Set<string>();
+  while (current && !visited.has(current)) {
+    visited.add(current);
+    if (
+      current.startsWith(HEADER_STORY_PREFIX) ||
+      current.startsWith(FOOTER_STORY_PREFIX)
+    ) {
+      return true;
+    }
+    const kind = getStoryMap(ydoc, current)?.get("kind");
+    if (kind === "header" || kind === "footer") {
+      return true;
+    }
+    if (
+      !current.startsWith(CELL_STORY_PREFIX) &&
+      !current.startsWith(TEXTBOX_STORY_PREFIX)
+    ) {
+      return false;
+    }
+    current = findDirectParentStoryId(ydoc, current);
+  }
+  return false;
+}
+
+export function findFirstParagraphInStoryTree(
+  ydoc: Y.Doc,
+  storyId: string,
+  depth = 0,
+  visited = new Set<string>(),
+): { storyId: string; blockId: string } | null {
+  if (depth > WORD_DOC_MAX_TABLE_DEPTH + 4 || visited.has(storyId)) return null;
+  visited.add(storyId);
+  const blocks = listOrderedStoryBlocks(ydoc, storyId);
+  for (const block of blocks) {
+    if (block.kind === "para") {
+      return { storyId, blockId: block.blockId };
+    }
+    if (block.kind === "table") {
+      const snapshot = readTableSnapshot(ydoc, storyId, block.blockId);
+      if (!snapshot) continue;
+      for (const row of snapshot.rows) {
+        for (const cell of snapshot.cellsByRow.get(row.rowId) ?? []) {
+          const nested = findFirstParagraphInStoryTree(
+            ydoc,
+            cell.storyId,
+            depth + 1,
+            visited,
+          );
+          if (nested) return nested;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+export function isDisallowedNoteAnchorStory(
+  ydoc: Y.Doc,
+  storyId: string,
+): boolean {
   let current: string | null = storyId;
   const visited = new Set<string>();
   while (current && !visited.has(current)) {
@@ -1356,17 +1481,57 @@ function scanStoryNotes(
   }
 }
 
+export function getDocumentNoteDefaults(ydoc: Y.Doc): {
+  readonly footnotePr?: WordDocNoteProps;
+  readonly endnotePr?: WordDocNoteProps;
+} {
+  const settings = readSettingsObject(ydoc);
+  const parsePr = (
+    rawVal: unknown,
+    fallbackFmt?: unknown,
+  ): WordDocNoteProps | undefined => {
+    const raw = toPlainObject(rawVal);
+    const out: WordDocNoteProps = {};
+    if (typeof raw?.numFmt === "string") out.numFmt = raw.numFmt;
+    else if (typeof fallbackFmt === "string") out.numFmt = fallbackFmt;
+    if (typeof raw?.numStart === "number" && Number.isFinite(raw.numStart)) {
+      out.numStart = raw.numStart;
+    }
+    if (
+      raw?.numRestart === "continuous" ||
+      raw?.numRestart === "eachSect" ||
+      raw?.numRestart === "eachPage"
+    ) {
+      out.numRestart = raw.numRestart;
+    }
+    if (
+      raw?.pos === "pageBottom" ||
+      raw?.pos === "beneathText" ||
+      raw?.pos === "sectEnd" ||
+      raw?.pos === "docEnd"
+    ) {
+      out.pos = raw.pos;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+  return {
+    footnotePr: parsePr(settings.footnotePr, settings.footnoteFormat),
+    endnotePr: parsePr(settings.endnotePr, settings.endnoteFormat),
+  };
+}
+
 /**
  * List all footnote and/or endnote references in document reading order (walking
  * `body`, nested table cells, and nested text boxes), computing formatted
- * ordinals according to section `footnotePr`/`endnotePr` settings (`numStart`,
- * `numFmt`, `numRestart`).
+ * ordinals according to document-level defaults and section `footnotePr`/
+ * `endnotePr` settings (`numStart`, `numFmt`, `numRestart`).
  */
 export function listWordNotes(
   ydoc: Y.Doc,
   filterKind?: WordDocNoteKind,
 ): WordDocNoteRefEntry[] {
   const sections = listDocumentSections(ydoc);
+  const docDefaults = getDocumentNoteDefaults(ydoc);
   const sectionIndexByBodyBlock = new Map<string, number>();
   for (const sec of sections) {
     for (const bid of sec.blockIds) {
@@ -1393,8 +1558,14 @@ export function listWordNotes(
   const result: WordDocNoteRefEntry[] = [];
   for (const occ of raw) {
     const secProps = sections[occ.sectionIndex]?.props;
-    const notePr: WordDocNoteProps | undefined =
+    const basePr =
+      occ.noteKind === "endnote"
+        ? docDefaults.endnotePr
+        : docDefaults.footnotePr;
+    const secNotePr =
       occ.noteKind === "endnote" ? secProps?.endnotePr : secProps?.footnotePr;
+    const notePr: WordDocNoteProps | undefined =
+      basePr || secNotePr ? { ...basePr, ...secNotePr } : undefined;
     const defaultFmt = occ.noteKind === "endnote" ? "lowerRoman" : "decimal";
     const numFmt = notePr?.numFmt ?? defaultFmt;
     const numStart =
@@ -1414,8 +1585,9 @@ export function listWordNotes(
 
     let ordinal = counter.next;
     let displayNumber: string;
-    if (occ.custom.length > 0) {
-      displayNumber = occ.custom;
+    const trimmedCustom = occ.custom.trim();
+    if (trimmedCustom.length > 0) {
+      displayNumber = trimmedCustom;
     } else {
       displayNumber = formatNoteOrdinal(ordinal, numFmt);
       counter.next += 1;

@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 737 |
+| [Objects](./objects.md) | 742 |
 | [Input objects](./inputs.md) | 383 |
-| [Enums](./enums.md) | 249 |
+| [Enums](./enums.md) | 251 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -774,6 +774,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [GraphqlBadRequestDataType](./objects.md#graphqlbadrequestdatatype) | Objects |
 | [HotkeyOverrideInput](./inputs.md#hotkeyoverrideinput) | Input objects |
 | [HotkeyOverrideType](./objects.md#hotkeyoverridetype) | Objects |
+| [HtmlTemplateSlotPreview](./objects.md#htmltemplateslotpreview) | Objects |
 | [HttpRequestErrorDataType](./objects.md#httprequesterrordatatype) | Objects |
 | [ImportDatabaseCsvInput](./inputs.md#importdatabasecsvinput) | Input objects |
 | [ImportDatabaseJsonInput](./inputs.md#importdatabasejsoninput) | Input objects |
@@ -818,6 +819,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [LoadDatabaseCsvMappingTemplateInput](./inputs.md#loaddatabasecsvmappingtemplateinput) | Input objects |
 | [LogLevel](./enums.md#loglevel) | Enums |
 | [LogRotation](./enums.md#logrotation) | Enums |
+| [MailTemplateSlotPreview](./objects.md#mailtemplateslotpreview) | Objects |
 | [ManageUserInput](./inputs.md#manageuserinput) | Input objects |
 | [ManagerUserSearchResult](./objects.md#managerusersearchresult) | Objects |
 | [MemberAvailability](./objects.md#memberavailability) | Objects |
@@ -1097,6 +1099,11 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [TemplateLibrarySort](./enums.md#templatelibrarysort) | Enums |
 | [TemplatePageDefaultReplacement](./objects.md#templatepagedefaultreplacement) | Objects |
 | [TemplateRevisionType](./objects.md#templaterevisiontype) | Objects |
+| [TemplateSlotContent](./objects.md#templateslotcontent) | Objects |
+| [TemplateSlotDiagnostic](./objects.md#templateslotdiagnostic) | Objects |
+| [TemplateSlotScope](./enums.md#templateslotscope) | Enums |
+| [TemplateSlotStatus](./enums.md#templateslotstatus) | Enums |
+| [TemplateSlotZipImportResult](./objects.md#templateslotzipimportresult) | Objects |
 | [TemplateSourceType](./enums.md#templatesourcetype) | Enums |
 | [TemplateStatusType](./enums.md#templatestatustype) | Enums |
 | [TemplateSuggestionInput](./inputs.md#templatesuggestioninput) | Input objects |

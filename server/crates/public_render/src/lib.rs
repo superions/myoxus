@@ -55,4 +55,6 @@ pub use seo::{SeoMetadata, build_document_seo, build_workspace_seo};
 pub use site_shell::{
   PublicAdjacentPage, PublicBreadcrumb, PublicSiteShellOptions, TocEntry, public_document_path, public_folder_path,
 };
-pub use social_card::{SocialCardFonts, SocialCardInput, SocialCardTheme, render_social_card_png};
+pub use social_card::{
+  SocialCardFonts, SocialCardInput, SocialCardTheme, render_social_card_png, render_social_card_svg,
+};

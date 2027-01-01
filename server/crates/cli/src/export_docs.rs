@@ -720,7 +720,11 @@ pub(crate) async fn prepare_git_export(
     organizer_projection.folders.clone(),
     manifest_documents,
   );
-  let (source, overview) = svc.workspace_overviews().read_trusted_git_source(&organizer).await?;
+  let (source, overview) = svc
+    .workspace_overviews()
+    .await?
+    .read_trusted_git_source(&organizer)
+    .await?;
   let mut snapshots = prepared.snapshots;
   for page in std::iter::once(&overview.root).chain(&overview.folders) {
     if let Some(intro) = &page.introduction {

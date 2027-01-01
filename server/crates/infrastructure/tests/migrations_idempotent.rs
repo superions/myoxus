@@ -602,7 +602,7 @@ async fn inv_mig01_word_doc_schema_triggers_and_accounting() {
     WorkspaceContentOperationRequest, WorkspaceContentOperationSelection,
   };
   use myoxus_domain::workspace_content_operation::{
-    WorkspaceContentErrorCode, WorkspaceContentOperationKind, WorkspaceContentResourceKind, WorkspaceContentResourceRef,
+    WorkspaceContentOperationKind, WorkspaceContentResourceKind, WorkspaceContentResourceRef,
   };
   use myoxus_infrastructure::doc::SqlxDocStore;
   use myoxus_infrastructure::workspace_content_operation::PgWorkspaceContentGraphSource;
@@ -1256,7 +1256,7 @@ async fn inv_mig01_word_doc_schema_triggers_and_accounting() {
 
   tx.rollback().await.expect("remove isolated word doc schema fixture");
 
-  // 7. XWS PgWorkspaceContentGraphSource fails closed on WordDocument selections.
+  // 7. XWS PgWorkspaceContentGraphSource admits WordDocument selections (`WD-04e`).
   let g_user = Uuid::new_v4();
   let g_src_ws = Uuid::new_v4();
   let g_dst_ws = Uuid::new_v4();
@@ -1331,14 +1331,17 @@ async fn inv_mig01_word_doc_schema_triggers_and_accounting() {
       link_parent_id: None,
       link_index: None,
     };
-    let Err(err) = graph_source.prepare(g_user, Uuid::new_v4(), &req, Vec::new()).await else {
-      panic!("graph_source must reject WordDocument selection fail-closed");
-    };
+    let prepared = graph_source
+      .prepare(g_user, Uuid::new_v4(), &req, Vec::new())
+      .await
+      .expect("WD-04e: graph_source must admit WordDocument selections");
     assert!(
-      err
-        .to_string()
-        .contains(WorkspaceContentErrorCode::SelectedResourceUnsupported.as_str()),
-      "unexpected error: {err}"
+      prepared
+        .input
+        .resources
+        .iter()
+        .any(|r| r.permission_resource_id == Some(g_doc)),
+      "prepared graph must include selected WordDocument"
     );
   })
   .catch_unwind()

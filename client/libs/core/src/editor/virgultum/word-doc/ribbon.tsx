@@ -18,7 +18,7 @@ import {
   toPlainObject,
   type WordDocSession,
 } from "@virgultum/content/word-doc";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { renderWordDocInsertGroups } from "./insert-groups";
 import { WordDocHeaderFooterContextRibbon } from "./ribbon-header-footer-context";
@@ -144,6 +144,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
 
   const [activeTab, setActiveTab] = useState<WordDocRibbonTabId>("home");
   const [sessionTick, setSessionTick] = useState(0);
+  const prevShowHeaderFooterRef = useRef(false);
 
   useEffect(() => {
     return session.subscribe(() => {
@@ -163,8 +164,14 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
     };
   }, [activeBand, activeStoryId, session, sessionTick]);
 
-  // Fall back to Home whenever a contextual tab disappears.
+  // Auto-open contextual Header & Footer tab when entering a header/footer band,
+  // and fall back to Home whenever a contextual tab disappears.
   useEffect(() => {
+    if (showHeaderFooterTab && !prevShowHeaderFooterRef.current) {
+      setActiveTab("header-footer");
+    }
+    prevShowHeaderFooterRef.current = showHeaderFooterTab;
+
     if (activeTab === "table" && !showTableTab) setActiveTab("home");
     if (activeTab === "image" && !showImageTab) setActiveTab("home");
     if (activeTab === "header-footer" && !showHeaderFooterTab) {
@@ -179,6 +186,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
     >
       <ToolbarRibbonTabs
         value={activeTab}
+        keepMounted={false}
         onChange={(next) => {
           if (next) setActiveTab(next as WordDocRibbonTabId);
         }}
@@ -383,6 +391,7 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
           >
             <WordDocHeaderFooterContextRibbon
               session={session}
+              activeStoryId={activeStoryId}
               activeBand={activeBand}
               readonly={readonly}
               onActivateBand={onActivateBand}

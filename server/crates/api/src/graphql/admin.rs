@@ -1167,6 +1167,137 @@ impl AdminRoot {
       .await
   }
 
+  // ── Mail & Standard HTML sparse template slot overrides (UT10-04) ────────
+
+  /// List every editable template slot diagnostic for `mail` or standard `html` pages. Admin-only.
+  #[graphql(name = "templateSlotOverrides")]
+  async fn template_slot_overrides(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+  ) -> Result<Vec<crate::graphql::template_slot_overrides::TemplateSlotDiagnosticType>> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .template_slot_overrides(ctx, scope)
+      .await
+  }
+
+  /// Fetch system default, effective merged, and raw override UTF-8 contents for one editable slot. Admin-only.
+  #[graphql(name = "templateSlotContent")]
+  async fn template_slot_content(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+    slot_path: String,
+  ) -> Result<crate::graphql::template_slot_overrides::TemplateSlotContentType> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .template_slot_content(ctx, scope, slot_path)
+      .await
+  }
+
+  /// Strictly validate and persist a single Mail or Standard HTML sparse slot override
+  /// (auto-deleting when equivalent to the system default). Admin-only.
+  #[graphql(name = "upsertTemplateSlotOverride")]
+  async fn upsert_template_slot_override(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+    slot_path: String,
+    content: String,
+  ) -> Result<crate::graphql::template_slot_overrides::TemplateSlotDiagnosticType> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .upsert_template_slot_override(ctx, scope, slot_path, content)
+      .await
+  }
+
+  /// Transactionally import a sparse `.zip` archive of Mail or Standard HTML slot overrides. Admin-only.
+  #[graphql(name = "importTemplateSlotOverridesZip")]
+  async fn import_template_slot_overrides_zip(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+    file: Upload,
+  ) -> Result<crate::graphql::template_slot_overrides::TemplateSlotZipImportResultType> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .import_template_slot_overrides_zip(ctx, scope, file)
+      .await
+  }
+
+  /// Reset one Mail or Standard HTML template slot override back to the release system default. Admin-only.
+  #[graphql(name = "resetTemplateSlotOverride")]
+  async fn reset_template_slot_override(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+    slot_path: String,
+  ) -> Result<crate::graphql::template_slot_overrides::TemplateSlotDiagnosticType> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .reset_template_slot_override(ctx, scope, slot_path)
+      .await
+  }
+
+  /// Reset all Mail or Standard HTML template slot overrides for a scope back to system defaults. Admin-only.
+  #[graphql(name = "resetAllTemplateSlotOverrides")]
+  async fn reset_all_template_slot_overrides(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+  ) -> Result<i32> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .reset_all_template_slot_overrides(ctx, scope)
+      .await
+  }
+
+  /// Compile and render a live deterministic sample preview for an editable Mail slot without persisting. Admin-only.
+  #[graphql(name = "previewMailTemplateSlot")]
+  async fn preview_mail_template_slot(
+    &self,
+    ctx: &Context<'_>,
+    slot_path: String,
+    draft_content: Option<String>,
+    locale: Option<String>,
+  ) -> Result<crate::graphql::template_slot_overrides::MailTemplateSlotPreviewType> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .preview_mail_template_slot(ctx, slot_path, draft_content, locale)
+      .await
+  }
+
+  /// Render a draft or effective Mail template slot and send a live test email to the current admin. Admin-only.
+  #[graphql(name = "sendMailTemplateSlotTest")]
+  async fn send_mail_template_slot_test(
+    &self,
+    ctx: &Context<'_>,
+    slot_path: String,
+    draft_content: Option<String>,
+    locale: Option<String>,
+  ) -> Result<bool> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .send_mail_template_slot_test(ctx, slot_path, draft_content, locale)
+      .await
+  }
+
+  /// Compile and render a live deterministic sample preview for a standard HTML slot without persisting. Admin-only.
+  #[graphql(name = "previewHtmlTemplateSlot")]
+  async fn preview_html_template_slot(
+    &self,
+    ctx: &Context<'_>,
+    slot_path: String,
+    draft_content: Option<String>,
+    locale: Option<String>,
+  ) -> Result<crate::graphql::template_slot_overrides::HtmlTemplateSlotPreviewType> {
+    self.ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .preview_html_template_slot(ctx, slot_path, draft_content, locale)
+      .await
+  }
+
   // ── Document-versioning admin defaults ───────────────────────────────────
 
   /// Global document-versioning defaults, used only when a document has no

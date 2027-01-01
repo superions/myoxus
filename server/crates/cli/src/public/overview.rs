@@ -29,16 +29,17 @@ use myoxus_public_render::{
 
 pub(super) type SnapshotIntroductions = BTreeMap<Uuid, (PublicDocIr, Vec<PublicStaticAsset>)>;
 
-pub(super) fn overview_reader(services: &Services) -> WorkspaceOverviewService {
-  WorkspaceOverviewService::new(
+pub(super) async fn overview_reader(services: &Services) -> anyhow::Result<WorkspaceOverviewService> {
+  let html_catalog = services.html_catalog().await?;
+  Ok(WorkspaceOverviewService::new(
     services.workspace.clone(),
     services.doc.clone(),
     DocumentMetadataPolicyService::new(Arc::new(PgDocumentMetadataPolicyRepository::new(services.pool.clone()))),
     services.workspace_tags(),
     services.auth.clone(),
     Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(services.pool.clone())),
-    Some(services.html_catalog.clone()),
-  )
+    Some(html_catalog),
+  ))
 }
 
 /// Preserve existing single-component ASCII keys. The reserved namespace also keeps arbitrary

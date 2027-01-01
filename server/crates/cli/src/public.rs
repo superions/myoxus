@@ -221,7 +221,8 @@ async fn export_public_into_staging(
   staging_dir: &Path,
   export_id: &str,
 ) -> Result<PublicExportManifest> {
-  let renderer = services.html_catalog.renderer().map_err(anyhow::Error::msg)?;
+  let renderer_arc = services.html_catalog().await?.renderer().map_err(anyhow::Error::msg)?;
+  let renderer: &HtmlRenderer = &renderer_arc;
   let theme_file = format!("theme-{DEFAULT_PUBLIC_THEME_VERSION}.css");
   write_theme_css(staging_dir, &theme_file, &services.pool).await?;
   write_public_shell_assets(staging_dir, renderer)?;
@@ -713,7 +714,7 @@ async fn load_approved_cli_font_blobs(pool: &PgPool, storage_root: &Path) -> Vec
 
 async fn load_public_projection(services: &Services) -> Result<(Vec<WorkspaceOverviewSource>, Vec<PublicDocumentRow>)> {
   let public = PublicService::new(PgPublicRepository::new(services.pool.clone()));
-  let reader = overview_reader(services);
+  let reader = overview_reader(services).await?;
   let mut sources = Vec::new();
   let mut documents = Vec::new();
   for workspace in public
@@ -832,7 +833,7 @@ async fn load_public_export_branding(pool: &PgPool, render_cards: bool) -> Resul
 
 async fn validate_release_public_acl(services: &Services, manifest: &PublicExportManifest) -> Result<()> {
   let public = PublicService::new(PgPublicRepository::new(services.pool.clone()));
-  let reader = overview_reader(services);
+  let reader = overview_reader(services).await?;
   let workspace_ids = manifest
     .workspace_routes
     .iter()

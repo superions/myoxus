@@ -76,6 +76,12 @@ impl SocialCardTheme {
   }
 }
 
+/// Render the raw 1200×630 Open Graph social-card SVG without rasterizing to PNG.
+/// Used by Admin HTML template slot previews (`social_card.svg.tera`).
+pub fn render_social_card_svg(renderer: &HtmlRenderer, input: &SocialCardInput<'_>) -> Result<String, String> {
+  social_card_svg(renderer, input, 44)
+}
+
 /// Render a deterministic PNG Open Graph card without a browser runtime.
 pub fn render_social_card_png(
   renderer: &HtmlRenderer,

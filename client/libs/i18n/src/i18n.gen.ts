@@ -24597,6 +24597,78 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.format-painter.single-tooltip"](): string;
   /** Format Painter — Click once to copy formatting, double-click or Shift+click to lock */
   ["com.myoxus.word-doc.format-painter.tooltip"](): string;
+  /** Different first page */
+  ["com.myoxus.word-doc.hf.different-first-page"](): string;
+  /** Different odd & even */
+  ["com.myoxus.word-doc.hf.different-odd-even"](): string;
+  /** Edit even page footer */
+  ["com.myoxus.word-doc.hf.edit-even-footer"](): string;
+  /** Edit even page header */
+  ["com.myoxus.word-doc.hf.edit-even-header"](): string;
+  /** Edit first page footer */
+  ["com.myoxus.word-doc.hf.edit-first-footer"](): string;
+  /** Edit first page header */
+  ["com.myoxus.word-doc.hf.edit-first-header"](): string;
+  /** Edit footer */
+  ["com.myoxus.word-doc.hf.edit-footer"](): string;
+  /** Edit header */
+  ["com.myoxus.word-doc.hf.edit-header"](): string;
+  /** Footer */
+  ["com.myoxus.word-doc.hf.footer"](): string;
+  /** Even page footer — Section {{section}} */
+  ["com.myoxus.word-doc.hf.footer-even-label"](options: { readonly ["section"]: string; }): string;
+  /** First page footer — Section {{section}} */
+  ["com.myoxus.word-doc.hf.footer-first-label"](options: { readonly ["section"]: string; }): string;
+  /** Go to footer */
+  ["com.myoxus.word-doc.hf.go-to-footer"](): string;
+  /** Go to header */
+  ["com.myoxus.word-doc.hf.go-to-header"](): string;
+  /** Header */
+  ["com.myoxus.word-doc.hf.header"](): string;
+  /** Even page header — Section {{section}} */
+  ["com.myoxus.word-doc.hf.header-even-label"](options: { readonly ["section"]: string; }): string;
+  /** First page header — Section {{section}} */
+  ["com.myoxus.word-doc.hf.header-first-label"](options: { readonly ["section"]: string; }): string;
+  /** Link to previous */
+  ["com.myoxus.word-doc.hf.link-to-previous"](): string;
+  /** Next section */
+  ["com.myoxus.word-doc.hf.next-section"](): string;
+  /** Options */
+  ["com.myoxus.word-doc.hf.options"](): string;
+  /** Bottom of page — Page # */
+  ["com.myoxus.word-doc.hf.page-num.bottom-simple"](): string;
+  /** Bottom of page — Page # / Total */
+  ["com.myoxus.word-doc.hf.page-num.bottom-total"](): string;
+  /** Continue from previous section */
+  ["com.myoxus.word-doc.hf.page-num.continue"](): string;
+  /** Current position — Page # */
+  ["com.myoxus.word-doc.hf.page-num.current-simple"](): string;
+  /** Current position — Page # / Total */
+  ["com.myoxus.word-doc.hf.page-num.current-total"](): string;
+  /** Format page numbers */
+  ["com.myoxus.word-doc.hf.page-num.format-btn"](): string;
+  /** Page # */
+  ["com.myoxus.word-doc.hf.page-num.preset-page"](): string;
+  /** Page # / Total */
+  ["com.myoxus.word-doc.hf.page-num.preset-total"](): string;
+  /** Top of page — Page # */
+  ["com.myoxus.word-doc.hf.page-num.top-simple"](): string;
+  /** Top of page — Page # / Total */
+  ["com.myoxus.word-doc.hf.page-num.top-total"](): string;
+  /** Page number */
+  ["com.myoxus.word-doc.hf.page-number"](): string;
+  /** Previous section */
+  ["com.myoxus.word-doc.hf.prev-section"](): string;
+  /** Remove footer */
+  ["com.myoxus.word-doc.hf.remove-footer"](): string;
+  /** Remove header */
+  ["com.myoxus.word-doc.hf.remove-header"](): string;
+  /** Same as previous */
+  ["com.myoxus.word-doc.hf.same-as-previous"](): string;
+  /** Header or footer variant */
+  ["com.myoxus.word-doc.hf.slot-menu-label"](): string;
+  /** Even pages */
+  ["com.myoxus.word-doc.hf.slot.even"](): string;
   /** Black */
   ["com.myoxus.word-doc.highlight.black"](): string;
   /** Blue */
@@ -24637,6 +24709,88 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.history.snapshot-load-error"](): string;
   /** Text preview of this saved version. Use “Changes to current” to compare, or download this version. */
   ["com.myoxus.word-doc.history.snapshot-notice"](): string;
+  /** Horizontal alignment */
+  ["com.myoxus.word-doc.image.align"](): string;
+  /** Mark as decorative */
+  ["com.myoxus.word-doc.image.alt-decorative"](): string;
+  /** Alt text */
+  ["com.myoxus.word-doc.image.alt-text"](): string;
+  /** Crop */
+  ["com.myoxus.word-doc.image.crop"](): string;
+  /** Bottom (%) */
+  ["com.myoxus.word-doc.image.crop-bottom"](): string;
+  /** Left (%) */
+  ["com.myoxus.word-doc.image.crop-left"](): string;
+  /** Reset crop */
+  ["com.myoxus.word-doc.image.crop-reset"](): string;
+  /** Right (%) */
+  ["com.myoxus.word-doc.image.crop-right"](): string;
+  /** Top (%) */
+  ["com.myoxus.word-doc.image.crop-top"](): string;
+  /** Delete image */
+  ["com.myoxus.word-doc.image.delete"](): string;
+  /** Figure */
+  ["com.myoxus.word-doc.image.figure-label"](): string;
+  /** Flip horizontal */
+  ["com.myoxus.word-doc.image.flip-h"](): string;
+  /** Alt text & link */
+  ["com.myoxus.word-doc.image.group.accessibility"](): string;
+  /** Text wrap */
+  ["com.myoxus.word-doc.image.group.arrange"](): string;
+  /** Size & crop */
+  ["com.myoxus.word-doc.image.group.size"](): string;
+  /** Insert image */
+  ["com.myoxus.word-doc.image.insert"](): string;
+  /** Chart */
+  ["com.myoxus.word-doc.image.kind.chart"](): string;
+  /** Graphic */
+  ["com.myoxus.word-doc.image.kind.graphic"](): string;
+  /** Drawing group */
+  ["com.myoxus.word-doc.image.kind.group"](): string;
+  /** Ink drawing */
+  ["com.myoxus.word-doc.image.kind.ink"](): string;
+  /** OLE object */
+  ["com.myoxus.word-doc.image.kind.ole"](): string;
+  /** SmartArt */
+  ["com.myoxus.word-doc.image.kind.smartart"](): string;
+  /** Image preview unavailable */
+  ["com.myoxus.word-doc.image.load-error"](): string;
+  /** Lock aspect ratio */
+  ["com.myoxus.word-doc.image.lock-aspect"](): string;
+  /** Preserved: {{kind}} */
+  ["com.myoxus.word-doc.image.preserved-badge"](options: { readonly ["kind"]: string; }): string;
+  /** Preserved from the Word document and kept intact on export. */
+  ["com.myoxus.word-doc.image.preserved-hint"](): string;
+  /** Remove link */
+  ["com.myoxus.word-doc.image.remove-link"](): string;
+  /** Reset image */
+  ["com.myoxus.word-doc.image.reset"](): string;
+  /** Resize image */
+  ["com.myoxus.word-doc.image.resize-handle"](): string;
+  /** Rotate 90° */
+  ["com.myoxus.word-doc.image.rotate-90"](): string;
+  /** Unsupported image format or file exceeds size limit. */
+  ["com.myoxus.word-doc.image.unsupported"](): string;
+  /** Could not upload image. */
+  ["com.myoxus.word-doc.image.upload-failed"](): string;
+  /** Uploading image… */
+  ["com.myoxus.word-doc.image.uploading"](): string;
+  /** Wrap text */
+  ["com.myoxus.word-doc.image.wrap"](): string;
+  /** Behind text */
+  ["com.myoxus.word-doc.image.wrap.behind"](): string;
+  /** In front of text */
+  ["com.myoxus.word-doc.image.wrap.in-front"](): string;
+  /** In line with text */
+  ["com.myoxus.word-doc.image.wrap.inline"](): string;
+  /** Square */
+  ["com.myoxus.word-doc.image.wrap.square"](): string;
+  /** Through */
+  ["com.myoxus.word-doc.image.wrap.through"](): string;
+  /** Tight */
+  ["com.myoxus.word-doc.image.wrap.tight"](): string;
+  /** Top and bottom */
+  ["com.myoxus.word-doc.image.wrap.top-bottom"](): string;
   /** Section break (Continuous) */
   ["com.myoxus.word-doc.layout.breaks.section-continuous"](): string;
   /** Section break (Even page) */
@@ -24863,12 +25017,36 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.new"](): string;
   /** Start with an empty Text document */
   ["com.myoxus.word-doc.new-description"](): string;
+  /** Delete endnote {{label}} */
+  ["com.myoxus.word-doc.notes.delete-endnote"](options: { readonly ["label"]: string; }): string;
+  /** (empty note) */
+  ["com.myoxus.word-doc.notes.empty-preview"](): string;
   /** Endnotes */
   ["com.myoxus.word-doc.notes.endnotes"](): string;
   /** Footnotes */
   ["com.myoxus.word-doc.notes.footnotes"](): string;
+  /** Insert endnote */
+  ["com.myoxus.word-doc.notes.insert-endnote"](): string;
+  /** Insert footnote */
+  ["com.myoxus.word-doc.notes.insert-footnote"](): string;
+  /** Numbering */
+  ["com.myoxus.word-doc.notes.numbering"](): string;
+  /** Note numbering — Section {{section}} */
+  ["com.myoxus.word-doc.notes.numbering-title"](options: { readonly ["section"]: string; }): string;
   /** Footnotes and endnotes */
   ["com.myoxus.word-doc.notes.pane-title"](): string;
+  /** Placement */
+  ["com.myoxus.word-doc.notes.placement"](): string;
+  /** Below text */
+  ["com.myoxus.word-doc.notes.pos.beneath-text"](): string;
+  /** End of document */
+  ["com.myoxus.word-doc.notes.pos.doc-end"](): string;
+  /** Bottom of page */
+  ["com.myoxus.word-doc.notes.pos.page-bottom"](): string;
+  /** End of section */
+  ["com.myoxus.word-doc.notes.pos.sect-end"](): string;
+  /** Restart */
+  ["com.myoxus.word-doc.notes.restart-label"](): string;
   /** Text document */
   ["com.myoxus.word-doc.noun"](): string;
   /** Field */
@@ -25149,6 +25327,74 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.styles.title"](): string;
   /** Update from selection */
   ["com.myoxus.word-doc.styles.update-from-selection"](): string;
+  /** All borders */
+  ["com.myoxus.word-doc.table.borders.all"](): string;
+  /** Bottom border */
+  ["com.myoxus.word-doc.table.borders.bottom"](): string;
+  /** Cell borders */
+  ["com.myoxus.word-doc.table.borders.cell-label"](): string;
+  /** Horizontal borders */
+  ["com.myoxus.word-doc.table.borders.horizontal"](): string;
+  /** Left border */
+  ["com.myoxus.word-doc.table.borders.left"](): string;
+  /** Outside borders */
+  ["com.myoxus.word-doc.table.borders.outside"](): string;
+  /** Right border */
+  ["com.myoxus.word-doc.table.borders.right"](): string;
+  /** Table borders */
+  ["com.myoxus.word-doc.table.borders.table-label"](): string;
+  /** Top border */
+  ["com.myoxus.word-doc.table.borders.top"](): string;
+  /** Keep row together */
+  ["com.myoxus.word-doc.table.cant-split"](): string;
+  /** Insert caption */
+  ["com.myoxus.word-doc.table.caption-insert"](): string;
+  /** Cell padding */
+  ["com.myoxus.word-doc.table.cell-padding"](): string;
+  /** Cell shading */
+  ["com.myoxus.word-doc.table.cell-shading"](): string;
+  /** Columns */
+  ["com.myoxus.word-doc.table.cols-label"](): string;
+  /** Custom size */
+  ["com.myoxus.word-doc.table.custom-insert"](): string;
+  /** Delete column */
+  ["com.myoxus.word-doc.table.delete-column"](): string;
+  /** Delete row */
+  ["com.myoxus.word-doc.table.delete-row"](): string;
+  /** Delete table */
+  ["com.myoxus.word-doc.table.delete-table"](): string;
+  /** {{rows}} × {{cols}} table */
+  ["com.myoxus.word-doc.table.dimensions"](options: { readonly ["rows"]: string; readonly ["cols"]: string; }): string;
+  /** Alignment & padding */
+  ["com.myoxus.word-doc.table.group.alignment"](): string;
+  /** Borders & shading */
+  ["com.myoxus.word-doc.table.group.borders-shading"](): string;
+  /** Merge */
+  ["com.myoxus.word-doc.table.group.merge"](): string;
+  /** Row & caption */
+  ["com.myoxus.word-doc.table.group.options"](): string;
+  /** Rows & columns */
+  ["com.myoxus.word-doc.table.group.rows-cols"](): string;
+  /** Insert table */
+  ["com.myoxus.word-doc.table.insert-title"](): string;
+  /** Maximum table nesting depth reached */
+  ["com.myoxus.word-doc.table.max-depth"](): string;
+  /** None */
+  ["com.myoxus.word-doc.table.padding-none"](): string;
+  /** Spacious */
+  ["com.myoxus.word-doc.table.padding-spacious"](): string;
+  /** Repeat header row */
+  ["com.myoxus.word-doc.table.repeat-header"](): string;
+  /** Resize column {{index}} */
+  ["com.myoxus.word-doc.table.resize-col"](options: { readonly ["index"]: string; }): string;
+  /** Resize row {{index}} */
+  ["com.myoxus.word-doc.table.resize-row"](options: { readonly ["index"]: string; }): string;
+  /** Rows */
+  ["com.myoxus.word-doc.table.rows-label"](): string;
+  /** Split cell */
+  ["com.myoxus.word-doc.table.split-cell"](): string;
+  /** Table alignment */
+  ["com.myoxus.word-doc.table.table-align"](): string;
   /** Bar */
   ["com.myoxus.word-doc.tabs.align-bar"](): string;
   /** Decimal */

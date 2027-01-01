@@ -1323,17 +1323,36 @@ where
   config = config
     .with_database_overrides(&database_config)
     .expect("materialize test app configuration");
-  // Integration consumers capture the merged startup catalog, as server main does.
-  let html_catalog = Arc::new(myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-    std::path::Path::new(&config.templates.root_dir).join("html"),
-  ));
-  let mail_directory = std::path::Path::new(&config.templates.root_dir).join("mail");
-  let mail_template_renderer = Arc::new(
-    myoxus_infrastructure::mail::MailTemplateRenderer::new(
-      mail_directory.to_str().expect("mail catalog path must be UTF-8"),
+  // Integration consumers capture the live fail-safe overlay catalogs, matching server main.
+  let test_instance_id = Uuid::new_v4();
+  let base_html = Arc::new(
+    myoxus_infrastructure::feature_bundles::capture_html_catalog_from_root(
+      &std::path::Path::new(&config.templates.root_dir).join("html"),
     )
-    .expect("startup mail catalog"),
+    .expect("capture base HTML catalog"),
   );
+  let html_overlay_catalog = Arc::new(
+    myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog::new(base_html, test_instance_id)
+      .expect("init HTML overlay catalog"),
+  );
+  html_overlay_catalog
+    .reload_from_db(&pool)
+    .await
+    .expect("reload HTML slot overrides");
+  let base_mail = Arc::new(
+    myoxus_infrastructure::feature_bundles::capture_mail_catalog_from_root(
+      &std::path::Path::new(&config.templates.root_dir).join("mail"),
+    )
+    .expect("capture base Mail catalog"),
+  );
+  let mail_overlay_catalog = Arc::new(
+    myoxus_infrastructure::template_slot_override::OverlayMailCatalog::new(base_mail, test_instance_id)
+      .expect("init Mail overlay catalog"),
+  );
+  mail_overlay_catalog
+    .reload_from_db(&pool)
+    .await
+    .expect("reload Mail slot overrides");
   let config_overrides = Arc::new(tokio::sync::RwLock::new(
     myoxus_api::config_reload::ConfigOverrides::from_sources(&file_config, &database_config),
   ));
@@ -1491,8 +1510,8 @@ where
   // violating the idempotency table's `api_keys(id)` foreign key.
   .with_api_key_service(ApiKeyService::new(Arc::new(SqlxApiKeyStore::new(pool.clone()))))
   .with_metrics_pool(pool.clone())
-  .with_mail_template_renderer(mail_template_renderer)
-  .with_html_catalog(html_catalog)
+  .with_mail_overlay_catalog(mail_overlay_catalog)
+  .with_html_overlay_catalog(html_overlay_catalog)
   .with_config_overrides_handle(config_overrides)
   .with_config_file_baseline(file_config)
   .with_document_metadata_policy_repo(document_metadata_policy_repo)

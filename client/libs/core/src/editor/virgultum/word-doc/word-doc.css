@@ -445,6 +445,7 @@
 /* Story Editor Root & Paragraphs */
 .word-doc-story-root {
   position: relative;
+  display: flow-root;
   outline: none;
   min-height: 1.5rem;
   white-space: pre-wrap;
@@ -462,6 +463,12 @@
   border-right: var(--word-para-border-right, none);
   border-bottom: var(--word-para-border-bottom, none);
   border-left: var(--word-para-border-left, none);
+}
+
+.word-doc-paragraph::after {
+  content: "";
+  display: table;
+  clear: both;
 }
 
 .word-doc-paragraph[data-has-border="true"] {
@@ -549,24 +556,183 @@
   user-select: none;
 }
 
-/* Pre-wired Node Renderer Stubs */
-.word-doc-table-stub {
-  margin-block: 0.5rem;
+/* WordCraft Interactive Tables (`WD-08a-2`) */
+.word-doc-table-wrap {
+  position: relative;
+  margin-block: 0.45rem;
+  padding: 0.125rem 0.25rem 0.25rem 0.125rem;
+  max-width: 100%;
   overflow-x: auto;
   user-select: text;
 }
 
-.word-doc-table-stub-grid {
-  width: 100%;
-  border-collapse: collapse;
-  border: thin solid var(--mantine-color-gray-4);
-  font-size: 10.5pt;
+.word-doc-table-wrap:focus {
+  outline: none;
 }
 
-.word-doc-table-stub-cell {
-  border: thin solid var(--mantine-color-gray-4);
-  padding: 0.25rem 0.4rem;
-  vertical-align: top;
+.word-doc-table-wrap[data-dragging-cells="true"] {
+  user-select: none;
+}
+
+.word-doc-table-wrap[data-table-align="center"] {
+  display: flex;
+  justify-content: center;
+}
+
+.word-doc-table-wrap[data-table-align="right"] {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.word-doc-table-grid {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: var(--word-tbl-width, 100%);
+  max-width: 100%;
+  background-color: var(--word-tbl-bg, transparent);
+}
+
+.word-doc-table-row {
+  height: var(--word-row-h, auto);
+}
+
+.word-doc-table-cell {
+  position: relative;
+  box-sizing: border-box;
+  vertical-align: var(--word-cell-valign, top);
+  background-color: var(--word-cell-bg, transparent);
+  padding-top: var(--word-cell-pt, 3pt);
+  padding-left: var(--word-cell-pl, 5pt);
+  padding-bottom: var(--word-cell-pb, 3pt);
+  padding-right: var(--word-cell-pr, 5pt);
+  border-top: var(--word-cb-top, thin dashed var(--mantine-color-gray-4));
+  border-right: var(--word-cb-right, thin dashed var(--mantine-color-gray-4));
+  border-bottom: var(--word-cb-bottom, thin dashed var(--mantine-color-gray-4));
+  border-left: var(--word-cb-left, thin dashed var(--mantine-color-gray-4));
+  overflow-wrap: break-word;
+}
+
+.word-doc-table-cell[data-tbl-header="true"] {
+  font-weight: 600;
+}
+
+.word-doc-table-cell[data-cell-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 16%,
+    transparent
+  );
+  outline: thin solid var(--mantine-primary-color-filled);
+  outline-offset: -0.0625rem;
+  z-index: 2;
+}
+
+.word-doc-table-spacer {
+  border: 0;
+  padding: 0;
+  background-color: transparent;
+}
+
+.word-doc-table-col-resize {
+  position: absolute;
+  top: 0;
+  right: -0.2rem;
+  bottom: 0;
+  width: 0.4rem;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  cursor: col-resize;
+  z-index: 4;
+}
+
+.word-doc-table-col-resize:hover,
+.word-doc-table-col-resize:focus-visible,
+.word-doc-table-col-resize[data-resizing="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 45%,
+    transparent
+  );
+  outline: none;
+}
+
+.word-doc-table-row-resize {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -0.2rem;
+  height: 0.4rem;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  cursor: row-resize;
+  z-index: 3;
+}
+
+.word-doc-table-row-resize:hover,
+.word-doc-table-row-resize:focus-visible,
+.word-doc-table-row-resize[data-resizing="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 45%,
+    transparent
+  );
+  outline: none;
+}
+
+.word-doc-table-row-badge {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.2rem;
+  font-size: 0.6rem;
+  line-height: 1.2;
+  padding-inline: 0.2rem;
+  border-radius: var(--mantine-radius-xs);
+  background-color: var(--myoxus-background-secondary-color);
+  color: var(--myoxus-text-secondary-color);
+  border: thin solid var(--myoxus-border-color);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Insert Table Hover Grid Picker */
+.word-doc-table-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1.15rem);
+  gap: 0.15rem;
+}
+
+.word-doc-table-picker-row {
+  display: contents;
+}
+
+.word-doc-table-picker-cell {
+  width: 1.15rem;
+  height: 1.15rem;
+  padding: 0;
+  border: thin solid var(--myoxus-border-color);
+  border-radius: 0.125rem;
+  background-color: var(--myoxus-background-primary-color);
+  cursor: pointer;
+}
+
+.word-doc-table-picker-cell[data-highlighted="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 28%,
+    transparent
+  );
+  border-color: var(--mantine-primary-color-filled);
+}
+
+.word-doc-table-picker-cell:focus-visible {
+  outline: 0.125rem solid var(--mantine-primary-color-filled);
+  outline-offset: 0.0625rem;
 }
 
 .word-doc-inline-chip {
@@ -605,7 +771,19 @@
   color: var(--mantine-color-blue-7);
   font-weight: 600;
   cursor: pointer;
-  padding-inline: 0.08rem;
+  padding-inline: 0.1rem;
+  border-radius: var(--mantine-radius-xs);
+  transition: background-color 120ms ease;
+}
+
+.word-doc-note-ref:hover,
+.word-doc-note-ref:focus-visible {
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 12%,
+    transparent
+  );
+  text-decoration: underline;
 }
 
 .word-doc-inline-marker {
@@ -682,12 +860,40 @@
   display: flex;
   align-items: flex-start;
   gap: var(--mantine-spacing-xs);
-  padding-block: 0.2rem;
+  padding: 0.25rem 0.35rem;
+  border-radius: var(--mantine-radius-xs);
+  border-inline-start: 0.125rem solid transparent;
+  transition:
+    background-color 120ms ease,
+    border-color 120ms ease;
+}
+
+.word-doc-notes-entry[data-active="true"] {
+  background-color: color-mix(
+    in srgb,
+    var(--mantine-primary-color-filled) 6%,
+    transparent
+  );
+  border-inline-start-color: var(--mantine-primary-color-filled);
 }
 
 .word-doc-notes-entry-body {
   flex: 1 1 0;
   min-width: 0;
+}
+
+.word-doc-hf-popover {
+  min-width: 16rem;
+  max-width: 20rem;
+}
+
+.word-doc-hf-num-input {
+  max-width: 7rem;
+}
+
+.word-doc-notes-numbering-popover {
+  min-width: 18rem;
+  max-width: 24rem;
 }
 
 /* Wave 3 CSS Custom Highlight API Layers */
@@ -731,4 +937,231 @@
     transparent
   );
   text-decoration: line-through;
+}
+
+/* WordCraft Images & Preserved Graphics (`WD-08b-2`) */
+.word-doc-image-frame {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+  width: var(--word-img-w, 144pt);
+  max-width: 100%;
+  aspect-ratio: var(--word-img-aspect, 4 / 3);
+  height: auto;
+  box-sizing: border-box;
+  user-select: none;
+  cursor: pointer;
+  line-height: 0;
+  border-radius: var(--mantine-radius-xs);
+}
+
+.word-doc-image-frame:focus {
+  outline: none;
+}
+
+.word-doc-image-frame[data-wrap-mode="topAndBottom"],
+.word-doc-image-frame[data-wrap-mode="behindText"],
+.word-doc-image-frame[data-wrap-mode="inFrontOfText"] {
+  display: block;
+  margin-block: var(--word-img-dist-t, 4pt) var(--word-img-dist-b, 4pt);
+}
+
+.word-doc-image-frame[data-wrap-mode="topAndBottom"][data-float-align="center"],
+.word-doc-image-frame[data-wrap-mode="behindText"][data-float-align="center"],
+.word-doc-image-frame[data-wrap-mode="inFrontOfText"][data-float-align="center"] {
+  margin-inline: auto;
+}
+
+.word-doc-image-frame[data-wrap-mode="topAndBottom"][data-float-align="end"],
+.word-doc-image-frame[data-wrap-mode="behindText"][data-float-align="end"],
+.word-doc-image-frame[data-wrap-mode="inFrontOfText"][data-float-align="end"] {
+  margin-inline-start: auto;
+}
+
+.word-doc-image-frame[data-wrap-mode="square"],
+.word-doc-image-frame[data-wrap-mode="tight"],
+.word-doc-image-frame[data-wrap-mode="through"] {
+  float: left;
+  margin-top: var(--word-img-dist-t, 4pt);
+  margin-bottom: var(--word-img-dist-b, 4pt);
+  margin-right: var(--word-img-dist-x, 6pt);
+}
+
+.word-doc-image-frame[data-wrap-mode="square"][data-float-align="center"],
+.word-doc-image-frame[data-wrap-mode="tight"][data-float-align="center"],
+.word-doc-image-frame[data-wrap-mode="through"][data-float-align="center"] {
+  display: block;
+  float: none;
+  margin-inline: auto;
+}
+
+.word-doc-image-frame[data-wrap-mode="square"][data-float-align="end"],
+.word-doc-image-frame[data-wrap-mode="tight"][data-float-align="end"],
+.word-doc-image-frame[data-wrap-mode="through"][data-float-align="end"] {
+  float: right;
+  margin-right: 0;
+  margin-left: var(--word-img-dist-x, 6pt);
+}
+
+.word-doc-image-frame[data-wrap-mode="behindText"] {
+  opacity: 0.72;
+  outline: thin dashed var(--myoxus-border-color);
+}
+
+.word-doc-image-frame[data-wrap-mode="inFrontOfText"] {
+  box-shadow: var(--mantine-shadow-sm);
+  z-index: 2;
+}
+
+/* Keep selection outline after wrap rules so `behindText` never masks it. */
+.word-doc-image-frame[data-selected="true"] {
+  outline: 0.125rem solid var(--mantine-primary-color-filled);
+  outline-offset: 0.0625rem;
+}
+
+.word-doc-image-viewport {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.word-doc-image-el {
+  position: relative;
+  display: block;
+  max-width: none;
+  object-fit: fill;
+  pointer-events: none;
+}
+
+.word-doc-preserved-graphic-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+.word-doc-image-loading {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background-color: var(--myoxus-background-secondary-color);
+  border: thin solid var(--myoxus-border-color);
+  border-radius: inherit;
+  opacity: 0.65;
+}
+
+.word-doc-image-fallback,
+.word-doc-preserved-graphic-placeholder {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.5rem;
+  box-sizing: border-box;
+  text-align: center;
+  line-height: 1.3;
+  color: var(--myoxus-text-secondary-color);
+  background-color: var(--myoxus-background-secondary-color);
+  border: thin dashed var(--myoxus-border-color);
+  border-radius: inherit;
+}
+
+.word-doc-preserved-graphic-frame {
+  border: thin solid var(--myoxus-border-color);
+  background-color: var(--word-page-bg, var(--myoxus-pure-white));
+}
+
+.word-doc-image-badge {
+  position: absolute;
+  bottom: 0.25rem;
+  right: 0.25rem;
+  z-index: 3;
+  line-height: 1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+
+.word-doc-image-frame:hover .word-doc-image-badge,
+.word-doc-image-frame:focus-within .word-doc-image-badge,
+.word-doc-image-frame[data-selected="true"] .word-doc-image-badge {
+  opacity: 1;
+}
+
+.word-doc-image-link-badge {
+  position: absolute;
+  top: 0.25rem;
+  right: 0.25rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: var(--mantine-radius-sm);
+  background-color: var(--myoxus-background-primary-color);
+  color: var(--mantine-primary-color-filled);
+  border: thin solid var(--myoxus-border-color);
+  box-shadow: var(--mantine-shadow-xs);
+}
+
+.word-doc-image-handle {
+  position: absolute;
+  width: 0.5rem;
+  height: 0.5rem;
+  background-color: var(--myoxus-background-primary-color);
+  border: 0.125rem solid var(--mantine-primary-color-filled);
+  border-radius: var(--mantine-radius-xs);
+  box-sizing: border-box;
+  z-index: 4;
+}
+
+.word-doc-image-handle[data-handle="nw"] {
+  top: -0.25rem;
+  left: -0.25rem;
+  cursor: nwse-resize;
+}
+
+.word-doc-image-handle[data-handle="ne"] {
+  top: -0.25rem;
+  right: -0.25rem;
+  cursor: nesw-resize;
+}
+
+.word-doc-image-handle[data-handle="sw"] {
+  bottom: -0.25rem;
+  left: -0.25rem;
+  cursor: nesw-resize;
+}
+
+.word-doc-image-handle[data-handle="se"] {
+  bottom: -0.25rem;
+  right: -0.25rem;
+  cursor: nwse-resize;
+}
+
+.word-doc-image-handle[data-handle="e"] {
+  top: 50%;
+  right: -0.25rem;
+  transform: translateY(-50%);
+  cursor: ew-resize;
+}
+
+.word-doc-image-handle[data-handle="s"] {
+  bottom: -0.25rem;
+  left: 50%;
+  transform: translateX(-50%);
+  cursor: ns-resize;
+}
+
+.word-doc-image-dim-field {
+  width: 4.5rem;
+}
+
+.word-doc-image-alt-form {
+  width: 17rem;
 }

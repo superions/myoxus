@@ -147,3 +147,182 @@ async fn cli_archive_is_atomic_and_enable_preserves_disabled_policies() {
     panic!("lifecycle task cancelled: {error}");
   }
 }
+
+#[tokio::test]
+async fn cli_templates_overrides_list_export_import_sparse_skip_and_reset() {
+  use std::io::Write;
+  use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
+
+  let pool = PgPoolOptions::new()
+    .max_connections(3)
+    .connect(&support::database_url())
+    .await
+    .expect("isolated test DB");
+  myoxus_infrastructure::migrations::run(&pool).await.expect("migrate");
+  sqlx::query("DELETE FROM template_slot_overrides")
+    .execute(&pool)
+    .await
+    .expect("clean slot overrides before CLI test");
+
+  let tmp = tempfile::tempdir().expect("tempdir");
+  let storage_root = tmp.path().join("storage");
+  std::fs::create_dir_all(&storage_root).expect("create storage root");
+  let template_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+
+  let outcome = tokio::spawn({
+    let pool = pool.clone();
+    let work_dir = tmp.path().to_owned();
+    let template_root = template_root.clone();
+    let storage_root = storage_root.clone();
+    async move {
+      let run = |args: &[&str]| {
+        support::cli_command()
+          .env("MYOXUS__DATABASE__URL", support::database_url())
+          .env("MYOXUS__STORAGE__ROOT", &storage_root)
+          .env("MYOXUS__TEMPLATES__ROOT_DIR", &template_root)
+          .args(args)
+          .output()
+          .expect("run myoxus-cli templates overrides")
+      };
+
+      // 1. List mail slots as JSON (all system by default).
+      let list_out = run(&["--json", "templates", "overrides", "list", "--scope", "mail"]);
+      assert!(
+        list_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&list_out.stderr)
+      );
+      let listed: serde_json::Value = serde_json::from_slice(&list_out.stdout).expect("parse list json");
+      let rows = listed.as_array().expect("list array");
+      assert!(
+        rows
+          .iter()
+          .any(|r| r["slotPath"] == "de/verify-email.html" && r["status"] == "system")
+      );
+
+      // 2. Export system mail ZIP and re-import unmodified -> 0 DB rows written.
+      let system_zip = work_dir.join("mail-system.zip");
+      let export_out = run(&[
+        "--json",
+        "templates",
+        "overrides",
+        "export",
+        "--scope",
+        "mail",
+        "--variant",
+        "system",
+        "-o",
+        system_zip.to_str().unwrap(),
+      ]);
+      assert!(
+        export_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&export_out.stderr)
+      );
+
+      let import_unchanged = run(&[
+        "--json",
+        "templates",
+        "overrides",
+        "import",
+        "--scope",
+        "mail",
+        system_zip.to_str().unwrap(),
+      ]);
+      assert!(
+        import_unchanged.status.success(),
+        "{}",
+        String::from_utf8_lossy(&import_unchanged.stderr)
+      );
+      let summary: serde_json::Value = serde_json::from_slice(&import_unchanged.stdout).expect("import json");
+      assert_eq!(summary["importedCount"], 0);
+      assert_eq!(summary["activeOverrideCount"], 0);
+
+      // 3. Build a sparse HTML override ZIP (1 valid CSS override) and import -> 1 active override.
+      let custom_html_zip = work_dir.join("html-override.zip");
+      {
+        let file = std::fs::File::create(&custom_html_zip).expect("create custom zip");
+        let mut writer = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        writer.start_file("assets/public.css", opts).expect("start css");
+        writer.write_all(b"body { color: #123456; }\n").expect("write css");
+        writer.finish().expect("finish zip");
+      }
+      let import_html = run(&[
+        "--json",
+        "templates",
+        "overrides",
+        "import",
+        "--scope",
+        "html",
+        custom_html_zip.to_str().unwrap(),
+      ]);
+      assert!(
+        import_html.status.success(),
+        "{}",
+        String::from_utf8_lossy(&import_html.stderr)
+      );
+      let html_summary: serde_json::Value = serde_json::from_slice(&import_html.stdout).expect("html import json");
+      assert_eq!(html_summary["importedCount"], 1);
+      assert_eq!(html_summary["activeOverrideCount"], 1);
+
+      // 4. Locked HTML slot ZIP fails closed with nonzero exit.
+      let locked_zip = work_dir.join("html-locked.zip");
+      {
+        let file = std::fs::File::create(&locked_zip).expect("create locked zip");
+        let mut writer = ZipWriter::new(file);
+        let opts = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
+        writer.start_file("mcp_oauth.html.tera", opts).expect("start locked");
+        writer.write_all(b"tampered").expect("write locked");
+        writer.finish().expect("finish locked zip");
+      }
+      let locked_out = run(&[
+        "templates",
+        "overrides",
+        "import",
+        "--scope",
+        "html",
+        locked_zip.to_str().unwrap(),
+      ]);
+      assert!(!locked_out.status.success(), "locked HTML slot ZIP must fail closed");
+
+      // 5. Reset single slot -> 0 DB rows.
+      let reset_out = run(&[
+        "--json",
+        "templates",
+        "overrides",
+        "reset",
+        "--scope",
+        "html",
+        "assets/public.css",
+      ]);
+      assert!(
+        reset_out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&reset_out.stderr)
+      );
+      let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM template_slot_overrides")
+        .fetch_one(&pool)
+        .await
+        .expect("count remaining overrides");
+      assert_eq!(remaining, 0);
+    }
+  })
+  .await;
+
+  sqlx::query("DELETE FROM template_slot_overrides")
+    .execute(&pool)
+    .await
+    .expect("cleanup slot overrides");
+  sqlx::query("DELETE FROM admin_audit_log WHERE target_type = 'template_slot_override'")
+    .execute(&pool)
+    .await
+    .expect("cleanup CLI slot override audits");
+
+  if let Err(error) = outcome {
+    if error.is_panic() {
+      resume_unwind(error.into_panic());
+    }
+    panic!("CLI overrides task cancelled: {error}");
+  }
+}

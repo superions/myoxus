@@ -534,7 +534,9 @@ pub struct Services {
   /// Raw pool kept for operations that have no service equivalent
   /// (storage stats, migrations, worker queue metrics).
   pub pool: PgPool,
-  pub html_catalog: Arc<dyn myoxus_public_render::HtmlRendererProvider>,
+  template_root: std::path::PathBuf,
+  html_overlay_catalog: tokio::sync::OnceCell<Arc<myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog>>,
+  mail_overlay_catalog: tokio::sync::OnceCell<Arc<myoxus_infrastructure::template_slot_override::OverlayMailCatalog>>,
   runtime: CliRuntimeConfig,
   pub additional_ca: Option<myoxus_infrastructure::tls::ValidatedCaBundle>,
   git_ca: Option<myoxus_infrastructure::tls::ValidatedCaBundle>,
@@ -555,8 +557,104 @@ impl Services {
     ))
   }
 
-  pub fn workspace_overviews(&self) -> myoxus_application::workspace_overview::WorkspaceOverviewService {
-    myoxus_application::workspace_overview::WorkspaceOverviewService::new(
+  /// Lazily initialize the live fail-safe HTML overlay catalog from base bytes
+  /// and apply DB overrides when `template_slot_overrides` exists on `self.pool`.
+  pub async fn html_overlay_catalog(
+    &self,
+  ) -> anyhow::Result<Arc<myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog>> {
+    let catalog = self
+      .html_overlay_catalog
+      .get_or_try_init(|| async {
+        let html_dir = self.template_root.join("html");
+        let base_html = Arc::new(
+          myoxus_infrastructure::feature_bundles::capture_html_catalog_from_root(&html_dir)
+            .context("capture CLI HTML template catalog")?,
+        );
+        let overlay = Arc::new(
+          myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog::new(base_html, uuid::Uuid::new_v4())
+            .map_err(anyhow::Error::msg)?,
+        );
+        if let Ok(Some(cache_redis)) = redis_role_adapter(
+          &self.runtime.redis,
+          myoxus_api::config::RedisRole::Cache,
+          self.additional_ca.as_ref(),
+        ) {
+          overlay.attach_redis(cache_redis);
+        }
+        let has_table: bool = sqlx::query_scalar("SELECT to_regclass('public.template_slot_overrides') IS NOT NULL")
+          .fetch_one(&self.pool)
+          .await
+          .unwrap_or(false);
+        if has_table {
+          overlay
+            .reload_from_db(&self.pool)
+            .await
+            .context("load HTML template slot overrides for CLI")?;
+        }
+        Ok::<_, anyhow::Error>(overlay)
+      })
+      .await?;
+    Ok(Arc::clone(catalog))
+  }
+
+  /// Lazily initialize the live fail-safe Mail overlay catalog from base bytes
+  /// and apply DB overrides when `template_slot_overrides` exists on `self.pool`.
+  pub async fn mail_overlay_catalog(
+    &self,
+  ) -> anyhow::Result<Arc<myoxus_infrastructure::template_slot_override::OverlayMailCatalog>> {
+    let catalog = self
+      .mail_overlay_catalog
+      .get_or_try_init(|| async {
+        let mail_dir = self.template_root.join("mail");
+        let base_mail = Arc::new(
+          myoxus_infrastructure::feature_bundles::capture_mail_catalog_from_root(&mail_dir)
+            .context("capture CLI Mail template catalog")?,
+        );
+        let overlay = Arc::new(
+          myoxus_infrastructure::template_slot_override::OverlayMailCatalog::new(base_mail, uuid::Uuid::new_v4())
+            .map_err(anyhow::Error::msg)?,
+        );
+        if let Ok(Some(cache_redis)) = redis_role_adapter(
+          &self.runtime.redis,
+          myoxus_api::config::RedisRole::Cache,
+          self.additional_ca.as_ref(),
+        ) {
+          overlay.attach_redis(cache_redis);
+        }
+        let has_table: bool = sqlx::query_scalar("SELECT to_regclass('public.template_slot_overrides') IS NOT NULL")
+          .fetch_one(&self.pool)
+          .await
+          .unwrap_or(false);
+        if has_table {
+          overlay
+            .reload_from_db(&self.pool)
+            .await
+            .context("load Mail template slot overrides for CLI")?;
+        }
+        Ok::<_, anyhow::Error>(overlay)
+      })
+      .await?;
+    Ok(Arc::clone(catalog))
+  }
+
+  /// Resolve the HTML renderer provider lazily (overlay catalog when `html/`
+  /// is present, falling back to `FilesystemHtmlCatalog` otherwise).
+  pub async fn html_catalog(&self) -> anyhow::Result<Arc<dyn myoxus_public_render::HtmlRendererProvider>> {
+    let html_dir = self.template_root.join("html");
+    if html_dir.is_dir() {
+      Ok(self.html_overlay_catalog().await?)
+    } else {
+      Ok(Arc::new(
+        myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(html_dir),
+      ))
+    }
+  }
+
+  pub async fn workspace_overviews(
+    &self,
+  ) -> anyhow::Result<myoxus_application::workspace_overview::WorkspaceOverviewService> {
+    let html_catalog = self.html_catalog().await?;
+    Ok(myoxus_application::workspace_overview::WorkspaceOverviewService::new(
       self.workspace.clone(),
       self.doc.clone(),
       myoxus_application::document_metadata_policy::DocumentMetadataPolicyService::new(Arc::new(
@@ -565,8 +663,8 @@ impl Services {
       self.workspace_tags(),
       self.auth.clone(),
       Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(self.pool.clone())),
-      Some(self.html_catalog.clone()),
-    )
+      Some(html_catalog),
+    ))
   }
 
   /// Configured public origin used for canonical document URLs in exports.
@@ -830,9 +928,6 @@ impl Services {
     let database_starter_catalog = feature_sources
       .clone()
       .map(|sources| sources.resolved.databases.clone());
-    let html_catalog = Arc::new(myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-      template_root.join("html"),
-    ));
     let git_ca = if global_configured {
       additional_ca.clone()
     } else {
@@ -1192,8 +1287,10 @@ impl Services {
       workspace_automation,
       automation_runtime,
       pool,
+      template_root,
+      html_overlay_catalog: tokio::sync::OnceCell::new(),
+      mail_overlay_catalog: tokio::sync::OnceCell::new(),
       runtime,
-      html_catalog,
       additional_ca,
       git_ca,
       database_limits,

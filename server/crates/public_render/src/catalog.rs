@@ -56,6 +56,7 @@ pub const HTML_CATALOG_FILES: &[&str] = &[
 
 /// Immutable, process-local capture. Host paths and runtime configuration belong
 /// to the Infrastructure provider, never to rendering or document projections.
+#[derive(Clone)]
 pub struct HtmlRenderer {
   templates: Tera,
   locales: BTreeMap<String, LocalizedLabels>,
@@ -66,9 +67,11 @@ pub struct HtmlRenderer {
   content_hash: String,
 }
 
-/// Allows CLI composition to defer its single capture until HTML is requested.
+/// Live provider returning an owned `Arc<HtmlRenderer>` snapshot so overlay
+/// providers can hot-reload sparse overrides atomically without holding locks
+/// across rendering calls.
 pub trait HtmlRendererProvider: Send + Sync {
-  fn renderer(&self) -> Result<&HtmlRenderer, String>;
+  fn renderer(&self) -> Result<std::sync::Arc<HtmlRenderer>, String>;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -479,8 +482,8 @@ impl LocalizedLabels {
 }
 
 impl HtmlRendererProvider for HtmlRenderer {
-  fn renderer(&self) -> Result<&HtmlRenderer, String> {
-    Ok(self)
+  fn renderer(&self) -> Result<std::sync::Arc<HtmlRenderer>, String> {
+    Ok(std::sync::Arc::new(self.clone()))
   }
 }
 

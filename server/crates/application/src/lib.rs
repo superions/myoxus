@@ -79,6 +79,7 @@ pub mod setup;
 pub mod svg_sanitizer;
 pub mod telemetry;
 pub mod template_registry;
+pub mod template_slot_override;
 pub mod transaction_boundaries;
 pub mod transcription;
 pub mod word_doc;

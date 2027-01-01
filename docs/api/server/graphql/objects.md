@@ -771,6 +771,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `gitTokenRotationStatus`<br>[GitTokenRotationStatus](./objects.md#gittokenrotationstatus) | `profileId`: `String`! |
 | `importSamlIdpMetadata`<br>[AdminSamlMetadataImportResult](./objects.md#adminsamlmetadataimportresult)! | `url`: `String`<br>`xml`: `String`<br><br>Import SAML 2.0 IdP metadata from an uploaded XML document or HTTPS metadata URL. |
 | `importTemplate`<br>[TemplateImportResultType](./objects.md#templateimportresulttype)! | `file`: [Upload](./scalars.md#upload)!<br><br>Import a template bundle (replaces \`templateRegistry { importTemplate(...) }\`). |
+| `importTemplateSlotOverridesZip`<br>[TemplateSlotZipImportResult](./objects.md#templateslotzipimportresult)! | `file`: [Upload](./scalars.md#upload)!<br>`scope`: [TemplateSlotScope](./enums.md#templateslotscope)!<br><br>Transactionally import a sparse \`.zip\` archive of Mail or Standard HTML slot overrides. Admin-only. |
 | `importUsers`<br>\[[UserImportResultType](./unions.md#userimportresulttype)!\]! | `input`: [ImportUsersInput](./inputs.md#importusersinput)!<br><br>Import multiple users (replaces flat-root \`importUsers\`). |
 | `loggingConfig`<br>[GqlLoggingConfig](./objects.md#gqlloggingconfig)! | Admin logging config (replaces flat-root \`loggingConfig\`). |
 | `metricsStatus`<br>[AdminMetricsStatusType](./objects.md#adminmetricsstatustype)! | Metrics runtime state for the System &gt; Metrics admin tab. |
@@ -804,6 +805,8 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `pdfTemplatePreviewPdf`<br>`String`! | `locale`: `String`<br>`templateId`: `String`!<br><br>Render an admin-side template preview PDF with representative document content. |
 | `pdfTemplates`<br>\[[PdfTemplateAdminType](./objects.md#pdftemplateadmintype)!\]! | `includeDeleted`: `Boolean`! = false<br><br>List every registered PDF template. Admin-only. |
 | `pdfWorkspaceAssignments`<br>\[[PdfWorkspaceTemplateAssignmentType](./objects.md#pdfworkspacetemplateassignmenttype)!\]! | `workspaceId`: `ID`!<br><br>List all PDF template assignments for a workspace. Admin-only. |
+| `previewHtmlTemplateSlot`<br>[HtmlTemplateSlotPreview](./objects.md#htmltemplateslotpreview)! | `draftContent`: `String`<br>`locale`: `String`<br>`slotPath`: `String`!<br><br>Compile and render a live deterministic sample preview for a standard HTML slot without persisting. Admin-only. |
+| `previewMailTemplateSlot`<br>[MailTemplateSlotPreview](./objects.md#mailtemplateslotpreview)! | `draftContent`: `String`<br>`locale`: `String`<br>`slotPath`: `String`!<br><br>Compile and render a live deterministic sample preview for an editable Mail slot without persisting. Admin-only. |
 | `promoteJob`<br>[AdminQueueMutationResultType](./objects.md#adminqueuemutationresulttype)! | `jobId`: `String`!<br>`queueName`: `String`!<br><br>Promote a delayed job. |
 | `publishRevision`<br>[TemplateRevisionType](./objects.md#templaterevisiontype)! | `revisionId`: `ID`!<br><br>Publish a template revision (replaces \`templateRegistry { publishRevision(...) }\`). |
 | `queueJobs`<br>[AdminQueueJobsType](./objects.md#adminqueuejobstype)! | `cursor`: `Int`!<br>`limit`: `Int`!<br>`queueName`: `String`!<br>`status`: `String`!<br><br>Paginated jobs for one queue/status. |
@@ -813,7 +816,9 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `removeTemplateAssignment`<br>`Boolean`! | `policyId`: `ID`!<br><br>Remove a template assignment (replaces \`templateRegistry { removeTemplateAssignment(...) }\`). |
 | `removeWorkspaceFeature`<br>`Boolean`! | `feature`: [FeatureType](./enums.md#featuretype)!<br>`workspaceId`: `String`!<br><br>Remove a feature from a workspace (replaces flat-root \`removeWorkspaceFeature\`). |
 | `replacePdfTemplateBundle`<br>[PdfTemplateAdminType](./objects.md#pdftemplateadmintype)! | `filePaths`: \[`String`!\]!<br>`files`: \[[Upload](./scalars.md#upload)!\]!<br>`id`: `ID`!<br>`manifest`: [JSON](./scalars.md#json)!<br>`rightsConfirmed`: `Boolean`!<br><br>Atomically replace an administrator-owned PDF template bundle. |
+| `resetAllTemplateSlotOverrides`<br>`Int`! | `scope`: [TemplateSlotScope](./enums.md#templateslotscope)!<br><br>Reset all Mail or Standard HTML template slot overrides for a scope back to system defaults. Admin-only. |
 | `resetLogLevels`<br>\[[GqlLogModuleLevel](./objects.md#gqllogmodulelevel)!\]! | Reset all log levels (replaces flat-root \`resetLogLevels\`). |
+| `resetTemplateSlotOverride`<br>[TemplateSlotDiagnostic](./objects.md#templateslotdiagnostic)! | `scope`: [TemplateSlotScope](./enums.md#templateslotscope)!<br>`slotPath`: `String`!<br><br>Reset one Mail or Standard HTML template slot override back to the release system default. Admin-only. |
 | `resetWorkspaceDocumentBranding`<br>[DocumentBrandingProfileAdmin](./objects.md#documentbrandingprofileadmin)! | `workspaceId`: `ID`!<br><br>Reset workspace document branding to global inheritance. Admin-only. |
 | `resetWorkspaceThemeProfile`<br>[ThemeProfileType](./objects.md#themeprofiletype)! | `input`: [ResetWorkspaceThemeProfileInput](./inputs.md#resetworkspacethemeprofileinput)!<br><br>Remove the workspace-specific theme profile so the workspace inherits the current global profile again. Admin-only. |
 | `resumeAllQueues`<br>[AdminQueueMutationResultType](./objects.md#adminqueuemutationresulttype)! | Resume every known queue. |
@@ -826,6 +831,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `runBlobGc`<br>[AdminBlobGcReportType](./objects.md#adminblobgcreporttype)! | `batchSize`: `Int`<br>`confirm`: `Boolean`!<br>`gracePeriodHours`: `Int`<br><br>Audited, explicitly confirmed execution of Mark-and-Sweep Blob GC (bytes deleted before DB metadata). |
 | `runGitTokenRotationNow`<br>[GitTokenRotationStatus](./objects.md#gittokenrotationstatus)! | `profileId`: `String`! |
 | `scimTokens`<br>\[[AdminScimToken](./objects.md#adminscimtoken)!\]! | List SCIM 2.0 bearer tokens (redacted metadata only; raw secrets are never returned). |
+| `sendMailTemplateSlotTest`<br>`Boolean`! | `draftContent`: `String`<br>`locale`: `String`<br>`slotPath`: `String`!<br><br>Render a draft or effective Mail template slot and send a live test email to the current admin. Admin-only. |
 | `sendTestEmail`<br>`Boolean`! | `config`: [JSON](./scalars.md#json)!<br><br>Send a test email (replaces flat-root \`sendTestEmail\`). |
 | `serverDirectories`<br>\[[ServerDirectory](./objects.md#serverdirectory)!\]! | Returns disk usage information for all server-managed directories. Each entry contains the path, whether it exists on the server filesystem, and current size/free-space metrics. I/O is performed in blocking threads via \`myoxus\_infrastructure::disk\` so this is safe under the async runtime. |
 | `serverInfo`<br>[AdminServerInfoType](./objects.md#adminserverinfotype)! |  |
@@ -848,6 +854,8 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `templateDefaultPolicies`<br>\[[TemplateDefaultPolicyType](./objects.md#templatedefaultpolicytype)!\]! |  |
 | `templateJobs`<br>\[[TemplateJobType](./objects.md#templatejobtype)!\]! | `skip`: `Int`! = 0<br>`take`: `Int`! = 40<br><br>List template jobs (replaces \`templateRegistry { templateJobs(...) }\`). |
 | `templateRevisions`<br>\[[TemplateRevisionType](./objects.md#templaterevisiontype)!\]! | `skip`: `Int`! = 0<br>`take`: `Int`! = 20<br>`templateId`: `ID`!<br><br>List revisions for a template (replaces \`templateRegistry { templateRevisions(...) }\`). |
+| `templateSlotContent`<br>[TemplateSlotContent](./objects.md#templateslotcontent)! | `scope`: [TemplateSlotScope](./enums.md#templateslotscope)!<br>`slotPath`: `String`!<br><br>Fetch system default, effective merged, and raw override UTF-8 contents for one editable slot. Admin-only. |
+| `templateSlotOverrides`<br>\[[TemplateSlotDiagnostic](./objects.md#templateslotdiagnostic)!\]! | `scope`: [TemplateSlotScope](./enums.md#templateslotscope)!<br><br>List every editable template slot diagnostic for \`mail\` or standard \`html\` pages. Admin-only. |
 | `testCopilotProvider`<br>[AdminCopilotProviderTestResult](./objects.md#admincopilotprovidertestresult)! | `input`: [AdminCopilotProviderTestInput](./inputs.md#admincopilotprovidertestinput)!<br><br>Probe chat, tool-calling, and vision capabilities of one Copilot provider/model. |
 | `testOidcProvider`<br>[AdminOidcProviderTestResult](./objects.md#adminoidcprovidertestresult)! | `config`: [JSON](./scalars.md#json)!<br>`sampleClaims`: [JSON](./scalars.md#json)<br><br>Test a generic OIDC provider config without returning secrets or raw claims. |
 | `testSamlProvider`<br>[AdminSamlDiagnosticResult](./objects.md#adminsamldiagnosticresult)! | `config`: [JSON](./scalars.md#json)<br><br>Run non-mutating SAML 2.0 SP diagnostics (config, certificates, SP keypair, metadata URL, OU mappings). |
@@ -888,6 +896,7 @@ Entire catalog visible to the read account, not an audit of its permissions.
 | `upsertDocumentVersionPolicy`<br>[DocumentVersionPolicyType](./objects.md#documentversionpolicytype)! | `input`: [AdminUpsertDocumentVersionPolicyInput](./inputs.md#adminupsertdocumentversionpolicyinput)! |
 | `upsertOrganizationUnit`<br>[OrganizationUnitTypeOutput](./objects.md#organizationunittypeoutput)! | `input`: [UpsertOrganizationUnitInput](./inputs.md#upsertorganizationunitinput)! |
 | `upsertOrganizationUnitType`<br>[OrganizationUnitTypeType](./objects.md#organizationunittypetype)! | `input`: [UpsertOrganizationUnitTypeInput](./inputs.md#upsertorganizationunittypeinput)! |
+| `upsertTemplateSlotOverride`<br>[TemplateSlotDiagnostic](./objects.md#templateslotdiagnostic)! | `content`: `String`!<br>`scope`: [TemplateSlotScope](./enums.md#templateslotscope)!<br>`slotPath`: `String`!<br><br>Strictly validate and persist a single Mail or Standard HTML sparse slot override (auto-deleting when equivalent to the system default). Admin-only. |
 | `userByEmail`<br>[UserType](./objects.md#usertype) | `email`: `String`!<br><br>Find a user by email (replaces flat-root \`userByEmail\`). |
 | `userById`<br>[UserType](./objects.md#usertype)! | `id`: `String`!<br><br>Find a user by ID (replaces flat-root \`userById\`). |
 | `userLastLoginAt`<br>[DateTime](./scalars.md#datetime) | `userId`: `ID`!<br><br>Last known login timestamp for one user, derived from the auth session table. This intentionally stays read-only and admin-scoped because the Organization members tab only needs stale-login diagnostics. |
@@ -5507,6 +5516,18 @@ Aggregated Git Sync status for a workspace. \`openConflicts\` and \`totalBinding
 | `binding`<br>`String` |  |
 | `commandId`<br>`String`! |  |
 
+## HtmlTemplateSlotPreview
+
+Deterministic live preview output for a standard HTML template slot.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `contentType`<br>`String` |  |
+| `error`<br>`String` |  |
+| `html`<br>`String` |  |
+| `valid`<br>`Boolean`! |  |
+
 ## HttpRequestErrorDataType
 
 <!-- prettier-ignore -->
@@ -5734,6 +5755,19 @@ Reduced user view shown to callers who are not permitted to see full profile det
 | `key`<br>`String`! |  |
 | `mime`<br>`String`! |  |
 | `size`<br>`Int`! |  |
+
+## MailTemplateSlotPreview
+
+Deterministic live preview output for a Mail template slot.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `error`<br>`String` |  |
+| `html`<br>`String` |  |
+| `subject`<br>`String` |  |
+| `text`<br>`String` |  |
+| `valid`<br>`Boolean`! |  |
 
 ## ManagerUserSearchResult
 
@@ -7857,6 +7891,54 @@ A template revision as exposed via GraphQL.
 | `state`<br>[RevisionStateType](./enums.md#revisionstatetype)! |  |
 | `templateId`<br>`ID`! |  |
 | `version`<br>`String`! |  |
+
+## TemplateSlotContent
+
+System, effective, and raw override UTF-8 contents for side-by-side editing.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `effectiveContent`<br>`String`! |  |
+| `incompatibilityReason`<br>`String` |  |
+| `overrideContent`<br>`String` |  |
+| `scope`<br>[TemplateSlotScope](./enums.md#templateslotscope)! |  |
+| `slotPath`<br>`String`! |  |
+| `status`<br>[TemplateSlotStatus](./enums.md#templateslotstatus)! |  |
+| `systemContent`<br>`String`! |  |
+| `updatedAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `updatedBy`<br>`ID` |  |
+
+## TemplateSlotDiagnostic
+
+Per-slot inventory diagnostic projected to \`Admin → Vorlagen → {E-Mail, HTML}\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `group`<br>`String`! | Logical group for UI filtering (\`layout\`, \`copy\`, \`template\`, \`page\`, \`stylesheet\`, \`i18n\`, \`social\_card\`). |
+| `incompatibilityReason`<br>`String` |  |
+| `locale`<br>`String` | Optional ISO-639-1 locale code (\`en\`, \`de\`, \`fr\`, \`es\`, \`it\`) for language-scoped slots. |
+| `overrideSha256`<br>`String` |  |
+| `scope`<br>[TemplateSlotScope](./enums.md#templateslotscope)! |  |
+| `slotPath`<br>`String`! |  |
+| `status`<br>[TemplateSlotStatus](./enums.md#templateslotstatus)! |  |
+| `systemSha256`<br>`String`! |  |
+| `updatedAt`<br>[DateTime](./scalars.md#datetime) |  |
+| `updatedBy`<br>`ID` |  |
+
+## TemplateSlotZipImportResult
+
+Outcome of a transactional sparse ZIP import (\`importTemplateSlotOverridesZip\`).
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `activeOverrideCount`<br>`Int`! |  |
+| `deletedCount`<br>`Int`! |  |
+| `diagnostics`<br>\[[TemplateSlotDiagnostic](./objects.md#templateslotdiagnostic)!\]! |  |
+| `importedCount`<br>`Int`! |  |
+| `skippedUnchangedCount`<br>`Int`! |  |
 
 ## TemplateSuggestionItem
 

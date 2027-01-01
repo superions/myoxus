@@ -286,7 +286,7 @@ async fn notification_email_categories_use_current_saved_preferences() {
     let auth = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
     let sink = SmtpFixture::start(SmtpFixtureOptions::plain(SmtpFixtureAuth::None)).await;
     let adapter = Arc::new(
-      SmtpMailAdapter::new(
+      SmtpMailAdapter::new_from_dir(
         MailConfig {
           smtp_host: sink.host().into(),
           smtp_port: sink.port(),
@@ -298,9 +298,9 @@ async fn notification_email_categories_use_current_saved_preferences() {
           fallback_smtp: None,
           fallback_domains: vec![],
           from_email: "notifications@example.test".into(),
-          template_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail").into(),
         },
         None,
+        concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"),
       )
       .expect("SMTP sender")
       .with_rendering_config("http://localhost".into(), "en".into()),

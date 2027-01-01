@@ -1212,6 +1212,7 @@ pub(crate) fn validate_catalog(renderer: &HtmlRenderer) -> Result<(), String> {
         &ir,
         &PrivateHtmlRenderOptions {
           theme_css_url: options.theme_css_url.clone(),
+          portable_css: populated.then(|| ":root { --myoxus-portable-check: 1; }".into()),
           ..Default::default()
         },
       )?;

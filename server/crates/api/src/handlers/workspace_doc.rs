@@ -841,7 +841,7 @@ pub(crate) fn render_workspace_html(
   use myoxus_public_render::response_pages::{WorkspacePageContext, render_workspace_page};
   let renderer = state.html_renderer().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
   render_workspace_page(
-    renderer,
+    &renderer,
     &WorkspacePageContext {
       title,
       summary,

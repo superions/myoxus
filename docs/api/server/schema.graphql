@@ -1130,6 +1130,13 @@ type AdminRoot {
   """
   importTemplate(file: Upload!): TemplateImportResultType!
   """
+  Transactionally import a sparse `.zip` archive of Mail or Standard HTML slot overrides. Admin-only.
+  """
+  importTemplateSlotOverridesZip(
+    file: Upload!
+    scope: TemplateSlotScope!
+  ): TemplateSlotZipImportResult!
+  """
   Import multiple users (replaces flat-root `importUsers`).
   """
   importUsers(input: ImportUsersInput!): [UserImportResultType!]!
@@ -1253,6 +1260,22 @@ type AdminRoot {
     workspaceId: ID!
   ): [PdfWorkspaceTemplateAssignmentType!]!
   """
+  Compile and render a live deterministic sample preview for a standard HTML slot without persisting. Admin-only.
+  """
+  previewHtmlTemplateSlot(
+    draftContent: String
+    locale: String
+    slotPath: String!
+  ): HtmlTemplateSlotPreview!
+  """
+  Compile and render a live deterministic sample preview for an editable Mail slot without persisting. Admin-only.
+  """
+  previewMailTemplateSlot(
+    draftContent: String
+    locale: String
+    slotPath: String!
+  ): MailTemplateSlotPreview!
+  """
   Promote a delayed job.
   """
   promoteJob(jobId: String!, queueName: String!): AdminQueueMutationResultType!
@@ -1300,9 +1323,20 @@ type AdminRoot {
     rightsConfirmed: Boolean!
   ): PdfTemplateAdminType!
   """
+  Reset all Mail or Standard HTML template slot overrides for a scope back to system defaults. Admin-only.
+  """
+  resetAllTemplateSlotOverrides(scope: TemplateSlotScope!): Int!
+  """
   Reset all log levels (replaces flat-root `resetLogLevels`).
   """
   resetLogLevels: [GqlLogModuleLevel!]!
+  """
+  Reset one Mail or Standard HTML template slot override back to the release system default. Admin-only.
+  """
+  resetTemplateSlotOverride(
+    scope: TemplateSlotScope!
+    slotPath: String!
+  ): TemplateSlotDiagnostic!
   """
   Reset workspace document branding to global inheritance. Admin-only.
   """
@@ -1360,6 +1394,14 @@ type AdminRoot {
   List SCIM 2.0 bearer tokens (redacted metadata only; raw secrets are never returned).
   """
   scimTokens: [AdminScimToken!]!
+  """
+  Render a draft or effective Mail template slot and send a live test email to the current admin. Admin-only.
+  """
+  sendMailTemplateSlotTest(
+    draftContent: String
+    locale: String
+    slotPath: String!
+  ): Boolean!
   """
   Send a test email (replaces flat-root `sendTestEmail`).
   """
@@ -1473,6 +1515,17 @@ type AdminRoot {
     take: Int! = 20
     templateId: ID!
   ): [TemplateRevisionType!]!
+  """
+  Fetch system default, effective merged, and raw override UTF-8 contents for one editable slot. Admin-only.
+  """
+  templateSlotContent(
+    scope: TemplateSlotScope!
+    slotPath: String!
+  ): TemplateSlotContent!
+  """
+  List every editable template slot diagnostic for `mail` or standard `html` pages. Admin-only.
+  """
+  templateSlotOverrides(scope: TemplateSlotScope!): [TemplateSlotDiagnostic!]!
   """
   Probe chat, tool-calling, and vision capabilities of one Copilot provider/model.
   """
@@ -1670,6 +1723,15 @@ type AdminRoot {
   upsertOrganizationUnitType(
     input: UpsertOrganizationUnitTypeInput!
   ): OrganizationUnitTypeType!
+  """
+  Strictly validate and persist a single Mail or Standard HTML sparse slot override
+  (auto-deleting when equivalent to the system default). Admin-only.
+  """
+  upsertTemplateSlotOverride(
+    content: String!
+    scope: TemplateSlotScope!
+    slotPath: String!
+  ): TemplateSlotDiagnostic!
   """
   Find a user by email (replaces flat-root `userByEmail`).
   """
@@ -10476,6 +10538,16 @@ type HotkeyOverrideType {
   commandId: String!
 }
 
+"""
+Deterministic live preview output for a standard HTML template slot.
+"""
+type HtmlTemplateSlotPreview {
+  contentType: String
+  error: String
+  html: String
+  valid: Boolean!
+}
+
 type HttpRequestErrorDataType {
   message: String!
 }
@@ -10869,6 +10941,17 @@ enum LogRotation {
   Hourly
   Never
   Weekly
+}
+
+"""
+Deterministic live preview output for a Mail template slot.
+"""
+type MailTemplateSlotPreview {
+  error: String
+  html: String
+  subject: String
+  text: String
+  valid: Boolean!
 }
 
 input ManageUserInput {
@@ -14859,6 +14942,71 @@ type TemplateRevisionType {
   state: RevisionStateType!
   templateId: ID!
   version: String!
+}
+
+"""
+System, effective, and raw override UTF-8 contents for side-by-side editing.
+"""
+type TemplateSlotContent {
+  effectiveContent: String!
+  incompatibilityReason: String
+  overrideContent: String
+  scope: TemplateSlotScope!
+  slotPath: String!
+  status: TemplateSlotStatus!
+  systemContent: String!
+  updatedAt: DateTime
+  updatedBy: ID
+}
+
+"""
+Per-slot inventory diagnostic projected to `Admin → Vorlagen → {E-Mail, HTML}`.
+"""
+type TemplateSlotDiagnostic {
+  """
+  Logical group for UI filtering (`layout`, `copy`, `template`, `page`, `stylesheet`, `i18n`, `social_card`).
+  """
+  group: String!
+  incompatibilityReason: String
+  """
+  Optional ISO-639-1 locale code (`en`, `de`, `fr`, `es`, `it`) for language-scoped slots.
+  """
+  locale: String
+  overrideSha256: String
+  scope: TemplateSlotScope!
+  slotPath: String!
+  status: TemplateSlotStatus!
+  systemSha256: String!
+  updatedAt: DateTime
+  updatedBy: ID
+}
+
+"""
+Editable sparse-override template scope (`mail` or standard `html` pages).
+"""
+enum TemplateSlotScope {
+  HTML
+  MAIL
+}
+
+"""
+Live overlay status of an individual editable template slot.
+"""
+enum TemplateSlotStatus {
+  INCOMPATIBLE
+  OVERRIDDEN
+  SYSTEM
+}
+
+"""
+Outcome of a transactional sparse ZIP import (`importTemplateSlotOverridesZip`).
+"""
+type TemplateSlotZipImportResult {
+  activeOverrideCount: Int!
+  deletedCount: Int!
+  diagnostics: [TemplateSlotDiagnostic!]!
+  importedCount: Int!
+  skippedUnchangedCount: Int!
 }
 
 """

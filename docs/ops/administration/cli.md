@@ -907,6 +907,41 @@ history. `--optional-catalog` explicitly changes optional selection;
 admitted bytes for the existing locked publisher. One catalog rename activates
 the result. See [bundle delivery](../integrations/document-template-bundles.md).
 
+## Template overrides and PDF template export
+
+Mail and standard public HTML templates ship as immutable system feature
+bundles and accept optional sparse database overrides (`template_slot_overrides`)
+with fail-safe upgrade fallback and live Redis hot-reload:
+
+```bash
+myoxus-cli templates overrides list --scope mail
+myoxus-cli templates overrides export --scope mail --variant system -o mail-defaults.zip
+myoxus-cli templates overrides import --scope mail ./mail-overrides.zip
+myoxus-cli templates overrides reset --scope mail de/verify-email.html
+myoxus-cli templates overrides reset --scope html --all
+```
+
+- `--scope mail` covers `_layout.html`, `<lang>/_copy.json`, and
+  `<lang>/<template>.html` (excluding binary inline assets).
+- `--scope html` covers standard public page templates, `assets/public.css`,
+  `social_card.svg.tera`, and standard-page `i18n/{en,de,fr,es}.json`; OAuth
+  templates, `assets/mcp-oauth.js`, `assets/public.js`, and
+  `i18n/mcp_oauth/*.json` are system-locked and rejected fail-closed.
+- `import` validates all entries atomically before commit, skips files identical
+  to the system release default (leaving `0` DB rows when re-importing an
+  unmodified system export), deletes pre-existing overrides reverted back to
+  defaults, records a durable audit event, and notifies running API instances
+  over Redis when configured.
+
+System and administrator-uploaded Typst PDF templates can also be exported as
+deterministic, re-uploadable `.zip` bundles containing `manifest.json` and all
+declared bundle files:
+
+```bash
+myoxus-cli pdf templates export default -o default-pdf.zip
+myoxus-cli pdf templates export <template-uuid> -o custom-report.zip
+```
+
 ## Automation and queued work
 
 Read-only direct-PostgreSQL commands do not need Redis. Commands that make work

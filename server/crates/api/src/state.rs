@@ -188,7 +188,9 @@ pub struct ServiceRegistry {
   pub(crate) auth_service: AuthService,
   /// Shared immutable startup catalog for normal sending and SMTP tests.
   pub(crate) html_catalog: Option<Arc<dyn myoxus_public_render::HtmlRendererProvider>>,
-  pub(crate) mail_template_renderer: Option<Arc<myoxus_infrastructure::mail::MailTemplateRenderer>>,
+  pub(crate) html_overlay_catalog: Option<Arc<myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog>>,
+  pub(crate) mail_template_provider: Option<Arc<dyn myoxus_infrastructure::mail::MailTemplateProvider>>,
+  pub(crate) mail_overlay_catalog: Option<Arc<myoxus_infrastructure::template_slot_override::OverlayMailCatalog>>,
   pub(crate) workspace_service: WorkspaceService,
   pub(crate) admin_service: AdminService,
   pub(crate) doc_service: DocService,
@@ -986,8 +988,10 @@ impl ApiState {
         services: ServiceRegistry {
           feature_sources: None,
           auth_service,
-          mail_template_renderer: None,
+          mail_template_provider: None,
+          mail_overlay_catalog: None,
           html_catalog: None,
+          html_overlay_catalog: None,
           workspace_service,
           admin_service,
           doc_service,
@@ -1217,8 +1221,10 @@ impl ApiState {
         services: ServiceRegistry {
           feature_sources: None,
           auth_service,
-          mail_template_renderer: None,
+          mail_template_provider: None,
+          mail_overlay_catalog: None,
           html_catalog: None,
+          html_overlay_catalog: None,
           workspace_service,
           admin_service,
           doc_service,
@@ -1413,7 +1419,9 @@ impl ApiState {
     let mut missing_capabilities = [
       ("blob_gc_service", self.services.blob_gc_service.is_none()),
       ("html_catalog", self.services.html_catalog.is_none()),
-      ("mail_template_renderer", self.services.mail_template_renderer.is_none()),
+      ("html_overlay_catalog", self.services.html_overlay_catalog.is_none()),
+      ("mail_overlay_catalog", self.services.mail_overlay_catalog.is_none()),
+      ("mail_template_provider", self.services.mail_template_provider.is_none()),
       ("calendar_service", self.services.calendar_service.is_none()),
       ("client_update_runtime", self.runtime.client_update_runtime.is_none()),
       ("copilot_embedding_repo", self.services.copilot_embedding_repo.is_none()),
@@ -2464,10 +2472,22 @@ impl ApiState {
     self.services.feature_sources.as_deref()
   }
 
-  /// Inject the same captured catalog used by the production mail adapter.
+  /// Inject an HTML catalog provider (used by narrow unit tests).
   pub fn with_html_catalog(mut self, catalog: Arc<dyn myoxus_public_render::HtmlRendererProvider>) -> Self {
     let inner = self.inner_mut();
     inner.services.html_catalog = Some(catalog);
+    self
+  }
+
+  /// Inject the live fail-safe hot-reloading HTML overlay catalog (also wires
+  /// `html_catalog` so all public/private/RSVP/OAuth renders read it live).
+  pub fn with_html_overlay_catalog(
+    mut self,
+    catalog: Arc<myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog>,
+  ) -> Self {
+    let inner = self.inner_mut();
+    inner.services.html_catalog = Some(catalog.clone());
+    inner.services.html_overlay_catalog = Some(catalog);
     self
   }
 
@@ -2475,7 +2495,11 @@ impl ApiState {
     self.services.html_catalog.clone()
   }
 
-  pub fn html_renderer(&self) -> Result<&myoxus_public_render::HtmlRenderer, String> {
+  pub fn html_overlay_catalog(&self) -> Option<Arc<myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog>> {
+    self.services.html_overlay_catalog.clone()
+  }
+
+  pub fn html_renderer(&self) -> Result<Arc<myoxus_public_render::HtmlRenderer>, String> {
     self
       .services
       .html_catalog
@@ -2484,13 +2508,50 @@ impl ApiState {
       .renderer()
   }
 
+  /// Inject a live [`MailTemplateProvider`] (used by tests or custom providers).
+  pub fn with_mail_template_provider(
+    mut self,
+    provider: Arc<dyn myoxus_infrastructure::mail::MailTemplateProvider>,
+  ) -> Self {
+    let inner = self.inner_mut();
+    inner.services.mail_template_provider = Some(provider);
+    self
+  }
+
+  /// Inject the live fail-safe hot-reloading Mail overlay catalog (also wires
+  /// `mail_template_provider`).
+  pub fn with_mail_overlay_catalog(
+    mut self,
+    catalog: Arc<myoxus_infrastructure::template_slot_override::OverlayMailCatalog>,
+  ) -> Self {
+    let inner = self.inner_mut();
+    inner.services.mail_template_provider = Some(catalog.clone());
+    inner.services.mail_overlay_catalog = Some(catalog);
+    self
+  }
+
+  /// Convenience builder wrapping a static [`MailTemplateRenderer`] snapshot.
   pub fn with_mail_template_renderer(
     mut self,
     renderer: Arc<myoxus_infrastructure::mail::MailTemplateRenderer>,
   ) -> Self {
     let inner = self.inner_mut();
-    inner.services.mail_template_renderer = Some(renderer);
+    inner.services.mail_template_provider = Some(Arc::new(myoxus_infrastructure::mail::StaticMailTemplateProvider(
+      renderer,
+    )));
     self
+  }
+
+  pub fn mail_template_provider(&self) -> Option<Arc<dyn myoxus_infrastructure::mail::MailTemplateProvider>> {
+    self.services.mail_template_provider.clone()
+  }
+
+  pub fn mail_overlay_catalog(&self) -> Option<Arc<myoxus_infrastructure::template_slot_override::OverlayMailCatalog>> {
+    self.services.mail_overlay_catalog.clone()
+  }
+
+  pub fn mail_template_renderer(&self) -> Option<Arc<myoxus_infrastructure::mail::MailTemplateRenderer>> {
+    self.services.mail_template_provider.as_ref().map(|p| p.renderer())
   }
 
   pub fn with_template_registry_service(mut self, service: TemplateRegistryService) -> Self {
@@ -3711,8 +3772,10 @@ oauth:
         "document_version_settings_repo",
         "git_token_rotation_service",
         "html_catalog",
+        "html_overlay_catalog",
         "logging",
-        "mail_template_renderer",
+        "mail_overlay_catalog",
+        "mail_template_provider",
         "metrics_pool",
         "mfa_service",
         "native_event_service",

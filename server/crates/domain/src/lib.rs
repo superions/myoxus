@@ -37,6 +37,7 @@ pub mod repositories;
 pub mod scheduling;
 pub mod telemetry;
 pub mod template_registry;
+pub mod template_slot_override;
 pub mod timezone;
 pub mod transcription;
 pub mod word_doc;

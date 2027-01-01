@@ -549,7 +549,7 @@ async fn interrupted_reminder_fanout_reclaims_pending_claim_and_preserves_receip
   let b = contexts[1].user_id;
   let sink = SmtpFixture::start(SmtpFixtureOptions::plain(SmtpFixtureAuth::None)).await;
   sink.pause_deliveries();
-  let sender = SmtpMailAdapter::new(
+  let sender = SmtpMailAdapter::new_from_dir(
     MailConfig {
       smtp_host: sink.host().into(),
       smtp_port: sink.port(),
@@ -561,9 +561,9 @@ async fn interrupted_reminder_fanout_reclaims_pending_claim_and_preserves_receip
       fallback_smtp: None,
       fallback_domains: vec![],
       from_email: "Myoxus <noreply@example.test>".into(),
-      template_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail").into(),
     },
     None,
+    concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"),
   )
   .expect("SMTP sender")
   .with_rendering_config("https://myoxus.example.test".into(), "en".into());

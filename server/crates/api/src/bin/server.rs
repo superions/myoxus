@@ -397,18 +397,31 @@ async fn run(
   )?);
   let database_starter_catalog = Arc::new(feature_sources.resolved.databases.clone());
   let assistant_package_catalog = Arc::new(feature_sources.resolved.assistants.clone());
-  let html_catalog = Arc::new(myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-    template_root.join("html"),
-  ));
-  myoxus_public_render::HtmlRendererProvider::renderer(html_catalog.as_ref())
-    .map_err(|error| format!("HTML template catalog: {error}"))?;
-  let mail_directory = template_root.join("mail");
-  let mail_template_renderer = Arc::new(
-    myoxus_infrastructure::mail::MailTemplateRenderer::new(
-      mail_directory.to_str().ok_or("mail template path must be UTF-8")?,
-    )
-    .map_err(|error| format!("mail template catalog {}: {error}", mail_directory.display()))?,
+  let instance_id = uuid::Uuid::new_v4();
+  let base_html_catalog = Arc::new(
+    myoxus_infrastructure::feature_bundles::capture_html_catalog_from_root(&template_root.join("html"))
+      .map_err(|error| format!("HTML template catalog: {error}"))?,
   );
+  let html_overlay_catalog = Arc::new(
+    myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog::new(base_html_catalog, instance_id)
+      .map_err(|error| format!("HTML template overlay catalog: {error}"))?,
+  );
+  html_overlay_catalog
+    .reload_from_db(&pool)
+    .await
+    .map_err(|error| format!("HTML template slot overrides reload: {error}"))?;
+  let base_mail_catalog = Arc::new(
+    myoxus_infrastructure::feature_bundles::capture_mail_catalog_from_root(&template_root.join("mail"))
+      .map_err(|error| format!("mail template catalog: {error}"))?,
+  );
+  let mail_overlay_catalog = Arc::new(
+    myoxus_infrastructure::template_slot_override::OverlayMailCatalog::new(base_mail_catalog, instance_id)
+      .map_err(|error| format!("mail template overlay catalog: {error}"))?,
+  );
+  mail_overlay_catalog
+    .reload_from_db(&pool)
+    .await
+    .map_err(|error| format!("mail template slot overrides reload: {error}"))?;
   let config_overrides = Arc::new(tokio::sync::RwLock::new(
     myoxus_api::config_reload::ConfigOverrides::from_sources(&file_config, &startup_app_config_values),
   ));
@@ -574,11 +587,14 @@ async fn run(
     }
   };
 
-  // One startup-owned UUID identifies this process in every cluster adapter.
-  // It is intentionally regenerated after each restart and never derived from
-  // a hostname, which may be shared by multiple replicas.
-  let instance_id = uuid::Uuid::new_v4();
+  // Reuse the startup-owned `instance_id` created before catalog setup so
+  // every cluster adapter (template overlays, cache bus, WebSocket fan-out)
+  // shares one self-skip identity.
   let cache_adapter = redis_adapters.cache.map(Arc::new);
+  if let Some(ref cache_redis) = cache_adapter {
+    html_overlay_catalog.attach_redis(cache_redis.clone());
+    mail_overlay_catalog.attach_redis(cache_redis.clone());
+  }
   let session_adapter: Arc<dyn RedisPort> = Arc::new(redis_adapters.session);
   let queue_connector = redis_adapters.queue.connector().clone();
   let queue_namespace = config.redis.role_namespace(RedisRole::Queue);
@@ -668,13 +684,10 @@ async fn run(
 
   let mailer: Arc<dyn MailPort> = if config.mail.smtp_host.is_some() {
     Arc::new(
-      SmtpMailAdapter::with_renderer(
-        config
-          .mail
-          .clone()
-          .into_adapter_config(mail_template_renderer.directory().into()),
+      SmtpMailAdapter::with_provider(
+        config.mail.clone().into_adapter_config(),
         config.additional_ca.clone(),
-        mail_template_renderer.clone(),
+        mail_overlay_catalog.clone(),
       )
       .with_rendering_config(config.server.origin.clone(), config.i18n.default_locale.clone()),
     )
@@ -968,8 +981,8 @@ async fn run(
     permission_service,
   )
   .with_word_doc_package_store(word_doc_package_store)
-  .with_mail_template_renderer(mail_template_renderer)
-  .with_html_catalog(html_catalog)
+  .with_mail_overlay_catalog(mail_overlay_catalog.clone())
+  .with_html_overlay_catalog(html_overlay_catalog.clone())
   .with_instance_id(instance_id)
   .with_search_repository(search_repository.clone())
   .with_calendar_service(calendar_service)
@@ -2516,6 +2529,18 @@ async fn run(
     .map_err(|reason| std::io::Error::other(format!("worker Stage-2 cutover guard failed: {reason}")))?;
   workspace_automation_runtime.start().await?;
   let mut redis_worker_handles = redis_worker_runtime.spawn();
+  if let Some(ref cache_redis) = cache_adapter {
+    let (slot_sub_handle, _slot_sub_ready) =
+      myoxus_infrastructure::template_slot_override::start_template_slot_override_subscriber(
+        pool.clone(),
+        html_overlay_catalog.clone(),
+        mail_overlay_catalog.clone(),
+        cache_redis.clone(),
+        instance_id,
+        shutdown_rx.clone(),
+      );
+    redis_worker_handles.push(slot_sub_handle);
+  }
   let mut automation_shutdown = shutdown_rx.clone();
   redis_worker_handles.push(tokio::spawn(async move {
     while !*automation_shutdown.borrow() {

@@ -2505,6 +2505,8 @@ export interface AdminPdfTemplatesQuery {
       createdBy: string | null;
       createdAt: string;
       deletedAt: string | null;
+      engineCompatible: boolean;
+      engineIncompatibilityReason: string | null;
     }>;
   };
 }
@@ -2525,6 +2527,8 @@ export interface AdminPdfTemplateQuery {
       createdBy: string | null;
       createdAt: string;
       deletedAt: string | null;
+      engineCompatible: boolean;
+      engineIncompatibilityReason: string | null;
     } | null;
   };
 }
@@ -2540,6 +2544,7 @@ export interface AdminPdfTemplateFilesQuery {
       filePath: string;
       blobKey: string;
       contentHash: string;
+      byteSize: number | null;
     }>;
   };
 }
@@ -2563,6 +2568,8 @@ export interface AdminUploadPdfTemplateMutation {
       createdBy: string | null;
       createdAt: string;
       deletedAt: string | null;
+      engineCompatible: boolean;
+      engineIncompatibilityReason: string | null;
     };
   };
 }
@@ -2587,6 +2594,8 @@ export interface AdminReplacePdfTemplateBundleMutation {
       createdBy: string | null;
       createdAt: string;
       deletedAt: string | null;
+      engineCompatible: boolean;
+      engineIncompatibilityReason: string | null;
     };
   };
 }
@@ -2617,6 +2626,8 @@ export interface AdminUpdatePdfTemplateMetadataMutation {
       createdBy: string | null;
       createdAt: string;
       deletedAt: string | null;
+      engineCompatible: boolean;
+      engineIncompatibilityReason: string | null;
     };
   };
 }

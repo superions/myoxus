@@ -121,7 +121,7 @@ pub(crate) async fn calendar_rsvp_handler(
     Ok(renderer) => renderer,
     Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
   };
-  let response = |http_status: StatusCode, context: RsvpPageContext<'_>| match render_rsvp_page(renderer, &context) {
+  let response = |http_status: StatusCode, context: RsvpPageContext<'_>| match render_rsvp_page(&renderer, &context) {
     Ok(html) => (http_status, Html(html)).into_response(),
     Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
   };

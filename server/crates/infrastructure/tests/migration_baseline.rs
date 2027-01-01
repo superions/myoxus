@@ -1145,6 +1145,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "comments word external author",
       sha384(include_bytes!("../migrations/1154_comments_word_external_author.sql")),
     ),
+    (
+      1155,
+      "template slot overrides",
+      sha384(include_bytes!("../migrations/1155_template_slot_overrides.sql")),
+    ),
   ]
 }
 
@@ -1715,6 +1720,46 @@ async fn assert_forward_schema(pool: &PgPool) {
   assert!(comment_ext_schema.2);
   assert!(comment_ext_schema.3);
   assert!(comment_ext_schema.4);
+
+  // Verify migration 1155: single sparse-override table with 0 stock rows,
+  // scope CHECK ('mail','html'), composite PK (scope, slot_path), and FK ON DELETE SET NULL.
+  let slot_override_schema: (bool, i64, bool, bool, bool) = sqlx::query_as(
+    "SELECT
+       to_regclass('public.template_slot_overrides') IS NOT NULL,
+       (SELECT count(*) FROM template_slot_overrides),
+       EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE conrelid='public.template_slot_overrides'::regclass
+           AND contype='p'
+           AND pg_get_constraintdef(oid) = 'PRIMARY KEY (scope, slot_path)'
+       ),
+       EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE conrelid='public.template_slot_overrides'::regclass
+           AND contype='c' AND convalidated
+           AND pg_get_constraintdef(oid) LIKE '%mail%'
+           AND pg_get_constraintdef(oid) LIKE '%html%'
+       ),
+       EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE conrelid='public.template_slot_overrides'::regclass
+           AND contype='f' AND confdeltype='n' AND convalidated
+       )",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1155 template_slot_overrides schema");
+  assert!(slot_override_schema.0, "template_slot_overrides table must exist");
+  assert_eq!(
+    slot_override_schema.1, 0,
+    "template_slot_overrides must contain 0 stock rows after migration"
+  );
+  assert!(
+    slot_override_schema.2,
+    "composite PRIMARY KEY (scope, slot_path) must exist"
+  );
+  assert!(slot_override_schema.3, "scope CHECK constraint must be validated");
+  assert!(slot_override_schema.4, "updated_by FK must use ON DELETE SET NULL");
 }
 
 #[tokio::test]
@@ -4209,6 +4254,206 @@ async fn upgrade_matrix_0_42_post_git_sync_r2_1140_to_head_preserves_populated_d
   cleanup.expect("remove isolated 1140 upgrade matrix database");
   match result {
     Ok(result) => result.expect("verify populated 1000..=1140 -> HEAD upgrade matrix"),
+    Err(panic) => std::panic::resume_unwind(panic),
+  }
+}
+
+#[tokio::test]
+async fn migration_1155_template_slot_overrides_roundtrip_and_failsafe_audit() {
+  use myoxus_domain::template_slot_override::{
+    TemplateSlotOverrideRepository, TemplateSlotOverrideUpsert, TemplateSlotScope, TemplateSlotStatus,
+  };
+  use myoxus_infrastructure::feature_bundles::{capture_html_catalog_from_root, capture_mail_catalog_from_root};
+  use myoxus_infrastructure::mail::MailTemplateProvider;
+  use myoxus_infrastructure::template_slot_override::{
+    OverlayHtmlCatalog, OverlayMailCatalog, PgTemplateSlotOverrideRepository,
+  };
+  use myoxus_public_render::HtmlRendererProvider;
+  use std::path::Path;
+  use std::sync::Arc;
+
+  let mut harness = DatabaseHarness::new().await.expect("connect migration harness");
+  let mut pools = Vec::new();
+  let result = std::panic::AssertUnwindSafe(async {
+    let pool = harness.create("template_slot_overrides_1155").await?;
+    pools.push(pool.clone());
+
+    myoxus_infrastructure::migrations::run(&pool)
+      .await
+      .expect("run migrations through 1155");
+
+    let repo = PgTemplateSlotOverrideRepository::new(pool.clone());
+    assert!(repo.list_by_scope(TemplateSlotScope::Mail).await.expect("list mail").is_empty());
+    assert!(repo.list_by_scope(TemplateSlotScope::Html).await.expect("list html").is_empty());
+
+    // Locked HTML security/runtime slots, byte-invalid payloads, and sha256 mismatches
+    // all fail closed at the repository boundary.
+    for locked in [
+      "mcp_oauth.html.tera",
+      "assets/mcp-oauth.js",
+      "assets/public.js",
+      "i18n/mcp_oauth/en.json",
+    ] {
+      let err = repo
+        .upsert(&TemplateSlotOverrideUpsert {
+          scope: TemplateSlotScope::Html,
+          slot_path: locked.to_owned(),
+          content_bytes: b"blocked".to_vec(),
+          sha256: hex::encode(sha2::Sha256::digest(b"blocked")),
+          updated_by: None,
+        })
+        .await
+        .expect_err("locked HTML slot must fail closed");
+      assert!(
+        matches!(err, myoxus_domain::repositories::RepositoryError::Validation(_)),
+        "expected validation error for locked slot {locked}, got {err:?}"
+      );
+    }
+    for (label, bytes, sha) in [
+      ("empty", Vec::new(), hex::encode(sha2::Sha256::digest(b""))),
+      ("nul-byte", b"body\0{}".to_vec(), hex::encode(sha2::Sha256::digest(b"body\0{}"))),
+      (
+        "invalid-utf8",
+        vec![0xff, 0xfe],
+        hex::encode(sha2::Sha256::digest([0xffu8, 0xfe])),
+      ),
+      ("sha-mismatch", b"body {}".to_vec(), "0".repeat(64)),
+    ] {
+      let err = repo
+        .upsert(&TemplateSlotOverrideUpsert {
+          scope: TemplateSlotScope::Html,
+          slot_path: "assets/public.css".to_owned(),
+          content_bytes: bytes,
+          sha256: sha,
+          updated_by: None,
+        })
+        .await
+        .expect_err("byte/hash-invalid override must fail closed");
+      assert!(
+        matches!(err, myoxus_domain::repositories::RepositoryError::Validation(_)),
+        "expected validation error for {label}, got {err:?}"
+      );
+    }
+
+    let mail_base = Arc::new(
+      capture_mail_catalog_from_root(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/mail"))
+        .expect("capture base mail catalog"),
+    );
+    let html_base = Arc::new(
+      capture_html_catalog_from_root(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"))
+        .expect("capture base html catalog"),
+    );
+
+    let mail_overlay = OverlayMailCatalog::new(mail_base.clone(), Uuid::new_v4()).expect("init mail overlay");
+    let html_overlay = OverlayHtmlCatalog::new(html_base.clone(), Uuid::new_v4()).expect("init html overlay");
+
+    // Persist valid sparse overrides for Mail & HTML and verify reload + restart persistence.
+    let orig_verify = String::from_utf8(mail_base.files["de/verify-email.html"].clone()).expect("utf8 verify-email");
+    let custom_verify = orig_verify.replacen(
+      "{% endblock introduction %}",
+      " DB-ROUNDTRIP-UT10{% endblock introduction %}",
+      1,
+    );
+    assert_ne!(custom_verify, orig_verify);
+    repo
+      .upsert(&TemplateSlotOverrideUpsert {
+        scope: TemplateSlotScope::Mail,
+        slot_path: "de/verify-email.html".to_owned(),
+        content_bytes: custom_verify.as_bytes().to_vec(),
+        sha256: hex::encode(sha2::Sha256::digest(custom_verify.as_bytes())),
+        updated_by: None,
+      })
+      .await
+      .expect("upsert mail override");
+
+    let mut custom_css = html_base.files["assets/public.css"].clone();
+    custom_css.extend_from_slice(b"\n/* db-roundtrip-ut10 */\n");
+    repo
+      .upsert(&TemplateSlotOverrideUpsert {
+        scope: TemplateSlotScope::Html,
+        slot_path: "assets/public.css".to_owned(),
+        content_bytes: custom_css.clone(),
+        sha256: hex::encode(sha2::Sha256::digest(&custom_css)),
+        updated_by: None,
+      })
+      .await
+      .expect("upsert html override");
+
+    mail_overlay.reload_from_db(&pool).await.expect("reload mail overlay");
+    html_overlay.reload_from_db(&pool).await.expect("reload html overlay");
+    assert!(
+      mail_overlay
+        .renderer()
+        .render_sample_for_slot("de/verify-email.html", Some("de"))
+        .expect("render overridden mail")
+        .html
+        .contains("DB-ROUNDTRIP-UT10")
+    );
+    assert!(
+      html_overlay
+        .renderer()
+        .expect("render overridden html")
+        .public_css()
+        .contains("db-roundtrip-ut10")
+    );
+
+    // Inject a broken Tera override directly via SQL to simulate a post-upgrade contract break.
+    sqlx::query(
+      "INSERT INTO template_slot_overrides (scope, slot_path, content_bytes, sha256) VALUES ('html', 'rsvp_page.html.tera', $1, 'broken-sha')",
+    )
+    .bind(b"{% if unclosed %}broken".as_slice())
+    .execute(&pool)
+    .await?;
+
+    // Fresh overlay (simulating restart) must not abort, keeps valid overrides, falls back on broken slot,
+    // and writes one durable template_slot_override.incompatible audit event.
+    let restarted_html = OverlayHtmlCatalog::new(html_base, Uuid::new_v4()).expect("init restarted html overlay");
+    restarted_html
+      .reload_from_db(&pool)
+      .await
+      .expect("fail-safe reload after simulated upgrade");
+    assert!(
+      restarted_html
+        .renderer()
+        .expect("renderer stays healthy")
+        .public_css()
+        .contains("db-roundtrip-ut10")
+    );
+    let rsvp_diag = restarted_html
+      .diagnostics()
+      .into_iter()
+      .find(|d| d.slot_path == "rsvp_page.html.tera")
+      .expect("rsvp diagnostic present");
+    assert_eq!(rsvp_diag.status, TemplateSlotStatus::Incompatible);
+    assert!(rsvp_diag.incompatibility_reason.is_some());
+
+    let audit_count_after_first: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM admin_audit_log WHERE event_key = 'template_slot_override.incompatible' AND target_id = 'html:rsvp_page.html.tera'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(audit_count_after_first, 1);
+
+    // Repeating reload with the same unchanged broken row does not flood duplicate audit events.
+    restarted_html
+      .reload_from_db(&pool)
+      .await
+      .expect("second reload dedupes audit");
+    let audit_count_after_second: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM admin_audit_log WHERE event_key = 'template_slot_override.incompatible' AND target_id = 'html:rsvp_page.html.tera'",
+    )
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(audit_count_after_second, 1);
+
+    Ok::<(), sqlx::Error>(())
+  })
+  .catch_unwind()
+  .await;
+  let cleanup = harness.cleanup(pools).await;
+  cleanup.expect("remove isolated template_slot_overrides_1155 database");
+  match result {
+    Ok(result) => result.expect("verify migration 1155 template_slot_overrides roundtrip and fail-safe audit"),
     Err(panic) => std::panic::resume_unwind(panic),
   }
 }

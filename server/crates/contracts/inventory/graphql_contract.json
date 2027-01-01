@@ -3032,6 +3032,22 @@
           "deprecated": false,
           "type": "TemplateImportResultType!"
         },
+        "importTemplateSlotOverridesZip": {
+          "args": {
+            "file": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Upload!"
+            },
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            }
+          },
+          "deprecated": false,
+          "type": "TemplateSlotZipImportResult!"
+        },
         "importUsers": {
           "args": {
             "input": {
@@ -3340,6 +3356,48 @@
           "deprecated": false,
           "type": "[PdfWorkspaceTemplateAssignmentType!]!"
         },
+        "previewHtmlTemplateSlot": {
+          "args": {
+            "draftContent": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "locale": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "HtmlTemplateSlotPreview!"
+        },
+        "previewMailTemplateSlot": {
+          "args": {
+            "draftContent": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "locale": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "MailTemplateSlotPreview!"
+        },
         "promoteJob": {
           "args": {
             "jobId": {
@@ -3487,9 +3545,36 @@
           "deprecated": false,
           "type": "PdfTemplateAdminType!"
         },
+        "resetAllTemplateSlotOverrides": {
+          "args": {
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            }
+          },
+          "deprecated": false,
+          "type": "Int!"
+        },
         "resetLogLevels": {
           "deprecated": false,
           "type": "[GqlLogModuleLevel!]!"
+        },
+        "resetTemplateSlotOverride": {
+          "args": {
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TemplateSlotDiagnostic!"
         },
         "resetWorkspaceDocumentBranding": {
           "args": {
@@ -3623,6 +3708,27 @@
         "scimTokens": {
           "deprecated": false,
           "type": "[AdminScimToken!]!"
+        },
+        "sendMailTemplateSlotTest": {
+          "args": {
+            "draftContent": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "locale": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "sendTestEmail": {
           "args": {
@@ -3910,6 +4016,33 @@
           },
           "deprecated": false,
           "type": "[TemplateRevisionType!]!"
+        },
+        "templateSlotContent": {
+          "args": {
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TemplateSlotContent!"
+        },
+        "templateSlotOverrides": {
+          "args": {
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            }
+          },
+          "deprecated": false,
+          "type": "[TemplateSlotDiagnostic!]!"
         },
         "testCopilotProvider": {
           "args": {
@@ -4457,6 +4590,27 @@
           },
           "deprecated": false,
           "type": "OrganizationUnitTypeType!"
+        },
+        "upsertTemplateSlotOverride": {
+          "args": {
+            "content": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            },
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TemplateSlotDiagnostic!"
         },
         "userByEmail": {
           "args": {
@@ -31120,6 +31274,28 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "HtmlTemplateSlotPreview": {
+      "fields": {
+        "contentType": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "error": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "html": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "valid": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "HttpRequestErrorDataType": {
       "fields": {
         "message": {
@@ -32057,6 +32233,32 @@
           "name": "Weekly"
         }
       ]
+    },
+    "MailTemplateSlotPreview": {
+      "fields": {
+        "error": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "html": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "subject": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "text": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "valid": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
     },
     "ManageUserInput": {
       "fields": {
@@ -42976,6 +43178,152 @@
         "version": {
           "deprecated": false,
           "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "TemplateSlotContent": {
+      "fields": {
+        "effectiveContent": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "incompatibilityReason": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "overrideContent": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "scope": {
+          "deprecated": false,
+          "type": "TemplateSlotScope!"
+        },
+        "slotPath": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "status": {
+          "deprecated": false,
+          "type": "TemplateSlotStatus!"
+        },
+        "systemContent": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "updatedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "updatedBy": {
+          "deprecated": false,
+          "type": "ID"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "TemplateSlotDiagnostic": {
+      "fields": {
+        "group": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "incompatibilityReason": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "locale": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "overrideSha256": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "scope": {
+          "deprecated": false,
+          "type": "TemplateSlotScope!"
+        },
+        "slotPath": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "status": {
+          "deprecated": false,
+          "type": "TemplateSlotStatus!"
+        },
+        "systemSha256": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "updatedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "updatedBy": {
+          "deprecated": false,
+          "type": "ID"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "TemplateSlotScope": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "HTML"
+        },
+        {
+          "deprecated": false,
+          "name": "MAIL"
+        }
+      ]
+    },
+    "TemplateSlotStatus": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "INCOMPATIBLE"
+        },
+        {
+          "deprecated": false,
+          "name": "OVERRIDDEN"
+        },
+        {
+          "deprecated": false,
+          "name": "SYSTEM"
+        }
+      ]
+    },
+    "TemplateSlotZipImportResult": {
+      "fields": {
+        "activeOverrideCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "deletedCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "diagnostics": {
+          "deprecated": false,
+          "type": "[TemplateSlotDiagnostic!]!"
+        },
+        "importedCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "skippedUnchangedCount": {
+          "deprecated": false,
+          "type": "Int!"
         }
       },
       "kind": "OBJECT",

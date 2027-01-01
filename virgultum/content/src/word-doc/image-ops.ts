@@ -747,10 +747,18 @@ export function updateWordImage(
     ...currentFloat,
     ...patch.float,
   };
-  if (patch.title !== undefined || patch.decorative !== undefined) {
+  const shouldSyncFloatAlt =
+    patch.title !== undefined ||
+    patch.decorative !== undefined ||
+    (patch.alt !== undefined && currentFloat.alt?.text !== undefined);
+  if (shouldSyncFloatAlt) {
     const altObj: WordDocAltText = {
       ...(toPlainObject(mergedFloatRaw.alt) as WordDocAltText | undefined),
     };
+    if (patch.alt !== undefined) {
+      const capped = capWordAltText(patch.alt);
+      altObj.text = capped.length > 0 ? capped : undefined;
+    }
     if (patch.title !== undefined) {
       altObj.title = patch.title ? capWordAltText(patch.title) : undefined;
     }
@@ -760,10 +768,14 @@ export function updateWordImage(
     mergedFloatRaw.alt = altObj;
   }
   const nextFloat = normalizeFloatPlacement(mergedFloatRaw);
+  const hasSizePatch =
+    patch.widthPt !== undefined || patch.heightPt !== undefined;
 
   ydoc.transact(() => {
-    objMap.set("w", nextW);
-    objMap.set("h", nextH);
+    if (hasSizePatch) {
+      objMap.set("w", nextW);
+      objMap.set("h", nextH);
+    }
 
     if (patch.alt !== undefined) {
       const capped = capWordAltText(patch.alt);
@@ -787,11 +799,7 @@ export function updateWordImage(
       }
     }
 
-    if (
-      patch.float !== undefined ||
-      patch.title !== undefined ||
-      patch.decorative !== undefined
-    ) {
+    if (patch.float !== undefined || shouldSyncFloatAlt) {
       if (isDefaultFloatPlacement(nextFloat)) {
         objMap.delete("float");
       } else {

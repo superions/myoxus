@@ -1531,7 +1531,7 @@ export const adminPdfTemplatesQuery: GraphQLQuery<
   id: "adminPdfTemplatesQuery",
   op: "adminPdfTemplates",
   kind: "query",
-  query: `query adminPdfTemplates($includeDeleted: Boolean) { admin { pdfTemplates(includeDeleted: $includeDeleted) { id slug name version schemaVersion manifest createdBy createdAt deletedAt } } }`,
+  query: `query adminPdfTemplates($includeDeleted: Boolean) { admin { pdfTemplates(includeDeleted: $includeDeleted) { id slug name version schemaVersion manifest createdBy createdAt deletedAt engineCompatible engineIncompatibilityReason } } }`,
 };
 
 export const adminPdfTemplateQuery: GraphQLQuery<
@@ -1541,7 +1541,7 @@ export const adminPdfTemplateQuery: GraphQLQuery<
   id: "adminPdfTemplateQuery",
   op: "adminPdfTemplate",
   kind: "query",
-  query: `query adminPdfTemplate($id: ID!) { admin { pdfTemplate(id: $id) { id slug name version schemaVersion manifest createdBy createdAt deletedAt } } }`,
+  query: `query adminPdfTemplate($id: ID!) { admin { pdfTemplate(id: $id) { id slug name version schemaVersion manifest createdBy createdAt deletedAt engineCompatible engineIncompatibilityReason } } }`,
 };
 
 export const adminPdfTemplateFilesQuery: GraphQLQuery<
@@ -1551,7 +1551,7 @@ export const adminPdfTemplateFilesQuery: GraphQLQuery<
   id: "adminPdfTemplateFilesQuery",
   op: "adminPdfTemplateFiles",
   kind: "query",
-  query: `query adminPdfTemplateFiles($templateId: ID!) { admin { pdfTemplateFiles(templateId: $templateId) { templateId filePath blobKey contentHash } } }`,
+  query: `query adminPdfTemplateFiles($templateId: ID!) { admin { pdfTemplateFiles(templateId: $templateId) { templateId filePath blobKey contentHash byteSize } } }`,
 };
 
 export const adminUploadPdfTemplateMutation: GraphQLQuery<
@@ -1561,7 +1561,7 @@ export const adminUploadPdfTemplateMutation: GraphQLQuery<
   id: "adminUploadPdfTemplateMutation",
   op: "adminUploadPdfTemplate",
   kind: "mutation",
-  query: `mutation adminUploadPdfTemplate($manifest: JSON!, $filePaths: [String!]!, $files: [Upload!]!, $rightsConfirmed: Boolean!) { admin { uploadPdfTemplate( manifest: $manifest filePaths: $filePaths files: $files rightsConfirmed: $rightsConfirmed ) { id slug name version schemaVersion manifest createdBy createdAt deletedAt } } }`,
+  query: `mutation adminUploadPdfTemplate($manifest: JSON!, $filePaths: [String!]!, $files: [Upload!]!, $rightsConfirmed: Boolean!) { admin { uploadPdfTemplate( manifest: $manifest filePaths: $filePaths files: $files rightsConfirmed: $rightsConfirmed ) { id slug name version schemaVersion manifest createdBy createdAt deletedAt engineCompatible engineIncompatibilityReason } } }`,
   file: true,
 };
 
@@ -1572,7 +1572,7 @@ export const adminReplacePdfTemplateBundleMutation: GraphQLQuery<
   id: "adminReplacePdfTemplateBundleMutation",
   op: "adminReplacePdfTemplateBundle",
   kind: "mutation",
-  query: `mutation adminReplacePdfTemplateBundle($id: ID!, $manifest: JSON!, $filePaths: [String!]!, $files: [Upload!]!, $rightsConfirmed: Boolean!) { admin { replacePdfTemplateBundle( id: $id manifest: $manifest filePaths: $filePaths files: $files rightsConfirmed: $rightsConfirmed ) { id slug name version schemaVersion manifest createdBy createdAt deletedAt } } }`,
+  query: `mutation adminReplacePdfTemplateBundle($id: ID!, $manifest: JSON!, $filePaths: [String!]!, $files: [Upload!]!, $rightsConfirmed: Boolean!) { admin { replacePdfTemplateBundle( id: $id manifest: $manifest filePaths: $filePaths files: $files rightsConfirmed: $rightsConfirmed ) { id slug name version schemaVersion manifest createdBy createdAt deletedAt engineCompatible engineIncompatibilityReason } } }`,
   file: true,
 };
 
@@ -1593,7 +1593,7 @@ export const adminUpdatePdfTemplateMetadataMutation: GraphQLQuery<
   id: "adminUpdatePdfTemplateMetadataMutation",
   op: "adminUpdatePdfTemplateMetadata",
   kind: "mutation",
-  query: `mutation adminUpdatePdfTemplateMetadata($id: ID!, $name: String, $description: String) { admin { updatePdfTemplateMetadata(id: $id, name: $name, description: $description) { id slug name version schemaVersion manifest createdBy createdAt deletedAt } } }`,
+  query: `mutation adminUpdatePdfTemplateMetadata($id: ID!, $name: String, $description: String) { admin { updatePdfTemplateMetadata(id: $id, name: $name, description: $description) { id slug name version schemaVersion manifest createdBy createdAt deletedAt engineCompatible engineIncompatibilityReason } } }`,
 };
 
 export const adminPdfTemplatePreviewPdfQuery: GraphQLQuery<

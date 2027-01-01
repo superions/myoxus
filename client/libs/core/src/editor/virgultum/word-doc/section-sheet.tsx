@@ -3,7 +3,7 @@
 
 import type { WordDocMarkupViewMode } from "@myoxus/core/modules/word-doc/api";
 import { useI18n } from "@myoxus/i18n";
-import { Badge, Button } from "@myoxus/ui-facade";
+import { Badge, Button, Group } from "@myoxus/ui-facade";
 import {
   BODY_STORY_ID,
   formatCssFontFamily,
@@ -11,12 +11,14 @@ import {
   rgbToHex,
   type WordDocSession,
 } from "@virgultum/content/word-doc";
+import { getHeaderFooterConfig } from "@virgultum/content/word-doc/notes-ops";
 import {
   getPageBackground,
   getWatermark,
   linkSectionHeaderFooterStory,
   resolveEffectiveHeaderFooterStoryId,
   type WordDocHeaderFooterKind,
+  type WordDocHeaderFooterSlot,
   type WordDocSectionDescriptor,
 } from "@virgultum/content/word-doc/section-ops";
 import {
@@ -45,6 +47,7 @@ export interface WordDocActiveHeaderFooterBand {
   readonly storyId: string;
   readonly sectionIndex: number;
   readonly kind: WordDocHeaderFooterKind;
+  readonly slot?: WordDocHeaderFooterSlot;
 }
 
 export interface WordDocSectionSheetProps {
@@ -70,6 +73,31 @@ export interface WordDocSectionSheetProps {
     pageCount: number,
   ) => void;
   readonly onContextMenu?: (event: ReactMouseEvent<HTMLDivElement>) => void;
+}
+
+function resolveBandLabel(
+  t: ReturnType<typeof useI18n>,
+  kind: WordDocHeaderFooterKind,
+  slot: WordDocHeaderFooterSlot,
+  sectionNumber: number,
+): string {
+  const section = String(sectionNumber);
+  if (kind === "header") {
+    if (slot === "first") {
+      return t["com.myoxus.word-doc.hf.header-first-label"]({ section });
+    }
+    if (slot === "even") {
+      return t["com.myoxus.word-doc.hf.header-even-label"]({ section });
+    }
+    return t["com.myoxus.word-doc.canvas.header-label"]({ section });
+  }
+  if (slot === "first") {
+    return t["com.myoxus.word-doc.hf.footer-first-label"]({ section });
+  }
+  if (slot === "even") {
+    return t["com.myoxus.word-doc.hf.footer-even-label"]({ section });
+  }
+  return t["com.myoxus.word-doc.canvas.footer-label"]({ section });
 }
 
 function pageBorderCss(border: WordDocBorder | null | undefined): string {
@@ -177,18 +205,96 @@ export function WordDocSectionSheet({
     section.sectionIndex,
   ]);
 
-  const headerStoryId = resolveEffectiveHeaderFooterStoryId(
+  const hfConfig = getHeaderFooterConfig(session.ydoc, section.sectionIndex);
+  const evenOddHeaders = Boolean(hfConfig?.evenOddHeaders);
+
+  const defaultHeaderStoryId = resolveEffectiveHeaderFooterStoryId(
     session.ydoc,
     section.sectionIndex,
     "header",
     "default",
   );
-  const footerStoryId = resolveEffectiveHeaderFooterStoryId(
+  const firstHeaderStoryId = props.titlePage
+    ? resolveEffectiveHeaderFooterStoryId(
+        session.ydoc,
+        section.sectionIndex,
+        "header",
+        "first",
+      )
+    : null;
+  const evenHeaderStoryId = evenOddHeaders
+    ? resolveEffectiveHeaderFooterStoryId(
+        session.ydoc,
+        section.sectionIndex,
+        "header",
+        "even",
+      )
+    : null;
+  const activeHeaderSlot: WordDocHeaderFooterSlot =
+    activeBand !== null &&
+    activeBand.kind === "header" &&
+    activeBand.sectionIndex === section.sectionIndex
+      ? (activeBand.slot ?? "default")
+      : !defaultHeaderStoryId && firstHeaderStoryId
+        ? "first"
+        : !defaultHeaderStoryId && evenHeaderStoryId
+          ? "even"
+          : "default";
+
+  const defaultFooterStoryId = resolveEffectiveHeaderFooterStoryId(
     session.ydoc,
     section.sectionIndex,
     "footer",
     "default",
   );
+  const firstFooterStoryId = props.titlePage
+    ? resolveEffectiveHeaderFooterStoryId(
+        session.ydoc,
+        section.sectionIndex,
+        "footer",
+        "first",
+      )
+    : null;
+  const evenFooterStoryId = evenOddHeaders
+    ? resolveEffectiveHeaderFooterStoryId(
+        session.ydoc,
+        section.sectionIndex,
+        "footer",
+        "even",
+      )
+    : null;
+  const activeFooterSlot: WordDocHeaderFooterSlot =
+    activeBand !== null &&
+    activeBand.kind === "footer" &&
+    activeBand.sectionIndex === section.sectionIndex
+      ? (activeBand.slot ?? "default")
+      : !defaultFooterStoryId && firstFooterStoryId
+        ? "first"
+        : !defaultFooterStoryId && evenFooterStoryId
+          ? "even"
+          : "default";
+
+  const headerStoryId = resolveEffectiveHeaderFooterStoryId(
+    session.ydoc,
+    section.sectionIndex,
+    "header",
+    activeHeaderSlot,
+  );
+  const footerStoryId = resolveEffectiveHeaderFooterStoryId(
+    session.ydoc,
+    section.sectionIndex,
+    "footer",
+    activeFooterSlot,
+  );
+
+  const headerLinkedToPrevious =
+    section.sectionIndex > 0 &&
+    headerStoryId !== null &&
+    !props.headers[activeHeaderSlot];
+  const footerLinkedToPrevious =
+    section.sectionIndex > 0 &&
+    footerStoryId !== null &&
+    !props.footers[activeFooterSlot];
 
   const editingHeader =
     activeBand !== null &&
@@ -202,14 +308,29 @@ export function WordDocSectionSheet({
     activeBand.storyId === footerStoryId;
   const editingAnyHeaderOrFooter = activeBand !== null;
 
+  const headerLabel = resolveBandLabel(
+    t,
+    "header",
+    activeHeaderSlot,
+    section.sectionIndex + 1,
+  );
+  const footerLabel = resolveBandLabel(
+    t,
+    "footer",
+    activeFooterSlot,
+    section.sectionIndex + 1,
+  );
+
   const handleDoubleClickBand = useCallback(
     (kind: WordDocHeaderFooterKind) => {
+      const slot = kind === "header" ? activeHeaderSlot : activeFooterSlot;
       const existing = kind === "header" ? headerStoryId : footerStoryId;
       if (existing) {
         onActivateBand({
           storyId: existing,
           sectionIndex: section.sectionIndex,
           kind,
+          slot,
         });
         return;
       }
@@ -218,7 +339,7 @@ export function WordDocSectionSheet({
         session.ydoc,
         section.sectionIndex,
         kind,
-        "default",
+        slot,
         {},
         session.localOrigin,
       );
@@ -226,9 +347,12 @@ export function WordDocSectionSheet({
         storyId: createdStoryId,
         sectionIndex: section.sectionIndex,
         kind,
+        slot,
       });
     },
     [
+      activeFooterSlot,
+      activeHeaderSlot,
       footerStoryId,
       headerStoryId,
       onActivateBand,
@@ -317,11 +441,19 @@ export function WordDocSectionSheet({
       >
         {editingHeader ? (
           <div className="word-doc-hf-toolbar">
-            <Badge tone="info">
-              {t["com.myoxus.word-doc.canvas.header-label"]({
-                section: String(section.sectionIndex + 1),
-              })}
-            </Badge>
+            <Group gap="xs" align="center" wrap="wrap">
+              <Badge tone="info" data-testid="word-doc-hf-active-badge">
+                {headerLabel}
+              </Badge>
+              {headerLinkedToPrevious ? (
+                <Badge
+                  tone="neutral"
+                  data-testid="word-doc-hf-same-as-previous-badge"
+                >
+                  {t["com.myoxus.word-doc.hf.same-as-previous"]()}
+                </Badge>
+              ) : null}
+            </Group>
             <Button
               size="compact"
               variant="secondary"
@@ -345,9 +477,7 @@ export function WordDocSectionSheet({
             showComments={showComments}
             workspaceId={workspaceId}
             docId={docId}
-            ariaLabel={t["com.myoxus.word-doc.canvas.header-label"]({
-              section: String(section.sectionIndex + 1),
-            })}
+            ariaLabel={headerLabel}
             testId={`word-doc-header-editor-${section.sectionIndex}-0`}
             onActivateStory={(sid) => {
               if (editingHeader) {
@@ -356,6 +486,7 @@ export function WordDocSectionSheet({
                     storyId: headerStoryId,
                     sectionIndex: section.sectionIndex,
                     kind: "header",
+                    slot: activeHeaderSlot,
                   },
                   sid,
                 );
@@ -418,11 +549,19 @@ export function WordDocSectionSheet({
       >
         {editingFooter ? (
           <div className="word-doc-hf-toolbar">
-            <Badge tone="info">
-              {t["com.myoxus.word-doc.canvas.footer-label"]({
-                section: String(section.sectionIndex + 1),
-              })}
-            </Badge>
+            <Group gap="xs" align="center" wrap="wrap">
+              <Badge tone="info" data-testid="word-doc-hf-active-badge">
+                {footerLabel}
+              </Badge>
+              {footerLinkedToPrevious ? (
+                <Badge
+                  tone="neutral"
+                  data-testid="word-doc-hf-same-as-previous-badge"
+                >
+                  {t["com.myoxus.word-doc.hf.same-as-previous"]()}
+                </Badge>
+              ) : null}
+            </Group>
             <Button
               size="compact"
               variant="secondary"
@@ -446,9 +585,7 @@ export function WordDocSectionSheet({
             showComments={showComments}
             workspaceId={workspaceId}
             docId={docId}
-            ariaLabel={t["com.myoxus.word-doc.canvas.footer-label"]({
-              section: String(section.sectionIndex + 1),
-            })}
+            ariaLabel={footerLabel}
             testId={`word-doc-footer-editor-${section.sectionIndex}-0`}
             onActivateStory={(sid) => {
               if (editingFooter) {
@@ -457,6 +594,7 @@ export function WordDocSectionSheet({
                     storyId: footerStoryId,
                     sectionIndex: section.sectionIndex,
                     kind: "footer",
+                    slot: activeFooterSlot,
                   },
                   sid,
                 );

@@ -243,7 +243,7 @@ use handlers::template_export::{
   MAX_WORKSPACE_SOURCE_EXPORT_REQUEST_BYTES, pdf_template_export_handler, template_export_handler,
   template_revision_diagram_preview_handler, template_revision_diagram_source_handler,
   template_revision_layout_preview_handler, template_revision_layouts_handler, template_revision_preview_handler,
-  workspace_template_source_export_handler,
+  template_slot_export_handler, workspace_template_source_export_handler,
 };
 use handlers::workspace_doc::{
   workspace_doc_handler, workspace_doc_history_by_id_handler, workspace_doc_history_handler,
@@ -954,6 +954,10 @@ fn build_router_with_options(
     .route(
       "/api/admin/pdf-templates/export/{template_id}",
       get(pdf_template_export_handler),
+    )
+    .route(
+      "/api/admin/templates/slots/{scope}/export",
+      get(template_slot_export_handler),
     )
     .route(
       "/api/templates/revisions/{revision_id}/preview",

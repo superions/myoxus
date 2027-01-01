@@ -1015,6 +1015,16 @@ export function WordDocStoryEditor({
   useEffect(() => {
     const handleSelectionChange = () => {
       if (isComposingRef.current) return;
+      const curSel = session.selection;
+      if (
+        (curSel?.kind === "tableCells" || curSel?.kind === "object") &&
+        !(
+          document.activeElement instanceof Node &&
+          rootRef.current?.contains(document.activeElement)
+        )
+      ) {
+        return;
+      }
       const next = readSelectionFromDom();
       if (!next) return;
       if (

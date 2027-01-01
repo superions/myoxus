@@ -92,9 +92,7 @@ pub(super) async fn send_test_email(ctx: &Context<'_>, config: serde_json::Value
     .locale;
   let effective = state.effective_config().await;
   let renderer = state
-    .services
-    .mail_template_renderer
-    .clone()
+    .mail_template_renderer()
     .ok_or_else(|| async_graphql::Error::new("Startup mail template catalog is unavailable"))?;
   crate::graphql::config::send_test_email_with_templates(
     &smtp,

@@ -115,7 +115,7 @@ async fn render_mcp_oauth_html(
   if let Some(ref url) = resolved_logo {
     context.brand_logo_url = Some(url.as_str());
   }
-  match myoxus_public_render::render_mcp_oauth_page(renderer, &context) {
+  match myoxus_public_render::render_mcp_oauth_page(&renderer, &context) {
     Ok(html) => {
       let mut resp = (status, html).into_response();
       let h = resp.headers_mut();
@@ -150,6 +150,7 @@ fn build_scope_views(
     .map(|code| myoxus_public_render::McpOAuthScopeView {
       code: code.clone(),
       description: renderer
+        .as_deref()
         .map(|r| myoxus_public_render::localize_mcp_oauth_scope(r, locale, code))
         .unwrap_or_else(|| code.clone()),
       input_id: myoxus_public_render::mcp_oauth_scope_input_id(code),
@@ -169,6 +170,7 @@ fn build_optional_scope_group_views(
     .map(|group| {
       let id = group.id.as_str().to_string();
       let title = renderer
+        .as_deref()
         .map(|r| myoxus_public_render::localize_mcp_oauth_scope_group_title(r, locale, &id))
         .unwrap_or_else(|| id.clone());
       let scopes = group
@@ -177,6 +179,7 @@ fn build_optional_scope_group_views(
         .map(|&code| myoxus_public_render::McpOAuthScopeView {
           code: code.to_string(),
           description: renderer
+            .as_deref()
             .map(|r| myoxus_public_render::localize_mcp_oauth_scope(r, locale, code))
             .unwrap_or_else(|| code.to_string()),
           input_id: myoxus_public_render::mcp_oauth_scope_input_id(code),

@@ -8328,7 +8328,7 @@
         },
         {
           "path": "virgultum/content/src/word-doc/image-ops.ts",
-          "sha256": "6e73f72a2745227263466e1a426825f1765a54fcb00d1d847c65e160d20f92fc"
+          "sha256": "8d56d04534b4f7883e875c0e7f9c7f7a7c6d4065b656a9b41d66dd6cf3155fa9"
         },
         {
           "path": "virgultum/content/src/word-doc/index.ts",
@@ -8336,7 +8336,7 @@
         },
         {
           "path": "virgultum/content/src/word-doc/notes-ops.ts",
-          "sha256": "f13f85a1579c4b110a5082dbf061fafa1d947e3e22a5dbb111753d9ad7f24ea6"
+          "sha256": "455d7732fa3313838f75005e5965d7e9019b60f6c18161ae026fb6a1724fb048"
         },
         {
           "path": "virgultum/content/src/word-doc/objects-ops.ts",

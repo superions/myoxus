@@ -88,6 +88,8 @@ pub mod storage;
 pub mod telemetry;
 mod template_files;
 pub mod template_registry;
+pub mod template_slot_override;
+pub mod template_slot_override_ops;
 pub mod tls;
 pub mod transcription;
 pub mod workflow_runtime;

@@ -18,7 +18,7 @@ mod render;
 mod smtp;
 mod templates;
 pub use templates::{
-  MAIL_INLINE_ASSETS, MAIL_LANGUAGES, MailTemplateRenderer, RenderedMail, required_mail_catalog_files,
+  InlineMailAsset, MAIL_INLINE_ASSETS, MAIL_LANGUAGES, MailTemplateRenderer, RenderedMail, required_mail_catalog_files,
 };
 
 pub use smtp::{SmtpClient, SmtpDeliveryError, SmtpFailurePhase, SmtpTransportConfig, SmtpTransportMode};
@@ -46,8 +46,31 @@ pub struct MailConfig {
   pub fallback_domains: Vec<String>,
   /// Sender address used in the `From:` header.
   pub from_email: String,
-  /// Root of the localized HTML catalog, shared layout and inline assets.
-  pub template_dir: String,
+}
+
+/// Live provider returning the current effective compiled [`MailTemplateRenderer`].
+///
+/// Implemented by static renderers (tests) and by the hot-reloading
+/// [`crate::template_slot_override::OverlayMailCatalog`] (production API & CLI)
+/// so SMTP delivery and Admin previews reflect sparse overrides without restart.
+pub trait MailTemplateProvider: Send + Sync {
+  fn renderer(&self) -> Arc<MailTemplateRenderer>;
+}
+
+impl MailTemplateProvider for MailTemplateRenderer {
+  fn renderer(&self) -> Arc<MailTemplateRenderer> {
+    Arc::new(self.clone())
+  }
+}
+
+/// Thin [`MailTemplateProvider`] wrapping an existing shared [`Arc<MailTemplateRenderer>`].
+#[derive(Clone)]
+pub struct StaticMailTemplateProvider(pub Arc<MailTemplateRenderer>);
+
+impl MailTemplateProvider for StaticMailTemplateProvider {
+  fn renderer(&self) -> Arc<MailTemplateRenderer> {
+    Arc::clone(&self.0)
+  }
 }
 
 #[derive(Clone)]
@@ -90,32 +113,47 @@ impl MailConfig {
 #[derive(Clone)]
 pub struct SmtpMailAdapter {
   config: MailConfig,
-  renderer: Arc<MailTemplateRenderer>,
+  provider: Arc<dyn MailTemplateProvider>,
   additional_ca: Option<crate::tls::ValidatedCaBundle>,
   server_origin: String,
   default_locale: String,
 }
 
 impl SmtpMailAdapter {
-  pub fn new(config: MailConfig, additional_ca: Option<crate::tls::ValidatedCaBundle>) -> Result<Self, PortError> {
-    let renderer = Arc::new(MailTemplateRenderer::new(&config.template_dir)?);
-    Ok(Self::with_renderer(config, additional_ca, renderer))
+  /// Construct an adapter bound to a live [`MailTemplateProvider`] (such as
+  /// [`crate::template_slot_override::OverlayMailCatalog`]).
+  pub fn with_provider(
+    config: MailConfig,
+    additional_ca: Option<crate::tls::ValidatedCaBundle>,
+    provider: Arc<dyn MailTemplateProvider>,
+  ) -> Self {
+    Self {
+      config,
+      provider,
+      additional_ca,
+      server_origin: String::new(),
+      default_locale: "en".into(),
+    }
   }
 
-  /// Share the startup catalog while allowing an SMTP test to select another endpoint.
-  /// This constructor never reloads files behind restart-required configuration.
+  /// Construct an adapter bound to a fixed [`MailTemplateRenderer`] snapshot
+  /// (e.g. SMTP config tests or one-shot draft test mail sends).
   pub fn with_renderer(
     config: MailConfig,
     additional_ca: Option<crate::tls::ValidatedCaBundle>,
     renderer: Arc<MailTemplateRenderer>,
   ) -> Self {
-    Self {
-      config,
-      renderer,
-      additional_ca,
-      server_origin: String::new(),
-      default_locale: "en".into(),
-    }
+    Self::with_provider(config, additional_ca, Arc::new(StaticMailTemplateProvider(renderer)))
+  }
+
+  /// Transitional disk loader used only by test fixtures until `UT10-05`.
+  pub fn new_from_dir(
+    config: MailConfig,
+    additional_ca: Option<crate::tls::ValidatedCaBundle>,
+    template_dir: &str,
+  ) -> Result<Self, PortError> {
+    let renderer = Arc::new(MailTemplateRenderer::new(template_dir)?);
+    Ok(Self::with_renderer(config, additional_ca, renderer))
   }
 
   pub fn with_rendering_config(mut self, origin: String, default_locale: String) -> Self {
@@ -125,13 +163,15 @@ impl SmtpMailAdapter {
   }
 
   pub async fn render_mail(&self, mail: &TemplateMail) -> PortResult<RenderedMail> {
-    render::render_mail(&self.renderer, mail, &self.server_origin, &self.default_locale)
+    let renderer = self.provider.renderer();
+    render::render_mail(&renderer, mail, &self.server_origin, &self.default_locale)
   }
 
   pub async fn message(&self, mail: &TemplateMail) -> PortResult<lettre::Message> {
-    let rendered = self.render_mail(mail).await?;
+    let renderer = self.provider.renderer();
+    let rendered = render::render_mail(&renderer, mail, &self.server_origin, &self.default_locale)?;
     let (_, from) = self.config.endpoint_for(&mail.to);
-    mime::message(mail, rendered, from, &self.renderer.assets)
+    mime::message(mail, rendered, from, &renderer.assets)
   }
 }
 
@@ -365,7 +405,6 @@ mod delivery_tests {
       fallback_smtp: None,
       fallback_domains: Vec::new(),
       from_email: "notifications@example.test".to_string(),
-      template_dir: concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail").into(),
     }
   }
 
@@ -428,9 +467,13 @@ mod delivery_tests {
       locale: "de".into(),
       ..Default::default()
     });
-    let adapter = SmtpMailAdapter::new(test_config(), None)
-      .unwrap()
-      .with_rendering_config("https://myoxus.example/".into(), "de".into());
+    let adapter = SmtpMailAdapter::new_from_dir(
+      test_config(),
+      None,
+      concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"),
+    )
+    .unwrap()
+    .with_rendering_config("https://myoxus.example/".into(), "de".into());
     let capture = TestMailAdapter::default().with_rendering_config("https://myoxus.example/".into(), "de".into());
     let mut payload = payload();
     payload["workspaceId"] = json!(Uuid::new_v4());

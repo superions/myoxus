@@ -191,7 +191,6 @@ pub(crate) async fn send_test_email_with_templates(
       fallback_smtp: None,
       fallback_domains: vec![],
       from_email: config.sender.clone().unwrap_or_else(|| "noreply@localhost".into()),
-      template_dir: renderer.directory().into(),
     },
     additional_ca.cloned(),
     renderer,

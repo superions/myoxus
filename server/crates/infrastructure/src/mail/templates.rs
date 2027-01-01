@@ -2,6 +2,7 @@
 
 use myoxus_application::ports::{MailTemplate, PortError, PortResult};
 use scraper::{Html, Selector};
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
   collections::{BTreeMap, HashMap},
@@ -49,10 +50,80 @@ pub struct InlineMailAsset {
 
 #[derive(Clone)]
 pub struct MailTemplateRenderer {
-  directory: String,
   tera: Tera,
   copy: HashMap<String, Value>,
   pub assets: Vec<InlineMailAsset>,
+}
+
+/// Closed localized role labels required inside every `<lang>/_copy.json`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MailRoleLabels {
+  #[serde(rename = "Owner")]
+  owner: String,
+  #[serde(rename = "Admin")]
+  admin: String,
+  #[serde(rename = "Collaborator")]
+  collaborator: String,
+  #[serde(rename = "Reader")]
+  reader: String,
+  #[serde(rename = "Editor")]
+  editor: String,
+  #[serde(rename = "Commenter")]
+  commenter: String,
+  #[serde(rename = "Manager")]
+  manager: String,
+}
+
+/// Closed schema for `<lang>/_copy.json` so unknown keys, non-string leaves,
+/// or malformed/empty `roles` entries fail closed during validation and reload.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct MailCopySchema {
+  greeting: String,
+  fallback_label: String,
+  footer: String,
+  code: String,
+  roles: MailRoleLabels,
+  actor_fallback: String,
+  event_fallback: String,
+  document_fallback: String,
+  workspace_fallback: String,
+  row_fallback: String,
+  key_fallback: String,
+  no_expiration: String,
+}
+
+impl MailCopySchema {
+  fn validate(&self, language: &str) -> PortResult<()> {
+    for (key, value) in [
+      ("greeting", self.greeting.as_str()),
+      ("fallbackLabel", self.fallback_label.as_str()),
+      ("footer", self.footer.as_str()),
+      ("code", self.code.as_str()),
+      ("actorFallback", self.actor_fallback.as_str()),
+      ("eventFallback", self.event_fallback.as_str()),
+      ("documentFallback", self.document_fallback.as_str()),
+      ("workspaceFallback", self.workspace_fallback.as_str()),
+      ("rowFallback", self.row_fallback.as_str()),
+      ("keyFallback", self.key_fallback.as_str()),
+      ("noExpiration", self.no_expiration.as_str()),
+      ("roles.Owner", self.roles.owner.as_str()),
+      ("roles.Admin", self.roles.admin.as_str()),
+      ("roles.Collaborator", self.roles.collaborator.as_str()),
+      ("roles.Reader", self.roles.reader.as_str()),
+      ("roles.Editor", self.roles.editor.as_str()),
+      ("roles.Commenter", self.roles.commenter.as_str()),
+      ("roles.Manager", self.roles.manager.as_str()),
+    ] {
+      if value.trim().is_empty() {
+        return Err(PortError::InvalidInput(format!(
+          "Missing mail copy field: {language}/{key}"
+        )));
+      }
+    }
+    Ok(())
+  }
 }
 
 pub struct RenderedMail {
@@ -87,14 +158,20 @@ fn catalog_error(error: tera::Error) -> PortError {
 }
 
 impl MailTemplateRenderer {
-  /// Resolved catalog path captured together with the immutable template bytes.
-  pub fn directory(&self) -> &str {
-    &self.directory
-  }
-  /// Load and validate the complete catalog strictly from an in-memory file map
+  /// Load and validate a complete catalog strictly from an in-memory file map
   /// keyed by `mail/`-relative paths (`_layout.html`, `<lang>/_copy.json`,
   /// `<lang>/<template>.html`, and [`MAIL_INLINE_ASSETS`]).
   pub fn from_files(files: &BTreeMap<String, Vec<u8>>) -> PortResult<Self> {
+    Self::from_files_with_defaults(files, None)
+  }
+
+  /// Load and validate a catalog where `<lang>/_copy.json` may carry sparse
+  /// overrides merged against `defaults` (the shipped release catalog bytes) so
+  /// newly introduced release keys are inherited automatically across upgrades.
+  pub fn from_files_with_defaults(
+    files: &BTreeMap<String, Vec<u8>>,
+    defaults: Option<&BTreeMap<String, Vec<u8>>>,
+  ) -> PortResult<Self> {
     let layout_bytes = files
       .get("_layout.html")
       .ok_or_else(|| PortError::InvalidInput("Missing mail layout: _layout.html".into()))?;
@@ -107,51 +184,19 @@ impl MailTemplateRenderer {
       let copy_bytes = files
         .get(&copy_path)
         .ok_or_else(|| PortError::InvalidInput(format!("Missing mail copy: {copy_path}")))?;
-      let copy_str = std::str::from_utf8(copy_bytes)
+      let effective_copy_bytes = if let Some(base_copy) = defaults.and_then(|d| d.get(&copy_path)) {
+        myoxus_application::template_slot_override::merge_sparse_json_object(base_copy, copy_bytes, &copy_path)
+          .map_err(PortError::InvalidInput)?
+      } else {
+        copy_bytes.clone()
+      };
+      let copy_str = std::str::from_utf8(&effective_copy_bytes)
         .map_err(|_| PortError::InvalidInput(format!("Invalid mail copy UTF-8: {copy_path}")))?;
-      let mut localized_copy: Value = serde_json::from_str(copy_str)
-        .map_err(|_| PortError::InvalidInput(format!("Invalid mail copy: {copy_path}")))?;
-      for key in [
-        "greeting",
-        "fallbackLabel",
-        "footer",
-        "code",
-        "actorFallback",
-        "eventFallback",
-        "documentFallback",
-        "workspaceFallback",
-        "rowFallback",
-      ] {
-        if localized_copy[key].as_str().is_none_or(|value| value.trim().is_empty()) {
-          return Err(PortError::InvalidInput(format!(
-            "Missing mail copy field: {language}/{key}"
-          )));
-        }
-      }
-      // Deployed template volumes preserve operator-editable _copy.json across
-      // upgrades. Fill newly introduced optional keys with localized defaults so
-      // existing installations upgrade without failing startup.
-      if let Some(object) = localized_copy.as_object_mut() {
-        let (default_key_fallback, default_no_expiration) = match language {
-          "de" => ("MCP-API-Key", "Kein Ablaufdatum"),
-          "fr" => ("Clé API MCP", "Aucune expiration"),
-          "es" => ("Clave API de MCP", "Sin caducidad"),
-          "it" => ("Chiave API MCP", "Nessuna scadenza"),
-          _ => ("MCP API key", "No expiration"),
-        };
-        for (key, fallback) in [
-          ("keyFallback", default_key_fallback),
-          ("noExpiration", default_no_expiration),
-        ] {
-          if object
-            .get(key)
-            .and_then(Value::as_str)
-            .is_none_or(|value| value.trim().is_empty())
-          {
-            object.insert(key.into(), Value::String(fallback.into()));
-          }
-        }
-      }
+      let schema: MailCopySchema = serde_json::from_str(copy_str)
+        .map_err(|err| PortError::InvalidInput(format!("Invalid mail copy {copy_path}: {err}")))?;
+      schema.validate(language)?;
+      let localized_copy = serde_json::to_value(&schema)
+        .map_err(|err| PortError::InvalidInput(format!("Serialize mail copy {copy_path}: {err}")))?;
       copy.insert(language.into(), localized_copy);
       for template in MailTemplate::ALL {
         let name = format!("{language}/{}.html", template.name());
@@ -177,12 +222,105 @@ impl MailTemplateRenderer {
         bytes: bytes.clone(),
       });
     }
-    Ok(Self {
-      directory: String::new(),
-      tera,
-      copy,
-      assets,
-    })
+    Ok(Self { tera, copy, assets })
+  }
+
+  /// Build deterministic sample [`TemplateMail`] data for `slot_path` addressed
+  /// to `recipient` (for `_layout.html` or `<lang>/_copy.json`, selects a
+  /// representative `verify-email` template in the requested or slot language).
+  /// Shared by fail-safe smoke validation, Admin live previews, and test-mail
+  /// delivery (`sendMailTemplateSlotTest`).
+  pub fn sample_mail_for_slot(
+    recipient: &str,
+    slot_path: &str,
+    locale_override: Option<&str>,
+  ) -> PortResult<(&'static str, myoxus_application::ports::TemplateMail)> {
+    let (slot_lang, template) = if slot_path == "_layout.html" {
+      (Self::language(locale_override, "en"), MailTemplate::VerifyEmail)
+    } else if let Some((lang, rest)) = slot_path.split_once('/') {
+      let Some(&canonical_lang) = MAIL_LANGUAGES.iter().find(|&&l| l == lang) else {
+        return Err(PortError::InvalidInput(format!(
+          "Unknown mail template slot language: {slot_path}"
+        )));
+      };
+      if rest == "_copy.json" {
+        (canonical_lang, MailTemplate::VerifyEmail)
+      } else {
+        let stem = rest
+          .strip_suffix(".html")
+          .ok_or_else(|| PortError::InvalidInput(format!("Unknown mail template slot: {slot_path}")))?;
+        let tpl = MailTemplate::ALL
+          .iter()
+          .copied()
+          .find(|t| t.name() == stem)
+          .ok_or_else(|| PortError::InvalidInput(format!("Unknown mail template slot: {slot_path}")))?;
+        (canonical_lang, tpl)
+      }
+    } else {
+      return Err(PortError::InvalidInput(format!(
+        "Unknown mail template slot: {slot_path}"
+      )));
+    };
+    let mut mail = myoxus_application::ports::TemplateMail::new(
+      recipient,
+      template,
+      myoxus_application::ports::MailPresentation::default(),
+      serde_json::json!({
+        "actor": "Alex Rivera",
+        "email": recipient,
+        "workspace_name": "Product Engineering",
+        "document_title": "Q4 Architecture Review",
+        "row_title": "Release Checklist",
+        "field_name": "Due Date",
+        "role": "Admin",
+        "summary": "Scheduled review and deployment readiness check.",
+        "event_title": "Weekly Engineering Sync",
+        "starts_at": "2026-10-12T09:00:00Z",
+        "ends_at": "2026-10-12T10:00:00Z",
+        "previous_starts_at": "2026-10-11T09:00:00Z",
+        "scheduled_label": "2026-10-12T08:30:00Z",
+        "location": "Conference Room B",
+        "key_name": "mcp:production",
+        "key_scopes": ["read:workspaces", "read:docs"],
+        "created_at": "2026-10-12T08:00:00Z",
+        "expires_at": "2026-11-12T08:00:00Z",
+        "url": "https://myoxus.example/workspace/sample",
+        "otp": "482910"
+      }),
+    );
+    mail.presentation.locale = slot_lang.to_owned();
+    Ok((slot_lang, mail))
+  }
+
+  /// Build deterministic sample mail data and render the template corresponding
+  /// to `slot_path` (for `_layout.html` or `<lang>/_copy.json`, renders a
+  /// representative `verify-email` template in the requested or slot language).
+  /// Shared by fail-safe smoke validation and Admin live previews.
+  pub fn render_sample_for_slot(&self, slot_path: &str, locale_override: Option<&str>) -> PortResult<RenderedMail> {
+    let (slot_lang, mail) = Self::sample_mail_for_slot("preview@myoxus.example", slot_path, locale_override)?;
+    super::render::render_mail(self, &mail, "https://myoxus.example", slot_lang)
+  }
+
+  /// Smoke-validate rendering for an edited mail slot so runtime Tera variable,
+  /// filter, or block errors are caught before activation.
+  pub fn smoke_validate_slot(&self, slot_path: &str) -> PortResult<()> {
+    if slot_path == "_layout.html" {
+      for tpl in MailTemplate::ALL {
+        self.render_sample_for_slot(&format!("en/{}.html", tpl.name()), Some("en"))?;
+      }
+      for lang in MAIL_LANGUAGES {
+        self.render_sample_for_slot(&format!("{lang}/verify-email.html"), Some(lang))?;
+      }
+      return Ok(());
+    }
+    if let Some((lang, "_copy.json")) = slot_path.split_once('/') {
+      for tpl in MailTemplate::ALL {
+        self.render_sample_for_slot(&format!("{lang}/{}.html", tpl.name()), Some(lang))?;
+      }
+      return Ok(());
+    }
+    self.render_sample_for_slot(slot_path, None)?;
+    Ok(())
   }
 
   /// Load and validate the complete catalog once from disk.
@@ -241,9 +379,7 @@ impl MailTemplateRenderer {
       let bytes = fs::read(&resolved).map_err(|_| missing_mail_error(&relative))?;
       files.insert(relative, bytes);
     }
-    let mut renderer = Self::from_files(&files)?;
-    renderer.directory = directory.into();
-    Ok(renderer)
+    Self::from_files(&files)
   }
 
   pub fn language(locale: Option<&str>, default_locale: &str) -> &'static str {

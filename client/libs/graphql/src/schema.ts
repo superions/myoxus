@@ -4269,6 +4269,17 @@ export enum TemplateLibrarySort {
   UpdatedDesc = "UpdatedDesc",
 }
 
+export enum TemplateSlotScope {
+  HTML = "HTML",
+  MAIL = "MAIL",
+}
+
+export enum TemplateSlotStatus {
+  INCOMPATIBLE = "INCOMPATIBLE",
+  OVERRIDDEN = "OVERRIDDEN",
+  SYSTEM = "SYSTEM",
+}
+
 export enum TemplateSourceType {
   Builtin = "Builtin",
   Bundle = "Bundle",

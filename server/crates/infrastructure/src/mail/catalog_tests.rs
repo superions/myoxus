@@ -4,7 +4,7 @@ use myoxus_application::ports::MailTemplate;
 use serde_json::json;
 
 fn sender(directory: &str) -> SmtpMailAdapter {
-  SmtpMailAdapter::new(
+  SmtpMailAdapter::new_from_dir(
     MailConfig {
       smtp_host: "127.0.0.1".into(),
       smtp_port: 1025,
@@ -16,9 +16,9 @@ fn sender(directory: &str) -> SmtpMailAdapter {
       fallback_smtp: None,
       fallback_domains: vec![],
       from_email: "Myoxus <noreply@example.test>".into(),
-      template_dir: directory.into(),
     },
     None,
+    directory,
   )
   .expect("valid catalog")
 }
@@ -69,35 +69,42 @@ async fn complete_catalog_renders_escaped_html_text_and_mime_in_five_languages()
 }
 
 #[tokio::test]
-async fn upgraded_catalog_tolerates_preserved_copy_json_without_mcp_key_fields() {
-  let temp = tempfile::tempdir().expect("temp mail catalog");
+async fn upgraded_catalog_tolerates_sparse_copy_json_without_mcp_key_fields() {
   let stock = std::path::Path::new(STOCK);
-  std::fs::copy(stock.join("_layout.html"), temp.path().join("_layout.html")).expect("copy layout");
-  std::fs::create_dir_all(temp.path().join("assets")).expect("assets dir");
-  for asset in [
-    "product-mark.png",
-    "inter-regular-latin.woff2",
-    "inter-regular-latin-ext.woff2",
-  ] {
-    std::fs::copy(stock.join("assets").join(asset), temp.path().join("assets").join(asset)).expect("copy asset");
-  }
+  let base = crate::feature_bundles::capture_mail_catalog_from_root(stock).expect("capture stock mail catalog");
+  let mut overridden_files = base.files.clone();
   for language in MAIL_LANGUAGES {
-    let dst = temp.path().join(language);
-    std::fs::create_dir_all(&dst).expect("lang dir");
-    let mut copy: serde_json::Value =
-      serde_json::from_str(&std::fs::read_to_string(stock.join(language).join("_copy.json")).expect("read copy"))
-        .expect("parse copy");
+    let key = format!("{language}/_copy.json");
+    let mut copy: serde_json::Value = serde_json::from_slice(&base.files[&key]).expect("parse base copy");
     let obj = copy.as_object_mut().expect("copy object");
     obj.remove("keyFallback");
     obj.remove("noExpiration");
-    std::fs::write(dst.join("_copy.json"), serde_json::to_string_pretty(&copy).unwrap()).expect("write legacy copy");
-    for template in MailTemplate::ALL {
-      let file = format!("{}.html", template.name());
-      std::fs::copy(stock.join(language).join(&file), dst.join(&file)).expect("copy template");
-    }
+    overridden_files.insert(key, serde_json::to_vec(&copy).unwrap());
   }
 
-  let adapter = sender(temp.path().to_str().expect("utf8 path"));
+  // Strict from_files without release defaults rejects missing required keys.
+  assert!(MailTemplateRenderer::from_files(&overridden_files).is_err());
+
+  // Sparse merge against the release base catalog inherits new release keys automatically.
+  let renderer = Arc::new(
+    MailTemplateRenderer::from_files_with_defaults(&overridden_files, Some(&base.files)).expect("sparse merge"),
+  );
+  let adapter = SmtpMailAdapter::with_renderer(
+    MailConfig {
+      smtp_host: "127.0.0.1".into(),
+      smtp_port: 1025,
+      smtp_name: None,
+      smtp_user: None,
+      smtp_pass: None,
+      smtp_transport: SmtpTransportMode::Plain,
+      smtp_verify_certificate: true,
+      fallback_smtp: None,
+      fallback_domains: vec![],
+      from_email: "Myoxus <noreply@example.test>".into(),
+    },
+    None,
+    renderer,
+  );
   let mut mail = TemplateMail::new(
     "owner@example.test",
     MailTemplate::McpApiKeyCreated,
@@ -108,7 +115,7 @@ async fn upgraded_catalog_tolerates_preserved_copy_json_without_mcp_key_fields()
   let rendered = adapter
     .render_mail(&mail)
     .await
-    .expect("upgraded catalog renders with localized defaults");
+    .expect("sparse copy renders with release defaults");
   assert!(rendered.subject.contains("MCP-API-Key"));
   assert!(rendered.text.contains("Kein Ablaufdatum"));
 }

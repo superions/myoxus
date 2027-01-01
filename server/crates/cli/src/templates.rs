@@ -26,6 +26,7 @@ use crate::services::Services;
 
 mod feature_bundle;
 mod release_recovery;
+mod slot_overrides;
 pub use feature_bundle::{FeatureBundleCommand, run_feature_bundle};
 pub use release_recovery::preview as preview_release_recovery;
 
@@ -94,6 +95,9 @@ pub enum TemplatesCommand {
   RecoverRelease(release_recovery::RecoveryArgs),
   /// Replace eligible assignments after a shipped default changes.
   ReplaceDefault(TemplatesReplaceDefaultArgs),
+  /// Manage sparse Mail and Standard HTML template slot overrides (`list`, `export`, `import`, `reset`).
+  #[command(subcommand)]
+  Overrides(slot_overrides::OverridesCommand),
 }
 
 /// Arguments for `templates import`.
@@ -420,6 +424,7 @@ pub async fn run(cmd: TemplatesCommand, svc: &Services, json: bool) -> anyhow::R
     TemplatesCommand::RepairAttribution(args) => crate::template_repair::run(args, pool, json).await,
     TemplatesCommand::RecoverRelease(args) => release_recovery::run(args, svc, json).await,
     TemplatesCommand::ReplaceDefault(args) => replace_default(args, svc, json).await,
+    TemplatesCommand::Overrides(cmd) => slot_overrides::run(cmd, svc, json).await,
   }
 }
 

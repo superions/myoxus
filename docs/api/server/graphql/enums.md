@@ -2314,6 +2314,27 @@ Job type discriminator (import vs reconcile).
 | `UpdatedAsc` |  |
 | `UpdatedDesc` |  |
 
+## TemplateSlotScope
+
+Editable sparse-override template scope (\`mail\` or standard \`html\` pages).
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `HTML` |  |
+| `MAIL` |  |
+
+## TemplateSlotStatus
+
+Live overlay status of an individual editable template slot.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `INCOMPATIBLE` |  |
+| `OVERRIDDEN` |  |
+| `SYSTEM` |  |
+
 ## TemplateSourceType
 
 Template source discriminator.

@@ -8636,3 +8636,323 @@ async fn diagram_starter_bundle_does_not_requeue_release_workspaces_needing_reco
     other => panic!("expected InvalidInput mentioning catalog-only for manual update, got: {other:?}"),
   }
 }
+
+#[tokio::test]
+async fn template_slot_overrides_graphql_rest_authz_sparse_skip_preview_and_test_mail() {
+  use myoxus_tests::smtp_fixture::{SmtpFixture, SmtpFixtureAuth, SmtpFixtureOptions};
+
+  let smtp = SmtpFixture::start(SmtpFixtureOptions::plain(SmtpFixtureAuth::None)).await;
+  let smtp_host = smtp.host().to_owned();
+  let smtp_port = smtp.port();
+  let (app, pool, auth_store) = helpers::setup_app_with_config_override(move |cfg| {
+    cfg.mail.smtp_host = Some(smtp_host.clone());
+    cfg.mail.smtp_port = smtp_port;
+    cfg.mail.smtp_transport = myoxus_infrastructure::mail::SmtpTransportMode::Plain;
+    cfg.mail.sender = "noreply@myoxus.example".to_owned();
+  })
+  .await;
+
+  sqlx::query("DELETE FROM template_slot_overrides")
+    .execute(&pool)
+    .await
+    .expect("clean template_slot_overrides before test");
+
+  let (admin_user_id, admin_session) = helpers::seed_admin(&pool, &auth_store).await;
+  let (member_user_id, member_session) = helpers::seed_user(&pool, &auth_store, "slot-member").await;
+
+  async fn gql_post(app: &axum::Router, session_id: Uuid, query: &str, variables: Value) -> Value {
+    let payload = json!({ "query": query, "variables": variables });
+    let resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri("/graphql")
+          .header("content-type", "application/json")
+          .header("cookie", format!("affine_session={session_id}"))
+          .body(Body::from(payload.to_string()))
+          .expect("build gql request"),
+      )
+      .await
+      .expect("send gql request");
+    let bytes = resp.into_body().collect().await.expect("body").to_bytes();
+    serde_json::from_slice::<Value>(&bytes).expect("parse gql json")
+  }
+
+  async fn gql_multipart_slot_zip(app: &axum::Router, session_id: Uuid, scope: &str, zip_bytes: Vec<u8>) -> Value {
+    let boundary = "X-BOUNDARY-SLOT-ZIP";
+    let operations = json!({
+      "query": "mutation ImportSlots($scope: TemplateSlotScope!, $file: Upload!) { admin { importTemplateSlotOverridesZip(scope: $scope, file: $file) { importedCount skippedUnchangedCount deletedCount activeOverrideCount diagnostics { slotPath status } } } }",
+      "variables": { "scope": scope, "file": null }
+    })
+    .to_string();
+    let map = json!({ "0": ["variables.file"] }).to_string();
+    let mut body = Vec::new();
+    body.extend_from_slice(
+      format!("--{boundary}\r\nContent-Disposition: form-data; name=\"operations\"\r\n\r\n{operations}\r\n").as_bytes(),
+    );
+    body.extend_from_slice(
+      format!("--{boundary}\r\nContent-Disposition: form-data; name=\"map\"\r\n\r\n{map}\r\n").as_bytes(),
+    );
+    body.extend_from_slice(format!("--{boundary}\r\nContent-Disposition: form-data; name=\"0\"; filename=\"slots.zip\"\r\nContent-Type: application/zip\r\n\r\n").as_bytes());
+    body.extend_from_slice(&zip_bytes);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let resp = app
+      .clone()
+      .oneshot(
+        Request::builder()
+          .method("POST")
+          .uri("/graphql")
+          .header("content-type", format!("multipart/form-data; boundary={boundary}"))
+          .header("cookie", format!("affine_session={session_id}"))
+          .body(Body::from(body))
+          .expect("build multipart request"),
+      )
+      .await
+      .expect("send multipart request");
+    let bytes = resp.into_body().collect().await.expect("body").to_bytes();
+    serde_json::from_slice::<Value>(&bytes).expect("parse multipart json")
+  }
+
+  let outcome = tokio::spawn({
+    let app = app.clone();
+    let pool = pool.clone();
+    async move {
+      // 1. Non-admin callers are rejected (403 REST + GraphQL error on every operation).
+      for uri in [
+        "/api/admin/templates/slots/mail/export?variant=system",
+        "/api/admin/templates/slots/html/export?variant=effective",
+      ] {
+        let resp = app
+          .clone()
+          .oneshot(
+            Request::builder()
+              .method("GET")
+              .uri(uri)
+              .header("cookie", format!("affine_session={member_session}"))
+              .body(Body::empty())
+              .expect("rest req"),
+          )
+          .await
+          .expect("rest resp");
+        assert_eq!(resp.status(), axum::http::StatusCode::FORBIDDEN, "non-admin must get 403 on {uri}");
+      }
+
+      for (q, vars) in [
+        ("query { admin { templateSlotOverrides(scope: MAIL) { slotPath } } }", json!({})),
+        ("query { admin { templateSlotContent(scope: MAIL, slotPath: \"de/verify-email.html\") { slotPath } } }", json!({})),
+        ("mutation { admin { upsertTemplateSlotOverride(scope: MAIL, slotPath: \"de/verify-email.html\", content: \"x\") { slotPath } } }", json!({})),
+        ("mutation { admin { resetTemplateSlotOverride(scope: MAIL, slotPath: \"de/verify-email.html\") { slotPath } } }", json!({})),
+        ("mutation { admin { resetAllTemplateSlotOverrides(scope: MAIL) } }", json!({})),
+        ("mutation { admin { previewMailTemplateSlot(slotPath: \"de/verify-email.html\") { valid } } }", json!({})),
+        ("mutation { admin { sendMailTemplateSlotTest(slotPath: \"de/verify-email.html\") } }", json!({})),
+        ("mutation { admin { previewHtmlTemplateSlot(slotPath: \"assets/public.css\") { valid } } }", json!({})),
+      ] {
+        let body = gql_post(&app, member_session, q, vars).await;
+        assert!(body.get("errors").and_then(|e| e.as_array()).is_some_and(|a| !a.is_empty()), "non-admin must fail on {q}: {body}");
+      }
+      let unauth_zip = gql_multipart_slot_zip(&app, member_session, "MAIL", vec![0x50, 0x4b, 0x05, 0x06]).await;
+      assert!(unauth_zip.get("errors").and_then(|e| e.as_array()).is_some_and(|a| !a.is_empty()));
+
+      // 2. Admin lists HTML slots — strictly standard-page slots, zero locked OAuth/JS files.
+      let html_list = gql_post(
+        &app,
+        admin_session,
+        "query { admin { templateSlotOverrides(scope: HTML) { slotPath group locale status } } }",
+        json!({}),
+      )
+      .await;
+      let html_slots = html_list["data"]["admin"]["templateSlotOverrides"]
+        .as_array()
+        .expect("html slot array");
+      assert!(!html_slots.is_empty());
+      for entry in html_slots {
+        let path = entry["slotPath"].as_str().unwrap();
+        assert!(!path.contains("mcp_oauth") && !path.ends_with(".js"), "locked slot leaked: {path}");
+        assert_eq!(entry["status"], "SYSTEM");
+      }
+
+      // 3. Export pure system Mail ZIP via REST & re-import unmodified ZIP -> 0 rows written!
+      let export_resp = app
+        .clone()
+        .oneshot(
+          Request::builder()
+            .method("GET")
+            .uri("/api/admin/templates/slots/mail/export?variant=system")
+            .header("cookie", format!("affine_session={admin_session}"))
+            .body(Body::empty())
+            .expect("export req"),
+        )
+        .await
+        .expect("export resp");
+      assert_eq!(export_resp.status(), axum::http::StatusCode::OK);
+      assert!(export_resp.headers().contains_key("x-template-export-container-sha256"));
+      let system_mail_zip = export_resp.into_body().collect().await.expect("zip body").to_bytes().to_vec();
+
+      let reimport = gql_multipart_slot_zip(&app, admin_session, "MAIL", system_mail_zip).await;
+      assert!(reimport.get("errors").is_none(), "unexpected errors: {reimport}");
+      let res = &reimport["data"]["admin"]["importTemplateSlotOverridesZip"];
+      assert_eq!(res["importedCount"], 0);
+      assert!(res["skippedUnchangedCount"].as_i64().unwrap() > 10);
+      assert_eq!(res["activeOverrideCount"], 0);
+      let db_count: i64 = sqlx::query_scalar("SELECT count(*) FROM template_slot_overrides")
+        .fetch_one(&pool)
+        .await
+        .expect("count");
+      assert_eq!(db_count, 0);
+
+      // 4. Inspect content, save valid Mail override, verify preview + real SMTP test mail, then byte-identical auto-delete.
+      let content_res = gql_post(
+        &app,
+        admin_session,
+        "query($s: TemplateSlotScope!, $p: String!) { admin { templateSlotContent(scope: $s, slotPath: $p) { systemContent effectiveContent overrideContent status } } }",
+        json!({ "s": "MAIL", "p": "de/verify-email.html" }),
+      )
+      .await;
+      let system_mail = content_res["data"]["admin"]["templateSlotContent"]["systemContent"]
+        .as_str()
+        .expect("systemContent")
+        .to_owned();
+      assert!(content_res["data"]["admin"]["templateSlotContent"]["overrideContent"].is_null());
+
+      let custom_mail = system_mail.replacen(
+        "{% endblock subject %}",
+        " UT10-04-LIVE-MARKER{% endblock subject %}",
+        1,
+      );
+      assert_ne!(custom_mail, system_mail);
+
+      // Invalid Tera preview returns valid=false without throwing server error.
+      let bad_preview = gql_post(
+        &app,
+        admin_session,
+        "mutation($p: String!, $d: String) { admin { previewMailTemplateSlot(slotPath: $p, draftContent: $d) { valid error } } }",
+        json!({ "p": "de/verify-email.html", "d": "{% if unclosed %}" }),
+      )
+      .await;
+      assert_eq!(bad_preview["data"]["admin"]["previewMailTemplateSlot"]["valid"], false);
+      assert!(bad_preview["data"]["admin"]["previewMailTemplateSlot"]["error"].is_string());
+
+      // Upsert valid Mail override -> status OVERRIDDEN.
+      let upserted = gql_post(
+        &app,
+        admin_session,
+        "mutation($s: TemplateSlotScope!, $p: String!, $c: String!) { admin { upsertTemplateSlotOverride(scope: $s, slotPath: $p, content: $c) { status overrideSha256 } } }",
+        json!({ "s": "MAIL", "p": "de/verify-email.html", "c": custom_mail }),
+      )
+      .await;
+      assert_eq!(upserted["data"]["admin"]["upsertTemplateSlotOverride"]["status"], "OVERRIDDEN");
+
+      // Send live test mail via configured SmtpFixture -> delivered with custom marker!
+      let sent = gql_post(
+        &app,
+        admin_session,
+        "mutation($p: String!) { admin { sendMailTemplateSlotTest(slotPath: $p) } }",
+        json!({ "p": "de/verify-email.html" }),
+      )
+      .await;
+      assert_eq!(sent["data"]["admin"]["sendMailTemplateSlotTest"], true, "send test mail failed: {sent}");
+      let delivered = smtp.messages().await;
+      assert_eq!(delivered.len(), 1);
+      assert!(
+        delivered[0].contains("UT10-04-LIVE-MARKER"),
+        "expected custom marker in delivered MIME message, got:\n{}",
+        delivered[0]
+      );
+
+      // Saving byte-identical system default auto-deletes the override row!
+      let auto_deleted = gql_post(
+        &app,
+        admin_session,
+        "mutation($s: TemplateSlotScope!, $p: String!, $c: String!) { admin { upsertTemplateSlotOverride(scope: $s, slotPath: $p, content: $c) { status overrideSha256 } } }",
+        json!({ "s": "MAIL", "p": "de/verify-email.html", "c": system_mail }),
+      )
+      .await;
+      assert_eq!(auto_deleted["data"]["admin"]["upsertTemplateSlotOverride"]["status"], "SYSTEM");
+      let db_count_after: i64 = sqlx::query_scalar("SELECT count(*) FROM template_slot_overrides WHERE scope = 'mail'")
+        .fetch_one(&pool)
+        .await
+        .expect("count after auto-delete");
+      assert_eq!(db_count_after, 0);
+
+      // 5. HTML preview works for public.css & social_card.svg.tera, rejects locked mcp_oauth.html.tera; upsert + resetAll leaves 0 rows.
+      let css_preview = gql_post(
+        &app,
+        admin_session,
+        "mutation($p: String!, $d: String) { admin { previewHtmlTemplateSlot(slotPath: $p, draftContent: $d) { valid html contentType } } }",
+        json!({ "p": "assets/public.css", "d": "body { color: #223344; }" }),
+      )
+      .await;
+      assert_eq!(css_preview["data"]["admin"]["previewHtmlTemplateSlot"]["valid"], true);
+      assert!(css_preview["data"]["admin"]["previewHtmlTemplateSlot"]["html"].as_str().unwrap().contains("#223344"));
+
+      let svg_preview = gql_post(
+        &app,
+        admin_session,
+        "mutation { admin { previewHtmlTemplateSlot(slotPath: \"social_card.svg.tera\") { valid html contentType } } }",
+        json!({}),
+      )
+      .await;
+      assert_eq!(svg_preview["data"]["admin"]["previewHtmlTemplateSlot"]["valid"], true);
+      assert_eq!(svg_preview["data"]["admin"]["previewHtmlTemplateSlot"]["contentType"], "image/svg+xml");
+
+      let locked_preview = gql_post(
+        &app,
+        admin_session,
+        "mutation { admin { previewHtmlTemplateSlot(slotPath: \"mcp_oauth.html.tera\") { valid error } } }",
+        json!({}),
+      )
+      .await;
+      assert_eq!(locked_preview["data"]["admin"]["previewHtmlTemplateSlot"]["valid"], false);
+
+      let locked_upsert = gql_post(
+        &app,
+        admin_session,
+        "mutation { admin { upsertTemplateSlotOverride(scope: HTML, slotPath: \"assets/public.js\", content: \"alert(1)\") { status } } }",
+        json!({}),
+      )
+      .await;
+      assert!(locked_upsert.get("errors").and_then(|e| e.as_array()).is_some_and(|a| !a.is_empty()));
+
+      let html_upsert = gql_post(
+        &app,
+        admin_session,
+        "mutation { admin { upsertTemplateSlotOverride(scope: HTML, slotPath: \"assets/public.css\", content: \"body { margin: 0; }\") { status } } }",
+        json!({}),
+      )
+      .await;
+      assert_eq!(html_upsert["data"]["admin"]["upsertTemplateSlotOverride"]["status"], "OVERRIDDEN");
+
+      let reset_all = gql_post(
+        &app,
+        admin_session,
+        "mutation { admin { resetAllTemplateSlotOverrides(scope: HTML) } }",
+        json!({}),
+      )
+      .await;
+      assert_eq!(reset_all["data"]["admin"]["resetAllTemplateSlotOverrides"], 1);
+    }
+  })
+  .await;
+
+  sqlx::query("DELETE FROM template_slot_overrides")
+    .execute(&pool)
+    .await
+    .expect("cleanup template_slot_overrides");
+  sqlx::query("DELETE FROM admin_audit_log WHERE target_type = 'template_slot_override'")
+    .execute(&pool)
+    .await
+    .expect("cleanup template_slot_override audits");
+  sqlx::query("DELETE FROM users WHERE id = ANY($1)")
+    .bind(&[admin_user_id, member_user_id][..])
+    .execute(&pool)
+    .await
+    .expect("cleanup users");
+
+  if let Err(err) = outcome {
+    if err.is_panic() {
+      std::panic::resume_unwind(err.into_panic());
+    }
+    panic!("slot override integration task cancelled: {err}");
+  }
+}
