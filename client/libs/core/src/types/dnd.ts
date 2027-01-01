@@ -1,3 +1,4 @@
+import type { ExtractedDroppedFiles } from "@myoxus/core/modules/organize/folder-file-drop";
 import type { DNDData } from "@myoxus/ui-facade";
 
 export type MyoxusDNDEntity =
@@ -29,6 +30,10 @@ export type MyoxusDNDEntity =
 export interface MyoxusDNDData extends DNDData {
   draggable: {
     entity?: MyoxusDNDEntity;
+    /** True while dragging OS files over a drop target (before file contents are exposed). */
+    externalFilesPresent?: boolean;
+    /** Synchronously extracted OS files and directory count populated on external `drop`. */
+    externalFiles?: ExtractedDroppedFiles;
     /**
      * Optional multi-entity payload for drags that originate from a selected
      * document set. Drop targets must keep the single `entity` fallback because

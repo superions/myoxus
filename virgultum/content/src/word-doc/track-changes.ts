@@ -97,6 +97,12 @@ export interface WordDocTrackChangesOptions {
   readonly respectProtection?: boolean;
   readonly collapseOwnInsert?: boolean;
   readonly trackChanges?: boolean;
+  /**
+   * Explicitly clear formatting attributes present on the preceding `Y.Text`
+   * character that are absent from `attrs`, preventing Yjs left-neighbor
+   * inheritance from bleeding styles across adjacent pasted runs.
+   */
+  readonly exactAttrs?: boolean;
 }
 
 export interface WordDocAcceptRejectOptions {
@@ -704,6 +710,7 @@ function buildInsertAttrsForTrackChanges(
   pos: number,
   attrs: WordDocCharProps | undefined,
   insRevId: string | undefined,
+  exactAttrs = false,
 ): Record<string, unknown> | undefined {
   const out: Record<string, unknown> = {};
   if (attrs) {
@@ -716,7 +723,9 @@ function buildInsertAttrsForTrackChanges(
   }
   if (insRevId) {
     out.ins = insRevId;
-    return out;
+    if (!exactAttrs) {
+      return out;
+    }
   }
 
   if (pos > 0) {
@@ -725,9 +734,18 @@ function buildInsertAttrsForTrackChanges(
       const len = typeof op.insert === "string" ? op.insert.length : 1;
       const opEnd = cursor + len;
       if (pos > cursor && pos <= opEnd) {
-        if (op.attributes?.ins) out.ins = null;
-        if (op.attributes?.del) out.del = null;
-        if (op.attributes?.fmtChange) out.fmtChange = null;
+        if (exactAttrs && op.attributes) {
+          for (const key of Object.keys(op.attributes)) {
+            if (key === "ins" && insRevId) continue;
+            if (!Object.prototype.hasOwnProperty.call(out, key)) {
+              out[key] = null;
+            }
+          }
+        } else {
+          if (op.attributes?.ins) out.ins = null;
+          if (op.attributes?.del) out.del = null;
+          if (op.attributes?.fmtChange) out.fmtChange = null;
+        }
         break;
       }
       cursor = opEnd;
@@ -771,6 +789,7 @@ export function trackedInsertText(
       insertedAt,
       attrs,
       revId,
+      Boolean(options.exactAttrs),
     );
     ytext.insert(insertedAt, clean, insertAttrs);
   }, origin);
@@ -1204,13 +1223,38 @@ export function trackedSplitParagraph(
     rightBlock.set("kind", "para");
 
     const leftProps = readBlockPlainMap(rawLeft, "props");
-    if (leftProps && Object.keys(leftProps).length > 0) {
+    const applyNextStyle = Boolean(
+      options.nextStyleId && rightDeltas.length === 0,
+    );
+    if (applyNextStyle) {
+      // Start a clean following paragraph under `nextStyleId` without copying
+      // heading direct overrides or historical `fmtChange`/`numChange` metadata.
+      const nextProps: Record<string, unknown> = {
+        style: options.nextStyleId,
+      };
+      if (leftProps && typeof leftProps.bidi === "boolean") {
+        nextProps.bidi = leftProps.bidi;
+      }
+      if (leftProps && typeof leftProps.textDirection === "string") {
+        nextProps.textDirection = leftProps.textDirection;
+      }
+      rightBlock.set("props", nextProps);
+    } else if (leftProps && Object.keys(leftProps).length > 0) {
       rightBlock.set("props", leftProps);
     }
 
     const leftMark = readBlockPlainMap(rawLeft, "mark");
     if (leftMark && Object.keys(leftMark).length > 0) {
-      rightBlock.set("mark", structuredClone(leftMark));
+      if (applyNextStyle) {
+        const preservedMark: Record<string, unknown> = {};
+        if (typeof leftMark.del === "string") preservedMark.del = leftMark.del;
+        if (typeof leftMark.ins === "string") preservedMark.ins = leftMark.ins;
+        if (Object.keys(preservedMark).length > 0) {
+          rightBlock.set("mark", preservedMark);
+        }
+      } else {
+        rightBlock.set("mark", structuredClone(leftMark));
+      }
     }
 
     const leftSection = readBlockPlainMap(rawLeft, "section");

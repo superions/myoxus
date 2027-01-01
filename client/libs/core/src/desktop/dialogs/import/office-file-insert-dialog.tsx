@@ -39,7 +39,10 @@ import {
   presentationFileFormatBadge,
 } from "../../../editor/virgultum/doc-editor/office-block-insert";
 import { showDocxImportNotification } from "./docx-result";
-import { pptxImportErrorText, showPptxImportNotification } from "./pptx-result";
+import {
+  formatPptxImportErrorMessage,
+  showPptxImportNotification,
+} from "./pptx-result";
 
 type InsertChoice = "word_doc" | "insert" | "subpage" | "attachment";
 
@@ -460,7 +463,7 @@ export function OfficeFileInsertDialog({
                 : t["com.myoxus.import.status.failed.title"]()
             }
           >
-            {pptxImportErrorText(t, pptxErrorReason)}
+            {formatPptxImportErrorMessage(t, pptxErrorReason)}
           </Notice>
         ) : null}
 

@@ -732,6 +732,8 @@ export {
   StatCell,
 } from "./metrics";
 export {
+  type FileDropOverlayProps,
+  FileDropOverlay,
   type UploadTargetProps,
   UploadTarget,
   HiddenFileInput,

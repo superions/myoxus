@@ -319,9 +319,10 @@ pub(crate) fn prepare_presentation_slides_with_fonts_and_visuals(
   })
 }
 
-/// Materializes hash-addressed media assets, creates the workspace document, and marks its
-/// presentation `primary_mode = "presentation"` when `metadata` is configured.
-#[instrument(skip(prepared, blobs, docs, metadata), fields(%workspace, %actor, slide_count = prepared.slide_count))]
+/// Materializes hash-addressed media assets, creates the workspace document, optionally
+/// places it into an Organizer folder atomically, and marks its presentation
+/// `primary_mode = "presentation"` when `metadata` is configured.
+#[instrument(skip(prepared, blobs, docs, metadata), fields(%workspace, %actor, slide_count = prepared.slide_count, has_folder = folder_id.is_some()))]
 pub async fn publish_pptx(
   prepared: PreparedPptx,
   workspace: Uuid,
@@ -329,15 +330,45 @@ pub async fn publish_pptx(
   blobs: &BlobService,
   docs: &DocService,
   metadata: Option<&DocumentMetadataService>,
+  folder_id: Option<String>,
 ) -> Result<ImportedPptx, PptxImportError> {
   if prepared.snapshot.len() > docs.snapshot_ingress_max_bytes() {
     return Err(PptxImportError::TooLarge);
   }
 
+  // Validate target folder existence strictly before uploading extracted slide
+  // media blobs so a deleted/invalid folder or corrupt organizer never leaves
+  // orphaned blobs. The transaction in `PageLifecycleCommand::Create` still
+  // re-verifies atomically under the Organizer lock.
+  if let Some(target_folder_id) = folder_id.as_deref() {
+    let snapshot = crate::organizer::OrganizerService::new(docs.clone())
+      .snapshot(workspace)
+      .await
+      .map_err(|err| match err {
+        crate::organizer::OrganizerError::Storage => {
+          PptxImportError::Storage(AuthError::Storage("failed to load workspace organizer".into()))
+        }
+        _ => PptxImportError::Storage(AuthError::InvalidInput("MIX_WORKBOOK_DESTINATION_UNAVAILABLE".into())),
+      })?;
+    let valid_folder = crate::organizer::resolve_organizer_folder_id(&snapshot, target_folder_id)
+      .is_some_and(|folder| !folder.path.is_empty());
+    if !valid_folder {
+      return Err(PptxImportError::Storage(AuthError::InvalidInput(
+        "MIX_WORKBOOK_DESTINATION_UNAVAILABLE".into(),
+      )));
+    }
+  }
+
   materialize_pptx_assets(prepared.assets, workspace, blobs).await?;
 
   let (doc, sync_updates) = docs
-    .create_page_from_snapshot_with_sync_updates(workspace, actor, Some(prepared.title), prepared.snapshot)
+    .create_page_from_snapshot_in_folder_with_sync_updates(
+      workspace,
+      actor,
+      Some(prepared.title),
+      prepared.snapshot,
+      folder_id,
+    )
     .await?;
 
   if let Some(metadata_service) = metadata {

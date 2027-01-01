@@ -1,7 +1,12 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { nearestWordHighlightId, type WordRgbTuple } from "./palettes";
+import {
+  nearestWordHighlightId,
+  WORD_HIGHLIGHT_PALETTE,
+  type WordHighlightId,
+  type WordRgbTuple,
+} from "./palettes";
 import { sanitizeWordFontName, trySanitizeWordUrl } from "./sanitize";
 import type { WordDocCharProps, WordDocParaProps } from "./story-ops";
 
@@ -89,6 +94,67 @@ const HEADING_STYLE_MAP: Readonly<Record<string, string>> = {
   h5: "Heading5",
   h6: "Heading6",
 };
+
+const CSS_NAMED_HIGHLIGHT_MAP: ReadonlyMap<string, WordHighlightId> = new Map<
+  string,
+  WordHighlightId
+>([
+  ["yellow", "yellow"],
+  ["lime", "brightGreen"],
+  ["aqua", "turquoise"],
+  ["cyan", "turquoise"],
+  ["fuchsia", "pink"],
+  ["magenta", "pink"],
+  ["blue", "blue"],
+  ["red", "red"],
+  ["navy", "darkBlue"],
+  ["teal", "teal"],
+  ["green", "green"],
+  ["purple", "violet"],
+  ["maroon", "darkRed"],
+  ["olive", "darkYellow"],
+  ["gray", "gray50"],
+  ["grey", "gray50"],
+  ["silver", "gray25"],
+  ["black", "black"],
+  ["white", "white"],
+]);
+
+const PALETTE_HIGHLIGHT_LOWER_MAP: ReadonlyMap<string, WordHighlightId> =
+  new Map(
+    WORD_HIGHLIGHT_PALETTE.filter((e) => e.id !== "none").flatMap((entry) => [
+      [entry.id.toLowerCase(), entry.id] as const,
+      [entry.ooxml.toLowerCase(), entry.id] as const,
+    ]),
+  );
+
+function parseCssHighlightValue(
+  raw: string | undefined,
+): WordHighlightId | "clear" | null {
+  if (!raw) return null;
+  const cleaned = raw
+    .replace(/\s*!important\s*$/i, "")
+    .trim()
+    .toLowerCase();
+  if (!cleaned || cleaned === "inherit") return null;
+  if (
+    cleaned === "none" ||
+    cleaned === "transparent" ||
+    cleaned === "auto" ||
+    cleaned === "initial" ||
+    cleaned === "unset"
+  ) {
+    return "clear";
+  }
+  const cssNamed = CSS_NAMED_HIGHLIGHT_MAP.get(cleaned);
+  if (cssNamed) return cssNamed;
+  const paletteNamed = PALETTE_HIGHLIGHT_LOWER_MAP.get(cleaned);
+  if (paletteNamed) return paletteNamed;
+  const rgb = parseCssColorToRgb(cleaned);
+  if (!rgb) return null;
+  const hl = nearestWordHighlightId(rgb);
+  return hl && hl !== "none" ? hl : null;
+}
 
 function parseCssColorToRgb(raw: string | undefined): WordRgbTuple | null {
   if (!raw) return null;
@@ -432,11 +498,25 @@ export function parseSanitizedWordClipboardHtml(
     if (colorRgb) {
       nextProps.color = { Rgb: [colorRgb[0], colorRgb[1], colorRgb[2]] };
     }
-    const bgRgb = parseCssColorToRgb(styles.get("background-color"));
-    if (bgRgb) {
-      const hl = nearestWordHighlightId(bgRgb);
-      if (hl && hl !== "none") {
-        nextProps.highlight = hl;
+    const explicitHighlight = styles.get("mso-highlight");
+    if (explicitHighlight !== undefined) {
+      const parsedExplicit = parseCssHighlightValue(explicitHighlight);
+      if (parsedExplicit === "clear") {
+        delete nextProps.highlight;
+      } else if (parsedExplicit) {
+        nextProps.highlight = parsedExplicit;
+      }
+    } else {
+      const parsedBg = parseCssHighlightValue(styles.get("background-color"));
+      // Ignore generic browser white page background (`rgb(255, 255, 255)` /
+      // `white`) on ordinary elements so pasting/dragging from white paper or
+      // web pages does not stamp opaque `#FFFFFF` highlight boxes onto runs.
+      if (
+        parsedBg &&
+        parsedBg !== "clear" &&
+        (parsedBg !== "white" || tag === "mark")
+      ) {
+        nextProps.highlight = parsedBg;
       }
     }
     const fontName = parseFirstSafeFont(styles.get("font-family"));

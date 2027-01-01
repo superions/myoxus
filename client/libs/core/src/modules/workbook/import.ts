@@ -2,6 +2,7 @@
 import { createOperationUuid } from "@myoxus/core/utils/uuid";
 import { LiveData } from "@myoxus/infra";
 import type { FetchService } from "../server/services/fetch";
+import { isWorkbookFile } from "./preview";
 import type { WorkbookReader } from "./reader";
 
 type Summary = Awaited<ReturnType<WorkbookReader["info"]>>;
@@ -32,10 +33,21 @@ type ImportContext = {
   read: (id: string, signal: AbortSignal) => Promise<Summary>;
 };
 
-function failure(status: number): Failure {
+function normalizeWorkbookFilename(name?: string | null): string {
+  const trimmed = (name ?? "").trim();
+  if (/.+\.xlsx$/i.test(trimmed)) return trimmed;
+  const base = trimmed.replace(/\.+$/, "") || "workbook";
+  return `${base}.xlsx`;
+}
+
+function classifyWorkbookImportFailure(
+  status: number,
+  code?: unknown,
+): Failure {
   if (status === 401 || status === 403 || status === 404) return "permission";
   if (status === 413) return "size";
   if (status === 507) return "quota";
+  if (code === "invalid_folder") return "unavailable";
   if ([400, 415, 422].includes(status)) return "format";
   return status >= 500 || status === 408 ? "uncertain" : "failed";
 }
@@ -46,13 +58,21 @@ export class WorkbookImport {
   readonly state$ = new LiveData<WorkbookImportAttempt | null>(null);
   private controller?: AbortController;
   private source?: Source;
+  private folderId?: string;
   private receipt?: { id: string; title: string };
   private sent = false;
   private disposed = false;
 
   constructor(private readonly context: ImportContext) {}
 
-  begin(pick: () => Promise<Source | undefined>) {
+  isBusy(): boolean {
+    return Boolean(this.controller);
+  }
+
+  start(
+    pick: () => Promise<Source | undefined>,
+    options?: { folderId?: string },
+  ) {
     const current = this.state$.value;
     if (this.disposed) return;
     if (
@@ -62,9 +82,45 @@ export class WorkbookImport {
     )
       return current.operationId;
     this.clear();
+    this.folderId = options?.folderId;
     const id = createOperationUuid();
     void this.run(id, pick);
     return id;
+  }
+
+  /** Run one workbook import attempt to completion and return its terminal state.
+   * Returns `null` if another import or uncertain receipt currently owns this service. */
+  async import(
+    pick: () => Promise<Source | undefined>,
+    options?: { folderId?: string },
+  ): Promise<WorkbookImportAttempt | null> {
+    const current = this.state$.value;
+    if (this.disposed) return null;
+    if (
+      current &&
+      (this.controller ||
+        (current.status === "error" && current.reason === "uncertain"))
+    ) {
+      return null;
+    }
+    this.clear();
+    this.folderId = options?.folderId;
+    const id = createOperationUuid();
+    await this.run(id, pick);
+    const finalState = this.state$.value;
+    return finalState?.operationId === id ? finalState : null;
+  }
+
+  /** Reset a terminal completed or non-uncertain error attempt after batch consumption. */
+  dismissTerminal(id: string) {
+    const current = this.state$.value;
+    if (!current || current.operationId !== id || this.controller) return;
+    if (
+      current.status === "complete" ||
+      (current.status === "error" && current.reason !== "uncertain")
+    ) {
+      this.clear();
+    }
   }
 
   retry(id: string) {
@@ -101,6 +157,7 @@ export class WorkbookImport {
     this.controller = undefined;
     this.sent = false;
     this.source = undefined;
+    this.folderId = undefined;
     this.receipt = undefined;
     this.state$.next(null);
   }
@@ -131,12 +188,12 @@ export class WorkbookImport {
       }
       if (!this.receipt) {
         const file = this.source;
-        if (
-          !file ||
-          !/\.xlsx$/i.test(file.name) ||
-          ("blobKey" in file ? !file.blobKey : !file.size)
-        )
-          return fail("format");
+        const validSource =
+          Boolean(file) &&
+          (file && "blobKey" in file
+            ? /.+\.xlsx$/i.test(file.name) && Boolean(file.blobKey)
+            : Boolean(file && isWorkbookFile(file) && file.size > 0));
+        if (!file || !validSource) return fail("format");
         if ("size" in file && file.size > 32 * 1024 * 1024) return fail("size");
         publish({ status: "uploading" });
         const server = this.context.transport();
@@ -154,11 +211,15 @@ export class WorkbookImport {
             blobKey: file.blobKey,
             filename: file.name,
             operationId,
+            ...(this.folderId ? { folderId: this.folderId } : {}),
           });
         } else {
           body = new FormData();
-          body.set("file", file);
+          body.set("file", file, normalizeWorkbookFilename(file.name));
           body.set("operationId", operationId);
+          if (this.folderId) {
+            body.set("folderId", this.folderId);
+          }
         }
         this.sent = true;
         const response = await server.fetch(path, {
@@ -174,7 +235,14 @@ export class WorkbookImport {
           throwOnHttpError: false,
         });
         if (signal.aborted) return;
-        if (!response.ok) return fail(failure(response.status));
+        if (!response.ok) {
+          const payload = (await response.json().catch(() => ({}))) as {
+            code?: unknown;
+          };
+          return fail(
+            classifyWorkbookImportFailure(response.status, payload?.code),
+          );
+        }
         const result = await response.json();
         if (signal.aborted) return;
         if (

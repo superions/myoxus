@@ -4769,6 +4769,8 @@ path = [
   "libs/core/src/modules/file-export/run-server-xlsx-export.ts",
   "libs/core/src/modules/file-export/source-sync.ts",
   "libs/core/src/modules/journal/format-journal-weekday.ts",
+  "libs/core/src/modules/organize/folder-file-drop.ts",
+  "libs/core/src/modules/organize/use-folder-file-drop.ts",
   "libs/core/src/modules/recurrence/preview.tsx",
   "libs/core/src/modules/recurrence/rule-fields.tsx",
   "libs/core/src/modules/recurrence/task-recurrence-manager.tsx",

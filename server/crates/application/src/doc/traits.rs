@@ -207,6 +207,9 @@ pub enum PageLifecycleCommand {
     /// Explicit technical document kind; when `None`, derived from
     /// `source_purpose` (`template`/`guide`) or defaults to `content`.
     doc_kind: Option<DocKind>,
+    /// Optional Organizer folder ID for atomic placement of `InitialDocument::Page`
+    /// inside the creation transaction (`Workbook`/`WordDocument` carry their own seed `folder_id`).
+    folder_id: Option<String>,
     /// Registry source classification is committed before the page is discoverable.
     source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
     committed_at: DateTime<Utc>,

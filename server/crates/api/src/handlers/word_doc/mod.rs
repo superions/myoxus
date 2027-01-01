@@ -282,6 +282,11 @@ fn map_auth_error(auth_err: AuthError) -> Response {
       "quota_exceeded",
       "The workspace storage quota has been exceeded.",
     ),
+    AuthError::InvalidInput(code) if code == "MIX_WORKBOOK_DESTINATION_UNAVAILABLE" => word_doc_error(
+      StatusCode::BAD_REQUEST,
+      "invalid_folder",
+      "The target folder is no longer available.",
+    ),
     AuthError::InvalidInput(code) => word_doc_error(StatusCode::BAD_REQUEST, "invalid_request", &code),
     other => word_doc_error(
       status_from_auth_error(other),

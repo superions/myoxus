@@ -70,6 +70,15 @@ export type DropTargetGetFeedback<D extends DNDData> = Parameters<
 type DropTargetGet<T, D extends DNDData> =
   T | ((data: DropTargetGetFeedback<D>) => T);
 
+function isExternalFileSource(args: { source: unknown }): boolean {
+  const source = args.source as
+    | { types?: readonly string[]; data?: { externalFilesPresent?: boolean } }
+    | undefined;
+  if (!source) return false;
+  if (source.data?.externalFilesPresent) return true;
+  return Array.isArray(source.types) && source.types.includes("Files");
+}
+
 function dropTargetGet<T, D extends DNDData>(
   get: T,
   options: DropTargetOptions<D>,
@@ -161,6 +170,12 @@ export interface DropTargetOptions<D extends DNDData = DNDData> {
    * @default undefined
    */
   allowExternal?: boolean;
+  /**
+   * When true, only OS file drags (`Files`) are admitted for external drags;
+   * non-file external drags (links, selected text) return false on `canDrop`
+   * during dragover instead of lighting up file-only drop overlays.
+   */
+  externalFilesOnly?: boolean;
 }
 
 export const useDropTarget = <D extends DNDData = DNDData>(
@@ -197,6 +212,37 @@ export const useDropTarget = <D extends DNDData = DNDData>(
   const dropTargetContext = useContext(DNDContext);
   const getOptionsRef = useRef(getOptions);
   getOptionsRef.current = getOptions;
+  const boundTargetRef = useRef<{
+    element: HTMLElement;
+    elementsEnabled: boolean;
+    externalEnabled: boolean;
+  } | null>(null);
+
+  const resetDragState = useCallback((el?: HTMLElement | null) => {
+    if (enableDraggedOver.current) {
+      setDraggedOver(false);
+    }
+    if (enableDraggedOverDraggable.current) {
+      setDraggedOverDraggable(null);
+    }
+    if (enableDraggedOverPosition.current) {
+      setDraggedOverPosition({
+        relativeX: 0,
+        relativeY: 0,
+        clientX: 0,
+        clientY: 0,
+      });
+    }
+    if (enableDropEffect.current) {
+      setDropEffect(null);
+    }
+    setTreeInstruction(null);
+    setClosestEdge(null);
+    if (el) {
+      delete el.dataset["draggedOver"];
+      delete el.dataset["treeInstruction"];
+    }
+  }, []);
 
   const options = useMemo(() => {
     const opts = getOptionsRef.current();
@@ -239,7 +285,13 @@ export const useDropTarget = <D extends DNDData = DNDData>(
         let instruction = null;
         let closestEdge = null;
         if (options.treeInstruction) {
-          instruction = extractInstruction(args.self.data);
+          instruction = isExternalFileSource(args)
+            ? ({
+                type: "make-child",
+                currentLevel: options.treeInstruction.currentLevel,
+                indentPerLevel: options.treeInstruction.indentPerLevel,
+              } satisfies Instruction)
+            : extractInstruction(args.self.data);
           setTreeInstruction(shallowUpdater(instruction));
           if (dropTargetRef.current) {
             dropTargetRef.current.dataset["treeInstruction"] =
@@ -277,10 +329,18 @@ export const useDropTarget = <D extends DNDData = DNDData>(
       element,
       canDrop: wrappedCanDrop
         ? (args: DropTargetGetFeedback<D>) => {
-            // check if args has data. if not, it's an external drag
-            // we always allow external drag since the data is only
-            // available in drop event
+            // Check if args has data. If not, it's an external drag.
+            // For OS file drags (`Files`), evaluate `wrappedCanDrop` immediately
+            // during dragover so non-file targets (like workspace root or read-only
+            // folders) never falsely highlight. File-only targets also reject
+            // non-file external drags (links/text) immediately.
             if (isExternalDrag(args) && options.fromExternalData) {
+              if (isExternalFileSource(args)) {
+                return wrappedCanDrop(args);
+              }
+              if (options.externalFilesOnly) {
+                return false;
+              }
               return true;
             }
             return wrappedCanDrop(args);
@@ -319,11 +379,26 @@ export const useDropTarget = <D extends DNDData = DNDData>(
           delete element.dataset["draggedOver"];
         }
 
+        if (
+          isExternalDrag(_args) &&
+          options.externalFilesOnly &&
+          !isExternalFileSource(_args)
+        ) {
+          return;
+        }
+
         // external data is only available in drop event thus
         // this is the only case for getAdaptedEventArgs
         const args = {
           ...getAdaptedEventArgs(_args, options.fromExternalData, true),
-          treeInstruction: extractInstruction(_args.self.data),
+          treeInstruction:
+            options.treeInstruction && isExternalFileSource(_args)
+              ? ({
+                  type: "make-child",
+                  currentLevel: options.treeInstruction.currentLevel,
+                  indentPerLevel: options.treeInstruction.indentPerLevel,
+                } satisfies Instruction)
+              : extractInstruction(_args.self.data),
           closestEdge: extractClosestEdge(_args.self.data),
         };
         if (
@@ -393,7 +468,13 @@ export const useDropTarget = <D extends DNDData = DNDData>(
             setDraggedOver(true);
           }
           if (options.treeInstruction) {
-            const instruction = extractInstruction(args.self.data);
+            const instruction = isExternalFileSource(args)
+              ? ({
+                  type: "make-child",
+                  currentLevel: options.treeInstruction.currentLevel,
+                  indentPerLevel: options.treeInstruction.indentPerLevel,
+                } satisfies Instruction)
+              : extractInstruction(args.self.data);
             setTreeInstruction(instruction);
             if (element) {
               element.dataset["treeInstruction"] = instruction?.type;
@@ -458,14 +539,41 @@ export const useDropTarget = <D extends DNDData = DNDData>(
 
   useEffect(() => {
     const dropTargetOptions = getDropTargetOptions();
+    const nextElementsEnabled = Boolean(
+      dropTargetOptions && !options.externalFilesOnly,
+    );
+    const nextExternalEnabled = Boolean(
+      dropTargetOptions && options.allowExternal && options.fromExternalData,
+    );
+    const prev = boundTargetRef.current;
+    if (
+      prev &&
+      (!dropTargetOptions ||
+        prev.element !== dropTargetOptions.element ||
+        (prev.elementsEnabled && !nextElementsEnabled) ||
+        (prev.externalEnabled && !nextExternalEnabled))
+    ) {
+      resetDragState(prev.element);
+    }
     if (!dropTargetOptions) {
+      boundTargetRef.current = null;
       return;
     }
 
-    // @ts-expect-error: fix type error
-    const cleanup = [dropTargetForElements(dropTargetOptions)];
+    boundTargetRef.current = {
+      element: dropTargetOptions.element,
+      elementsEnabled: nextElementsEnabled,
+      externalEnabled: nextExternalEnabled,
+    };
 
-    if (options.allowExternal && options.fromExternalData) {
+    const cleanup: Array<() => void> = [];
+
+    if (nextElementsEnabled) {
+      // @ts-expect-error: fix type error
+      cleanup.push(dropTargetForElements(dropTargetOptions));
+    }
+
+    if (nextExternalEnabled) {
       // @ts-expect-error: fix type error
       cleanup.push(dropTargetForExternal(dropTargetOptions));
     }
@@ -475,8 +583,20 @@ export const useDropTarget = <D extends DNDData = DNDData>(
     getDropTargetOptions,
     options.canDrop,
     options.allowExternal,
+    options.externalFilesOnly,
     options.fromExternalData,
+    resetDragState,
   ]);
+
+  useEffect(
+    () => () => {
+      if (boundTargetRef.current) {
+        resetDragState(boundTargetRef.current.element);
+        boundTargetRef.current = null;
+      }
+    },
+    [resetDragState],
+  );
 
   return {
     dropTargetRef,

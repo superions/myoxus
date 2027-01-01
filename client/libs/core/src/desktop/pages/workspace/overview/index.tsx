@@ -11,8 +11,12 @@ import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
 import { DocsService } from "@myoxus/core/modules/doc";
 import { DocumentMetadataCacheService } from "@myoxus/core/modules/document-metadata/services/document-metadata-cache";
 import { FavoriteService } from "@myoxus/core/modules/favorite";
-import { OrganizeService } from "@myoxus/core/modules/organize";
+import {
+  OrganizeService,
+  useFolderFileDrop,
+} from "@myoxus/core/modules/organize";
 import { TagService } from "@myoxus/core/modules/tag";
+import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
 import {
   canonicalPublicWorkspaceUrl,
@@ -63,9 +67,11 @@ import {
 import { getArtworkUrl } from "@myoxus/theme/artwork";
 import {
   Badge,
+  Box,
   Button,
   Divider,
   EmptyState,
+  FileDropOverlay,
   Grid,
   Group,
   HeaderMenuButton,
@@ -77,6 +83,7 @@ import {
   MenuPanel,
   MenuSeparator,
   MenuSub,
+  MyoxusLoader,
   NavLink,
   Modal,
   MyoxusText,
@@ -90,10 +97,18 @@ import {
   Textarea,
   ThemedImg,
   useConfirmModal,
+  useDropTarget,
   WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
 } from "@myoxus/ui-facade";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Ref,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useSearchParams } from "react-router";
 import { useSWRConfig } from "swr";
 
@@ -899,6 +914,57 @@ export const WorkspaceOverview = () => {
 
   const isFolderOverview = Boolean(validFolderNode && validatedFolderId);
   const canCreateNewDocInFolder = canOrganizeFolder && canCreateInFolder;
+  const canDropFilesIntoFolder = isFolderOverview && canCreateNewDocInFolder;
+  const dropFilesIntoFolder = useFolderFileDrop();
+  const activeFileDropImport = useLiveData(
+    organizeService.activeFileDropImport$,
+  );
+  const recentlyImportedDocIds = useLiveData(
+    organizeService.recentlyImportedDocIds$,
+  );
+  const folderImportRevision = useLiveData(
+    organizeService.folderImportRevision$,
+  );
+  const readRefreshRef = useRef(read.refresh);
+  readRefreshRef.current = read.refresh;
+  const lastImportRevisionRef = useRef(folderImportRevision);
+  useEffect(() => {
+    if (folderImportRevision !== lastImportRevisionRef.current) {
+      lastImportRevisionRef.current = folderImportRevision;
+      if (!isLocalWorkspace) {
+        void readRefreshRef.current();
+      }
+    }
+  }, [folderImportRevision, isLocalWorkspace]);
+
+  const {
+    dropTargetRef: folderDropTargetRef,
+    draggedOver: folderDropActive,
+    draggedOverDraggable: folderDropSource,
+  } = useDropTarget<MyoxusDNDData>(
+    () => ({
+      allowExternal: canDropFilesIntoFolder,
+      externalFilesOnly: true,
+      canDrop: canDropFilesIntoFolder
+        ? (args) => Boolean(args.source.data.externalFilesPresent)
+        : false,
+      onDrop: (data) => {
+        if (
+          !canDropFilesIntoFolder ||
+          !validFolderNode ||
+          !data.source.data.externalFilesPresent ||
+          !data.source.data.externalFiles
+        ) {
+          return;
+        }
+        void dropFilesIntoFolder(
+          validFolderNode,
+          data.source.data.externalFiles,
+        );
+      },
+    }),
+    [canDropFilesIntoFolder, dropFilesIntoFolder, validFolderNode],
+  );
   const canCreateNewDatabaseInFolder =
     !isLocalWorkspace && canOrganizeFolder && canCreateInFolder;
   const hasNewSubmenuItems =
@@ -1305,140 +1371,244 @@ export const WorkspaceOverview = () => {
         />
       ) : null}
       <ViewBody>
-        <PageContentRail
-          fill
-          scroll
-          spacious
-          width="data"
-          data-testid="workspace-overview"
+        <Box
+          ref={folderDropTargetRef as Ref<HTMLDivElement>}
+          pos="relative"
+          display="flex"
+          flex="1 1 auto"
+          mih={0}
+          miw={0}
+          w="100%"
+          h="100%"
+          data-testid="workspace-overview-drop-surface"
         >
-          <Stack>
+          <PageContentRail
+            fill
+            scroll
+            spacious
+            width="data"
+            data-testid="workspace-overview"
+          >
             <Stack>
-              <Group
-                align="center"
-                data-testid="workspace-overview-metadata-header"
-              >
-                <MyoxusText typographySlot="caption" tone="secondary">
-                  {page?.folder
-                    ? t["com.myoxus.sidebar.hierarchy.folders"]()
-                    : t["com.myoxus.settings.workspace"]()}
-                </MyoxusText>
-                {!isLocalWorkspace ? (
-                  <Badge
-                    tone={
-                      publiclyAccessible === true &&
-                      !settingLoading &&
-                      settingError === null
-                        ? "success"
-                        : "neutral"
-                    }
-                  >
-                    {status}
-                  </Badge>
-                ) : null}
-              </Group>
-              <MyoxusTitle order={1}>
-                {currentFolderName || name || workspace.meta.name}
-              </MyoxusTitle>
-              {!isLocalWorkspace && (!folderId || (page && !page.folder)) ? (
-                <Group align="flex-start" wrap="nowrap">
-                  <MyoxusText component="p" preserveWhitespace tone="secondary">
-                    {description ||
-                      t["com.myoxus.workspace-overview.description.empty"]()}
+              <Stack>
+                <Group
+                  align="center"
+                  data-testid="workspace-overview-metadata-header"
+                >
+                  <MyoxusText typographySlot="caption" tone="secondary">
+                    {page?.folder
+                      ? t["com.myoxus.sidebar.hierarchy.folders"]()
+                      : t["com.myoxus.settings.workspace"]()}
                   </MyoxusText>
-                  {canEditRootSettings ? (
-                    <IconButton
-                      ref={editButtonRef}
-                      aria-label={t[
-                        "com.myoxus.workspace-overview.description.edit"
-                      ]()}
-                      tooltip={t[
-                        "com.myoxus.workspace-overview.description.edit"
-                      ]()}
-                      disabled={isCloudOffline}
-                      onClick={openEditor}
+                  {!isLocalWorkspace ? (
+                    <Badge
+                      tone={
+                        publiclyAccessible === true &&
+                        !settingLoading &&
+                        settingError === null
+                          ? "success"
+                          : "neutral"
+                      }
                     >
-                      <EditIcon aria-hidden="true" />
-                    </IconButton>
+                      {status}
+                    </Badge>
                   ) : null}
                 </Group>
-              ) : null}
-            </Stack>
-            <Divider />
-            {loadFailed ? (
-              <EmptyState
-                role="alert"
-                media={
-                  <ThemedImg
-                    fluid
-                    alt=""
-                    lightSrc={getArtworkUrl("not-found")}
-                  />
-                }
-                title={t["com.myoxus.workspace-overview.load-error"]()}
-                cta={
-                  !isLocalWorkspace ? (
-                    <Button
-                      onClick={() => {
-                        void read.refresh();
-                      }}
+                <MyoxusTitle order={1}>
+                  {currentFolderName || name || workspace.meta.name}
+                </MyoxusTitle>
+                {!isLocalWorkspace && (!folderId || (page && !page.folder)) ? (
+                  <Group align="flex-start" wrap="nowrap">
+                    <MyoxusText
+                      component="p"
+                      preserveWhitespace
+                      tone="secondary"
                     >
-                      {t["Retry"]()}
-                    </Button>
-                  ) : undefined
-                }
-              />
-            ) : reading || !page ? (
-              <Loading />
-            ) : (
-              <>
-                {isCloudOffline ? (
-                  <SettingsNotice
-                    role="status"
-                    data-testid="workspace-overview-offline-notice"
-                  >
-                    {t[
-                      "com.myoxus.workspace-overview.introduction.offline-hint"
-                    ]()}
-                  </SettingsNotice>
-                ) : null}
-                {page.incomplete ? (
-                  <SettingsNotice
-                    tone="warning"
-                    role="status"
-                    data-testid="workspace-overview-incomplete-notice"
-                  >
-                    {t["com.myoxus.workspace-overview.incomplete-warning"]()}
-                  </SettingsNotice>
-                ) : null}
-                {canCreateInlineIntroduction ? (
-                  <Group align="center">
-                    <Button
-                      data-testid="workspace-overview-create-button"
-                      variant="secondary"
-                      prefix={<PlusIcon aria-hidden="true" />}
-                      disabled={mutatingOverview || isCloudOffline}
-                      loading={mutatingOverview}
-                      onClick={() => {
-                        void handleCreateOverview();
-                      }}
-                    >
-                      {t["com.myoxus.workspace-overview.introduction.create"]()}
-                    </Button>
+                      {description ||
+                        t["com.myoxus.workspace-overview.description.empty"]()}
+                    </MyoxusText>
+                    {canEditRootSettings ? (
+                      <IconButton
+                        ref={editButtonRef}
+                        aria-label={t[
+                          "com.myoxus.workspace-overview.description.edit"
+                        ]()}
+                        tooltip={t[
+                          "com.myoxus.workspace-overview.description.edit"
+                        ]()}
+                        disabled={isCloudOffline}
+                        onClick={openEditor}
+                      >
+                        <EditIcon aria-hidden="true" />
+                      </IconButton>
+                    ) : null}
                   </Group>
                 ) : null}
-                {hasIntroductionContent || page.children.length ? (
-                  <Grid>
-                    {hasIntroductionContent ? (
-                      <Grid.Col span={page.children.length ? 8 : 12}>
-                        <Stack>
-                          {page.introduction ? (
-                            <>
-                              <Group
-                                justify="space-between"
-                                align="center"
-                                wrap="wrap"
-                              >
+              </Stack>
+              <Divider />
+              {loadFailed ? (
+                <EmptyState
+                  role="alert"
+                  media={
+                    <ThemedImg
+                      fluid
+                      alt=""
+                      lightSrc={getArtworkUrl("not-found")}
+                    />
+                  }
+                  title={t["com.myoxus.workspace-overview.load-error"]()}
+                  cta={
+                    !isLocalWorkspace ? (
+                      <Button
+                        onClick={() => {
+                          void read.refresh();
+                        }}
+                      >
+                        {t["Retry"]()}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ) : reading || !page ? (
+                <Loading />
+              ) : (
+                <>
+                  {isCloudOffline ? (
+                    <SettingsNotice
+                      role="status"
+                      data-testid="workspace-overview-offline-notice"
+                    >
+                      {t[
+                        "com.myoxus.workspace-overview.introduction.offline-hint"
+                      ]()}
+                    </SettingsNotice>
+                  ) : null}
+                  {page.incomplete ? (
+                    <SettingsNotice
+                      tone="warning"
+                      role="status"
+                      data-testid="workspace-overview-incomplete-notice"
+                    >
+                      {t["com.myoxus.workspace-overview.incomplete-warning"]()}
+                    </SettingsNotice>
+                  ) : null}
+                  {canCreateInlineIntroduction ? (
+                    <Group align="center">
+                      <Button
+                        data-testid="workspace-overview-create-button"
+                        variant="secondary"
+                        prefix={<PlusIcon aria-hidden="true" />}
+                        disabled={mutatingOverview || isCloudOffline}
+                        loading={mutatingOverview}
+                        onClick={() => {
+                          void handleCreateOverview();
+                        }}
+                      >
+                        {t[
+                          "com.myoxus.workspace-overview.introduction.create"
+                        ]()}
+                      </Button>
+                    </Group>
+                  ) : null}
+                  {hasIntroductionContent || page.children.length ? (
+                    <Grid>
+                      {hasIntroductionContent ? (
+                        <Grid.Col span={page.children.length ? 8 : 12}>
+                          <Stack>
+                            {page.introduction ? (
+                              <>
+                                <Group
+                                  justify="space-between"
+                                  align="center"
+                                  wrap="wrap"
+                                >
+                                  <MyoxusTitle
+                                    order={2}
+                                    typographySlot="caption"
+                                    tone="secondary"
+                                  >
+                                    {t[
+                                      "com.myoxus.workspace-overview.introduction.heading"
+                                    ]()}
+                                  </MyoxusTitle>
+                                  {canEditOverview ? (
+                                    <Group align="center" wrap="nowrap">
+                                      {!isLocalWorkspace ? (
+                                        <Switch
+                                          data-testid="workspace-overview-publish-switch"
+                                          checked={Boolean(
+                                            page.introduction.published,
+                                          )}
+                                          disabled={
+                                            mutatingOverview ||
+                                            isCloudOffline ||
+                                            (!page.introduction.published &&
+                                              publiclyAccessible !== true)
+                                          }
+                                          onChange={(checked) => {
+                                            void handleTogglePublication(
+                                              checked,
+                                            );
+                                          }}
+                                        >
+                                          {t[
+                                            "com.myoxus.workspace-overview.introduction.publish"
+                                          ]()}
+                                        </Switch>
+                                      ) : null}
+                                      <IconButton
+                                        data-testid="workspace-overview-delete-button"
+                                        aria-label={t[
+                                          "com.myoxus.workspace-overview.introduction.delete"
+                                        ]()}
+                                        tooltip={
+                                          isCloudOffline
+                                            ? t[
+                                                "com.myoxus.workspace-overview.introduction.offline-hint"
+                                              ]()
+                                            : t[
+                                                "com.myoxus.workspace-overview.introduction.delete"
+                                              ]()
+                                        }
+                                        disabled={
+                                          mutatingOverview || isCloudOffline
+                                        }
+                                        onClick={handleDeleteOverview}
+                                      >
+                                        <DeleteIcon aria-hidden="true" />
+                                      </IconButton>
+                                    </Group>
+                                  ) : null}
+                                </Group>
+                                {!isLocalWorkspace &&
+                                canEditOverview &&
+                                !isCloudOffline &&
+                                !page.introduction.published &&
+                                publiclyAccessible === false ? (
+                                  <MyoxusText
+                                    typographySlot="caption"
+                                    tone="secondary"
+                                  >
+                                    {t[
+                                      "com.myoxus.workspace-overview.introduction.publish-requires-public-workspace"
+                                    ]()}
+                                  </MyoxusText>
+                                ) : null}
+                                <WorkspaceIntroduction
+                                  key={`${page.introduction.resource.workspaceId}:${page.introduction.resource.id}`}
+                                  docId={page.introduction.resource.id}
+                                  autoFocus={
+                                    pendingFocusDocId ===
+                                    page.introduction.resource.id
+                                  }
+                                  onAutoFocused={() =>
+                                    setPendingFocusDocId(null)
+                                  }
+                                />
+                              </>
+                            ) : page.introductionUnavailable &&
+                              canEditRootSettings ? (
+                              <>
                                 <MyoxusTitle
                                   order={2}
                                   typographySlot="caption"
@@ -1448,177 +1618,138 @@ export const WorkspaceOverview = () => {
                                     "com.myoxus.workspace-overview.introduction.heading"
                                   ]()}
                                 </MyoxusTitle>
-                                {canEditOverview ? (
-                                  <Group align="center" wrap="nowrap">
-                                    {!isLocalWorkspace ? (
-                                      <Switch
-                                        data-testid="workspace-overview-publish-switch"
-                                        checked={Boolean(
-                                          page.introduction.published,
-                                        )}
-                                        disabled={
-                                          mutatingOverview ||
-                                          isCloudOffline ||
-                                          (!page.introduction.published &&
-                                            publiclyAccessible !== true)
-                                        }
-                                        onChange={(checked) => {
-                                          void handleTogglePublication(checked);
-                                        }}
-                                      >
-                                        {t[
-                                          "com.myoxus.workspace-overview.introduction.publish"
-                                        ]()}
-                                      </Switch>
-                                    ) : null}
-                                    <IconButton
-                                      data-testid="workspace-overview-delete-button"
-                                      aria-label={t[
-                                        "com.myoxus.workspace-overview.introduction.delete"
-                                      ]()}
-                                      tooltip={
-                                        isCloudOffline
-                                          ? t[
-                                              "com.myoxus.workspace-overview.introduction.offline-hint"
-                                            ]()
-                                          : t[
-                                              "com.myoxus.workspace-overview.introduction.delete"
-                                            ]()
-                                      }
-                                      disabled={
-                                        mutatingOverview || isCloudOffline
-                                      }
-                                      onClick={handleDeleteOverview}
-                                    >
-                                      <DeleteIcon aria-hidden="true" />
-                                    </IconButton>
-                                  </Group>
-                                ) : null}
-                              </Group>
-                              {!isLocalWorkspace &&
-                              canEditOverview &&
-                              !isCloudOffline &&
-                              !page.introduction.published &&
-                              publiclyAccessible === false ? (
-                                <MyoxusText
-                                  typographySlot="caption"
-                                  tone="secondary"
-                                >
+                                <SettingsNotice>
                                   {t[
-                                    "com.myoxus.workspace-overview.introduction.publish-requires-public-workspace"
+                                    "com.myoxus.workspace-overview.introduction.unavailable"
                                   ]()}
-                                </MyoxusText>
-                              ) : null}
-                              <WorkspaceIntroduction
-                                key={`${page.introduction.resource.workspaceId}:${page.introduction.resource.id}`}
-                                docId={page.introduction.resource.id}
-                                autoFocus={
-                                  pendingFocusDocId ===
-                                  page.introduction.resource.id
-                                }
-                                onAutoFocused={() => setPendingFocusDocId(null)}
-                              />
-                            </>
-                          ) : page.introductionUnavailable &&
-                            canEditRootSettings ? (
-                            <>
-                              <MyoxusTitle
-                                order={2}
-                                typographySlot="caption"
-                                tone="secondary"
-                              >
-                                {t[
-                                  "com.myoxus.workspace-overview.introduction.heading"
-                                ]()}
-                              </MyoxusTitle>
-                              <SettingsNotice>
-                                {t[
-                                  "com.myoxus.workspace-overview.introduction.unavailable"
-                                ]()}
-                              </SettingsNotice>
-                            </>
-                          ) : null}
-                        </Stack>
-                      </Grid.Col>
-                    ) : null}
-                    {page.children.length ? (
-                      <Grid.Col span={hasIntroductionContent ? 4 : 12}>
-                        <Stack
-                          component="nav"
-                          aria-label={t[
-                            "com.myoxus.sidebar.hierarchy.folders"
-                          ]()}
-                        >
-                          <Group>
-                            <MyoxusTitle order={2}>
-                              {t["com.myoxus.sidebar.hierarchy.folders"]()}
-                            </MyoxusTitle>
-                            <Badge>{number.format(page.children.length)}</Badge>
-                          </Group>
-                          <Stack>
-                            {page.children.map((folder) => (
-                              <NavLink
-                                key={folder.id}
-                                component={WorkbenchLink}
-                                to={overviewPath(folder.id)}
-                                label={folder.name}
-                                leftSection={<FolderIcon aria-hidden="true" />}
-                                rightSection={
-                                  <ChevronRightIcon aria-hidden="true" />
-                                }
-                              />
-                            ))}
+                                </SettingsNotice>
+                              </>
+                            ) : null}
                           </Stack>
-                        </Stack>
-                      </Grid.Col>
-                    ) : null}
-                  </Grid>
-                ) : null}
-                <Divider />
-                <Stack component="section" aria-label={t["Documents"]()}>
-                  <Group>
-                    <MyoxusTitle order={2}>{t["Documents"]()}</MyoxusTitle>
-                    <Badge>{number.format(page.documentCount)}</Badge>
-                  </Group>
-                  {page.documents.length ? (
-                    <WorkspaceOverviewRegister
-                      page={page}
-                      workspaceId={workspaceId}
-                    />
-                  ) : (
-                    <EmptyState
-                      media={
-                        <ThemedImg
-                          alt=""
-                          fluid
-                          lightSrc={getArtworkUrl("documents")}
-                        />
-                      }
-                      title={t[
-                        "com.myoxus.workspace-overview.documents.empty"
-                      ]()}
-                    />
-                  )}
-                  {page.documentCount > page.limit ? (
-                    <ListPaginationBar
-                      countPerPage={page.limit}
-                      disabled={reading}
-                      mode="pages"
-                      onPageChange={(skip) => {
-                        const next = new URLSearchParams(params);
-                        if (skip) next.set("offset", String(skip));
-                        else next.delete("offset");
-                        setParams(next);
-                      }}
-                      pageNum={Math.floor(page.offset / page.limit)}
-                      totalCount={page.documentCount}
-                    />
+                        </Grid.Col>
+                      ) : null}
+                      {page.children.length ? (
+                        <Grid.Col span={hasIntroductionContent ? 4 : 12}>
+                          <Stack
+                            component="nav"
+                            aria-label={t[
+                              "com.myoxus.sidebar.hierarchy.folders"
+                            ]()}
+                          >
+                            <Group>
+                              <MyoxusTitle order={2}>
+                                {t["com.myoxus.sidebar.hierarchy.folders"]()}
+                              </MyoxusTitle>
+                              <Badge>
+                                {number.format(page.children.length)}
+                              </Badge>
+                            </Group>
+                            <Stack>
+                              {page.children.map((folder) => (
+                                <NavLink
+                                  key={folder.id}
+                                  component={WorkbenchLink}
+                                  to={overviewPath(folder.id)}
+                                  label={folder.name}
+                                  leftSection={
+                                    <FolderIcon aria-hidden="true" />
+                                  }
+                                  rightSection={
+                                    <ChevronRightIcon aria-hidden="true" />
+                                  }
+                                />
+                              ))}
+                            </Stack>
+                          </Stack>
+                        </Grid.Col>
+                      ) : null}
+                    </Grid>
                   ) : null}
-                </Stack>
-              </>
+                  <Divider />
+                  <Stack component="section" aria-label={t["Documents"]()}>
+                    <Group>
+                      <MyoxusTitle order={2}>{t["Documents"]()}</MyoxusTitle>
+                      <Badge>{number.format(page.documentCount)}</Badge>
+                    </Group>
+                    {activeFileDropImport &&
+                    validatedFolderId &&
+                    activeFileDropImport.folderId === validatedFolderId ? (
+                      <SettingsNotice
+                        role="status"
+                        data-testid="workspace-overview-importing-notice"
+                      >
+                        <Group gap="sm" wrap="nowrap">
+                          <MyoxusLoader size="xs" />
+                          <MyoxusText typographySlot="body-small">
+                            {t["com.myoxus.folder-drop.progress"]({
+                              current: String(activeFileDropImport.current),
+                              total: String(activeFileDropImport.total),
+                              folder: activeFileDropImport.folderName,
+                              filename: activeFileDropImport.filename,
+                            })}
+                          </MyoxusText>
+                        </Group>
+                      </SettingsNotice>
+                    ) : null}
+                    {page.documents.length ? (
+                      <WorkspaceOverviewRegister
+                        page={page}
+                        workspaceId={workspaceId}
+                        highlightedDocIds={recentlyImportedDocIds}
+                      />
+                    ) : (
+                      <EmptyState
+                        media={
+                          <ThemedImg
+                            alt=""
+                            fluid
+                            lightSrc={getArtworkUrl("documents")}
+                          />
+                        }
+                        title={t[
+                          "com.myoxus.workspace-overview.documents.empty"
+                        ]()}
+                        description={
+                          canDropFilesIntoFolder
+                            ? t["com.myoxus.folder-drop.empty-hint"]()
+                            : undefined
+                        }
+                      />
+                    )}
+                    {page.documentCount > page.limit ? (
+                      <ListPaginationBar
+                        countPerPage={page.limit}
+                        disabled={reading}
+                        mode="pages"
+                        onPageChange={(skip) => {
+                          const next = new URLSearchParams(params);
+                          if (skip) next.set("offset", String(skip));
+                          else next.delete("offset");
+                          setParams(next);
+                        }}
+                        pageNum={Math.floor(page.offset / page.limit)}
+                        totalCount={page.documentCount}
+                      />
+                    ) : null}
+                  </Stack>
+                </>
+              )}
+            </Stack>
+          </PageContentRail>
+          <FileDropOverlay
+            visible={Boolean(
+              canDropFilesIntoFolder &&
+              folderDropActive &&
+              folderDropSource?.data.externalFilesPresent,
             )}
-          </Stack>
-        </PageContentRail>
+            title={t["com.myoxus.folder-drop.overlay.title"]({
+              folder: activeFolderLabel,
+            })}
+            description={t["com.myoxus.folder-drop.overlay.hint"]()}
+            icon={<ImportIcon aria-hidden="true" />}
+            data-testid="workspace-overview-file-drop-overlay"
+          />
+        </Box>
       </ViewBody>
       <Modal
         open={folderNameModal.open}

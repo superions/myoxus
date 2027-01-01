@@ -379,6 +379,7 @@ export function useTreeNodeDnd({
       canDrop: (args) => {
         if (!dropTargetData) return false;
         if (
+          !args.source.data.externalFilesPresent &&
           !reorderable &&
           args.treeInstruction?.type &&
           args.treeInstruction.type !== "make-child"
@@ -402,7 +403,8 @@ export function useTreeNodeDnd({
         if (
           collapsible &&
           collapsed &&
-          args.treeInstruction?.type === "make-child"
+          (args.treeInstruction?.type === "make-child" ||
+            Boolean(args.source.data.externalFilesPresent))
         ) {
           onExpandOnHover?.();
         }
@@ -427,6 +429,18 @@ export function useTreeNodeDnd({
   );
 
   const isSelfHover = draggedOverDraggable?.data.__cid === rowCid;
+  const isExternalFilesHover = Boolean(
+    draggedOver && draggedOverDraggable?.data.externalFilesPresent,
+  );
+  const resolvedTreeInstruction: DropTargetTreeInstruction | null = draggedOver
+    ? isExternalFilesHover
+      ? {
+          type: "make-child",
+          currentLevel: level,
+          indentPerLevel: STRUCTURE_TREE_INDENT_PER_LEVEL,
+        }
+      : ((treeInstruction ?? null) as DropTargetTreeInstruction | null)
+    : null;
 
   return {
     dragRef,
@@ -437,8 +451,6 @@ export function useTreeNodeDnd({
     isSelfHover,
     draggedOverSource: draggedOverDraggable ?? null,
     draggedOverPosition: draggedOverPosition ?? null,
-    treeInstruction: draggedOver
-      ? ((treeInstruction ?? null) as DropTargetTreeInstruction | null)
-      : null,
+    treeInstruction: resolvedTreeInstruction,
   };
 }

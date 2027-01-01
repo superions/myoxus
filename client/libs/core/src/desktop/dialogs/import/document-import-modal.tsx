@@ -556,7 +556,7 @@ export function useWorkspaceImport({
         );
       }
       if (type === "xlsx") {
-        const id = docsService.xlsxImport.begin(
+        const id = docsService.startXlsxImport(
           droppedFiles?.length
             ? async () => droppedFiles[0]
             : async () => (await openFilesWith("Excel", false))?.[0],
@@ -796,8 +796,7 @@ export function ImportDialog({
   const workspace = useService(WorkspaceService).workspace;
   const { jumpToPage } = useNavigateHelper();
   const [workbookId, setWorkbookId] = useState(xlsxId);
-  const xlsx = docsService.xlsxImport;
-  const workbook = useLiveData(xlsx?.state$ ?? null);
+  const workbook = useLiveData(docsService.xlsxImport$ ?? null);
   const wordAttempt = useLiveData(docsService.docxImport$);
   const pptxAttempt = useLiveData(docsService.pptxImport$ ?? null);
   const [wordActive, setWordActive] = useState(
@@ -900,7 +899,7 @@ export function ImportDialog({
             workbook.status !== "reading" &&
             !(workbook.status === "error" && workbook.reason === "uncertain")
           ) {
-            xlsx.cancel(workbookId);
+            docsService.cancelXlsxImport(workbookId);
           }
           if (wordActive && docsService.docxImport$.value) {
             showDocxImportNotification(docsService, jumpToPage);
@@ -925,15 +924,15 @@ export function ImportDialog({
         {workbook && workbookId === workbook.operationId ? (
           <XlsxImportStatus
             attempt={workbook}
-            onCancel={() => xlsx.cancel(workbookId)}
-            onRetry={() => xlsx.retry(workbookId)}
+            onCancel={() => docsService.cancelXlsxImport(workbookId)}
+            onRetry={() => docsService.retryXlsxImport(workbookId)}
             onSelect={() => {
-              xlsx.cancel(workbookId);
+              docsService.cancelXlsxImport(workbookId);
               handleSelectOption("xlsx");
             }}
             onOpen={(sheetId, address) => {
               if (
-                xlsx.state$.value !== workbook ||
+                docsService.xlsxImport$.value !== workbook ||
                 workbook.status !== "complete" ||
                 !workbook.info
               )
@@ -944,7 +943,7 @@ export function ImportDialog({
                 query.set("revision", workbook.info.revisionId);
                 if (address) query.set("cell", address);
               }
-              xlsx.cancel(workbookId);
+              docsService.cancelXlsxImport(workbookId);
               close({ docIds: [workbook.id], opened: true });
               workbench.open(
                 {

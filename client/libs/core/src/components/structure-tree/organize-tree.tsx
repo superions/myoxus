@@ -23,9 +23,11 @@ import { FavoriteService } from "@myoxus/core/modules/favorite";
 import { GlobalContextService } from "@myoxus/core/modules/global-context";
 import { JournalService } from "@myoxus/core/modules/journal";
 import {
+  type ExtractedDroppedFiles,
   type FolderLinkType,
   type FolderNode,
   OrganizeService,
+  useFolderFileDrop,
 } from "@myoxus/core/modules/organize";
 import { GuardService } from "@myoxus/core/modules/permissions";
 import { WorkspaceServerService } from "@myoxus/core/modules/server";
@@ -108,6 +110,7 @@ import {
   MenuPanel,
   MenuSeparator,
   MenuSub,
+  MyoxusLoader,
   notify,
   SearchInput,
   SidebarNavSectionBody,
@@ -171,6 +174,7 @@ import { fuzzyMatchText } from "@myoxus/core/utils/fuzzy-match";
 
 const NOOP_COLLAPSE = () => {};
 const EMPTY_TAG_IDS: string[] = [];
+const EMPTY_HIGHLIGHTED_DOC_IDS: ReadonlySet<string> = new Set();
 const FOLDERS_SECTION_EXPANDED_KEY = "sidebar:section:folders:expanded";
 const FOLDERS_SORT_MODE_KEY = "sidebar:folders:sort";
 const UNFILED_TREE_PATH = ["organize", "unfiled"];
@@ -197,6 +201,13 @@ interface OrganizeTreeViewState {
   readonly resolveNodeSortMeta: (node: FolderNode) => SortableTreeChildMeta;
   readonly isChildRenderable: (node: FolderNode) => boolean;
   readonly isDocRenderable: (docId: string) => boolean;
+  readonly highlightedDocIds: ReadonlySet<string>;
+  readonly activeImportFolderId: string | null;
+  readonly canDropExternalFiles: boolean;
+  readonly onDropExternalFiles: (
+    folder: FolderNode,
+    dropped: ExtractedDroppedFiles,
+  ) => void;
 }
 
 const DEFAULT_TREE_VIEW_STATE: OrganizeTreeViewState = {
@@ -210,6 +221,10 @@ const DEFAULT_TREE_VIEW_STATE: OrganizeTreeViewState = {
   }),
   isChildRenderable: () => true,
   isDocRenderable: () => true,
+  highlightedDocIds: EMPTY_HIGHLIGHTED_DOC_IDS,
+  activeImportFolderId: null,
+  canDropExternalFiles: false,
+  onDropExternalFiles: () => {},
 };
 
 const OrganizeTreeViewContext = createContext<OrganizeTreeViewState>(
@@ -648,6 +663,7 @@ function OrganizeDocRow({
   const workspaceDialogService = useServiceOptional(WorkspaceDialogService);
   const tagService = useServiceOptional(TagService);
   const guardService = useServiceOptional(GuardService);
+  const treeView = useContext(OrganizeTreeViewContext);
   const { openConfirmModal } = useConfirmModal();
   const docRecord = useLiveData(docsService.list.doc$(docId));
   const trashed = useLiveData(docRecord?.trash$);
@@ -730,6 +746,19 @@ function OrganizeDocRow({
 
   const handleDrop = useCallback(
     async (data: DropTargetDropEvent<MyoxusDNDData>) => {
+      if (data.source.data.externalFilesPresent) {
+        if (
+          !isRootParent &&
+          treeView.canDropExternalFiles &&
+          data.source.data.externalFiles
+        ) {
+          treeView.onDropExternalFiles(
+            parentFolder,
+            data.source.data.externalFiles,
+          );
+        }
+        return;
+      }
       if (data.treeInstruction?.type === "make-child") {
         if (!canLinkChildDoc) {
           return;
@@ -770,6 +799,7 @@ function OrganizeDocRow({
       onUnsupportedDrop,
       parentFolder,
       t,
+      treeView,
     ],
   );
 
@@ -881,6 +911,7 @@ function OrganizeDocRow({
       icon={RenderedDocIcon}
       to={`/${docId}`}
       active={active}
+      highlighted={treeView.highlightedDocIds.has(docId)}
       collapsed
       collapsible={false}
       canAcceptChildDrop={canLinkChildDoc}
@@ -894,6 +925,9 @@ function OrganizeDocRow({
       explorerIconConfig={{ where: "doc", id: docId }}
       dndData={dndData}
       canDrop={(args) => {
+        if (args.source.data.externalFilesPresent) {
+          return !isRootParent && treeView.canDropExternalFiles;
+        }
         if (args.treeInstruction?.type === "make-child") {
           return canLinkChildDoc && args.source.data.entity?.type === "doc";
         }
@@ -903,6 +937,11 @@ function OrganizeDocRow({
         );
       }}
       dropEffect={(args) => {
+        if (args.source.data.externalFilesPresent) {
+          return !isRootParent && treeView.canDropExternalFiles
+            ? "import"
+            : undefined;
+        }
         if (args.treeInstruction?.type === "make-child") {
           return canLinkChildDoc && args.source.data.entity?.type === "doc"
             ? "link"
@@ -1657,6 +1696,9 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
 
   const resolveFolderDropEffect = useCallback<StructureTreeNodeDropEffect>(
     ({ source, treeInstruction }) => {
+      if (source.data.externalFilesPresent) {
+        return treeView.canDropExternalFiles ? "import" : undefined;
+      }
       const entity = source.data.entity;
       if (!entity) return undefined;
       if (
@@ -1679,11 +1721,18 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
       }
       return "link";
     },
-    [folder],
+    [folder, treeView.canDropExternalFiles],
   );
 
   const handleFolderDrop = useCallback(
     (data: DropTargetDropEvent<MyoxusDNDData>) => {
+      if (data.source.data.externalFilesPresent) {
+        if (treeView.canDropExternalFiles && data.source.data.externalFiles) {
+          setCollapsed(false);
+          treeView.onDropExternalFiles(folder, data.source.data.externalFiles);
+        }
+        return;
+      }
       if (!canOrganize) return;
       applyFolderDrop(folder, data, {
         parentFolder,
@@ -1701,6 +1750,7 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
       onUnsupportedDrop,
       parentFolder,
       setCollapsed,
+      treeView,
     ],
   );
 
@@ -1988,11 +2038,21 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
       }}
       explorerIconConfig={{ where: "folder", id: folderId }}
       dndData={dndData}
-      canDrop={(args) =>
-        canOrganize && canDropOnFolderNode(folder, args, { isRootParent })
-      }
+      canDrop={(args) => {
+        if (args.source.data.externalFilesPresent) {
+          return treeView.canDropExternalFiles;
+        }
+        return (
+          canOrganize && canDropOnFolderNode(folder, args, { isRootParent })
+        );
+      }}
       dropEffect={resolveFolderDropEffect}
       onDrop={handleFolderDrop}
+      postfix={
+        treeView.activeImportFolderId === folderId ? (
+          <MyoxusLoader size="xs" />
+        ) : undefined
+      }
       operations={operations}
       data-testid={`structure-tree-folder-${folderId}`}
       data-structure-path={path.join("/")}
@@ -2769,6 +2829,26 @@ export function StructureTreeOrganizeTree({
     ],
   );
 
+  const canOrganize = useGuard("Workspace_Properties_Update");
+  const canCreateDoc = useGuard("Workspace_CreateDoc");
+  const isLocalWorkspace = workspaceService.workspace.flavour === "local";
+  const canDropExternalFiles = Boolean(
+    isLocalWorkspace || (canOrganize && canCreateDoc),
+  );
+  const highlightedDocIds =
+    useLiveData(organizeService.recentlyImportedDocIds$) ??
+    EMPTY_HIGHLIGHTED_DOC_IDS;
+  const activeFileDropImport = useLiveData(
+    organizeService.activeFileDropImport$,
+  );
+  const dropFilesIntoFolder = useFolderFileDrop();
+  const handleDropExternalFiles = useCallback(
+    (targetFolder: FolderNode, dropped: ExtractedDroppedFiles) => {
+      void dropFilesIntoFolder(targetFolder, dropped);
+    },
+    [dropFilesIntoFolder],
+  );
+
   const treeViewState = useMemo<OrganizeTreeViewState>(
     () => ({
       sortMode,
@@ -2777,10 +2857,18 @@ export function StructureTreeOrganizeTree({
       resolveNodeSortMeta,
       isChildRenderable,
       isDocRenderable,
+      highlightedDocIds,
+      activeImportFolderId: activeFileDropImport?.folderId ?? null,
+      canDropExternalFiles,
+      onDropExternalFiles: handleDropExternalFiles,
     }),
     [
+      activeFileDropImport?.folderId,
+      canDropExternalFiles,
       filterQuery,
       filterVisibility,
+      handleDropExternalFiles,
+      highlightedDocIds,
       isChildRenderable,
       isDocRenderable,
       resolveNodeSortMeta,
@@ -2884,8 +2972,6 @@ export function StructureTreeOrganizeTree({
           workspaceId,
         })
       : null;
-
-  const canOrganize = useGuard("Workspace_Properties_Update");
 
   const handleUnsupportedRootDrop = useCallback(() => {
     notify.error({

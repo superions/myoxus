@@ -74,8 +74,10 @@ Alongside flowing Pages, server-backed workspaces support native collaborative
   Text document from `.dotx`** in the Templates gallery (accepts `.dotx` and
   `.dotm`, including password-protected templates), or import `.docx`, `.docm`,
   `.dotx`, `.dotm`, `.doc`, `.odt`, `.fodt` and `.rtf` files (up to 100 MiB) via
-  **All content → Import** (including its drag-and-drop zone) or by dropping a
-  file onto an open cloud Page. Native OOXML imports keep their package intact
+  **All content → Import** (including its drag-and-drop zone), by dragging
+  files directly from Finder/Explorer onto any folder in the left sidebar or
+  onto an open Folder Overview, or by dropping a file onto an open cloud Page.
+  Native OOXML imports keep their package intact
   and **Original uploaded file** always downloads the unmodified original bytes;
   legacy `.doc`, `.odt`, `.fodt` and `.rtf` files convert into native `.docx` on
   import, and `.docm`/`.dotm` uploads require explicit server MIME allowlisting
@@ -188,6 +190,18 @@ databases and sub-items:
 - Right-click the workspace root or any folder to create a **New folder**,
   **Subfolder**, **New doc**, or **Add docs** (links existing documents into
   the folder).
+- **Direct OS file drag-and-drop into folders:** Drag one or more supported
+  files directly from Finder or Explorer onto any folder in the sidebar (or
+  onto an item inside an expanded folder) to import them straight into that
+  folder — including Word/Office (`.docx`, `.docm`, `.dotx`, `.dotm`, `.doc`,
+  `.odt`, `.fodt`, `.rtf`), Excel (`.xlsx`), PowerPoint (`.pptx`, `.potx`,
+  `.ppsx`, `.ppt`, `.pot`, `.pps`), Markdown (`.md`, `.markdown`), HTML
+  (`.html`, `.htm`), Mermaid (`.mmd`, `.mermaid`) and BPMN 2.0 (`.bpmn`).
+  Myoxus never steals focus from your active document: it expands the target
+  folder, highlights the newly imported document(s), scrolls the first entry
+  into view, and shows concise progress and summary notices. OS directories and
+  unsupported files are rejected cleanly; the workspace root row accepts
+  internal folder organization only.
 - **Manual drag-and-drop ordering** is the default sort mode alongside optional
   alphabetical/date sorting.
 - **Links vs. deletion:** Removing an item from a folder removes only its
@@ -204,6 +218,16 @@ contained documents and subfolders):
   **Document metadata**, pick visible columns (Title, Document type, Status,
   Version, Created by, Created at, Tags, Updated at) and choose default
   sorting.
+- **Type-specific register icons:** Every document row displays its canonical
+  type icon (Page, Text document, Spreadsheet, Presentation, Diagram, Edgeless,
+  Daily Journal or custom icon) without opening the editor, and freshly
+  imported documents are briefly highlighted right inside the register.
+- **Drop files directly onto a Folder Overview:** Dragging supported files from
+  Finder or Explorer onto an open Folder Overview displays a centered drop
+  overlay (even when scrolled), imports files sequentially with a live progress
+  banner, and refreshes the register automatically. Dropping onto an editable
+  inline **Introduction** hands off directly to the document editor instead of
+  importing into the folder twice.
 - Folder overviews inherit workspace register defaults until customized.
 - Overviews support **Public publishing** (for a workspace or folder landing
   page) and **OKF v0.3 bundle export/import** directly from their header menu.

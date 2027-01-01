@@ -24,9 +24,14 @@ import { describe, expect, test, vi } from "vitest";
 import { Doc as YDoc } from "yjs";
 
 import {
+  classifyFolderDropFile,
+  extractDroppedFilesFromExternalSource,
+} from "../../modules/organize/folder-file-drop";
+import {
   applyFolderDrop,
   applySiblingEdgeDrop,
   canDropOnFolderNode,
+  canDropOnOrganizeRoot,
   canDropOnSiblingNode,
 } from "./tree-dnd";
 import { resolveNodeActions } from "./tree-model";
@@ -267,5 +272,77 @@ describe("Structure-tree actions & DnD invariants (FIX-A3)", () => {
       ready$.complete();
       foldersDoc.destroy();
     }
+  });
+
+  test("internal DnD predicates reject OS file drags so only explicit folder drop handlers admit them", () => {
+    const folder = makeFolder("folder-1");
+    const root = makeFolder("root");
+    const osFileDrag = {
+      source: { data: { externalFilesPresent: true } },
+      treeInstruction: {
+        type: "make-child",
+        currentLevel: 1,
+        indentPerLevel: 20,
+      },
+    } as unknown as DropTargetGetFeedback<MyoxusDNDData>;
+
+    expect(canDropOnOrganizeRoot(osFileDrag)).toBe(false);
+    expect(canDropOnFolderNode(folder, osFileDrag)).toBe(false);
+    expect(canDropOnSiblingNode(folder, osFileDrag)).toBe(false);
+    expect(canDropOnSiblingNode(root, osFileDrag, { isRootParent: true })).toBe(
+      false,
+    );
+  });
+
+  test("folder file-drop classifier handles supported extensions, extensionless MIMEs, and rejects directories", () => {
+    expect(classifyFolderDropFile({ name: "Spec.docx", type: "" })).toBe(
+      "word_doc",
+    );
+    expect(classifyFolderDropFile({ name: "Budget.xlsx", type: "" })).toBe(
+      "xlsx",
+    );
+    expect(classifyFolderDropFile({ name: ".xlsx", type: "" })).toBeNull();
+    expect(
+      classifyFolderDropFile({
+        name: "Budget",
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      }),
+    ).toBe("xlsx");
+    expect(classifyFolderDropFile({ name: "Deck.ppsx", type: "" })).toBe(
+      "pptx",
+    );
+    expect(
+      classifyFolderDropFile({ name: "Notes", type: "text/markdown" }),
+    ).toBe("markdown");
+    expect(classifyFolderDropFile({ name: "Page", type: "text/html" })).toBe(
+      "html",
+    );
+    expect(classifyFolderDropFile({ name: "Flow.mmd", type: "" })).toBe(
+      "mermaid",
+    );
+    expect(classifyFolderDropFile({ name: "Process.bpmn", type: "" })).toBe(
+      "bpmn",
+    );
+    expect(
+      classifyFolderDropFile({ name: "Archive.zip", type: "" }),
+    ).toBeNull();
+
+    const file = new File(["# hi"], "notes.md", { type: "text/markdown" });
+    const extracted = extractDroppedFilesFromExternalSource({
+      items: [
+        {
+          kind: "file",
+          webkitGetAsEntry: () => ({ isDirectory: true }),
+          getAsFile: () => new File([], "dir"),
+        } as unknown as DataTransferItem,
+        {
+          kind: "file",
+          webkitGetAsEntry: () => ({ isDirectory: false }),
+          getAsFile: () => file,
+        } as unknown as DataTransferItem,
+      ],
+    });
+    expect(extracted.directoryCount).toBe(1);
+    expect(extracted.files).toEqual([file]);
   });
 });

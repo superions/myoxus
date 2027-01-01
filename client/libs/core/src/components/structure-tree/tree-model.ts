@@ -41,7 +41,7 @@ export interface StructureTreeNodeDropEffectData {
   treeInstruction: DropTargetTreeInstruction | null;
 }
 
-export type StructureTreeDropEffectKind = "copy" | "move" | "link";
+export type StructureTreeDropEffectKind = "copy" | "move" | "link" | "import";
 
 export type StructureTreeNodeDropEffect = (
   data: StructureTreeNodeDropEffectData,
@@ -62,6 +62,7 @@ export interface BaseStructureTreeNodeProps extends Omit<
   onClick?: () => void;
   to?: To;
   active?: boolean;
+  highlighted?: boolean;
   disabled?: boolean;
   collapsed?: boolean;
   collapsible?: boolean;

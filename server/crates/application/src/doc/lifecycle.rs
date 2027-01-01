@@ -35,6 +35,7 @@ pub struct CreatedPageSyncUpdates {
   pub document_sequence: i64,
   pub workspace_root: Vec<u8>,
   pub workspace_root_sequence: i64,
+  pub organizer: Option<Vec<u8>>,
 }
 
 /// A workbook has no canonical Page block. It can only enter this command
@@ -119,6 +120,7 @@ impl PageLifecycleService {
         initial: InitialDocument::Page(initial_leaf_update),
         row_content,
         doc_kind,
+        folder_id: None,
         source_purpose: None,
         committed_at: Utc::now(),
       })
@@ -178,6 +180,7 @@ impl PageLifecycleService {
         initial: InitialDocument::Workbook(Box::new(seed)),
         row_content: None,
         doc_kind: Some(myoxus_domain::entities::DocKind::Content),
+        folder_id: None,
         source_purpose: None,
         committed_at: Utc::now(),
       })
@@ -205,6 +208,7 @@ impl PageLifecycleService {
         initial: InitialDocument::WordDocument(Box::new(seed)),
         row_content: None,
         doc_kind: Some(resolved_kind),
+        folder_id: None,
         source_purpose: None,
         committed_at: Utc::now(),
       })
@@ -238,6 +242,7 @@ impl PageLifecycleService {
           initial: InitialDocument::Page(initial_leaf_update),
           row_content,
           doc_kind,
+          folder_id: None,
           source_purpose: None,
           committed_at,
         },
@@ -295,6 +300,35 @@ impl PageLifecycleService {
     source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
     committed_at: chrono::DateTime<Utc>,
   ) -> AuthResult<PageLifecycleCommit> {
+    self
+      .create_from_snapshot_with_id_in_folder(
+        workspace_id,
+        doc_id,
+        actor_user_id,
+        title,
+        source_snapshot,
+        source_purpose,
+        None,
+        committed_at,
+      )
+      .await
+  }
+
+  /// Create a discoverable page with a caller-preallocated document UUID and optional
+  /// Organizer folder placement inside the same atomic lifecycle transaction.
+  #[instrument(skip(self, source_snapshot, title), fields(%workspace_id, %doc_id, %actor_user_id, operation = "create_from_snapshot"))]
+  #[allow(clippy::too_many_arguments)]
+  pub async fn create_from_snapshot_with_id_in_folder(
+    &self,
+    workspace_id: Uuid,
+    doc_id: Uuid,
+    actor_user_id: Uuid,
+    title: Option<String>,
+    source_snapshot: Vec<u8>,
+    source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
+    folder_id: Option<String>,
+    committed_at: chrono::DateTime<Utc>,
+  ) -> AuthResult<PageLifecycleCommit> {
     let title = normalize_title(title.as_deref().unwrap_or("Untitled"))?;
     let initial_leaf_update = match yjs::update_document_title(&source_snapshot, &title) {
       Ok(title_delta) => yjs::merge_updates(vec![source_snapshot, title_delta])
@@ -321,6 +355,7 @@ impl PageLifecycleService {
         initial: InitialDocument::Page(initial_leaf_update),
         row_content: None,
         doc_kind: None,
+        folder_id,
         source_purpose,
         committed_at,
       })
@@ -380,6 +415,7 @@ impl PageLifecycleService {
         initial: InitialDocument::Page(initial_leaf_update),
         row_content: None,
         doc_kind: Some(doc_kind),
+        folder_id: None,
         source_purpose,
         committed_at,
       })
@@ -414,6 +450,7 @@ impl PageLifecycleService {
           initial: InitialDocument::Page(initial_leaf_update),
           row_content: None,
           doc_kind: None,
+          folder_id: None,
           source_purpose: None,
           committed_at,
         },

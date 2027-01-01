@@ -4,6 +4,9 @@ import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
 import { isSupportedSystemPropertyType } from "@myoxus/core/components/system-property-types";
 import { OrderByName } from "@myoxus/core/components/explorer/pages-view";
+import { DocsService } from "@myoxus/core/modules/doc";
+import { DocDisplayMetaService } from "@myoxus/core/modules/doc-display-meta";
+import { ExplorerIconService } from "@myoxus/core/modules/explorer-icon/services/explorer-icon";
 import { metadataIndexDisplayValue } from "@myoxus/core/modules/document-metadata/utils";
 import { TagItem } from "@myoxus/core/components/tags";
 import type { CanonicalMetadataKey } from "@myoxus/core/modules/document-metadata/types";
@@ -12,11 +15,24 @@ import { isWorkspaceTagColorRole } from "@myoxus/core/modules/tag/color-role";
 import { WorkbenchLink } from "@myoxus/core/modules/workbench";
 import type { WorkspaceOverviewQuery } from "@myoxus/graphql";
 import { useI18n } from "@myoxus/i18n";
-import { FileIcon } from "@myoxus/icons/react";
+import {
+  DiagramIcon,
+  EdgelessIcon,
+  FileTextIcon,
+  PageIcon,
+  PresentationIcon,
+  TableIcon,
+  TodayIcon,
+  TomorrowIcon,
+  YesterdayIcon,
+} from "@myoxus/icons/react";
+import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
   BadgeList,
   BadgeListItem,
+  Box,
   Group,
+  IconRenderer,
   MyoxusText,
   Table,
   TableBody,
@@ -27,6 +43,7 @@ import {
   TableScrollContainer,
   Text,
 } from "@myoxus/ui-facade";
+import dayjs from "dayjs";
 import { useMemo } from "react";
 import {
   defaultOverviewRegisterPresentation,
@@ -37,6 +54,111 @@ type Page = NonNullable<
   NonNullable<WorkspaceOverviewQuery["workspace"]>["overview"]
 >;
 type Document = Page["documents"][number];
+
+function renderJournalIcon(
+  journalDate: string,
+  docDisplayMetaService: DocDisplayMetaService | undefined,
+) {
+  if (docDisplayMetaService) {
+    const JournalIcon = docDisplayMetaService.getJournalIcon(journalDate);
+    return <JournalIcon aria-hidden="true" />;
+  }
+  const day = dayjs(journalDate);
+  if (day.isBefore(dayjs(), "day")) return <YesterdayIcon aria-hidden="true" />;
+  if (day.isAfter(dayjs(), "day")) return <TomorrowIcon aria-hidden="true" />;
+  return <TodayIcon aria-hidden="true" />;
+}
+
+/**
+ * Resolves the canonical document-type icon for one overview register row
+ * without hydrating any editor model. Precedence mirrors `DocDisplayMetaService`
+ * while ensuring cold/unhydrated `DocRecord` defaults (`standard` / `page`)
+ * never shadow authoritative server-projected `document.metadata`.
+ */
+function OverviewDocumentIcon({
+  document,
+  workspaceId,
+}: {
+  document: Document;
+  workspaceId: string;
+}) {
+  const sameWorkspace = document.resource.workspaceId === workspaceId;
+  const docsService = useServiceOptional(DocsService);
+  const docDisplayMetaService = useServiceOptional(DocDisplayMetaService);
+  const explorerIconService = useServiceOptional(ExplorerIconService);
+  const docId = document.resource.id;
+  const docRecord = useLiveData(
+    useMemo(
+      () =>
+        sameWorkspace && docsService ? docsService.list.doc$(docId) : null,
+      [docId, docsService, sameWorkspace],
+    ),
+  );
+  const customIcon = useLiveData(
+    useMemo(
+      () =>
+        sameWorkspace && explorerIconService
+          ? explorerIconService.icon$("doc", docId)
+          : null,
+      [docId, explorerIconService, sameWorkspace],
+    ),
+  );
+  const liveJournalDate = useLiveData(docRecord?.journalDate$ ?? null);
+  const confirmedLiveEditorKind = useLiveData(
+    docRecord?.confirmedEditorKind$ ?? null,
+  );
+  const liveEditorKind = useLiveData(docRecord?.editorKind$ ?? null);
+  const livePrimaryMode = useLiveData(docRecord?.primaryMode$ ?? null);
+  const liveMeta = useLiveData(docRecord?.meta$ ?? null);
+
+  if (customIcon?.icon) {
+    return <IconRenderer data={customIcon.icon} />;
+  }
+
+  const serverJournalDate =
+    typeof document.metadata?.journalDate === "string" &&
+    document.metadata.journalDate
+      ? document.metadata.journalDate
+      : null;
+  const journalDate =
+    (typeof liveJournalDate === "string" && liveJournalDate
+      ? liveJournalDate
+      : null) ?? serverJournalDate;
+  if (journalDate) {
+    return renderJournalIcon(journalDate, docDisplayMetaService);
+  }
+
+  const serverEditorKind = document.metadata?.editorKind?.toLowerCase();
+  const effectiveEditorKind =
+    confirmedLiveEditorKind ?? serverEditorKind ?? liveEditorKind;
+  if (effectiveEditorKind === "workbook") {
+    return <TableIcon aria-hidden="true" />;
+  }
+  if (effectiveEditorKind === "word_document") {
+    return <FileTextIcon aria-hidden="true" />;
+  }
+
+  const serverPrimaryMode = document.metadata?.primaryMode?.toLowerCase();
+  const effectivePrimaryMode =
+    livePrimaryMode && livePrimaryMode !== "page"
+      ? livePrimaryMode
+      : serverPrimaryMode || livePrimaryMode || "page";
+  if (effectivePrimaryMode === "presentation") {
+    return <PresentationIcon aria-hidden="true" />;
+  }
+
+  if (
+    liveMeta?.diagramFormat === "mermaid" ||
+    liveMeta?.diagramFormat === "bpmn"
+  ) {
+    return <DiagramIcon aria-hidden="true" />;
+  }
+
+  if (effectivePrimaryMode === "edgeless") {
+    return <EdgelessIcon aria-hidden="true" />;
+  }
+  return <PageIcon aria-hidden="true" />;
+}
 
 const NOWRAP_REGISTER_COLUMNS = new Set([
   "status",
@@ -71,10 +193,12 @@ export function WorkspaceOverviewRegister({
   page,
   workspaceId,
   displayProperties,
+  highlightedDocIds,
 }: {
   page: Pick<Page, "documents"> & Partial<Pick<Page, "registerPresentation">>;
   displayProperties?: string[];
   workspaceId: string;
+  highlightedDocIds?: ReadonlySet<string>;
 }) {
   const t = useI18n();
   const regionalPreferences = useRegionalPreferences();
@@ -116,11 +240,22 @@ export function WorkspaceOverviewRegister({
     switch (column) {
       case "title":
         return (
-          <Group align="flex-start" gap="xs" miw={0} wrap="nowrap">
-            <FileIcon
+          <Group align="center" gap="xs" miw={0} wrap="nowrap">
+            <Box
+              component="span"
+              display="inline-flex"
               aria-hidden="true"
-              style={{ flexShrink: 0, marginTop: "var(--mantine-spacing-2xs)" }}
-            />
+              style={{
+                flexShrink: 0,
+                alignItems: "center",
+                color: "var(--myoxus-icon-secondary)",
+              }}
+            >
+              <OverviewDocumentIcon
+                document={document}
+                workspaceId={workspaceId}
+              />
+            </Box>
             {document.resource.workspaceId === workspaceId ? (
               <Text
                 component={WorkbenchLink}
@@ -222,33 +357,45 @@ export function WorkspaceOverviewRegister({
           </TableRow>
         </TableHeader>
         <TableBody>
-          {page.documents.map((document) => (
-            <TableRow
-              key={`${document.resource.workspaceId}:${document.resource.id}`}
-            >
-              {columns.map((column) => (
-                <TableCell
-                  key={column}
-                  miw={
-                    column === "title"
-                      ? "12rem"
-                      : column === "tags"
-                        ? "6rem"
+          {page.documents.map((document) => {
+            const isHighlighted = Boolean(
+              document.resource.workspaceId === workspaceId &&
+              highlightedDocIds?.has(document.resource.id),
+            );
+            return (
+              <TableRow
+                key={`${document.resource.workspaceId}:${document.resource.id}`}
+                bg={
+                  isHighlighted
+                    ? "var(--mantine-primary-color-light)"
+                    : undefined
+                }
+                data-highlighted={isHighlighted ? "true" : undefined}
+              >
+                {columns.map((column) => (
+                  <TableCell
+                    key={column}
+                    miw={
+                      column === "title"
+                        ? "12rem"
+                        : column === "tags"
+                          ? "6rem"
+                          : undefined
+                    }
+                    maw={column === "title" ? "24rem" : undefined}
+                    tabular={TABULAR_REGISTER_COLUMNS.has(column)}
+                    style={
+                      NOWRAP_REGISTER_COLUMNS.has(column)
+                        ? { whiteSpace: "nowrap" }
                         : undefined
-                  }
-                  maw={column === "title" ? "24rem" : undefined}
-                  tabular={TABULAR_REGISTER_COLUMNS.has(column)}
-                  style={
-                    NOWRAP_REGISTER_COLUMNS.has(column)
-                      ? { whiteSpace: "nowrap" }
-                      : undefined
-                  }
-                >
-                  {value(document, column)}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
+                    }
+                  >
+                    {value(document, column)}
+                  </TableCell>
+                ))}
+              </TableRow>
+            );
+          })}
         </TableBody>
       </Table>
     </TableScrollContainer>

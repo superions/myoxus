@@ -59,7 +59,10 @@ vi.mock("@myoxus/infra", async (original) => ({
   useService: () => ({}),
   useServiceOptional: (token: unknown) => mocks.optionalServices.get(token),
 }));
-vi.mock("@myoxus/core/modules/organize", () => ({ OrganizeService: class {} }));
+vi.mock("@myoxus/core/modules/organize", () => ({
+  OrganizeService: class {},
+  useFolderFileDrop: () => vi.fn(),
+}));
 vi.mock("@myoxus/core/modules/server", () => ({
   WorkspaceServerService: class {},
 }));
@@ -223,6 +226,9 @@ beforeEach(() => {
       setCollapsed: vi.fn(),
     },
     organizeService: {
+      activeFileDropImport$: new LiveData(null),
+      recentlyImportedDocIds$: new LiveData(new Set<string>()),
+      folderImportRevision$: new LiveData(0),
       folderTree: {
         rootFolder: {
           sortedChildren$: new LiveData([]),

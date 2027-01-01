@@ -8,8 +8,21 @@ import { OrganizeService } from "./services/organize";
 import { FolderStore } from "./stores/folder";
 
 export type { FolderNode } from "./entities/folder-node";
-export { OrganizeService } from "./services/organize";
+export {
+  classifyFolderDropFile,
+  extractDroppedFilesFromDataTransfer,
+  extractDroppedFilesFromExternalSource,
+  isCloudOnlyFolderDropKind,
+  isExternalFileDragTypes,
+  type ExtractedDroppedFiles,
+  type FolderDropFileKind,
+} from "./folder-file-drop";
+export {
+  OrganizeService,
+  type FolderFileDropProgress,
+} from "./services/organize";
 export type { FolderLinkType } from "./types";
+export { useFolderFileDrop } from "./use-folder-file-drop";
 
 export function configureOrganizeModule(framework: Framework) {
   framework

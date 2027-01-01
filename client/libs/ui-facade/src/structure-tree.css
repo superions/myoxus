@@ -58,6 +58,15 @@
   opacity: 0.5;
 }
 
+.myoxus-structure-tree-row[data-highlighted="true"] {
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-primary-color-light);
+  box-shadow: inset 2px 0 0 var(--myoxus-primary-color);
+  transition:
+    background-color 200ms ease,
+    box-shadow 200ms ease;
+}
+
 .myoxus-structure-tree-rename-anchor {
   position: absolute;
   top: calc(calc(var(--mantine-spacing-sm) + var(--mantine-spacing-2xs)) * -1);

@@ -11,11 +11,12 @@ import {
   DEFAULT_WORD_THEME_COLORS,
   formatCssFontFamily,
   getParagraphYText,
-  getWordDocMeta,
   getWordDocObjects,
+  getWordNumberingLevel,
   isCollapsedWordSelection,
   listOrderedStoryBlocks,
   normalizeTextSelectionOrder,
+  readWordNumberingData,
   resolveParagraphRelPos,
   resolveWordTextColorCss,
   rgbToHex,
@@ -25,6 +26,7 @@ import {
   type WordDocBlock,
   type WordDocCharProps,
   type WordDocInlineObject,
+  type WordDocNumberingData,
   type WordDocParaBlock,
   type WordDocParaProps,
   type WordDocRemotePeerSelection,
@@ -44,9 +46,11 @@ import {
   type WordDocControlRange,
 } from "@virgultum/content/word-doc/objects-ops";
 import {
+  getStyleById,
   getWordDocStyleSheet,
   isBorderDrawn,
   resolveEffectiveCharProps,
+  resolveEffectiveListParaIndents,
   resolveEffectiveParaProps,
   type WordDocBorder,
   type WordDocResolvedChar,
@@ -76,6 +80,7 @@ import type * as Y from "yjs";
 import { renderWordDocInlineObject, WordDocTableView } from "./node-renderers";
 import { openSafeWordDrawingLink } from "./node-renderers/image-view";
 import {
+  clearPendingTypingMarks,
   deleteTextSelectionInSession,
   getResolvedTypingAttrsAt,
   serializeSelectionForClipboard,
@@ -93,6 +98,102 @@ import {
 
 const PX_TO_PT = 72 / 96;
 const EMBED_SENTINEL = "\uFFFC";
+
+/**
+ * Return true when the active markup view merges the immediately preceding
+ * paragraph onto `blockId` (hiding the paragraph break and `blockId`'s list
+ * marker in `no_markup`/`simple_markup` or `original` mode).
+ */
+function isVisuallyMergedWithPrevDeletedPara(
+  ydoc: Y.Doc,
+  storyId: string,
+  blockId: string,
+  markupMode: WordDocMarkupViewMode | undefined,
+): boolean {
+  const blocks = listOrderedStoryBlocks(ydoc, storyId);
+  const idx = blocks.findIndex((b) => b.blockId === blockId);
+  const prev = idx > 0 ? blocks[idx - 1] : undefined;
+  return Boolean(
+    prev?.kind === "para" && shouldMergeParaWithNextInMode(prev, markupMode),
+  );
+}
+
+/**
+ * Outdent a bulleted/numbered list paragraph by one nesting level, or exit the
+ * list cleanly when already at level 0 (handling both direct `props.numbering`
+ * and style-inherited list styles without looping). Must be called inside a
+ * `session.transactLocal` transaction.
+ */
+function outdentOrExitWordListParagraph(
+  session: WordDocSession,
+  storyId: string,
+  para: WordDocParaBlock,
+  sheet: WordDocStyleSheet,
+): boolean {
+  const resolved = resolveEffectiveParaProps(sheet, para.props).resolved;
+  if (!resolved.numbering) return false;
+  if (resolved.numbering.level > 0) {
+    session.setParagraphProps(storyId, para.blockId, {
+      numbering: {
+        num: resolved.numbering.num,
+        level: resolved.numbering.level - 1,
+      },
+      indentLeft: null,
+      indentLeftChars: null,
+    });
+    return true;
+  }
+  const styleHasNumbering = Boolean(
+    resolveEffectiveParaProps(
+      sheet,
+      para.props?.style ? { style: para.props.style } : undefined,
+    ).resolved.numbering,
+  );
+  if (!styleHasNumbering) {
+    session.setParagraphProps(storyId, para.blockId, {
+      numbering: null,
+      indentLeft: null,
+      indentLeftChars: null,
+      indentFirst: null,
+    });
+    return true;
+  }
+  const currentStyleId = para.props?.style ?? "Normal";
+  const curStyle = getStyleById(sheet, currentStyleId);
+  const nextCand =
+    curStyle?.next && curStyle.next !== curStyle.id
+      ? getStyleById(sheet, curStyle.next)
+      : undefined;
+  const normalCand = getStyleById(sheet, "Normal");
+  const fallback =
+    nextCand?.kind === "paragraph" &&
+    !resolveEffectiveParaProps(sheet, { style: nextCand.id }).resolved.numbering
+      ? nextCand
+      : normalCand?.kind === "paragraph" &&
+          !resolveEffectiveParaProps(sheet, { style: normalCand.id }).resolved
+            .numbering
+        ? normalCand
+        : undefined;
+  if (fallback && fallback.id !== currentStyleId) {
+    session.setParagraphProps(storyId, para.blockId, {
+      style: fallback.id,
+      numbering: null,
+      indentLeft: null,
+      indentLeftChars: null,
+      indentFirst: null,
+    });
+    return true;
+  }
+  // Fallback when stylesheet has no non-list paragraph style: write OOXML
+  // explicit suppression (`num: 0`) so the bullet clears in one step.
+  session.setParagraphProps(storyId, para.blockId, {
+    numbering: { num: 0, level: 0 },
+    indentLeft: null,
+    indentLeftChars: null,
+    indentFirst: null,
+  });
+  return true;
+}
 const COMPOSITION_DEDUP_WINDOW_MS = 50;
 
 function hasParaAnyRevision(block: WordDocParaBlock): boolean {
@@ -455,30 +556,12 @@ function toRoman(num: number): string {
 }
 
 function formatListMarker(
-  session: WordDocSession,
+  numberingData: WordDocNumberingData,
   numId: number,
   level: number,
   counters: Map<string, number>,
 ): string {
-  const meta = getWordDocMeta(session.ydoc);
-  const numbering = toPlainObject(meta?.get("numbering"));
-  const nums = Array.isArray(numbering?.nums)
-    ? (numbering.nums as Array<Record<string, unknown>>)
-    : [];
-  // Matches `yjs_seed.rs` & `story-ops.ts` (`meta.numbering.abstracts`).
-  const abstracts = Array.isArray(numbering?.abstracts)
-    ? (numbering.abstracts as Array<Record<string, unknown>>)
-    : [];
-
-  const numEntry = nums.find((entry) => Number(entry.id) === numId);
-  const abstractId = numEntry ? Number(numEntry.abstractId) : numId;
-  const abstractEntry = abstracts.find(
-    (entry) => Number(entry.id) === abstractId,
-  );
-  const levels = Array.isArray(abstractEntry?.levels)
-    ? (abstractEntry.levels as Array<Record<string, unknown>>)
-    : [];
-  const levelDef = levels[level] ?? levels[0];
+  const levelDef = getWordNumberingLevel(numberingData, numId, level);
   const format =
     typeof levelDef?.format === "string" ? levelDef.format : "bullet";
   const start =
@@ -1381,7 +1464,12 @@ export function WordDocStoryEditor({
         }
         case "insertParagraph": {
           event.preventDefault();
-          if (!getParagraphYText(session.ydoc, storyId, sel.anchor.blockId)) {
+          const enterYText = getParagraphYText(
+            session.ydoc,
+            storyId,
+            sel.anchor.blockId,
+          );
+          if (!enterYText) {
             return;
           }
           const paraCheck = checkControlRangeEditability(
@@ -1394,8 +1482,60 @@ export function WordDocStoryEditor({
             "insertParagraph",
           );
           if (!paraCheck.allowed) return;
+
+          const enterSkipDeleted =
+            session.isTrackingChanges() ||
+            markupMode === "no_markup" ||
+            markupMode === "simple_markup";
+          const visiblyEmpty =
+            enterYText.length === 0 ||
+            (enterSkipDeleted &&
+              findNextLiveOffset(enterYText, 0) === enterYText.length);
+
+          // Pressing Enter on an empty bulleted/numbered list item outdents one
+          // nesting level or exits the list cleanly instead of trapping the user
+          // in infinite empty bullets.
+          if (
+            isCollapsedWordSelection(sel) &&
+            visiblyEmpty &&
+            !isVisuallyMergedWithPrevDeletedPara(
+              session.ydoc,
+              storyId,
+              sel.anchor.blockId,
+              markupMode,
+            )
+          ) {
+            const emptyPara = session.getBlock(storyId, sel.anchor.blockId);
+            if (emptyPara?.kind === "para") {
+              const sheet = getWordDocStyleSheet(session.ydoc);
+              let exited = false;
+              session.transactLocal(() => {
+                exited = outdentOrExitWordListParagraph(
+                  session,
+                  storyId,
+                  emptyPara,
+                  sheet,
+                );
+              });
+              if (exited) {
+                const keepOffset = clampUtf16Offset(
+                  enterYText,
+                  sel.anchor.offset,
+                );
+                session.setSelection({
+                  kind: "text",
+                  storyId,
+                  anchor: { blockId: emptyPara.blockId, offset: keepOffset },
+                  focus: { blockId: emptyPara.blockId, offset: keepOffset },
+                });
+                return;
+              }
+            }
+          }
+
           let targetBlockId = sel.anchor.blockId;
           let targetOffset = 0;
+          let switchedToNextStyle = false;
           session.transactLocal(() => {
             let point = isCollapsedWordSelection(sel)
               ? { blockId: sel.anchor.blockId, offset: sel.anchor.offset }
@@ -1410,14 +1550,57 @@ export function WordDocStoryEditor({
             if (cleared) {
               point = cleared;
             }
+
+            // Honor OOXML `style.next` (e.g. Heading 1 -> Normal, Title -> Normal)
+            // when pressing Enter at the visual end of a non-empty paragraph.
+            let nextStyleId: string | undefined;
+            let splitOffset = point.offset;
+            const preSplitYText = getParagraphYText(
+              session.ydoc,
+              storyId,
+              point.blockId,
+            );
+            const preSplitPara = session.getBlock(storyId, point.blockId);
+            if (
+              preSplitYText &&
+              preSplitPara?.kind === "para" &&
+              preSplitPara.props?.style
+            ) {
+              const hasNoTrailingLive =
+                point.offset === preSplitYText.length ||
+                (enterSkipDeleted &&
+                  findNextLiveOffset(preSplitYText, point.offset) ===
+                    preSplitYText.length);
+              const hasLeadingLive =
+                point.offset > 0 &&
+                (!enterSkipDeleted ||
+                  findPrevLiveOffset(preSplitYText, point.offset) > 0);
+              if (hasNoTrailingLive && hasLeadingLive) {
+                const sheet = getWordDocStyleSheet(session.ydoc);
+                const curStyle = getStyleById(sheet, preSplitPara.props.style);
+                if (curStyle?.next && curStyle.next !== curStyle.id) {
+                  const candidate = getStyleById(sheet, curStyle.next);
+                  if (candidate?.kind === "paragraph") {
+                    nextStyleId = candidate.id;
+                    switchedToNextStyle = true;
+                    splitOffset = preSplitYText.length;
+                  }
+                }
+              }
+            }
+
             const split = session.splitParagraph(
               storyId,
               point.blockId,
-              point.offset,
+              splitOffset,
+              nextStyleId ? { nextStyleId } : undefined,
             );
             targetBlockId = split.rightBlockId;
             targetOffset = 0;
           });
+          if (switchedToNextStyle) {
+            clearPendingTypingMarks(session);
+          }
           session.setSelection({
             kind: "text",
             storyId,
@@ -1594,6 +1777,57 @@ export function WordDocStoryEditor({
           if (offset > 0) {
             deleteBackwardInParagraph(sel.anchor.blockId, ytext, offset);
             return;
+          }
+
+          // Backspace at offset 0 of a bulleted/numbered list item first outdents
+          // or removes the list marker before merging into the preceding paragraph.
+          if (
+            event.inputType === "deleteContentBackward" &&
+            !isVisuallyMergedWithPrevDeletedPara(
+              session.ydoc,
+              storyId,
+              sel.anchor.blockId,
+              markupMode,
+            )
+          ) {
+            const curPara = session.getBlock(storyId, sel.anchor.blockId);
+            if (curPara?.kind === "para") {
+              const sheet = getWordDocStyleSheet(session.ydoc);
+              const resolvedPara = resolveEffectiveParaProps(
+                sheet,
+                curPara.props,
+              ).resolved;
+              if (resolvedPara.numbering) {
+                const backListCheck = checkControlRangeEditability(
+                  session.ydoc,
+                  storyId,
+                  curPara.blockId,
+                  rawOffset,
+                  curPara.blockId,
+                  rawOffset,
+                  "insert",
+                );
+                if (!backListCheck.allowed) return;
+                let handledList = false;
+                session.transactLocal(() => {
+                  handledList = outdentOrExitWordListParagraph(
+                    session,
+                    storyId,
+                    curPara,
+                    sheet,
+                  );
+                });
+                if (handledList) {
+                  session.setSelection({
+                    kind: "text",
+                    storyId,
+                    anchor: { blockId: curPara.blockId, offset: rawOffset },
+                    focus: { blockId: curPara.blockId, offset: rawOffset },
+                  });
+                  return;
+                }
+              }
+            }
           }
 
           const blocks = listOrderedStoryBlocks(session.ydoc, storyId);
@@ -2476,8 +2710,270 @@ export function WordDocStoryEditor({
         }
       }
 
-      if (event.key === "Tab") {
+      if (event.key === "Tab" && !mod && !event.altKey) {
         event.preventDefault();
+        const tabSel = resolveCurrentTextSelection();
+        if (tabSel && tabSel.storyId === storyId) {
+          const sheet = getWordDocStyleSheet(session.ydoc);
+          const tabSkipDeleted =
+            session.isTrackingChanges() ||
+            markupMode === "no_markup" ||
+            markupMode === "simple_markup";
+          const collapsed = isCollapsedWordSelection(tabSel);
+          if (collapsed) {
+            const para = session.getBlock(storyId, tabSel.anchor.blockId);
+            const paraYText = getParagraphYText(
+              session.ydoc,
+              storyId,
+              tabSel.anchor.blockId,
+            );
+            if (para?.kind === "para") {
+              const resolved = resolveEffectiveParaProps(
+                sheet,
+                para.props,
+              ).resolved;
+              const isMergedWithPrev = isVisuallyMergedWithPrevDeletedPara(
+                session.ydoc,
+                storyId,
+                para.blockId,
+                markupMode,
+              );
+              const atVisualStart =
+                !isMergedWithPrev &&
+                (tabSel.anchor.offset === 0 ||
+                  (tabSkipDeleted &&
+                    Boolean(paraYText) &&
+                    findPrevLiveOffset(paraYText!, tabSel.anchor.offset) ===
+                      0));
+              if (
+                resolved.numbering &&
+                !isMergedWithPrev &&
+                (event.shiftKey || atVisualStart)
+              ) {
+                const editCheck = checkControlRangeEditability(
+                  session.ydoc,
+                  storyId,
+                  para.blockId,
+                  tabSel.anchor.offset,
+                  para.blockId,
+                  tabSel.anchor.offset,
+                  "insert",
+                );
+                if (!editCheck.allowed) return;
+                if (event.shiftKey) {
+                  let changed = false;
+                  session.transactLocal(() => {
+                    changed = outdentOrExitWordListParagraph(
+                      session,
+                      storyId,
+                      para,
+                      sheet,
+                    );
+                  });
+                  if (changed) session.setSelection(tabSel);
+                  return;
+                }
+                if (resolved.numbering.level < 8) {
+                  session.transactLocal(() => {
+                    session.setParagraphProps(storyId, para.blockId, {
+                      numbering: {
+                        num: resolved.numbering!.num,
+                        level: resolved.numbering!.level + 1,
+                      },
+                      indentLeft: null,
+                      indentLeftChars: null,
+                    });
+                  });
+                  session.setSelection(tabSel);
+                }
+                return;
+              }
+              if (event.shiftKey && atVisualStart && resolved.indentLeft > 0) {
+                const editCheck = checkControlRangeEditability(
+                  session.ydoc,
+                  storyId,
+                  para.blockId,
+                  tabSel.anchor.offset,
+                  para.blockId,
+                  tabSel.anchor.offset,
+                  "insert",
+                );
+                if (!editCheck.allowed) return;
+                const nextIndent = Math.max(
+                  0,
+                  Math.round((resolved.indentLeft - 36) / 6) * 6,
+                );
+                session.transactLocal(() => {
+                  session.setParagraphProps(storyId, para.blockId, {
+                    indentLeft: nextIndent,
+                    indentLeftChars: null,
+                  });
+                });
+                session.setSelection(tabSel);
+                return;
+              }
+            }
+          } else {
+            const ordered = normalizeTextSelectionOrder(session.ydoc, tabSel);
+            const allBlocks = listOrderedStoryBlocks(session.ydoc, storyId);
+            const startIdx = allBlocks.findIndex(
+              (b) => b.blockId === ordered.start.blockId,
+            );
+            const endIdx = allBlocks.findIndex(
+              (b) => b.blockId === ordered.end.blockId,
+            );
+            if (startIdx !== -1 && endIdx >= startIdx) {
+              const effectiveEndIdx =
+                endIdx > startIdx && ordered.end.offset === 0
+                  ? endIdx - 1
+                  : endIdx;
+              const selectedParas = allBlocks
+                .slice(startIdx, effectiveEndIdx + 1)
+                .filter((b): b is WordDocParaBlock => b.kind === "para");
+              const singlePara =
+                startIdx === effectiveEndIdx ? selectedParas[0] : null;
+              let shouldHandleSelection = false;
+              if (singlePara) {
+                const resolved = resolveEffectiveParaProps(
+                  sheet,
+                  singlePara.props,
+                ).resolved;
+                const singleYText = getParagraphYText(
+                  session.ydoc,
+                  storyId,
+                  singlePara.blockId,
+                );
+                const singleMerged = isVisuallyMergedWithPrevDeletedPara(
+                  session.ydoc,
+                  storyId,
+                  singlePara.blockId,
+                  markupMode,
+                );
+                const startsAtVisual0 =
+                  !singleMerged &&
+                  (ordered.start.offset === 0 ||
+                    (tabSkipDeleted &&
+                      Boolean(singleYText) &&
+                      findPrevLiveOffset(singleYText!, ordered.start.offset) ===
+                        0));
+                const endsAtVisualEnd =
+                  ordered.end.blockId !== singlePara.blockId ||
+                  (Boolean(singleYText) &&
+                    (ordered.end.offset >= singleYText!.length ||
+                      (tabSkipDeleted &&
+                        findNextLiveOffset(singleYText!, ordered.end.offset) ===
+                          singleYText!.length)));
+                shouldHandleSelection = event.shiftKey
+                  ? (Boolean(resolved.numbering) && !singleMerged) ||
+                    resolved.indentLeft > 0
+                  : Boolean(resolved.numbering) &&
+                    startsAtVisual0 &&
+                    endsAtVisualEnd;
+              } else {
+                shouldHandleSelection = event.shiftKey
+                  ? selectedParas.some((p) => {
+                      const r = resolveEffectiveParaProps(
+                        sheet,
+                        p.props,
+                      ).resolved;
+                      return Boolean(r.numbering) || r.indentLeft > 0;
+                    })
+                  : selectedParas.some((p) =>
+                      Boolean(
+                        resolveEffectiveParaProps(sheet, p.props).resolved
+                          .numbering,
+                      ),
+                    );
+              }
+              if (shouldHandleSelection) {
+                let mutated = false;
+                session.transactLocal(() => {
+                  for (const para of selectedParas) {
+                    const resolved = resolveEffectiveParaProps(
+                      sheet,
+                      para.props,
+                    ).resolved;
+                    const paraStart =
+                      para.blockId === ordered.start.blockId
+                        ? ordered.start.offset
+                        : 0;
+                    const paraEnd =
+                      para.blockId === ordered.end.blockId
+                        ? ordered.end.offset
+                        : para.text.length;
+                    const isParaEditableForTab =
+                      checkControlRangeEditability(
+                        session.ydoc,
+                        storyId,
+                        para.blockId,
+                        paraStart,
+                        para.blockId,
+                        paraStart,
+                        "insert",
+                      ).allowed &&
+                      (paraEnd === paraStart ||
+                        checkControlRangeEditability(
+                          session.ydoc,
+                          storyId,
+                          para.blockId,
+                          paraEnd,
+                          para.blockId,
+                          paraEnd,
+                          "insert",
+                        ).allowed) &&
+                      (!(paraStart === 0 && paraEnd >= 2) ||
+                        checkControlRangeEditability(
+                          session.ydoc,
+                          storyId,
+                          para.blockId,
+                          1,
+                          para.blockId,
+                          1,
+                          "insert",
+                        ).allowed);
+                    if (!isParaEditableForTab) continue;
+                    if (resolved.numbering) {
+                      if (event.shiftKey) {
+                        if (
+                          outdentOrExitWordListParagraph(
+                            session,
+                            storyId,
+                            para,
+                            sheet,
+                          )
+                        ) {
+                          mutated = true;
+                        }
+                      } else if (resolved.numbering.level < 8) {
+                        session.setParagraphProps(storyId, para.blockId, {
+                          numbering: {
+                            num: resolved.numbering.num,
+                            level: resolved.numbering.level + 1,
+                          },
+                          indentLeft: null,
+                          indentLeftChars: null,
+                        });
+                        mutated = true;
+                      }
+                    } else if (event.shiftKey && resolved.indentLeft > 0) {
+                      const nextIndent = Math.max(
+                        0,
+                        Math.round((resolved.indentLeft - 36) / 6) * 6,
+                      );
+                      session.setParagraphProps(storyId, para.blockId, {
+                        indentLeft: nextIndent,
+                        indentLeftChars: null,
+                      });
+                      mutated = true;
+                    }
+                  }
+                });
+                if (mutated) session.setSelection(tabSel);
+                return;
+              }
+            }
+          }
+        }
         if (!event.shiftKey) {
           insertPlainText("\t");
         }
@@ -2489,6 +2985,7 @@ export function WordDocStoryEditor({
       markupMode,
       onToggleFieldCodes,
       readonly,
+      resolveCurrentTextSelection,
       session,
       storyId,
       toggleQuickMark,
@@ -2896,6 +3393,11 @@ export function WordDocStoryEditor({
     ],
   );
 
+  const numberingData = useMemo(() => {
+    void docVersion;
+    return readWordNumberingData(session.ydoc);
+  }, [docVersion, session.ydoc]);
+
   const listMarkers = useMemo(() => {
     const counters = new Map<string, number>();
     const map = new Map<string, string>();
@@ -2919,7 +3421,7 @@ export function WordDocStoryEditor({
           map.set(
             blk.blockId,
             formatListMarker(
-              session,
+              numberingData,
               resolved.numbering.num,
               resolved.numbering.level,
               counters,
@@ -2930,7 +3432,7 @@ export function WordDocStoryEditor({
       mergedIntoPrevious = shouldMergeParaWithNextInMode(blk, markupMode);
     }
     return map;
-  }, [allBlocks, markupMode, session, styleSheet]);
+  }, [allBlocks, markupMode, numberingData, styleSheet]);
 
   const storyControlRanges = useMemo<readonly WordDocControlRange[]>(() => {
     void docVersion;
@@ -3093,6 +3595,12 @@ export function WordDocStoryEditor({
             styleSheet,
             effectiveBlockProps,
           ).resolved;
+          const listIndents = resolveEffectiveListParaIndents(
+            numberingData,
+            styleSheet,
+            effectiveBlockProps,
+            resolvedPara,
+          );
           const showRevisionBar =
             (markupMode === "all_markup" || markupMode === "simple_markup") &&
             group.some((b) => hasParaAnyRevision(b));
@@ -3118,7 +3626,7 @@ export function WordDocStoryEditor({
           const paraLen = block.text.length;
           const listMarker = listMarkers.get(block.blockId);
 
-          const startPadPt = Math.max(0, resolvedPara.indentLeft);
+          const startPadPt = Math.max(0, listIndents.indentLeft);
           const endPadPt = Math.max(0, resolvedPara.indentRight);
           const physicalPadLeftPt = resolvedPara.bidi ? endPadPt : startPadPt;
           const physicalPadRightPt = resolvedPara.bidi ? startPadPt : endPadPt;
@@ -3158,8 +3666,8 @@ export function WordDocStoryEditor({
             "--word-para-pad-left": `${physicalPadLeftPt}pt`,
             "--word-para-pad-right": `${physicalPadRightPt}pt`,
             textIndent:
-              resolvedPara.indentFirst !== 0
-                ? `calc(${resolvedPara.indentFirst}pt * var(--word-zoom, 1))`
+              listIndents.indentFirst !== 0
+                ? `calc(${listIndents.indentFirst}pt * var(--word-zoom, 1))`
                 : undefined,
             marginTop:
               resolvedPara.spaceBefore > 0

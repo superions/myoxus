@@ -29,6 +29,7 @@ import {
   getStoryBlock,
   getStoryBlocksMap,
   getWordDocMeta,
+  getWordNumberingLevel,
   listOrderedStoryBlocks,
   setParagraphMark,
   setParagraphProps,
@@ -36,6 +37,7 @@ import {
   type WordDocAlign,
   type WordDocCharProps,
   type WordDocLineSpacing,
+  type WordDocNumberingData,
   type WordDocNumRef,
   type WordDocParaProps,
   type WordDocPropChange,
@@ -1238,6 +1240,131 @@ export function resolveEffectiveParaProps(
     props: merged,
     resolved: toResolvedPara(merged, styleId, styleFontSize),
   };
+}
+
+function hasExplicitParaIndent(
+  pt: number | null | undefined,
+  chars: number | null | undefined,
+): boolean {
+  return (
+    (typeof pt === "number" && Number.isFinite(pt)) ||
+    (typeof chars === "number" && Number.isFinite(chars) && chars !== 0)
+  );
+}
+
+/**
+ * Determine whether the paragraph style chain for `styleId` sets indents over
+ * a style-inherited list level (mirroring `wordmodel::StyleSheet::indents_over_list`).
+ */
+function styleIndentsOverList(
+  sheet: WordDocStyleSheet,
+  styleId: string,
+): { readonly left: boolean; readonly first: boolean } {
+  const chain = resolveStyleChain(sheet, styleId);
+  let listIdx = -1;
+  for (let i = chain.length - 1; i >= 0; i -= 1) {
+    if (
+      chain[i]?.para?.numbering !== undefined &&
+      chain[i]?.para?.numbering !== null
+    ) {
+      listIdx = i;
+      break;
+    }
+  }
+  if (listIdx === -1) return { left: false, first: false };
+  let left = false;
+  let first = false;
+  for (let i = listIdx; i < chain.length; i += 1) {
+    const p = chain[i]?.para;
+    if (!p) continue;
+    if (hasExplicitParaIndent(p.indentLeft, p.indentLeftChars)) left = true;
+    if (hasExplicitParaIndent(p.indentFirst, p.indentFirstChars)) first = true;
+  }
+  return { left, first };
+}
+
+/**
+ * Compute effective `indentLeft` and `indentFirst` (in pt) for a paragraph,
+ * matching `wordcraft-layout::para::paragraph::list_indents`:
+ * - List level `indent` / `hanging` apply unless overridden by direct paragraph
+ *   indents or (when numbering is inherited from a style) by that style or a
+ *   style based on it (`indents_over_list`).
+ * - Explicit OOXML list suppression (`directProps.numbering.num === 0`) drops
+ *   inherited style indents to `0` unless the paragraph sets its own.
+ */
+export function resolveEffectiveListParaIndents(
+  numberingSource: Y.Doc | WordDocNumberingData,
+  styleSource: Y.Doc | WordDocStyleSheet,
+  directProps: WordDocParaProps | null | undefined,
+  resolved: Pick<
+    WordDocResolvedPara,
+    "indentLeft" | "indentFirst" | "numbering"
+  >,
+): { readonly indentLeft: number; readonly indentFirst: number } {
+  const ownLeft = hasExplicitParaIndent(
+    directProps?.indentLeft,
+    directProps?.indentLeftChars,
+  );
+  const ownFirst = hasExplicitParaIndent(
+    directProps?.indentFirst,
+    directProps?.indentFirstChars,
+  );
+  const numbering = resolved.numbering;
+  if (!numbering) {
+    if (
+      directProps?.numbering &&
+      typeof directProps.numbering === "object" &&
+      directProps.numbering.num === 0
+    ) {
+      return {
+        indentLeft: ownLeft ? resolved.indentLeft : 0,
+        indentFirst: ownFirst ? resolved.indentFirst : 0,
+      };
+    }
+    return {
+      indentLeft: resolved.indentLeft,
+      indentFirst: resolved.indentFirst,
+    };
+  }
+
+  const sheet = asStyleSheet(styleSource);
+  const hasDirectNumbering =
+    directProps?.numbering !== undefined && directProps?.numbering !== null;
+  const styleOver = hasDirectNumbering
+    ? { left: false, first: false }
+    : styleIndentsOverList(sheet, directProps?.style ?? "Normal");
+
+  const clampedLevel = Number.isFinite(numbering.level)
+    ? Math.max(0, Math.min(8, Math.floor(numbering.level)))
+    : 0;
+  const lvl = getWordNumberingLevel(
+    numberingSource,
+    numbering.num,
+    clampedLevel,
+  );
+  const lvlIndent =
+    typeof lvl?.indent === "number" && Number.isFinite(lvl.indent)
+      ? Math.min(WORD_DOC_MAX_INDENT, Math.max(0, lvl.indent))
+      : 36 * (clampedLevel + 1);
+  const rawHanging =
+    typeof lvl?.hanging === "number" && Number.isFinite(lvl.hanging)
+      ? lvl.hanging
+      : 18;
+
+  const indentLeft =
+    ownLeft || styleOver.left ? resolved.indentLeft : lvlIndent;
+  let indentFirst: number;
+  if (ownFirst || styleOver.first) {
+    indentFirst = resolved.indentFirst;
+  } else if (rawHanging < 0) {
+    indentFirst = Math.min(WORD_DOC_MAX_INDENT, -rawHanging);
+  } else if (rawHanging > 0) {
+    const hang = Math.min(Math.max(0, indentLeft), rawHanging);
+    indentFirst = hang > 0 ? -hang : 0;
+  } else {
+    indentFirst = 0;
+  }
+  return { indentLeft, indentFirst };
 }
 
 /**

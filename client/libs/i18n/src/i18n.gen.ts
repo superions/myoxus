@@ -18651,6 +18651,28 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.flowchart.toolbar.source"](): string;
   /** Apply source */
   ["com.myoxus.flowchart.toolbar.source-apply"](): string;
+  /** Wait for the current folder import to finish before dropping more files. */
+  ["com.myoxus.folder-drop.busy"](): string;
+  /** Folders cannot be dropped directly. Drop individual supported files instead. */
+  ["com.myoxus.folder-drop.directories-unsupported"](): string;
+  /** Import into folder */
+  ["com.myoxus.folder-drop.drop-effect"](): string;
+  /** Drag and drop documents here to import them directly into this folder. */
+  ["com.myoxus.folder-drop.empty-hint"](): string;
+  /** Imported {{count}} documents into "{{folder}}" */
+  ["com.myoxus.folder-drop.multi-success"](options: { readonly ["count"]: string; readonly ["folder"]: string; }): string;
+  /** Word, Excel, PowerPoint, Markdown, HTML, Mermaid, and BPMN files are imported directly into this folder. */
+  ["com.myoxus.folder-drop.overlay.hint"](): string;
+  /** Drop files into "{{folder}}" */
+  ["com.myoxus.folder-drop.overlay.title"](options: { readonly ["folder"]: string; }): string;
+  /** Imported {{imported}} of {{total}} files into "{{folder}}" ({{skipped}} skipped or failed) */
+  ["com.myoxus.folder-drop.partial-summary"](options: { readonly ["imported"]: string; readonly ["total"]: string; readonly ["folder"]: string; readonly ["skipped"]: string; }): string;
+  /** Importing {{current}} of {{total}} into "{{folder}}": {{filename}} */
+  ["com.myoxus.folder-drop.progress"](options: { readonly ["current"]: string; readonly ["total"]: string; readonly ["folder"]: string; readonly ["filename"]: string; }): string;
+  /** Imported "{{title}}" into "{{folder}}" */
+  ["com.myoxus.folder-drop.single-success"](options: { readonly ["title"]: string; readonly ["folder"]: string; }): string;
+  /** Unsupported file type. Supported: Word, Excel, PowerPoint, Markdown, HTML, Mermaid, and BPMN. */
+  ["com.myoxus.folder-drop.unsupported"](): string;
   /** Table of contents */
   ["com.myoxus.header.menu.toc"](): string;
   /** View in Edgeless Canvas */

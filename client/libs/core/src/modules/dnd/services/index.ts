@@ -15,6 +15,10 @@ import type { DragBlockPayload } from "@virgultum/editor/widgets/drag-handle";
 import type { DocsService } from "../../doc";
 import type { EditorSettingService } from "../../editor-setting";
 import { resolveLinkToDoc } from "../../navigation";
+import {
+  extractDroppedFilesFromExternalSource,
+  isExternalFileDragTypes,
+} from "../../organize/folder-file-drop";
 import type { WorkspaceService } from "../../workspace";
 
 type Entity = MyoxusDNDData["draggable"]["entity"];
@@ -207,6 +211,24 @@ export class DndService extends Service {
     args: ExternalGetDataFeedbackArgs,
     isDropEvent?: boolean,
   ) => {
+    if (isExternalFileDragTypes(args.source.types)) {
+      if (!isDropEvent) {
+        return {
+          externalFilesPresent: true,
+          from: {
+            at: "external",
+          },
+        };
+      }
+      return {
+        externalFilesPresent: true,
+        externalFiles: extractDroppedFilesFromExternalSource(args.source),
+        from: {
+          at: "external",
+        },
+      };
+    }
+
     if (!isDropEvent) {
       return {};
     }

@@ -355,6 +355,10 @@ impl SqlxDocStore {
       } => Some(seed),
       _ => None,
     };
+    let page_folder_id = match &command {
+      PageLifecycleCommand::Create { folder_id, .. } => folder_id.as_deref(),
+      _ => None,
+    };
     // The unique operation key serializes competing imports before either can
     // reserve quota or publish a leaf. A rollback lets the next caller proceed.
     if let Some(request) = workbook.and_then(|seed| seed.receipt.as_ref()) {
@@ -387,6 +391,7 @@ impl SqlxDocStore {
     if project.is_some()
       || workbook.is_some_and(|seed| seed.folder_id.is_some())
       || word_doc.is_some_and(|seed| seed.folder_id.is_some())
+      || page_folder_id.is_some()
     {
       // Folder readiness is an ACK, not permission to use a later deleted
       // destination. Lock its native Organizer together with root/leaf IDs.
@@ -429,17 +434,26 @@ impl SqlxDocStore {
         title,
         initial,
         doc_kind,
+        folder_id,
         source_purpose,
         ..
       } => {
         let (derived_title, initial_leaf_update, workbook_seed, word_doc_seed) = match initial {
           InitialDocument::Page(update) => {
+            if folder_id.is_some()
+              && (row_content.is_some() || project.is_some() || automation.is_some() || actor_user_id.is_none())
+            {
+              return Err(AuthError::InvalidInput(
+                "invalid folder placement lifecycle target".into(),
+              ));
+            }
             let title = Self::extract_leaf_title(&update)?
               .ok_or_else(|| AuthError::Storage("created page leaf has no unambiguous structural title".to_string()))?;
             (title, update, None, None)
           }
           InitialDocument::Workbook(seed) => {
-            if row_content.is_some()
+            if folder_id.is_some()
+              || row_content.is_some()
               || source_purpose.is_some()
               || doc_kind != Some(myoxus_domain::entities::DocKind::Content)
               || actor_user_id.is_none()
@@ -451,7 +465,8 @@ impl SqlxDocStore {
             (title, seed.initial_signal(doc_id), Some(seed), None)
           }
           InitialDocument::WordDocument(seed) => {
-            if row_content.is_some()
+            if folder_id.is_some()
+              || row_content.is_some()
               || source_purpose.is_some()
               || !matches!(
                 doc_kind,
@@ -571,6 +586,9 @@ impl SqlxDocStore {
             organizer =
               Some(Self::place_workbook_in_tx(&mut tx, workspace_id, destination, folder, &external_id).await?);
           }
+        }
+        if let (Some(destination), Some(folder)) = (organizer_id, folder_id.as_deref()) {
+          organizer = Some(Self::place_workbook_in_tx(&mut tx, workspace_id, destination, folder, &external_id).await?);
         }
         let leaf = Self::append_initial_lifecycle_delta(&mut tx, workspace_id, doc_id, initial_leaf_update).await?;
         if resolved_doc_kind == myoxus_domain::entities::DocKind::Template {

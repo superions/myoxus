@@ -78,8 +78,10 @@ im **WordCraft Studio**:
   Vorlagengalerie (unterstützt `.dotx` und `.dotm`, auch passwortgeschützte
   Vorlagen) oder importiere `.docx`-, `.docm`-, `.dotx`-, `.dotm`-, `.doc`-,
   `.odt`-, `.fodt`- und `.rtf`-Dateien (bis 100 MiB) über **Alle Inhalte →
-  Importieren** (samt Ablagebereich) oder per Drag-and-Drop auf eine geöffnete
-  Cloud-Seite. Native OOXML-Importe behalten ihr Paket unverändert bei und über
+  **Alle Inhalte → Importieren** (samt Ablagebereich), direkt per
+  Drag-and-Drop aus Finder/Explorer auf einen Ordner in der linken Seitenleiste
+  bzw. auf eine geöffnete Ordner-Übersichtsseite oder per Drag-and-Drop auf
+  eine geöffnete Cloud-Seite. Native OOXML-Importe behalten ihr Paket unverändert bei und über
   **Hochgeladene Originaldatei** lädst du jederzeit die unveränderten
   Original-Bytes herunter; ältere `.doc`-, `.odt`-, `.fodt`- und `.rtf`-Dateien
   werden beim Import in natives `.docx` überführt, und `.docm`- bzw.
@@ -205,6 +207,19 @@ für Dokumente, Datenbanken und Unterelemente auf:
 - Über das Kontextmenü an der Wurzel des Arbeitsbereichs oder an einem Ordner
   erstellst du **Neuer Ordner**, **Unterordner**, **Neues Dokument** oder
   verknüpfst bestehende Dokumente über **Dokumente hinzufügen**.
+- **Direktes Datei-Drag-and-Drop in Ordner:** Ziehe eine oder mehrere
+  unterstützte Dateien direkt aus dem Finder oder Explorer auf einen Ordner in
+  der Seitenleiste (oder auf einen Eintrag innerhalb eines aufgeklappten
+  Ordners), um sie direkt in diesem Ordner anzulegen — unterstützt werden
+  Word/Office (`.docx`, `.docm`, `.dotx`, `.dotm`, `.doc`, `.odt`, `.fodt`,
+  `.rtf`), Excel (`.xlsx`), PowerPoint (`.pptx`, `.potx`, `.ppsx`, `.ppt`,
+  `.pot`, `.pps`), Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`),
+  Mermaid (`.mmd`, `.mermaid`) und BPMN 2.0 (`.bpmn`). Myoxus reißt dir dabei
+  nicht den Fokus weg: Der Zielordner klappt automatisch auf, neu importierte
+  Dokumente werden hervorgehoben, der erste neue Eintrag scrollt ins Sichtfeld
+  und Fortschritt sowie Zusammenfassung erscheinen als kompakte Hinweise. Ganze
+  Betriebssystem-Ordner und nicht unterstützte Dateitypen werden sauber
+  abgelehnt; die Arbeitsbereichs-Wurzel akzeptiert keine direkten Datei-Drops.
 - **Manuelle Drag-and-Drop-Reihenfolge** bleibt der Standard neben optionaler
   alphabetischer oder zeitlicher Sortierung.
 - **Verweis vs. Löschen:** „Aus Ordner entfernen“ löst nur die Ordnerzuordnung
@@ -222,6 +237,18 @@ verbindet:
   nach **Tags** oder **Dokument-Metadaten**, wählst sichtbare Spalten (Titel,
   Dokumenttyp, Status, Version, Erstellt von, Erstellt am, Tags, Aktualisiert)
   und legst die Standardsortierung fest.
+- **Typspezifische Dokumentsymbole im Register:** Jede Tabellenzeile zeigt das
+  kanonische Symbol des jeweiligen Dokumenttyps (Seite, Textdokument,
+  Tabellenkalkulation, Präsentation, Diagramm, Edgeless, Tagesjournal oder
+  benutzerdefiniertes Symbol) ohne den Editor zu öffnen; frisch importierte
+  Dokumente werden direkt im Register hervorgehoben.
+- **Dateien direkt auf einer Ordner-Übersichtsseite ablegen:** Beim Ziehen
+  unterstützter Dateien aus dem Finder oder Explorer auf eine geöffnete
+  Ordner-Übersicht erscheint ein zentriertes Ablage-Overlay (auch bei
+  gescrollter Liste), Dateien werden sequenziell mit Live-Fortschritt importiert
+  und das Register aktualisiert sich automatisch. Beim Ablegen auf einer
+  bearbeitbaren **Einleitung** übernimmt sauber der Editor selbst, ohne einen
+  Doppelimport auszulösen.
 - Ordner-Übersichten erben die Einstellungen des Arbeitsbereichs, bis sie
   gezielt angepasst werden.
 - Übersichtsseiten unterstützen **öffentliche Veröffentlichung** (als

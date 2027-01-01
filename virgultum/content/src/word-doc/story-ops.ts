@@ -995,6 +995,12 @@ export function insertParagraph(
 
 export interface SplitParagraphOptions {
   readonly rightBlockId?: string;
+  /**
+   * Optional OOXML following-paragraph style ID (`style.next`, e.g. `"Normal"`
+   * when pressing Enter at the end of a `Heading 1` or `Title` paragraph).
+   * Applied only when splitting at the end of the paragraph (empty right half).
+   */
+  readonly nextStyleId?: string;
   readonly origin?: unknown;
 }
 
@@ -1096,12 +1102,39 @@ export function splitParagraph(
     rightBlock.set("kind", "para");
 
     const leftProps = toPlainObject(rawLeft.get("props"));
-    if (leftProps && Object.keys(leftProps).length > 0) {
+    const applyNextStyle = Boolean(
+      options.nextStyleId && rightDeltas.length === 0,
+    );
+    if (applyNextStyle) {
+      // Start a clean following paragraph under `nextStyleId`, preserving only
+      // directional writing traits (`bidi`, `textDirection`) and avoiding
+      // leakage of heading direct overrides (`pageBreakBefore`, borders,
+      // shading, alignment, or `fmtChange`/`numChange` revision metadata).
+      const nextProps: Record<string, unknown> = {
+        style: options.nextStyleId,
+      };
+      if (leftProps && typeof leftProps.bidi === "boolean") {
+        nextProps.bidi = leftProps.bidi;
+      }
+      if (leftProps && typeof leftProps.textDirection === "string") {
+        nextProps.textDirection = leftProps.textDirection;
+      }
+      rightBlock.set("props", nextProps);
+    } else if (leftProps && Object.keys(leftProps).length > 0) {
       rightBlock.set("props", leftProps);
     }
     const leftMark = toPlainObject(rawLeft.get("mark"));
     if (leftMark && Object.keys(leftMark).length > 0) {
-      rightBlock.set("mark", leftMark);
+      if (applyNextStyle) {
+        const preservedMark: Record<string, unknown> = {};
+        if (typeof leftMark.del === "string") preservedMark.del = leftMark.del;
+        if (typeof leftMark.ins === "string") preservedMark.ins = leftMark.ins;
+        if (Object.keys(preservedMark).length > 0) {
+          rightBlock.set("mark", preservedMark);
+        }
+      } else {
+        rightBlock.set("mark", leftMark);
+      }
     }
     const leftSection = toPlainObject(rawLeft.get("section"));
     if (leftSection && Object.keys(leftSection).length > 0) {
@@ -1588,6 +1621,70 @@ function readNumberingData(meta: Y.Map<unknown>): WordDocNumberingData {
     ? (structuredClone(raw.nums) as WordDocNumInstance[])
     : [];
   return { abstracts, nums };
+}
+
+function isNumberingDataInput(
+  source: Y.Doc | WordDocNumberingData,
+): source is WordDocNumberingData {
+  return (
+    typeof source === "object" &&
+    source !== null &&
+    Array.isArray((source as WordDocNumberingData).abstracts) &&
+    Array.isArray((source as WordDocNumberingData).nums)
+  );
+}
+
+/**
+ * Lightweight read-only snapshot of `meta.numbering` without deep cloning,
+ * suitable for memoized editor rendering and ruler computation.
+ */
+export function readWordNumberingData(ydoc: Y.Doc): WordDocNumberingData {
+  const meta = getWordDocMeta(ydoc);
+  const raw = meta ? toPlainObject(meta.get("numbering")) : undefined;
+  return {
+    abstracts: Array.isArray(raw?.abstracts)
+      ? (raw.abstracts as WordDocAbstractNum[])
+      : [],
+    nums: Array.isArray(raw?.nums) ? (raw.nums as WordDocNumInstance[]) : [],
+  };
+}
+
+/**
+ * Resolve the OOXML numbering level definition (`num.levelOverrides` or
+ * `abstract.levels[level]`) for a `(numId, level)` reference.
+ */
+export function getWordNumberingLevel(
+  source: Y.Doc | WordDocNumberingData,
+  numId: number,
+  level: number,
+): WordDocNumberingLevel | undefined {
+  const numbering = isNumberingDataInput(source)
+    ? source
+    : readWordNumberingData(source);
+  const clamped = Number.isFinite(level)
+    ? Math.max(0, Math.min(8, Math.floor(level)))
+    : 0;
+  const numEntry = numbering.nums.find((entry) => Number(entry.id) === numId);
+  if (Array.isArray(numEntry?.levelOverrides)) {
+    for (const entry of numEntry.levelOverrides) {
+      if (
+        Array.isArray(entry) &&
+        Number(entry[0]) === clamped &&
+        entry[1] &&
+        typeof entry[1] === "object"
+      ) {
+        return entry[1] as WordDocNumberingLevel;
+      }
+    }
+  }
+  const abstractId = numEntry ? Number(numEntry.abstractId) : numId;
+  const abstractEntry = numbering.abstracts.find(
+    (entry) => Number(entry.id) === abstractId,
+  );
+  const levels = Array.isArray(abstractEntry?.levels)
+    ? abstractEntry.levels
+    : [];
+  return levels[clamped] ?? levels[0];
 }
 
 function createDefaultListLevels(

@@ -8,6 +8,7 @@ import { extractEmojiIcon } from "@myoxus/core/utils";
 import { useI18n } from "@myoxus/i18n";
 import {
   CopyIcon,
+  ImportIcon,
   LinkIcon,
   MoreHorizontalIcon,
   MoveToIcon,
@@ -76,7 +77,8 @@ const DROP_EFFECT_META: Record<
     key:
       | "com.myoxus.rootAppSidebar.explorer.drop-effect.copy"
       | "com.myoxus.rootAppSidebar.explorer.drop-effect.move"
-      | "com.myoxus.rootAppSidebar.explorer.drop-effect.link";
+      | "com.myoxus.rootAppSidebar.explorer.drop-effect.link"
+      | "com.myoxus.folder-drop.drop-effect";
   }
 > = {
   copy: {
@@ -90,6 +92,10 @@ const DROP_EFFECT_META: Record<
   link: {
     icon: () => <LinkIcon />,
     key: "com.myoxus.rootAppSidebar.explorer.drop-effect.link",
+  },
+  import: {
+    icon: () => <ImportIcon />,
+    key: "com.myoxus.folder-drop.drop-effect",
   },
 };
 
@@ -197,6 +203,7 @@ export function StructureTreeNode({
   onClick,
   to,
   active,
+  highlighted,
   disabled,
   collapsed = true,
   collapsible = true,
@@ -507,6 +514,7 @@ export function StructureTreeNode({
         dragRef.current = el;
       }}
       active={active}
+      highlighted={highlighted}
       disabled={disabled}
       collapsible={collapsible}
       dragging={dragging}

@@ -515,6 +515,7 @@ export class WordDocSession {
     utf16Offset: number,
     text: string,
     attrs?: WordDocCharProps,
+    options?: { readonly exactAttrs?: boolean },
   ): number {
     this.assertWritable();
     const tracking = this.isTrackingChanges();
@@ -542,6 +543,7 @@ export class WordDocSession {
         origin: this.localOrigin,
         trackChanges: tracking,
         ...(reuseRevId ? { revId: reuseRevId } : {}),
+        ...(options?.exactAttrs ? { exactAttrs: true } : {}),
       },
     );
     if (res.revId) {
@@ -1133,6 +1135,9 @@ export class WordDocSession {
       }
 
       const first = slice.paragraphs[0];
+      const pasteInsertOpts = input.html
+        ? ({ exactAttrs: true } as const)
+        : undefined;
 
       if (slice.paragraphs.length === 1) {
         for (const run of first.runs) {
@@ -1142,6 +1147,7 @@ export class WordDocSession {
             cursorOffset,
             run.text,
             run.props,
+            pasteInsertOpts,
           );
         }
         if (first.props) {
@@ -1176,6 +1182,7 @@ export class WordDocSession {
           cursorOffset,
           run.text,
           run.props,
+          pasteInsertOpts,
         );
       }
       if (first.props) {
@@ -1205,6 +1212,7 @@ export class WordDocSession {
             offset,
             run.text,
             run.props,
+            pasteInsertOpts,
           );
         }
         if (para.listKind) {
@@ -1227,6 +1235,7 @@ export class WordDocSession {
           rightOffset,
           run.text,
           run.props,
+          pasteInsertOpts,
         );
       }
       if (last.props) {

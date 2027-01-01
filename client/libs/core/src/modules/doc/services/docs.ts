@@ -33,7 +33,10 @@ import {
 } from "yjs";
 
 import { initDocFromProps } from "../../../editor/initialization";
-import { isSupportedPresentationFile } from "../../../editor/virgultum/doc-editor/office-block-insert";
+import {
+  isSupportedPresentationFile,
+  normalizePresentationFilename,
+} from "../../../editor/virgultum/doc-editor/office-block-insert";
 import { getMyoxusWorkspaceSchema } from "../../workspace/global-schema";
 import type { NativeTemplateContent } from "../../template-doc/services/native-bundle";
 import { captureTemplateSource } from "../../template-doc/services/template-source-capture";
@@ -245,6 +248,8 @@ type PendingOfficePasswordRetry =
       file: File;
       origin: string;
       mode: OfficeImportMode;
+      folderId?: string;
+      onPasswordRetryComplete?: (docId: string) => void;
     }
   | {
       attemptId: string;
@@ -271,7 +276,7 @@ export class DocsService extends Service {
   override dispose() {
     // Closing a workspace does not cancel an uncertain mutating HTTP request.
     // Its retained notification can still offer the originating workspace.
-    this.xlsxImport.dispose();
+    this.workbookImport.dispose();
     this.docxDisposed = true;
     this.pendingOfficePasswordRetry = null;
     this.templateAbort.abort(new TemplateInstantiationError("cancelled"));
@@ -354,7 +359,7 @@ export class DocsService extends Service {
     return this.store.watchTrashDocIds();
   }
 
-  readonly xlsxImport = new WorkbookImport({
+  private readonly workbookImport = new WorkbookImport({
     workspaceId: () => this.framework.get(WorkspaceService).workspace.id,
     transport: () =>
       this.framework
@@ -372,6 +377,40 @@ export class DocsService extends Service {
       return reader.info(signal);
     },
   });
+
+  readonly xlsxImport$ = this.workbookImport.state$;
+
+  isXlsxImportBusy(): boolean {
+    return this.workbookImport.isBusy();
+  }
+
+  /** Start a workspace-owned single-flight XLSX import and return its operation ID. */
+  startXlsxImport(
+    select: Parameters<WorkbookImport["start"]>[0],
+    options?: Parameters<WorkbookImport["start"]>[1],
+  ) {
+    return this.workbookImport.start(select, options);
+  }
+
+  /** Run a workspace-owned single-flight XLSX import to completion. */
+  importXlsx(
+    select: Parameters<WorkbookImport["import"]>[0],
+    options?: Parameters<WorkbookImport["import"]>[1],
+  ) {
+    return this.workbookImport.import(select, options);
+  }
+
+  retryXlsxImport(operationId: string) {
+    this.workbookImport.retry(operationId);
+  }
+
+  cancelXlsxImport(operationId: string) {
+    this.workbookImport.cancel(operationId);
+  }
+
+  dismissXlsxImportResult(operationId: string) {
+    this.workbookImport.dismissTerminal(operationId);
+  }
 
   /** A blank workbook is created atomically on the server. Wait for the
    * membership signal so routing never bootstraps a local Page for its key. */
@@ -741,6 +780,14 @@ export class DocsService extends Service {
     super();
   }
 
+  isDocxImportBusy(): boolean {
+    return Boolean(this.docxRequest);
+  }
+
+  isPptxImportBusy(): boolean {
+    return Boolean(this.pptxRequest);
+  }
+
   /**
    * One workspace-owned picker/request lifetime. Defaults to native
    * `Textdokument` import (`mode: "word_doc"`, `/docs/import/word-doc`); passes
@@ -751,7 +798,12 @@ export class DocsService extends Service {
   importDocx(
     select: () => Promise<File | undefined>,
     origin: string,
-    options?: { password?: string; mode?: OfficeImportMode },
+    options?: {
+      password?: string;
+      mode?: OfficeImportMode;
+      folderId?: string;
+      onPasswordRetryComplete?: (docId: string) => void;
+    },
   ) {
     if (this.docxRequest) return this.docxRequest;
     const previous = this.docxImport$.value;
@@ -786,6 +838,8 @@ export class DocsService extends Service {
                 file: selectedFile,
                 origin,
                 mode,
+                folderId: options?.folderId,
+                onPasswordRetryComplete: options?.onPasswordRetryComplete,
               }
             : null;
         const result: DocxImportAttempt = {
@@ -836,6 +890,9 @@ export class DocsService extends Service {
         body.append("file", file, normalizedName);
         if (options?.password !== undefined) {
           body.append("password", options.password);
+        }
+        if (mode === "word_doc" && options?.folderId) {
+          body.append("folderId", options.folderId);
         }
         const endpoint =
           mode === "word_doc"
@@ -965,6 +1022,7 @@ export class DocsService extends Service {
     if (
       status === 408 ||
       code === "upload_timeout" ||
+      code === "invalid_folder" ||
       status === 404 ||
       status === 429 ||
       code === "import_busy"
@@ -1363,6 +1421,53 @@ export class DocsService extends Service {
     return request;
   }
 
+  /** Re-arm an already-diagnosed password-protected Office file attempt
+   * without re-uploading when a multi-file batch ran another Word import after it. */
+  restorePendingOfficePasswordRetry({
+    file,
+    origin,
+    mode = "word_doc",
+    folderId,
+    onPasswordRetryComplete,
+  }: {
+    file: File;
+    origin: string;
+    mode?: OfficeImportMode;
+    folderId?: string;
+    onPasswordRetryComplete?: (docId: string) => void;
+  }): boolean {
+    if (this.docxDisposed || this.docxRequest) {
+      return false;
+    }
+    const current = this.docxImport$.value;
+    if (current?.status === "error" && current.reason === "unknown") {
+      return false;
+    }
+    const workspace = this.framework.get(WorkspaceService).workspace;
+    const attemptId = nanoid();
+    this.pendingOfficePasswordRetry = {
+      attemptId,
+      kind: "file",
+      file,
+      origin,
+      mode,
+      folderId,
+      onPasswordRetryComplete,
+    };
+    this.docxImport$.next({
+      attemptId,
+      workspaceId: workspace.id,
+      workspaceName: workspace.name$.value ?? "",
+      origin,
+      filename: file.name,
+      mode,
+      status: "error",
+      reason: "password_required",
+      canRetryWithPassword: true,
+    });
+    return true;
+  }
+
   /** Re-submit the currently active password-gated Office file or blob attempt
    * with an ephemeral password string without keeping the password in state. */
   retryOfficeImportWithPassword(
@@ -1375,9 +1480,17 @@ export class DocsService extends Service {
     }
     this.pendingOfficePasswordRetry = null;
     if (pending.kind === "file") {
+      const onComplete = pending.onPasswordRetryComplete;
       return this.importDocx(async () => pending.file, pending.origin, {
         password,
         mode: pending.mode,
+        folderId: pending.folderId,
+        onPasswordRetryComplete: onComplete,
+      }).then((result) => {
+        if (result?.status === "complete" && !result.detached) {
+          onComplete?.(result.id);
+        }
+        return result;
       });
     }
     return this.convertBlobToDoc({
@@ -1407,7 +1520,11 @@ export class DocsService extends Service {
    * (`.pptx`, `.potx`, `.ppsx`, `.ppt`, `.pot`, `.pps`). Mirrors `importDocx`,
    * commits to `/docs/import/pptx`, and marks the created document's primary
    * mode as `edgeless`. */
-  importPptx(select: () => Promise<File | undefined>, origin: string) {
+  importPptx(
+    select: () => Promise<File | undefined>,
+    origin: string,
+    options?: { folderId?: string },
+  ) {
     if (this.pptxRequest) return this.pptxRequest;
     const previous = this.pptxImport$.value;
     if (previous?.status === "error" && previous.reason === "unknown")
@@ -1468,7 +1585,14 @@ export class DocsService extends Service {
         }
         this.pptxImport$.next({ ...context, filename, status: "importing" });
         const body = new FormData();
-        body.append("file", file);
+        body.append(
+          "file",
+          file,
+          normalizePresentationFilename(file.name, file.type),
+        );
+        if (options?.folderId) {
+          body.append("folderId", options.folderId);
+        }
         sent = true;
         const response = await server.scope
           .get(FetchService)
@@ -1686,9 +1810,11 @@ export class DocsService extends Service {
     code: unknown,
   ): PptxImportErrorReason {
     if (status === 401 || status === 403) return "permission";
-    if (status === 413) return "size";
+    if (status === 413 || status === 507 || code === "quota_exceeded")
+      return "size";
     if (code === "encrypted_pptx") return "encrypted";
     if (code === "empty_pptx") return "empty";
+    if (code === "invalid_folder") return "unavailable";
     if (status === 422 || status === 400) return "format";
     if (code === "conversion_failed") return "conversion";
     if (status === 404 || status === 429) return "unavailable";

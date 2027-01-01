@@ -146,7 +146,7 @@ function Snapshot({
       model.store.getModelById(model.id) !== model
     )
       return;
-    const xlsxId = docs.xlsxImport.begin(async () => ({ name, blobKey }));
+    const xlsxId = docs.startXlsxImport(async () => ({ name, blobKey }));
     const owner = insidePeek ? peek?.active$.value : null;
     if (xlsxId)
       dialogs.open("import", { xlsxId, returnFocusRef: trigger }, (result) => {

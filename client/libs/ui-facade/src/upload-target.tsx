@@ -11,8 +11,10 @@ import {
   type Ref,
 } from "react";
 import {
+  Box,
   FileButton as MantineFileButton,
   Card as MantineCard,
+  Center,
   Stack,
   ThemeIcon as MantineThemeIcon,
   Button as MantineButton,
@@ -301,6 +303,93 @@ export function UploadTarget({
         );
       }}
     </MantineFileButton>
+  );
+}
+
+export type FileDropOverlayProps = {
+  visible: boolean;
+  title: ReactNode;
+  description?: ReactNode;
+  icon?: ReactNode;
+  "data-testid"?: string;
+};
+
+/**
+ * Full-surface themed drop overlay shown while dragging OS files over a
+ * workspace surface (for example an opened folder overview). Uses a sticky
+ * viewport-bounded center frame (`100cqh` against `WorkbenchRouteSurface`) so
+ * the drop card stays vertically centered even on long scrolled overviews, and
+ * keeps `pointer-events: none` so nested targets never flicker `dragleave`.
+ */
+export function FileDropOverlay({
+  visible,
+  title,
+  description,
+  icon,
+  "data-testid": dataTestId,
+}: FileDropOverlayProps) {
+  if (!visible) return null;
+  return (
+    <Box
+      pos="absolute"
+      inset={0}
+      p="sm"
+      data-testid={dataTestId}
+      data-myoxus-ui-role="file-drop-overlay"
+      style={{
+        zIndex: "var(--myoxus-z-index-popover)",
+        pointerEvents: "none",
+      }}
+    >
+      <Center
+        p="xl"
+        style={{
+          position: "sticky",
+          top: "var(--mantine-spacing-sm)",
+          height: "min(100%, calc(100cqh - 2 * var(--mantine-spacing-sm)))",
+          borderRadius: "var(--mantine-radius-lg)",
+          border:
+            "calc(0.125rem * var(--mantine-scale)) dashed var(--mantine-primary-color-filled)",
+          background:
+            "color-mix(in srgb, var(--mantine-color-body) 88%, var(--mantine-primary-color-light))",
+          backdropFilter: "blur(0.25rem)",
+        }}
+      >
+        <MantineCard
+          withBorder
+          shadow="md"
+          radius="lg"
+          p="xl"
+          ta="center"
+          bg="var(--mantine-color-body)"
+        >
+          <Stack align="center" gap="xs">
+            <MantineThemeIcon
+              aria-hidden
+              color="myoxus"
+              radius="xl"
+              size="xl"
+              variant="light"
+            >
+              {icon ?? <UploadIcon aria-hidden />}
+            </MantineThemeIcon>
+            <MyoxusText component="span" typographySlot="nav">
+              {title}
+            </MyoxusText>
+            {description ? (
+              <MyoxusText
+                component="span"
+                maxWidth="46ch"
+                tone="secondary"
+                typographySlot="body-small"
+              >
+                {description}
+              </MyoxusText>
+            ) : null}
+          </Stack>
+        </MantineCard>
+      </Center>
+    </Box>
   );
 }
 

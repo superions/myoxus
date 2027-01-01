@@ -5,6 +5,7 @@ import { useGuard } from "@myoxus/core/components/guard";
 import { VirgultumEditor } from "@myoxus/core/editor/virgultum/doc-editor";
 import { type Doc, DocsService } from "@myoxus/core/modules/doc";
 import { type Editor, EditorsService } from "@myoxus/core/modules/editor";
+import type { MyoxusDNDData } from "@myoxus/core/types/dnd";
 import { useI18n } from "@myoxus/i18n";
 import { FrameworkScope, useLiveData, useService } from "@myoxus/infra";
 import {
@@ -14,6 +15,7 @@ import {
   Loading,
   MyoxusText,
   SettingsNotice,
+  useDropTarget,
 } from "@myoxus/ui-facade";
 import { DisposableGroup } from "@virgultum/editor/global/disposable";
 import type { Store } from "@virgultum/editor/store";
@@ -117,6 +119,31 @@ export function WorkspaceIntroduction({
   }, [canRead, docs, docId, isTrash, key, writable]);
 
   const current = state?.key === key ? state : undefined;
+  const introWritable = Boolean(
+    canRead === true && !isTrash && !current?.failed && current?.view?.writable,
+  );
+  // Claim nested external-file drops while the inline introduction is editable
+  // so `VirgultumEditor`'s native `FileDropExtension` owns drops over the
+  // editor body without simultaneously triggering the folder-overview drop zone.
+  const { dropTargetRef: editorFileDropBoundaryRef } =
+    useDropTarget<MyoxusDNDData>(
+      () => ({
+        allowExternal: introWritable,
+        externalFilesOnly: true,
+        canDrop: introWritable
+          ? (args) => Boolean(args.source.data.externalFilesPresent)
+          : false,
+        onDrop: () => {},
+      }),
+      [introWritable],
+    );
+  const setContainerRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      containerRef.current = node;
+      editorFileDropBoundaryRef.current = node;
+    },
+    [editorFileDropBoundaryRef],
+  );
 
   useEffect(() => {
     if (!autoFocus || !current?.view?.writable) {
@@ -171,7 +198,7 @@ export function WorkspaceIntroduction({
   const isReadonly = !current.view.writable;
   return (
     <Box
-      ref={containerRef}
+      ref={setContainerRef}
       data-testid="workspace-overview-introduction-editor"
       data-readonly={isReadonly ? "true" : "false"}
     >

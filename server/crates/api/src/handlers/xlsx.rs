@@ -100,6 +100,11 @@ impl From<AuthError> for Failure {
         "not_found",
         "The requested document, revision or attachment is unavailable.",
       ),
+      AuthError::InvalidInput(msg) if msg == "MIX_WORKBOOK_DESTINATION_UNAVAILABLE" => Self(
+        Status::BAD_REQUEST,
+        "invalid_folder",
+        "The target folder is no longer available.",
+      ),
       AuthError::InvalidInput(_) => INVALID,
       other => access_error(status_from_auth_error(other)),
     }

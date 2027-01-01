@@ -13,6 +13,7 @@ import {
 } from "@virgultum/content/word-doc/section-ops";
 import {
   getWordDocStyleSheet,
+  resolveEffectiveListParaIndents,
   resolveEffectiveParaProps,
 } from "@virgultum/content/word-doc/styles-ops";
 import {
@@ -100,10 +101,21 @@ export function WordDocRuler({
     const blk = session.getBlock(storyId, candidateBlockId);
     if (!blk || blk.kind !== "para") return null;
     const sheet = getWordDocStyleSheet(session.ydoc);
+    const resolved = resolveEffectiveParaProps(sheet, blk.props).resolved;
+    const listIndents = resolveEffectiveListParaIndents(
+      session.ydoc,
+      sheet,
+      blk.props,
+      resolved,
+    );
     return {
       storyId,
       blockId: candidateBlockId,
-      resolved: resolveEffectiveParaProps(sheet, blk.props).resolved,
+      resolved: {
+        ...resolved,
+        indentLeft: listIndents.indentLeft,
+        indentFirst: listIndents.indentFirst,
+      },
     };
   }, [activeBlockId, activeStoryId, section.blockIds, session]);
 

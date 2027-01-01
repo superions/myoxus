@@ -1445,6 +1445,7 @@ impl DocService {
       document_sequence: leaf.sequence,
       workspace_root: committed.workspace_root.delta.clone(),
       workspace_root_sequence: committed.workspace_root.sequence,
+      organizer: committed.organizer.as_ref().map(|delta| delta.delta.clone()),
     };
     self
       .notify_document_graph_reindex(
@@ -1506,6 +1507,49 @@ impl DocService {
     self
       .create_page_from_snapshot_with_purpose(workspace_id, created_by, title, source_snapshot, None)
       .await
+  }
+
+  /// Create a discoverable page from a server-owned Yjs snapshot and optionally place it
+  /// into an existing Organizer folder inside the same atomic transaction.
+  #[instrument(skip(self, title, source_snapshot))]
+  pub async fn create_page_from_snapshot_in_folder_with_sync_updates(
+    &self,
+    workspace_id: Uuid,
+    created_by: Uuid,
+    title: Option<String>,
+    source_snapshot: Vec<u8>,
+    folder_id: Option<String>,
+  ) -> AuthResult<(Doc, CreatedPageSyncUpdates)> {
+    let source_snapshot = self.prepare_editable_document_copy(source_snapshot).await?;
+    let committed = self
+      .page_lifecycle
+      .create_from_snapshot_with_id_in_folder(
+        workspace_id,
+        Uuid::new_v4(),
+        created_by,
+        title,
+        source_snapshot,
+        None,
+        folder_id,
+        chrono::Utc::now(),
+      )
+      .await?;
+    let leaf = committed
+      .leaf
+      .as_ref()
+      .ok_or_else(|| AuthError::Storage("created page commit omitted its leaf delta".to_string()))?;
+    let sync_updates = CreatedPageSyncUpdates {
+      document: leaf.delta.clone(),
+      document_sequence: leaf.sequence,
+      workspace_root: committed.workspace_root.delta.clone(),
+      workspace_root_sequence: committed.workspace_root.sequence,
+      organizer: committed.organizer.as_ref().map(|delta| delta.delta.clone()),
+    };
+    let doc = committed.document;
+    self
+      .notify_document_graph_reindex(workspace_id, doc.id, true, DocumentGraphReindexReason::DocUpdated)
+      .await;
+    Ok((doc, sync_updates))
   }
 
   /// Registry materialization supplies its purpose to the atomic leaf/root commit.
@@ -1591,6 +1635,7 @@ impl DocService {
       document_sequence: leaf.sequence,
       workspace_root: committed.workspace_root.delta.clone(),
       workspace_root_sequence: committed.workspace_root.sequence,
+      organizer: committed.organizer.as_ref().map(|delta| delta.delta.clone()),
     };
     let doc = committed.document;
     self
@@ -1636,6 +1681,7 @@ impl DocService {
       document_sequence: leaf.sequence,
       workspace_root: committed.workspace_root.delta.clone(),
       workspace_root_sequence: committed.workspace_root.sequence,
+      organizer: committed.organizer.as_ref().map(|delta| delta.delta.clone()),
     };
     let doc = committed.document;
     self

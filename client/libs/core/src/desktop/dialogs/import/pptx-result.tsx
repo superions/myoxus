@@ -27,7 +27,7 @@ import {
 import { ConversionDiagnostics } from "../../../modules/file-export/conversion-diagnostics";
 import { WorkbenchService } from "../../../modules/workbench/services/workbench";
 
-export function pptxImportErrorText(
+export function formatPptxImportErrorMessage(
   t: ReturnType<typeof useI18n>,
   reason: PptxImportErrorReason,
 ): string {
@@ -136,7 +136,7 @@ export function PptxImportStatus({
                 : t["com.myoxus.import.status.failed.title"]()
             }
           >
-            {pptxImportErrorText(t, attempt.reason)}
+            {formatPptxImportErrorMessage(t, attempt.reason)}
           </Notice>
           {attempt.reason === "unknown" || !onSelect ? (
             <Button variant="primary" onClick={onInspect}>

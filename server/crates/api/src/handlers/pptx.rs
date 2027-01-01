@@ -41,8 +41,17 @@ static PREVIEW_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 static EXPORT_PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PptxFromBlobRequest {
+  pub blob_key: String,
+  pub filename: String,
+  #[serde(default)]
+  pub folder_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PptxPreviewRequest {
   pub blob_key: String,
   pub filename: String,
 }
@@ -145,6 +154,25 @@ fn map_import_error(error_value: PptxImportError) -> Response {
       "conversion_failed",
       "The PowerPoint presentation could not be converted.",
     ),
+    PptxImportError::Storage(myoxus_application::auth::AuthError::ActionForbidden) => error(
+      StatusCode::FORBIDDEN,
+      "create_denied",
+      "You do not have permission to create presentations in this folder.",
+    ),
+    PptxImportError::Storage(myoxus_application::auth::AuthError::StorageQuotaExceeded { .. }) => error(
+      StatusCode::INSUFFICIENT_STORAGE,
+      "quota_exceeded",
+      "Workspace storage quota exceeded.",
+    ),
+    PptxImportError::Storage(myoxus_application::auth::AuthError::InvalidInput(ref msg))
+      if msg == "MIX_WORKBOOK_DESTINATION_UNAVAILABLE" =>
+    {
+      error(
+        StatusCode::BAD_REQUEST,
+        "invalid_folder",
+        "The target folder is no longer available.",
+      )
+    }
     PptxImportError::Storage(err) => error(
       crate::document_access::status_from_auth_error(err),
       "import_failed",
@@ -433,18 +461,24 @@ async fn publish_created_presentation(
   workspace: Uuid,
   actor: Uuid,
   parsed: pptx::PreparedPptx,
+  folder_id: Option<String>,
 ) -> Result<pptx::ImportedPptx, PptxImportError> {
+  let resource = WorkspaceResource {
+    user_id: actor,
+    workspace_id: workspace,
+  };
   state
     .permission_service()
-    .assert(
-      &WorkspaceResource {
-        user_id: actor,
-        workspace_id: workspace,
-      },
-      WorkspaceAction::CreateDoc,
-    )
+    .assert(&resource, WorkspaceAction::CreateDoc)
     .await
     .map_err(PptxImportError::Storage)?;
+  if folder_id.is_some() {
+    state
+      .permission_service()
+      .assert(&resource, WorkspaceAction::OrganizeUpdate)
+      .await
+      .map_err(PptxImportError::Storage)?;
+  }
 
   let metadata_service = state.document_metadata_service();
   let result = pptx::publish_pptx(
@@ -454,20 +488,31 @@ async fn publish_created_presentation(
     state.blob(),
     state.doc(),
     metadata_service.as_ref(),
+    folder_id,
   )
   .await?;
 
-  // Publish persisted leaf before workspace root so subscribed clients observe
-  // document bytes before workspace membership (LRN-20260430-PDF-V2-PERMISSION-FIRST).
+  // Publish persisted leaf before workspace root, then organizer placement so
+  // subscribed clients observe document bytes before workspace/folder membership
+  // (LRN-20260430-PDF-V2-PERMISSION-FIRST).
   for (key, delta) in [
-    (result.doc.external_id.clone(), &result.sync_updates.document),
-    (workspace.to_string(), &result.sync_updates.workspace_root),
-  ] {
+    (result.doc.external_id.clone(), result.sync_updates.document.as_slice()),
+    (workspace.to_string(), result.sync_updates.workspace_root.as_slice()),
+  ]
+  .into_iter()
+  .chain(
+    result
+      .sync_updates
+      .organizer
+      .as_deref()
+      .map(|delta| (format!("db${workspace}$folders"), delta)),
+  ) {
     if crate::websocket::publish_persisted_workspace_doc_update(state, workspace, &key, delta, actor)
       .await
       .is_err()
     {
       tracing::warn!(%workspace, "Presentation committed but live publication was delayed");
+      break;
     }
   }
 
@@ -538,6 +583,8 @@ pub async fn import_pptx_handler(
 
   let read_result = tokio::time::timeout(MULTIPART_READ_TIMEOUT, async {
     let mut file: Option<(String, Vec<u8>)> = None;
+    let mut folder_id: Option<String> = None;
+    let mut saw_folder_id = false;
     loop {
       let field = match multipart.next_field().await {
         Ok(field) => field,
@@ -552,59 +599,108 @@ pub async fn import_pptx_handler(
       let Some(mut field) = field else {
         break;
       };
-      if file.is_some() || field.name() != Some("file") {
-        return Err(error(
-          StatusCode::BAD_REQUEST,
-          "invalid_upload",
-          "Select exactly one PowerPoint presentation.",
-        ));
-      }
-      let filename = field.file_name().unwrap_or("").to_string();
-      if !is_supported_pptx_filename(&filename) {
-        return Err(error(
-          StatusCode::UNPROCESSABLE_ENTITY,
-          "invalid_format",
-          "Select a PowerPoint file (.pptx, .potx, .ppsx, .ppt, .pot, or .pps).",
-        ));
-      }
-      let mut bytes = Vec::new();
-      loop {
-        match field.chunk().await {
-          Ok(Some(chunk)) => {
-            if bytes.len().saturating_add(chunk.len()) > MAX_UPLOAD {
-              return Err(error(
-                StatusCode::PAYLOAD_TOO_LARGE,
-                "pptx_too_large",
-                "The PowerPoint presentation exceeds the import limits.",
-              ));
-            }
-            bytes.extend_from_slice(&chunk);
+      match field.name() {
+        Some("file") if file.is_none() => {
+          let filename = field.file_name().unwrap_or("").to_string();
+          if !is_supported_pptx_filename(&filename) {
+            return Err(error(
+              StatusCode::UNPROCESSABLE_ENTITY,
+              "invalid_format",
+              "Select a PowerPoint file (.pptx, .potx, .ppsx, .ppt, .pot, or .pps).",
+            ));
           }
-          Ok(None) => break,
-          Err(_) => {
+          let mut bytes = Vec::new();
+          loop {
+            match field.chunk().await {
+              Ok(Some(chunk)) => {
+                if bytes.len().saturating_add(chunk.len()) > MAX_UPLOAD {
+                  return Err(error(
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    "pptx_too_large",
+                    "The PowerPoint presentation exceeds the import limits.",
+                  ));
+                }
+                bytes.extend_from_slice(&chunk);
+              }
+              Ok(None) => break,
+              Err(_) => {
+                return Err(error(
+                  StatusCode::BAD_REQUEST,
+                  "invalid_upload",
+                  "The uploaded presentation could not be read.",
+                ));
+              }
+            }
+          }
+          file = Some((filename, bytes));
+        }
+        Some("folderId") | Some("folder_id") => {
+          if saw_folder_id {
             return Err(error(
               StatusCode::BAD_REQUEST,
               "invalid_upload",
-              "The uploaded presentation could not be read.",
+              "Duplicate target folder identifier.",
             ));
           }
+          saw_folder_id = true;
+          let mut data = Vec::new();
+          loop {
+            match field.chunk().await {
+              Ok(Some(chunk)) => {
+                if data.len().saturating_add(chunk.len()) > 256 {
+                  return Err(error(
+                    StatusCode::BAD_REQUEST,
+                    "invalid_upload",
+                    "The target folder identifier is invalid.",
+                  ));
+                }
+                data.extend_from_slice(&chunk);
+              }
+              Ok(None) => break,
+              Err(_) => {
+                return Err(error(
+                  StatusCode::BAD_REQUEST,
+                  "invalid_upload",
+                  "The target folder identifier could not be read.",
+                ));
+              }
+            }
+          }
+          let raw = String::from_utf8(data).map_err(|_| {
+            error(
+              StatusCode::BAD_REQUEST,
+              "invalid_upload",
+              "The target folder identifier is invalid.",
+            )
+          })?;
+          let trimmed = raw.trim();
+          if !trimmed.is_empty() {
+            folder_id = Some(trimmed.to_string());
+          }
+        }
+        _ => {
+          return Err(error(
+            StatusCode::BAD_REQUEST,
+            "invalid_upload",
+            "Select exactly one PowerPoint presentation.",
+          ));
         }
       }
-      file = Some((filename, bytes));
     }
-    file.ok_or_else(|| {
+    let (filename, bytes) = file.ok_or_else(|| {
       error(
         StatusCode::BAD_REQUEST,
         "invalid_upload",
         "Select a PowerPoint presentation to import.",
       )
-    })
+    })?;
+    Ok((filename, bytes, folder_id))
   })
   .await;
   drop(upload_permit);
 
-  let (filename, bytes) = match read_result {
-    Ok(Ok(file)) => file,
+  let (filename, bytes, folder_id) = match read_result {
+    Ok(Ok(parsed)) => parsed,
     Ok(Err(resp)) => return resp,
     Err(_) => {
       return error(
@@ -614,6 +710,30 @@ pub async fn import_pptx_handler(
       );
     }
   };
+
+  if folder_id.is_some()
+    && let Err(cause) = state
+      .permission_service()
+      .assert(
+        &WorkspaceResource {
+          user_id: actor,
+          workspace_id: workspace,
+        },
+        WorkspaceAction::OrganizeUpdate,
+      )
+      .await
+  {
+    let status = crate::document_access::status_from_auth_error(cause);
+    return if status == StatusCode::FORBIDDEN {
+      error(
+        status,
+        "create_denied",
+        "You cannot place documents into folders in this workspace.",
+      )
+    } else {
+      error(status, "import_failed", "Workspace permissions could not be checked.")
+    };
+  }
 
   let permits = IMPORT_PERMITS.get_or_init(|| Arc::new(Semaphore::new(2)));
   let Ok(permit) = permits.clone().try_acquire_owned() else {
@@ -637,7 +757,7 @@ pub async fn import_pptx_handler(
     })
     .await
     .map_err(|_| PptxImportError::Conversion)??;
-    publish_created_presentation(&state, workspace, actor, parsed).await
+    publish_created_presentation(&state, workspace, actor, parsed, folder_id).await
   });
 
   match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
@@ -746,6 +866,47 @@ pub async fn import_pptx_from_blob_handler(
       "Select a PowerPoint file (.pptx, .potx, .ppsx, .ppt, .pot, or .pps).",
     );
   }
+  let folder_id = match req.folder_id {
+    Some(raw) => {
+      if raw.len() > 256 {
+        return error(
+          StatusCode::BAD_REQUEST,
+          "invalid_upload",
+          "The target folder identifier is invalid.",
+        );
+      }
+      let trimmed = raw.trim();
+      if trimmed.is_empty() {
+        None
+      } else {
+        Some(trimmed.to_string())
+      }
+    }
+    None => None,
+  };
+  if folder_id.is_some()
+    && let Err(cause) = state
+      .permission_service()
+      .assert(
+        &WorkspaceResource {
+          user_id: actor,
+          workspace_id: workspace,
+        },
+        WorkspaceAction::OrganizeUpdate,
+      )
+      .await
+  {
+    let status = crate::document_access::status_from_auth_error(cause);
+    return if status == StatusCode::FORBIDDEN {
+      error(
+        status,
+        "create_denied",
+        "You cannot place documents into folders in this workspace.",
+      )
+    } else {
+      error(status, "import_failed", "Workspace permissions could not be checked.")
+    };
+  }
 
   let permits = IMPORT_PERMITS.get_or_init(|| Arc::new(Semaphore::new(2)));
   let Ok(permit) = permits.clone().try_acquire_owned() else {
@@ -775,7 +936,7 @@ pub async fn import_pptx_from_blob_handler(
     })
     .await
     .map_err(|_| PptxImportError::Conversion)??;
-    publish_created_presentation(&state, workspace, actor, parsed).await
+    publish_created_presentation(&state, workspace, actor, parsed, folder_id).await
   });
 
   match tokio::time::timeout(std::time::Duration::from_secs(120), task).await {
@@ -812,7 +973,7 @@ pub async fn pptx_preview_handler(
   State(state): State<ApiState>,
   Path(workspace): Path<String>,
   headers: HeaderMap,
-  Json(req): Json<PptxFromBlobRequest>,
+  Json(req): Json<PptxPreviewRequest>,
 ) -> Response {
   let Ok(workspace) = Uuid::parse_str(&workspace) else {
     return error(
@@ -1098,6 +1259,7 @@ mod tests {
   use axum::body::Bytes;
   use axum::http::StatusCode;
   use http_body_util::BodyExt;
+  use myoxus_application::auth::AuthError;
 
   use super::*;
 
@@ -1172,5 +1334,40 @@ mod tests {
 
     let large = map_import_error(PptxImportError::TooLarge);
     assert_eq!(large.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    let invalid_folder = map_import_error(PptxImportError::Storage(AuthError::InvalidInput(
+      "MIX_WORKBOOK_DESTINATION_UNAVAILABLE".into(),
+    )));
+    assert_eq!(invalid_folder.status(), StatusCode::BAD_REQUEST);
+    let body = invalid_folder.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["code"], "invalid_folder");
+
+    let forbidden = map_import_error(PptxImportError::Storage(AuthError::ActionForbidden));
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    let body = forbidden.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["code"], "create_denied");
+
+    let quota = map_import_error(PptxImportError::Storage(AuthError::StorageQuotaExceeded {
+      workspace_id: Uuid::nil(),
+      current_bytes: 10,
+      write_bytes: 1,
+      quota_bytes: 10,
+    }));
+    assert_eq!(quota.status(), StatusCode::INSUFFICIENT_STORAGE);
+    let body = quota.into_body().collect().await.unwrap().to_bytes();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["code"], "quota_exceeded");
+
+    let from_blob: PptxFromBlobRequest =
+      serde_json::from_str(r#"{"blobKey":"abc","filename":"deck.pptx","folderId":"folder-1"}"#)
+        .expect("camelCase folderId should deserialize");
+    assert_eq!(from_blob.folder_id.as_deref(), Some("folder-1"));
+    assert!(
+      serde_json::from_str::<PptxFromBlobRequest>(r#"{"blobKey":"abc","filename":"deck.pptx","folder_id":"folder-1"}"#)
+        .is_err(),
+      "unknown snake_case folder_id must be rejected by deny_unknown_fields"
+    );
   }
 }

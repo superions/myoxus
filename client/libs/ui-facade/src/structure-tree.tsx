@@ -159,6 +159,7 @@ export const StructureTreeNodeRoot = forwardRef<
 type StructureTreeRowProps = Omit<StructureTreeDivProps, "children"> &
   PropsWithChildren<{
     active?: boolean;
+    highlighted?: boolean;
     component?: ElementType;
     disabled?: boolean;
     collapsible?: boolean;
@@ -174,6 +175,7 @@ export const StructureTreeRow = forwardRef<HTMLElement, StructureTreeRowProps>(
   function StructureTreeRow(
     {
       active,
+      highlighted,
       children,
       className,
       collapsible,
@@ -215,6 +217,7 @@ export const StructureTreeRow = forwardRef<HTMLElement, StructureTreeRowProps>(
         data-collapsible={collapsible ? true : undefined}
         data-disabled={disabled ? true : undefined}
         data-dragging={dragging ? true : undefined}
+        data-highlighted={highlighted ? true : undefined}
         data-myoxus-ui-role={uiRole}
         disabled={disabled}
         label={label ?? children}

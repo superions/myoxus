@@ -125,7 +125,6 @@ test.each(["file", "attachment"])(
   "XLSX %s retries an uncertain commit with the original operation and ignores a late acknowledgement",
   async (source) => {
     const { docs, fetch, open } = setup();
-    const operation = docs.xlsxImport;
     const first = Promise.withResolvers<Response>();
     fetch
       .mockReturnValueOnce(first.promise)
@@ -137,13 +136,13 @@ test.each(["file", "attachment"])(
         ? new File(["book"], "Budget.xlsx")
         : { name: "Budget.xlsx", blobKey: "stored-key" },
     );
-    const id = operation.begin(pick)!;
+    const id = docs.startXlsxImport(pick)!;
     await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
-    operation.cancel(id);
-    expect(operation.begin(pick)).toBe(id);
-    operation.retry(id);
+    docs.cancelXlsxImport(id);
+    expect(docs.startXlsxImport(pick)).toBe(id);
+    docs.retryXlsxImport(id);
     await vi.waitFor(() =>
-      expect(operation.state$.value).toMatchObject({
+      expect(docs.xlsxImport$.value).toMatchObject({
         status: "complete",
         id: "committed",
       }),
@@ -166,12 +165,14 @@ test.each(["file", "attachment"])(
       expect(form.get("operationId")).toBe(id);
       expect(await (form.get("file") as File).text()).toBe("book");
     }
-    const newer = operation.begin(async () => new File(["invalid"], "bad.xls"));
+    const newer = docs.startXlsxImport(
+      async () => new File(["invalid"], "bad.xls"),
+    );
     first.resolve(
       Response.json({ id: "committed", title: "Budget" }, { status: 201 }),
     );
     await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(operation.state$.value).toMatchObject({
+    expect(docs.xlsxImport$.value).toMatchObject({
       operationId: newer,
       status: "error",
       reason: "format",
