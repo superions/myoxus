@@ -261,8 +261,6 @@ mod graphql_admin_dashboard_test;
 mod graphql_admin_user_test;
 #[path = "contract/graphql/graphql_auth.rs"]
 mod graphql_auth;
-#[path = "contract/graphql/graphql_billing_compat.rs"]
-mod graphql_billing_compat;
 #[path = "contract/graphql/graphql_calendar.rs"]
 mod graphql_calendar;
 #[path = "contract/graphql/graphql_calendar_native_test.rs"]

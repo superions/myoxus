@@ -194,23 +194,6 @@ pub(crate) async fn update_workspace_feature(
     .map_err(crate::graphql::utils::map_gql_error)?;
   let enable_ai = match feature {
     auth::FeatureType::AIEarlyAccess | auth::FeatureType::UnlimitedCopilot => Some(enabled),
-    // These enum variants remain in GraphQL for persisted-client compatibility,
-    // but they are not product capabilities in Myoxus and must never toggle
-    // workspace behavior. Explicitly failing prevents frontend-only hiding from
-    // becoming the de-facto billing/plan boundary.
-    auth::FeatureType::FreePlan
-    | auth::FeatureType::LifetimeProPlan
-    | auth::FeatureType::ProPlan
-    | auth::FeatureType::TeamPlan
-    | auth::FeatureType::UnlimitedWorkspace => {
-      tracing::warn!(
-        workspace_id = %workspace_uuid,
-        feature = ?feature,
-        enabled,
-        "rejected unsupported plan/quota workspace feature mutation"
-      );
-      return Err(async_graphql::Error::new("unsupported workspace feature capability"));
-    }
     auth::FeatureType::Admin | auth::FeatureType::EarlyAccess | auth::FeatureType::Manager => {
       tracing::warn!(
         workspace_id = %workspace_uuid,

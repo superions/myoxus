@@ -303,10 +303,7 @@ fn read_proc_status_kib(pid: Option<u32>, field: &str) -> Option<u64> {
   };
   let raw = status.lines().find_map(|line| line.strip_prefix(field))?.trim();
   let kib = raw.strip_suffix(" kB")?.trim();
-  match kib.parse() {
-    Ok(value) => Some(value),
-    Err(_) => None,
-  }
+  Result::ok(kib.parse())
 }
 
 fn docker_container_pid(container: &str) -> Option<u32> {
@@ -379,10 +376,7 @@ fn docker_stats_snapshot(containers: &[String]) -> BTreeMap<String, (Option<f64>
     }
     let name = parts[0].trim().to_string();
     let mem_used = parts[1].split('/').next().and_then(parse_size_mib);
-    let cpu = match parts[2].trim().trim_end_matches('%').parse::<f64>() {
-      Ok(value) => Some(value),
-      Err(_) => None,
-    };
+    let cpu = Result::ok(parts[2].trim().trim_end_matches('%').parse::<f64>());
     out.insert(name, (mem_used, cpu));
   }
   out
@@ -474,10 +468,7 @@ async fn sign_in(client: &reqwest::Client, base_url: &str, email: &str, password
     .headers()
     .get_all(reqwest::header::SET_COOKIE)
     .iter()
-    .filter_map(|v| match v.to_str() {
-      Ok(value) => Some(value),
-      Err(_) => None,
-    })
+    .filter_map(|v| Result::ok(v.to_str()))
     .filter_map(|raw| raw.split(';').next())
     .map(str::to_string)
     .collect();

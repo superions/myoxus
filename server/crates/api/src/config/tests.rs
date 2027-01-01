@@ -728,7 +728,7 @@ logging:
 }
 
 #[test]
-fn compat_config_defaults_to_pro_quota_plan() {
+fn compat_config_defaults_to_neutral_quota_and_empty_features() {
   let raw = r#"
 server:
   port: 3001
@@ -749,17 +749,12 @@ oauth:
   github_client_secret: null
 "#;
   let cfg: AppConfig = decode_typed_yaml_document(raw).expect("config parse");
-  assert_eq!(cfg.compat.quota_plan, QuotaPlan::Pro);
   assert_eq!(cfg.compat.quota.blob_limit, i32::MAX);
   assert_eq!(cfg.compat.quota.storage_quota, i64::MAX);
   assert_eq!(cfg.compat.quota.history_period, i32::MAX);
   assert_eq!(cfg.compat.quota.member_limit, i32::MAX);
   assert_eq!(cfg.compat.quota.copilot_limit, i64::MAX);
   assert_eq!(cfg.compat.quota.copilot_used, 0);
-  assert_eq!(cfg.compat.billing.plan, BillingPlan::SelfHostedTeam);
-  assert_eq!(cfg.compat.billing.recurring, BillingRecurring::Lifetime);
-  assert_eq!(cfg.compat.billing.subscription.default_status, BillingStatus::Active);
-  assert_eq!(cfg.compat.billing.subscription.cancel_status, BillingStatus::Canceled);
   assert!(
     cfg.compat.features.user.is_empty(),
     "static default user features must not reintroduce plan or quota flags"
@@ -771,7 +766,7 @@ oauth:
 }
 
 #[test]
-fn compat_config_parses_quota_plan_override() {
+fn compat_config_parses_quota_override() {
   let raw = r#"
 server:
   port: 3001
@@ -791,7 +786,6 @@ oauth:
   github_client_id: null
   github_client_secret: null
 compat:
-  quota_plan: "unlimited"
   quota:
     blob_limit: 2048
     storage_quota: 999999
@@ -801,7 +795,6 @@ compat:
     copilot_used: 7
 "#;
   let cfg: AppConfig = decode_typed_yaml_document(raw).expect("config parse");
-  assert_eq!(cfg.compat.quota_plan, QuotaPlan::Unlimited);
   assert_eq!(cfg.compat.quota.blob_limit, 2048);
   assert_eq!(cfg.compat.quota.storage_quota, 999999);
   assert_eq!(cfg.compat.quota.history_period, 365);
@@ -811,64 +804,7 @@ compat:
 }
 
 #[test]
-fn compat_config_parses_billing_override() {
-  let raw = r#"
-server:
-  port: 3001
-  host: "0.0.0.0"
-  origin: "http://localhost:3001"
-  session_ttl: 1296000
-  session_ttr: 604800
-database: { url: "postgres://localhost/a" }
-mail:
-  sender: "noreply@test"
-  smtp_port: 587
-storage:
-  backend: "local"
-oauth:
-  google_client_id: null
-  google_client_secret: null
-  github_client_id: null
-  github_client_secret: null
-compat:
-  billing:
-    plan: "pro"
-    recurring: "yearly"
-    currency: "EUR"
-    prices:
-      type: "custom"
-      amount: 1999
-      yearly_amount: 999
-      lifetime_amount: 29999
-    subscription:
-      id: "cfg-sub"
-      default_status: "paused"
-      cancel_status: "canceled"
-      variant: "ea"
-    license:
-      quantity: 42
-      recurring: "monthly"
-      variant: "ea"
-    portal:
-      checkout_path: "/checkout"
-      customer_portal_path: "/portal"
-"#;
-  let cfg: AppConfig = decode_typed_yaml_document(raw).expect("config parse");
-  assert_eq!(cfg.compat.billing.plan, BillingPlan::Pro);
-  assert_eq!(cfg.compat.billing.recurring, BillingRecurring::Yearly);
-  assert_eq!(cfg.compat.billing.currency, "EUR");
-  assert_eq!(cfg.compat.billing.prices.type_name, "custom");
-  assert_eq!(cfg.compat.billing.prices.amount, Some(1999));
-  assert_eq!(cfg.compat.billing.subscription.id, "cfg-sub");
-  assert_eq!(cfg.compat.billing.subscription.default_status, BillingStatus::Paused);
-  assert_eq!(cfg.compat.billing.license.quantity, 42);
-  assert_eq!(cfg.compat.billing.license.recurring, BillingRecurring::Monthly);
-  assert_eq!(cfg.compat.billing.portal.checkout_path, "/checkout");
-  assert_eq!(cfg.compat.billing.portal.customer_portal_path, "/portal");
-}
-
-#[test]
-fn load_features_file_parses_yaml_features() {
+fn load_features_file_parses_and_dedups_yaml_features() {
   let ts = SystemTime::now()
     .duration_since(UNIX_EPOCH)
     .expect("time went backwards")
@@ -880,16 +816,14 @@ fn load_features_file_parses_yaml_features() {
     &file_path,
     r#"
 features:
-  - ProPlan
-  - UnlimitedWorkspace
   - UnlimitedCopilot
-  - ProPlan
   - EarlyAccess
+  - UnlimitedCopilot
 "#,
   )
   .expect("write test file");
   let parsed =
-    load_features_file(&dir, "features.user.yaml", vec![CompatibilityFeature::FreePlan]).expect("parse file");
+    load_features_file(&dir, "features.user.yaml", vec![CompatibilityFeature::AIEarlyAccess]).expect("parse file");
   assert_eq!(
     parsed,
     vec![
@@ -912,7 +846,7 @@ fn load_features_file_keeps_empty_feature_files_empty() {
   let parsed = load_features_file(
     &dir,
     "features.workspace.yaml",
-    vec![CompatibilityFeature::TeamPlan, CompatibilityFeature::TeamPlan],
+    vec![CompatibilityFeature::EarlyAccess, CompatibilityFeature::EarlyAccess],
   )
   .expect("parse file");
   assert!(
@@ -935,7 +869,6 @@ fn load_features_file_strips_admin_from_static_sets() {
     r#"
 features:
   - Admin
-  - ProPlan
   - UnlimitedCopilot
   - Manager
 "#,
@@ -944,7 +877,7 @@ features:
   let parsed = load_features_file(
     &dir,
     "features.user.yaml",
-    vec![CompatibilityFeature::Admin, CompatibilityFeature::ProPlan],
+    vec![CompatibilityFeature::Admin, CompatibilityFeature::EarlyAccess],
   )
   .expect("parse file");
   assert_eq!(

@@ -15,7 +15,7 @@ async fn inv_workspace_full_flow_invite_sets_under_review_status() {
   let (user_id, session_id) = helpers::seed_user(&pool, &auth_store, "ws-owner").await;
 
   // 1. Create Workspace
-  let query = r#"{"query": "mutation { auth { createWorkspace { id name } } }"}"#;
+  let query = r#"{"query": "mutation { createWorkspace { id name } }"}"#;
   let response = app
     .clone()
     .oneshot(
@@ -38,7 +38,7 @@ async fn inv_workspace_full_flow_invite_sets_under_review_status() {
     .expect("read create-workspace body")
     .to_bytes();
   let json: Value = serde_json::from_slice(&body).expect("parse create-workspace response json");
-  let ws_id = json["data"]["auth"]["createWorkspace"]["id"]
+  let ws_id = json["data"]["createWorkspace"]["id"]
     .as_str()
     .expect("createWorkspace id field")
     .to_string();
@@ -46,7 +46,7 @@ async fn inv_workspace_full_flow_invite_sets_under_review_status() {
 
   // 2. Create Invite Link
   let query = format!(
-    r#"{{"query": "mutation {{ auth {{ createWorkspaceInviteLink(workspaceId: \"{}\", expireTime: 3600000) {{ inviteId }} }} }}"}}"#,
+    r#"{{"query": "mutation {{ createWorkspaceInviteLink(workspaceId: \"{}\", expireTime: 3600000) {{ inviteId }} }}"}}"#,
     ws_id
   );
   let response = app
@@ -71,7 +71,7 @@ async fn inv_workspace_full_flow_invite_sets_under_review_status() {
     .expect("read invite-link body")
     .to_bytes();
   let json: Value = serde_json::from_slice(&body).expect("parse invite-link response json");
-  let invite_id = json["data"]["auth"]["createWorkspaceInviteLink"]["inviteId"]
+  let invite_id = json["data"]["createWorkspaceInviteLink"]["inviteId"]
     .as_str()
     .expect("inviteId field")
     .to_string();
@@ -80,7 +80,7 @@ async fn inv_workspace_full_flow_invite_sets_under_review_status() {
   let (new_user_id, new_session_id) = helpers::seed_user(&pool, &auth_store, "ws-newmember").await;
 
   let query = format!(
-    r#"{{"query": "mutation {{ auth {{ acceptWorkspaceInvite(workspaceId: \"{}\", inviteId: \"{}\") }} }}"}}"#,
+    r#"{{"query": "mutation {{ acceptWorkspaceInvite(workspaceId: \"{}\", inviteId: \"{}\") }}"}}"#,
     ws_id, invite_id
   );
   let response = app
@@ -105,7 +105,7 @@ async fn inv_workspace_full_flow_invite_sets_under_review_status() {
     .to_bytes();
   let json: Value = serde_json::from_slice(&body).expect("parse accept-invite response json");
   assert!(
-    json["data"]["auth"]["acceptWorkspaceInvite"]
+    json["data"]["acceptWorkspaceInvite"]
       .as_bool()
       .expect("acceptWorkspaceInvite bool")
   );

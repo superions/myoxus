@@ -108,14 +108,9 @@ async fn workspace_feature_mutations_reject_plan_and_quota_enums() {
       )}),
     )
     .await;
-    let message = resp["errors"]
-      .as_array()
-      .and_then(|errors| errors.first())
-      .and_then(|error| error["message"].as_str())
-      .unwrap_or("");
     assert!(
-      message.contains("unsupported workspace feature capability"),
-      "plan/quota feature {feature} must fail closed, response: {resp}"
+      resp["errors"].as_array().is_some_and(|errors| !errors.is_empty()),
+      "retired plan/quota feature {feature} must be rejected by GraphQL validation, response: {resp}"
     );
   }
 
@@ -127,15 +122,32 @@ async fn workspace_feature_mutations_reject_plan_and_quota_enums() {
     )}),
   )
   .await;
-  let remove_message = remove_resp["errors"]
-    .as_array()
-    .and_then(|errors| errors.first())
-    .and_then(|error| error["message"].as_str())
-    .unwrap_or("");
   assert!(
-    remove_message.contains("unsupported workspace feature capability"),
-    "removeWorkspaceFeature must also fail closed for plan/quota enums: {remove_resp}"
+    remove_resp["errors"]
+      .as_array()
+      .is_some_and(|errors| !errors.is_empty()),
+    "removeWorkspaceFeature must reject retired plan/quota enum at GraphQL validation: {remove_resp}"
   );
+
+  for non_workspace_feature in ["Admin", "EarlyAccess", "Manager"] {
+    let non_ws_resp = helpers::gql(
+      &app,
+      admin_session_id,
+      json!({"query": format!(
+        "mutation {{ admin {{ addWorkspaceFeature(workspaceId:\"{workspace_id}\", feature:{non_workspace_feature}) }} }}"
+      )}),
+    )
+    .await;
+    let non_ws_message = non_ws_resp["errors"]
+      .as_array()
+      .and_then(|errors| errors.first())
+      .and_then(|error| error["message"].as_str())
+      .unwrap_or("");
+    assert!(
+      non_ws_message.contains("feature is not a workspace-scoped capability"),
+      "non-workspace feature {non_workspace_feature} must fail closed, response: {non_ws_resp}"
+    );
+  }
 
   let row = sqlx::query(
     "SELECT enable_ai, enable_sharing, enable_url_preview, enable_doc_embedding FROM workspaces WHERE id = $1",

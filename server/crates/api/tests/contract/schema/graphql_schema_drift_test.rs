@@ -327,7 +327,7 @@ const CRITICAL_FIELDS: &[(&str, &[&str])] = &[
   ),
   ("ThemeProfileType", &["scope", "workspaceId", "themeMode", "theme"]),
   (
-    "MutationRoot",
+    "ApiMutationRoot",
     &[
       "deleteDocumentPermanently",
       "deleteDocumentsPermanently",
@@ -341,7 +341,7 @@ const CRITICAL_FIELDS: &[(&str, &[&str])] = &[
       "applyLegacyDatabaseMigration",
     ],
   ),
-  ("QueryRoot", &["workspaceImport", "previewLegacyDatabaseMigration"]),
+  ("ApiQueryRoot", &["workspaceImport", "previewLegacyDatabaseMigration"]),
   (
     "WorkspaceImportType",
     &[

@@ -83,7 +83,7 @@ async fn test_info_endpoint() {
 async fn test_graphql_server_config() {
   let app = build_router(test_state());
 
-  let query = r#"{"query":"{ auth { serverConfig { version flavor name baseUrl initialized oauthProviders features clientCompatibility { minDesktopVersion minWebSocketProtocolVersion } availableUpgrade { version url } availableUserFeatures availableWorkspaceFeatures } } serverConfig { clientCompatibility { minDesktopVersion minWebSocketProtocolVersion } availableUpgrade { version } availableUserFeatures availableWorkspaceFeatures } }"}"#;
+  let query = r#"{"query":"{ serverConfig { version flavor name baseUrl initialized oauthProviders features clientCompatibility { minDesktopVersion minWebSocketProtocolVersion } availableUpgrade { version url } availableUserFeatures availableWorkspaceFeatures } }"}"#;
   let response = app
     .oneshot(
       Request::builder()
@@ -100,7 +100,7 @@ async fn test_graphql_server_config() {
   let body = response.into_body().collect().await.expect("collect body").to_bytes();
   let json: Value = serde_json::from_slice(&body).expect("JSON parse");
 
-  let config = &json["data"]["auth"]["serverConfig"];
+  let config = &json["data"]["serverConfig"];
   assert_eq!(config["version"], env!("CARGO_PKG_VERSION"));
   assert_eq!(config["flavor"], "myoxus-rust");
   assert_eq!(config["name"], "Myoxus Server");
@@ -110,14 +110,6 @@ async fn test_graphql_server_config() {
   );
   assert_eq!(
     config["clientCompatibility"]["minWebSocketProtocolVersion"],
-    myoxus_contracts::client_compatibility::MIN_WEBSOCKET_PROTOCOL_VERSION
-  );
-  assert_eq!(
-    json["data"]["serverConfig"]["clientCompatibility"]["minDesktopVersion"],
-    myoxus_contracts::client_compatibility::MIN_DESKTOP_VERSION
-  );
-  assert_eq!(
-    json["data"]["serverConfig"]["clientCompatibility"]["minWebSocketProtocolVersion"],
     myoxus_contracts::client_compatibility::MIN_WEBSOCKET_PROTOCOL_VERSION
   );
   assert!(
@@ -164,11 +156,6 @@ async fn test_graphql_server_config() {
       "ServerFeature.{required} must be advertised; got {feature_strs:?}"
     );
   }
-
-  let root_config = &json["data"]["serverConfig"];
-  assert!(root_config["availableUpgrade"].is_null());
-  assert!(root_config["availableUserFeatures"].as_array().is_some());
-  assert!(root_config["availableWorkspaceFeatures"].as_array().is_some());
 }
 
 #[tokio::test]

@@ -165,6 +165,13 @@ const FileTypes: NonNullable<OpenFilePickerOptions["types"]> = [
       "text/xml": [".mm", ".opml", ".xml"],
     },
   },
+  {
+    description: "Email",
+    accept: {
+      "message/rfc822": [".eml"],
+      "application/vnd.ms-outlook": [".msg"],
+    },
+  },
 ];
 
 /**
@@ -185,7 +192,8 @@ type AcceptTypes =
   | "OfficePage"
   | "Excel"
   | "PowerPoint"
-  | "MindMap";
+  | "MindMap"
+  | "Email";
 
 export async function openFilesWith(
   acceptType: AcceptTypes = "Any",
@@ -246,7 +254,8 @@ export async function openFilesWith(
         acceptType === "Office" ||
         acceptType === "OfficePage" ||
         acceptType === "PowerPoint" ||
-        acceptType === "Excel"
+        acceptType === "Excel" ||
+        acceptType === "Email"
           ? Array.from(
               new Set(
                 Object.entries(accept).flatMap(([mime, exts]) => [

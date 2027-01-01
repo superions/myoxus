@@ -97,7 +97,7 @@ vi.mock("@myoxus/core/modules/pdf/views", async (importOriginal) => {
   };
 });
 
-import { classifyAttachment } from "./attachment-actions";
+import { classifyAttachment, isSupportedEmailFile } from "./attachment-actions";
 import { AttachmentEmbedPreview } from "./embed-preview";
 import {
   OfficeAttachmentPreview,
@@ -497,6 +497,47 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
         } as unknown as AttachmentBlockModel),
       ).toBe("office");
     }
+    const emailCases: Array<[string, string]> = [
+      ["invoice.eml", "message/rfc822"],
+      ["outlook.MSG", "application/octet-stream"],
+      ["rfc822-no-ext", "message/rfc822; charset=utf-8"],
+      ["outlook-no-ext", "application/vnd.ms-outlook"],
+    ];
+    for (const [name, type] of emailCases) {
+      expect(
+        classifyAttachment({
+          props: { name, type },
+        } as unknown as AttachmentBlockModel),
+      ).toBe("email");
+    }
+    expect(
+      isSupportedEmailFile({ name: "evil.js", type: "message/rfc822" }),
+    ).toBe(false);
+    expect(
+      classifyAttachment({
+        props: { name: "evil.js", type: "message/rfc822" },
+      } as unknown as AttachmentBlockModel),
+    ).toBe("unsupported");
+    expect(
+      isSupportedEmailFile({ name: "invoice.pdf", type: "message/rfc822" }),
+    ).toBe(false);
+    expect(
+      classifyAttachment({
+        props: { name: "invoice.pdf", type: "message/rfc822" },
+      } as unknown as AttachmentBlockModel),
+    ).toBe("pdf");
+    for (const dotfile of [".eml", ".msg"]) {
+      expect(
+        classifyAttachment({
+          props: { name: dotfile, type: "" },
+        } as unknown as AttachmentBlockModel),
+      ).toBe("unsupported");
+    }
+    expect(
+      classifyAttachment({
+        props: {},
+      } as unknown as AttachmentBlockModel),
+    ).toBe("unsupported");
   });
 
   test("renders structured preview with sanitized SVG img, safe links, tables, footnotes, and truncation notice", async () => {
@@ -520,6 +561,13 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
             { text: "removed", strike: true },
             { text: " and " },
             { text: "ignored-script", link: "javascript:alert(1)" },
+            { text: " " },
+            {
+              text: "phish-creds",
+              link: "https://user:pass@evil.example/login",
+            },
+            { text: " " },
+            { text: "contact", link: "mailto:team@example.org" },
           ],
         },
         {
@@ -599,9 +647,13 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
 
     const safeLink = screen.getByRole("link", { name: "docs" });
     expect(safeLink.getAttribute("href")).toBe("https://example.org/docs");
-    // Unsafe javascript: links must be rendered as inert text, never <a>.
+    const mailtoLink = screen.getByRole("link", { name: "contact" });
+    expect(mailtoLink.getAttribute("href")).toBe("mailto:team@example.org");
+    // Unsafe javascript: and credential-bearing phishing links must be rendered as inert text, never <a>.
     expect(screen.queryByRole("link", { name: "ignored-script" })).toBeNull();
     expect(preview.getByText(/ignored-script/).closest("a")).toBeNull();
+    expect(screen.queryByRole("link", { name: "phish-creds" })).toBeNull();
+    expect(preview.getByText(/phish-creds/).closest("a")).toBeNull();
 
     // Vector SVG renders strictly via browser-isolated <img> with data:image/svg+xml
     // and never stretches small figures to full column width.

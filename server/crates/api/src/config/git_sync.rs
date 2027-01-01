@@ -203,6 +203,8 @@ pub(super) fn default_git_mime_allowlist_admin() -> Vec<String> {
     "application/msword".to_string(),
     "application/vnd.ms-excel".to_string(),
     "application/vnd.ms-powerpoint".to_string(),
+    "application/vnd.ms-outlook".to_string(),
+    "message/rfc822".to_string(),
     "application/rtf".to_string(),
     "text/rtf".to_string(),
     "text/plain".to_string(),
@@ -347,4 +349,16 @@ pub fn materialize_git_sync_https_ca_bundle(
     .and_then(Path::parent)
     .unwrap_or(paths.base_path.as_path());
   myoxus_infrastructure::git_sync::ca_bundle::materialize(root, configured).map_err(ConfigError::Message)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::default_git_mime_allowlist_admin;
+
+  #[test]
+  fn default_mime_allowlist_includes_eml_and_outlook_msg() {
+    let list = default_git_mime_allowlist_admin();
+    assert!(list.iter().any(|mime| mime == "message/rfc822"));
+    assert!(list.iter().any(|mime| mime == "application/vnd.ms-outlook"));
+  }
 }

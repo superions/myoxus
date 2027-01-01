@@ -155,7 +155,6 @@ async fn inv_web_schema_root_query_fields_present() {
     "documentMetadata",
     "documentMetadataValidation",
     "getInviteInfo",
-    "prices",
     "publicUserById",
     "queryWorkspaceEmbeddingStatus",
     "serverConfig",
@@ -163,7 +162,7 @@ async fn inv_web_schema_root_query_fields_present() {
     "workspaces",
   ];
   assert_fields_present("Root query", &names, &required);
-  assert_fields_absent("Root query", &names, &["documentAttributes"]);
+  assert_fields_absent("Root query", &names, &["documentAttributes", "prices"]);
 }
 
 // ===========================================================================

@@ -5572,20 +5572,6 @@ Deterministic live preview output for a standard HTML template slot.
 | --- | --- |
 | `message`<br>`String`! |  |
 
-## InvalidLicenseToActivateDataType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `message`<br>`String`! |  |
-
-## InvalidLicenseUpdateParamsDataType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `message`<br>`String`! |  |
-
 ## InvalidOauthCallbackCodeDataType
 
 <!-- prettier-ignore -->
@@ -5723,18 +5709,6 @@ Redacted persisted-document migration plan. The API intentionally projects ident
 | `sourceDocumentId`<br>`ID`! |  |
 | `targetDatabaseId`<br>`ID`! |  |
 | `targetViewId`<br>`ID` |  |
-
-## LicenseType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `expiredAt`<br>[DateTime](./scalars.md#datetime) |  |
-| `installedAt`<br>[DateTime](./scalars.md#datetime)! |  |
-| `quantity`<br>`Int`! |  |
-| `recurring`<br>[SubscriptionRecurringType](./enums.md#subscriptionrecurringtype)! |  |
-| `validatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
-| `variant`<br>[SubscriptionVariantType](./enums.md#subscriptionvarianttype) |  |
 
 ## LimitedUserType
 
@@ -6049,13 +6023,6 @@ A workspace link with the relationship label, used by \`myOrganizationUnitWorksp
 | Field and return type | Arguments and description |
 | --- | --- |
 | `message`<br>`String`! |  |
-
-## NoMoreSeatDataType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `spaceId`<br>`String`! |  |
 
 ## NotInSpaceDataType
 
@@ -7161,13 +7128,6 @@ An API / personal access token including the plaintext secret (shown once on cre
 | --- | --- |
 | `message`<br>`String`! |  |
 
-## SameSubscriptionRecurringDataType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `message`<br>`String`! |  |
-
 ## SavedAssistantSelection
 
 <!-- prettier-ignore -->
@@ -7507,56 +7467,6 @@ A single event in a Copilot streaming response.
 | `toolCallId`<br>`String` |  |
 | `toolName`<br>`String` |  |
 | `type`<br>`String`! |  |
-
-## SubscriptionAlreadyExistsDataType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `message`<br>`String`! |  |
-
-## SubscriptionNotExistsDataType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `message`<br>`String`! |  |
-
-## SubscriptionPlanNotFoundDataType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `message`<br>`String`! |  |
-
-## SubscriptionPriceType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `amount`<br>`Int` |  |
-| `currency`<br>`String`! |  |
-| `lifetimeAmount`<br>`Int` |  |
-| `plan`<br>[SubscriptionPlanType](./enums.md#subscriptionplantype)! |  |
-| `type`<br>`String`! |  |
-| `yearlyAmount`<br>`Int` |  |
-
-## SubscriptionType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `canceledAt`<br>[DateTime](./scalars.md#datetime) |  |
-| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
-| `end`<br>[DateTime](./scalars.md#datetime) |  |
-| `id`<br>`String`! |  |
-| `nextBillAt`<br>[DateTime](./scalars.md#datetime) |  |
-| `plan`<br>[SubscriptionPlanType](./enums.md#subscriptionplantype)! |  |
-| `recurring`<br>[SubscriptionRecurringType](./enums.md#subscriptionrecurringtype)! |  |
-| `start`<br>[DateTime](./scalars.md#datetime)! |  |
-| `status`<br>[SubscriptionStatusType](./enums.md#subscriptionstatustype)! |  |
-| `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
-| `variant`<br>[SubscriptionVariantType](./enums.md#subscriptionvarianttype) |  |
 
 ## SuggestedMeetingSlot
 
@@ -8186,13 +8096,6 @@ Result returned by \`unlockWordDocProtection\`.
 | `protectedFlags`<br>[WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype)! |  |
 
 ## UnsupportedClientVersionDataType
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `message`<br>`String`! |  |
-
-## UnsupportedSubscriptionPlanDataType
 
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
@@ -9487,7 +9390,6 @@ Full permission matrix for a workspace membership, computed from the member's ro
 | `Workspace_Delete`<br>`Boolean`! |  |
 | `Workspace_Organize_Read`<br>`Boolean`! |  |
 | `Workspace_Organize_Update`<br>`Boolean`! |  |
-| `Workspace_Payment_Manage`<br>`Boolean`! | Compatibility-only field for clients that still select the removed paid workspace capability. Myoxus has no payment-management product action, so every role receives the neutral value \`false\`. |
 | `Workspace_Properties_Create`<br>`Boolean`! |  |
 | `Workspace_Properties_Delete`<br>`Boolean`! |  |
 | `Workspace_Properties_Read`<br>`Boolean`! |  |

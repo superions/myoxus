@@ -49,6 +49,7 @@ icu_datetime = { version = "=2.4.0", default-features = false, features = [
 icu_decimal = "=2.4.0"
 icu_locale = "=2.4.1"
 image.workspace = true
+mail-parser.workspace = true
 oxide-auth.workspace = true
 oxide-auth-async.workspace = true
 pulldown-cmark.workspace = true

@@ -14,7 +14,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `abortBlobUpload`<br>`Boolean`! | `key`: `String`!<br>`uploadId`: `String`!<br>`workspaceId`: `String`! |
 | `acceptInviteById`<br>`Boolean`! | `inviteId`: `String`!<br>`workspaceId`: `String`! |
 | `acceptWorkspaceInvite`<br>`Boolean`! | `inviteId`: `String`!<br>`workspaceId`: `String`! |
-| `activateLicense`<br>[LicenseType](./objects.md#licensetype)! | `license`: `String`!<br>`workspaceId`: `String`! |
 | `addContextBlob`<br>[CopilotContextBlob](./objects.md#copilotcontextblob)! | `options`: [AddContextBlobInput](./inputs.md#addcontextblobinput)! |
 | `addContextCategory`<br>[CopilotContextCategory](./objects.md#copilotcontextcategory)! | `options`: [AddContextCategoryInput](./inputs.md#addcontextcategoryinput)! |
 | `addContextDoc`<br>[CopilotContextDoc](./objects.md#copilotcontextdoc)! | `options`: [AddContextDocInput](./inputs.md#addcontextdocinput)! |
@@ -43,7 +42,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `bulkUpdateDatabaseRowPositions`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkUpdateDatabaseRowPositionsInput](./inputs.md#bulkupdatedatabaserowpositionsinput)! |
 | `cancelOrganizationProjectRequest`<br>`Boolean`! | `id`: `ID`!<br><br>Manager cancels their own pending project request. |
 | `cancelPdfExportJob`<br>`Boolean`! | `jobId`: `String`!<br><br>Cancel a queued PDF export job as the requester or as an admin. |
-| `cancelSubscription`<br>[SubscriptionType](./objects.md#subscriptiontype)! | `idempotencyKey`: `String`<br>`plan`: [SubscriptionPlanType](./enums.md#subscriptionplantype)<br>`workspaceId`: `String` |
 | `cancelWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Cancel an actor-owned XWS operation before canonical publication. |
 | `cancelWorkspaceImport`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
 | `captureDocumentHistory`<br>[DocumentHistoryCaptureType](./objects.md#documenthistorycapturetype)! | `description`: `String`<br>`docId`: `ID`!<br>`name`: `String`<br>`requestKey`: `ID`!<br>`workspaceId`: `ID`!<br><br>Create a named document version from the current document state. |
@@ -64,13 +62,11 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `controlWorkspaceEventRecurrence`<br>[CalendarEventType](./objects.md#calendareventtype)! | `action`: [CalendarTimingAction](./enums.md#calendartimingaction)!<br>`eventId`: `String`!<br>`expectedRevision`: `Int`!<br>`workspaceId`: `String`! |
 | `createApiKey`<br>[CreatedApiKeyType](./objects.md#createdapikeytype)! | `expiresInDays`: `Int`<br>`name`: `String`!<br>`scopes`: \[`String`!\]!<br><br>Create a new MCP API key (root-level alias). |
 | `createBlobUpload`<br>[BlobUploadInitType](./objects.md#blobuploadinittype)! | `key`: `String`!<br>`mime`: `String`!<br>`size`: `Int`!<br>`workspaceId`: `String`! |
-| `createCheckoutSession`<br>`String`! | `input`: [CreateCheckoutSessionInput](./inputs.md#createcheckoutsessioninput)! |
 | `createComment`<br>[CommentObjectType](./objects.md#commentobjecttype)! | `attachmentKeys`: \[`String`!\]<br>`body`: [JSON](./scalars.md#json)<br>`docId`: `String`<br>`docText`: `String`<br>`input`: [CommentCreateInput](./inputs.md#commentcreateinput)<br>`parentCommentId`: `String`<br>`selectionAnchor`: [SelectionAnchorInput](./inputs.md#selectionanchorinput)<br>`workspaceId`: `String` |
 | `createCopilotContext`<br>`String`! | `sessionId`: `String`!<br>`workspaceId`: `String`! |
 | `createCopilotMessage`<br>`String`! | `options`: [CreateChatMessageInput](./inputs.md#createchatmessageinput)! |
 | `createCopilotSession`<br>`String`! | `options`: [CreateChatSessionInput](./inputs.md#createchatsessioninput)! |
 | `createCopilotSessionWithHistory`<br>[CopilotHistories](./objects.md#copilothistories)! | `options`: [CreateChatSessionInput](./inputs.md#createchatsessioninput)! |
-| `createCustomerPortal`<br>`String`! |  |
 | `createDatabase`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateDatabaseInput](./inputs.md#createdatabaseinput)! |
 | `createDatabaseField`<br>[DatabaseFieldType](./objects.md#databasefieldtype)! | `input`: [CreateDatabaseFieldInput](./inputs.md#createdatabasefieldinput)! |
 | `createDatabaseFromTemplate`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateDatabaseFromTemplateInput](./inputs.md#createdatabasefromtemplateinput)! |
@@ -89,7 +85,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `createOverviewDocument`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`workspaceId`: `String`! |
 | `createProject`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateProjectInput](./inputs.md#createprojectinput)! |
 | `createReply`<br>[ReplyObjectType](./objects.md#replyobjecttype)! | `input`: [ReplyCreateInput](./inputs.md#replycreateinput)! |
-| `createSelfhostWorkspaceCustomerPortal`<br>`String`! | `workspaceId`: `String`! |
 | `createWordDoc`<br>[WordDocMutationResultType](./objects.md#worddocmutationresulttype)! | `input`: [CreateWordDocInput](./inputs.md#createworddocinput)!<br><br>Create a blank native \`WordDocument\` (\`Textdokument\`) with locale paper defaults and active branding font. |
 | `createWordDocComment`<br>[CommentObjectType](./objects.md#commentobjecttype)! | `input`: [CreateWordDocCommentInput](./inputs.md#createworddoccommentinput)! |
 | `createWorkbook`<br>`String`! | `input`: [CreateWorkbookInput](./inputs.md#createworkbookinput)!<br><br>Create an empty, server-backed workbook and return its document key. |
@@ -100,7 +95,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `createWorkspaceInOrganizationUnit`<br>[WorkspaceType](./objects.md#workspacetype)! | `input`: [CreateWorkspaceInOrganizationUnitInput](./inputs.md#createworkspaceinorganizationunitinput)!<br><br>Manager-scoped workspace creation inside a specific OU. Combines the workspace-creation flow with an \`owner\` link in the OU. |
 | `createWorkspaceInviteLink`<br>[WorkspaceInviteLinkType](./objects.md#workspaceinvitelinktype)! | `expireTime`: `Float`!<br>`workspaceId`: `String`! |
 | `createWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [CreateWorkspaceTagInput](./inputs.md#createworkspacetaginput)! |
-| `deactivateLicense`<br>`Boolean`! | `workspaceId`: `String`! |
 | `decideDocumentReview`<br>[DocumentReview](./objects.md#documentreview)! | `input`: [DecideDocumentReviewInput](./inputs.md#decidedocumentreviewinput)! |
 | `deleteAccount`<br>[DeleteAccount](./objects.md#deleteaccount)! |  |
 | `deleteAssistantSetup`<br>[UserPreferencesType](./objects.md#userpreferencestype)! | `expectedUserId`: `ID`!<br>`id`: `ID`! |
@@ -144,7 +138,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `exportDatabaseJson`<br>[DatabaseJsonExport](./objects.md#databasejsonexport)! | `input`: [ExportDatabaseJsonInput](./inputs.md#exportdatabasejsoninput)! |
 | `exportPdf`<br>[PdfExportJobType](./objects.md#pdfexportjobtype)! | `input`: [PdfExportInputV2Input](./inputs.md#pdfexportinputv2input)! |
 | `forkCopilotSession`<br>`String`! | `options`: [ForkChatSessionInput](./inputs.md#forkchatsessioninput)! |
-| `generateLicenseKey`<br>`String`! | `sessionId`: `String`! |
 | `generateUserAccessToken`<br>[RevealedAccessToken](./objects.md#revealedaccesstoken)! | `input`: [GenerateAccessTokenInput](./inputs.md#generateaccesstokeninput)! |
 | `gitSyncProfileDeleteImpact`<br>[GitSyncDeleteImpactType](./objects.md#gitsyncdeleteimpacttype)! | `profileId`: `String`!<br><br>Preview the exact cascade impact without modifying profile state. |
 | `grantDocUserRoles`<br>`Boolean`! | `input`: [GrantDocUserRolesInput](./inputs.md#grantdocuserrolesinput)! |
@@ -154,7 +147,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `importDatabaseNotion`<br>[DatabaseJsonImportResult](./objects.md#databasejsonimportresult)! | `file`: [Upload](./scalars.md#upload)!<br>`input`: [ImportDatabaseJsonInput](./inputs.md#importdatabasejsoninput)! |
 | `importWorkspaceCalendarIcs`<br>[CalendarIcsImportResult](./objects.md#calendaricsimportresult)! | `icsBody`: `String`!<br>`workspaceId`: `String`! |
 | `importWorkspaceTags`<br>[WorkspaceTagTransfer](./objects.md#workspacetagtransfer)! | `input`: [ImportWorkspaceTagsInput](./inputs.md#importworkspacetagsinput)! |
-| `installLicense`<br>[LicenseType](./objects.md#licensetype)! | `license`: [Upload](./scalars.md#upload)!<br>`workspaceId`: `String`! |
 | `instantiateWordDocTemplate`<br>[WordDocMutationResultType](./objects.md#worddocmutationresulttype)! | `input`: [InstantiateWordDocTemplateInput](./inputs.md#instantiateworddoctemplateinput)!<br><br>Instantiate a clean editable \`WordDocument\` from a \`.dotx\` or workspace Word template, resetting \`CoreProps\` and stripping comments/protection. |
 | `inviteMembers`<br>\[[InviteResult](./objects.md#inviteresult)!\]! | `emails`: \[`String`!\]!<br>`workspaceId`: `String`! |
 | `inviteServerUserById`<br>`String`! | `role`: `String`<br>`userId`: `String`!<br>`workspaceId`: `String`! |
@@ -180,7 +172,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `readNotification`<br>`Boolean`! | `id`: `String`! |
 | `recolorWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RecolorWorkspaceTagInput](./inputs.md#recolorworkspacetaginput)! |
 | `recoverDoc`<br>[DateTime](./scalars.md#datetime)! | `expectedRevision`: `String`<br>`guid`: `String`!<br>`snapshotId`: `ID`<br>`timestamp`: [DateTime](./scalars.md#datetime)<br>`workspaceId`: `String`! |
-| `refreshUserSubscriptions`<br>\[[SubscriptionType](./objects.md#subscriptiontype)!\]! |  |
 | `regenerateMfaRecoveryCodes`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`! |
 | `releaseDeletedBlobs`<br>`Boolean`! | `workspaceId`: `String`! |
 | `removeAvatar`<br>[RemoveAvatar](./objects.md#removeavatar)! |  |
@@ -198,7 +189,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `reorderDatabaseViews`<br>\[[DatabaseViewType](./objects.md#databaseviewtype)!\]! | `input`: [ReorderDatabaseViewsInput](./inputs.md#reorderdatabaseviewsinput)! |
 | `reportTemplateBuilderApplied`<br>`Boolean`! | `input`: [ReportBuilderAppliedInput](./inputs.md#reportbuilderappliedinput)! |
 | `reportTemplateBuilderTrashed`<br>`Boolean`! | `slug`: `String`!<br>`workspaceId`: `String`! |
-| `requestApplySubscription`<br>\[[SubscriptionType](./objects.md#subscriptiontype)!\]! | `transactionId`: `String`! |
 | `resetDatabaseViewUserState`<br>`Boolean`! | `input`: [ResetDatabaseViewUserStateInput](./inputs.md#resetdatabaseviewuserstateinput)! |
 | `resetPersonalWorkspaceTheme`<br>[PersonalWorkspaceThemeSelectionType](./objects.md#personalworkspacethemeselectiontype)! | `workspaceId`: `ID`!<br><br>Reset the canonical personal workspace to the inherited server theme. |
 | `resolveCalendarConflict`<br>[CalendarEventType](./objects.md#calendareventtype)! | `baseVersion`: [JSON](./scalars.md#json)<br>`eventId`: `String`!<br>`resolution`: [ConflictResolution](./enums.md#conflictresolution)! |
@@ -208,7 +198,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `restoreDatabase`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [DatabaseLifecycleInput](./inputs.md#databaselifecycleinput)! |
 | `restoreDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `expectedRevision`: `String`<br>`id`: `ID`!<br><br>Restore a named document version as a new document update and snapshot. |
 | `restoreWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
-| `resumeSubscription`<br>[SubscriptionType](./objects.md#subscriptiontype)! | `idempotencyKey`: `String`<br>`plan`: [SubscriptionPlanType](./enums.md#subscriptionplantype)<br>`workspaceId`: `String` |
 | `resumeTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [TaskRecurrenceControlInput](./inputs.md#taskrecurrencecontrolinput)! |
 | `retryAudioTranscription`<br>[TranscriptionResultType](./objects.md#transcriptionresulttype)! | `jobId`: `String`!<br>`workspaceId`: `String`! |
 | `retryContextDocuments`<br>[ContextDocuments](./objects.md#contextdocuments)! | `input`: [RetryContextDocumentsInput](./inputs.md#retrycontextdocumentsinput)! |
@@ -290,7 +279,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `updatePreferences`<br>[UserPreferencesType](./objects.md#userpreferencestype)! | `input`: [UpdateUserPreferencesInput](./inputs.md#updateuserpreferencesinput)! |
 | `updateProfile`<br>[UserType](./objects.md#usertype)! | `input`: [UpdateUserInput](./inputs.md#updateuserinput)! |
 | `updateReply`<br>`Boolean`! | `input`: [ReplyUpdateInput](./inputs.md#replyupdateinput)! |
-| `updateSubscriptionRecurring`<br>[SubscriptionType](./objects.md#subscriptiontype)! | `idempotencyKey`: `String`<br>`plan`: [SubscriptionPlanType](./enums.md#subscriptionplantype)<br>`recurring`: [SubscriptionRecurringType](./enums.md#subscriptionrecurringtype)!<br>`workspaceId`: `String` |
 | `updateTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [UpdateTaskRecurrenceInput](./inputs.md#updatetaskrecurrenceinput)! |
 | `updateWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `input`: [UpdateWorkspaceInput](./inputs.md#updateworkspaceinput)! |
 | `updateWorkspaceCalendarSettings`<br>[WorkspaceCalendarSettingsType](./objects.md#workspacecalendarsettingstype)! | `input`: [UpdateWorkspaceCalendarSettingsInput](./inputs.md#updateworkspacecalendarsettingsinput)!<br><br>Update workspace-level calendar settings (writeback target + default reminder). |

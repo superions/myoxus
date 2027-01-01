@@ -120,21 +120,15 @@ fn page_preview_is_authorized_revision_fresh_cached_and_format_safe() {
           .uri("/graphql")
           .header("content-type", "application/json")
           .header(COOKIE, format!("affine_session={owner_session}"))
-          .body(Body::from(
-            r#"{"query":"mutation { auth { createWorkspace { id } } }"}"#,
-          ))
+          .body(Body::from(r#"{"query":"mutation { createWorkspace { id } }"}"#))
           .expect("workspace request"),
       )
       .await
       .expect("workspace response");
     let body = create.into_body().collect().await.expect("workspace body").to_bytes();
     let json: Value = serde_json::from_slice(&body).expect("workspace JSON");
-    let workspace_id = Uuid::parse_str(
-      json["data"]["auth"]["createWorkspace"]["id"]
-        .as_str()
-        .expect("workspace id"),
-    )
-    .expect("workspace UUID");
+    let workspace_id =
+      Uuid::parse_str(json["data"]["createWorkspace"]["id"].as_str().expect("workspace id")).expect("workspace UUID");
     let (reader_id, reader_session) = helpers::seed_user(&pool, &auth_store, "preview-reader").await;
     let (admin_id, admin_session) = helpers::seed_admin(&pool, &auth_store).await;
     helpers::add_workspace_member(&pool, workspace_id, reader_id).await;

@@ -101,14 +101,7 @@ import {
   WorkbenchHeaderContextPath,
   WorkbenchHeaderFrame,
 } from "@myoxus/ui-facade";
-import {
-  type Ref,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { useSWRConfig } from "swr";
 
@@ -937,6 +930,8 @@ export const WorkspaceOverview = () => {
     }
   }, [folderImportRevision, isLocalWorkspace]);
 
+  const [dropSurfaceElement, setDropSurfaceElement] =
+    useState<HTMLDivElement | null>(null);
   const {
     dropTargetRef: folderDropTargetRef,
     draggedOver: folderDropActive,
@@ -963,7 +958,21 @@ export const WorkspaceOverview = () => {
         );
       },
     }),
-    [canDropFilesIntoFolder, dropFilesIntoFolder, validFolderNode],
+    [
+      canDropFilesIntoFolder,
+      dropFilesIntoFolder,
+      dropSurfaceElement,
+      validFolderNode,
+    ],
+  );
+  // `<ViewBody>` mounts through an async `ViewIsland` portal, so notify
+  // `useDropTarget` via state whenever the drop-surface DOM node attaches.
+  const handleDropSurfaceRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      folderDropTargetRef.current = node;
+      setDropSurfaceElement((current) => (current === node ? current : node));
+    },
+    [folderDropTargetRef],
   );
   const canCreateNewDatabaseInFolder =
     !isLocalWorkspace && canOrganizeFolder && canCreateInFolder;
@@ -1372,7 +1381,7 @@ export const WorkspaceOverview = () => {
       ) : null}
       <ViewBody>
         <Box
-          ref={folderDropTargetRef as Ref<HTMLDivElement>}
+          ref={handleDropSurfaceRef}
           pos="relative"
           display="flex"
           flex="1 1 auto"

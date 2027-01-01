@@ -49,6 +49,7 @@ pub mod document_metadata_policy;
 pub mod document_template;
 pub mod document_version;
 pub mod docx;
+pub mod email;
 pub mod events;
 pub mod feature_bundle;
 pub mod git_sync;

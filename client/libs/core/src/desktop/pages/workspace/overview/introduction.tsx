@@ -119,6 +119,8 @@ export function WorkspaceIntroduction({
   }, [canRead, docs, docId, isTrash, key, writable]);
 
   const current = state?.key === key ? state : undefined;
+  const [containerElement, setContainerElement] =
+    useState<HTMLDivElement | null>(null);
   const introWritable = Boolean(
     canRead === true && !isTrash && !current?.failed && current?.view?.writable,
   );
@@ -135,12 +137,13 @@ export function WorkspaceIntroduction({
           : false,
         onDrop: () => {},
       }),
-      [introWritable],
+      [containerElement, introWritable],
     );
-  const setContainerRef = useCallback(
+  const handleContainerRef = useCallback(
     (node: HTMLDivElement | null) => {
       containerRef.current = node;
       editorFileDropBoundaryRef.current = node;
+      setContainerElement((current) => (current === node ? current : node));
     },
     [editorFileDropBoundaryRef],
   );
@@ -198,7 +201,7 @@ export function WorkspaceIntroduction({
   const isReadonly = !current.view.writable;
   return (
     <Box
-      ref={setContainerRef}
+      ref={handleContainerRef}
       data-testid="workspace-overview-introduction-editor"
       data-readonly={isReadonly ? "true" : "false"}
     >

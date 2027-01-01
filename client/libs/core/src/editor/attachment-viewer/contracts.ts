@@ -17,4 +17,10 @@ export interface PdfTextMatch {
 }
 
 export type AttachmentPreviewKind =
-  "pdf" | "audio" | "office" | "presentation" | "workbook" | "unsupported";
+  | "pdf"
+  | "audio"
+  | "office"
+  | "presentation"
+  | "workbook"
+  | "email"
+  | "unsupported";

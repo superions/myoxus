@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use axum::{body::Body, http::Request};
 use http_body_util::BodyExt;
-use myoxus_api::config::{AppConfig, CompatibilityFeature, QuotaPlan};
+use myoxus_api::config::{AppConfig, CompatibilityFeature, NEUTRAL_QUOTA_LABEL};
 use myoxus_api::state::ApiState;
 use myoxus_application::admin::{AdminService, InMemoryAdminStore};
 use myoxus_application::auth::{AuthService, AuthStore, AuthUser, InMemoryAuthStore, NewSession};
@@ -47,7 +47,6 @@ async fn setup_test_app(config: AppConfig) -> (axum::Router, Arc<InMemoryAuthSto
 #[tokio::test]
 async fn current_user_compat_outputs_follow_quota_and_feature_config() {
   let mut config = AppConfig::load().expect("config");
-  config.compat.quota_plan = QuotaPlan::Free;
   config.compat.quota.blob_limit = 1024;
   config.compat.quota.storage_quota = 123_456;
   config.compat.quota.history_period = 365;
@@ -55,7 +54,6 @@ async fn current_user_compat_outputs_follow_quota_and_feature_config() {
   config.compat.quota.copilot_limit = 77;
   config.compat.quota.copilot_used = 3;
   config.compat.features.user = vec![
-    CompatibilityFeature::FreePlan,
     CompatibilityFeature::EarlyAccess,
     CompatibilityFeature::UnlimitedCopilot,
   ];
@@ -108,12 +106,12 @@ async fn current_user_compat_outputs_follow_quota_and_feature_config() {
   assert!(json.get("errors").is_none(), "graphql errors: {}", json);
 
   let user = &json["data"]["currentUser"];
-  assert_eq!(user["quota"]["name"], "Free");
+  assert_eq!(user["quota"]["name"], NEUTRAL_QUOTA_LABEL);
   assert_eq!(user["quota"]["blobLimit"], 1024);
   assert_eq!(user["quota"]["storageQuota"], 123_456);
   assert_eq!(user["quota"]["historyPeriod"], 365);
   assert_eq!(user["quota"]["memberLimit"], 55);
-  assert_eq!(user["quota"]["humanReadable"]["name"], "Free");
+  assert_eq!(user["quota"]["humanReadable"]["name"], NEUTRAL_QUOTA_LABEL);
   // humanReadable returns formatted strings: bytes→KB/MB/GB, days → "N days", members → "N"
   assert_eq!(user["quota"]["humanReadable"]["blobLimit"], "1 KB");
   assert_eq!(user["quota"]["humanReadable"]["storageQuota"], "120.6 KB");

@@ -127,7 +127,7 @@ fn workspace_docs_history_and_comment_attachment_routes_are_functional() {
     let (app, pool, auth_store) = setup_clean_app().await;
     let (session_cookie, user_uuid) = bootstrap_admin_session(&pool, &auth_store).await;
 
-    let create_ws_query = r#"{"query":"mutation { auth { createWorkspace { id } } }"}"#;
+    let create_ws_query = r#"{"query":"mutation { createWorkspace { id } }"}"#;
     let ws_response = app
       .clone()
       .oneshot(
@@ -149,7 +149,7 @@ fn workspace_docs_history_and_comment_attachment_routes_are_functional() {
       .expect("collect body failed")
       .to_bytes();
     let ws_json: Value = serde_json::from_slice(&ws_body).expect("JSON parse failed");
-    let workspace_id = ws_json["data"]["auth"]["createWorkspace"]["id"]
+    let workspace_id = ws_json["data"]["createWorkspace"]["id"]
       .as_str()
       .expect("workspace id")
       .to_string();
@@ -724,7 +724,7 @@ fn workspace_pseudo_db_doc_requests_return_not_found_instead_of_bad_request() {
     let (app, pool, auth_store) = setup_clean_app().await;
     let (session_cookie, user_id) = bootstrap_admin_session(&pool, &auth_store).await;
 
-    let create_ws_query = r#"{"query":"mutation { auth { createWorkspace { id } } }"}"#;
+    let create_ws_query = r#"{"query":"mutation { createWorkspace { id } }"}"#;
     let ws_response = app
       .clone()
       .oneshot(
@@ -746,7 +746,7 @@ fn workspace_pseudo_db_doc_requests_return_not_found_instead_of_bad_request() {
       .expect("collect body failed")
       .to_bytes();
     let ws_json: Value = serde_json::from_slice(&ws_body).expect("JSON parse failed");
-    let workspace_id = ws_json["data"]["auth"]["createWorkspace"]["id"]
+    let workspace_id = ws_json["data"]["createWorkspace"]["id"]
       .as_str()
       .expect("workspace id")
       .to_string();
@@ -839,7 +839,7 @@ fn workspace_alias_doc_returns_empty_payload_when_root_doc_has_no_snapshot() {
     let (app, pool, auth_store) = setup_clean_app().await;
     let (session_cookie, _user_id) = bootstrap_admin_session(&pool, &auth_store).await;
 
-    let create_ws_query = r#"{"query":"mutation { auth { createWorkspace { id } } }"}"#;
+    let create_ws_query = r#"{"query":"mutation { createWorkspace { id } }"}"#;
     let ws_response = app
       .clone()
       .oneshot(
@@ -861,7 +861,7 @@ fn workspace_alias_doc_returns_empty_payload_when_root_doc_has_no_snapshot() {
       .expect("collect body failed")
       .to_bytes();
     let ws_json: Value = serde_json::from_slice(&ws_body).expect("JSON parse failed");
-    let workspace_id = ws_json["data"]["auth"]["createWorkspace"]["id"]
+    let workspace_id = ws_json["data"]["createWorkspace"]["id"]
       .as_str()
       .expect("workspace id")
       .to_string();
@@ -901,7 +901,7 @@ fn inv_p101_root_doc_returned_even_when_child_has_snapshot() {
     let (app, pool, auth_store) = setup_clean_app().await;
     let (session_cookie, user_uuid) = bootstrap_admin_session(&pool, &auth_store).await;
 
-    let create_ws_query = r#"{"query":"mutation { auth { createWorkspace { id } } }"}"#;
+    let create_ws_query = r#"{"query":"mutation { createWorkspace { id } }"}"#;
     let ws_response = app
       .clone()
       .oneshot(
@@ -923,7 +923,7 @@ fn inv_p101_root_doc_returned_even_when_child_has_snapshot() {
       .expect("collect body failed")
       .to_bytes();
     let ws_json: Value = serde_json::from_slice(&ws_body).expect("JSON parse failed");
-    let workspace_id = ws_json["data"]["auth"]["createWorkspace"]["id"]
+    let workspace_id = ws_json["data"]["createWorkspace"]["id"]
       .as_str()
       .expect("workspace id")
       .to_string();

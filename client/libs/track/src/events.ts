@@ -120,7 +120,6 @@ type AuthEvents =
   | "signOut"
   | "deleteAccount";
 type AccountEvents = "uploadAvatar" | "removeAvatar" | "updateUserName";
-type PaymentEvents = never;
 type PublicShareControl = "all-docs-globe" | "header-globe" | "share-menu";
 // END SECTION
 
@@ -204,7 +203,6 @@ type UserEvents =
   | DocRoleEvents
   | AuthEvents
   | AccountEvents
-  | PaymentEvents
   | DNDEvents
   | AIEvents
   | CommentEvents

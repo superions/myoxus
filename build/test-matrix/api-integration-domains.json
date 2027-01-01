@@ -9,10 +9,6 @@
       "path": "server/crates/api/tests/copilot/transcription_results_test.rs"
     },
     {
-      "module": "graphql_billing_compat",
-      "path": "server/crates/api/tests/contract/graphql/graphql_billing_compat.rs"
-    },
-    {
       "module": "compat_rest_endpoints",
       "path": "server/crates/api/tests/contract/schema/compat_rest_endpoints.rs"
     },

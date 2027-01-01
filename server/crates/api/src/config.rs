@@ -77,10 +77,7 @@ pub use auth::{
   resolve_password_reset_ttl_seconds,
 };
 pub use compatibility::{
-  BillingPlan, BillingRecurring, BillingStatus, BillingVariant, CompatibilityBillingConfig,
-  CompatibilityBillingLicenseConfig, CompatibilityBillingPortalConfig, CompatibilityBillingPricesConfig,
-  CompatibilityBillingSubscriptionConfig, CompatibilityConfig, CompatibilityFeature, CompatibilityFeaturesConfig,
-  CompatibilityQuotaConfig, QuotaPlan,
+  CompatibilityConfig, CompatibilityFeature, CompatibilityFeaturesConfig, CompatibilityQuotaConfig, NEUTRAL_QUOTA_LABEL,
 };
 pub use copilot::{
   CopilotConfig, CopilotEmbeddingConfig, CopilotExaConfig, CopilotProviderConfig, CopilotProviderKind,

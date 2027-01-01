@@ -6707,7 +6707,7 @@ export interface MyoxusI18nFunctions {
   ["admin.system.client"](): string;
   /** CORS */
   ["admin.system.cors"](): string;
-  /** Cloud — WebSocket-only transport, WebSocket telemetry, cloud UI modules (payment, captcha, telemetry dashboard). Only for managed SaaS deployments with dedicated infrastructure. */
+  /** Cloud — WebSocket-only transport, WebSocket telemetry, and managed cloud UI modules (captcha, telemetry dashboard). Only for managed deployments with dedicated infrastructure. */
   ["admin.system.deploymentType.cloud"](): string;
   /** How this server is deployed. Controls client behavior like socket transport, telemetry, and UI modules. */
   ["admin.system.deploymentType.desc"](): string;
@@ -13271,10 +13271,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.doc.analytics.metric.total"](): string;
   /** Unique */
   ["com.myoxus.doc.analytics.metric.unique"](): string;
-  /** Open pricing plans */
-  ["com.myoxus.doc.analytics.paywall.open-pricing"](): string;
-  /** Doc analytics over 7 days require an Myoxus Team subscription. */
-  ["com.myoxus.doc.analytics.paywall.toast"](): string;
   /** ({{count}} total) */
   ["com.myoxus.doc.analytics.summary.total"](options: { readonly ["count"]: string; }): string;
   /** View analytics */
@@ -18761,8 +18757,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.history.confirm-restore-modal.plan-prompt.limited-title"](): string;
   /** HELP INFO */
   ["com.myoxus.history.confirm-restore-modal.plan-prompt.title"](): string;
-  /** Upgrade */
-  ["com.myoxus.history.confirm-restore-modal.pro-plan-prompt.upgrade"](): string;
   /** Restore */
   ["com.myoxus.history.confirm-restore-modal.restore"](): string;
   /** Saved versions and snapshots will appear here once this document has version history. */
@@ -22949,7 +22943,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.indexer-embedding.embedding.upload-file"](): string;
   /** Indexer & Embedding */
   ["com.myoxus.settings.workspace.indexer-embedding.title"](): string;
-  /** Allow workspace members to use Myoxus AI features. This setting doesn't affect billing. Workspace members use Myoxus AI through their personal accounts. */
+  /** Allow workspace members to use Myoxus AI features. Workspace members use Myoxus AI through their personal accounts. */
   ["com.myoxus.settings.workspace.myoxus-ai.description"](): string;
   /** Allow Myoxus AI Assistant */
   ["com.myoxus.settings.workspace.myoxus-ai.label"](): string;
@@ -23423,18 +23417,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.share-menu.option.permission.no-access"](): string;
   /** Workspace admins and owner automatically have Can manage permissions. */
   ["com.myoxus.share-menu.option.permission.tips"](): string;
-  /** Got it */
-  ["com.myoxus.share-menu.paywall.member.confirm"](): string;
-  /** Ask your workspace owner to upgrade to Pro or higher to enable permissions. */
-  ["com.myoxus.share-menu.paywall.member.description"](): string;
-  /** Permission requires a workspace upgrade */
-  ["com.myoxus.share-menu.paywall.member.title"](): string;
-  /** Upgrade */
-  ["com.myoxus.share-menu.paywall.owner.confirm"](): string;
-  /** Upgrade to Pro or higher to unlock permission settings for this doc. */
-  ["com.myoxus.share-menu.paywall.owner.description"](): string;
-  /** Permission not available in Free plan */
-  ["com.myoxus.share-menu.paywall.owner.title"](): string;
   /** Publish to web */
   ["com.myoxus.share-menu.publish-to-web"](): string;
   /** Share privately */
@@ -27327,8 +27309,6 @@ export interface MyoxusI18nFunctions {
   ["error.CANNOT_DELETE_ALL_ADMIN_ACCOUNT"](): string;
   /** Cannot delete own account. */
   ["error.CANNOT_DELETE_OWN_ACCOUNT"](): string;
-  /** You cannot update an onetime payment subscription. */
-  ["error.CANT_UPDATE_ONETIME_PAYMENT_SUBSCRIPTION"](): string;
   /** Captcha verification failed. */
   ["error.CAPTCHA_VERIFICATION_FAILED"](): string;
   /** Comment attachment not found. */
@@ -27375,8 +27355,6 @@ export interface MyoxusI18nFunctions {
   ["error.COPILOT_PROVIDER_NOT_SUPPORTED"](options: { readonly ["provider"]: string; readonly ["kind"]: string; }): string;
   /** Provider {{provider}} failed with {{kind}} error: {{message}} */
   ["error.COPILOT_PROVIDER_SIDE_ERROR"](options: { readonly ["provider"]: string; readonly ["kind"]: string; readonly ["message"]: string; }): string;
-  /** You have reached the limit of actions in this workspace, please upgrade your plan. */
-  ["error.COPILOT_QUOTA_EXCEEDED"](): string;
   /** Copilot session has been deleted. */
   ["error.COPILOT_SESSION_DELETED"](): string;
   /** Copilot session input is invalid. */
@@ -27389,8 +27367,6 @@ export interface MyoxusI18nFunctions {
   ["error.COPILOT_TRANSCRIPTION_JOB_EXISTS"](): string;
   /** Transcription job not found. */
   ["error.COPILOT_TRANSCRIPTION_JOB_NOT_FOUND"](): string;
-  /** Failed to create customer portal session. */
-  ["error.CUSTOMER_PORTAL_CREATE_FAILED"](): string;
   /** You do not have permission to perform {{action}} action on doc {{docId}}. */
   ["error.DOC_ACTION_DENIED"](options: { readonly ["action"]: string; readonly ["docId"]: string; }): string;
   /** Doc default role can not be owner. */
@@ -27421,8 +27397,6 @@ export interface MyoxusI18nFunctions {
   ["error.EXPECT_TO_REVOKE_PUBLIC_DOC"](): string;
   /** Expect update roles on doc {{docId}} under Space {{spaceId}}, not a Space. */
   ["error.EXPECT_TO_UPDATE_DOC_USER_ROLE"](options: { readonly ["docId"]: string; readonly ["spaceId"]: string; }): string;
-  /** Failed to create checkout session. */
-  ["error.FAILED_TO_CHECKOUT"](): string;
   /** Failed to store doc updates. */
   ["error.FAILED_TO_SAVE_UPDATES"](): string;
   /** Failed to store doc snapshot. */
@@ -27439,8 +27413,6 @@ export interface MyoxusI18nFunctions {
   ["error.INVALID_APP_CONFIG_INPUT"](options: { readonly ["message"]: string; }): string;
   /** Invalid auth state. You might start the auth progress from another device. */
   ["error.INVALID_AUTH_STATE"](): string;
-  /** Invalid checkout parameters provided. */
-  ["error.INVALID_CHECKOUT_PARAMETERS"](): string;
   /** An invalid email provided: {{email}} */
   ["error.INVALID_EMAIL"](options: { readonly ["email"]: string; }): string;
   /** An invalid email token provided. */
@@ -27451,12 +27423,6 @@ export interface MyoxusI18nFunctions {
   ["error.INVALID_INDEXER_INPUT"](options: { readonly ["reason"]: string; }): string;
   /** Invalid invitation provided. */
   ["error.INVALID_INVITATION"](): string;
-  /** Invalid session id to generate license key. */
-  ["error.INVALID_LICENSE_SESSION_ID"](): string;
-  /** Invalid license to activate. {{reason}} */
-  ["error.INVALID_LICENSE_TO_ACTIVATE"](options: { readonly ["reason"]: string; }): string;
-  /** Invalid license update params. {{reason}} */
-  ["error.INVALID_LICENSE_UPDATE_PARAMS"](options: { readonly ["reason"]: string; }): string;
   /** Invalid callback code parameter, provider response status: {{status}} and body: {{body}}. */
   ["error.INVALID_OAUTH_CALLBACK_CODE"](options: { readonly ["status"]: string; readonly ["body"]: string; }): string;
   /** Invalid callback state parameter. */
@@ -27469,20 +27435,10 @@ export interface MyoxusI18nFunctions {
   ["error.INVALID_RUNTIME_CONFIG_TYPE"](options: { readonly ["key"]: string; readonly ["want"]: string; readonly ["get"]: string; }): string;
   /** Invalid request argument to search provider: {{reason}} */
   ["error.INVALID_SEARCH_PROVIDER_REQUEST"](options: { readonly ["reason"]: string; }): string;
-  /** Invalid subscription parameters provided. */
-  ["error.INVALID_SUBSCRIPTION_PARAMETERS"](): string;
-  /** License has expired. */
-  ["error.LICENSE_EXPIRED"](): string;
-  /** License not found. */
-  ["error.LICENSE_NOT_FOUND"](): string;
-  /** License key has been revealed. Please check your mail box of the one provided during checkout. */
-  ["error.LICENSE_REVEALED"](): string;
   /** The link has expired. */
   ["error.LINK_EXPIRED"](): string;
   /** Mailer service is not configured. */
   ["error.MAILER_SERVICE_IS_NOT_CONFIGURED"](): string;
-  /** This subscription is managed by App Store or Google Play. Please manage it in the corresponding store. */
-  ["error.MANAGED_BY_APP_STORE_OR_PLAY"](): string;
   /** Member not found in Space {{spaceId}}. */
   ["error.MEMBER_NOT_FOUND_IN_SPACE"](options: { readonly ["spaceId"]: string; }): string;
   /** You have exceeded your workspace member quota. */
@@ -27499,8 +27455,6 @@ export interface MyoxusI18nFunctions {
   ["error.NEW_OWNER_IS_NOT_ACTIVE_MEMBER"](): string;
   /** No copilot provider available: {{modelId}} */
   ["error.NO_COPILOT_PROVIDER_AVAILABLE"](options: { readonly ["modelId"]: string; }): string;
-  /** No more seat available in the Space {{spaceId}}. */
-  ["error.NO_MORE_SEAT"](options: { readonly ["spaceId"]: string; }): string;
   /** Resource not found. */
   ["error.NOT_FOUND"](): string;
   /** You should join in Space {{spaceId}} before broadcasting messages. */
@@ -27525,8 +27479,6 @@ export interface MyoxusI18nFunctions {
   ["error.RUNTIME_CONFIG_NOT_FOUND"](options: { readonly ["key"]: string; }): string;
   /** You are trying to update your account email to the same as the old one. */
   ["error.SAME_EMAIL_PROVIDED"](): string;
-  /** Your subscription has already been in {{recurring}} recurring state. */
-  ["error.SAME_SUBSCRIPTION_RECURRING"](options: { readonly ["recurring"]: string; }): string;
   /** Search provider not found. */
   ["error.SEARCH_PROVIDER_NOT_FOUND"](): string;
   /** You are not allowed to sign up. */
@@ -27543,18 +27495,6 @@ export interface MyoxusI18nFunctions {
   ["error.SSRF_BLOCKED_ERROR"](): string;
   /** You have exceeded your storage quota. */
   ["error.STORAGE_QUOTA_EXCEEDED"](): string;
-  /** You have already subscribed to the {{plan}} plan. */
-  ["error.SUBSCRIPTION_ALREADY_EXISTS"](options: { readonly ["plan"]: string; }): string;
-  /** Your subscription has expired. */
-  ["error.SUBSCRIPTION_EXPIRED"](): string;
-  /** Your subscription has already been canceled. */
-  ["error.SUBSCRIPTION_HAS_BEEN_CANCELED"](): string;
-  /** Your subscription has not been canceled. */
-  ["error.SUBSCRIPTION_HAS_NOT_BEEN_CANCELED"](): string;
-  /** You didn't subscribe to the {{plan}} plan. */
-  ["error.SUBSCRIPTION_NOT_EXISTS"](options: { readonly ["plan"]: string; }): string;
-  /** You are trying to access a unknown subscription plan. */
-  ["error.SUBSCRIPTION_PLAN_NOT_FOUND"](): string;
   /** Too many requests. */
   ["error.TOO_MANY_REQUEST"](): string;
   /** Unknown authentication provider {{name}}. */
@@ -27563,8 +27503,6 @@ export interface MyoxusI18nFunctions {
   ["error.UNSPLASH_IS_NOT_CONFIGURED"](): string;
   /** Unsupported client with version [{{clientVersion}}], required version is [{{requiredVersion}}]. */
   ["error.UNSUPPORTED_CLIENT_VERSION"](options: { readonly ["clientVersion"]: string; readonly ["requiredVersion"]: string; }): string;
-  /** Unsupported subscription plan: {{plan}}. */
-  ["error.UNSUPPORTED_SUBSCRIPTION_PLAN"](options: { readonly ["plan"]: string; }): string;
   /** User avatar not found. */
   ["error.USER_AVATAR_NOT_FOUND"](): string;
   /** User not found. */
@@ -27573,12 +27511,6 @@ export interface MyoxusI18nFunctions {
   ["error.VALIDATION_ERROR"](options: { readonly ["errors"]: string; }): string;
   /** Your client with version {{version}} is rejected by remote sync server. Please upgrade to {{serverVersion}}. */
   ["error.VERSION_REJECTED"](options: { readonly ["version"]: string; readonly ["serverVersion"]: string; }): string;
-  /** A workspace is required to checkout for team subscription. */
-  ["error.WORKSPACE_ID_REQUIRED_FOR_TEAM_SUBSCRIPTION"](): string;
-  /** Workspace id is required to update team subscription. */
-  ["error.WORKSPACE_ID_REQUIRED_TO_UPDATE_TEAM_SUBSCRIPTION"](): string;
-  /** Workspace already has a license applied. */
-  ["error.WORKSPACE_LICENSE_ALREADY_EXISTS"](): string;
   /** Space {{spaceId}} permission not found. */
   ["error.WORKSPACE_PERMISSION_NOT_FOUND"](options: { readonly ["spaceId"]: string; }): string;
   /** Wrong user email or password: {{email}} */
@@ -28033,20 +27965,6 @@ export interface MyoxusTypedTransComponents {
     TypedTransProps<
       NoValues,
       { readonly ["dummyI18nTag"]: JSX.Element; }
-    >
-  >;
-  /** With the workspace creator's free account, every member can access up to <1>7 days<1> of version history. */
-  ["com.myoxus.history.confirm-restore-modal.free-plan-prompt.description"]: ComponentType<
-    TypedTransProps<
-      NoValues,
-      { readonly ["1"]: JSX.Element; }
-    >
-  >;
-  /** With the workspace creator's Pro account, every member enjoys the privilege of accessing up to <1>30 days<1> of version history. */
-  ["com.myoxus.history.confirm-restore-modal.pro-plan-prompt.description"]: ComponentType<
-    TypedTransProps<
-      NoValues,
-      { readonly ["1"]: JSX.Element; }
     >
   >;
   /** Import your Readwise highlights to Myoxus. Please visit Readwise, <br />click <a>"Get Access Token"</a>, and paste the token below. */

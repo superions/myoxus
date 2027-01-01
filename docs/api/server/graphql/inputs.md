@@ -738,19 +738,6 @@ Input for creating a new Copilot chat session.
 | `reuseLatestChat` | `Boolean` |  |  |
 | `workspaceId` | `String`! |  |  |
 
-## CreateCheckoutSessionInput
-
-<!-- prettier-ignore -->
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `args` | [JSON](./scalars.md#json) |  |  |
-| `coupon` | `String` |  |  |
-| `idempotencyKey` | `String` |  |  |
-| `plan` | [SubscriptionPlanType](./enums.md#subscriptionplantype) |  |  |
-| `recurring` | [SubscriptionRecurringType](./enums.md#subscriptionrecurringtype) |  |  |
-| `successCallbackLink` | `String`! |  |  |
-| `variant` | [SubscriptionVariantType](./enums.md#subscriptionvarianttype) |  |  |
-
 ## CreateDatabaseFieldInput
 
 <!-- prettier-ignore -->

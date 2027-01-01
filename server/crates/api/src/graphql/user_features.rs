@@ -36,26 +36,14 @@ pub(super) fn default_user_feature_set(state: &crate::state::ApiState) -> Vec<au
 pub(super) fn is_runtime_user_feature(feature: crate::config::CompatibilityFeature) -> bool {
   !matches!(
     feature,
-    crate::config::CompatibilityFeature::Admin
-      | crate::config::CompatibilityFeature::Manager
-      | crate::config::CompatibilityFeature::FreePlan
-      | crate::config::CompatibilityFeature::LifetimeProPlan
-      | crate::config::CompatibilityFeature::ProPlan
-      | crate::config::CompatibilityFeature::TeamPlan
-      | crate::config::CompatibilityFeature::UnlimitedWorkspace
+    crate::config::CompatibilityFeature::Admin | crate::config::CompatibilityFeature::Manager
   )
 }
 
 pub(super) fn is_runtime_workspace_feature(feature: crate::config::CompatibilityFeature) -> bool {
   !matches!(
     feature,
-    crate::config::CompatibilityFeature::Admin
-      | crate::config::CompatibilityFeature::Manager
-      | crate::config::CompatibilityFeature::FreePlan
-      | crate::config::CompatibilityFeature::LifetimeProPlan
-      | crate::config::CompatibilityFeature::ProPlan
-      | crate::config::CompatibilityFeature::TeamPlan
-      | crate::config::CompatibilityFeature::UnlimitedWorkspace
+    crate::config::CompatibilityFeature::Admin | crate::config::CompatibilityFeature::Manager
   )
 }
 

@@ -73,7 +73,6 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `personalWorkspaceThemeCatalog`<br>\[[PersonalWorkspaceThemeOptionType](./objects.md#personalworkspacethemeoptiontype)!\]! | `workspaceId`: `ID`!<br><br>Existing catalog themes selectable for the canonical personal workspace. |
 | `personalWorkspaceThemeSelection`<br>[PersonalWorkspaceThemeSelectionType](./objects.md#personalworkspacethemeselectiontype)! | `workspaceId`: `ID`!<br><br>Effective catalog-theme selection for the canonical personal workspace. |
 | `previewLegacyDatabaseMigration`<br>[LegacyDatabaseMigrationPlanObjectType](./objects.md#legacydatabasemigrationplanobjecttype)! | `input`: [LegacyDatabaseMigrationInput](./inputs.md#legacydatabasemigrationinput)! |
-| `prices`<br>\[[SubscriptionPriceType](./objects.md#subscriptionpricetype)!\]! |  |
 | `publicUserById`<br>[PublicUserType](./objects.md#publicusertype) | `id`: `String`! |
 | `queryWorkspaceEmbeddingStatus`<br>[ContextWorkspaceEmbeddingStatus](./objects.md#contextworkspaceembeddingstatus)! | `workspaceId`: `String`! |
 | `revealedAccessTokens`<br>\[[RevealedAccessToken](./objects.md#revealedaccesstoken)!\]! | **Deprecated:** use currentUser.revealedAccessTokens |

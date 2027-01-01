@@ -790,6 +790,10 @@
     },
     "AdminCopilotProviderTestResult": {
       "fields": {
+        "availableTools": {
+          "deprecated": false,
+          "type": "[String!]!"
+        },
         "chat": {
           "deprecated": false,
           "type": "AdminCopilotCapabilityCheck!"
@@ -802,6 +806,10 @@
           "deprecated": false,
           "type": "String!"
         },
+        "reasoning": {
+          "deprecated": false,
+          "type": "AdminCopilotReasoningCapabilityCheck!"
+        },
         "tools": {
           "deprecated": false,
           "type": "AdminCopilotCapabilityCheck!"
@@ -809,6 +817,32 @@
         "vision": {
           "deprecated": false,
           "type": "AdminCopilotCapabilityCheck!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AdminCopilotReasoningCapabilityCheck": {
+      "fields": {
+        "controlType": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "latencyMs": {
+          "deprecated": false,
+          "type": "Int"
+        },
+        "levels": {
+          "deprecated": false,
+          "type": "[String!]!"
+        },
+        "message": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "supported": {
+          "deprecated": false,
+          "type": "Boolean!"
         }
       },
       "kind": "OBJECT",
@@ -2998,6 +3032,22 @@
           "deprecated": false,
           "type": "TemplateImportResultType!"
         },
+        "importTemplateSlotOverridesZip": {
+          "args": {
+            "file": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Upload!"
+            },
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            }
+          },
+          "deprecated": false,
+          "type": "TemplateSlotZipImportResult!"
+        },
         "importUsers": {
           "args": {
             "input": {
@@ -3306,6 +3356,48 @@
           "deprecated": false,
           "type": "[PdfWorkspaceTemplateAssignmentType!]!"
         },
+        "previewHtmlTemplateSlot": {
+          "args": {
+            "draftContent": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "locale": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "HtmlTemplateSlotPreview!"
+        },
+        "previewMailTemplateSlot": {
+          "args": {
+            "draftContent": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "locale": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "MailTemplateSlotPreview!"
+        },
         "promoteJob": {
           "args": {
             "jobId": {
@@ -3453,9 +3545,36 @@
           "deprecated": false,
           "type": "PdfTemplateAdminType!"
         },
+        "resetAllTemplateSlotOverrides": {
+          "args": {
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            }
+          },
+          "deprecated": false,
+          "type": "Int!"
+        },
         "resetLogLevels": {
           "deprecated": false,
           "type": "[GqlLogModuleLevel!]!"
+        },
+        "resetTemplateSlotOverride": {
+          "args": {
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TemplateSlotDiagnostic!"
         },
         "resetWorkspaceDocumentBranding": {
           "args": {
@@ -3589,6 +3708,27 @@
         "scimTokens": {
           "deprecated": false,
           "type": "[AdminScimToken!]!"
+        },
+        "sendMailTemplateSlotTest": {
+          "args": {
+            "draftContent": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "locale": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "sendTestEmail": {
           "args": {
@@ -3876,6 +4016,33 @@
           },
           "deprecated": false,
           "type": "[TemplateRevisionType!]!"
+        },
+        "templateSlotContent": {
+          "args": {
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TemplateSlotContent!"
+        },
+        "templateSlotOverrides": {
+          "args": {
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            }
+          },
+          "deprecated": false,
+          "type": "[TemplateSlotDiagnostic!]!"
         },
         "testCopilotProvider": {
           "args": {
@@ -4423,6 +4590,27 @@
           },
           "deprecated": false,
           "type": "OrganizationUnitTypeType!"
+        },
+        "upsertTemplateSlotOverride": {
+          "args": {
+            "content": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            },
+            "scope": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "TemplateSlotScope!"
+            },
+            "slotPath": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "TemplateSlotDiagnostic!"
         },
         "userByEmail": {
           "args": {
@@ -6051,22 +6239,6 @@
           "deprecated": false,
           "type": "Boolean!"
         },
-        "activateLicense": {
-          "args": {
-            "license": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "LicenseType!"
-        },
         "addContextBlob": {
           "args": {
             "options": {
@@ -6392,27 +6564,6 @@
           "deprecated": false,
           "type": "Boolean!"
         },
-        "cancelSubscription": {
-          "args": {
-            "idempotencyKey": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            },
-            "plan": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "SubscriptionPlanType"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            }
-          },
-          "deprecated": false,
-          "type": "SubscriptionType!"
-        },
         "cancelWorkspaceContentOperation": {
           "args": {
             "operationId": {
@@ -6585,6 +6736,26 @@
         },
         "configureDocumentReviewPlanning": {
           "args": {
+            "autoTransitionStatus": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean"
+            },
+            "autoVersionOnApproval": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean"
+            },
+            "createHandoverTask": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean"
+            },
+            "destinationDatabaseId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID"
+            },
             "docId": {
               "deprecated": false,
               "hasDefault": false,
@@ -6600,6 +6771,26 @@
               "hasDefault": false,
               "type": "Int!"
             },
+            "leadDays": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            },
+            "renewValidUntil": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean"
+            },
+            "renewalInterval": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "DocumentReviewRenewalIntervalInput"
+            },
+            "reviewerOverrideId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID"
+            },
             "workspaceId": {
               "deprecated": false,
               "hasDefault": false,
@@ -6608,6 +6799,17 @@
           },
           "deprecated": false,
           "type": "DocumentReviewPlanningType!"
+        },
+        "configureEventProtocolSchedule": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ConfigureEventProtocolScheduleInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarEventType!"
         },
         "configureTaskMaintenance": {
           "args": {
@@ -6737,17 +6939,6 @@
           "deprecated": false,
           "type": "BlobUploadInitType!"
         },
-        "createCheckoutSession": {
-          "args": {
-            "input": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "CreateCheckoutSessionInput!"
-            }
-          },
-          "deprecated": false,
-          "type": "String!"
-        },
         "createComment": {
           "args": {
             "attachmentKeys": {
@@ -6842,10 +7033,6 @@
           },
           "deprecated": false,
           "type": "CopilotHistories!"
-        },
-        "createCustomerPortal": {
-          "deprecated": false,
-          "type": "String!"
         },
         "createDatabase": {
           "args": {
@@ -6972,6 +7159,17 @@
           "deprecated": false,
           "type": "DocumentVersionType!"
         },
+        "createEventProtocol": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CreateEventProtocolInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CreateEventProtocolResult!"
+        },
         "createEventTag": {
           "args": {
             "input": {
@@ -7064,16 +7262,27 @@
           "deprecated": false,
           "type": "ReplyObjectType!"
         },
-        "createSelfhostWorkspaceCustomerPortal": {
+        "createWordDoc": {
           "args": {
-            "workspaceId": {
+            "input": {
               "deprecated": false,
               "hasDefault": false,
-              "type": "String!"
+              "type": "CreateWordDocInput!"
             }
           },
           "deprecated": false,
-          "type": "String!"
+          "type": "WordDocMutationResultType!"
+        },
+        "createWordDocComment": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CreateWordDocCommentInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CommentObjectType!"
         },
         "createWorkbook": {
           "args": {
@@ -7207,17 +7416,6 @@
           },
           "deprecated": false,
           "type": "WorkspaceTag!"
-        },
-        "deactivateLicense": {
-          "args": {
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "Boolean!"
         },
         "decideDocumentReview": {
           "args": {
@@ -7649,6 +7847,17 @@
           "deprecated": false,
           "type": "WorkspaceAutomationType!"
         },
+        "duplicateWordDoc": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "DuplicateWordDocInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "WordDocMutationResultType!"
+        },
         "emptyWorkspaceTrash": {
           "args": {
             "input": {
@@ -7774,17 +7983,6 @@
               "deprecated": false,
               "hasDefault": false,
               "type": "ForkChatSessionInput!"
-            }
-          },
-          "deprecated": false,
-          "type": "String!"
-        },
-        "generateLicenseKey": {
-          "args": {
-            "sessionId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
             }
           },
           "deprecated": false,
@@ -7919,21 +8117,16 @@
           "deprecated": false,
           "type": "WorkspaceTagTransfer!"
         },
-        "installLicense": {
+        "instantiateWordDocTemplate": {
           "args": {
-            "license": {
+            "input": {
               "deprecated": false,
               "hasDefault": false,
-              "type": "Upload!"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
+              "type": "InstantiateWordDocTemplateInput!"
             }
           },
           "deprecated": false,
-          "type": "LicenseType!"
+          "type": "WordDocMutationResultType!"
         },
         "inviteMembers": {
           "args": {
@@ -8307,10 +8500,6 @@
           "deprecated": false,
           "type": "DateTime!"
         },
-        "refreshUserSubscriptions": {
-          "deprecated": false,
-          "type": "[SubscriptionType!]!"
-        },
         "regenerateMfaRecoveryCodes": {
           "args": {
             "code": {
@@ -8429,6 +8618,17 @@
           "deprecated": false,
           "type": "PasskeyCredentialType!"
         },
+        "renameWordDoc": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "RenameWordDocInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "RenameWordDocResultType!"
+        },
         "renameWorkspaceTag": {
           "args": {
             "input": {
@@ -8499,17 +8699,6 @@
           },
           "deprecated": false,
           "type": "Boolean!"
-        },
-        "requestApplySubscription": {
-          "args": {
-            "transactionId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "[SubscriptionType!]!"
         },
         "resetDatabaseViewUserState": {
           "args": {
@@ -8629,27 +8818,6 @@
           },
           "deprecated": false,
           "type": "WorkspaceTag!"
-        },
-        "resumeSubscription": {
-          "args": {
-            "idempotencyKey": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            },
-            "plan": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "SubscriptionPlanType"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            }
-          },
-          "deprecated": false,
-          "type": "SubscriptionType!"
         },
         "resumeTaskRecurrence": {
           "args": {
@@ -8916,6 +9084,17 @@
           },
           "deprecated": false,
           "type": "DatabaseViewType!"
+        },
+        "scheduleMeeting": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ScheduleMeetingInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "ScheduleMeetingResult!"
         },
         "sendChangeEmail": {
           "args": {
@@ -9364,6 +9543,17 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "unlockWordDocProtection": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "UnlockWordDocProtectionInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "UnlockWordDocProtectionResultType!"
+        },
         "unpinDocumentVersion": {
           "args": {
             "id": {
@@ -9395,6 +9585,22 @@
           },
           "deprecated": false,
           "type": "CalendarAccountObjectType"
+        },
+        "updateCalendarAccountFreeBusy": {
+          "args": {
+            "accountId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "shareFreeBusy": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarAccountObjectType!"
         },
         "updateCalendarEventInstance": {
           "args": {
@@ -9702,32 +9908,6 @@
           },
           "deprecated": false,
           "type": "Boolean!"
-        },
-        "updateSubscriptionRecurring": {
-          "args": {
-            "idempotencyKey": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            },
-            "plan": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "SubscriptionPlanType"
-            },
-            "recurring": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "SubscriptionRecurringType!"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            }
-          },
-          "deprecated": false,
-          "type": "SubscriptionType!"
         },
         "updateTaskRecurrence": {
           "args": {
@@ -10135,6 +10315,17 @@
         "calendarProviders": {
           "deprecated": false,
           "type": "[String!]!"
+        },
+        "calendarSchedulingAvailability": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CalendarSchedulingAvailabilityInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarSchedulingAvailabilityResult!"
         },
         "canCreateOrganizationProject": {
           "args": {
@@ -10747,10 +10938,6 @@
           "deprecated": false,
           "type": "LegacyDatabaseMigrationPlanObjectType!"
         },
-        "prices": {
-          "deprecated": false,
-          "type": "[SubscriptionPriceType!]!"
-        },
         "publicUserById": {
           "args": {
             "id": {
@@ -10924,6 +11111,22 @@
           },
           "deprecated": false,
           "type": "UserOrLimitedUser"
+        },
+        "wordDocInfo": {
+          "args": {
+            "docId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "workspaceId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            }
+          },
+          "deprecated": false,
+          "type": "WordDocInfoType!"
         },
         "workspace": {
           "args": {
@@ -12102,11 +12305,23 @@
         },
         {
           "deprecated": false,
+          "name": "AutoTransitionStatus"
+        },
+        {
+          "deprecated": false,
+          "name": "AutoVersionOnApproval"
+        },
+        {
+          "deprecated": false,
           "name": "ComplexityPreset"
         },
         {
           "deprecated": false,
           "name": "CopyDescription"
+        },
+        {
+          "deprecated": false,
+          "name": "CreateHandoverTask"
         },
         {
           "deprecated": false,
@@ -13232,6 +13447,72 @@
         }
       ]
     },
+    "AvailabilityBusyBlock": {
+      "fields": {
+        "end": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "eventId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "sourceKind": {
+          "deprecated": false,
+          "type": "AvailabilityBusySource!"
+        },
+        "start": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "tentative": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "title": {
+          "deprecated": false,
+          "type": "String"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "AvailabilityBusySource": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "EXTERNAL_CALENDAR"
+        },
+        {
+          "deprecated": false,
+          "name": "OTHER_WORKSPACE"
+        },
+        {
+          "deprecated": false,
+          "name": "WORKSPACE_EVENT"
+        }
+      ]
+    },
+    "AvailabilityCoverage": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "MYOXUS_AND_EXTERNAL"
+        },
+        {
+          "deprecated": false,
+          "name": "MYOXUS_ONLY_EXTERNAL_PRIVATE"
+        },
+        {
+          "deprecated": false,
+          "name": "MYOXUS_ONLY_NO_EXTERNAL"
+        }
+      ]
+    },
     "BindCalcRangeInput": {
       "fields": {
         "area": {
@@ -13911,6 +14192,10 @@
           "deprecated": false,
           "type": "Int!"
         },
+        "shareFreeBusy": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "status": {
           "deprecated": false,
           "type": "String!"
@@ -13940,6 +14225,10 @@
         "remoteAccountId": {
           "deprecated": false,
           "type": "String!"
+        },
+        "shareFreeBusy": {
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "userId": {
           "deprecated": false,
@@ -14066,6 +14355,10 @@
           "deprecated": false,
           "type": "String"
         },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID"
+        },
         "title": {
           "deprecated": false,
           "type": "String"
@@ -14077,6 +14370,10 @@
     "CalendarEventObjectType": {
       "fields": {
         "allDay": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "allMembers": {
           "deprecated": false,
           "type": "Boolean!"
         },
@@ -14100,9 +14397,21 @@
           "deprecated": false,
           "type": "String"
         },
+        "origin": {
+          "deprecated": false,
+          "type": "CalendarEventOrigin!"
+        },
         "originalTimezone": {
           "deprecated": false,
           "type": "String"
+        },
+        "participants": {
+          "deprecated": false,
+          "type": "[CalendarEventParticipantType!]!"
+        },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID"
         },
         "recurrenceId": {
           "deprecated": false,
@@ -14252,6 +14561,10 @@
           "deprecated": false,
           "type": "[CalendarEventInstanceType!]!"
         },
+        "location": {
+          "deprecated": false,
+          "type": "String"
+        },
         "origin": {
           "deprecated": false,
           "type": "CalendarEventOrigin!"
@@ -14259,6 +14572,14 @@
         "participants": {
           "deprecated": false,
           "type": "[CalendarEventParticipantType!]!"
+        },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "protocolSchedule": {
+          "deprecated": false,
+          "type": "CalendarProtocolSchedule"
         },
         "recurrence": {
           "deprecated": false,
@@ -14370,6 +14691,66 @@
       },
       "kind": "INPUT_OBJECT",
       "scope": "public"
+    },
+    "CalendarProtocolSchedule": {
+      "fields": {
+        "blockedReason": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "folderId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "id": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "leadMinutes": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "locale": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "nextAdmissionAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "templateDocExternalId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "templateRevisionId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "templateSourceKind": {
+          "deprecated": false,
+          "type": "CalendarProtocolTemplateSourceKind!"
+        },
+        "titlePattern": {
+          "deprecated": false,
+          "type": "String"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "CalendarProtocolTemplateSourceKind": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "REGISTRY_REVISION"
+        },
+        {
+          "deprecated": false,
+          "name": "WORKSPACE_DOC"
+        }
+      ]
     },
     "CalendarProviderRequestErrorDataType": {
       "fields": {
@@ -14521,6 +14902,108 @@
         {
           "deprecated": false,
           "name": "Tentative"
+        }
+      ]
+    },
+    "CalendarSchedulingAvailabilityInput": {
+      "fields": {
+        "allMembers": {
+          "deprecated": false,
+          "hasDefault": true,
+          "type": "Boolean!"
+        },
+        "durationMinutes": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int"
+        },
+        "excludeEventId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "from": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime!"
+        },
+        "includeWeekends": {
+          "deprecated": false,
+          "hasDefault": true,
+          "type": "Boolean!"
+        },
+        "maxSuggestions": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int"
+        },
+        "timezone": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "to": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime!"
+        },
+        "userIds": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[String!]"
+        },
+        "workingHoursEndMinute": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int"
+        },
+        "workingHoursStartMinute": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "CalendarSchedulingAvailabilityResult": {
+      "fields": {
+        "members": {
+          "deprecated": false,
+          "type": "[MemberAvailability!]!"
+        },
+        "suggestedSlots": {
+          "deprecated": false,
+          "type": "[SuggestedMeetingSlot!]!"
+        },
+        "truncatedMembersCount": {
+          "deprecated": false,
+          "type": "Int!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "CalendarSourceLinkRelation": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "AGENDA_FOR"
+        },
+        {
+          "deprecated": false,
+          "name": "CREATED_FROM"
+        },
+        {
+          "deprecated": false,
+          "name": "MINUTES_FOR"
         }
       ]
     },
@@ -14909,6 +15392,10 @@
           "deprecated": false,
           "type": "DateTime!"
         },
+        "externalAuthor": {
+          "deprecated": false,
+          "type": "ExternalCommentAuthorType"
+        },
         "id": {
           "deprecated": false,
           "type": "ID!"
@@ -14932,6 +15419,10 @@
         "user": {
           "deprecated": false,
           "type": "PublicUserType!"
+        },
+        "wordDurableId": {
+          "deprecated": false,
+          "type": "String"
         }
       },
       "kind": "OBJECT",
@@ -15007,6 +15498,10 @@
           "deprecated": false,
           "type": "ID!"
         },
+        "externalAuthor": {
+          "deprecated": false,
+          "type": "ExternalCommentAuthorType"
+        },
         "id": {
           "deprecated": false,
           "type": "ID!"
@@ -15026,6 +15521,10 @@
         "updatedAt": {
           "deprecated": false,
           "type": "DateTime!"
+        },
+        "wordDurableId": {
+          "deprecated": false,
+          "type": "String"
         },
         "workspaceId": {
           "deprecated": false,
@@ -15100,6 +15599,27 @@
         }
       },
       "kind": "OBJECT",
+      "scope": "public"
+    },
+    "ConfigureEventProtocolScheduleInput": {
+      "fields": {
+        "eventId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        },
+        "schedule": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ScheduleMeetingProtocolScheduleInput"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
       "scope": "public"
     },
     "ConfigureGitTokenRotationInput": {
@@ -15995,6 +16515,10 @@
     },
     "CopilotModelType": {
       "fields": {
+        "availableTools": {
+          "deprecated": false,
+          "type": "[String!]!"
+        },
         "id": {
           "deprecated": false,
           "type": "String!"
@@ -16006,6 +16530,14 @@
         "reasoningAvailable": {
           "deprecated": false,
           "type": "Boolean!"
+        },
+        "reasoningControlType": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "reasoningLevels": {
+          "deprecated": false,
+          "type": "[String!]!"
         },
         "supportsTools": {
           "deprecated": false,
@@ -16260,47 +16792,6 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String!"
-        }
-      },
-      "kind": "INPUT_OBJECT",
-      "scope": "public"
-    },
-    "CreateCheckoutSessionInput": {
-      "fields": {
-        "args": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "JSON"
-        },
-        "coupon": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String"
-        },
-        "idempotencyKey": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String"
-        },
-        "plan": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "SubscriptionPlanType"
-        },
-        "recurring": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "SubscriptionRecurringType"
-        },
-        "successCallbackLink": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String!"
-        },
-        "variant": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "SubscriptionVariantType"
         }
       },
       "kind": "INPUT_OBJECT",
@@ -16651,6 +17142,85 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
+    "CreateEventProtocolInput": {
+      "fields": {
+        "eventId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        },
+        "extraInputs": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[ProtocolTemplateVariableInput!]"
+        },
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "locale": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "newFolderName": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "occurrenceStart": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime"
+        },
+        "templateDocExternalId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateRevisionId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateSourceKind": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarProtocolTemplateSourceKind!"
+        },
+        "titleOverride": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "CreateEventProtocolResult": {
+      "fields": {
+        "event": {
+          "deprecated": false,
+          "type": "CalendarEventType!"
+        },
+        "folderId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "CreateEventTagInput": {
       "fields": {
         "color": {
@@ -16765,6 +17335,63 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
+    "CreateWordDocCommentInput": {
+      "fields": {
+        "anchor": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "WordDocCommentAnchorInput!"
+        },
+        "attachmentKeys": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[String!]"
+        },
+        "content": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "JSON!"
+        },
+        "docId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "CreateWordDocInput": {
+      "fields": {
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "locale": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "title": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
     "CreateWorkbookInput": {
       "fields": {
         "folderId": {
@@ -16844,6 +17471,16 @@
           "hasDefault": false,
           "type": "DateTime!"
         },
+        "location": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "participants": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[NativeParticipantInput!]"
+        },
         "recurrence": {
           "deprecated": false,
           "hasDefault": false,
@@ -16878,6 +17515,11 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String"
+        },
+        "sourceRelation": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarSourceLinkRelation"
         },
         "sourceStartOffset": {
           "deprecated": false,
@@ -23301,6 +23943,10 @@
     },
     "DatabaseTaskSummary": {
       "fields": {
+        "activeDocumentReviewRunId": {
+          "deprecated": false,
+          "type": "ID"
+        },
         "assignees": {
           "deprecated": false,
           "type": "[DatabaseTaskAssignee!]!"
@@ -23324,6 +23970,10 @@
         "descriptionPreview": {
           "deprecated": false,
           "type": "String"
+        },
+        "documentReviewRole": {
+          "deprecated": false,
+          "type": "DocumentReviewTaskRole"
         },
         "due": {
           "deprecated": false,
@@ -24288,6 +24938,11 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "Int!"
+        },
+        "note": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
         },
         "reason": {
           "deprecated": false,
@@ -25536,6 +26191,10 @@
         {
           "deprecated": false,
           "name": "STANDARD"
+        },
+        {
+          "deprecated": false,
+          "name": "WORD_DOCUMENT"
         },
         {
           "deprecated": false,
@@ -26911,6 +27570,34 @@
           "deprecated": false,
           "type": "PreparedDocumentReview!"
         },
+        "approvalNote": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "approvedVersionHistoryId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "approvedVersionId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "approvedVersionLabel": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "autoTransitionStatus": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "autoVersionOnApproval": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "automationOutcomes": {
+          "deprecated": false,
+          "type": "DocumentReviewAutomationOutcomes"
+        },
         "canApprove": {
           "deprecated": false,
           "type": "Boolean!"
@@ -26927,13 +27614,29 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "createHandoverTask": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "createdAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
         "currentSourceRevision": {
           "deprecated": false,
           "type": "String"
         },
+        "decidedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
         "decision": {
           "deprecated": false,
           "type": "DocumentReviewDecisionKind"
+        },
+        "documentTitle": {
+          "deprecated": false,
+          "type": "String"
         },
         "expectedStatusEditRevision": {
           "deprecated": false,
@@ -26951,6 +27654,14 @@
           "deprecated": false,
           "type": "ID!"
         },
+        "note": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "previousReviewRunId": {
+          "deprecated": false,
+          "type": "ID"
+        },
         "reason": {
           "deprecated": false,
           "type": "String"
@@ -26959,11 +27670,27 @@
           "deprecated": false,
           "type": "String"
         },
+        "requesterId": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "reviewSnapshotId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "reviewState": {
+          "deprecated": false,
+          "type": "DocumentReviewLifecycleState!"
+        },
         "reviewTaskAvailable": {
           "deprecated": false,
           "type": "Boolean!"
         },
         "reviewTaskId": {
+          "deprecated": false,
+          "type": "ID!"
+        },
+        "reviewerId": {
           "deprecated": false,
           "type": "ID!"
         },
@@ -26975,9 +27702,77 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "sourceChangedSinceStart": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "waitId": {
           "deprecated": false,
           "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewAutomationOutcomes": {
+      "fields": {
+        "approvalVersionOutcome": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "decisionStatusKey": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "decisionStatusOutcome": {
+          "deprecated": false,
+          "type": "DocumentReviewStatusTransitionOutcome"
+        },
+        "handoverTaskSkipped": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "renewedReviewDueAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "renewedValidUntil": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "startStatusKey": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "startStatusOutcome": {
+          "deprecated": false,
+          "type": "DocumentReviewStatusTransitionOutcome"
+        },
+        "validUntilPrecedesNextReview": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewConnection": {
+      "fields": {
+        "activeReview": {
+          "deprecated": false,
+          "type": "DocumentReview"
+        },
+        "hasMore": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "items": {
+          "deprecated": false,
+          "type": "[DocumentReview!]!"
+        },
+        "totalCount": {
+          "deprecated": false,
+          "type": "Int!"
         }
       },
       "kind": "OBJECT",
@@ -26997,11 +27792,100 @@
         }
       ]
     },
+    "DocumentReviewLifecycleState": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "Approved"
+        },
+        {
+          "deprecated": false,
+          "name": "ChangesRequested"
+        },
+        {
+          "deprecated": false,
+          "name": "Expired"
+        },
+        {
+          "deprecated": false,
+          "name": "Failed"
+        },
+        {
+          "deprecated": false,
+          "name": "Invalidated"
+        },
+        {
+          "deprecated": false,
+          "name": "Pending"
+        },
+        {
+          "deprecated": false,
+          "name": "Stopped"
+        }
+      ]
+    },
+    "DocumentReviewListFilterInput": {
+      "fields": {
+        "role": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DocumentReviewListRole"
+        },
+        "search": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "states": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[DocumentReviewLifecycleState!]"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewListRole": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "All"
+        },
+        {
+          "deprecated": false,
+          "name": "AssignedToMe"
+        },
+        {
+          "deprecated": false,
+          "name": "RequestedByMe"
+        }
+      ]
+    },
     "DocumentReviewPlanningType": {
       "fields": {
+        "autoTransitionStatus": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "autoVersionOnApproval": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "blockedReason": {
           "deprecated": false,
           "type": "String"
+        },
+        "createHandoverTask": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "destinationDatabaseId": {
+          "deprecated": false,
+          "type": "ID"
         },
         "enabled": {
           "deprecated": false,
@@ -27027,7 +27911,19 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "renewValidUntil": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "renewalInterval": {
+          "deprecated": false,
+          "type": "DocumentReviewRenewalIntervalType"
+        },
         "responsibleId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "reviewerOverrideId": {
           "deprecated": false,
           "type": "ID"
         },
@@ -27047,6 +27943,86 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "DocumentReviewPreflight": {
+      "fields": {
+        "activeReviewRunId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "activeStatusSchemaKey": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "canCreateNamedVersion": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "documentTitle": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "missingRequiredMetadataCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "reviewerCanDecide": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
+        "reviewerCanRead": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
+        "suggestedDeadlineAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "suggestedReviewerId": {
+          "deprecated": false,
+          "type": "ID"
+        },
+        "supportsAutoStatusTransition": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "unresolvedCommentCount": {
+          "deprecated": false,
+          "type": "Int!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewRenewalIntervalInput": {
+      "fields": {
+        "amount": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "unit": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "RecurrenceRelativeUnit!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "DocumentReviewRenewalIntervalType": {
+      "fields": {
+        "amount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "unit": {
+          "deprecated": false,
+          "type": "RecurrenceRelativeUnit!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "DocumentReviewRunInput": {
       "fields": {
         "runId": {
@@ -27057,6 +28033,46 @@
       },
       "kind": "INPUT_OBJECT",
       "scope": "public"
+    },
+    "DocumentReviewStatusTransitionOutcome": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "AlreadyInTarget"
+        },
+        {
+          "deprecated": false,
+          "name": "EdgeUnavailable"
+        },
+        {
+          "deprecated": false,
+          "name": "SchemaNotApplicable"
+        },
+        {
+          "deprecated": false,
+          "name": "Transitioned"
+        },
+        {
+          "deprecated": false,
+          "name": "ValidationBlocked"
+        }
+      ]
+    },
+    "DocumentReviewTaskRole": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "FOLLOW_UP"
+        },
+        {
+          "deprecated": false,
+          "name": "REVIEW"
+        }
+      ]
     },
     "DocumentStatusSchemaType": {
       "fields": {
@@ -27632,6 +28648,42 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "DuplicateWordDocInput": {
+      "fields": {
+        "discardMailMerge": {
+          "deprecated": false,
+          "hasDefault": true,
+          "type": "Boolean!"
+        },
+        "docId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        },
+        "editCopy": {
+          "deprecated": false,
+          "hasDefault": true,
+          "type": "Boolean!"
+        },
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "title": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
     "EditorType": {
       "fields": {
         "avatarUrl": {
@@ -27671,6 +28723,10 @@
     "EffectiveUserPreferenceValuesType": {
       "fields": {
         "aiModelId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "aiReasoningEffort": {
           "deprecated": false,
           "type": "String"
         },
@@ -27790,6 +28846,14 @@
           "deprecated": false,
           "type": "String!"
         },
+        "wordDocShowPageGuides": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "wordDocShowRuler": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "workbenchToolLayouts": {
           "deprecated": false,
           "type": "[WorkbenchToolLayoutType!]"
@@ -27850,8 +28914,6 @@
         "InvalidEmailDataType",
         "InvalidHistoryTimestampDataType",
         "InvalidIndexerInputDataType",
-        "InvalidLicenseToActivateDataType",
-        "InvalidLicenseUpdateParamsDataType",
         "InvalidOauthCallbackCodeDataType",
         "InvalidOauthResponseDataType",
         "InvalidPasswordLengthDataType",
@@ -27861,23 +28923,17 @@
         "MentionUserDocAccessDeniedDataType",
         "MissingOauthQueryParameterDataType",
         "NoCopilotProviderAvailableDataType",
-        "NoMoreSeatDataType",
         "NotInSpaceDataType",
         "QueryTooLongDataType",
         "ResponseTooLargeErrorDataType",
         "RuntimeConfigNotFoundDataType",
-        "SameSubscriptionRecurringDataType",
         "SpaceAccessDeniedDataType",
         "SpaceNotFoundDataType",
         "SpaceOwnerNotFoundDataType",
         "SpaceShouldHaveOnlyOneOwnerDataType",
         "SsrfBlockedErrorDataType",
-        "SubscriptionAlreadyExistsDataType",
-        "SubscriptionNotExistsDataType",
-        "SubscriptionPlanNotFoundDataType",
         "UnknownOauthProviderDataType",
         "UnsupportedClientVersionDataType",
-        "UnsupportedSubscriptionPlanDataType",
         "ValidationErrorDataType",
         "VersionRejectedDataType",
         "WorkspacePermissionNotFoundDataType",
@@ -27932,10 +28988,6 @@
         {
           "deprecated": false,
           "name": "CANNOT_DELETE_OWN_ACCOUNT"
-        },
-        {
-          "deprecated": false,
-          "name": "CANT_UPDATE_ONETIME_PAYMENT_SUBSCRIPTION"
         },
         {
           "deprecated": false,
@@ -28039,10 +29091,6 @@
         },
         {
           "deprecated": false,
-          "name": "COPILOT_QUOTA_EXCEEDED"
-        },
-        {
-          "deprecated": false,
           "name": "COPILOT_SESSION_DELETED"
         },
         {
@@ -28064,10 +29112,6 @@
         {
           "deprecated": false,
           "name": "COPILOT_TRANSCRIPTION_JOB_NOT_FOUND"
-        },
-        {
-          "deprecated": false,
-          "name": "CUSTOMER_PORTAL_CREATE_FAILED"
         },
         {
           "deprecated": false,
@@ -28131,10 +29175,6 @@
         },
         {
           "deprecated": false,
-          "name": "FAILED_TO_CHECKOUT"
-        },
-        {
-          "deprecated": false,
           "name": "FAILED_TO_SAVE_UPDATES"
         },
         {
@@ -28167,10 +29207,6 @@
         },
         {
           "deprecated": false,
-          "name": "INVALID_CHECKOUT_PARAMETERS"
-        },
-        {
-          "deprecated": false,
           "name": "INVALID_EMAIL"
         },
         {
@@ -28188,18 +29224,6 @@
         {
           "deprecated": false,
           "name": "INVALID_INVITATION"
-        },
-        {
-          "deprecated": false,
-          "name": "INVALID_LICENSE_SESSION_ID"
-        },
-        {
-          "deprecated": false,
-          "name": "INVALID_LICENSE_TO_ACTIVATE"
-        },
-        {
-          "deprecated": false,
-          "name": "INVALID_LICENSE_UPDATE_PARAMS"
         },
         {
           "deprecated": false,
@@ -28227,31 +29251,11 @@
         },
         {
           "deprecated": false,
-          "name": "INVALID_SUBSCRIPTION_PARAMETERS"
-        },
-        {
-          "deprecated": false,
-          "name": "LICENSE_EXPIRED"
-        },
-        {
-          "deprecated": false,
-          "name": "LICENSE_NOT_FOUND"
-        },
-        {
-          "deprecated": false,
-          "name": "LICENSE_REVEALED"
-        },
-        {
-          "deprecated": false,
           "name": "LINK_EXPIRED"
         },
         {
           "deprecated": false,
           "name": "MAILER_SERVICE_IS_NOT_CONFIGURED"
-        },
-        {
-          "deprecated": false,
-          "name": "MANAGED_BY_APP_STORE_OR_PLAY"
         },
         {
           "deprecated": false,
@@ -28299,10 +29303,6 @@
         },
         {
           "deprecated": false,
-          "name": "NO_MORE_SEAT"
-        },
-        {
-          "deprecated": false,
           "name": "OAUTH_ACCOUNT_ALREADY_CONNECTED"
         },
         {
@@ -28339,10 +29339,6 @@
         },
         {
           "deprecated": false,
-          "name": "SAME_SUBSCRIPTION_RECURRING"
-        },
-        {
-          "deprecated": false,
           "name": "SEARCH_PROVIDER_NOT_FOUND"
         },
         {
@@ -28375,30 +29371,6 @@
         },
         {
           "deprecated": false,
-          "name": "SUBSCRIPTION_ALREADY_EXISTS"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_EXPIRED"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_HAS_BEEN_CANCELED"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_HAS_NOT_BEEN_CANCELED"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_NOT_EXISTS"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_PLAN_NOT_FOUND"
-        },
-        {
-          "deprecated": false,
           "name": "TOO_MANY_REQUEST"
         },
         {
@@ -28415,10 +29387,6 @@
         },
         {
           "deprecated": false,
-          "name": "UNSUPPORTED_SUBSCRIPTION_PLAN"
-        },
-        {
-          "deprecated": false,
           "name": "USER_AVATAR_NOT_FOUND"
         },
         {
@@ -28432,18 +29400,6 @@
         {
           "deprecated": false,
           "name": "VERSION_REJECTED"
-        },
-        {
-          "deprecated": false,
-          "name": "WORKSPACE_ID_REQUIRED_FOR_TEAM_SUBSCRIPTION"
-        },
-        {
-          "deprecated": false,
-          "name": "WORKSPACE_ID_REQUIRED_TO_UPDATE_TEAM_SUBSCRIPTION"
-        },
-        {
-          "deprecated": false,
-          "name": "WORKSPACE_LICENSE_ALREADY_EXISTS"
         },
         {
           "deprecated": false,
@@ -28528,6 +29484,28 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
+    "ExternalCommentAuthorType": {
+      "fields": {
+        "email": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "initials": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "name": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "source": {
+          "deprecated": false,
+          "type": "String"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "FeatureType": {
       "kind": "ENUM",
       "scope": "public",
@@ -28546,31 +29524,11 @@
         },
         {
           "deprecated": false,
-          "name": "FreePlan"
-        },
-        {
-          "deprecated": false,
-          "name": "LifetimeProPlan"
-        },
-        {
-          "deprecated": false,
           "name": "Manager"
         },
         {
           "deprecated": false,
-          "name": "ProPlan"
-        },
-        {
-          "deprecated": false,
-          "name": "TeamPlan"
-        },
-        {
-          "deprecated": false,
           "name": "UnlimitedCopilot"
-        },
-        {
-          "deprecated": false,
-          "name": "UnlimitedWorkspace"
         }
       ]
     },
@@ -29980,6 +30938,28 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "HtmlTemplateSlotPreview": {
+      "fields": {
+        "contentType": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "error": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "html": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "valid": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "HttpRequestErrorDataType": {
       "fields": {
         "message": {
@@ -30162,6 +31142,32 @@
         }
       ]
     },
+    "InstantiateWordDocTemplateInput": {
+      "fields": {
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "templateDocId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        },
+        "title": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
     "InvalidAppConfigDataType": {
       "fields": {
         "key": {
@@ -30211,26 +31217,6 @@
       "scope": "public"
     },
     "InvalidIndexerInputDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "InvalidLicenseToActivateDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "InvalidLicenseUpdateParamsDataType": {
       "fields": {
         "message": {
           "deprecated": false,
@@ -30608,36 +31594,6 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
-    "LicenseType": {
-      "fields": {
-        "expiredAt": {
-          "deprecated": false,
-          "type": "DateTime"
-        },
-        "installedAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "quantity": {
-          "deprecated": false,
-          "type": "Int!"
-        },
-        "recurring": {
-          "deprecated": false,
-          "type": "SubscriptionRecurringType!"
-        },
-        "validatedAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "variant": {
-          "deprecated": false,
-          "type": "SubscriptionVariantType"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
     "LimitedUserType": {
       "fields": {
         "email": {
@@ -30892,6 +31848,32 @@
         }
       ]
     },
+    "MailTemplateSlotPreview": {
+      "fields": {
+        "error": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "html": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "subject": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "text": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "valid": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "ManageUserInput": {
       "fields": {
         "email": {
@@ -30925,6 +31907,36 @@
         "name": {
           "deprecated": false,
           "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "MemberAvailability": {
+      "fields": {
+        "avatarUrl": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "busyBlocks": {
+          "deprecated": false,
+          "type": "[AvailabilityBusyBlock!]!"
+        },
+        "coverage": {
+          "deprecated": false,
+          "type": "AvailabilityCoverage!"
+        },
+        "email": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "name": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "userId": {
+          "deprecated": false,
+          "type": "ID!"
         }
       },
       "kind": "OBJECT",
@@ -31363,6 +32375,17 @@
           "deprecated": false,
           "type": "WorkspaceImportType!"
         },
+        "configureEventProtocolSchedule": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ConfigureEventProtocolScheduleInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarEventType!"
+        },
         "configureTaskMaintenance": {
           "args": {
             "input": {
@@ -31648,6 +32671,17 @@
           "deprecated": false,
           "type": "DatabaseViewType!"
         },
+        "createEventProtocol": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CreateEventProtocolInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CreateEventProtocolResult!"
+        },
         "createEventTag": {
           "args": {
             "input": {
@@ -31712,6 +32746,17 @@
           },
           "deprecated": false,
           "type": "ReplyObjectType!"
+        },
+        "createWordDocComment": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CreateWordDocCommentInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CommentObjectType!"
         },
         "createWorkspace": {
           "args": {
@@ -32998,6 +34043,17 @@
           "deprecated": false,
           "type": "DatabaseViewType!"
         },
+        "scheduleMeeting": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ScheduleMeetingInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "ScheduleMeetingResult!"
+        },
         "sendChangeEmail": {
           "args": {
             "callbackUrl": {
@@ -33327,6 +34383,22 @@
           },
           "deprecated": false,
           "type": "CalendarAccountObjectType"
+        },
+        "updateCalendarAccountFreeBusy": {
+          "args": {
+            "accountId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "shareFreeBusy": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Boolean!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarAccountObjectType!"
         },
         "updateCalendarEventInstance": {
           "args": {
@@ -33784,6 +34856,27 @@
         }
       ]
     },
+    "NativeParticipantInput": {
+      "fields": {
+        "displayName": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "email": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "userId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
     "NativeReminderInput": {
       "fields": {
         "channel": {
@@ -33803,16 +34896,6 @@
     "NoCopilotProviderAvailableDataType": {
       "fields": {
         "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "NoMoreSeatDataType": {
-      "fields": {
-        "spaceId": {
           "deprecated": false,
           "type": "String!"
         }
@@ -33918,6 +35001,10 @@
       "values": [
         {
           "deprecated": false,
+          "name": "CalendarProtocolReady"
+        },
+        {
+          "deprecated": false,
           "name": "CalendarReminder"
         },
         {
@@ -33947,6 +35034,26 @@
         {
           "deprecated": false,
           "name": "DocumentChanged"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewApproved"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewAttentionRequired"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewChangesRequested"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewReminder"
+        },
+        {
+          "deprecated": false,
+          "name": "DocumentReviewRequested"
         },
         {
           "deprecated": false,
@@ -35583,6 +36690,14 @@
           "deprecated": false,
           "type": "DateTime"
         },
+        "engineCompatible": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "engineIncompatibilityReason": {
+          "deprecated": false,
+          "type": "String"
+        },
         "id": {
           "deprecated": false,
           "type": "ID!"
@@ -35616,6 +36731,10 @@
         "blobKey": {
           "deprecated": false,
           "type": "String!"
+        },
+        "byteSize": {
+          "deprecated": false,
+          "type": "Int"
         },
         "contentHash": {
           "deprecated": false,
@@ -35842,6 +36961,11 @@
           "hasDefault": false,
           "type": "String!"
         },
+        "previousReviewRunId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
         "target": {
           "deprecated": false,
           "hasDefault": false,
@@ -36044,9 +37168,21 @@
           "deprecated": false,
           "type": "[AssistantNamedValue!]!"
         },
+        "autoTransitionStatus": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "autoVersionOnApproval": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "clientVersion": {
           "deprecated": false,
           "type": "Int!"
+        },
+        "createHandoverTask": {
+          "deprecated": false,
+          "type": "Boolean!"
         },
         "deadlineAt": {
           "deprecated": false,
@@ -36068,6 +37204,10 @@
           "deprecated": false,
           "type": "String!"
         },
+        "note": {
+          "deprecated": false,
+          "type": "String"
+        },
         "package": {
           "deprecated": false,
           "type": "AssistantPackageIdentity!"
@@ -36075,6 +37215,10 @@
         "planDigest": {
           "deprecated": false,
           "type": "String!"
+        },
+        "previousReviewRunId": {
+          "deprecated": false,
+          "type": "ID"
         },
         "reviewerId": {
           "deprecated": false,
@@ -36922,6 +38066,22 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
+    "ProtocolTemplateVariableInput": {
+      "fields": {
+        "key": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "value": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
     "ProvisioningModeType": {
       "kind": "ENUM",
       "scope": "public",
@@ -37144,6 +38304,17 @@
         "calendarProviders": {
           "deprecated": false,
           "type": "[String!]!"
+        },
+        "calendarSchedulingAvailability": {
+          "args": {
+            "input": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "CalendarSchedulingAvailabilityInput!"
+            }
+          },
+          "deprecated": false,
+          "type": "CalendarSchedulingAvailabilityResult!"
         },
         "clientUpdateControl": {
           "deprecated": false,
@@ -38000,6 +39171,41 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
+    "RenameWordDocInput": {
+      "fields": {
+        "docId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        },
+        "title": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "RenameWordDocResultType": {
+      "fields": {
+        "docId": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "title": {
+          "deprecated": false,
+          "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "RenameWorkspaceTagInput": {
       "fields": {
         "name": {
@@ -38103,6 +39309,10 @@
           "deprecated": false,
           "type": "DateTime!"
         },
+        "externalAuthor": {
+          "deprecated": false,
+          "type": "ExternalCommentAuthorType"
+        },
         "id": {
           "deprecated": false,
           "type": "ID!"
@@ -38114,6 +39324,10 @@
         "user": {
           "deprecated": false,
           "type": "PublicUserType!"
+        },
+        "wordDurableId": {
+          "deprecated": false,
+          "type": "String"
         }
       },
       "kind": "OBJECT",
@@ -38373,16 +39587,6 @@
       "scope": "public"
     },
     "RuntimeConfigNotFoundDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SameSubscriptionRecurringDataType": {
       "fields": {
         "message": {
           "deprecated": false,
@@ -38666,6 +39870,202 @@
         "unavailable": {
           "deprecated": false,
           "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "ScheduleMeetingInput": {
+      "fields": {
+        "allDay": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "allMembers": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "descriptionDelta": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "JSON"
+        },
+        "endsAt": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime!"
+        },
+        "idempotencyKey": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "location": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "participants": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[NativeParticipantInput!]"
+        },
+        "protocol": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ScheduleMeetingProtocolInput"
+        },
+        "protocolSchedule": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ScheduleMeetingProtocolScheduleInput"
+        },
+        "recurrence": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "FixedRecurrenceInput"
+        },
+        "reminders": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[NativeReminderInput!]"
+        },
+        "startsAt": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "DateTime!"
+        },
+        "tagId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "title": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "ScheduleMeetingProtocolInput": {
+      "fields": {
+        "extraInputs": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[ProtocolTemplateVariableInput!]"
+        },
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "locale": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "newFolderName": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "sharedSeriesProtocol": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "templateDocExternalId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateRevisionId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateSourceKind": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarProtocolTemplateSourceKind!"
+        },
+        "titleOverride": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "ScheduleMeetingProtocolScheduleInput": {
+      "fields": {
+        "folderId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "leadMinutes": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "locale": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "newFolderName": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "templateDocExternalId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateRevisionId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
+        "templateSourceKind": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarProtocolTemplateSourceKind!"
+        },
+        "titlePattern": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "ScheduleMeetingResult": {
+      "fields": {
+        "event": {
+          "deprecated": false,
+          "type": "CalendarEventType!"
+        },
+        "folderId": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "protocolExternalId": {
+          "deprecated": false,
+          "type": "ID"
         }
       },
       "kind": "OBJECT",
@@ -39267,10 +40667,6 @@
         {
           "deprecated": false,
           "name": "OAuth"
-        },
-        {
-          "deprecated": false,
-          "name": "Payment"
         }
       ]
     },
@@ -39871,6 +41267,11 @@
           "hasDefault": false,
           "type": "String!"
         },
+        "previousReviewRunId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID"
+        },
         "requestId": {
           "deprecated": false,
           "hasDefault": false,
@@ -40065,219 +41466,31 @@
       "kind": "OBJECT",
       "scope": "public"
     },
-    "SubscriptionAlreadyExistsDataType": {
+    "SuggestedMeetingSlot": {
       "fields": {
-        "message": {
+        "availableCount": {
           "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionNotExistsDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionPlanNotFoundDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionPlanType": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "AI"
+          "type": "Int!"
         },
-        {
+        "conflictingUserIds": {
           "deprecated": false,
-          "name": "Enterprise"
-        },
-        {
-          "deprecated": false,
-          "name": "Free"
-        },
-        {
-          "deprecated": false,
-          "name": "Pro"
-        },
-        {
-          "deprecated": false,
-          "name": "SelfHosted"
-        },
-        {
-          "deprecated": false,
-          "name": "SelfHostedTeam"
-        },
-        {
-          "deprecated": false,
-          "name": "Team"
-        }
-      ]
-    },
-    "SubscriptionPriceType": {
-      "fields": {
-        "amount": {
-          "deprecated": false,
-          "type": "Int"
-        },
-        "currency": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "lifetimeAmount": {
-          "deprecated": false,
-          "type": "Int"
-        },
-        "plan": {
-          "deprecated": false,
-          "type": "SubscriptionPlanType!"
-        },
-        "type": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "yearlyAmount": {
-          "deprecated": false,
-          "type": "Int"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionRecurringType": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "Lifetime"
-        },
-        {
-          "deprecated": false,
-          "name": "Monthly"
-        },
-        {
-          "deprecated": false,
-          "name": "Yearly"
-        }
-      ]
-    },
-    "SubscriptionStatusType": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "Active"
-        },
-        {
-          "deprecated": false,
-          "name": "Canceled"
-        },
-        {
-          "deprecated": false,
-          "name": "Incomplete"
-        },
-        {
-          "deprecated": false,
-          "name": "IncompleteExpired"
-        },
-        {
-          "deprecated": false,
-          "name": "PastDue"
-        },
-        {
-          "deprecated": false,
-          "name": "Paused"
-        },
-        {
-          "deprecated": false,
-          "name": "Trialing"
-        },
-        {
-          "deprecated": false,
-          "name": "Unpaid"
-        }
-      ]
-    },
-    "SubscriptionType": {
-      "fields": {
-        "canceledAt": {
-          "deprecated": false,
-          "type": "DateTime"
-        },
-        "createdAt": {
-          "deprecated": false,
-          "type": "DateTime!"
+          "type": "[ID!]!"
         },
         "end": {
           "deprecated": false,
-          "type": "DateTime"
-        },
-        "id": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "nextBillAt": {
-          "deprecated": false,
-          "type": "DateTime"
-        },
-        "plan": {
-          "deprecated": false,
-          "type": "SubscriptionPlanType!"
-        },
-        "recurring": {
-          "deprecated": false,
-          "type": "SubscriptionRecurringType!"
+          "type": "DateTime!"
         },
         "start": {
           "deprecated": false,
           "type": "DateTime!"
         },
-        "status": {
+        "totalCount": {
           "deprecated": false,
-          "type": "SubscriptionStatusType!"
-        },
-        "updatedAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "variant": {
-          "deprecated": false,
-          "type": "SubscriptionVariantType"
+          "type": "Int!"
         }
       },
       "kind": "OBJECT",
       "scope": "public"
-    },
-    "SubscriptionVariantType": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "EA"
-        },
-        {
-          "deprecated": false,
-          "name": "Onetime"
-        }
-      ]
     },
     "TaskContentFinding": {
       "fields": {
@@ -41346,6 +42559,152 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "TemplateSlotContent": {
+      "fields": {
+        "effectiveContent": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "incompatibilityReason": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "overrideContent": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "scope": {
+          "deprecated": false,
+          "type": "TemplateSlotScope!"
+        },
+        "slotPath": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "status": {
+          "deprecated": false,
+          "type": "TemplateSlotStatus!"
+        },
+        "systemContent": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "updatedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "updatedBy": {
+          "deprecated": false,
+          "type": "ID"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "TemplateSlotDiagnostic": {
+      "fields": {
+        "group": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "incompatibilityReason": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "locale": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "overrideSha256": {
+          "deprecated": false,
+          "type": "String"
+        },
+        "scope": {
+          "deprecated": false,
+          "type": "TemplateSlotScope!"
+        },
+        "slotPath": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "status": {
+          "deprecated": false,
+          "type": "TemplateSlotStatus!"
+        },
+        "systemSha256": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "updatedAt": {
+          "deprecated": false,
+          "type": "DateTime"
+        },
+        "updatedBy": {
+          "deprecated": false,
+          "type": "ID"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "TemplateSlotScope": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "HTML"
+        },
+        {
+          "deprecated": false,
+          "name": "MAIL"
+        }
+      ]
+    },
+    "TemplateSlotStatus": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "INCOMPATIBLE"
+        },
+        {
+          "deprecated": false,
+          "name": "OVERRIDDEN"
+        },
+        {
+          "deprecated": false,
+          "name": "SYSTEM"
+        }
+      ]
+    },
+    "TemplateSlotZipImportResult": {
+      "fields": {
+        "activeOverrideCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "deletedCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "diagnostics": {
+          "deprecated": false,
+          "type": "[TemplateSlotDiagnostic!]!"
+        },
+        "importedCount": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "skippedUnchangedCount": {
+          "deprecated": false,
+          "type": "Int!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "TemplateSourceType": {
       "kind": "ENUM",
       "scope": "public",
@@ -42283,17 +43642,42 @@
       "kind": "OBJECT",
       "scope": "public"
     },
-    "UnsupportedClientVersionDataType": {
+    "UnlockWordDocProtectionInput": {
       "fields": {
-        "message": {
+        "docId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        },
+        "password": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "UnlockWordDocProtectionResultType": {
+      "fields": {
+        "docId": {
           "deprecated": false,
           "type": "String!"
+        },
+        "protectedFlags": {
+          "deprecated": false,
+          "type": "WordDocProtectedFlagsType!"
         }
       },
       "kind": "OBJECT",
       "scope": "public"
     },
-    "UnsupportedSubscriptionPlanDataType": {
+    "UnsupportedClientVersionDataType": {
       "fields": {
         "message": {
           "deprecated": false,
@@ -43096,6 +44480,11 @@
           "hasDefault": false,
           "type": "String"
         },
+        "aiReasoningEffort": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
         "aiReasoningEnabled": {
           "deprecated": false,
           "hasDefault": false,
@@ -43246,6 +44635,16 @@
           "hasDefault": false,
           "type": "String"
         },
+        "wordDocShowPageGuides": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "wordDocShowRuler": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
         "workbenchToolLayouts": {
           "deprecated": false,
           "hasDefault": false,
@@ -43360,6 +44759,16 @@
           "hasDefault": false,
           "type": "DateTime"
         },
+        "location": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "participants": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "[NativeParticipantInput!]"
+        },
         "recurrence": {
           "deprecated": false,
           "hasDefault": false,
@@ -43394,6 +44803,11 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String"
+        },
+        "sourceRelation": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "CalendarSourceLinkRelation"
         },
         "sourceStartOffset": {
           "deprecated": false,
@@ -43793,6 +45207,10 @@
           "deprecated": false,
           "type": "String"
         },
+        "aiReasoningEffort": {
+          "deprecated": false,
+          "type": "String"
+        },
         "aiReasoningEnabled": {
           "deprecated": false,
           "type": "Boolean"
@@ -43916,6 +45334,14 @@
         "timezone": {
           "deprecated": false,
           "type": "String"
+        },
+        "wordDocShowPageGuides": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
+        "wordDocShowRuler": {
+          "deprecated": false,
+          "type": "Boolean"
         },
         "workbenchToolLayouts": {
           "deprecated": false,
@@ -44313,6 +45739,191 @@
       "kind": "OBJECT",
       "scope": "public"
     },
+    "WordDocCommentAnchorInput": {
+      "fields": {
+        "endRelPos": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "paraId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "quote": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "startRelPos": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "storyId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "WordDocEditProtection": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "Comments"
+        },
+        {
+          "deprecated": false,
+          "name": "FormattingOnly"
+        },
+        {
+          "deprecated": false,
+          "name": "Forms"
+        },
+        {
+          "deprecated": false,
+          "name": "ReadOnly"
+        },
+        {
+          "deprecated": false,
+          "name": "TrackedChanges"
+        }
+      ]
+    },
+    "WordDocInfoType": {
+      "fields": {
+        "createdAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "docId": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "edited": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "headPackageBytes": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "originalPackageBytes": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "packageFlavor": {
+          "deprecated": false,
+          "type": "WordDocPackageFlavor!"
+        },
+        "protectedFlags": {
+          "deprecated": false,
+          "type": "WordDocProtectedFlagsType!"
+        },
+        "sourceFormat": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "title": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "updatedAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "WordDocMutationResultType": {
+      "fields": {
+        "docId": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "packageFlavor": {
+          "deprecated": false,
+          "type": "WordDocPackageFlavor!"
+        },
+        "protectedFlags": {
+          "deprecated": false,
+          "type": "WordDocProtectedFlagsType!"
+        },
+        "title": {
+          "deprecated": false,
+          "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "WordDocPackageFlavor": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "Docm"
+        },
+        {
+          "deprecated": false,
+          "name": "Docx"
+        },
+        {
+          "deprecated": false,
+          "name": "Dotm"
+        },
+        {
+          "deprecated": false,
+          "name": "Dotx"
+        }
+      ]
+    },
+    "WordDocProtectedFlagsType": {
+      "fields": {
+        "canUnlockInPlace": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "editRestriction": {
+          "deprecated": false,
+          "type": "WordDocEditProtection"
+        },
+        "hasPasswordHash": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "isProtected": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "protectFormatting": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "signed": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "writeProtected": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "WorkbenchToolId": {
       "kind": "ENUM",
       "scope": "public",
@@ -44380,6 +45991,14 @@
         {
           "deprecated": false,
           "name": "Presence"
+        },
+        {
+          "deprecated": false,
+          "name": "Review"
+        },
+        {
+          "deprecated": false,
+          "name": "Styles"
         },
         {
           "deprecated": false,
@@ -46933,6 +48552,10 @@
       "kind": "ENUM",
       "scope": "public",
       "values": [
+        {
+          "deprecated": false,
+          "name": "CalendarProtocol"
+        },
         {
           "deprecated": false,
           "name": "ConfirmedRequest"
@@ -50439,10 +52062,6 @@
           "deprecated": false,
           "type": "Boolean!"
         },
-        "Workspace_Payment_Manage": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
         "Workspace_Properties_Create": {
           "deprecated": false,
           "type": "Boolean!"
@@ -52027,6 +53646,22 @@
           "deprecated": false,
           "type": "DocumentReview"
         },
+        "documentReviewPreflight": {
+          "args": {
+            "docId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "reviewerId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID"
+            }
+          },
+          "deprecated": false,
+          "type": "DocumentReviewPreflight!"
+        },
         "documentReviewRequest": {
           "args": {
             "requestId": {
@@ -52037,6 +53672,48 @@
           },
           "deprecated": false,
           "type": "DocumentReview"
+        },
+        "documentReviews": {
+          "args": {
+            "filter": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "DocumentReviewListFilterInput"
+            },
+            "limit": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            },
+            "offset": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            }
+          },
+          "deprecated": false,
+          "type": "DocumentReviewConnection!"
+        },
+        "documentReviewsForDocument": {
+          "args": {
+            "docId": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "ID!"
+            },
+            "limit": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            },
+            "offset": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "Int"
+            }
+          },
+          "deprecated": false,
+          "type": "DocumentReviewConnection!"
         },
         "documentSnippets": {
           "args": {

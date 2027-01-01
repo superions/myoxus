@@ -16,7 +16,7 @@ use axum::http::{HeaderMap, header::USER_AGENT};
 use tracing::{instrument, warn};
 use uuid::Uuid;
 
-use crate::config::{CompatibilityQuotaConfig, QuotaPlan};
+use crate::config::CompatibilityQuotaConfig;
 use crate::graphql::utils::{map_gql_error, require_session, x_forwarded_for};
 use crate::state::ApiState;
 use myoxus_application::auth::{AuthError, SessionContext, UserPreferencesRecord};
@@ -26,8 +26,8 @@ use super::calendar::{CalendarAccountObjectType, map_calendar_account_object};
 use super::{
   AccessToken, CopilotType, FeatureType, NotificationLevelType, NotificationListFilterInput, NotificationObjectType,
   NotificationObjectTypeEdge, NotificationTypeType, PageInfoType, PaginatedNotificationObjectType, PaginationInputType,
-  RevealedAccessToken, TokenType, UserPreferencesType, UserQuotaType, UserQuotaUsageType, UserType,
-  count_license_seat_usage, neutral_copilot_quota, neutral_user_quota, neutral_user_quota_with_member_usage,
+  RevealedAccessToken, TokenType, UserPreferencesType, UserQuotaType, UserQuotaUsageType, UserType, count_total_users,
+  neutral_copilot_quota, neutral_user_quota, neutral_user_quota_with_member_usage,
 };
 
 pub(super) async fn map_user_preferences(state: &ApiState, record: UserPreferencesRecord) -> UserPreferencesType {
@@ -435,12 +435,7 @@ impl UserType {
       for feature in [
         FeatureType::AIEarlyAccess,
         FeatureType::EarlyAccess,
-        FeatureType::FreePlan,
-        FeatureType::LifetimeProPlan,
-        FeatureType::ProPlan,
-        FeatureType::TeamPlan,
         FeatureType::UnlimitedCopilot,
-        FeatureType::UnlimitedWorkspace,
       ] {
         if crate::graphql::has_effective_feature(self.is_admin, &defaults, overrides, feature) {
           features.push(feature);
@@ -638,20 +633,16 @@ impl UserType {
   #[instrument(skip_all)]
   async fn quota(&self, ctx: &Context<'_>) -> UserQuotaType {
     if let Ok(state) = ctx.data::<Arc<ApiState>>() {
-      let member_count = match count_license_seat_usage(state).await {
+      let member_count = match count_total_users(state).await {
         Ok(value) => value,
         Err(error) => {
-          warn!(error = %error, "failed to count global license seat usage for current user quota");
+          warn!(error = %error, "failed to count total users for current user quota");
           0
         }
       };
-      return neutral_user_quota_with_member_usage(
-        state.config.compat.quota_plan.clone(),
-        &state.config.compat.quota,
-        member_count,
-      );
+      return neutral_user_quota_with_member_usage(&state.config.compat.quota, member_count);
     }
-    neutral_user_quota(QuotaPlan::Pro, &CompatibilityQuotaConfig::default())
+    neutral_user_quota(&CompatibilityQuotaConfig::default())
   }
 
   #[instrument(skip_all)]

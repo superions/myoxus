@@ -594,24 +594,130 @@ async fn inv_web_schema_quota_type_fields() {
   assert_fields_present("UserQuotaType", &fields, &required);
 }
 
-#[tokio::test]
-async fn inv_web_schema_subscription_type_fields() {
-  let app = build_app().await;
-  let result = introspect(&app, "{ __type(name: \"SubscriptionType\") { fields { name } } }").await;
-  let fields = field_names(&result["data"]["__type"]);
+// ===========================================================================
+// Permanent anti-regression guard: zero billing, subscription, license, or
+// payment GraphQL surface
+// ===========================================================================
 
-  let required = [
-    "id",
-    "status",
-    "plan",
-    "recurring",
-    "start",
-    "end",
-    "nextBillAt",
-    "canceledAt",
-    "variant",
-  ];
-  assert_fields_present("SubscriptionType", &fields, &required);
+#[tokio::test]
+async fn inv_no_billing_or_license_surface() {
+  let app = build_app().await;
+
+  let query_res = introspect(&app, "{ __schema { queryType { fields { name } } } }").await;
+  let query_fields = field_names(&query_res["data"]["__schema"]["queryType"]);
+  assert_fields_absent("Root query", &query_fields, &["prices"]);
+
+  let mutation_res = introspect(&app, "{ __schema { mutationType { fields { name } } } }").await;
+  let mutation_fields = field_names(&mutation_res["data"]["__schema"]["mutationType"]);
+  assert_fields_absent(
+    "Root mutation",
+    &mutation_fields,
+    &[
+      "cancelSubscription",
+      "resumeSubscription",
+      "updateSubscriptionRecurring",
+      "refreshUserSubscriptions",
+      "requestApplySubscription",
+      "createCheckoutSession",
+      "createCustomerPortal",
+      "createSelfhostWorkspaceCustomerPortal",
+      "generateLicenseKey",
+      "activateLicense",
+      "deactivateLicense",
+      "installLicense",
+    ],
+  );
+
+  for retired_type in [
+    "SubscriptionPlanType",
+    "SubscriptionRecurringType",
+    "SubscriptionStatusType",
+    "SubscriptionVariantType",
+    "SubscriptionPriceType",
+    "SubscriptionType",
+    "LicenseType",
+    "CreateCheckoutSessionInput",
+    "SubscriptionPlan",
+    "InvalidLicenseToActivateDataType",
+    "InvalidLicenseUpdateParamsDataType",
+    "NoMoreSeatDataType",
+    "SameSubscriptionRecurringDataType",
+    "SubscriptionAlreadyExistsDataType",
+    "SubscriptionNotExistsDataType",
+    "SubscriptionPlanNotFoundDataType",
+    "UnsupportedSubscriptionPlanDataType",
+  ] {
+    let type_res = introspect(&app, &format!("{{ __type(name: \"{retired_type}\") {{ name }} }}")).await;
+    assert!(
+      type_res["data"]["__type"].is_null(),
+      "retired billing/license GraphQL type '{retired_type}' must not exist in schema: {type_res}"
+    );
+  }
+
+  let server_feature_res = introspect(&app, "{ __type(name: \"ServerFeature\") { enumValues { name } } }").await;
+  let server_features = enum_value_names(&server_feature_res["data"]["__type"]);
+  assert!(
+    !server_features.iter().any(|v| v == "Payment"),
+    "ServerFeature must not expose retired 'Payment' value: {server_features:?}"
+  );
+
+  let feature_type_res = introspect(&app, "{ __type(name: \"FeatureType\") { enumValues { name } } }").await;
+  let feature_types = enum_value_names(&feature_type_res["data"]["__type"]);
+  for forbidden in [
+    "FreePlan",
+    "LifetimeProPlan",
+    "ProPlan",
+    "TeamPlan",
+    "UnlimitedWorkspace",
+  ] {
+    assert!(
+      !feature_types.iter().any(|v| v == forbidden),
+      "FeatureType must not expose retired SaaS plan '{forbidden}': {feature_types:?}"
+    );
+  }
+
+  let error_names_res = introspect(&app, "{ __type(name: \"ErrorNames\") { enumValues { name } } }").await;
+  let error_names = enum_value_names(&error_names_res["data"]["__type"]);
+  for forbidden in [
+    "CANT_UPDATE_ONETIME_PAYMENT_SUBSCRIPTION",
+    "COPILOT_QUOTA_EXCEEDED",
+    "CUSTOMER_PORTAL_CREATE_FAILED",
+    "FAILED_TO_CHECKOUT",
+    "INVALID_CHECKOUT_PARAMETERS",
+    "INVALID_LICENSE_SESSION_ID",
+    "INVALID_LICENSE_TO_ACTIVATE",
+    "INVALID_LICENSE_UPDATE_PARAMS",
+    "INVALID_SUBSCRIPTION_PARAMETERS",
+    "LICENSE_EXPIRED",
+    "LICENSE_NOT_FOUND",
+    "LICENSE_REVEALED",
+    "MANAGED_BY_APP_STORE_OR_PLAY",
+    "NO_MORE_SEAT",
+    "SAME_SUBSCRIPTION_RECURRING",
+    "SUBSCRIPTION_ALREADY_EXISTS",
+    "SUBSCRIPTION_EXPIRED",
+    "SUBSCRIPTION_HAS_BEEN_CANCELED",
+    "SUBSCRIPTION_HAS_NOT_BEEN_CANCELED",
+    "SUBSCRIPTION_NOT_EXISTS",
+    "SUBSCRIPTION_PLAN_NOT_FOUND",
+    "UNSUPPORTED_SUBSCRIPTION_PLAN",
+    "WORKSPACE_ID_REQUIRED_FOR_TEAM_SUBSCRIPTION",
+    "WORKSPACE_ID_REQUIRED_TO_UPDATE_TEAM_SUBSCRIPTION",
+    "WORKSPACE_LICENSE_ALREADY_EXISTS",
+  ] {
+    assert!(
+      !error_names.iter().any(|v| v == forbidden),
+      "ErrorNames must not expose retired billing/license error '{forbidden}'"
+    );
+  }
+  assert!(
+    error_names.iter().any(|v| v == "MEMBER_QUOTA_EXCEEDED"),
+    "ErrorNames must preserve active MEMBER_QUOTA_EXCEEDED"
+  );
+
+  let ws_perms_res = introspect(&app, "{ __type(name: \"WorkspacePermissions\") { fields { name } } }").await;
+  let ws_perms = field_names(&ws_perms_res["data"]["__type"]);
+  assert_fields_absent("WorkspacePermissions", &ws_perms, &["Workspace_Payment_Manage"]);
 }
 
 // ===========================================================================

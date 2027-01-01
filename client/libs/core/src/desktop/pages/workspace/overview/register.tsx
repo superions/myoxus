@@ -30,10 +30,10 @@ import { useLiveData, useServiceOptional } from "@myoxus/infra";
 import {
   BadgeList,
   BadgeListItem,
-  Box,
   Group,
   IconRenderer,
   MyoxusText,
+  SurfaceListItemIcon,
   Table,
   TableBody,
   TableCell,
@@ -241,21 +241,12 @@ export function WorkspaceOverviewRegister({
       case "title":
         return (
           <Group align="center" gap="xs" miw={0} wrap="nowrap">
-            <Box
-              component="span"
-              display="inline-flex"
-              aria-hidden="true"
-              style={{
-                flexShrink: 0,
-                alignItems: "center",
-                color: "var(--myoxus-icon-secondary)",
-              }}
-            >
+            <SurfaceListItemIcon aria-hidden="true" size="sm" tone="primary">
               <OverviewDocumentIcon
                 document={document}
                 workspaceId={workspaceId}
               />
-            </Box>
+            </SurfaceListItemIcon>
             {document.resource.workspaceId === workspaceId ? (
               <Text
                 component={WorkbenchLink}

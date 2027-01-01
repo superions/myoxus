@@ -33,20 +33,18 @@ async fn inv_f_server_users_search() {
     .expect("set admin role");
 
   // Manager can call serverUsers and gets results (array, no errors).
-  // serverUsers lives under auth { serverUsers(...) }.
+  // serverUsers is a canonical top-level GraphQL query.
   let resp = helpers::gql(
     &app,
     manager_session,
-    json!({ "query": r#"{ auth { serverUsers(search: "inv_f01") { id name avatarUrl } } }"# }),
+    json!({ "query": r#"{ serverUsers(search: "inv_f01") { id name avatarUrl } }"# }),
   )
   .await;
   assert!(
     resp.get("errors").is_none(),
     "INV-F-01: manager must not get error: {resp}"
   );
-  let results = resp["data"]["auth"]["serverUsers"]
-    .as_array()
-    .expect("INV-F-01: must be array");
+  let results = resp["data"]["serverUsers"].as_array().expect("INV-F-01: must be array");
   assert!(
     !results.is_empty(),
     "INV-F-01: results must be non-empty for existing users"
@@ -58,7 +56,7 @@ async fn inv_f_server_users_search() {
   let resp2 = helpers::gql(
     &app,
     admin_session,
-    json!({ "query": r#"{ auth { serverUsers(search: "inv_f01") { id name } } }"# }),
+    json!({ "query": r#"{ serverUsers(search: "inv_f01") { id name } }"# }),
   )
   .await;
   assert!(
@@ -70,7 +68,7 @@ async fn inv_f_server_users_search() {
   let resp3 = helpers::gql(
     &app,
     plain_session,
-    json!({ "query": r#"{ auth { serverUsers(search: "inv_f01") { id name } } }"# }),
+    json!({ "query": r#"{ serverUsers(search: "inv_f01") { id name } }"# }),
   )
   .await;
   assert!(

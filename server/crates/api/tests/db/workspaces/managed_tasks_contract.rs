@@ -24,8 +24,8 @@ fn managed_default_public_guards_and_capture_move_keep_original_identity() {
     let body = AssertUnwindSafe(async {
       // This must use the real creation resolver: a manually prepared fixture
       // cannot prove that a successfully published workspace has its default.
-      let created = helpers::gql(&app, session, json!({"query":"mutation{auth{createWorkspace{id}}}"})).await;
-      let workspace = gql_data(&created, &["auth","createWorkspace"])["id"].as_str().unwrap().to_string();
+      let created = helpers::gql(&app, session, json!({"query":"mutation{createWorkspace{id}}"})).await;
+      let workspace = gql_data(&created, &["createWorkspace"])["id"].as_str().unwrap().to_string();
       let inventory = helpers::gql(&app, session, json!({"query":DESTINATIONS,"variables":{"w":workspace}})).await;
       let destinations = &gql_data(&inventory, &["workspace","databaseTaskDestinations"]);
       let default = destinations["defaultDestination"].clone();
@@ -133,8 +133,8 @@ fn managed_task_json_copy_and_content_import_preserve_the_descriptor_and_graph()
     let (app, pool, auth) = helpers::setup_app().await;
     let (owner, session) = helpers::seed_user(&pool, &auth, "managed-task-portability").await;
     let body = AssertUnwindSafe(async {
-      let created = helpers::gql(&app, session, json!({"query":"mutation{auth{createWorkspace{id}}}"})).await;
-      let workspace=gql_data(&created,&["auth","createWorkspace"])["id"].as_str().unwrap().to_string();
+      let created = helpers::gql(&app, session, json!({"query":"mutation{createWorkspace{id}}"})).await;
+      let workspace=gql_data(&created,&["createWorkspace"])["id"].as_str().unwrap().to_string();
       let page=helpers::gql(&app,session,json!({"query":DESTINATIONS,"variables":{"w":workspace}})).await;
       let default=gql_data(&page,&["workspace","databaseTaskDestinations"])["defaultDestination"].clone();
       let database=default["databaseId"].as_str().unwrap();
@@ -169,8 +169,8 @@ fn managed_task_json_copy_and_content_import_preserve_the_descriptor_and_graph()
       let copied_edges:i64=sqlx::query_scalar("SELECT count(*) FROM workspace_database_relation_edges WHERE source_database_id=$1 AND target_database_id=$1").bind(copy).fetch_one(&pool).await.unwrap();
       assert_eq!(copied_edges,1,"native parent relation survives portable Row ID remapping");
 
-      let created=helpers::gql(&app,session,json!({"query":"mutation{auth{createWorkspace{id}}}"})).await;
-      let target_workspace=gql_data(&created,&["auth","createWorkspace"])["id"].as_str().unwrap().to_string();
+      let created=helpers::gql(&app,session,json!({"query":"mutation{createWorkspace{id}}"})).await;
+      let target_workspace=gql_data(&created,&["createWorkspace"])["id"].as_str().unwrap().to_string();
       let page=helpers::gql(&app,session,json!({"query":DESTINATIONS,"variables":{"w":target_workspace}})).await;
       let target=gql_data(&page,&["workspace","databaseTaskDestinations"])["defaultDestination"].clone();
       let target_id=target["databaseId"].as_str().unwrap();

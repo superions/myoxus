@@ -27,7 +27,6 @@
       "domain": "workspace_membership",
       "codes": [
         "AlreadyInSpace",
-        "NoMoreSeat",
         "MemberNotFoundInSpace",
         "SpaceAccessDenied",
         "OwnerCanNotLeaveWorkspace",

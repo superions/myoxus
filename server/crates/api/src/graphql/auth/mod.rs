@@ -49,7 +49,7 @@ use async_graphql::{ID, Result};
 use tracing::instrument;
 use uuid::Uuid;
 
-use crate::config::{CompatibilityQuotaConfig, QuotaPlan};
+use crate::config::{CompatibilityQuotaConfig, NEUTRAL_QUOTA_LABEL};
 use crate::graphql::utils::map_gql_error;
 use crate::state::ApiState;
 use myoxus_application::auth::AuthError;
@@ -71,19 +71,18 @@ pub(crate) fn neutral_copilot_quota(quota: &CompatibilityQuotaConfig) -> Copilot
   }
 }
 
-pub(crate) fn neutral_user_quota(plan: QuotaPlan, quota: &CompatibilityQuotaConfig) -> UserQuotaType {
-  neutral_user_quota_with_member_usage(plan, quota, 0)
+pub(crate) fn neutral_user_quota(quota: &CompatibilityQuotaConfig) -> UserQuotaType {
+  neutral_user_quota_with_member_usage(quota, 0)
 }
 
 pub(crate) fn neutral_user_quota_with_member_usage(
-  plan: QuotaPlan,
   quota: &CompatibilityQuotaConfig,
   member_count: i32,
 ) -> UserQuotaType {
-  let plan_name = plan.display_name().to_string();
+  let quota_label = NEUTRAL_QUOTA_LABEL.to_string();
   let overcapacity_member_count = (member_count - quota.member_limit).max(0);
   UserQuotaType {
-    name: plan_name.clone(),
+    name: quota_label.clone(),
     blob_limit: quota.blob_limit,
     storage_quota: quota.storage_quota,
     used_storage_quota: 0,
@@ -92,7 +91,7 @@ pub(crate) fn neutral_user_quota_with_member_usage(
     member_count,
     overcapacity_member_count,
     human_readable: UserQuotaHumanReadableType {
-      name: plan_name,
+      name: quota_label,
       blob_limit: format_bytes_human(quota.blob_limit as i64),
       storage_quota: format_bytes_human(quota.storage_quota),
       history_period: if quota.history_period <= 0 {
@@ -112,7 +111,7 @@ pub(crate) fn neutral_user_quota_with_member_usage(
 }
 
 #[instrument(skip_all)]
-pub(crate) async fn count_license_seat_usage(state: &ApiState) -> Result<i32, AuthError> {
+pub(crate) async fn count_total_users(state: &ApiState) -> Result<i32, AuthError> {
   let count = state.admin().count_users(None).await?;
   Ok(count.clamp(0, i32::MAX as i64) as i32)
 }

@@ -92,29 +92,26 @@
   position: relative;
 }
 
-.myoxus-structure-tree-drop-highlight[data-tree-instruction="make-child"][data-self-dragged-over="false"]::after {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  left: var(--myoxus-ui-structure-tree-indent);
-  display: block;
-  width: calc(100% - var(--myoxus-ui-structure-tree-indent));
-  height: 100%;
-  background: var(--myoxus-hover-color);
-  content: "";
+.myoxus-structure-tree-drop-highlight[data-tree-instruction="make-child"][data-self-dragged-over="false"]
+  .myoxus-structure-tree-row {
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-primary-color-light);
 }
 
 .myoxus-structure-tree-drop-effect {
   position: fixed;
   z-index: var(--myoxus-z-index-popover);
-  top: calc(calc(var(--mantine-spacing-lg) + var(--mantine-spacing-xs)) * -1);
-  left: calc(var(--mantine-spacing-sm) + var(--mantine-spacing-2xs));
+  top: calc(calc(var(--mantine-spacing-xl) + var(--mantine-spacing-xs)) * -1);
+  left: var(--mantine-spacing-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: var(--mantine-spacing-xs);
-  padding: 0 var(--mantine-spacing-xs);
+  gap: var(--mantine-spacing-2xs);
+  padding: var(--mantine-spacing-2xs) var(--mantine-spacing-xs);
+  border: 1px solid var(--mantine-color-default-border);
   border-radius: var(--mantine-radius-sm);
-  background: var(--myoxus-background-primary-color);
+  background: var(--mantine-color-body);
   box-shadow: var(--myoxus-toolbar-shadow);
+  pointer-events: none;
+  white-space: nowrap;
 }

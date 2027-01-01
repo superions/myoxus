@@ -16,9 +16,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 742 |
-| [Input objects](./inputs.md) | 383 |
-| [Enums](./enums.md) | 251 |
+| [Objects](./objects.md) | 731 |
+| [Input objects](./inputs.md) | 382 |
+| [Enums](./enums.md) | 247 |
 | [Unions](./unions.md) | 3 |
 | [Interfaces](./interfaces.md) | 0 |
 | [Scalars](./scalars.md) | 5 |
@@ -325,7 +325,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CopilotWorkspaceFileEdge](./objects.md#copilotworkspacefileedge) | Objects |
 | [CreateChatMessageInput](./inputs.md#createchatmessageinput) | Input objects |
 | [CreateChatSessionInput](./inputs.md#createchatsessioninput) | Input objects |
-| [CreateCheckoutSessionInput](./inputs.md#createcheckoutsessioninput) | Input objects |
 | [CreateDatabaseFieldInput](./inputs.md#createdatabasefieldinput) | Input objects |
 | [CreateDatabaseFromTemplateInput](./inputs.md#createdatabasefromtemplateinput) | Input objects |
 | [CreateDatabaseInput](./inputs.md#createdatabaseinput) | Input objects |
@@ -789,8 +788,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [InvalidEmailDataType](./objects.md#invalidemaildatatype) | Objects |
 | [InvalidHistoryTimestampDataType](./objects.md#invalidhistorytimestampdatatype) | Objects |
 | [InvalidIndexerInputDataType](./objects.md#invalidindexerinputdatatype) | Objects |
-| [InvalidLicenseToActivateDataType](./objects.md#invalidlicensetoactivatedatatype) | Objects |
-| [InvalidLicenseUpdateParamsDataType](./objects.md#invalidlicenseupdateparamsdatatype) | Objects |
 | [InvalidOauthCallbackCodeDataType](./objects.md#invalidoauthcallbackcodedatatype) | Objects |
 | [InvalidOauthResponseDataType](./objects.md#invalidoauthresponsedatatype) | Objects |
 | [InvalidPasswordLengthDataType](./objects.md#invalidpasswordlengthdatatype) | Objects |
@@ -809,7 +806,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [LegacyDatabaseMigrationReferenceObjectType](./objects.md#legacydatabasemigrationreferenceobjecttype) | Objects |
 | [LegacyWorkspaceTagDocumentAssignmentInput](./inputs.md#legacyworkspacetagdocumentassignmentinput) | Input objects |
 | [LegacyWorkspaceTagInput](./inputs.md#legacyworkspacetaginput) | Input objects |
-| [LicenseType](./objects.md#licensetype) | Objects |
 | [LimitedUserType](./objects.md#limitedusertype) | Objects |
 | [LinkCalDAVAccountInput](./inputs.md#linkcaldavaccountinput) | Input objects |
 | [LinkCalendarAccountInput](./inputs.md#linkcalendaraccountinput) | Input objects |
@@ -835,7 +831,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [NativeParticipantInput](./inputs.md#nativeparticipantinput) | Input objects |
 | [NativeReminderInput](./inputs.md#nativereminderinput) | Input objects |
 | [NoCopilotProviderAvailableDataType](./objects.md#nocopilotprovideravailabledatatype) | Objects |
-| [NoMoreSeatDataType](./objects.md#nomoreseatdatatype) | Objects |
 | [NotInSpaceDataType](./objects.md#notinspacedatatype) | Objects |
 | [NotificationLevel](./enums.md#notificationlevel) | Enums |
 | [NotificationListFilterInput](./inputs.md#notificationlistfilterinput) | Input objects |
@@ -982,7 +977,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [RevisionStateType](./enums.md#revisionstatetype) | Enums |
 | [RevokeDocUserRoleInput](./inputs.md#revokedocuserroleinput) | Input objects |
 | [RuntimeConfigNotFoundDataType](./objects.md#runtimeconfignotfounddatatype) | Objects |
-| [SameSubscriptionRecurringDataType](./objects.md#samesubscriptionrecurringdatatype) | Objects |
 | [SaveAssistantSetupInput](./inputs.md#saveassistantsetupinput) | Input objects |
 | [SaveDatabaseCsvMappingTemplateInput](./inputs.md#savedatabasecsvmappingtemplateinput) | Input objects |
 | [SaveDatabaseViewUserStateInput](./inputs.md#savedatabaseviewuserstateinput) | Input objects |
@@ -1052,15 +1046,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [StopWorkspaceCreationInput](./inputs.md#stopworkspacecreationinput) | Input objects |
 | [StorageQuotaConfigType](./objects.md#storagequotaconfigtype) | Objects |
 | [StreamObject](./objects.md#streamobject) | Objects |
-| [SubscriptionAlreadyExistsDataType](./objects.md#subscriptionalreadyexistsdatatype) | Objects |
-| [SubscriptionNotExistsDataType](./objects.md#subscriptionnotexistsdatatype) | Objects |
-| [SubscriptionPlanNotFoundDataType](./objects.md#subscriptionplannotfounddatatype) | Objects |
-| [SubscriptionPlanType](./enums.md#subscriptionplantype) | Enums |
-| [SubscriptionPriceType](./objects.md#subscriptionpricetype) | Objects |
-| [SubscriptionRecurringType](./enums.md#subscriptionrecurringtype) | Enums |
-| [SubscriptionStatusType](./enums.md#subscriptionstatustype) | Enums |
-| [SubscriptionType](./objects.md#subscriptiontype) | Objects |
-| [SubscriptionVariantType](./enums.md#subscriptionvarianttype) | Enums |
 | [SuggestedMeetingSlot](./objects.md#suggestedmeetingslot) | Objects |
 | [TaskContentFinding](./objects.md#taskcontentfinding) | Objects |
 | [TaskContentFindingKind](./enums.md#taskcontentfindingkind) | Enums |
@@ -1135,7 +1120,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [UnlockWordDocProtectionInput](./inputs.md#unlockworddocprotectioninput) | Input objects |
 | [UnlockWordDocProtectionResultType](./objects.md#unlockworddocprotectionresulttype) | Objects |
 | [UnsupportedClientVersionDataType](./objects.md#unsupportedclientversiondatatype) | Objects |
-| [UnsupportedSubscriptionPlanDataType](./objects.md#unsupportedsubscriptionplandatatype) | Objects |
 | [UnusedBlobPage](./objects.md#unusedblobpage) | Objects |
 | [UpdateAppConfigInput](./inputs.md#updateappconfiginput) | Input objects |
 | [UpdateAppServerBrandingInput](./inputs.md#updateappserverbrandinginput) | Input objects |

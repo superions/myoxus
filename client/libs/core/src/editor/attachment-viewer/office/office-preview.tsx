@@ -12,7 +12,6 @@ import {
   AttachmentIcon,
   CenterPeekIcon,
   DownloadIcon,
-  ExternalLinkIcon,
   FileTextIcon,
   ResetIcon,
 } from "@myoxus/icons/react";
@@ -24,16 +23,10 @@ import {
   AttachmentViewerErrorTitle,
   AttachmentViewerRoot,
   Badge,
-  Blockquote,
-  Box,
   Button,
-  Checkbox,
-  Code,
   Divider,
   Group,
   IconButton,
-  Image,
-  List,
   Loading,
   MediaPreviewIcon,
   MyoxusText,
@@ -44,23 +37,12 @@ import {
   ReferenceCard,
   Scrollable,
   Stack,
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-  TableScrollContainer,
-  Text,
   Title,
   Typography,
 } from "@myoxus/ui-facade";
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
 import {
-  type CSSProperties,
-  Fragment,
   type MouseEvent,
-  type ReactNode,
   useCallback,
   useEffect,
   useMemo,
@@ -74,78 +56,26 @@ import {
 } from "../../virgultum/doc-editor/office-block-insert";
 import { download } from "../attachment-actions";
 import type { AttachmentViewerProps } from "../contracts";
+import {
+  type OfficePreviewBlock,
+  type OfficePreviewFootnote,
+  type OfficePreviewInline,
+  type OfficePreviewListItem,
+  renderStructuredPreviewBlocks,
+  SELECTABLE_TEXT_STYLE,
+  safePreviewHref,
+  safePreviewImageUri,
+} from "../shared/structured-preview-blocks";
 import { useAttachmentTextSelection } from "../text/use-text-selection";
 
-export interface OfficePreviewInline {
-  readonly text: string;
-  readonly bold?: boolean;
-  readonly italic?: boolean;
-  readonly strike?: boolean;
-  readonly code?: boolean;
-  readonly link?: string;
-  readonly footnoteLabel?: string;
-}
-
-export interface OfficePreviewListItem {
-  readonly text: readonly OfficePreviewInline[];
-  readonly checked?: boolean;
-  readonly children?: readonly OfficePreviewBlock[];
-}
-
-export interface OfficePreviewFootnote {
-  readonly label: string;
-  readonly blocks: readonly OfficePreviewBlock[];
-}
-
-export type OfficePreviewBlock =
-  | {
-      readonly kind: "heading";
-      readonly level: number;
-      readonly text: readonly OfficePreviewInline[];
-    }
-  | {
-      readonly kind: "paragraph";
-      readonly text: readonly OfficePreviewInline[];
-    }
-  | {
-      readonly kind: "list";
-      readonly listKind: "bulleted" | "numbered" | "todo" | string;
-      readonly items: readonly OfficePreviewListItem[];
-    }
-  | {
-      readonly kind: "quote";
-      readonly text: readonly OfficePreviewInline[];
-    }
-  | {
-      readonly kind: "callout";
-      readonly title?: string;
-      readonly text: readonly OfficePreviewInline[];
-      readonly children?: readonly OfficePreviewBlock[];
-    }
-  | {
-      readonly kind: "code";
-      readonly language?: string;
-      readonly text: string;
-    }
-  | {
-      readonly kind: "table";
-      readonly rows: readonly (readonly (readonly OfficePreviewInline[])[])[];
-      readonly headerRows: number;
-    }
-  | {
-      readonly kind: "image";
-      readonly dataUri: string;
-      readonly mime: string;
-      readonly alt: string;
-    }
-  | {
-      readonly kind: "divider";
-    }
-  | {
-      readonly kind: "bookmark";
-      readonly url: string;
-      readonly title: string;
-    };
+export {
+  type OfficePreviewBlock,
+  type OfficePreviewFootnote,
+  type OfficePreviewInline,
+  type OfficePreviewListItem,
+  safePreviewHref,
+  safePreviewImageUri,
+};
 
 export interface OfficePreviewDocument {
   readonly title: string;
@@ -166,295 +96,6 @@ type OfficePreviewState =
   | { readonly status: "empty" }
   | { readonly status: "unreadable" }
   | { readonly status: "ready"; readonly document: OfficePreviewDocument };
-
-// The attachment host sets `user-select: none`; preview prose must stay selectable.
-const SELECTABLE_TEXT_STYLE: CSSProperties = { userSelect: "text" };
-
-const SAFE_PREVIEW_IMAGE_URI =
-  /^data:image\/(?:svg\+xml|png|jpeg|webp|gif);base64,[A-Za-z0-9+/=\s]+$/;
-
-/**
- * Defense-in-depth URL allowlist matching the server preview contract: only
- * `http:`, `https:`, and `mailto:` destinations may become clickable links.
- */
-export function safePreviewHref(value: string): string | undefined {
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" ||
-      url.protocol === "http:" ||
-      url.protocol === "mailto:"
-      ? url.href
-      : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/**
- * Validates that an inline preview image URI is a strictly base64-encoded
- * sanitized SVG or safe raster data URI before passing it to `<img>`.
- */
-export function safePreviewImageUri(value: string): string | undefined {
-  const trimmed = value.trim();
-  return SAFE_PREVIEW_IMAGE_URI.test(trimmed) ? trimmed : undefined;
-}
-
-function clampHeadingOrder(level: number): 1 | 2 | 3 | 4 | 5 | 6 {
-  if (level <= 1) return 1;
-  if (level === 2) return 2;
-  if (level === 3) return 3;
-  if (level === 4) return 4;
-  if (level === 5) return 5;
-  return 6;
-}
-
-function renderInlines(runs: readonly OfficePreviewInline[]): ReactNode {
-  return runs.map((run, index) => {
-    let content: ReactNode = run.text;
-    if (run.code) {
-      content = <Code>{content}</Code>;
-    }
-    if (run.bold) {
-      content = (
-        <Text component="strong" span fw={600} inherit>
-          {content}
-        </Text>
-      );
-    }
-    if (run.italic) {
-      content = (
-        <Text component="em" span fs="italic" inherit>
-          {content}
-        </Text>
-      );
-    }
-    if (run.strike) {
-      content = (
-        <Text component="del" span td="line-through" inherit>
-          {content}
-        </Text>
-      );
-    }
-    if (run.link) {
-      const href = safePreviewHref(run.link);
-      if (href) {
-        content = (
-          <a href={href} target="_blank" rel="noopener noreferrer">
-            {content}
-          </a>
-        );
-      }
-    }
-    if (run.footnoteLabel) {
-      content = (
-        <>
-          {content}
-          <sup>[{run.footnoteLabel}]</sup>
-        </>
-      );
-    }
-    return <Fragment key={index}>{content}</Fragment>;
-  });
-}
-
-const MAX_PREVIEW_RENDER_DEPTH = 16;
-
-function renderBlocks(
-  blocks: readonly OfficePreviewBlock[],
-  keyPrefix: string,
-  depth = 0,
-): ReactNode {
-  if (depth >= MAX_PREVIEW_RENDER_DEPTH) return null;
-  return blocks.map((block, index) => {
-    const key = `${keyPrefix}-${index}`;
-    switch (block.kind) {
-      case "heading":
-        return (
-          <Title key={key} order={clampHeadingOrder(block.level)}>
-            {renderInlines(block.text)}
-          </Title>
-        );
-      case "paragraph":
-        return (
-          <MyoxusText key={key} component="p">
-            {renderInlines(block.text)}
-          </MyoxusText>
-        );
-      case "list":
-        if (block.listKind === "todo") {
-          return (
-            <Stack key={key}>
-              {block.items.map((item, itemIdx) => (
-                <Stack key={`${key}-item-${itemIdx}`}>
-                  <Checkbox
-                    checked={Boolean(item.checked)}
-                    disabled
-                    label={renderInlines(item.text)}
-                  />
-                  {item.children && item.children.length > 0 ? (
-                    <Box pl="md">
-                      {renderBlocks(
-                        item.children,
-                        `${key}-item-${itemIdx}`,
-                        depth + 1,
-                      )}
-                    </Box>
-                  ) : null}
-                </Stack>
-              ))}
-            </Stack>
-          );
-        }
-        if (block.listKind === "numbered") {
-          return (
-            <List key={key} type="ordered" withPadding listStyleType="decimal">
-              {block.items.map((item, itemIdx) => (
-                <List.Item key={`${key}-item-${itemIdx}`}>
-                  {renderInlines(item.text)}
-                  {item.children && item.children.length > 0
-                    ? renderBlocks(
-                        item.children,
-                        `${key}-item-${itemIdx}`,
-                        depth + 1,
-                      )
-                    : null}
-                </List.Item>
-              ))}
-            </List>
-          );
-        }
-        return (
-          <List
-            key={key}
-            type="unordered"
-            withPadding
-            listStyleType={depth === 0 ? "disc" : "circle"}
-          >
-            {block.items.map((item, itemIdx) => (
-              <List.Item key={`${key}-item-${itemIdx}`}>
-                {renderInlines(item.text)}
-                {item.children && item.children.length > 0
-                  ? renderBlocks(
-                      item.children,
-                      `${key}-item-${itemIdx}`,
-                      depth + 1,
-                    )
-                  : null}
-              </List.Item>
-            ))}
-          </List>
-        );
-      case "quote":
-        return <Blockquote key={key}>{renderInlines(block.text)}</Blockquote>;
-      case "callout":
-        return (
-          <Notice key={key} title={block.title || undefined}>
-            <Stack>
-              {block.text.length > 0 ? (
-                <MyoxusText component="p">
-                  {renderInlines(block.text)}
-                </MyoxusText>
-              ) : null}
-              {block.children && block.children.length > 0
-                ? renderBlocks(block.children, `${key}-callout`, depth + 1)
-                : null}
-            </Stack>
-          </Notice>
-        );
-      case "code":
-        return (
-          <Code key={key} block>
-            {block.text}
-          </Code>
-        );
-      case "table": {
-        const headerCount = Math.min(block.headerRows, block.rows.length);
-        const headerRows = block.rows.slice(0, headerCount);
-        const bodyRows = block.rows.slice(headerCount);
-        return (
-          <TableScrollContainer key={key}>
-            <Table withTableBorder withColumnBorders>
-              {headerRows.length > 0 ? (
-                <TableHeader>
-                  {headerRows.map((row, rowIdx) => (
-                    <TableRow key={`${key}-hr-${rowIdx}`}>
-                      {row.map((cell, cellIdx) => (
-                        <TableHead key={`${key}-hc-${rowIdx}-${cellIdx}`}>
-                          {renderInlines(cell)}
-                        </TableHead>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableHeader>
-              ) : null}
-              {bodyRows.length > 0 ? (
-                <TableBody>
-                  {bodyRows.map((row, rowIdx) => (
-                    <TableRow key={`${key}-br-${rowIdx}`}>
-                      {row.map((cell, cellIdx) => (
-                        <TableCell key={`${key}-bc-${rowIdx}-${cellIdx}`}>
-                          {renderInlines(cell)}
-                        </TableCell>
-                      ))}
-                    </TableRow>
-                  ))}
-                </TableBody>
-              ) : null}
-            </Table>
-          </TableScrollContainer>
-        );
-      }
-      case "image": {
-        const safeUri = safePreviewImageUri(block.dataUri);
-        if (!safeUri) {
-          return block.alt ? (
-            <MyoxusText key={key} tone="secondary">
-              {block.alt}
-            </MyoxusText>
-          ) : null;
-        }
-        return (
-          <Box key={key}>
-            <Image
-              src={safeUri}
-              alt={block.alt || ""}
-              fit="contain"
-              w="auto"
-              maw="100%"
-            />
-          </Box>
-        );
-      }
-      case "divider":
-        return <Divider key={key} />;
-      case "bookmark": {
-        const href = safePreviewHref(block.url);
-        return (
-          <Paper key={key} withBorder p="xs">
-            <Group wrap="nowrap">
-              <ExternalLinkIcon />
-              {href ? (
-                <MyoxusText
-                  component="a"
-                  href={href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  tone="link"
-                >
-                  {block.title || href}
-                </MyoxusText>
-              ) : (
-                <MyoxusText tone="secondary">{block.title}</MyoxusText>
-              )}
-            </Group>
-          </Paper>
-        );
-      }
-      default:
-        return null;
-    }
-  });
-}
 
 function isOfficePreviewDocument(
   value: unknown,
@@ -782,7 +423,7 @@ function OfficePreviewDocumentBody({
       <Typography>
         <Stack>
           {document.title ? <Title order={1}>{document.title}</Title> : null}
-          {renderBlocks(document.blocks, "body")}
+          {renderStructuredPreviewBlocks(document.blocks, "body")}
           {document.footnotes.length > 0 ? (
             <>
               <Divider />
@@ -795,7 +436,10 @@ function OfficePreviewDocumentBody({
                     <MyoxusText tone="secondary" typographySlot="body-small">
                       [{footnote.label}]
                     </MyoxusText>
-                    {renderBlocks(footnote.blocks, `fn-${index}`)}
+                    {renderStructuredPreviewBlocks(
+                      footnote.blocks,
+                      `fn-${index}`,
+                    )}
                   </Stack>
                 ))}
               </Stack>

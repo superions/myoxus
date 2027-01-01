@@ -182,7 +182,7 @@ mod tests {
     let defaults = GitSyncPolicyConfig::default();
     assert_eq!(resolved.mode, MimeValidationMode::Strict);
     assert_eq!(resolved.allowlist, defaults.mime_allowlist_admin);
-    assert_eq!(resolved.allowlist.len(), 40);
+    assert_eq!(resolved.allowlist.len(), 42);
     assert!(resolved.blocklist.is_empty());
   }
 

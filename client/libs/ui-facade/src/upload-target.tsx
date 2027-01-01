@@ -23,6 +23,7 @@ import { Dropzone as MantineDropzone } from "@mantine/dropzone";
 import { reactNodeText } from "./helpers/accessibility";
 import { UploadIcon } from "@myoxus/icons/react";
 import { type MyoxusUiRoleProp } from "./helpers/ui-role";
+import { renderSizedIconElement } from "./button";
 import { MyoxusText } from "./typography";
 
 export type UploadTargetProps = {
@@ -351,7 +352,7 @@ export function FileDropOverlay({
           border:
             "calc(0.125rem * var(--mantine-scale)) dashed var(--mantine-primary-color-filled)",
           background:
-            "color-mix(in srgb, var(--mantine-color-body) 88%, var(--mantine-primary-color-light))",
+            "color-mix(in srgb, var(--mantine-color-body) 72%, transparent)",
           backdropFilter: "blur(0.25rem)",
         }}
       >
@@ -371,7 +372,10 @@ export function FileDropOverlay({
               size="xl"
               variant="light"
             >
-              {icon ?? <UploadIcon aria-hidden />}
+              {renderSizedIconElement(icon ?? <UploadIcon aria-hidden />, {
+                forceSize: true,
+                size: "calc(var(--mantine-spacing-lg) + var(--mantine-spacing-2xs))",
+              })}
             </MantineThemeIcon>
             <MyoxusText component="span" typographySlot="nav">
               {title}

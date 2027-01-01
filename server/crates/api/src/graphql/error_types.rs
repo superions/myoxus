@@ -33,8 +33,6 @@ pub enum ErrorNames {
   CannotDeleteAllAdminAccount,
   #[graphql(name = "CANNOT_DELETE_OWN_ACCOUNT")]
   CannotDeleteOwnAccount,
-  #[graphql(name = "CANT_UPDATE_ONETIME_PAYMENT_SUBSCRIPTION")]
-  CantUpdateOnetimePaymentSubscription,
   #[graphql(name = "CAN_NOT_BATCH_GRANT_DOC_OWNER_PERMISSIONS")]
   CanNotBatchGrantDocOwnerPermissions,
   #[graphql(name = "CAN_NOT_REVOKE_YOURSELF")]
@@ -85,8 +83,6 @@ pub enum ErrorNames {
   CopilotProviderNotSupported,
   #[graphql(name = "COPILOT_PROVIDER_SIDE_ERROR")]
   CopilotProviderSideError,
-  #[graphql(name = "COPILOT_QUOTA_EXCEEDED")]
-  CopilotQuotaExceeded,
   #[graphql(name = "COPILOT_SESSION_DELETED")]
   CopilotSessionDeleted,
   #[graphql(name = "COPILOT_SESSION_INVALID_INPUT")]
@@ -99,8 +95,6 @@ pub enum ErrorNames {
   CopilotTranscriptionJobExists,
   #[graphql(name = "COPILOT_TRANSCRIPTION_JOB_NOT_FOUND")]
   CopilotTranscriptionJobNotFound,
-  #[graphql(name = "CUSTOMER_PORTAL_CREATE_FAILED")]
-  CustomerPortalCreateFailed,
   #[graphql(name = "DOC_ACTION_DENIED")]
   DocActionDenied,
   #[graphql(name = "DOC_DEFAULT_ROLE_CAN_NOT_BE_OWNER")]
@@ -131,8 +125,6 @@ pub enum ErrorNames {
   ExpectToRevokePublicDoc,
   #[graphql(name = "EXPECT_TO_UPDATE_DOC_USER_ROLE")]
   ExpectToUpdateDocUserRole,
-  #[graphql(name = "FAILED_TO_CHECKOUT")]
-  FailedToCheckout,
   #[graphql(name = "FAILED_TO_SAVE_UPDATES")]
   FailedToSaveUpdates,
   #[graphql(name = "FAILED_TO_UPSERT_SNAPSHOT")]
@@ -149,8 +141,6 @@ pub enum ErrorNames {
   InvalidAppConfigInput,
   #[graphql(name = "INVALID_AUTH_STATE")]
   InvalidAuthState,
-  #[graphql(name = "INVALID_CHECKOUT_PARAMETERS")]
-  InvalidCheckoutParameters,
   #[graphql(name = "INVALID_EMAIL")]
   InvalidEmail,
   #[graphql(name = "INVALID_EMAIL_TOKEN")]
@@ -161,12 +151,6 @@ pub enum ErrorNames {
   InvalidIndexerInput,
   #[graphql(name = "INVALID_INVITATION")]
   InvalidInvitation,
-  #[graphql(name = "INVALID_LICENSE_SESSION_ID")]
-  InvalidLicenseSessionId,
-  #[graphql(name = "INVALID_LICENSE_TO_ACTIVATE")]
-  InvalidLicenseToActivate,
-  #[graphql(name = "INVALID_LICENSE_UPDATE_PARAMS")]
-  InvalidLicenseUpdateParams,
   #[graphql(name = "INVALID_OAUTH_CALLBACK_CODE")]
   InvalidOauthCallbackCode,
   #[graphql(name = "INVALID_OAUTH_CALLBACK_STATE")]
@@ -179,20 +163,10 @@ pub enum ErrorNames {
   InvalidRuntimeConfigType,
   #[graphql(name = "INVALID_SEARCH_PROVIDER_REQUEST")]
   InvalidSearchProviderRequest,
-  #[graphql(name = "INVALID_SUBSCRIPTION_PARAMETERS")]
-  InvalidSubscriptionParameters,
-  #[graphql(name = "LICENSE_EXPIRED")]
-  LicenseExpired,
-  #[graphql(name = "LICENSE_NOT_FOUND")]
-  LicenseNotFound,
-  #[graphql(name = "LICENSE_REVEALED")]
-  LicenseRevealed,
   #[graphql(name = "LINK_EXPIRED")]
   LinkExpired,
   #[graphql(name = "MAILER_SERVICE_IS_NOT_CONFIGURED")]
   MailerServiceIsNotConfigured,
-  #[graphql(name = "MANAGED_BY_APP_STORE_OR_PLAY")]
-  ManagedByAppStoreOrPlay,
   #[graphql(name = "MEMBER_NOT_FOUND_IN_SPACE")]
   MemberNotFoundInSpace,
   #[graphql(name = "MEMBER_QUOTA_EXCEEDED")]
@@ -215,8 +189,6 @@ pub enum ErrorNames {
   NotInSpace,
   #[graphql(name = "NO_COPILOT_PROVIDER_AVAILABLE")]
   NoCopilotProviderAvailable,
-  #[graphql(name = "NO_MORE_SEAT")]
-  NoMoreSeat,
   #[graphql(name = "OAUTH_ACCOUNT_ALREADY_CONNECTED")]
   OauthAccountAlreadyConnected,
   #[graphql(name = "OAUTH_STATE_EXPIRED")]
@@ -235,8 +207,6 @@ pub enum ErrorNames {
   RuntimeConfigNotFound,
   #[graphql(name = "SAME_EMAIL_PROVIDED")]
   SameEmailProvided,
-  #[graphql(name = "SAME_SUBSCRIPTION_RECURRING")]
-  SameSubscriptionRecurring,
   #[graphql(name = "SEARCH_PROVIDER_NOT_FOUND")]
   SearchProviderNotFound,
   #[graphql(name = "SIGN_UP_FORBIDDEN")]
@@ -253,18 +223,6 @@ pub enum ErrorNames {
   SsrfBlockedError,
   #[graphql(name = "STORAGE_QUOTA_EXCEEDED")]
   StorageQuotaExceeded,
-  #[graphql(name = "SUBSCRIPTION_ALREADY_EXISTS")]
-  SubscriptionAlreadyExists,
-  #[graphql(name = "SUBSCRIPTION_EXPIRED")]
-  SubscriptionExpired,
-  #[graphql(name = "SUBSCRIPTION_HAS_BEEN_CANCELED")]
-  SubscriptionHasBeenCanceled,
-  #[graphql(name = "SUBSCRIPTION_HAS_NOT_BEEN_CANCELED")]
-  SubscriptionHasNotBeenCanceled,
-  #[graphql(name = "SUBSCRIPTION_NOT_EXISTS")]
-  SubscriptionNotExists,
-  #[graphql(name = "SUBSCRIPTION_PLAN_NOT_FOUND")]
-  SubscriptionPlanNotFound,
   #[graphql(name = "TOO_MANY_REQUEST")]
   TooManyRequest,
   #[graphql(name = "UNKNOWN_OAUTH_PROVIDER")]
@@ -273,8 +231,6 @@ pub enum ErrorNames {
   UnsplashIsNotConfigured,
   #[graphql(name = "UNSUPPORTED_CLIENT_VERSION")]
   UnsupportedClientVersion,
-  #[graphql(name = "UNSUPPORTED_SUBSCRIPTION_PLAN")]
-  UnsupportedSubscriptionPlan,
   #[graphql(name = "USER_AVATAR_NOT_FOUND")]
   UserAvatarNotFound,
   #[graphql(name = "USER_NOT_FOUND")]
@@ -283,12 +239,6 @@ pub enum ErrorNames {
   ValidationError,
   #[graphql(name = "VERSION_REJECTED")]
   VersionRejected,
-  #[graphql(name = "WORKSPACE_ID_REQUIRED_FOR_TEAM_SUBSCRIPTION")]
-  WorkspaceIdRequiredForTeamSubscription,
-  #[graphql(name = "WORKSPACE_ID_REQUIRED_TO_UPDATE_TEAM_SUBSCRIPTION")]
-  WorkspaceIdRequiredToUpdateTeamSubscription,
-  #[graphql(name = "WORKSPACE_LICENSE_ALREADY_EXISTS")]
-  WorkspaceLicenseAlreadyExists,
   #[graphql(name = "WORKSPACE_PERMISSION_NOT_FOUND")]
   WorkspacePermissionNotFound,
   #[graphql(name = "WRONG_SIGN_IN_CREDENTIALS")]
@@ -572,8 +522,6 @@ impl InvalidAppConfigInputDataType {
 error_data_type!(msg InvalidEmailDataType);
 error_data_type!(msg InvalidHistoryTimestampDataType);
 error_data_type!(msg InvalidIndexerInputDataType);
-error_data_type!(msg InvalidLicenseToActivateDataType);
-error_data_type!(msg InvalidLicenseUpdateParamsDataType);
 error_data_type!(msg InvalidOauthCallbackCodeDataType);
 error_data_type!(msg InvalidOauthResponseDataType);
 error_data_type!(msg InvalidPasswordLengthDataType);
@@ -584,23 +532,17 @@ error_data_type!(space MemberNotFoundInSpaceDataType);
 error_data_type!(msg MentionUserDocAccessDeniedDataType);
 error_data_type!(msg MissingOauthQueryParameterDataType);
 error_data_type!(msg NoCopilotProviderAvailableDataType);
-error_data_type!(space NoMoreSeatDataType);
 error_data_type!(space NotInSpaceDataType);
 error_data_type!(msg QueryTooLongDataType);
 error_data_type!(msg ResponseTooLargeErrorDataType);
 error_data_type!(msg RuntimeConfigNotFoundDataType);
-error_data_type!(msg SameSubscriptionRecurringDataType);
 error_data_type!(space SpaceAccessDeniedDataType);
 error_data_type!(space SpaceNotFoundDataType);
 error_data_type!(space SpaceOwnerNotFoundDataType);
 error_data_type!(space SpaceShouldHaveOnlyOneOwnerDataType);
 error_data_type!(msg SsrfBlockedErrorDataType);
-error_data_type!(msg SubscriptionAlreadyExistsDataType);
-error_data_type!(msg SubscriptionNotExistsDataType);
-error_data_type!(msg SubscriptionPlanNotFoundDataType);
 error_data_type!(msg UnknownOauthProviderDataType);
 error_data_type!(msg UnsupportedClientVersionDataType);
-error_data_type!(msg UnsupportedSubscriptionPlanDataType);
 error_data_type!(msg ValidationErrorDataType);
 error_data_type!(msg VersionRejectedDataType);
 error_data_type!(msg WorkspacePermissionNotFoundDataType);
@@ -638,8 +580,6 @@ pub enum ErrorDataUnion {
   InvalidEmail(InvalidEmailDataType),
   InvalidHistoryTimestamp(InvalidHistoryTimestampDataType),
   InvalidIndexerInput(InvalidIndexerInputDataType),
-  InvalidLicenseToActivate(InvalidLicenseToActivateDataType),
-  InvalidLicenseUpdateParams(InvalidLicenseUpdateParamsDataType),
   InvalidOauthCallbackCode(InvalidOauthCallbackCodeDataType),
   InvalidOauthResponse(InvalidOauthResponseDataType),
   InvalidPasswordLength(InvalidPasswordLengthDataType),
@@ -649,23 +589,17 @@ pub enum ErrorDataUnion {
   MentionUserDocAccessDenied(MentionUserDocAccessDeniedDataType),
   MissingOauthQueryParameter(MissingOauthQueryParameterDataType),
   NoCopilotProviderAvailable(NoCopilotProviderAvailableDataType),
-  NoMoreSeat(NoMoreSeatDataType),
   NotInSpace(NotInSpaceDataType),
   QueryTooLong(QueryTooLongDataType),
   ResponseTooLargeError(ResponseTooLargeErrorDataType),
   RuntimeConfigNotFound(RuntimeConfigNotFoundDataType),
-  SameSubscriptionRecurring(SameSubscriptionRecurringDataType),
   SpaceAccessDenied(SpaceAccessDeniedDataType),
   SpaceNotFound(SpaceNotFoundDataType),
   SpaceOwnerNotFound(SpaceOwnerNotFoundDataType),
   SpaceShouldHaveOnlyOneOwner(SpaceShouldHaveOnlyOneOwnerDataType),
   SsrfBlockedError(SsrfBlockedErrorDataType),
-  SubscriptionAlreadyExists(SubscriptionAlreadyExistsDataType),
-  SubscriptionNotExists(SubscriptionNotExistsDataType),
-  SubscriptionPlanNotFound(SubscriptionPlanNotFoundDataType),
   UnknownOauthProvider(UnknownOauthProviderDataType),
   UnsupportedClientVersion(UnsupportedClientVersionDataType),
-  UnsupportedSubscriptionPlan(UnsupportedSubscriptionPlanDataType),
   ValidationError(ValidationErrorDataType),
   VersionRejected(VersionRejectedDataType),
   WorkspacePermissionNotFound(WorkspacePermissionNotFoundDataType),
@@ -698,7 +632,6 @@ fn error_description(name: ErrorNames) -> &'static str {
     ErrorNames::CalendarProviderRequestError => "Calendar provider request failed.",
     ErrorNames::CannotDeleteAllAdminAccount => "Cannot delete the last admin account.",
     ErrorNames::CannotDeleteOwnAccount => "Cannot delete your own admin account via this endpoint.",
-    ErrorNames::CantUpdateOnetimePaymentSubscription => "Cannot update a one-time payment subscription.",
     ErrorNames::CanNotBatchGrantDocOwnerPermissions => "Cannot batch-grant owner permissions on documents.",
     ErrorNames::CanNotRevokeYourself => "You cannot revoke your own access.",
     ErrorNames::CaptchaVerificationFailed => "Captcha verification failed.",
@@ -724,14 +657,12 @@ fn error_description(name: ErrorNames) -> &'static str {
     ErrorNames::CopilotPromptNotFound => "Copilot prompt not found.",
     ErrorNames::CopilotProviderNotSupported => "Copilot provider is not supported.",
     ErrorNames::CopilotProviderSideError => "Copilot provider returned an error.",
-    ErrorNames::CopilotQuotaExceeded => "Copilot usage quota has been exceeded.",
     ErrorNames::CopilotSessionDeleted => "Copilot session has been deleted.",
     ErrorNames::CopilotSessionInvalidInput => "Invalid input for copilot session.",
     ErrorNames::CopilotSessionNotFound => "Copilot session not found.",
     ErrorNames::CopilotTranscriptionAudioNotProvided => "Audio not provided for transcription.",
     ErrorNames::CopilotTranscriptionJobExists => "Transcription job already exists.",
     ErrorNames::CopilotTranscriptionJobNotFound => "Transcription job not found.",
-    ErrorNames::CustomerPortalCreateFailed => "Failed to create customer portal.",
     ErrorNames::DocActionDenied => "The requested document action is denied.",
     ErrorNames::DocDefaultRoleCanNotBeOwner => "Default document role cannot be owner.",
     ErrorNames::DocHistoryNotFound => "Document history not found.",
@@ -747,7 +678,6 @@ fn error_description(name: ErrorNames) -> &'static str {
     ErrorNames::ExpectToRevokeDocUserRoles => "Expected to revoke document user roles.",
     ErrorNames::ExpectToRevokePublicDoc => "Expected to revoke public document access.",
     ErrorNames::ExpectToUpdateDocUserRole => "Expected to update document user role.",
-    ErrorNames::FailedToCheckout => "Checkout process failed.",
     ErrorNames::FailedToSaveUpdates => "Failed to save updates.",
     ErrorNames::FailedToUpsertSnapshot => "Failed to save document snapshot.",
     ErrorNames::GraphqlBadRequest => "The GraphQL request was malformed.",
@@ -756,28 +686,19 @@ fn error_description(name: ErrorNames) -> &'static str {
     ErrorNames::InvalidAppConfig => "Invalid application configuration.",
     ErrorNames::InvalidAppConfigInput => "Invalid application configuration input.",
     ErrorNames::InvalidAuthState => "Invalid authentication state.",
-    ErrorNames::InvalidCheckoutParameters => "Invalid checkout parameters.",
     ErrorNames::InvalidEmail => "The provided email address is invalid.",
     ErrorNames::InvalidEmailToken => "The email token is invalid.",
     ErrorNames::InvalidHistoryTimestamp => "Invalid history timestamp.",
     ErrorNames::InvalidIndexerInput => "Invalid indexer input.",
     ErrorNames::InvalidInvitation => "The invitation is invalid.",
-    ErrorNames::InvalidLicenseSessionId => "Invalid license session ID.",
-    ErrorNames::InvalidLicenseToActivate => "The license cannot be activated.",
-    ErrorNames::InvalidLicenseUpdateParams => "Invalid license update parameters.",
     ErrorNames::InvalidOauthCallbackCode => "Invalid OAuth callback code.",
     ErrorNames::InvalidOauthCallbackState => "Invalid OAuth callback state.",
     ErrorNames::InvalidOauthResponse => "Invalid OAuth response.",
     ErrorNames::InvalidPasswordLength => "Password does not meet length requirements.",
     ErrorNames::InvalidRuntimeConfigType => "Invalid runtime configuration type.",
     ErrorNames::InvalidSearchProviderRequest => "Invalid search provider request.",
-    ErrorNames::InvalidSubscriptionParameters => "Invalid subscription parameters.",
-    ErrorNames::LicenseExpired => "The license has expired.",
-    ErrorNames::LicenseNotFound => "License not found.",
-    ErrorNames::LicenseRevealed => "License key has already been revealed.",
     ErrorNames::LinkExpired => "The link has expired.",
     ErrorNames::MailerServiceIsNotConfigured => "Mailer service is not configured.",
-    ErrorNames::ManagedByAppStoreOrPlay => "Subscription is managed by App Store or Google Play.",
     ErrorNames::MemberNotFoundInSpace => "Member not found in the space.",
     ErrorNames::MemberQuotaExceeded => "Member quota has been exceeded.",
     ErrorNames::MentionUserDocAccessDenied => "The mentioned user does not have access to this document.",
@@ -789,7 +710,6 @@ fn error_description(name: ErrorNames) -> &'static str {
     ErrorNames::NotFound => "The requested resource was not found.",
     ErrorNames::NotInSpace => "You are not a member of this space.",
     ErrorNames::NoCopilotProviderAvailable => "No copilot provider is available.",
-    ErrorNames::NoMoreSeat => "No more seats available in this space.",
     ErrorNames::OauthAccountAlreadyConnected => "This OAuth account is already connected.",
     ErrorNames::OauthStateExpired => "OAuth state has expired.",
     ErrorNames::OwnerCanNotLeaveWorkspace => "The workspace owner cannot leave the workspace.",
@@ -799,7 +719,6 @@ fn error_description(name: ErrorNames) -> &'static str {
     ErrorNames::ResponseTooLargeError => "The response is too large.",
     ErrorNames::RuntimeConfigNotFound => "Runtime configuration not found.",
     ErrorNames::SameEmailProvided => "The same email address was provided.",
-    ErrorNames::SameSubscriptionRecurring => "Already on the same subscription recurring plan.",
     ErrorNames::SearchProviderNotFound => "Search provider not found.",
     ErrorNames::SignUpForbidden => "Sign-up is currently forbidden.",
     ErrorNames::SpaceAccessDenied => "Access to this space is denied.",
@@ -808,24 +727,14 @@ fn error_description(name: ErrorNames) -> &'static str {
     ErrorNames::SpaceShouldHaveOnlyOneOwner => "A space should have only one owner.",
     ErrorNames::SsrfBlockedError => "The request was blocked for security reasons (SSRF).",
     ErrorNames::StorageQuotaExceeded => "Storage quota has been exceeded.",
-    ErrorNames::SubscriptionAlreadyExists => "A subscription already exists.",
-    ErrorNames::SubscriptionExpired => "The subscription has expired.",
-    ErrorNames::SubscriptionHasBeenCanceled => "The subscription has been canceled.",
-    ErrorNames::SubscriptionHasNotBeenCanceled => "The subscription has not been canceled.",
-    ErrorNames::SubscriptionNotExists => "No subscription exists.",
-    ErrorNames::SubscriptionPlanNotFound => "Subscription plan not found.",
     ErrorNames::TooManyRequest => "Too many requests. Please try again later.",
     ErrorNames::UnknownOauthProvider => "Unknown OAuth provider.",
     ErrorNames::UnsplashIsNotConfigured => "Unsplash integration is not configured.",
     ErrorNames::UnsupportedClientVersion => "This client version is not supported.",
-    ErrorNames::UnsupportedSubscriptionPlan => "This subscription plan is not supported.",
     ErrorNames::UserAvatarNotFound => "User avatar not found.",
     ErrorNames::UserNotFound => "User not found.",
     ErrorNames::ValidationError => "Validation failed.",
     ErrorNames::VersionRejected => "This version has been rejected.",
-    ErrorNames::WorkspaceIdRequiredForTeamSubscription => "Workspace ID is required for team subscriptions.",
-    ErrorNames::WorkspaceIdRequiredToUpdateTeamSubscription => "Workspace ID is required to update team subscriptions.",
-    ErrorNames::WorkspaceLicenseAlreadyExists => "A workspace license already exists.",
     ErrorNames::WorkspacePermissionNotFound => "Workspace permission not found.",
     ErrorNames::WrongSignInCredentials => "Wrong sign-in credentials.",
     ErrorNames::WrongSignInMethod => "Wrong sign-in method.",

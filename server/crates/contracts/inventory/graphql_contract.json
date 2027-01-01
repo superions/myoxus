@@ -6239,22 +6239,6 @@
           "deprecated": false,
           "type": "Boolean!"
         },
-        "activateLicense": {
-          "args": {
-            "license": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "LicenseType!"
-        },
         "addContextBlob": {
           "args": {
             "options": {
@@ -6579,27 +6563,6 @@
           },
           "deprecated": false,
           "type": "Boolean!"
-        },
-        "cancelSubscription": {
-          "args": {
-            "idempotencyKey": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            },
-            "plan": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "SubscriptionPlanType"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            }
-          },
-          "deprecated": false,
-          "type": "SubscriptionType!"
         },
         "cancelWorkspaceContentOperation": {
           "args": {
@@ -6976,17 +6939,6 @@
           "deprecated": false,
           "type": "BlobUploadInitType!"
         },
-        "createCheckoutSession": {
-          "args": {
-            "input": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "CreateCheckoutSessionInput!"
-            }
-          },
-          "deprecated": false,
-          "type": "String!"
-        },
         "createComment": {
           "args": {
             "attachmentKeys": {
@@ -7081,10 +7033,6 @@
           },
           "deprecated": false,
           "type": "CopilotHistories!"
-        },
-        "createCustomerPortal": {
-          "deprecated": false,
-          "type": "String!"
         },
         "createDatabase": {
           "args": {
@@ -7314,17 +7262,6 @@
           "deprecated": false,
           "type": "ReplyObjectType!"
         },
-        "createSelfhostWorkspaceCustomerPortal": {
-          "args": {
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "String!"
-        },
         "createWordDoc": {
           "args": {
             "input": {
@@ -7479,17 +7416,6 @@
           },
           "deprecated": false,
           "type": "WorkspaceTag!"
-        },
-        "deactivateLicense": {
-          "args": {
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "Boolean!"
         },
         "decideDocumentReview": {
           "args": {
@@ -8062,17 +7988,6 @@
           "deprecated": false,
           "type": "String!"
         },
-        "generateLicenseKey": {
-          "args": {
-            "sessionId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "String!"
-        },
         "generateUserAccessToken": {
           "args": {
             "input": {
@@ -8201,22 +8116,6 @@
           },
           "deprecated": false,
           "type": "WorkspaceTagTransfer!"
-        },
-        "installLicense": {
-          "args": {
-            "license": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "Upload!"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "LicenseType!"
         },
         "instantiateWordDocTemplate": {
           "args": {
@@ -8601,10 +8500,6 @@
           "deprecated": false,
           "type": "DateTime!"
         },
-        "refreshUserSubscriptions": {
-          "deprecated": false,
-          "type": "[SubscriptionType!]!"
-        },
         "regenerateMfaRecoveryCodes": {
           "args": {
             "code": {
@@ -8805,17 +8700,6 @@
           "deprecated": false,
           "type": "Boolean!"
         },
-        "requestApplySubscription": {
-          "args": {
-            "transactionId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "[SubscriptionType!]!"
-        },
         "resetDatabaseViewUserState": {
           "args": {
             "input": {
@@ -8934,27 +8818,6 @@
           },
           "deprecated": false,
           "type": "WorkspaceTag!"
-        },
-        "resumeSubscription": {
-          "args": {
-            "idempotencyKey": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            },
-            "plan": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "SubscriptionPlanType"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            }
-          },
-          "deprecated": false,
-          "type": "SubscriptionType!"
         },
         "resumeTaskRecurrence": {
           "args": {
@@ -10046,32 +9909,6 @@
           "deprecated": false,
           "type": "Boolean!"
         },
-        "updateSubscriptionRecurring": {
-          "args": {
-            "idempotencyKey": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            },
-            "plan": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "SubscriptionPlanType"
-            },
-            "recurring": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "SubscriptionRecurringType!"
-            },
-            "workspaceId": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String"
-            }
-          },
-          "deprecated": false,
-          "type": "SubscriptionType!"
-        },
         "updateTaskRecurrence": {
           "args": {
             "input": {
@@ -11100,10 +10937,6 @@
           },
           "deprecated": false,
           "type": "LegacyDatabaseMigrationPlanObjectType!"
-        },
-        "prices": {
-          "deprecated": false,
-          "type": "[SubscriptionPriceType!]!"
         },
         "publicUserById": {
           "args": {
@@ -16959,47 +16792,6 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String!"
-        }
-      },
-      "kind": "INPUT_OBJECT",
-      "scope": "public"
-    },
-    "CreateCheckoutSessionInput": {
-      "fields": {
-        "args": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "JSON"
-        },
-        "coupon": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String"
-        },
-        "idempotencyKey": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String"
-        },
-        "plan": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "SubscriptionPlanType"
-        },
-        "recurring": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "SubscriptionRecurringType"
-        },
-        "successCallbackLink": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String!"
-        },
-        "variant": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "SubscriptionVariantType"
         }
       },
       "kind": "INPUT_OBJECT",
@@ -29122,8 +28914,6 @@
         "InvalidEmailDataType",
         "InvalidHistoryTimestampDataType",
         "InvalidIndexerInputDataType",
-        "InvalidLicenseToActivateDataType",
-        "InvalidLicenseUpdateParamsDataType",
         "InvalidOauthCallbackCodeDataType",
         "InvalidOauthResponseDataType",
         "InvalidPasswordLengthDataType",
@@ -29133,23 +28923,17 @@
         "MentionUserDocAccessDeniedDataType",
         "MissingOauthQueryParameterDataType",
         "NoCopilotProviderAvailableDataType",
-        "NoMoreSeatDataType",
         "NotInSpaceDataType",
         "QueryTooLongDataType",
         "ResponseTooLargeErrorDataType",
         "RuntimeConfigNotFoundDataType",
-        "SameSubscriptionRecurringDataType",
         "SpaceAccessDeniedDataType",
         "SpaceNotFoundDataType",
         "SpaceOwnerNotFoundDataType",
         "SpaceShouldHaveOnlyOneOwnerDataType",
         "SsrfBlockedErrorDataType",
-        "SubscriptionAlreadyExistsDataType",
-        "SubscriptionNotExistsDataType",
-        "SubscriptionPlanNotFoundDataType",
         "UnknownOauthProviderDataType",
         "UnsupportedClientVersionDataType",
-        "UnsupportedSubscriptionPlanDataType",
         "ValidationErrorDataType",
         "VersionRejectedDataType",
         "WorkspacePermissionNotFoundDataType",
@@ -29204,10 +28988,6 @@
         {
           "deprecated": false,
           "name": "CANNOT_DELETE_OWN_ACCOUNT"
-        },
-        {
-          "deprecated": false,
-          "name": "CANT_UPDATE_ONETIME_PAYMENT_SUBSCRIPTION"
         },
         {
           "deprecated": false,
@@ -29311,10 +29091,6 @@
         },
         {
           "deprecated": false,
-          "name": "COPILOT_QUOTA_EXCEEDED"
-        },
-        {
-          "deprecated": false,
           "name": "COPILOT_SESSION_DELETED"
         },
         {
@@ -29336,10 +29112,6 @@
         {
           "deprecated": false,
           "name": "COPILOT_TRANSCRIPTION_JOB_NOT_FOUND"
-        },
-        {
-          "deprecated": false,
-          "name": "CUSTOMER_PORTAL_CREATE_FAILED"
         },
         {
           "deprecated": false,
@@ -29403,10 +29175,6 @@
         },
         {
           "deprecated": false,
-          "name": "FAILED_TO_CHECKOUT"
-        },
-        {
-          "deprecated": false,
           "name": "FAILED_TO_SAVE_UPDATES"
         },
         {
@@ -29439,10 +29207,6 @@
         },
         {
           "deprecated": false,
-          "name": "INVALID_CHECKOUT_PARAMETERS"
-        },
-        {
-          "deprecated": false,
           "name": "INVALID_EMAIL"
         },
         {
@@ -29460,18 +29224,6 @@
         {
           "deprecated": false,
           "name": "INVALID_INVITATION"
-        },
-        {
-          "deprecated": false,
-          "name": "INVALID_LICENSE_SESSION_ID"
-        },
-        {
-          "deprecated": false,
-          "name": "INVALID_LICENSE_TO_ACTIVATE"
-        },
-        {
-          "deprecated": false,
-          "name": "INVALID_LICENSE_UPDATE_PARAMS"
         },
         {
           "deprecated": false,
@@ -29499,31 +29251,11 @@
         },
         {
           "deprecated": false,
-          "name": "INVALID_SUBSCRIPTION_PARAMETERS"
-        },
-        {
-          "deprecated": false,
-          "name": "LICENSE_EXPIRED"
-        },
-        {
-          "deprecated": false,
-          "name": "LICENSE_NOT_FOUND"
-        },
-        {
-          "deprecated": false,
-          "name": "LICENSE_REVEALED"
-        },
-        {
-          "deprecated": false,
           "name": "LINK_EXPIRED"
         },
         {
           "deprecated": false,
           "name": "MAILER_SERVICE_IS_NOT_CONFIGURED"
-        },
-        {
-          "deprecated": false,
-          "name": "MANAGED_BY_APP_STORE_OR_PLAY"
         },
         {
           "deprecated": false,
@@ -29571,10 +29303,6 @@
         },
         {
           "deprecated": false,
-          "name": "NO_MORE_SEAT"
-        },
-        {
-          "deprecated": false,
           "name": "OAUTH_ACCOUNT_ALREADY_CONNECTED"
         },
         {
@@ -29611,10 +29339,6 @@
         },
         {
           "deprecated": false,
-          "name": "SAME_SUBSCRIPTION_RECURRING"
-        },
-        {
-          "deprecated": false,
           "name": "SEARCH_PROVIDER_NOT_FOUND"
         },
         {
@@ -29647,30 +29371,6 @@
         },
         {
           "deprecated": false,
-          "name": "SUBSCRIPTION_ALREADY_EXISTS"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_EXPIRED"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_HAS_BEEN_CANCELED"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_HAS_NOT_BEEN_CANCELED"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_NOT_EXISTS"
-        },
-        {
-          "deprecated": false,
-          "name": "SUBSCRIPTION_PLAN_NOT_FOUND"
-        },
-        {
-          "deprecated": false,
           "name": "TOO_MANY_REQUEST"
         },
         {
@@ -29687,10 +29387,6 @@
         },
         {
           "deprecated": false,
-          "name": "UNSUPPORTED_SUBSCRIPTION_PLAN"
-        },
-        {
-          "deprecated": false,
           "name": "USER_AVATAR_NOT_FOUND"
         },
         {
@@ -29704,18 +29400,6 @@
         {
           "deprecated": false,
           "name": "VERSION_REJECTED"
-        },
-        {
-          "deprecated": false,
-          "name": "WORKSPACE_ID_REQUIRED_FOR_TEAM_SUBSCRIPTION"
-        },
-        {
-          "deprecated": false,
-          "name": "WORKSPACE_ID_REQUIRED_TO_UPDATE_TEAM_SUBSCRIPTION"
-        },
-        {
-          "deprecated": false,
-          "name": "WORKSPACE_LICENSE_ALREADY_EXISTS"
         },
         {
           "deprecated": false,
@@ -29840,31 +29524,11 @@
         },
         {
           "deprecated": false,
-          "name": "FreePlan"
-        },
-        {
-          "deprecated": false,
-          "name": "LifetimeProPlan"
-        },
-        {
-          "deprecated": false,
           "name": "Manager"
         },
         {
           "deprecated": false,
-          "name": "ProPlan"
-        },
-        {
-          "deprecated": false,
-          "name": "TeamPlan"
-        },
-        {
-          "deprecated": false,
           "name": "UnlimitedCopilot"
-        },
-        {
-          "deprecated": false,
-          "name": "UnlimitedWorkspace"
         }
       ]
     },
@@ -31562,26 +31226,6 @@
       "kind": "OBJECT",
       "scope": "public"
     },
-    "InvalidLicenseToActivateDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "InvalidLicenseUpdateParamsDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
     "InvalidOauthCallbackCodeDataType": {
       "fields": {
         "message": {
@@ -31948,36 +31592,6 @@
         }
       },
       "kind": "INPUT_OBJECT",
-      "scope": "public"
-    },
-    "LicenseType": {
-      "fields": {
-        "expiredAt": {
-          "deprecated": false,
-          "type": "DateTime"
-        },
-        "installedAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "quantity": {
-          "deprecated": false,
-          "type": "Int!"
-        },
-        "recurring": {
-          "deprecated": false,
-          "type": "SubscriptionRecurringType!"
-        },
-        "validatedAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "variant": {
-          "deprecated": false,
-          "type": "SubscriptionVariantType"
-        }
-      },
-      "kind": "OBJECT",
       "scope": "public"
     },
     "LimitedUserType": {
@@ -35282,16 +34896,6 @@
     "NoCopilotProviderAvailableDataType": {
       "fields": {
         "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "NoMoreSeatDataType": {
-      "fields": {
-        "spaceId": {
           "deprecated": false,
           "type": "String!"
         }
@@ -39992,16 +39596,6 @@
       "kind": "OBJECT",
       "scope": "public"
     },
-    "SameSubscriptionRecurringDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
     "SaveAssistantSetupInput": {
       "fields": {
         "assistanceMode": {
@@ -41073,10 +40667,6 @@
         {
           "deprecated": false,
           "name": "OAuth"
-        },
-        {
-          "deprecated": false,
-          "name": "Payment"
         }
       ]
     },
@@ -41875,220 +41465,6 @@
       },
       "kind": "OBJECT",
       "scope": "public"
-    },
-    "SubscriptionAlreadyExistsDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionNotExistsDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionPlanNotFoundDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionPlanType": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "AI"
-        },
-        {
-          "deprecated": false,
-          "name": "Enterprise"
-        },
-        {
-          "deprecated": false,
-          "name": "Free"
-        },
-        {
-          "deprecated": false,
-          "name": "Pro"
-        },
-        {
-          "deprecated": false,
-          "name": "SelfHosted"
-        },
-        {
-          "deprecated": false,
-          "name": "SelfHostedTeam"
-        },
-        {
-          "deprecated": false,
-          "name": "Team"
-        }
-      ]
-    },
-    "SubscriptionPriceType": {
-      "fields": {
-        "amount": {
-          "deprecated": false,
-          "type": "Int"
-        },
-        "currency": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "lifetimeAmount": {
-          "deprecated": false,
-          "type": "Int"
-        },
-        "plan": {
-          "deprecated": false,
-          "type": "SubscriptionPlanType!"
-        },
-        "type": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "yearlyAmount": {
-          "deprecated": false,
-          "type": "Int"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionRecurringType": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "Lifetime"
-        },
-        {
-          "deprecated": false,
-          "name": "Monthly"
-        },
-        {
-          "deprecated": false,
-          "name": "Yearly"
-        }
-      ]
-    },
-    "SubscriptionStatusType": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "Active"
-        },
-        {
-          "deprecated": false,
-          "name": "Canceled"
-        },
-        {
-          "deprecated": false,
-          "name": "Incomplete"
-        },
-        {
-          "deprecated": false,
-          "name": "IncompleteExpired"
-        },
-        {
-          "deprecated": false,
-          "name": "PastDue"
-        },
-        {
-          "deprecated": false,
-          "name": "Paused"
-        },
-        {
-          "deprecated": false,
-          "name": "Trialing"
-        },
-        {
-          "deprecated": false,
-          "name": "Unpaid"
-        }
-      ]
-    },
-    "SubscriptionType": {
-      "fields": {
-        "canceledAt": {
-          "deprecated": false,
-          "type": "DateTime"
-        },
-        "createdAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "end": {
-          "deprecated": false,
-          "type": "DateTime"
-        },
-        "id": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "nextBillAt": {
-          "deprecated": false,
-          "type": "DateTime"
-        },
-        "plan": {
-          "deprecated": false,
-          "type": "SubscriptionPlanType!"
-        },
-        "recurring": {
-          "deprecated": false,
-          "type": "SubscriptionRecurringType!"
-        },
-        "start": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "status": {
-          "deprecated": false,
-          "type": "SubscriptionStatusType!"
-        },
-        "updatedAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "variant": {
-          "deprecated": false,
-          "type": "SubscriptionVariantType"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "SubscriptionVariantType": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "EA"
-        },
-        {
-          "deprecated": false,
-          "name": "Onetime"
-        }
-      ]
     },
     "SuggestedMeetingSlot": {
       "fields": {
@@ -44302,16 +43678,6 @@
       "scope": "public"
     },
     "UnsupportedClientVersionDataType": {
-      "fields": {
-        "message": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "UnsupportedSubscriptionPlanDataType": {
       "fields": {
         "message": {
           "deprecated": false,
@@ -52693,10 +52059,6 @@
           "type": "Boolean!"
         },
         "Workspace_Organize_Update": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
-        "Workspace_Payment_Manage": {
           "deprecated": false,
           "type": "Boolean!"
         },

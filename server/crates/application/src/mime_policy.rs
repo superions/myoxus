@@ -107,8 +107,13 @@ const FALLBACK_MIME: &str = "application/octet-stream";
 const MAX_ZIP_REFINE_ENTRIES: u64 = 20_000;
 
 /// Maximum OLE CFB file size read during path-based MIME refinement so
-/// multi-GB files are never buffered into RAM.
-const MAX_OLE_CFB_PATH_INSPECT_BYTES: u64 = 16 * 1024 * 1024;
+/// multi-GB files are never buffered into RAM (aligned with the 50 MiB
+/// maximum `.msg` upload limit).
+const MAX_OLE_CFB_PATH_INSPECT_BYTES: u64 = 50 * 1024 * 1024;
+/// Maximum directory entries inspected during OLE CFB MIME refinement.
+const MAX_OLE_CFB_REFINE_DIR_ENTRIES: usize = 65_536;
+/// Minimum MS-OXMSG root `__properties_version1.0` stream length (32-byte header).
+const MIN_MSG_ROOT_PROPERTIES_BYTES: u64 = 32;
 
 /// Returns `true` when `mime` names a macro-enabled OOXML Office format (`*.macroEnabled.12`).
 #[must_use]
@@ -400,7 +405,13 @@ fn refine_ole_cfb_mime(bytes: &[u8], file_name: &str) -> String {
   if wordcraft_doc::cfb_guard::check(bytes).is_err() {
     return "application/x-ole-storage".to_string();
   }
-  let Ok(cfb) = craft_cfb::CompoundFile::open(bytes) else {
+  let Ok(cfb) = craft_cfb::CompoundFile::open_with(
+    bytes,
+    craft_cfb::Limits {
+      max_stream_size: MAX_OLE_CFB_PATH_INSPECT_BYTES,
+      max_dir_entries: MAX_OLE_CFB_REFINE_DIR_ENTRIES,
+    },
+  ) else {
     return "application/x-ole-storage".to_string();
   };
   if is_valid_encrypted_ooxml_in_cfb(&cfb) {
@@ -428,7 +439,176 @@ fn refine_ole_cfb_mime(bytes: &[u8], file_name: &str) -> String {
   if cfb.has_stream("PowerPoint Document") {
     return "application/vnd.ms-powerpoint".to_string();
   }
+  let has_valid_msg_props = cfb
+    .find("__properties_version1.0")
+    .ok()
+    .and_then(|id| cfb.entry(id))
+    .is_some_and(|entry| entry.kind == craft_cfb::EntryKind::Stream && entry.size >= MIN_MSG_ROOT_PROPERTIES_BYTES);
+  if has_valid_msg_props {
+    return "application/vnd.ms-outlook".to_string();
+  }
   "application/x-ole-storage".to_string()
+}
+
+/// Maximum byte prefix inspected when checking whether a text payload has an
+/// RFC 5322 / MIME `.eml` header block. Matches `detect_mime_from_path`'s 8 KiB
+/// prefix read so memory- and path-based detection produce identical decisions.
+const MAX_EML_SNIFF_BYTES: usize = 8 * 1024;
+/// Maximum logical unfolded headers inspected inside [`MAX_EML_SNIFF_BYTES`].
+const MAX_EML_SNIFF_LOGICAL_HEADERS: usize = 128;
+
+/// Bounded RFC 5322 header-signature detector for `.eml` (`message/rfc822`).
+///
+/// Operates directly on raw bytes up to [`MAX_EML_SNIFF_BYTES`] so legacy
+/// 8-bit header values (e.g., raw ISO-8859-1 German umlauts) and multi-line
+/// enterprise `Received:`/`ARC-*`/`DKIM-Signature:` headers are accepted while
+/// NUL bytes, leading HTML/XML/script markers, and malformed header lines fail
+/// closed.
+pub(crate) fn looks_like_rfc5322_email(bytes: &[u8]) -> bool {
+  if bytes.is_empty() {
+    return false;
+  }
+  let prefix = &bytes[..bytes.len().min(MAX_EML_SNIFF_BYTES)];
+  let header_end_opt = find_rfc5322_header_end(prefix);
+  let header_truncated = header_end_opt.is_none() && bytes.len() >= MAX_EML_SNIFF_BYTES;
+  let header_bytes = &prefix[..header_end_opt.unwrap_or(prefix.len())];
+  if header_bytes.is_empty() {
+    return false;
+  }
+  let header_bytes = header_bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(header_bytes);
+  // Reject NUL, DEL, and non-whitespace C0 control bytes in the header block.
+  if header_bytes
+    .iter()
+    .any(|&b| b == 0 || b == 0x7F || (b < 0x20 && !matches!(b, b'\t' | b'\r' | b'\n')))
+  {
+    return false;
+  }
+  let trimmed_start = trim_ascii_ws_start(header_bytes);
+  if trimmed_start.is_empty()
+    || trimmed_start.starts_with(b"<")
+    || trimmed_start.starts_with(b"#!")
+    || trimmed_start.starts_with(b"{")
+    || trimmed_start.starts_with(b"[")
+  {
+    return false;
+  }
+
+  let raw_lines: Vec<&[u8]> = header_bytes.split(|&b| b == b'\n').collect();
+  // When the 8 KiB prefix cuts off inside the header block, ignore the final
+  // partial line fragment so a cut mid-header-name does not cause false failure.
+  let line_count = if header_truncated && raw_lines.len() > 1 {
+    raw_lines.len() - 1
+  } else {
+    raw_lines.len()
+  };
+
+  let mut saw_header = false;
+  let mut logical_headers = 0usize;
+  let mut recognized_count = 0usize;
+  let mut recognized_names: Vec<String> = Vec::new();
+  let mut has_identity_header = false;
+
+  for (idx, raw_line) in raw_lines.into_iter().take(line_count).enumerate() {
+    let line = raw_line.strip_suffix(b"\r").unwrap_or(raw_line);
+    if line.is_empty() {
+      break;
+    }
+    // Allow an optional Unix mbox envelope line (`From addr ...`) only on line 0.
+    if idx == 0 && line.starts_with(b"From ") {
+      continue;
+    }
+    // Folded continuation line (RFC 5322 §2.2.3) does not consume logical header cap.
+    if line.starts_with(b" ") || line.starts_with(b"\t") {
+      if !saw_header {
+        return false;
+      }
+      continue;
+    }
+    if logical_headers >= MAX_EML_SNIFF_LOGICAL_HEADERS {
+      break;
+    }
+    let Some(colon_pos) = line.iter().position(|&b| b == b':') else {
+      return false;
+    };
+    let name = &line[..colon_pos];
+    // RFC 5322 §3.6.8 `ftext`: printable US-ASCII 0x21..=0x7E excluding ':'.
+    if name.is_empty() || name.len() > 78 || !name.iter().all(|&b| (0x21..=0x7E).contains(&b)) {
+      return false;
+    }
+    saw_header = true;
+    logical_headers += 1;
+    let lower: String = name.iter().map(|&b| (b as char).to_ascii_lowercase()).collect();
+    let is_core = matches!(
+      lower.as_str(),
+      "from"
+        | "to"
+        | "cc"
+        | "bcc"
+        | "subject"
+        | "date"
+        | "message-id"
+        | "mime-version"
+        | "content-type"
+        | "content-transfer-encoding"
+        | "return-path"
+        | "received"
+        | "delivered-to"
+        | "reply-to"
+        | "sender"
+        | "in-reply-to"
+        | "references"
+        | "dkim-signature"
+        | "arc-seal"
+        | "arc-message-signature"
+        | "arc-authentication-results"
+        | "authentication-results"
+    );
+    if is_core && !recognized_names.iter().any(|existing| existing == &lower) {
+      if matches!(
+        lower.as_str(),
+        "from"
+          | "date"
+          | "subject"
+          | "message-id"
+          | "return-path"
+          | "received"
+          | "mime-version"
+          | "delivered-to"
+          | "dkim-signature"
+          | "arc-seal"
+          | "authentication-results"
+      ) {
+        has_identity_header = true;
+      }
+      recognized_names.push(lower);
+      recognized_count += 1;
+    }
+  }
+
+  has_identity_header && recognized_count >= 2
+}
+
+fn trim_ascii_ws_start(mut bytes: &[u8]) -> &[u8] {
+  while let Some((&first, rest)) = bytes.split_first() {
+    if matches!(first, b' ' | b'\t' | b'\r' | b'\n') {
+      bytes = rest;
+    } else {
+      break;
+    }
+  }
+  bytes
+}
+
+fn find_rfc5322_header_end(bytes: &[u8]) -> Option<usize> {
+  for i in 0..bytes.len() {
+    if bytes[i..].starts_with(b"\r\n\r\n") {
+      return Some(i);
+    }
+    if bytes[i..].starts_with(b"\n\n") {
+      return Some(i);
+    }
+  }
+  None
 }
 
 /// Detect the MIME type of file content using multiple strategies.
@@ -470,6 +650,51 @@ pub fn detect_mime(bytes: &[u8], file_name: &str, declared_mime: &str) -> MimeDe
       confidence = "magic_bytes",
       "MIME detected via magic bytes"
     );
+    return MimeDetectionResult {
+      declared_mime: declared_mime.to_string(),
+      detected_mime: detected.clone(),
+      effective_mime: detected,
+      confidence: MimeConfidence::MagicBytes,
+    };
+  }
+
+  // Strategy 1c: bounded RFC 5322 `.eml` signature check & fail-closed `.eml`/`.msg` guard
+  let ext_lower = Path::new(file_name)
+    .extension()
+    .and_then(|e| e.to_str())
+    .map(str::to_ascii_lowercase);
+  if matches!(ext_lower.as_deref(), Some("eml") | Some("msg")) {
+    if ext_lower.as_deref() == Some("eml") && looks_like_rfc5322_email(bytes) {
+      let detected = "message/rfc822".to_string();
+      tracing::trace!(
+        file_name = file_name,
+        detected_mime = %detected,
+        declared_mime = declared_mime,
+        confidence = "magic_bytes",
+        "MIME detected via RFC 5322 header signature"
+      );
+      return MimeDetectionResult {
+        declared_mime: declared_mime.to_string(),
+        detected_mime: detected.clone(),
+        effective_mime: detected,
+        confidence: MimeConfidence::MagicBytes,
+      };
+    }
+    // Fail closed when a `.eml` file lacks valid RFC 5322 headers or a `.msg`
+    // file lacked the OLE CFB magic signature checked in Strategy 1a so spoofed
+    // scripts, HTML, or binaries cannot pass via extension or declared MIME.
+    return MimeDetectionResult {
+      declared_mime: declared_mime.to_string(),
+      detected_mime: String::new(),
+      effective_mime: FALLBACK_MIME.to_string(),
+      confidence: MimeConfidence::Unknown,
+    };
+  }
+  // Only sniff non-`.eml` RFC 5322 payloads on extensionless/generic names so
+  // client-declared `message/rfc822` can never bypass extension checks on
+  // active file types such as `.js`, `.html`, or `.svg`.
+  if (ext_lower.is_none() || matches!(ext_lower.as_deref(), Some("tmp" | "bin"))) && looks_like_rfc5322_email(bytes) {
+    let detected = "message/rfc822".to_string();
     return MimeDetectionResult {
       declared_mime: declared_mime.to_string(),
       detected_mime: detected.clone(),
@@ -1349,5 +1574,128 @@ mod tests {
     prefix.pop(); // simulate 8 KiB cut mid-UTF-8 char
     let truncated_utf8 = detect_mime(&prefix, "large.canvas", "");
     assert_eq!(truncated_utf8.effective_mime, "application/json");
+  }
+
+  #[test]
+  fn detects_outlook_msg_cfb_and_rfc5322_eml_while_rejecting_spoofed_files() {
+    use std::io::Write as _;
+    // Authentic Outlook `.msg` CFB containing root `__properties_version1.0` stream.
+    let msg_bytes =
+      craft_cfb::write_streams(craft_cfb::Version::V3, &[("__properties_version1.0", &[0_u8; 32])]).unwrap();
+    let msg_res = detect_mime(&msg_bytes, "invoice.msg", "");
+    assert_eq!(msg_res.effective_mime, "application/vnd.ms-outlook");
+    assert_eq!(msg_res.confidence, MimeConfidence::MagicBytes);
+
+    // Path-based detection yields the exact same `.msg` classification.
+    let mut msg_file = tempfile::NamedTempFile::new().unwrap();
+    msg_file.write_all(&msg_bytes).unwrap();
+    assert_eq!(
+      detect_mime_from_path(msg_file.path(), "invoice.msg", "")
+        .unwrap()
+        .effective_mime,
+      "application/vnd.ms-outlook"
+    );
+
+    // Generic CFB without `__properties_version1.0` must NOT be classified as `.msg`.
+    let generic_cfb = craft_cfb::write_streams(craft_cfb::Version::V3, &[("OtherStream", b"hello")]).unwrap();
+    let spoof_cfb = detect_mime(&generic_cfb, "spoof.msg", "application/vnd.ms-outlook");
+    assert_eq!(spoof_cfb.effective_mime, "application/x-ole-storage");
+
+    // Non-CFB script and plain text renamed to `.msg` fail closed (never `application/vnd.ms-outlook`).
+    let fake_msg = detect_mime(b"#!/bin/sh\necho pwned\n", "evil.msg", "application/vnd.ms-outlook");
+    assert_eq!(fake_msg.effective_mime, "text/x-shellscript");
+    assert_eq!(fake_msg.confidence, MimeConfidence::MagicBytes);
+
+    let plain_msg = detect_mime(
+      b"plain text disguised as msg",
+      "plain.msg",
+      "application/vnd.ms-outlook",
+    );
+    assert_eq!(plain_msg.effective_mime, "application/octet-stream");
+    assert_eq!(plain_msg.confidence, MimeConfidence::Unknown);
+
+    // Valid RFC 5322 `.eml` (both by extension and extensionless with declared MIME).
+    let eml = b"From: Anna <anna@example.org>\r\nTo: Bob <bob@example.org>\r\nSubject: Status\r\nDate: Fri, 01 Jan 2027 10:00:00 +0100\r\n\r\nHallo Welt\r\n";
+    let eml_res = detect_mime(eml, "status.eml", "");
+    assert_eq!(eml_res.effective_mime, "message/rfc822");
+    assert_eq!(eml_res.confidence, MimeConfidence::MagicBytes);
+
+    let eml_no_ext = detect_mime(eml, "upload", "message/rfc822");
+    assert_eq!(eml_no_ext.effective_mime, "message/rfc822");
+
+    // Spoofed HTML, shell script, ELF executable, and plain text renamed to `.eml` must NOT pass as `message/rfc822`.
+    let html_eml = detect_mime(b"<script>alert(1)</script>", "xss.eml", "message/rfc822");
+    assert_eq!(html_eml.effective_mime, "text/html");
+
+    let sh_eml = detect_mime(b"#!/bin/sh\nid\n", "shell.eml", "message/rfc822");
+    assert_eq!(sh_eml.effective_mime, "text/x-shellscript");
+
+    let elf_eml = detect_mime(
+      b"\x7fELF\x02\x01\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00",
+      "bin.eml",
+      "message/rfc822",
+    );
+    assert_ne!(elf_eml.effective_mime, "message/rfc822");
+
+    let plain_eml = detect_mime(b"Just some random text without headers", "plain.eml", "message/rfc822");
+    assert_eq!(plain_eml.effective_mime, "application/octet-stream");
+
+    // 0-byte `__properties_version1.0` CFB is NOT a valid Outlook `.msg` (root header >= 32 bytes).
+    let empty_props_cfb =
+      craft_cfb::write_streams(craft_cfb::Version::V3, &[("__properties_version1.0", b"")]).unwrap();
+    assert_eq!(
+      detect_mime(&empty_props_cfb, "empty.msg", "").effective_mime,
+      "application/x-ole-storage"
+    );
+
+    // Client-declared `message/rfc822` must NOT override active extensions like `.js` or `.html`.
+    let js_polyglot = b"From: 1\nSubject: 2\n\nalert(1)\n";
+    assert_ne!(
+      detect_mime(js_polyglot, "evil.js", "message/rfc822").effective_mime,
+      "message/rfc822"
+    );
+    let html_polyglot = b"From: a@b.example\nSubject: x\n\n<img src=x onerror=alert(1)>\n";
+    assert_eq!(
+      detect_mime(html_polyglot, "evil.html", "message/rfc822").effective_mime,
+      "text/html"
+    );
+
+    // Legacy 8-bit ISO-8859-1 header values (raw 0xFC 'ü') and long folded Received/DKIM headers are accepted.
+    let legacy_iso_eml = b"From: Anna <anna@example.de>\r\nSubject: Pr\xfcfbericht\r\n\r\nText\r\n";
+    assert_eq!(
+      detect_mime(legacy_iso_eml, "legacy.eml", "").effective_mime,
+      "message/rfc822"
+    );
+
+    let mut enterprise_eml = String::new();
+    for i in 0..8 {
+      enterprise_eml.push_str(&format!(
+        "Received: from hop{i}.mail.example\r\n\tby mx.example with ESMTPS\r\n\tid hop-{i};\r\n\tFri, 01 Jan 2027 10:0{i}:00 +0100\r\n"
+      ));
+    }
+    enterprise_eml.push_str("DKIM-Signature: v=1; a=rsa-sha256;\r\n\td=example.de; s=s1;\r\n\tb=AAAA\r\n");
+    // Pad header block past 8 KiB so byte 8192 cuts mid-header-name.
+    while enterprise_eml.len() < 8188 {
+      enterprise_eml.push_str("X-Trace-Pad: 0123456789abcdef0123456789abcdef0123456789abcdef\r\n");
+    }
+    enterprise_eml.push_str("X-MS-Exchange-Cut: yes\r\nFrom: a@example.de\r\nSubject: Long\r\n\r\nBody\r\n");
+    assert_eq!(
+      detect_mime(enterprise_eml.as_bytes(), "enterprise.eml", "").effective_mime,
+      "message/rfc822"
+    );
+
+    // Path-based sniffing reads exactly 8 KiB (`== MAX_EML_SNIFF_BYTES`) and must match `detect_mime`.
+    let tmp_dir = std::env::temp_dir().join(format!("myoxus-eml-sniff-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp_dir).expect("create temp dir");
+    let eml_path = tmp_dir.join("enterprise.eml");
+    std::fs::write(&eml_path, enterprise_eml.as_bytes()).expect("write enterprise eml");
+    assert_eq!(
+      detect_mime_from_path(&eml_path, "enterprise.eml", "")
+        .expect("detect enterprise eml from path")
+        .effective_mime,
+      "message/rfc822"
+    );
+    let _ = std::fs::remove_file(&eml_path);
+    let _ = std::fs::remove_dir(&tmp_dir);
   }
 }

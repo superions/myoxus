@@ -2317,7 +2317,6 @@ type ApiMutationRoot {
   ): Boolean!
   acceptInviteById(inviteId: String!, workspaceId: String!): Boolean!
   acceptWorkspaceInvite(inviteId: String!, workspaceId: String!): Boolean!
-  activateLicense(license: String!, workspaceId: String!): LicenseType!
   addContextBlob(options: AddContextBlobInput!): CopilotContextBlob!
   addContextCategory(options: AddContextCategoryInput!): CopilotContextCategory!
   addContextDoc(options: AddContextDocInput!): CopilotContextDoc!
@@ -2398,11 +2397,6 @@ type ApiMutationRoot {
   Cancel a queued PDF export job as the requester or as an admin.
   """
   cancelPdfExportJob(jobId: String!): Boolean!
-  cancelSubscription(
-    idempotencyKey: String
-    plan: SubscriptionPlanType
-    workspaceId: String
-  ): SubscriptionType!
   """
   Cancel an actor-owned XWS operation before canonical publication.
   """
@@ -2488,7 +2482,6 @@ type ApiMutationRoot {
     size: Int!
     workspaceId: String!
   ): BlobUploadInitType!
-  createCheckoutSession(input: CreateCheckoutSessionInput!): String!
   createComment(
     attachmentKeys: [String!]
     body: JSON
@@ -2505,7 +2498,6 @@ type ApiMutationRoot {
   createCopilotSessionWithHistory(
     options: CreateChatSessionInput!
   ): CopilotHistories!
-  createCustomerPortal: String!
   createDatabase(input: CreateDatabaseInput!): DatabaseRecord!
   createDatabaseField(input: CreateDatabaseFieldInput!): DatabaseFieldType!
   createDatabaseFromTemplate(
@@ -2573,7 +2565,6 @@ type ApiMutationRoot {
   ): WorkspaceOverviewMutationResult!
   createProject(input: CreateProjectInput!): DatabaseRecord!
   createReply(input: ReplyCreateInput!): ReplyObjectType!
-  createSelfhostWorkspaceCustomerPortal(workspaceId: String!): String!
   """
   Create a blank native `WordDocument` (`Textdokument`) with locale paper
   defaults and active branding font.
@@ -2614,7 +2605,6 @@ type ApiMutationRoot {
     workspaceId: String!
   ): WorkspaceInviteLinkType!
   createWorkspaceTag(input: CreateWorkspaceTagInput!): WorkspaceTag!
-  deactivateLicense(workspaceId: String!): Boolean!
   decideDocumentReview(input: DecideDocumentReviewInput!): DocumentReview!
   deleteAccount: DeleteAccount!
   deleteAssistantSetup(expectedUserId: ID!, id: ID!): UserPreferencesType!
@@ -2735,7 +2725,6 @@ type ApiMutationRoot {
   exportDatabaseJson(input: ExportDatabaseJsonInput!): DatabaseJsonExport!
   exportPdf(input: PdfExportInputV2Input!): PdfExportJobType!
   forkCopilotSession(options: ForkChatSessionInput!): String!
-  generateLicenseKey(sessionId: String!): String!
   generateUserAccessToken(
     input: GenerateAccessTokenInput!
   ): RevealedAccessToken!
@@ -2766,7 +2755,6 @@ type ApiMutationRoot {
     workspaceId: String!
   ): CalendarIcsImportResult!
   importWorkspaceTags(input: ImportWorkspaceTagsInput!): WorkspaceTagTransfer!
-  installLicense(license: Upload!, workspaceId: String!): LicenseType!
   """
   Instantiate a clean editable `WordDocument` from a `.dotx` or workspace
   Word template, resetting `CoreProps` and stripping comments/protection.
@@ -2846,7 +2834,6 @@ type ApiMutationRoot {
     timestamp: DateTime
     workspaceId: String!
   ): DateTime!
-  refreshUserSubscriptions: [SubscriptionType!]!
   regenerateMfaRecoveryCodes(code: String!): TotpRecoveryCodesPayload!
   releaseDeletedBlobs(workspaceId: String!): Boolean!
   removeAvatar: RemoveAvatar!
@@ -2873,7 +2860,6 @@ type ApiMutationRoot {
   reorderDatabaseViews(input: ReorderDatabaseViewsInput!): [DatabaseViewType!]!
   reportTemplateBuilderApplied(input: ReportBuilderAppliedInput!): Boolean!
   reportTemplateBuilderTrashed(slug: String!, workspaceId: String!): Boolean!
-  requestApplySubscription(transactionId: String!): [SubscriptionType!]!
   resetDatabaseViewUserState(input: ResetDatabaseViewUserStateInput!): Boolean!
   """
   Reset the canonical personal workspace to the inherited server theme.
@@ -2911,11 +2897,6 @@ type ApiMutationRoot {
     id: ID!
   ): DocumentVersionType!
   restoreWorkspaceTag(input: WorkspaceTagLifecycleInput!): WorkspaceTag!
-  resumeSubscription(
-    idempotencyKey: String
-    plan: SubscriptionPlanType
-    workspaceId: String
-  ): SubscriptionType!
   resumeTaskRecurrence(input: TaskRecurrenceControlInput!): TaskRecurrence!
   retryAudioTranscription(
     jobId: String!
@@ -3153,12 +3134,6 @@ type ApiMutationRoot {
   updatePreferences(input: UpdateUserPreferencesInput!): UserPreferencesType!
   updateProfile(input: UpdateUserInput!): UserType!
   updateReply(input: ReplyUpdateInput!): Boolean!
-  updateSubscriptionRecurring(
-    idempotencyKey: String
-    plan: SubscriptionPlanType
-    recurring: SubscriptionRecurringType!
-    workspaceId: String
-  ): SubscriptionType!
   updateTaskRecurrence(input: UpdateTaskRecurrenceInput!): TaskRecurrence!
   updateWorkspace(input: UpdateWorkspaceInput!): WorkspaceType!
   """
@@ -3464,7 +3439,6 @@ type ApiQueryRoot {
   previewLegacyDatabaseMigration(
     input: LegacyDatabaseMigrationInput!
   ): LegacyDatabaseMigrationPlanObjectType!
-  prices: [SubscriptionPriceType!]!
   publicUserById(id: String!): PublicUserType
   queryWorkspaceEmbeddingStatus(
     workspaceId: String!
@@ -5800,16 +5774,6 @@ input CreateChatSessionInput {
   promptName: String!
   reuseLatestChat: Boolean
   workspaceId: String!
-}
-
-input CreateCheckoutSessionInput {
-  args: JSON
-  coupon: String
-  idempotencyKey: String
-  plan: SubscriptionPlanType
-  recurring: SubscriptionRecurringType
-  successCallbackLink: String!
-  variant: SubscriptionVariantType
 }
 
 input CreateDatabaseFieldInput {
@@ -9593,8 +9557,6 @@ union ErrorDataUnion =
   | InvalidEmailDataType
   | InvalidHistoryTimestampDataType
   | InvalidIndexerInputDataType
-  | InvalidLicenseToActivateDataType
-  | InvalidLicenseUpdateParamsDataType
   | InvalidOauthCallbackCodeDataType
   | InvalidOauthResponseDataType
   | InvalidPasswordLengthDataType
@@ -9604,23 +9566,17 @@ union ErrorDataUnion =
   | MentionUserDocAccessDeniedDataType
   | MissingOauthQueryParameterDataType
   | NoCopilotProviderAvailableDataType
-  | NoMoreSeatDataType
   | NotInSpaceDataType
   | QueryTooLongDataType
   | ResponseTooLargeErrorDataType
   | RuntimeConfigNotFoundDataType
-  | SameSubscriptionRecurringDataType
   | SpaceAccessDeniedDataType
   | SpaceNotFoundDataType
   | SpaceOwnerNotFoundDataType
   | SpaceShouldHaveOnlyOneOwnerDataType
   | SsrfBlockedErrorDataType
-  | SubscriptionAlreadyExistsDataType
-  | SubscriptionNotExistsDataType
-  | SubscriptionPlanNotFoundDataType
   | UnknownOauthProviderDataType
   | UnsupportedClientVersionDataType
-  | UnsupportedSubscriptionPlanDataType
   | ValidationErrorDataType
   | VersionRejectedDataType
   | WorkspacePermissionNotFoundDataType
@@ -9643,7 +9599,6 @@ enum ErrorNames {
   CALENDAR_PROVIDER_REQUEST_ERROR
   CANNOT_DELETE_ALL_ADMIN_ACCOUNT
   CANNOT_DELETE_OWN_ACCOUNT
-  CANT_UPDATE_ONETIME_PAYMENT_SUBSCRIPTION
   CAN_NOT_BATCH_GRANT_DOC_OWNER_PERMISSIONS
   CAN_NOT_REVOKE_YOURSELF
   CAPTCHA_VERIFICATION_FAILED
@@ -9669,14 +9624,12 @@ enum ErrorNames {
   COPILOT_PROMPT_NOT_FOUND
   COPILOT_PROVIDER_NOT_SUPPORTED
   COPILOT_PROVIDER_SIDE_ERROR
-  COPILOT_QUOTA_EXCEEDED
   COPILOT_SESSION_DELETED
   COPILOT_SESSION_INVALID_INPUT
   COPILOT_SESSION_NOT_FOUND
   COPILOT_TRANSCRIPTION_AUDIO_NOT_PROVIDED
   COPILOT_TRANSCRIPTION_JOB_EXISTS
   COPILOT_TRANSCRIPTION_JOB_NOT_FOUND
-  CUSTOMER_PORTAL_CREATE_FAILED
   DOC_ACTION_DENIED
   DOC_DEFAULT_ROLE_CAN_NOT_BE_OWNER
   DOC_HISTORY_NOT_FOUND
@@ -9692,7 +9645,6 @@ enum ErrorNames {
   EXPECT_TO_REVOKE_DOC_USER_ROLES
   EXPECT_TO_REVOKE_PUBLIC_DOC
   EXPECT_TO_UPDATE_DOC_USER_ROLE
-  FAILED_TO_CHECKOUT
   FAILED_TO_SAVE_UPDATES
   FAILED_TO_UPSERT_SNAPSHOT
   GRAPHQL_BAD_REQUEST
@@ -9701,28 +9653,19 @@ enum ErrorNames {
   INVALID_APP_CONFIG
   INVALID_APP_CONFIG_INPUT
   INVALID_AUTH_STATE
-  INVALID_CHECKOUT_PARAMETERS
   INVALID_EMAIL
   INVALID_EMAIL_TOKEN
   INVALID_HISTORY_TIMESTAMP
   INVALID_INDEXER_INPUT
   INVALID_INVITATION
-  INVALID_LICENSE_SESSION_ID
-  INVALID_LICENSE_TO_ACTIVATE
-  INVALID_LICENSE_UPDATE_PARAMS
   INVALID_OAUTH_CALLBACK_CODE
   INVALID_OAUTH_CALLBACK_STATE
   INVALID_OAUTH_RESPONSE
   INVALID_PASSWORD_LENGTH
   INVALID_RUNTIME_CONFIG_TYPE
   INVALID_SEARCH_PROVIDER_REQUEST
-  INVALID_SUBSCRIPTION_PARAMETERS
-  LICENSE_EXPIRED
-  LICENSE_NOT_FOUND
-  LICENSE_REVEALED
   LINK_EXPIRED
   MAILER_SERVICE_IS_NOT_CONFIGURED
-  MANAGED_BY_APP_STORE_OR_PLAY
   MEMBER_NOT_FOUND_IN_SPACE
   MEMBER_QUOTA_EXCEEDED
   MENTION_USER_DOC_ACCESS_DENIED
@@ -9734,7 +9677,6 @@ enum ErrorNames {
   NOT_FOUND
   NOT_IN_SPACE
   NO_COPILOT_PROVIDER_AVAILABLE
-  NO_MORE_SEAT
   OAUTH_ACCOUNT_ALREADY_CONNECTED
   OAUTH_STATE_EXPIRED
   OWNER_CAN_NOT_LEAVE_WORKSPACE
@@ -9744,7 +9686,6 @@ enum ErrorNames {
   RESPONSE_TOO_LARGE_ERROR
   RUNTIME_CONFIG_NOT_FOUND
   SAME_EMAIL_PROVIDED
-  SAME_SUBSCRIPTION_RECURRING
   SEARCH_PROVIDER_NOT_FOUND
   SIGN_UP_FORBIDDEN
   SPACE_ACCESS_DENIED
@@ -9753,24 +9694,14 @@ enum ErrorNames {
   SPACE_SHOULD_HAVE_ONLY_ONE_OWNER
   SSRF_BLOCKED_ERROR
   STORAGE_QUOTA_EXCEEDED
-  SUBSCRIPTION_ALREADY_EXISTS
-  SUBSCRIPTION_EXPIRED
-  SUBSCRIPTION_HAS_BEEN_CANCELED
-  SUBSCRIPTION_HAS_NOT_BEEN_CANCELED
-  SUBSCRIPTION_NOT_EXISTS
-  SUBSCRIPTION_PLAN_NOT_FOUND
   TOO_MANY_REQUEST
   UNKNOWN_OAUTH_PROVIDER
   UNSPLASH_IS_NOT_CONFIGURED
   UNSUPPORTED_CLIENT_VERSION
-  UNSUPPORTED_SUBSCRIPTION_PLAN
   USER_AVATAR_NOT_FOUND
   USER_NOT_FOUND
   VALIDATION_ERROR
   VERSION_REJECTED
-  WORKSPACE_ID_REQUIRED_FOR_TEAM_SUBSCRIPTION
-  WORKSPACE_ID_REQUIRED_TO_UPDATE_TEAM_SUBSCRIPTION
-  WORKSPACE_LICENSE_ALREADY_EXISTS
   WORKSPACE_PERMISSION_NOT_FOUND
   WRONG_SIGN_IN_CREDENTIALS
   WRONG_SIGN_IN_METHOD
@@ -9811,27 +9742,21 @@ type ExternalCommentAuthorType {
 }
 
 """
-GraphQL enum for compatibility feature flags returned in user/workspace contexts.
+GraphQL enum for active feature flags returned in user/workspace contexts.
 
-These represent plan or feature entitlements that the client uses to
-gate UI features.  They are derived from [`crate::config::CompatibilityFeature`].
+Derived from [`crate::config::CompatibilityFeature`].
 """
 enum FeatureType {
   AIEarlyAccess
   Admin
   EarlyAccess
-  FreePlan
-  LifetimeProPlan
   """
   Global manager capability that enables a user as a potential
   organizational unit manager. Effective only in combination with an active
   `organization_unit_member.role = 'manager'` membership.
   """
   Manager
-  ProPlan
-  TeamPlan
   UnlimitedCopilot
-  UnlimitedWorkspace
 }
 
 input FixedRecurrenceInput {
@@ -10673,14 +10598,6 @@ type InvalidIndexerInputDataType {
   message: String!
 }
 
-type InvalidLicenseToActivateDataType {
-  message: String!
-}
-
-type InvalidLicenseUpdateParamsDataType {
-  message: String!
-}
-
 type InvalidOauthCallbackCodeDataType {
   message: String!
 }
@@ -10850,15 +10767,6 @@ input LegacyWorkspaceTagInput {
   legacyId: String!
   name: String!
   updatedAt: DateTime
-}
-
-type LicenseType {
-  expiredAt: DateTime
-  installedAt: DateTime!
-  quantity: Int!
-  recurring: SubscriptionRecurringType!
-  validatedAt: DateTime!
-  variant: SubscriptionVariantType
 }
 
 """
@@ -11745,10 +11653,6 @@ input NativeReminderInput {
 
 type NoCopilotProviderAvailableDataType {
   message: String!
-}
-
-type NoMoreSeatDataType {
-  spaceId: String!
 }
 
 type NotInSpaceDataType {
@@ -13661,10 +13565,6 @@ type RuntimeConfigNotFoundDataType {
   message: String!
 }
 
-type SameSubscriptionRecurringDataType {
-  message: String!
-}
-
 input SaveAssistantSetupInput {
   assistanceMode: AssistanceMode
   context: AssistantContext!
@@ -14143,10 +14043,6 @@ enum ServerFeature {
   OAuth social login is configured.
   """
   OAuth
-  """
-  Payment/billing is enabled (always `false` in Myoxus).
-  """
-  Payment
 }
 
 """
@@ -14477,73 +14373,6 @@ type StreamObject {
   toolCallId: String
   toolName: String
   type: String!
-}
-
-type SubscriptionAlreadyExistsDataType {
-  message: String!
-}
-
-type SubscriptionNotExistsDataType {
-  message: String!
-}
-
-type SubscriptionPlanNotFoundDataType {
-  message: String!
-}
-
-enum SubscriptionPlanType {
-  AI
-  Enterprise
-  Free
-  Pro
-  SelfHosted
-  SelfHostedTeam
-  Team
-}
-
-type SubscriptionPriceType {
-  amount: Int
-  currency: String!
-  lifetimeAmount: Int
-  plan: SubscriptionPlanType!
-  type: String!
-  yearlyAmount: Int
-}
-
-enum SubscriptionRecurringType {
-  Lifetime
-  Monthly
-  Yearly
-}
-
-enum SubscriptionStatusType {
-  Active
-  Canceled
-  Incomplete
-  IncompleteExpired
-  PastDue
-  Paused
-  Trialing
-  Unpaid
-}
-
-type SubscriptionType {
-  canceledAt: DateTime
-  createdAt: DateTime!
-  end: DateTime
-  id: String!
-  nextBillAt: DateTime
-  plan: SubscriptionPlanType!
-  recurring: SubscriptionRecurringType!
-  start: DateTime!
-  status: SubscriptionStatusType!
-  updatedAt: DateTime!
-  variant: SubscriptionVariantType
-}
-
-enum SubscriptionVariantType {
-  EA
-  Onetime
 }
 
 """
@@ -15337,10 +15166,6 @@ type UnlockWordDocProtectionResultType {
 }
 
 type UnsupportedClientVersionDataType {
-  message: String!
-}
-
-type UnsupportedSubscriptionPlanDataType {
   message: String!
 }
 
@@ -18097,12 +17922,6 @@ type WorkspacePermissions {
   Workspace_Delete: Boolean!
   Workspace_Organize_Read: Boolean!
   Workspace_Organize_Update: Boolean!
-  """
-  Compatibility-only field for clients that still select the removed paid
-  workspace capability. Myoxus has no payment-management product action,
-  so every role receives the neutral value `false`.
-  """
-  Workspace_Payment_Manage: Boolean!
   Workspace_Properties_Create: Boolean!
   Workspace_Properties_Delete: Boolean!
   Workspace_Properties_Read: Boolean!

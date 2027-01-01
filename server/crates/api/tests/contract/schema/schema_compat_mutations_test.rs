@@ -238,18 +238,6 @@ async fn inv_web_schema_root_mutation_fields_present() {
     // Notifications
     "readAllNotifications",
     "readNotification",
-    // Billing/subscription (compat stubs)
-    "cancelSubscription",
-    "createCheckoutSession",
-    "createCustomerPortal",
-    "createSelfhostWorkspaceCustomerPortal",
-    "resumeSubscription",
-    "updateSubscriptionRecurring",
-    // License
-    "activateLicense",
-    "deactivateLicense",
-    "generateLicenseKey",
-    "installLicense",
     // Git sync
     "createGitSyncProfile",
     "deleteGitSyncProfile",
@@ -259,7 +247,25 @@ async fn inv_web_schema_root_mutation_fields_present() {
     "triggerGitSync",
   ];
   assert_fields_present("Root mutation", &names, &required);
-  assert_fields_absent("Root mutation", &names, &["setDocumentAttributes"]);
+  assert_fields_absent(
+    "Root mutation",
+    &names,
+    &[
+      "setDocumentAttributes",
+      "cancelSubscription",
+      "resumeSubscription",
+      "updateSubscriptionRecurring",
+      "refreshUserSubscriptions",
+      "requestApplySubscription",
+      "createCheckoutSession",
+      "createCustomerPortal",
+      "createSelfhostWorkspaceCustomerPortal",
+      "generateLicenseKey",
+      "activateLicense",
+      "deactivateLicense",
+      "installLicense",
+    ],
+  );
 }
 
 // ===========================================================================

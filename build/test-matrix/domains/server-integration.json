@@ -499,7 +499,6 @@
       "changed_path_selectors": [
         "server/crates/api/tests/copilot/transcription_pipeline_test.rs",
         "server/crates/api/tests/copilot/transcription_results_test.rs",
-        "server/crates/api/tests/contract/graphql/graphql_billing_compat.rs",
         "server/crates/api/tests/contract/schema/compat_rest_endpoints.rs",
         "server/crates/api/tests/contract/schema/graphql_enum_casing_test.rs",
         "server/crates/api/tests/contract/schema/graphql_schema_drift_test.rs",
@@ -2733,7 +2732,6 @@
       "paths": [
         "server/crates/api/tests/copilot/transcription_pipeline_test.rs",
         "server/crates/api/tests/copilot/transcription_results_test.rs",
-        "server/crates/api/tests/contract/graphql/graphql_billing_compat.rs",
         "server/crates/api/tests/contract/schema/compat_rest_endpoints.rs",
         "server/crates/api/tests/contract/schema/graphql_enum_casing_test.rs",
         "server/crates/api/tests/contract/schema/graphql_schema_drift_test.rs",

@@ -1452,7 +1452,6 @@ All known error names in the API — mirrors the upstream AFFiNE schema. The fro
 | `CALENDAR_PROVIDER_REQUEST_ERROR` |  |
 | `CANNOT_DELETE_ALL_ADMIN_ACCOUNT` |  |
 | `CANNOT_DELETE_OWN_ACCOUNT` |  |
-| `CANT_UPDATE_ONETIME_PAYMENT_SUBSCRIPTION` |  |
 | `CAN_NOT_BATCH_GRANT_DOC_OWNER_PERMISSIONS` |  |
 | `CAN_NOT_REVOKE_YOURSELF` |  |
 | `CAPTCHA_VERIFICATION_FAILED` |  |
@@ -1478,14 +1477,12 @@ All known error names in the API — mirrors the upstream AFFiNE schema. The fro
 | `COPILOT_PROMPT_NOT_FOUND` |  |
 | `COPILOT_PROVIDER_NOT_SUPPORTED` |  |
 | `COPILOT_PROVIDER_SIDE_ERROR` |  |
-| `COPILOT_QUOTA_EXCEEDED` |  |
 | `COPILOT_SESSION_DELETED` |  |
 | `COPILOT_SESSION_INVALID_INPUT` |  |
 | `COPILOT_SESSION_NOT_FOUND` |  |
 | `COPILOT_TRANSCRIPTION_AUDIO_NOT_PROVIDED` |  |
 | `COPILOT_TRANSCRIPTION_JOB_EXISTS` |  |
 | `COPILOT_TRANSCRIPTION_JOB_NOT_FOUND` |  |
-| `CUSTOMER_PORTAL_CREATE_FAILED` |  |
 | `DOC_ACTION_DENIED` |  |
 | `DOC_DEFAULT_ROLE_CAN_NOT_BE_OWNER` |  |
 | `DOC_HISTORY_NOT_FOUND` |  |
@@ -1501,7 +1498,6 @@ All known error names in the API — mirrors the upstream AFFiNE schema. The fro
 | `EXPECT_TO_REVOKE_DOC_USER_ROLES` |  |
 | `EXPECT_TO_REVOKE_PUBLIC_DOC` |  |
 | `EXPECT_TO_UPDATE_DOC_USER_ROLE` |  |
-| `FAILED_TO_CHECKOUT` |  |
 | `FAILED_TO_SAVE_UPDATES` |  |
 | `FAILED_TO_UPSERT_SNAPSHOT` |  |
 | `GRAPHQL_BAD_REQUEST` |  |
@@ -1510,28 +1506,19 @@ All known error names in the API — mirrors the upstream AFFiNE schema. The fro
 | `INVALID_APP_CONFIG` |  |
 | `INVALID_APP_CONFIG_INPUT` |  |
 | `INVALID_AUTH_STATE` |  |
-| `INVALID_CHECKOUT_PARAMETERS` |  |
 | `INVALID_EMAIL` |  |
 | `INVALID_EMAIL_TOKEN` |  |
 | `INVALID_HISTORY_TIMESTAMP` |  |
 | `INVALID_INDEXER_INPUT` |  |
 | `INVALID_INVITATION` |  |
-| `INVALID_LICENSE_SESSION_ID` |  |
-| `INVALID_LICENSE_TO_ACTIVATE` |  |
-| `INVALID_LICENSE_UPDATE_PARAMS` |  |
 | `INVALID_OAUTH_CALLBACK_CODE` |  |
 | `INVALID_OAUTH_CALLBACK_STATE` |  |
 | `INVALID_OAUTH_RESPONSE` |  |
 | `INVALID_PASSWORD_LENGTH` |  |
 | `INVALID_RUNTIME_CONFIG_TYPE` |  |
 | `INVALID_SEARCH_PROVIDER_REQUEST` |  |
-| `INVALID_SUBSCRIPTION_PARAMETERS` |  |
-| `LICENSE_EXPIRED` |  |
-| `LICENSE_NOT_FOUND` |  |
-| `LICENSE_REVEALED` |  |
 | `LINK_EXPIRED` |  |
 | `MAILER_SERVICE_IS_NOT_CONFIGURED` |  |
-| `MANAGED_BY_APP_STORE_OR_PLAY` |  |
 | `MEMBER_NOT_FOUND_IN_SPACE` |  |
 | `MEMBER_QUOTA_EXCEEDED` |  |
 | `MENTION_USER_DOC_ACCESS_DENIED` |  |
@@ -1543,7 +1530,6 @@ All known error names in the API — mirrors the upstream AFFiNE schema. The fro
 | `NOT_FOUND` |  |
 | `NOT_IN_SPACE` |  |
 | `NO_COPILOT_PROVIDER_AVAILABLE` |  |
-| `NO_MORE_SEAT` |  |
 | `OAUTH_ACCOUNT_ALREADY_CONNECTED` |  |
 | `OAUTH_STATE_EXPIRED` |  |
 | `OWNER_CAN_NOT_LEAVE_WORKSPACE` |  |
@@ -1553,7 +1539,6 @@ All known error names in the API — mirrors the upstream AFFiNE schema. The fro
 | `RESPONSE_TOO_LARGE_ERROR` |  |
 | `RUNTIME_CONFIG_NOT_FOUND` |  |
 | `SAME_EMAIL_PROVIDED` |  |
-| `SAME_SUBSCRIPTION_RECURRING` |  |
 | `SEARCH_PROVIDER_NOT_FOUND` |  |
 | `SIGN_UP_FORBIDDEN` |  |
 | `SPACE_ACCESS_DENIED` |  |
@@ -1562,31 +1547,21 @@ All known error names in the API — mirrors the upstream AFFiNE schema. The fro
 | `SPACE_SHOULD_HAVE_ONLY_ONE_OWNER` |  |
 | `SSRF_BLOCKED_ERROR` |  |
 | `STORAGE_QUOTA_EXCEEDED` |  |
-| `SUBSCRIPTION_ALREADY_EXISTS` |  |
-| `SUBSCRIPTION_EXPIRED` |  |
-| `SUBSCRIPTION_HAS_BEEN_CANCELED` |  |
-| `SUBSCRIPTION_HAS_NOT_BEEN_CANCELED` |  |
-| `SUBSCRIPTION_NOT_EXISTS` |  |
-| `SUBSCRIPTION_PLAN_NOT_FOUND` |  |
 | `TOO_MANY_REQUEST` |  |
 | `UNKNOWN_OAUTH_PROVIDER` |  |
 | `UNSPLASH_IS_NOT_CONFIGURED` |  |
 | `UNSUPPORTED_CLIENT_VERSION` |  |
-| `UNSUPPORTED_SUBSCRIPTION_PLAN` |  |
 | `USER_AVATAR_NOT_FOUND` |  |
 | `USER_NOT_FOUND` |  |
 | `VALIDATION_ERROR` |  |
 | `VERSION_REJECTED` |  |
-| `WORKSPACE_ID_REQUIRED_FOR_TEAM_SUBSCRIPTION` |  |
-| `WORKSPACE_ID_REQUIRED_TO_UPDATE_TEAM_SUBSCRIPTION` |  |
-| `WORKSPACE_LICENSE_ALREADY_EXISTS` |  |
 | `WORKSPACE_PERMISSION_NOT_FOUND` |  |
 | `WRONG_SIGN_IN_CREDENTIALS` |  |
 | `WRONG_SIGN_IN_METHOD` |  |
 
 ## FeatureType
 
-GraphQL enum for compatibility feature flags returned in user/workspace contexts. These represent plan or feature entitlements that the client uses to gate UI features. They are derived from \[\`crate::config::CompatibilityFeature\`\].
+GraphQL enum for active feature flags returned in user/workspace contexts. Derived from \[\`crate::config::CompatibilityFeature\`\].
 
 <!-- prettier-ignore -->
 | Value | Description |
@@ -1594,13 +1569,8 @@ GraphQL enum for compatibility feature flags returned in user/workspace contexts
 | `AIEarlyAccess` |  |
 | `Admin` |  |
 | `EarlyAccess` |  |
-| `FreePlan` |  |
-| `LifetimeProPlan` |  |
 | `Manager` | Global manager capability that enables a user as a potential organizational unit manager. Effective only in combination with an active \`organization\_unit\_member.role = 'manager'\` membership. |
-| `ProPlan` |  |
-| `TeamPlan` |  |
 | `UnlimitedCopilot` |  |
-| `UnlimitedWorkspace` |  |
 
 ## GitSyncAuthMethod
 
@@ -2204,7 +2174,6 @@ Optional server capabilities advertised to clients.
 | `Indexer` | Full-text search indexer is active (Postgres FTS + pgvector). |
 | `LocalWorkspace` | Local-first Yjs workspaces are supported (always true in Myoxus). |
 | `OAuth` | OAuth social login is configured. |
-| `Payment` | Payment/billing is enabled (always \`false\` in Myoxus). |
 
 ## SortDirection
 
@@ -2213,50 +2182,6 @@ Optional server capabilities advertised to clients.
 | --- | --- |
 | `Asc` |  |
 | `Desc` |  |
-
-## SubscriptionPlanType
-
-<!-- prettier-ignore -->
-| Value | Description |
-| --- | --- |
-| `AI` |  |
-| `Enterprise` |  |
-| `Free` |  |
-| `Pro` |  |
-| `SelfHosted` |  |
-| `SelfHostedTeam` |  |
-| `Team` |  |
-
-## SubscriptionRecurringType
-
-<!-- prettier-ignore -->
-| Value | Description |
-| --- | --- |
-| `Lifetime` |  |
-| `Monthly` |  |
-| `Yearly` |  |
-
-## SubscriptionStatusType
-
-<!-- prettier-ignore -->
-| Value | Description |
-| --- | --- |
-| `Active` |  |
-| `Canceled` |  |
-| `Incomplete` |  |
-| `IncompleteExpired` |  |
-| `PastDue` |  |
-| `Paused` |  |
-| `Trialing` |  |
-| `Unpaid` |  |
-
-## SubscriptionVariantType
-
-<!-- prettier-ignore -->
-| Value | Description |
-| --- | --- |
-| `EA` |  |
-| `Onetime` |  |
 
 ## TaskContentFindingKind
 

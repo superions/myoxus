@@ -564,10 +564,10 @@ async fn inv_page_meta_returns_author_info() {
   let resp = helpers::gql(
     &app,
     admin_session,
-    json!({"query": "mutation { auth { createWorkspace { id } } }"}),
+    json!({"query": "mutation { createWorkspace { id } }"}),
   )
   .await;
-  let ws_id = resp["data"]["auth"]["createWorkspace"]["id"]
+  let ws_id = resp["data"]["createWorkspace"]["id"]
     .as_str()
     .expect("createWorkspace id must be a string")
     .to_string();
@@ -639,10 +639,10 @@ async fn inv_recently_updated_docs_returns_original_ids() {
   let resp = helpers::gql(
     &app,
     admin_session,
-    json!({"query": "mutation { auth { createWorkspace { id } } }"}),
+    json!({"query": "mutation { createWorkspace { id } }"}),
   )
   .await;
-  let ws_id = resp["data"]["auth"]["createWorkspace"]["id"]
+  let ws_id = resp["data"]["createWorkspace"]["id"]
     .as_str()
     .expect("createWorkspace id must be a string")
     .to_string();
@@ -726,10 +726,10 @@ async fn inv_docs_pagination_returns_total_count() {
   let resp = helpers::gql(
     &app,
     admin_session,
-    json!({"query": "mutation { auth { createWorkspace { id } } }"}),
+    json!({"query": "mutation { createWorkspace { id } }"}),
   )
   .await;
-  let ws_id = resp["data"]["auth"]["createWorkspace"]["id"]
+  let ws_id = resp["data"]["createWorkspace"]["id"]
     .as_str()
     .expect("createWorkspace id must be a string")
     .to_string();
@@ -824,10 +824,10 @@ async fn inv_histories_returns_empty_for_no_snapshots() {
   let resp = helpers::gql(
     &app,
     admin_session,
-    json!({"query": "mutation { auth { createWorkspace { id } } }"}),
+    json!({"query": "mutation { createWorkspace { id } }"}),
   )
   .await;
-  let ws_id = resp["data"]["auth"]["createWorkspace"]["id"]
+  let ws_id = resp["data"]["createWorkspace"]["id"]
     .as_str()
     .expect("createWorkspace id must be a string")
     .to_string();

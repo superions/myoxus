@@ -333,8 +333,6 @@ preview:
   retry_count: 1
 
 compat:
-  # Valid values: free | pro | lifetime_pro | unlimited
-  quota_plan: "pro"
   quota:
     blob_limit: 2147483647
     storage_quota: 9223372036854775807
@@ -343,34 +341,9 @@ compat:
     copilot_limit: 9223372036854775807
     copilot_used: 0
   features:
-    # Paths are resolved relative to `servers/rust/config/` unless absolute.
+    # Paths are resolved relative to `server/config/` unless absolute.
     user_file: "features.user.yaml"
     workspace_file: "features.workspace.yaml"
-  billing:
-    # Valid values: ai | enterprise | free | pro | self_hosted | self_hosted_team | team
-    plan: "self_hosted_team"
-    # Valid values: lifetime | monthly | yearly
-    recurring: "lifetime"
-    currency: "USD"
-    prices:
-      type: "default"
-      amount: 0
-      yearly_amount: 0
-      lifetime_amount: 0
-    subscription:
-      id: "neutral"
-      # Valid values: active | canceled | incomplete | incomplete_expired | past_due | paused | trialing | unpaid
-      default_status: "active"
-      cancel_status: "canceled"
-      # Valid values: ea | onetime | null
-      variant: "onetime"
-    license:
-      quantity: 2147483647
-      recurring: "lifetime"
-      variant: "onetime"
-    portal:
-      checkout_path: "/billing/neutral-checkout"
-      customer_portal_path: "/billing/portal"
 
 oauth:
   google_client_id: null

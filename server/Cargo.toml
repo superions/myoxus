@@ -84,6 +84,10 @@ resolver = "2"
     "hostname",
     "builder",
   ] }
+  # EM-01: pure-Rust RFC 5322 / MIME `.eml` parser (Apache-2.0 OR MIT, zero C deps).
+  mail-parser = { version = "1.1.2", default-features = false, features = [
+    "full_encoding",
+  ] }
   moka = { version = "0.12", features = ["future"] }
   oauth2 = { version = "5", default-features = false }
   # Instance-local MCP OAuth 2.0 authorization server (S256 PKCE, Axum 0.8).

@@ -49,6 +49,34 @@ const AUDIO_EXTENSIONS = new Set([
   "opus",
 ]);
 
+const SUPPORTED_EMAIL_EXTENSIONS = new Set(["eml", "msg"]);
+const SUPPORTED_EMAIL_MIMES = new Set([
+  "message/rfc822",
+  "application/vnd.ms-outlook",
+]);
+
+/**
+ * Returns true when an attachment or dropped file is an RFC 5322 `.eml` or
+ * Outlook `.msg` message. Rejects stemless dotfiles (`.eml`/`.msg`) and only
+ * consults MIME fallback when the filename carries no extension so spoofed
+ * `message/rfc822` MIME metadata never overrides explicit non-email extensions.
+ */
+export function isSupportedEmailFile(file: {
+  readonly name?: string | null;
+  readonly type?: string | null;
+}): boolean {
+  const name = (file.name ?? "").trim().toLowerCase();
+  const ext = splitAttachmentFilename(name).extension.toLowerCase();
+  if (SUPPORTED_EMAIL_EXTENSIONS.has(ext)) {
+    return true;
+  }
+  if (name.includes(".")) {
+    return false;
+  }
+  const mime = (file.type ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  return SUPPORTED_EMAIL_MIMES.has(mime);
+}
+
 export function classifyAttachment(
   model: AttachmentBlockModel,
 ): AttachmentPreviewKind {
@@ -77,6 +105,14 @@ export function classifyAttachment(
     })
   ) {
     return "presentation";
+  }
+  if (
+    isSupportedEmailFile({
+      name: model.props?.name,
+      type: model.props?.type,
+    })
+  ) {
+    return "email";
   }
   return "unsupported";
 }

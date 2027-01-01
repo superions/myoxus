@@ -195,17 +195,9 @@ oauth:
   providers: {}
 
 # ---------------------------------------------------------------------------
-# Compatibility shims
-#
-# These are static responses to client queries about billing/quota/features.
-# They are NOT real billing logic — they make the client behave correctly
-# without any actual subscription or payment system.
-# Do not change these unless you understand the client-compatibility impact.
+# Quota & feature defaults
 # ---------------------------------------------------------------------------
 compat:
-  # Plan name reported to clients. Valid: free | pro | lifetime_pro | unlimited
-  quota_plan: "pro"
-
   quota:
     blob_limit: 2147483647           # max blob upload size reported to client
     storage_quota: 9223372036854775807  # total storage quota reported to client
@@ -213,16 +205,6 @@ compat:
     member_limit: 2147483647         # workspace member limit
     copilot_limit: 9223372036854775807
     copilot_used: 0
-
-  billing:
-    # Plan name returned to client. Valid: self_hosted | self_hosted_team | team | pro | enterprise | free
-    plan: "self_hosted_team"
-    # Recurring period. Valid: lifetime | monthly | yearly
-    recurring: "lifetime"
-    currency: "USD"
-    subscription:
-      default_status: "active"
-      cancel_status: "canceled"
 
 # ---------------------------------------------------------------------------
 # Calendar (OPTIONAL)

@@ -268,7 +268,7 @@ async fn test_graphql_current_user_query() {
     .await
     .expect("create session");
 
-  let query = r#"{"query": "{ auth { currentUser { id email name } } }"}"#;
+  let query = r#"{"query": "{ currentUser { id email name } }"}"#;
   let response = app
     .clone()
     .oneshot(
@@ -286,7 +286,7 @@ async fn test_graphql_current_user_query() {
   assert_eq!(response.status(), 200);
   let body = response.into_body().collect().await.expect("collect body").to_bytes();
   let json: Value = serde_json::from_slice(&body).expect("JSON parse");
-  assert_eq!(json["data"]["auth"]["currentUser"]["email"], "gql@example.com");
+  assert_eq!(json["data"]["currentUser"]["email"], "gql@example.com");
 
   // Cookie compatibility: GraphQL accepts the legacy AFFiNE session alias too.
   let response = app
@@ -297,27 +297,6 @@ async fn test_graphql_current_user_query() {
         .uri("/graphql")
         .header("content-type", "application/json")
         .header("cookie", format!("affine_sid={}", session.id))
-        .body(Body::from(query))
-        .expect("HTTP request failed"),
-    )
-    .await
-    .expect("HTTP request failed");
-
-  assert_eq!(response.status(), 200);
-  let body = response.into_body().collect().await.expect("collect body").to_bytes();
-  let json: Value = serde_json::from_slice(&body).expect("JSON parse");
-  assert_eq!(json["data"]["auth"]["currentUser"]["email"], "gql@example.com");
-
-  // Legacy client compatibility: root-level field without auth namespace.
-  let query = r#"{"query": "{ currentUser { id email name } }"}"#;
-  let response = app
-    .clone()
-    .oneshot(
-      Request::builder()
-        .method("POST")
-        .uri("/graphql")
-        .header("content-type", "application/json")
-        .header("cookie", format!("affine_session={}", session.id))
         .body(Body::from(query))
         .expect("HTTP request failed"),
     )
@@ -422,8 +401,11 @@ async fn test_graphql_current_user_profile_contract_fields() {
   let json: Value = serde_json::from_slice(&body).expect("JSON parse");
   assert!(json.get("errors").is_none(), "query failed: {}", json);
   assert_eq!(json["data"]["currentUser"]["email"], "profile@example.com");
-  assert_eq!(json["data"]["currentUser"]["quota"]["name"], "Pro");
-  assert_eq!(json["data"]["currentUser"]["quota"]["humanReadable"]["name"], "Pro");
+  assert_eq!(json["data"]["currentUser"]["quota"]["name"], "Standard");
+  assert_eq!(
+    json["data"]["currentUser"]["quota"]["humanReadable"]["name"],
+    "Standard"
+  );
   let features = json["data"]["currentUser"]["features"]
     .as_array()
     .expect("features array");

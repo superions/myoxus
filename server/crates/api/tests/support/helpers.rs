@@ -1319,10 +1319,33 @@ where
   config = config
     .with_database_overrides(&database_config)
     .expect("materialize test app configuration");
-  // Integration consumers capture the live fail-safe overlay catalogs directly
-  // from the shipped 8-bundle Feature source set, matching `server.rs`.
+  // Integration consumers capture the live fail-safe overlay catalogs from a
+  // configured packed `templates.root_dir` (when `features/catalog.yaml` is
+  // present) or directly from the shipped 8-bundle Feature source set.
   let test_instance_id = Uuid::new_v4();
-  let base_html = shipped_html_catalog();
+  let (base_html, base_mail) = {
+    let root = Path::new(&config.templates.root_dir);
+    let catalog_path = root.join("features/catalog.yaml");
+    if catalog_path.is_file() {
+      let catalog_yaml = std::fs::read_to_string(&catalog_path).expect("read test Feature catalog.yaml");
+      let catalog: myoxus_domain::feature_bundle::FeatureBundleCatalogSource =
+        myoxus_contracts::config_document::decode_typed_yaml_document(&catalog_yaml)
+          .expect("decode test Feature catalog.yaml");
+      let release = myoxus_domain::feature_bundle::FeatureReleaseDescriptor {
+        format_version: 1,
+        base: catalog.base.clone(),
+        bundles: catalog.bundles.clone(),
+      };
+      let captured = myoxus_infrastructure::feature_bundles::capture_feature_selection(root, release, catalog)
+        .expect("capture configured test Feature catalog");
+      (
+        captured.resolved.html_catalog.unwrap_or_else(shipped_html_catalog),
+        captured.resolved.mail_catalog.unwrap_or_else(shipped_mail_catalog),
+      )
+    } else {
+      (shipped_html_catalog(), shipped_mail_catalog())
+    }
+  };
   let html_overlay_catalog = Arc::new(
     myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog::new(base_html, test_instance_id)
       .expect("init HTML overlay catalog"),
@@ -1331,7 +1354,6 @@ where
     .reload_from_db(&pool)
     .await
     .expect("reload HTML slot overrides");
-  let base_mail = shipped_mail_catalog();
   let mail_overlay_catalog = Arc::new(
     myoxus_infrastructure::template_slot_override::OverlayMailCatalog::new(base_mail, test_instance_id)
       .expect("init Mail overlay catalog"),

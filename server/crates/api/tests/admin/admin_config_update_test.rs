@@ -85,34 +85,69 @@ fn admin_update_config_persists_and_returns_structured_field_errors() {
       let result = std::panic::AssertUnwindSafe(async {
         let catalog = tempfile::tempdir().expect("operator catalog directory");
         let repository = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        // The checkout is an authoring tree, not a packed release. Reuse the
-        // same admitted native selection as the API fixture's composition root.
-        let features = helpers::feature_source_set();
-        std::fs::create_dir_all(catalog.path().join("features")).expect("create Feature catalog directory");
-        std::fs::write(catalog.path().join("features/catalog.yaml"), myoxus_contracts::config_document::encode_config_yaml(&features.catalog).unwrap()).expect("write admitted Feature catalog");
-        for bundle in &features.bundles {
-          let path = catalog.path().join("features").join(bundle.pin().archive_path());
-          std::fs::create_dir_all(path.parent().unwrap()).expect("create Feature archive directory");
-          std::fs::write(path, bundle.archive.as_ref()).expect("write captured Feature archive");
-        }
+        // Stage a customized `myoxus.features.mail-templates` bundle so the
+        // restart-bound `templates.root_dir` override is proven end-to-end
+        // through the unified 8-bundle Feature catalog loader.
+        let mail_staging = tempfile::tempdir().expect("mail bundle staging directory");
         let source = repository.join("server/templates");
-        let mut directories = vec![std::path::PathBuf::from("mail"), std::path::PathBuf::from("html")];
+        let mut directories = vec![std::path::PathBuf::from("mail")];
         while let Some(relative) = directories.pop() {
-          std::fs::create_dir_all(catalog.path().join(&relative)).expect("create operator template directory");
-          for entry in std::fs::read_dir(source.join(&relative)).expect("read canonical templates") {
-            let entry = entry.expect("canonical template entry");
+          std::fs::create_dir_all(mail_staging.path().join(&relative)).expect("create staged mail directory");
+          for entry in std::fs::read_dir(source.join(&relative)).expect("read canonical mail templates") {
+            let entry = entry.expect("canonical mail template entry");
             let relative = relative.join(entry.file_name());
-            if entry.file_type().expect("template type").is_dir() { directories.push(relative); }
-            else { std::fs::copy(entry.path(), catalog.path().join(relative)).expect("copy canonical template"); }
+            if entry.file_type().expect("template type").is_dir() {
+              directories.push(relative);
+            } else {
+              std::fs::copy(entry.path(), mail_staging.path().join(relative)).expect("copy canonical mail template");
+            }
           }
         }
-        let template = catalog.path().join("mail/en/smtp-test.html");
-        let source = std::fs::read_to_string(&template).expect("SMTP test template");
-        std::fs::write(
-          &template,
-          source.replace("Myoxus · SMTP test message", "Operator startup catalog"),
+        std::fs::create_dir_all(mail_staging.path().join("features/mail-templates"))
+          .expect("create staged mail manifest directory");
+        std::fs::copy(
+          source.join("features/mail-templates/manifest.yaml"),
+          mail_staging.path().join("features/mail-templates/manifest.yaml"),
         )
-        .expect("customize operator subject");
+        .expect("copy mail bundle manifest");
+        let staged_template = mail_staging.path().join("mail/en/smtp-test.html");
+        let original_subject = std::fs::read_to_string(&staged_template).expect("SMTP test template");
+        let write_catalog_with_subject = |subject: &str| {
+          std::fs::write(
+            &staged_template,
+            original_subject.replace("Myoxus · SMTP test message", subject),
+          )
+          .expect("customize staged mail subject");
+          let custom_mail = myoxus_infrastructure::feature_bundles::capture_feature_source(
+            mail_staging.path(),
+            "features/mail-templates/manifest.yaml",
+          )
+          .expect("pack customized mail Feature bundle");
+          let features = helpers::feature_source_set();
+          let mut catalog_source = features.catalog.clone();
+          for pin in &mut catalog_source.bundles {
+            if pin.id == custom_mail.manifest.id {
+              *pin = custom_mail.pin();
+            }
+          }
+          std::fs::create_dir_all(catalog.path().join("features")).expect("create Feature catalog directory");
+          std::fs::write(
+            catalog.path().join("features/catalog.yaml"),
+            myoxus_contracts::config_document::encode_config_yaml(&catalog_source).unwrap(),
+          )
+          .expect("write customized Feature catalog");
+          for bundle in &features.bundles {
+            let effective = if bundle.manifest.id == custom_mail.manifest.id {
+              &custom_mail
+            } else {
+              bundle
+            };
+            let path = catalog.path().join("features").join(effective.pin().archive_path());
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create Feature archive directory");
+            std::fs::write(path, effective.archive.as_ref()).expect("write captured Feature archive");
+          }
+        };
+        write_catalog_with_subject("Operator startup catalog");
         sqlx::query("INSERT INTO app_configs (id, value) VALUES ('templates.root_dir', $1)")
           .bind(json!(catalog.path().to_str().expect("catalog path")))
           .execute(&pool)
@@ -122,11 +157,7 @@ fn admin_update_config_persists_and_returns_structured_field_errors() {
         // before building the actual GraphQL consumer, just like server startup.
         let (smtp_app, _, _) = helpers::setup_app_with_pool(pool.clone()).await;
         // Filesystem edits after capture must not affect this running consumer.
-        std::fs::write(
-          &template,
-          source.replace("Myoxus · SMTP test message", "Edited after startup"),
-        )
-        .expect("edit catalog after capture");
+        write_catalog_with_subject("Edited after startup");
         let sink = myoxus_tests::smtp_fixture::SmtpFixture::start(
           myoxus_tests::smtp_fixture::SmtpFixtureOptions::plain(myoxus_tests::smtp_fixture::SmtpFixtureAuth::None),
         )

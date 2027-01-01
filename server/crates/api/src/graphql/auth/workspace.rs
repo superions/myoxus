@@ -73,7 +73,7 @@ use super::{
   WorkspaceRole, WorkspaceType, compat_default_doc_role_from_domain, compat_public_doc_mode_from_db,
   neutral_user_quota, neutral_user_quota_with_member_usage,
 };
-use crate::config::{CompatibilityQuotaConfig, QuotaPlan};
+use crate::config::{CompatibilityQuotaConfig, NEUTRAL_QUOTA_LABEL};
 use crate::graphql::{DocCompatType, PublicDocModeType};
 
 async fn load_workspace_doc_summary(state: &ApiState, workspace_id: Uuid, doc_id: Uuid) -> Result<Option<String>> {
@@ -2290,7 +2290,7 @@ impl WorkspaceType {
   #[instrument(skip_all)]
   async fn quota(&self, ctx: &Context<'_>) -> UserQuotaType {
     let Ok(state) = ctx.data::<Arc<ApiState>>() else {
-      return neutral_user_quota(QuotaPlan::Pro, &CompatibilityQuotaConfig::default());
+      return neutral_user_quota(&CompatibilityQuotaConfig::default());
     };
 
     // Member count is always needed — available via application service.
@@ -2318,7 +2318,7 @@ impl WorkspaceType {
         let member_limit = state.config.compat.quota.member_limit;
 
         let overcapacity_member_count = (member_count - member_limit).max(0);
-        let plan_name = state.config.compat.quota_plan.display_name().to_string();
+        let quota_label = NEUTRAL_QUOTA_LABEL.to_string();
         let quota = &state.config.compat.quota;
 
         trace!(
@@ -2342,7 +2342,7 @@ impl WorkspaceType {
         };
 
         return UserQuotaType {
-          name: plan_name.clone(),
+          name: quota_label.clone(),
           blob_limit: quota.blob_limit,
           storage_quota: effective_for_client,
           used_storage_quota: used_storage,
@@ -2351,7 +2351,7 @@ impl WorkspaceType {
           member_count,
           overcapacity_member_count,
           human_readable: super::UserQuotaHumanReadableType {
-            name: plan_name,
+            name: quota_label,
             blob_limit: super::format_bytes_human(quota.blob_limit as i64),
             storage_quota: super::format_bytes_human(effective_for_client),
             history_period: if quota.history_period <= 0 {
@@ -2372,11 +2372,7 @@ impl WorkspaceType {
     }
 
     // Fallback path: no pool or workspace not found — use static config values.
-    neutral_user_quota_with_member_usage(
-      state.config.compat.quota_plan.clone(),
-      &state.config.compat.quota,
-      member_count,
-    )
+    neutral_user_quota_with_member_usage(&state.config.compat.quota, member_count)
   }
 
   /// List all publicly shared documents in this workspace.

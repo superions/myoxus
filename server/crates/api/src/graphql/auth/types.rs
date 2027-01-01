@@ -493,11 +493,6 @@ pub struct WorkspacePermissions {
   pub workspace_copilot: bool,
   #[graphql(name = "Workspace_Transcription")]
   pub workspace_transcription: bool,
-  /// Compatibility-only field for clients that still select the removed paid
-  /// workspace capability. Myoxus has no payment-management product action,
-  /// so every role receives the neutral value `false`.
-  #[graphql(name = "Workspace_Payment_Manage")]
-  pub workspace_payment_manage: bool,
 }
 
 impl WorkspacePermissions {
@@ -531,30 +526,6 @@ impl WorkspacePermissions {
       workspace_blobs_write: role.can(WorkspaceAction::BlobsWrite),
       workspace_copilot: role.can(WorkspaceAction::Copilot),
       workspace_transcription: role.can(WorkspaceAction::Transcription),
-      workspace_payment_manage: false,
-    }
-  }
-}
-
-#[cfg(test)]
-mod workspace_permissions_tests {
-  use super::*;
-
-  #[test]
-  fn payment_management_compatibility_field_is_neutral_for_every_role() {
-    for role in [
-      WorkspaceRoleModel::External,
-      WorkspaceRoleModel::Reader,
-      WorkspaceRoleModel::Commenter,
-      WorkspaceRoleModel::Collaborator,
-      WorkspaceRoleModel::Manager,
-      WorkspaceRoleModel::Admin,
-      WorkspaceRoleModel::Owner,
-    ] {
-      assert!(
-        !WorkspacePermissions::from_role(role).workspace_payment_manage,
-        "{role:?} must not receive the removed payment-management capability"
-      );
     }
   }
 }
@@ -1389,10 +1360,9 @@ pub struct DeleteDocumentsPermanentlyPayload {
   pub documents: Vec<DeleteDocumentPermanentlyResultType>,
 }
 
-/// GraphQL enum for compatibility feature flags returned in user/workspace contexts.
+/// GraphQL enum for active feature flags returned in user/workspace contexts.
 ///
-/// These represent plan or feature entitlements that the client uses to
-/// gate UI features.  They are derived from [`crate::config::CompatibilityFeature`].
+/// Derived from [`crate::config::CompatibilityFeature`].
 #[derive(Enum, Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Debug)]
 pub enum FeatureType {
   #[graphql(name = "AIEarlyAccess")]
@@ -1401,23 +1371,13 @@ pub enum FeatureType {
   Admin,
   #[graphql(name = "EarlyAccess")]
   EarlyAccess,
-  #[graphql(name = "FreePlan")]
-  FreePlan,
-  #[graphql(name = "LifetimeProPlan")]
-  LifetimeProPlan,
   /// Global manager capability that enables a user as a potential
   /// organizational unit manager. Effective only in combination with an active
   /// `organization_unit_member.role = 'manager'` membership.
   #[graphql(name = "Manager")]
   Manager,
-  #[graphql(name = "ProPlan")]
-  ProPlan,
-  #[graphql(name = "TeamPlan")]
-  TeamPlan,
   #[graphql(name = "UnlimitedCopilot")]
   UnlimitedCopilot,
-  #[graphql(name = "UnlimitedWorkspace")]
-  UnlimitedWorkspace,
 }
 
 impl From<crate::config::CompatibilityFeature> for FeatureType {
@@ -1426,13 +1386,8 @@ impl From<crate::config::CompatibilityFeature> for FeatureType {
       crate::config::CompatibilityFeature::AIEarlyAccess => Self::AIEarlyAccess,
       crate::config::CompatibilityFeature::Admin => Self::Admin,
       crate::config::CompatibilityFeature::EarlyAccess => Self::EarlyAccess,
-      crate::config::CompatibilityFeature::FreePlan => Self::FreePlan,
-      crate::config::CompatibilityFeature::LifetimeProPlan => Self::LifetimeProPlan,
       crate::config::CompatibilityFeature::Manager => Self::Manager,
-      crate::config::CompatibilityFeature::ProPlan => Self::ProPlan,
-      crate::config::CompatibilityFeature::TeamPlan => Self::TeamPlan,
       crate::config::CompatibilityFeature::UnlimitedCopilot => Self::UnlimitedCopilot,
-      crate::config::CompatibilityFeature::UnlimitedWorkspace => Self::UnlimitedWorkspace,
     }
   }
 }
@@ -2421,8 +2376,6 @@ pub enum ServerFeature {
   /// OAuth social login is configured.
   #[graphql(name = "OAuth")]
   OAuth,
-  /// Payment/billing is enabled (always `false` in Myoxus).
-  Payment,
   /// Copilot AI integration is enabled.
   Copilot,
   /// CAPTCHA challenge is enabled on auth endpoints.
