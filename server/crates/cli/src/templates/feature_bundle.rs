@@ -325,7 +325,7 @@ fn prepare_document_addition(
     .join(&source.id)
     .join(format!("{base_version}.myoxus.zip"));
   if !changes.is_empty() && accepted_archive.try_exists()? {
-    bail!("target Basis archive already exists; choose an unpublished forward version");
+    bail!("target Feature bundle archive already exists; choose an unpublished forward version");
   }
   let staged = tempfile::tempdir()?;
   for (path, bytes) in captured
@@ -512,7 +512,7 @@ pub fn run_feature_bundle(command: &FeatureBundleCommand) -> anyhow::Result<()> 
       apply_document_addition(&root, manifest, &prepared)?;
     }
     if prepared.changes.is_empty() {
-      println!("Basis source is unchanged.");
+      println!("Feature bundle source is unchanged.");
     } else {
       for path in prepared.changes.keys() {
         println!(

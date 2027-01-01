@@ -56,9 +56,12 @@ audit_feature_payload() {
   cmp "$snapshot/static/features/release.yaml" "$static/features/release.yaml"
   cmp "$templates/features/release.yaml" "$static/features/release.yaml"
   diff -r "$snapshot/templates/features" "$templates/features"
-  for family in databases assistants documents presentations diagrams; do
+  for family in databases assistants documents presentations diagrams workflows pdf mail html; do
     test ! -e "$templates/$family"
   done
+  local bundle_count
+  bundle_count="$(find "$templates/features" -type f -name '*.myoxus.zip' | wc -l | tr -d '[:space:]')"
+  test "$bundle_count" -eq 8
 }
 audit_native_binaries() {
   local binaries="$1" binary

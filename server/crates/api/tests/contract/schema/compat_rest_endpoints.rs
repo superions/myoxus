@@ -7,11 +7,7 @@ use tower::ServiceExt;
 
 fn test_state() -> ApiState {
   let config = AppConfig::load().expect("config");
-  ApiState::new(config).with_html_catalog(std::sync::Arc::new(
-    myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-      std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"),
-    ),
-  ))
+  ApiState::new(config).with_html_catalog(crate::helpers::html_renderer_provider())
 }
 
 fn test_state_with<F>(mutate: F) -> ApiState
@@ -20,11 +16,7 @@ where
 {
   let mut config = AppConfig::load().expect("config");
   mutate(&mut config);
-  ApiState::new(config).with_html_catalog(std::sync::Arc::new(
-    myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-      std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"),
-    ),
-  ))
+  ApiState::new(config).with_html_catalog(crate::helpers::html_renderer_provider())
 }
 
 #[tokio::test]

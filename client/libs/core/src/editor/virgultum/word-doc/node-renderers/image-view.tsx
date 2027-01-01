@@ -157,14 +157,28 @@ export function openSafeWordDrawingLink(
   if (href.startsWith("#")) {
     const bookmarkName = href.slice(1);
     if (!bookmarkName) return;
-    const canvas = sourceEl?.closest<HTMLElement>(
-      '[data-testid="word-doc-canvas-scroll"]',
-    );
+    const canvas =
+      sourceEl?.closest<HTMLElement>(
+        '[data-testid="word-doc-canvas-scroll"]',
+      ) ??
+      document.querySelector<HTMLElement>(
+        '[data-testid="word-doc-canvas-scroll"]',
+      );
     if (!canvas) return;
+    const needle = bookmarkName.toLowerCase();
     const escaped = escapeAttrValue(bookmarkName);
-    const target =
-      canvas.querySelector<HTMLElement>(`[data-word-bookmark="${escaped}"]`) ??
-      canvas.querySelector<HTMLElement>(`[id="${escaped}"]`);
+    let target: HTMLElement | null = null;
+    for (const candidate of canvas.querySelectorAll<HTMLElement>(
+      "[data-word-bookmark]",
+    )) {
+      if (candidate.dataset.wordBookmark?.toLowerCase() === needle) {
+        target = candidate;
+        break;
+      }
+    }
+    if (!target) {
+      target = canvas.querySelector<HTMLElement>(`[id="${escaped}"]`);
+    }
     target?.scrollIntoView({ behavior: "smooth", block: "center" });
     return;
   }

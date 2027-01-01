@@ -50,11 +50,7 @@ fn build_tool_state(pool: &sqlx::PgPool) -> McpToolState {
     true,
   ));
   McpToolState {
-    html_catalog: Some(Arc::new(
-      myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"),
-      ),
-    )),
+    html_catalog: Some(crate::helpers::html_renderer_provider()),
     workspace_service,
     workspace_settings_service: Some(workspace_settings_service),
     workspace_overview_lifecycle: None,

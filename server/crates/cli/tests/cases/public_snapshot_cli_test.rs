@@ -37,6 +37,10 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
   let empty_workspace = Uuid::new_v4();
   let private_workspace = Uuid::new_v4();
   let external_workspace = Uuid::new_v4();
+  let _slot_lock = support::TEMPLATE_SLOT_OVERRIDES_LOCK
+    .get_or_init(|| tokio::sync::Mutex::new(()))
+    .lock()
+    .await;
   let fixture_pool = pool.clone();
   // A CLI owns its own DB connection. Always clean committed fixtures, including
   // assertion failures, rather than relying on the parent test transaction.
@@ -351,37 +355,45 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
       .await
       .expect("configure overview fixture");
 
-    let template_root = tempfile::tempdir().expect("external snapshot template root");
-    support::copy_feature_templates(template_root.path());
-    let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html");
-    for name in myoxus_public_render::HTML_CATALOG_FILES {
-      let target = template_root.path().join("html").join(name);
-      fs::create_dir_all(target.parent().unwrap()).unwrap();
-      fs::copy(shipped.join(name), &target).unwrap();
+    let base_html = support::feature_sources()
+      .resolved
+      .html_catalog
+      .as_ref()
+      .expect("shipped HTML catalog in Feature Bundles");
+    let custom_shell = String::from_utf8(base_html.files["public_page.html.tera"].clone())
+      .expect("public_page.html.tera UTF-8")
+      .replace("</body>", "<p data-snapshot-catalog>External snapshot shell</p></body>");
+    let custom_css = format!(
+      "{}\n/* external snapshot stylesheet */\n",
+      String::from_utf8(base_html.files["assets/public.css"].clone()).expect("public.css UTF-8")
+    );
+    let expected_js = base_html.files["assets/public.js"].clone();
+    sqlx::query("DELETE FROM template_slot_overrides WHERE scope = 'html'")
+      .execute(&pool)
+      .await
+      .expect("clean HTML overrides before snapshot test");
+    for (slot_path, bytes) in [
+      ("public_page.html.tera", custom_shell.as_bytes()),
+      ("assets/public.css", custom_css.as_bytes()),
+    ] {
+      let sha = hex::encode(Sha256::digest(bytes));
+      sqlx::query(
+        "INSERT INTO template_slot_overrides (scope, slot_path, content_bytes, sha256)
+         VALUES ('html', $1, $2, $3)",
+      )
+      .bind(slot_path)
+      .bind(bytes)
+      .bind(sha)
+      .execute(&pool)
+      .await
+      .expect("seed HTML sparse override for snapshot test");
     }
-    let shell = template_root.path().join("html/public_page.html.tera");
-    fs::write(
-      &shell,
-      fs::read_to_string(&shell)
-        .unwrap()
-        .replace("</body>", "<p data-snapshot-catalog>External snapshot shell</p></body>"),
-    )
-    .unwrap();
-    let css = template_root.path().join("html/assets/public.css");
-    fs::write(
-      &css,
-      format!(
-        "{}\n/* external snapshot stylesheet */\n",
-        fs::read_to_string(&css).unwrap()
-      ),
-    )
-    .unwrap();
-    let js = template_root.path().join("html/assets/public.js");
-    fs::write(
-      &js,
-      format!("{}\n/* external snapshot script */\n", fs::read_to_string(&js).unwrap()),
-    )
-    .unwrap();
+    let mut effective_html_files = base_html.files.clone();
+    effective_html_files.insert("public_page.html.tera".into(), custom_shell.into_bytes());
+    effective_html_files.insert("assets/public.css".into(), custom_css.as_bytes().to_vec());
+    let expected_renderer =
+      myoxus_public_render::HtmlRenderer::from_files_with_defaults(&effective_html_files, &base_html.files)
+        .expect("compile expected effective HTML renderer");
     let output_root = tempfile::tempdir().expect("snapshot output root");
     let storage_root = tempfile::tempdir().expect("snapshot blob root");
     let image = include_bytes!(concat!(
@@ -405,7 +417,6 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
     let output = support::cli_command()
       .env("RUN_MODE", "development")
       .env("MYOXUS__DATABASE__URL", database_url())
-      .env("MYOXUS__TEMPLATES__ROOT_DIR", template_root.path())
       .env("MYOXUS__SERVER__ORIGIN", "http://source-api.invalid")
       .arg("public")
       .arg("export")
@@ -559,14 +570,9 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
     assert!(document.contains("data-snapshot-catalog") && public_index.contains("data-snapshot-catalog"));
     assert_eq!(
       fs::read(release.join("assets/public.css")).unwrap(),
-      fs::read(&css).unwrap()
+      custom_css.as_bytes()
     );
-    assert_eq!(
-      fs::read(release.join("assets/public.js")).unwrap(),
-      fs::read(&js).unwrap()
-    );
-    use myoxus_public_render::HtmlRendererProvider;
-    let catalog = myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(template_root.path().join("html"));
+    assert_eq!(fs::read(release.join("assets/public.js")).unwrap(), expected_js);
     let manifest: serde_json::Value =
       serde_json::from_slice(&fs::read(release.join("manifest.json")).unwrap()).unwrap();
     let exported = manifest["document_routes"]
@@ -590,10 +596,7 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
     );
     assert_eq!(
       manifest["renderer_version"],
-      catalog
-        .renderer()
-        .unwrap()
-        .renderer_version(myoxus_application::public::PUBLIC_RENDERER_VERSION)
+      expected_renderer.renderer_version(myoxus_application::public::PUBLIC_RENDERER_VERSION)
     );
 
     let theme = fs::read_to_string(release.join("theme/theme-runtime-theme.css")).expect("read snapshot theme");
@@ -610,7 +613,6 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
     let activation = support::cli_command()
       .env("RUN_MODE", "development")
       .env("MYOXUS__DATABASE__URL", database_url())
-      .env("MYOXUS__TEMPLATES__ROOT_DIR", template_root.path())
       .args([
         "public",
         "activate-release",
@@ -634,6 +636,10 @@ async fn public_snapshot_uses_authoritative_visibility_external_keys_and_relativ
   })
   .await;
 
+  sqlx::query("DELETE FROM template_slot_overrides WHERE scope = 'html'")
+    .execute(&pool)
+    .await
+    .expect("cleanup snapshot HTML slot overrides");
   sqlx::query("DELETE FROM workspaces WHERE id = ANY($1)")
     .bind(vec![
       public_workspace,

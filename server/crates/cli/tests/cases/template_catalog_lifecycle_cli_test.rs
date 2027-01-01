@@ -153,6 +153,10 @@ async fn cli_templates_overrides_list_export_import_sparse_skip_and_reset() {
   use std::io::Write;
   use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
+  let _slot_lock = support::TEMPLATE_SLOT_OVERRIDES_LOCK
+    .get_or_init(|| tokio::sync::Mutex::new(()))
+    .lock()
+    .await;
   let pool = PgPoolOptions::new()
     .max_connections(3)
     .connect(&support::database_url())
@@ -167,19 +171,16 @@ async fn cli_templates_overrides_list_export_import_sparse_skip_and_reset() {
   let tmp = tempfile::tempdir().expect("tempdir");
   let storage_root = tmp.path().join("storage");
   std::fs::create_dir_all(&storage_root).expect("create storage root");
-  let template_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
 
   let outcome = tokio::spawn({
     let pool = pool.clone();
     let work_dir = tmp.path().to_owned();
-    let template_root = template_root.clone();
     let storage_root = storage_root.clone();
     async move {
       let run = |args: &[&str]| {
         support::cli_command()
           .env("MYOXUS__DATABASE__URL", support::database_url())
           .env("MYOXUS__STORAGE__ROOT", &storage_root)
-          .env("MYOXUS__TEMPLATES__ROOT_DIR", &template_root)
           .args(args)
           .output()
           .expect("run myoxus-cli templates overrides")

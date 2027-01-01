@@ -37,7 +37,7 @@ export function PdfTemplateSourceBadge({
       </Badge>
     );
   }
-  const label = i18n.t("admin.pdf-export.source.admin");
+  const label = i18n.t("admin.documents.custom");
   return (
     <Badge tone="neutral" aria-label={label}>
       {label}
@@ -45,12 +45,25 @@ export function PdfTemplateSourceBadge({
   );
 }
 
-/** Active vs. soft-deleted (recovery view). */
-export function PdfTemplateStatusBadge({ deleted }: { deleted: boolean }) {
+/** Active, incompatible (fail-safe engine mismatch), or soft-deleted. */
+export function PdfTemplateStatusBadge({
+  deleted,
+  engineCompatible = true,
+}: {
+  deleted: boolean;
+  engineCompatible?: boolean;
+}) {
   const i18n = useI18n();
   if (deleted) {
     return (
       <Badge tone="error">{i18n.t("admin.pdf-export.status.deleted")}</Badge>
+    );
+  }
+  if (!engineCompatible) {
+    return (
+      <Badge tone="warning">
+        {i18n.t("admin.templates.status.incompatible")}
+      </Badge>
     );
   }
   return (

@@ -16,7 +16,5 @@ git_sync:
   repo_base_dir: "/var/lib/myoxus/git-sync"
 public_publishing:
   static_export_root: "/var/lib/myoxus/public"
-mail:
-  template_dir: "/usr/share/myoxus/templates/mail"
 logging:
   file_path: "/var/log/myoxus/myoxus.log"

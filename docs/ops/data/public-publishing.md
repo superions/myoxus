@@ -132,21 +132,31 @@ boundary suspends, but does not clear, those document selections.
 
 ## Editing HTML templates
 
-Edit the selected `templates.root_dir` under `html/`: public/private Tera shells,
-`social_card.svg.tera`, `workspace_page.html.tera`, `rsvp_page.html.tera`,
-`assets/public.css`, `assets/public.js` and the four
-`i18n/*.json` files. Preserve locale keys, `{count}` and date placeholders
-`{month}`, `{day}`, `{year}`. Required files must be nonempty bounded regular
-files; symlinked inputs are rejected. Validate edits before deployment: API
-startup rejects broken templates/locales before readiness.
+System HTML templates are shipped inside the release-pinned
+`myoxus.features.html-templates` Feature Bundle. Customize standard page design
+slots via **Admin → Templates → HTML Pages** or `myoxus-cli templates overrides
+--scope html` (stored sparsely in PostgreSQL `template_slot_overrides` with live
+hot-reload across instances, zero server restart required):
 
-Restart the API to capture an edit. Requests continue to check current ACL and
-render every time, but use that startup capture. Existing editor documents do
-not change. CLI HTML export captures the same configured root on its first HTML
-operation; use a new CLI process and re-export to update a snapshot. A restart
-alone leaves previously exported HTML, copied shell assets and PNG social cards
-unchanged. Snapshot manifests include the catalog hash in `renderer_version`;
-activation retains the existing complete-release/current-symlink lifecycle.
+- **Overridable standard-page slots:** `public_page.html.tera`,
+  `workspace_page.html.tera`, `private_page.html.tera`, `rsvp_page.html.tera`,
+  `social_card.svg.tera`, `assets/public.css`, and standard-page
+  `i18n/{en,de,fr,es}.json` (preserve `{count}`, `{month}`, `{day}`, `{year}`
+  placeholders; sparse locale JSON automatically inherits newly introduced
+  release keys).
+- **Non-overridable security/runtime assets:** `mcp_oauth.html.tera`,
+  `assets/mcp-oauth.js`, `assets/public.js`, and `i18n/mcp_oauth/{en,de,fr,es}.json`
+  always come verbatim from the immutable release bundle.
+
+Edits are validated strictly before save and take effect immediately on dynamic
+public routes without restarting the API. Existing editor documents do not
+change. CLI HTML snapshot export (`myoxus-cli public export`) reads the same
+Feature Bundle plus active DB overrides on startup; re-export to reflect updated
+overrides in static snapshots. Snapshot manifests include the effective catalog
+hash in `renderer_version`; activation retains the existing
+complete-release/current-symlink lifecycle. If an older stored override becomes
+incompatible after a release upgrade, the slot fails safe to the release default
+and surfaces an incompatible warning in Admin UI until updated or reset.
 
 ## Nginx example
 

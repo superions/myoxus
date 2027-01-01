@@ -127,10 +127,18 @@ sudo install -m 644 -o myoxus -g myoxus \
 sudo install -d -m 755 /opt/myoxus/static
 sudo cp -r server/static/. /opt/myoxus/static/
 
-# Install email templates
-sudo install -d -m 755 -o myoxus -g myoxus /opt/myoxus/templates
-sudo cp -r server/templates/. /opt/myoxus/templates/
-sudo chown -R myoxus:myoxus /opt/myoxus/templates
+# Pack and install the 8 release-pinned Feature Bundles (and independent release descriptor)
+sudo install -d -m 755 /opt/myoxus/templates
+/usr/local/bin/myoxus-cli templates feature-bundle pack \
+  --root server/templates \
+  --shipped-manifest features/shipped.yaml \
+  --release-base \
+  --output /tmp/myoxus-feature-dist
+sudo cp -a /tmp/myoxus-feature-dist/templates/features /opt/myoxus/templates/
+sudo cp -a /tmp/myoxus-feature-dist/static/features /opt/myoxus/static/
+sudo rm -rf /tmp/myoxus-feature-dist
+sudo find /opt/myoxus/templates/features /opt/myoxus/static/features -type d -exec chmod 0755 {} +
+sudo find /opt/myoxus/templates/features /opt/myoxus/static/features -type f -exec chmod 0644 {} +
 
 # Install helper scripts
 sudo install -d -m 755 /opt/myoxus/scripts

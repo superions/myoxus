@@ -2262,16 +2262,38 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
         })
       }
       "equation" => {
-        let linear = obj_map
+        const MAX_EQUATION_LATEX_BYTES: usize = 8192;
+        let mut linear = obj_map
           .get("linear")
           .and_then(Value::as_str)
           .unwrap_or_default()
           .to_string();
+        let latex = obj_map
+          .get("latex")
+          .and_then(Value::as_str)
+          .map(str::trim)
+          .filter(|s| !s.is_empty());
         let display = obj_map.get("display").and_then(Value::as_bool).unwrap_or(false);
-        let math = match obj_map.get("math") {
+        let mut math: craft_wordmodel::math::Math = match obj_map.get("math") {
           Some(v) if !v.is_null() => serde_json::from_value(v.clone())?,
           _ => Default::default(),
         };
+        if math.is_empty()
+          && let Some(src) = latex
+          && src.len() <= MAX_EQUATION_LATEX_BYTES
+        {
+          let nodes = craft_wordmodel::math_latex::parse_latex(src);
+          if !nodes.is_empty() {
+            let canonical_linear = craft_wordmodel::math::to_linear(&nodes);
+            if !canonical_linear.is_empty() {
+              linear = canonical_linear;
+            }
+            math = craft_wordmodel::math::Math {
+              nodes,
+              ..Default::default()
+            };
+          }
+        }
         Ok(InlineObject::Equation { linear, display, math })
       }
       "field" => {

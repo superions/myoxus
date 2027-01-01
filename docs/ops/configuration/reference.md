@@ -320,9 +320,9 @@ transport is saved.
 
 ## Template root
 
-| Key                  | Default         | Description                                                                                                                                     |
-| -------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `templates.root_dir` | `"./templates"` | Nonempty shared root containing `mail/`, `documents/`, `pdf/`, `html/` and `databases/`. Non-sensitive, database-writable and restart-required. |
+| Key                  | Default         | Description                                                                                                                                                               |
+| -------------------- | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `templates.root_dir` | `"./templates"` | Nonempty shared root containing `features/catalog.yaml` and release-pinned/optional `.myoxus.zip` Feature Bundles. Non-sensitive, database-writable and restart-required. |
 
 Admin **Templates -> Settings** exposes the root even when the document Registry
 is disabled. Save/reset and YAML writeback use the central configuration writer.
@@ -332,59 +332,48 @@ directory. The packaged working directory is `/opt/myoxus`, so the default root
 resolves to `/opt/myoxus/templates`. In Docker, use the path **inside the API
 container**; saving it does not create a directory or change a mount.
 
-Database starters load `root/databases/catalog.yaml` and its explicitly selected
-immutable YAML versions and pinned Task core. File-format version and semantic
-content version are distinct. Only `.yaml` sources are accepted; JSON remains an
-API/snapshot representation. Every retained reference is bounded, decoded and
-validated before admission. Missing/corrupt files, duplicate/unknown keys,
-escaping paths and digest mismatches stop startup after normal SQL migrations;
-there is no compiled or checkout fallback and no hot reload. Restart captures
-one catalog shared by list and create; source loading itself modifies no instance.
-The managed-definition updater separately applies supported forward transitions.
-
-`root/assistants/catalog.yaml` selects immutable package identities/versions/digests
-for existing Project creation and Task presentation. Both snapshots are admitted
-together. Files own offering order, defaults, finite choices and simple typed
-forms/dialogs; native code owns executable adapters and permissions. Run
-`myoxus-cli templates validate-source-set --root <template-root>` for file-only
+All first-party template families (Databases, Assistants, Documents, Building
+Blocks, Presentations, Diagrams, PDF/Typst, Mail, and HTML) are packaged into
+eight immutable release-pinned Feature Bundles under `root/features/` indexed by
+`root/features/catalog.yaml` and verified against the executable-owned
+`static/features/release.yaml` before startup readiness. Operator-installed
+third-party or custom Feature Bundles may be added under `optional:` in
+`catalog.yaml`. Missing or corrupt archives, duplicate/unknown keys, escaping
+paths, and digest mismatches stop startup fail-closed; there is no compiled or
+loose-directory fallback. Run
+`myoxus-cli templates validate-source-set --root <template-root>` for offline
 admission, adding `--against-root <installed-template-root>` to verify retained
-pins and forward promotion. Delivery checks all dependencies before replacing
-either catalog. No source upload, independent configuration root, dynamic-code
-execution or hot reload is added.
+pins and forward promotion. Changing `templates.root_dir` does not rewrite
+stored documents or registered revisions.
 
-Mail loads `root/mail` and the configured native bundles load from
-`root/documents`. Required missing or invalid inputs stop startup rather than
-falling back to checkout files. Normal mail delivery and Admin SMTP tests share
-the same captured catalog, including when the test selects another SMTP endpoint.
-PDF and HTML retain their existing loaders until their external-catalog cutover.
-Changing the root does not rewrite stored documents or registered revisions.
+### Mail & HTML sparse overrides
 
-### Mail catalog
+System Mail (`en/`, `de/`, `fr/`, `es/`, `it/`, `_layout.html`, `_copy.json`,
+and inline brand/font assets) and Standard HTML defaults are shipped inside
+`myoxus.features.mail-templates` and `myoxus.features.html-templates`. Operator
+customizations are stored sparsely in PostgreSQL (`template_slot_overrides`,
+empty by default) and edited, previewed, exported/imported as ZIPs, or reset via
+**Admin → Templates** or `myoxus-cli templates overrides` with live hot-reload
+across instances (zero restart required).
 
-The directory contains `en/`, `de/`, `fr/`, `es/` and `it/` language folders,
-each with one HTML file per mail type and `_copy.json` for shared translated
-labels. `_layout.html` owns the common design; `assets/` contains the Myoxus mark
-and licensed Inter font files. Edit the subject in the HTML template's `subject`
-block. Its HTML `<title>` becomes the SMTP subject, and the readable text MIME
-alternative is derived from the same rendered document. Template values such as
-`{{ actor }}`, `{{ workspace_name }}` and `{{ url }}` are escaped automatically.
-Do not apply `safe` to recipient, actor or document data.
-
-Recipient account preferences select the mail language, date format, time
-format and time zone. Regional locale codes resolve to their base language.
-Unknown languages use `i18n.default_locale`, then English. Email-change
-confirmation uses the requesting account's language even when the new address
-does not yet belong to an account. Fonts and the mark are included as inline
-MIME resources; clients that do not support embedded web fonts use the template's
-Arial/Helvetica fallback without contacting a third-party service.
-
-Preparation upgrades deployed flat directories without deleting original files.
-Known old stock files receive the new localized defaults. Modified flat files
-are copied into `en/` before missing defaults are seeded; their bodies remain
-customized, missing subjects and the old sign-in control delimiters are repaired.
-Existing files in language folders always take precedence. Flat files remain
-recovery inputs and are no longer loaded by the renderer. Invalid templates or
-missing catalog files fail initialization rather than falling back to raw links.
+- **Mail:** Edit subjects in each template's `subject` block (`<title>` becomes
+  the SMTP subject, and the plain-text MIME alternative is projected from the
+  same rendered HTML). Template values such as `{{ actor }}`,
+  `{{ workspace_name }}`, and `{{ url }}` are autoescaped; never apply `safe` to
+  untrusted fields. Recipient account preferences select language, date/time
+  format, and timezone (`i18n.default_locale`, then English fallback). Normal
+  SMTP and Admin test SMTP share the live `OverlayMailCatalog` provider.
+- **Standard HTML:** Only standard page design slots (`public_page.html.tera`,
+  `workspace_page.html.tera`, `private_page.html.tera`, `rsvp_page.html.tera`,
+  `social_card.svg.tera`, `assets/public.css`, and standard-page
+  `i18n/{en,de,fr,es}.json`) are overridable; security/OAuth/JS runtime assets
+  (`mcp_oauth.html.tera`, `assets/mcp-oauth.js`, `assets/public.js`, and
+  `i18n/mcp_oauth/*.json`) are non-overridable system assets.
+- **Upgrade resilience:** If a previously saved sparse override becomes
+  incompatible after a release upgrade, startup never aborts: the affected slot
+  falls back automatically to the release bundle default, logs an audit event,
+  and surfaces an explicit incompatible status in Admin UI until updated or
+  reset.
 
 ---
 

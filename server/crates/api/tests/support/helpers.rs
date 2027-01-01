@@ -728,11 +728,7 @@ pub(crate) async fn setup_comment_app(mcp: bool) -> (axum::Router, PgPool, Arc<S
     permission,
   )
   .with_metrics_pool(pool.clone())
-  .with_html_catalog(Arc::new(
-    myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-      std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"),
-    ),
-  ));
+  .with_html_catalog(html_renderer_provider());
 
   let router = if mcp {
     let state = state
@@ -1323,14 +1319,10 @@ where
   config = config
     .with_database_overrides(&database_config)
     .expect("materialize test app configuration");
-  // Integration consumers capture the live fail-safe overlay catalogs, matching server main.
+  // Integration consumers capture the live fail-safe overlay catalogs directly
+  // from the shipped 8-bundle Feature source set, matching `server.rs`.
   let test_instance_id = Uuid::new_v4();
-  let base_html = Arc::new(
-    myoxus_infrastructure::feature_bundles::capture_html_catalog_from_root(
-      &std::path::Path::new(&config.templates.root_dir).join("html"),
-    )
-    .expect("capture base HTML catalog"),
-  );
+  let base_html = shipped_html_catalog();
   let html_overlay_catalog = Arc::new(
     myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog::new(base_html, test_instance_id)
       .expect("init HTML overlay catalog"),
@@ -1339,12 +1331,7 @@ where
     .reload_from_db(&pool)
     .await
     .expect("reload HTML slot overrides");
-  let base_mail = Arc::new(
-    myoxus_infrastructure::feature_bundles::capture_mail_catalog_from_root(
-      &std::path::Path::new(&config.templates.root_dir).join("mail"),
-    )
-    .expect("capture base Mail catalog"),
-  );
+  let base_mail = shipped_mail_catalog();
   let mail_overlay_catalog = Arc::new(
     myoxus_infrastructure::template_slot_override::OverlayMailCatalog::new(base_mail, test_instance_id)
       .expect("init Mail overlay catalog"),
@@ -1613,12 +1600,7 @@ where
   if wire_pdf_admin_repos {
     let pdf_blob_store = Arc::new(PdfBlobStore::new(storage.operator()));
     let pdf_template_repo = Arc::new(PgPdfTemplateRepository::new(pool.clone()));
-    let pdf_system_catalog = Arc::new(
-      myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
-        &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
-      )
-      .expect("capture system PDF templates for PDF-export test app"),
-    );
+    let pdf_system_catalog = shipped_pdf_catalog();
     reconcile_system_pdf_templates(pdf_template_repo.clone(), &pool, &pdf_system_catalog)
       .await
       .expect("reconcile system PDF templates for PDF-export test app");
@@ -3040,4 +3022,59 @@ pub fn feature_source_set() -> Arc<myoxus_infrastructure::feature_bundles::Captu
 
 pub fn database_starter_catalog() -> Arc<myoxus_application::database::DatabaseStarterTemplateCatalog> {
   Arc::new(feature_source_set().resolved.databases.clone())
+}
+
+pub fn shipped_pdf_catalog() -> Arc<myoxus_application::feature_bundle::CapturedPdfCatalog> {
+  feature_source_set()
+    .resolved
+    .pdf_catalog
+    .clone()
+    .expect("shipped pdf-templates Feature Bundle must resolve PDF catalog")
+}
+
+pub fn shipped_mail_catalog() -> Arc<myoxus_application::feature_bundle::CapturedMailCatalog> {
+  feature_source_set()
+    .resolved
+    .mail_catalog
+    .clone()
+    .expect("shipped mail-templates Feature Bundle must resolve Mail catalog")
+}
+
+pub fn shipped_html_catalog() -> Arc<myoxus_application::feature_bundle::CapturedHtmlCatalog> {
+  feature_source_set()
+    .resolved
+    .html_catalog
+    .clone()
+    .expect("shipped html-templates Feature Bundle must resolve HTML catalog")
+}
+
+pub fn mail_template_renderer() -> Arc<myoxus_infrastructure::mail::MailTemplateRenderer> {
+  static RENDERER: OnceLock<Arc<myoxus_infrastructure::mail::MailTemplateRenderer>> = OnceLock::new();
+  RENDERER
+    .get_or_init(|| {
+      Arc::new(
+        myoxus_infrastructure::mail::MailTemplateRenderer::from_files(&shipped_mail_catalog().files)
+          .expect("compile shipped Mail catalog"),
+      )
+    })
+    .clone()
+}
+
+pub fn html_renderer_provider() -> Arc<dyn myoxus_public_render::HtmlRendererProvider> {
+  struct StaticHtmlProvider(Arc<myoxus_public_render::HtmlRenderer>);
+  impl myoxus_public_render::HtmlRendererProvider for StaticHtmlProvider {
+    fn renderer(&self) -> Result<Arc<myoxus_public_render::HtmlRenderer>, String> {
+      Ok(Arc::clone(&self.0))
+    }
+  }
+  static PROVIDER: OnceLock<Arc<dyn myoxus_public_render::HtmlRendererProvider>> = OnceLock::new();
+  PROVIDER
+    .get_or_init(|| {
+      let renderer = Arc::new(
+        myoxus_public_render::HtmlRenderer::from_files(shipped_html_catalog().files.clone())
+          .expect("compile shipped HTML catalog"),
+      );
+      Arc::new(StaticHtmlProvider(renderer))
+    })
+    .clone()
 }

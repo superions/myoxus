@@ -1895,13 +1895,17 @@ mod tests {
   use std::path::Path;
 
   fn load_base_html() -> Arc<CapturedHtmlCatalog> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html");
-    Arc::new(crate::feature_bundles::capture_html_catalog_from_root(&root).expect("capture base HTML"))
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+    let bundle = crate::feature_bundles::capture_feature_source(&root, "features/html-templates/manifest.yaml")
+      .expect("capture base HTML bundle");
+    Arc::new(bundle.html_catalogs["html.catalog"].clone())
   }
 
   fn load_base_mail() -> Arc<CapturedMailCatalog> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/mail");
-    Arc::new(crate::feature_bundles::capture_mail_catalog_from_root(&root).expect("capture base Mail"))
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+    let bundle = crate::feature_bundles::capture_feature_source(&root, "features/mail-templates/manifest.yaml")
+      .expect("capture base Mail bundle");
+    Arc::new(bundle.mail_catalogs["mail.catalog"].clone())
   }
 
   fn make_override(scope: TemplateSlotScope, slot_path: &str, bytes: &[u8]) -> TemplateSlotOverride {

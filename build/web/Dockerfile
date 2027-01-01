@@ -45,6 +45,9 @@ COPY server/templates/features/building-blocks/manifest.yaml server/templates/fe
 COPY server/templates/features/document-templates/manifest.yaml server/templates/features/document-templates/manifest.yaml
 COPY server/templates/features/presentations/manifest.yaml server/templates/features/presentations/manifest.yaml
 COPY server/templates/features/diagrams/manifest.yaml server/templates/features/diagrams/manifest.yaml
+COPY server/templates/features/pdf-templates/manifest.yaml server/templates/features/pdf-templates/manifest.yaml
+COPY server/templates/features/mail-templates/manifest.yaml server/templates/features/mail-templates/manifest.yaml
+COPY server/templates/features/html-templates/manifest.yaml server/templates/features/html-templates/manifest.yaml
 COPY build/scripts/templates/generate-document-bundles.mjs build/scripts/templates/generate-document-bundles.mjs
 COPY build/scripts/templates/native-payload.mjs build/scripts/templates/native-payload.mjs
 COPY build/scripts/frontends/verify-public-static-root.sh build/scripts/frontends/verify-public-static-root.sh

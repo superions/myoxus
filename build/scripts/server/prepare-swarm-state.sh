@@ -67,6 +67,6 @@ bash "$(dirname "${BASH_SOURCE[0]}")/prepare-templates.sh" \
   --server-image "$SERVER_IMAGE" --output "$TEMPLATE_HOST_DIR" --owner "$API_USER"
 docker run --rm --user "$API_USER" \
   -v "$TEMPLATE_HOST_DIR:/templates:ro" alpine:3.20 \
-  sh -ec 'test -d /templates/mail && test -f /templates/features/catalog.yaml; unreadable=$(find -L /templates ! -type d ! -exec test -r {} \; -print); test -z "$unreadable" || { printf "Unreadable template paths: %s\n" "$unreadable" >&2; exit 1; }'
+  sh -ec 'test -f /templates/features/catalog.yaml; unreadable=$(find -L /templates ! -type d ! -exec test -r {} \; -print); test -z "$unreadable" || { printf "Unreadable template paths: %s\n" "$unreadable" >&2; exit 1; }'
 
 echo "[PASS] Swarm state directories are prepared for API UID:GID $API_UID:$API_GID"

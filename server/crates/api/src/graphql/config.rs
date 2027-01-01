@@ -216,13 +216,16 @@ async fn send_test_email_via_smtp(
   target_email: &str,
   additional_ca: Option<&myoxus_infrastructure::tls::ValidatedCaBundle>,
 ) -> Result<()> {
-  let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/mail");
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+  let bundle =
+    myoxus_infrastructure::feature_bundles::capture_feature_source(&root, "features/mail-templates/manifest.yaml")
+      .expect("capture shipped mail-templates bundle");
   send_test_email_with_templates(
     config,
     target_email,
     additional_ca,
     std::sync::Arc::new(
-      myoxus_infrastructure::mail::MailTemplateRenderer::new(directory.to_str().expect("template path"))
+      myoxus_infrastructure::mail::MailTemplateRenderer::from_files(&bundle.mail_catalogs["mail.catalog"].files)
         .expect("mail catalog"),
     ),
     "en",

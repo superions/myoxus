@@ -97,9 +97,9 @@ It requires no preliminary Snapshot export/import or publication and changes no
 source or Registry state. Import the downloaded ZIP through the existing
 **Import** tab when you want to publish and assign it centrally.
 
-The same ZIP can enter the developer-owned mandatory Basis Feature through
-`myoxus-cli templates feature-bundle add-document`. See the complete
-[native source and Basis authoring journey](document-template-bundles.md#export-an-authored-workspace-template).
+The same ZIP can enter the developer-owned first-party Feature Bundle set
+through `myoxus-cli templates feature-bundle add-document`. See the complete
+[native source and Feature Bundle authoring journey](document-template-bundles.md#export-an-authored-workspace-template).
 
 ---
 
@@ -219,7 +219,7 @@ Operators can author pure `manifest.json` + `templates/*` archives with zero bui
 
 ### Validation rules
 
-Every upload (Admin UI, API, CLI, or Basis Feature capture) enforces strict content-first validation:
+Every upload (Admin UI, API, CLI, or first-party Feature Bundle capture) enforces strict content-first validation:
 
 - **Deterministic compression-independent checksum:** `manifest.checksum` is the SHA-256 hex digest of the canonical UTF-8 preimage (`myoxus-diagram-bundle-v1`) covering bundle metadata, optional cover SHA-256, and sorted `(sourcePath, sourceSha256, previewPath, previewSha256)` entry metadata — not raw ZIP bytes. Re-packing identical sources preserves checksum identity across compression settings.
 - **Entry count, identifier, and archive limits:** A bundle must declare between **1 and 128** template entries (each with a unique lowercase slug `id` of at most **128** characters and at most **24** tags), keep each `.mmd`/`.bpmn` source within **2 MiB** and each `.svg` preview within **1 MiB**, and stay within `template_registry.import_max_bundle_size_mb` and `template_registry.zip_limits` (default `max_entries: 512`, fitting a full 128-template bundle with per-template previews, `manifest.json`, and `previews/cover.svg`). Undeclared files, duplicate ZIP entries, duplicate template IDs, duplicate `sourcePath` values, and missing declared files are rejected.

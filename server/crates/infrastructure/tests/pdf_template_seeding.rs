@@ -31,7 +31,7 @@ use uuid::Uuid;
 use myoxus_application::feature_bundle::CapturedPdfCatalog;
 use myoxus_domain::entities::PdfTemplateFile;
 use myoxus_domain::repositories::PdfTemplateRepository;
-use myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root;
+use myoxus_infrastructure::feature_bundles::capture_shipped_feature_source_set;
 use myoxus_infrastructure::pdf_export::{
   PdfBlobStore, PgPdfTemplateRegistry, PgPdfTemplateRepository, SYSTEM_TEMPLATE_SLUGS,
   ensure_default_pdf_template_assignments, export_pdf_template_zip, reconcile_system_pdf_templates, system_template_id,
@@ -42,10 +42,11 @@ use myoxus_pdf_export::template_v2::PdfTemplateRegistry;
 const REQUIRED_BUNDLE_FILES: &[&str] = &["main.typ", "preamble.typ", "theme.typ", "i18n/en.json", "i18n/de.json"];
 
 fn load_system_catalog() -> Arc<CapturedPdfCatalog> {
-  Arc::new(
-    capture_pdf_catalog_from_root(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"))
-      .expect("capture shipped system PDF catalog"),
-  )
+  capture_shipped_feature_source_set(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates"))
+    .expect("capture shipped Feature source set")
+    .resolved
+    .pdf_catalog
+    .expect("shipped system PDF catalog")
 }
 
 async fn setup_pool() -> PgPool {

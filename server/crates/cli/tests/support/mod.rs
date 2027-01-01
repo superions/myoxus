@@ -8,6 +8,10 @@ const DEFAULT_TEST_DATABASE_URL: &str = "postgres://myoxus_test:myoxus_test@loca
 pub const REQUIRED_TEST_PORT: u16 = 5434;
 const REQUIRED_TEST_DATABASE: &str = "myoxus_test";
 
+/// Serialize CLI integration tests that mutate the global `template_slot_overrides` table.
+#[allow(dead_code)]
+pub static TEMPLATE_SLOT_OVERRIDES_LOCK: std::sync::OnceLock<tokio::sync::Mutex<()>> = std::sync::OnceLock::new();
+
 /// Real shipped bytes are cached in memory only; each process fixture gets its
 /// own distribution paths, independent of Cargo's shared target/static tree.
 #[allow(dead_code)]
@@ -70,10 +74,6 @@ pub fn cli_command() -> CliCommand {
     myoxus_contracts::config_document::encode_config_yaml(&feature_sources().release).unwrap(),
   )
   .expect("write independent CLI release expectation");
-  copy_tree(
-    &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"),
-    &root.join("templates/html"),
-  );
   let mut command = std::process::Command::new(executable);
   command.env("MYOXUS__TEMPLATES__ROOT_DIR", root.join("templates"));
   CliCommand {
@@ -114,19 +114,6 @@ pub fn copy_feature_templates(root: &std::path::Path) {
     myoxus_contracts::config_document::encode_config_yaml(&sources.catalog).unwrap(),
   )
   .expect("write native Feature catalog");
-}
-
-fn copy_tree(source: &std::path::Path, target: &std::path::Path) {
-  std::fs::create_dir_all(target).expect("create template fixture directory");
-  for entry in std::fs::read_dir(source).expect("read shipped template directory") {
-    let entry = entry.expect("read shipped template entry");
-    let target = target.join(entry.file_name());
-    if entry.file_type().expect("inspect shipped template entry").is_dir() {
-      copy_tree(&entry.path(), &target);
-    } else {
-      std::fs::copy(entry.path(), target).expect("copy shipped template fixture");
-    }
-  }
 }
 
 /// Add a unique native assistant provider; the mandatory archive/pin remains

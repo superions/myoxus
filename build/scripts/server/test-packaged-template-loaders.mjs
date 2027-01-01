@@ -59,7 +59,7 @@ const pdfBundles = () =>
     "-d",
     "myoxus",
     "-Atc",
-    "SELECT t.id,t.slug,t.version,t.created_by,t.manifest,f.file_path,f.blob_key,f.content_hash FROM pdf_templates t JOIN pdf_template_files f ON f.template_id=t.id ORDER BY t.slug,f.file_path",
+    "SELECT t.id,t.slug,t.version,t.created_by,t.manifest,COALESCE(f.file_path,''),COALESCE(f.blob_key,''),COALESCE(f.content_hash,'') FROM pdf_templates t LEFT JOIN pdf_template_files f ON f.template_id=t.id ORDER BY t.slug,f.file_path",
   );
 const beforePdf = pdfBundles();
 const before = revisions();
@@ -153,6 +153,10 @@ for (const family of [
   "documents",
   "presentations",
   "diagrams",
+  "workflows",
+  "pdf",
+  "mail",
+  "html",
 ]) {
   assert.equal(
     existsSync(join(root, "templates", family)),
@@ -300,6 +304,64 @@ for (const [slug, expectedFormat] of [
     `${slug} must declare diagram templates`,
   );
 }
+assert.equal(
+  catalog.bundles.length,
+  7,
+  "packaged release must pin all 7 thematic bundles alongside base (8 total)",
+);
+const pdfTemplatesBundle = shippedBundleMap.get(
+  "myoxus.features.pdf-templates",
+);
+assert(
+  pdfTemplatesBundle,
+  "missing shipped bundle myoxus.features.pdf-templates",
+);
+assert.equal(
+  pdfTemplatesBundle.manifest.components.filter((c) => c.kind === "pdfTemplate")
+    .length,
+  7,
+  "myoxus.features.pdf-templates must ship all 7 system Typst PDF templates",
+);
+const mailTemplatesBundle = shippedBundleMap.get(
+  "myoxus.features.mail-templates",
+);
+assert(
+  mailTemplatesBundle,
+  "missing shipped bundle myoxus.features.mail-templates",
+);
+assert.equal(
+  mailTemplatesBundle.manifest.components.filter(
+    (c) => c.kind === "mailCatalog",
+  ).length,
+  1,
+  "myoxus.features.mail-templates must ship 1 mailCatalog component",
+);
+const htmlTemplatesBundle = shippedBundleMap.get(
+  "myoxus.features.html-templates",
+);
+assert(
+  htmlTemplatesBundle,
+  "missing shipped bundle myoxus.features.html-templates",
+);
+assert.equal(
+  htmlTemplatesBundle.manifest.components.filter(
+    (c) => c.kind === "htmlCatalog",
+  ).length,
+  1,
+  "myoxus.features.html-templates must ship 1 htmlCatalog component",
+);
+assert.equal(
+  sql("SELECT count(*) FROM pdf_templates WHERE created_by IS NULL").trim(),
+  "7",
+  "PostgreSQL pdf_templates must reconcile all 7 lightweight system metadata rows",
+);
+assert.equal(
+  sql(
+    "SELECT count(*) FROM pdf_template_files f JOIN pdf_templates t ON t.id=f.template_id WHERE t.created_by IS NULL",
+  ).trim(),
+  "0",
+  "PostgreSQL pdf_template_files must contain 0 system template files (served from RAM bundle)",
+);
 const expectedTemplateRevisions = [
   baseManifest,
   ...Array.from(shippedBundleMap.values(), ({ manifest }) => manifest),
@@ -322,7 +384,7 @@ const expectedTemplateRevisions = [
 assert.equal(
   new Set(expectedTemplateRevisions).size,
   expectedTemplateRevisions.length,
-  "shipped template (slug, version) pairs must be unique across all 5 bundles",
+  "shipped template (slug, version) pairs must be unique across all 8 bundles",
 );
 const registeredTemplateRevisions = sql(
   "SELECT e.slug || '|' || r.version FROM template_catalog_entries e JOIN template_revisions r ON r.template_id=e.id ORDER BY e.slug, r.version",
@@ -334,7 +396,7 @@ const registeredTemplateRevisions = sql(
 assert.deepEqual(
   registeredTemplateRevisions,
   expectedTemplateRevisions,
-  "PostgreSQL template_revisions must register every template component across all 5 shipped bundles exactly once",
+  "PostgreSQL template_revisions must register every template component across all 8 shipped bundles exactly once",
 );
 const nativeComponent = async (kind) => {
   const component = baseManifest.components.find(
@@ -1925,33 +1987,40 @@ await rejected(
     }),
   /assistant|invalid source schema/i,
 );
+const pdfPin = pdfTemplatesBundle.pin;
+const pdfRelative = `features/${pdfPin.id}/${pdfPin.version}.myoxus.zip`;
+const mailPin = mailTemplatesBundle.pin;
+const mailRelative = `features/${mailPin.id}/${mailPin.version}.myoxus.zip`;
+const htmlPin = htmlTemplatesBundle.pin;
+const htmlRelative = `features/${htmlPin.id}/${htmlPin.version}.myoxus.zip`;
 await rejected(
-  "mail/en/sign-in.html",
+  "features/catalog.yaml",
+  (file, bytes) => {
+    const mutated = YAML.parse(bytes.toString("utf8"));
+    mutated.bundles = mutated.bundles.filter(
+      (pin) => pin.id !== "myoxus.features.html-templates",
+    );
+    writeFileSync(file, YAML.stringify(mutated));
+  },
+  /invalid Feature release selection|shipped.*bundle|release.*mismatch|catalog\.bundles/i,
+);
+await rejected(
+  mailRelative,
+  (file) => writeFileSync(file, "tampered mail bundle bytes"),
+  /SHA-256 mismatch/,
+);
+await rejected(
+  pdfRelative,
   (file) => unlinkSync(file),
-  /Missing mail template/,
+  /No such file|not found/i,
 );
 await rejected(
-  "mail/en/sign-in.html",
-  (file, bytes) =>
-    writeFileSync(file, Buffer.concat([bytes, Buffer.from("{% if broken %}")])),
-  /invalid Tera syntax/i,
-);
-await rejected(
-  "mail/en/sign-in.html",
-  (file) =>
-    writeFileSync(
-      file,
-      "{% extends '_layout.html' %}{% block introduction %}{% include 'missing-required.html' %}{% endblock introduction %}",
-    ),
-  /missing required include missing-required.html/,
-);
-await rejected(
-  "mail/assets/product-mark.png",
+  htmlRelative,
   (file) => {
     unlinkSync(file);
     symlinkSync("/opt/myoxus/config/default.yaml", file);
   },
-  /escapes mail root/,
+  /path escapes root|symlink/,
 );
 await rejected(
   optionalRelative,
@@ -1988,30 +2057,6 @@ await rejected(
       replaceFile(archive, manifest, "document.zip", await writeZip(document));
     }),
   /already exists with different content|immutable.*different|checksum.*mismatch/i,
-);
-await rejected(
-  "pdf/presentation-navigator/main.typ",
-  (file) => unlinkSync(file),
-  /PDF input.*presentation-navigator\/main.typ.*No such file/i,
-);
-await rejected(
-  "html/private_page.html.tera",
-  (file) => unlinkSync(file),
-  /required HTML catalog file unavailable: private_page.html.tera/,
-);
-await rejected(
-  "html/rsvp_page.html.tera",
-  (file, bytes) =>
-    writeFileSync(
-      file,
-      Buffer.concat([
-        bytes,
-        Buffer.from(
-          "{% if state == 'unavailable' %}{{ missing_delivery_context }}{% endif %}",
-        ),
-      ]),
-    ),
-  /HTML catalog render rsvp_page.html.tera/,
 );
 docker("start", api);
 for (let attempt = 0; attempt < 120; attempt++) {

@@ -61,6 +61,10 @@ import {
   type WordDocNoteRefEntry,
 } from "@virgultum/content/word-doc/notes-ops";
 import {
+  checkControlRangeEditability,
+  prepareEditableControlForDirectTyping,
+} from "@virgultum/content/word-doc/objects-ops";
+import {
   listDocumentSections,
   resolveEffectiveHeaderFooterStoryId,
   type WordDocSectionDescriptor,
@@ -1017,6 +1021,16 @@ export function WordDocWorkspaceSurface({
         },
       };
       if (isCollapsedWordSelection(liveSel)) return;
+      const cutCheck = checkControlRangeEditability(
+        session.ydoc,
+        storyId,
+        liveSel.anchor.blockId,
+        liveSel.anchor.offset,
+        liveSel.focus.blockId,
+        liveSel.focus.offset,
+        "delete",
+      );
+      if (!cutCheck.allowed) return;
 
       let point = {
         blockId: liveSel.anchor.blockId,
@@ -1072,6 +1086,87 @@ export function WordDocWorkspaceSurface({
       readonly text: string;
       readonly files: readonly File[];
     }) => {
+      if (!input.html && !input.text && input.files.length === 0) return;
+
+      const isMultiLine =
+        /[\r\n]/.test(input.text) ||
+        /<(?:p|div|br|li|h[1-6]|tr)\b/i.test(input.html);
+      let targetSel =
+        session.selection?.kind === "text" &&
+        session.selection.storyId === storyId
+          ? session.selection
+          : null;
+      if (!targetSel) {
+        const fallbackStory = session
+          .getOrderedBlocks(storyId)
+          .some((b) => b.kind === "para")
+          ? storyId
+          : BODY_STORY_ID;
+        const fallbackPara = session
+          .getOrderedBlocks(fallbackStory)
+          .find((b): b is WordDocParaBlock => b.kind === "para");
+        if (fallbackPara) {
+          const endOff = paragraphAlignedText(
+            session,
+            fallbackStory,
+            fallbackPara.blockId,
+          ).length;
+          targetSel = {
+            kind: "text",
+            storyId: fallbackStory,
+            anchor: { blockId: fallbackPara.blockId, offset: endOff },
+            focus: { blockId: fallbackPara.blockId, offset: endOff },
+          };
+          session.setSelection(targetSel);
+        }
+      }
+      if (targetSel) {
+        const pasteStoryId = targetSel.storyId;
+        const pasteCheck = checkControlRangeEditability(
+          session.ydoc,
+          pasteStoryId,
+          targetSel.anchor.blockId,
+          targetSel.anchor.offset,
+          targetSel.focus.blockId,
+          targetSel.focus.offset,
+          isMultiLine ? "insertParagraph" : "insert",
+        );
+        if (!pasteCheck.allowed) return;
+        let caretPt = {
+          blockId: targetSel.anchor.blockId,
+          offset: targetSel.anchor.offset,
+        };
+        let selectionUpdated = false;
+        session.transactLocal(() => {
+          if (!isCollapsedWordSelection(targetSel)) {
+            caretPt = deleteTextSelectionInSession(
+              session,
+              pasteStoryId,
+              targetSel,
+            );
+            selectionUpdated = true;
+          }
+          const cleared = prepareEditableControlForDirectTyping(
+            session.ydoc,
+            pasteStoryId,
+            caretPt.blockId,
+            caretPt.offset,
+            session.localOrigin,
+          );
+          if (cleared) {
+            caretPt = cleared;
+            selectionUpdated = true;
+          }
+        });
+        if (selectionUpdated) {
+          session.setSelection({
+            kind: "text",
+            storyId: pasteStoryId,
+            anchor: caretPt,
+            focus: caretPt,
+          });
+        }
+      }
       void session
         .pasteClipboardData(input)
         .then((res) => {
@@ -1697,9 +1792,17 @@ export function WordDocWorkspaceSurface({
         handleNavigateNote(storyId);
         return;
       }
+      if (
+        activeBand &&
+        session &&
+        isStoryDescendantOf(session.ydoc, storyId, activeBand.storyId)
+      ) {
+        setActiveStoryId(storyId);
+        return;
+      }
       handleActivateNoteStory(storyId);
     },
-    [handleActivateNoteStory, handleNavigateNote],
+    [activeBand, handleActivateNoteStory, handleNavigateNote, session],
   );
 
   const handleReturnToNoteAnchor = useCallback(

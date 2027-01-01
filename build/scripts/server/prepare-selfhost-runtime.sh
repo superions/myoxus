@@ -142,12 +142,6 @@ prepare_myoxus_templates() (
     "$MYOXUS_TEMPLATE_VALIDATOR" templates feature-bundle pack \
       --root "$REPO_ROOT/server/templates" "${pack_manifest_args[@]}" \
       --release-base --output "$packed_root"
-    # Non-feature families keep their existing independent preparation owner.
-    for family in mail pdf html; do
-      if [[ -d "$REPO_ROOT/server/templates/$family" ]]; then
-        cp -a "$REPO_ROOT/server/templates/$family" "$packed_root/templates/$family"
-      fi
-    done
     bash "$REPO_ROOT/build/scripts/server/prepare-templates.sh" \
       --source-dir "$packed_root/templates" --validator "$MYOXUS_TEMPLATE_VALIDATOR" \
       --release-manifest "$packed_root/static/features/release.yaml" --output "$MYOXUS_TEMPLATE_HOST_DIR"
@@ -157,7 +151,7 @@ prepare_myoxus_templates() (
   fi
   if ! docker run --rm --user "$API_UID:$API_GID" \
     -v "$MYOXUS_TEMPLATE_HOST_DIR:/templates:ro" alpine:3.20 \
-    sh -ec 'test -d /templates/mail && test -f /templates/features/catalog.yaml; unreadable=$(find -L /templates ! -type d ! -exec test -r {} \; -print); test -z "$unreadable" || { printf "Unreadable template paths: %s\n" "$unreadable" >&2; exit 1; }'; then
+    sh -ec 'test -f /templates/features/catalog.yaml; unreadable=$(find -L /templates ! -type d ! -exec test -r {} \; -print); test -z "$unreadable" || { printf "Unreadable template paths: %s\n" "$unreadable" >&2; exit 1; }'; then
     echo "[FAIL] templates are not readable by API UID:GID $API_UID:$API_GID" >&2
     return 1
   fi

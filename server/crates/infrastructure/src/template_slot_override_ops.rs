@@ -682,9 +682,10 @@ mod tests {
 
   #[test]
   fn html_sample_preview_normalizes_bcp47_locales() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html");
-    let captured = crate::feature_bundles::capture_html_catalog_from_root(&root).expect("capture html");
-    let renderer = HtmlRenderer::from_files(captured.files).expect("html renderer");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+    let bundle = crate::feature_bundles::capture_feature_source(&root, "features/html-templates/manifest.yaml")
+      .expect("capture html bundle");
+    let renderer = HtmlRenderer::from_files(bundle.html_catalogs["html.catalog"].files.clone()).expect("html renderer");
     let (html, content_type) =
       render_html_sample_for_slot(&renderer, "public_page.html.tera", Some("de-DE")).expect("render de-DE");
     assert_eq!(content_type, "text/html; charset=utf-8");

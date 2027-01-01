@@ -549,7 +549,7 @@ async fn interrupted_reminder_fanout_reclaims_pending_claim_and_preserves_receip
   let b = contexts[1].user_id;
   let sink = SmtpFixture::start(SmtpFixtureOptions::plain(SmtpFixtureAuth::None)).await;
   sink.pause_deliveries();
-  let sender = SmtpMailAdapter::new_from_dir(
+  let sender = SmtpMailAdapter::with_renderer(
     MailConfig {
       smtp_host: sink.host().into(),
       smtp_port: sink.port(),
@@ -563,9 +563,8 @@ async fn interrupted_reminder_fanout_reclaims_pending_claim_and_preserves_receip
       from_email: "Myoxus <noreply@example.test>".into(),
     },
     None,
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"),
+    crate::helpers::mail_template_renderer(),
   )
-  .expect("SMTP sender")
   .with_rendering_config("https://myoxus.example.test".into(), "en".into());
   let (socket, calls) = RecordingReminderPort::new();
   let dispatcher = CalendarReminderDispatcher::new(

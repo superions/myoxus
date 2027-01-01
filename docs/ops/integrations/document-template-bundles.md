@@ -106,8 +106,10 @@ candidate, installs `documents/<identifier>/<version>.zip`, adds its ordinary
 document component/export and atomically replaces the checked source manifest.
 Existing identities are immutable: identical replay changes nothing; different
 bytes at the same identity/version are rejected. Unrelated components, links,
-history and policies are retained. Several documents may share one unpublished
-bundle version.
+and policies are retained, while superseded `documentTemplate` components that
+are no longer referenced by any current export or typed local link are pruned
+from the manifest (their historical ZIP files stay in Git). Several documents
+may share one unpublished bundle version.
 
 For a new export, choose `--new-workspace-default true` or `false` explicitly.
 Omit that option for an existing export to preserve its policy. Maintained building
@@ -122,9 +124,11 @@ does not publish a Registry revision, activate a runtime or push Git changes.
 ## Distribution
 
 The release artifact contains the mandatory `myoxus.features.base` archive plus
-every release-pinned first-party thematic bundle (`myoxus.features.building-blocks`,
-`myoxus.features.document-templates`, `myoxus.features.presentations`,
-`myoxus.features.diagrams`) under
+all seven release-pinned first-party thematic bundles
+(`myoxus.features.building-blocks`, `myoxus.features.document-templates`,
+`myoxus.features.presentations`, `myoxus.features.diagrams`,
+`myoxus.features.pdf-templates`, `myoxus.features.mail-templates`, and
+`myoxus.features.html-templates` — 8 first-party bundles total) under
 `templates/features/<bundle-id>/<version>.myoxus.zip`, alongside any explicitly
 selected operator `optional:` bundles. Superseded Feature archives are not part
 of the runtime selection. `features/catalog.yaml` is the sole activation
@@ -133,14 +137,14 @@ the required `base` and release-pinned `bundles` IDs, versions and archive
 digests outside the configurable root, while keeping operator-owned `optional:`
 selections separate and untouched across upgrades. Startup captures and verifies
 the whole selection (`[base, ...bundles, ...optional]`) before document
-registration, managed reconciliation, workers or traffic. There is no loose
-Database/assistant/document/presentation/diagram/workflow catalog fallback.
-Workflow authoring files are excluded from loose runtime collection and template
-seeding too.
+registration, PDF system template reconciliation, Mail/HTML overlay activation,
+managed reconciliation, workers or traffic. There is no loose
+Database/assistant/document/presentation/diagram/workflow/PDF/Mail/HTML catalog
+fallback in runtime packages.
 
 Authoring remains in
-`server/templates/{databases,assistants,documents,presentations,diagrams,workflows}/`,
-indexed by `server/templates/features/shipped.yaml` across the five thematic
+`server/templates/{databases,assistants,documents,presentations,diagrams,workflows,pdf,mail,html}/`,
+indexed by `server/templates/features/shipped.yaml` across the eight first-party
 manifests under `server/templates/features/*/manifest.yaml`. A Feature archive
 contains native YAML definitions, canonical template ZIPs and declared static
 Artwork. Views remain native Database
@@ -235,12 +239,20 @@ requires readback of the complete current selection; retry reuses verified bytes
 Filesystem activation and native SQL registration are separate boundaries. Never
 repair an immutable archive in place or promote an older artifact over a newer
 installed base. After activation, preparation removes Feature files outside the
-selected publication. Registry revisions and workspace pins remain in their
-persisted native owners; they do not require duplicate old Feature wrappers.
+selected publication and prunes retired legacy loose directories (`databases`,
+`assistants`, `documents`, `presentations`, `diagrams`, `workflows`, `pdf`,
+`mail`, `html`) only after the atomic `features/catalog.yaml` rename succeeds.
+Registry revisions and workspace pins remain in their persisted native owners;
+they do not require duplicate old Feature wrappers.
 
-Mail, PDF and HTML remain separate operator-owned families in the same root;
-preparation preserves their existing policy. Keep the complete root mounted.
-See [PDF template operations](../data/pdf-export-templates.md).
+Mail, PDF (Typst), and HTML system defaults are delivered through the same
+release-pinned Feature Bundle mechanism (`myoxus.features.pdf-templates`,
+`myoxus.features.mail-templates`, `myoxus.features.html-templates`). Operator
+customizations for Mail and standard HTML pages are stored sparsely in
+PostgreSQL (`template_slot_overrides`) with live hot-reload via
+**Admin → Templates** or `myoxus-cli templates overrides`, while custom PDF
+templates live in PostgreSQL plus blob storage. See
+[PDF template operations](../data/pdf-export-templates.md).
 
 Document sources use the existing Registry importer, validators and Blob owner.
 Native current/history/default selection commits atomically. It then schedules

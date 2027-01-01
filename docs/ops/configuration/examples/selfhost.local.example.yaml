@@ -169,8 +169,6 @@ mail:
   smtp_user: null # e.g. "myoxus@example.com"
   smtp_pass: null # SMTP password
 
-  template_dir: "/opt/myoxus/templates/mail"
-
   # Set to true to send notification emails (mentions, invites, etc.)
   enable_notification_emails: false
 

@@ -3,9 +3,9 @@
 
 /** @vitest-environment happy-dom */
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const appConfigMock = vi.hoisted(() => ({
   value: {
@@ -25,6 +25,30 @@ const appConfigMock = vi.hoisted(() => ({
   },
 }));
 
+const catalogSummaryMock = vi.hoisted(() => ({
+  value: {
+    entries: [],
+    totalCount: 107,
+    isLoading: false,
+    error: undefined as Error | undefined,
+  },
+}));
+
+const pdfSummaryMock = vi.hoisted(() => ({
+  value: {
+    templates: [
+      { id: "pdf-1", deletedAt: null, engineCompatible: true },
+      { id: "pdf-2", deletedAt: null, engineCompatible: true },
+    ] as Array<{
+      id: string;
+      deletedAt: string | null;
+      engineCompatible?: boolean;
+    }>,
+    isLoading: false,
+    error: undefined as Error | undefined,
+  },
+}));
+
 vi.mock("@myoxus/i18n", () => ({
   useI18n: () => ({
     language: "en",
@@ -40,40 +64,73 @@ vi.mock("../common", () => ({
   useRevalidateServerConfig: () => vi.fn(),
 }));
 
+vi.mock("./api", () => ({
+  useTemplateCatalogQuery: () => catalogSummaryMock.value,
+}));
+
+vi.mock("../pdf-export/api", () => ({
+  usePdfTemplatesQuery: () => pdfSummaryMock.value,
+}));
+
+vi.mock("../pdf-export/components/templates-tab", () => ({
+  TemplatesTab: () => <div data-testid="mock-pdf-templates-tab" />,
+}));
+vi.mock("../pdf-export/components/workspaces-tab", () => ({
+  WorkspacesTab: () => <div data-testid="mock-pdf-workspaces-tab" />,
+}));
+
 vi.mock("./catalog-tab", () => ({
   CatalogTab: () => <div data-testid="mock-catalog-tab" />,
 }));
 vi.mock("./default-policies-tab", () => ({
-  DefaultPoliciesTab: () => null,
+  DefaultPoliciesTab: () => <div data-testid="mock-default-policies-tab" />,
 }));
 vi.mock("./import-tab", () => ({
-  ImportTab: () => null,
+  ImportTab: () => <div data-testid="mock-import-tab" />,
 }));
 vi.mock("./versions-tab", () => ({
-  VersionsTab: () => null,
+  VersionsTab: () => <div data-testid="mock-versions-tab" />,
 }));
 vi.mock("./assignments-tab", () => ({
-  AssignmentsTab: () => null,
+  AssignmentsTab: () => <div data-testid="mock-assignments-tab" />,
 }));
 vi.mock("./jobs-tab", () => ({
-  JobsTab: () => null,
+  JobsTab: () => <div data-testid="mock-jobs-tab" />,
 }));
 vi.mock("./archive-tab", () => ({
-  ArchiveTab: () => null,
+  ArchiveTab: () => <div data-testid="mock-archive-tab" />,
 }));
 vi.mock("./settings-tab", () => ({
-  SettingsTab: () => null,
+  SettingsTab: () => <div data-testid="mock-settings-tab" />,
 }));
 
 import { TemplatesPage } from "./index";
 
-describe("TemplatesPage header MetricStack", () => {
+describe("TemplatesPage consolidated 2-level IA and MetricStack", () => {
+  beforeEach(() => {
+    window.history.replaceState({}, "", "/adminfrontend/templates");
+    catalogSummaryMock.value = {
+      entries: [],
+      totalCount: 107,
+      isLoading: false,
+      error: undefined,
+    };
+    pdfSummaryMock.value = {
+      templates: [
+        { id: "pdf-1", deletedAt: null, engineCompatible: true },
+        { id: "pdf-2", deletedAt: null, engineCompatible: true },
+      ],
+      isLoading: false,
+      error: undefined,
+    };
+  });
+
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
   });
 
-  test("renders localized registry, reconcile mode, and drift scan summary and hides values while loading or errored", () => {
+  test("renders concise content templates, PDF templates, and registry summary and hides values while loading or errored", () => {
     appConfigMock.value = {
       ...appConfigMock.value,
       isLoading: false,
@@ -82,8 +139,6 @@ describe("TemplatesPage header MetricStack", () => {
       appConfig: {
         template_registry: {
           enabled: true,
-          reconcile_default_mode: "managed_until_local_edit",
-          drift_scan_enabled: false,
         },
       },
     };
@@ -97,13 +152,20 @@ describe("TemplatesPage header MetricStack", () => {
     );
 
     const summary = screen.getByTestId("templates-status-summary");
+    expect(summary.textContent).toContain("107");
+    expect(summary.textContent).toContain("2");
     expect(summary.textContent).toContain("admin.common.active");
-    expect(summary.textContent).toContain("admin.templates.badge.managed");
-    expect(summary.textContent).not.toContain("managed_until_local_edit");
-    expect(summary.textContent).toContain("admin.common.disabled");
 
     appConfigMock.value = {
       ...appConfigMock.value,
+      isLoading: true,
+    };
+    catalogSummaryMock.value = {
+      ...catalogSummaryMock.value,
+      isLoading: true,
+    };
+    pdfSummaryMock.value = {
+      ...pdfSummaryMock.value,
       isLoading: true,
     };
     rerender(
@@ -132,5 +194,44 @@ describe("TemplatesPage header MetricStack", () => {
     expect(
       screen.getByTestId("templates-status-summary").textContent,
     ).not.toContain("admin.common.active");
+  });
+
+  test("switches cleanly between Level-1 content, pdf, and settings tabs and Level-2 subtabs", () => {
+    render(
+      <MyoxusUIProvider>
+        <MemoryRouter>
+          <TemplatesPage />
+        </MemoryRouter>
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.queryByTestId("mock-catalog-tab")).not.toBeNull();
+
+    fireEvent.click(screen.getByTestId("templates-tab-pdf"));
+    expect(screen.queryByTestId("mock-pdf-templates-tab")).not.toBeNull();
+    expect(window.location.search).toBe("?tab=pdf");
+
+    fireEvent.click(screen.getByTestId("templates-pdf-tab-workspaces"));
+    expect(screen.queryByTestId("mock-pdf-workspaces-tab")).not.toBeNull();
+    expect(window.location.search).toBe("?tab=pdf&subtab=workspaces");
+
+    fireEvent.click(screen.getByTestId("templates-tab-settings"));
+    expect(screen.queryByTestId("mock-settings-tab")).not.toBeNull();
+    expect(window.location.search).toBe("?tab=settings");
+  });
+
+  test("normalizes legacy top-level content query aliases such as ?tab=import", () => {
+    window.history.replaceState({}, "", "/adminfrontend/templates?tab=import");
+
+    render(
+      <MyoxusUIProvider>
+        <MemoryRouter>
+          <TemplatesPage />
+        </MemoryRouter>
+      </MyoxusUIProvider>,
+    );
+
+    expect(screen.queryByTestId("mock-import-tab")).not.toBeNull();
+    expect(window.location.search).toBe("?subtab=import");
   });
 });

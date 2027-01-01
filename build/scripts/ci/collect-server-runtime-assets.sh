@@ -33,13 +33,9 @@ find "$server_dir/config" -maxdepth 1 -type f -name 'features.*.yaml' -print \
 
 rm -rf "$bundle_dir/templates" "$bundle_dir/static"
 mkdir -p "$bundle_dir/templates"
-# Native authoring sources have one delivery owner: the compiled Feature Bundle.
-for family in "$server_dir/templates/"*; do
-  case "$(basename "$family")" in
-    databases|assistants|documents|presentations|diagrams|features|workflows) continue ;;
-  esac
-  cp -a "$family" "$bundle_dir/templates/"
-done
+# Every first-party template family (databases, assistants, documents,
+# presentations, diagrams, pdf, mail, html) is delivered solely via release-pinned
+# Feature Bundles; ship zero loose authoring trees under templates/.
 cp -a "$server_dir/static" "$bundle_dir/static"
 rm -rf "$bundle_dir/static/features"
 pack_manifest_args=(--manifest features/base/manifest.yaml)
@@ -76,7 +72,7 @@ This archive contains the native Myoxus server runtime payload for Linux x86-64.
 - `bin/myoxus-cli` — administration CLI.
 - `config/default.yaml` — package-owned defaults.
 - `config/local.yaml.example` — starting point for operator configuration.
-- `templates/` — immutable Feature Bundle archives plus mail, PDF and HTML assets.
+- `templates/` — immutable release-pinned Feature Bundle archives (`templates/features/`).
 - `static/` — independent Feature release expectation, fonts and ICC profiles.
 - `systemd/` — example service and environment files.
 - `legal/` — root license, source correspondence, third-party notices,

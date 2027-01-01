@@ -21,7 +21,7 @@ use tokio::time::sleep;
 use uuid::Uuid;
 
 use myoxus_application::ports::{BlobStoragePort, BlobWriteRequest};
-use myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root;
+use myoxus_infrastructure::feature_bundles::capture_shipped_feature_source_set;
 use myoxus_infrastructure::pdf_export::{
   PgPdfTemplateRepository, SYSTEM_TEMPLATE_SLUGS, TemplateEngineMigrationAction, TemplateEngineMigrationError,
   TemplateEngineMigrationService, reconcile_system_pdf_templates, verify_active_pdf_template_engines,
@@ -297,8 +297,11 @@ async fn concurrent_manifest_write_aborts_publication_and_startup_guard_tracks_c
   // (returning Ok with an incompatible report + audit event instead of aborting boot).
   let repository = Arc::new(PgPdfTemplateRepository::new(pool.clone()));
   let system_catalog =
-    capture_pdf_catalog_from_root(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"))
-      .expect("capture system PDF templates");
+    capture_shipped_feature_source_set(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates"))
+      .expect("capture shipped Feature source set")
+      .resolved
+      .pdf_catalog
+      .expect("shipped system PDF catalog");
   reconcile_system_pdf_templates(repository, &pool, &system_catalog)
     .await
     .expect("reconcile current system templates");

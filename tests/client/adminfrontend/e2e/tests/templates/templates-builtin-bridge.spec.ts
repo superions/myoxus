@@ -116,8 +116,8 @@ async function gotoTemplatesPage(page: Page): Promise<void> {
     waitUntil: "domcontentloaded",
     timeout: 20_000,
   });
-  // Wait for the tab list to render before any further interaction.
-  await expect(page.locator('[role="tablist"]')).toBeVisible({
+  // Wait for the content template subnav to render before any further interaction.
+  await expect(page.getByTestId("templates-content-subnav")).toBeVisible({
     timeout: 10_000,
   });
 }

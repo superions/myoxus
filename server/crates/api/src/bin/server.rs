@@ -398,10 +398,11 @@ async fn run(
   let database_starter_catalog = Arc::new(feature_sources.resolved.databases.clone());
   let assistant_package_catalog = Arc::new(feature_sources.resolved.assistants.clone());
   let instance_id = uuid::Uuid::new_v4();
-  let base_html_catalog = Arc::new(
-    myoxus_infrastructure::feature_bundles::capture_html_catalog_from_root(&template_root.join("html"))
-      .map_err(|error| format!("HTML template catalog: {error}"))?,
-  );
+  let base_html_catalog = feature_sources
+    .resolved
+    .html_catalog
+    .clone()
+    .ok_or("shipped feature bundle set is missing required htmlCatalog")?;
   let html_overlay_catalog = Arc::new(
     myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog::new(base_html_catalog, instance_id)
       .map_err(|error| format!("HTML template overlay catalog: {error}"))?,
@@ -410,10 +411,11 @@ async fn run(
     .reload_from_db(&pool)
     .await
     .map_err(|error| format!("HTML template slot overrides reload: {error}"))?;
-  let base_mail_catalog = Arc::new(
-    myoxus_infrastructure::feature_bundles::capture_mail_catalog_from_root(&template_root.join("mail"))
-      .map_err(|error| format!("mail template catalog: {error}"))?,
-  );
+  let base_mail_catalog = feature_sources
+    .resolved
+    .mail_catalog
+    .clone()
+    .ok_or("shipped feature bundle set is missing required mailCatalog")?;
   let mail_overlay_catalog = Arc::new(
     myoxus_infrastructure::template_slot_override::OverlayMailCatalog::new(base_mail_catalog, instance_id)
       .map_err(|error| format!("mail template overlay catalog: {error}"))?,
@@ -1702,13 +1704,14 @@ async fn run(
     state.audit_recorder().clone(),
   ));
 
-  // Capture the immutable in-memory system PDF template catalog up front so
-  // API state validation, startup reconciliation, and the worker registry all
-  // share the exact same snapshot.
-  let pdf_system_catalog = std::sync::Arc::new(
-    myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(&template_root.join("pdf"))
-      .map_err(|error| format!("failed to capture bundled PDF templates: {error}"))?,
-  );
+  // Reuse the immutable in-memory system PDF template catalog already
+  // validated and assembled inside `feature_sources` so API state validation,
+  // startup reconciliation, and the worker registry share one snapshot.
+  let pdf_system_catalog = feature_sources
+    .resolved
+    .pdf_catalog
+    .clone()
+    .ok_or("shipped feature bundle set is missing required pdfTemplate catalog")?;
 
   let state = state
     .with_blob_gc_service(blob_gc_service.clone())

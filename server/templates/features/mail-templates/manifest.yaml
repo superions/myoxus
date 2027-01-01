@@ -1,0 +1,11 @@
+formatVersion: 1
+id: myoxus.features.mail-templates
+version: 1.0.0
+capabilities:
+  mailCatalog: 1
+components:
+  - id: mail.catalog
+    kind: mailCatalog
+    path: mail/_layout.html
+links: []
+exports: []

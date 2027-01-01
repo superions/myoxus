@@ -55,13 +55,12 @@ test -x "$bundle_dir/bin/myoxus-cli"
 test -x "$bundle_dir/bin/myoxus-pdf-compiler"
 test -s "$bundle_dir/config/default.yaml"
 test -s "$bundle_dir/config/local.yaml.example"
-test -d "$bundle_dir/templates/mail"
 test -s "$bundle_dir/templates/features/catalog.yaml"
 cmp -s "$bundle_dir/templates/features/release.yaml" "$bundle_dir/static/features/release.yaml"
 "$bundle_dir/bin/myoxus-cli" templates feature-bundle validate-release \
   --root "$bundle_dir/templates" \
   --release-manifest "$bundle_dir/static/features/release.yaml"
-for native_family in databases assistants documents; do
+for native_family in databases assistants documents presentations diagrams workflows pdf mail html; do
   test ! -e "$bundle_dir/templates/$native_family"
 done
 test -s "$bundle_dir/static/fonts/manifest.json"
@@ -164,7 +163,7 @@ cmp -s "$archive_bundle/templates/features/release.yaml" "$archive_bundle/static
 "$archive_bundle/bin/myoxus-cli" templates feature-bundle validate-release \
   --root "$archive_bundle/templates" \
   --release-manifest "$archive_bundle/static/features/release.yaml"
-for native_family in databases assistants documents; do
+for native_family in databases assistants documents presentations diagrams workflows pdf mail html; do
   test ! -e "$archive_bundle/templates/$native_family"
 done
 
@@ -196,7 +195,7 @@ for package_root in "${package_roots[@]}"; do
   "$package_root/usr/bin/myoxus-cli" templates feature-bundle validate-release \
     --root "$package_root/usr/share/myoxus/templates" \
     --release-manifest "$package_root/usr/share/myoxus/static/features/release.yaml"
-  for family in databases assistants documents; do test ! -e "$package_root/usr/share/myoxus/templates/$family"; done
+  for family in databases assistants documents presentations diagrams workflows pdf mail html; do test ! -e "$package_root/usr/share/myoxus/templates/$family"; done
   test "$(readlink "$package_root/usr/share/myoxus/config/local.yaml")" = /etc/myoxus/local.yaml
   grep -q '^MYOXUS__CONFIG__WRITEBACK_PATH=/var/lib/myoxus/runtime-config/local.yaml$' "$package_root/etc/myoxus/myoxus.env"
 done

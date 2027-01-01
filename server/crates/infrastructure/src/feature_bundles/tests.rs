@@ -418,6 +418,24 @@ fn base_feature_bundle_admits_external_starter_presentation_templates_with_webp_
 
   let shipped_set = capture_shipped_feature_source_set(&shipped())
     .expect("complete shipped multi-bundle source set must capture cleanly");
+  assert_eq!(
+    shipped_set.bundles.len(),
+    8,
+    "shipped.yaml must assemble all 8 first-party Feature Bundles (base + 7 thematic)"
+  );
+  assert_eq!(
+    shipped_set.resolved.pdf_catalog.as_ref().map(|c| c.len()),
+    Some(crate::pdf_export::SYSTEM_TEMPLATE_SLUGS.len()),
+    "shipped pdf-templates bundle must resolve all 7 system Typst PDF templates"
+  );
+  assert!(
+    shipped_set.resolved.mail_catalog.is_some(),
+    "shipped mail-templates bundle must resolve Mail catalog"
+  );
+  assert!(
+    shipped_set.resolved.html_catalog.is_some(),
+    "shipped html-templates bundle must resolve HTML catalog"
+  );
   let base = shipped_set
     .bundles
     .iter()
@@ -841,13 +859,7 @@ fn pdf_mail_and_html_feature_bundles_capture_pack_decode_and_reject_tamper_or_st
       .files
       .contains_key("vendor/myoxus/presentation-adapter.typ")
   );
-  // Transitional root helper matches bundle contents 1:1.
-  let root_pdf = capture_pdf_catalog_from_root(&root.path().join("pdf")).unwrap();
-  assert_eq!(root_pdf.len(), 7);
-  assert_eq!(
-    root_pdf.get("default").unwrap().files["main.typ"],
-    pdf_bundle.pdf_templates["pdf.default"].files["main.typ"]
-  );
+  assert!(pdf_bundle.pdf_templates["pdf.default"].files.contains_key("main.typ"));
 
   // 2. Mail catalog bundle: exact closed inventory, zero `assets/inter-OFL.txt` archive member.
   let mail_source = FeatureBundleSource {
@@ -871,8 +883,11 @@ fn pdf_mail_and_html_feature_bundles_capture_pack_decode_and_reject_tamper_or_st
   let mail_bundle = capture_feature_source(root.path(), "features/mail-templates/manifest.yaml").unwrap();
   assert_eq!(mail_bundle.mail_catalogs.len(), 1);
   assert!(!mail_bundle.files.contains_key("mail/assets/inter-OFL.txt"));
-  let root_mail = capture_mail_catalog_from_root(&root.path().join("mail")).unwrap();
-  assert_eq!(root_mail.files, mail_bundle.mail_catalogs["mail.catalog"].files);
+  assert!(
+    mail_bundle.mail_catalogs["mail.catalog"]
+      .files
+      .contains_key("_layout.html")
+  );
 
   // 3. HTML catalog bundle: all 17 files including split `i18n/mcp_oauth/{en,de,fr,es}.json`.
   let html_source = FeatureBundleSource {
@@ -897,8 +912,10 @@ fn pdf_mail_and_html_feature_bundles_capture_pack_decode_and_reject_tamper_or_st
   assert_eq!(html_bundle.html_catalogs.len(), 1);
   assert_eq!(html_bundle.files.len(), HTML_CATALOG_FILES.len());
   assert!(html_bundle.files.contains_key("html/i18n/mcp_oauth/de.json"));
-  let root_html = capture_html_catalog_from_root(&root.path().join("html")).unwrap();
-  assert_eq!(root_html.files, html_bundle.html_catalogs["html.catalog"].files);
+  assert_eq!(
+    html_bundle.html_catalogs["html.catalog"].files.len(),
+    HTML_CATALOG_FILES.len()
+  );
 
   // 4. First-party assembly wires all 3 catalogs; optional provider claim fails closed.
   let base = capture_feature_source(&shipped(), "features/base/manifest.yaml").unwrap();

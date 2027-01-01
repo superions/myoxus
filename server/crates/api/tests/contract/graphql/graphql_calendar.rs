@@ -61,11 +61,7 @@ async fn setup_test_app(pool: sqlx::PgPool) -> (axum::Router, Arc<ApiState>, Arc
       blob_service,
       storage,
     )
-    .with_html_catalog(Arc::new(
-      myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"),
-      ),
-    ))
+    .with_html_catalog(helpers::html_renderer_provider())
     .with_calendar_service(Arc::new(CalendarService::new(Arc::new(SqlxCalendarRepository::new(
       pool,
     ))))),
@@ -1497,11 +1493,7 @@ async fn calendar_rsvp_external_pages_preserve_http_and_participant_state() {
       .unwrap();
     assert_eq!(stored, partstat);
   }
-  let unavailable = ApiState::new(state.config.clone()).with_html_catalog(Arc::new(
-    myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-      std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"),
-    ),
-  ));
+  let unavailable = ApiState::new(state.config.clone()).with_html_catalog(helpers::html_renderer_provider());
   let response = build_router(unavailable)
     .oneshot(
       Request::builder()

@@ -190,8 +190,11 @@ elif phase == "secret":
     info, body = entry("/run/myoxus/database-url")
     assert info.uid == 1000 and info.mode == 0o600 and body, "database URL must remain private and readable"
 elif phase == "mounted":
-    assert b"operator customization" in access("/opt/myoxus/templates/mail/en/verify-email.html", 4, immutable=False)
-    access("/opt/myoxus/templates/mail/en/change-email.html", 4, immutable=False)
+    access("/opt/myoxus/templates/features/catalog.yaml", 4, immutable=False)
+    for retired in ["databases", "assistants", "documents", "presentations", "diagrams", "workflows", "pdf", "mail", "html"]:
+        assert subprocess.run(["docker", "cp", f"{container}:/opt/myoxus/templates/{retired}", "-"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0, \
+            f"retired loose template directory must not be mounted: {retired}"
     mounts = json.loads(subprocess.check_output(["docker", "inspect", container]))[0]["Mounts"]
     assert any(m["Destination"] == "/opt/myoxus/templates" and not m["RW"] for m in mounts)
 PY
@@ -206,27 +209,19 @@ bash "$SCRIPT_DIR/test-native-template-artifacts.sh" "$IMAGE_NAME" "$FIXTURE_ROO
 
 MYOXUS_TEMPLATE_VALIDATOR_IMAGE="$IMAGE_NAME" bash "$SCRIPT_DIR/test-templates.sh"
 
-echo "=== Verifying external template root and non-destructive seeding ==="
+echo "=== Verifying external Feature Bundle root and legacy loose-dir pruning ==="
+mkdir -p "$FIXTURE_ROOT/templates/mail" "$FIXTURE_ROOT/templates/pdf" "$FIXTURE_ROOT/templates/html"
+printf 'legacy mail\n' >"$FIXTURE_ROOT/templates/mail/legacy.txt"
+printf 'legacy pdf\n' >"$FIXTURE_ROOT/templates/pdf/legacy.txt"
+printf 'legacy html\n' >"$FIXTURE_ROOT/templates/html/legacy.txt"
 bash "$SCRIPT_DIR/prepare-templates.sh" \
   --server-image "$IMAGE_NAME" --output "$FIXTURE_ROOT/templates"
-cmp "$REPO_ROOT/server/templates/mail/en/verify-email.html" \
-  "$FIXTURE_ROOT/templates/mail/en/verify-email.html"
-node - "$FIXTURE_ROOT/templates/mail/en/sign-in.html" <<'NODE'
-const fs=require('node:fs'),file=process.argv[2];
-fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace('Your sign-in link for Myoxus','Operator packaged sign-in').replace('You requested a sign-in link for','packaged operator mail: You requested a sign-in link for'));
-NODE
-
-cmp "$REPO_ROOT/server/templates/mail/en/change-email.html" \
-  "$FIXTURE_ROOT/templates/mail/en/change-email.html"
-# Tera child templates reject top-level HTML outside their blocks.
-printf '\n{# operator customization #}\n' >>"$FIXTURE_ROOT/templates/mail/en/verify-email.html"
-cp "$FIXTURE_ROOT/templates/mail/en/verify-email.html" "$FIXTURE_ROOT/custom-verify.html"
-rm "$FIXTURE_ROOT/templates/mail/en/change-email.html"
-bash "$SCRIPT_DIR/prepare-templates.sh" \
-  --server-image "$IMAGE_NAME" --output "$FIXTURE_ROOT/templates"
-cmp "$FIXTURE_ROOT/custom-verify.html" "$FIXTURE_ROOT/templates/mail/en/verify-email.html"
-cmp "$REPO_ROOT/server/templates/mail/en/change-email.html" \
-  "$FIXTURE_ROOT/templates/mail/en/change-email.html"
+for retired in databases assistants documents presentations diagrams workflows pdf mail html; do
+  if [[ -e "$FIXTURE_ROOT/templates/$retired" ]]; then
+    echo "[FAIL] retired loose directory survived prepare-templates.sh: $retired" >&2
+    exit 1
+  fi
+done
 # Source-directory delivery consumes the same generated release as image
 # delivery. Loose authoring files are inputs to pack, never a runtime fallback.
 docker create --name "$API_CONTAINER" "$IMAGE_NAME" >/dev/null
@@ -234,7 +229,6 @@ docker cp "$API_CONTAINER:/opt/myoxus/templates" "$FIXTURE_ROOT/release-source"
 docker rm "$API_CONTAINER" >/dev/null
 bash "$SCRIPT_DIR/prepare-templates.sh" \
   --source-dir "$FIXTURE_ROOT/release-source" --validator-image "$IMAGE_NAME" --output "$FIXTURE_ROOT/templates"
-cmp "$FIXTURE_ROOT/custom-verify.html" "$FIXTURE_ROOT/templates/mail/en/verify-email.html"
 
 # Consume both deployment definitions: the host path must remain an editable
 # config choice, while the mount must not let the API replace operator files.
@@ -299,7 +293,6 @@ docker create --name "$API_CONTAINER" \
   -v "$FIXTURE_ROOT/templates:/opt/myoxus/templates:ro" "$IMAGE_NAME" >/dev/null
 assert_container_files mounted
 docker rm "$API_CONTAINER" >/dev/null
-cmp "$FIXTURE_ROOT/custom-verify.html" "$FIXTURE_ROOT/templates/mail/en/verify-email.html"
 
 echo "=== Verifying production secret failures are fail-closed and redacted ==="
 if docker run --rm "$IMAGE_NAME" /usr/local/bin/myoxus-cli --version \
@@ -406,8 +399,72 @@ if (info.version !== process.argv[2]) {
 }
 ' "$FIXTURE_ROOT/info.json" "$SERVER_VERSION"
 
-echo "=== Verifying mounted mail delivery and document registration ==="
+echo "=== Verifying sparse Mail override hot-reload, packaged HTML/PDF bundles and document registration ==="
 . "$SCRIPT_DIR/lib-auth-smoke.sh"
+# Verify 0 system files in pdf_template_files and 7 system metadata rows.
+SYSTEM_PDF_COUNT="$(docker exec "$POSTGRES_CONTAINER" psql -U myoxus -d myoxus -Atc "SELECT count(*) FROM pdf_templates WHERE created_by IS NULL")"
+SYSTEM_PDF_FILE_COUNT="$(docker exec "$POSTGRES_CONTAINER" psql -U myoxus -d myoxus -Atc "SELECT count(*) FROM pdf_template_files f JOIN pdf_templates t ON t.id = f.template_id WHERE t.created_by IS NULL")"
+[[ "$SYSTEM_PDF_COUNT" == "7" ]] || { echo "[FAIL] expected 7 system pdf_templates rows, got $SYSTEM_PDF_COUNT" >&2; exit 1; }
+[[ "$SYSTEM_PDF_FILE_COUNT" == "0" ]] || { echo "[FAIL] expected 0 system pdf_template_files rows, got $SYSTEM_PDF_FILE_COUNT" >&2; exit 1; }
+# Verify packaged system PDF template exports cleanly from in-memory Feature Bundle.
+docker exec "$API_CONTAINER" myoxus-cli pdf templates export default -o /opt/myoxus/runtime-config/pdf-default-export.zip >/dev/null
+(
+  cd "$REPO_ROOT"
+  node --input-type=module - "$FIXTURE_ROOT/runtime-config/pdf-default-export.zip" <<'NODE'
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { readZip } from './build/scripts/zip-archive.mjs';
+const archive = await readZip(fs.readFileSync(process.argv[2]));
+assert(archive.has('manifest.json'), 'exported PDF ZIP missing manifest.json');
+assert(archive.has('main.typ'), 'exported PDF ZIP missing main.typ');
+NODE
+)
+rm -f "$FIXTURE_ROOT/runtime-config/pdf-default-export.zip"
+# Verify packaged HTML Feature Bundle renders live HTTP responses cleanly.
+RSVP_STATUS="$(curl -sS -o "$FIXTURE_ROOT/rsvp-invalid.html" -w '%{http_code}' "$API_ORIGIN/api/calendar/rsvp/invalid-packaged-token")"
+[[ "$RSVP_STATUS" == "400" || "$RSVP_STATUS" == "404" || "$RSVP_STATUS" == "410" ]] || {
+  echo "[FAIL] unexpected packaged HTML RSVP status: $RSVP_STATUS" >&2; exit 1
+}
+grep -qi '<!doctype html>' "$FIXTURE_ROOT/rsvp-invalid.html"
+# Customize Mail en/sign-in.html via sparse DB override CLI and verify live hot-reload via Valkey without restart.
+(
+  cd "$REPO_ROOT"
+  node --input-type=module - "$REPO_ROOT/server/templates/mail/en/sign-in.html" "$FIXTURE_ROOT/runtime-config/mail-override.zip" <<'NODE'
+import fs from 'node:fs';
+import { writeZip } from './build/scripts/zip-archive.mjs';
+const custom = fs.readFileSync(process.argv[2], 'utf8')
+  .replace('Your sign-in link for Myoxus', 'Operator packaged sign-in')
+  .replace('You requested a sign-in link for', 'packaged operator mail: You requested a sign-in link for');
+const archive = new Map([['en/sign-in.html', { data: Buffer.from(custom, 'utf8'), directory: false }]]);
+fs.writeFileSync(process.argv[3], await writeZip(archive));
+NODE
+)
+chmod 0644 "$FIXTURE_ROOT/runtime-config/mail-override.zip"
+MAIL_OVERRIDE_SINCE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+docker exec "$API_CONTAINER" myoxus-cli --json templates overrides import \
+  --scope mail /opt/myoxus/runtime-config/mail-override.zip >"$FIXTURE_ROOT/mail-override-import.json"
+rm -f "$FIXTURE_ROOT/runtime-config/mail-override.zip"
+node - "$FIXTURE_ROOT/mail-override-import.json" <<'NODE'
+const assert = require('node:assert/strict');
+const summary = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+assert.equal(summary.importedCount, 1);
+assert.equal(summary.activeOverrideCount, 1);
+NODE
+MAIL_RELOAD_OBSERVED=false
+for _ in $(seq 1 30); do
+  if docker logs --since "$MAIL_OVERRIDE_SINCE" "$API_CONTAINER" 2>&1 \
+    | grep -qF 'received cross-instance template slot override invalidation'; then
+    MAIL_RELOAD_OBSERVED=true
+    break
+  fi
+  sleep 0.5
+done
+[[ "$MAIL_RELOAD_OBSERVED" == true ]] || {
+  echo "[FAIL] API container did not observe Valkey Mail override invalidation" >&2
+  docker logs --tail 50 "$API_CONTAINER" >&2
+  exit 1
+}
+sleep 0.5
 MAIL_RECIPIENT="packaged-template-$SUFFIX@example.test"
 docker exec "$API_CONTAINER" myoxus-cli users create --email "$MAIL_RECIPIENT" --name 'Packaged Mail Recipient' \
   >"$FIXTURE_ROOT/mail-user.json" 2>"$FIXTURE_ROOT/mail-user.stderr"
@@ -524,7 +581,19 @@ done
 docker exec "$API_CONTAINER" myoxus-cli container health
 docker exec "$API_CONTAINER" myoxus-cli users list >>"$CLI_STDOUT" 2>>"$CLI_STDERR"
 assert_container_files mounted
-cmp "$FIXTURE_ROOT/custom-verify.html" "$FIXTURE_ROOT/templates/mail/en/verify-email.html"
+# Verify the DB sparse Mail override persisted across container restart, then reset cleanly to 0 rows.
+docker exec "$API_CONTAINER" myoxus-cli --json templates overrides list --scope mail \
+  >"$FIXTURE_ROOT/mail-overrides-after-restart.json"
+node - "$FIXTURE_ROOT/mail-overrides-after-restart.json" <<'NODE'
+const assert = require('node:assert/strict');
+const slots = JSON.parse(require('node:fs').readFileSync(process.argv[2], 'utf8'));
+const signIn = slots.find(slot => slot.slotPath === 'en/sign-in.html');
+assert.equal(signIn?.status, 'overridden', 'sparse Mail override must persist across container restart');
+NODE
+docker exec "$API_CONTAINER" myoxus-cli templates overrides reset --scope mail en/sign-in.html \
+  >>"$CLI_STDOUT" 2>>"$CLI_STDERR"
+REMAINING_OVERRIDES="$(docker exec "$POSTGRES_CONTAINER" psql -U myoxus -d myoxus -Atc "SELECT count(*) FROM template_slot_overrides")"
+[[ "$REMAINING_OVERRIDES" == "0" ]] || { echo "[FAIL] expected 0 template_slot_overrides after reset, got $REMAINING_OVERRIDES" >&2; exit 1; }
 docker exec "$API_CONTAINER" myoxus-cli config export --raw-source --format json \
   >"$FIXTURE_ROOT/config-after.json"
 node - "$FIXTURE_ROOT/config-after.json" <<'NODE'
@@ -547,7 +616,6 @@ grep -q '^  https_ca_bundle_path: git-sync/packaged-ca.pem$' \
 meeting_revisions >"$FIXTURE_ROOT/meeting-after.txt"
 cmp "$FIXTURE_ROOT/meeting-before.txt" "$FIXTURE_ROOT/meeting-after.txt"
 bash "$SCRIPT_DIR/prepare-templates.sh" --server-image "$IMAGE_NAME" --output "$FIXTURE_ROOT/templates"
-cmp "$FIXTURE_ROOT/custom-verify.html" "$FIXTURE_ROOT/templates/mail/en/verify-email.html"
 
 echo "=== Verifying packaged workspace lifecycle CLI ==="
 LIFECYCLE_EMAIL="workspace-lifecycle-$SUFFIX@packaged.invalid"

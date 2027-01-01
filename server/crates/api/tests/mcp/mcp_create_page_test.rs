@@ -1051,11 +1051,7 @@ fn build_tool_state_with_observability(
     Arc::new(doc_service.clone()),
   );
   McpToolState {
-    html_catalog: Some(Arc::new(
-      myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"),
-      ),
-    )),
+    html_catalog: Some(crate::helpers::html_renderer_provider()),
     workspace_service: WorkspaceService::new(workspace_store),
     workspace_settings_service: None,
     workspace_overview_lifecycle: None,
@@ -2456,25 +2452,21 @@ async fn inv_mcp_compat_document_projection_preserves_structured_html_and_raw_yj
   let (user, _) = helpers::seed_user(&pool, &auth_store, "mcp-cp-rt").await;
   let workspace = create_workspace(&pool, user).await;
 
-  let html_root = tempfile::tempdir().expect("external private HTML catalog");
-  let shipped = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html");
-  for name in myoxus_public_render::HTML_CATALOG_FILES {
-    let target = html_root.path().join(name);
-    std::fs::create_dir_all(target.parent().unwrap()).unwrap();
-    std::fs::copy(shipped.join(name), &target).unwrap();
+  let mut custom_files = helpers::shipped_html_catalog().files.clone();
+  let private_shell = String::from_utf8(custom_files["private_page.html.tera"].clone())
+    .expect("private_page.html.tera must be UTF-8")
+    .replace("</body>", "<p data-private-catalog>External private shell</p></body>");
+  custom_files.insert("private_page.html.tera".into(), private_shell.into_bytes());
+  struct CustomHtmlProvider(Arc<myoxus_public_render::HtmlRenderer>);
+  impl myoxus_public_render::HtmlRendererProvider for CustomHtmlProvider {
+    fn renderer(&self) -> Result<Arc<myoxus_public_render::HtmlRenderer>, String> {
+      Ok(Arc::clone(&self.0))
+    }
   }
-  let shell = html_root.path().join("private_page.html.tera");
-  std::fs::write(
-    &shell,
-    std::fs::read_to_string(&shell)
-      .unwrap()
-      .replace("</body>", "<p data-private-catalog>External private shell</p></body>"),
-  )
-  .unwrap();
   let mut state = build_tool_state(&pool);
-  state.html_catalog = Some(Arc::new(
-    myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(html_root.path().to_owned()),
-  ));
+  state.html_catalog = Some(Arc::new(CustomHtmlProvider(Arc::new(
+    myoxus_public_render::HtmlRenderer::from_files(custom_files).expect("compile custom private HTML catalog"),
+  ))));
   let auth = auth_context(user);
 
   let result = dispatch_tool(

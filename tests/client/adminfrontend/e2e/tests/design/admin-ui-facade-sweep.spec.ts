@@ -158,14 +158,17 @@ const DETAIL_SURFACE_SCENARIOS: DetailSurfaceScenario[] = [
     },
   },
   {
-    routeId: "pdf-export",
+    routeId: "templates",
     surfaceId: "pdf-template-details",
     expectedDrawer: "template details",
     rootSelector: '[role="dialog"]',
     scrollSelector: '[role="dialog"] [data-myoxus-ui-role="drawer-content"]',
     open: async (page) => {
+      await page.getByTestId("templates-tab-pdf").click();
       const heading = page
-        .locator('table [data-myoxus-ui-role="settings-inline-action"]')
+        .locator(
+          'table [data-myoxus-ui-role="settings-inline-action"] >> visible=true',
+        )
         .first();
       await expect(
         heading,

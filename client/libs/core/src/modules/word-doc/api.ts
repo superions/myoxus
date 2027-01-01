@@ -211,6 +211,96 @@ export async function instantiateWordDocTemplate(
   return created;
 }
 
+/** One heading/outline entry returned by `POST /word-fields/refresh` (`WD-09b-1`). */
+export interface WordDocServerTocEntry {
+  readonly level: number;
+  readonly title: string;
+  readonly pageIndex: number;
+  readonly pageNumber: number;
+  readonly bookmark?: string | null;
+}
+
+/** One resolved `PAGEREF` target returned by `POST /word-fields/refresh` (`WD-09b-1`). */
+export interface WordDocServerPageRefEntry {
+  readonly bookmark: string;
+  readonly pageIndex: number;
+  readonly pageNumber: number;
+  readonly formattedPage?: string | null;
+}
+
+/** Body block span for an imported simple TOC (`TOCHeading` + contiguous `TOC*`). */
+export interface WordDocServerTocSpan {
+  readonly startBlock: number;
+  readonly endBlock: number;
+  readonly inSdt: boolean;
+}
+
+/** Server response from `POST /api/workspaces/{ws}/docs/{docId}/word-fields/refresh`. */
+export interface WordDocFieldRefreshResponse {
+  readonly tocEntries: readonly WordDocServerTocEntry[];
+  readonly pageRefs: readonly WordDocServerPageRefEntry[];
+  readonly pageCount: number;
+  readonly tocSpan?: WordDocServerTocSpan | null;
+}
+
+export class WordDocFieldRefreshHttpError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = "WordDocFieldRefreshHttpError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
+/**
+ * Compute authoritative TOC entries, `PAGEREF` page numbers, and total page
+ * count via server `wordcraft-layout` (`WD-09b-1` / `WD-09b-2`).
+ */
+export async function refreshWordDocFields(
+  workspaceId: string,
+  docId: string,
+  options: {
+    readonly markupMode?: WordDocMarkupViewMode;
+    readonly showComments?: boolean;
+    readonly signal?: AbortSignal;
+  } = {},
+): Promise<WordDocFieldRefreshResponse> {
+  const params = new URLSearchParams();
+  if (options.markupMode) {
+    params.set("markup_mode", options.markupMode);
+  }
+  if (options.showComments) {
+    params.set("show_comments", "true");
+  }
+  const qs = params.toString();
+  const url = `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/${encodeURIComponent(docId)}/word-fields/refresh${qs ? `?${qs}` : ""}`;
+  const resp = await fetch(url, {
+    method: "POST",
+    credentials: "include",
+    signal: options.signal,
+  });
+  if (!resp.ok) {
+    let code: string | undefined;
+    let message = `Word field refresh failed (HTTP ${resp.status})`;
+    try {
+      const body = (await resp.json()) as {
+        code?: string;
+        message?: string;
+      };
+      if (typeof body.code === "string") code = body.code;
+      if (typeof body.message === "string" && body.message.trim().length > 0) {
+        message = body.message;
+      }
+    } catch {
+      // Fall back to status-based error text.
+    }
+    throw new WordDocFieldRefreshHttpError(resp.status, message, code);
+  }
+  return (await resp.json()) as WordDocFieldRefreshResponse;
+}
+
 /** Verify an enforcement password (or unlock an unprotected `w:documentProtection` lock) in place. */
 export async function unlockWordDocProtection(
   server: Pick<Server, "gql">,

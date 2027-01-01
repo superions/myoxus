@@ -14,7 +14,7 @@
  *
  * Invariants:
  *   INV-PDF-ADM-E2E-00  Admin can reach /adminfrontend/pdf-export.
- *   INV-PDF-ADM-E2E-01  All six PDF Export sub-pages are reachable.
+ *   INV-PDF-ADM-E2E-01  All four operational PDF Export sub-pages are reachable and legacy template tabs redirect to /adminfrontend/templates?tab=pdf.
  *   INV-PDF-ADM-E2E-02  Template upload workflow blocks invalid bundles.
  *   INV-PDF-ADM-E2E-03  Font approval workflow exposes license-gated controls.
  *   INV-PDF-ADM-E2E-04  Brand edit workflow renders with admin workspace data.
@@ -108,31 +108,18 @@ test.describe("PDF Export admin module", () => {
     await signInAsAdmin(context, adminRequest);
   });
 
-  test("INV-PDF-ADM-E2E-00/01: page and all sub-pages are reachable", async ({
+  test("INV-PDF-ADM-E2E-00/01: operational tabs are reachable and legacy template tabs redirect to /adminfrontend/templates?tab=pdf", async ({
     page,
   }) => {
     await openPdfExport(page);
 
     const tabs = page.locator('[data-testid^="pdf-export-tab-"]');
-    await expect(tabs).toHaveCount(6);
-    await expect(page.getByTestId("pdf-export-tab-templates")).toBeVisible();
-    await expect(page.getByTestId("pdf-export-tab-workspaces")).toBeVisible();
+    await expect(tabs).toHaveCount(4);
     await expect(page.getByTestId("pdf-export-tab-brand")).toBeVisible();
     await expect(page.getByTestId("pdf-export-tab-icc")).toBeVisible();
     await expect(page.getByTestId("pdf-export-tab-jobs")).toBeVisible();
     await expect(page.getByTestId("pdf-export-tab-settings")).toBeVisible();
 
-    await expect(
-      page.getByRole("table", { name: /pdf export templates/i }),
-    ).toBeVisible({ timeout: 10_000 });
-
-    await openTab(page, "pdf-export-tab-workspaces");
-    await expect(page.getByTestId("pdf-export-tab-workspaces")).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-
-    await openTab(page, "pdf-export-tab-brand");
     await expect(page.getByTestId("pdf-export-tab-brand")).toHaveAttribute(
       "aria-selected",
       "true",
@@ -154,12 +141,34 @@ test.describe("PDF Export admin module", () => {
       "aria-selected",
       "true",
     );
+
+    // Header deep-link navigates to Admin -> Templates -> PDF / Typst.
+    await page.getByTestId("pdf-export-manage-templates-link").click();
+    await expect(page).toHaveURL(/\/adminfrontend\/templates\?tab=pdf/);
+    await expect(
+      page.getByRole("table", { name: /pdf export templates/i }),
+    ).toBeVisible({ timeout: 10_000 });
+
+    // Legacy ?tab=workspaces redirects cleanly to /adminfrontend/templates?tab=pdf&subtab=workspaces.
+    await page.goto(`${PDF_EXPORT_URL}?tab=workspaces`, {
+      waitUntil: "networkidle",
+      timeout: 20_000,
+    });
+    await expect(page).toHaveURL(
+      /\/adminfrontend\/templates\?tab=pdf&subtab=workspaces/,
+    );
+    await expect(
+      page.getByTestId("templates-pdf-tab-workspaces"),
+    ).toHaveAttribute("aria-selected", "true");
   });
 
   test("INV-PDF-ADM-E2E-02: invalid template bundle is rejected before upload", async ({
     page,
   }) => {
-    await openPdfExport(page);
+    await page.goto(`${ADMIN_FRONTEND_BASE}/templates?tab=pdf`, {
+      waitUntil: "networkidle",
+      timeout: 20_000,
+    });
     const bundleDir = await createInvalidTemplateBundle();
 
     try {
@@ -221,11 +230,9 @@ test.describe("PDF Export admin module", () => {
       async (themeMode) => {
         await openPdfExport(page);
         await waitForAdminColorScheme(page, themeMode);
-        await assertPdfExportWcag21AA(page, `templates tab (${themeMode})`);
+        await assertPdfExportWcag21AA(page, `brand assets tab (${themeMode})`);
 
         for (const [label, tab] of [
-          ["workspaces tab", "pdf-export-tab-workspaces"],
-          ["brand assets tab", "pdf-export-tab-brand"],
           ["icc profiles tab", "pdf-export-tab-icc"],
           ["render jobs tab", "pdf-export-tab-jobs"],
           ["settings tab", "pdf-export-tab-settings"],

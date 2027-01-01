@@ -12,20 +12,18 @@ use super::{
 use crate::{
   assistant_packages::capture_assistant_package_files_at,
   database_templates::capture_database_template_files_at,
-  mail::{MailTemplateRenderer, required_mail_catalog_files},
-  pdf_export::SYSTEM_TEMPLATE_SLUGS,
+  mail::required_mail_catalog_files,
   template_files::{decode_yaml, read_confined_file},
 };
 use myoxus_application::{
   feature_bundle::{
-    CapturedFeatureBundle, CapturedHtmlCatalog, CapturedMailCatalog, CapturedPdfBundle, CapturedPdfCatalog,
-    MAX_FEATURE_COMPONENTS, MAX_RELEASE_SHIPPED_BUNDLES, assemble_feature_catalogs, canonical_feature_path,
-    resolve_feature_task_core, validate_feature_native_sources, validate_feature_references,
+    CapturedFeatureBundle, MAX_FEATURE_COMPONENTS, MAX_RELEASE_SHIPPED_BUNDLES, assemble_feature_catalogs,
+    canonical_feature_path, resolve_feature_task_core, validate_feature_native_sources, validate_feature_references,
   },
   template_registry::bundle::NestedArchiveBudget,
 };
 use myoxus_domain::{database::DatabaseTemplateTaskCore, feature_bundle::*, repositories::RepoResult};
-use myoxus_public_render::{HTML_CATALOG_FILES, HtmlRenderer};
+use myoxus_public_render::HTML_CATALOG_FILES;
 use sha2::{Digest, Sha256};
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -322,83 +320,4 @@ fn insert_file(
   }
   files.insert(path, bytes);
   Ok(())
-}
-
-/// Transitional authoring-root helper capturing all 7 system Typst PDF bundles
-/// from `<templates_root>/pdf` (used during `UT10-02`–`UT10-04`, retired in `UT10-05`).
-pub fn capture_pdf_catalog_from_root(pdf_root: &Path) -> RepoResult<CapturedPdfCatalog> {
-  let root = pdf_root.canonicalize().map_err(|error| invalid("pdf", error))?;
-  let mut bundles = BTreeMap::new();
-  for &slug in SYSTEM_TEMPLATE_SLUGS {
-    let manifest_rel = format!("{slug}/manifest.json");
-    let manifest_bytes = read_confined_file(&root, &manifest_rel, 256 * 1024, "PDF template catalog")?;
-    let manifest = parse_and_validate_pdf_manifest(&manifest_bytes, slug, &manifest_rel)?;
-    let mut files = BTreeMap::new();
-    let mut total = manifest_bytes.len();
-    for asset in &manifest.assets {
-      let rel = if slug.starts_with("presentation-") && asset.starts_with("vendor/") {
-        asset.clone()
-      } else {
-        format!("{slug}/{asset}")
-      };
-      let bytes = read_confined_file(&root, &rel, 4 * 1024 * 1024, "PDF template catalog")?;
-      total = total
-        .checked_add(bytes.len())
-        .ok_or_else(|| invalid(&rel, "PDF bundle byte size overflow"))?;
-      if total > 16 * 1024 * 1024 {
-        return Err(invalid(&manifest_rel, "PDF bundle exceeds size limit"));
-      }
-      files.insert(asset.clone(), bytes);
-    }
-    bundles.insert(
-      slug.to_string(),
-      CapturedPdfBundle {
-        slug: slug.to_string(),
-        manifest,
-        manifest_bytes,
-        files,
-      },
-    );
-  }
-  Ok(CapturedPdfCatalog { bundles })
-}
-
-/// Transitional authoring-root helper capturing the closed Mail catalog from
-/// `<templates_root>/mail` (used during `UT10-03`–`UT10-04`, retired in `UT10-05`).
-pub fn capture_mail_catalog_from_root(mail_root: &Path) -> RepoResult<CapturedMailCatalog> {
-  let root = mail_root.canonicalize().map_err(|error| invalid("mail", error))?;
-  let mut files = BTreeMap::new();
-  let mut total = 0usize;
-  for relative in required_mail_catalog_files() {
-    let bytes = read_confined_file(&root, &relative, 4 * 1024 * 1024, "Mail template catalog")?;
-    total = total
-      .checked_add(bytes.len())
-      .ok_or_else(|| invalid(&relative, "Mail catalog byte size overflow"))?;
-    if total > 16 * 1024 * 1024 {
-      return Err(invalid(&relative, "Mail catalog exceeds byte limit"));
-    }
-    files.insert(relative, bytes);
-  }
-  MailTemplateRenderer::from_files(&files).map_err(|error| invalid("mail", error))?;
-  Ok(CapturedMailCatalog { files })
-}
-
-/// Transitional authoring-root helper capturing the closed HTML catalog from
-/// `<templates_root>/html` (used during `UT10-03`–`UT10-04`, retired in `UT10-05`).
-pub fn capture_html_catalog_from_root(html_root: &Path) -> RepoResult<CapturedHtmlCatalog> {
-  let root = html_root.canonicalize().map_err(|error| invalid("html", error))?;
-  let mut files = BTreeMap::new();
-  let mut total = 0usize;
-  for &relative in HTML_CATALOG_FILES {
-    let bytes = read_confined_file(&root, relative, 1024 * 1024, "HTML template catalog")?;
-    total = total
-      .checked_add(bytes.len())
-      .ok_or_else(|| invalid(relative, "HTML catalog byte size overflow"))?;
-    if total > 8 * 1024 * 1024 {
-      return Err(invalid(relative, "HTML catalog exceeds byte limit"));
-    }
-    files.insert(relative.to_string(), bytes);
-  }
-  HtmlRenderer::from_files(files.clone()).map_err(|error| invalid("html", error))?;
-  Ok(CapturedHtmlCatalog { files })
 }

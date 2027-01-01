@@ -16,7 +16,9 @@
  *    cache.
  */
 import { useI18n } from "@myoxus/i18n";
+import { DownloadIcon } from "@myoxus/icons/react";
 import {
+  Badge,
   Button,
   Drawer,
   ErrorMessage,
@@ -66,14 +68,18 @@ import type {
 } from "pdfjs-dist";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { formatAdminDateTime } from "../../../utils/locale-format";
+import {
+  formatAdminBytes,
+  formatAdminDateTime,
+} from "../../../utils/locale-format";
 import {
   usePdfTemplateAssignedWorkspacesQuery,
   usePdfTemplateFilesQuery,
   usePdfTemplatePreviewPdfQuery,
   useUpdatePdfTemplateMetadataMutation,
 } from "../api";
-import { PdfTemplateSourceBadge } from "../badges";
+import { PdfTemplateSourceBadge, PdfTemplateStatusBadge } from "../badges";
+import { exportPdfTemplateZip } from "../export-zip";
 import type { PdfTemplateViewModel } from "../format-adapters";
 import { logPdfExportUiEvent } from "../logging";
 import {
@@ -86,11 +92,51 @@ import { UploadTemplateDialog } from "./upload-template-dialog";
 // Tabs
 // ---------------------------------------------------------------------------
 
-function OverviewTab({ template }: { template: PdfTemplateViewModel }) {
+function OverviewTab({
+  template,
+  exporting,
+  onExport,
+}: {
+  template: PdfTemplateViewModel;
+  exporting: boolean;
+  onExport: () => void;
+}) {
   const i18n = useI18n();
   const description = pdfTemplateDisplayDescription(template, i18n.t);
   return (
     <Stack>
+      {!template.isDeleted && template.engineCompatible === false ? (
+        <SettingsNotice
+          tone="warning"
+          title={i18n.t("admin.templates.status.incompatible")}
+          data-testid="pdf-template-detail-incompatible-alert"
+        >
+          <Stack>
+            <SettingsPanelDescription>
+              {i18n.t("admin.pdf-export.detail.incompatible-hint")}
+            </SettingsPanelDescription>
+            {template.engineIncompatibilityReason ? (
+              <SettingsStatusText mono>
+                {template.engineIncompatibilityReason}
+              </SettingsStatusText>
+            ) : null}
+          </Stack>
+        </SettingsNotice>
+      ) : null}
+
+      <SettingsToolbar>
+        <Button
+          variant="secondary"
+          prefix={<DownloadIcon aria-hidden />}
+          loading={exporting}
+          disabled={template.isDeleted}
+          onClick={onExport}
+          data-testid="pdf-template-detail-export-zip"
+        >
+          {i18n.t("admin.pdf-export.action.export-zip")}
+        </Button>
+      </SettingsToolbar>
+
       <SettingsDefinitionList>
         <SettingsDefinitionItem
           label={i18n.t("admin.pdf-export.column.slug")}
@@ -107,6 +153,14 @@ function OverviewTab({ template }: { template: PdfTemplateViewModel }) {
           label={i18n.t("admin.pdf-export.column.source")}
         >
           <PdfTemplateSourceBadge source={template.source} />
+        </SettingsDefinitionItem>
+        <SettingsDefinitionItem
+          label={i18n.t("admin.pdf-export.column.status")}
+        >
+          <PdfTemplateStatusBadge
+            deleted={template.isDeleted}
+            engineCompatible={template.engineCompatible}
+          />
         </SettingsDefinitionItem>
         <SettingsDefinitionItem
           label={i18n.t("admin.pdf-export.detail.schema-version")}
@@ -282,6 +336,7 @@ function FilesTab({ templateId }: { templateId: string }) {
         <TableHeader>
           <TableRow>
             <TableHead>{i18n.t("admin.pdf-export.detail.file-path")}</TableHead>
+            <TableHead>{i18n.t("admin.storage.dir.size")}</TableHead>
             <TableHead>{i18n.t("admin.pdf-export.detail.blob-key")}</TableHead>
             <TableHead>
               {i18n.t("admin.pdf-export.detail.content-hash")}
@@ -293,7 +348,16 @@ function FilesTab({ templateId }: { templateId: string }) {
             <TableRow key={f.filePath}>
               <TableCell mono>{f.filePath}</TableCell>
               <TableCell mono muted>
-                {f.blobKey}
+                {formatAdminBytes(i18n.language, f.byteSize, { fallback: "—" })}
+              </TableCell>
+              <TableCell mono muted>
+                {f.blobKey ? (
+                  f.blobKey
+                ) : (
+                  <Badge tone="info">
+                    {i18n.t("admin.pdf-export.detail.system-bundle")}
+                  </Badge>
+                )}
               </TableCell>
               <TableCell mono muted>
                 {f.contentHash.slice(0, 16)}…
@@ -637,7 +701,19 @@ export function TemplateDetailDrawer({
 }) {
   const i18n = useI18n();
   const [replaceOpen, setReplaceOpen] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const title = pdfTemplateDisplayName(template, i18n.t);
+
+  const handleExport = useCallback(async () => {
+    if (exporting) return;
+    setExporting(true);
+    try {
+      await exportPdfTemplateZip(template, i18n);
+    } finally {
+      setExporting(false);
+    }
+  }, [exporting, i18n, template]);
+
   return (
     <>
       <Drawer
@@ -681,7 +757,11 @@ export function TemplateDetailDrawer({
           </TabsList>
 
           <TabsContent value="overview" layout="stack">
-            <OverviewTab template={template} />
+            <OverviewTab
+              template={template}
+              exporting={exporting}
+              onExport={() => void handleExport()}
+            />
           </TabsContent>
           <TabsContent value="manifest" layout="stack">
             <ManifestTab template={template} />

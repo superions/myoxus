@@ -3,8 +3,15 @@ use super::*;
 use myoxus_application::ports::MailTemplate;
 use serde_json::json;
 
-fn sender(directory: &str) -> SmtpMailAdapter {
-  SmtpMailAdapter::new_from_dir(
+fn shipped_mail_catalog() -> myoxus_application::feature_bundle::CapturedMailCatalog {
+  let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+  let bundle = crate::feature_bundles::capture_feature_source(&root, "features/mail-templates/manifest.yaml")
+    .expect("capture shipped mail-templates bundle");
+  bundle.mail_catalogs["mail.catalog"].clone()
+}
+
+fn sender() -> SmtpMailAdapter {
+  SmtpMailAdapter::with_renderer(
     MailConfig {
       smtp_host: "127.0.0.1".into(),
       smtp_port: 1025,
@@ -18,15 +25,13 @@ fn sender(directory: &str) -> SmtpMailAdapter {
       from_email: "Myoxus <noreply@example.test>".into(),
     },
     None,
-    directory,
+    shipped_test_mail_renderer(),
   )
-  .expect("valid catalog")
 }
-const STOCK: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail");
 
 #[tokio::test]
 async fn complete_catalog_renders_escaped_html_text_and_mime_in_five_languages() {
-  let sender = sender(STOCK);
+  let sender = sender();
   for language in MAIL_LANGUAGES {
     for template in MailTemplate::ALL {
       let mut mail = TemplateMail::new(
@@ -70,8 +75,7 @@ async fn complete_catalog_renders_escaped_html_text_and_mime_in_five_languages()
 
 #[tokio::test]
 async fn upgraded_catalog_tolerates_sparse_copy_json_without_mcp_key_fields() {
-  let stock = std::path::Path::new(STOCK);
-  let base = crate::feature_bundles::capture_mail_catalog_from_root(stock).expect("capture stock mail catalog");
+  let base = shipped_mail_catalog();
   let mut overridden_files = base.files.clone();
   for language in MAIL_LANGUAGES {
     let key = format!("{language}/_copy.json");

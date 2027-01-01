@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import type { WordDocMarkupViewMode } from "@myoxus/core/modules/word-doc/api";
 import type { WordDocSession } from "@virgultum/content/word-doc";
 import { createElement, Fragment, type ReactNode } from "react";
 
@@ -17,6 +18,8 @@ export interface WordDocInsertGroupProps {
   readonly activeStoryId: string;
   readonly activeSectionIndex: number;
   readonly readonly: boolean;
+  readonly markupMode?: WordDocMarkupViewMode;
+  readonly showComments?: boolean;
   readonly workspaceId?: string;
   readonly docId?: string;
   readonly onActivateStory?: (storyId: string) => void;

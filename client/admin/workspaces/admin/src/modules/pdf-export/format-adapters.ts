@@ -24,6 +24,8 @@ export interface PdfTemplateRaw {
   createdBy: string | null;
   createdAt: string;
   deletedAt: string | null;
+  engineCompatible?: boolean;
+  engineIncompatibilityReason?: string | null;
 }
 
 /**
@@ -53,6 +55,8 @@ export interface PdfTemplateViewModel {
   createdAt: string;
   deletedAt: string | null;
   isDeleted: boolean;
+  engineCompatible: boolean;
+  engineIncompatibilityReason: string | null;
 }
 
 const EMPTY_OBJECT: Record<string, unknown> = Object.freeze({});
@@ -140,6 +144,8 @@ export function adaptPdfTemplate(raw: PdfTemplateRaw): PdfTemplateViewModel {
     createdAt: raw.createdAt,
     deletedAt: raw.deletedAt,
     isDeleted: raw.deletedAt !== null,
+    engineCompatible: raw.engineCompatible ?? true,
+    engineIncompatibilityReason: raw.engineIncompatibilityReason ?? null,
   };
 }
 

@@ -37,294 +37,6 @@ export interface MyoxusI18nFunctions {
   ["404.signOut"](): string;
   /** Admin */
   ["Admin"](): string;
-  /** All content */
-  ["All content"](): string;
-  /** Allocating Seat */
-  ["Allocating Seat"](): string;
-  /** App version */
-  ["App Version"](): string;
-  /** Apply */
-  ["Apply"](): string;
-  /** Available offline */
-  ["Available Offline"](): string;
-  /** Bold */
-  ["Bold"](): string;
-  /** Cancel */
-  ["Cancel"](): string;
-  /** Click to replace photo */
-  ["Click to replace photo"](): string;
-  /** Collaborator */
-  ["Collaborator"](): string;
-  /** Collapse */
-  ["Collapse"](): string;
-  /** Collections */
-  ["Collections"](): string;
-  /** Colors */
-  ["Colors"](): string;
-  /** Commenter */
-  ["Commenter"](): string;
-  /** Complete */
-  ["Complete"](): string;
-  /** Confirm */
-  ["Confirm"](): string;
-  /** Continue */
-  ["Continue"](): string;
-  /** Convert to */
-  ["Convert to "](): string;
-  /** Copied link to clipboard */
-  ["Copied link to clipboard"](): string;
-  /** Copied to clipboard */
-  ["Copied to clipboard"](): string;
-  /** Copy */
-  ["Copy"](): string;
-  /** Create */
-  ["Create"](): string;
-  /** Created */
-  ["Created"](): string;
-  /** Customize */
-  ["Customize"](): string;
-  /** Database file already loaded */
-  ["DB_FILE_ALREADY_LOADED"](): string;
-  /** This backup contains legacy Databases. Use Import workspace so they can be migrated safely on the server. */
-  ["DB_FILE_DATABASE_UNSUPPORTED"](): string;
-  /** Invalid database file */
-  ["DB_FILE_INVALID"](): string;
-  /** Database file migration failed */
-  ["DB_FILE_MIGRATION_FAILED"](): string;
-  /** Database file path invalid */
-  ["DB_FILE_PATH_INVALID"](): string;
-  /** Date */
-  ["Date"](): string;
-  /** Delete */
-  ["Delete"](): string;
-  /** Deleted */
-  ["Deleted"](): string;
-  /** Deleted User */
-  ["Deleted User"](): string;
-  /** Disable */
-  ["Disable"](): string;
-  /** Disable public sharing */
-  ["Disable Public Sharing"](): string;
-  /** Disable snapshot */
-  ["Disable Snapshot"](): string;
-  /** Divider */
-  ["Divider"](): string;
-  /** Documents */
-  ["Documents"](): string;
-  /** Edgeless */
-  ["Edgeless"](): string;
-  /** Edit */
-  ["Edit"](): string;
-  /** Editor version */
-  ["Editor Version"](): string;
-  /** Enable */
-  ["Enable"](): string;
-  /** Migrate workspace */
-  ["Enable Myoxus Cloud"](): string;
-  /** Move this local workspace to a server. The server becomes the authoritative data source. */
-  ["Enable Myoxus Cloud Description"](): string;
-  /** Migrate this local workspace to a server to share it and use version history. */
-  ["Enable cloud hint"](): string;
-  /** Expand */
-  ["Expand"](): string;
-  /** Export */
-  ["Export"](): string;
-  /** Export failed */
-  ["Export failed"](): string;
-  /** Export success */
-  ["Export success"](): string;
-  /** Export to HTML */
-  ["Export to HTML"](): string;
-  /** Export to Markdown */
-  ["Export to Markdown"](): string;
-  /** Export to PNG */
-  ["Export to PNG"](): string;
-  /** Export to Snapshot */
-  ["Export to Snapshot"](): string;
-  /** File already exists */
-  ["FILE_ALREADY_EXISTS"](): string;
-  /** Favorite */
-  ["Favorite"](): string;
-  /** Favorited */
-  ["Favorited"](): string;
-  /** Favorites */
-  ["Favorites"](): string;
-  /** Feedback */
-  ["Feedback"](): string;
-  /** Found 0 results */
-  ["Find 0 result"](): string;
-  /** Full Backup */
-  ["Full Backup"](): string;
-  /** Export a complete workspace backup */
-  ["Full Backup Description"](): string;
-  /** Sync all cloud data and export a complete workspace backup */
-  ["Full Backup Hint"](): string;
-  /** Go back */
-  ["Go Back"](): string;
-  /** Go forward */
-  ["Go Forward"](): string;
-  /** Got it */
-  ["Got it"](): string;
-  /** Heading {{number}} */
-  ["Heading"](options: { readonly ["number"]: string; }): string;
-  /** Image */
-  ["Image"](): string;
-  /** Import */
-  ["Import"](): string;
-  /** Info */
-  ["Info"](): string;
-  /** Invitation sent */
-  ["Invitation sent"](): string;
-  /** Invited members have been notified with email to join this Workspace. */
-  ["Invitation sent hint"](): string;
-  /** Invite */
-  ["Invite"](): string;
-  /** Invite members */
-  ["Invite Members"](): string;
-  /** Invited members will collaborate with you in current workspace */
-  ["Invite Members Message"](): string;
-  /** Joined workspace */
-  ["Joined Workspace"](): string;
-  /** Leave */
-  ["Leave"](): string;
-  /** Hyperlink (with selected text) */
-  ["Link"](): string;
-  /** Loading... */
-  ["Loading"](): string;
-  /** Local */
-  ["Local"](): string;
-  /** Manager */
-  ["Manager"](): string;
-  /** Member */
-  ["Member"](): string;
-  /** Members */
-  ["Members"](): string;
-  /** Manage members here, invite new member by email. */
-  ["Members hint"](): string;
-  /** Myoxus Cloud */
-  ["Myoxus Cloud"](): string;
-  /** Need More Seats */
-  ["Need-More-Seats"](): string;
-  /** New doc */
-  ["New Page"](): string;
-  /** Owner */
-  ["Owner"](): string;
-  /** Page */
-  ["Page"](): string;
-  /** Pen */
-  ["Pen"](): string;
-  /** Pending */
-  ["Pending"](): string;
-  /** Publish */
-  ["Publish"](): string;
-  /** Published to web */
-  ["Published to Web"](): string;
-  /** Quick Export */
-  ["Quick Export"](): string;
-  /** Skip cloud synchronization and quickly export current data(some attachments or docs may be missing) */
-  ["Quick Export Description"](): string;
-  /** Quick search */
-  ["Quick Search"](): string;
-  /** Search */
-  ["Quick search"](): string;
-  /** Reader */
-  ["Reader"](): string;
-  /** Recent */
-  ["Recent"](): string;
-  /** Remove from workspace */
-  ["Remove from workspace"](): string;
-  /** Remove photo */
-  ["Remove photo"](): string;
-  /** Remove special filter */
-  ["Remove special filter"](): string;
-  /** Removed successfully */
-  ["Removed successfully"](): string;
-  /** Rename */
-  ["Rename"](): string;
-  /** Retry */
-  ["Retry"](): string;
-  /** Save */
-  ["Save"](): string;
-  /** Select */
-  ["Select"](): string;
-  /** Sign in */
-  ["Sign in"](): string;
-  /** Sign in and migrate workspace */
-  ["Sign in and Enable"](): string;
-  /** Sign out */
-  ["Sign out"](): string;
-  /** Snapshot */
-  ["Snapshot"](): string;
-  /** Status */
-  ["Status"](): string;
-  /** Storage */
-  ["Storage"](): string;
-  /** Storage and export */
-  ["Storage and Export"](): string;
-  /** Successfully deleted */
-  ["Successfully deleted"](): string;
-  /** Successfully joined! */
-  ["Successfully joined!"](): string;
-  /** Switch */
-  ["Switch"](): string;
-  /** Sync */
-  ["Sync"](): string;
-  /** Synced with Myoxus Cloud */
-  ["Synced with Myoxus Cloud"](): string;
-  /** Tags */
-  ["Tags"](): string;
-  /** Template */
-  ["Template"](): string;
-  /** Text */
-  ["Text"](): string;
-  /** Theme */
-  ["Theme"](): string;
-  /** Time */
-  ["Time"](): string;
-  /** Title */
-  ["Title"](): string;
-  /** Trash */
-  ["Trash"](): string;
-  /** Unknown error */
-  ["UNKNOWN_ERROR"](): string;
-  /** Under Review */
-  ["Under-Review"](): string;
-  /** Undo */
-  ["Undo"](): string;
-  /** Unknown User */
-  ["Unknown User"](): string;
-  /** Unpin */
-  ["Unpin"](): string;
-  /** Untitled */
-  ["Untitled"](): string;
-  /** Update workspace name success */
-  ["Update workspace name success"](): string;
-  /** Updated */
-  ["Updated"](): string;
-  /** Upload */
-  ["Upload"](): string;
-  /** Users */
-  ["Users"](): string;
-  /** Version */
-  ["Version"](): string;
-  /** Visit workspace */
-  ["Visit Workspace"](): string;
-  /** Workspace name */
-  ["Workspace Name"](): string;
-  /** Workspace Owner */
-  ["Workspace Owner"](): string;
-  /** Workspace profile */
-  ["Workspace Profile"](): string;
-  /** Workspace settings */
-  ["Workspace Settings"](): string;
-  /** {{name}}'s settings */
-  ["Workspace Settings with name"](options: { readonly ["name"]: string; }): string;
-  /** {{name}} is saved locally */
-  ["Workspace saved locally"](options: { readonly ["name"]: string; }): string;
-  /** Zoom in */
-  ["Zoom in"](): string;
-  /** Zoom out */
-  ["Zoom out"](): string;
   /** Apply */
   ["admin.actions.apply"](): string;
   /** Cancel */
@@ -1245,12 +957,12 @@ export interface MyoxusI18nFunctions {
   ["admin.config.audit.siem.secret.desc"](): string;
   /** Per-request HTTP timeout in seconds for SIEM webhook deliveries (1–60). */
   ["admin.config.audit.siem.timeoutSeconds.desc"](): string;
+  /** List of allowed email domains for signup (e.g. example.com, corp.io). Leave empty to allow all domains. */
+  ["admin.config.auth.allowedEmailDomains.desc"](): string;
   /** Allow new users to create accounts via magic link. */
   ["admin.config.auth.allowSignup.desc"](): string;
   /** Allow new users to create accounts via configured OAuth providers. */
   ["admin.config.auth.allowSignupForOauth.desc"](): string;
-  /** List of allowed email domains for signup (e.g. example.com, corp.io). Leave empty to allow all domains. */
-  ["admin.config.auth.allowedEmailDomains.desc"](): string;
   /** Timeout in seconds for DNS-based email domain verification lookups. */
   ["admin.config.auth.dnsTimeoutSeconds.desc"](): string;
   /** How long a magic-link sign-in token stays valid (default: 1800 = 30 minutes). */
@@ -1391,14 +1103,14 @@ export interface MyoxusI18nFunctions {
   ["admin.config.error.load-failed-desc"](): string;
   /** Allow guest users to create temporary demo workspaces without signing in. */
   ["admin.config.flags.allowGuestDemoWorkspace.desc"](): string;
-  /** Allow workspace profiles to override the server-wide Office and standalone file handling defaults. */
-  ["admin.config.gitSync.allowWorkspaceFileHandlingOverride.desc"](): string;
   /** Allowed authentication methods: https_token, https_password, ssh_key */
   ["admin.config.gitSync.allowedAuthMethods.desc"](): string;
   /** Allowed sync directions users can select: bidirectional, myoxus_to_git, git_to_myoxus */
   ["admin.config.gitSync.allowedDirections.desc"](): string;
   /** Allowed Git hosts. Empty list = all allowed. Example: ["github.com", "gitlab.com"] */
   ["admin.config.gitSync.allowedHosts.desc"](): string;
+  /** Allow workspace profiles to override the server-wide Office and standalone file handling defaults. */
+  ["admin.config.gitSync.allowWorkspaceFileHandlingOverride.desc"](): string;
   /** Allow users to enable automatic sync (polling or on-change triggers). */
   ["admin.config.gitSync.autoSyncAllowed.desc"](): string;
   /** Shallow clone depth. Use 0 for a full clone. */
@@ -1519,20 +1231,6 @@ export interface MyoxusI18nFunctions {
   ["admin.config.journal.showCalendarWeeks.desc"](): string;
   /** File path for log output. Leave empty to log to stdout only. */
   ["admin.config.logging.filePath.desc"](): string;
-  /** Host of the email server (e.g. smtp.gmail.com) */
-  ["admin.config.mailer.SMTP.host.desc"](): string;
-  /** Hostname used for SMTP HELO/EHLO (e.g. mail.example.com). Leave empty to use the system hostname. */
-  ["admin.config.mailer.SMTP.name.desc"](): string;
-  /** Password used to authenticate the email server */
-  ["admin.config.mailer.SMTP.password.desc"](): string;
-  /** Port of the email server (they commonly are 25, 465 or 587) */
-  ["admin.config.mailer.SMTP.port.desc"](): string;
-  /** SMTP wire transport. STARTTLS requires an advertised upgrade; implicit TLS starts encrypted. */
-  ["admin.config.mailer.SMTP.transport.desc"](): string;
-  /** Username used to authenticate the email server */
-  ["admin.config.mailer.SMTP.username.desc"](): string;
-  /** Verify the SMTP server certificate against trusted certificate authorities. */
-  ["admin.config.mailer.SMTP.verifyCertificate.desc"](): string;
   /** The emails from these domains are always sent using the fallback SMTP server. */
   ["admin.config.mailer.fallbackDomains.desc"](): string;
   /** Host of the email server (e.g. smtp.gmail.com) */
@@ -1549,6 +1247,20 @@ export interface MyoxusI18nFunctions {
   ["admin.config.mailer.fallbackSMTP.username.desc"](): string;
   /** Verify the fallback SMTP server certificate against trusted certificate authorities. */
   ["admin.config.mailer.fallbackSMTP.verifyCertificate.desc"](): string;
+  /** Host of the email server (e.g. smtp.gmail.com) */
+  ["admin.config.mailer.SMTP.host.desc"](): string;
+  /** Hostname used for SMTP HELO/EHLO (e.g. mail.example.com). Leave empty to use the system hostname. */
+  ["admin.config.mailer.SMTP.name.desc"](): string;
+  /** Password used to authenticate the email server */
+  ["admin.config.mailer.SMTP.password.desc"](): string;
+  /** Port of the email server (they commonly are 25, 465 or 587) */
+  ["admin.config.mailer.SMTP.port.desc"](): string;
+  /** SMTP wire transport. STARTTLS requires an advertised upgrade; implicit TLS starts encrypted. */
+  ["admin.config.mailer.SMTP.transport.desc"](): string;
+  /** Username used to authenticate the email server */
+  ["admin.config.mailer.SMTP.username.desc"](): string;
+  /** Verify the SMTP server certificate against trusted certificate authorities. */
+  ["admin.config.mailer.SMTP.verifyCertificate.desc"](): string;
   /** Enable MCP API key management endpoints and operations. */
   ["admin.config.mcp.enabled.desc"](): string;
   /** Enable MCP API keys */
@@ -3455,10 +3167,10 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.policy.https-certificate-policy.desc"](): string;
   /** HTTPS certificate verification can only be disabled when Allowed Git hosts contains at least one explicit host. Saving is blocked until the allowlist is configured. */
   ["admin.git-sync.policy.https-certificate-policy.hosts-required"](): string;
-  /** HTTPS certificate verification is disabled for the explicitly allowed Git hosts. Keep the allowlist narrow and prefer a CA bundle whenever possible. */
-  ["admin.git-sync.policy.https-certificate-policy.insecure-warning"](): string;
   /** Insecure: no verification */
   ["admin.git-sync.policy.https-certificate-policy.insecure_no_verify"](): string;
+  /** HTTPS certificate verification is disabled for the explicitly allowed Git hosts. Keep the allowlist narrow and prefer a CA bundle whenever possible. */
+  ["admin.git-sync.policy.https-certificate-policy.insecure-warning"](): string;
   /** HTTPS certificate verification */
   ["admin.git-sync.policy.https-certificate-policy.label"](): string;
   /** Strict verification */
@@ -3469,16 +3181,16 @@ export interface MyoxusI18nFunctions {
   ["admin.git-sync.policy.remote.description"](): string;
   /** Remote access and transport security */
   ["admin.git-sync.policy.remote.title"](): string;
-  /** Accept new and pin is not blind trust: the first observed SSH host key is pinned and later fingerprint changes are rejected. */
-  ["admin.git-sync.policy.ssh-host-key-policy.accept-new-note"](): string;
   /** Accept new and pin */
   ["admin.git-sync.policy.ssh-host-key-policy.accept_new"](): string;
+  /** Accept new and pin is not blind trust: the first observed SSH host key is pinned and later fingerprint changes are rejected. */
+  ["admin.git-sync.policy.ssh-host-key-policy.accept-new-note"](): string;
   /** Accept new and pin stores the first observed key, Strict requires an existing pin, and Disabled is for short diagnostics only. */
   ["admin.git-sync.policy.ssh-host-key-policy.desc"](): string;
-  /** SSH host-key verification is disabled. Use only for short diagnostics and return to Accept new and pin or Strict afterwards. */
-  ["admin.git-sync.policy.ssh-host-key-policy.insecure-warning"](): string;
   /** Insecure: no verification */
   ["admin.git-sync.policy.ssh-host-key-policy.insecure_no_verify"](): string;
+  /** SSH host-key verification is disabled. Use only for short diagnostics and return to Accept new and pin or Strict afterwards. */
+  ["admin.git-sync.policy.ssh-host-key-policy.insecure-warning"](): string;
   /** SSH host-key policy */
   ["admin.git-sync.policy.ssh-host-key-policy.label"](): string;
   /** Strict pins only */
@@ -4789,8 +4501,12 @@ export interface MyoxusI18nFunctions {
   ["admin.pdf-brand.title"](): string;
   /** Archive */
   ["admin.pdf-export.action.delete"](): string;
+  /** Export ZIP */
+  ["admin.pdf-export.action.export-zip"](): string;
   /** Inspect */
   ["admin.pdf-export.action.inspect"](): string;
+  /** Manage PDF templates */
+  ["admin.pdf-export.action.manage-templates"](): string;
   /** Rename metadata */
   ["admin.pdf-export.action.rename"](): string;
   /** Assign selected templates */
@@ -4893,6 +4609,8 @@ export interface MyoxusI18nFunctions {
   ["admin.pdf-export.detail.file-path"](): string;
   /** Template bundle files */
   ["admin.pdf-export.detail.files-aria"](): string;
+  /** This template is incompatible with the active Typst engine and is hidden from workspace pickers. Export the ZIP, update it for the current engine, and replace the bundle, or run myoxus-cli pdf templates migrate-engine. */
+  ["admin.pdf-export.detail.incompatible-hint"](): string;
   /** Default template */
   ["admin.pdf-export.detail.is-default"](): string;
   /** The manifest is read-only in the admin frontend. Upload a new version to change template behavior. */
@@ -4921,6 +4639,8 @@ export interface MyoxusI18nFunctions {
   ["admin.pdf-export.detail.preview.title"](): string;
   /** Schema version */
   ["admin.pdf-export.detail.schema-version"](): string;
+  /** System bundle */
+  ["admin.pdf-export.detail.system-bundle"](): string;
   /** This is a system-seeded template. Its source files are maintained in the server template bundle. */
   ["admin.pdf-export.detail.system-template-hint"](): string;
   /** Capabilities */
@@ -4943,6 +4663,10 @@ export interface MyoxusI18nFunctions {
   ["admin.pdf-export.edit.failed"](): string;
   /** Template metadata saved. */
   ["admin.pdf-export.edit.success"](): string;
+  /** Failed to export PDF template */
+  ["admin.pdf-export.export.failed"](): string;
+  /** PDF template exported as ZIP. */
+  ["admin.pdf-export.export.success"](): string;
   /** Reset filters */
   ["admin.pdf-export.filter.reset"](): string;
   /** Search templates */
@@ -4957,6 +4681,10 @@ export interface MyoxusI18nFunctions {
   ["admin.pdf-export.filter.status"](): string;
   /** All statuses */
   ["admin.pdf-export.filter.status.all"](): string;
+  /** {{count}} custom template(s) do not match the active Typst engine and are hidden from workspace pickers. System templates remain available. Export the ZIP, update the template, or run myoxus-cli pdf templates migrate-engine. */
+  ["admin.pdf-export.incompatible.banner-description"](options: { readonly ["count"]: string; }): string;
+  /** Incompatible custom PDF templates detected */
+  ["admin.pdf-export.incompatible.banner-title"](): string;
   /** Inspect recent PDF render activity and diagnose failed exports. */
   ["admin.pdf-export.jobs.description"](): string;
   /** No render jobs match the current filters. */
@@ -7931,8 +7659,12 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.source.builtin"](): string;
   /** Bundle */
   ["admin.templates.source.bundle"](): string;
+  /** Incompatible */
+  ["admin.templates.status.incompatible"](): string;
   /** Drift scan */
   ["admin.templates.summary.drift-scan"](): string;
+  /** PDF templates */
+  ["admin.templates.summary.pdf"](): string;
   /** Registry */
   ["admin.templates.summary.registry"](): string;
   /** Archive */
@@ -7941,12 +7673,16 @@ export interface MyoxusI18nFunctions {
   ["admin.templates.tab.assignments"](): string;
   /** Catalog */
   ["admin.templates.tab.catalog"](): string;
+  /** Content templates */
+  ["admin.templates.tab.content"](): string;
   /** Default Policies */
   ["admin.templates.tab.default-policies"](): string;
   /** Import */
   ["admin.templates.tab.import"](): string;
   /** Jobs */
   ["admin.templates.tab.jobs"](): string;
+  /** PDF / Typst */
+  ["admin.templates.tab.pdf"](): string;
   /** Settings */
   ["admin.templates.tab.settings"](): string;
   /** Versions */
@@ -9103,6 +8839,30 @@ export interface MyoxusI18nFunctions {
   ["admin.workspaces.type.shared"](): string;
   /** all */
   ["all"](): string;
+  /** All content */
+  ["All content"](): string;
+  /** Allocating Seat */
+  ["Allocating Seat"](): string;
+  /** App version */
+  ["App Version"](): string;
+  /** Apply */
+  ["Apply"](): string;
+  /** Available offline */
+  ["Available Offline"](): string;
+  /** Bold */
+  ["Bold"](): string;
+  /** Cancel */
+  ["Cancel"](): string;
+  /** Click to replace photo */
+  ["Click to replace photo"](): string;
+  /** Collaborator */
+  ["Collaborator"](): string;
+  /** Collapse */
+  ["Collapse"](): string;
+  /** Collections */
+  ["Collections"](): string;
+  /** Colors */
+  ["Colors"](): string;
   /** Skip to main content */
   ["com.myoxus.a11y.skip-to-content"](): string;
   /** Automatically check for new updates periodically. */
@@ -9595,24 +9355,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.all-docs.view.masonry"](): string;
   /** Star us */
   ["com.myoxus.app-sidebar.star-us"](): string;
-  /** Unable to uninstall the previous application. */
-  ["com.myoxus.appInstaller.previousUninstallFailed"](): string;
-  /** {{appName}} requires 64-bit Windows. */
-  ["com.myoxus.appInstaller.unsupportedArchitecture"](options: { readonly ["appName"]: string; }): string;
-  /** Unable to write application files. Close {{appName}} and retry. */
-  ["com.myoxus.appInstaller.writeFailed"](options: { readonly ["appName"]: string; }): string;
-  /** Download update */
-  ["com.myoxus.appUpdater.downloadUpdate"](): string;
-  /** Downloading */
-  ["com.myoxus.appUpdater.downloading"](): string;
-  /** Restart to install update */
-  ["com.myoxus.appUpdater.installUpdate"](): string;
-  /** Open download page */
-  ["com.myoxus.appUpdater.openDownloadPage"](): string;
-  /** Update available */
-  ["com.myoxus.appUpdater.updateAvailable"](): string;
-  /** Discover what's new! */
-  ["com.myoxus.appUpdater.whatsNew"](): string;
   /** Customise the appearance of the client. */
   ["com.myoxus.appearanceSettings.clientBorder.description"](): string;
   /** Client border style */
@@ -9703,6 +9445,24 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.appearanceSettings.translucentUI.description"](): string;
   /** Translucent UI on the sidebar */
   ["com.myoxus.appearanceSettings.translucentUI.title"](): string;
+  /** Unable to uninstall the previous application. */
+  ["com.myoxus.appInstaller.previousUninstallFailed"](): string;
+  /** {{appName}} requires 64-bit Windows. */
+  ["com.myoxus.appInstaller.unsupportedArchitecture"](options: { readonly ["appName"]: string; }): string;
+  /** Unable to write application files. Close {{appName}} and retry. */
+  ["com.myoxus.appInstaller.writeFailed"](options: { readonly ["appName"]: string; }): string;
+  /** Downloading */
+  ["com.myoxus.appUpdater.downloading"](): string;
+  /** Download update */
+  ["com.myoxus.appUpdater.downloadUpdate"](): string;
+  /** Restart to install update */
+  ["com.myoxus.appUpdater.installUpdate"](): string;
+  /** Open download page */
+  ["com.myoxus.appUpdater.openDownloadPage"](): string;
+  /** Update available */
+  ["com.myoxus.appUpdater.updateAvailable"](): string;
+  /** Discover what's new! */
+  ["com.myoxus.appUpdater.whatsNew"](): string;
   /** Assistants */
   ["com.myoxus.assistance.assistants"](): string;
   /** Automatic */
@@ -12253,62 +12013,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.rollup.status.stale"](): string;
   /** Target field */
   ["com.myoxus.database.rollup.target-field"](): string;
-  /** Actions */
-  ["com.myoxus.database.row.actions"](): string;
-  /** Add row */
-  ["com.myoxus.database.row.add"](): string;
-  /** Remove row */
-  ["com.myoxus.database.row.delete"](): string;
-  /** No rows yet */
-  ["com.myoxus.database.row.empty"](): string;
-  /** Empty row */
-  ["com.myoxus.database.row.empty-create"](): string;
-  /** Row menu */
-  ["com.myoxus.database.row.menu"](): string;
-  /** Untitled row */
-  ["com.myoxus.database.row.new-title"](): string;
-  /** No results found. */
-  ["com.myoxus.database.row.no-matches"](): string;
-  /** Open details */
-  ["com.myoxus.database.row.open-details"](): string;
-  /** Open row document */
-  ["com.myoxus.database.row.open-document"](): string;
-  /** No access to this row document */
-  ["com.myoxus.database.row.redacted"](): string;
-  /** Add template */
-  ["com.myoxus.database.rowTemplate.add"](): string;
-  /** Default */
-  ["com.myoxus.database.rowTemplate.default"](): string;
-  /** Remove template */
-  ["com.myoxus.database.rowTemplate.delete"](): string;
-  /** No row templates yet */
-  ["com.myoxus.database.rowTemplate.empty"](): string;
-  /** Enabled */
-  ["com.myoxus.database.rowTemplate.enabled"](): string;
-  /** Initial values */
-  ["com.myoxus.database.rowTemplate.initial-values"](): string;
-  /** Row templates */
-  ["com.myoxus.database.rowTemplate.manage"](): string;
-  /** Bind Template Registry entries to this database and define optional starting values for new rows. */
-  ["com.myoxus.database.rowTemplate.manage-description"](): string;
-  /** Move template down */
-  ["com.myoxus.database.rowTemplate.move-down"](): string;
-  /** Move template up */
-  ["com.myoxus.database.rowTemplate.move-up"](): string;
-  /** Set default */
-  ["com.myoxus.database.rowTemplate.set-default"](): string;
-  /** Archived template */
-  ["com.myoxus.database.rowTemplate.status.archived"](): string;
-  /** Available */
-  ["com.myoxus.database.rowTemplate.status.available"](): string;
-  /** Reassign template */
-  ["com.myoxus.database.rowTemplate.status.detached"](): string;
-  /** Disabled template */
-  ["com.myoxus.database.rowTemplate.status.disabled"](): string;
-  /** Reconcile required */
-  ["com.myoxus.database.rowTemplate.status.reconcile-required"](): string;
-  /** Use {{name}} */
-  ["com.myoxus.database.rowTemplate.use-default"](options: { readonly ["name"]: string; }): string;
   /** Attach existing document */
   ["com.myoxus.database.row_content.attach"](): string;
   /** Create page content */
@@ -12357,8 +12061,64 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.database.row_detail.unavailable"](): string;
   /** View activity */
   ["com.myoxus.database.row_menu.view-activity"](): string;
+  /** Actions */
+  ["com.myoxus.database.row.actions"](): string;
+  /** Add row */
+  ["com.myoxus.database.row.add"](): string;
+  /** Remove row */
+  ["com.myoxus.database.row.delete"](): string;
+  /** No rows yet */
+  ["com.myoxus.database.row.empty"](): string;
+  /** Empty row */
+  ["com.myoxus.database.row.empty-create"](): string;
+  /** Row menu */
+  ["com.myoxus.database.row.menu"](): string;
+  /** Untitled row */
+  ["com.myoxus.database.row.new-title"](): string;
+  /** No results found. */
+  ["com.myoxus.database.row.no-matches"](): string;
+  /** Open details */
+  ["com.myoxus.database.row.open-details"](): string;
+  /** Open row document */
+  ["com.myoxus.database.row.open-document"](): string;
+  /** No access to this row document */
+  ["com.myoxus.database.row.redacted"](): string;
   /** Database rows */
   ["com.myoxus.database.rows.title"](): string;
+  /** Add template */
+  ["com.myoxus.database.rowTemplate.add"](): string;
+  /** Default */
+  ["com.myoxus.database.rowTemplate.default"](): string;
+  /** Remove template */
+  ["com.myoxus.database.rowTemplate.delete"](): string;
+  /** No row templates yet */
+  ["com.myoxus.database.rowTemplate.empty"](): string;
+  /** Enabled */
+  ["com.myoxus.database.rowTemplate.enabled"](): string;
+  /** Initial values */
+  ["com.myoxus.database.rowTemplate.initial-values"](): string;
+  /** Row templates */
+  ["com.myoxus.database.rowTemplate.manage"](): string;
+  /** Bind Template Registry entries to this database and define optional starting values for new rows. */
+  ["com.myoxus.database.rowTemplate.manage-description"](): string;
+  /** Move template down */
+  ["com.myoxus.database.rowTemplate.move-down"](): string;
+  /** Move template up */
+  ["com.myoxus.database.rowTemplate.move-up"](): string;
+  /** Set default */
+  ["com.myoxus.database.rowTemplate.set-default"](): string;
+  /** Archived template */
+  ["com.myoxus.database.rowTemplate.status.archived"](): string;
+  /** Available */
+  ["com.myoxus.database.rowTemplate.status.available"](): string;
+  /** Reassign template */
+  ["com.myoxus.database.rowTemplate.status.detached"](): string;
+  /** Disabled template */
+  ["com.myoxus.database.rowTemplate.status.disabled"](): string;
+  /** Reconcile required */
+  ["com.myoxus.database.rowTemplate.status.reconcile-required"](): string;
+  /** Use {{name}} */
+  ["com.myoxus.database.rowTemplate.use-default"](options: { readonly ["name"]: string; }): string;
   /** The separate end cell will be cleared completely, including its own range. */
   ["com.myoxus.database.schedule.clear-end-cell"](): string;
   /** The creation result is unknown. Reload the server state before trying again; this draft will not create another row. */
@@ -17909,10 +17669,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.template-variable.document.created_at.datetime.label"](): string;
   /** Created time */
   ["com.myoxus.editor.template-variable.document.created_at.time.label"](): string;
-  /** Folder path */
-  ["com.myoxus.editor.template-variable.folder.path.label"](): string;
   /** Folder name */
   ["com.myoxus.editor.template-variable.folder_name.label"](): string;
+  /** Folder path */
+  ["com.myoxus.editor.template-variable.folder.path.label"](): string;
   /** Actor */
   ["com.myoxus.editor.template-variable.group.actor"](): string;
   /** Context */
@@ -17925,10 +17685,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.template-variable.insert"](): string;
   /** ISO date */
   ["com.myoxus.editor.template-variable.iso.label"](): string;
-  /** Meeting date */
-  ["com.myoxus.editor.template-variable.meeting.date.label"](): string;
   /** Meeting long date */
   ["com.myoxus.editor.template-variable.meeting.date_long.label"](): string;
+  /** Meeting date */
+  ["com.myoxus.editor.template-variable.meeting.date.label"](): string;
   /** Meeting duration */
   ["com.myoxus.editor.template-variable.meeting.duration.label"](): string;
   /** Meeting end time */
@@ -18651,12 +18411,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.find-replace.switch-mode"](options: { readonly ["mode"]: string; }): string;
   /** Find & Replace */
   ["com.myoxus.find-replace.title"](): string;
-  /** Replaced {{replaced}} ({{skipped}} protected skipped) */
-  ["com.myoxus.find-replace.toast.replaced-skipped"](options: { readonly ["replaced"]: string; readonly ["skipped"]: string; }): string;
   /** Replaced {{count}} match */
   ["com.myoxus.find-replace.toast.replaced_one"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Replaced {{count}} matches */
   ["com.myoxus.find-replace.toast.replaced_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  /** Replaced {{replaced}} ({{skipped}} protected skipped) */
+  ["com.myoxus.find-replace.toast.replaced-skipped"](options: { readonly ["replaced"]: string; readonly ["skipped"]: string; }): string;
   /** Toggle replace */
   ["com.myoxus.find-replace.toggle-replace"](): string;
   /** Find and replace text in this document */
@@ -18883,6 +18643,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.icon-picker.recent"](): string;
   /** Select icon */
   ["com.myoxus.icon-picker.select-icon"](): string;
+  /** Import existing files */
+  ["com.myoxus.import_file"](): string;
   /** Create into a New Workspace */
   ["com.myoxus.import-template.dialog.createDocToNewWorkspace"](): string;
   /** Create doc to "{{workspace}}" */
@@ -19027,8 +18789,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.xlsx.unavailable"](): string;
   /** The server may have created the spreadsheet. Choose Retry to complete this import without a duplicate. */
   ["com.myoxus.import.xlsx.uncertain"](): string;
-  /** Import existing files */
-  ["com.myoxus.import_file"](): string;
   /** Inactive */
   ["com.myoxus.inactive"](): string;
   /** Inactive member */
@@ -20153,12 +19913,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.keyboardShortcuts.text"](): string;
   /** Keyboard shortcuts */
   ["com.myoxus.keyboardShortcuts.title"](): string;
-  /** Ungroup */
-  ["com.myoxus.keyboardShortcuts.unGroup"](): string;
   /** Underline */
   ["com.myoxus.keyboardShortcuts.underline"](): string;
   /** Undo */
   ["com.myoxus.keyboardShortcuts.undo"](): string;
+  /** Ungroup */
+  ["com.myoxus.keyboardShortcuts.unGroup"](): string;
   /** Zoom in */
   ["com.myoxus.keyboardShortcuts.zoomIn"](): string;
   /** Zoom out */
@@ -20705,12 +20465,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.nameWorkspace.subtitle.workspace-type"](): string;
   /** Name your workspace */
   ["com.myoxus.nameWorkspace.title"](): string;
-  /** New page */
-  ["com.myoxus.new.page-mode"](): string;
   /** New canvas */
   ["com.myoxus.new_edgeless"](): string;
   /** Import */
   ["com.myoxus.new_import"](): string;
+  /** New page */
+  ["com.myoxus.new.page-mode"](): string;
   /** Next {{weekday}} */
   ["com.myoxus.next-week"](options: { readonly ["weekday"]: string; }): string;
   /** Next week */
@@ -22027,16 +21787,16 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.search.results.source-order"](): string;
   /** Search results */
   ["com.myoxus.search.results.title"](): string;
+  /** Search collections... */
+  ["com.myoxus.selector-collection.search.placeholder"](): string;
+  /** Search tags... */
+  ["com.myoxus.selector-tag.search.placeholder"](): string;
   /** Empty */
   ["com.myoxus.selectPage.empty"](): string;
   /** Selected */
   ["com.myoxus.selectPage.selected"](): string;
   /** Add include doc */
   ["com.myoxus.selectPage.title"](): string;
-  /** Search collections... */
-  ["com.myoxus.selector-collection.search.placeholder"](): string;
-  /** Search tags... */
-  ["com.myoxus.selector-tag.search.placeholder"](): string;
   /** Request Sent successfully */
   ["com.myoxus.sent-request-to-join-workspace.title"](): string;
   /** Delete Server */
@@ -22105,12 +21865,6 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.setting.sign.message"](): string;
   /** Securely sign out of your account. */
   ["com.myoxus.setting.sign.out.message"](): string;
-  /** General */
-  ["com.myoxus.settingSidebar.settings.general"](): string;
-  /** Workspace */
-  ["com.myoxus.settingSidebar.settings.workspace"](): string;
-  /** Settings */
-  ["com.myoxus.settingSidebar.title"](): string;
   /** Update user avatar failed */
   ["com.myoxus.settings.account.avatar.upload-failed"](): string;
   /** Update user avatar success */
@@ -23019,10 +22773,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.organization.audit.event.organization.policy.update"](): string;
   /** Project request created */
   ["com.myoxus.settings.workspace.organization.audit.event.organization.project_request.create"](): string;
-  /** Organization unit saved */
-  ["com.myoxus.settings.workspace.organization.audit.event.organization.unit.upsert"](): string;
   /** Organization unit type saved */
   ["com.myoxus.settings.workspace.organization.audit.event.organization.unit_type.upsert"](): string;
+  /** Organization unit saved */
+  ["com.myoxus.settings.workspace.organization.audit.event.organization.unit.upsert"](): string;
   /** Organization updated */
   ["com.myoxus.settings.workspace.organization.audit.event.organization.update"](): string;
   /** Manager feature changed */
@@ -23371,24 +23125,12 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.settings.workspace.template.remove"](): string;
   /** My Templates */
   ["com.myoxus.settings.workspace.template.title"](): string;
-  /** Sharing doc requires Myoxus Cloud. */
-  ["com.myoxus.share-menu.EnableCloudDescription"](): string;
-  /** Share mode */
-  ["com.myoxus.share-menu.ShareMode"](): string;
-  /** Share doc */
-  ["com.myoxus.share-menu.SharePage"](): string;
-  /** Share via export */
-  ["com.myoxus.share-menu.ShareViaExport"](): string;
-  /** Download a static copy of your doc to share with others */
-  ["com.myoxus.share-menu.ShareViaExportDescription"](): string;
-  /** Print a paper copy */
-  ["com.myoxus.share-menu.ShareViaPrintDescription"](): string;
-  /** Share with link */
-  ["com.myoxus.share-menu.ShareWithLink"](): string;
-  /** Create a link you can easily share with anyone. The visitors will open your doc in the form od a document */
-  ["com.myoxus.share-menu.ShareWithLinkDescription"](): string;
-  /** Shared doc */
-  ["com.myoxus.share-menu.SharedPage"](): string;
+  /** General */
+  ["com.myoxus.settingSidebar.settings.general"](): string;
+  /** Workspace */
+  ["com.myoxus.settingSidebar.settings.workspace"](): string;
+  /** Settings */
+  ["com.myoxus.settingSidebar.title"](): string;
   /** Copy Link */
   ["com.myoxus.share-menu.copy"](): string;
   /** Copy private link */
@@ -23413,6 +23155,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.share-menu.disable-publish-link.notification.success.message"](): string;
   /** Public link disabled */
   ["com.myoxus.share-menu.disable-publish-link.notification.success.title"](): string;
+  /** Sharing doc requires Myoxus Cloud. */
+  ["com.myoxus.share-menu.EnableCloudDescription"](): string;
   /** General access */
   ["com.myoxus.share-menu.generalAccess"](): string;
   /** Send invite */
@@ -23495,6 +23239,22 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.share-menu.shareButton"](): string;
   /** Shared */
   ["com.myoxus.share-menu.sharedButton"](): string;
+  /** Shared doc */
+  ["com.myoxus.share-menu.SharedPage"](): string;
+  /** Share mode */
+  ["com.myoxus.share-menu.ShareMode"](): string;
+  /** Share doc */
+  ["com.myoxus.share-menu.SharePage"](): string;
+  /** Share via export */
+  ["com.myoxus.share-menu.ShareViaExport"](): string;
+  /** Download a static copy of your doc to share with others */
+  ["com.myoxus.share-menu.ShareViaExportDescription"](): string;
+  /** Print a paper copy */
+  ["com.myoxus.share-menu.ShareViaPrintDescription"](): string;
+  /** Share with link */
+  ["com.myoxus.share-menu.ShareWithLink"](): string;
+  /** Create a link you can easily share with anyone. The visitors will open your doc in the form od a document */
+  ["com.myoxus.share-menu.ShareWithLinkDescription"](): string;
   /** Sharing for this workspace is turned off. Please contact an admin to enable it. */
   ["com.myoxus.share-menu.workspace-sharing.disabled.tooltip"](): string;
   /** Built with */
@@ -24349,10 +24109,10 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.time.today"](): string;
   /** Dismiss notification */
   ["com.myoxus.toast.dismiss"](): string;
-  /** Successfully added linked doc */
-  ["com.myoxus.toastMessage.addLinkedPage"](): string;
   /** Added to favorites */
   ["com.myoxus.toastMessage.addedFavorites"](): string;
+  /** Successfully added linked doc */
+  ["com.myoxus.toastMessage.addLinkedPage"](): string;
   /** The default mode for this document has been changed to Edgeless mode */
   ["com.myoxus.toastMessage.defaultMode.edgeless.message"](): string;
   /** Default mode has changed */
@@ -24573,6 +24333,66 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.context-menu.label"](): string;
   /** New comment */
   ["com.myoxus.word-doc.context-menu.new-comment"](): string;
+  /** Add choice… */
+  ["com.myoxus.word-doc.control.add-item-placeholder"](): string;
+  /** Apply */
+  ["com.myoxus.word-doc.control.apply"](): string;
+  /** Choose an option */
+  ["com.myoxus.word-doc.control.choose-option"](): string;
+  /** Content editing is locked on this control. */
+  ["com.myoxus.word-doc.control.content-locked-hint"](): string;
+  /** Option 1 */
+  ["com.myoxus.word-doc.control.default-option-1"](): string;
+  /** Option 2 */
+  ["com.myoxus.word-doc.control.default-option-2"](): string;
+  /** Option 3 */
+  ["com.myoxus.word-doc.control.default-option-3"](): string;
+  /** Delete control */
+  ["com.myoxus.word-doc.control.delete"](): string;
+  /** Type a value or pick from the list */
+  ["com.myoxus.word-doc.control.enter-or-choose"](): string;
+  /** List choices */
+  ["com.myoxus.word-doc.control.items"](): string;
+  /** Check box */
+  ["com.myoxus.word-doc.control.kind.checkbox"](): string;
+  /** Combo box */
+  ["com.myoxus.word-doc.control.kind.combobox"](): string;
+  /** Date picker */
+  ["com.myoxus.word-doc.control.kind.date"](): string;
+  /** Drop-down list */
+  ["com.myoxus.word-doc.control.kind.dropdown"](): string;
+  /** Preserved control */
+  ["com.myoxus.word-doc.control.kind.preserved"](): string;
+  /** Rich text */
+  ["com.myoxus.word-doc.control.kind.richtext"](): string;
+  /** Plain text */
+  ["com.myoxus.word-doc.control.kind.text"](): string;
+  /** Locking */
+  ["com.myoxus.word-doc.control.lock"](): string;
+  /** Prevent editing content */
+  ["com.myoxus.word-doc.control.lock.content-locked"](): string;
+  /** Lock control and content */
+  ["com.myoxus.word-doc.control.lock.sdt-content-locked"](): string;
+  /** Prevent deleting control */
+  ["com.myoxus.word-doc.control.lock.sdt-locked"](): string;
+  /** Unlocked */
+  ["com.myoxus.word-doc.control.lock.unlocked"](): string;
+  /** Allow multiple lines */
+  ["com.myoxus.word-doc.control.multi-line"](): string;
+  /** Placeholder text */
+  ["com.myoxus.word-doc.control.placeholder"](): string;
+  /** Control properties */
+  ["com.myoxus.word-doc.control.properties"](): string;
+  /** Tag */
+  ["com.myoxus.word-doc.control.tag"](): string;
+  /** Remove control after editing */
+  ["com.myoxus.word-doc.control.temporary"](): string;
+  /** Title */
+  ["com.myoxus.word-doc.control.title"](): string;
+  /** Remove control (keep text) */
+  ["com.myoxus.word-doc.control.unwrap"](): string;
+  /** Value */
+  ["com.myoxus.word-doc.control.value"](): string;
   /** Could not create the new Text document. Try again. */
   ["com.myoxus.word-doc.create-error"](): string;
   /** Current file (.{{ext}}) */
@@ -24589,6 +24409,72 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.export.mail-merge-description"](): string;
   /** Discard mail-merge links? */
   ["com.myoxus.word-doc.export.mail-merge-title"](): string;
+  /** Bookmark */
+  ["com.myoxus.word-doc.fields.bookmark"](): string;
+  /** A bookmark with this name already exists. */
+  ["com.myoxus.word-doc.fields.bookmark-duplicate"](): string;
+  /** No bookmarks in this document yet. */
+  ["com.myoxus.word-doc.fields.bookmark-empty"](): string;
+  /** Go to bookmark */
+  ["com.myoxus.word-doc.fields.bookmark-goto"](): string;
+  /** Use 1–40 letters, digits, or underscores starting with a letter or underscore. */
+  ["com.myoxus.word-doc.fields.bookmark-invalid"](): string;
+  /** Target bookmark */
+  ["com.myoxus.word-doc.fields.bookmark-target"](): string;
+  /** Toggle field code (Shift+F9) */
+  ["com.myoxus.word-doc.fields.code-toggle"](): string;
+  /** Date format */
+  ["com.myoxus.word-doc.fields.date-format"](): string;
+  /** Display equation */
+  ["com.myoxus.word-doc.fields.equation-display"](): string;
+  /** Edit equation */
+  ["com.myoxus.word-doc.fields.equation-edit"](): string;
+  /** Follow link */
+  ["com.myoxus.word-doc.fields.follow-link"](): string;
+  /** Fields & Bookmarks */
+  ["com.myoxus.word-doc.fields.group"](): string;
+  /** Link to bookmark */
+  ["com.myoxus.word-doc.fields.hyperlink-as-link"](): string;
+  /** Only https://, http://, mailto:, and #bookmark targets are allowed. */
+  ["com.myoxus.word-doc.fields.hyperlink-invalid"](): string;
+  /** Target URL or #bookmark */
+  ["com.myoxus.word-doc.fields.hyperlink-url"](): string;
+  /** Insert field */
+  ["com.myoxus.word-doc.fields.insert-field"](): string;
+  /** Locked */
+  ["com.myoxus.word-doc.fields.locked-badge"](): string;
+  /** Create a bookmark first. */
+  ["com.myoxus.word-doc.fields.no-bookmarks"](): string;
+  /** Update fields */
+  ["com.myoxus.word-doc.fields.refresh"](): string;
+  /** Fields updated: {{count}} */
+  ["com.myoxus.word-doc.fields.refresh-done"](options: { readonly ["count"]: string; }): string;
+  /** Fields updated: {{count}} ({{locked}} locked) */
+  ["com.myoxus.word-doc.fields.refresh-done-locked"](options: { readonly ["count"]: string; readonly ["locked"]: string; }): string;
+  /** No updatable fields found. */
+  ["com.myoxus.word-doc.fields.refresh-none"](): string;
+  /** Sequence identifier */
+  ["com.myoxus.word-doc.fields.seq-identifier"](): string;
+  /** No headings found. Apply Heading 1–3 styles and update fields. */
+  ["com.myoxus.word-doc.fields.toc-empty"](): string;
+  /** Table of contents (updating…) */
+  ["com.myoxus.word-doc.fields.toc-placeholder"](): string;
+  /** Field type */
+  ["com.myoxus.word-doc.fields.type"](): string;
+  /** Date (DATE) */
+  ["com.myoxus.word-doc.fields.type.date"](): string;
+  /** Hyperlink (HYPERLINK) */
+  ["com.myoxus.word-doc.fields.type.hyperlink"](): string;
+  /** Total pages (NUMPAGES) */
+  ["com.myoxus.word-doc.fields.type.numpages"](): string;
+  /** Page number (PAGE) */
+  ["com.myoxus.word-doc.fields.type.page"](): string;
+  /** Page reference (PAGEREF) */
+  ["com.myoxus.word-doc.fields.type.pageref"](): string;
+  /** Bookmark reference (REF) */
+  ["com.myoxus.word-doc.fields.type.ref"](): string;
+  /** Sequence number (SEQ) */
+  ["com.myoxus.word-doc.fields.type.seq"](): string;
   /** Format Painter */
   ["com.myoxus.word-doc.format-painter.label"](): string;
   /** Format Painter locked — Click again or press Esc to stop */
@@ -25055,6 +24941,14 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.object.image"](): string;
   /** Text box */
   ["com.myoxus.word-doc.object.textbox"](): string;
+  /** Content control */
+  ["com.myoxus.word-doc.objects.controls"](): string;
+  /** Shapes & Controls */
+  ["com.myoxus.word-doc.objects.group"](): string;
+  /** Text boxes cannot be nested inside another text box. */
+  ["com.myoxus.word-doc.objects.no-nested-textbox"](): string;
+  /** Shapes */
+  ["com.myoxus.word-doc.objects.shapes"](): string;
   /** Preview rendering is temporarily busy. Please try again shortly. */
   ["com.myoxus.word-doc.print.busy-error"](): string;
   /** Converted from {{format}} on import. */
@@ -25233,6 +25127,84 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.ruler.margin-right"](): string;
   /** Double-click to remove tab stop */
   ["com.myoxus.word-doc.ruler.remove-tab"](): string;
+  /** Add text */
+  ["com.myoxus.word-doc.shape.add-text"](): string;
+  /** Bottom */
+  ["com.myoxus.word-doc.shape.anchor-bottom"](): string;
+  /** Middle */
+  ["com.myoxus.word-doc.shape.anchor-center"](): string;
+  /** Top */
+  ["com.myoxus.word-doc.shape.anchor-top"](): string;
+  /** Resize shape to fit text */
+  ["com.myoxus.word-doc.shape.auto-fit"](): string;
+  /** Cannot link text boxes in a cycle. */
+  ["com.myoxus.word-doc.shape.cycle-error"](): string;
+  /** Delete shape */
+  ["com.myoxus.word-doc.shape.delete"](): string;
+  /** Horizontal */
+  ["com.myoxus.word-doc.shape.dir-horz"](): string;
+  /** Stacked */
+  ["com.myoxus.word-doc.shape.dir-stacked"](): string;
+  /** Vertical (90°) */
+  ["com.myoxus.word-doc.shape.dir-vert"](): string;
+  /** Vertical (270°) */
+  ["com.myoxus.word-doc.shape.dir-vert270"](): string;
+  /** Drag to reposition */
+  ["com.myoxus.word-doc.shape.drag-move"](): string;
+  /** Fill */
+  ["com.myoxus.word-doc.shape.fill"](): string;
+  /** Height (pt) */
+  ["com.myoxus.word-doc.shape.height"](): string;
+  /** Shape */
+  ["com.myoxus.word-doc.shape.kind"](): string;
+  /** Arrow */
+  ["com.myoxus.word-doc.shape.kind.arrow"](): string;
+  /** Diamond */
+  ["com.myoxus.word-doc.shape.kind.diamond"](): string;
+  /** Ellipse */
+  ["com.myoxus.word-doc.shape.kind.ellipse"](): string;
+  /** Heart */
+  ["com.myoxus.word-doc.shape.kind.heart"](): string;
+  /** Line */
+  ["com.myoxus.word-doc.shape.kind.line"](): string;
+  /** Rectangle */
+  ["com.myoxus.word-doc.shape.kind.rectangle"](): string;
+  /** Rounded rectangle */
+  ["com.myoxus.word-doc.shape.kind.rounded-rectangle"](): string;
+  /** Star */
+  ["com.myoxus.word-doc.shape.kind.star"](): string;
+  /** Text box */
+  ["com.myoxus.word-doc.shape.kind.text-box"](): string;
+  /** Triangle */
+  ["com.myoxus.word-doc.shape.kind.triangle"](): string;
+  /** Continue text in */
+  ["com.myoxus.word-doc.shape.link-overflow"](): string;
+  /** None */
+  ["com.myoxus.word-doc.shape.link-overflow-none"](): string;
+  /** Linked */
+  ["com.myoxus.word-doc.shape.linked-badge"](): string;
+  /** No fill */
+  ["com.myoxus.word-doc.shape.no-fill"](): string;
+  /** No outline */
+  ["com.myoxus.word-doc.shape.no-stroke"](): string;
+  /** Shape & text box properties */
+  ["com.myoxus.word-doc.shape.properties"](): string;
+  /** Resize shape */
+  ["com.myoxus.word-doc.shape.resize-handle"](): string;
+  /** Outline */
+  ["com.myoxus.word-doc.shape.stroke"](): string;
+  /** Outline width (pt) */
+  ["com.myoxus.word-doc.shape.stroke-width"](): string;
+  /** Vertical alignment */
+  ["com.myoxus.word-doc.shape.text-anchor"](): string;
+  /** Text direction */
+  ["com.myoxus.word-doc.shape.text-direction"](): string;
+  /** Width (pt) */
+  ["com.myoxus.word-doc.shape.width"](): string;
+  /** Horizontal offset (pt) */
+  ["com.myoxus.word-doc.shape.x-offset"](): string;
+  /** Vertical offset (pt) */
+  ["com.myoxus.word-doc.shape.y-offset"](): string;
   /** Page guides */
   ["com.myoxus.word-doc.status.page-guides"](): string;
   /** {{count}} page */
@@ -25327,6 +25299,24 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.word-doc.styles.title"](): string;
   /** Update from selection */
   ["com.myoxus.word-doc.styles.update-from-selection"](): string;
+  /** Symbol */
+  ["com.myoxus.word-doc.symbol.btn"](): string;
+  /** Special characters */
+  ["com.myoxus.word-doc.symbol.common"](): string;
+  /** Enter a valid font name without special syntax. */
+  ["com.myoxus.word-doc.symbol.font-invalid"](): string;
+  /** Symbol font */
+  ["com.myoxus.word-doc.symbol.font-label"](): string;
+  /** Greek & math (Symbol font) */
+  ["com.myoxus.word-doc.symbol.math-greek"](): string;
+  /** Em dash */
+  ["com.myoxus.word-doc.symbol.mdash"](): string;
+  /** Non-breaking hyphen */
+  ["com.myoxus.word-doc.symbol.nbhyphen"](): string;
+  /** Non-breaking space */
+  ["com.myoxus.word-doc.symbol.nbsp"](): string;
+  /** En dash */
+  ["com.myoxus.word-doc.symbol.ndash"](): string;
   /** All borders */
   ["com.myoxus.word-doc.table.borders.all"](): string;
   /** Bottom border */
@@ -26891,6 +26881,8 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.write_with_a_blank_page"](): string;
   /** Yesterday */
   ["com.myoxus.yesterday"](): string;
+  /** Commenter */
+  ["Commenter"](): string;
   /** Back */
   ["common.back"](): string;
   /** Continue */
@@ -26927,16 +26919,78 @@ export interface MyoxusI18nFunctions {
   ["common.time.minute"](): string;
   /** Second */
   ["common.time.second"](): string;
+  /** Complete */
+  ["Complete"](): string;
+  /** Confirm */
+  ["Confirm"](): string;
+  /** Continue */
+  ["Continue"](): string;
+  /** Convert to */
+  ["Convert to "](): string;
+  /** Copied link to clipboard */
+  ["Copied link to clipboard"](): string;
+  /** Copied to clipboard */
+  ["Copied to clipboard"](): string;
+  /** Copy */
+  ["Copy"](): string;
   /** core */
   ["core"](): string;
+  /** Create */
+  ["Create"](): string;
+  /** Created */
+  ["Created"](): string;
   /** created at {{time}} */
   ["created at"](options: { readonly ["time"]: string; }): string;
   /** current */
   ["current"](): string;
+  /** Customize */
+  ["Customize"](): string;
   /** Dark */
   ["dark"](): string;
+  /** Date */
+  ["Date"](): string;
+  /** Database file already loaded */
+  ["DB_FILE_ALREADY_LOADED"](): string;
+  /** This backup contains legacy Databases. Use Import workspace so they can be migrated safely on the server. */
+  ["DB_FILE_DATABASE_UNSUPPORTED"](): string;
+  /** Invalid database file */
+  ["DB_FILE_INVALID"](): string;
+  /** Database file migration failed */
+  ["DB_FILE_MIGRATION_FAILED"](): string;
+  /** Database file path invalid */
+  ["DB_FILE_PATH_INVALID"](): string;
+  /** Delete */
+  ["Delete"](): string;
+  /** Deleted */
+  ["Deleted"](): string;
+  /** Deleted User */
+  ["Deleted User"](): string;
+  /** Disable */
+  ["Disable"](): string;
+  /** Disable public sharing */
+  ["Disable Public Sharing"](): string;
+  /** Disable snapshot */
+  ["Disable Snapshot"](): string;
+  /** Divider */
+  ["Divider"](): string;
   /** Do not show this again */
   ["do-not-show-this-again"](): string;
+  /** Documents */
+  ["Documents"](): string;
+  /** Edgeless */
+  ["Edgeless"](): string;
+  /** Edit */
+  ["Edit"](): string;
+  /** Editor version */
+  ["Editor Version"](): string;
+  /** Enable */
+  ["Enable"](): string;
+  /** Migrate this local workspace to a server to share it and use version history. */
+  ["Enable cloud hint"](): string;
+  /** Migrate workspace */
+  ["Enable Myoxus Cloud"](): string;
+  /** Move this local workspace to a server. The server becomes the authoritative data source. */
+  ["Enable Myoxus Cloud Description"](): string;
   /** You do not have permission to access this resource. */
   ["error.ACCESS_DENIED"](): string;
   /** You are not allowed to perform this action. */
@@ -26955,16 +27009,16 @@ export interface MyoxusI18nFunctions {
   ["error.BLOB_QUOTA_EXCEEDED"](): string;
   /** Calendar provider request error, status: {{status}}, message: {{message}} */
   ["error.CALENDAR_PROVIDER_REQUEST_ERROR"](options: { readonly ["status"]: string; readonly ["message"]: string; }): string;
+  /** Can not batch grant doc owner permissions. */
+  ["error.CAN_NOT_BATCH_GRANT_DOC_OWNER_PERMISSIONS"](): string;
+  /** You can not revoke your own permission. */
+  ["error.CAN_NOT_REVOKE_YOURSELF"](): string;
   /** Cannot delete all admin accounts. */
   ["error.CANNOT_DELETE_ALL_ADMIN_ACCOUNT"](): string;
   /** Cannot delete own account. */
   ["error.CANNOT_DELETE_OWN_ACCOUNT"](): string;
   /** You cannot update an onetime payment subscription. */
   ["error.CANT_UPDATE_ONETIME_PAYMENT_SUBSCRIPTION"](): string;
-  /** Can not batch grant doc owner permissions. */
-  ["error.CAN_NOT_BATCH_GRANT_DOC_OWNER_PERMISSIONS"](): string;
-  /** You can not revoke your own permission. */
-  ["error.CAN_NOT_REVOKE_YOURSELF"](): string;
   /** Captcha verification failed. */
   ["error.CAPTCHA_VERIFICATION_FAILED"](): string;
   /** Comment attachment not found. */
@@ -26977,10 +27031,10 @@ export interface MyoxusI18nFunctions {
   ["error.COPILOT_ACTION_TAKEN"](): string;
   /** File {{fileName}} is not supported to use as context: {{message}} */
   ["error.COPILOT_CONTEXT_FILE_NOT_SUPPORTED"](options: { readonly ["fileName"]: string; readonly ["message"]: string; }): string;
-  /** Some docs not found. */
-  ["error.COPILOT_DOCS_NOT_FOUND"](): string;
   /** Doc {{docId}} not found. */
   ["error.COPILOT_DOC_NOT_FOUND"](options: { readonly ["docId"]: string; }): string;
+  /** Some docs not found. */
+  ["error.COPILOT_DOCS_NOT_FOUND"](): string;
   /** Embedding feature is disabled, please contact the administrator to enable it in the workspace settings. */
   ["error.COPILOT_EMBEDDING_DISABLED"](): string;
   /** Embedding feature not available, you may need to install pgvector extension to your database */
@@ -27133,16 +27187,16 @@ export interface MyoxusI18nFunctions {
   ["error.NETWORK_ERROR"](): string;
   /** Can not set a non-active member as owner. */
   ["error.NEW_OWNER_IS_NOT_ACTIVE_MEMBER"](): string;
-  /** Notification not found. */
-  ["error.NOTIFICATION_NOT_FOUND"](): string;
-  /** Resource not found. */
-  ["error.NOT_FOUND"](): string;
-  /** You should join in Space {{spaceId}} before broadcasting messages. */
-  ["error.NOT_IN_SPACE"](options: { readonly ["spaceId"]: string; }): string;
   /** No copilot provider available: {{modelId}} */
   ["error.NO_COPILOT_PROVIDER_AVAILABLE"](options: { readonly ["modelId"]: string; }): string;
   /** No more seat available in the Space {{spaceId}}. */
   ["error.NO_MORE_SEAT"](options: { readonly ["spaceId"]: string; }): string;
+  /** Resource not found. */
+  ["error.NOT_FOUND"](): string;
+  /** You should join in Space {{spaceId}} before broadcasting messages. */
+  ["error.NOT_IN_SPACE"](options: { readonly ["spaceId"]: string; }): string;
+  /** Notification not found. */
+  ["error.NOTIFICATION_NOT_FOUND"](): string;
   /** The third-party account has already been connected to another user. */
   ["error.OAUTH_ACCOUNT_ALREADY_CONNECTED"](): string;
   /** OAuth state expired, please try again. */
@@ -27221,20 +27275,180 @@ export interface MyoxusI18nFunctions {
   ["error.WRONG_SIGN_IN_CREDENTIALS"](options: { readonly ["email"]: string; }): string;
   /** You are trying to sign in by a different method than you signed up with. */
   ["error.WRONG_SIGN_IN_METHOD"](): string;
+  /** Expand */
+  ["Expand"](): string;
+  /** Export */
+  ["Export"](): string;
+  /** Export failed */
+  ["Export failed"](): string;
+  /** Export success */
+  ["Export success"](): string;
+  /** Export to HTML */
+  ["Export to HTML"](): string;
+  /** Export to Markdown */
+  ["Export to Markdown"](): string;
+  /** Export to PNG */
+  ["Export to PNG"](): string;
+  /** Export to Snapshot */
+  ["Export to Snapshot"](): string;
+  /** Favorite */
+  ["Favorite"](): string;
+  /** Favorited */
+  ["Favorited"](): string;
+  /** Favorites */
+  ["Favorites"](): string;
+  /** Feedback */
+  ["Feedback"](): string;
+  /** File already exists */
+  ["FILE_ALREADY_EXISTS"](): string;
+  /** Found 0 results */
+  ["Find 0 result"](): string;
+  /** Full Backup */
+  ["Full Backup"](): string;
+  /** Export a complete workspace backup */
+  ["Full Backup Description"](): string;
+  /** Sync all cloud data and export a complete workspace backup */
+  ["Full Backup Hint"](): string;
+  /** Go back */
+  ["Go Back"](): string;
+  /** Go forward */
+  ["Go Forward"](): string;
+  /** Got it */
+  ["Got it"](): string;
+  /** Heading {{number}} */
+  ["Heading"](options: { readonly ["number"]: string; }): string;
+  /** Image */
+  ["Image"](): string;
+  /** Import */
+  ["Import"](): string;
+  /** Info */
+  ["Info"](): string;
   /** Insufficient team seat */
   ["insufficient-team-seat"](): string;
+  /** Invitation sent */
+  ["Invitation sent"](): string;
+  /** Invited members have been notified with email to join this Workspace. */
+  ["Invitation sent hint"](): string;
+  /** Invite */
+  ["Invite"](): string;
+  /** Invite members */
+  ["Invite Members"](): string;
+  /** Invited members will collaborate with you in current workspace */
+  ["Invite Members Message"](): string;
   /** invited you to join */
   ["invited you to join"](): string;
+  /** Joined workspace */
+  ["Joined Workspace"](): string;
+  /** Leave */
+  ["Leave"](): string;
   /** Light */
   ["light"](): string;
+  /** Hyperlink (with selected text) */
+  ["Link"](): string;
+  /** Loading... */
+  ["Loading"](): string;
+  /** Local */
+  ["Local"](): string;
+  /** Manager */
+  ["Manager"](): string;
+  /** Member */
+  ["Member"](): string;
+  /** Members */
+  ["Members"](): string;
+  /** Manage members here, invite new member by email. */
+  ["Members hint"](): string;
+  /** Myoxus Cloud */
+  ["Myoxus Cloud"](): string;
+  /** Need More Seats */
+  ["Need-More-Seats"](): string;
+  /** New doc */
+  ["New Page"](): string;
   /** Others */
   ["others"](): string;
+  /** Owner */
+  ["Owner"](): string;
+  /** Page */
+  ["Page"](): string;
+  /** Pen */
+  ["Pen"](): string;
+  /** Pending */
+  ["Pending"](): string;
+  /** Publish */
+  ["Publish"](): string;
+  /** Published to web */
+  ["Published to Web"](): string;
+  /** Quick Export */
+  ["Quick Export"](): string;
+  /** Skip cloud synchronization and quickly export current data(some attachments or docs may be missing) */
+  ["Quick Export Description"](): string;
+  /** Search */
+  ["Quick search"](): string;
+  /** Quick search */
+  ["Quick Search"](): string;
+  /** Reader */
+  ["Reader"](): string;
+  /** Recent */
+  ["Recent"](): string;
+  /** Remove from workspace */
+  ["Remove from workspace"](): string;
+  /** Remove photo */
+  ["Remove photo"](): string;
+  /** Remove special filter */
+  ["Remove special filter"](): string;
+  /** Removed successfully */
+  ["Removed successfully"](): string;
+  /** Rename */
+  ["Rename"](): string;
+  /** Retry */
+  ["Retry"](): string;
+  /** Save */
+  ["Save"](): string;
+  /** Select */
+  ["Select"](): string;
+  /** Sign in */
+  ["Sign in"](): string;
+  /** Sign in and migrate workspace */
+  ["Sign in and Enable"](): string;
+  /** Sign out */
+  ["Sign out"](): string;
+  /** Snapshot */
+  ["Snapshot"](): string;
+  /** Status */
+  ["Status"](): string;
+  /** Storage */
+  ["Storage"](): string;
+  /** Storage and export */
+  ["Storage and Export"](): string;
+  /** Successfully deleted */
+  ["Successfully deleted"](): string;
+  /** Successfully joined! */
+  ["Successfully joined!"](): string;
+  /** Switch */
+  ["Switch"](): string;
   /** Switch view */
   ["switchView"](): string;
+  /** Sync */
+  ["Sync"](): string;
+  /** Synced with Myoxus Cloud */
+  ["Synced with Myoxus Cloud"](): string;
   /** System */
   ["system"](): string;
+  /** Tags */
+  ["Tags"](): string;
+  /** Template */
+  ["Template"](): string;
+  /** Text */
+  ["Text"](): string;
+  /** Theme */
+  ["Theme"](): string;
+  /** Time */
+  ["Time"](): string;
   /** Tips */
   ["tips"](): string;
+  /** Title */
+  ["Title"](): string;
+  /** Trash */
+  ["Trash"](): string;
   /** Add declaration */
   ["treemap-add-declaration"](): string;
   /** Class definition */
@@ -27267,12 +27481,52 @@ export interface MyoxusI18nFunctions {
   ["treemap-source-override"](): string;
   /** Value font size */
   ["treemap-value-font-size"](): string;
+  /** Under Review */
+  ["Under-Review"](): string;
+  /** Undo */
+  ["Undo"](): string;
+  /** Unknown User */
+  ["Unknown User"](): string;
+  /** Unknown error */
+  ["UNKNOWN_ERROR"](): string;
   /** unnamed */
   ["unnamed"](): string;
+  /** Unpin */
+  ["Unpin"](): string;
+  /** Untitled */
+  ["Untitled"](): string;
+  /** Update workspace name success */
+  ["Update workspace name success"](): string;
+  /** Updated */
+  ["Updated"](): string;
   /** last updated at {{time}} */
   ["updated at"](options: { readonly ["time"]: string; }): string;
   /** Please upgrade to the latest version of Chrome for the best experience. */
   ["upgradeBrowser"](): string;
+  /** Upload */
+  ["Upload"](): string;
+  /** Users */
+  ["Users"](): string;
+  /** Version */
+  ["Version"](): string;
+  /** Visit workspace */
+  ["Visit Workspace"](): string;
+  /** Workspace name */
+  ["Workspace Name"](): string;
+  /** Workspace Owner */
+  ["Workspace Owner"](): string;
+  /** Workspace profile */
+  ["Workspace Profile"](): string;
+  /** {{name}} is saved locally */
+  ["Workspace saved locally"](options: { readonly ["name"]: string; }): string;
+  /** Workspace settings */
+  ["Workspace Settings"](): string;
+  /** {{name}}'s settings */
+  ["Workspace Settings with name"](options: { readonly ["name"]: string; }): string;
+  /** Zoom in */
+  ["Zoom in"](): string;
+  /** Zoom out */
+  ["Zoom out"](): string;
 }
 
 export function useMyoxusI18N(): MyoxusI18nFunctions {
@@ -27290,14 +27544,14 @@ function createComponent(i18nKey: string) {
 
 export interface MyoxusTypedTransComponents {
   /** Sender of all emails (e.g. Myoxus Self Hosted <noreply@example.com>) */
-  ["admin.config.mailer.SMTP.sender.desc"]: ComponentType<
+  ["admin.config.mailer.fallbackSMTP.sender.desc"]: ComponentType<
     TypedTransProps<
       NoValues,
       { readonly ["noreply"]: JSX.Element; }
     >
   >;
   /** Sender of all emails (e.g. Myoxus Self Hosted <noreply@example.com>) */
-  ["admin.config.mailer.fallbackSMTP.sender.desc"]: ComponentType<
+  ["admin.config.mailer.SMTP.sender.desc"]: ComponentType<
     TypedTransProps<
       NoValues,
       { readonly ["noreply"]: JSX.Element; }

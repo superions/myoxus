@@ -35,6 +35,19 @@ import {
   type WordUnderlineStyle,
 } from "@virgultum/content/word-doc";
 import {
+  listWordFields,
+  toggleFieldCodeView,
+} from "@virgultum/content/word-doc/fields-ops";
+import {
+  canEditControlContent,
+  checkControlRangeEditability,
+  deleteContentControl,
+  deleteWordShape,
+  listContentControls,
+  prepareEditableControlForDirectTyping,
+  type WordDocControlRange,
+} from "@virgultum/content/word-doc/objects-ops";
+import {
   getWordDocStyleSheet,
   isBorderDrawn,
   resolveEffectiveCharProps,
@@ -61,6 +74,7 @@ import {
 import type * as Y from "yjs";
 
 import { renderWordDocInlineObject, WordDocTableView } from "./node-renderers";
+import { openSafeWordDrawingLink } from "./node-renderers/image-view";
 import {
   deleteTextSelectionInSession,
   getResolvedTypingAttrsAt,
@@ -74,6 +88,30 @@ import { applyRevisionStoryDecorations } from "./story-decorations/revisions";
 const PX_TO_PT = 72 / 96;
 const EMBED_SENTINEL = "\uFFFC";
 const COMPOSITION_DEDUP_WINDOW_MS = 50;
+
+function findInlineEmbedObjIdAt(
+  ytext: Y.Text,
+  targetOffset: number,
+): string | null {
+  let cursor = 0;
+  for (const op of ytext.toDelta() as WordDocTextDeltaOp[]) {
+    if (typeof op.insert === "string") {
+      cursor += op.insert.length;
+    } else {
+      if (
+        cursor === targetOffset &&
+        op.insert &&
+        typeof op.insert === "object" &&
+        "objId" in op.insert &&
+        typeof op.insert.objId === "string"
+      ) {
+        return op.insert.objId;
+      }
+      cursor += 1;
+    }
+  }
+  return null;
+}
 
 /**
  * WCAG AA (>= 4.5:1 against white label text) darkened accent shades derived
@@ -959,13 +997,34 @@ export function WordDocStoryEditor({
       if (!sel) return;
       if (!getParagraphYText(session.ydoc, storyId, sel.anchor.blockId)) return;
 
+      const editCheck = checkControlRangeEditability(
+        session.ydoc,
+        storyId,
+        sel.anchor.blockId,
+        sel.anchor.offset,
+        sel.focus.blockId,
+        sel.focus.offset,
+        "insert",
+      );
+      if (!editCheck.allowed) return;
+
       let nextBlockId = sel.anchor.blockId;
       let nextOffset = sel.anchor.offset;
 
       session.transactLocal(() => {
-        const point = isCollapsedWordSelection(sel)
+        let point = isCollapsedWordSelection(sel)
           ? { blockId: sel.anchor.blockId, offset: sel.anchor.offset }
           : deleteSelectionInTransaction(sel);
+        const cleared = prepareEditableControlForDirectTyping(
+          session.ydoc,
+          storyId,
+          point.blockId,
+          point.offset,
+          session.localOrigin,
+        );
+        if (cleared) {
+          point = cleared;
+        }
         const typingAttrs = readTypingAttributesAt(
           session,
           storyId,
@@ -1131,12 +1190,32 @@ export function WordDocStoryEditor({
           if (!getParagraphYText(session.ydoc, storyId, sel.anchor.blockId)) {
             return;
           }
+          const paraCheck = checkControlRangeEditability(
+            session.ydoc,
+            storyId,
+            sel.anchor.blockId,
+            sel.anchor.offset,
+            sel.focus.blockId,
+            sel.focus.offset,
+            "insertParagraph",
+          );
+          if (!paraCheck.allowed) return;
           let targetBlockId = sel.anchor.blockId;
           let targetOffset = 0;
           session.transactLocal(() => {
-            const point = isCollapsedWordSelection(sel)
+            let point = isCollapsedWordSelection(sel)
               ? { blockId: sel.anchor.blockId, offset: sel.anchor.offset }
               : deleteSelectionInTransaction(sel);
+            const cleared = prepareEditableControlForDirectTyping(
+              session.ydoc,
+              storyId,
+              point.blockId,
+              point.offset,
+              session.localOrigin,
+            );
+            if (cleared) {
+              point = cleared;
+            }
             const split = session.splitParagraph(
               storyId,
               point.blockId,
@@ -1155,6 +1234,16 @@ export function WordDocStoryEditor({
         }
         case "insertLineBreak": {
           event.preventDefault();
+          const brCheck = checkControlRangeEditability(
+            session.ydoc,
+            storyId,
+            sel.anchor.blockId,
+            sel.anchor.offset,
+            sel.focus.blockId,
+            sel.focus.offset,
+            "insertParagraph",
+          );
+          if (!brCheck.allowed) return;
           insertPlainText("\n", sel);
           return;
         }
@@ -1164,6 +1253,16 @@ export function WordDocStoryEditor({
         case "deleteHardLineBackward": {
           event.preventDefault();
           if (!isCollapsedWordSelection(sel)) {
+            const delCheck = checkControlRangeEditability(
+              session.ydoc,
+              storyId,
+              sel.anchor.blockId,
+              sel.anchor.offset,
+              sel.focus.blockId,
+              sel.focus.offset,
+              "delete",
+            );
+            if (!delCheck.allowed) return;
             let point = {
               blockId: sel.anchor.blockId,
               offset: sel.anchor.offset,
@@ -1197,12 +1296,73 @@ export function WordDocStoryEditor({
                   ? 0
                   : offset - stepBackUtf16(aligned, offset);
             const delLen = Math.max(1, offset - nextOffset);
+            const backCheck = checkControlRangeEditability(
+              session.ydoc,
+              storyId,
+              sel.anchor.blockId,
+              offset - delLen,
+              sel.anchor.blockId,
+              offset,
+              "delete",
+            );
+            if (!backCheck.allowed) return;
             if (delLen === 1 && aligned[offset - 1] === EMBED_SENTINEL) {
-              session.deleteInlineEmbed(
+              const targetRange = listContentControls(
+                session.ydoc,
                 storyId,
-                sel.anchor.blockId,
-                offset - 1,
+              ).find(
+                (r) =>
+                  (r.startBlockId === sel.anchor.blockId &&
+                    r.startOffset === offset - 1) ||
+                  (r.endBlockId === sel.anchor.blockId &&
+                    r.endOffset === offset - 1),
               );
+              if (targetRange) {
+                const res = deleteContentControl(
+                  session.ydoc,
+                  storyId,
+                  targetRange.startObjId,
+                  { keepContent: true, origin: session.localOrigin },
+                );
+                if (!res.ok) return;
+                const removedBefore =
+                  targetRange.startBlockId === sel.anchor.blockId &&
+                  targetRange.startOffset < offset
+                    ? targetRange.endBlockId === sel.anchor.blockId &&
+                      targetRange.endOffset < offset
+                      ? 2
+                      : 1
+                    : 1;
+                const nextPos = Math.max(0, offset - removedBefore);
+                session.setSelection({
+                  kind: "text",
+                  storyId,
+                  anchor: { blockId: sel.anchor.blockId, offset: nextPos },
+                  focus: { blockId: sel.anchor.blockId, offset: nextPos },
+                });
+                return;
+              }
+              const embedObjId = findInlineEmbedObjIdAt(ytext, offset - 1);
+              const embedPlain = embedObjId
+                ? toPlainObject(
+                    getWordDocObjects(session.ydoc)?.get(embedObjId),
+                  )
+                : null;
+              if (embedObjId && embedPlain?.type === "shape") {
+                deleteWordShape(
+                  session.ydoc,
+                  storyId,
+                  sel.anchor.blockId,
+                  embedObjId,
+                  session.localOrigin,
+                );
+              } else {
+                session.deleteInlineEmbed(
+                  storyId,
+                  sel.anchor.blockId,
+                  offset - 1,
+                );
+              }
             } else {
               session.deleteRange(
                 storyId,
@@ -1222,8 +1382,18 @@ export function WordDocStoryEditor({
 
           const blocks = listOrderedStoryBlocks(session.ydoc, storyId);
           const idx = blocks.findIndex((b) => b.blockId === sel.anchor.blockId);
-          if (idx > 0 && blocks[idx - 1]?.kind === "para") {
-            const prevBlock = blocks[idx - 1]!;
+          const prevBlock = idx > 0 ? blocks[idx - 1] : undefined;
+          if (prevBlock?.kind === "para") {
+            const mergeCheck = checkControlRangeEditability(
+              session.ydoc,
+              storyId,
+              prevBlock.blockId,
+              prevBlock.text.length,
+              sel.anchor.blockId,
+              0,
+              "delete",
+            );
+            if (!mergeCheck.allowed) return;
             const merged = session.mergeWithNextParagraph(
               storyId,
               prevBlock.blockId,
@@ -1249,6 +1419,16 @@ export function WordDocStoryEditor({
         case "deleteWordForward": {
           event.preventDefault();
           if (!isCollapsedWordSelection(sel)) {
+            const delCheck = checkControlRangeEditability(
+              session.ydoc,
+              storyId,
+              sel.anchor.blockId,
+              sel.anchor.offset,
+              sel.focus.blockId,
+              sel.focus.offset,
+              "delete",
+            );
+            if (!delCheck.allowed) return;
             let point = {
               blockId: sel.anchor.blockId,
               offset: sel.anchor.offset,
@@ -1279,8 +1459,66 @@ export function WordDocStoryEditor({
                 ? findWordBoundaryForward(aligned, offset)
                 : offset + stepForwardUtf16(aligned, offset);
             const delLen = Math.max(1, targetEnd - offset);
+            const fwdCheck = checkControlRangeEditability(
+              session.ydoc,
+              storyId,
+              sel.anchor.blockId,
+              offset,
+              sel.anchor.blockId,
+              offset + delLen,
+              "delete",
+            );
+            if (!fwdCheck.allowed) return;
             if (delLen === 1 && aligned[offset] === EMBED_SENTINEL) {
-              session.deleteInlineEmbed(storyId, sel.anchor.blockId, offset);
+              const targetRange = listContentControls(
+                session.ydoc,
+                storyId,
+              ).find(
+                (r) =>
+                  (r.startBlockId === sel.anchor.blockId &&
+                    r.startOffset === offset) ||
+                  (r.endBlockId === sel.anchor.blockId &&
+                    r.endOffset === offset),
+              );
+              if (targetRange) {
+                const res = deleteContentControl(
+                  session.ydoc,
+                  storyId,
+                  targetRange.startObjId,
+                  { keepContent: true, origin: session.localOrigin },
+                );
+                if (!res.ok) return;
+                const removedBefore =
+                  targetRange.startBlockId === sel.anchor.blockId &&
+                  targetRange.startOffset < offset
+                    ? 1
+                    : 0;
+                const nextPos = Math.max(0, offset - removedBefore);
+                session.setSelection({
+                  kind: "text",
+                  storyId,
+                  anchor: { blockId: sel.anchor.blockId, offset: nextPos },
+                  focus: { blockId: sel.anchor.blockId, offset: nextPos },
+                });
+                return;
+              }
+              const embedObjId = findInlineEmbedObjIdAt(ytext, offset);
+              const embedPlain = embedObjId
+                ? toPlainObject(
+                    getWordDocObjects(session.ydoc)?.get(embedObjId),
+                  )
+                : null;
+              if (embedObjId && embedPlain?.type === "shape") {
+                deleteWordShape(
+                  session.ydoc,
+                  storyId,
+                  sel.anchor.blockId,
+                  embedObjId,
+                  session.localOrigin,
+                );
+              } else {
+                session.deleteInlineEmbed(storyId, sel.anchor.blockId, offset);
+              }
             } else {
               session.deleteRange(storyId, sel.anchor.blockId, offset, delLen);
             }
@@ -1300,6 +1538,16 @@ export function WordDocStoryEditor({
             idx + 1 < blocks.length &&
             blocks[idx + 1]?.kind === "para"
           ) {
+            const mergeCheck = checkControlRangeEditability(
+              session.ydoc,
+              storyId,
+              sel.anchor.blockId,
+              offset,
+              blocks[idx + 1]!.blockId,
+              0,
+              "delete",
+            );
+            if (!mergeCheck.allowed) return;
             session.mergeWithNextParagraph(storyId, sel.anchor.blockId);
             session.setSelection({
               kind: "text",
@@ -1313,6 +1561,16 @@ export function WordDocStoryEditor({
         case "deleteByCut": {
           event.preventDefault();
           if (!isCollapsedWordSelection(sel)) {
+            const cutCheck = checkControlRangeEditability(
+              session.ydoc,
+              storyId,
+              sel.anchor.blockId,
+              sel.anchor.offset,
+              sel.focus.blockId,
+              sel.focus.offset,
+              "delete",
+            );
+            if (!cutCheck.allowed) return;
             let point = {
               blockId: sel.anchor.blockId,
               offset: sel.anchor.offset,
@@ -1799,6 +2057,118 @@ export function WordDocStoryEditor({
 
       if (readonly || !active || session.readonly) return;
 
+      if (event.shiftKey && !mod && !event.altKey && event.key === "F9") {
+        const objects = getWordDocObjects(session.ydoc);
+        const curSel = session.selection;
+        let toggled = false;
+        if (curSel && curSel.kind === "object" && curSel.storyId === storyId) {
+          const obj = toPlainObject(objects?.get(curSel.objId));
+          if (obj?.type === "field" || obj?.type === "fieldStart") {
+            event.preventDefault();
+            toggleFieldCodeView(
+              session.ydoc,
+              curSel.objId,
+              undefined,
+              session.localOrigin,
+            );
+            toggled = true;
+          }
+        }
+        if (!toggled) {
+          const textSel = resolveCurrentTextSelection();
+          if (textSel) {
+            const ordered = normalizeTextSelectionOrder(session.ydoc, textSel);
+            const storyBlocks = listOrderedStoryBlocks(session.ydoc, storyId);
+            const startIdx = storyBlocks.findIndex(
+              (b) => b.blockId === ordered.start.blockId,
+            );
+            const endIdx = storyBlocks.findIndex(
+              (b) => b.blockId === ordered.end.blockId,
+            );
+            const fieldIds: string[] = [];
+            if (startIdx !== -1 && endIdx !== -1 && endIdx >= startIdx) {
+              const collapsed =
+                ordered.start.blockId === ordered.end.blockId &&
+                ordered.start.offset === ordered.end.offset;
+              for (let i = startIdx; i <= endIdx; i += 1) {
+                const blk = storyBlocks[i];
+                if (blk.kind !== "para") continue;
+                const delta = getParagraphDelta(
+                  session.ydoc,
+                  storyId,
+                  blk.blockId,
+                );
+                let pos = 0;
+                for (const op of delta) {
+                  if (typeof op.insert === "string") {
+                    pos += op.insert.length;
+                    continue;
+                  }
+                  if (
+                    op.insert &&
+                    typeof op.insert === "object" &&
+                    "objId" in op.insert &&
+                    typeof op.insert.objId === "string"
+                  ) {
+                    const plain = toPlainObject(objects?.get(op.insert.objId));
+                    if (
+                      plain?.type === "field" ||
+                      plain?.type === "fieldStart"
+                    ) {
+                      const inSelection = collapsed
+                        ? pos === ordered.start.offset ||
+                          pos === ordered.start.offset - 1
+                        : (i > startIdx || pos >= ordered.start.offset) &&
+                          (i < endIdx || pos < ordered.end.offset);
+                      if (inSelection) {
+                        fieldIds.push(op.insert.objId);
+                      }
+                    }
+                  }
+                  pos += 1;
+                }
+              }
+              if (fieldIds.length === 0) {
+                const { range } = listWordFields(session.ydoc, storyId);
+                for (const rf of range) {
+                  const rStartIdx = storyBlocks.findIndex(
+                    (b) => b.blockId === rf.startBlockId,
+                  );
+                  const rEndIdx = storyBlocks.findIndex(
+                    (b) => b.blockId === rf.endBlockId,
+                  );
+                  if (rStartIdx === -1 || rEndIdx === -1) continue;
+                  const afterStart =
+                    startIdx > rStartIdx ||
+                    (startIdx === rStartIdx &&
+                      ordered.start.offset >= rf.startOffset);
+                  const beforeEnd =
+                    endIdx < rEndIdx ||
+                    (endIdx === rEndIdx && ordered.end.offset <= rf.endOffset);
+                  if (afterStart && beforeEnd) {
+                    fieldIds.push(rf.startObjId);
+                  }
+                }
+              }
+            }
+            if (fieldIds.length > 0) {
+              event.preventDefault();
+              session.transactLocal(() => {
+                for (const fid of fieldIds) {
+                  toggleFieldCodeView(
+                    session.ydoc,
+                    fid,
+                    undefined,
+                    session.localOrigin,
+                  );
+                }
+              });
+            }
+          }
+        }
+        return;
+      }
+
       if (mod && !event.altKey && lower === "z") {
         event.preventDefault();
         if (event.shiftKey) {
@@ -1844,6 +2214,7 @@ export function WordDocStoryEditor({
       active,
       insertPlainText,
       readonly,
+      resolveCurrentTextSelection,
       session,
       storyId,
       toggleQuickMark,
@@ -1913,6 +2284,16 @@ export function WordDocStoryEditor({
       event.stopPropagation();
       const sel = writeSelectionToClipboard(event);
       if (!sel || readonly || session.readonly || !active) return;
+      const cutCheck = checkControlRangeEditability(
+        session.ydoc,
+        storyId,
+        sel.anchor.blockId,
+        sel.anchor.offset,
+        sel.focus.blockId,
+        sel.focus.offset,
+        "delete",
+      );
+      if (!cutCheck.allowed) return;
       let point = { blockId: sel.anchor.blockId, offset: sel.anchor.offset };
       session.transactLocal(() => {
         point = deleteSelectionInTransaction(sel);
@@ -1971,9 +2352,79 @@ export function WordDocStoryEditor({
       const html = event.clipboardData.getData("text/html");
       const text = event.clipboardData.getData("text/plain");
       const files = extractClipboardFiles(event.clipboardData);
+      if (!html && !text && files.length === 0) return;
+
+      const isMultiLinePayload =
+        /[\r\n]/.test(text) || /<(?:p|div|br|li|h[1-6]|tr)\b/i.test(html);
+      let targetSel = freshSel ?? resolveCurrentTextSelection();
+      if (!targetSel) {
+        const fallbackPara = listOrderedStoryBlocks(session.ydoc, storyId).find(
+          (b): b is WordDocParaBlock => b.kind === "para",
+        );
+        if (!fallbackPara) return;
+        const endOff = fallbackPara.text.length;
+        targetSel = {
+          kind: "text",
+          storyId,
+          anchor: { blockId: fallbackPara.blockId, offset: endOff },
+          focus: { blockId: fallbackPara.blockId, offset: endOff },
+        };
+        session.setSelection(targetSel);
+      }
+      if (targetSel) {
+        const pasteCheck = checkControlRangeEditability(
+          session.ydoc,
+          storyId,
+          targetSel.anchor.blockId,
+          targetSel.anchor.offset,
+          targetSel.focus.blockId,
+          targetSel.focus.offset,
+          isMultiLinePayload ? "insertParagraph" : "insert",
+        );
+        if (!pasteCheck.allowed) return;
+        let caretPt = {
+          blockId: targetSel.anchor.blockId,
+          offset: targetSel.anchor.offset,
+        };
+        let selectionUpdated = false;
+        session.transactLocal(() => {
+          if (!isCollapsedWordSelection(targetSel)) {
+            caretPt = deleteSelectionInTransaction(targetSel);
+            selectionUpdated = true;
+          }
+          const cleared = prepareEditableControlForDirectTyping(
+            session.ydoc,
+            storyId,
+            caretPt.blockId,
+            caretPt.offset,
+            session.localOrigin,
+          );
+          if (cleared) {
+            caretPt = cleared;
+            selectionUpdated = true;
+          }
+        });
+        if (selectionUpdated) {
+          session.setSelection({
+            kind: "text",
+            storyId,
+            anchor: caretPt,
+            focus: caretPt,
+          });
+        }
+      }
       runSanitizedPaste({ html, text, files });
     },
-    [active, readSelectionFromDom, readonly, runSanitizedPaste, session],
+    [
+      active,
+      deleteSelectionInTransaction,
+      readSelectionFromDom,
+      readonly,
+      resolveCurrentTextSelection,
+      runSanitizedPaste,
+      session,
+      storyId,
+    ],
   );
 
   const handleDragOver = useCallback(
@@ -1995,26 +2446,90 @@ export function WordDocStoryEditor({
       event.preventDefault();
       event.stopPropagation();
       if (readonly || session.readonly || !active) return;
+      const html = event.dataTransfer.getData("text/html");
+      const text = event.dataTransfer.getData("text/plain");
+      const files = extractClipboardFiles(event.dataTransfer);
+      if (!html && !text && files.length === 0) return;
+
+      const isMultiLineDrop =
+        /[\r\n]/.test(text) || /<(?:p|div|br|li|h[1-6]|tr)\b/i.test(html);
       const rootEl = rootRef.current;
+      let targetSel: WordDocTextSelection | null = null;
       if (rootEl) {
         const dropPt = resolveDropPoint(rootEl, event.clientX, event.clientY);
         if (dropPt) {
-          session.setSelection({
+          targetSel = {
             kind: "text",
             storyId,
             anchor: dropPt,
             focus: dropPt,
-          });
+          };
         }
       }
-      const html = event.dataTransfer.getData("text/html");
-      const text = event.dataTransfer.getData("text/plain");
-      const files = extractClipboardFiles(event.dataTransfer);
-      if (html || text || files.length > 0) {
-        runSanitizedPaste({ html, text, files });
+      if (!targetSel) {
+        targetSel = resolveCurrentTextSelection();
       }
+      if (!targetSel) {
+        const fallbackPara = listOrderedStoryBlocks(session.ydoc, storyId).find(
+          (b): b is WordDocParaBlock => b.kind === "para",
+        );
+        if (!fallbackPara) return;
+        const endOff = fallbackPara.text.length;
+        targetSel = {
+          kind: "text",
+          storyId,
+          anchor: { blockId: fallbackPara.blockId, offset: endOff },
+          focus: { blockId: fallbackPara.blockId, offset: endOff },
+        };
+      }
+
+      const dropCheck = checkControlRangeEditability(
+        session.ydoc,
+        storyId,
+        targetSel.anchor.blockId,
+        targetSel.anchor.offset,
+        targetSel.focus.blockId,
+        targetSel.focus.offset,
+        isMultiLineDrop ? "insertParagraph" : "insert",
+      );
+      if (!dropCheck.allowed) return;
+
+      let caretPt = {
+        blockId: targetSel.anchor.blockId,
+        offset: targetSel.anchor.offset,
+      };
+      session.transactLocal(() => {
+        if (!isCollapsedWordSelection(targetSel)) {
+          caretPt = deleteSelectionInTransaction(targetSel);
+        }
+        const cleared = prepareEditableControlForDirectTyping(
+          session.ydoc,
+          storyId,
+          caretPt.blockId,
+          caretPt.offset,
+          session.localOrigin,
+        );
+        if (cleared) {
+          caretPt = cleared;
+        }
+      });
+      session.setSelection({
+        kind: "text",
+        storyId,
+        anchor: caretPt,
+        focus: caretPt,
+      });
+      runSanitizedPaste({ html, text, files });
     },
-    [active, readonly, runSanitizedPaste, session, storyId],
+    [
+      active,
+      deleteSelectionInTransaction,
+      readonly,
+      resolveCurrentTextSelection,
+      runSanitizedPaste,
+      session,
+      storyId,
+    ],
   );
 
   const selectedObjId =
@@ -2039,12 +2554,12 @@ export function WordDocStoryEditor({
   const renderNestedStory = useCallback(
     (
       nestedStoryId: string,
-      options?: { readonly compact?: boolean },
+      options?: { readonly compact?: boolean; readonly readonly?: boolean },
     ): ReactNode => (
       <WordDocStoryEditor
         session={session}
         storyId={nestedStoryId}
-        readonly={readonly}
+        readonly={readonly || Boolean(options?.readonly)}
         active={active}
         showFormattingMarks={showFormattingMarks}
         markupMode={markupMode}
@@ -2099,6 +2614,17 @@ export function WordDocStoryEditor({
     }
     return map;
   }, [allBlocks, session, styleSheet]);
+
+  const storyControlRanges = useMemo<readonly WordDocControlRange[]>(() => {
+    void docVersion;
+    return listContentControls(session.ydoc, storyId);
+  }, [docVersion, session.ydoc, storyId]);
+
+  const blockIndexById = useMemo(() => {
+    const map = new Map<string, number>();
+    allBlocks.forEach((b, idx) => map.set(b.blockId, idx));
+    return map;
+  }, [allBlocks]);
 
   return (
     <div
@@ -2236,6 +2762,7 @@ export function WordDocStoryEditor({
 
           let runOffset = 0;
           const runNodes: ReactNode[] = [];
+          const seenObjKeyCount = new Map<string, number>();
           for (let opIndex = 0; opIndex < delta.length; opIndex += 1) {
             const op = delta[opIndex]!;
             const opStart = runOffset;
@@ -2262,10 +2789,46 @@ export function WordDocStoryEditor({
                 rawLink.trim().length > 0 &&
                 !safeHref;
 
+              const curBlockIdx = blockIndexById.get(block.blockId) ?? -1;
+              let innermostControl: WordDocControlRange | null = null;
+              let anyEnclosingLocked = false;
+              if (curBlockIdx >= 0 && storyControlRanges.length > 0) {
+                for (const cr of storyControlRanges) {
+                  const rsIdx = blockIndexById.get(cr.startBlockId) ?? -1;
+                  const reIdx = blockIndexById.get(cr.endBlockId) ?? -1;
+                  if (rsIdx < 0 || reIdx < 0) continue;
+                  const afterStart =
+                    curBlockIdx > rsIdx ||
+                    (curBlockIdx === rsIdx && opStart > cr.startOffset);
+                  const beforeEnd =
+                    curBlockIdx < reIdx ||
+                    (curBlockIdx === reIdx && opStart + opLen <= cr.endOffset);
+                  if (afterStart && beforeEnd) {
+                    // `listContentControls` emits inner controls before outer ones.
+                    if (!innermostControl) {
+                      innermostControl = cr;
+                    }
+                    if (!canEditControlContent(cr.control.lock)) {
+                      anyEnclosingLocked = true;
+                    }
+                  }
+                }
+              }
+
               const commonProps = {
                 key: `${opStart}:${opIndex}`,
                 "data-word-offset": opStart,
                 "data-word-len": opLen,
+                "data-word-control-range": innermostControl
+                  ? "true"
+                  : undefined,
+                "data-word-control-placeholder": innermostControl?.control
+                  .showingPlaceholder
+                  ? "true"
+                  : undefined,
+                "data-word-control-locked": anyEnclosingLocked
+                  ? "true"
+                  : undefined,
                 dir: resolvedChar.rtl ? ("rtl" as const) : undefined,
                 lang: safeLang ?? undefined,
                 spellCheck: !resolvedChar.noProof,
@@ -2287,6 +2850,16 @@ export function WordDocStoryEditor({
                         : safeHref
                     }
                     onClick={(event) => {
+                      if (isAnchor) {
+                        event.preventDefault();
+                        if (event.metaKey || event.ctrlKey || readonly) {
+                          openSafeWordDrawingLink(
+                            safeHref,
+                            event.currentTarget,
+                          );
+                        }
+                        return;
+                      }
                       if (!event.metaKey && !event.ctrlKey && !readonly) {
                         event.preventDefault();
                       }
@@ -2361,9 +2934,37 @@ export function WordDocStoryEditor({
               const objId = op.insert.objId;
               const objData = readInlineObject(session, objId);
               if (!objData) continue;
+              const dupIdx = seenObjKeyCount.get(objId) ?? 0;
+              seenObjKeyCount.set(objId, dupIdx + 1);
+              let embedEnclosingLocked = false;
+              if (
+                objData.type !== "controlStart" &&
+                objData.type !== "controlEnd" &&
+                storyControlRanges.length > 0
+              ) {
+                const curBlockIdx = blockIndexById.get(block.blockId) ?? -1;
+                if (curBlockIdx >= 0) {
+                  for (const cr of storyControlRanges) {
+                    if (canEditControlContent(cr.control.lock)) continue;
+                    const rsIdx = blockIndexById.get(cr.startBlockId) ?? -1;
+                    const reIdx = blockIndexById.get(cr.endBlockId) ?? -1;
+                    if (rsIdx < 0 || reIdx < 0) continue;
+                    const afterStart =
+                      curBlockIdx > rsIdx ||
+                      (curBlockIdx === rsIdx && opStart > cr.startOffset);
+                    const beforeEnd =
+                      curBlockIdx < reIdx ||
+                      (curBlockIdx === reIdx && opStart < cr.endOffset);
+                    if (afterStart && beforeEnd) {
+                      embedEnclosingLocked = true;
+                      break;
+                    }
+                  }
+                }
+              }
               runNodes.push(
                 <span
-                  key={`obj:${objId}:${opStart}`}
+                  key={dupIdx === 0 ? `obj:${objId}` : `obj:${objId}:${dupIdx}`}
                   contentEditable={false}
                   data-word-offset={opStart}
                   data-word-len={1}
@@ -2376,7 +2977,7 @@ export function WordDocStoryEditor({
                     offset: opStart,
                     objId,
                     objectData: objData,
-                    readonly,
+                    readonly: readonly || embedEnclosingLocked,
                     selected: selectedObjId === objId,
                     workspaceId,
                     docId,

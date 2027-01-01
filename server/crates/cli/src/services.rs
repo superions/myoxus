@@ -534,7 +534,6 @@ pub struct Services {
   /// Raw pool kept for operations that have no service equivalent
   /// (storage stats, migrations, worker queue metrics).
   pub pool: PgPool,
-  template_root: std::path::PathBuf,
   html_overlay_catalog: tokio::sync::OnceCell<Arc<myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog>>,
   mail_overlay_catalog: tokio::sync::OnceCell<Arc<myoxus_infrastructure::template_slot_override::OverlayMailCatalog>>,
   runtime: CliRuntimeConfig,
@@ -557,19 +556,23 @@ impl Services {
     ))
   }
 
-  /// Lazily initialize the live fail-safe HTML overlay catalog from base bytes
-  /// and apply DB overrides when `template_slot_overrides` exists on `self.pool`.
+  /// Lazily initialize the live fail-safe HTML overlay catalog from the
+  /// release-pinned Feature Bundles and apply DB overrides when
+  /// `template_slot_overrides` exists on `self.pool`.
   pub async fn html_overlay_catalog(
     &self,
   ) -> anyhow::Result<Arc<myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog>> {
     let catalog = self
       .html_overlay_catalog
       .get_or_try_init(|| async {
-        let html_dir = self.template_root.join("html");
-        let base_html = Arc::new(
-          myoxus_infrastructure::feature_bundles::capture_html_catalog_from_root(&html_dir)
-            .context("capture CLI HTML template catalog")?,
-        );
+        let base_html = self
+          .feature_sources
+          .get()
+          .context("load CLI Feature Bundle catalog")?
+          .resolved
+          .html_catalog
+          .clone()
+          .context("missing shipped HTML template catalog in Feature Bundles")?;
         let overlay = Arc::new(
           myoxus_infrastructure::template_slot_override::OverlayHtmlCatalog::new(base_html, uuid::Uuid::new_v4())
             .map_err(anyhow::Error::msg)?,
@@ -597,19 +600,23 @@ impl Services {
     Ok(Arc::clone(catalog))
   }
 
-  /// Lazily initialize the live fail-safe Mail overlay catalog from base bytes
-  /// and apply DB overrides when `template_slot_overrides` exists on `self.pool`.
+  /// Lazily initialize the live fail-safe Mail overlay catalog from the
+  /// release-pinned Feature Bundles and apply DB overrides when
+  /// `template_slot_overrides` exists on `self.pool`.
   pub async fn mail_overlay_catalog(
     &self,
   ) -> anyhow::Result<Arc<myoxus_infrastructure::template_slot_override::OverlayMailCatalog>> {
     let catalog = self
       .mail_overlay_catalog
       .get_or_try_init(|| async {
-        let mail_dir = self.template_root.join("mail");
-        let base_mail = Arc::new(
-          myoxus_infrastructure::feature_bundles::capture_mail_catalog_from_root(&mail_dir)
-            .context("capture CLI Mail template catalog")?,
-        );
+        let base_mail = self
+          .feature_sources
+          .get()
+          .context("load CLI Feature Bundle catalog")?
+          .resolved
+          .mail_catalog
+          .clone()
+          .context("missing shipped Mail template catalog in Feature Bundles")?;
         let overlay = Arc::new(
           myoxus_infrastructure::template_slot_override::OverlayMailCatalog::new(base_mail, uuid::Uuid::new_v4())
             .map_err(anyhow::Error::msg)?,
@@ -637,17 +644,10 @@ impl Services {
     Ok(Arc::clone(catalog))
   }
 
-  /// Resolve the HTML renderer provider lazily (overlay catalog when `html/`
-  /// is present, falling back to `FilesystemHtmlCatalog` otherwise).
+  /// Resolve the live HTML renderer provider lazily from the Feature Bundle
+  /// overlay catalog.
   pub async fn html_catalog(&self) -> anyhow::Result<Arc<dyn myoxus_public_render::HtmlRendererProvider>> {
-    let html_dir = self.template_root.join("html");
-    if html_dir.is_dir() {
-      Ok(self.html_overlay_catalog().await?)
-    } else {
-      Ok(Arc::new(
-        myoxus_infrastructure::html_templates::FilesystemHtmlCatalog::new(html_dir),
-      ))
-    }
+    Ok(self.html_overlay_catalog().await?)
   }
 
   pub async fn workspace_overviews(
@@ -919,11 +919,14 @@ impl Services {
       .context("load validated runtime configuration overrides")?;
     let automation_limits = load_workspace_automation_limits(&config_overrides, &runtime.workspace_automation)?;
     let template_root = Self::template_root(&runtime.templates.root_dir, config_overrides.get("templates.root_dir"))?;
-    let root = template_root.clone();
-    let feature_sources = FeatureInput::deferred(move || Self::load_feature_sources(&root).map(Arc::new));
-    let pdf_root = template_root.join("pdf");
+    let feature_sources = FeatureInput::deferred(move || Self::load_feature_sources(&template_root).map(Arc::new));
+    let pdf_sources = feature_sources.clone();
     let pdf_system_catalog = FeatureInput::deferred(move || {
-      myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(&pdf_root).map(Arc::new)
+      pdf_sources.get()?.resolved.pdf_catalog.clone().ok_or_else(|| {
+        myoxus_domain::repositories::RepositoryError::Validation(
+          "missing shipped PDF template catalog in Feature Bundles".into(),
+        )
+      })
     });
     let database_starter_catalog = feature_sources
       .clone()
@@ -1287,7 +1290,6 @@ impl Services {
       workspace_automation,
       automation_runtime,
       pool,
-      template_root,
       html_overlay_catalog: tokio::sync::OnceCell::new(),
       mail_overlay_catalog: tokio::sync::OnceCell::new(),
       runtime,

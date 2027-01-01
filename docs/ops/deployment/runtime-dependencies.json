@@ -5,7 +5,10 @@
     "optional: server/config/local.yaml",
     "optional: /etc/myoxus/myoxus.env"
   ],
-  "templates": ["server/templates/mail/*"],
+  "templates": [
+    "templates/features/catalog.yaml",
+    "static/features/release.yaml"
+  ],
   "database": {
     "required": true,
     "engine": "postgresql",

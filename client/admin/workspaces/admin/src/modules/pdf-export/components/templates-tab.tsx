@@ -19,6 +19,7 @@
 import { useI18n } from "@myoxus/i18n";
 import {
   ArchiveIcon,
+  DownloadIcon,
   EyeIcon,
   MoreHorizontalIcon,
   PencilIcon,
@@ -34,6 +35,7 @@ import {
   MonoText,
   FormSelect,
   SettingsCollectionToolbar,
+  SettingsNotice,
   Table,
   TableScrollContainer,
   TableHeader,
@@ -52,7 +54,7 @@ import {
   SettingsStatusText,
   Stack,
 } from "@myoxus/ui-facade";
-import { Suspense, useCallback, useMemo, useState } from "react";
+import { Suspense, useCallback, useMemo, useRef, useState } from "react";
 
 import { AdminConfirmModal } from "../../../components/shared/admin-confirm-modal";
 import { formatAdminDateTime } from "../../../utils/locale-format";
@@ -62,6 +64,7 @@ import {
   usePdfTemplatesQuery,
 } from "../api";
 import { PdfTemplateSourceBadge, PdfTemplateStatusBadge } from "../badges";
+import { exportPdfTemplateZip } from "../export-zip";
 import {
   adaptPdfTemplate,
   type PdfTemplateRaw,
@@ -106,11 +109,15 @@ function TemplateEmptyState({ filtered }: { filtered: boolean }) {
 
 function RowActions({
   template,
+  exporting,
   onInspect,
+  onExport,
   onRequestDelete,
 }: {
   template: PdfTemplateViewModel;
+  exporting: boolean;
   onInspect: () => void;
+  onExport: () => void;
   onRequestDelete: () => void;
 }) {
   const i18n = useI18n();
@@ -124,11 +131,20 @@ function RowActions({
             {i18n.t("admin.pdf-export.action.inspect")}
           </MenuItem>
           <MenuItem
-            prefixIcon={<PencilIcon aria-hidden />}
-            onSelect={onInspect}
+            prefixIcon={<DownloadIcon aria-hidden />}
+            disabled={exporting || template.isDeleted}
+            onSelect={onExport}
           >
-            {i18n.t("admin.pdf-export.action.rename")}
+            {i18n.t("admin.pdf-export.action.export-zip")}
           </MenuItem>
+          {template.source === "admin" ? (
+            <MenuItem
+              prefixIcon={<PencilIcon aria-hidden />}
+              onSelect={onInspect}
+            >
+              {i18n.t("admin.pdf-export.action.rename")}
+            </MenuItem>
+          ) : null}
           <MenuSeparator />
           <MenuItem
             type="danger"
@@ -257,11 +273,20 @@ function TemplatesTabContent() {
     null,
   );
   const [uploadOpen, setUploadOpen] = useState(false);
+  const exportingIdsRef = useRef(new Set<string>());
+  const [exportingIds, setExportingIds] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const query = usePdfTemplatesQuery(showDeleted || statusFilter !== "active");
   const templates: PdfTemplateViewModel[] = useMemo(
     () => (query.templates as PdfTemplateRaw[]).map(adaptPdfTemplate),
     [query.templates],
+  );
+  const incompatibleCount = useMemo(
+    () =>
+      templates.filter((tpl) => !tpl.isDeleted && !tpl.engineCompatible).length,
+    [templates],
   );
   const selected = templates.find((template) => template.id === selectedId);
   const filteredTemplates = useMemo(() => {
@@ -281,6 +306,21 @@ function TemplatesTabContent() {
     void query.mutate();
   }, [query]);
 
+  const handleExport = useCallback(
+    async (template: PdfTemplateViewModel) => {
+      if (exportingIdsRef.current.has(template.id)) return;
+      exportingIdsRef.current.add(template.id);
+      setExportingIds(new Set(exportingIdsRef.current));
+      try {
+        await exportPdfTemplateZip(template, i18n);
+      } finally {
+        exportingIdsRef.current.delete(template.id);
+        setExportingIds(new Set(exportingIdsRef.current));
+      }
+    },
+    [i18n],
+  );
+
   const onUploaded = useCallback(() => {
     setUploadOpen(false);
     handleRefresh();
@@ -291,6 +331,19 @@ function TemplatesTabContent() {
   return (
     <>
       <Stack>
+        {incompatibleCount > 0 ? (
+          <SettingsNotice
+            tone="warning"
+            title={i18n.t("admin.pdf-export.incompatible.banner-title")}
+            data-testid="pdf-templates-incompatible-banner"
+          >
+            {i18n.t("admin.pdf-export.incompatible.banner-description", {
+              count: new Intl.NumberFormat(i18n.language).format(
+                incompatibleCount,
+              ),
+            })}
+          </SettingsNotice>
+        ) : null}
         <SettingsCollectionToolbar
           search={
             <Input
@@ -320,7 +373,7 @@ function TemplatesTabContent() {
                   },
                   {
                     value: "admin",
-                    label: i18n.t("admin.pdf-export.source.admin"),
+                    label: i18n.t("admin.documents.custom"),
                   },
                 ]}
               />
@@ -431,7 +484,10 @@ function TemplatesTabContent() {
                       </SettingsListItemMeta>
                     </TableCell>
                     <TableCell>
-                      <PdfTemplateStatusBadge deleted={tpl.isDeleted} />
+                      <PdfTemplateStatusBadge
+                        deleted={tpl.isDeleted}
+                        engineCompatible={tpl.engineCompatible}
+                      />
                     </TableCell>
                     <TableCell>
                       {formatAdminDateTime(i18n.language, tpl.createdAt)}
@@ -443,7 +499,9 @@ function TemplatesTabContent() {
                     <TableCell>
                       <RowActions
                         template={tpl}
+                        exporting={exportingIds.has(tpl.id)}
                         onInspect={() => setSelectedId(tpl.id)}
+                        onExport={() => void handleExport(tpl)}
                         onRequestDelete={() => setDeleteTarget(tpl)}
                       />
                     </TableCell>

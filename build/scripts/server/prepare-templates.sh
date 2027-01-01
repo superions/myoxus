@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Publish an admitted Feature selection; preserve unrelated operator-owned assets.
+# Publish the release-pinned Feature selection and preserve operator optional bundles.
 set -euo pipefail
 
 SOURCE_DIR=""
@@ -60,14 +60,8 @@ if [[ -n "$SERVER_IMAGE" ]]; then
   SOURCE_DIR="$EXTRACT_ROOT"
 fi
 SOURCE_DIR="$(cd "$SOURCE_DIR" && pwd -P)"
-for directory in mail mail/assets features; do
-  [[ -d "$SOURCE_DIR/$directory" ]] || fail "missing template directory: $SOURCE_DIR/$directory"
-done
+[[ -d "$SOURCE_DIR/features" ]] || fail "missing template directory: $SOURCE_DIR/features"
 [[ -f "$SOURCE_DIR/features/catalog.yaml" ]] || fail "missing features/catalog.yaml"
-[[ -f "$SOURCE_DIR/mail/_layout.html" ]] || fail "missing mail layout: $SOURCE_DIR/mail/_layout.html"
-for language in en de fr es it; do
-  [[ -d "$SOURCE_DIR/mail/$language" && -f "$SOURCE_DIR/mail/$language/_copy.json" ]] || fail "missing mail language layout: $SOURCE_DIR/mail/$language"
-done
 [[ -z "$(find "$SOURCE_DIR" -type l -print -quit)" ]] || fail "release defaults must not contain symlinks: $SOURCE_DIR"
 [[ "$OUTPUT" != "$SOURCE_DIR" && "$OUTPUT" != "$SOURCE_DIR/"* && "$SOURCE_DIR" != "$OUTPUT/"* ]] || fail "source and output roots must not overlap"
 umask 022
@@ -115,16 +109,9 @@ publish() {
     [[ -d "$directory" ]] || fail "template parent is not a directory: $directory"
   done
   if [[ -e "$target" || -L "$target" ]]; then
-    if [[ "$relative" == features/* && -L "$target" ]]; then
-      fail "immutable catalog input must not be a symlink: $relative"
-    fi
+    [[ ! -L "$target" ]] || fail "immutable catalog input must not be a symlink: $relative"
     check_file "$target"
-    if ! cmp -s "$source" "$target"; then
-      if [[ "$relative" == features/* ]]; then
-        fail "immutable catalog input differs: $relative"
-      fi
-      echo "[REVIEW] existing default differs; preserved: $relative"
-    fi
+    cmp -s "$source" "$target" || fail "immutable catalog input differs: $relative"
     return
   fi
   mkdir -p "$STAGING/$parent"
@@ -137,10 +124,8 @@ publish() {
     [[ -e "$target" || -L "$target" ]] || exit 1
   fi
   check_file "$target"
-  if [[ "$relative" == features/* ]]; then
-    [[ ! -L "$target" ]] || fail "immutable catalog input publication raced with a symlink: $relative"
-    cmp -s "$source" "$target" || fail "immutable catalog input publication raced: $relative"
-  fi
+  [[ ! -L "$target" ]] || fail "immutable catalog input publication raced with a symlink: $relative"
+  cmp -s "$source" "$target" || fail "immutable catalog input publication raced: $relative"
 }
 # The lock covers capture, native admission and the sole pointer publication.
 [[ ! -L "$OUTPUT/.template-publication.lock" ]] || fail "publication lock must not be a symlink"
@@ -192,12 +177,6 @@ while IFS= read -r -d '' source; do
   relative="${source#"$PREPARED/"}"
   publish "$source" "$relative"
 done < <(find "$PREPARED/features" -type f -name '*.myoxus.zip' -print0)
-# Other native template families retain their operator-owned file policy.
-while IFS= read -r -d '' source; do
-  relative="${source#"$SOURCE_DIR/"}"
-  case "$relative" in databases/*|assistants/*|documents/*|features/*|workflows/*) continue ;; esac
-  publish "$source" "$relative"
-done < <(find "$SOURCE_DIR" -type f -print0)
 [[ ! -L "$OUTPUT/features/catalog.yaml" ]] || fail "Feature catalog must not be a symlink"
 [[ ! -e "$OUTPUT/features/catalog.yaml" || -f "$OUTPUT/features/catalog.yaml" ]] || fail "Feature catalog must be a regular file"
 chmod 0644 "$PREPARED/features/catalog.yaml"
@@ -206,11 +185,17 @@ chmod 0644 "$PREPARED/features/catalog.yaml"
 # before it preserves the old selection; after it, retry reads the active set.
 mv -f "$PREPARED/features/catalog.yaml" "$OUTPUT/features/catalog.yaml"
 # The Feature root contains exactly this selection. Obsolete wrappers and loose
-# authoring metadata have no runtime consumer after the activation boundary.
+# legacy template directories have no runtime consumer after the activation boundary.
 while IFS= read -r -d '' target; do
   relative="${target#"$OUTPUT/"}"
   [[ "$relative" != features/catalog.yaml && ! -f "$PREPARED/$relative" ]] || continue
   rm -- "$target"
 done < <(find "$OUTPUT/features" \( -type f -o -type l \) -print0)
 find "$OUTPUT/features" -mindepth 1 -depth -type d -empty -delete
-echo "[PASS] Exact Feature selection activated; unrelated template families preserved: $OUTPUT/features/catalog.yaml"
+for legacy_dir in databases assistants documents presentations diagrams workflows pdf mail html; do
+  legacy_path="$OUTPUT/$legacy_dir"
+  if [[ -d "$legacy_path" && ! -L "$legacy_path" ]]; then
+    rm -rf -- "$legacy_path"
+  fi
+done
+echo "[PASS] Exact Feature selection activated: $OUTPUT/features/catalog.yaml"

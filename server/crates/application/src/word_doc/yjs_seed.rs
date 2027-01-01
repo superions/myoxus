@@ -30,6 +30,24 @@ use super::yjs_schema::{
 };
 use crate::doc::write::DEFAULT_EXTERNAL_UPDATE_MAX_BYTES;
 
+const MAX_EQUATION_LATEX_BYTES: usize = 8192;
+
+fn bounded_equation_latex(math: &craft_wordmodel::math::Math, linear: &str) -> Option<String> {
+  let converted = if !math.nodes.is_empty() {
+    craft_wordmodel::math_latex::to_latex(&math.nodes)
+  } else if !linear.trim().is_empty() && linear.len() <= MAX_EQUATION_LATEX_BYTES {
+    let parsed = craft_wordmodel::math::parse_linear(linear);
+    if parsed.is_empty() {
+      return None;
+    }
+    craft_wordmodel::math_latex::to_latex(&parsed)
+  } else {
+    return None;
+  };
+  let trimmed = converted.trim();
+  (!trimmed.is_empty() && trimmed.len() <= MAX_EQUATION_LATEX_BYTES).then(|| trimmed.to_string())
+}
+
 /// Fixed UUIDv5 namespace for deterministic `myoxus:word-doc` seed identities.
 const WORD_DOC_SEED_NS: Uuid = Uuid::from_bytes([
   0x4b, 0x9e, 0x62, 0x1a, 0x7c, 0x3f, 0x48, 0xa2, 0x91, 0x54, 0x0d, 0x3e, 0x8b, 0xc7, 0x22, 0x01,
@@ -1089,6 +1107,9 @@ impl<'a> SeedCtx<'a> {
         let mut map = serde_json::Map::new();
         map.insert("type".into(), serde_json::json!("equation"));
         map.insert("linear".into(), serde_json::json!(linear));
+        if let Some(latex) = bounded_equation_latex(math, linear) {
+          map.insert("latex".into(), serde_json::json!(latex));
+        }
         if *display {
           map.insert("display".into(), serde_json::json!(true));
         }

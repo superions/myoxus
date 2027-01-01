@@ -61,7 +61,6 @@ pub mod feature_bundles;
 pub mod git_sync;
 pub mod google_calendar;
 pub mod history_git_sync;
-pub mod html_templates;
 pub mod http_retry;
 pub mod mail;
 pub mod maintenance;

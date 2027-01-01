@@ -294,7 +294,7 @@ The compose file uses shell environment variables (with defaults) to control con
 | `MYOXUS_API_MEMORY_SWAP_LIMIT`   | `8g` (`2560m` in Small/Homelab profile)                                                        | API container RAM + swap ceiling                                                                                                                                                        |
 | `MYOXUS_DATA_DIR`                | `./data`                                                                                       | Host directory for all runtime data (storage, logs, git-sync). Mounted at `/opt/myoxus/data` inside the container.                                                                      |
 | `MYOXUS_RUNTIME_CONFIG_DIR`      | `./runtime-config`                                                                             | Writable host directory mounted at `/opt/myoxus/runtime-config`; contains the Admin writeback mirror                                                                                    |
-| `MYOXUS_TEMPLATE_HOST_DIR`       | `./templates`                                                                                  | Complete template root mounted read-only at `/opt/myoxus/templates`                                                                                                                     |
+| `MYOXUS_TEMPLATE_HOST_DIR`       | `./templates`                                                                                  | Feature Bundle root (`features/`) mounted read-only at `/opt/myoxus/templates`                                                                                                          |
 | `MYOXUS_STORAGE_ROOT`            | `/opt/myoxus/data/storage`                                                                     | Blob storage path inside container (override if using custom layout)                                                                                                                    |
 | `MYOXUS_LOG_FILE_PATH`           | `/opt/myoxus/data/logs/myoxus.log`                                                             | Log file path inside container                                                                                                                                                          |
 | `MYOXUS_GIT_SYNC_REPO_BASE_DIR`  | `/opt/myoxus/data/git-sync`                                                                    | Git-sync mirror repo directory inside container                                                                                                                                         |
@@ -379,26 +379,45 @@ config, branding and templates use separate `MYOXUS_RUNTIME_CONFIG_DIR`,
 for the configured API UID/GID and fails before deployment when they remain
 unusable. Package configuration defaults remain image-owned.
 
-### Editable templates
+### Feature Bundle templates
 
 `MYOXUS_TEMPLATE_HOST_DIR` selects one host root, normally the instance state
 root's `templates/`. The API mounts it read-only at `/opt/myoxus/templates`.
-`prepare-templates.sh` copies the complete tree from the exact selected server
-image without running its entrypoint; source-built wrappers use `server/templates`.
+`prepare-templates.sh` validates and atomically publishes the release-pinned
+first-party Feature Bundles (`templates/features/`) from the exact selected
+server image without running its entrypoint; source-built wrappers pack
+`server/templates` via `myoxus-cli templates feature-bundle pack`.
 Run preparation before the first start and after selecting a new release.
-It adds missing files and new version paths, retains existing bytes, links,
-ownership and permissions, and reports differing existing defaults for review.
-The helper checks layout and containment; Rust loaders validate required syntax,
-content and dependencies before readiness. Invalid operator files are preserved
-and rejected, never repaired by the copier.
+On release upgrades, first-party system bundles (Databases, Assistants,
+Documents, Building Blocks, Presentations, Diagrams, PDF/Typst, Mail, and
+HTML) are cleanly replaced in `features/` while operator-installed `optional:`
+Feature Bundles in `features/catalog.yaml` are preserved. Only after the atomic
+`features/catalog.yaml` rename succeeds does `prepare-templates.sh` prune
+superseded release archives and any retired legacy loose directories (`mail/`,
+`pdf/`, `html/`, `documents/`, `presentations/`, `diagrams/`, `databases/`,
+`assistants/`, `workflows/`).
 
-Mail lives under `mail/`, with `en/`, `de/`, `fr/`, `es/` and `it/` folders,
-shared `_layout.html`, translated `_copy.json` and inline assets. Native document
-bundles live under `documents/`; PDF and HTML files use their own subtrees when
-their filesystem catalogs are shipped. Config, branding, fonts, ICC profiles and
-blob storage keep their separate owners and mounts.
+Operator customization of **Mail**, **Standard HTML**, and **PDF/Typst**
+templates does not modify files under `MYOXUS_TEMPLATE_HOST_DIR`:
 
-To review a release's defaults separately, extract into a temporary directory:
+- **Mail & Standard HTML:** Sparse slot overrides live in PostgreSQL
+  (`template_slot_overrides`) and are edited, previewed, exported/imported as
+  ZIPs, and reset via **Admin → Templates** or `myoxus-cli templates overrides`
+  with live hot-reload across instances (zero restart required). Security/OAuth
+  and JS runtime HTML assets remain immutable system files.
+- **PDF (Typst):** System templates are served in memory from
+  `myoxus.features.pdf-templates` (**0** system files in database/blob storage).
+  Export any template as `.zip` from **Admin → Templates → PDF** or
+  `myoxus-cli pdf templates export` and upload custom templates via Admin UI.
+- **Documents / Building Blocks / Presentations / Diagrams:** Manage custom
+  bundles in **Admin → Templates** (`myoxus-cli templates import`) or supply
+  explicit `optional:` Feature Bundles via `prepare-templates.sh --optional-catalog`.
+
+Config, branding, fonts, ICC profiles, and blob storage keep their separate
+owners and mounts.
+
+To inspect a release's packaged Feature Bundles separately, extract into a
+temporary directory:
 
 ```bash
 review_dir="$(mktemp -d)"
@@ -407,26 +426,19 @@ review_dir="$(mktemp -d)"
   --output "$review_dir"
 ```
 
-Compare the relevant files, back up operator edits, and apply deliberate changes
-through the existing deployment workflow. Restart the API to activate changed
-catalogs. Changing the host path requires recreating its bind mount. Existing
-immutable document ZIPs must keep their registered content; publish a new version
-for content changes. The helper does not change manifests, assignments or stored
-documents. No whole-directory replacement is required.
-
-Keep directories searchable and files readable by `MYOXUS_API_USER`. New files
-use mode `0644`; preparation preserves existing permissions and ownership.
-`--owner UID:GID` assigns only newly created files/directories when run by an
-account authorized to change ownership. The preflight verifies runtime readability.
+Keep directories searchable and files readable by `MYOXUS_API_USER`. Published
+Feature archives use mode `0644` and directories `0755`. `--owner UID:GID`
+assigns ownership when run by an account authorized to change ownership. The
+preflight verifies runtime readability.
 
 **Admin → Templates → Settings** saves the container-visible `templates.root_dir`,
 independently of Registry enablement. Its default `./templates` resolves from
 `/opt/myoxus`; saving a value does not change the mount or reload running catalogs.
 A different in-container root also needs its corresponding operator mount.
 See the [configuration contract](../configuration/reference.md#template-root).
-Back up authored filesystem templates as well as the existing Registry/PDF
-PostgreSQL records and blob storage; the template directory does not replace
-those durable backups.
+Back up PostgreSQL (including `template_slot_overrides`, Registry metadata, and
+`pdf_templates`), blob storage (custom PDF uploads and Registry bundles), and
+`MYOXUS_TEMPLATE_HOST_DIR` (when operator `optional:` Feature Bundles are used).
 
 ### Inspect volumes
 

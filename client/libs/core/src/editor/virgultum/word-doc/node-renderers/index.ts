@@ -26,7 +26,7 @@ export interface WordDocTableViewProps {
   readonly onActivateStory?: (storyId: string) => void;
   readonly renderStory?: (
     storyId: string,
-    options?: { readonly compact?: boolean },
+    options?: { readonly compact?: boolean; readonly readonly?: boolean },
   ) => ReactNode;
 }
 
@@ -45,7 +45,7 @@ export interface WordDocInlineObjectViewProps {
   readonly onNavigateNote?: (noteStoryId: string) => void;
   readonly renderStory?: (
     storyId: string,
-    options?: { readonly compact?: boolean },
+    options?: { readonly compact?: boolean; readonly readonly?: boolean },
   ) => ReactNode;
 }
 
@@ -82,10 +82,13 @@ export function renderWordDocInlineObject(
     case "equation":
       return createElement(WordDocEquationAnchor, props);
     case "shape":
-      if (typeof objectData.storyId === "string" && objectData.storyId) {
-        return createElement(WordDocTextboxView, props);
+      if (
+        objectData.kind === "freeform" &&
+        !(typeof objectData.storyId === "string" && objectData.storyId)
+      ) {
+        return createElement(WordDocPreservedGraphicView, props);
       }
-      return createElement(WordDocPreservedGraphicView, props);
+      return createElement(WordDocTextboxView, props);
     case "controlStart":
     case "controlEnd":
       return createElement(WordDocControlView, props);

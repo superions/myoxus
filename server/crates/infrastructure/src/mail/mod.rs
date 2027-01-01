@@ -146,16 +146,6 @@ impl SmtpMailAdapter {
     Self::with_provider(config, additional_ca, Arc::new(StaticMailTemplateProvider(renderer)))
   }
 
-  /// Transitional disk loader used only by test fixtures until `UT10-05`.
-  pub fn new_from_dir(
-    config: MailConfig,
-    additional_ca: Option<crate::tls::ValidatedCaBundle>,
-    template_dir: &str,
-  ) -> Result<Self, PortError> {
-    let renderer = Arc::new(MailTemplateRenderer::new(template_dir)?);
-    Ok(Self::with_renderer(config, additional_ca, renderer))
-  }
-
   pub fn with_rendering_config(mut self, origin: String, default_locale: String) -> Self {
     self.server_origin = origin.trim_end_matches('/').into();
     self.default_locale = default_locale;
@@ -208,21 +198,36 @@ pub struct TestMailAdapter {
   default_locale: String,
 }
 
+fn shipped_test_mail_renderer() -> Arc<MailTemplateRenderer> {
+  static RENDERER: std::sync::OnceLock<Arc<MailTemplateRenderer>> = std::sync::OnceLock::new();
+  RENDERER
+    .get_or_init(|| {
+      let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates");
+      let bundle = crate::feature_bundles::capture_feature_source(&root, "features/mail-templates/manifest.yaml")
+        .expect("capture shipped mail-templates Feature Bundle");
+      let catalog = bundle
+        .mail_catalogs
+        .get("mail.catalog")
+        .expect("mail.catalog component in shipped mail-templates bundle");
+      Arc::new(MailTemplateRenderer::from_files(&catalog.files).expect("compile shipped mail catalog"))
+    })
+    .clone()
+}
+
 impl Default for TestMailAdapter {
   fn default() -> Self {
-    Self::new_with_templates(concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"))
-      .expect("stock test mail catalog")
+    Self::with_renderer(shipped_test_mail_renderer())
   }
 }
 
 impl TestMailAdapter {
-  pub fn new_with_templates(directory: &str) -> PortResult<Self> {
-    Ok(Self {
+  pub fn with_renderer(renderer: Arc<MailTemplateRenderer>) -> Self {
+    Self {
       sent_mails: Arc::new(Mutex::new(Vec::new())),
-      renderer: Arc::new(MailTemplateRenderer::new(directory)?),
+      renderer,
       server_origin: "https://myoxus.example.test".into(),
       default_locale: "en".into(),
-    })
+    }
   }
 
   pub fn with_rendering_config(mut self, origin: String, default_locale: String) -> Self {
@@ -467,13 +472,8 @@ mod delivery_tests {
       locale: "de".into(),
       ..Default::default()
     });
-    let adapter = SmtpMailAdapter::new_from_dir(
-      test_config(),
-      None,
-      concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"),
-    )
-    .unwrap()
-    .with_rendering_config("https://myoxus.example/".into(), "de".into());
+    let adapter = SmtpMailAdapter::with_renderer(test_config(), None, shipped_test_mail_renderer())
+      .with_rendering_config("https://myoxus.example/".into(), "de".into());
     let capture = TestMailAdapter::default().with_rendering_config("https://myoxus.example/".into(), "de".into());
     let mut payload = payload();
     payload["workspaceId"] = json!(Uuid::new_v4());

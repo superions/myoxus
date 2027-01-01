@@ -491,7 +491,13 @@
       "estimated_cost_center": "myoxus-infrastructure lib-test compile and unit execution",
       "cheaper_layer_candidate": "focused cargo diagnostic while debugging",
       "removal_or_quarantine_candidate": "keep owner-domain gate",
-      "changed_path_selectors": ["server/crates/infrastructure/**/*.rs"],
+      "changed_path_selectors": [
+        "server/crates/infrastructure/**/*.rs",
+        "server/templates/pdf/**",
+        "server/templates/mail/**",
+        "server/templates/html/**",
+        "server/templates/features/**/*.yaml"
+      ],
       "required_services": [],
       "expected_artifacts": [],
       "timeout_seconds": 900,
@@ -554,8 +560,8 @@
         "server/crates/pdf_export/**/*.rs",
         "server/crates/pdf_export_templates/**/*.rs",
         "server/crates/public_render/**/*.rs",
-        "server/templates/html/**",
-        "server/crates/infrastructure/src/html_templates.rs"
+        "server/templates/pdf/**",
+        "server/templates/html/**"
       ],
       "required_services": [],
       "expected_artifacts": [],
@@ -794,7 +800,13 @@
     },
     {
       "id": "server-infrastructure-rust-unit",
-      "paths": ["server/crates/infrastructure/**/*.rs"],
+      "paths": [
+        "server/crates/infrastructure/**/*.rs",
+        "server/templates/pdf/**",
+        "server/templates/mail/**",
+        "server/templates/html/**",
+        "server/templates/features/**/*.yaml"
+      ],
       "exclude_paths": [
         "server/crates/infrastructure/tests/migration_baseline.rs",
         "server/crates/infrastructure/tests/migrations_idempotent.rs",
@@ -816,8 +828,8 @@
         "server/crates/pdf_export/**/*.rs",
         "server/crates/pdf_export_templates/**/*.rs",
         "server/crates/public_render/**/*.rs",
-        "server/templates/html/**",
-        "server/crates/infrastructure/src/html_templates.rs"
+        "server/templates/pdf/**",
+        "server/templates/html/**"
       ],
       "select_suites": ["server.rendering.unit"],
       "reason": "Rendering source changes execute the bounded HTML, Mermaid and PDF library owner suite."

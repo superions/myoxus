@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Consumer contract for one locked Feature selection and unrelated asset preservation.
+# Consumer contract for one locked 8-bundle Feature selection, optional bundle
+# preservation, and post-activation pruning of retired loose template directories.
 set -euo pipefail
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 fixture="$(mktemp -d)"
@@ -22,8 +23,6 @@ pack_release() {
   local output="$1"
   native_cli templates feature-bundle pack --root "$fixture/authoring" \
     --shipped-manifest features/shipped.yaml --output "$output" --release-base
-  # Unbundled families retain the existing operator-owned policy.
-  cp -R "$fixture/authoring/mail" "$output/templates/mail"
 }
 pack_release "$fixture/release-one"
 source_dir="$fixture/release-one/templates"
@@ -34,7 +33,7 @@ mkdir "$fixture/current"
 seed
 [[ -f "$fixture/current/features/catalog.yaml" ]]
 [[ ! -e "$fixture/current/features/release.yaml" ]]
-for bundled_family in databases assistants documents presentations diagrams; do [[ ! -e "$fixture/current/$bundled_family" ]]; done
+for bundled_family in databases assistants documents presentations diagrams workflows pdf mail html; do [[ ! -e "$fixture/current/$bundled_family" ]]; done
 node --input-type=module - "$fixture/current/features/catalog.yaml" "$release_manifest" <<'NODE'
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -43,35 +42,11 @@ const catalog = YAML.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const release = YAML.parse(fs.readFileSync(process.argv[3], 'utf8'));
 assert.deepEqual(catalog.base, release.base);
 assert.deepEqual(catalog.bundles, release.bundles);
-assert.equal(catalog.bundles.length, 4, 'multi-bundle initial install must pin all 4 thematic bundles');
+assert.equal(catalog.bundles.length, 7, 'multi-bundle initial install must pin all 7 thematic bundles');
 NODE
-# Tera child templates reject top-level HTML outside their blocks.
-printf '\n{# operator customization #}\n' >> "$fixture/current/mail/de/verify-email.html"
-chmod 0640 "$fixture/current/mail/de/verify-email.html"
-chmod 0700 "$fixture/current/mail/de"
-mkdir "$fixture/current/custom"
-mv "$fixture/current/mail/en/verify-email.html" "$fixture/current/custom/mail.html"
-ln -s ../../custom/mail.html "$fixture/current/mail/en/verify-email.html"
-rm "$fixture/current/mail/it/set-password.html"
-node - "$fixture/current" "$fixture/snapshot.json" <<'NODE'
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto');
-const root=process.argv[2],records={};
-function visit(relative){const file=path.join(root,relative),s=fs.lstatSync(file);records[relative]={mode:s.mode,uid:s.uid,gid:s.gid};if(s.isDirectory()){for(const name of fs.readdirSync(file))visit(path.join(relative,name));}else if(s.isSymbolicLink()){records[relative].link=fs.readlinkSync(file);}else{records[relative].hash=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');}}
-visit('');fs.writeFileSync(process.argv[3],JSON.stringify(records));
-NODE
-mkdir -p "$source_dir/pdf/vendor/example" "$source_dir/html/public"
-printf 'PDF source bytes\n' > "$source_dir/pdf/vendor/example/main.typ"
-printf 'HTML source bytes\n' > "$source_dir/html/public/shell.html"
-seed > "$fixture/preparation.log"
-grep -Eq '\[REVIEW\].*mail/de/verify-email.html' "$fixture/preparation.log"
-for file in mail/it/set-password.html pdf/vendor/example/main.typ html/public/shell.html; do
-  cmp "$source_dir/$file" "$fixture/current/$file"
-done
+# Idempotent re-run leaves the active catalog intact with zero loose directories.
 seed >/dev/null
-node - "$fixture/current" "$fixture/snapshot.json" <<'NODE'
-const fs=require('node:fs'),path=require('node:path'),crypto=require('node:crypto'),assert=require('node:assert/strict');
-for(const [relative,expected] of Object.entries(JSON.parse(fs.readFileSync(process.argv[3])))){const file=path.join(process.argv[2],relative),s=fs.lstatSync(file);const actual={mode:s.mode,uid:s.uid,gid:s.gid};if(s.isSymbolicLink())actual.link=fs.readlinkSync(file);else if(s.isFile())actual.hash=crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');assert.deepEqual(actual,expected,`operator input changed: ${relative}`);}
-NODE
+for bundled_family in databases assistants documents presentations diagrams workflows pdf mail html; do [[ ! -e "$fixture/current/$bundled_family" ]]; done
 # Forward native sources remain native. Only this isolated fixture gains versions;
 # its current exports advance while retained sources keep their original links.
 node --input-type=module - "$fixture/authoring" <<'NODE'
@@ -180,15 +155,6 @@ NODE
 done
 source_dir="$fixture/release-two/templates"
 release_manifest="$fixture/release-two/static/features/release.yaml"
-# A later unrelated publication failure cannot activate the new Feature pointer.
-rm "$fixture/current/mail/en/verify-email.html"
-ln -s "$source_dir/mail/en/verify-email.html" "$fixture/current/mail/en/verify-email.html"
-if seed > "$fixture/rejection.log" 2>&1; then
-  echo '[FAIL] catalog activated before unrelated family publication completed' >&2; exit 1
-fi
-cmp "$fixture/catalog-before.yaml" "$fixture/current/features/catalog.yaml"
-rm "$fixture/current/mail/en/verify-email.html"
-ln -s ../../custom/mail.html "$fixture/current/mail/en/verify-email.html"
 # A publisher can lose acknowledgement after the sole activation rename. Its
 # nonzero exit must leave a valid new selection, and a normal retry converges.
 mkdir "$fixture/after-rename-bin"
@@ -240,7 +206,6 @@ fs.writeFileSync(p, YAML.stringify(doc));
 NODE
 native_cli templates feature-bundle pack --root "$fixture/authoring-downgrade-bundle" \
   --shipped-manifest features/shipped.yaml --output "$fixture/release-bundle-downgrade" --release-base
-cp -R "$fixture/authoring-downgrade-bundle/mail" "$fixture/release-bundle-downgrade/templates/mail"
 source_dir="$fixture/release-bundle-downgrade/templates"
 release_manifest="$fixture/release-bundle-downgrade/static/features/release.yaml"
 if seed > "$fixture/bundle-downgrade.log" 2>&1; then
@@ -295,7 +260,6 @@ fs.writeFileSync(path.join(root, 'features/operator-opt/manifest.yaml'), YAML.st
 NODE
 native_cli templates feature-bundle pack --root "$fixture/legacy-authoring" \
   --manifest features/base/manifest.yaml --output "$fixture/legacy-single-base" --release-base
-cp -R "$fixture/legacy-authoring/mail" "$fixture/legacy-single-base/templates/mail"
 native_cli templates feature-bundle pack --root "$fixture/legacy-authoring" \
   --manifest features/operator-opt/manifest.yaml --output "$fixture/legacy-single-base/templates/features"
 node --input-type=module - "$fixture/legacy-single-base/templates/features" <<'NODE'
@@ -319,10 +283,35 @@ mkdir "$fixture/legacy-installed"
 bash "$prepare" --source-dir "$fixture/legacy-single-base/templates" \
   --release-manifest "$fixture/legacy-single-base/static/features/release.yaml" \
   --output "$fixture/legacy-installed"
-# Upgrade that legacy single-base mount in place to the split multi-bundle release-two.
+# Simulate leftover loose system template directories from pre-UT10 mounts
+# alongside an operator optional bundle. A failing upgrade must preserve them;
+# a successful upgrade must prune them only after atomic catalog.yaml activation.
+for legacy_dir in mail pdf html presentations diagrams; do
+  mkdir -p "$fixture/legacy-installed/$legacy_dir"
+  printf 'legacy loose %s\n' "$legacy_dir" > "$fixture/legacy-installed/$legacy_dir/legacy.txt"
+done
+# Test failed pre-activation upgrade with a missing archive preserves legacy loose dirs.
+mv "$fixture/release-two/templates/features/myoxus.features.base/1.1.0.myoxus.zip" "$fixture/legacy-hold.zip"
+if bash "$prepare" --source-dir "$fixture/release-two/templates" \
+  --release-manifest "$fixture/release-two/static/features/release.yaml" \
+  --output "$fixture/legacy-installed" > "$fixture/legacy-missing-upgrade.log" 2>&1; then
+  echo '[FAIL] legacy upgrade succeeded with missing release archive' >&2; exit 1
+fi
+mv "$fixture/legacy-hold.zip" "$fixture/release-two/templates/features/myoxus.features.base/1.1.0.myoxus.zip"
+for legacy_dir in mail pdf html presentations diagrams; do
+  [[ -f "$fixture/legacy-installed/$legacy_dir/legacy.txt" ]] || {
+    echo "[FAIL] failed upgrade pruned legacy directory before activation: $legacy_dir" >&2; exit 1
+  }
+done
+# Now upgrade that legacy single-base + loose-dirs mount in place to the 8-bundle release-two.
 bash "$prepare" --source-dir "$fixture/release-two/templates" \
   --release-manifest "$fixture/release-two/static/features/release.yaml" \
   --output "$fixture/legacy-installed"
+for legacy_dir in databases assistants documents presentations diagrams workflows pdf mail html; do
+  [[ ! -e "$fixture/legacy-installed/$legacy_dir" ]] || {
+    echo "[FAIL] legacy loose directory survived successful 8-bundle activation: $legacy_dir" >&2; exit 1
+  }
+done
 node --input-type=module - "$fixture/legacy-installed/features/catalog.yaml" "$fixture/release-two/static/features/release.yaml" <<'NODE'
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
@@ -331,11 +320,79 @@ const catalog = YAML.parse(fs.readFileSync(process.argv[2], 'utf8'));
 const release = YAML.parse(fs.readFileSync(process.argv[3], 'utf8'));
 assert.deepEqual(catalog.base, release.base);
 assert.deepEqual(catalog.bundles, release.bundles);
-assert.equal(catalog.bundles.length, 4);
+assert.equal(catalog.bundles.length, 7);
 assert.equal(catalog.optional.length, 1);
 assert.equal(catalog.optional[0].id, 'example.operator.preserved');
 NODE
 native_cli templates feature-bundle validate-release --root "$fixture/legacy-installed" \
+  --release-manifest "$fixture/release-two/static/features/release.yaml"
+
+# Legacy 5-bundle (base + 4 thematic, pre-UT10) + loose mail/pdf/html + operator optional -> 8-bundle upgrade.
+cp -R "$repo/server/templates" "$fixture/legacy-five-authoring"
+node --input-type=module - "$fixture/legacy-five-authoring/features/shipped.yaml" <<'NODE'
+import fs from 'node:fs';
+import YAML from 'yaml';
+const p = process.argv[2];
+const doc = YAML.parse(fs.readFileSync(p, 'utf8'));
+doc.bundles = doc.bundles.filter(
+  (rel) => !rel.includes('pdf-templates') && !rel.includes('mail-templates') && !rel.includes('html-templates'),
+);
+fs.writeFileSync(p, YAML.stringify(doc));
+NODE
+native_cli templates feature-bundle pack --root "$fixture/legacy-five-authoring" \
+  --shipped-manifest features/shipped.yaml --output "$fixture/legacy-five" --release-base
+cp "$fixture/legacy-single-base/templates/features/example.operator.preserved/1.0.0.myoxus.zip" \
+  "$fixture/legacy-five/templates/features/example.operator.preserved/1.0.0.myoxus.zip" 2>/dev/null || {
+    mkdir -p "$fixture/legacy-five/templates/features/example.operator.preserved"
+    cp "$fixture/legacy-single-base/templates/features/example.operator.preserved/1.0.0.myoxus.zip" \
+      "$fixture/legacy-five/templates/features/example.operator.preserved/1.0.0.myoxus.zip"
+  }
+node --input-type=module - "$fixture/legacy-five/templates/features" <<'NODE'
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import YAML from 'yaml';
+const dir = process.argv[2];
+const optArchive = path.join(dir, 'example.operator.preserved/1.0.0.myoxus.zip');
+const optPin = {
+  id: 'example.operator.preserved',
+  version: '1.0.0',
+  sha256: crypto.createHash('sha256').update(fs.readFileSync(optArchive)).digest('hex'),
+};
+const catalogPath = path.join(dir, 'catalog.yaml');
+const catalog = YAML.parse(fs.readFileSync(catalogPath, 'utf8'));
+catalog.optional = [optPin];
+fs.writeFileSync(catalogPath, YAML.stringify(catalog));
+NODE
+mkdir "$fixture/legacy-five-installed"
+bash "$prepare" --source-dir "$fixture/legacy-five/templates" \
+  --release-manifest "$fixture/legacy-five/static/features/release.yaml" \
+  --output "$fixture/legacy-five-installed"
+for legacy_dir in mail pdf html; do
+  mkdir -p "$fixture/legacy-five-installed/$legacy_dir"
+  printf 'pre-ut10 loose %s\n' "$legacy_dir" > "$fixture/legacy-five-installed/$legacy_dir/legacy.txt"
+done
+bash "$prepare" --source-dir "$fixture/release-two/templates" \
+  --release-manifest "$fixture/release-two/static/features/release.yaml" \
+  --output "$fixture/legacy-five-installed"
+for legacy_dir in databases assistants documents presentations diagrams workflows pdf mail html; do
+  [[ ! -e "$fixture/legacy-five-installed/$legacy_dir" ]] || {
+    echo "[FAIL] legacy 5-bundle upgrade left loose directory behind: $legacy_dir" >&2; exit 1
+  }
+done
+node --input-type=module - "$fixture/legacy-five-installed/features/catalog.yaml" "$fixture/release-two/static/features/release.yaml" <<'NODE'
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import YAML from 'yaml';
+const catalog = YAML.parse(fs.readFileSync(process.argv[2], 'utf8'));
+const release = YAML.parse(fs.readFileSync(process.argv[3], 'utf8'));
+assert.deepEqual(catalog.base, release.base);
+assert.deepEqual(catalog.bundles, release.bundles);
+assert.equal(catalog.bundles.length, 7);
+assert.equal(catalog.optional.length, 1);
+assert.equal(catalog.optional[0].id, 'example.operator.preserved');
+NODE
+native_cli templates feature-bundle validate-release --root "$fixture/legacy-five-installed" \
   --release-manifest "$fixture/release-two/static/features/release.yaml"
 
 source_dir="$fixture/release-two/templates"
@@ -362,17 +419,17 @@ if bash "$prepare" --source-dir "$source_dir" --release-manifest "$release_manif
   echo '[FAIL] symlinked grandparent was accepted' >&2; exit 1
 fi
 [[ -z "$(find "$fixture/escape" -type f -print -quit)" ]]
-mkdir -p "$fixture/linked-file/mail/en"
-ln -s "$source_dir/mail/en/verify-email.html" "$fixture/linked-file/mail/en/verify-email.html"
+mkdir -p "$fixture/linked-file/features/myoxus.features.base"
+ln -s "$source_dir/features/myoxus.features.base/1.1.0.myoxus.zip" "$fixture/linked-file/features/myoxus.features.base/1.1.0.myoxus.zip"
 if bash "$prepare" --source-dir "$source_dir" --release-manifest "$release_manifest" --output "$fixture/linked-file" > "$fixture/rejection.log" 2>&1; then
-  echo '[FAIL] escaping file link was accepted' >&2; exit 1
+  echo '[FAIL] escaping Feature archive symlink was accepted' >&2; exit 1
 fi
-[[ -L "$fixture/linked-file/mail/en/verify-email.html" ]]
-# Publication must also reject a directory link created after the initial check.
+[[ -L "$fixture/linked-file/features/myoxus.features.base/1.1.0.myoxus.zip" ]]
+# Publication must also reject a symlink created concurrently during archive hard-linking.
 mkdir "$fixture/bin"
 cat > "$fixture/bin/link" <<'SH'
 #!/usr/bin/env bash
-if [[ "$2" = */mail/en/verify-email.html ]]; then
+if [[ "$2" = */features/myoxus.features.base/1.1.0.myoxus.zip ]]; then
   ln -s "$MYOXUS_TEST_LINK_ESCAPE" "$2"
 fi
 exec "$MYOXUS_TEST_LINK_TOOL" "$@"
@@ -382,7 +439,7 @@ if MYOXUS_TEST_LINK_TOOL="$(command -v link)" MYOXUS_TEST_LINK_ESCAPE="$fixture/
   PATH="$fixture/bin:$PATH" bash "$prepare" --source-dir "$source_dir" --release-manifest "$release_manifest" --output "$fixture/concurrent" > "$fixture/rejection.log" 2>&1; then
   echo '[FAIL] concurrent destination link was accepted' >&2; exit 1
 fi
-[[ -L "$fixture/concurrent/mail/en/verify-email.html" ]]
+[[ -L "$fixture/concurrent/features/myoxus.features.base/1.1.0.myoxus.zip" ]]
 [[ -z "$(find "$fixture/escape" -type f -print -quit)" ]]
 if bash "$prepare" --source-dir "$source_dir" --release-manifest "$release_manifest" --output "$source_dir/output" > "$fixture/rejection.log" 2>&1; then
   echo '[FAIL] overlapping source/output was accepted' >&2; exit 1
@@ -393,4 +450,4 @@ if bash "$prepare" --source-dir "$source_dir" --release-manifest "$release_manif
   echo '[FAIL] release source symlink was accepted' >&2; exit 1
 fi
 [[ ! -e "$fixture/rejected-source" ]]
-echo '[PASS] Feature pointer, immutable dependencies, operator assets and locked publication'
+echo '[PASS] Feature pointer, 8-bundle activation, optional preservation, legacy pruning and locked publication'

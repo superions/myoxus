@@ -76,26 +76,31 @@ sudo --preserve-env=MYOXUS_SWARM_STATE_ROOT,MYOXUS_TEMPLATE_HOST_DIR,MYOXUS_IMAG
 
 The bundled preparation script creates PostgreSQL, Redis, blob, log,
 configuration, branding, template, PDF-font and frontend directories. It extracts
-the complete `/opt/myoxus/templates` tree from the exact pulled server image
-without executing the entrypoint. `MYOXUS_TEMPLATE_HOST_DIR` defaults to
-`$MYOXUS_SWARM_STATE_ROOT/templates` and must stay inside that owning state root.
-The API mounts the root read-only at `/opt/myoxus/templates`.
+the release-pinned Feature Bundle selection (`/opt/myoxus/templates/features/`)
+from the exact pulled server image without executing the entrypoint.
+`MYOXUS_TEMPLATE_HOST_DIR` defaults to `$MYOXUS_SWARM_STATE_ROOT/templates` and
+must stay inside that owning state root. The API mounts the root read-only at
+`/opt/myoxus/templates`.
 
-Preparation adds missing defaults and version paths and reports differing
-existing files; it never overwrites bytes, permissions or ownership. Mail uses
-`mail/` with five language folders; native ZIPs use `documents/`. PDF/HTML catalog
-files are included by the same copier as their filesystem cutovers ship. The
-loaders validate required files before readiness. Review release defaults in a
-separate extracted directory, back up edits, change files deliberately and
-restart the API service to activate them. Rerun preparation for each selected
-server release; keep the state root identical for every deployment.
+Preparation atomically activates the release-pinned first-party Feature Bundles
+(all 8 system bundles covering Databases, Assistants, Documents, Building
+Blocks, Presentations, Diagrams, PDF/Typst, Mail, and HTML) while preserving
+installed operator `optional:` Feature Bundles in `features/catalog.yaml`.
+Retired legacy loose template directories (`mail/`, `pdf/`, `html/`, etc.) are
+removed only after atomic `features/catalog.yaml` activation succeeds. Operator
+customizations for Mail and Standard HTML live in PostgreSQL
+(`template_slot_overrides`) with live hot-reload via **Admin → Templates** or
+`myoxus-cli templates overrides`; custom PDF templates live in PostgreSQL plus
+blob storage. Rerun preparation for each selected server release; keep the state
+root identical for every deployment.
 
 Admin **Templates → Settings** saves `templates.root_dir` as seen inside the
 container. The host path does not override that setting; another container root
 requires its corresponding mount. Fonts, ICC, branding, config and blobs remain
-outside the root. Filesystem template backups complement the existing
-Registry/PDF database and blob backups. See the
-[template preparation workflow](docker.md#editable-templates).
+outside the root. PostgreSQL and blob backups cover all database-stored
+overrides, custom PDF templates, and Registry state, while template-root
+backups preserve any operator `optional:` Feature Bundles. See the
+[template preparation workflow](docker.md#feature-bundle-templates).
 
 ## 3. Create external secrets
 

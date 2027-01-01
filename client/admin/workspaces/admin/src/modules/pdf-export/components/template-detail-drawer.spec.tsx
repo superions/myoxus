@@ -105,6 +105,8 @@ const template: any = {
   schemaVersion: "2.0",
   source: "admin",
   isDeleted: false,
+  engineCompatible: true,
+  engineIncompatibilityReason: null,
   capabilities: { cover_page: true, language: "en" },
   provenance: {
     licenseSpdx: "AGPL-3.0-or-later",

@@ -1,12 +1,17 @@
 /**
- * Template Registry administration page.
+ * Unified Admin Templates page.
  *
- * Provides a dedicated top-level admin page for managing the central template
- * catalog, importing template bundles, managing versions/revisions, viewing
- * workspace template assignments, and configuring registry settings.
+ * Consolidates all template families under `/adminfrontend/templates` with a
+ * calm 2-level navigation hierarchy (`AdminSubnav` Level 1 + pill `Tabs`
+ * Level 2 in dedicated section components):
+ *   - **content** — Document, Building Block, Presentation & Diagram Registry
+ *     (`catalog | default-policies | import | versions | assignments | jobs | archive`)
+ *   - **pdf** — Typst PDF Templates & Workspace Assignments
+ *     (`templates | workspaces`)
+ *   - **settings** — Shared template root & Template Registry configuration
  *
- * Registry tabs consume live server capabilities through the shared GraphQL API.
- * Settings tab uses the same useAppConfig + config form field pattern as Git Sync.
+ * Preserves backward-compatible legacy top-level query aliases
+ * (`?tab=catalog|default-policies|import|versions|assignments|jobs|archive`).
  */
 import { useI18n } from "@myoxus/i18n";
 import {
@@ -17,23 +22,22 @@ import {
   Tabs,
   TabsContent,
 } from "@myoxus/ui-facade";
-import { useCallback } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
-import { useUrlSyncedAdminTab } from "../admin-tabs";
+import { ADMIN_TAB_SYNC_EVENT, useUrlSyncedAdminTab } from "../admin-tabs";
 import { useRevalidateServerConfig } from "../common";
+import { usePdfTemplatesQuery } from "../pdf-export/api";
 import { type AppConfig } from "../settings/config";
 import type { AdminConfigSchemaSnapshot } from "../settings/use-admin-config-contract";
 import { useAppConfig } from "../settings/use-app-config";
-import { ArchiveTab } from "./archive-tab";
-import { AssignmentsTab } from "./assignments-tab";
-import { templateProvisioningModeLabel } from "./badges";
-import { CatalogTab } from "./catalog-tab";
-import { DefaultPoliciesTab } from "./default-policies-tab";
-import { ImportTab } from "./import-tab";
-import { JobsTab } from "./jobs-tab";
+import { useTemplateCatalogQuery } from "./api";
+import {
+  CONTENT_SUBTAB_IDS,
+  ContentTemplatesSection,
+} from "./content-templates-section";
+import { PDF_SUBTAB_IDS, PdfTemplatesSection } from "./pdf-templates-section";
 import { SettingsTab } from "./settings-tab";
-import { VersionsTab } from "./versions-tab";
 
 // ---------------------------------------------------------------------------
 // Shared Props Interface
@@ -56,34 +60,104 @@ export interface TemplateSettingsTabProps {
 }
 
 // ---------------------------------------------------------------------------
+// Tab Contracts & Legacy URL Aliases
+// ---------------------------------------------------------------------------
+
+const TOP_TAB_IDS = ["content", "pdf", "settings"] as const;
+type TopTabId = (typeof TOP_TAB_IDS)[number];
+
+function topTabLabel(i18n: ReturnType<typeof useI18n>, value: TopTabId): string {
+  switch (value) {
+    case "content":
+      return i18n.t("admin.templates.tab.content");
+    case "pdf":
+      return i18n.t("admin.templates.tab.pdf");
+    case "settings":
+      return i18n.t("admin.templates.tab.settings");
+  }
+}
+
+const CLEAR_SUBTAB = ["subtab"] as const;
+
+const LEGACY_CONTENT_SUBTAB_SET = new Set<string>(CONTENT_SUBTAB_IDS);
+
+/**
+ * Rewrite pre-UT10 top-level `?tab=<contentSubtab>` bookmarks in place to
+ * `?subtab=<contentSubtab>` (eliding default `tab=content`, or clean root for
+ * default `catalog`).
+ */
+function normalizeLegacyTemplateUrl(): boolean {
+  if (typeof window === "undefined") return false;
+  const url = new URL(window.location.href);
+  const currentTab = url.searchParams.get("tab");
+  if (!currentTab || !LEGACY_CONTENT_SUBTAB_SET.has(currentTab)) {
+    return false;
+  }
+  url.searchParams.delete("tab");
+  if (currentTab === "catalog") {
+    url.searchParams.delete("subtab");
+  } else {
+    url.searchParams.set("subtab", currentTab);
+  }
+  window.history.replaceState(
+    window.history.state,
+    "",
+    `${url.pathname}${url.search}${url.hash}`,
+  );
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Main Page
 // ---------------------------------------------------------------------------
 
-const TAB_IDS = [
-  "catalog",
-  "default-policies",
-  "import",
-  "versions",
-  "assignments",
-  "jobs",
-  "archive",
-  "settings",
-] as const;
-
-const TAB_LABEL_KEYS: Record<(typeof TAB_IDS)[number], string> = {
-  catalog: "admin.templates.tab.catalog",
-  "default-policies": "admin.templates.tab.default-policies",
-  import: "admin.templates.tab.import",
-  versions: "admin.templates.tab.versions",
-  assignments: "admin.templates.tab.assignments",
-  jobs: "admin.templates.tab.jobs",
-  archive: "admin.templates.tab.archive",
-  settings: "admin.templates.tab.settings",
-};
-
 export function TemplatesPage() {
   const i18n = useI18n();
-  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "catalog");
+  // Normalize legacy bookmarks once before tab hooks read `window.location.search`.
+  useState(normalizeLegacyTemplateUrl);
+
+  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(
+    TOP_TAB_IDS,
+    "content",
+    { clearParams: CLEAR_SUBTAB },
+  );
+  const [contentSubtab, setContentSubtab] = useUrlSyncedAdminTab(
+    CONTENT_SUBTAB_IDS,
+    "catalog",
+    { paramName: "subtab" },
+  );
+  const [pdfSubtab, setPdfSubtab] = useUrlSyncedAdminTab(
+    PDF_SUBTAB_IDS,
+    "templates",
+    { paramName: "subtab" },
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const syncLegacy = () => {
+      if (normalizeLegacyTemplateUrl()) {
+        window.dispatchEvent(new Event(ADMIN_TAB_SYNC_EVENT));
+      }
+    };
+    window.addEventListener("popstate", syncLegacy);
+    window.addEventListener(ADMIN_TAB_SYNC_EVENT, syncLegacy);
+    return () => {
+      window.removeEventListener("popstate", syncLegacy);
+      window.removeEventListener(ADMIN_TAB_SYNC_EVENT, syncLegacy);
+    };
+  }, []);
+
+  const handleTopTabChange = useCallback(
+    (next: string) => {
+      setActiveTab(next);
+      if (typeof window !== "undefined") {
+        // Re-sync subtab hooks after `clearParams: ["subtab"]` clears `subtab`.
+        window.dispatchEvent(new Event(ADMIN_TAB_SYNC_EVENT));
+      }
+    },
+    [setActiveTab],
+  );
+
   const {
     schema,
     appConfig,
@@ -101,23 +175,33 @@ export function TemplatesPage() {
   } = useAppConfig();
   const revalidateServerConfig = useRevalidateServerConfig();
 
-  const hasLoadedSummary =
+  const catalogSummary = useTemplateCatalogQuery({ skip: 0, take: 1 });
+  const pdfTemplatesSummary = usePdfTemplatesQuery(false);
+
+  const formatNumber = (value: number) =>
+    new Intl.NumberFormat(i18n.language).format(value);
+
+  const hasLoadedConfig =
     !isLoading &&
     !schemaError &&
     !valuesError &&
     Object.keys(appConfig ?? {}).length > 0;
   const registryCfg = appConfig.template_registry as
-    Record<string, unknown> | undefined;
+    | Record<string, unknown>
+    | undefined;
   const registryEnabled =
     typeof registryCfg?.enabled === "boolean" ? registryCfg.enabled : null;
-  const reconcileModeRaw =
-    typeof registryCfg?.reconcile_default_mode === "string"
-      ? registryCfg.reconcile_default_mode
-      : null;
-  const driftScanEnabled =
-    typeof registryCfg?.drift_scan_enabled === "boolean"
-      ? registryCfg.drift_scan_enabled
-      : null;
+
+  const contentCountReady =
+    !catalogSummary.isLoading && !catalogSummary.error;
+  const pdfCountReady =
+    !pdfTemplatesSummary.isLoading && !pdfTemplatesSummary.error;
+  const incompatiblePdfCount = pdfTemplatesSummary.templates.filter(
+    (tpl) =>
+      tpl.deletedAt === null &&
+      "engineCompatible" in tpl &&
+      tpl.engineCompatible === false,
+  ).length;
 
   const handleSaveGroup = useCallback(
     async (module: string) => {
@@ -149,38 +233,42 @@ export function TemplatesPage() {
           data-testid="templates-status-summary"
           rows={[
             {
+              label: i18n.t("admin.templates.tab.content"),
+              value: contentCountReady ? (
+                <Badge
+                  tone={catalogSummary.totalCount > 0 ? "success" : "neutral"}
+                >
+                  {formatNumber(catalogSummary.totalCount)}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
+              label: i18n.t("admin.templates.summary.pdf"),
+              value: pdfCountReady ? (
+                <Badge
+                  tone={
+                    incompatiblePdfCount > 0
+                      ? "warning"
+                      : pdfTemplatesSummary.templates.length > 0
+                        ? "success"
+                        : "neutral"
+                  }
+                >
+                  {formatNumber(pdfTemplatesSummary.templates.length)}
+                </Badge>
+              ) : (
+                "—"
+              ),
+            },
+            {
               label: i18n.t("admin.templates.summary.registry"),
               value:
-                hasLoadedSummary && registryEnabled !== null ? (
+                hasLoadedConfig && registryEnabled !== null ? (
                   <Badge tone={registryEnabled ? "success" : "neutral"}>
                     {i18n.t(
                       registryEnabled
-                        ? "admin.common.active"
-                        : "admin.common.disabled",
-                    )}
-                  </Badge>
-                ) : (
-                  "—"
-                ),
-            },
-            {
-              label: i18n.t("admin.templates.badge.reconcile"),
-              value:
-                hasLoadedSummary && reconcileModeRaw ? (
-                  <Badge tone="neutral">
-                    {templateProvisioningModeLabel(i18n, reconcileModeRaw)}
-                  </Badge>
-                ) : (
-                  "—"
-                ),
-            },
-            {
-              label: i18n.t("admin.templates.summary.drift-scan"),
-              value:
-                hasLoadedSummary && driftScanEnabled !== null ? (
-                  <Badge tone={driftScanEnabled ? "success" : "neutral"}>
-                    {i18n.t(
-                      driftScanEnabled
                         ? "admin.common.active"
                         : "admin.common.disabled",
                     )}
@@ -195,55 +283,51 @@ export function TemplatesPage() {
     >
       <Tabs
         value={activeTab}
-        onValueChange={setActiveTab}
+        onValueChange={handleTopTabChange}
         layout="page"
         variant="default"
       >
         <AdminSubnav
-          items={TAB_IDS.map((value) => {
+          items={TOP_TAB_IDS.map((value) => {
             const tabDirty =
               value === "settings" &&
               (isGroupDirty("templates") || isGroupDirty("template_registry"));
+            const hasPdfWarning = value === "pdf" && incompatiblePdfCount > 0;
             return {
               value,
-              label: i18n.t(TAB_LABEL_KEYS[value] as never),
+              label: topTabLabel(i18n, value),
               testId: `templates-tab-${value}`,
-              badge: tabDirty ? <StatusDot tone="warning" /> : undefined,
+              badge:
+                tabDirty || hasPdfWarning ? (
+                  <StatusDot tone="warning" />
+                ) : undefined,
             };
           })}
         />
         <AdminPageScroll>
           <Stack>
-            <TabsContent value="catalog" layout="stack">
-              <CatalogTab />
+            <TabsContent value="content" layout="stack">
+              {activeTab === "content" ? (
+                <ContentTemplatesSection
+                  activeSubtab={contentSubtab}
+                  onSubtabChange={setContentSubtab}
+                />
+              ) : null}
             </TabsContent>
 
-            <TabsContent value="default-policies" layout="stack">
-              <DefaultPoliciesTab />
-            </TabsContent>
-
-            <TabsContent value="import" layout="stack">
-              <ImportTab />
-            </TabsContent>
-
-            <TabsContent value="versions" layout="stack">
-              <VersionsTab />
-            </TabsContent>
-
-            <TabsContent value="assignments" layout="stack">
-              <AssignmentsTab />
-            </TabsContent>
-
-            <TabsContent value="jobs" layout="stack">
-              <JobsTab />
-            </TabsContent>
-
-            <TabsContent value="archive" layout="stack">
-              <ArchiveTab />
+            <TabsContent value="pdf" layout="stack">
+              {activeTab === "pdf" ? (
+                <PdfTemplatesSection
+                  activeSubtab={pdfSubtab}
+                  onSubtabChange={setPdfSubtab}
+                />
+              ) : null}
             </TabsContent>
 
             <TabsContent value="settings" layout="stack">
-              <SettingsTab {...configProps} />
+              {activeTab === "settings" ? (
+                <SettingsTab {...configProps} />
+              ) : null}
             </TabsContent>
           </Stack>
         </AdminPageScroll>

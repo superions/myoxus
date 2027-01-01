@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 
 import { MyoxusUIProvider } from "@myoxus/ui-facade/provider";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
@@ -39,14 +40,6 @@ vi.mock("@myoxus/i18n", () => ({
     language: "en",
     changeLanguage: () => Promise.resolve(),
   }),
-}));
-
-vi.mock("./components/templates-tab", () => ({
-  TemplatesTab: () => <div data-testid="templates-tab">Templates</div>,
-}));
-
-vi.mock("./components/workspaces-tab", () => ({
-  WorkspacesTab: () => <div data-testid="workspaces-tab">Workspaces</div>,
 }));
 
 vi.mock("./components/brand-assets-tab", () => ({
@@ -99,7 +92,7 @@ describe("PdfExportPage", () => {
     cleanup();
   });
 
-  test("Templates tab is active by default, keeps status summary mounted across all 6 tabs, and disables background job polling", () => {
+  test("Brand tab is active by default, keeps status summary mounted across all 4 operational tabs, exposes the PDF templates link, and disables background job polling", () => {
     renderWithFacade(<PdfExportPage />);
     expect(usePdfTemplatesQueryMock).toHaveBeenCalledWith(false);
     expect(usePdfIccProfilesQueryMock).toHaveBeenCalled();
@@ -109,8 +102,12 @@ describe("PdfExportPage", () => {
     );
 
     const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(4);
     expect(tabs[0].getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByTestId("templates-tab")).toBeTruthy();
+    expect(screen.queryByTestId("brand-tab")).not.toBeNull();
+    expect(
+      screen.queryByTestId("pdf-export-manage-templates-link"),
+    ).not.toBeNull();
 
     for (const tab of tabs) {
       fireEvent.click(tab);
@@ -123,6 +120,69 @@ describe("PdfExportPage", () => {
       expect(summary.textContent).toContain("1");
       expect(summary.textContent).toContain("2 recent");
     }
+  });
+
+  test("redirects legacy ?tab=templates and ?tab=workspaces queries to /adminfrontend/templates?tab=pdf without firing queries", () => {
+    function LocationProbe() {
+      const location = useLocation();
+      return (
+        <div data-testid="router-location">
+          {`${location.pathname}${location.search}`}
+        </div>
+      );
+    }
+
+    renderWithFacade(
+      <MemoryRouter initialEntries={["/adminfrontend/pdf-export?tab=templates"]}>
+        <Routes>
+          <Route path="/adminfrontend/pdf-export" element={<PdfExportPage />} />
+          <Route path="/adminfrontend/templates" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("router-location").textContent).toBe(
+      "/adminfrontend/templates?tab=pdf",
+    );
+    expect(usePdfTemplatesQueryMock).not.toHaveBeenCalled();
+    expect(usePdfIccProfilesQueryMock).not.toHaveBeenCalled();
+    expect(useAdminPdfExportJobsQueryMock).not.toHaveBeenCalled();
+
+    cleanup();
+    renderWithFacade(
+      <MemoryRouter
+        initialEntries={["/adminfrontend/pdf-export?tab=workspaces"]}
+      >
+        <Routes>
+          <Route path="/adminfrontend/pdf-export" element={<PdfExportPage />} />
+          <Route path="/adminfrontend/templates" element={<LocationProbe />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("router-location").textContent).toBe(
+      "/adminfrontend/templates?tab=pdf&subtab=workspaces",
+    );
+    expect(usePdfTemplatesQueryMock).not.toHaveBeenCalled();
+
+    cleanup();
+    window.history.replaceState(
+      {},
+      "",
+      "/adminfrontend/pdf-export?tab=templates",
+    );
+    renderWithFacade(<PdfExportPage />);
+    expect(window.location.pathname).toBe("/adminfrontend/templates");
+    expect(window.location.search).toBe("?tab=pdf");
+    expect(usePdfTemplatesQueryMock).not.toHaveBeenCalled();
+
+    cleanup();
+    window.history.replaceState(
+      {},
+      "",
+      "/adminfrontend/pdf-export?tab=workspaces",
+    );
+    renderWithFacade(<PdfExportPage />);
+    expect(window.location.pathname).toBe("/adminfrontend/templates");
+    expect(window.location.search).toBe("?tab=pdf&subtab=workspaces");
   });
 
   test("prioritizes failed and active render jobs and renders em-dash while loading or on query error", () => {

@@ -14,7 +14,7 @@
  *
  * Invariants:
  *   INV-TPL-E2E-00  Admin can reach the Templates page after login
- *   INV-TPL-E2E-01  All 7 tabs are present in the tab list
+ *   INV-TPL-E2E-01  All Level-1 (content, pdf, settings) and Level-2 subtabs are present and navigable
  *   INV-TPL-E2E-02  Catalog tab shows empty state or table (no crash)
  *   INV-TPL-E2E-03  Import tab has file upload and a disabled submit button
  *   INV-TPL-E2E-04  Assignments tab shows workspace search field
@@ -94,13 +94,17 @@ test.describe("INV-TPL-E2E-01: All 7 tabs present", () => {
       timeout: 20_000,
     });
 
-    // Wait for tabs to render
-    const tabList = page.locator('[role="tablist"]');
-    await expect(tabList).toBeVisible({ timeout: 10_000 });
+    // Wait for Level-1 and Level-2 tab lists to render
+    const topTabList = page.getByTestId("admin-page-subnav-list");
+    await expect(topTabList).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId("templates-tab-content")).toBeVisible();
+    await expect(page.getByTestId("templates-tab-pdf")).toBeVisible();
+    await expect(page.getByTestId("templates-tab-settings")).toBeVisible();
 
-    const tabs = page.locator('[role="tab"]');
-    const count = await tabs.count();
-    // INV-TPL-E2E-01: at least 7 tabs must exist
+    const contentSubnav = page.getByTestId("templates-content-subnav");
+    await expect(contentSubnav).toBeVisible({ timeout: 10_000 });
+    const count = await contentSubnav.locator('[role="tab"]').count();
+    // INV-TPL-E2E-01: all 7 content template registry subtabs must exist
     expect(count).toBeGreaterThanOrEqual(7);
   });
 });
@@ -358,8 +362,8 @@ test.describe("INV-TPL-E2E-08: Settings tab renders", () => {
       .filter({ hasText: /settings/i })
       .click();
 
-    // The settings tab renders — the tab list must still be visible (no crash)
-    await expect(page.locator('[role="tablist"]')).toBeVisible({
+    // The settings tab renders — the top-level tab list must still be visible (no crash)
+    await expect(page.getByTestId("admin-page-subnav-list")).toBeVisible({
       timeout: 8_000,
     });
 

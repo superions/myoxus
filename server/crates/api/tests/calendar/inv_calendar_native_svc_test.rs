@@ -1843,13 +1843,7 @@ async fn msa10_05_schedule_meeting_atomicity_idempotency_compensation_and_mail()
   .await
   .expect("calendar_mail outbox");
   assert_eq!(outbox_rows.len(), 2);
-  let mail_adapter = Arc::new(
-    myoxus_infrastructure::mail::TestMailAdapter::new_with_templates(concat!(
-      env!("CARGO_MANIFEST_DIR"),
-      "/../../templates/mail"
-    ))
-    .expect("mail templates"),
-  );
+  let mail_adapter = Arc::new(myoxus_infrastructure::mail::TestMailAdapter::default());
   let mail_dispatcher = myoxus_application::calendar::mail::CalendarSchedulingMailDispatcher::new(
     Arc::new(SqlxCalendarRepository::new(pool.clone())),
     Arc::new(myoxus_infrastructure::auth::SqlxAuthStore::from_pool(pool.clone())),

@@ -78,12 +78,14 @@ update the participant response and return HTTP 200. Invalid/expired links,
 unknown statuses and update failures return HTTP 400; an unavailable calendar
 service returns HTTP 500. Tokens and authorization stay in the handler.
 
-Edit `html/rsvp_page.html.tera` under the common `templates.root_dir` and restart
-the API to capture changes. One English template owns confirmation and failure
-states; it uses the global theme projection and the captured public stylesheet.
-Every state is validated at catalog load before readiness. Do not add token
+Customize `rsvp_page.html.tera` via **Admin → Templates → HTML Pages** or
+`myoxus-cli templates overrides --scope html` (stored sparsely in PostgreSQL
+`template_slot_overrides` with live hot-reload; no API restart required). One
+English template owns confirmation and failure states; it uses the global theme
+projection and the effective public stylesheet. Every state is validated before
+save and fails safe to the release default across upgrades. Do not add token
 material to template contexts, log signed URLs or expose storage error details.
-Existing documents and calendar records are not rewritten when templates move.
+Existing documents and calendar records are not rewritten when templates change.
 See [public publishing](../data/public-publishing.md#editing-html-templates).
 
 ## Verify sync status

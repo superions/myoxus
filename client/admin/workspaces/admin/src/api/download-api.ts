@@ -29,6 +29,21 @@ export function fetchTemplateRevisionExport(
   );
 }
 
+/** Download a system or custom PDF (Typst) template bundle as a canonical ZIP. */
+export function fetchPdfTemplateExport(templateId: string): Promise<Response> {
+  return adminFetch(
+    adminApiPath(
+      `/api/admin/pdf-templates/export/${encodeURIComponent(templateId)}`,
+    ),
+    {
+      admin: {
+        channel: "download",
+        operationName: "pdfTemplateExport",
+      },
+    },
+  );
+}
+
 export type WorkspaceTemplateSourceSelection = {
   docId: string;
 };

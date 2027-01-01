@@ -71,7 +71,7 @@ export type WordDocShapeKind =
   | "elbowConnector"
   | "curvedConnector";
 
-export type WordDocRgb = [number, number, number];
+export type WordDocRgb = readonly [number, number, number];
 
 export type WordDocShapeFill =
   | WordDocRgb
@@ -388,7 +388,7 @@ function collectShapeStoryIdsFromObject(
   }
 }
 
-function isStoryInsideTextbox(ydoc: Y.Doc, storyId: string): boolean {
+export function isStoryInsideTextbox(ydoc: Y.Doc, storyId: string): boolean {
   const stories = getWordDocStories(ydoc);
   let current: string | null = storyId;
   const visited = new Set<string>();
@@ -893,6 +893,149 @@ export function updateTextBoxBody(
   }, origin);
 
   return normalized;
+}
+
+/**
+ * Attach a live collaborative `stories["textbox:<id>"]` story to an existing
+ * shape that does not yet have one (idempotent if already present; rejects
+ * nesting inside another textbox story).
+ */
+export function ensureWordShapeTextStory(
+  ydoc: Y.Doc,
+  parentStoryId: string,
+  objId: string,
+  options: {
+    readonly initialText?: string;
+    readonly textBody?: WordDocTextBody;
+    readonly origin?: unknown;
+  } = {},
+): {
+  readonly storyId: string;
+  readonly textBlockId: string;
+} | null {
+  const objects = getWordDocObjects(ydoc);
+  const stories = getWordDocStories(ydoc);
+  const obj = objects?.get(objId);
+  if (!stories || !(obj instanceof Y.Map) || obj.get("type") !== "shape") {
+    return null;
+  }
+
+  const existingStoryId = obj.get("storyId");
+  if (
+    typeof existingStoryId === "string" &&
+    existingStoryId.startsWith(TEXTBOX_STORY_PREFIX) &&
+    stories.get(existingStoryId) instanceof Y.Map
+  ) {
+    const existingBlocks = listOrderedStoryBlocks(ydoc, existingStoryId);
+    const firstPara = existingBlocks.find((b) => b.kind === "para");
+    if (firstPara) {
+      return { storyId: existingStoryId, textBlockId: firstPara.blockId };
+    }
+    const existingStoryMap = stories.get(existingStoryId) as Y.Map<unknown>;
+    let blocksMap = existingStoryMap.get("blocks");
+    if (!(blocksMap instanceof Y.Map)) {
+      blocksMap = new Y.Map<unknown>();
+      existingStoryMap.set("blocks", blocksMap);
+    }
+    const firstOrder = existingBlocks[0]?.order ?? null;
+    const textBlockId = createWordDocId();
+    ydoc.transact(() => {
+      const paraMap = new Y.Map<unknown>();
+      paraMap.set("order", generateWordOrderKeyBetween(null, firstOrder));
+      paraMap.set("kind", "para");
+      paraMap.set("text", new Y.Text(options.initialText ?? ""));
+      (blocksMap as Y.Map<unknown>).set(textBlockId, paraMap);
+    }, options.origin);
+    return { storyId: existingStoryId, textBlockId };
+  }
+
+  if (isStoryInsideTextbox(ydoc, parentStoryId)) {
+    throw new Error("Cannot nest a text box story inside another text box");
+  }
+
+  const nestedStoryId = `${TEXTBOX_STORY_PREFIX}${createWordDocId()}`;
+  const textBlockId = createWordDocId();
+  const validatedTextBody = options.textBody
+    ? normalizeTextBody(options.textBody)
+    : {};
+
+  ydoc.transact(() => {
+    const storyMap = new Y.Map<unknown>();
+    storyMap.set("kind", "textbox");
+    if (!isEmptyTextBody(validatedTextBody)) {
+      storyMap.set("partBody", validatedTextBody);
+    }
+    const blocksMap = new Y.Map<unknown>();
+    const paraMap = new Y.Map<unknown>();
+    paraMap.set("order", generateWordOrderKeyBetween(null, null));
+    paraMap.set("kind", "para");
+    paraMap.set("text", new Y.Text(options.initialText ?? ""));
+    blocksMap.set(textBlockId, paraMap);
+    storyMap.set("blocks", blocksMap);
+    stories.set(nestedStoryId, storyMap);
+    obj.set("storyId", nestedStoryId);
+  }, options.origin);
+
+  return { storyId: nestedStoryId, textBlockId };
+}
+
+/**
+ * Set or clear a sanitized hyperlink (`sanitizeWordUrl`) on a shape's inline
+ * embed attributes inside its owning paragraph.
+ */
+export function setWordShapeLink(
+  ydoc: Y.Doc,
+  storyId: string,
+  blockId: string,
+  objId: string,
+  rawLink: string | null,
+  options: { readonly tooltip?: string | null; readonly origin?: unknown } = {},
+):
+  | { readonly ok: true; readonly href: string | null }
+  | { readonly ok: false; readonly reason: string } {
+  const ytext = getParagraphYText(ydoc, storyId, blockId);
+  if (!ytext) return { ok: false, reason: "Paragraph not found" };
+
+  let embedOffset = -1;
+  let cursor = 0;
+  for (const op of ytext.toDelta() as WordDocTextDeltaOp[]) {
+    if (typeof op.insert === "string") {
+      cursor += op.insert.length;
+    } else {
+      if (
+        op.insert &&
+        typeof op.insert === "object" &&
+        "objId" in op.insert &&
+        op.insert.objId === objId
+      ) {
+        embedOffset = cursor;
+        break;
+      }
+      cursor += 1;
+    }
+  }
+  if (embedOffset < 0) return { ok: false, reason: "Shape embed not found" };
+
+  const trimmed = rawLink?.trim() ?? "";
+  if (!trimmed) {
+    ydoc.transact(() => {
+      ytext.format(embedOffset, 1, { link: null, linkTooltip: null });
+    }, options.origin);
+    return { ok: true, href: null };
+  }
+
+  const checked = sanitizeWordUrl(trimmed);
+  if (!checked.ok) {
+    return { ok: false, reason: checked.reason };
+  }
+  const cleanTooltip = options.tooltip?.trim() || null;
+  ydoc.transact(() => {
+    ytext.format(embedOffset, 1, {
+      link: checked.href,
+      linkTooltip: cleanTooltip,
+    });
+  }, options.origin);
+  return { ok: true, href: checked.href };
 }
 
 export function deleteWordShape(
@@ -2229,8 +2372,8 @@ export function setContentControlValue(
       options.origin,
     );
     if (shouldUnwrap) {
-      // Re-resolve marker offsets after inner content replacement.
-      const updated = findControlRange(ydoc, storyId, range.pairId);
+      // Re-resolve marker offsets after inner content replacement by unique startObjId.
+      const updated = findControlRange(ydoc, storyId, range.startObjId);
       if (updated) {
         deleteInlineEmbedAtOffset(
           ydoc,
@@ -2354,7 +2497,7 @@ export function deleteContentControl(
         options.origin,
       );
     }
-    const current = findControlRange(ydoc, storyId, range.pairId);
+    const current = findControlRange(ydoc, storyId, range.startObjId);
     if (!current) return;
     deleteInlineEmbedAtOffset(
       ydoc,
@@ -2384,4 +2527,298 @@ export function getTextBoxPlainText(
     .filter((b) => b.kind === "para")
     .map((b) => extractParagraphText(ydoc, textboxStoryId, b.blockId, "final"))
     .join("\n");
+}
+
+/**
+ * Matches `craft_wordmodel::control::ControlKind::takes_typing`: typed text
+ * may enter controls other than check boxes, drop-down lists, and pictures.
+ */
+export function controlKindTakesTyping(kind: WordDocControlKind): boolean {
+  return (
+    kind.type !== "checkBox" &&
+    kind.type !== "dropDown" &&
+    kind.type !== "picture"
+  );
+}
+
+interface StoryPointPos {
+  readonly blockIdx: number;
+  readonly offset: number;
+}
+
+function compareStoryPos(a: StoryPointPos, b: StoryPointPos): number {
+  if (a.blockIdx !== b.blockIdx) return a.blockIdx - b.blockIdx;
+  return a.offset - b.offset;
+}
+
+/**
+ * Check whether an interactive canvas edit (`insert`, `insertParagraph`, or
+ * `delete`) over `[startBlockId:startOffset .. endBlockId:endOffset]` violates
+ * any enclosing or touched Content Control's `ControlLock` or kind rules.
+ */
+export function checkControlRangeEditability(
+  ydoc: Y.Doc,
+  storyId: string,
+  startBlockId: string,
+  startOffset: number,
+  endBlockId: string,
+  endOffset: number,
+  mode: "insert" | "insertParagraph" | "delete",
+):
+  | { readonly allowed: true }
+  | {
+      readonly allowed: false;
+      readonly reason:
+        | "content_locked"
+        | "sdt_locked"
+        | "non_typing_control"
+        | "single_line_control"
+        | "partial_control_boundary";
+    } {
+  const controls = listContentControls(ydoc, storyId);
+  if (controls.length === 0) return { allowed: true };
+
+  const ordered = listOrderedStoryBlocks(ydoc, storyId);
+  const blockIndexById = new Map<string, number>();
+  ordered.forEach((b, idx) => blockIndexById.set(b.blockId, idx));
+
+  const rawStartIdx = blockIndexById.get(startBlockId);
+  const rawEndIdx = blockIndexById.get(endBlockId);
+  if (rawStartIdx === undefined || rawEndIdx === undefined) {
+    return { allowed: true };
+  }
+
+  let selStart: StoryPointPos = { blockIdx: rawStartIdx, offset: startOffset };
+  let selEnd: StoryPointPos = { blockIdx: rawEndIdx, offset: endOffset };
+  if (compareStoryPos(selStart, selEnd) > 0) {
+    [selStart, selEnd] = [selEnd, selStart];
+  }
+  const isCollapsed = compareStoryPos(selStart, selEnd) === 0;
+
+  for (const range of controls) {
+    const rsIdx = blockIndexById.get(range.startBlockId);
+    const reIdx = blockIndexById.get(range.endBlockId);
+    if (rsIdx === undefined || reIdx === undefined) continue;
+
+    const markerStart: StoryPointPos = {
+      blockIdx: rsIdx,
+      offset: range.startOffset,
+    };
+    const innerStart: StoryPointPos = {
+      blockIdx: rsIdx,
+      offset: range.startOffset + 1,
+    };
+    const markerEnd: StoryPointPos = {
+      blockIdx: reIdx,
+      offset: range.endOffset,
+    };
+    const afterEnd: StoryPointPos = {
+      blockIdx: reIdx,
+      offset: range.endOffset + 1,
+    };
+
+    const caretInsideInner =
+      compareStoryPos(selStart, innerStart) >= 0 &&
+      compareStoryPos(selStart, markerEnd) <= 0;
+    const rangeOverlapsInner =
+      !isCollapsed &&
+      compareStoryPos(selStart, markerEnd) < 0 &&
+      compareStoryPos(selEnd, innerStart) > 0;
+    const touchesStartMarker =
+      !isCollapsed &&
+      compareStoryPos(selStart, markerStart) <= 0 &&
+      compareStoryPos(selEnd, innerStart) >= 0;
+    const touchesEndMarker =
+      !isCollapsed &&
+      compareStoryPos(selStart, markerEnd) <= 0 &&
+      compareStoryPos(selEnd, afterEnd) >= 0;
+    const spansWholeControl = touchesStartMarker && touchesEndMarker;
+    const touchesSingleBoundaryOnly =
+      !isCollapsed && touchesStartMarker !== touchesEndMarker;
+
+    if (mode === "delete" || !isCollapsed) {
+      if (
+        (touchesStartMarker || touchesEndMarker) &&
+        !canDeleteControl(range.control.lock)
+      ) {
+        return { allowed: false, reason: "sdt_locked" };
+      }
+      if (rangeOverlapsInner && !canEditControlContent(range.control.lock)) {
+        return { allowed: false, reason: "content_locked" };
+      }
+      // Prevent multi-character range deletions/replacements from deleting only
+      // one half of a paired controlStart/controlEnd marker and orphaning its partner.
+      if (
+        touchesSingleBoundaryOnly &&
+        !(
+          mode === "delete" &&
+          selStart.blockIdx === selEnd.blockIdx &&
+          selEnd.offset - selStart.offset === 1
+        )
+      ) {
+        return { allowed: false, reason: "partial_control_boundary" };
+      }
+      if (
+        rangeOverlapsInner &&
+        !spansWholeControl &&
+        !controlKindTakesTyping(range.control.kind)
+      ) {
+        return { allowed: false, reason: "non_typing_control" };
+      }
+    }
+
+    if (mode === "insert" || mode === "insertParagraph") {
+      if (spansWholeControl) {
+        // Replacing the entire unlocked & content-editable control removes it cleanly.
+        continue;
+      }
+      const insertsIntoInner = isCollapsed
+        ? caretInsideInner
+        : rangeOverlapsInner || caretInsideInner;
+      if (insertsIntoInner) {
+        if (!canEditControlContent(range.control.lock)) {
+          return { allowed: false, reason: "content_locked" };
+        }
+        if (!controlKindTakesTyping(range.control.kind)) {
+          return { allowed: false, reason: "non_typing_control" };
+        }
+        if (
+          mode === "insertParagraph" &&
+          range.control.kind.type === "text" &&
+          !range.control.kind.multiLine
+        ) {
+          return { allowed: false, reason: "single_line_control" };
+        }
+      }
+    }
+  }
+
+  return { allowed: true };
+}
+
+/**
+ * When direct canvas typing lands inside an editable Content Control that is
+ * displaying its placeholder text and/or marked `temporary`, clear the
+ * placeholder atomically, flip `showingPlaceholder` to `false`, and unwrap
+ * `temporary` controls when allowed by `ControlLock`.
+ */
+export function prepareEditableControlForDirectTyping(
+  ydoc: Y.Doc,
+  storyId: string,
+  blockId: string,
+  offset: number,
+  origin?: unknown,
+): { readonly blockId: string; readonly offset: number } | null {
+  const controls = listContentControls(ydoc, storyId);
+  if (controls.length === 0) return null;
+
+  const ordered = listOrderedStoryBlocks(ydoc, storyId);
+  const blockIndexById = new Map<string, number>();
+  ordered.forEach((b, idx) => blockIndexById.set(b.blockId, idx));
+  const ptIdx = blockIndexById.get(blockId);
+  if (ptIdx === undefined) return null;
+  const pt: StoryPointPos = { blockIdx: ptIdx, offset };
+
+  // `listContentControls` emits ranges in close-order (innermost first).
+  let target: WordDocControlRange | null = null;
+  for (const range of controls) {
+    const needsPlaceholderClear = range.control.showingPlaceholder;
+    const needsTemporaryUnwrap =
+      range.control.temporary && canDeleteControl(range.control.lock);
+    if (
+      (!needsPlaceholderClear && !needsTemporaryUnwrap) ||
+      !canEditControlContent(range.control.lock) ||
+      !controlKindTakesTyping(range.control.kind)
+    ) {
+      continue;
+    }
+    const rsIdx = blockIndexById.get(range.startBlockId);
+    const reIdx = blockIndexById.get(range.endBlockId);
+    if (rsIdx === undefined || reIdx === undefined) continue;
+    const innerStart: StoryPointPos = {
+      blockIdx: rsIdx,
+      offset: range.startOffset + 1,
+    };
+    const markerEnd: StoryPointPos = {
+      blockIdx: reIdx,
+      offset: range.endOffset,
+    };
+    if (
+      compareStoryPos(pt, innerStart) >= 0 &&
+      compareStoryPos(pt, markerEnd) <= 0
+    ) {
+      target = range;
+      break;
+    }
+  }
+  if (!target) return null;
+
+  const objects = getWordDocObjects(ydoc);
+  const startObj = objects?.get(target.startObjId);
+  if (!(startObj instanceof Y.Map)) return null;
+
+  const clearingPlaceholder = target.control.showingPlaceholder;
+  const shouldUnwrap =
+    target.control.temporary && canDeleteControl(target.control.lock);
+
+  const inspection = clearingPlaceholder
+    ? inspectControlRangeInternals(ydoc, target)
+    : null;
+  if (inspection?.nestedLockReason) return null;
+
+  const nextControl: WordDocContentControl = {
+    ...target.control,
+    showingPlaceholder: false,
+  };
+
+  ydoc.transact(() => {
+    startObj.set("control", structuredClone(nextControl));
+    if (clearingPlaceholder && inspection) {
+      replaceControlInnerContent(
+        ydoc,
+        target,
+        "",
+        undefined,
+        inspection.keptObjIds,
+        origin,
+      );
+    }
+    if (shouldUnwrap) {
+      const updated = findControlRange(ydoc, storyId, target.startObjId);
+      if (updated) {
+        deleteInlineEmbedAtOffset(
+          ydoc,
+          updated.storyId,
+          updated.endBlockId,
+          updated.endOffset,
+          origin,
+        );
+        deleteInlineEmbedAtOffset(
+          ydoc,
+          updated.storyId,
+          updated.startBlockId,
+          updated.startOffset,
+          origin,
+        );
+      }
+    }
+  }, origin);
+
+  if (clearingPlaceholder) {
+    return {
+      blockId: target.startBlockId,
+      offset: shouldUnwrap ? target.startOffset : target.startOffset + 1,
+    };
+  }
+  if (
+    shouldUnwrap &&
+    blockId === target.startBlockId &&
+    offset > target.startOffset
+  ) {
+    return {
+      blockId,
+      offset: Math.max(target.startOffset, offset - 1),
+    };
+  }
+  return { blockId, offset };
 }

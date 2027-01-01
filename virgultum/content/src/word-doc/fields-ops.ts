@@ -115,6 +115,7 @@ export interface WordDocBookmark {
 export interface WordDocEquationObject {
   readonly objId: string;
   readonly linear: string;
+  readonly latex?: string;
   readonly display: boolean;
   readonly math?: unknown;
 }
@@ -155,6 +156,7 @@ export interface WordDocTocEntryUpdate {
 export interface WordDocRefreshedFieldUpdate {
   readonly objId?: string;
   readonly pairId?: string;
+  readonly simpleTocObjId?: string;
   readonly result?: string;
   readonly tocEntries?: readonly WordDocTocEntryUpdate[];
 }
@@ -177,6 +179,22 @@ function hasControlChars(value: string): boolean {
     }
   }
   return false;
+}
+
+export interface WordDocFieldToken {
+  readonly value: string;
+  readonly quoted: boolean;
+}
+
+/**
+ * Tokenize an OOXML field instruction matching
+ * `craft_wordmodel::link::field_args`: quoted arguments unescape any `\c -> c`,
+ * while unquoted runs stop at whitespace or `"`.
+ */
+export function tokenizeWordFieldInstruction(
+  instr: string,
+): WordDocFieldToken[] {
+  return tokenizeFieldArgs(instr);
 }
 
 interface FieldArgToken {
@@ -631,7 +649,12 @@ export function toggleFieldCodeView(
 ): boolean {
   const objects = getWordDocObjects(ydoc);
   const obj = objects?.get(objId);
-  if (!(obj instanceof Y.Map) || obj.get("type") !== "field") return false;
+  if (
+    !(obj instanceof Y.Map) ||
+    (obj.get("type") !== "field" && obj.get("type") !== "fieldStart")
+  ) {
+    return false;
+  }
 
   const next = showCode !== undefined ? showCode : obj.get("code") !== true;
   ydoc.transact(() => {
@@ -849,6 +872,184 @@ export function applyRefreshedFields(
         continue;
       }
 
+      if (upd.simpleTocObjId && upd.tocEntries) {
+        const { simple } = listWordFields(ydoc);
+        const match = simple.find((s) => s.objId === upd.simpleTocObjId);
+        if (!match) continue;
+        if (match.locked) {
+          skippedLocked += 1;
+          continue;
+        }
+        const ordered = listOrderedStoryBlocks(ydoc, match.storyId);
+        const startIdx = ordered.findIndex((b) => b.blockId === match.blockId);
+        if (startIdx === -1) continue;
+
+        let endIdx = startIdx;
+        for (let i = startIdx + 1; i < ordered.length; i += 1) {
+          const blk = ordered[i];
+          if (blk.kind !== "para" || blk.section) break;
+          const style =
+            typeof blk.props?.style === "string" ? blk.props.style : "";
+          const upper = style.toUpperCase();
+          if (!upper.startsWith("TOC") || upper === "TOCHEADING") break;
+          endIdx = i;
+        }
+
+        const buildTocLine = (entry: WordDocTocEntryUpdate) => {
+          const safeLevel = Number.isFinite(entry.level)
+            ? Math.max(1, Math.min(9, Math.floor(entry.level)))
+            : 1;
+          let safeLink: string | undefined;
+          if (typeof entry.bookmark === "string") {
+            const stripped = entry.bookmark.trim().replace(/^#/, "");
+            const bm = normalizeBookmarkName(stripped);
+            if (bm) {
+              const checked = sanitizeWordUrl(`#${bm}`);
+              if (checked.ok) {
+                safeLink = checked.href;
+              }
+            }
+          }
+          return {
+            style: `TOC${safeLevel}`,
+            text: entry.pageNumber
+              ? `${entry.text}\t${entry.pageNumber}`
+              : entry.text,
+            link: safeLink,
+          };
+        };
+
+        const lines = upd.tocEntries.map(buildTocLine);
+
+        // Preserve any trailing `controlEnd` / marker embeds on `ordered[endIdx]`
+        // when the simple TOC is wrapped in a block-level SDT (`tocSpan.inSdt`).
+        const clearLeadingContentPreservingTrailingControls = (
+          blockId: string,
+        ): boolean => {
+          const ytext = getParagraphYText(ydoc, match.storyId, blockId);
+          if (!ytext) return false;
+          const delta = ytext.toDelta() as WordDocTextDeltaOp[];
+          const items: Array<{ len: number; isControlEnd: boolean }> = [];
+          for (const op of delta) {
+            if (typeof op.insert === "string") {
+              items.push({ len: op.insert.length, isControlEnd: false });
+            } else if (
+              op.insert &&
+              typeof op.insert === "object" &&
+              "objId" in op.insert &&
+              typeof op.insert.objId === "string"
+            ) {
+              const obj = objects.get(op.insert.objId);
+              const isControlEnd =
+                obj instanceof Y.Map && obj.get("type") === "controlEnd";
+              items.push({ len: 1, isControlEnd });
+            } else {
+              items.push({ len: 1, isControlEnd: false });
+            }
+          }
+          let keepSuffixLen = 0;
+          let hasControlEnd = false;
+          for (let j = items.length - 1; j >= 0; j -= 1) {
+            if (items[j].isControlEnd) {
+              keepSuffixLen += items[j].len;
+              hasControlEnd = true;
+            } else {
+              break;
+            }
+          }
+          const deleteLen = ytext.length - keepSuffixLen;
+          if (deleteLen > 0) {
+            deleteRangeInParagraph(
+              ydoc,
+              match.storyId,
+              blockId,
+              0,
+              deleteLen,
+              origin,
+            );
+          }
+          return hasControlEnd;
+        };
+
+        if (endIdx > startIdx) {
+          for (let i = startIdx + 1; i < endIdx; i += 1) {
+            deleteStoryBlock(ydoc, match.storyId, ordered[i].blockId, origin);
+          }
+          const tailBlockId = ordered[endIdx].blockId;
+          if (lines.length === 0) {
+            const hasControlEnd =
+              clearLeadingContentPreservingTrailingControls(tailBlockId);
+            if (!hasControlEnd) {
+              deleteStoryBlock(ydoc, match.storyId, tailBlockId, origin);
+            }
+          } else {
+            let afterBlockId = match.blockId;
+            for (let i = 0; i < lines.length - 1; i += 1) {
+              const line = lines[i];
+              const inserted = insertParagraph(ydoc, match.storyId, {
+                afterBlockId,
+                props: { style: line.style },
+                origin,
+              });
+              insertTextInParagraph(
+                ydoc,
+                match.storyId,
+                inserted.blockId,
+                0,
+                line.text,
+                line.link ? { link: line.link } : undefined,
+                origin,
+              );
+              afterBlockId = inserted.blockId;
+            }
+            const last = lines[lines.length - 1];
+            clearLeadingContentPreservingTrailingControls(tailBlockId);
+            setParagraphProps(
+              ydoc,
+              match.storyId,
+              tailBlockId,
+              { style: last.style },
+              origin,
+            );
+            insertTextInParagraph(
+              ydoc,
+              match.storyId,
+              tailBlockId,
+              0,
+              last.text,
+              last.link ? { link: last.link } : undefined,
+              origin,
+            );
+          }
+        } else {
+          let afterBlockId = match.blockId;
+          for (const line of lines) {
+            const inserted = insertParagraph(ydoc, match.storyId, {
+              afterBlockId,
+              props: { style: line.style },
+              origin,
+            });
+            insertTextInParagraph(
+              ydoc,
+              match.storyId,
+              inserted.blockId,
+              0,
+              line.text,
+              line.link ? { link: line.link } : undefined,
+              origin,
+            );
+            afterBlockId = inserted.blockId;
+          }
+        }
+
+        const fieldObj = objects.get(match.objId);
+        if (fieldObj instanceof Y.Map) {
+          fieldObj.delete("dirty");
+        }
+        updated += 1;
+        continue;
+      }
+
       if (upd.pairId && upd.tocEntries) {
         const { range } = listWordFields(ydoc);
         const match = range.find((r) => r.pairId === upd.pairId);
@@ -881,7 +1082,9 @@ export function applyRefreshedFields(
           }
           return {
             style: `TOC${safeLevel}`,
-            text: `${entry.text}\t${entry.pageNumber}`,
+            text: entry.pageNumber
+              ? `${entry.text}\t${entry.pageNumber}`
+              : entry.text,
             link: safeLink,
           };
         });
@@ -1385,6 +1588,7 @@ export function insertWordEquation(
   utf16Offset: number,
   options: {
     readonly linear: string;
+    readonly latex?: string;
     readonly display?: boolean;
     readonly math?: unknown;
     readonly attrs?: WordDocCharProps;
@@ -1394,6 +1598,7 @@ export function insertWordEquation(
 ): { objId: string; offset: number } {
   ensureWordDocRoot(ydoc, options.origin);
   const linear = options.linear.trim();
+  const latex = options.latex?.trim();
   if (!linear) {
     throw new Error("Equation source must be non-empty");
   }
@@ -1414,6 +1619,7 @@ export function insertWordEquation(
       {
         type: "equation",
         linear,
+        ...(latex ? { latex } : {}),
         ...(options.display ? { display: true } : {}),
         ...(options.math !== undefined && options.math !== null
           ? { math: structuredClone(options.math) }
@@ -1434,12 +1640,16 @@ export function getWordEquation(
   const obj = objects?.get(objId);
   if (!(obj instanceof Y.Map) || obj.get("type") !== "equation") return null;
   const rawMath = obj.get("math");
+  const rawLatex = obj.get("latex");
   return {
     objId,
     linear:
       typeof obj.get("linear") === "string"
         ? (obj.get("linear") as string)
         : "",
+    ...(typeof rawLatex === "string" && rawLatex.trim().length > 0
+      ? { latex: rawLatex.trim() }
+      : {}),
     display: obj.get("display") === true,
     ...(rawMath !== undefined
       ? { math: toPlainObject(rawMath) ?? rawMath }
@@ -1448,15 +1658,16 @@ export function getWordEquation(
 }
 
 /**
- * Update an equation's `linear` source and/or `display` mode. When `linear`
- * changes without an explicit `math` payload, stale cached OMML `math` is
- * cleared so server materialization re-parses the updated equation cleanly.
+ * Update an equation's `linear`/`latex` source and/or `display` mode. When
+ * source changes without an explicit `math` payload, stale cached OMML `math`
+ * is cleared so server materialization re-parses the updated equation cleanly.
  */
 export function updateWordEquation(
   ydoc: Y.Doc,
   objId: string,
   patch: {
     readonly linear?: string;
+    readonly latex?: string;
     readonly display?: boolean;
     readonly math?: unknown | null;
     readonly origin?: unknown;
@@ -1473,6 +1684,19 @@ export function updateWordEquation(
         throw new Error("Equation source must be non-empty");
       }
       obj.set("linear", nextLinear);
+      if (patch.math === undefined) {
+        obj.delete("math");
+      }
+    }
+    if (patch.latex !== undefined) {
+      const nextLatex = patch.latex.trim();
+      if (!nextLatex) {
+        throw new Error("Equation LaTeX source must be non-empty");
+      }
+      obj.set("latex", nextLatex);
+      if (patch.linear === undefined) {
+        obj.set("linear", nextLatex);
+      }
       if (patch.math === undefined) {
         obj.delete("math");
       }

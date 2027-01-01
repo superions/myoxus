@@ -2634,12 +2634,7 @@ fn inv_pdfexp22b_documentation_customization_survives_worker_dispatch() {
           storage.clone(),
           "test-key".into(),
         ));
-        let pdf_system_catalog = Arc::new(
-          myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
-            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
-          )
-          .expect("capture system PDF templates"),
-        );
+        let pdf_system_catalog = helpers::shipped_pdf_catalog();
         let mut handler = myoxus_worker::PdfExportJobHandler::new(
           Arc::new(myoxus_infrastructure::pdf_export::PgPdfExportJobStore::new(
             pool.clone(),
@@ -3908,12 +3903,7 @@ mod mcp_export {
             )),
             Arc::new(myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator())),
           )
-          .with_system_catalog(Arc::new(
-            myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
-              &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
-            )
-            .expect("capture system PDF templates"),
-          )),
+          .with_system_catalog(helpers::shipped_pdf_catalog()),
         ),
       );
       handler.font_reader = Some(Arc::new(myoxus_api::pdf_export_adapter::PdfExportFontReaderAdapter {
@@ -4015,10 +4005,7 @@ fn inv_same_version_bundle_changes_invalidate_pdf_reuse() {
     let doc = helpers::create_doc(&pool, ws, owner).await;
     insert_doc_snapshot(&pool, ws, doc, build_pdf_doc_yjs(1)).await;
     let templates = myoxus_infrastructure::pdf_export::PgPdfTemplateRepository::new(pool.clone());
-    let pdf_system_catalog = myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
-      &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
-    )
-    .expect("capture system PDF catalog");
+    let pdf_system_catalog = helpers::shipped_pdf_catalog();
     let default_bundle = pdf_system_catalog.get("default").expect("default system PDF bundle");
     let template_id = Uuid::new_v4();
     let mut template = templates.get_by_slug("default").await.unwrap().unwrap();
@@ -4230,12 +4217,7 @@ fn inv_pdfexp_validator_verdict_gates_sync_and_queued_publication() {
             )),
             Arc::new(myoxus_infrastructure::pdf_export::PdfBlobStore::new(storage.operator())),
           )
-          .with_system_catalog(Arc::new(
-            myoxus_infrastructure::feature_bundles::capture_pdf_catalog_from_root(
-              &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/pdf"),
-            )
-            .expect("capture system PDF templates"),
-          )),
+          .with_system_catalog(helpers::shipped_pdf_catalog()),
         ),);
       handler.font_reader = Some(Arc::new(myoxus_api::pdf_export_adapter::PdfExportFontReaderAdapter { storage: storage.clone() }));
       handler.asset_reader = Some(Arc::new(myoxus_api::pdf_export_adapter::PdfExportAssetReaderAdapter { storage: storage.clone() }));

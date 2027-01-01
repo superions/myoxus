@@ -42,8 +42,8 @@
         "client/apps/electron",
         "client/apps/electron-renderer"
       ],
-      "pathCount": 5402,
-      "pathSha256": "1a97b811f6fe9228035fe371ab65516b4314d47a0a33cfd2e60e44bf2d60503d"
+      "pathCount": 5406,
+      "pathSha256": "6c267ad5e77c18afef77b22835d4128372dc71f695d773b0e9b962524d44ae03"
     },
     "bundledAssets": {
       "extensions": [
@@ -1048,6 +1048,9 @@
           "server/templates/features/document-templates/manifest.yaml",
           "server/templates/features/presentations/manifest.yaml",
           "server/templates/features/diagrams/manifest.yaml",
+          "server/templates/features/pdf-templates/manifest.yaml",
+          "server/templates/features/mail-templates/manifest.yaml",
+          "server/templates/features/html-templates/manifest.yaml",
           "server/templates/documents/agile-retro/1.0.0.zip",
           "server/templates/documents/agile-retro/1.5.0.zip",
           "server/templates/documents/agile-standup/1.0.0.zip",

@@ -2373,6 +2373,10 @@ grep -q 'Expected exactly one current rpm artifact' "$tmpdir/incomplete-collect.
 section "native server build artifacts"
 mkdir -p "$tmpdir/server/config" \
   "$tmpdir/server/templates/mail" \
+  "$tmpdir/server/templates/pdf" \
+  "$tmpdir/server/templates/html" \
+  "$tmpdir/server/templates/presentations" \
+  "$tmpdir/server/templates/diagrams" \
   "$tmpdir/server/templates/features/base" \
   "$tmpdir/server/templates/databases" \
   "$tmpdir/server/templates/assistants" \
@@ -2387,7 +2391,11 @@ printf 'default' >"$tmpdir/server/config/default.yaml"
 printf 'local example' >"$tmpdir/server/config/local.yaml.example"
 printf 'feature' >"$tmpdir/server/config/features.user.yaml"
 printf 'do-not-copy' >"$tmpdir/server/config/local.yaml"
-printf 'mail' >"$tmpdir/server/templates/mail/sign-in.html"
+printf 'mail authoring only' >"$tmpdir/server/templates/mail/sign-in.html"
+printf 'pdf authoring only' >"$tmpdir/server/templates/pdf/main.typ"
+printf 'html authoring only' >"$tmpdir/server/templates/html/public_page.html.tera"
+printf 'presentation authoring only' >"$tmpdir/server/templates/presentations/clean.zip"
+printf 'diagram authoring only' >"$tmpdir/server/templates/diagrams/mermaid.zip"
 printf 'native authoring only' >"$tmpdir/server/templates/databases/catalog.yaml"
 printf 'native authoring only' >"$tmpdir/server/templates/assistants/catalog.yaml"
 printf 'native authoring only' >"$tmpdir/server/templates/documents/source.zip"
@@ -2536,7 +2544,6 @@ test -s "$server_bundle/config/default.yaml"
 test -s "$server_bundle/config/local.yaml.example"
 test -s "$server_bundle/config/features.user.yaml"
 test ! -e "$server_bundle/config/local.yaml"
-test -s "$server_bundle/templates/mail/sign-in.html"
 test -s "$server_bundle/static/fonts/manifest.json"
 test -s "$server_bundle/static/icc/sRGB-v4.icc"
 test -s "$server_bundle/templates/features/catalog.yaml"
@@ -2551,7 +2558,7 @@ for root in (bundle / "templates/features", bundle / "static/features"):
         actual = stat.S_IMODE(entry.stat().st_mode)
         assert actual == expected, f"Packaged asset mode {oct(actual)} != {oct(expected)}: {entry}"
 PY_FEATURE_MODES
-for native_family in databases assistants documents; do
+for native_family in databases assistants documents presentations diagrams workflows pdf mail html; do
   test ! -e "$server_bundle/templates/$native_family"
 done
 # Verify multi-bundle shipped.yaml packing alongside single-base fallback above.

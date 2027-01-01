@@ -1,0 +1,29 @@
+formatVersion: 1
+id: myoxus.features.pdf-templates
+version: 1.0.0
+capabilities:
+  pdfTemplate: 1
+components:
+  - id: pdf.default
+    kind: pdfTemplate
+    path: pdf/default/manifest.json
+  - id: pdf.letter
+    kind: pdfTemplate
+    path: pdf/letter/manifest.json
+  - id: pdf.myoxus-doc
+    kind: pdfTemplate
+    path: pdf/myoxus-doc/manifest.json
+  - id: pdf.presentation-clean
+    kind: pdfTemplate
+    path: pdf/presentation-clean/manifest.json
+  - id: pdf.presentation-focus
+    kind: pdfTemplate
+    path: pdf/presentation-focus/manifest.json
+  - id: pdf.presentation-navigator
+    kind: pdfTemplate
+    path: pdf/presentation-navigator/manifest.json
+  - id: pdf.report
+    kind: pdfTemplate
+    path: pdf/report/manifest.json
+links: []
+exports: []

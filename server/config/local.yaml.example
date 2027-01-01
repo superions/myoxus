@@ -248,6 +248,6 @@ git_sync:
   # git-sync endpoints and UI entry points.
   enabled: true
 
-# Common operator-owned input for mail, document, PDF and HTML templates.
+# Shared root containing release-pinned and optional Feature Bundles (`features/`).
 templates:
   root_dir: "./templates"

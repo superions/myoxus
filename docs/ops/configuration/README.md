@@ -246,9 +246,11 @@ Examples:
 
 - [Bundled font provenance](./font-provenance.md)
 
-Database starter files are human-maintained YAML under
-`templates.root_dir/databases/`, alongside the other template families. Prepare
-the complete selected release root before coordinated API startup. See the
-[template-root reference](reference.md#template-root) and
+All first-party system templates (Databases, Assistants, Documents, Building
+Blocks, Presentations, Diagrams, PDF/Typst, Mail, and HTML) are delivered via
+release-pinned `.myoxus.zip` Feature Bundles under `templates.root_dir/features/`.
+Prepare the complete selected release root before coordinated API startup;
+customize Mail and Standard HTML sparsely in PostgreSQL via Admin UI or CLI.
+See the [template-root reference](reference.md#template-root) and
 [template preparation](../integrations/document-template-bundles.md) for immutable
-versions, catalog promotion and restart/failure behavior.
+versions, catalog promotion, and failure behavior.

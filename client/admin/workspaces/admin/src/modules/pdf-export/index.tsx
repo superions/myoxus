@@ -1,13 +1,11 @@
 /**
  * PDF Export / Brand Assets / ICC — Admin page.
  *
- * Top-level page for the PDF-Export V2 admin surface. Hosts six tabs:
+ * Top-level operational page for the PDF-Export V2 admin surface. Hosts four
+ * operational tabs (PDF template management and workspace assignments live
+ * under `/adminfrontend/templates?tab=pdf` with backward-compatible legacy
+ * `?tab=templates` and `?tab=workspaces` redirects):
  *
- *  - **Templates** — list, upload, detail, archive of PDF templates
- *    (`pdf_templates` rows). Template content is operator-editable;
- *    workspace assignment lives in the next tab.
- *  - **Workspaces** — workspace ↔ template assignments and per-workspace
- *    default selection.
  *  - **Brand Assets** — per-workspace logo, colors, paper-size,
  *    locale, color profile, image quality, ligatures.
  *  - **ICC Profiles** — color profiles for L1 brand color management.
@@ -15,28 +13,25 @@
  *    failed) for diagnostics.
  *  - **Settings** — global PDF export limits + doc-versioning auto-trigger
  *    rules.
- *
- * The page follows the same architecture as `modules/templates/index.tsx`
- * (Document-Templates) and consumes the shared Myoxus UI facade for visible
- * tabs and chrome so the visual language stays consistent across the admin app.
- *
- * Architecture refs:
- *  - `docs/dev/server/pdf-export-v2-architecture.md` §1 (L1 brand, L2
- *    template capabilities, L3 workspace assignment)
- *  - `docs/ops/data/pdf-export-templates.md` (operator runbook)
  */
 import { useI18n } from "@myoxus/i18n";
+import { ExternalLinkIcon } from "@myoxus/icons/react";
+import { ROUTES } from "@myoxus/routes";
 import {
   Badge,
+  Button,
+  Group,
   MetricStack,
   SettingsDetailHeader,
   Stack,
   Tabs,
   TabsContent,
 } from "@myoxus/ui-facade";
+import { useCallback, useEffect } from "react";
+import { Navigate, useInRouterContext, useLocation, useNavigate } from "react-router";
 
 import { AdminPageFrame, AdminPageScroll, AdminSubnav } from "../admin-shell";
-import { useUrlSyncedAdminTab } from "../admin-tabs";
+import { ADMIN_TAB_SYNC_EVENT, useUrlSyncedAdminTab } from "../admin-tabs";
 import {
   useAdminPdfExportJobsQuery,
   usePdfIccProfilesQuery,
@@ -46,38 +41,65 @@ import { BrandAssetsTab } from "./components/brand-assets-tab";
 import { IccProfilesTab } from "./components/icc-profiles-tab";
 import { JobsTab } from "./components/jobs-tab";
 import { SettingsTab } from "./components/settings-tab";
-import { TemplatesTab } from "./components/templates-tab";
-import { WorkspacesTab } from "./components/workspaces-tab";
 
-const TAB_IDS = [
-  "templates",
-  "workspaces",
-  "brand",
-  "icc",
-  "jobs",
-  "settings",
-] as const;
+const TAB_IDS = ["brand", "icc", "jobs", "settings"] as const;
+type PdfExportTabId = (typeof TAB_IDS)[number];
 
-const TAB_LABEL_KEYS: Record<(typeof TAB_IDS)[number], string> = {
-  templates: "admin.pdf-export.tab.templates",
-  workspaces: "admin.pdf-export.tab.workspaces",
-  brand: "admin.pdf-export.tab.brand",
-  icc: "admin.pdf-export.tab.icc",
-  jobs: "admin.pdf-export.tab.jobs",
-  settings: "admin.pdf-export.tab.settings",
-};
+function pdfExportTabLabel(
+  i18n: ReturnType<typeof useI18n>,
+  value: PdfExportTabId,
+): string {
+  switch (value) {
+    case "brand":
+      return i18n.t("admin.pdf-export.tab.brand");
+    case "icc":
+      return i18n.t("admin.pdf-export.tab.icc");
+    case "jobs":
+      return i18n.t("admin.pdf-export.tab.jobs");
+    case "settings":
+      return i18n.t("admin.pdf-export.tab.settings");
+  }
+}
 
-/**
- * Top-level admin page for PDF Export V2 administration.
- *
- * Always renders all six PDF export tabs (the "disabled features stay visible"
- * rule from `feedback_disabled_features_always_visible.md` —
- * disabling PDF export at the workspace level must not hide the admin
- * surface, otherwise it cannot be re-enabled).
- */
-export function PdfExportPage() {
+const PDF_TEMPLATES_URL = `${ROUTES.admin.templates}?tab=pdf`;
+
+function legacyPdfTemplatesRedirectTarget(search: string): string | null {
+  const tab = new URLSearchParams(search).get("tab");
+  if (tab === "templates") {
+    return PDF_TEMPLATES_URL;
+  }
+  if (tab === "workspaces") {
+    return `${ROUTES.admin.templates}?tab=pdf&subtab=workspaces`;
+  }
+  return null;
+}
+
+function ManagePdfTemplatesButton({
+  label,
+  onNavigate,
+}: {
+  label: string;
+  onNavigate: () => void;
+}) {
+  return (
+    <Button
+      variant="secondary"
+      prefix={<ExternalLinkIcon aria-hidden />}
+      onClick={onNavigate}
+      data-testid="pdf-export-manage-templates-link"
+    >
+      {label}
+    </Button>
+  );
+}
+
+function PdfExportPageContent({
+  onManageTemplates,
+}: {
+  onManageTemplates: () => void;
+}) {
   const i18n = useI18n();
-  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "templates");
+  const [activeTab, setActiveTab] = useUrlSyncedAdminTab(TAB_IDS, "brand");
   const templatesQuery = usePdfTemplatesQuery(false);
   const iccProfilesQuery = usePdfIccProfilesQuery();
   // Match JobsTab's `{ limit: 100 }` SWR key without starting background polling on non-Jobs tabs.
@@ -129,43 +151,51 @@ export function PdfExportPage() {
       routeAnchor="admin-route-pdf-export"
       testId="pdf-export-admin-module"
       actions={
-        <MetricStack
-          data-testid="pdf-export-status-summary"
-          rows={[
-            {
-              label: i18n.t("admin.pdf-export.summary.active-templates"),
-              value: templatesReady ? (
-                <Badge
-                  tone={
-                    templatesQuery.templates.length > 0 ? "success" : "neutral"
-                  }
-                >
-                  {formatNumber(templatesQuery.templates.length)}
-                </Badge>
-              ) : (
-                "—"
-              ),
-            },
-            {
-              label: i18n.t("admin.pdf-export.tab.icc"),
-              value: iccReady ? (
-                <Badge
-                  tone={
-                    iccProfilesQuery.profiles.length > 0 ? "info" : "neutral"
-                  }
-                >
-                  {formatNumber(iccProfilesQuery.profiles.length)}
-                </Badge>
-              ) : (
-                "—"
-              ),
-            },
-            {
-              label: i18n.t("admin.pdf-export.tab.jobs"),
-              value: jobsSummaryValue,
-            },
-          ]}
-        />
+        <Group gap="lg" align="center" wrap="wrap">
+          <ManagePdfTemplatesButton
+            label={i18n.t("admin.pdf-export.action.manage-templates")}
+            onNavigate={onManageTemplates}
+          />
+          <MetricStack
+            data-testid="pdf-export-status-summary"
+            rows={[
+              {
+                label: i18n.t("admin.pdf-export.summary.active-templates"),
+                value: templatesReady ? (
+                  <Badge
+                    tone={
+                      templatesQuery.templates.length > 0
+                        ? "success"
+                        : "neutral"
+                    }
+                  >
+                    {formatNumber(templatesQuery.templates.length)}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+              },
+              {
+                label: i18n.t("admin.pdf-export.tab.icc"),
+                value: iccReady ? (
+                  <Badge
+                    tone={
+                      iccProfilesQuery.profiles.length > 0 ? "info" : "neutral"
+                    }
+                  >
+                    {formatNumber(iccProfilesQuery.profiles.length)}
+                  </Badge>
+                ) : (
+                  "—"
+                ),
+              },
+              {
+                label: i18n.t("admin.pdf-export.tab.jobs"),
+                value: jobsSummaryValue,
+              },
+            ]}
+          />
+        </Group>
       }
     >
       <Tabs
@@ -177,40 +207,12 @@ export function PdfExportPage() {
         <AdminSubnav
           items={TAB_IDS.map((value) => ({
             value,
-            label: i18n.t(TAB_LABEL_KEYS[value] as never),
+            label: pdfExportTabLabel(i18n, value),
             testId: `pdf-export-tab-${value}`,
           }))}
         />
         <AdminPageScroll>
           <Stack>
-            <TabsContent value="templates">
-              <Stack component="section">
-                <SettingsDetailHeader
-                  title={i18n.t("admin.pdf-export.tab.templates")}
-                  description={i18n.t(
-                    "admin.pdf-export.tab.templates.description",
-                  )}
-                  headingLevel={2}
-                  divider={false}
-                />
-                <TemplatesTab />
-              </Stack>
-            </TabsContent>
-
-            <TabsContent value="workspaces">
-              <Stack component="section">
-                <SettingsDetailHeader
-                  title={i18n.t("admin.pdf-export.tab.workspaces")}
-                  description={i18n.t(
-                    "admin.pdf-export.tab.workspaces.description",
-                  )}
-                  headingLevel={2}
-                  divider={false}
-                />
-                <WorkspacesTab />
-              </Stack>
-            </TabsContent>
-
             <TabsContent value="brand">
               <Stack component="section">
                 <SettingsDetailHeader
@@ -256,6 +258,56 @@ export function PdfExportPage() {
         </AdminPageScroll>
       </Tabs>
     </AdminPageFrame>
+  );
+}
+
+function RouterPdfExportPage() {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const redirectTarget = legacyPdfTemplatesRedirectTarget(location.search);
+
+  const handleManageTemplates = useCallback(() => {
+    void navigate(PDF_TEMPLATES_URL);
+  }, [navigate]);
+
+  if (redirectTarget) {
+    return <Navigate to={redirectTarget} replace />;
+  }
+
+  return <PdfExportPageContent onManageTemplates={handleManageTemplates} />;
+}
+
+function FallbackPdfExportPage() {
+  const search = typeof window !== "undefined" ? window.location.search : "";
+  const redirectTarget = legacyPdfTemplatesRedirectTarget(search);
+
+  useEffect(() => {
+    if (!redirectTarget || typeof window === "undefined") return;
+    window.history.replaceState(window.history.state, "", redirectTarget);
+    window.dispatchEvent(new Event(ADMIN_TAB_SYNC_EVENT));
+  }, [redirectTarget]);
+
+  const handleManageTemplates = useCallback(() => {
+    if (typeof window === "undefined") return;
+    window.history.pushState(window.history.state, "", PDF_TEMPLATES_URL);
+    window.dispatchEvent(new Event(ADMIN_TAB_SYNC_EVENT));
+  }, []);
+
+  if (redirectTarget) {
+    return null;
+  }
+
+  return <PdfExportPageContent onManageTemplates={handleManageTemplates} />;
+}
+
+/**
+ * Top-level admin page for PDF Export V2 operational administration.
+ */
+export function PdfExportPage() {
+  return useInRouterContext() ? (
+    <RouterPdfExportPage />
+  ) : (
+    <FallbackPdfExportPage />
   );
 }
 

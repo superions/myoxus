@@ -131,8 +131,6 @@ COPY vendor/deckcraft ./vendor/deckcraft
 COPY vendor/gridcraft ./vendor/gridcraft
 COPY vendor/wordcraft ./vendor/wordcraft
 COPY server/crates ./server/crates
-# Additive label defaults compile from their sole authored locale sources.
-COPY server/templates/html/i18n ./server/templates/html/i18n
 COPY virgultum/icons/src/icon-names.json ./virgultum/icons/src/icon-names.json
 COPY client/libs/core/public/favicon.ico ./client/libs/core/public/favicon.ico
 COPY server/static/branding/theme-catalog.json ./server/static/branding/theme-catalog.json
@@ -169,7 +167,6 @@ RUN --mount=type=cache,id=myoxus-server-cargo-registry,target=/usr/local/cargo/r
       /app/server/Cargo.lock \
       /app/server/crates \
       /app/vendor \
-      /app/server/templates/html/i18n \
       /app/virgultum/icons/src/icon-names.json \
       /app/client/libs/core/public/favicon.ico \
       /app/server/static/branding/theme-catalog.json \

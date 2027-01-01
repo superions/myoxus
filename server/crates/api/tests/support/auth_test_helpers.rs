@@ -261,11 +261,8 @@ pub async fn setup_test_app_with_config_and_storage(
   storage_root: &str,
 ) -> (axum::Router, Arc<InMemoryAuthStore>, Arc<TestMailAdapter>) {
   let store = Arc::new(InMemoryAuthStore::default());
-  let template_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail");
   let mailer = Arc::new(
-    TestMailAdapter::new_with_templates(template_dir)
-      .expect("complete mail catalog")
-      .with_rendering_config(config.server.origin.clone(), config.i18n.default_locale.clone()),
+    TestMailAdapter::default().with_rendering_config(config.server.origin.clone(), config.i18n.default_locale.clone()),
   );
   let storage = Arc::new(StorageAdapter::new_fs(storage_root).expect("test storage should initialise"));
 

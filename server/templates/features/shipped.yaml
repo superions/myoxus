@@ -5,3 +5,6 @@ bundles:
   - features/document-templates/manifest.yaml
   - features/presentations/manifest.yaml
   - features/diagrams/manifest.yaml
+  - features/pdf-templates/manifest.yaml
+  - features/mail-templates/manifest.yaml
+  - features/html-templates/manifest.yaml

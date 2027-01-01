@@ -694,6 +694,9 @@ export function getResolvedTypingAttrsAt(
       candidate = { ...blk.mark };
     }
   }
+  if (candidate && "symFont" in candidate) {
+    delete candidate.symFont;
+  }
   const pending = getPendingTypingMarks(session, storyId, blockId, offset);
   return applyPendingMarksToAttrs(candidate, pending);
 }

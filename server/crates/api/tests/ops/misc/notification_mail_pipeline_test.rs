@@ -125,9 +125,8 @@ async fn inv_mail02_doc_shared_captured_with_correct_subject() {
 // These service-free cases exercise the renderer shared by SMTP and test mail
 // adapters. The preference case below additionally proves real SMTP delivery.
 
-fn load_mail_tera() -> myoxus_infrastructure::mail::MailTemplateRenderer {
-  let template_dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail");
-  myoxus_infrastructure::mail::MailTemplateRenderer::new(template_dir).expect("mail templates must load")
+fn load_mail_tera() -> Arc<myoxus_infrastructure::mail::MailTemplateRenderer> {
+  crate::helpers::mail_template_renderer()
 }
 
 /// INV-MAIL-04: comment-mention template renders with placeholder values substituted.
@@ -286,7 +285,7 @@ async fn notification_email_categories_use_current_saved_preferences() {
     let auth = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
     let sink = SmtpFixture::start(SmtpFixtureOptions::plain(SmtpFixtureAuth::None)).await;
     let adapter = Arc::new(
-      SmtpMailAdapter::new_from_dir(
+      SmtpMailAdapter::with_renderer(
         MailConfig {
           smtp_host: sink.host().into(),
           smtp_port: sink.port(),
@@ -300,9 +299,8 @@ async fn notification_email_categories_use_current_saved_preferences() {
           from_email: "notifications@example.test".into(),
         },
         None,
-        concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"),
+        crate::helpers::mail_template_renderer(),
       )
-      .expect("SMTP sender")
       .with_rendering_config("http://localhost".into(), "en".into()),
     );
     let service = NotificationService::new_with_email(

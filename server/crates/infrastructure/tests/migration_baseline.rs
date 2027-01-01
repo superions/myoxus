@@ -4263,7 +4263,7 @@ async fn migration_1155_template_slot_overrides_roundtrip_and_failsafe_audit() {
   use myoxus_domain::template_slot_override::{
     TemplateSlotOverrideRepository, TemplateSlotOverrideUpsert, TemplateSlotScope, TemplateSlotStatus,
   };
-  use myoxus_infrastructure::feature_bundles::{capture_html_catalog_from_root, capture_mail_catalog_from_root};
+  use myoxus_infrastructure::feature_bundles::capture_shipped_feature_source_set;
   use myoxus_infrastructure::mail::MailTemplateProvider;
   use myoxus_infrastructure::template_slot_override::{
     OverlayHtmlCatalog, OverlayMailCatalog, PgTemplateSlotOverrideRepository,
@@ -4335,14 +4335,10 @@ async fn migration_1155_template_slot_overrides_roundtrip_and_failsafe_audit() {
       );
     }
 
-    let mail_base = Arc::new(
-      capture_mail_catalog_from_root(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/mail"))
-        .expect("capture base mail catalog"),
-    );
-    let html_base = Arc::new(
-      capture_html_catalog_from_root(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates/html"))
-        .expect("capture base html catalog"),
-    );
+    let shipped = capture_shipped_feature_source_set(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../templates"))
+      .expect("capture shipped Feature source set");
+    let mail_base = shipped.resolved.mail_catalog.expect("shipped mail catalog");
+    let html_base = shipped.resolved.html_catalog.expect("shipped html catalog");
 
     let mail_overlay = OverlayMailCatalog::new(mail_base.clone(), Uuid::new_v4()).expect("init mail overlay");
     let html_overlay = OverlayHtmlCatalog::new(html_base.clone(), Uuid::new_v4()).expect("init html overlay");

@@ -483,7 +483,7 @@ async fn calendar_mail_worker_delivers_mime_and_suppresses_replay_and_opt_out(po
     .expect("recipient language");
   let repo = Arc::new(SqlxCalendarRepository::new(pool.clone()));
   let sink = SmtpFixture::start(SmtpFixtureOptions::plain(SmtpFixtureAuth::None)).await;
-  let sender = SmtpMailAdapter::new_from_dir(
+  let sender = SmtpMailAdapter::with_renderer(
     MailConfig {
       smtp_host: sink.host().into(),
       smtp_port: sink.port(),
@@ -497,9 +497,8 @@ async fn calendar_mail_worker_delivers_mime_and_suppresses_replay_and_opt_out(po
       from_email: "Myoxus <noreply@example.test>".into(),
     },
     None,
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"),
+    crate::helpers::mail_template_renderer(),
   )
-  .expect("sender")
   .with_rendering_config("https://myoxus.example.test".into(), "en".into());
   let sender: Arc<dyn MailPort> = Arc::new(sender);
   let dispatcher = scheduling_dispatcher(&pool, sender);
@@ -861,7 +860,7 @@ async fn scheduling_smtp_session_guard_releases_after_cancel_failure_and_complet
   let intent = CalendarSchedulingMailIntent::from_payload(&payload).expect("decode existing job");
   let sink = SmtpFixture::start(SmtpFixtureOptions::plain(SmtpFixtureAuth::None)).await;
   sink.pause_deliveries();
-  let sender = SmtpMailAdapter::new_from_dir(
+  let sender = SmtpMailAdapter::with_renderer(
     MailConfig {
       smtp_host: sink.host().into(),
       smtp_port: sink.port(),
@@ -875,9 +874,8 @@ async fn scheduling_smtp_session_guard_releases_after_cancel_failure_and_complet
       from_email: "Myoxus <noreply@example.test>".into(),
     },
     None,
-    concat!(env!("CARGO_MANIFEST_DIR"), "/../../templates/mail"),
+    crate::helpers::mail_template_renderer(),
   )
-  .expect("SMTP sender")
   .with_rendering_config("https://myoxus.example.test".into(), "en".into());
   let dispatcher = scheduling_dispatcher(&pool, Arc::new(sender));
   let first_dispatcher = dispatcher.clone();

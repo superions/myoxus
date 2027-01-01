@@ -4,10 +4,7 @@ use myoxus_application::ports::{MailTemplate, PortError, PortResult};
 use scraper::{Html, Selector};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{
-  collections::{BTreeMap, HashMap},
-  fs,
-};
+use std::collections::{BTreeMap, HashMap};
 use tera::{Context, Tera};
 
 pub const MAIL_LANGUAGES: [&str; 5] = ["en", "de", "fr", "es", "it"];
@@ -321,65 +318,6 @@ impl MailTemplateRenderer {
     }
     self.render_sample_for_slot(slot_path, None)?;
     Ok(())
-  }
-
-  /// Load and validate the complete catalog once from disk.
-  pub fn new(directory: &str) -> PortResult<Self> {
-    fn missing_mail_error(relative: &str) -> PortError {
-      let message = if relative == "_layout.html" {
-        format!("Missing mail layout: {relative}")
-      } else if relative.ends_with("/_copy.json") {
-        format!("Missing mail copy: {relative}")
-      } else if relative.starts_with("assets/") {
-        format!("Missing mail asset: {relative}")
-      } else {
-        format!("Missing mail template: {relative}")
-      };
-      PortError::InvalidInput(message)
-    }
-
-    let root = fs::canonicalize(directory)
-      .map_err(|error| PortError::InvalidInput(format!("Mail root {directory}: {error}")))?;
-    // All captured dependencies, including operator file links, must stay inside
-    // this catalog. Resolve before reading so an external mount cannot leak bytes.
-    let resolve = |relative: &str| -> PortResult<std::path::PathBuf> {
-      let path = root.join(relative);
-      let resolved = match fs::canonicalize(&path) {
-        Ok(resolved) => resolved,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-          return match fs::symlink_metadata(&path) {
-            Err(meta_err) if meta_err.kind() == std::io::ErrorKind::NotFound => Err(missing_mail_error(relative)),
-            _ => Err(PortError::InvalidInput(format!(
-              "Mail file {}: {error}",
-              path.display()
-            ))),
-          };
-        }
-        Err(error) => {
-          return Err(PortError::InvalidInput(format!(
-            "Mail file {}: {error}",
-            path.display()
-          )));
-        }
-      };
-      if !resolved.starts_with(&root) {
-        return Err(PortError::InvalidInput(format!(
-          "Mail file escapes mail root: {}",
-          path.display()
-        )));
-      }
-      if !resolved.is_file() {
-        return Err(missing_mail_error(relative));
-      }
-      Ok(resolved)
-    };
-    let mut files = BTreeMap::new();
-    for relative in required_mail_catalog_files() {
-      let resolved = resolve(&relative)?;
-      let bytes = fs::read(&resolved).map_err(|_| missing_mail_error(&relative))?;
-      files.insert(relative, bytes);
-    }
-    Self::from_files(&files)
   }
 
   pub fn language(locale: Option<&str>, default_locale: &str) -> &'static str {

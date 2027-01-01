@@ -86,12 +86,13 @@ function isSelectedObjectGraphic(session: WordDocSession): boolean {
   const raw = getWordDocObjects(session.ydoc)?.get(sel.objId);
   const plain = toPlainObject(raw);
   const kind = typeof plain?.type === "string" ? plain.type : "";
-  return (
-    kind === "image" ||
-    kind === "graphic" ||
-    kind === "shape" ||
-    kind === "group"
-  );
+  if (kind === "shape") {
+    return (
+      plain?.kind === "freeform" &&
+      !(typeof plain?.storyId === "string" && plain.storyId.length > 0)
+    );
+  }
+  return kind === "image" || kind === "graphic" || kind === "group";
 }
 
 /**
@@ -284,6 +285,8 @@ export function WordDocRibbon(props: WordDocRibbonProps) {
                 activeStoryId,
                 activeSectionIndex,
                 readonly,
+                markupMode,
+                showComments,
                 workspaceId,
                 docId,
                 onActivateStory,

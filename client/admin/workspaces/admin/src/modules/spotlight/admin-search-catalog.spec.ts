@@ -83,8 +83,9 @@ describe("admin-search-catalog", () => {
     expect(matchTo("CAPTCHA")).toContain("/adminfrontend/security?tab=captcha");
     expect(matchTo("CORS")).toContain("/adminfrontend/security?tab=cors");
     expect(matchTo("ICC")).toContain("/adminfrontend/pdf-export?tab=icc");
+    expect(matchTo("Typst")).toContain("/adminfrontend/templates?tab=pdf");
     expect(matchTo("Typst")).toContain(
-      "/adminfrontend/pdf-export?tab=templates",
+      "/adminfrontend/templates?tab=pdf&subtab=templates",
     );
     expect(matchTo("MCP")).toContain("/adminfrontend/ai?tab=mcp");
     expect(matchTo("Ollama")).toContain("/adminfrontend/ai?tab=copilot");
