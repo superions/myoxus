@@ -753,21 +753,6 @@
   outline-offset: 0.0625rem;
 }
 
-.text-doc-inline-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-  padding: 0.05rem 0.35rem;
-  border-radius: var(--mantine-radius-xs);
-  border: thin solid var(--mantine-color-gray-4);
-  background-color: var(--mantine-color-gray-1);
-  color: var(--mantine-color-dark-7);
-  font-size: 0.85em;
-  vertical-align: baseline;
-  cursor: pointer;
-}
-
-.text-doc-inline-chip[data-selected="true"],
 .text-doc-inline-field[data-selected="true"],
 .text-doc-note-ref[data-selected="true"] {
   outline: 0.125rem solid var(--mantine-primary-color-filled);

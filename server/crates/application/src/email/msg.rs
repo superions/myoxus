@@ -1319,7 +1319,7 @@ pub(crate) fn decompress_oxrtfcp(data: &[u8], max_output_bytes: usize) -> Result
 
       let cap = raw_size.min(max_output_bytes);
       let mut out = Vec::with_capacity(cap.min(64 * 1024));
-      let mut truncated = raw_size > max_output_bytes;
+      let truncated = raw_size > max_output_bytes;
       let mut pos = 0usize;
 
       'outer: while pos < payload.len() && out.len() < cap {
@@ -1342,8 +1342,7 @@ pub(crate) fn decompress_oxrtfcp(data: &[u8], max_output_bytes: usize) -> Result
               break 'outer;
             }
             for step in 0..length {
-              if out.len() >= max_output_bytes {
-                truncated = true;
+              if out.len() >= cap {
                 break 'outer;
               }
               let byte = dict[(offset + step) & 0x0FFF];
@@ -1352,10 +1351,6 @@ pub(crate) fn decompress_oxrtfcp(data: &[u8], max_output_bytes: usize) -> Result
               out.push(byte);
             }
           } else {
-            if out.len() >= max_output_bytes {
-              truncated = true;
-              break 'outer;
-            }
             let byte = payload[pos];
             pos += 1;
             dict[write_pos] = byte;

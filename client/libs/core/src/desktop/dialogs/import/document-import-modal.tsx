@@ -230,16 +230,7 @@ function inferDroppedImportType(files: readonly File[]): ImportType | null {
   return null;
 }
 
-/** Shared format selector menu items for workspace import dropdowns and modals. */
-export function ImportMenuItems({
-  onImport,
-  disabled,
-  targetFolderId,
-}: {
-  onImport: (type: ImportType) => void;
-  disabled?: boolean;
-  targetFolderId?: string;
-}) {
+function useImportFormatAvailability(targetFolderId?: string) {
   const t = useI18n();
   const workspace = useService(WorkspaceService).workspace;
   const server = useLiveData(useService(WorkspaceServerService).server$);
@@ -256,7 +247,7 @@ export function ImportMenuItems({
           : undefined
       : undefined;
 
-  const wordUnavailable =
+  const textDocUnavailable =
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.text-doc.unavailable"]()
       : (folderPermissionUnavailable ??
@@ -277,7 +268,7 @@ export function ImportMenuItems({
   const xlsxUnavailable =
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.xlsx.unavailable"]()
-      : wordUnavailable;
+      : textDocUnavailable;
   const emailUnavailable =
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.email.unavailable"]()
@@ -296,6 +287,33 @@ export function ImportMenuItems({
           ? t["Loading"]()
           : undefined;
 
+  return (type: ImportType): string | undefined =>
+    type === "docx" || type === "docxPage"
+      ? textDocUnavailable
+      : type === "xlsx"
+        ? xlsxUnavailable
+        : type === "pptx"
+          ? pptxUnavailable
+          : type === "email"
+            ? emailUnavailable
+            : type === "okfBundle"
+              ? okfUnavailable
+              : folderPermissionUnavailable;
+}
+
+/** Shared format selector menu items for workspace import dropdowns and modals. */
+export function ImportMenuItems({
+  onImport,
+  disabled,
+  targetFolderId,
+}: {
+  onImport: (type: ImportType) => void;
+  disabled?: boolean;
+  targetFolderId?: string;
+}) {
+  const t = useI18n();
+  const getUnavailableReason = useImportFormatAvailability(targetFolderId);
+
   const formats = targetFolderId
     ? getFormats(t).filter(
         (opt) => opt.key !== "workspace" && opt.key !== "snapshot",
@@ -305,18 +323,7 @@ export function ImportMenuItems({
   return (
     <>
       {formats.map((opt) => {
-        const unavailableReason =
-          opt.key === "docx" || opt.key === "docxPage"
-            ? wordUnavailable
-            : opt.key === "xlsx"
-              ? xlsxUnavailable
-              : opt.key === "pptx"
-                ? pptxUnavailable
-                : opt.key === "email"
-                  ? emailUnavailable
-                  : opt.key === "okfBundle"
-                    ? okfUnavailable
-                    : folderPermissionUnavailable;
+        const unavailableReason = getUnavailableReason(opt.key);
         const item = (
           <UI.MenuItem
             key={opt.key}
@@ -1081,10 +1088,12 @@ export function ImportDialog({
     organizeService.markRecentlyImportedDocs([workbook.id]);
     organizeService.notifyFolderImportCompleted();
   }, [organizeService, structureTreeStateService, workbook, workbookId]);
-  const wordAttempt = useLiveData(docsService.docxImport$);
+  const getUnavailableReason = useImportFormatAvailability(targetFolderId);
+  const textDocAttempt = useLiveData(docsService.docxImport$);
   const pptxAttempt = useLiveData(docsService.pptxImport$ ?? null);
-  const [wordActive, setWordActive] = useState(
-    wordAttempt?.status === "selecting" || wordAttempt?.status === "importing",
+  const [textDocActive, setTextDocActive] = useState(
+    textDocAttempt?.status === "selecting" ||
+      textDocAttempt?.status === "importing",
   );
   const [pptxActive, setPptxActive] = useState(
     pptxAttempt?.status === "selecting" || pptxAttempt?.status === "importing",
@@ -1147,7 +1156,7 @@ export function ImportDialog({
       return;
     }
     setWorkbookId(undefined);
-    setWordActive(type === "docx" || type === "docxPage");
+    setTextDocActive(type === "docx" || type === "docxPage");
     setPptxActive(type === "pptx");
     void runImport(type, droppedFiles);
   };
@@ -1186,7 +1195,7 @@ export function ImportDialog({
   };
 
   const handleRetry = () => {
-    setWordActive(false);
+    setTextDocActive(false);
     setPptxActive(false);
     setMachine({ status: "idle", error: null, uncertain: false, result: null });
   };
@@ -1203,7 +1212,7 @@ export function ImportDialog({
   };
 
   const blockingImport =
-    !wordActive && !pptxActive && machine.status === "importing";
+    !textDocActive && !pptxActive && machine.status === "importing";
 
   return (
     <UI.Modal
@@ -1226,7 +1235,7 @@ export function ImportDialog({
           ) {
             docsService.cancelXlsxImport(workbookId);
           }
-          if (wordActive && docsService.docxImport$.value) {
+          if (textDocActive && docsService.docxImport$.value) {
             showDocxImportNotification(docsService, jumpToPage);
             close();
             return;
@@ -1283,27 +1292,27 @@ export function ImportDialog({
               );
             }}
           />
-        ) : wordActive && wordAttempt ? (
+        ) : textDocActive && textDocAttempt ? (
           <DocxImportStatus
-            attempt={wordAttempt}
+            attempt={textDocAttempt}
             onOpen={() => {
-              if (wordAttempt.status !== "complete") return;
-              close({ docIds: [wordAttempt.id], opened: true });
-              jumpToPage(wordAttempt.workspaceId, wordAttempt.id);
+              if (textDocAttempt.status !== "complete") return;
+              close({ docIds: [textDocAttempt.id], opened: true });
+              jumpToPage(textDocAttempt.workspaceId, textDocAttempt.id);
             }}
             onInspect={() => {
               close();
-              jumpToPage(wordAttempt.workspaceId, "all");
+              jumpToPage(textDocAttempt.workspaceId, "all");
               showDocxImportNotification(docsService, jumpToPage);
             }}
             onSelect={() =>
               handleSelectOption(
-                wordAttempt.mode === "page" ? "docxPage" : "docx",
+                textDocAttempt.mode === "page" ? "docxPage" : "docx",
               )
             }
             onUnlock={(password) => {
               void docsService.retryOfficeImportWithPassword(
-                wordAttempt.attemptId,
+                textDocAttempt.attemptId,
                 password,
               );
             }}
@@ -1417,6 +1426,14 @@ export function ImportDialog({
             onDrop={(files) => {
               const detected = inferDroppedImportType(files);
               if (detected) {
+                const unavailableReason = getUnavailableReason(detected);
+                if (unavailableReason) {
+                  UI.notify.error({
+                    title: t["com.myoxus.import.status.failed.title"](),
+                    message: unavailableReason,
+                  });
+                  return;
+                }
                 handleSelectOption(detected, files);
                 return;
               }
