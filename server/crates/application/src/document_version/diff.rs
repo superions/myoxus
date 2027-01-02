@@ -161,16 +161,16 @@ pub(crate) fn diff_snapshots_with_current_reading(
   {
     return Err(DocumentVersionDiffError::Limit("materialization bytes"));
   }
-  let from_is_word = has_word_doc_root_bytes(from_snapshot)?;
-  let to_is_word = has_word_doc_root_bytes(to_snapshot)?;
+  let from_is_text_doc = has_text_doc_root_bytes(from_snapshot)?;
+  let to_is_text_doc = has_text_doc_root_bytes(to_snapshot)?;
   let current_is_word = if current_reading == to_snapshot {
-    to_is_word
+    to_is_text_doc
   } else {
-    has_word_doc_root_bytes(current_reading)?
+    has_text_doc_root_bytes(current_reading)?
   };
-  if from_is_word || to_is_word || current_is_word {
-    if (!from_snapshot.is_empty() && !from_is_word)
-      || (!to_snapshot.is_empty() && !to_is_word)
+  if from_is_text_doc || to_is_text_doc || current_is_word {
+    if (!from_snapshot.is_empty() && !from_is_text_doc)
+      || (!to_snapshot.is_empty() && !to_is_text_doc)
       || (!current_reading.is_empty() && !current_is_word)
     {
       return Err(DocumentVersionDiffError::Yjs(
@@ -631,7 +631,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
   hex::encode(hasher.finalize())
 }
 
-fn has_word_doc_root_bytes(bytes: &[u8]) -> Result<bool, DocumentVersionDiffError> {
+fn has_text_doc_root_bytes(bytes: &[u8]) -> Result<bool, DocumentVersionDiffError> {
   if bytes.is_empty() {
     return Ok(false);
   }
@@ -644,11 +644,11 @@ fn has_word_doc_root_bytes(bytes: &[u8]) -> Result<bool, DocumentVersionDiffErro
     .transact_mut()
     .apply_update(update)
     .map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?;
-  Ok(yjs::word_doc_guard::has_word_doc_root(&doc))
+  Ok(yjs::text_doc_guard::has_text_doc_root(&doc))
 }
 
-fn empty_text_doc_extract() -> yjs::WordDocExtractResult {
-  yjs::WordDocExtractResult {
+fn empty_text_doc_extract() -> yjs::TextDocExtractResult {
+  yjs::TextDocExtractResult {
     blocks: Vec::new(),
     body_plain_text: String::new(),
     body_final_text: String::new(),
@@ -667,13 +667,13 @@ fn diff_text_doc_snapshots(
   let from_extract = if from_snapshot.is_empty() {
     empty_text_doc_extract()
   } else {
-    yjs::word_doc_guard::extract_word_doc_blocks(from_snapshot)
+    yjs::text_doc_guard::extract_text_doc_blocks(from_snapshot)
       .map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?
   };
   let to_extract = if current_reading.is_empty() {
     empty_text_doc_extract()
   } else {
-    yjs::word_doc_guard::extract_word_doc_blocks(current_reading)
+    yjs::text_doc_guard::extract_text_doc_blocks(current_reading)
       .map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?
   };
 
@@ -793,7 +793,7 @@ fn diff_text_doc_snapshots(
 
   let mut unsupported = BTreeSet::new();
   for block in from_by_id.values().chain(to_by_id.values()) {
-    if !matches!(block.flavour.as_str(), "myoxus:word-paragraph" | "myoxus:word-table") {
+    if !matches!(block.flavour.as_str(), "myoxus:text-paragraph" | "myoxus:text-table") {
       let notice = DocumentComparisonNotice {
         kind: DocumentComparisonNoticeKind::UnsupportedContent,
         block_id: Some(block.id.clone()),
@@ -823,7 +823,7 @@ fn diff_text_doc_snapshots(
     text_diffs = text_diffs.len(),
     state_vector_changed = from_state_vector != to_state_vector,
     extraction_partial,
-    "word document version diff computed"
+    "text document version diff computed"
   );
 
   Ok(DocumentVersionDiff {
@@ -843,15 +843,15 @@ fn diff_text_doc_snapshots(
 }
 
 fn text_doc_ordered_comparison_blocks(
-  from: &[yjs::WordDocExtractedBlock],
-  to: &[yjs::WordDocExtractedBlock],
+  from: &[yjs::TextDocExtractedBlock],
+  to: &[yjs::TextDocExtractedBlock],
   mut projected: BTreeMap<String, DocumentComparisonBlock>,
   notices: &mut Vec<DocumentComparisonNotice>,
   budget: &mut DiffBudget,
 ) -> Result<Vec<DocumentComparisonBlock>, DocumentVersionDiffError> {
-  let from_by_id: BTreeMap<&str, &yjs::WordDocExtractedBlock> =
+  let from_by_id: BTreeMap<&str, &yjs::TextDocExtractedBlock> =
     from.iter().map(|block| (block.id.as_str(), block)).collect();
-  let to_by_id: BTreeMap<&str, &yjs::WordDocExtractedBlock> =
+  let to_by_id: BTreeMap<&str, &yjs::TextDocExtractedBlock> =
     to.iter().map(|block| (block.id.as_str(), block)).collect();
   let to_pos: BTreeMap<&str, usize> = to
     .iter()
@@ -883,7 +883,7 @@ fn text_doc_ordered_comparison_blocks(
     if to_by_id.contains_key(old.id.as_str()) {
       continue;
     }
-    let same_story_survivor = |candidate: &yjs::WordDocExtractedBlock| {
+    let same_story_survivor = |candidate: &yjs::TextDocExtractedBlock| {
       candidate.story_id == old.story_id
         && to_by_id
           .get(candidate.id.as_str())
@@ -971,7 +971,7 @@ mod tests {
       .apply_update(Update::decode_v1(&from_seed.initial_yjs_update).unwrap())
       .unwrap();
     {
-      let root = ydoc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+      let root = ydoc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
       let mut txn = ydoc.transact_mut();
       let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
         unreachable!()
@@ -1015,8 +1015,8 @@ mod tests {
     assert_eq!(diff.block_diffs[0].kind, DocumentVersionBlockDiffKind::Modified);
     assert_eq!(diff.block_diffs[0].to_text.as_deref(), Some("First updated line"));
     assert_eq!(diff.comparison_blocks.len(), 2);
-    assert_eq!(diff.comparison_blocks[0].flavour, "myoxus:word-paragraph");
-    assert_eq!(diff.comparison_blocks[1].flavour, "myoxus:word-table");
+    assert_eq!(diff.comparison_blocks[0].flavour, "myoxus:text-paragraph");
+    assert_eq!(diff.comparison_blocks[1].flavour, "myoxus:text-table");
     assert!(
       diff.comparison_blocks[0]
         .runs

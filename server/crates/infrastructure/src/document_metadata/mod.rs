@@ -1196,7 +1196,7 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
         .map_err(db_error)?;
         if is_text_doc {
           return Err(RepositoryError::Validation(
-            "WORD_DOC_BUILDING_BLOCK_UNSUPPORTED".into(),
+            "TEXT_DOC_BUILDING_BLOCK_UNSUPPORTED".into(),
           ));
         }
       }

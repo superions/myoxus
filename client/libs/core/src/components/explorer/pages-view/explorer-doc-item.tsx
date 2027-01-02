@@ -1006,7 +1006,7 @@ export const CardViewDoc = memo(function CardViewDoc({
   const canRead =
     Boolean(row) &&
     !isTrashed &&
-    (confirmedEditorKind === "word_document" ||
+    (confirmedEditorKind === "text_document" ||
       ((!hasConfirmedKindStream || confirmedEditorKind === "standard") &&
         (docsSvc.list.getPrimaryMode(docId) ?? row?.primaryMode ?? "page") ===
           "page"));

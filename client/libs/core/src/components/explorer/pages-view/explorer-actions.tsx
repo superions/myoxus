@@ -447,8 +447,8 @@ export const MoreMenuContent = (props: { docId: string }) => {
         >
           {i18n[
             isTemplate
-              ? "com.myoxus.word-doc.menu.unmark-template"
-              : "com.myoxus.word-doc.menu.mark-template"
+              ? "com.myoxus.text-doc.menu.unmark-template"
+              : "com.myoxus.text-doc.menu.mark-template"
           ]()}
         </UI.MenuItem>
       ) : null}

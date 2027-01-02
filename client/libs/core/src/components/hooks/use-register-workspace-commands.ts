@@ -30,7 +30,7 @@ import { usePageHelper } from "../../editor/virgultum/page-list/utils";
 import { EditorSettingService } from "../../modules/editor-setting";
 import { CMDKQuickSearchService } from "../../modules/quicksearch";
 import { useGuard } from "../guard/use-guard";
-import { useCreateWordDoc } from "../page-list/use-create-word-doc";
+import { useCreateTextDoc } from "../page-list/use-create-text-doc";
 import { useCreateWorkbook } from "../page-list/use-create-workbook";
 import { useNavigateHelper } from "./use-navigate-helper";
 
@@ -78,7 +78,7 @@ export function useRegisterWorkspaceCommands() {
   const userPreferencesService = useUserPreferencesService();
   const urlService = useService(UrlService);
   const pageHelper = usePageHelper(currentWorkspace.docCollection);
-  const wordDoc = useCreateWordDoc();
+  const textDoc = useCreateTextDoc();
   const workbook = useCreateWorkbook();
   const navigationHelper = useNavigateHelper();
   const { openToday } = useJournalRouteHelper();
@@ -207,11 +207,11 @@ export function useRegisterWorkspaceCommands() {
         canCreateDocument &&
         Boolean(workbenchService),
       canCreateDocument,
-      canCreateWordDoc: Boolean(wordDoc.create),
+      canCreateTextDoc: Boolean(textDoc.create),
       canCreateWorkbook: Boolean(workbook.create),
       canScheduleMeeting:
         currentWorkspace.flavour !== "local" && canCreateDocument,
-      createWordDoc: wordDoc.create,
+      createTextDoc: textDoc.create,
       createWorkbook: workbook.create,
       globalDialogService,
       jumpToPage: navigationHelper.jumpToPage,
@@ -234,7 +234,7 @@ export function useRegisterWorkspaceCommands() {
     openToday,
     pageHelper,
     t,
-    wordDoc.create,
+    textDoc.create,
     workbook.create,
     workbenchService,
     workspaceDialogService,

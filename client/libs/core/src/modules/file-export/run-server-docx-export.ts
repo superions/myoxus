@@ -31,7 +31,7 @@ export class DocxExportError extends Error {
     format: OfficeExportFormat = "docx",
   ) {
     super(
-      format === "odt" ? "OpenDocument export failed" : "Word export failed",
+      format === "odt" ? "OpenDocument export failed" : "DOCX export failed",
     );
   }
 }

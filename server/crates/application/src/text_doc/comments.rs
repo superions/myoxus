@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
-use yjs::WORD_DOC_MAX_UPDATE_BYTES;
+use yjs::TEXT_DOC_MAX_UPDATE_BYTES;
 use yrs::types::Delta;
 use yrs::updates::decoder::DecodeLimits;
 use yrs::{Any, Doc, In, Map, MapPrelim, OffsetKind, Options, Out, ReadTxn, Text, Transact, Update};
@@ -335,7 +335,7 @@ pub struct TextDocCommentAnchorSpec {
 pub enum TextDocCommentAnchorError {
   #[error("invalid Word comment anchor: {0}")]
   Invalid(String),
-  #[error("Word document Yjs snapshot is unavailable or invalid: {0}")]
+  #[error("Text document Yjs snapshot is unavailable or invalid: {0}")]
   Snapshot(String),
 }
 
@@ -389,7 +389,7 @@ pub fn validate_and_build_comment_anchor_delta(
   anchor: &TextDocCommentAnchorSpec,
 ) -> Result<(String, Vec<u8>), TextDocCommentAnchorError> {
   validate_comment_anchor_spec(anchor)?;
-  if snapshot_bytes.len() > WORD_DOC_MAX_UPDATE_BYTES {
+  if snapshot_bytes.len() > TEXT_DOC_MAX_UPDATE_BYTES {
     return Err(TextDocCommentAnchorError::Snapshot(
       "snapshot exceeds maximum allowed size".to_owned(),
     ));
@@ -419,7 +419,7 @@ pub fn validate_and_build_comment_anchor_delta(
   }
 
   let sv = doc.transact().state_vector();
-  let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+  let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
   let mut txn = doc.transact_mut();
 
   let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
@@ -477,11 +477,11 @@ pub fn validate_and_build_comment_anchor_delta(
   let s_map = objects.insert(&mut txn, start_id.as_str(), MapPrelim::default());
   s_map.insert(&mut txn, "type", "commentStart");
   s_map.insert(&mut txn, "pairId", pair_id.as_str());
-  s_map.insert(&mut txn, "wordDurableId", durable_id.as_str());
+  s_map.insert(&mut txn, "textDocDurableId", durable_id.as_str());
   let e_map = objects.insert(&mut txn, end_id.as_str(), MapPrelim::default());
   e_map.insert(&mut txn, "type", "commentEnd");
   e_map.insert(&mut txn, "pairId", pair_id.as_str());
-  e_map.insert(&mut txn, "wordDurableId", durable_id.as_str());
+  e_map.insert(&mut txn, "textDocDurableId", durable_id.as_str());
 
   let start_embed = Any::Map(Arc::new(HashMap::from([(
     "objId".to_string(),

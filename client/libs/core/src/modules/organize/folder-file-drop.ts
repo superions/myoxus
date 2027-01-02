@@ -8,7 +8,7 @@ import {
 import { isWorkbookFile } from "@myoxus/core/modules/workbook/preview";
 
 export type FolderDropFileKind =
-  "word_doc" | "xlsx" | "pptx" | "markdown" | "html" | "mermaid" | "bpmn";
+  "text_doc" | "xlsx" | "pptx" | "markdown" | "html" | "mermaid" | "bpmn";
 
 export interface ExtractedDroppedFiles {
   readonly files: File[];
@@ -28,7 +28,7 @@ type DataTransferItemWithEntry = DataTransferItem & {
  * or `null` when the file is unsupported for direct folder import.
  *
  * Matches the authoritative single-file import matrix:
- * - Native Word / Office text (`word_doc`, server-backed)
+ * - Native Word / Office text (`text_doc`, server-backed)
  * - Native Spreadsheet (`.xlsx`, server-backed)
  * - Native Presentation (`pptx`, server-backed)
  * - Client-imported single documents (`markdown`, `html`, `mermaid`, `bpmn`)
@@ -40,7 +40,7 @@ export function classifyFolderDropFile(
   if (!lower) return null;
   if (isWorkbookFile(file)) return "xlsx";
   if (isSupportedPresentationFile(file)) return "pptx";
-  if (isSupportedOfficeFile(file)) return "word_doc";
+  if (isSupportedOfficeFile(file)) return "text_doc";
   if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "markdown";
   if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
   if (lower.endsWith(".mmd") || lower.endsWith(".mermaid")) return "mermaid";
@@ -59,7 +59,7 @@ export function classifyFolderDropFile(
 
 /** Server-backed Office formats require an online cloud workspace. */
 export function isCloudOnlyFolderDropKind(kind: FolderDropFileKind): boolean {
-  return kind === "word_doc" || kind === "xlsx" || kind === "pptx";
+  return kind === "text_doc" || kind === "xlsx" || kind === "pptx";
 }
 
 /** Checks whether a drag payload advertises OS files (`Files` MIME token). */

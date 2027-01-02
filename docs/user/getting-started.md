@@ -108,7 +108,7 @@ contextual right-sidebar panels. Available panels adapt to what is open:
   history** (or daily **Activity** on journals), **PDF exports**, **Comments**,
   **AI chat** _(when enabled by your operator)_, **Analytics** and **Active
   people**.
-- **Text documents (WordCraft Studio):** **Structure** (live outline),
+- **Text documents:** **Structure** (live outline),
   **Tags**, **Information**, **Styles**, **Find & Replace**, **Comments** and
   **Reviewing** (Track Changes).
 - **Edgeless & Presentations:** **Frames** (slide thumbnails, ordering, speaker

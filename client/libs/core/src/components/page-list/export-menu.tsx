@@ -83,7 +83,7 @@ function collectFormatSections(
       "docx",
       FileIconDocxIcon,
       t["com.myoxus.import.docx"](),
-      edgeless ? t["com.myoxus.export.word.mode"]() : officeHint,
+      edgeless ? t["com.myoxus.export.docx.mode"]() : officeHint,
     ],
     [
       "odt",

@@ -83,7 +83,7 @@ import { FramesSidecard } from "./sidecards/frames/sidecard";
 import { JournalConflictBlock } from "./sidecards/journal";
 
 const WorkbookDetail = lazy(() => import("./workbook-detail"));
-const WordDocDetail = lazy(() => import("./word-doc-detail"));
+const TextDocDetail = lazy(() => import("./text-doc-detail"));
 
 const HistoryView = lazy(async () => ({
   default: (await import("./history-view")).HistoryView,
@@ -497,10 +497,10 @@ export function Component() {
             </Suspense>
           </HistoryNavigationProvider>
         }
-        wordDoc={
+        textDoc={
           <HistoryNavigationProvider>
             <Suspense fallback={<WorkbenchRouteLoading />}>
-              <WordDocDetail pageId={pageId} />
+              <TextDocDetail pageId={pageId} />
             </Suspense>
           </HistoryNavigationProvider>
         }

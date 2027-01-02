@@ -1248,7 +1248,7 @@ A single history snapshot entry.
 | Value | Description |
 | --- | --- |
 | `STANDARD` |  |
-| `WORD_DOCUMENT` |  |
+| `TEXT_DOCUMENT` |  |
 | `WORKBOOK` |  |
 
 ## DocumentFieldPresentationState
@@ -2319,6 +2319,31 @@ Template catalog entry status as a GraphQL enum.
 | `SidebarNewPage` |  |
 | `StarterBar` |  |
 
+## TextDocEditProtection
+
+Active Word \`w:documentProtection\` edit restriction mode.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Comments` |  |
+| `FormattingOnly` |  |
+| `Forms` |  |
+| `ReadOnly` |  |
+| `TrackedChanges` |  |
+
+## TextDocPackageFlavor
+
+OOXML package flavor stored for a native \`TextDocument\`.
+
+<!-- prettier-ignore -->
+| Value | Description |
+| --- | --- |
+| `Docm` |  |
+| `Docx` |  |
+| `Dotm` |  |
+| `Dotx` |  |
+
 ## TimeBucket
 
 Bucket granularity for time-windowed analytics.
@@ -2349,31 +2374,6 @@ Validation severity as a GraphQL enum.
 | --- | --- |
 | `Error` |  |
 | `Warning` |  |
-
-## WordDocEditProtection
-
-Active Word \`w:documentProtection\` edit restriction mode.
-
-<!-- prettier-ignore -->
-| Value | Description |
-| --- | --- |
-| `Comments` |  |
-| `FormattingOnly` |  |
-| `Forms` |  |
-| `ReadOnly` |  |
-| `TrackedChanges` |  |
-
-## WordDocPackageFlavor
-
-OOXML package flavor stored for a native \`WordDocument\`.
-
-<!-- prettier-ignore -->
-| Value | Description |
-| --- | --- |
-| `Docm` |  |
-| `Docx` |  |
-| `Dotm` |  |
-| `Dotx` |  |
 
 ## WorkbenchToolId
 

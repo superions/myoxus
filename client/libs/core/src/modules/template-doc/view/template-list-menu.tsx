@@ -279,7 +279,7 @@ const EMPTY_TEMPLATE_DOCS: DocRecord[] = [];
 const isExcludedFromRemainingTemplateDocs = (doc: DocRecord) =>
   doc.confirmedEditorKind$
     ? doc.confirmedEditorKind$.value !== "standard"
-    : doc.editorKind$?.value === "word_document";
+    : doc.editorKind$?.value === "text_document";
 
 export function selectRemainingTemplateDocs(
   suggestionSurface: TemplateSuggestionSurface | undefined,
@@ -370,7 +370,7 @@ export const TemplateListMenuContent = ({
         ? suggestionSurface === TemplateSuggestionSurface.Library
           ? suggestions.items
           : suggestions.items.filter(
-              (item) => item.editorKind !== "word_document",
+              (item) => item.editorKind !== "text_document",
             )
         : [],
     [shouldUseSuggestions, suggestionSurface, suggestions.items],

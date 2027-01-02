@@ -1575,3 +1575,661 @@ fn xlsx_import_retries_create_one_document_and_recheck_permissions() {
     helpers::cleanup_users(&pool, &[writer, owner]).await;
   });
 }
+
+fn build_test_msg_bytes(subject: &str, sender_name: &str, sender_email: &str, body: &str) -> Vec<u8> {
+  let encode_utf16le = |s: &str| -> Vec<u8> {
+    s.encode_utf16()
+      .chain(std::iter::once(0))
+      .flat_map(u16::to_le_bytes)
+      .collect()
+  };
+  let root_props = [0u8; 32];
+  let subj = encode_utf16le(subject);
+  let sname = encode_utf16le(sender_name);
+  let smail = encode_utf16le(sender_email);
+  let btxt = encode_utf16le(body);
+  craft_cfb::write_streams(
+    craft_cfb::Version::V3,
+    &[
+      ("__properties_version1.0", root_props.as_slice()),
+      ("__substg1.0_0037001F", subj.as_slice()),
+      ("__substg1.0_0C1A001F", sname.as_slice()),
+      ("__substg1.0_0C1F001F", smail.as_slice()),
+      ("__substg1.0_1000001F", btxt.as_slice()),
+    ],
+  )
+  .expect("write minimal test msg cfb")
+}
+
+fn build_email_multipart(
+  boundary: &str,
+  filename: &str,
+  content_type: &str,
+  payload: &[u8],
+  folder_id: Option<&str>,
+  mode: Option<&str>,
+) -> Vec<u8> {
+  let mut body = Vec::new();
+  if let Some(fid) = folder_id {
+    body.extend_from_slice(
+      format!("--{boundary}\r\nContent-Disposition: form-data; name=\"folderId\"\r\n\r\n{fid}\r\n").as_bytes(),
+    );
+  }
+  if let Some(m) = mode {
+    body.extend_from_slice(
+      format!("--{boundary}\r\nContent-Disposition: form-data; name=\"mode\"\r\n\r\n{m}\r\n").as_bytes(),
+    );
+  }
+  body.extend_from_slice(
+    format!(
+      "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{filename}\"\r\nContent-Type: {content_type}\r\n\r\n"
+    )
+    .as_bytes(),
+  );
+  body.extend_from_slice(payload);
+  body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+  body
+}
+
+#[test]
+fn email_import_eml_msg_folder_type_mime_search_from_blob_and_preview() {
+  helpers::block_on_large_stack("email-import-e2e", || async {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use myoxus_application::organizer::{CreateOrganizerFolder, OrganizerService};
+    use myoxus_application::search::SearchIndexJobPayload;
+
+    let (app, pool, auth_store, state) = helpers::setup_app_with_config_override_search_and_state(|cfg| {
+      cfg.git_sync.mime_validation_mode = "strict".to_string();
+      cfg.git_sync.mime_blocklist_admin = vec!["image/svg+xml".to_string()];
+    })
+    .await;
+    let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "email_import_owner").await;
+    let workspace = helpers::create_workspace(&pool, owner).await;
+    helpers::create_workspace_root_doc(&pool, workspace, owner).await;
+
+    let organizer = OrganizerService::new(state.doc().clone());
+    organizer
+      .create_folder(
+        workspace,
+        CreateOrganizerFolder {
+          id: "em03-inbox".into(),
+          parent_id: None,
+          name: "Posteingang".into(),
+          index: Some("a0".into()),
+        },
+      )
+      .await
+      .expect("create target folder");
+
+    // 1x1 PNG inline image + valid PDF attachment + disallowed PE/EXE attachment.
+    let png_b64 = STANDARD.encode([
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00,
+      0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0A, 0x49,
+      0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00,
+      0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ]);
+    let pdf_b64 = STANDARD.encode(b"%PDF-1.4\n1 0 obj <<>> endobj\n%%EOF\n");
+    let exe_b64 = STANDARD.encode(b"MZ\x90\x00\x03\x00\x00\x00PE-BLOCKED");
+    // Spoofed SVG disguised with a `.png` extension must still be caught by `image/svg+xml` blocklist.
+    let spoofed_svg_b64 = STANDARD.encode(
+      b"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"><rect width=\"10\" height=\"10\"/></svg>",
+    );
+
+    let raw_eml = format!(
+      "From: =?UTF-8?B?SsO8cmdlbiBNw7xsbGVy?= <juergen@example.de>\r\n\
+To: Team <team@example.de>\r\n\
+Subject: =?UTF-8?B?UHLDvGZiZXJpY2h0IFF1YXJ0YWwgMQ==?=\r\n\
+Date: Mon, 04 Jan 2027 09:30:00 +0100\r\n\
+Message-ID: <em03-test@example.de>\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"mix\"\r\n\
+\r\n\
+--mix\r\n\
+Content-Type: multipart/related; boundary=\"rel\"\r\n\
+\r\n\
+--rel\r\n\
+Content-Type: text/html; charset=\"utf-8\"\r\n\
+\r\n\
+<html><body><p>Hallo Team, bitte den <strong>Pruefbericht</strong> pruefen.</p>\
+<img src=\"https://tracker.invalid/pixel.gif\" alt=\"track\">\
+<img src=\"cid:logo@example.de\" alt=\"Firmenlogo\">\
+<img src=\"cid:spoof@example.de\" alt=\"BlockedSvg\"></body></html>\r\n\
+--rel\r\n\
+Content-Type: image/png; name=\"logo.png\"\r\n\
+Content-ID: <logo@example.de>\r\n\
+Content-Disposition: inline; filename=\"logo.png\"\r\n\
+Content-Transfer-Encoding: base64\r\n\
+\r\n\
+{png_b64}\r\n\
+--rel\r\n\
+Content-Type: image/svg+xml; name=\"fake.png\"\r\n\
+Content-ID: <spoof@example.de>\r\n\
+Content-Disposition: inline; filename=\"fake.png\"\r\n\
+Content-Transfer-Encoding: base64\r\n\
+\r\n\
+{spoofed_svg_b64}\r\n\
+--rel--\r\n\
+--mix\r\n\
+Content-Type: application/pdf; name=\"quartalsbericht.pdf\"\r\n\
+Content-Disposition: attachment; filename=\"quartalsbericht.pdf\"\r\n\
+Content-Transfer-Encoding: base64\r\n\
+\r\n\
+{pdf_b64}\r\n\
+--mix\r\n\
+Content-Type: application/x-msdownload; name=\"installer.exe\"\r\n\
+Content-Disposition: attachment; filename=\"installer.exe\"\r\n\
+Content-Transfer-Encoding: base64\r\n\
+\r\n\
+{exe_b64}\r\n\
+--mix--\r\n"
+    );
+
+    // 1. Upload `.eml` into target folder under strict MIME policy.
+    let eml_body = build_email_multipart(
+      "emlbound",
+      "bericht.eml",
+      "message/rfc822",
+      raw_eml.as_bytes(),
+      Some("em03-inbox"),
+      None,
+    );
+    let eml_res = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/import/email"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .header("content-type", "multipart/form-data; boundary=emlbound")
+          .body(Body::from(eml_body))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(eml_res.status(), StatusCode::CREATED);
+    assert_eq!(eml_res.headers()["cache-control"], "no-store");
+    let eml_json: serde_json::Value =
+      serde_json::from_slice(&eml_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(eml_json["title"], "Prüfbericht Quartal 1", "{eml_json}");
+    assert_eq!(eml_json["attachmentsImported"], 1);
+    assert_eq!(eml_json["attachmentsSkipped"], 1);
+    assert_eq!(eml_json["skippedAttachments"][0]["filename"], "installer.exe");
+    assert_eq!(eml_json["remoteImagesBlocked"], true);
+    assert_eq!(eml_json["remoteImagesBlockedCount"], 1);
+    let eml_doc_id = Uuid::parse_str(eml_json["id"].as_str().unwrap()).unwrap();
+
+    // Verify business document type = `email` (`document_type_source = 'document'`) and `editor_kind = 'standard'`.
+    let (doc_type_key, doc_type_source, editor_kind): (Option<String>, Option<String>, String) = sqlx::query_as(
+      "SELECT dt.key, d.document_type_source, d.editor_kind
+       FROM docs d
+       LEFT JOIN document_type_definition dt ON dt.id = d.document_type_id
+       WHERE d.id = $1",
+    )
+    .bind(eml_doc_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(doc_type_key.as_deref(), Some("email"));
+    assert_eq!(doc_type_source.as_deref(), Some("document"));
+    assert_eq!(editor_kind, "standard");
+
+    // Verify folder placement in Organizer.
+    let org_snap = organizer.snapshot(workspace).await.expect("load organizer snapshot");
+    assert!(
+      org_snap
+        .folder("em03-inbox")
+        .expect("em03-inbox folder must exist")
+        .children
+        .iter()
+        .any(|node| node.row.data == eml_doc_id.to_string()),
+      "imported e-mail must be linked into target folder"
+    );
+
+    // Verify lossless original `.eml` blob persisted with `extracted_search_text`.
+    let (orig_blob_key, search_text): (String, Option<String>) = sqlx::query_as(
+      "SELECT key, extracted_search_text
+       FROM blobs
+       WHERE workspace_id = $1 AND mime = 'message/rfc822' AND deleted_at IS NULL",
+    )
+    .bind(workspace)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let search_text = search_text.expect("extracted_search_text must be persisted");
+    assert!(search_text.contains("Jürgen Müller"));
+    assert!(search_text.contains("quartalsbericht.pdf"));
+
+    // Verify spoofed inline SVG (`fake.png` with `image/svg+xml`) was blocked by MIME policy.
+    let svg_blob_count: i64 = sqlx::query_scalar(
+      "SELECT count(*) FROM blobs WHERE workspace_id = $1 AND mime = 'image/svg+xml' AND deleted_at IS NULL",
+    )
+    .bind(workspace)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(svg_blob_count, 0, "blocked inline SVG must not be uploaded as a blob");
+
+    // Verify full-text search indexes `blobs.extracted_search_text` via SearchIndexerService.
+    state
+      .search_indexer()
+      .expect("search indexer service configured")
+      .process_payload(SearchIndexJobPayload::DeferredSnapshot {
+        workspace_id: workspace,
+        doc_id: eml_doc_id,
+      })
+      .await
+      .expect("index imported email document");
+    let search_res = app
+      .clone()
+      .oneshot(
+        Request::get(format!("/api/workspaces/{workspace}/search?q=quartalsbericht"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .body(Body::empty())
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(search_res.status(), StatusCode::OK);
+    let search_body = String::from_utf8(search_res.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(
+      search_body.contains(&eml_doc_id.to_string()),
+      "search must hit imported e-mail via extracted_search_text: {search_body}"
+    );
+
+    // 2. Upload real binary `.msg` file.
+    let msg_bytes = build_test_msg_bytes(
+      "Outlook Freigabe 2027",
+      "Sabine Weber",
+      "sabine@example.de",
+      "Freigabe fuer Release erteilt.",
+    );
+    let msg_body = build_email_multipart(
+      "msgbound",
+      "freigabe.msg",
+      "application/vnd.ms-outlook",
+      &msg_bytes,
+      None,
+      None,
+    );
+    let msg_res = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/import/email"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .header("content-type", "multipart/form-data; boundary=msgbound")
+          .body(Body::from(msg_body))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(msg_res.status(), StatusCode::CREATED);
+    let msg_json: serde_json::Value =
+      serde_json::from_slice(&msg_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(msg_json["title"], "Outlook Freigabe 2027");
+    let msg_doc_id = Uuid::parse_str(msg_json["id"].as_str().unwrap()).unwrap();
+    let msg_type_key: Option<String> = sqlx::query_scalar(
+      "SELECT dt.key FROM docs d LEFT JOIN document_type_definition dt ON dt.id = d.document_type_id WHERE d.id = $1",
+    )
+    .bind(msg_doc_id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(msg_type_key.as_deref(), Some("email"));
+
+    // 3. Read-only `/email-preview` on stored `.eml` blob produces zero mutations.
+    let docs_before_preview: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id = $1")
+      .bind(workspace)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    let preview_res = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/email-preview"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({ "blobKey": orig_blob_key, "filename": "bericht.eml" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(preview_res.status(), StatusCode::OK);
+    assert_eq!(preview_res.headers()["cache-control"], "no-store");
+    let preview_json: serde_json::Value =
+      serde_json::from_slice(&preview_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(preview_json["subject"], "Prüfbericht Quartal 1");
+    assert_eq!(preview_json["format"], "eml");
+    assert_eq!(preview_json["remoteImagesBlocked"], true);
+    assert_eq!(preview_json["attachments"].as_array().unwrap().len(), 2);
+    let docs_after_preview: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id = $1")
+      .bind(workspace)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    assert_eq!(docs_before_preview, docs_after_preview);
+
+    // 4. `/docs/import/email/from-blob` converts stored `.eml` blob cleanly without duplicating the original blob.
+    let orig_blob_count_before: i64 =
+      sqlx::query_scalar("SELECT count(*) FROM blobs WHERE workspace_id = $1 AND mime = 'message/rfc822'")
+        .bind(workspace)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let from_blob_res = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/import/email/from-blob"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({ "blobKey": orig_blob_key, "filename": "bericht.eml" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(from_blob_res.status(), StatusCode::CREATED);
+    assert_eq!(from_blob_res.headers()["cache-control"], "no-store");
+    let orig_blob_count_after: i64 =
+      sqlx::query_scalar("SELECT count(*) FROM blobs WHERE workspace_id = $1 AND mime = 'message/rfc822'")
+        .bind(workspace)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(orig_blob_count_before, orig_blob_count_after);
+
+    helpers::cleanup_users(&pool, &[owner]).await;
+  });
+}
+
+#[test]
+fn email_import_and_preview_enforce_acl_attachment_page_mode_and_quota_rollback() {
+  helpers::block_on_large_stack("email-import-acl-quota", || async {
+    let (app, pool, auth_store, state) = helpers::setup_app_with_state().await;
+    let (owner, owner_session) = helpers::seed_user(&pool, &auth_store, "email_acl_owner").await;
+    let (reader, reader_session) = helpers::seed_user(&pool, &auth_store, "email_acl_reader").await;
+    let (collab, collab_session) = helpers::seed_user(&pool, &auth_store, "email_acl_collab").await;
+    let (outsider, outsider_session) = helpers::seed_user(&pool, &auth_store, "email_acl_outsider").await;
+    let workspace = helpers::create_workspace(&pool, owner).await;
+    helpers::create_workspace_root_doc(&pool, workspace, owner).await;
+    add_workspace_role(&pool, workspace, reader, "Reader").await;
+    add_workspace_role(&pool, workspace, collab, "Collaborator").await;
+
+    let sample_eml = b"From: Alice <alice@example.de>\r\nTo: Bob <bob@example.de>\r\nSubject: ACL Check\r\n\r\nVertraulicher Inhalt.\r\n";
+    let seed_blob_key = "attachments/acl-seed.eml";
+    state
+      .blob()
+      .upload_single_part_blob(
+        workspace,
+        seed_blob_key,
+        bytes::Bytes::from_static(sample_eml),
+        "message/rfc822",
+        None,
+        None,
+      )
+      .await
+      .expect("seed eml blob");
+
+    // Reader cannot import directly or from-blob, but CAN read preview without mutations.
+    let reader_import = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/import/email"))
+          .header("cookie", format!("affine_session={reader_session}"))
+          .header("content-type", "multipart/form-data; boundary=rb")
+          .body(Body::from(build_email_multipart(
+            "rb",
+            "acl.eml",
+            "message/rfc822",
+            sample_eml,
+            None,
+            None,
+          )))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(reader_import.status(), StatusCode::FORBIDDEN);
+
+    let reader_from_blob = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/import/email/from-blob"))
+          .header("cookie", format!("affine_session={reader_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({ "blobKey": seed_blob_key, "filename": "acl.eml" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(reader_from_blob.status(), StatusCode::FORBIDDEN);
+
+    let reader_preview = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/email-preview"))
+          .header("cookie", format!("affine_session={reader_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({ "blobKey": seed_blob_key, "filename": "acl.eml" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(reader_preview.status(), StatusCode::OK);
+
+    // Non-member cannot preview or import.
+    let outsider_preview = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/email-preview"))
+          .header("cookie", format!("affine_session={outsider_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({ "blobKey": seed_blob_key, "filename": "acl.eml" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(outsider_preview.status(), StatusCode::FORBIDDEN);
+
+    // Collaborator can import in `attachment_page` mode without `folderId`,
+    // but receives 403 when trying to target an Organizer folder.
+    let collab_folder_denied = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/import/email"))
+          .header("cookie", format!("affine_session={collab_session}"))
+          .header("content-type", "multipart/form-data; boundary=cf")
+          .body(Body::from(build_email_multipart(
+            "cf",
+            "acl.eml",
+            "message/rfc822",
+            sample_eml,
+            Some("any-folder"),
+            None,
+          )))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(collab_folder_denied.status(), StatusCode::FORBIDDEN);
+
+    let att_page_res = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/import/email"))
+          .header("cookie", format!("affine_session={collab_session}"))
+          .header("content-type", "multipart/form-data; boundary=ap")
+          .body(Body::from(build_email_multipart(
+            "ap",
+            "acl.eml",
+            "message/rfc822",
+            sample_eml,
+            None,
+            Some("attachment_page"),
+          )))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(att_page_res.status(), StatusCode::CREATED);
+
+    // Cross-origin CSRF POST must be rejected fail-closed.
+    let csrf_rejected = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/email-preview"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .header("origin", "https://evil.example")
+          .header("sec-fetch-site", "cross-site")
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({ "blobKey": seed_blob_key, "filename": "acl.eml" }).to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(csrf_rejected.status(), StatusCode::FORBIDDEN);
+
+    // Passing a nonexistent/foreign `docId` to `/email-preview` must fail closed.
+    let bogus_doc_preview = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/email-preview"))
+          .header("cookie", format!("affine_session={reader_session}"))
+          .header("content-type", "application/json")
+          .body(Body::from(
+            json!({
+              "blobKey": seed_blob_key,
+              "filename": "acl.eml",
+              "docId": Uuid::new_v4().to_string(),
+            })
+            .to_string(),
+          ))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert!(
+      matches!(
+        bogus_doc_preview.status(),
+        StatusCode::NOT_FOUND | StatusCode::FORBIDDEN
+      ),
+      "foreign/missing source docId must fail closed, got {}",
+      bogus_doc_preview.status()
+    );
+
+    // Quota enforcement + genuine multi-blob rollback:
+    // Set quota so blob #1 (original `.eml`) succeeds and blob #2 (large PDF attachment)
+    // overflows quota -> verifies `cleanup_newly_uploaded_blobs` deletes blob #1 AND
+    // restores `workspace_storage_stats.blob_size` even while `document_blob_usage.dirty = true`.
+    let blobs_before_quota: i64 =
+      sqlx::query_scalar("SELECT count(*) FROM blobs WHERE workspace_id = $1 AND deleted_at IS NULL")
+        .bind(workspace)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let docs_before_quota: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id = $1")
+      .bind(workspace)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    let (current_usage, blob_size_before): (i64, i64) = sqlx::query_as(
+      "SELECT COALESCE(snapshot_size, 0) + COALESCE(blob_size, 0), COALESCE(blob_size, 0)
+       FROM workspace_storage_stats WHERE workspace_id = $1",
+    )
+    .bind(workspace)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    let mut large_pdf = b"%PDF-1.4\n".to_vec();
+    large_pdf.extend(std::iter::repeat_n(b'A', 4096));
+    let large_pdf_b64 = STANDARD.encode(&large_pdf);
+    let multi_blob_eml = format!(
+      "From: Alice <alice@example.de>\r\n\
+Subject: Multi-Blob Quota Rollback\r\n\
+MIME-Version: 1.0\r\n\
+Content-Type: multipart/mixed; boundary=\"qmix\"\r\n\
+\r\n\
+--qmix\r\n\
+Content-Type: text/plain; charset=\"utf-8\"\r\n\
+\r\n\
+Body text.\r\n\
+--qmix\r\n\
+Content-Type: application/pdf; name=\"big.pdf\"\r\n\
+Content-Disposition: attachment; filename=\"big.pdf\"\r\n\
+Content-Transfer-Encoding: base64\r\n\
+\r\n\
+{large_pdf_b64}\r\n\
+--qmix--\r\n"
+    );
+    // Allow blob #1 (multi_blob_eml.len()), overflow on blob #2 (+ large_pdf.len()).
+    let tight_quota = current_usage + (multi_blob_eml.len() as i64) + 512;
+    sqlx::query("UPDATE workspaces SET storage_quota_bytes = $2 WHERE id = $1")
+      .bind(workspace)
+      .bind(tight_quota)
+      .execute(&pool)
+      .await
+      .unwrap();
+
+    let quota_res = app
+      .clone()
+      .oneshot(
+        Request::post(format!("/api/workspaces/{workspace}/docs/import/email"))
+          .header("cookie", format!("affine_session={owner_session}"))
+          .header("content-type", "multipart/form-data; boundary=qb")
+          .body(Body::from(build_email_multipart(
+            "qb",
+            "quota.eml",
+            "message/rfc822",
+            multi_blob_eml.as_bytes(),
+            None,
+            None,
+          )))
+          .unwrap(),
+      )
+      .await
+      .unwrap();
+    assert_eq!(quota_res.status(), StatusCode::INSUFFICIENT_STORAGE);
+    let quota_json: serde_json::Value =
+      serde_json::from_slice(&quota_res.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    assert_eq!(quota_json["code"], "quota_exceeded");
+
+    let blobs_after_quota: i64 =
+      sqlx::query_scalar("SELECT count(*) FROM blobs WHERE workspace_id = $1 AND deleted_at IS NULL")
+        .bind(workspace)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let docs_after_quota: i64 = sqlx::query_scalar("SELECT count(*) FROM docs WHERE workspace_id = $1")
+      .bind(workspace)
+      .fetch_one(&pool)
+      .await
+      .unwrap();
+    let blob_size_after: i64 =
+      sqlx::query_scalar("SELECT COALESCE(blob_size, 0) FROM workspace_storage_stats WHERE workspace_id = $1")
+        .bind(workspace)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+      blobs_before_quota, blobs_after_quota,
+      "blob #1 must be rolled back on blob #2 quota overflow"
+    );
+    assert_eq!(docs_before_quota, docs_after_quota);
+    assert_eq!(
+      blob_size_before, blob_size_after,
+      "workspace_storage_stats.blob_size must be restored cleanly after rollback"
+    );
+
+    helpers::cleanup_users(&pool, &[outsider, collab, reader, owner]).await;
+  });
+}

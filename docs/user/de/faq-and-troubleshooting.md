@@ -86,7 +86,7 @@ Prüfe diese sechs Punkte der Reihe nach, bevor du von Datenverlust ausgehst:
   Arbeitsbereich** aktiviert, (4) `Klassifizierung` ist **nicht `Streng
 vertraulich` (`Restricted`)** und (5) neu erstelltes Dokument ist bereits
   **`Synchronisiert`**.
-- **Importieren (Word/Office, PowerPoint, Excel, OKF-Bundle):** Gesperrt in
+- **Importieren (Office-Textdokumente, PowerPoint, Excel, OKF-Bundle):** Gesperrt in
   Offline- oder lokalen Electron-Arbeitsbereichen sowie ohne
   `Workspace_CreateDoc` (bzw. `Workspace_Properties_Update` für
   OKF-Ordnerablage). Makrofähige `.docm`- und `.dotm`-Dateien werden
@@ -94,7 +94,7 @@ vertraulich` (`Restricted`)** und (5) neu erstelltes Dokument ist bereits
   in der Server-MIME-Freigabeliste ergänzt. Verschlüsselte `.pptx`/`.xlsx`,
   `.xlsm`-Makros, alte `.xls`/`.xlsb` und Dateien über dem Größenlimit (100 MiB
   Office/PPTX, 32 MiB XLSX, 64 MiB Notion-Einzeldatenbank) werden abgewiesen.
-- **Textdokumente (WordCraft Studio) nicht verfügbar oder schreibgeschützt:**
+- **Textdokumente nicht verfügbar oder schreibgeschützt:**
   Native Textdokumente stehen nur in servergestützten Arbeitsbereichen bereit
   (Druckvorschau und Downloads erfordern eine bestehende Serververbindung).
   Zeigt ein geöffnetes Textdokument ein Schutzbanner (schreibgeschützt,
@@ -107,7 +107,7 @@ vertraulich` (`Restricted`)** und (5) neu erstelltes Dokument ist bereits
 - **Datenbanken / Aufgaben nicht verfügbar:** Nur online in servergestützten
   Arbeitsbereichen mit passenden Rechten verfügbar.
 - **Einzelnes Exportformat ausgegraut:**
-  - **Word (`.docx`), ODT (`.odt`), PNG, Drucken:** Nur im **Seitenmodus**
+  - **DOCX (`.docx`), ODT (`.odt`), PNG, Drucken:** Nur im **Seitenmodus**
     (`.docx`/`.odt` erfordern Online-Serververbindung).
   - **PowerPoint (`.pptx`):** Nur im **Edgeless-Modus** mit **mindestens einem
     Folienrahmen** auf der Fläche (Online-Serververbindung).

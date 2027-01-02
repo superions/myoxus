@@ -9,7 +9,7 @@ import { AIProvider } from "@myoxus/core/editor/ai/engine/runtime";
 import type { AIChatParams } from "@myoxus/core/editor/ai/engine/types";
 import { EditorOutlineViewer } from "@myoxus/core/editor/outline-viewer/editor-outline-viewer";
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
-import { WordDocPrintViewer } from "@myoxus/core/editor/virgultum/word-doc/print-viewer";
+import { TextDocPrintViewer } from "@myoxus/core/editor/virgultum/text-doc/print-viewer";
 import { DocsService } from "@myoxus/core/modules/doc";
 import { DebugLogger } from "@myoxus/debug";
 import { FrameworkScope, useLiveData, useServiceOptional } from "@myoxus/infra";
@@ -337,7 +337,7 @@ function ScopedDocPeekPreview({
   );
 }
 
-function WordDocPeekPreview({
+function TextDocPeekPreview({
   docId,
   workspaceId,
   canRead,
@@ -363,7 +363,7 @@ function WordDocPeekPreview({
     );
   }
   if (canRead !== true || !workspaceId) {
-    return <PageDetailLoading key="word-doc-peek-loading" />;
+    return <PageDetailLoading key="text-doc-peek-loading" />;
   }
 
   return (
@@ -371,10 +371,10 @@ function WordDocPeekPreview({
       <Box
         h="100%"
         bg="var(--myoxus-background-primary-color)"
-        data-testid="word-doc-peek-preview"
+        data-testid="text-doc-peek-preview"
         data-doc-id={docId}
       >
-        <WordDocPrintViewer workspaceId={workspaceId} docId={docId} compact />
+        <TextDocPrintViewer workspaceId={workspaceId} docId={docId} compact />
       </Box>
     </MyoxusErrorBoundary>
   );
@@ -382,8 +382,8 @@ function WordDocPeekPreview({
 
 /**
  * Target-workspace-scoped dispatcher that resolves `confirmedEditorKind`
- * strictly BEFORE `props.reading` so `WordDocument`s always mount
- * `WordDocPrintViewer` and never fall through to `DocReadingPreview` or
+ * strictly BEFORE `props.reading` so `TextDocument`s always mount
+ * `TextDocPrintViewer` and never fall through to `DocReadingPreview` or
  * `VirgultumEditor` (including across cross-workspace peeks), and `Workbook`s
  * never mount a Virgultum store.
  */
@@ -408,9 +408,9 @@ function ScopedDocPeekDispatcher(
     return <PageNotFound noPermission />;
   }
 
-  if (confirmedKind === "word_document") {
+  if (confirmedKind === "text_document") {
     return (
-      <WordDocPeekPreview
+      <TextDocPeekPreview
         docId={props.docRef.docId}
         workspaceId={workspace?.id ?? props.docRef.workspaceId ?? ""}
         canRead={canRead}

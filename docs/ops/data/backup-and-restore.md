@@ -43,7 +43,7 @@ sequenceDiagram
 | Target                    | Contains                                                                                                                                                                                                                               | Recovery consequence when omitted                                                                                                                                       |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PostgreSQL                | Users, workspaces, documents, organization state, configuration, audit state, durable jobs, templates, and blob keys                                                                                                                   | No authoritative application state                                                                                                                                      |
-| Configured blob namespace | Uploads, attachments, native Text document OOXML packages (`word-doc-packages/`), Copilot outputs, uploaded PDF fonts/ICC/templates/branding (`pdf-fonts/`, `pdf-icc/`, `pdf-templates/`, `pdf-brand/`), and template registry objects | Database references resolve to missing bytes                                                                                                                            |
+| Configured blob namespace | Uploads, attachments, native Text document OOXML packages (`text-doc-packages/`), Copilot outputs, uploaded PDF fonts/ICC/templates/branding (`pdf-fonts/`, `pdf-icc/`, `pdf-templates/`, `pdf-brand/`), and template registry objects | Database references resolve to missing bytes                                                                                                                            |
 | Feature Bundle root       | Release-pinned and operator `optional:` Feature Bundles under `MYOXUS_TEMPLATE_HOST_DIR` (`features/`; Swarm default: `$MYOXUS_SWARM_STATE_ROOT/templates`)                                                                            | Operator `optional:` bundles are lost (first-party bundles regenerate from release image; Mail/HTML sparse overrides and custom PDF uploads live in PostgreSQL + blobs) |
 
 The `myoxus-cli backup create` command produces a complete, SHA-256-verified
@@ -53,7 +53,7 @@ directories / `0600` files). One checkpoint bundles:
 - `dump.sql` — plain-text `pg_dump --clean --if-exists` output via process-owned
   `PGSERVICEFILE`
 - `storage/` — the complete primary `BlobStoragePort` object tree (including
-  workspace blobs, `word-doc-packages/`, `avatars/`, `copilot-output/`,
+  workspace blobs, `text-doc-packages/`, `avatars/`, `copilot-output/`,
   `copilot/`, `pdf-export/`, `pdf-fonts/`, `pdf-icc/`, `pdf-templates/`,
   `pdf-brand/`, `template-registry/`, and active staging keys; excluding only
   ephemeral `startup-probe/`)

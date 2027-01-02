@@ -1931,7 +1931,7 @@ async fn calc_table_public_rendering_requires_explicit_opt_in_and_source_admissi
 }
 
 #[tokio::test]
-async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
+async fn wd04f_public_text_doc_ssr_meta_png_pdf_and_privacy_contract() {
   use futures_util::FutureExt;
   use myoxus_application::{
     public::{DocumentPublicationService, PublicDocumentMode, PublicService},
@@ -1968,7 +1968,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
       &mime_fallback,
     );
     let created = state
-      .word_doc_service()
+      .text_doc_service()
       .upload(
         workspace,
         owner,
@@ -1996,7 +1996,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
       true,
     );
 
-    // 1. Edgeless publish on WordDocument fails closed; Page publish succeeds.
+    // 1. Edgeless publish on TextDocument fails closed; Page publish succeeds.
     assert!(
       pub_svc
         .set_mode(owner, workspace, doc_id, Some(PublicDocumentMode::Edgeless))
@@ -2008,7 +2008,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
       .await
       .expect("publish word doc in Page mode");
 
-    // 2. Authenticated HEAD emits `editor-kind: word_document`; anonymous returns 401.
+    // 2. Authenticated HEAD emits `editor-kind: text_document`; anonymous returns 401.
     let unauth_head = app
       .clone()
       .oneshot(
@@ -2037,23 +2037,23 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
     assert_eq!(auth_head.status(), http::StatusCode::OK);
     assert_eq!(
       auth_head.headers().get("editor-kind").and_then(|v| v.to_str().ok()),
-      Some("word_document")
+      Some("text_document")
     );
 
     // 3. Anonymous SSR HTML renders paginated images + PDF link, zero `.docx` link.
     let (html_status, html, html_headers) = get(&app, format!("/public/{workspace}/{doc_ext}")).await;
     assert_eq!(html_status, http::StatusCode::OK);
-    assert!(html.contains(&format!("/public/{workspace}/{doc_ext}/word-pages/0")));
+    assert!(html.contains(&format!("/public/{workspace}/{doc_ext}/text-pages/0")));
     assert!(html.contains(&format!("/public/{workspace}/{doc_ext}/export/pdf")));
     assert!(!html.to_ascii_lowercase().contains(".docx"));
     assert!(html_headers.get("content-security-policy").is_some());
     assert!(html_headers.get("x-robots-tag").is_some());
 
-    // 4. Anonymous `word-meta` exposes strictly 4 sanitized keys.
-    let (meta_status, meta_body, _) = get(&app, format!("/public/{workspace}/{doc_ext}/word-meta")).await;
+    // 4. Anonymous `text-meta` exposes strictly 4 sanitized keys.
+    let (meta_status, meta_body, _) = get(&app, format!("/public/{workspace}/{doc_ext}/text-meta")).await;
     assert_eq!(meta_status, http::StatusCode::OK);
-    let meta: serde_json::Value = serde_json::from_str(&meta_body).expect("parse word-meta");
-    let obj = meta.as_object().expect("word-meta object");
+    let meta: serde_json::Value = serde_json::from_str(&meta_body).expect("parse text-meta");
+    let obj = meta.as_object().expect("text-meta object");
     assert_eq!(obj.len(), 4);
     assert_eq!(obj["title"], "Public Handbook");
     assert!(obj["pageCount"].as_u64().unwrap_or(0) >= 1);
@@ -2065,7 +2065,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
       .clone()
       .oneshot(
         Request::builder()
-          .uri(format!("/public/{workspace}/{doc_ext}/word-pages/0"))
+          .uri(format!("/public/{workspace}/{doc_ext}/text-pages/0"))
           .body(Body::empty())
           .unwrap(),
       )
@@ -2079,7 +2079,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
       .clone()
       .oneshot(
         Request::builder()
-          .uri(format!("/public/{workspace}/{doc_ext}/word-pages/+0"))
+          .uri(format!("/public/{workspace}/{doc_ext}/text-pages/+0"))
           .body(Body::empty())
           .unwrap(),
       )
@@ -2091,7 +2091,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
       .clone()
       .oneshot(
         Request::builder()
-          .uri(format!("/public/{workspace}/{doc_ext}/word-pages/99"))
+          .uri(format!("/public/{workspace}/{doc_ext}/text-pages/99"))
           .body(Body::empty())
           .unwrap(),
       )
@@ -2131,8 +2131,8 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
       .unwrap();
     for path in [
       format!("/public/{workspace}/{doc_ext}"),
-      format!("/public/{workspace}/{doc_ext}/word-meta"),
-      format!("/public/{workspace}/{doc_ext}/word-pages/0"),
+      format!("/public/{workspace}/{doc_ext}/text-meta"),
+      format!("/public/{workspace}/{doc_ext}/text-pages/0"),
       format!("/public/{workspace}/{doc_ext}/export/pdf"),
     ] {
       let resp = app

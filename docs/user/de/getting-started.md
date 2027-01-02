@@ -110,7 +110,7 @@ kontextbezogene Werkzeuge rechts ein:
   **Versionsverlauf** (bei Journalen stattdessen **Aktivität**),
   **PDF-Exporte**, **Kommentare**, **KI-Chat** _(nur wenn vom Betreiber aktiviert)_,
   **Analyse** und **Aktive Personen**.
-- **Textdokumente (WordCraft Studio):** **Struktur** (Live-Gliederung),
+- **Textdokumente:** **Struktur** (Live-Gliederung),
   **Tags**, **Information**, **Formatvorlagen**, **Suchen & Ersetzen**,
   **Kommentare** und **Überprüfung** (Änderungen nachverfolgen).
 - **Edgeless & Präsentationen:** **Rahmen** (Folienliste, Reihenfolge,

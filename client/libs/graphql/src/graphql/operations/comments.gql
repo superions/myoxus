@@ -35,7 +35,7 @@ mutation createComment($input: CommentCreateInput!) {
       name
       source
     }
-    wordDurableId
+    textDocDurableId
     user {
       id
       name
@@ -60,8 +60,8 @@ mutation createComment($input: CommentCreateInput!) {
   }
 }
 
-mutation createWordDocComment($input: CreateWordDocCommentInput!) {
-  createWordDocComment(input: $input) {
+mutation createTextDocComment($input: CreateTextDocCommentInput!) {
+  createTextDocComment(input: $input) {
     id
     content
     resolved
@@ -71,7 +71,7 @@ mutation createWordDocComment($input: CreateWordDocCommentInput!) {
       name
       source
     }
-    wordDurableId
+    textDocDurableId
     user {
       id
       name
@@ -116,7 +116,7 @@ query listComments($workspaceId: String!, $docId: String!, $pagination: Paginati
             name
             source
           }
-          wordDurableId
+          textDocDurableId
           user {
             id
             name

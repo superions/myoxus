@@ -169,7 +169,7 @@ fn mark_unavailable(item: &mut myoxus_application::workspace_content_operation::
     .is_some_and(|resource| resource.kind() == WorkspaceContentResourceKind::Blob)
     || matches!(
       &item.position,
-      yjs::NativeReferencePosition::WordDocObjectBlob { .. } | yjs::NativeReferencePosition::WordDocMetaSvg { .. }
+      yjs::NativeReferencePosition::TextDocObjectBlob { .. } | yjs::NativeReferencePosition::TextDocMetaSvg { .. }
     )
     || matches!(&item.position, yjs::NativeReferencePosition::BlockProperty { property, .. } if property.ends_with("sourceId"))
     || matches!(&item.position, yjs::NativeReferencePosition::TextAttribute { path, .. } if path.last().is_some_and(|key| key=="blobId"));

@@ -340,7 +340,7 @@ async fn export_public_into_staging(
         myoxus_infrastructure::auth::SqlxAuthStore::from_pool(services.pool.clone()),
       )));
       let word_blobs = Arc::new(export_blob_service(&services.pool, &args.storage_root)?);
-      let word_docs = myoxus_application::text_doc::TextDocService::new(
+      let text_docs = myoxus_application::text_doc::TextDocService::new(
         Arc::new(services.doc.clone()),
         permissions,
         word_blobs,
@@ -349,11 +349,11 @@ async fn export_public_into_staging(
         )),
         services.audit.clone(),
       );
-      let record = word_docs
+      let record = text_docs
         .read_record_for_verified_public_doc(doc.workspace_id, doc.doc_id)
         .await
         .with_context(|| format!("load public word document {} record", doc.doc_id))?;
-      let wd_doc = word_docs
+      let wd_doc = text_docs
         .load_word_model_for_verified_public_doc(doc.workspace_id, doc.doc_id, &record, loaded.payload.clone())
         .await
         .with_context(|| format!("materialize public word document {}", doc.doc_id))?;
@@ -401,13 +401,13 @@ async fn export_public_into_staging(
         snapshot_document_segment(&doc.route_key)
       );
       let doc_dir = staging_dir.join(route.trim_start_matches('/'));
-      let pages_dir = doc_dir.join("word-pages");
+      let pages_dir = doc_dir.join("text-pages");
       fs::create_dir_all(&pages_dir).with_context(|| format!("create {}", pages_dir.display()))?;
       let mut pages = Vec::with_capacity(metrics.pages.len());
       let mut exported_assets = Vec::with_capacity(rendered_pages.len() + 1);
       for (idx, (p, png_bytes)) in metrics.pages.iter().zip(rendered_pages).enumerate() {
         let filename = format!("{idx}.png");
-        let rel_page = format!("word-pages/{filename}");
+        let rel_page = format!("text-pages/{filename}");
         let size_bytes = png_bytes.len() as i64;
         let asset_hash = hex::encode(Sha256::digest(&png_bytes));
         fs::write(doc_dir.join(&rel_page), png_bytes).with_context(|| format!("write public word page {rel_page}"))?;

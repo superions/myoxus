@@ -21,7 +21,7 @@ import { registerMyoxusCommand } from "./registry";
 
 export const CURATED_WORKSPACE_COMMAND_IDS = [
   "myoxus:new-page",
-  "myoxus:new-word-doc",
+  "myoxus:new-text-doc",
   "myoxus:new-edgeless-page",
   "myoxus:new-workbook",
   "myoxus:today-journal",
@@ -34,10 +34,10 @@ export const CURATED_WORKSPACE_COMMAND_IDS = [
 export function registerMyoxusCreationCommands({
   canCreateDatabase,
   canCreateDocument,
-  canCreateWordDoc = false,
+  canCreateTextDoc = false,
   canCreateWorkbook = false,
   canScheduleMeeting = false,
-  createWordDoc,
+  createTextDoc,
   createWorkbook,
   pageHelper,
   t,
@@ -50,10 +50,10 @@ export function registerMyoxusCreationCommands({
 }: {
   canCreateDatabase: boolean;
   canCreateDocument: boolean;
-  canCreateWordDoc?: boolean;
+  canCreateTextDoc?: boolean;
   canCreateWorkbook?: boolean;
   canScheduleMeeting?: boolean;
-  createWordDoc?: () => Promise<boolean>;
+  createTextDoc?: () => Promise<boolean>;
   createWorkbook?: () => Promise<boolean>;
   t: ReturnType<typeof useI18n>;
   pageHelper: ReturnType<typeof usePageHelper>;
@@ -88,13 +88,13 @@ export function registerMyoxusCreationCommands({
 
   unsubs.push(
     registerMyoxusCommand({
-      id: "myoxus:new-word-doc",
+      id: "myoxus:new-text-doc",
       category: "myoxus:creation",
       icon: <FileTextIcon />,
-      label: t["com.myoxus.word-doc.new"](),
-      preconditionStrategy: () => Boolean(canCreateWordDoc && createWordDoc),
+      label: t["com.myoxus.text-doc.new"](),
+      preconditionStrategy: () => Boolean(canCreateTextDoc && createTextDoc),
       run() {
-        void createWordDoc?.();
+        void createTextDoc?.();
       },
     }),
   );

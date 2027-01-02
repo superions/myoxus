@@ -42,7 +42,7 @@ import type {
   DocCommentListResult,
   DocCommentReply,
   PendingComment,
-  WordDocCommentAnchor,
+  TextDocCommentAnchor,
 } from "../types";
 import { DocCommentStore } from "./doc-comment-store";
 import { findMentions } from "./utils";
@@ -258,12 +258,12 @@ export class DocCommentEntity extends Entity<{
     return this.framework.get(GlobalContextService).globalContext.docMode.$;
   }
 
-  async createWordDocComment(input: {
+  async createTextDocComment(input: {
     content: DocCommentContent;
-    anchor: WordDocCommentAnchor;
+    anchor: TextDocCommentAnchor;
     mentions?: string[];
   }): Promise<DocComment> {
-    return this.store.createWordDocComment(input);
+    return this.store.createTextDocComment(input);
   }
 
   async commitComment(
@@ -546,7 +546,7 @@ export class DocCommentEntity extends Entity<{
   }
 
   // Start ref-counted polling every 10s so concurrent hosts (e.g. an
-  // always-mounted WordDocCommentsSidecard + open CommentSidebar or Split View
+  // always-mounted TextDocCommentsSidecard + open CommentSidebar or Split View
   // panes) share one polling loop without one unmount killing live updates.
   start(): void {
     this.activePollingRefs += 1;
@@ -695,7 +695,8 @@ export class DocCommentEntity extends Entity<{
               currentComments[updateIndex] = {
                 ...comment,
                 externalAuthor: comment.externalAuthor ?? prev.externalAuthor,
-                wordDurableId: comment.wordDurableId ?? prev.wordDurableId,
+                textDocDurableId:
+                  comment.textDocDurableId ?? prev.textDocDurableId,
               };
               commentsUpdated = true;
             } else {
@@ -755,7 +756,8 @@ export class DocCommentEntity extends Entity<{
           replies[updateIndex] = {
             ...reply,
             externalAuthor: reply.externalAuthor ?? prevReply.externalAuthor,
-            wordDurableId: reply.wordDurableId ?? prevReply.wordDurableId,
+            textDocDurableId:
+              reply.textDocDurableId ?? prevReply.textDocDurableId,
           };
           currentComments[parentIndex] = { ...parentComment, replies };
         } else {

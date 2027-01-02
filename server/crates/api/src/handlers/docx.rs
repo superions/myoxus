@@ -348,8 +348,8 @@ pub(crate) async fn load_global_approved_pptx_fonts(state: &ApiState) -> Vec<Vec
 }
 
 /// Resolve the active Server Document Branding body & heading font families for
-/// a workspace, used when creating blank native `WordDocument`s.
-pub(crate) async fn resolve_workspace_word_fonts(
+/// a workspace, used when creating blank native `TextDocument`s.
+pub(crate) async fn resolve_workspace_text_doc_fonts(
   state: &ApiState,
   workspace: Uuid,
 ) -> (Option<String>, Option<String>) {
@@ -375,7 +375,7 @@ pub(crate) async fn resolve_workspace_word_fonts(
 /// metadata ONLY (zero font-file disk/S3 reads) so preview cache hits never
 /// perform font binary I/O, while any catalog update immediately invalidates
 /// cached previews.
-pub(crate) async fn compute_word_doc_font_catalog_epoch(state: &ApiState) -> String {
+pub(crate) async fn compute_text_doc_font_catalog_epoch(state: &ApiState) -> String {
   let Some(pool) = state.metrics_pool() else {
     return "bundled-only".to_string();
   };
@@ -395,7 +395,7 @@ pub(crate) async fn compute_word_doc_font_catalog_epoch(state: &ApiState) -> Str
   }
   epoch_entries.sort();
   let mut hasher = Sha256::new();
-  hasher.update(b"word-doc-fonts-v1:");
+  hasher.update(b"text-doc-fonts-v1:");
   for (family, key, sha) in epoch_entries {
     hasher.update(family.as_bytes());
     hasher.update(b"|");
@@ -409,13 +409,13 @@ pub(crate) async fn compute_word_doc_font_catalog_epoch(state: &ApiState) -> Str
 
 /// Loads every approved PDF TTF/OTF font binary across all weights and styles
 /// from the central server font catalog (called only on preview cache miss or
-/// native Word PDF export).
+/// native Text document PDF export).
 ///
 /// Tolerates individual failed assets (logging a warning and returning
 /// `all_succeeded = false`) so one missing custom font never drops every other
 /// approved family, while signaling preview callers not to poison the cache
 /// under the full `font_catalog_epoch`.
-pub(crate) async fn load_approved_word_doc_font_blobs(state: &ApiState) -> (Vec<Vec<u8>>, bool) {
+pub(crate) async fn load_approved_text_doc_font_blobs(state: &ApiState) -> (Vec<Vec<u8>>, bool) {
   let Some(pool) = state.metrics_pool() else {
     return (Vec::new(), true);
   };
@@ -439,40 +439,40 @@ pub(crate) async fn load_approved_word_doc_font_blobs(state: &ApiState) -> (Vec<
       }
       let raw = if family.source == "bundled" {
         if asset.asset_key.contains(['/', '\\']) || asset.asset_key.contains("..") {
-          tracing::warn!(asset_key = %asset.asset_key, "word_doc font loader: invalid bundled font key");
+          tracing::warn!(asset_key = %asset.asset_key, "text_doc font loader: invalid bundled font key");
           all_succeeded = false;
           continue;
         }
         match tokio::fs::read(super::fonts::bundled_fonts_dir().join(&asset.asset_key)).await {
           Ok(bytes) => bytes,
           Err(err) => {
-            tracing::warn!(asset_key = %asset.asset_key, error = %err, "word_doc font loader: failed reading bundled font");
+            tracing::warn!(asset_key = %asset.asset_key, error = %err, "text_doc font loader: failed reading bundled font");
             all_succeeded = false;
             continue;
           }
         }
       } else {
         let Some(store) = state.pdf_blob_store() else {
-          tracing::warn!(asset_key = %asset.asset_key, "word_doc font loader: pdf_blob_store unavailable for custom font");
+          tracing::warn!(asset_key = %asset.asset_key, "text_doc font loader: pdf_blob_store unavailable for custom font");
           all_succeeded = false;
           continue;
         };
         match store.get_template_file(&asset.asset_key).await {
           Ok(bytes) => bytes,
           Err(err) => {
-            tracing::warn!(asset_key = %asset.asset_key, error = %err, "word_doc font loader: failed loading custom font");
+            tracing::warn!(asset_key = %asset.asset_key, error = %err, "text_doc font loader: failed loading custom font");
             all_succeeded = false;
             continue;
           }
         }
       };
       if hex::encode(Sha256::digest(&raw)) != asset.sha256 {
-        tracing::warn!(asset_key = %asset.asset_key, "word_doc font loader: font checksum mismatch");
+        tracing::warn!(asset_key = %asset.asset_key, "text_doc font loader: font checksum mismatch");
         all_succeeded = false;
         continue;
       }
       if myoxus_application::pdf_export::font_validator::validate_font_bytes(&raw).is_err() {
-        tracing::warn!(asset_key = %asset.asset_key, "word_doc font loader: SFNT validation failed");
+        tracing::warn!(asset_key = %asset.asset_key, "text_doc font loader: SFNT validation failed");
         all_succeeded = false;
         continue;
       }

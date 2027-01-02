@@ -6026,12 +6026,12 @@
                 "resolved": {
                   "type": "boolean"
                 },
+                "textDocDurableId": {
+                  "type": ["string", "null"]
+                },
                 "updatedAt": {
                   "format": "date-time",
                   "type": "string"
-                },
-                "wordDurableId": {
-                  "type": ["string", "null"]
                 }
               },
               "required": [
@@ -6275,15 +6275,15 @@
                 "resolved": {
                   "type": "boolean"
                 },
+                "textDocDurableId": {
+                  "type": ["string", "null"]
+                },
                 "unread": {
                   "type": "boolean"
                 },
                 "updatedAt": {
                   "format": "date-time",
                   "type": "string"
-                },
-                "wordDurableId": {
-                  "type": ["string", "null"]
                 }
               },
               "required": [

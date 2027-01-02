@@ -43,6 +43,7 @@ import {
   Tooltip,
   WorkbenchHeaderFrame,
   WorkbenchHeaderTitleCluster,
+  notify,
 } from "@myoxus/ui-facade";
 import type { AttachmentBlockModel } from "@virgultum/editor/model";
 import {
@@ -69,6 +70,12 @@ import {
   splitAttachmentFilename,
 } from "./attachment-actions";
 import type { AttachmentViewerProps } from "./contracts";
+import {
+  EmailAttachmentPreview,
+  emailFileFormatBadge,
+  normalizeEmailFilename,
+  resolveOptionalSourceDocId,
+} from "./email/email-preview";
 import { OfficeAttachmentPreview } from "./office/office-preview";
 import {
   WorkbookAttachmentAccess,
@@ -109,7 +116,8 @@ function useOfficeConvertAction(
   const t = useI18n();
   const kind = classifyAttachment(model);
   const isPresentation = kind === "presentation";
-  const isConvertible = kind === "office" || isPresentation;
+  const isEmail = kind === "email";
+  const isConvertible = kind === "office" || isPresentation || isEmail;
   const workspace = useServiceOptional(WorkspaceService)?.workspace;
   const workspaceServer = useServiceOptional(WorkspaceServerService);
   const server = useLiveData(workspaceServer?.server$);
@@ -156,11 +164,15 @@ function useOfficeConvertAction(
   const liveName = useLiveData(name$);
   const sourceId = liveSourceId ?? model.props?.sourceId;
   const filename = liveName ?? model.props?.name ?? "";
+  const latestEmailTargetRef = useRef({ modelId: model.id, sourceId });
+  latestEmailTargetRef.current = { modelId: model.id, sourceId };
   const formatBadge = isPresentation
     ? presentationFileFormatBadge(filename, model.props?.type)
-    : kind === "office"
-      ? officeFileFormatBadge(filename, model.props?.type)
-      : null;
+    : isEmail
+      ? emailFileFormatBadge(filename, model.props?.type)
+      : kind === "office"
+        ? officeFileFormatBadge(filename, model.props?.type)
+        : null;
 
   const [blobSync, setBlobSync] = useState<{
     readonly model: AttachmentBlockModel;
@@ -228,10 +240,12 @@ function useOfficeConvertAction(
     if (!online || workspace?.flavour === "local" || !server) {
       return isPresentation
         ? t["com.myoxus.import.pptx.unavailable"]()
-        : t["com.myoxus.import.word.unavailable"]();
+        : isEmail
+          ? t["com.myoxus.email.preview.convert-unavailable"]()
+          : t["com.myoxus.import.text-doc.unavailable"]();
     }
     if (!docsService || canCreateDoc === false) {
-      return t["com.myoxus.import.word.permission"]();
+      return t["com.myoxus.import.text-doc.permission"]();
     }
     if (canCreateDoc === undefined) {
       return t["Loading"]();
@@ -243,6 +257,7 @@ function useOfficeConvertAction(
     canCreateDoc,
     docsService,
     isConvertible,
+    isEmail,
     isPresentation,
     online,
     server,
@@ -252,7 +267,7 @@ function useOfficeConvertAction(
   ]);
 
   const dispatchConvert = useCallback(
-    (mode: OfficeImportMode = "word_doc") => {
+    (mode: OfficeImportMode = "text_doc") => {
       if (
         !isConvertible ||
         disabledReason ||
@@ -272,6 +287,88 @@ function useOfficeConvertAction(
           workbench?.open(`/${docId}`);
         }
       };
+
+      if (isEmail) {
+        setConverting(true);
+        const requestModelId = model.id;
+        const requestSourceId = sourceId;
+        const sourceDocId = resolveOptionalSourceDocId(
+          model,
+          workspace?.id,
+          docsService,
+        );
+        void docsService
+          .importEmailFromBlob({
+            blobKey: sourceId,
+            filename: normalizeEmailFilename(filename, model.props?.type),
+            ...(sourceDocId ? { docId: sourceDocId } : {}),
+          })
+          .then((result) => {
+            if (result.status === "complete") {
+              const sameLocation =
+                (!workbench?.activeView$ ||
+                  workbench.activeView$.value === originView) &&
+                (!workbench?.location$ ||
+                  (workbench.location$.value?.pathname ?? "/") === origin);
+              const sameTarget =
+                latestEmailTargetRef.current.modelId === requestModelId &&
+                latestEmailTargetRef.current.sourceId === requestSourceId;
+              if (
+                mountedRef.current &&
+                result.ready &&
+                sameLocation &&
+                sameTarget
+              ) {
+                jump(result.workspaceId, result.id);
+              } else if (result.ready) {
+                notify.success({
+                  title:
+                    result.title ||
+                    t["com.myoxus.import.status.success.title"](),
+                  actions: [
+                    {
+                      label: t["com.myoxus.database.document_link.open"](),
+                      onClick: () => jump(result.workspaceId, result.id),
+                    },
+                  ],
+                });
+              } else {
+                notify.success({
+                  title:
+                    result.title ||
+                    t["com.myoxus.import.status.success.title"](),
+                  message: t["com.myoxus.import.text-doc.sync"](),
+                  actions: [
+                    {
+                      label: t["All content"](),
+                      onClick: () => {
+                        peekView?.close();
+                        if (navigate) {
+                          void navigate(`/workspace/${result.workspaceId}/all`);
+                        } else {
+                          workbench?.open("/all");
+                        }
+                      },
+                    },
+                  ],
+                });
+              }
+            } else {
+              notify.error({
+                title: t["com.myoxus.email.preview.convert-failed"](),
+              });
+            }
+          })
+          .catch(() => {
+            notify.error({
+              title: t["com.myoxus.email.preview.convert-failed"](),
+            });
+          })
+          .finally(() => {
+            if (mountedRef.current) setConverting(false);
+          });
+        return;
+      }
 
       if (isPresentation) {
         const existingAttempt = docsService.pptxImport$?.value ?? null;
@@ -344,7 +441,7 @@ function useOfficeConvertAction(
         unlockedPasswordRef.current = null;
       }
       const declaredMime =
-        mode === "word_doc" &&
+        mode === "text_doc" &&
         model.props?.type &&
         model.props.type !== "application/octet-stream"
           ? model.props.type
@@ -355,7 +452,7 @@ function useOfficeConvertAction(
         model.store as { workspace?: { id?: string } } | undefined
       )?.workspace?.id;
       const sourceDocId =
-        mode === "word_doc" &&
+        mode === "text_doc" &&
         rawStoreId.length > 0 &&
         !rawStoreId.startsWith("db$") &&
         Boolean(workspace?.id) &&
@@ -404,13 +501,13 @@ function useOfficeConvertAction(
       docsService,
       filename,
       isConvertible,
+      isEmail,
       isPresentation,
-      model.id,
-      model.props?.type,
-      model.store,
+      model,
       navigate,
       peekView,
       sourceId,
+      t,
       unlockedPasswordRef,
       workbench,
       workspace?.id,
@@ -418,7 +515,7 @@ function useOfficeConvertAction(
   );
 
   const handleConvert = useCallback(
-    () => dispatchConvert("word_doc"),
+    () => dispatchConvert("text_doc"),
     [dispatchConvert],
   );
   const handleConvertToPage = useCallback(
@@ -439,9 +536,11 @@ function useOfficeConvertAction(
     disabledReason,
     label: isPresentation
       ? t["com.myoxus.pptx.preview.edit-as-presentation"]()
-      : isConvertible
-        ? t["com.myoxus.office.convert-to-word-doc"]()
-        : "",
+      : isEmail
+        ? t["com.myoxus.office.convert-to-page"]()
+        : isConvertible
+          ? t["com.myoxus.office.convert-to-text-doc"]()
+          : "",
     secondaryLabel: canConvertToPage
       ? t["com.myoxus.office.preview.edit-as-page"]()
       : "",
@@ -673,6 +772,8 @@ function AttachmentViewerBody({
         <WorkbookAttachmentPreview model={model} />
       ) : kind === "presentation" ? (
         <PresentationAttachmentPreview model={model} />
+      ) : kind === "email" ? (
+        <EmailAttachmentPreview model={model} />
       ) : (
         <UnsupportedAttachmentPreview model={model} />
       )}

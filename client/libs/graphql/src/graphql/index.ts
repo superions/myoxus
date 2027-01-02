@@ -42,7 +42,7 @@ const _f_CalendarRecurrenceFields = `fragment CalendarRecurrenceFields on Calend
 const _f_ContextDocumentsFragment = `fragment ContextDocumentsFragment on ContextDocuments { requestId status reasonCode folderId placementComplete run { ...WorkspaceAutomationRun } canRetry canStop acceptedPlan { ...PreparedContextDocumentsFragment } acceptedDescriptor { ...AssistantPackageFragment } currentReview { ...PreparedContextDocumentsFragment } documents { componentId reservedDocumentId externalId created placed } assistance { mode source userDefaultExplicit interactiveMode } }`;
 const _f_CopilotChatHistory = `fragment CopilotChatHistory on CopilotHistories { sessionId workspaceId docId parentSessionId promptName model optionalModels action pinned title tokens messages { id role content params attachments generatedFiles { id fileName mimeType sizeBytes format downloadUrl } streamObjects { type textDelta toolCallId toolName args result } createdAt } createdAt updatedAt }`;
 const _f_CredentialsRequirements = `fragment CredentialsRequirements on CredentialsRequirementType { password { ...PasswordLimits } }`;
-const _f_CurrentUserProfile = `fragment CurrentUserProfile on UserType { id name email avatarUrl emailVerified features preferences { updatedAt values { locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme wordDocShowRuler wordDocShowPageGuides telemetryEnabled aiModelId aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } } effectiveValues { locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme wordDocShowRuler wordDocShowPageGuides telemetryEnabled aiModelId aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } } } quota { name blobLimit storageQuota historyPeriod memberLimit humanReadable { name blobLimit storageQuota historyPeriod memberLimit } } quotaUsage { storageQuota } copilot { quota { limit used } } }`;
+const _f_CurrentUserProfile = `fragment CurrentUserProfile on UserType { id name email avatarUrl emailVerified features preferences { updatedAt values { locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme textDocShowRuler textDocShowPageGuides telemetryEnabled aiModelId aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } } effectiveValues { locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme textDocShowRuler textDocShowPageGuides telemetryEnabled aiModelId aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } } } quota { name blobLimit storageQuota historyPeriod memberLimit humanReadable { name blobLimit storageQuota historyPeriod memberLimit } } quotaUsage { storageQuota } copilot { quota { limit used } } }`;
 const _f_Database = `fragment Database on DatabaseType { systemRole id workspaceId profileKind profileStructurePreset profileConfig title description createdBy updatedBy deletedAt deletedBy editRevision createdAt updatedAt }`;
 const _f_DatabaseActivityEvent = `fragment DatabaseActivityEvent on DatabaseActivityEvent { id workspaceId databaseId rowId eventType actorUserId actorDisplayName payload createdAt }`;
 const _f_DatabaseBulkOperationResult = `fragment DatabaseBulkOperationResult on DatabaseBulkOperationResult { succeeded failed { ...DatabaseBulkRowOutcome } total successCount failureCount transactionCommitted }`;
@@ -133,7 +133,7 @@ const _f_TaskPreparationSourceFragment = `fragment TaskPreparationSourceFragment
 const _f_TaskRecurrenceFields = `fragment TaskRecurrenceFields on TaskRecurrence { id workspaceId actorId currentMemberId revision generation lifecycle rule { ...RecurrenceRuleFields } recipe { databaseId title description { plainText document } assignees priority } pausedAt blockedReason next { ...RecurrenceOccurrenceFields } pending { ...RecurrenceOccurrenceFields } preservedNext { ...TaskRecurrenceMemberFields } effectiveAfter { ...TaskRecurrenceMemberFields } members { ...TaskRecurrenceMemberFields } }`;
 const _f_TaskRecurrenceMemberFields = `fragment TaskRecurrenceMemberFields on TaskRecurrenceMember { id occurrenceId rowId capturedDatabaseId slot { ...RecurrenceOccurrenceFields } advancedAt advanceKind successorOccurrenceId }`;
 const _f_TemplateSuggestionItemFields = `fragment TemplateSuggestionItemFields on TemplateSuggestionItem { templateId templateDocId slug title description source updatedAt category titlePolicy sourceRevisionId tags score reasons instanceState available protectedSource }`;
-const _f_WordDocProtectedFlagsFields = `fragment WordDocProtectedFlagsFields on WordDocProtectedFlagsType { signed writeProtected editRestriction protectFormatting hasPasswordHash isProtected canUnlockInPlace }`;
+const _f_TextDocProtectedFlagsFields = `fragment TextDocProtectedFlagsFields on TextDocProtectedFlagsType { signed writeProtected editRestriction protectFormatting hasPasswordHash isProtected canUnlockInPlace }`;
 const _f_WorkbookCellFields = `fragment WorkbookCellFields on WorkbookCell { row column kind number text boolean error display entry styleId hasFormula result preservedOnly spill conditional { foreground background bold italic underline strike dataBarFraction dataBarColor hideValue } }`;
 const _f_WorkspaceAutomation = `fragment WorkspaceAutomation on WorkspaceAutomationType { id workspaceId name description status trigger { ...WorkspaceAutomationTrigger } actions { ...WorkspaceAutomationAction } createdAt updatedAt }`;
 const _f_WorkspaceAutomationAction = `fragment WorkspaceAutomationAction on WorkspaceAutomationActionType { position actionType config }`;
@@ -4580,7 +4580,7 @@ export const getUserPreferencesQuery: GraphQLQuery<
   id: "getUserPreferencesQuery",
   op: "getUserPreferences",
   kind: "query",
-  query: `query getUserPreferences { currentUser { preferences { updatedAt values { assistanceMode workspaceAssistanceOverrides { workspaceId mode } projectAssistanceOverrides { workspaceId projectId mode } locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme wordDocShowRuler wordDocShowPageGuides telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } effectiveValues { assistanceMode locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme wordDocShowRuler wordDocShowPageGuides telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } } } }`,
+  query: `query getUserPreferences { currentUser { preferences { updatedAt values { assistanceMode workspaceAssistanceOverrides { workspaceId mode } projectAssistanceOverrides { workspaceId projectId mode } locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme textDocShowRuler textDocShowPageGuides telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } effectiveValues { assistanceMode locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme textDocShowRuler textDocShowPageGuides telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } } } }`,
 };
 
 export const getWorkspaceShareInviteLinkQuery: GraphQLQuery<
@@ -5567,17 +5567,17 @@ export const createCommentMutation: GraphQLQuery<
   id: "createCommentMutation",
   op: "createComment",
   kind: "mutation",
-  query: `mutation createComment($input: CommentCreateInput!) { createComment(input: $input) { id content resolved createdAt updatedAt externalAuthor { name source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } }`,
+  query: `mutation createComment($input: CommentCreateInput!) { createComment(input: $input) { id content resolved createdAt updatedAt externalAuthor { name source } textDocDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } }`,
 };
 
-export const createWordDocCommentMutation: GraphQLQuery<
-  Ops.CreateWordDocCommentMutation,
-  Ops.CreateWordDocCommentMutationVariables
+export const createTextDocCommentMutation: GraphQLQuery<
+  Ops.CreateTextDocCommentMutation,
+  Ops.CreateTextDocCommentMutationVariables
 > = {
-  id: "createWordDocCommentMutation",
-  op: "createWordDocComment",
+  id: "createTextDocCommentMutation",
+  op: "createTextDocComment",
   kind: "mutation",
-  query: `mutation createWordDocComment($input: CreateWordDocCommentInput!) { createWordDocComment(input: $input) { id content resolved createdAt updatedAt externalAuthor { name source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } }`,
+  query: `mutation createTextDocComment($input: CreateTextDocCommentInput!) { createTextDocComment(input: $input) { id content resolved createdAt updatedAt externalAuthor { name source } textDocDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } }`,
 };
 
 export const deleteCommentMutation: GraphQLQuery<
@@ -5597,7 +5597,7 @@ export const listCommentsQuery: GraphQLQuery<
   id: "listCommentsQuery",
   op: "listComments",
   kind: "query",
-  query: `query listComments($workspaceId: String!, $docId: String!, $pagination: PaginationInput) { workspace(id: $workspaceId) { comments(docId: $docId, pagination: $pagination) { totalCount edges { cursor node { id content resolved createdAt updatedAt externalAuthor { name source } wordDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } } pageInfo { startCursor endCursor hasNextPage hasPreviousPage } } } }`,
+  query: `query listComments($workspaceId: String!, $docId: String!, $pagination: PaginationInput) { workspace(id: $workspaceId) { comments(docId: $docId, pagination: $pagination) { totalCount edges { cursor node { id content resolved createdAt updatedAt externalAuthor { name source } textDocDurableId user { id name avatarUrl } replies { commentId id content createdAt updatedAt externalAuthor { name source } user { id name avatarUrl } } } } pageInfo { startCursor endCursor hasNextPage hasPreviousPage } } } }`,
 };
 
 export const createReplyMutation: GraphQLQuery<
@@ -6405,69 +6405,69 @@ export const readNotificationMutation: GraphQLQuery<
   query: `mutation readNotification($id: String!) { readNotification(id: $id) }`,
 };
 
-export const wordDocInfoQuery: GraphQLQuery<
-  Ops.WordDocInfoQuery,
-  Ops.WordDocInfoQueryVariables
+export const textDocInfoQuery: GraphQLQuery<
+  Ops.TextDocInfoQuery,
+  Ops.TextDocInfoQueryVariables
 > = {
-  id: "wordDocInfoQuery",
-  op: "wordDocInfo",
+  id: "textDocInfoQuery",
+  op: "textDocInfo",
   kind: "query",
-  query: `query wordDocInfo($workspaceId: ID!, $docId: ID!) { wordDocInfo(workspaceId: $workspaceId, docId: $docId) { workspaceId docId title edited sourceFormat packageFlavor originalPackageBytes headPackageBytes protectedFlags { ...WordDocProtectedFlagsFields } createdAt updatedAt } }
-${_f_WordDocProtectedFlagsFields}`,
+  query: `query textDocInfo($workspaceId: ID!, $docId: ID!) { textDocInfo(workspaceId: $workspaceId, docId: $docId) { workspaceId docId title edited sourceFormat packageFlavor originalPackageBytes headPackageBytes protectedFlags { ...TextDocProtectedFlagsFields } createdAt updatedAt } }
+${_f_TextDocProtectedFlagsFields}`,
 };
 
-export const createWordDocMutation: GraphQLQuery<
-  Ops.CreateWordDocMutation,
-  Ops.CreateWordDocMutationVariables
+export const createTextDocMutation: GraphQLQuery<
+  Ops.CreateTextDocMutation,
+  Ops.CreateTextDocMutationVariables
 > = {
-  id: "createWordDocMutation",
-  op: "createWordDoc",
+  id: "createTextDocMutation",
+  op: "createTextDoc",
   kind: "mutation",
-  query: `mutation createWordDoc($input: CreateWordDocInput!) { createWordDoc(input: $input) { docId title packageFlavor protectedFlags { ...WordDocProtectedFlagsFields } } }
-${_f_WordDocProtectedFlagsFields}`,
+  query: `mutation createTextDoc($input: CreateTextDocInput!) { createTextDoc(input: $input) { docId title packageFlavor protectedFlags { ...TextDocProtectedFlagsFields } } }
+${_f_TextDocProtectedFlagsFields}`,
 };
 
-export const renameWordDocMutation: GraphQLQuery<
-  Ops.RenameWordDocMutation,
-  Ops.RenameWordDocMutationVariables
+export const renameTextDocMutation: GraphQLQuery<
+  Ops.RenameTextDocMutation,
+  Ops.RenameTextDocMutationVariables
 > = {
-  id: "renameWordDocMutation",
-  op: "renameWordDoc",
+  id: "renameTextDocMutation",
+  op: "renameTextDoc",
   kind: "mutation",
-  query: `mutation renameWordDoc($input: RenameWordDocInput!) { renameWordDoc(input: $input) { docId title } }`,
+  query: `mutation renameTextDoc($input: RenameTextDocInput!) { renameTextDoc(input: $input) { docId title } }`,
 };
 
-export const duplicateWordDocMutation: GraphQLQuery<
-  Ops.DuplicateWordDocMutation,
-  Ops.DuplicateWordDocMutationVariables
+export const duplicateTextDocMutation: GraphQLQuery<
+  Ops.DuplicateTextDocMutation,
+  Ops.DuplicateTextDocMutationVariables
 > = {
-  id: "duplicateWordDocMutation",
-  op: "duplicateWordDoc",
+  id: "duplicateTextDocMutation",
+  op: "duplicateTextDoc",
   kind: "mutation",
-  query: `mutation duplicateWordDoc($input: DuplicateWordDocInput!) { duplicateWordDoc(input: $input) { docId title packageFlavor protectedFlags { ...WordDocProtectedFlagsFields } } }
-${_f_WordDocProtectedFlagsFields}`,
+  query: `mutation duplicateTextDoc($input: DuplicateTextDocInput!) { duplicateTextDoc(input: $input) { docId title packageFlavor protectedFlags { ...TextDocProtectedFlagsFields } } }
+${_f_TextDocProtectedFlagsFields}`,
 };
 
-export const instantiateWordDocTemplateMutation: GraphQLQuery<
-  Ops.InstantiateWordDocTemplateMutation,
-  Ops.InstantiateWordDocTemplateMutationVariables
+export const instantiateTextDocTemplateMutation: GraphQLQuery<
+  Ops.InstantiateTextDocTemplateMutation,
+  Ops.InstantiateTextDocTemplateMutationVariables
 > = {
-  id: "instantiateWordDocTemplateMutation",
-  op: "instantiateWordDocTemplate",
+  id: "instantiateTextDocTemplateMutation",
+  op: "instantiateTextDocTemplate",
   kind: "mutation",
-  query: `mutation instantiateWordDocTemplate($input: InstantiateWordDocTemplateInput!) { instantiateWordDocTemplate(input: $input) { docId title packageFlavor protectedFlags { ...WordDocProtectedFlagsFields } } }
-${_f_WordDocProtectedFlagsFields}`,
+  query: `mutation instantiateTextDocTemplate($input: InstantiateTextDocTemplateInput!) { instantiateTextDocTemplate(input: $input) { docId title packageFlavor protectedFlags { ...TextDocProtectedFlagsFields } } }
+${_f_TextDocProtectedFlagsFields}`,
 };
 
-export const unlockWordDocProtectionMutation: GraphQLQuery<
-  Ops.UnlockWordDocProtectionMutation,
-  Ops.UnlockWordDocProtectionMutationVariables
+export const unlockTextDocProtectionMutation: GraphQLQuery<
+  Ops.UnlockTextDocProtectionMutation,
+  Ops.UnlockTextDocProtectionMutationVariables
 > = {
-  id: "unlockWordDocProtectionMutation",
-  op: "unlockWordDocProtection",
+  id: "unlockTextDocProtectionMutation",
+  op: "unlockTextDocProtection",
   kind: "mutation",
-  query: `mutation unlockWordDocProtection($input: UnlockWordDocProtectionInput!) { unlockWordDocProtection(input: $input) { docId protectedFlags { ...WordDocProtectedFlagsFields } } }
-${_f_WordDocProtectedFlagsFields}`,
+  query: `mutation unlockTextDocProtection($input: UnlockTextDocProtectionInput!) { unlockTextDocProtection(input: $input) { docId protectedFlags { ...TextDocProtectedFlagsFields } } }
+${_f_TextDocProtectedFlagsFields}`,
 };
 
 export const getDocumentEditorKindQuery: GraphQLQuery<
@@ -7568,7 +7568,7 @@ export const updateUserPreferencesMutation: GraphQLQuery<
   id: "updateUserPreferencesMutation",
   op: "updateUserPreferences",
   kind: "mutation",
-  query: `mutation updateUserPreferences($input: UpdateUserPreferencesInput!) { updatePreferences(input: $input) { updatedAt values { assistanceMode workspaceAssistanceOverrides { workspaceId mode } projectAssistanceOverrides { workspaceId projectId mode } locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme wordDocShowRuler wordDocShowPageGuides telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } effectiveValues { assistanceMode locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme wordDocShowRuler wordDocShowPageGuides telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } } }`,
+  query: `mutation updateUserPreferences($input: UpdateUserPreferencesInput!) { updatePreferences(input: $input) { updatedAt values { assistanceMode workspaceAssistanceOverrides { workspaceId mode } projectAssistanceOverrides { workspaceId projectId mode } locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme textDocShowRuler textDocShowPageGuides telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } effectiveValues { assistanceMode locale defaultDocumentLanguage timezone dateFormat timeFormat receiveInvitationEmail receiveMentionEmail receiveCommentEmail notifyCreatedDocuments journalFirstDayOfWeek journalShowCalendarWeeks colorMode showLinkedDocuments imageAntialiasing noisyBackground editorFontFamily editorCustomFontFamily editorFontSize newDocumentMode fullWidthLayout openDocumentMode edgelessDefaultTheme textDocShowRuler textDocShowPageGuides telemetryEnabled aiModelId templateCatalogViews { workspaceId view } keymapPreset hotkeyOverrides { commandId binding } aiReasoningEnabled aiReasoningEffort documentMetadataHeaderVisibility { workspaceId fields { field visible } } workbenchToolLayouts { workspaceId viewFamily orderedToolIds visibleToolIds collapsedToolIds } workspaceDashboardLayouts { workspaceId orderedDashletIds dashletSizes { dashletId size } favoritesSort } } } }`,
 };
 
 export const updateWorkspaceDescriptionMutation: GraphQLQuery<

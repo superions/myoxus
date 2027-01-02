@@ -516,7 +516,7 @@ function TemplateSelector({
         if (
           confirmed !== undefined
             ? confirmed !== "standard"
-            : record?.editorKind$.value === "word_document"
+            : record?.editorKind$.value === "text_document"
         ) {
           return;
         }

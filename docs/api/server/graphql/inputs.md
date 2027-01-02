@@ -911,29 +911,20 @@ Input for \`createOrganizationProject\` — the manager-scoped project request e
 | `title` | `String`! |  |  |
 | `workspaceId` | `ID`! |  |  |
 
-## CreateUserInput
+## CreateTextDocCommentInput
+
+Input for creating a comment anchored to a \`TextDocument\` Yjs paragraph range.
 
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
 | --- | --- | --- | --- |
-| `email` | `String`! |  |  |
-| `name` | `String` |  |  |
-| `password` | `String` |  |  |
-
-## CreateWordDocCommentInput
-
-Input for creating a comment anchored to a \`WordDocument\` Yjs paragraph range.
-
-<!-- prettier-ignore -->
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `anchor` | [WordDocCommentAnchorInput](./inputs.md#worddoccommentanchorinput)! |  |  |
+| `anchor` | [TextDocCommentAnchorInput](./inputs.md#textdoccommentanchorinput)! |  |  |
 | `attachmentKeys` | \[`String`!\] |  |  |
 | `content` | [JSON](./scalars.md#json)! |  |  |
 | `docId` | `String`! |  |  |
 | `workspaceId` | `String`! |  |  |
 
-## CreateWordDocInput
+## CreateTextDocInput
 
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
@@ -942,6 +933,15 @@ Input for creating a comment anchored to a \`WordDocument\` Yjs paragraph range.
 | `locale` | `String` |  |  |
 | `title` | `String` |  |  |
 | `workspaceId` | `ID`! |  |  |
+
+## CreateUserInput
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `email` | `String`! |  |  |
+| `name` | `String` |  |  |
+| `password` | `String` |  |  |
 
 ## CreateWorkbookInput
 
@@ -1979,7 +1979,7 @@ Input for deleting one or more Copilot chat sessions.
 | --- | --- | --- | --- |
 | `runId` | `ID`! |  |  |
 
-## DuplicateWordDocInput
+## DuplicateTextDocInput
 
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
@@ -2154,7 +2154,7 @@ Portable metadata is parsed by the same Rust transfer owner as full-workspace im
 | `validateOnly` | `Boolean`! |  | Validate before document creation; false applies to the supplied external target keys. |
 | `workspaceId` | `ID`! |  |  |
 
-## InstantiateWordDocTemplateInput
+## InstantiateTextDocTemplateInput
 
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
@@ -2594,7 +2594,7 @@ Exactly one civil value; a local timestamp must not carry a UTC offset.
 | `contextId` | `String`! |  |  |
 | `fileId` | `String`! |  |  |
 
-## RenameWordDocInput
+## RenameTextDocInput
 
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
@@ -3162,6 +3162,19 @@ Input for \`setWorkspaceTemplateOverride\`.
 | `statusId` | `ID` |  |  |
 | `surface` | [TemplateSuggestionSurface](./enums.md#templatesuggestionsurface)! |  |  |
 
+## TextDocCommentAnchorInput
+
+Word-specific anchor coordinates for \`createTextDocComment\`.
+
+<!-- prettier-ignore -->
+| Field | Type | Default | Description |
+| --- | --- | --- | --- |
+| `endRelPos` | `Int`! |  |  |
+| `paraId` | `String`! |  |  |
+| `quote` | `String` |  |  |
+| `startRelPos` | `Int`! |  |  |
+| `storyId` | `String`! |  |  |
+
 ## TransitionDocumentStatusInput
 
 <!-- prettier-ignore -->
@@ -3189,7 +3202,7 @@ Input for \`setWorkspaceTemplateOverride\`.
 | `styleKey` | `String`! |  |  |
 | `textTransform` | `String` |  |  |
 
-## UnlockWordDocProtectionInput
+## UnlockTextDocProtectionInput
 
 <!-- prettier-ignore -->
 | Field | Type | Default | Description |
@@ -3511,10 +3524,10 @@ Tri-state preference patch. Omitted leaves a field unchanged; null removes its o
 | `showLinkedDocuments` | `Boolean` |  |  |
 | `telemetryEnabled` | `Boolean` |  |  |
 | `templateCatalogViews` | \[[TemplateCatalogViewInput](./inputs.md#templatecatalogviewinput)!\] |  |  |
+| `textDocShowPageGuides` | `Boolean` |  |  |
+| `textDocShowRuler` | `Boolean` |  |  |
 | `timeFormat` | `String` |  |  |
 | `timezone` | `String` |  |  |
-| `wordDocShowPageGuides` | `Boolean` |  |  |
-| `wordDocShowRuler` | `Boolean` |  |  |
 | `workbenchToolLayouts` | \[[WorkbenchToolLayoutInput](./inputs.md#workbenchtoollayoutinput)!\] |  |  |
 | `workspaceAssistanceOverrides` | \[[WorkspaceAssistanceOverrideInput](./inputs.md#workspaceassistanceoverrideinput)!\] |  | Each entry modifies one key. Omission or an empty list preserves all keys. |
 | `workspaceDashboardLayouts` | \[[WorkspaceDashboardLayoutInput](./inputs.md#workspacedashboardlayoutinput)!\] |  |  |
@@ -3665,19 +3678,6 @@ Input for the \`updateWorkspace\` mutation.
 | `label` | `String`! |  |  |
 | `metadata` | [JSON](./scalars.md#json) |  |  |
 | `requiresAdminApproval` | `Boolean` |  |  |
-
-## WordDocCommentAnchorInput
-
-Word-specific anchor coordinates for \`createWordDocComment\`.
-
-<!-- prettier-ignore -->
-| Field | Type | Default | Description |
-| --- | --- | --- | --- |
-| `endRelPos` | `Int`! |  |  |
-| `paraId` | `String`! |  |  |
-| `quote` | `String` |  |  |
-| `startRelPos` | `Int`! |  |  |
-| `storyId` | `String`! |  |  |
 
 ## WorkbenchToolLayoutInput
 

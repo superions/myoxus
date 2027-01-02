@@ -138,8 +138,8 @@ export function XlsxImportStatus({
   const t = useI18n();
   const errors = {
     format: t["com.myoxus.import.xlsx.format"](),
-    permission: t["com.myoxus.import.word.permission"](),
-    size: t["com.myoxus.import.word.size"](),
+    permission: t["com.myoxus.import.text-doc.permission"](),
+    size: t["com.myoxus.import.text-doc.size"](),
     quota: t["com.myoxus.import.xlsx.quota"](),
     unavailable: t["com.myoxus.import.xlsx.unavailable"](),
     uncertain: t["com.myoxus.import.xlsx.uncertain"](),
@@ -163,7 +163,7 @@ export function XlsxImportStatus({
             tone={attempt.reason === "uncertain" ? "warning" : "error"}
             title={
               attempt.reason === "uncertain"
-                ? t["com.myoxus.import.word.unknown-title"]()
+                ? t["com.myoxus.import.text-doc.unknown-title"]()
                 : t["com.myoxus.import.status.failed.title"]()
             }
           >

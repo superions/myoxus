@@ -5593,6 +5593,7 @@ dependencies = [
  "chrono 0.5.1",
  "ciborium",
  "config",
+ "craft-cfb",
  "craft-doc-binary",
  "craft-odf",
  "craft-rtf",

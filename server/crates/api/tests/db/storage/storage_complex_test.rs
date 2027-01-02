@@ -1778,7 +1778,7 @@ async fn mark_and_sweep_blob_gc_reclaims_orphans_respects_grace_preserves_metada
 }
 
 #[tokio::test]
-async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
+async fn text_doc_packages_and_history_blob_pins_gc_protection_and_release() {
   use async_trait::async_trait;
   use myoxus_application::{
     blob_gc::BlobGcRepository,
@@ -1893,12 +1893,12 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
   let pkg_key = format!("text-doc-packages/{}", uuid::Uuid::new_v4());
   let orphan_pkg_key = format!("text-doc-packages/{}", uuid::Uuid::new_v4());
 
-  // Build WordDocument Yjs referencing both an image blobKey and an svgImages blobKey.
-  let mut word_doc = craft_wordmodel::Document::new();
-  word_doc
+  // Build TextDocument Yjs referencing both an image blobKey and an svgImages blobKey.
+  let mut text_doc = craft_wordmodel::Document::new();
+  text_doc
     .svg_images
     .insert("word/media/img1.png".into(), "word/media/svg1.svg".into());
-  word_doc.body = vec![craft_wordmodel::para_block(craft_wordmodel::Paragraph {
+  text_doc.body = vec![craft_wordmodel::para_block(craft_wordmodel::Paragraph {
     text: craft_wordmodel::para::OBJ.to_string(),
     runs: vec![craft_wordmodel::para::Run {
       len: craft_wordmodel::para::OBJ.len_utf8(),
@@ -1920,7 +1920,7 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
     media_blob_keys: BTreeMap::from([("word/media/img1.png".to_string(), img_rel.clone())]),
     svg_blob_keys: BTreeMap::from([("word/media/svg1.svg".to_string(), svg_rel.clone())]),
   };
-  let seeded_yjs = seed_text_doc_yjs_with_options(&word_doc, &seed_opts).expect("seed word doc yjs");
+  let seeded_yjs = seed_text_doc_yjs_with_options(&text_doc, &seed_opts).expect("seed word doc yjs");
   let doc_id = uuid::Uuid::new_v4();
   let pkg_bytes = b"PK\x03\x04word-gc-pkg";
   let created = doc_service
@@ -1988,7 +1988,7 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
   .await
   .expect("clear live document_blob_usage");
 
-  // 1. collect_global_references + check_storage_key_status protect WordDocPackages & doc_history_blob_pins.
+  // 1. collect_global_references + check_storage_key_status protect TextDocPackages & doc_history_blob_pins.
   let snapshot = inventory
     .collect_global_references("copilot/")
     .await
@@ -2164,7 +2164,7 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
   assert!(deleted_keys.contains(&svg_full));
   assert!(deleted_keys.contains(&img_full));
 
-  // 7. Permanently deleting the WordDocument releases its WordDocPackages key.
+  // 7. Permanently deleting the TextDocument releases its TextDocPackages key.
   doc_service
     .permanently_delete_documents(PermanentDeleteRequest {
       workspace_id: ws_id,
@@ -2201,7 +2201,7 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
 }
 
 #[tokio::test]
-async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unlock() {
+async fn text_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unlock() {
   use myoxus_application::{
     audit::AuditRecorder,
     mime_policy::{MimePolicyConfig, MimeValidationMode},
@@ -2224,7 +2224,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
   let pkg_store = Arc::new(TextDocPackageStore::new(adapter.operator()));
 
   let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
-  let (user_id, _) = helpers::seed_user(&pool, &auth_store, "word-doc-svc").await;
+  let (user_id, _) = helpers::seed_user(&pool, &auth_store, "text-doc-svc").await;
   let ws_id = helpers::create_workspace(&pool, user_id).await;
   WorkspaceService::new(Arc::new(SqlxWorkspaceStore::new(
     pool.clone(),
@@ -2258,7 +2258,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
 
   let mut created_doc_ids = Vec::new();
 
-  // 1. Blank creation (locale A4 + branding font + WordDocPackages storage).
+  // 1. Blank creation (locale A4 + branding font + TextDocPackages storage).
   let blank = service
     .create_blank(
       ws_id,
@@ -2315,7 +2315,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
   assert_ne!(dup_renamed.object_key, blank.object_key);
 
   // 3. Attachment promotion: copies from `blobs` into fresh `text-doc-packages/{id}`;
-  //    deleting the source blob leaves the promoted WordDocument intact & readable.
+  //    deleting the source blob leaves the promoted TextDocument intact & readable.
   let (_, blank_pkg_bytes) = service
     .export_package_bytes(&blank_src, TextDocPackageSelection::Original, false, None)
     .await
@@ -2355,12 +2355,12 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
       &warn_policy,
     )
     .await
-    .expect("promote blob to native WordDocument");
+    .expect("promote blob to native TextDocument");
   created_doc_ids.push(promoted.commit.document.id);
   assert!(promoted.object_key.starts_with("text-doc-packages/"));
   assert_ne!(promoted.object_key, blank.object_key);
 
-  // Delete source attachment blob and confirm promoted WordDocument remains readable.
+  // Delete source attachment blob and confirm promoted TextDocument remains readable.
   assert!(
     blob_service
       .hard_delete_blob(ws_id, &src_blob_key)
@@ -2529,7 +2529,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
   assert_eq!(unlocked_rec.head_package_id, unlock_commit.head_package_id);
 
   let audit_count: i64 = sqlx::query_scalar(
-    "SELECT COUNT(*) FROM admin_audit_log WHERE event_key = 'word_doc.protection_unlocked' AND target_id = $1",
+    "SELECT COUNT(*) FROM admin_audit_log WHERE event_key = 'text_doc.protection_unlocked' AND target_id = $1",
   )
   .bind(prot_uploaded.commit.document.id.to_string())
   .fetch_one(&pool)

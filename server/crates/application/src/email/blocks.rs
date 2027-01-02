@@ -142,8 +142,10 @@ pub struct EmailUploadedAttachment {
   pub size: i64,
 }
 
-/// Skipped attachment diagnostic passed into [`build_email_page_yjs`].
-#[derive(Debug, Clone)]
+/// Skipped attachment diagnostic passed into [`build_email_page_yjs`] and
+/// returned to REST import callers.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct EmailSkippedAttachment {
   pub filename: String,
   pub mime: String,

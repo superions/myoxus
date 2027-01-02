@@ -143,7 +143,7 @@ single-line libpq service file fail explicitly without echoing their contents.
 
 `myoxus-cli backup create --output <dir>` stages a complete schema v2
 checkpoint (`dump.sql`, primary object-storage `storage/` tree including
-`word-doc-packages/` and excluding `startup-probe/`, local
+`text-doc-packages/` and excluding `startup-probe/`, local
 `branding/style_static/` and `templates/` directories, and SHA-256
 `manifest.json`) with `0700`/`0600` permissions and publishes it
 atomically via directory rename. `myoxus-cli backup verify <dir>` runs
@@ -157,7 +157,7 @@ asset directories unless `--force` is passed. See
 
 For static public-renderer snapshot diagnostics, `myoxus-cli public export`
 renders currently public workspaces and documents—including native Text
-documents (`WordDocument`, rendered as paginated HTML snapshots using the same
+documents (`TextDocument`, rendered as paginated HTML snapshots using the same
 layout renderer)—into a versioned release directory, and
 `myoxus-cli public activate-release` switches `current` after ACL validation.
 

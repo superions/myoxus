@@ -4,7 +4,7 @@
 //! Postgres comment overlay applied during `materialize.rs` `.docx` export and
 //! comment-balloon layout (`WD-10b`).
 //!
-//! Overlays live/resolved Postgres comments onto Yjs `wordDurableId` anchors (or
+//! Overlays live/resolved Postgres comments onto Yjs `textDocDurableId` anchors (or
 //! remaps raw `.docx` package anchors via `durable_id` before clearing stale
 //! package comments), suppresses orphan anchors belonging to deleted comments,
 //! guarantees every comment `Part` contains at least one `Paragraph` for valid

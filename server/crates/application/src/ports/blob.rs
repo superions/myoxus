@@ -551,6 +551,30 @@ pub trait BlobStore: Send + Sync {
   }
   /// Update the upload lifecycle status of a blob.
   async fn update_blob_status(&self, workspace_id: Uuid, key: &BlobKey, status: BlobStatus) -> AuthResult<()>;
+  /// Atomically transition an in-flight (`pending` / `uploading`) blob upload
+  /// to `completed` and persist bounded `extracted_search_text` (`<= 65536`
+  /// UTF-8 bytes) in the same SQL statement. Fails closed if the row is absent
+  /// or no longer in-flight.
+  async fn complete_blob_upload_with_search_text(
+    &self,
+    workspace_id: Uuid,
+    key: &BlobKey,
+    extracted_search_text: Option<&str>,
+  ) -> AuthResult<()> {
+    let _ = extracted_search_text;
+    self.update_blob_status(workspace_id, key, BlobStatus::Completed).await
+  }
+  /// Backfill bounded `extracted_search_text` on an already-`completed` blob
+  /// without mutating `status` (safe for `from-blob` flows).
+  async fn set_completed_blob_search_text(
+    &self,
+    workspace_id: Uuid,
+    key: &BlobKey,
+    extracted_search_text: &str,
+  ) -> AuthResult<()> {
+    let _ = (workspace_id, key, extracted_search_text);
+    Ok(())
+  }
   /// Persist the provider-issued multipart upload ID for tracking purposes.
   async fn set_upload_id(&self, workspace_id: Uuid, key: &BlobKey, upload_id: &str) -> AuthResult<()>;
   /// Hard-delete the metadata record for a blob (used on upload abort).

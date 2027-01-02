@@ -341,7 +341,7 @@ impl ValidatedExternalYjsUpdate {
 /// Explicit write intent when updating a collaborative `TextDocument`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum TextDocWriteMode {
-  /// Standard body/metadata/settings mutation on `myoxus:word-doc`.
+  /// Standard body/metadata/settings mutation on `myoxus:text-doc`.
   #[default]
   BodyMutate,
   /// Server-internal (`DocWriteTarget::Internal`) anchor-only Postgres comment delta.

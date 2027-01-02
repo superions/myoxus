@@ -49,7 +49,7 @@ function resolveAuthorDisplayName(
 ): string {
   const externalName = entry.externalAuthor?.name?.trim();
   if (externalName) {
-    return t["com.myoxus.word-doc.comment.external-author"]({
+    return t["com.myoxus.text-doc.comment.external-author"]({
       name: externalName,
     });
   }

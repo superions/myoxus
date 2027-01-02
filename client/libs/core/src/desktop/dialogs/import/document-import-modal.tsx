@@ -221,9 +221,9 @@ export function ImportMenuItems({
 
   const wordUnavailable =
     workspace.flavour === "local" || !server || !online
-      ? t["com.myoxus.import.word.unavailable"]()
+      ? t["com.myoxus.import.text-doc.unavailable"]()
       : canCreate === false
-        ? t["com.myoxus.import.word.permission"]()
+        ? t["com.myoxus.import.text-doc.permission"]()
         : canCreate === undefined
           ? t["Loading"]()
           : undefined;
@@ -231,7 +231,7 @@ export function ImportMenuItems({
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.pptx.unavailable"]()
       : canCreate === false
-        ? t["com.myoxus.import.word.permission"]()
+        ? t["com.myoxus.import.text-doc.permission"]()
         : canCreate === undefined
           ? t["Loading"]()
           : undefined;
@@ -243,7 +243,7 @@ export function ImportMenuItems({
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.okf-bundle.unavailable"]()
       : canCreate === false || canOrganize === false
-        ? t["com.myoxus.import.word.permission"]()
+        ? t["com.myoxus.import.text-doc.permission"]()
         : canCreate === undefined || canOrganize === undefined
           ? t["Loading"]()
           : undefined;
@@ -568,7 +568,7 @@ export function useWorkspaceImport({
         return;
       }
       if (type === "docx") {
-        await runDocx(droppedFiles?.[0], "word_doc");
+        await runDocx(droppedFiles?.[0], "text_doc");
         return undefined;
       }
       if (type === "docxPage") {

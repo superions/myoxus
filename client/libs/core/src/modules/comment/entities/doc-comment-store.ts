@@ -1,7 +1,7 @@
 import {
   createCommentMutation,
   createReplyMutation,
-  createWordDocCommentMutation,
+  createTextDocCommentMutation,
   deleteCommentMutation,
   deleteReplyMutation,
   listCommentChangesQuery,
@@ -28,7 +28,7 @@ import type {
   DocCommentListResult,
   DocCommentReply,
   ExternalCommentAuthor,
-  WordDocCommentAnchor,
+  TextDocCommentAnchor,
 } from "../types";
 import { findMentions } from "./utils";
 
@@ -87,10 +87,10 @@ const normalizeExternalAuthor = (
   };
 };
 
-const readWordDurableId = (raw: unknown): string | null => {
+const readTextDocDurableId = (raw: unknown): string | null => {
   if (!raw || typeof raw !== "object") return null;
   const rec = raw as Record<string, unknown>;
-  const value = rec.wordDurableId ?? rec.word_durable_id;
+  const value = rec.textDocDurableId ?? rec.text_doc_durable_id;
   return typeof value === "string" && value.trim().length > 0
     ? value.trim()
     : null;
@@ -117,7 +117,7 @@ const normalizeReply = (
     updatedAt: new Date(reply.updatedAt).getTime(),
     user: normalizeUser(reply.user),
     externalAuthor: readExternalAuthor(reply),
-    wordDurableId: readWordDurableId(reply),
+    textDocDurableId: readTextDocDurableId(reply),
     mentions: findMentions(rawContent?.snapshot?.blocks),
   };
 };
@@ -137,7 +137,7 @@ const normalizeComment = (
     updatedAt: new Date(comment.updatedAt).getTime(),
     user: normalizeUser(comment.user),
     externalAuthor: readExternalAuthor(comment),
-    wordDurableId: readWordDurableId(comment),
+    textDocDurableId: readTextDocDurableId(comment),
     mentions: findMentions(rawContent?.snapshot?.blocks),
     replies: Array.isArray(comment.replies)
       ? comment.replies.map((reply) =>
@@ -318,9 +318,9 @@ export class DocCommentStore extends Entity<{
     return normalizeComment(comment, this.resolveAttachmentUrl);
   }
 
-  async createWordDocComment(commentInput: {
+  async createTextDocComment(commentInput: {
     content: DocCommentContent;
-    anchor: WordDocCommentAnchor;
+    anchor: TextDocCommentAnchor;
     mentions?: string[];
   }): Promise<DocComment> {
     const graphql = this.graphqlService;
@@ -340,7 +340,7 @@ export class DocCommentStore extends Entity<{
       );
 
     const response = await graphql.gql({
-      query: createWordDocCommentMutation,
+      query: createTextDocCommentMutation,
       variables: {
         input: {
           workspaceId: this.currentWorkspaceId,
@@ -360,7 +360,7 @@ export class DocCommentStore extends Entity<{
       },
     });
 
-    const comment = response.createWordDocComment;
+    const comment = response.createTextDocComment;
     return normalizeComment(comment, this.resolveAttachmentUrl);
   }
 

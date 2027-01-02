@@ -276,6 +276,23 @@ impl DocumentMetadataPolicyService {
     Ok(self.repo.get_metadata_state(doc_id).await?.and_then(|s| s.status_id))
   }
 
+  /// Resolve an active business `document_type_definition` UUID by its canonical
+  /// `key` (for example `"email"`). Returns `Ok(None)` when absent or deactivated.
+  pub async fn resolve_active_document_type_id_by_key(
+    &self,
+    key: &str,
+  ) -> Result<Option<Uuid>, DocumentMetadataPolicyServiceError> {
+    Ok(
+      self
+        .repo
+        .list_document_types()
+        .await?
+        .into_iter()
+        .find(|doc_type| doc_type.is_active && doc_type.key == key)
+        .map(|doc_type| doc_type.id),
+    )
+  }
+
   /// List configured status transition edges for the given status schema key.
   pub async fn list_status_transitions(
     &self,

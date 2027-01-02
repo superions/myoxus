@@ -164,7 +164,7 @@ export function Component({
           defaultServerService.server.scope.get(FetchService);
         void fetchService
           .fetch(
-            `/public/${encodeURIComponent(publicDocCandidate.workspaceId)}/${encodeURIComponent(publicDocCandidate.docId)}/word-meta`,
+            `/public/${encodeURIComponent(publicDocCandidate.workspaceId)}/${encodeURIComponent(publicDocCandidate.docId)}/text-meta`,
             {
               method: "HEAD",
               credentials: "omit",

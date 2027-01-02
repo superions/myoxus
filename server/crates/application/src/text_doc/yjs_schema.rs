@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Frozen canonical `myoxus:word-doc` Yjs schema contract, SHA-256 opaque
+//! Frozen canonical `myoxus:text-doc` Yjs schema contract, SHA-256 opaque
 //! addressing helpers, and JSON<->Yjs value conversion utilities.
 //!
-//! All data inside `myoxus:word-doc` uses strictly `Y.Map`, `Y.Array`, `Y.Text`,
+//! All data inside `myoxus:text-doc` uses strictly `Y.Map`, `Y.Array`, `Y.Text`,
 //! and `yrs::Any` values/embeds (never `Y.XmlFragment` or subdocuments) so
 //! `yjs::restore_document_snapshot` remains 100% lossless.
 
@@ -16,13 +16,13 @@ use sha2::{Digest, Sha256};
 use thiserror::Error;
 use yrs::Any;
 
-pub use yjs::word_doc_guard::{
-  WORD_DOC_MAX_BLOCKS_PER_STORY, WORD_DOC_MAX_OBJECTS, WORD_DOC_MAX_REVISIONS, WORD_DOC_MAX_STORIES,
-  WORD_DOC_MAX_TABLE_COLS, WORD_DOC_MAX_TABLE_DEPTH, WORD_DOC_MAX_TABLE_ROWS, WORD_DOC_MAX_TEXT_BYTES,
-  WORD_DOC_MAX_TOTAL_BLOCKS, WORD_DOC_MAX_UPDATE_BYTES, WORD_DOC_ROOT_KEY, WORD_DOC_SCHEMA_VERSION,
+pub use yjs::text_doc_guard::{
+  TEXT_DOC_MAX_BLOCKS_PER_STORY, TEXT_DOC_MAX_OBJECTS, TEXT_DOC_MAX_REVISIONS, TEXT_DOC_MAX_STORIES,
+  TEXT_DOC_MAX_TABLE_COLS, TEXT_DOC_MAX_TABLE_DEPTH, TEXT_DOC_MAX_TABLE_ROWS, TEXT_DOC_MAX_TEXT_BYTES,
+  TEXT_DOC_MAX_TOTAL_BLOCKS, TEXT_DOC_MAX_UPDATE_BYTES, TEXT_DOC_ROOT_KEY, TEXT_DOC_SCHEMA_VERSION,
 };
 
-/// Root-level keys inside the `myoxus:word-doc` `Y.Map`.
+/// Root-level keys inside the `myoxus:text-doc` `Y.Map`.
 pub mod root_keys {
   pub const SCHEMA_VERSION: &str = "schemaVersion";
   pub const META: &str = "meta";
@@ -31,7 +31,7 @@ pub mod root_keys {
   pub const OBJECTS: &str = "objects";
 }
 
-/// Keys inside `myoxus:word-doc.meta`.
+/// Keys inside `myoxus:text-doc.meta`.
 pub mod meta_keys {
   pub const CORE_PROPS: &str = "coreProps";
   pub const CUSTOM_PROPS: &str = "customProps";
@@ -48,7 +48,7 @@ pub mod meta_keys {
   pub const SKIPPED_PARTS: &str = "skippedParts";
 }
 
-/// Keys inside a `Story` (`myoxus:word-doc.stories[storyId]`).
+/// Keys inside a `Story` (`myoxus:text-doc.stories[storyId]`).
 pub mod story_keys {
   pub const KIND: &str = "kind";
   pub const PART_BODY: &str = "partBody";
@@ -92,7 +92,7 @@ impl TextDocStoryKind {
   }
 }
 
-/// Vertical merge state stored on each table cell in `myoxus:word-doc`.
+/// Vertical merge state stored on each table cell in `myoxus:text-doc`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub enum TextDocVMerge {
@@ -123,7 +123,7 @@ impl From<craft_wordmodel::props::VMerge> for TextDocVMerge {
   }
 }
 
-/// Revision metadata stored in `myoxus:word-doc.revisions[revId]`.
+/// Revision metadata stored in `myoxus:text-doc.revisions[revId]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextDocRevisionMeta {
@@ -147,9 +147,9 @@ pub struct TextDocBreakEmbed {
 /// Schema conversion error.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
 pub enum TextDocSchemaError {
-  #[error("failed to serialize word-doc schema payload: {0}")]
+  #[error("failed to serialize text-doc schema payload: {0}")]
   Serialize(String),
-  #[error("unsupported numeric value in word-doc schema payload")]
+  #[error("unsupported numeric value in text-doc schema payload")]
   UnsupportedNumber,
 }
 

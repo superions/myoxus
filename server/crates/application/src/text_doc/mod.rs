@@ -31,7 +31,7 @@ pub enum TextDocPdfExportError {
   Forbidden,
   #[error("document not found")]
   NotFound,
-  #[error("word document exceeds PDF export limit")]
+  #[error("text document exceeds PDF export limit")]
   TooLarge,
   #[error("{0}")]
   InvalidOrBlocked(String),
@@ -65,7 +65,7 @@ pub trait TextDocLivePublisher: Send + Sync {
     _show_comments: bool,
   ) -> Result<(Vec<u8>, String), TextDocPdfExportError> {
     Err(TextDocPdfExportError::Unavailable(
-      "Word document PDF export adapter is not configured".to_string(),
+      "Text document PDF export adapter is not configured".to_string(),
     ))
   }
 }

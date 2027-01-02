@@ -2854,7 +2854,7 @@ async fn historical_page_calc_table_pins_revision_respects_acl_and_releases_on_d
 }
 
 #[tokio::test]
-async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
+async fn text_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
   use myoxus_application::{
     auth::AuthError,
     organizer::{CreateOrganizerFolder, OrganizerService},
@@ -2899,7 +2899,7 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
   };
   let before = usage().await.expect("initial snapshot_size");
 
-  let payload = b"PK\x03\x04word-doc-lifecycle-payload";
+  let payload = b"PK\x03\x04text-doc-lifecycle-payload";
   let pkg_bytes = payload.len() as u64;
   let pkg_sha: [u8; 32] = Sha256::digest(payload).into();
   let shared_object_key = format!("text-doc-packages/{}", Uuid::new_v4());
@@ -2923,7 +2923,7 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
     .page_lifecycle
     .create_text_doc(ws, doc1, user, "Draft Spec", None, seed1)
     .await
-    .expect("create_word_doc 1");
+    .expect("create_text_doc 1");
   assert_eq!(created1.document.id, doc1);
   assert_eq!(created1.document.editor_kind, DocEditorKind::TextDocument);
   assert_eq!(created1.document.title, "Draft Spec");
@@ -2963,7 +2963,7 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
     .page_lifecycle
     .create_text_doc(ws, doc2, user, "Zero Copy Spec", None, seed2)
     .await
-    .expect("create_word_doc 2 zero-copy");
+    .expect("create_text_doc 2 zero-copy");
   assert_eq!(created2.document.editor_kind, DocEditorKind::TextDocument);
   assert_eq!(
     usage().await.expect("snapshot_size after zero-copy doc2"),
@@ -3003,7 +3003,7 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
   assert_eq!(head_after_rename, orig_id);
   assert!(!edited_after_rename, "rename must keep edited = false");
 
-  // workbook/links.rs must reject WordDocument targets on both bind_calc_range and live calc_table.
+  // workbook/links.rs must reject TextDocument targets on both bind_calc_range and live calc_table.
   let wb_doc = Uuid::new_v4();
   let wb_bytes = blank_workbook().expect("blank workbook");
   let wb_prepared = prepare_xlsx(wb_bytes.into(), "Calc.xlsx", None)
@@ -3044,7 +3044,7 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
       },
     )
     .await
-    .expect_err("workbook/links.rs must reject WordDocument on bind_calc_range");
+    .expect_err("workbook/links.rs must reject TextDocument on bind_calc_range");
   assert!(
     matches!(bind_err, AuthError::InvalidInput(ref code) if code == "MIX_CALC_TABLE_UNAVAILABLE"),
     "unexpected error: {bind_err}"
@@ -3086,14 +3086,14 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
     .calc_binding(&wb_owner, doc1, 1, &calc_link)
     .await
     .err()
-    .expect("workbook/links.rs live_binding must reject WordDocument");
+    .expect("workbook/links.rs live_binding must reject TextDocument");
   assert!(
     matches!(store_live_err, AuthError::InvalidInput(ref code) if code == "MIX_CALC_TABLE_UNAVAILABLE"),
     "unexpected store live_binding error: {store_live_err}"
   );
   assert!(
     books.calc_table(&word_host, calc_link).await.is_err(),
-    "WorkbookService::calc_table must reject WordDocument"
+    "WorkbookService::calc_table must reject TextDocument"
   );
 
   // delete_doc_permanently releases doc1 package while retaining shared object_key for doc2,

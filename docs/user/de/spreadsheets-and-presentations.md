@@ -8,8 +8,8 @@ Arbeite mit servergestützten **Tabellenkalkulationen (Workbooks)**, bette
 interaktive **`/calc`-Rechentabellen** direkt auf Seiten ein und erstelle
 Präsentationen im **Präsentations-Studio** mit Theme-fähigen Vorlagen,
 Übergängen sowie PowerPoint-(`.pptx`)- und PDF-Export. Für native kollaborative
-**Textdokumente** (`.docx` / WordCraft Studio) siehe
-[Schreiben, Lesen und Wissen organisieren](./writing-and-organizing.md#textdokumente-wordcraft-studio).
+**Textdokumente** (`.docx`) siehe
+[Schreiben, Lesen und Wissen organisieren](./writing-and-organizing.md#textdokumente).
 
 | Abschnitt                                                                                            | Inhalt                                                                                  |
 | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -220,7 +220,7 @@ Vollbild:
 
 ## Weiterführende Anleitungen
 
-- Native kollaborative Textdokumente (`.docx` / WordCraft Studio): [Schreiben, Lesen und Wissen organisieren](./writing-and-organizing.md#textdokumente-wordcraft-studio)
+- Native kollaborative Textdokumente (`.docx`): [Schreiben, Lesen und Wissen organisieren](./writing-and-organizing.md#textdokumente)
 - Diagramme auf Seiten & Folien: [Diagramme und visuelle Studios](./diagrams.md)
 - Import von Office, Notion, Confluence & Obsidian: [Umstieg & Import](./migrating-and-importing.md)
 - Typst-PDF- & Auswahl-Export: [Zusammenarbeit, Freigabe & Export](./collaboration-and-publishing.md)

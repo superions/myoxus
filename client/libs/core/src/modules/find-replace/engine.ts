@@ -1370,7 +1370,7 @@ export function extractMatchSnippet(
       offset = opEnd;
 
       if (op.attributes?.del !== undefined && op.attributes?.del !== null) {
-        // Elide WordDoc tracked-deleted runs cleanly without leaking deleted text into snippets.
+        // Elide TextDoc tracked-deleted runs cleanly without leaking deleted text into snippets.
         continue;
       }
 

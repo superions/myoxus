@@ -72,7 +72,7 @@ pub struct TextDocFieldRefreshResult {
 /// Typed error returned by `TextDocument` dynamic field refresh.
 #[derive(Debug, Error)]
 pub enum TextDocFieldRefreshError {
-  #[error("word document field refresh failed: {0}")]
+  #[error("text document field refresh failed: {0}")]
   Layout(String),
 }
 

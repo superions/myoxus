@@ -66,7 +66,7 @@ export class DocImpl implements Doc {
   get isEmpty() {
     const runtime = this._initializeRuntime();
     if (!runtime.yBlocks && !runtime.spaceDoc.share.has("blocks")) {
-      return !runtime.spaceDoc.share.has("myoxus:word-doc");
+      return !runtime.spaceDoc.share.has("myoxus:text-doc");
     }
     return this.yBlocks.size === 0;
   }

@@ -18199,6 +18199,26 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.editor.zoom.fit-to-screen"](): string;
   /** Toggle Zoom Toolbar */
   ["com.myoxus.editor.zoom.toggle-toolbar"](): string;
+  /** CC */
+  ["com.myoxus.email.header.cc"](): string;
+  /** From */
+  ["com.myoxus.email.header.from"](): string;
+  /** (No subject) */
+  ["com.myoxus.email.header.no-subject"](): string;
+  /** To */
+  ["com.myoxus.email.header.to"](): string;
+  /** Could not convert the e-mail into an editable page. */
+  ["com.myoxus.email.preview.convert-failed"](): string;
+  /** Converting e-mails to editable pages is only available with an active server connection. */
+  ["com.myoxus.email.preview.convert-unavailable"](): string;
+  /** This e-mail does not contain previewable content. */
+  ["com.myoxus.email.preview.empty"](): string;
+  /** E-mail preview is only available with an active server connection. Download the file to view it offline. */
+  ["com.myoxus.email.preview.offline"](): string;
+  /** External images were blocked for privacy. */
+  ["com.myoxus.email.preview.remote-images-blocked"](): string;
+  /** This e-mail could not be previewed. Download the file to inspect it directly. */
+  ["com.myoxus.email.preview.unreadable"](): string;
   /** Add docs */
   ["com.myoxus.empty.collection-detail.action.add-doc"](): string;
   /** Add rules */
@@ -18359,7 +18379,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.export.selection.conversion"](): string;
   /** Export databases separately */
   ["com.myoxus.export.selection.documents"](): string;
-  /** Editable Word documents (.docx) */
+  /** Editable text documents (.docx) */
   ["com.myoxus.export.selection.docx"](): string;
   /** Download ZIP */
   ["com.myoxus.export.selection.download"](): string;
@@ -18385,46 +18405,46 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.export.selection.title"](options: { readonly ["count"]: string; }): string;
   /** See conversion-warnings.json inside the ZIP for content conversion limitations. */
   ["com.myoxus.export.selection.warnings"](): string;
-  /** A selected Text document could not be exported in this format. Check required document metadata or try Word (.docx). */
-  ["com.myoxus.export.selection.word-doc-conversion"](): string;
+  /** A selected text document could not be exported in this format. Check required document metadata or try DOCX (.docx). */
+  ["com.myoxus.export.selection.text-doc-conversion"](): string;
   /** Text document format */
-  ["com.myoxus.export.selection.word-doc-format"](): string;
+  ["com.myoxus.export.selection.text-doc-format"](): string;
   /** Print-ready PDF rendered directly from the document layout */
-  ["com.myoxus.export.selection.word-doc-pdf"](): string;
+  ["com.myoxus.export.selection.text-doc-pdf"](): string;
   /** Please open the download folder to check. */
   ["com.myoxus.export.success.message"](): string;
   /** Exported successfully */
   ["com.myoxus.export.success.title"](): string;
-  /** The workspace server could not deliver the Word file. Check your connection and retry. */
-  ["com.myoxus.export.word.connection"](): string;
-  /** The server could not prepare a readable Word file. Retry or ask an administrator to check the server. */
-  ["com.myoxus.export.word.conversion-failed"](): string;
-  /** This document has no content that can be exported to Word. No file was downloaded. */
-  ["com.myoxus.export.word.empty"](): string;
-  /** Word export failed */
-  ["com.myoxus.export.word.failed"](): string;
-  /** Word export supports Page documents. Use PDF or image export for Edgeless. */
-  ["com.myoxus.export.word.mode"](): string;
-  /** Preparing Word file… */
-  ["com.myoxus.export.word.preparing"](): string;
+  /** The workspace server could not deliver the DOCX file. Check your connection and retry. */
+  ["com.myoxus.export.docx.connection"](): string;
+  /** The server could not prepare a readable DOCX file. Retry or ask an administrator to check the server. */
+  ["com.myoxus.export.docx.conversion-failed"](): string;
+  /** This document has no content that can be exported to DOCX. No file was downloaded. */
+  ["com.myoxus.export.docx.empty"](): string;
+  /** DOCX export failed */
+  ["com.myoxus.export.docx.failed"](): string;
+  /** DOCX export supports Page documents. Use PDF or image export for Edgeless. */
+  ["com.myoxus.export.docx.mode"](): string;
+  /** Preparing DOCX file… */
+  ["com.myoxus.export.docx.preparing"](): string;
   /** Download provided */
-  ["com.myoxus.export.word.provided"](): string;
+  ["com.myoxus.export.docx.provided"](): string;
   /** The file could not be saved. Check the selected location and retry the export. */
-  ["com.myoxus.export.word.save-failed"](): string;
-  /** Word file saved */
-  ["com.myoxus.export.word.saved"](): string;
-  /** Saving Word file… */
-  ["com.myoxus.export.word.saving"](): string;
+  ["com.myoxus.export.docx.save-failed"](): string;
+  /** DOCX file saved */
+  ["com.myoxus.export.docx.saved"](): string;
+  /** Saving DOCX file… */
+  ["com.myoxus.export.docx.saving"](): string;
   /** The document exceeds the server's export limits. Reduce its size or attachments before retrying. */
-  ["com.myoxus.export.word.size"](): string;
-  /** The document could not finish synchronizing. No Word file was requested. Check your connection and retry. */
-  ["com.myoxus.export.word.sync-failed"](): string;
+  ["com.myoxus.export.docx.size"](): string;
+  /** The document could not finish synchronizing. No DOCX file was requested. Check your connection and retry. */
+  ["com.myoxus.export.docx.sync-failed"](): string;
   /** Waiting for document synchronization… */
-  ["com.myoxus.export.word.syncing"](): string;
-  /** Word export requires a connection to this workspace's server. Local and offline workspaces are not supported. */
-  ["com.myoxus.export.word.unavailable"](): string;
-  /** Update the desktop application to save Word files. This client does not support the required native operation. */
-  ["com.myoxus.export.word.update-required"](): string;
+  ["com.myoxus.export.docx.syncing"](): string;
+  /** DOCX export requires a connection to this workspace's server. Local and offline workspaces are not supported. */
+  ["com.myoxus.export.docx.unavailable"](): string;
+  /** Update the desktop application to save DOCX files. This client does not support the required native operation. */
+  ["com.myoxus.export.docx.update-required"](): string;
   /** Please contact your workspace owner to add more seats. */
   ["com.myoxus.fail-to-join-workspace.description-2"](): string;
   /** Join Failed */
@@ -18657,7 +18677,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.folder-drop.empty-hint"](): string;
   /** Imported {{count}} documents into "{{folder}}" */
   ["com.myoxus.folder-drop.multi-success"](options: { readonly ["count"]: string; readonly ["folder"]: string; }): string;
-  /** Word, Excel, PowerPoint, Markdown, HTML, Mermaid, and BPMN files are imported directly into this folder. */
+  /** Text documents (.docx, .odt, .rtf), spreadsheets (.xlsx), presentations (.pptx), Markdown, HTML, Mermaid, and BPMN files are imported directly into this folder. */
   ["com.myoxus.folder-drop.overlay.hint"](): string;
   /** Drop files into "{{folder}}" */
   ["com.myoxus.folder-drop.overlay.title"](options: { readonly ["folder"]: string; }): string;
@@ -18667,7 +18687,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.folder-drop.progress"](options: { readonly ["current"]: string; readonly ["total"]: string; readonly ["folder"]: string; readonly ["filename"]: string; }): string;
   /** Imported "{{title}}" into "{{folder}}" */
   ["com.myoxus.folder-drop.single-success"](options: { readonly ["title"]: string; readonly ["folder"]: string; }): string;
-  /** Unsupported file type. Supported: Word, Excel, PowerPoint, Markdown, HTML, Mermaid, and BPMN. */
+  /** Unsupported file type. Supported: .docx, .odt, .rtf, .xlsx, .pptx, Markdown, HTML, Mermaid, and BPMN. */
   ["com.myoxus.folder-drop.unsupported"](): string;
   /** Table of contents */
   ["com.myoxus.header.menu.toc"](): string;
@@ -18863,7 +18883,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import-template.route.preparing.title"](): string;
   /** Drop or choose a file… */
   ["com.myoxus.import.choose-or-drop"](): string;
-  /** Word (.docx) */
+  /** Text document (.docx) */
   ["com.myoxus.import.docx"](): string;
   /** Import your .docx file. */
   ["com.myoxus.import.docx.tooltip"](): string;
@@ -18928,39 +18948,39 @@ export interface MyoxusI18nFunctions {
   /** Import completed */
   ["com.myoxus.import.status.success.title"](): string;
   /** Stored as a native Text document with its original Office formatting preserved. */
-  ["com.myoxus.import.word-doc.complete"](): string;
+  ["com.myoxus.import.text-doc.complete"](): string;
   /** The Office document could not be converted. Choose another file or check its contents. */
-  ["com.myoxus.import.word.conversion"](): string;
+  ["com.myoxus.import.text-doc.conversion"](): string;
   /** No usable content was found. Nothing was imported. */
-  ["com.myoxus.import.word.empty"](): string;
+  ["com.myoxus.import.text-doc.empty"](): string;
   /** Select one readable Office file (.docx, .docm, .dotx, .dotm, .doc, .odt, .fodt, or .rtf). The selected file could not be imported. */
-  ["com.myoxus.import.word.format"](): string;
+  ["com.myoxus.import.text-doc.format"](): string;
   /** The password is incorrect. Try again. */
-  ["com.myoxus.import.word.invalid-password"](): string;
+  ["com.myoxus.import.text-doc.invalid-password"](): string;
   /** Select one readable Office file (.docx, .doc, .odt, .fodt, or .rtf). The selected file could not be imported as a Myoxus page. */
-  ["com.myoxus.import.word.page-format"](): string;
-  /** Select one Word or Office file (.docx, .doc, .odt, .rtf). */
-  ["com.myoxus.import.word.page-selecting"](): string;
+  ["com.myoxus.import.text-doc.page-format"](): string;
+  /** Select one Office text file (.docx, .doc, .odt, .rtf). */
+  ["com.myoxus.import.text-doc.page-selecting"](): string;
   /** This document is password-protected. Enter the password to unlock and import it. */
-  ["com.myoxus.import.word.password-required"](): string;
+  ["com.myoxus.import.text-doc.password-required"](): string;
   /** The document is being imported. Closing this message does not undo creation. */
-  ["com.myoxus.import.word.pending"](): string;
+  ["com.myoxus.import.text-doc.pending"](): string;
   /** You do not have permission to create documents in this workspace. */
-  ["com.myoxus.import.word.permission"](): string;
+  ["com.myoxus.import.text-doc.permission"](): string;
   /** This file is blocked by the server's MIME or macro security policy. */
-  ["com.myoxus.import.word.policy"](): string;
-  /** Select one Word or Office file (.docx, .docm, .dotx, .dotm, .doc, .odt, .rtf). */
-  ["com.myoxus.import.word.selecting"](): string;
+  ["com.myoxus.import.text-doc.policy"](): string;
+  /** Select one Office text file (.docx, .docm, .dotx, .dotm, .doc, .odt, .rtf). */
+  ["com.myoxus.import.text-doc.selecting"](): string;
   /** This file exceeds the server's import limits. Choose a smaller document. */
-  ["com.myoxus.import.word.size"](): string;
+  ["com.myoxus.import.text-doc.size"](): string;
   /** The document was created, but its content is not ready in this view. Open the originating workspace's content list; do not import it again. */
-  ["com.myoxus.import.word.sync"](): string;
+  ["com.myoxus.import.text-doc.sync"](): string;
   /** Office import requires a connection to this workspace's server. Local workspaces are not supported. */
-  ["com.myoxus.import.word.unavailable"](): string;
+  ["com.myoxus.import.text-doc.unavailable"](): string;
   /** The response was lost; the document may already exist. Check this workspace's contents before importing again. This request will not be retried automatically. */
-  ["com.myoxus.import.word.unknown"](): string;
+  ["com.myoxus.import.text-doc.unknown"](): string;
   /** Import outcome unknown */
-  ["com.myoxus.import.word.unknown-title"](): string;
+  ["com.myoxus.import.text-doc.unknown-title"](): string;
   /** Excel (.xlsx) */
   ["com.myoxus.import.xlsx"](): string;
   /** Saved result */
@@ -20748,7 +20768,7 @@ export interface MyoxusI18nFunctions {
   /** Wait for the attachment upload to finish before converting. */
   ["com.myoxus.office.convert-to-page.uploading"](): string;
   /** Open as Text document */
-  ["com.myoxus.office.convert-to-word-doc"](): string;
+  ["com.myoxus.office.convert-to-text-doc"](): string;
   /** Convert and insert headings, lists, tables, and images directly at this position. */
   ["com.myoxus.office.insert-dialog.insert-here.description"](): string;
   /** Insert editable content here */
@@ -20766,9 +20786,9 @@ export interface MyoxusI18nFunctions {
   /** How would you like to add this document? */
   ["com.myoxus.office.insert-dialog.title"](): string;
   /** Keep full Office formatting in a native Text document and insert a link card here. */
-  ["com.myoxus.office.insert-dialog.word-doc.description"](): string;
+  ["com.myoxus.office.insert-dialog.text-doc.description"](): string;
   /** Store as linked Text document */
-  ["com.myoxus.office.insert-dialog.word-doc.title"](): string;
+  ["com.myoxus.office.insert-dialog.text-doc.title"](): string;
   /** Document password */
   ["com.myoxus.office.password.placeholder"](): string;
   /** Password required */
@@ -24466,1265 +24486,1265 @@ export interface MyoxusI18nFunctions {
   /** Table of contents */
   ["com.myoxus.wiki.toc.title"](): string;
   /** Unsafe link blocked */
-  ["com.myoxus.word-doc.canvas.blocked-link-title"](): string;
+  ["com.myoxus.text-doc.canvas.blocked-link-title"](): string;
   /** Document text */
-  ["com.myoxus.word-doc.canvas.body-label"](): string;
+  ["com.myoxus.text-doc.canvas.body-label"](): string;
   /** Close header and footer */
-  ["com.myoxus.word-doc.canvas.close-hf"](): string;
+  ["com.myoxus.text-doc.canvas.close-hf"](): string;
   /** Column break */
-  ["com.myoxus.word-doc.canvas.column-break"](): string;
+  ["com.myoxus.text-doc.canvas.column-break"](): string;
   /** Double-click to edit footer */
-  ["com.myoxus.word-doc.canvas.double-click-footer"](): string;
+  ["com.myoxus.text-doc.canvas.double-click-footer"](): string;
   /** Double-click to edit header */
-  ["com.myoxus.word-doc.canvas.double-click-header"](): string;
+  ["com.myoxus.text-doc.canvas.double-click-header"](): string;
   /** Footer — Section {{section}} */
-  ["com.myoxus.word-doc.canvas.footer-label"](options: { readonly ["section"]: string; }): string;
+  ["com.myoxus.text-doc.canvas.footer-label"](options: { readonly ["section"]: string; }): string;
   /** Header — Section {{section}} */
-  ["com.myoxus.word-doc.canvas.header-label"](options: { readonly ["section"]: string; }): string;
+  ["com.myoxus.text-doc.canvas.header-label"](options: { readonly ["section"]: string; }): string;
   /** Could not load document permissions and protection metadata. Editing is paused until the status can be verified. */
-  ["com.myoxus.word-doc.canvas.info-load-error"](): string;
+  ["com.myoxus.text-doc.canvas.info-load-error"](): string;
   /** Loading document… */
-  ["com.myoxus.word-doc.canvas.loading"](): string;
+  ["com.myoxus.text-doc.canvas.loading"](): string;
   /** Page break */
-  ["com.myoxus.word-doc.canvas.page-break"](): string;
+  ["com.myoxus.text-doc.canvas.page-break"](): string;
   /** Page {{page}} */
-  ["com.myoxus.word-doc.canvas.page-guide"](options: { readonly ["page"]: string; }): string;
+  ["com.myoxus.text-doc.canvas.page-guide"](options: { readonly ["page"]: string; }): string;
   /** Unsafe links or external images were removed on paste. */
-  ["com.myoxus.word-doc.canvas.paste-sanitized"](): string;
+  ["com.myoxus.text-doc.canvas.paste-sanitized"](): string;
   /** Accent 1 */
-  ["com.myoxus.word-doc.color.accent1"](): string;
+  ["com.myoxus.text-doc.color.accent1"](): string;
   /** Accent 2 */
-  ["com.myoxus.word-doc.color.accent2"](): string;
+  ["com.myoxus.text-doc.color.accent2"](): string;
   /** Accent 3 */
-  ["com.myoxus.word-doc.color.accent3"](): string;
+  ["com.myoxus.text-doc.color.accent3"](): string;
   /** Accent 4 */
-  ["com.myoxus.word-doc.color.accent4"](): string;
+  ["com.myoxus.text-doc.color.accent4"](): string;
   /** Accent 5 */
-  ["com.myoxus.word-doc.color.accent5"](): string;
+  ["com.myoxus.text-doc.color.accent5"](): string;
   /** Accent 6 */
-  ["com.myoxus.word-doc.color.accent6"](): string;
+  ["com.myoxus.text-doc.color.accent6"](): string;
   /** Text/Background – Dark 1 */
-  ["com.myoxus.word-doc.color.dk1"](): string;
+  ["com.myoxus.text-doc.color.dk1"](): string;
   /** Text/Background – Dark 2 */
-  ["com.myoxus.word-doc.color.dk2"](): string;
+  ["com.myoxus.text-doc.color.dk2"](): string;
   /** Followed hyperlink */
-  ["com.myoxus.word-doc.color.fol-hlink"](): string;
+  ["com.myoxus.text-doc.color.fol-hlink"](): string;
   /** Hyperlink */
-  ["com.myoxus.word-doc.color.hlink"](): string;
+  ["com.myoxus.text-doc.color.hlink"](): string;
   /** Text/Background – Light 1 */
-  ["com.myoxus.word-doc.color.lt1"](): string;
+  ["com.myoxus.text-doc.color.lt1"](): string;
   /** Text/Background – Light 2 */
-  ["com.myoxus.word-doc.color.lt2"](): string;
-  /** {{name}} (Word) */
-  ["com.myoxus.word-doc.comment.external-author"](options: { readonly ["name"]: string; }): string;
+  ["com.myoxus.text-doc.color.lt2"](): string;
+  /** {{name}} (DOCX) */
+  ["com.myoxus.text-doc.comment.external-author"](options: { readonly ["name"]: string; }): string;
   /** Document actions */
-  ["com.myoxus.word-doc.context-menu.label"](): string;
+  ["com.myoxus.text-doc.context-menu.label"](): string;
   /** New comment */
-  ["com.myoxus.word-doc.context-menu.new-comment"](): string;
+  ["com.myoxus.text-doc.context-menu.new-comment"](): string;
   /** Add choice… */
-  ["com.myoxus.word-doc.control.add-item-placeholder"](): string;
+  ["com.myoxus.text-doc.control.add-item-placeholder"](): string;
   /** Apply */
-  ["com.myoxus.word-doc.control.apply"](): string;
+  ["com.myoxus.text-doc.control.apply"](): string;
   /** Choose an option */
-  ["com.myoxus.word-doc.control.choose-option"](): string;
+  ["com.myoxus.text-doc.control.choose-option"](): string;
   /** Content editing is locked on this control. */
-  ["com.myoxus.word-doc.control.content-locked-hint"](): string;
+  ["com.myoxus.text-doc.control.content-locked-hint"](): string;
   /** Option 1 */
-  ["com.myoxus.word-doc.control.default-option-1"](): string;
+  ["com.myoxus.text-doc.control.default-option-1"](): string;
   /** Option 2 */
-  ["com.myoxus.word-doc.control.default-option-2"](): string;
+  ["com.myoxus.text-doc.control.default-option-2"](): string;
   /** Option 3 */
-  ["com.myoxus.word-doc.control.default-option-3"](): string;
+  ["com.myoxus.text-doc.control.default-option-3"](): string;
   /** Delete control */
-  ["com.myoxus.word-doc.control.delete"](): string;
+  ["com.myoxus.text-doc.control.delete"](): string;
   /** Type a value or pick from the list */
-  ["com.myoxus.word-doc.control.enter-or-choose"](): string;
+  ["com.myoxus.text-doc.control.enter-or-choose"](): string;
   /** List choices */
-  ["com.myoxus.word-doc.control.items"](): string;
+  ["com.myoxus.text-doc.control.items"](): string;
   /** Check box */
-  ["com.myoxus.word-doc.control.kind.checkbox"](): string;
+  ["com.myoxus.text-doc.control.kind.checkbox"](): string;
   /** Combo box */
-  ["com.myoxus.word-doc.control.kind.combobox"](): string;
+  ["com.myoxus.text-doc.control.kind.combobox"](): string;
   /** Date picker */
-  ["com.myoxus.word-doc.control.kind.date"](): string;
+  ["com.myoxus.text-doc.control.kind.date"](): string;
   /** Drop-down list */
-  ["com.myoxus.word-doc.control.kind.dropdown"](): string;
+  ["com.myoxus.text-doc.control.kind.dropdown"](): string;
   /** Preserved control */
-  ["com.myoxus.word-doc.control.kind.preserved"](): string;
+  ["com.myoxus.text-doc.control.kind.preserved"](): string;
   /** Rich text */
-  ["com.myoxus.word-doc.control.kind.richtext"](): string;
+  ["com.myoxus.text-doc.control.kind.richtext"](): string;
   /** Plain text */
-  ["com.myoxus.word-doc.control.kind.text"](): string;
+  ["com.myoxus.text-doc.control.kind.text"](): string;
   /** Locking */
-  ["com.myoxus.word-doc.control.lock"](): string;
+  ["com.myoxus.text-doc.control.lock"](): string;
   /** Prevent editing content */
-  ["com.myoxus.word-doc.control.lock.content-locked"](): string;
+  ["com.myoxus.text-doc.control.lock.content-locked"](): string;
   /** Lock control and content */
-  ["com.myoxus.word-doc.control.lock.sdt-content-locked"](): string;
+  ["com.myoxus.text-doc.control.lock.sdt-content-locked"](): string;
   /** Prevent deleting control */
-  ["com.myoxus.word-doc.control.lock.sdt-locked"](): string;
+  ["com.myoxus.text-doc.control.lock.sdt-locked"](): string;
   /** Unlocked */
-  ["com.myoxus.word-doc.control.lock.unlocked"](): string;
+  ["com.myoxus.text-doc.control.lock.unlocked"](): string;
   /** Allow multiple lines */
-  ["com.myoxus.word-doc.control.multi-line"](): string;
+  ["com.myoxus.text-doc.control.multi-line"](): string;
   /** Placeholder text */
-  ["com.myoxus.word-doc.control.placeholder"](): string;
+  ["com.myoxus.text-doc.control.placeholder"](): string;
   /** Control properties */
-  ["com.myoxus.word-doc.control.properties"](): string;
+  ["com.myoxus.text-doc.control.properties"](): string;
   /** Tag */
-  ["com.myoxus.word-doc.control.tag"](): string;
+  ["com.myoxus.text-doc.control.tag"](): string;
   /** Remove control after editing */
-  ["com.myoxus.word-doc.control.temporary"](): string;
+  ["com.myoxus.text-doc.control.temporary"](): string;
   /** Title */
-  ["com.myoxus.word-doc.control.title"](): string;
+  ["com.myoxus.text-doc.control.title"](): string;
   /** Remove control (keep text) */
-  ["com.myoxus.word-doc.control.unwrap"](): string;
+  ["com.myoxus.text-doc.control.unwrap"](): string;
   /** Value */
-  ["com.myoxus.word-doc.control.value"](): string;
+  ["com.myoxus.text-doc.control.value"](): string;
   /** Could not create the new Text document. Try again. */
-  ["com.myoxus.word-doc.create-error"](): string;
+  ["com.myoxus.text-doc.create-error"](): string;
   /** Current file (.{{ext}}) */
-  ["com.myoxus.word-doc.download.current"](options: { readonly ["ext"]: string; }): string;
+  ["com.myoxus.text-doc.download.current"](options: { readonly ["ext"]: string; }): string;
   /** Download this version (.{{ext}}) */
-  ["com.myoxus.word-doc.download.history-version"](options: { readonly ["ext"]: string; }): string;
+  ["com.myoxus.text-doc.download.history-version"](options: { readonly ["ext"]: string; }): string;
   /** Download document */
-  ["com.myoxus.word-doc.download.menu"](): string;
+  ["com.myoxus.text-doc.download.menu"](): string;
   /** Original uploaded file (.{{ext}}) */
-  ["com.myoxus.word-doc.download.original"](options: { readonly ["ext"]: string; }): string;
+  ["com.myoxus.text-doc.download.original"](options: { readonly ["ext"]: string; }): string;
   /** Download as PDF */
-  ["com.myoxus.word-doc.download.pdf"](): string;
+  ["com.myoxus.text-doc.download.pdf"](): string;
   /** This document contains external mail-merge connections. Exporting removes those links from the downloaded file. */
-  ["com.myoxus.word-doc.export.mail-merge-description"](): string;
+  ["com.myoxus.text-doc.export.mail-merge-description"](): string;
   /** Discard mail-merge links? */
-  ["com.myoxus.word-doc.export.mail-merge-title"](): string;
+  ["com.myoxus.text-doc.export.mail-merge-title"](): string;
   /** Bookmark */
-  ["com.myoxus.word-doc.fields.bookmark"](): string;
+  ["com.myoxus.text-doc.fields.bookmark"](): string;
   /** A bookmark with this name already exists. */
-  ["com.myoxus.word-doc.fields.bookmark-duplicate"](): string;
+  ["com.myoxus.text-doc.fields.bookmark-duplicate"](): string;
   /** No bookmarks in this document yet. */
-  ["com.myoxus.word-doc.fields.bookmark-empty"](): string;
+  ["com.myoxus.text-doc.fields.bookmark-empty"](): string;
   /** Go to bookmark */
-  ["com.myoxus.word-doc.fields.bookmark-goto"](): string;
+  ["com.myoxus.text-doc.fields.bookmark-goto"](): string;
   /** Use 1–40 letters, digits, or underscores starting with a letter or underscore. */
-  ["com.myoxus.word-doc.fields.bookmark-invalid"](): string;
+  ["com.myoxus.text-doc.fields.bookmark-invalid"](): string;
   /** Target bookmark */
-  ["com.myoxus.word-doc.fields.bookmark-target"](): string;
+  ["com.myoxus.text-doc.fields.bookmark-target"](): string;
   /** Toggle field code (Shift+F9) */
-  ["com.myoxus.word-doc.fields.code-toggle"](): string;
+  ["com.myoxus.text-doc.fields.code-toggle"](): string;
   /** Date format */
-  ["com.myoxus.word-doc.fields.date-format"](): string;
+  ["com.myoxus.text-doc.fields.date-format"](): string;
   /** Display equation */
-  ["com.myoxus.word-doc.fields.equation-display"](): string;
+  ["com.myoxus.text-doc.fields.equation-display"](): string;
   /** Edit equation */
-  ["com.myoxus.word-doc.fields.equation-edit"](): string;
+  ["com.myoxus.text-doc.fields.equation-edit"](): string;
   /** Follow link */
-  ["com.myoxus.word-doc.fields.follow-link"](): string;
+  ["com.myoxus.text-doc.fields.follow-link"](): string;
   /** Fields & Bookmarks */
-  ["com.myoxus.word-doc.fields.group"](): string;
+  ["com.myoxus.text-doc.fields.group"](): string;
   /** Link to bookmark */
-  ["com.myoxus.word-doc.fields.hyperlink-as-link"](): string;
+  ["com.myoxus.text-doc.fields.hyperlink-as-link"](): string;
   /** Only https://, http://, mailto:, and #bookmark targets are allowed. */
-  ["com.myoxus.word-doc.fields.hyperlink-invalid"](): string;
+  ["com.myoxus.text-doc.fields.hyperlink-invalid"](): string;
   /** Target URL or #bookmark */
-  ["com.myoxus.word-doc.fields.hyperlink-url"](): string;
+  ["com.myoxus.text-doc.fields.hyperlink-url"](): string;
   /** Insert field */
-  ["com.myoxus.word-doc.fields.insert-field"](): string;
+  ["com.myoxus.text-doc.fields.insert-field"](): string;
   /** Locked */
-  ["com.myoxus.word-doc.fields.locked-badge"](): string;
+  ["com.myoxus.text-doc.fields.locked-badge"](): string;
   /** Create a bookmark first. */
-  ["com.myoxus.word-doc.fields.no-bookmarks"](): string;
+  ["com.myoxus.text-doc.fields.no-bookmarks"](): string;
   /** Update fields */
-  ["com.myoxus.word-doc.fields.refresh"](): string;
+  ["com.myoxus.text-doc.fields.refresh"](): string;
   /** Fields updated: {{count}} */
-  ["com.myoxus.word-doc.fields.refresh-done"](options: { readonly ["count"]: string; }): string;
+  ["com.myoxus.text-doc.fields.refresh-done"](options: { readonly ["count"]: string; }): string;
   /** Fields updated: {{count}} ({{locked}} locked) */
-  ["com.myoxus.word-doc.fields.refresh-done-locked"](options: { readonly ["count"]: string; readonly ["locked"]: string; }): string;
+  ["com.myoxus.text-doc.fields.refresh-done-locked"](options: { readonly ["count"]: string; readonly ["locked"]: string; }): string;
   /** No updatable fields found. */
-  ["com.myoxus.word-doc.fields.refresh-none"](): string;
+  ["com.myoxus.text-doc.fields.refresh-none"](): string;
   /** Sequence identifier */
-  ["com.myoxus.word-doc.fields.seq-identifier"](): string;
+  ["com.myoxus.text-doc.fields.seq-identifier"](): string;
   /** No headings found. Apply Heading 1–3 styles and update fields. */
-  ["com.myoxus.word-doc.fields.toc-empty"](): string;
+  ["com.myoxus.text-doc.fields.toc-empty"](): string;
   /** Table of contents (updating…) */
-  ["com.myoxus.word-doc.fields.toc-placeholder"](): string;
+  ["com.myoxus.text-doc.fields.toc-placeholder"](): string;
   /** Field type */
-  ["com.myoxus.word-doc.fields.type"](): string;
+  ["com.myoxus.text-doc.fields.type"](): string;
   /** Date (DATE) */
-  ["com.myoxus.word-doc.fields.type.date"](): string;
+  ["com.myoxus.text-doc.fields.type.date"](): string;
   /** Hyperlink (HYPERLINK) */
-  ["com.myoxus.word-doc.fields.type.hyperlink"](): string;
+  ["com.myoxus.text-doc.fields.type.hyperlink"](): string;
   /** Total pages (NUMPAGES) */
-  ["com.myoxus.word-doc.fields.type.numpages"](): string;
+  ["com.myoxus.text-doc.fields.type.numpages"](): string;
   /** Page number (PAGE) */
-  ["com.myoxus.word-doc.fields.type.page"](): string;
+  ["com.myoxus.text-doc.fields.type.page"](): string;
   /** Page reference (PAGEREF) */
-  ["com.myoxus.word-doc.fields.type.pageref"](): string;
+  ["com.myoxus.text-doc.fields.type.pageref"](): string;
   /** Bookmark reference (REF) */
-  ["com.myoxus.word-doc.fields.type.ref"](): string;
+  ["com.myoxus.text-doc.fields.type.ref"](): string;
   /** Sequence number (SEQ) */
-  ["com.myoxus.word-doc.fields.type.seq"](): string;
+  ["com.myoxus.text-doc.fields.type.seq"](): string;
   /** Format Painter */
-  ["com.myoxus.word-doc.format-painter.label"](): string;
+  ["com.myoxus.text-doc.format-painter.label"](): string;
   /** Format Painter locked — Click again or press Esc to stop */
-  ["com.myoxus.word-doc.format-painter.locked-tooltip"](): string;
+  ["com.myoxus.text-doc.format-painter.locked-tooltip"](): string;
   /** Format Painter active — Select target text or press Esc to cancel */
-  ["com.myoxus.word-doc.format-painter.single-tooltip"](): string;
+  ["com.myoxus.text-doc.format-painter.single-tooltip"](): string;
   /** Format Painter — Click once to copy formatting, double-click or Shift+click to lock */
-  ["com.myoxus.word-doc.format-painter.tooltip"](): string;
+  ["com.myoxus.text-doc.format-painter.tooltip"](): string;
   /** Different first page */
-  ["com.myoxus.word-doc.hf.different-first-page"](): string;
+  ["com.myoxus.text-doc.hf.different-first-page"](): string;
   /** Different odd & even */
-  ["com.myoxus.word-doc.hf.different-odd-even"](): string;
+  ["com.myoxus.text-doc.hf.different-odd-even"](): string;
   /** Edit even page footer */
-  ["com.myoxus.word-doc.hf.edit-even-footer"](): string;
+  ["com.myoxus.text-doc.hf.edit-even-footer"](): string;
   /** Edit even page header */
-  ["com.myoxus.word-doc.hf.edit-even-header"](): string;
+  ["com.myoxus.text-doc.hf.edit-even-header"](): string;
   /** Edit first page footer */
-  ["com.myoxus.word-doc.hf.edit-first-footer"](): string;
+  ["com.myoxus.text-doc.hf.edit-first-footer"](): string;
   /** Edit first page header */
-  ["com.myoxus.word-doc.hf.edit-first-header"](): string;
+  ["com.myoxus.text-doc.hf.edit-first-header"](): string;
   /** Edit footer */
-  ["com.myoxus.word-doc.hf.edit-footer"](): string;
+  ["com.myoxus.text-doc.hf.edit-footer"](): string;
   /** Edit header */
-  ["com.myoxus.word-doc.hf.edit-header"](): string;
+  ["com.myoxus.text-doc.hf.edit-header"](): string;
   /** Footer */
-  ["com.myoxus.word-doc.hf.footer"](): string;
+  ["com.myoxus.text-doc.hf.footer"](): string;
   /** Even page footer — Section {{section}} */
-  ["com.myoxus.word-doc.hf.footer-even-label"](options: { readonly ["section"]: string; }): string;
+  ["com.myoxus.text-doc.hf.footer-even-label"](options: { readonly ["section"]: string; }): string;
   /** First page footer — Section {{section}} */
-  ["com.myoxus.word-doc.hf.footer-first-label"](options: { readonly ["section"]: string; }): string;
+  ["com.myoxus.text-doc.hf.footer-first-label"](options: { readonly ["section"]: string; }): string;
   /** Go to footer */
-  ["com.myoxus.word-doc.hf.go-to-footer"](): string;
+  ["com.myoxus.text-doc.hf.go-to-footer"](): string;
   /** Go to header */
-  ["com.myoxus.word-doc.hf.go-to-header"](): string;
+  ["com.myoxus.text-doc.hf.go-to-header"](): string;
   /** Header */
-  ["com.myoxus.word-doc.hf.header"](): string;
+  ["com.myoxus.text-doc.hf.header"](): string;
   /** Even page header — Section {{section}} */
-  ["com.myoxus.word-doc.hf.header-even-label"](options: { readonly ["section"]: string; }): string;
+  ["com.myoxus.text-doc.hf.header-even-label"](options: { readonly ["section"]: string; }): string;
   /** First page header — Section {{section}} */
-  ["com.myoxus.word-doc.hf.header-first-label"](options: { readonly ["section"]: string; }): string;
+  ["com.myoxus.text-doc.hf.header-first-label"](options: { readonly ["section"]: string; }): string;
   /** Link to previous */
-  ["com.myoxus.word-doc.hf.link-to-previous"](): string;
+  ["com.myoxus.text-doc.hf.link-to-previous"](): string;
   /** Next section */
-  ["com.myoxus.word-doc.hf.next-section"](): string;
+  ["com.myoxus.text-doc.hf.next-section"](): string;
   /** Options */
-  ["com.myoxus.word-doc.hf.options"](): string;
+  ["com.myoxus.text-doc.hf.options"](): string;
   /** Bottom of page — Page # */
-  ["com.myoxus.word-doc.hf.page-num.bottom-simple"](): string;
+  ["com.myoxus.text-doc.hf.page-num.bottom-simple"](): string;
   /** Bottom of page — Page # / Total */
-  ["com.myoxus.word-doc.hf.page-num.bottom-total"](): string;
+  ["com.myoxus.text-doc.hf.page-num.bottom-total"](): string;
   /** Continue from previous section */
-  ["com.myoxus.word-doc.hf.page-num.continue"](): string;
+  ["com.myoxus.text-doc.hf.page-num.continue"](): string;
   /** Current position — Page # */
-  ["com.myoxus.word-doc.hf.page-num.current-simple"](): string;
+  ["com.myoxus.text-doc.hf.page-num.current-simple"](): string;
   /** Current position — Page # / Total */
-  ["com.myoxus.word-doc.hf.page-num.current-total"](): string;
+  ["com.myoxus.text-doc.hf.page-num.current-total"](): string;
   /** Format page numbers */
-  ["com.myoxus.word-doc.hf.page-num.format-btn"](): string;
+  ["com.myoxus.text-doc.hf.page-num.format-btn"](): string;
   /** Page # */
-  ["com.myoxus.word-doc.hf.page-num.preset-page"](): string;
+  ["com.myoxus.text-doc.hf.page-num.preset-page"](): string;
   /** Page # / Total */
-  ["com.myoxus.word-doc.hf.page-num.preset-total"](): string;
+  ["com.myoxus.text-doc.hf.page-num.preset-total"](): string;
   /** Top of page — Page # */
-  ["com.myoxus.word-doc.hf.page-num.top-simple"](): string;
+  ["com.myoxus.text-doc.hf.page-num.top-simple"](): string;
   /** Top of page — Page # / Total */
-  ["com.myoxus.word-doc.hf.page-num.top-total"](): string;
+  ["com.myoxus.text-doc.hf.page-num.top-total"](): string;
   /** Page number */
-  ["com.myoxus.word-doc.hf.page-number"](): string;
+  ["com.myoxus.text-doc.hf.page-number"](): string;
   /** Previous section */
-  ["com.myoxus.word-doc.hf.prev-section"](): string;
+  ["com.myoxus.text-doc.hf.prev-section"](): string;
   /** Remove footer */
-  ["com.myoxus.word-doc.hf.remove-footer"](): string;
+  ["com.myoxus.text-doc.hf.remove-footer"](): string;
   /** Remove header */
-  ["com.myoxus.word-doc.hf.remove-header"](): string;
+  ["com.myoxus.text-doc.hf.remove-header"](): string;
   /** Same as previous */
-  ["com.myoxus.word-doc.hf.same-as-previous"](): string;
+  ["com.myoxus.text-doc.hf.same-as-previous"](): string;
   /** Header or footer variant */
-  ["com.myoxus.word-doc.hf.slot-menu-label"](): string;
+  ["com.myoxus.text-doc.hf.slot-menu-label"](): string;
   /** Even pages */
-  ["com.myoxus.word-doc.hf.slot.even"](): string;
+  ["com.myoxus.text-doc.hf.slot.even"](): string;
   /** Black */
-  ["com.myoxus.word-doc.highlight.black"](): string;
+  ["com.myoxus.text-doc.highlight.black"](): string;
   /** Blue */
-  ["com.myoxus.word-doc.highlight.blue"](): string;
+  ["com.myoxus.text-doc.highlight.blue"](): string;
   /** Bright green */
-  ["com.myoxus.word-doc.highlight.bright-green"](): string;
+  ["com.myoxus.text-doc.highlight.bright-green"](): string;
   /** Dark blue */
-  ["com.myoxus.word-doc.highlight.dark-blue"](): string;
+  ["com.myoxus.text-doc.highlight.dark-blue"](): string;
   /** Dark red */
-  ["com.myoxus.word-doc.highlight.dark-red"](): string;
+  ["com.myoxus.text-doc.highlight.dark-red"](): string;
   /** Dark yellow */
-  ["com.myoxus.word-doc.highlight.dark-yellow"](): string;
+  ["com.myoxus.text-doc.highlight.dark-yellow"](): string;
   /** Gray 25% */
-  ["com.myoxus.word-doc.highlight.gray25"](): string;
+  ["com.myoxus.text-doc.highlight.gray25"](): string;
   /** Gray 50% */
-  ["com.myoxus.word-doc.highlight.gray50"](): string;
+  ["com.myoxus.text-doc.highlight.gray50"](): string;
   /** Green */
-  ["com.myoxus.word-doc.highlight.green"](): string;
+  ["com.myoxus.text-doc.highlight.green"](): string;
   /** No color */
-  ["com.myoxus.word-doc.highlight.none"](): string;
+  ["com.myoxus.text-doc.highlight.none"](): string;
   /** Pink */
-  ["com.myoxus.word-doc.highlight.pink"](): string;
+  ["com.myoxus.text-doc.highlight.pink"](): string;
   /** Red */
-  ["com.myoxus.word-doc.highlight.red"](): string;
+  ["com.myoxus.text-doc.highlight.red"](): string;
   /** Teal */
-  ["com.myoxus.word-doc.highlight.teal"](): string;
+  ["com.myoxus.text-doc.highlight.teal"](): string;
   /** Turquoise */
-  ["com.myoxus.word-doc.highlight.turquoise"](): string;
+  ["com.myoxus.text-doc.highlight.turquoise"](): string;
   /** Violet */
-  ["com.myoxus.word-doc.highlight.violet"](): string;
+  ["com.myoxus.text-doc.highlight.violet"](): string;
   /** White */
-  ["com.myoxus.word-doc.highlight.white"](): string;
+  ["com.myoxus.text-doc.highlight.white"](): string;
   /** Yellow */
-  ["com.myoxus.word-doc.highlight.yellow"](): string;
+  ["com.myoxus.text-doc.highlight.yellow"](): string;
   /** This saved version contains no visible text blocks. */
-  ["com.myoxus.word-doc.history.snapshot-empty"](): string;
+  ["com.myoxus.text-doc.history.snapshot-empty"](): string;
   /** Could not load the selected historical version. */
-  ["com.myoxus.word-doc.history.snapshot-load-error"](): string;
+  ["com.myoxus.text-doc.history.snapshot-load-error"](): string;
   /** Text preview of this saved version. Use “Changes to current” to compare, or download this version. */
-  ["com.myoxus.word-doc.history.snapshot-notice"](): string;
+  ["com.myoxus.text-doc.history.snapshot-notice"](): string;
   /** Horizontal alignment */
-  ["com.myoxus.word-doc.image.align"](): string;
+  ["com.myoxus.text-doc.image.align"](): string;
   /** Mark as decorative */
-  ["com.myoxus.word-doc.image.alt-decorative"](): string;
+  ["com.myoxus.text-doc.image.alt-decorative"](): string;
   /** Alt text */
-  ["com.myoxus.word-doc.image.alt-text"](): string;
+  ["com.myoxus.text-doc.image.alt-text"](): string;
   /** Crop */
-  ["com.myoxus.word-doc.image.crop"](): string;
+  ["com.myoxus.text-doc.image.crop"](): string;
   /** Bottom (%) */
-  ["com.myoxus.word-doc.image.crop-bottom"](): string;
+  ["com.myoxus.text-doc.image.crop-bottom"](): string;
   /** Left (%) */
-  ["com.myoxus.word-doc.image.crop-left"](): string;
+  ["com.myoxus.text-doc.image.crop-left"](): string;
   /** Reset crop */
-  ["com.myoxus.word-doc.image.crop-reset"](): string;
+  ["com.myoxus.text-doc.image.crop-reset"](): string;
   /** Right (%) */
-  ["com.myoxus.word-doc.image.crop-right"](): string;
+  ["com.myoxus.text-doc.image.crop-right"](): string;
   /** Top (%) */
-  ["com.myoxus.word-doc.image.crop-top"](): string;
+  ["com.myoxus.text-doc.image.crop-top"](): string;
   /** Delete image */
-  ["com.myoxus.word-doc.image.delete"](): string;
+  ["com.myoxus.text-doc.image.delete"](): string;
   /** Figure */
-  ["com.myoxus.word-doc.image.figure-label"](): string;
+  ["com.myoxus.text-doc.image.figure-label"](): string;
   /** Flip horizontal */
-  ["com.myoxus.word-doc.image.flip-h"](): string;
+  ["com.myoxus.text-doc.image.flip-h"](): string;
   /** Alt text & link */
-  ["com.myoxus.word-doc.image.group.accessibility"](): string;
+  ["com.myoxus.text-doc.image.group.accessibility"](): string;
   /** Text wrap */
-  ["com.myoxus.word-doc.image.group.arrange"](): string;
+  ["com.myoxus.text-doc.image.group.arrange"](): string;
   /** Size & crop */
-  ["com.myoxus.word-doc.image.group.size"](): string;
+  ["com.myoxus.text-doc.image.group.size"](): string;
   /** Insert image */
-  ["com.myoxus.word-doc.image.insert"](): string;
+  ["com.myoxus.text-doc.image.insert"](): string;
   /** Chart */
-  ["com.myoxus.word-doc.image.kind.chart"](): string;
+  ["com.myoxus.text-doc.image.kind.chart"](): string;
   /** Graphic */
-  ["com.myoxus.word-doc.image.kind.graphic"](): string;
+  ["com.myoxus.text-doc.image.kind.graphic"](): string;
   /** Drawing group */
-  ["com.myoxus.word-doc.image.kind.group"](): string;
+  ["com.myoxus.text-doc.image.kind.group"](): string;
   /** Ink drawing */
-  ["com.myoxus.word-doc.image.kind.ink"](): string;
+  ["com.myoxus.text-doc.image.kind.ink"](): string;
   /** OLE object */
-  ["com.myoxus.word-doc.image.kind.ole"](): string;
+  ["com.myoxus.text-doc.image.kind.ole"](): string;
   /** SmartArt */
-  ["com.myoxus.word-doc.image.kind.smartart"](): string;
+  ["com.myoxus.text-doc.image.kind.smartart"](): string;
   /** Image preview unavailable */
-  ["com.myoxus.word-doc.image.load-error"](): string;
+  ["com.myoxus.text-doc.image.load-error"](): string;
   /** Lock aspect ratio */
-  ["com.myoxus.word-doc.image.lock-aspect"](): string;
+  ["com.myoxus.text-doc.image.lock-aspect"](): string;
   /** Preserved: {{kind}} */
-  ["com.myoxus.word-doc.image.preserved-badge"](options: { readonly ["kind"]: string; }): string;
-  /** Preserved from the Word document and kept intact on export. */
-  ["com.myoxus.word-doc.image.preserved-hint"](): string;
+  ["com.myoxus.text-doc.image.preserved-badge"](options: { readonly ["kind"]: string; }): string;
+  /** Preserved from the source .docx file and kept intact on export. */
+  ["com.myoxus.text-doc.image.preserved-hint"](): string;
   /** Remove link */
-  ["com.myoxus.word-doc.image.remove-link"](): string;
+  ["com.myoxus.text-doc.image.remove-link"](): string;
   /** Reset image */
-  ["com.myoxus.word-doc.image.reset"](): string;
+  ["com.myoxus.text-doc.image.reset"](): string;
   /** Resize image */
-  ["com.myoxus.word-doc.image.resize-handle"](): string;
+  ["com.myoxus.text-doc.image.resize-handle"](): string;
   /** Rotate 90° */
-  ["com.myoxus.word-doc.image.rotate-90"](): string;
+  ["com.myoxus.text-doc.image.rotate-90"](): string;
   /** Unsupported image format or file exceeds size limit. */
-  ["com.myoxus.word-doc.image.unsupported"](): string;
+  ["com.myoxus.text-doc.image.unsupported"](): string;
   /** Could not upload image. */
-  ["com.myoxus.word-doc.image.upload-failed"](): string;
+  ["com.myoxus.text-doc.image.upload-failed"](): string;
   /** Uploading image… */
-  ["com.myoxus.word-doc.image.uploading"](): string;
+  ["com.myoxus.text-doc.image.uploading"](): string;
   /** Wrap text */
-  ["com.myoxus.word-doc.image.wrap"](): string;
+  ["com.myoxus.text-doc.image.wrap"](): string;
   /** Behind text */
-  ["com.myoxus.word-doc.image.wrap.behind"](): string;
+  ["com.myoxus.text-doc.image.wrap.behind"](): string;
   /** In front of text */
-  ["com.myoxus.word-doc.image.wrap.in-front"](): string;
+  ["com.myoxus.text-doc.image.wrap.in-front"](): string;
   /** In line with text */
-  ["com.myoxus.word-doc.image.wrap.inline"](): string;
+  ["com.myoxus.text-doc.image.wrap.inline"](): string;
   /** Square */
-  ["com.myoxus.word-doc.image.wrap.square"](): string;
+  ["com.myoxus.text-doc.image.wrap.square"](): string;
   /** Through */
-  ["com.myoxus.word-doc.image.wrap.through"](): string;
+  ["com.myoxus.text-doc.image.wrap.through"](): string;
   /** Tight */
-  ["com.myoxus.word-doc.image.wrap.tight"](): string;
+  ["com.myoxus.text-doc.image.wrap.tight"](): string;
   /** Top and bottom */
-  ["com.myoxus.word-doc.image.wrap.top-bottom"](): string;
+  ["com.myoxus.text-doc.image.wrap.top-bottom"](): string;
   /** Section break (Continuous) */
-  ["com.myoxus.word-doc.layout.breaks.section-continuous"](): string;
+  ["com.myoxus.text-doc.layout.breaks.section-continuous"](): string;
   /** Section break (Even page) */
-  ["com.myoxus.word-doc.layout.breaks.section-even"](): string;
+  ["com.myoxus.text-doc.layout.breaks.section-even"](): string;
   /** Section break (Next page) */
-  ["com.myoxus.word-doc.layout.breaks.section-next-page"](): string;
+  ["com.myoxus.text-doc.layout.breaks.section-next-page"](): string;
   /** Section break (Odd page) */
-  ["com.myoxus.word-doc.layout.breaks.section-odd"](): string;
+  ["com.myoxus.text-doc.layout.breaks.section-odd"](): string;
   /** Section breaks */
-  ["com.myoxus.word-doc.layout.breaks.sections-heading"](): string;
+  ["com.myoxus.text-doc.layout.breaks.sections-heading"](): string;
   /** {{count}} column */
-  ["com.myoxus.word-doc.layout.columns.count_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  ["com.myoxus.text-doc.layout.columns.count_one"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** {{count}} columns */
-  ["com.myoxus.word-doc.layout.columns.count_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  ["com.myoxus.text-doc.layout.columns.count_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Column spacing ({{unit}}) */
-  ["com.myoxus.word-doc.layout.columns.gap"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.columns.gap"](options: { readonly ["unit"]: string; }): string;
   /** Columns */
-  ["com.myoxus.word-doc.layout.columns.label"](): string;
+  ["com.myoxus.text-doc.layout.columns.label"](): string;
   /** More columns… */
-  ["com.myoxus.word-doc.layout.columns.more"](): string;
+  ["com.myoxus.text-doc.layout.columns.more"](): string;
   /** Line between columns */
-  ["com.myoxus.word-doc.layout.columns.separator"](): string;
+  ["com.myoxus.text-doc.layout.columns.separator"](): string;
   /** Document */
-  ["com.myoxus.word-doc.layout.group.document"](): string;
+  ["com.myoxus.text-doc.layout.group.document"](): string;
   /** Page background */
-  ["com.myoxus.word-doc.layout.group.page-background"](): string;
+  ["com.myoxus.text-doc.layout.group.page-background"](): string;
   /** Page setup */
-  ["com.myoxus.word-doc.layout.group.page-setup"](): string;
+  ["com.myoxus.text-doc.layout.group.page-setup"](): string;
   /** Continuous */
-  ["com.myoxus.word-doc.layout.line-numbers.continuous"](): string;
+  ["com.myoxus.text-doc.layout.line-numbers.continuous"](): string;
   /** Count by */
-  ["com.myoxus.word-doc.layout.line-numbers.count-by"](): string;
+  ["com.myoxus.text-doc.layout.line-numbers.count-by"](): string;
   /** Line numbers */
-  ["com.myoxus.word-doc.layout.line-numbers.label"](): string;
+  ["com.myoxus.text-doc.layout.line-numbers.label"](): string;
   /** None */
-  ["com.myoxus.word-doc.layout.line-numbers.none"](): string;
+  ["com.myoxus.text-doc.layout.line-numbers.none"](): string;
   /** Restart each page */
-  ["com.myoxus.word-doc.layout.line-numbers.restart-page"](): string;
+  ["com.myoxus.text-doc.layout.line-numbers.restart-page"](): string;
   /** Restart each section */
-  ["com.myoxus.word-doc.layout.line-numbers.restart-section"](): string;
+  ["com.myoxus.text-doc.layout.line-numbers.restart-section"](): string;
   /** Start at */
-  ["com.myoxus.word-doc.layout.line-numbers.start-at"](): string;
+  ["com.myoxus.text-doc.layout.line-numbers.start-at"](): string;
   /** Custom margins… */
-  ["com.myoxus.word-doc.layout.margins.custom"](): string;
+  ["com.myoxus.text-doc.layout.margins.custom"](): string;
   /** Margins */
-  ["com.myoxus.word-doc.layout.margins.label"](): string;
+  ["com.myoxus.text-doc.layout.margins.label"](): string;
   /** Mirrored */
-  ["com.myoxus.word-doc.layout.margins.mirrored"](): string;
+  ["com.myoxus.text-doc.layout.margins.mirrored"](): string;
   /** Moderate */
-  ["com.myoxus.word-doc.layout.margins.moderate"](): string;
+  ["com.myoxus.text-doc.layout.margins.moderate"](): string;
   /** Narrow */
-  ["com.myoxus.word-doc.layout.margins.narrow"](): string;
+  ["com.myoxus.text-doc.layout.margins.narrow"](): string;
   /** Normal */
-  ["com.myoxus.word-doc.layout.margins.normal"](): string;
+  ["com.myoxus.text-doc.layout.margins.normal"](): string;
   /** Wide */
-  ["com.myoxus.word-doc.layout.margins.wide"](): string;
+  ["com.myoxus.text-doc.layout.margins.wide"](): string;
   /** Orientation */
-  ["com.myoxus.word-doc.layout.orientation.label"](): string;
+  ["com.myoxus.text-doc.layout.orientation.label"](): string;
   /** Landscape */
-  ["com.myoxus.word-doc.layout.orientation.landscape"](): string;
+  ["com.myoxus.text-doc.layout.orientation.landscape"](): string;
   /** Portrait */
-  ["com.myoxus.word-doc.layout.orientation.portrait"](): string;
+  ["com.myoxus.text-doc.layout.orientation.portrait"](): string;
   /** Box */
-  ["com.myoxus.word-doc.layout.page-borders.box"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.box"](): string;
   /** Double box */
-  ["com.myoxus.word-doc.layout.page-borders.box-double"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.box-double"](): string;
   /** Thick box */
-  ["com.myoxus.word-doc.layout.page-borders.box-thick"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.box-thick"](): string;
   /** Border color */
-  ["com.myoxus.word-doc.layout.page-borders.color"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.color"](): string;
   /** Page borders */
-  ["com.myoxus.word-doc.layout.page-borders.label"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.label"](): string;
   /** No border */
-  ["com.myoxus.word-doc.layout.page-borders.none"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.none"](): string;
   /** Border style */
-  ["com.myoxus.word-doc.layout.page-borders.style"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.style"](): string;
   /** Top & bottom */
-  ["com.myoxus.word-doc.layout.page-borders.top-bottom"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.top-bottom"](): string;
   /** Border width (pt) */
-  ["com.myoxus.word-doc.layout.page-borders.width"](): string;
+  ["com.myoxus.text-doc.layout.page-borders.width"](): string;
   /** Page color */
-  ["com.myoxus.word-doc.layout.page-color.label"](): string;
+  ["com.myoxus.text-doc.layout.page-color.label"](): string;
   /** No color */
-  ["com.myoxus.word-doc.layout.page-color.none"](): string;
+  ["com.myoxus.text-doc.layout.page-color.none"](): string;
   /** Bottom ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.bottom"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.bottom"](options: { readonly ["unit"]: string; }): string;
   /** Custom */
-  ["com.myoxus.word-doc.layout.page-setup.custom-size"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.custom-size"](): string;
   /** Footer distance ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.footer-dist"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.footer-dist"](options: { readonly ["unit"]: string; }): string;
   /** Gutter ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.gutter"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.gutter"](options: { readonly ["unit"]: string; }): string;
   /** Gutter at top */
-  ["com.myoxus.word-doc.layout.page-setup.gutter-top"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.gutter-top"](): string;
   /** Header distance ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.header-dist"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.header-dist"](options: { readonly ["unit"]: string; }): string;
   /** Height ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.height"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.height"](options: { readonly ["unit"]: string; }): string;
   /** Enter valid page dimensions and margins that fit within the page. */
-  ["com.myoxus.word-doc.layout.page-setup.invalid-dimensions"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.invalid-dimensions"](): string;
   /** Left ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.left"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.left"](options: { readonly ["unit"]: string; }): string;
   /** Mirror margins */
-  ["com.myoxus.word-doc.layout.page-setup.mirror-margins"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.mirror-margins"](): string;
   /** Right ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.right"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.right"](options: { readonly ["unit"]: string; }): string;
   /** Section start */
-  ["com.myoxus.word-doc.layout.page-setup.section-start"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.section-start"](): string;
   /** New column */
-  ["com.myoxus.word-doc.layout.page-setup.start-column"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.start-column"](): string;
   /** Continuous */
-  ["com.myoxus.word-doc.layout.page-setup.start-continuous"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.start-continuous"](): string;
   /** Even page */
-  ["com.myoxus.word-doc.layout.page-setup.start-even"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.start-even"](): string;
   /** Next page */
-  ["com.myoxus.word-doc.layout.page-setup.start-next-page"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.start-next-page"](): string;
   /** Odd page */
-  ["com.myoxus.word-doc.layout.page-setup.start-odd"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.start-odd"](): string;
   /** Page setup — Section {{index}} */
-  ["com.myoxus.word-doc.layout.page-setup.title"](options: { readonly ["index"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.title"](options: { readonly ["index"]: string; }): string;
   /** Top ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.top"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.top"](options: { readonly ["unit"]: string; }): string;
   /** Vertical alignment */
-  ["com.myoxus.word-doc.layout.page-setup.valign"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.valign"](): string;
   /** Bottom */
-  ["com.myoxus.word-doc.layout.page-setup.valign-bottom"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.valign-bottom"](): string;
   /** Center */
-  ["com.myoxus.word-doc.layout.page-setup.valign-center"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.valign-center"](): string;
   /** Justified */
-  ["com.myoxus.word-doc.layout.page-setup.valign-justify"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.valign-justify"](): string;
   /** Top */
-  ["com.myoxus.word-doc.layout.page-setup.valign-top"](): string;
+  ["com.myoxus.text-doc.layout.page-setup.valign-top"](): string;
   /** Width ({{unit}}) */
-  ["com.myoxus.word-doc.layout.page-setup.width"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.layout.page-setup.width"](options: { readonly ["unit"]: string; }): string;
   /** Add property */
-  ["com.myoxus.word-doc.layout.properties.add-custom"](): string;
+  ["com.myoxus.text-doc.layout.properties.add-custom"](): string;
   /** Author */
-  ["com.myoxus.word-doc.layout.properties.author"](): string;
+  ["com.myoxus.text-doc.layout.properties.author"](): string;
   /** No */
-  ["com.myoxus.word-doc.layout.properties.bool-no"](): string;
+  ["com.myoxus.text-doc.layout.properties.bool-no"](): string;
   /** Yes */
-  ["com.myoxus.word-doc.layout.properties.bool-yes"](): string;
+  ["com.myoxus.text-doc.layout.properties.bool-yes"](): string;
   /** Category */
-  ["com.myoxus.word-doc.layout.properties.category"](): string;
+  ["com.myoxus.text-doc.layout.properties.category"](): string;
   /** A custom property with this name already exists. */
-  ["com.myoxus.word-doc.layout.properties.custom-duplicate"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-duplicate"](): string;
   /** No custom properties defined. */
-  ["com.myoxus.word-doc.layout.properties.custom-empty"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-empty"](): string;
   /** Custom properties */
-  ["com.myoxus.word-doc.layout.properties.custom-heading"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-heading"](): string;
   /** Enter a value matching the selected property type. */
-  ["com.myoxus.word-doc.layout.properties.custom-invalid-value"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-invalid-value"](): string;
   /** Property name */
-  ["com.myoxus.word-doc.layout.properties.custom-name"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-name"](): string;
   /** Preserved */
-  ["com.myoxus.word-doc.layout.properties.custom-preserved"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-preserved"](): string;
   /** Type */
-  ["com.myoxus.word-doc.layout.properties.custom-type"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-type"](): string;
   /** Yes / No */
-  ["com.myoxus.word-doc.layout.properties.custom-type-bool"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-type-bool"](): string;
   /** Date / Time */
-  ["com.myoxus.word-doc.layout.properties.custom-type-date"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-type-date"](): string;
   /** Decimal */
-  ["com.myoxus.word-doc.layout.properties.custom-type-float"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-type-float"](): string;
   /** Integer */
-  ["com.myoxus.word-doc.layout.properties.custom-type-int"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-type-int"](): string;
   /** Text */
-  ["com.myoxus.word-doc.layout.properties.custom-type-text"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-type-text"](): string;
   /** Value */
-  ["com.myoxus.word-doc.layout.properties.custom-value"](): string;
+  ["com.myoxus.text-doc.layout.properties.custom-value"](): string;
   /** Description */
-  ["com.myoxus.word-doc.layout.properties.description"](): string;
+  ["com.myoxus.text-doc.layout.properties.description"](): string;
   /** Keywords */
-  ["com.myoxus.word-doc.layout.properties.keywords"](): string;
+  ["com.myoxus.text-doc.layout.properties.keywords"](): string;
   /** Privacy on export */
-  ["com.myoxus.word-doc.layout.properties.privacy-heading"](): string;
-  /** Privacy scrubbing is enabled: exported Word files strip personal author metadata and/or revision and comment timestamps. */
-  ["com.myoxus.word-doc.layout.properties.privacy-notice"](): string;
+  ["com.myoxus.text-doc.layout.properties.privacy-heading"](): string;
+  /** Privacy scrubbing is enabled: exported .docx files strip personal author metadata and/or revision and comment timestamps. */
+  ["com.myoxus.text-doc.layout.properties.privacy-notice"](): string;
   /** Remove dates and times from comments and revisions on export */
-  ["com.myoxus.word-doc.layout.properties.remove-date-time"](): string;
+  ["com.myoxus.text-doc.layout.properties.remove-date-time"](): string;
   /** Remove personal information from document properties on export */
-  ["com.myoxus.word-doc.layout.properties.remove-personal-info"](): string;
+  ["com.myoxus.text-doc.layout.properties.remove-personal-info"](): string;
   /** Could not save document properties. Please try again. */
-  ["com.myoxus.word-doc.layout.properties.save-failed"](): string;
+  ["com.myoxus.text-doc.layout.properties.save-failed"](): string;
   /** Subject */
-  ["com.myoxus.word-doc.layout.properties.subject"](): string;
+  ["com.myoxus.text-doc.layout.properties.subject"](): string;
   /** Document properties */
-  ["com.myoxus.word-doc.layout.properties.title"](): string;
+  ["com.myoxus.text-doc.layout.properties.title"](): string;
   /** Enter a document title. */
-  ["com.myoxus.word-doc.layout.properties.title-required"](): string;
+  ["com.myoxus.text-doc.layout.properties.title-required"](): string;
   /** Document title cannot exceed 256 characters. */
-  ["com.myoxus.word-doc.layout.properties.title-too-long"](): string;
+  ["com.myoxus.text-doc.layout.properties.title-too-long"](): string;
   /** Size */
-  ["com.myoxus.word-doc.layout.size.label"](): string;
+  ["com.myoxus.text-doc.layout.size.label"](): string;
   /** More paper sizes… */
-  ["com.myoxus.word-doc.layout.size.more"](): string;
+  ["com.myoxus.text-doc.layout.size.more"](): string;
   /** Diagonal */
-  ["com.myoxus.word-doc.layout.watermark.diagonal"](): string;
+  ["com.myoxus.text-doc.layout.watermark.diagonal"](): string;
   /** Horizontal */
-  ["com.myoxus.word-doc.layout.watermark.horizontal"](): string;
+  ["com.myoxus.text-doc.layout.watermark.horizontal"](): string;
   /** Watermark */
-  ["com.myoxus.word-doc.layout.watermark.label"](): string;
+  ["com.myoxus.text-doc.layout.watermark.label"](): string;
   /** Layout */
-  ["com.myoxus.word-doc.layout.watermark.layout"](): string;
+  ["com.myoxus.text-doc.layout.watermark.layout"](): string;
   /** CONFIDENTIAL */
-  ["com.myoxus.word-doc.layout.watermark.preset-confidential"](): string;
+  ["com.myoxus.text-doc.layout.watermark.preset-confidential"](): string;
   /** DO NOT COPY */
-  ["com.myoxus.word-doc.layout.watermark.preset-do-not-copy"](): string;
+  ["com.myoxus.text-doc.layout.watermark.preset-do-not-copy"](): string;
   /** DRAFT */
-  ["com.myoxus.word-doc.layout.watermark.preset-draft"](): string;
+  ["com.myoxus.text-doc.layout.watermark.preset-draft"](): string;
   /** Remove watermark */
-  ["com.myoxus.word-doc.layout.watermark.remove"](): string;
+  ["com.myoxus.text-doc.layout.watermark.remove"](): string;
   /** Semitransparent */
-  ["com.myoxus.word-doc.layout.watermark.semitransparent"](): string;
+  ["com.myoxus.text-doc.layout.watermark.semitransparent"](): string;
   /** Watermark text */
-  ["com.myoxus.word-doc.layout.watermark.text"](): string;
+  ["com.myoxus.text-doc.layout.watermark.text"](): string;
   /** Enter watermark text or remove the watermark. */
-  ["com.myoxus.word-doc.layout.watermark.text-required"](): string;
+  ["com.myoxus.text-doc.layout.watermark.text-required"](): string;
   /** Mark as template */
-  ["com.myoxus.word-doc.menu.mark-template"](): string;
+  ["com.myoxus.text-doc.menu.mark-template"](): string;
   /** Remove template mark */
-  ["com.myoxus.word-doc.menu.unmark-template"](): string;
+  ["com.myoxus.text-doc.menu.unmark-template"](): string;
   /** New Text document */
-  ["com.myoxus.word-doc.new"](): string;
+  ["com.myoxus.text-doc.new"](): string;
   /** Start with an empty Text document */
-  ["com.myoxus.word-doc.new-description"](): string;
+  ["com.myoxus.text-doc.new-description"](): string;
   /** Delete endnote {{label}} */
-  ["com.myoxus.word-doc.notes.delete-endnote"](options: { readonly ["label"]: string; }): string;
+  ["com.myoxus.text-doc.notes.delete-endnote"](options: { readonly ["label"]: string; }): string;
   /** (empty note) */
-  ["com.myoxus.word-doc.notes.empty-preview"](): string;
+  ["com.myoxus.text-doc.notes.empty-preview"](): string;
   /** Endnotes */
-  ["com.myoxus.word-doc.notes.endnotes"](): string;
+  ["com.myoxus.text-doc.notes.endnotes"](): string;
   /** Footnotes */
-  ["com.myoxus.word-doc.notes.footnotes"](): string;
+  ["com.myoxus.text-doc.notes.footnotes"](): string;
   /** Insert endnote */
-  ["com.myoxus.word-doc.notes.insert-endnote"](): string;
+  ["com.myoxus.text-doc.notes.insert-endnote"](): string;
   /** Insert footnote */
-  ["com.myoxus.word-doc.notes.insert-footnote"](): string;
+  ["com.myoxus.text-doc.notes.insert-footnote"](): string;
   /** Numbering */
-  ["com.myoxus.word-doc.notes.numbering"](): string;
+  ["com.myoxus.text-doc.notes.numbering"](): string;
   /** Note numbering — Section {{section}} */
-  ["com.myoxus.word-doc.notes.numbering-title"](options: { readonly ["section"]: string; }): string;
+  ["com.myoxus.text-doc.notes.numbering-title"](options: { readonly ["section"]: string; }): string;
   /** Footnotes and endnotes */
-  ["com.myoxus.word-doc.notes.pane-title"](): string;
+  ["com.myoxus.text-doc.notes.pane-title"](): string;
   /** Placement */
-  ["com.myoxus.word-doc.notes.placement"](): string;
+  ["com.myoxus.text-doc.notes.placement"](): string;
   /** Below text */
-  ["com.myoxus.word-doc.notes.pos.beneath-text"](): string;
+  ["com.myoxus.text-doc.notes.pos.beneath-text"](): string;
   /** End of document */
-  ["com.myoxus.word-doc.notes.pos.doc-end"](): string;
+  ["com.myoxus.text-doc.notes.pos.doc-end"](): string;
   /** Bottom of page */
-  ["com.myoxus.word-doc.notes.pos.page-bottom"](): string;
+  ["com.myoxus.text-doc.notes.pos.page-bottom"](): string;
   /** End of section */
-  ["com.myoxus.word-doc.notes.pos.sect-end"](): string;
+  ["com.myoxus.text-doc.notes.pos.sect-end"](): string;
   /** Restart */
-  ["com.myoxus.word-doc.notes.restart-label"](): string;
+  ["com.myoxus.text-doc.notes.restart-label"](): string;
   /** Text document */
-  ["com.myoxus.word-doc.noun"](): string;
+  ["com.myoxus.text-doc.noun"](): string;
   /** Field */
-  ["com.myoxus.word-doc.object.field"](): string;
+  ["com.myoxus.text-doc.object.field"](): string;
   /** Image */
-  ["com.myoxus.word-doc.object.image"](): string;
+  ["com.myoxus.text-doc.object.image"](): string;
   /** Text box */
-  ["com.myoxus.word-doc.object.textbox"](): string;
+  ["com.myoxus.text-doc.object.textbox"](): string;
   /** Content control */
-  ["com.myoxus.word-doc.objects.controls"](): string;
+  ["com.myoxus.text-doc.objects.controls"](): string;
   /** Shapes & Controls */
-  ["com.myoxus.word-doc.objects.group"](): string;
+  ["com.myoxus.text-doc.objects.group"](): string;
   /** Text boxes cannot be nested inside another text box. */
-  ["com.myoxus.word-doc.objects.no-nested-textbox"](): string;
+  ["com.myoxus.text-doc.objects.no-nested-textbox"](): string;
   /** Shapes */
-  ["com.myoxus.word-doc.objects.shapes"](): string;
+  ["com.myoxus.text-doc.objects.shapes"](): string;
   /** Preview rendering is temporarily busy. Please try again shortly. */
-  ["com.myoxus.word-doc.print.busy-error"](): string;
+  ["com.myoxus.text-doc.print.busy-error"](): string;
   /** Converted from {{format}} on import. */
-  ["com.myoxus.word-doc.print.diagnostics-converted"](options: { readonly ["format"]: string; }): string;
+  ["com.myoxus.text-doc.print.diagnostics-converted"](options: { readonly ["format"]: string; }): string;
   /** This document has no pages to preview. */
-  ["com.myoxus.word-doc.print.empty"](): string;
+  ["com.myoxus.text-doc.print.empty"](): string;
   /** This document has no pages to print. */
-  ["com.myoxus.word-doc.print.empty-print"](): string;
+  ["com.myoxus.text-doc.print.empty-print"](): string;
   /** Could not prepare pages for printing. Check your connection and try again. */
-  ["com.myoxus.word-doc.print.failed"](): string;
+  ["com.myoxus.text-doc.print.failed"](): string;
   /** Fit width */
-  ["com.myoxus.word-doc.print.fit-width"](): string;
+  ["com.myoxus.text-doc.print.fit-width"](): string;
   /** Jump to page */
-  ["com.myoxus.word-doc.print.jump-to-page"](): string;
+  ["com.myoxus.text-doc.print.jump-to-page"](): string;
   /** Could not load the document preview. Check your connection and try again. */
-  ["com.myoxus.word-doc.print.load-error"](): string;
-  /** Offline — Word document previews and downloads require a connection to the workspace server. */
-  ["com.myoxus.word-doc.print.offline-notice"](): string;
+  ["com.myoxus.text-doc.print.load-error"](): string;
+  /** Offline — Text document previews and downloads require a connection to the workspace server. */
+  ["com.myoxus.text-doc.print.offline-notice"](): string;
   /** Page {{page}} of {{total}} */
-  ["com.myoxus.word-doc.print.page-of"](options: { readonly ["page"]: string; readonly ["total"]: string; }): string;
+  ["com.myoxus.text-doc.print.page-of"](options: { readonly ["page"]: string; readonly ["total"]: string; }): string;
   /** Preparing pages for print… */
-  ["com.myoxus.word-doc.print.preparing"](): string;
+  ["com.myoxus.text-doc.print.preparing"](): string;
   /** editing restrictions */
-  ["com.myoxus.word-doc.print.protected-edit"](): string;
+  ["com.myoxus.text-doc.print.protected-edit"](): string;
   /** formatting lock */
-  ["com.myoxus.word-doc.print.protected-formatting"](): string;
+  ["com.myoxus.text-doc.print.protected-formatting"](): string;
   /** This document has Office protection enabled ({{reasons}}). */
-  ["com.myoxus.word-doc.print.protected-notice"](options: { readonly ["reasons"]: string; }): string;
+  ["com.myoxus.text-doc.print.protected-notice"](options: { readonly ["reasons"]: string; }): string;
   /** digital signature */
-  ["com.myoxus.word-doc.print.protected-signed"](): string;
+  ["com.myoxus.text-doc.print.protected-signed"](): string;
   /** write protection */
-  ["com.myoxus.word-doc.print.protected-write"](): string;
+  ["com.myoxus.text-doc.print.protected-write"](): string;
   /** Show comments */
-  ["com.myoxus.word-doc.print.show-comments"](): string;
+  ["com.myoxus.text-doc.print.show-comments"](): string;
   /** Page thumbnails */
-  ["com.myoxus.word-doc.print.thumbnails"](): string;
+  ["com.myoxus.text-doc.print.thumbnails"](): string;
   /** Page zoom */
-  ["com.myoxus.word-doc.print.zoom-label"](): string;
+  ["com.myoxus.text-doc.print.zoom-label"](): string;
   /** Edit copy */
-  ["com.myoxus.word-doc.protection.edit-copy"](): string;
+  ["com.myoxus.text-doc.protection.edit-copy"](): string;
   /** Could not create an editable copy. Please try again. */
-  ["com.myoxus.word-doc.protection.edit-copy-failed"](): string;
+  ["com.myoxus.text-doc.protection.edit-copy-failed"](): string;
   /** Only comments are allowed while this restriction is active. */
-  ["com.myoxus.word-doc.protection.mode.comments"](): string;
+  ["com.myoxus.text-doc.protection.mode.comments"](): string;
   /** Formatting changes are restricted in this document. */
-  ["com.myoxus.word-doc.protection.mode.formatting-only"](): string;
+  ["com.myoxus.text-doc.protection.mode.formatting-only"](): string;
   /** This document is restricted to form fields and is read-only here. */
-  ["com.myoxus.word-doc.protection.mode.forms"](): string;
+  ["com.myoxus.text-doc.protection.mode.forms"](): string;
   /** This document carries a protection password. */
-  ["com.myoxus.word-doc.protection.mode.password-protected"](): string;
+  ["com.myoxus.text-doc.protection.mode.password-protected"](): string;
   /** This document is marked read-only. */
-  ["com.myoxus.word-doc.protection.mode.read-only"](): string;
+  ["com.myoxus.text-doc.protection.mode.read-only"](): string;
   /** This document is digitally signed. Edit a copy to make changes without invalidating the original signature. */
-  ["com.myoxus.word-doc.protection.mode.signed"](): string;
+  ["com.myoxus.text-doc.protection.mode.signed"](): string;
   /** Tracked changes are enforced on this document. */
-  ["com.myoxus.word-doc.protection.mode.tracked-changes"](): string;
+  ["com.myoxus.text-doc.protection.mode.tracked-changes"](): string;
   /** This document is write-protected. Edit a copy to make changes. */
-  ["com.myoxus.word-doc.protection.mode.write-protected"](): string;
+  ["com.myoxus.text-doc.protection.mode.write-protected"](): string;
   /** Enter the document protection password to remove editing restrictions in place. */
-  ["com.myoxus.word-doc.protection.unlock-description"](): string;
+  ["com.myoxus.text-doc.protection.unlock-description"](): string;
   /** Incorrect password or unlocking failed. Please try again. */
-  ["com.myoxus.word-doc.protection.unlock-failed"](): string;
+  ["com.myoxus.text-doc.protection.unlock-failed"](): string;
   /** Protection password */
-  ["com.myoxus.word-doc.protection.unlock-password-label"](): string;
+  ["com.myoxus.text-doc.protection.unlock-password-label"](): string;
   /** Document protection removed. */
-  ["com.myoxus.word-doc.protection.unlock-success"](): string;
+  ["com.myoxus.text-doc.protection.unlock-success"](): string;
   /** Unlock document protection */
-  ["com.myoxus.word-doc.protection.unlock-title"](): string;
+  ["com.myoxus.text-doc.protection.unlock-title"](): string;
   /** Could not rename the document. Please try again. */
-  ["com.myoxus.word-doc.rename.failed"](): string;
+  ["com.myoxus.text-doc.rename.failed"](): string;
   /** Rename document */
-  ["com.myoxus.word-doc.rename.title"](): string;
+  ["com.myoxus.text-doc.rename.title"](): string;
   /** Accept */
-  ["com.myoxus.word-doc.review.accept"](): string;
+  ["com.myoxus.text-doc.review.accept"](): string;
   /** Accept all changes */
-  ["com.myoxus.word-doc.review.accept-all"](): string;
+  ["com.myoxus.text-doc.review.accept-all"](): string;
   /** Accept and move to next */
-  ["com.myoxus.word-doc.review.accept-and-next"](): string;
+  ["com.myoxus.text-doc.review.accept-and-next"](): string;
   /** Deleted by {{author}}, {{date}} */
-  ["com.myoxus.word-doc.review.aria.delete"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
+  ["com.myoxus.text-doc.review.aria.delete"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
   /** Formatted by {{author}}, {{date}} */
-  ["com.myoxus.word-doc.review.aria.format"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
+  ["com.myoxus.text-doc.review.aria.format"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
   /** Inserted by {{author}}, {{date}} */
-  ["com.myoxus.word-doc.review.aria.insert"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
+  ["com.myoxus.text-doc.review.aria.insert"](options: { readonly ["author"]: string; readonly ["date"]: string; }): string;
   /** Inserted by {{insertAuthor}}, deleted by {{deleteAuthor}} */
-  ["com.myoxus.word-doc.review.aria.insert-delete"](options: { readonly ["insertAuthor"]: string; readonly ["deleteAuthor"]: string; }): string;
+  ["com.myoxus.text-doc.review.aria.insert-delete"](options: { readonly ["insertAuthor"]: string; readonly ["deleteAuthor"]: string; }): string;
   /** Paragraph break deleted by {{author}} */
-  ["com.myoxus.word-doc.review.aria.para-mark-del"](options: { readonly ["author"]: string; }): string;
+  ["com.myoxus.text-doc.review.aria.para-mark-del"](options: { readonly ["author"]: string; }): string;
   /** Paragraph break inserted by {{author}} */
-  ["com.myoxus.word-doc.review.aria.para-mark-ins"](options: { readonly ["author"]: string; }): string;
+  ["com.myoxus.text-doc.review.aria.para-mark-ins"](options: { readonly ["author"]: string; }): string;
   /** Comments */
-  ["com.myoxus.word-doc.review.comments.open"](): string;
+  ["com.myoxus.text-doc.review.comments.open"](): string;
   /** Turn on Track Changes in the Review tab to record edits. */
-  ["com.myoxus.word-doc.review.empty.description"](): string;
+  ["com.myoxus.text-doc.review.empty.description"](): string;
   /** No tracked changes */
-  ["com.myoxus.word-doc.review.empty.title"](): string;
+  ["com.myoxus.text-doc.review.empty.title"](): string;
   /** Deleted */
-  ["com.myoxus.word-doc.review.kind.delete"](): string;
+  ["com.myoxus.text-doc.review.kind.delete"](): string;
   /** Formatted */
-  ["com.myoxus.word-doc.review.kind.format"](): string;
+  ["com.myoxus.text-doc.review.kind.format"](): string;
   /** Inserted */
-  ["com.myoxus.word-doc.review.kind.insert"](): string;
+  ["com.myoxus.text-doc.review.kind.insert"](): string;
   /** Moved from */
-  ["com.myoxus.word-doc.review.kind.move-from"](): string;
+  ["com.myoxus.text-doc.review.kind.move-from"](): string;
   /** Moved to */
-  ["com.myoxus.word-doc.review.kind.move-to"](): string;
+  ["com.myoxus.text-doc.review.kind.move-to"](): string;
   /** Tracked changes are enforced by document protection. Accept, Reject, and disabling Track Changes remain locked until protection is unlocked. */
-  ["com.myoxus.word-doc.review.locked.notice"](): string;
+  ["com.myoxus.text-doc.review.locked.notice"](): string;
   /** All Markup */
-  ["com.myoxus.word-doc.review.markup-mode.all"](): string;
+  ["com.myoxus.text-doc.review.markup-mode.all"](): string;
   /** Markup display mode */
-  ["com.myoxus.word-doc.review.markup-mode.label"](): string;
+  ["com.myoxus.text-doc.review.markup-mode.label"](): string;
   /** No Markup */
-  ["com.myoxus.word-doc.review.markup-mode.none"](): string;
+  ["com.myoxus.text-doc.review.markup-mode.none"](): string;
   /** Original */
-  ["com.myoxus.word-doc.review.markup-mode.original"](): string;
+  ["com.myoxus.text-doc.review.markup-mode.original"](): string;
   /** Simple Markup */
-  ["com.myoxus.word-doc.review.markup-mode.simple"](): string;
+  ["com.myoxus.text-doc.review.markup-mode.simple"](): string;
   /** Next */
-  ["com.myoxus.word-doc.review.next"](): string;
+  ["com.myoxus.text-doc.review.next"](): string;
   /** Reviewing */
-  ["com.myoxus.word-doc.review.pane.title"](): string;
+  ["com.myoxus.text-doc.review.pane.title"](): string;
   /** Open Reviewing pane */
-  ["com.myoxus.word-doc.review.pane.tooltip"](): string;
+  ["com.myoxus.text-doc.review.pane.tooltip"](): string;
   /** Previous */
-  ["com.myoxus.word-doc.review.prev"](): string;
+  ["com.myoxus.text-doc.review.prev"](): string;
   /** Reject */
-  ["com.myoxus.word-doc.review.reject"](): string;
+  ["com.myoxus.text-doc.review.reject"](): string;
   /** Reject all changes */
-  ["com.myoxus.word-doc.review.reject-all"](): string;
+  ["com.myoxus.text-doc.review.reject-all"](): string;
   /** Reject and move to next */
-  ["com.myoxus.word-doc.review.reject-and-next"](): string;
+  ["com.myoxus.text-doc.review.reject-and-next"](): string;
   /** Changes: {{count}} */
-  ["com.myoxus.word-doc.review.summary.count"](options: { readonly ["count"]: string; }): string;
+  ["com.myoxus.text-doc.review.summary.count"](options: { readonly ["count"]: string; }): string;
   /** Formatting change */
-  ["com.myoxus.word-doc.review.target.formatting"](): string;
+  ["com.myoxus.text-doc.review.target.formatting"](): string;
   /** Paragraph break */
-  ["com.myoxus.word-doc.review.target.para-break"](): string;
+  ["com.myoxus.text-doc.review.target.para-break"](): string;
   /** Page layout change */
-  ["com.myoxus.word-doc.review.target.section"](): string;
+  ["com.myoxus.text-doc.review.target.section"](): string;
   /** Style change */
-  ["com.myoxus.word-doc.review.target.style"](): string;
+  ["com.myoxus.text-doc.review.target.style"](): string;
   /** Table change */
-  ["com.myoxus.word-doc.review.target.table"](): string;
+  ["com.myoxus.text-doc.review.target.table"](): string;
   /** Track Changes */
-  ["com.myoxus.word-doc.review.track-changes"](): string;
+  ["com.myoxus.text-doc.review.track-changes"](): string;
   /** Track Changes is locked on by document protection. */
-  ["com.myoxus.word-doc.review.track-changes.locked-tooltip"](): string;
+  ["com.myoxus.text-doc.review.track-changes.locked-tooltip"](): string;
   /** Unknown author */
-  ["com.myoxus.word-doc.review.unknown-author"](): string;
+  ["com.myoxus.text-doc.review.unknown-author"](): string;
   /** Changes */
-  ["com.myoxus.word-doc.ribbon.review.group.changes"](): string;
+  ["com.myoxus.text-doc.ribbon.review.group.changes"](): string;
   /** Comments */
-  ["com.myoxus.word-doc.ribbon.review.group.comments"](): string;
+  ["com.myoxus.text-doc.ribbon.review.group.comments"](): string;
   /** Tracking */
-  ["com.myoxus.word-doc.ribbon.review.group.tracking"](): string;
+  ["com.myoxus.text-doc.ribbon.review.group.tracking"](): string;
   /** Add space after paragraph */
-  ["com.myoxus.word-doc.ribbon.add-space-after"](): string;
+  ["com.myoxus.text-doc.ribbon.add-space-after"](): string;
   /** Add space before paragraph */
-  ["com.myoxus.word-doc.ribbon.add-space-before"](): string;
+  ["com.myoxus.text-doc.ribbon.add-space-before"](): string;
   /** Justify */
-  ["com.myoxus.word-doc.ribbon.align-justify"](): string;
+  ["com.myoxus.text-doc.ribbon.align-justify"](): string;
   /** All caps */
-  ["com.myoxus.word-doc.ribbon.all-caps"](): string;
+  ["com.myoxus.text-doc.ribbon.all-caps"](): string;
   /** Shading and borders */
-  ["com.myoxus.word-doc.ribbon.borders-shading"](): string;
+  ["com.myoxus.text-doc.ribbon.borders-shading"](): string;
   /** Breaks */
-  ["com.myoxus.word-doc.ribbon.breaks"](): string;
+  ["com.myoxus.text-doc.ribbon.breaks"](): string;
   /** Capitalize Each Word */
-  ["com.myoxus.word-doc.ribbon.case.capitalize"](): string;
+  ["com.myoxus.text-doc.ribbon.case.capitalize"](): string;
   /** lowercase */
-  ["com.myoxus.word-doc.ribbon.case.lower"](): string;
+  ["com.myoxus.text-doc.ribbon.case.lower"](): string;
   /** Sentence case */
-  ["com.myoxus.word-doc.ribbon.case.sentence"](): string;
+  ["com.myoxus.text-doc.ribbon.case.sentence"](): string;
   /** tOGGLE cASE */
-  ["com.myoxus.word-doc.ribbon.case.toggle"](): string;
+  ["com.myoxus.text-doc.ribbon.case.toggle"](): string;
   /** UPPERCASE */
-  ["com.myoxus.word-doc.ribbon.case.upper"](): string;
+  ["com.myoxus.text-doc.ribbon.case.upper"](): string;
   /** Change case */
-  ["com.myoxus.word-doc.ribbon.change-case"](): string;
+  ["com.myoxus.text-doc.ribbon.change-case"](): string;
   /** Automatic */
-  ["com.myoxus.word-doc.ribbon.color-auto"](): string;
+  ["com.myoxus.text-doc.ribbon.color-auto"](): string;
   /** Custom hex color */
-  ["com.myoxus.word-doc.ribbon.custom-rgb"](): string;
+  ["com.myoxus.text-doc.ribbon.custom-rgb"](): string;
   /** Decrease indent */
-  ["com.myoxus.word-doc.ribbon.decrease-indent"](): string;
+  ["com.myoxus.text-doc.ribbon.decrease-indent"](): string;
   /** Show/hide formatting marks */
-  ["com.myoxus.word-doc.ribbon.formatting-marks"](): string;
+  ["com.myoxus.text-doc.ribbon.formatting-marks"](): string;
   /** Paragraph */
-  ["com.myoxus.word-doc.ribbon.group.paragraph"](): string;
+  ["com.myoxus.text-doc.ribbon.group.paragraph"](): string;
   /** Links & Language */
-  ["com.myoxus.word-doc.ribbon.group.tools"](): string;
+  ["com.myoxus.text-doc.ribbon.group.tools"](): string;
   /** Imported */
-  ["com.myoxus.word-doc.ribbon.imported-badge"](): string;
+  ["com.myoxus.text-doc.ribbon.imported-badge"](): string;
   /** Imported document font */
-  ["com.myoxus.word-doc.ribbon.imported-font"](): string;
+  ["com.myoxus.text-doc.ribbon.imported-font"](): string;
   /** Imported font "{{font}}" (not installed on this server) */
-  ["com.myoxus.word-doc.ribbon.imported-font-tooltip"](options: { readonly ["font"]: string; }): string;
+  ["com.myoxus.text-doc.ribbon.imported-font-tooltip"](options: { readonly ["font"]: string; }): string;
   /** Line break */
-  ["com.myoxus.word-doc.ribbon.line-break"](): string;
+  ["com.myoxus.text-doc.ribbon.line-break"](): string;
   /** Line spacing */
-  ["com.myoxus.word-doc.ribbon.line-spacing"](): string;
+  ["com.myoxus.text-doc.ribbon.line-spacing"](): string;
   /** Do not check spelling */
-  ["com.myoxus.word-doc.ribbon.no-proofing"](): string;
+  ["com.myoxus.text-doc.ribbon.no-proofing"](): string;
   /** No shading */
-  ["com.myoxus.word-doc.ribbon.no-shading"](): string;
+  ["com.myoxus.text-doc.ribbon.no-shading"](): string;
   /** Proofing language */
-  ["com.myoxus.word-doc.ribbon.proofing-lang"](): string;
+  ["com.myoxus.text-doc.ribbon.proofing-lang"](): string;
   /** Remove space after paragraph */
-  ["com.myoxus.word-doc.ribbon.remove-space-after"](): string;
+  ["com.myoxus.text-doc.ribbon.remove-space-after"](): string;
   /** Remove space before paragraph */
-  ["com.myoxus.word-doc.ribbon.remove-space-before"](): string;
+  ["com.myoxus.text-doc.ribbon.remove-space-before"](): string;
   /** Paragraph shading */
-  ["com.myoxus.word-doc.ribbon.shading"](): string;
+  ["com.myoxus.text-doc.ribbon.shading"](): string;
   /** Small caps */
-  ["com.myoxus.word-doc.ribbon.small-caps"](): string;
+  ["com.myoxus.text-doc.ribbon.small-caps"](): string;
   /** Line spacing and tabs */
-  ["com.myoxus.word-doc.ribbon.spacing-and-tabs"](): string;
+  ["com.myoxus.text-doc.ribbon.spacing-and-tabs"](): string;
   /** Subscript */
-  ["com.myoxus.word-doc.ribbon.subscript"](): string;
+  ["com.myoxus.text-doc.ribbon.subscript"](): string;
   /** Superscript */
-  ["com.myoxus.word-doc.ribbon.superscript"](): string;
+  ["com.myoxus.text-doc.ribbon.superscript"](): string;
   /** Header & Footer */
-  ["com.myoxus.word-doc.ribbon.tab.header-footer"](): string;
+  ["com.myoxus.text-doc.ribbon.tab.header-footer"](): string;
   /** Home */
-  ["com.myoxus.word-doc.ribbon.tab.home"](): string;
+  ["com.myoxus.text-doc.ribbon.tab.home"](): string;
   /** Review */
-  ["com.myoxus.word-doc.ribbon.tab.review"](): string;
+  ["com.myoxus.text-doc.ribbon.tab.review"](): string;
   /** Document ribbon tabs */
-  ["com.myoxus.word-doc.ribbon.tablist-label"](): string;
+  ["com.myoxus.text-doc.ribbon.tablist-label"](): string;
   /** Toggle right-to-left paragraph direction */
-  ["com.myoxus.word-doc.ribbon.toggle-rtl"](): string;
+  ["com.myoxus.text-doc.ribbon.toggle-rtl"](): string;
   /** Dashed */
-  ["com.myoxus.word-doc.ribbon.underline.dash"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.dash"](): string;
   /** Dot-dash */
-  ["com.myoxus.word-doc.ribbon.underline.dot-dash"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.dot-dash"](): string;
   /** Dot-dot-dash */
-  ["com.myoxus.word-doc.ribbon.underline.dot-dot-dash"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.dot-dot-dash"](): string;
   /** Dotted */
-  ["com.myoxus.word-doc.ribbon.underline.dotted"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.dotted"](): string;
   /** Double */
-  ["com.myoxus.word-doc.ribbon.underline.double"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.double"](): string;
   /** Double wave */
-  ["com.myoxus.word-doc.ribbon.underline.double-wave"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.double-wave"](): string;
   /** None */
-  ["com.myoxus.word-doc.ribbon.underline.none"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.none"](): string;
   /** Single */
-  ["com.myoxus.word-doc.ribbon.underline.single"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.single"](): string;
   /** Thick */
-  ["com.myoxus.word-doc.ribbon.underline.thick"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.thick"](): string;
   /** Wave */
-  ["com.myoxus.word-doc.ribbon.underline.wave"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.wave"](): string;
   /** Words only */
-  ["com.myoxus.word-doc.ribbon.underline.words"](): string;
+  ["com.myoxus.text-doc.ribbon.underline.words"](): string;
   /** Print & Find */
-  ["com.myoxus.word-doc.ribbon.view.group.print"](): string;
+  ["com.myoxus.text-doc.ribbon.view.group.print"](): string;
   /** Show */
-  ["com.myoxus.word-doc.ribbon.view.group.show"](): string;
+  ["com.myoxus.text-doc.ribbon.view.group.show"](): string;
   /** Views */
-  ["com.myoxus.word-doc.ribbon.view.group.views"](): string;
+  ["com.myoxus.text-doc.ribbon.view.group.views"](): string;
   /** Zoom */
-  ["com.myoxus.word-doc.ribbon.view.group.zoom"](): string;
+  ["com.myoxus.text-doc.ribbon.view.group.zoom"](): string;
   /** First-line indent */
-  ["com.myoxus.word-doc.ruler.indent-first"](): string;
+  ["com.myoxus.text-doc.ruler.indent-first"](): string;
   /** Left indent */
-  ["com.myoxus.word-doc.ruler.indent-left"](): string;
+  ["com.myoxus.text-doc.ruler.indent-left"](): string;
   /** Right indent */
-  ["com.myoxus.word-doc.ruler.indent-right"](): string;
+  ["com.myoxus.text-doc.ruler.indent-right"](): string;
   /** Document ruler */
-  ["com.myoxus.word-doc.ruler.label"](): string;
+  ["com.myoxus.text-doc.ruler.label"](): string;
   /** Left page margin */
-  ["com.myoxus.word-doc.ruler.margin-left"](): string;
+  ["com.myoxus.text-doc.ruler.margin-left"](): string;
   /** Right page margin */
-  ["com.myoxus.word-doc.ruler.margin-right"](): string;
+  ["com.myoxus.text-doc.ruler.margin-right"](): string;
   /** Double-click to remove tab stop */
-  ["com.myoxus.word-doc.ruler.remove-tab"](): string;
+  ["com.myoxus.text-doc.ruler.remove-tab"](): string;
   /** Add text */
-  ["com.myoxus.word-doc.shape.add-text"](): string;
+  ["com.myoxus.text-doc.shape.add-text"](): string;
   /** Bottom */
-  ["com.myoxus.word-doc.shape.anchor-bottom"](): string;
+  ["com.myoxus.text-doc.shape.anchor-bottom"](): string;
   /** Middle */
-  ["com.myoxus.word-doc.shape.anchor-center"](): string;
+  ["com.myoxus.text-doc.shape.anchor-center"](): string;
   /** Top */
-  ["com.myoxus.word-doc.shape.anchor-top"](): string;
+  ["com.myoxus.text-doc.shape.anchor-top"](): string;
   /** Resize shape to fit text */
-  ["com.myoxus.word-doc.shape.auto-fit"](): string;
+  ["com.myoxus.text-doc.shape.auto-fit"](): string;
   /** Cannot link text boxes in a cycle. */
-  ["com.myoxus.word-doc.shape.cycle-error"](): string;
+  ["com.myoxus.text-doc.shape.cycle-error"](): string;
   /** Delete shape */
-  ["com.myoxus.word-doc.shape.delete"](): string;
+  ["com.myoxus.text-doc.shape.delete"](): string;
   /** Horizontal */
-  ["com.myoxus.word-doc.shape.dir-horz"](): string;
+  ["com.myoxus.text-doc.shape.dir-horz"](): string;
   /** Stacked */
-  ["com.myoxus.word-doc.shape.dir-stacked"](): string;
+  ["com.myoxus.text-doc.shape.dir-stacked"](): string;
   /** Vertical (90°) */
-  ["com.myoxus.word-doc.shape.dir-vert"](): string;
+  ["com.myoxus.text-doc.shape.dir-vert"](): string;
   /** Vertical (270°) */
-  ["com.myoxus.word-doc.shape.dir-vert270"](): string;
+  ["com.myoxus.text-doc.shape.dir-vert270"](): string;
   /** Drag to reposition */
-  ["com.myoxus.word-doc.shape.drag-move"](): string;
+  ["com.myoxus.text-doc.shape.drag-move"](): string;
   /** Fill */
-  ["com.myoxus.word-doc.shape.fill"](): string;
+  ["com.myoxus.text-doc.shape.fill"](): string;
   /** Height (pt) */
-  ["com.myoxus.word-doc.shape.height"](): string;
+  ["com.myoxus.text-doc.shape.height"](): string;
   /** Shape */
-  ["com.myoxus.word-doc.shape.kind"](): string;
+  ["com.myoxus.text-doc.shape.kind"](): string;
   /** Arrow */
-  ["com.myoxus.word-doc.shape.kind.arrow"](): string;
+  ["com.myoxus.text-doc.shape.kind.arrow"](): string;
   /** Diamond */
-  ["com.myoxus.word-doc.shape.kind.diamond"](): string;
+  ["com.myoxus.text-doc.shape.kind.diamond"](): string;
   /** Ellipse */
-  ["com.myoxus.word-doc.shape.kind.ellipse"](): string;
+  ["com.myoxus.text-doc.shape.kind.ellipse"](): string;
   /** Heart */
-  ["com.myoxus.word-doc.shape.kind.heart"](): string;
+  ["com.myoxus.text-doc.shape.kind.heart"](): string;
   /** Line */
-  ["com.myoxus.word-doc.shape.kind.line"](): string;
+  ["com.myoxus.text-doc.shape.kind.line"](): string;
   /** Rectangle */
-  ["com.myoxus.word-doc.shape.kind.rectangle"](): string;
+  ["com.myoxus.text-doc.shape.kind.rectangle"](): string;
   /** Rounded rectangle */
-  ["com.myoxus.word-doc.shape.kind.rounded-rectangle"](): string;
+  ["com.myoxus.text-doc.shape.kind.rounded-rectangle"](): string;
   /** Star */
-  ["com.myoxus.word-doc.shape.kind.star"](): string;
+  ["com.myoxus.text-doc.shape.kind.star"](): string;
   /** Text box */
-  ["com.myoxus.word-doc.shape.kind.text-box"](): string;
+  ["com.myoxus.text-doc.shape.kind.text-box"](): string;
   /** Triangle */
-  ["com.myoxus.word-doc.shape.kind.triangle"](): string;
+  ["com.myoxus.text-doc.shape.kind.triangle"](): string;
   /** Continue text in */
-  ["com.myoxus.word-doc.shape.link-overflow"](): string;
+  ["com.myoxus.text-doc.shape.link-overflow"](): string;
   /** None */
-  ["com.myoxus.word-doc.shape.link-overflow-none"](): string;
+  ["com.myoxus.text-doc.shape.link-overflow-none"](): string;
   /** Linked */
-  ["com.myoxus.word-doc.shape.linked-badge"](): string;
+  ["com.myoxus.text-doc.shape.linked-badge"](): string;
   /** No fill */
-  ["com.myoxus.word-doc.shape.no-fill"](): string;
+  ["com.myoxus.text-doc.shape.no-fill"](): string;
   /** No outline */
-  ["com.myoxus.word-doc.shape.no-stroke"](): string;
+  ["com.myoxus.text-doc.shape.no-stroke"](): string;
   /** Shape & text box properties */
-  ["com.myoxus.word-doc.shape.properties"](): string;
+  ["com.myoxus.text-doc.shape.properties"](): string;
   /** Resize shape */
-  ["com.myoxus.word-doc.shape.resize-handle"](): string;
+  ["com.myoxus.text-doc.shape.resize-handle"](): string;
   /** Outline */
-  ["com.myoxus.word-doc.shape.stroke"](): string;
+  ["com.myoxus.text-doc.shape.stroke"](): string;
   /** Outline width (pt) */
-  ["com.myoxus.word-doc.shape.stroke-width"](): string;
+  ["com.myoxus.text-doc.shape.stroke-width"](): string;
   /** Vertical alignment */
-  ["com.myoxus.word-doc.shape.text-anchor"](): string;
+  ["com.myoxus.text-doc.shape.text-anchor"](): string;
   /** Text direction */
-  ["com.myoxus.word-doc.shape.text-direction"](): string;
+  ["com.myoxus.text-doc.shape.text-direction"](): string;
   /** Width (pt) */
-  ["com.myoxus.word-doc.shape.width"](): string;
+  ["com.myoxus.text-doc.shape.width"](): string;
   /** Horizontal offset (pt) */
-  ["com.myoxus.word-doc.shape.x-offset"](): string;
+  ["com.myoxus.text-doc.shape.x-offset"](): string;
   /** Vertical offset (pt) */
-  ["com.myoxus.word-doc.shape.y-offset"](): string;
+  ["com.myoxus.text-doc.shape.y-offset"](): string;
   /** Page guides */
-  ["com.myoxus.word-doc.status.page-guides"](): string;
+  ["com.myoxus.text-doc.status.page-guides"](): string;
   /** {{count}} page */
-  ["com.myoxus.word-doc.status.pages_one"](options: { readonly ["count"]: string | number | bigint; }): string;
+  ["com.myoxus.text-doc.status.pages_one"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** {{count}} pages */
-  ["com.myoxus.word-doc.status.pages_other"](options: { readonly ["count"]: string | number | bigint; }): string;
+  ["com.myoxus.text-doc.status.pages_other"](options: { readonly ["count"]: string | number | bigint; }): string;
   /** Ruler */
-  ["com.myoxus.word-doc.status.ruler"](): string;
+  ["com.myoxus.text-doc.status.ruler"](): string;
   /** Section {{index}} */
-  ["com.myoxus.word-doc.status.section"](options: { readonly ["index"]: string; }): string;
+  ["com.myoxus.text-doc.status.section"](options: { readonly ["index"]: string; }): string;
   /** Style actions */
-  ["com.myoxus.word-doc.styles.actions"](): string;
+  ["com.myoxus.text-doc.styles.actions"](): string;
   /** Current formatting */
-  ["com.myoxus.word-doc.styles.active-selection"](): string;
+  ["com.myoxus.text-doc.styles.active-selection"](): string;
   /** Distribute */
-  ["com.myoxus.word-doc.styles.align-distribute"](): string;
+  ["com.myoxus.text-doc.styles.align-distribute"](): string;
   /** Based on */
-  ["com.myoxus.word-doc.styles.based-on"](): string;
+  ["com.myoxus.text-doc.styles.based-on"](): string;
   /** (No base style) */
-  ["com.myoxus.word-doc.styles.based-on-none"](): string;
+  ["com.myoxus.text-doc.styles.based-on-none"](): string;
   /** Create style */
-  ["com.myoxus.word-doc.styles.create-title"](): string;
+  ["com.myoxus.text-doc.styles.create-title"](): string;
   /** Custom (keep current) */
-  ["com.myoxus.word-doc.styles.custom-value"](): string;
+  ["com.myoxus.text-doc.styles.custom-value"](): string;
   /** A style cannot inherit from itself or create a cycle. */
-  ["com.myoxus.word-doc.styles.cycle-error"](): string;
+  ["com.myoxus.text-doc.styles.cycle-error"](): string;
   /** Delete custom style "{{name}}"? Dependent styles will be rebased onto its parent style. */
-  ["com.myoxus.word-doc.styles.delete-confirm-description"](options: { readonly ["name"]: string; }): string;
+  ["com.myoxus.text-doc.styles.delete-confirm-description"](options: { readonly ["name"]: string; }): string;
   /** Delete style? */
-  ["com.myoxus.word-doc.styles.delete-confirm-title"](): string;
+  ["com.myoxus.text-doc.styles.delete-confirm-title"](): string;
   /** A style with this name already exists. */
-  ["com.myoxus.word-doc.styles.duplicate-name"](): string;
+  ["com.myoxus.text-doc.styles.duplicate-name"](): string;
   /** Edit style */
-  ["com.myoxus.word-doc.styles.edit-title"](): string;
+  ["com.myoxus.text-doc.styles.edit-title"](): string;
   /** No matching styles. */
-  ["com.myoxus.word-doc.styles.empty-search"](): string;
+  ["com.myoxus.text-doc.styles.empty-search"](): string;
   /** All */
-  ["com.myoxus.word-doc.styles.filter-all"](): string;
+  ["com.myoxus.text-doc.styles.filter-all"](): string;
   /** (Inherited) */
-  ["com.myoxus.word-doc.styles.inherit"](): string;
+  ["com.myoxus.text-doc.styles.inherit"](): string;
   /** Enter a valid number within the allowed range. */
-  ["com.myoxus.word-doc.styles.invalid-number"](): string;
+  ["com.myoxus.text-doc.styles.invalid-number"](): string;
   /** Style type */
-  ["com.myoxus.word-doc.styles.kind"](): string;
+  ["com.myoxus.text-doc.styles.kind"](): string;
   /** Character */
-  ["com.myoxus.word-doc.styles.kind-character"](): string;
+  ["com.myoxus.text-doc.styles.kind-character"](): string;
   /** Paragraph */
-  ["com.myoxus.word-doc.styles.kind-paragraph"](): string;
+  ["com.myoxus.text-doc.styles.kind-paragraph"](): string;
   /** More styles */
-  ["com.myoxus.word-doc.styles.more"](): string;
+  ["com.myoxus.text-doc.styles.more"](): string;
   /** Style name */
-  ["com.myoxus.word-doc.styles.name"](): string;
+  ["com.myoxus.text-doc.styles.name"](): string;
   /** Enter a style name. */
-  ["com.myoxus.word-doc.styles.name-required"](): string;
+  ["com.myoxus.text-doc.styles.name-required"](): string;
   /** New style */
-  ["com.myoxus.word-doc.styles.new"](): string;
+  ["com.myoxus.text-doc.styles.new"](): string;
   /** Following paragraph style */
-  ["com.myoxus.word-doc.styles.next-style"](): string;
+  ["com.myoxus.text-doc.styles.next-style"](): string;
   /** (None) */
-  ["com.myoxus.word-doc.styles.none"](): string;
+  ["com.myoxus.text-doc.styles.none"](): string;
   /** Open Styles inspector */
-  ["com.myoxus.word-doc.styles.open-inspector"](): string;
+  ["com.myoxus.text-doc.styles.open-inspector"](): string;
   /** Body text */
-  ["com.myoxus.word-doc.styles.outline-body"](): string;
+  ["com.myoxus.text-doc.styles.outline-body"](): string;
   /** Outline level */
-  ["com.myoxus.word-doc.styles.outline-level"](): string;
+  ["com.myoxus.text-doc.styles.outline-level"](): string;
   /** Level {{level}} */
-  ["com.myoxus.word-doc.styles.outline-level-n"](options: { readonly ["level"]: string; }): string;
+  ["com.myoxus.text-doc.styles.outline-level-n"](options: { readonly ["level"]: string; }): string;
   /** Gallery */
-  ["com.myoxus.word-doc.styles.quick-badge"](): string;
+  ["com.myoxus.text-doc.styles.quick-badge"](): string;
   /** This document is read-only. Styles cannot be modified. */
-  ["com.myoxus.word-doc.styles.readonly-doc-hint"](): string;
+  ["com.myoxus.text-doc.styles.readonly-doc-hint"](): string;
   /** Switch to Edit mode to modify or apply document styles. */
-  ["com.myoxus.word-doc.styles.readonly-hint"](): string;
+  ["com.myoxus.text-doc.styles.readonly-hint"](): string;
   /** Could not save style changes. The style may have been modified or removed. */
-  ["com.myoxus.word-doc.styles.save-failed"](): string;
+  ["com.myoxus.text-doc.styles.save-failed"](): string;
   /** Copy formatting from current selection */
-  ["com.myoxus.word-doc.styles.seed-from-selection"](): string;
+  ["com.myoxus.text-doc.styles.seed-from-selection"](): string;
   /** Show in Quick Style gallery */
-  ["com.myoxus.word-doc.styles.show-in-gallery"](): string;
+  ["com.myoxus.text-doc.styles.show-in-gallery"](): string;
   /** Space after (pt) */
-  ["com.myoxus.word-doc.styles.space-after"](): string;
+  ["com.myoxus.text-doc.styles.space-after"](): string;
   /** Space before (pt) */
-  ["com.myoxus.word-doc.styles.space-before"](): string;
+  ["com.myoxus.text-doc.styles.space-before"](): string;
   /** Inherited */
-  ["com.myoxus.word-doc.styles.state-inherit"](): string;
+  ["com.myoxus.text-doc.styles.state-inherit"](): string;
   /** Off */
-  ["com.myoxus.word-doc.styles.state-off"](): string;
+  ["com.myoxus.text-doc.styles.state-off"](): string;
   /** On */
-  ["com.myoxus.word-doc.styles.state-on"](): string;
+  ["com.myoxus.text-doc.styles.state-on"](): string;
   /** Styles */
-  ["com.myoxus.word-doc.styles.title"](): string;
+  ["com.myoxus.text-doc.styles.title"](): string;
   /** Update from selection */
-  ["com.myoxus.word-doc.styles.update-from-selection"](): string;
+  ["com.myoxus.text-doc.styles.update-from-selection"](): string;
   /** Symbol */
-  ["com.myoxus.word-doc.symbol.btn"](): string;
+  ["com.myoxus.text-doc.symbol.btn"](): string;
   /** Special characters */
-  ["com.myoxus.word-doc.symbol.common"](): string;
+  ["com.myoxus.text-doc.symbol.common"](): string;
   /** Enter a valid font name without special syntax. */
-  ["com.myoxus.word-doc.symbol.font-invalid"](): string;
+  ["com.myoxus.text-doc.symbol.font-invalid"](): string;
   /** Symbol font */
-  ["com.myoxus.word-doc.symbol.font-label"](): string;
+  ["com.myoxus.text-doc.symbol.font-label"](): string;
   /** Greek & math (Symbol font) */
-  ["com.myoxus.word-doc.symbol.math-greek"](): string;
+  ["com.myoxus.text-doc.symbol.math-greek"](): string;
   /** Em dash */
-  ["com.myoxus.word-doc.symbol.mdash"](): string;
+  ["com.myoxus.text-doc.symbol.mdash"](): string;
   /** Non-breaking hyphen */
-  ["com.myoxus.word-doc.symbol.nbhyphen"](): string;
+  ["com.myoxus.text-doc.symbol.nbhyphen"](): string;
   /** Non-breaking space */
-  ["com.myoxus.word-doc.symbol.nbsp"](): string;
+  ["com.myoxus.text-doc.symbol.nbsp"](): string;
   /** En dash */
-  ["com.myoxus.word-doc.symbol.ndash"](): string;
+  ["com.myoxus.text-doc.symbol.ndash"](): string;
   /** All borders */
-  ["com.myoxus.word-doc.table.borders.all"](): string;
+  ["com.myoxus.text-doc.table.borders.all"](): string;
   /** Bottom border */
-  ["com.myoxus.word-doc.table.borders.bottom"](): string;
+  ["com.myoxus.text-doc.table.borders.bottom"](): string;
   /** Cell borders */
-  ["com.myoxus.word-doc.table.borders.cell-label"](): string;
+  ["com.myoxus.text-doc.table.borders.cell-label"](): string;
   /** Horizontal borders */
-  ["com.myoxus.word-doc.table.borders.horizontal"](): string;
+  ["com.myoxus.text-doc.table.borders.horizontal"](): string;
   /** Left border */
-  ["com.myoxus.word-doc.table.borders.left"](): string;
+  ["com.myoxus.text-doc.table.borders.left"](): string;
   /** Outside borders */
-  ["com.myoxus.word-doc.table.borders.outside"](): string;
+  ["com.myoxus.text-doc.table.borders.outside"](): string;
   /** Right border */
-  ["com.myoxus.word-doc.table.borders.right"](): string;
+  ["com.myoxus.text-doc.table.borders.right"](): string;
   /** Table borders */
-  ["com.myoxus.word-doc.table.borders.table-label"](): string;
+  ["com.myoxus.text-doc.table.borders.table-label"](): string;
   /** Top border */
-  ["com.myoxus.word-doc.table.borders.top"](): string;
+  ["com.myoxus.text-doc.table.borders.top"](): string;
   /** Keep row together */
-  ["com.myoxus.word-doc.table.cant-split"](): string;
+  ["com.myoxus.text-doc.table.cant-split"](): string;
   /** Insert caption */
-  ["com.myoxus.word-doc.table.caption-insert"](): string;
+  ["com.myoxus.text-doc.table.caption-insert"](): string;
   /** Cell padding */
-  ["com.myoxus.word-doc.table.cell-padding"](): string;
+  ["com.myoxus.text-doc.table.cell-padding"](): string;
   /** Cell shading */
-  ["com.myoxus.word-doc.table.cell-shading"](): string;
+  ["com.myoxus.text-doc.table.cell-shading"](): string;
   /** Columns */
-  ["com.myoxus.word-doc.table.cols-label"](): string;
+  ["com.myoxus.text-doc.table.cols-label"](): string;
   /** Custom size */
-  ["com.myoxus.word-doc.table.custom-insert"](): string;
+  ["com.myoxus.text-doc.table.custom-insert"](): string;
   /** Delete column */
-  ["com.myoxus.word-doc.table.delete-column"](): string;
+  ["com.myoxus.text-doc.table.delete-column"](): string;
   /** Delete row */
-  ["com.myoxus.word-doc.table.delete-row"](): string;
+  ["com.myoxus.text-doc.table.delete-row"](): string;
   /** Delete table */
-  ["com.myoxus.word-doc.table.delete-table"](): string;
+  ["com.myoxus.text-doc.table.delete-table"](): string;
   /** {{rows}} × {{cols}} table */
-  ["com.myoxus.word-doc.table.dimensions"](options: { readonly ["rows"]: string; readonly ["cols"]: string; }): string;
+  ["com.myoxus.text-doc.table.dimensions"](options: { readonly ["rows"]: string; readonly ["cols"]: string; }): string;
   /** Alignment & padding */
-  ["com.myoxus.word-doc.table.group.alignment"](): string;
+  ["com.myoxus.text-doc.table.group.alignment"](): string;
   /** Borders & shading */
-  ["com.myoxus.word-doc.table.group.borders-shading"](): string;
+  ["com.myoxus.text-doc.table.group.borders-shading"](): string;
   /** Merge */
-  ["com.myoxus.word-doc.table.group.merge"](): string;
+  ["com.myoxus.text-doc.table.group.merge"](): string;
   /** Row & caption */
-  ["com.myoxus.word-doc.table.group.options"](): string;
+  ["com.myoxus.text-doc.table.group.options"](): string;
   /** Rows & columns */
-  ["com.myoxus.word-doc.table.group.rows-cols"](): string;
+  ["com.myoxus.text-doc.table.group.rows-cols"](): string;
   /** Insert table */
-  ["com.myoxus.word-doc.table.insert-title"](): string;
+  ["com.myoxus.text-doc.table.insert-title"](): string;
   /** Maximum table nesting depth reached */
-  ["com.myoxus.word-doc.table.max-depth"](): string;
+  ["com.myoxus.text-doc.table.max-depth"](): string;
   /** None */
-  ["com.myoxus.word-doc.table.padding-none"](): string;
+  ["com.myoxus.text-doc.table.padding-none"](): string;
   /** Spacious */
-  ["com.myoxus.word-doc.table.padding-spacious"](): string;
+  ["com.myoxus.text-doc.table.padding-spacious"](): string;
   /** Repeat header row */
-  ["com.myoxus.word-doc.table.repeat-header"](): string;
+  ["com.myoxus.text-doc.table.repeat-header"](): string;
   /** Resize column {{index}} */
-  ["com.myoxus.word-doc.table.resize-col"](options: { readonly ["index"]: string; }): string;
+  ["com.myoxus.text-doc.table.resize-col"](options: { readonly ["index"]: string; }): string;
   /** Resize row {{index}} */
-  ["com.myoxus.word-doc.table.resize-row"](options: { readonly ["index"]: string; }): string;
+  ["com.myoxus.text-doc.table.resize-row"](options: { readonly ["index"]: string; }): string;
   /** Rows */
-  ["com.myoxus.word-doc.table.rows-label"](): string;
+  ["com.myoxus.text-doc.table.rows-label"](): string;
   /** Split cell */
-  ["com.myoxus.word-doc.table.split-cell"](): string;
+  ["com.myoxus.text-doc.table.split-cell"](): string;
   /** Table alignment */
-  ["com.myoxus.word-doc.table.table-align"](): string;
+  ["com.myoxus.text-doc.table.table-align"](): string;
   /** Bar */
-  ["com.myoxus.word-doc.tabs.align-bar"](): string;
+  ["com.myoxus.text-doc.tabs.align-bar"](): string;
   /** Decimal */
-  ["com.myoxus.word-doc.tabs.align-decimal"](): string;
+  ["com.myoxus.text-doc.tabs.align-decimal"](): string;
   /** Clear all */
-  ["com.myoxus.word-doc.tabs.clear-all"](): string;
+  ["com.myoxus.text-doc.tabs.clear-all"](): string;
   /** No custom tab stops defined for this paragraph. */
-  ["com.myoxus.word-doc.tabs.empty"](): string;
+  ["com.myoxus.text-doc.tabs.empty"](): string;
   /** Enter a valid positive tab stop position. */
-  ["com.myoxus.word-doc.tabs.invalid-position"](): string;
+  ["com.myoxus.text-doc.tabs.invalid-position"](): string;
   /** Dots (……) */
-  ["com.myoxus.word-doc.tabs.leader-dot"](): string;
+  ["com.myoxus.text-doc.tabs.leader-dot"](): string;
   /** Hyphens (——) */
-  ["com.myoxus.word-doc.tabs.leader-hyphen"](): string;
+  ["com.myoxus.text-doc.tabs.leader-hyphen"](): string;
   /** Leader */
-  ["com.myoxus.word-doc.tabs.leader-label"](): string;
+  ["com.myoxus.text-doc.tabs.leader-label"](): string;
   /** Middle dots (··) */
-  ["com.myoxus.word-doc.tabs.leader-middle-dot"](): string;
+  ["com.myoxus.text-doc.tabs.leader-middle-dot"](): string;
   /** None */
-  ["com.myoxus.word-doc.tabs.leader-none"](): string;
+  ["com.myoxus.text-doc.tabs.leader-none"](): string;
   /** Underscores (__) */
-  ["com.myoxus.word-doc.tabs.leader-underscore"](): string;
+  ["com.myoxus.text-doc.tabs.leader-underscore"](): string;
   /** Tabs… */
-  ["com.myoxus.word-doc.tabs.menu-item"](): string;
+  ["com.myoxus.text-doc.tabs.menu-item"](): string;
   /** Tab stop position ({{unit}}) */
-  ["com.myoxus.word-doc.tabs.position-label"](options: { readonly ["unit"]: string; }): string;
+  ["com.myoxus.text-doc.tabs.position-label"](options: { readonly ["unit"]: string; }): string;
   /** Set */
-  ["com.myoxus.word-doc.tabs.set"](): string;
+  ["com.myoxus.text-doc.tabs.set"](): string;
   /** Tabs */
-  ["com.myoxus.word-doc.tabs.short-label"](): string;
+  ["com.myoxus.text-doc.tabs.short-label"](): string;
   /** Paragraph tabs */
-  ["com.myoxus.word-doc.tabs.title"](): string;
+  ["com.myoxus.text-doc.tabs.title"](): string;
   /** New Text document from .dotx */
-  ["com.myoxus.word-doc.templates.from-dotx"](): string;
-  /** Word template import is temporarily busy. Please try again shortly. */
-  ["com.myoxus.word-doc.templates.from-dotx-busy"](): string;
+  ["com.myoxus.text-doc.templates.from-dotx"](): string;
+  /** Template import (.dotx) is temporarily busy. Please try again shortly. */
+  ["com.myoxus.text-doc.templates.from-dotx-busy"](): string;
   /** Could not create a Text document from this template file. */
-  ["com.myoxus.word-doc.templates.from-dotx-failed"](): string;
-  /** Select a Word template file (.dotx or .dotm). */
-  ["com.myoxus.word-doc.templates.from-dotx-invalid"](): string;
+  ["com.myoxus.text-doc.templates.from-dotx-failed"](): string;
+  /** Select a .dotx or .dotm template file. */
+  ["com.myoxus.text-doc.templates.from-dotx-invalid"](): string;
   /** Enter the password to create a Text document from this protected template. */
-  ["com.myoxus.word-doc.templates.from-dotx-password-description"](): string;
-  /** Protected Word template */
-  ["com.myoxus.word-doc.templates.from-dotx-password-title"](): string;
+  ["com.myoxus.text-doc.templates.from-dotx-password-description"](): string;
+  /** Protected .dotx template */
+  ["com.myoxus.text-doc.templates.from-dotx-password-title"](): string;
   /** This template format is blocked by the server file policy. */
-  ["com.myoxus.word-doc.templates.from-dotx-policy-denied"](): string;
+  ["com.myoxus.text-doc.templates.from-dotx-policy-denied"](): string;
   /** The template file exceeds the 100 MiB size limit. */
-  ["com.myoxus.word-doc.templates.from-dotx-too-large"](): string;
+  ["com.myoxus.text-doc.templates.from-dotx-too-large"](): string;
   /** Field codes */
-  ["com.myoxus.word-doc.view.field-codes"](): string;
+  ["com.myoxus.text-doc.view.field-codes"](): string;
   /** Print Preview */
-  ["com.myoxus.word-doc.view.print-preview"](): string;
+  ["com.myoxus.text-doc.view.print-preview"](): string;
   /** Print document (Ctrl/Cmd+P) */
-  ["com.myoxus.word-doc.view.print-shortcut"](): string;
+  ["com.myoxus.text-doc.view.print-shortcut"](): string;
   /** Tools */
   ["com.myoxus.workbench.contextPanel.title"](): string;
   /** Your account cannot open this item in this workspace. */

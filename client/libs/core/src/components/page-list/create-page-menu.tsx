@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCreatePresentation } from "./use-create-presentation";
-import { useCreateWordDoc } from "./use-create-word-doc";
+import { useCreateTextDoc } from "./use-create-text-doc";
 import { useCreateWorkbook } from "./use-create-workbook";
 import { TemplateListMenuContentScrollable } from "@myoxus/core/modules/template-doc/view/template-list-menu";
 import { WorkbenchService } from "@myoxus/core/modules/workbench";
@@ -67,12 +67,12 @@ export function PageListNewPageMenuItems({
     workbookContext,
     onWorkbookCreated,
   );
-  const wordDoc = useCreateWordDoc(undefined, onWorkbookCreated);
+  const textDoc = useCreateTextDoc(undefined, onWorkbookCreated);
   const presentation = useCreatePresentation({
     onCreated: onWorkbookCreated,
   });
   const busy = Boolean(
-    disabled || workbook.pending || wordDoc.pending || presentation.pending,
+    disabled || workbook.pending || textDoc.pending || presentation.pending,
   );
   const invoke =
     <P extends unknown[]>(
@@ -94,16 +94,16 @@ export function PageListNewPageMenuItems({
       "new-page-button-in-all-page",
       false,
     ],
-    ...(wordDoc.create
+    ...(textDoc.create
       ? [
           [
-            "word-doc",
-            "com.myoxus.word-doc.new",
-            "com.myoxus.word-doc.new-description",
+            "text-doc",
+            "com.myoxus.text-doc.new",
+            "com.myoxus.text-doc.new-description",
             FileTextIcon,
-            invoke(wordDoc.create),
-            "new-word-doc-button-in-all-page",
-            wordDoc.offline,
+            invoke(textDoc.create),
+            "new-text-doc-button-in-all-page",
+            textDoc.offline,
           ] as const,
         ]
       : []),

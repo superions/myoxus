@@ -114,7 +114,7 @@ impl DocumentPreviewSourceService {
             let txn = doc.transact();
             if txn.get_map("myoxus:workbook").is_some() {
               myoxus_domain::entities::DocEditorKind::Workbook
-            } else if txn.get_map(yjs::WORD_DOC_ROOT_KEY).is_some() {
+            } else if txn.get_map(yjs::TEXT_DOC_ROOT_KEY).is_some() {
               myoxus_domain::entities::DocEditorKind::TextDocument
             } else {
               myoxus_domain::entities::DocEditorKind::Standard
@@ -163,7 +163,7 @@ impl DocumentPreviewSourceService {
               Vec::new()
             } else {
               vec![myoxus_public_render::Block::Paragraph {
-                block_id: "word-doc-excerpt".to_string(),
+                block_id: "text-doc-excerpt".to_string(),
                 text: vec![myoxus_public_render::InlineText::plain(excerpt)],
               }]
             };

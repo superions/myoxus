@@ -212,7 +212,7 @@ test("DOCX shares one owned request, defaults to native Textdokument without mou
   const result = await first;
   expect(result).toMatchObject({
     status: "complete",
-    mode: "word_doc",
+    mode: "text_doc",
     id: "server-page",
     filename: "Überblick.docx",
     workspaceId: "origin-workspace",
@@ -224,12 +224,12 @@ test("DOCX shares one owned request, defaults to native Textdokument without mou
     string,
     RequestInit,
   ];
-  expect(url).toBe("/api/workspaces/origin-workspace/docs/import/word-doc");
+  expect(url).toBe("/api/workspaces/origin-workspace/docs/import/text-doc");
   expect(options.credentials).toBe("include");
   expect((options.body as FormData).get("file")).toBeInstanceOf(File);
   expect(markLocalEditorKindCreated).toHaveBeenCalledWith(
     "server-page",
-    "word_document",
+    "text_document",
   );
   expect(open).not.toHaveBeenCalled();
   expect(waitForCreateAcknowledgement).not.toHaveBeenCalled();
@@ -541,7 +541,7 @@ test("DocsService.importOfficeBlocks and convertBlobToDoc call dedicated endpoin
   });
   expect(blobRes?.status).toBe("complete");
   expect(fetch.mock.calls[1]?.[0]).toBe(
-    "/api/workspaces/origin-workspace/docs/import/word-doc/from-blob",
+    "/api/workspaces/origin-workspace/docs/import/text-doc/from-blob",
   );
 
   const pageBlobRes = await docs.convertBlobToDoc({
@@ -701,7 +701,7 @@ test("DocsService.importDocx handles .odt/.doc/.rtf and ephemeral password unloc
   await docs.retryOfficeImportWithPassword(second!.attemptId, "correct-pw");
   expect(fetch.mock.calls.length).toBe(callsAfterUnlock);
 
-  // `.docm`/`.dotx`/`.dotm` are accepted in native `word_doc` mode (honoring MIME policy)
+  // `.docm`/`.dotx`/`.dotm` are accepted in native `text_doc` mode (honoring MIME policy)
   // and rejected client-side in `page` mode without hitting `/docs/import/office`.
   const dotm = new File(["macro-template"], "letter.dotm", {
     type: "application/vnd.ms-word.template.macroEnabled.12",
@@ -735,7 +735,7 @@ test("DocsService.importDocx handles .odt/.doc/.rtf and ephemeral password unloc
     blobKey: "blob-secret",
     filename: "memo.dotx",
     origin: "/doc-1",
-    mode: "word_doc",
+    mode: "text_doc",
     declaredMime:
       "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
     sourceDocId: "page-origin",
@@ -751,12 +751,12 @@ test("DocsService.importDocx handles .odt/.doc/.rtf and ephemeral password unloc
   );
   expect(unlockedBlob).toMatchObject({
     status: "complete",
-    mode: "word_doc",
+    mode: "text_doc",
     id: "promoted-doc",
   });
   const retryReq = fetch.mock.calls.at(-1) as unknown as [string, RequestInit];
   expect(retryReq[0]).toBe(
-    "/api/workspaces/origin-workspace/docs/import/word-doc/from-blob",
+    "/api/workspaces/origin-workspace/docs/import/text-doc/from-blob",
   );
   expect(JSON.parse(String(retryReq[1].body))).toEqual({
     blobKey: "blob-secret",

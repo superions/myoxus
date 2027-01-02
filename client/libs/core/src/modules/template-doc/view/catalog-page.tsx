@@ -461,7 +461,7 @@ function TemplateCatalogHeader() {
       const controller = new AbortController();
       dotxAbortRef.current = controller;
       try {
-        const created = await docsService.instantiateWordDocFromDotxFile(file, {
+        const created = await docsService.instantiateTextDocFromDotxFile(file, {
           password,
           signal: controller.signal,
         });
@@ -479,30 +479,30 @@ function TemplateCatalogHeader() {
           setPasswordPromptFile(file);
           setPasswordError(
             err.code === "invalid_password"
-              ? t["com.myoxus.word-doc.protection.unlock-failed"]()
+              ? t["com.myoxus.text-doc.protection.unlock-failed"]()
               : null,
           );
           return;
         }
         const message =
           err.code === "mime_policy_blocked"
-            ? t["com.myoxus.word-doc.templates.from-dotx-policy-denied"]()
+            ? t["com.myoxus.text-doc.templates.from-dotx-policy-denied"]()
             : err.code === "create_denied" ||
                 err.code === "access_denied" ||
                 err.status === 403
-              ? t["com.myoxus.import.word.permission"]()
-              : err.code === "word_doc_too_large" || err.status === 413
-                ? t["com.myoxus.word-doc.templates.from-dotx-too-large"]()
+              ? t["com.myoxus.import.text-doc.permission"]()
+              : err.code === "text_doc_too_large" || err.status === 413
+                ? t["com.myoxus.text-doc.templates.from-dotx-too-large"]()
                 : err.code === "import_busy" || err.status === 429
-                  ? t["com.myoxus.word-doc.templates.from-dotx-busy"]()
-                  : err.code === "empty_word_doc" ||
-                      err.code === "unreadable_word_doc"
-                    ? t["com.myoxus.word-doc.templates.from-dotx-invalid"]()
-                    : t["com.myoxus.word-doc.templates.from-dotx-failed"]();
+                  ? t["com.myoxus.text-doc.templates.from-dotx-busy"]()
+                  : err.code === "empty_text_doc" ||
+                      err.code === "unreadable_text_doc"
+                    ? t["com.myoxus.text-doc.templates.from-dotx-invalid"]()
+                    : t["com.myoxus.text-doc.templates.from-dotx-failed"]();
         setPasswordPromptFile(null);
         setPasswordDraft("");
         notify.error({
-          title: t["com.myoxus.word-doc.templates.from-dotx"](),
+          title: t["com.myoxus.text-doc.templates.from-dotx"](),
           message,
         });
         restoreDotxTriggerFocus();
@@ -526,16 +526,16 @@ function TemplateCatalogHeader() {
       if (!file) return;
       if (!isDotxTemplateFile(file) || file.size === 0) {
         notify.error({
-          title: t["com.myoxus.word-doc.templates.from-dotx"](),
-          message: t["com.myoxus.word-doc.templates.from-dotx-invalid"](),
+          title: t["com.myoxus.text-doc.templates.from-dotx"](),
+          message: t["com.myoxus.text-doc.templates.from-dotx-invalid"](),
         });
         restoreDotxTriggerFocus();
         return;
       }
       if (file.size > MAX_DOTX_BYTES) {
         notify.error({
-          title: t["com.myoxus.word-doc.templates.from-dotx"](),
-          message: t["com.myoxus.word-doc.templates.from-dotx-too-large"](),
+          title: t["com.myoxus.text-doc.templates.from-dotx"](),
+          message: t["com.myoxus.text-doc.templates.from-dotx-too-large"](),
         });
         restoreDotxTriggerFocus();
         return;
@@ -606,7 +606,7 @@ function TemplateCatalogHeader() {
                     disabled={pending || dotxPending || !online}
                     onClick={() => dotxInputRef.current?.click()}
                   >
-                    {t["com.myoxus.word-doc.templates.from-dotx"]()}
+                    {t["com.myoxus.text-doc.templates.from-dotx"]()}
                   </Button>
                 </>
               ) : null}
@@ -629,7 +629,7 @@ function TemplateCatalogHeader() {
       {passwordPromptFile ? (
         <Modal
           open
-          title={t["com.myoxus.word-doc.templates.from-dotx-password-title"]()}
+          title={t["com.myoxus.text-doc.templates.from-dotx-password-title"]()}
           persistent={dotxPending}
           onOpenChange={(open) => {
             if (!open && !dotxPending) {
@@ -651,17 +651,17 @@ function TemplateCatalogHeader() {
           >
             <MyoxusText tone="secondary">
               {t[
-                "com.myoxus.word-doc.templates.from-dotx-password-description"
+                "com.myoxus.text-doc.templates.from-dotx-password-description"
               ]()}
             </MyoxusText>
             <PasswordInput
               autoFocus
               autoComplete="off"
               aria-label={t[
-                "com.myoxus.word-doc.protection.unlock-password-label"
+                "com.myoxus.text-doc.protection.unlock-password-label"
               ]()}
               placeholder={t[
-                "com.myoxus.word-doc.protection.unlock-password-label"
+                "com.myoxus.text-doc.protection.unlock-password-label"
               ]()}
               status={passwordError ? "error" : "default"}
               value={passwordDraft}
@@ -745,11 +745,11 @@ function TemplateClassificationDialog({
   const docs = useService(DocsService);
   const doc = useLiveData(docs.list.doc$(row.docId));
   const docEditorKind = useLiveData(doc?.editorKind$ ?? null);
-  const isWordDoc =
-    row.editorKind === "word_document" || docEditorKind === "word_document";
+  const isTextDoc =
+    row.editorKind === "text_document" || docEditorKind === "text_document";
   const labels = useTemplateWorkAreaLabels();
   const [type, setType] = useState<TemplateCatalogType>(
-    !isWordDoc && row.category === "building-blocks"
+    !isTextDoc && row.category === "building-blocks"
       ? "building-blocks"
       : "documents",
   );
@@ -762,7 +762,7 @@ function TemplateClassificationDialog({
     setError(null);
     try {
       const nextCategory =
-        !isWordDoc && type === "building-blocks"
+        !isTextDoc && type === "building-blocks"
           ? "building-blocks"
           : row.category === "building-blocks"
             ? null
@@ -808,14 +808,14 @@ function TemplateClassificationDialog({
             {
               value: "building-blocks",
               label: t["com.myoxus.templates.library.type.building-blocks"](),
-              disabled: isWordDoc,
+              disabled: isTextDoc,
             },
           ]}
-          value={isWordDoc ? "documents" : type}
+          value={isTextDoc ? "documents" : type}
           disabled={pending}
           onChange={(value) => {
             if (!value) return;
-            if (isWordDoc && value === "building-blocks") return;
+            if (isTextDoc && value === "building-blocks") return;
             setType(value as TemplateCatalogType);
           }}
         />
@@ -859,8 +859,8 @@ function TemplateCatalogSourceActions({
   const workbench = useService(WorkbenchService).workbench;
   const doc = useLiveData(docsService.list.doc$(row.docId));
   const docEditorKind = useLiveData(doc?.editorKind$ ?? null);
-  const isWordDoc =
-    row.editorKind === "word_document" || docEditorKind === "word_document";
+  const isTextDoc =
+    row.editorKind === "text_document" || docEditorKind === "text_document";
   const { moveToTrash, restoreFromTrash } = useDocumentOperations();
   const { openConfirmModal } = useConfirmModal();
   const [usePending, setUsePending] = useState(false);
@@ -887,7 +887,7 @@ function TemplateCatalogSourceActions({
         try {
           eligible = await revalidateCatalogTemplateSource(
             templateDocService,
-            isWordDoc ? { ...row, editorKind: "word_document" } : row,
+            isTextDoc ? { ...row, editorKind: "text_document" } : row,
             t.language,
           );
         } catch {
@@ -919,7 +919,7 @@ function TemplateCatalogSourceActions({
     },
     [
       application,
-      isWordDoc,
+      isTextDoc,
       refresh,
       regionalPreferences,
       row,
@@ -1045,7 +1045,7 @@ function TemplateCatalogSourceActions({
 
   return (
     <Group gap="xs" justify="flex-end" wrap="nowrap">
-      {!isWordDoc ? (
+      {!isTextDoc ? (
         <TemplateCheckDialog
           sourceDocId={row.docId}
           open={checkOpen}
@@ -1094,7 +1094,7 @@ function TemplateCatalogSourceActions({
             <MenuItem disabled={!canRead} onClick={openSource}>
               {t["com.myoxus.workspace-pages.action.open"]()}
             </MenuItem>
-            {!isWordDoc ? (
+            {!isTextDoc ? (
               <MenuItem
                 disabled={!canRead}
                 onClick={() => setCheckOpen(true)}
@@ -1264,20 +1264,20 @@ function TemplateCatalogSourceName({
   const docsService = useService(DocsService);
   const doc = useLiveData(docsService.list.doc$(row.docId));
   const docEditorKind = useLiveData(doc?.editorKind$ ?? null);
-  const isWordDoc =
-    row.editorKind === "word_document" || docEditorKind === "word_document";
+  const isTextDoc =
+    row.editorKind === "text_document" || docEditorKind === "text_document";
   const content = (
     <Group gap="sm" wrap="nowrap" align="flex-start">
       <SurfaceListItemIcon>
-        {isWordDoc ? <FileTextIcon /> : <TemplateIcon />}
+        {isTextDoc ? <FileTextIcon /> : <TemplateIcon />}
       </SurfaceListItemIcon>
       <Stack gap={0} miw={0}>
         <Group gap="xs" wrap="wrap" align="center">
           <SurfaceListText kind="title" truncate={false}>
             {row.title}
           </SurfaceListText>
-          {isWordDoc ? (
-            <Badge tone="info">{t["com.myoxus.word-doc.noun"]()}</Badge>
+          {isTextDoc ? (
+            <Badge tone="info">{t["com.myoxus.text-doc.noun"]()}</Badge>
           ) : null}
         </Group>
         {row.description ? (
@@ -1857,8 +1857,8 @@ function TemplateCatalogGalleryCard({
   const docsService = useService(DocsService);
   const doc = useLiveData(row.docId ? docsService.list.doc$(row.docId) : null);
   const docEditorKind = useLiveData(doc?.editorKind$ ?? null);
-  const isWordDoc =
-    row.editorKind === "word_document" || docEditorKind === "word_document";
+  const isTextDoc =
+    row.editorKind === "text_document" || docEditorKind === "text_document";
   return (
     <Card
       withBorder
@@ -1869,7 +1869,7 @@ function TemplateCatalogGalleryCard({
       <Stack h="100%" justify="space-between">
         <Stack>
           {row.docId && row.available ? (
-            isWordDoc ? (
+            isTextDoc ? (
               <MediaPreviewFrame aspectRatio="640 / 400" fit="contain">
                 <Stack align="center" gap="2xs">
                   <ThemeIcon variant="light" size="md">
@@ -1880,7 +1880,7 @@ function TemplateCatalogGalleryCard({
                     typographySlot="caption"
                     truncate
                   >
-                    {t["com.myoxus.word-doc.noun"]()}
+                    {t["com.myoxus.text-doc.noun"]()}
                   </MyoxusText>
                 </Stack>
               </MediaPreviewFrame>
@@ -1900,8 +1900,8 @@ function TemplateCatalogGalleryCard({
               ) : (
                 <CardTitle>{row.title}</CardTitle>
               )}
-              {isWordDoc ? (
-                <Badge tone="info">{t["com.myoxus.word-doc.noun"]()}</Badge>
+              {isTextDoc ? (
+                <Badge tone="info">{t["com.myoxus.text-doc.noun"]()}</Badge>
               ) : null}
             </Group>
             {row.description ? (

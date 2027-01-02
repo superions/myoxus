@@ -132,7 +132,7 @@ impl Default for ApiQueryRoot {
 }
 
 /// Root query resolvers owned directly by `graphql/mod.rs` (admin/api-key
-/// mounts, Git-Sync, embedding, WordDocument info, and non-admin PDF queries).
+/// mounts, Git-Sync, embedding, TextDocument info, and non-admin PDF queries).
 #[derive(Default)]
 struct CoreQueryRoot;
 
@@ -155,14 +155,14 @@ impl CoreQueryRoot {
     Ok(myoxus_domain::timezone::IanaZone::names().map(str::to_owned).collect())
   }
 
-  /// Read authoritative metadata and protection state for a native `WordDocument`.
-  async fn word_doc_info(
+  /// Read authoritative metadata and protection state for a native `TextDocument`.
+  async fn text_doc_info(
     &self,
     ctx: &Context<'_>,
     workspace_id: ID,
     doc_id: ID,
-  ) -> Result<auth::word_doc::WordDocInfoType> {
-    auth::word_doc::word_doc_info(ctx, workspace_id, doc_id).await
+  ) -> Result<auth::text_doc::TextDocInfoType> {
+    auth::text_doc::text_doc_info(ctx, workspace_id, doc_id).await
   }
 
   /// MCP API key management queries.
@@ -337,7 +337,7 @@ pub enum UserImportResultType {
 }
 
 /// Root mutation resolvers owned directly by `graphql/mod.rs` (admin/api-key
-/// mounts, workbook, WordDocument, doc compatibility, Copilot context,
+/// mounts, workbook, TextDocument, doc compatibility, Copilot context,
 /// embedding, transcription, Git-Sync, and PDF export).
 #[derive(Default)]
 struct CoreMutationRoot;
@@ -365,54 +365,54 @@ impl CoreMutationRoot {
     auth::workbook::command::execute(ctx, input).await
   }
 
-  /// Create a blank native `WordDocument` (`Textdokument`) with locale paper
+  /// Create a blank native `TextDocument` (`Textdokument`) with locale paper
   /// defaults and active branding font.
-  async fn create_word_doc(
+  async fn create_text_doc(
     &self,
     ctx: &Context<'_>,
-    input: auth::word_doc::CreateWordDocInput,
-  ) -> Result<auth::word_doc::WordDocMutationResultType> {
-    auth::word_doc::create_word_doc(ctx, input).await
+    input: auth::text_doc::CreateTextDocInput,
+  ) -> Result<auth::text_doc::TextDocMutationResultType> {
+    auth::text_doc::create_text_doc(ctx, input).await
   }
 
-  /// Rename a native `WordDocument` (`docs.title` + workspace root) without
+  /// Rename a native `TextDocument` (`docs.title` + workspace root) without
   /// mutating original package bytes when `edited = false`.
-  async fn rename_word_doc(
+  async fn rename_text_doc(
     &self,
     ctx: &Context<'_>,
-    input: auth::word_doc::RenameWordDocInput,
-  ) -> Result<auth::word_doc::RenameWordDocResultType> {
-    auth::word_doc::rename_word_doc(ctx, input).await
+    input: auth::text_doc::RenameTextDocInput,
+  ) -> Result<auth::text_doc::RenameTextDocResultType> {
+    auth::text_doc::rename_text_doc(ctx, input).await
   }
 
-  /// Duplicate a native `WordDocument` (or strip signatures/protection via
+  /// Duplicate a native `TextDocument` (or strip signatures/protection via
   /// `editCopy: true`) without copying comments.
-  async fn duplicate_word_doc(
+  async fn duplicate_text_doc(
     &self,
     ctx: &Context<'_>,
-    input: auth::word_doc::DuplicateWordDocInput,
-  ) -> Result<auth::word_doc::WordDocMutationResultType> {
-    auth::word_doc::duplicate_word_doc(ctx, input).await
+    input: auth::text_doc::DuplicateTextDocInput,
+  ) -> Result<auth::text_doc::TextDocMutationResultType> {
+    auth::text_doc::duplicate_text_doc(ctx, input).await
   }
 
-  /// Instantiate a clean editable `WordDocument` from a `.dotx` or workspace
+  /// Instantiate a clean editable `TextDocument` from a `.dotx` or workspace
   /// Word template, resetting `CoreProps` and stripping comments/protection.
-  async fn instantiate_word_doc_template(
+  async fn instantiate_text_doc_template(
     &self,
     ctx: &Context<'_>,
-    input: auth::word_doc::InstantiateWordDocTemplateInput,
-  ) -> Result<auth::word_doc::WordDocMutationResultType> {
-    auth::word_doc::instantiate_word_doc_template(ctx, input).await
+    input: auth::text_doc::InstantiateTextDocTemplateInput,
+  ) -> Result<auth::text_doc::TextDocMutationResultType> {
+    auth::text_doc::instantiate_text_doc_template(ctx, input).await
   }
 
-  /// Verify a Word document protection password in zeroized memory and
+  /// Verify a Text document protection password in zeroized memory and
   /// permanently clear `w:documentProtection` with a durable audit record.
-  async fn unlock_word_doc_protection(
+  async fn unlock_text_doc_protection(
     &self,
     ctx: &Context<'_>,
-    input: auth::word_doc::UnlockWordDocProtectionInput,
-  ) -> Result<auth::word_doc::UnlockWordDocProtectionResultType> {
-    auth::word_doc::unlock_word_doc_protection(ctx, input).await
+    input: auth::text_doc::UnlockTextDocProtectionInput,
+  ) -> Result<auth::text_doc::UnlockTextDocProtectionResultType> {
+    auth::text_doc::unlock_text_doc_protection(ctx, input).await
   }
 
   /// Admin operations sub-root. All admin mutations are accessible via this field.

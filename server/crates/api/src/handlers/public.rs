@@ -333,7 +333,7 @@ async fn render_public_document(
     {
       return Err(StatusCode::NOT_FOUND);
     }
-    return render_public_word_document(state, &service, &allow, workspace_id, doc_id, route_doc_id).await;
+    return render_public_text_document(state, &service, &allow, workspace_id, doc_id, route_doc_id).await;
   }
   let LoadedPublicDocument { ir, allow } = load_public_document(state, &service, workspace_id, doc_id).await?;
   let public_mode = allow.public_mode.as_deref().unwrap_or("Page");
@@ -371,9 +371,9 @@ async fn render_public_document(
   Ok(html_response(state, rendered.html, allow.noindex))
 }
 
-/// Anonymous read-only SSR HTML viewer for a publicly published `WordDocument`.
+/// Anonymous read-only SSR HTML viewer for a publicly published `TextDocument`.
 /// Always renders in `NoMarkup` + `show_comments = false` with zero `.docx` link.
-async fn render_public_word_document(
+async fn render_public_text_document(
   state: &ApiState,
   service: &PublicService<PgPublicRepository>,
   allow: &PublicAllow,
@@ -381,7 +381,7 @@ async fn render_public_word_document(
   doc_id: Uuid,
   route_doc_id: &str,
 ) -> Result<Response, StatusCode> {
-  let (meta, _) = load_or_render_public_word_meta(state, service, workspace_id, doc_id).await?;
+  let (meta, _) = load_or_render_public_text_meta(state, service, workspace_id, doc_id).await?;
   let path = public_document_path(workspace_id, route_doc_id);
   let mut options = html_options(state, workspace_id, &path, allow.noindex);
   options.site_shell.breadcrumbs = vec![
@@ -406,7 +406,7 @@ async fn render_public_word_document(
       page_index: idx,
       width_pt: p.width_pt,
       height_pt: p.height_pt,
-      image_url: format!("{path}/word-pages/{idx}"),
+      image_url: format!("{path}/text-pages/{idx}"),
     })
     .collect();
   let outline = meta
@@ -418,7 +418,7 @@ async fn render_public_word_document(
       page_index: o.page_index,
     })
     .collect();
-  let metadata_badges = load_public_word_metadata_badges(state, workspace_id, doc_id).await;
+  let metadata_badges = load_public_text_metadata_badges(state, workspace_id, doc_id).await;
   let public_word = myoxus_public_render::text_doc::PublicTextDocument {
     workspace_id,
     doc_id,
@@ -453,12 +453,12 @@ async fn render_public_word_document(
     %doc_id,
     page_count = meta.page_count,
     outcome = "allow",
-    "public word document SSR page served"
+    "public text document SSR page served"
   );
   Ok(html_response(state, rendered.html, final_allow.noindex))
 }
 
-async fn load_public_word_metadata_badges(
+async fn load_public_text_metadata_badges(
   state: &ApiState,
   workspace_id: Uuid,
   doc_id: Uuid,
@@ -489,7 +489,7 @@ struct PublicTextPageSize {
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PublicWordOutlineEntry {
+struct PublicTextOutlineEntry {
   title: String,
   level: u8,
   page_index: usize,
@@ -499,14 +499,14 @@ struct PublicWordOutlineEntry {
 /// diagnostics, or `.docx` references).
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PublicWordMetaResponse {
+struct PublicTextMetaResponse {
   title: String,
   page_count: usize,
   pages: Vec<PublicTextPageSize>,
-  outline: Vec<PublicWordOutlineEntry>,
+  outline: Vec<PublicTextOutlineEntry>,
 }
 
-async fn authorize_public_word_doc(
+async fn authorize_public_text_doc(
   state: &ApiState,
   workspace_id: &str,
   doc_id: &str,
@@ -537,7 +537,7 @@ async fn authorize_public_word_doc(
   Ok((service, ws_id, resolved_doc_id, allow))
 }
 
-async fn capture_public_word_snapshot(
+async fn capture_public_text_snapshot(
   state: &ApiState,
   workspace_id: Uuid,
   doc_id: Uuid,
@@ -549,7 +549,7 @@ async fn capture_public_word_snapshot(
   ),
   StatusCode,
 > {
-  let wd = state.word_doc_service();
+  let wd = state.text_doc_service();
   let record = wd
     .read_record_for_verified_public_doc(workspace_id, doc_id)
     .await
@@ -562,7 +562,7 @@ async fn capture_public_word_snapshot(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
   let content_revision_sha256 = myoxus_application::text_doc::sha256_hex(&yjs_bytes);
   let head_package_sha256_if_unedited = (!record.edited).then(|| hex::encode(record.selected_package.package_sha256));
-  let font_catalog_epoch = crate::handlers::docx::compute_word_doc_font_catalog_epoch(state).await;
+  let font_catalog_epoch = crate::handlers::docx::compute_text_doc_font_catalog_epoch(state).await;
   let key = myoxus_application::text_doc::TextDocPreviewCacheKey::for_meta(
     workspace_id,
     doc_id,
@@ -577,14 +577,14 @@ async fn capture_public_word_snapshot(
   Ok((key, record, yjs_bytes))
 }
 
-async fn load_or_render_public_word_meta(
+async fn load_or_render_public_text_meta(
   state: &ApiState,
   service: &PublicService<PgPublicRepository>,
   workspace_id: Uuid,
   doc_id: Uuid,
 ) -> Result<(std::sync::Arc<myoxus_application::text_doc::TextDocPreviewMeta>, bool), StatusCode> {
-  let (key, record, yjs_bytes) = capture_public_word_snapshot(state, workspace_id, doc_id).await?;
-  if let Some(cached) = state.word_doc_preview_cache.get_meta(&key) {
+  let (key, record, yjs_bytes) = capture_public_text_snapshot(state, workspace_id, doc_id).await?;
+  if let Some(cached) = state.text_doc_preview_cache.get_meta(&key) {
     let allow = service
       .decide_document(workspace_id, doc_id)
       .await
@@ -601,7 +601,7 @@ async fn load_or_render_public_word_meta(
     return Ok((cached, allow.noindex));
   }
   let _permit = state
-    .word_doc_semaphores
+    .text_doc_semaphores
     .public_preview
     .clone()
     .try_acquire_owned()
@@ -611,9 +611,9 @@ async fn load_or_render_public_word_meta(
   let title = record.title.clone();
   let task = tokio::spawn(async move {
     let _p = _permit;
-    let (fonts, all_fonts_ok) = crate::handlers::docx::load_approved_word_doc_font_blobs(&state_clone).await;
+    let (fonts, all_fonts_ok) = crate::handlers::docx::load_approved_text_doc_font_blobs(&state_clone).await;
     let wd_doc = state_clone
-      .word_doc_service()
+      .text_doc_service()
       .load_word_model_for_verified_public_doc(workspace_id, doc_id, &record, yjs_bytes)
       .await
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -632,7 +632,7 @@ async fn load_or_render_public_word_meta(
       title, metrics, &key_clone,
     ));
     if all_fonts_ok {
-      state_clone.word_doc_preview_cache.insert_meta(key_clone, meta.clone());
+      state_clone.text_doc_preview_cache.insert_meta(key_clone, meta.clone());
     }
     Ok::<_, StatusCode>(meta)
   });
@@ -685,15 +685,15 @@ fn public_binary_headers(
   headers
 }
 
-/// `GET /public/{workspace_id}/{doc_id}/word-meta`
+/// `GET /public/{workspace_id}/{doc_id}/text-meta`
 #[instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id))]
-pub(crate) async fn public_word_meta_handler(
+pub(crate) async fn public_text_meta_handler(
   State(state): State<ApiState>,
   Path((workspace_id, doc_id)): Path<(String, String)>,
 ) -> Result<Response, StatusCode> {
-  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_word_doc(&state, &workspace_id, &doc_id).await?;
-  let (meta, noindex) = load_or_render_public_word_meta(&state, &service, ws_id, resolved_doc_id).await?;
-  let body = PublicWordMetaResponse {
+  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_text_doc(&state, &workspace_id, &doc_id).await?;
+  let (meta, noindex) = load_or_render_public_text_meta(&state, &service, ws_id, resolved_doc_id).await?;
+  let body = PublicTextMetaResponse {
     title: meta.title.clone(),
     page_count: meta.page_count,
     pages: meta
@@ -707,7 +707,7 @@ pub(crate) async fn public_word_meta_handler(
     outline: meta
       .outline
       .iter()
-      .map(|o| PublicWordOutlineEntry {
+      .map(|o| PublicTextOutlineEntry {
         title: o.title.clone(),
         level: o.level,
         page_index: o.page_index,
@@ -718,13 +718,13 @@ pub(crate) async fn public_word_meta_handler(
   Ok((public_binary_headers("application/json", noindex, None), json).into_response())
 }
 
-/// `GET /public/{workspace_id}/{doc_id}/word-pages/{page_index}`
+/// `GET /public/{workspace_id}/{doc_id}/text-pages/{page_index}`
 #[instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id, page_index))]
-pub(crate) async fn public_word_page_handler(
+pub(crate) async fn public_text_page_handler(
   State(state): State<ApiState>,
   Path((workspace_id, doc_id, page_index)): Path<(String, String, String)>,
 ) -> Result<Response, StatusCode> {
-  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_word_doc(&state, &workspace_id, &doc_id).await?;
+  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_text_doc(&state, &workspace_id, &doc_id).await?;
   if page_index.is_empty() || !page_index.bytes().all(|b| b.is_ascii_digit()) {
     return Err(StatusCode::BAD_REQUEST);
   }
@@ -732,10 +732,10 @@ pub(crate) async fn public_word_page_handler(
   if page_idx >= myoxus_application::text_doc::MAX_LAYOUT_PAGES {
     return Err(StatusCode::NOT_FOUND);
   }
-  let (meta_key, record, yjs_bytes) = capture_public_word_snapshot(&state, ws_id, resolved_doc_id).await?;
+  let (meta_key, record, yjs_bytes) = capture_public_text_snapshot(&state, ws_id, resolved_doc_id).await?;
   let dpi = myoxus_application::text_doc::DEFAULT_PREVIEW_DPI;
   let page_key = meta_key.for_page(page_idx, dpi);
-  if let Some(cached_png) = state.word_doc_preview_cache.get_page(&page_key) {
+  if let Some(cached_png) = state.text_doc_preview_cache.get_page(&page_key) {
     let final_allow = service
       .decide_document(ws_id, resolved_doc_id)
       .await
@@ -758,7 +758,7 @@ pub(crate) async fn public_word_page_handler(
     );
   }
   let _permit = state
-    .word_doc_semaphores
+    .text_doc_semaphores
     .public_preview
     .clone()
     .try_acquire_owned()
@@ -768,9 +768,9 @@ pub(crate) async fn public_word_page_handler(
   let revision_key = meta_key.revision_key();
   let task = tokio::spawn(async move {
     let _p = _permit;
-    let (fonts, all_fonts_ok) = crate::handlers::docx::load_approved_word_doc_font_blobs(&state_clone).await;
+    let (fonts, all_fonts_ok) = crate::handlers::docx::load_approved_text_doc_font_blobs(&state_clone).await;
     let wd_doc = state_clone
-      .word_doc_service()
+      .text_doc_service()
       .load_word_model_for_verified_public_doc(ws_id, resolved_doc_id, &record, yjs_bytes)
       .await
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -795,7 +795,7 @@ pub(crate) async fn public_word_page_handler(
     })?;
     let png_bytes = rendered.png_bytes;
     if all_fonts_ok {
-      state_clone.word_doc_preview_cache.insert_page(
+      state_clone.text_doc_preview_cache.insert_page(
         page_key_clone,
         std::sync::Arc::new(myoxus_application::text_doc::TextDocRenderedPagePng {
           png_bytes: std::sync::Arc::new(png_bytes.clone()),
@@ -831,14 +831,14 @@ pub(crate) async fn public_word_page_handler(
 /// `GET /public/{workspace_id}/{doc_id}/export/pdf` (strictly `NoMarkup`, zero comments,
 /// ZERO public `.docx` route).
 #[instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id))]
-pub(crate) async fn public_word_pdf_handler(
+pub(crate) async fn public_text_pdf_handler(
   State(state): State<ApiState>,
   Path((workspace_id, doc_id)): Path<(String, String)>,
 ) -> Result<Response, StatusCode> {
-  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_word_doc(&state, &workspace_id, &doc_id).await?;
-  let (_key, record, yjs_bytes) = capture_public_word_snapshot(&state, ws_id, resolved_doc_id).await?;
+  let (service, ws_id, resolved_doc_id, _allow) = authorize_public_text_doc(&state, &workspace_id, &doc_id).await?;
+  let (_key, record, yjs_bytes) = capture_public_text_snapshot(&state, ws_id, resolved_doc_id).await?;
   let _permit = state
-    .word_doc_semaphores
+    .text_doc_semaphores
     .public_export
     .clone()
     .try_acquire_owned()
@@ -848,9 +848,9 @@ pub(crate) async fn public_word_pdf_handler(
   let title_for_pdf = title.clone();
   let task = tokio::spawn(async move {
     let _p = _permit;
-    let (fonts, _all_fonts_ok) = crate::handlers::docx::load_approved_word_doc_font_blobs(&state_clone).await;
+    let (fonts, _all_fonts_ok) = crate::handlers::docx::load_approved_text_doc_font_blobs(&state_clone).await;
     let wd_doc = state_clone
-      .word_doc_service()
+      .text_doc_service()
       .load_word_model_for_verified_public_doc(ws_id, resolved_doc_id, &record, yjs_bytes)
       .await
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;

@@ -793,6 +793,30 @@ where
   .await
 }
 
+/// Same as [`setup_app_with_config_override_and_state`] with `SearchRepository`
+/// wired so REST search queries execute against PostgreSQL `search_content`.
+pub async fn setup_app_with_config_override_search_and_state<F>(
+  config_override: F,
+) -> (axum::Router, PgPool, Arc<SqlxAuthStore>, ApiState)
+where
+  F: FnOnce(&mut AppConfig),
+{
+  let pool = setup_pool().await;
+  build_test_app_with_config_and_services_state(
+    pool,
+    config_override,
+    false,
+    false,
+    true,
+    false,
+    None,
+    None,
+    None,
+    None,
+  )
+  .await
+}
+
 /// Same as `setup_app` but reuses an existing pool.
 pub async fn setup_app_with_pool(pool: PgPool) -> (axum::Router, PgPool, Arc<SqlxAuthStore>) {
   build_test_app(pool).await
@@ -1663,7 +1687,27 @@ where
   state = wire_database_services(state, &pool, change_notifications, template_registry);
 
   if wire_search_repository {
-    state = state.with_search_repository(Arc::new(SqlxSearchRepository::new(pool.clone())));
+    struct TestNoopWorkQueue;
+    #[async_trait::async_trait]
+    impl myoxus_application::worker::WorkQueuePort for TestNoopWorkQueue {
+      async fn add_job(
+        &self,
+        _queue: &str,
+        _job_name: &str,
+        _data: serde_json::Value,
+        _max_attempts: Option<u32>,
+        _delay_ms: Option<i64>,
+      ) -> myoxus_application::auth::AuthResult<String> {
+        Ok(Uuid::new_v4().to_string())
+      }
+    }
+    let search_repo = Arc::new(SqlxSearchRepository::new(pool.clone()));
+    let indexer = Arc::new(myoxus_application::search::SearchIndexerService::new(
+      Arc::new(TestNoopWorkQueue),
+      search_repo.clone(),
+      Arc::new(state.doc().clone()),
+    ));
+    state = state.with_search_repository(search_repo).with_search_indexer(indexer);
   }
 
   if let Some(queue) = worker_queue {

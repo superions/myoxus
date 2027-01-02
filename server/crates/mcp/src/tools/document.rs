@@ -2697,9 +2697,9 @@ pub(super) fn map_mutation_error(error: AuthError) -> (i32, String) {
       -32602,
       "MIX_WORKBOOK_COMMAND_REQUIRED: spreadsheet workbooks cannot be edited with doc_patch or update_doc; use workbook_edit (or workbook_get and workbook_read_range to inspect)".to_string(),
     ),
-    AuthError::InvalidInput(code) if code == "MIX_WORD_DOC_COMMAND_REQUIRED" => (
+    AuthError::InvalidInput(code) if code == "MIX_TEXT_DOC_COMMAND_REQUIRED" => (
       -32602,
-      "MIX_WORD_DOC_COMMAND_REQUIRED: text documents cannot be edited with doc_patch or update_doc; use text_doc_edit (or text_doc_get and text_doc_read to inspect)".to_string(),
+      "MIX_TEXT_DOC_COMMAND_REQUIRED: text documents cannot be edited with doc_patch or update_doc; use text_doc_edit (or text_doc_get and text_doc_read to inspect)".to_string(),
     ),
     AuthError::InvalidInput(code) if code.starts_with("MIX_") => (-32602, code),
     AuthError::NotFound(_) => (-32004, "MIX_MCP_DOCUMENT_NOT_FOUND: document not found".to_string()),

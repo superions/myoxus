@@ -36,8 +36,8 @@ export const serverPreferences = (): UserPreferences => ({
     fullWidthLayout: null,
     openDocumentMode: null,
     edgelessDefaultTheme: null,
-    wordDocShowRuler: null,
-    wordDocShowPageGuides: null,
+    textDocShowRuler: null,
+    textDocShowPageGuides: null,
     telemetryEnabled: null,
     aiModelId: null,
     aiReasoningEnabled: null,
@@ -73,8 +73,8 @@ export const serverPreferences = (): UserPreferences => ({
     fullWidthLayout: false,
     openDocumentMode: "open-in-active-view",
     edgelessDefaultTheme: "specified",
-    wordDocShowRuler: true,
-    wordDocShowPageGuides: true,
+    textDocShowRuler: true,
+    textDocShowPageGuides: true,
     telemetryEnabled: true,
     aiModelId: null,
     aiReasoningEnabled: false,
@@ -149,7 +149,7 @@ export class PreferenceStoreStub {
             ) {
               return [[key, null]];
             }
-            if (key === "wordDocShowRuler" || key === "wordDocShowPageGuides") {
+            if (key === "textDocShowRuler" || key === "textDocShowPageGuides") {
               return [[key, true]];
             }
             return [];

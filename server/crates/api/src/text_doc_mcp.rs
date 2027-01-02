@@ -85,7 +85,7 @@ impl TextDocLivePublisher for ApiTextDocLivePublisher {
     markup_mode: myoxus_domain::text_doc::TextDocMarkupViewMode,
     show_comments: bool,
   ) -> Result<(Vec<u8>, String), TextDocPdfExportError> {
-    crate::handlers::word_doc::render_word_pdf_authorized(
+    crate::handlers::text_doc::render_text_pdf_authorized(
       &self.state,
       actor_id,
       workspace_id,

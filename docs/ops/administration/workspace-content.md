@@ -530,10 +530,10 @@ bytes are identical. New object keys include the operation's bound manifest
 sequence and digest. Existing verified durable staging keys remain valid on
 replay; a repeated digest is not a reason to merge resources or drop assets.
 
-Native Text documents (`editor_kind = 'word_document'`) follow the same staging
-and compensation contract for their immutable `word_doc_package` objects under
-`word-doc-packages/` (linked by `document_word_docs` and
-`document_word_doc_packages`). Copy stages fresh package objects before commit
+Native Text documents (`editor_kind = 'text_document'`) follow the same staging
+and compensation contract for their immutable `text_doc_package` objects under
+`text-doc-packages/` (linked by `document_text_docs` and
+`document_text_doc_packages`). Copy stages fresh package objects before commit
 and records durable compensation entries so rollback or cancellation deletes
 only uncommitted operation-owned package objects without touching live source
 or history-pinned packages. Move, Extract, and Undo preserve document and

@@ -15,7 +15,7 @@ import { EditorOutlineViewer } from "@myoxus/core/editor/outline-viewer/editor-o
 import type { MyoxusEditorContainer } from "@myoxus/core/editor/virgultum/doc-editor";
 import { VirgultumHeaderTitle } from "@myoxus/core/editor/virgultum/doc-header/title";
 import { EditorModeSwitch } from "@myoxus/core/editor/virgultum/mode-switch";
-import { WordDocPrintViewer } from "@myoxus/core/editor/virgultum/word-doc/print-viewer";
+import { TextDocPrintViewer } from "@myoxus/core/editor/virgultum/text-doc/print-viewer";
 import { type Doc, DocsService } from "@myoxus/core/modules/doc";
 import { type Editor, EditorsService } from "@myoxus/core/modules/editor";
 import { PeekViewManagerModal } from "@myoxus/core/modules/peek-view";
@@ -25,11 +25,11 @@ import {
   ServerService,
 } from "@myoxus/core/modules/server";
 import {
-  createPublicWordDocPreviewTransport,
-  WordDocPreviewError,
-  type WordDocPreviewMeta,
-  type WordDocPreviewTransport,
-} from "@myoxus/core/modules/word-doc/preview-transport";
+  createPublicTextDocPreviewTransport,
+  TextDocPreviewError,
+  type TextDocPreviewMeta,
+  type TextDocPreviewTransport,
+} from "@myoxus/core/modules/text-doc/preview-transport";
 import {
   ViewIcon,
   ViewTitle,
@@ -75,8 +75,8 @@ type SharedSessionState =
   | { kind: "loading" }
   | { kind: "denied" }
   | {
-      kind: "word_doc";
-      transport: WordDocPreviewTransport;
+      kind: "text_doc";
+      transport: TextDocPreviewTransport;
       initialTitle: string;
     }
   | {
@@ -87,21 +87,21 @@ type SharedSessionState =
       initialMode: DocMode;
     };
 
-type PrimedWordMetaResult =
-  | { readonly kind: "meta"; readonly meta: WordDocPreviewMeta }
-  | { readonly kind: "error"; readonly error: WordDocPreviewError };
+type PrimedTextMetaResult =
+  | { readonly kind: "meta"; readonly meta: TextDocPreviewMeta }
+  | { readonly kind: "error"; readonly error: TextDocPreviewError };
 
 /**
- * Reuses the already-settled `word-meta` probe result (success or transient
+ * Reuses the already-settled `text-meta` probe result (success or transient
  * 429/504 failure) on the viewer's initial mount while surviving React
  * `<StrictMode>` double-mount / aborted signals and allowing subsequent user
- * retries to hit the live `/public/{ws}/{doc}/word-meta` endpoint.
+ * retries to hit the live `/public/{ws}/{doc}/text-meta` endpoint.
  */
-function createPrimedPublicWordDocTransport(
-  base: WordDocPreviewTransport,
-  initialResult: PrimedWordMetaResult,
-): WordDocPreviewTransport {
-  let cached: PrimedWordMetaResult | null = initialResult;
+function createPrimedPublicTextDocTransport(
+  base: TextDocPreviewTransport,
+  initialResult: PrimedTextMetaResult,
+): TextDocPreviewTransport {
+  let cached: PrimedTextMetaResult | null = initialResult;
   return {
     isPublic: true,
     async fetchMeta(options) {
@@ -133,7 +133,7 @@ function createPrimedPublicWordDocTransport(
   };
 }
 
-function PublicWordDocBrandingFooter() {
+function PublicTextDocBrandingFooter() {
   const t = useI18n();
   const authService = useServiceOptional(AuthService);
   const loginStatus = useLiveData(authService?.session.status$ ?? null);
@@ -250,7 +250,7 @@ export function PublicShareView({
   const [session, setSession] = useState<SharedSessionState>({
     kind: "loading",
   });
-  const [wordDocTitle, setWordDocTitle] = useState("");
+  const [textDocTitle, setTextDocTitle] = useState("");
   const [mountedEditor, setActiveEditor] = useActiveVirgultumEditor();
   const viewportScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -274,7 +274,7 @@ export function PublicShareView({
     const controller = new AbortController();
 
     setSession({ kind: "loading" });
-    setWordDocTitle("");
+    setTextDocTitle("");
     setActiveEditor(null);
 
     const bootstrapSharedSession = async () => {
@@ -294,13 +294,13 @@ export function PublicShareView({
         const rawEditorKind = probe.ok
           ? probe.headers.get("editor-kind")?.trim().toLowerCase()
           : null;
-        const shouldProbePublicWordDoc =
-          rawEditorKind === "word_document" ||
+        const shouldProbePublicTextDoc =
+          rawEditorKind === "text_document" ||
           probe.status === 401 ||
           probe.status === 403;
 
-        if (shouldProbePublicWordDoc) {
-          const publicTransport = createPublicWordDocPreviewTransport(
+        if (shouldProbePublicTextDoc) {
+          const publicTransport = createPublicTextDocPreviewTransport(
             workspaceId,
             docId,
             { fetchImpl: httpFetch.fetch.bind(httpFetch) },
@@ -312,10 +312,10 @@ export function PublicShareView({
               signal: controller.signal,
             });
             if (cancelled) return;
-            setWordDocTitle(initialMeta.title);
+            setTextDocTitle(initialMeta.title);
             setSession({
-              kind: "word_doc",
-              transport: createPrimedPublicWordDocTransport(publicTransport, {
+              kind: "text_doc",
+              transport: createPrimedPublicTextDocTransport(publicTransport, {
                 kind: "meta",
                 meta: initialMeta,
               }),
@@ -324,17 +324,17 @@ export function PublicShareView({
             return;
           } catch (error) {
             if (cancelled || controller.signal.aborted) return;
-            // 429/504 on `/public/{ws}/{doc}/word-meta` occurs strictly after
-            // `authorize_public_word_doc` succeeded; prime the transient error
+            // 429/504 on `/public/{ws}/{doc}/text-meta` occurs strictly after
+            // `authorize_public_text_doc` succeeded; prime the transient error
             // so the viewer immediately shows its busy/Retry state without a
             // duplicate back-to-back request.
             if (
-              error instanceof WordDocPreviewError &&
+              error instanceof TextDocPreviewError &&
               (error.status === 429 || error.status === 504)
             ) {
               setSession({
-                kind: "word_doc",
-                transport: createPrimedPublicWordDocTransport(publicTransport, {
+                kind: "text_doc",
+                transport: createPrimedPublicTextDocTransport(publicTransport, {
                   kind: "error",
                   error,
                 }),
@@ -342,7 +342,7 @@ export function PublicShareView({
               });
               return;
             }
-            // Never fall through to StaticCloudDocStorage for a WordDocument or
+            // Never fall through to StaticCloudDocStorage for a TextDocument or
             // an unauthorized HEAD probe.
             setSession({ kind: "denied" });
             return;
@@ -526,20 +526,20 @@ export function PublicShareView({
     [activeEditor, jumpToPageBlock, openPage, setActiveEditor, workspaceId],
   );
 
-  const handleWordDocMetaLoaded = useCallback((meta: WordDocPreviewMeta) => {
-    setWordDocTitle(meta.title);
+  const handleTextDocMetaLoaded = useCallback((meta: TextDocPreviewMeta) => {
+    setTextDocTitle(meta.title);
   }, []);
 
   useEffect(() => {
-    if (session.kind !== "word_doc" || typeof document === "undefined") return;
+    if (session.kind !== "text_doc" || typeof document === "undefined") return;
     const prevTitle = document.title;
     const nextTitle =
-      wordDocTitle.trim() || session.initialTitle.trim() || copy["unnamed"]();
+      textDocTitle.trim() || session.initialTitle.trim() || copy["unnamed"]();
     document.title = nextTitle;
     return () => {
       document.title = prevTitle;
     };
-  }, [copy, session, wordDocTitle]);
+  }, [copy, session, textDocTitle]);
 
   if (session.kind === "denied") {
     return <PageNotFound noPermission />;
@@ -555,9 +555,9 @@ export function PublicShareView({
     );
   }
 
-  if (session.kind === "word_doc") {
+  if (session.kind === "text_doc") {
     const resolvedTitle =
-      wordDocTitle.trim() || session.initialTitle.trim() || copy["unnamed"]();
+      textDocTitle.trim() || session.initialTitle.trim() || copy["unnamed"]();
     return (
       <UI.PublicSharePageRoot>
         <UI.PublicSharePageMain>
@@ -567,7 +567,7 @@ export function PublicShareView({
               <UI.MyoxusText
                 typographySlot="card-title"
                 truncate="end"
-                data-testid="public-word-doc-title"
+                data-testid="public-text-doc-title"
               >
                 {resolvedTitle}
               </UI.MyoxusText>
@@ -581,14 +581,14 @@ export function PublicShareView({
               />
             )}
           >
-            <WordDocPrintViewer
+            <TextDocPrintViewer
               workspaceId={workspaceId}
               docId={docId}
               publicTransport={session.transport}
-              onMetaLoaded={handleWordDocMetaLoaded}
+              onMetaLoaded={handleTextDocMetaLoaded}
             />
           </ErrorBoundary>
-          {!BUILD_CONFIG.isElectron ? <PublicWordDocBrandingFooter /> : null}
+          {!BUILD_CONFIG.isElectron ? <PublicTextDocBrandingFooter /> : null}
         </UI.PublicSharePageMain>
       </UI.PublicSharePageRoot>
     );

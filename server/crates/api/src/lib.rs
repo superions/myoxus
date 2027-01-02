@@ -528,7 +528,7 @@ fn build_mcp_tool_state(
     workbook_publisher: Some(Arc::new(crate::workbook_mcp::ApiWorkbookLivePublisher::new(
       state_arc.clone(),
     ))),
-    text_doc_service: Some(state.word_doc_service()),
+    text_doc_service: Some(state.text_doc_service()),
     text_doc_publisher: Some(Arc::new(crate::text_doc_mcp::ApiTextDocLivePublisher::new(
       state_arc.clone(),
     ))),
@@ -789,6 +789,20 @@ fn build_router_with_options(
       post(export_odt_handler),
     )
     .route(
+      "/api/workspaces/{workspace_id}/docs/import/email",
+      post(handlers::email::import_email_handler).layer(DefaultBodyLimit::max(
+        myoxus_application::email::MAX_EMAIL_UPLOAD_BYTES + 64 * 1024,
+      )),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/import/email/from-blob",
+      post(handlers::email::import_email_from_blob_handler).layer(DefaultBodyLimit::max(16 * 1024)),
+    )
+    .route(
+      "/api/workspaces/{workspace_id}/docs/email-preview",
+      post(handlers::email::email_preview_handler).layer(DefaultBodyLimit::max(16 * 1024)),
+    )
+    .route(
       "/api/workspaces/{workspace_id}/docs/import/pptx",
       post(import_pptx_handler).layer(DefaultBodyLimit::max(104_858_624)),
     )
@@ -823,41 +837,41 @@ fn build_router_with_options(
       post(handlers::xlsx::export).layer(DefaultBodyLimit::max(4096)),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/import/word-doc",
-      post(handlers::word_doc::import_word_doc_handler)
-        .layer(DefaultBodyLimit::max(handlers::word_doc::WORD_DOC_UPLOAD_BODY_LIMIT)),
+      "/api/workspaces/{workspace_id}/docs/import/text-doc",
+      post(handlers::text_doc::import_text_doc_handler)
+        .layer(DefaultBodyLimit::max(handlers::text_doc::TEXT_DOC_UPLOAD_BODY_LIMIT)),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/import/word-doc/from-blob",
-      post(handlers::word_doc::import_word_doc_from_blob_handler).layer(DefaultBodyLimit::max(16 * 1024)),
+      "/api/workspaces/{workspace_id}/docs/import/text-doc/from-blob",
+      post(handlers::text_doc::import_text_doc_from_blob_handler).layer(DefaultBodyLimit::max(16 * 1024)),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/{guid}/export/word-doc",
-      get(handlers::word_doc::export_word_doc_handler),
+      "/api/workspaces/{workspace_id}/docs/{guid}/export/text-doc",
+      get(handlers::text_doc::export_text_doc_handler),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/{guid}/export/word-pdf",
-      get(handlers::word_doc::export_word_pdf_handler),
+      "/api/workspaces/{workspace_id}/docs/{guid}/export/text-pdf",
+      get(handlers::text_doc::export_text_pdf_handler),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/{guid}/word-preview/meta",
-      get(handlers::word_doc::word_preview_meta_handler),
+      "/api/workspaces/{workspace_id}/docs/{guid}/text-preview/meta",
+      get(handlers::text_doc::text_preview_meta_handler),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/{guid}/word-preview/pages/{pageIndex}",
-      get(handlers::word_doc::word_preview_page_handler),
+      "/api/workspaces/{workspace_id}/docs/{guid}/text-preview/pages/{pageIndex}",
+      get(handlers::text_doc::text_preview_page_handler),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/{guid}/word-media/{*media_key}",
-      get(handlers::word_doc::media::word_doc_media_handler),
+      "/api/workspaces/{workspace_id}/docs/{guid}/text-media/{*media_key}",
+      get(handlers::text_doc::media::text_doc_media_handler),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/{guid}/word-graphics/{graphic_id}/preview",
-      get(handlers::word_doc::media::word_doc_graphic_preview_handler),
+      "/api/workspaces/{workspace_id}/docs/{guid}/text-graphics/{graphic_id}/preview",
+      get(handlers::text_doc::media::text_doc_graphic_preview_handler),
     )
     .route(
-      "/api/workspaces/{workspace_id}/docs/{guid}/word-fields/refresh",
-      post(handlers::word_doc::fields::word_doc_fields_refresh_handler).layer(DefaultBodyLimit::max(16 * 1024)),
+      "/api/workspaces/{workspace_id}/docs/{guid}/text-fields/refresh",
+      post(handlers::text_doc::fields::text_doc_fields_refresh_handler).layer(DefaultBodyLimit::max(16 * 1024)),
     )
     .route(
       "/api/workspaces/{workspace_id}/docs/preview-excerpts",
@@ -1008,16 +1022,16 @@ fn build_router_with_options(
     .route("/public/{workspace_id}", get(public_workspace_handler))
     .route("/public/{workspace_id}/{doc_id}", get(public_document_handler))
     .route(
-      "/public/{workspace_id}/{doc_id}/word-meta",
-      get(handlers::public::public_word_meta_handler),
+      "/public/{workspace_id}/{doc_id}/text-meta",
+      get(handlers::public::public_text_meta_handler),
     )
     .route(
-      "/public/{workspace_id}/{doc_id}/word-pages/{page_index}",
-      get(handlers::public::public_word_page_handler),
+      "/public/{workspace_id}/{doc_id}/text-pages/{page_index}",
+      get(handlers::public::public_text_page_handler),
     )
     .route(
       "/public/{workspace_id}/{doc_id}/export/pdf",
-      get(handlers::public::public_word_pdf_handler),
+      get(handlers::public::public_text_pdf_handler),
     )
     .route(
       "/public-assets/{workspace_id}/{doc_id}/{asset_hash}/{filename}",

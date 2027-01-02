@@ -1040,8 +1040,8 @@ impl PgWorkspaceContentMovePublicationRepository {
             for occ in &lineage.plan.occurrences {
               let is_word_asset = matches!(
                 occ.position,
-                yjs::NativeReferencePosition::WordDocObjectBlob { .. }
-                  | yjs::NativeReferencePosition::WordDocMetaSvg { .. }
+                yjs::NativeReferencePosition::TextDocObjectBlob { .. }
+                  | yjs::NativeReferencePosition::TextDocMetaSvg { .. }
               );
               if !is_word_asset {
                 continue;

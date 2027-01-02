@@ -1434,7 +1434,7 @@ impl WorkspaceContentStagingEntry {
     self.storage_kind.unwrap_or_else(|| self.resource.kind().into())
   }
 
-  /// Attach an explicit storage kind override (used for binary `'word_doc_package'` entries).
+  /// Attach an explicit storage kind override (used for binary `'text_doc_package'` entries).
   pub fn with_storage_kind(mut self, kind: WorkspaceContentStagingKind) -> Self {
     self.storage_kind = Some(kind);
     self

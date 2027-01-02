@@ -2953,7 +2953,7 @@ impl McpPhase5Services for ApiPhase5Services {
               (output.title, "pptx", output.bytes, output.warnings)
             }
             Source::TextDocument(id) if matches!(input.page_format, SelectionPageFormat::Pdf) => {
-              let (bytes, title) = crate::handlers::word_doc::render_word_pdf_authorized(
+              let (bytes, title) = crate::handlers::text_doc::render_text_pdf_authorized(
                 &self.state,
                 actor_id,
                 workspace_id,
@@ -2966,12 +2966,12 @@ impl McpPhase5Services for ApiPhase5Services {
                 axum::http::StatusCode::FORBIDDEN => McpPhase5Error::Forbidden("Permission denied".to_string()),
                 axum::http::StatusCode::NOT_FOUND => McpPhase5Error::NotFound("Document not found".to_string()),
                 axum::http::StatusCode::PAYLOAD_TOO_LARGE => {
-                  McpPhase5Error::TooLarge("Word document exceeds size limit".to_string())
+                  McpPhase5Error::TooLarge("Text document exceeds size limit".to_string())
                 }
                 axum::http::StatusCode::UNPROCESSABLE_ENTITY | axum::http::StatusCode::BAD_REQUEST => {
-                  McpPhase5Error::InvalidInput("Word PDF export blocked or invalid".to_string())
+                  McpPhase5Error::InvalidInput("Text document PDF export blocked or invalid".to_string())
                 }
-                status => McpPhase5Error::Internal(format!("Word PDF export failed ({status})")),
+                status => McpPhase5Error::Internal(format!("Text document PDF export failed ({status})")),
               })?;
               (title, "pdf", bytes, vec![])
             }
@@ -2983,7 +2983,7 @@ impl McpPhase5Services for ApiPhase5Services {
               };
               let (record, bytes) = self
                 .state
-                .word_doc_service()
+                .text_doc_service()
                 .export_package_bytes(
                   &source,
                   myoxus_application::text_doc::TextDocPackageSelection::Current,
@@ -2995,7 +2995,7 @@ impl McpPhase5Services for ApiPhase5Services {
                   myoxus_application::text_doc::TextDocServiceError::Auth(auth_err) => map_auth_err(auth_err),
                   myoxus_application::text_doc::TextDocServiceError::Materialize(
                     myoxus_application::text_doc::TextDocMaterializeError::ExceedsMaxBytes,
-                  ) => McpPhase5Error::TooLarge("Word document exceeds size limit".to_string()),
+                  ) => McpPhase5Error::TooLarge("Text document exceeds size limit".to_string()),
                   myoxus_application::text_doc::TextDocServiceError::Materialize(err) => {
                     McpPhase5Error::InvalidInput(err.to_string())
                   }

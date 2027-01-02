@@ -59,7 +59,7 @@ pub struct TextDocPreviewCacheKey {
 }
 
 impl TextDocPreviewCacheKey {
-  /// Build a cache key for `word-preview/meta`.
+  /// Build a cache key for `text-preview/meta`.
   #[allow(clippy::too_many_arguments)]
   pub fn for_meta(
     workspace_id: Uuid,
@@ -133,7 +133,7 @@ impl TextDocPreviewCacheKey {
   }
 }
 
-/// JSON payload returned by `GET /api/workspaces/{ws}/docs/{guid}/word-preview/meta`.
+/// JSON payload returned by `GET /api/workspaces/{ws}/docs/{guid}/text-preview/meta`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextDocPreviewMeta {

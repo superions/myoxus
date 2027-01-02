@@ -660,6 +660,25 @@ impl BlobService {
     content_type: Option<String>,
     checksum: Option<&str>,
   ) -> AuthResult<BlobMetadata> {
+    self
+      .upload_single_part_blob_with_search_text(workspace_id, key, body, mime, content_type, checksum, None)
+      .await
+  }
+
+  /// Store a complete single-part workspace blob and persist optional bounded
+  /// `extracted_search_text` in the same completion statement.
+  #[instrument(skip(self, body, extracted_search_text))]
+  #[allow(clippy::too_many_arguments)]
+  pub async fn upload_single_part_blob_with_search_text(
+    &self,
+    workspace_id: Uuid,
+    key: &str,
+    body: Bytes,
+    mime: &str,
+    content_type: Option<String>,
+    checksum: Option<&str>,
+    extracted_search_text: Option<&str>,
+  ) -> AuthResult<BlobMetadata> {
     let metadata = self
       .initialize_upload_with_metadata(workspace_id, key, body.len() as u64, mime, checksum)
       .await?;
@@ -678,7 +697,10 @@ impl BlobService {
         .await;
       return Err(AuthError::Storage(err.to_string()));
     }
-    if let Err(err) = self.complete_upload(workspace_id, &metadata.key).await {
+    if let Err(err) = self
+      .complete_upload_with_search_text(workspace_id, &metadata.key, extracted_search_text)
+      .await
+    {
       let _ = self
         .set_upload_status(workspace_id, &metadata.key, BlobStatus::Failed)
         .await;
@@ -779,6 +801,38 @@ impl BlobService {
     self
       .store
       .update_blob_status(workspace_id, &parsed_key, BlobStatus::Completed)
+      .await
+  }
+
+  /// Transition an in-flight blob to `completed` and persist bounded
+  /// `extracted_search_text` in the same SQL statement.
+  #[instrument(skip(self, extracted_search_text))]
+  pub async fn complete_upload_with_search_text(
+    &self,
+    workspace_id: Uuid,
+    key: &str,
+    extracted_search_text: Option<&str>,
+  ) -> AuthResult<()> {
+    let parsed_key = self.parse_key(key)?;
+    self
+      .store
+      .complete_blob_upload_with_search_text(workspace_id, &parsed_key, extracted_search_text)
+      .await
+  }
+
+  /// Backfill bounded `extracted_search_text` on an already-`completed` blob
+  /// without mutating `status` (used by `from-blob` flows).
+  #[instrument(skip(self, extracted_search_text))]
+  pub async fn set_completed_blob_search_text(
+    &self,
+    workspace_id: Uuid,
+    key: &str,
+    extracted_search_text: &str,
+  ) -> AuthResult<()> {
+    let parsed_key = self.parse_key(key)?;
+    self
+      .store
+      .set_completed_blob_search_text(workspace_id, &parsed_key, extracted_search_text)
       .await
   }
 

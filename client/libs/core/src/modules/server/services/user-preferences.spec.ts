@@ -144,8 +144,8 @@ describe("UserPreferencesService offline projection", () => {
       expect(service.userPreferences$.value).toBeDefined(),
     );
     expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
-      wordDocShowRuler: true,
-      wordDocShowPageGuides: true,
+      textDocShowRuler: true,
+      textDocShowPageGuides: true,
     });
 
     store.failPatches = true;
@@ -171,28 +171,28 @@ describe("UserPreferencesService offline projection", () => {
     });
 
     await service.update({
-      wordDocShowRuler: false,
-      wordDocShowPageGuides: false,
+      textDocShowRuler: false,
+      textDocShowPageGuides: false,
     });
     expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
-      wordDocShowRuler: false,
-      wordDocShowPageGuides: false,
+      textDocShowRuler: false,
+      textDocShowPageGuides: false,
     });
 
     store.failPatches = true;
     await service.update({
-      wordDocShowRuler: null,
-      wordDocShowPageGuides: null,
+      textDocShowRuler: null,
+      textDocShowPageGuides: null,
     });
     expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
-      wordDocShowRuler: true,
-      wordDocShowPageGuides: true,
+      textDocShowRuler: true,
+      textDocShowPageGuides: true,
     });
     store.failPatches = false;
     await service.revalidate();
     expect(service.userPreferences$.value?.effectiveValues).toMatchObject({
-      wordDocShowRuler: true,
-      wordDocShowPageGuides: true,
+      textDocShowRuler: true,
+      textDocShowPageGuides: true,
     });
     service.dispose();
   });

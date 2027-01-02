@@ -39,15 +39,15 @@ export function formatPptxImportErrorMessage(
     case "empty":
       return t["com.myoxus.import.pptx.empty"]();
     case "size":
-      return t["com.myoxus.import.word.size"]();
+      return t["com.myoxus.import.text-doc.size"]();
     case "permission":
-      return t["com.myoxus.import.word.permission"]();
+      return t["com.myoxus.import.text-doc.permission"]();
     case "unavailable":
       return t["com.myoxus.import.pptx.unavailable"]();
     case "conversion":
       return t["com.myoxus.import.pptx.conversion"]();
     case "unknown":
-      return t["com.myoxus.import.word.unknown"]();
+      return t["com.myoxus.import.text-doc.unknown"]();
   }
 }
 
@@ -87,7 +87,7 @@ export function PptxImportStatus({
           <Text>
             {attempt.status === "selecting"
               ? t["com.myoxus.import.pptx.selecting"]()
-              : t["com.myoxus.import.word.pending"]()}
+              : t["com.myoxus.import.text-doc.pending"]()}
           </Text>
         </>
       ) : attempt.status === "complete" ? (
@@ -115,7 +115,7 @@ export function PptxImportStatus({
             />
           </Notice>
           {!attempt.ready && !attempt.detached && (
-            <Text>{t["com.myoxus.import.word.sync"]()}</Text>
+            <Text>{t["com.myoxus.import.text-doc.sync"]()}</Text>
           )}
           <Button
             variant="primary"
@@ -132,7 +132,7 @@ export function PptxImportStatus({
             tone={attempt.reason === "unknown" ? "warning" : "error"}
             title={
               attempt.reason === "unknown"
-                ? t["com.myoxus.import.word.unknown-title"]()
+                ? t["com.myoxus.import.text-doc.unknown-title"]()
                 : t["com.myoxus.import.status.failed.title"]()
             }
           >

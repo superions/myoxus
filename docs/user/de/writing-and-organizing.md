@@ -12,7 +12,7 @@ Tagesjournalen und erkunde Zusammenhänge visuell im Dokumentgraph.
 | Abschnitt                                                                                         | Inhalt                                                                                   |
 | ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
 | [Schreiben im Virgultum-Editor](#schreiben-im-virgultum-editor)                                   | Blöcke, Slash-Menü (`/`), Callouts, Verweise, Einbettungen, Mathe, Fußnoten und Tabellen |
-| [Textdokumente (WordCraft Studio)](#textdokumente-wordcraft-studio)                               | Native `.docx`-Bearbeitung, Menüband, Kommentare, Änderungen nachverfolgen, Druck & PDF  |
+| [Textdokumente](#textdokumente)                                                                   | Native `.docx`-Bearbeitung, Menüband, Kommentare, Änderungen nachverfolgen, Druck & PDF  |
 | [Lesemodus, Fokusmodus und Suchen & Ersetzen](#lesemodus-fokusmodus-und-suchen--ersetzen)         | Sicheres Lesen, Statusleiste, Seitenbreite, Überschriften falten und Suchen & Ersetzen   |
 | [Strukturieren mit Ordnern und Übersichtsseiten](#strukturieren-mit-ordnern-und-übersichtsseiten) | Verschachtelte Ordnerverweise, manuelle Sortierung und Register-Übersichten              |
 | [Sammlungen, Tags und Tagesjournale](#sammlungen-tags-und-tagesjournale)                          | Manuelle + regelbasierte Sammlungen, zentraler Tag-Katalog, Baum-Tags und Journale       |
@@ -66,11 +66,10 @@ um das **Slash-Menü** zu öffnen, filtere per Suchbegriff oder schließe es mit
   wechselst du ein Dokument zwischen fließender **Seite** und freier
   **Edgeless**-Arbeitsfläche, ohne eine Kopie anzulegen.
 
-## Textdokumente (WordCraft Studio)
+## Textdokumente
 
 Neben fließenden Seiten unterstützen servergestützte Arbeitsbereiche native
-kollaborative **Textdokumente** (`.docx`-, `.docm`-, `.dotx`- und `.dotm`-Pakete)
-im **WordCraft Studio**:
+kollaborative **Textdokumente** (`.docx`-, `.docm`-, `.dotx`- und `.dotm`-Pakete):
 
 - **Erstellen & importieren:** Klicke in der linken Seitenleiste auf **Neues
   Dokument** → **Textdokument** (leere A4-/Letter-Seite), wähle eine
@@ -118,7 +117,7 @@ im **WordCraft Studio**:
   schließe Kommentare ab und lade Prüferinnen und Prüfer mit der
   Arbeitsbereichs-Rolle **Kommentator** oder der Dokumentberechtigung **Kann
   kommentieren** ein, ohne den Fließtext freizugeben. Importierte
-  Word-Kommentare bleiben beim `.docx`-Export erhalten.
+  `.docx`-Kommentare bleiben beim `.docx`-Export erhalten.
 - **Änderungen nachverfolgen & Überprüfung:** Aktiviere **Änderungen
   nachverfolgen** unter **Überprüfen**, um Einfügungen, Löschungen,
   Formatierungen sowie Absatz- und Tabellenänderungen mit Autor und Zeitstempel
@@ -211,7 +210,7 @@ für Dokumente, Datenbanken und Unterelemente auf:
   unterstützte Dateien direkt aus dem Finder oder Explorer auf einen Ordner in
   der Seitenleiste (oder auf einen Eintrag innerhalb eines aufgeklappten
   Ordners), um sie direkt in diesem Ordner anzulegen — unterstützt werden
-  Word/Office (`.docx`, `.docm`, `.dotx`, `.dotm`, `.doc`, `.odt`, `.fodt`,
+  Office-Textdokumente (`.docx`, `.docm`, `.dotx`, `.dotm`, `.doc`, `.odt`, `.fodt`,
   `.rtf`), Excel (`.xlsx`), PowerPoint (`.pptx`, `.potx`, `.ppsx`, `.ppt`,
   `.pot`, `.pps`), Markdown (`.md`, `.markdown`), HTML (`.html`, `.htm`),
   Mermaid (`.mmd`, `.mermaid`) und BPMN 2.0 (`.bpmn`). Myoxus reißt dir dabei
@@ -341,25 +340,25 @@ Anpassungen haben stets Vorrang vor dem Schema).
 
 ### Wichtigste Kürzel im Alltag
 
-| Bereich         | Aktion                                                               | Tastenkürzel                                                                                       |
-| --------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| **Navigation**  | Linke Seitenleiste ein-/ausblenden                                   | `Cmd/Strg + /`                                                                                     |
-| **Navigation**  | Zurück / Vorwärts                                                    | `Cmd/Strg + [` / `Cmd/Strg + ]`                                                                    |
-| **Navigation**  | Einstellungen öffnen                                                 | `Cmd/Strg + ,`                                                                                     |
-| **Navigation**  | Fokusmodus umschalten                                                | `Cmd/Strg + Umschalt + \`                                                                          |
-| **Navigation**  | Seite ↔ Edgeless umschalten                                          | `Alt/Option + S`                                                                                   |
-| **Navigation**  | Privaten Link kopieren                                               | `Cmd/Strg + Umschalt + C`                                                                          |
-| **Suche**       | Suchen / Suchen & Ersetzen                                           | `Cmd/Strg + F` / `Cmd/Strg + Umschalt + H` _(auch `Strg + H` Win/Linux, `Cmd + Option + F` macOS)_ |
-| **Bearbeitung** | Rückgängig / Wiederholen                                             | `Cmd/Strg + Z` / `Cmd + Umschalt + Z` _(macOS)_ bzw. `Strg + Y` _(Win/Linux)_                      |
-| **Bearbeitung** | Fett / Kursiv / Unterstrichen / Durchgestrichen                      | `Cmd/Strg + B` / `I` / `U` / `Cmd/Strg + Umschalt + S`                                             |
-| **Bearbeitung** | Inline-Code / Codeblock                                              | `Cmd/Strg + E` _(Standardschema)_ / `Cmd/Strg + Alt/Option + C`                                    |
-| **Bearbeitung** | Fließtext & Überschriften H1–H6                                      | `Cmd + Option + 0..6` _(macOS)_ / `Strg + Umschalt + 0..6` _(Win/Linux)_                           |
-| **Bearbeitung** | Liste einrücken / ausrücken                                          | `Tab` / `Umschalt + Tab`                                                                           |
-| **Bearbeitung** | Auswahl hervorheben                                                  | `Cmd/Strg + Umschalt + M`                                                                          |
-| **WordCraft**   | Feldfunktionen umschalten (Textdokument)                             | `Umschalt + F9`                                                                                    |
-| **WordCraft**   | Textdokument drucken                                                 | `Cmd/Strg + P` _(hat in Textdokumenten Vorrang vor der Befehlspalette im Obsidian-Schema)_         |
-| **WordCraft**   | Nächste / vorherige Tabellenzelle (hängt am Ende eine Zeile an)      | `Tab` / `Umschalt + Tab`                                                                           |
-| **WordCraft**   | Link beim Bearbeiten öffnen / Format übertragen bzw. Auswahl beenden | `Cmd/Strg + Klick` / `Esc`                                                                         |
+| Bereich          | Aktion                                                               | Tastenkürzel                                                                                       |
+| ---------------- | -------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| **Navigation**   | Linke Seitenleiste ein-/ausblenden                                   | `Cmd/Strg + /`                                                                                     |
+| **Navigation**   | Zurück / Vorwärts                                                    | `Cmd/Strg + [` / `Cmd/Strg + ]`                                                                    |
+| **Navigation**   | Einstellungen öffnen                                                 | `Cmd/Strg + ,`                                                                                     |
+| **Navigation**   | Fokusmodus umschalten                                                | `Cmd/Strg + Umschalt + \`                                                                          |
+| **Navigation**   | Seite ↔ Edgeless umschalten                                          | `Alt/Option + S`                                                                                   |
+| **Navigation**   | Privaten Link kopieren                                               | `Cmd/Strg + Umschalt + C`                                                                          |
+| **Suche**        | Suchen / Suchen & Ersetzen                                           | `Cmd/Strg + F` / `Cmd/Strg + Umschalt + H` _(auch `Strg + H` Win/Linux, `Cmd + Option + F` macOS)_ |
+| **Bearbeitung**  | Rückgängig / Wiederholen                                             | `Cmd/Strg + Z` / `Cmd + Umschalt + Z` _(macOS)_ bzw. `Strg + Y` _(Win/Linux)_                      |
+| **Bearbeitung**  | Fett / Kursiv / Unterstrichen / Durchgestrichen                      | `Cmd/Strg + B` / `I` / `U` / `Cmd/Strg + Umschalt + S`                                             |
+| **Bearbeitung**  | Inline-Code / Codeblock                                              | `Cmd/Strg + E` _(Standardschema)_ / `Cmd/Strg + Alt/Option + C`                                    |
+| **Bearbeitung**  | Fließtext & Überschriften H1–H6                                      | `Cmd + Option + 0..6` _(macOS)_ / `Strg + Umschalt + 0..6` _(Win/Linux)_                           |
+| **Bearbeitung**  | Liste einrücken / ausrücken                                          | `Tab` / `Umschalt + Tab`                                                                           |
+| **Bearbeitung**  | Auswahl hervorheben                                                  | `Cmd/Strg + Umschalt + M`                                                                          |
+| **Textdokument** | Feldfunktionen umschalten (Textdokument)                             | `Umschalt + F9`                                                                                    |
+| **Textdokument** | Textdokument drucken                                                 | `Cmd/Strg + P` _(hat in Textdokumenten Vorrang vor der Befehlspalette im Obsidian-Schema)_         |
+| **Textdokument** | Nächste / vorherige Tabellenzelle (hängt am Ende eine Zeile an)      | `Tab` / `Umschalt + Tab`                                                                           |
+| **Textdokument** | Link beim Bearbeiten öffnen / Format übertragen bzw. Auswahl beenden | `Cmd/Strg + Klick` / `Esc`                                                                         |
 
 ## Weiterführende Anleitungen
 

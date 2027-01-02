@@ -84,14 +84,14 @@ Check these six causes in order before assuming data loss:
   enabled, (3) Workspace **Enable workspace page sharing** AND **Public
   workspace** enabled, (4) document **Classification** is **not `Restricted`**,
   and (5) newly created document has finished initial server sync (`Synced`).
-- **Import (Word/Office, PowerPoint, Excel, OKF bundle):** Disabled in offline
+- **Import (Office text documents, PowerPoint, Excel, OKF bundle):** Disabled in offline
   or local Electron workspaces, or when missing `Workspace_CreateDoc` (and
   `Workspace_Properties_Update` for OKF folder placement). Macro-enabled
   `.docm`/`.dotm` uploads fail closed unless explicitly added to the server's
   MIME allowlist. Encrypted `.pptx`/`.xlsx`, `.xlsm` macros, legacy
   `.xls`/`.xlsb` and files above size limits (100 MiB Office/PPTX, 32 MiB XLSX,
   64 MiB single-DB Notion) are rejected.
-- **Text documents (WordCraft Studio) unavailable or read-only:** Native Text
+- **Text documents unavailable or read-only:** Native Text
   documents require a server-backed workspace (Print Preview and downloads
   require an active server connection). If an opened Text document displays a
   protection banner (read-only, write-protected, forms, comments-only,
@@ -104,7 +104,7 @@ Check these six causes in order before assuming data loss:
 - **Databases / Tasks unavailable:** Server-backed only (requires online
   connection in a server workspace and database permissions).
 - **Specific Export format greyed out:**
-  - **Word (`.docx`), ODT (`.odt`), PNG, Print:** Available in **Page mode**
+  - **DOCX (`.docx`), ODT (`.odt`), PNG, Print:** Available in **Page mode**
     only (`.docx`/`.odt` require online server connection).
   - **PowerPoint (`.pptx`):** Available in **Edgeless mode** only and requires
     **at least one slide Frame** on the canvas (online server connection).

@@ -46,11 +46,11 @@ pub struct TextDocMediaPayload {
 /// Typed error returned by `TextDocument` media resolution and preview rendering.
 #[derive(Debug, Error)]
 pub enum TextDocMediaError {
-  #[error("word document media item was not found")]
+  #[error("text document media item was not found")]
   NotFound,
-  #[error("word document media item is invalid: {0}")]
+  #[error("text document media item is invalid: {0}")]
   Invalid(String),
-  #[error("word document media rendering failed: {0}")]
+  #[error("text document media rendering failed: {0}")]
   Render(String),
 }
 

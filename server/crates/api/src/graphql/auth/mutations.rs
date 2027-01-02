@@ -26,7 +26,7 @@ use super::calendar::{
 };
 use super::{
   BlobUploadInitType, BlobUploadPartInputType, CommentCreateInput, CommentObjectType, CommentResolveInput, CommentType,
-  CommentUpdateInput, CopilotHistoriesType, CreateChatMessageInput, CreateChatSessionInput, CreateWordDocCommentInput,
+  CommentUpdateInput, CopilotHistoriesType, CreateChatMessageInput, CreateChatSessionInput, CreateTextDocCommentInput,
   DeleteAccount, DeleteDocumentPermanentlyInput, DeleteDocumentsPermanentlyInput, DeleteDocumentsPermanentlyPayload,
   DeleteSessionInput, EmptyWorkspaceTrashInput, GenerateAccessTokenInput, InviteLinkType, InviteResult, MentionInput,
   MutationRoot, PasskeyCredentialType, RemoveAvatar, ReplyCreateInput, ReplyObjectType, ReplyUpdateInput,
@@ -607,12 +607,12 @@ impl MutationRoot {
     .await
   }
 
-  pub(crate) async fn create_word_doc_comment(
+  pub(crate) async fn create_text_doc_comment(
     &self,
     ctx: &Context<'_>,
-    input: CreateWordDocCommentInput,
+    input: CreateTextDocCommentInput,
   ) -> Result<CommentObjectType> {
-    comments::create_word_doc_comment(ctx, input).await
+    comments::create_text_doc_comment(ctx, input).await
   }
 
   pub(crate) async fn update_comment(

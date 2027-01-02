@@ -2106,9 +2106,9 @@ A top-level document comment with its nested replies.
 | `parentCommentId`<br>`ID` |  |
 | `replies`<br>\[[ReplyObjectType](./objects.md#replyobjecttype)!\]! |  |
 | `resolved`<br>`Boolean`! |  |
+| `textDocDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `user`<br>[PublicUserType](./objects.md#publicusertype)! |  |
-| `wordDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 
 ## CommentObjectTypeEdge
 
@@ -2133,9 +2133,9 @@ Cursor-based edge for a paginated comment list.
 | `id`<br>`ID`! |  |
 | `parentCommentId`<br>`ID` |  |
 | `resolved`<br>`Boolean`! |  |
+| `textDocDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 | `unread`<br>`Boolean`! | Whether the requesting user has unread activity in this thread. |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
-| `wordDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 | `workspaceId`<br>`ID`! |  |
 
 ## ConfigChangelogEntryType
@@ -5160,10 +5160,10 @@ Application-resolved values ready for direct consumption.
 | `showLinkedDocuments`<br>`Boolean`! |  |
 | `telemetryEnabled`<br>`Boolean`! |  |
 | `templateCatalogViews`<br>\[[TemplateCatalogViewType](./objects.md#templatecatalogviewtype)!\] |  |
+| `textDocShowPageGuides`<br>`Boolean`! |  |
+| `textDocShowRuler`<br>`Boolean`! |  |
 | `timeFormat`<br>`String`! |  |
 | `timezone`<br>`String`! |  |
-| `wordDocShowPageGuides`<br>`Boolean`! |  |
-| `wordDocShowRuler`<br>`Boolean`! |  |
 | `workbenchToolLayouts`<br>\[[WorkbenchToolLayoutType](./objects.md#workbenchtoollayouttype)!\] |  |
 | `workspaceDashboardLayouts`<br>\[[WorkspaceDashboardLayoutType](./objects.md#workspacedashboardlayouttype)!\] |  |
 
@@ -6808,9 +6808,9 @@ Result of a \`removeAvatar\` mutation.
 | --- | --- |
 | `success`<br>`Boolean`! | Always \`true\` on success. |
 
-## RenameWordDocResultType
+## RenameTextDocResultType
 
-Result returned by \`renameWordDoc\`.
+Result returned by \`renameTextDoc\`.
 
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
@@ -6830,9 +6830,9 @@ A reply to a document comment thread.
 | `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `externalAuthor`<br>[ExternalCommentAuthorType](./objects.md#externalcommentauthortype) | External author attribution when imported from \`.docx\` without a Myoxus user. |
 | `id`<br>`ID`! |  |
+| `textDocDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 | `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
 | `user`<br>[PublicUserType](./objects.md#publicusertype)! |  |
-| `wordDurableId`<br>`String` | Stable Word durable comment identifier (\`w14:paraId\` / \`w15:durableId\`). |
 
 ## ResolvedSavedAssistantSelection
 
@@ -7629,6 +7629,52 @@ Outcome of a transactional sparse ZIP import (\`importTemplateSlotOverridesZip\`
 | `reconcileRequired`<br>`Boolean`! |  |
 | `stale`<br>`Boolean`! |  |
 
+## TextDocInfoType
+
+Metadata snapshot returned by \`textDocInfo\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
+| `edited`<br>`Boolean`! |  |
+| `headPackageBytes`<br>`Int`! |  |
+| `originalPackageBytes`<br>`Int`! |  |
+| `packageFlavor`<br>[TextDocPackageFlavor](./enums.md#textdocpackageflavor)! |  |
+| `protectedFlags`<br>[TextDocProtectedFlagsType](./objects.md#textdocprotectedflagstype)! |  |
+| `sourceFormat`<br>`String`! |  |
+| `title`<br>`String`! |  |
+| `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
+| `workspaceId`<br>`ID`! |  |
+
+## TextDocMutationResultType
+
+Result returned by \`createTextDoc\`, \`duplicateTextDoc\`, and \`instantiateTextDocTemplate\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
+| `packageFlavor`<br>[TextDocPackageFlavor](./enums.md#textdocpackageflavor)! |  |
+| `protectedFlags`<br>[TextDocProtectedFlagsType](./objects.md#textdocprotectedflagstype)! |  |
+| `title`<br>`String`! |  |
+
+## TextDocProtectedFlagsType
+
+Structured protection, signature, privacy, and mail-merge state of a \`TextDocument\`.
+
+<!-- prettier-ignore -->
+| Field and return type | Arguments and description |
+| --- | --- |
+| `canUnlockInPlace`<br>`Boolean`! |  |
+| `editRestriction`<br>[TextDocEditProtection](./enums.md#textdoceditprotection) |  |
+| `hasPasswordHash`<br>`Boolean`! |  |
+| `isProtected`<br>`Boolean`! |  |
+| `protectFormatting`<br>`Boolean`! |  |
+| `signed`<br>`Boolean`! |  |
+| `writeProtected`<br>`Boolean`! |  |
+
 ## ThemeCatalogType
 
 <!-- prettier-ignore -->
@@ -7828,15 +7874,15 @@ Provider timing and speakers remain unknown when absent.
 | --- | --- |
 | `message`<br>`String`! |  |
 
-## UnlockWordDocProtectionResultType
+## UnlockTextDocProtectionResultType
 
-Result returned by \`unlockWordDocProtection\`.
+Result returned by \`unlockTextDocProtection\`.
 
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
 | `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
-| `protectedFlags`<br>[WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype)! |  |
+| `protectedFlags`<br>[TextDocProtectedFlagsType](./objects.md#textdocprotectedflagstype)! |  |
 
 ## UnsupportedClientVersionDataType
 
@@ -7928,10 +7974,10 @@ Result of \`updateCalendarEventInstance\`.
 | `showLinkedDocuments`<br>`Boolean` |  |
 | `telemetryEnabled`<br>`Boolean` |  |
 | `templateCatalogViews`<br>\[[TemplateCatalogViewType](./objects.md#templatecatalogviewtype)!\] |  |
+| `textDocShowPageGuides`<br>`Boolean` |  |
+| `textDocShowRuler`<br>`Boolean` |  |
 | `timeFormat`<br>`String` |  |
 | `timezone`<br>`String` |  |
-| `wordDocShowPageGuides`<br>`Boolean` |  |
-| `wordDocShowRuler`<br>`Boolean` |  |
 | `workbenchToolLayouts`<br>\[[WorkbenchToolLayoutType](./objects.md#workbenchtoollayouttype)!\] |  |
 | `workspaceAssistanceOverrides`<br>\[[WorkspaceAssistanceOverrideType](./objects.md#workspaceassistanceoverridetype)!\]! |  |
 | `workspaceDashboardLayouts`<br>\[[WorkspaceDashboardLayoutType](./objects.md#workspacedashboardlayouttype)!\] |  |
@@ -8059,52 +8105,6 @@ A validation error/warning from bundle import.
 | Field and return type | Arguments and description |
 | --- | --- |
 | `message`<br>`String`! |  |
-
-## WordDocInfoType
-
-Metadata snapshot returned by \`wordDocInfo\`.
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `createdAt`<br>[DateTime](./scalars.md#datetime)! |  |
-| `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
-| `edited`<br>`Boolean`! |  |
-| `headPackageBytes`<br>`Int`! |  |
-| `originalPackageBytes`<br>`Int`! |  |
-| `packageFlavor`<br>[WordDocPackageFlavor](./enums.md#worddocpackageflavor)! |  |
-| `protectedFlags`<br>[WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype)! |  |
-| `sourceFormat`<br>`String`! |  |
-| `title`<br>`String`! |  |
-| `updatedAt`<br>[DateTime](./scalars.md#datetime)! |  |
-| `workspaceId`<br>`ID`! |  |
-
-## WordDocMutationResultType
-
-Result returned by \`createWordDoc\`, \`duplicateWordDoc\`, and \`instantiateWordDocTemplate\`.
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `docId`<br>`String`! | Canonical workspace-scoped document key (\`docs.external\_id\`). |
-| `packageFlavor`<br>[WordDocPackageFlavor](./enums.md#worddocpackageflavor)! |  |
-| `protectedFlags`<br>[WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype)! |  |
-| `title`<br>`String`! |  |
-
-## WordDocProtectedFlagsType
-
-Structured protection, signature, privacy, and mail-merge state of a \`WordDocument\`.
-
-<!-- prettier-ignore -->
-| Field and return type | Arguments and description |
-| --- | --- |
-| `canUnlockInPlace`<br>`Boolean`! |  |
-| `editRestriction`<br>[WordDocEditProtection](./enums.md#worddoceditprotection) |  |
-| `hasPasswordHash`<br>`Boolean`! |  |
-| `isProtected`<br>`Boolean`! |  |
-| `protectFormatting`<br>`Boolean`! |  |
-| `signed`<br>`Boolean`! |  |
-| `writeProtected`<br>`Boolean`! |  |
 
 ## WorkbenchToolLayoutType
 

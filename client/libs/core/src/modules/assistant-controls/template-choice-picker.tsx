@@ -267,7 +267,7 @@ export function TemplateChoicePicker({
             item.category === "building-block" ||
             item.category === "building-blocks" ||
             item.category === "guide" ||
-            item.editorKind === "word_document"
+            item.editorKind === "text_document"
           ) {
             continue;
           }

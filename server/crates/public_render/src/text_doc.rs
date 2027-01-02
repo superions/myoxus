@@ -23,7 +23,7 @@ pub struct PublicTextPage {
   pub image_url: String,
 }
 
-/// One outline jump link targeting a rendered page anchor (`#word-page-{i}`).
+/// One outline jump link targeting a rendered page anchor (`#text-page-{i}`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PublicTextOutlineItem {
   pub title: String,
@@ -63,24 +63,24 @@ pub fn render_text_document_html(
   };
 
   let mut body_html = String::new();
-  body_html.push_str("<div class=\"public-word-doc\">");
-  body_html.push_str("<div class=\"public-word-toolbar\" role=\"region\" aria-label=\"Document actions\">");
+  body_html.push_str("<div class=\"public-text-doc\">");
+  body_html.push_str("<div class=\"public-text-toolbar\" role=\"region\" aria-label=\"Document actions\">");
   body_html.push_str(&format!(
-    "<a class=\"public-word-pdf-link\" href=\"{}\" rel=\"nofollow\">PDF</a>",
+    "<a class=\"public-text-pdf-link\" href=\"{}\" rel=\"nofollow\">PDF</a>",
     esc_attr(&doc.pdf_url)
   ));
   body_html.push_str("</div>");
 
   if doc.pages.is_empty() {
-    body_html.push_str("<p class=\"public-word-empty\">No pages available.</p>");
+    body_html.push_str("<p class=\"public-text-empty\">No pages available.</p>");
   } else {
-    body_html.push_str("<div class=\"public-word-pages\">");
+    body_html.push_str("<div class=\"public-text-pages\">");
     for page in &doc.pages {
       let page_num = page.page_index + 1;
       let width = page.width_pt.max(1.0).round() as u32;
       let height = page.height_pt.max(1.0).round() as u32;
       body_html.push_str(&format!(
-        "<figure id=\"word-page-{idx}\" class=\"public-word-page\" data-page-index=\"{idx}\">\
+        "<figure id=\"text-page-{idx}\" class=\"public-text-page\" data-page-index=\"{idx}\">\
            <img src=\"{src}\" alt=\"{alt}\" width=\"{width}\" height=\"{height}\" loading=\"{loading}\" decoding=\"async\" />\
          </figure>",
         idx = page.page_index,
@@ -99,7 +99,7 @@ pub fn render_text_document_html(
     .outline
     .iter()
     .map(|item| TocEntry {
-      id: format!("word-page-{}", item.page_index),
+      id: format!("text-page-{}", item.page_index),
       level: item.level.clamp(1, 6),
       title: item.title.clone(),
     })

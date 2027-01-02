@@ -51,25 +51,25 @@ function formatDocxImportErrorMessage(
 ): string {
   switch (reason) {
     case "format":
-      return t["com.myoxus.import.word.format"]();
+      return t["com.myoxus.import.text-doc.format"]();
     case "empty":
-      return t["com.myoxus.import.word.empty"]();
+      return t["com.myoxus.import.text-doc.empty"]();
     case "size":
-      return t["com.myoxus.import.word.size"]();
+      return t["com.myoxus.import.text-doc.size"]();
     case "policy":
-      return t["com.myoxus.import.word.policy"]();
+      return t["com.myoxus.import.text-doc.policy"]();
     case "permission":
-      return t["com.myoxus.import.word.permission"]();
+      return t["com.myoxus.import.text-doc.permission"]();
     case "unavailable":
-      return t["com.myoxus.import.word.unavailable"]();
+      return t["com.myoxus.import.text-doc.unavailable"]();
     case "conversion":
-      return t["com.myoxus.import.word.conversion"]();
+      return t["com.myoxus.import.text-doc.conversion"]();
     case "password_required":
-      return t["com.myoxus.import.word.password-required"]();
+      return t["com.myoxus.import.text-doc.password-required"]();
     case "invalid_password":
-      return t["com.myoxus.import.word.invalid-password"]();
+      return t["com.myoxus.import.text-doc.invalid-password"]();
     case "unknown":
-      return t["com.myoxus.import.word.unknown"]();
+      return t["com.myoxus.import.text-doc.unknown"]();
   }
 }
 
@@ -88,9 +88,9 @@ function formatXlsxImportErrorMessage(
     case "format":
       return t["com.myoxus.import.xlsx.format"]();
     case "permission":
-      return t["com.myoxus.import.word.permission"]();
+      return t["com.myoxus.import.text-doc.permission"]();
     case "size":
-      return t["com.myoxus.import.word.size"]();
+      return t["com.myoxus.import.text-doc.size"]();
     case "quota":
       return t["com.myoxus.import.xlsx.quota"]();
     case "unavailable":
@@ -274,7 +274,7 @@ export function useFolderFileDrop() {
             });
           } else if (offlineOfficeCount > 0 && unsupportedCount === 0) {
             notify.error({
-              title: t["com.myoxus.import.word.unavailable"](),
+              title: t["com.myoxus.import.text-doc.unavailable"](),
             });
           } else {
             notify.error({
@@ -348,7 +348,7 @@ export function useFolderFileDrop() {
           );
 
           try {
-            if (kind === "word_doc") {
+            if (kind === "text_doc") {
               const existingDocx = docsService.docxImport$.value;
               if (
                 docsService.isDocxImportBusy() ||
@@ -359,7 +359,7 @@ export function useFolderFileDrop() {
                 recordFailure(
                   existingDocx?.status === "error" &&
                     existingDocx.reason === "unknown"
-                    ? t["com.myoxus.import.word.unknown"]()
+                    ? t["com.myoxus.import.text-doc.unknown"]()
                     : t["com.myoxus.folder-drop.busy"](),
                 );
                 continue;
@@ -368,7 +368,7 @@ export function useFolderFileDrop() {
                 async () => file,
                 originPath,
                 {
-                  mode: "word_doc",
+                  mode: "text_doc",
                   folderId,
                   onPasswordRetryComplete: handlePasswordRetryComplete,
                 },
@@ -444,7 +444,7 @@ export function useFolderFileDrop() {
                 recordFailure(
                   existingPptx?.status === "error" &&
                     existingPptx.reason === "unknown"
-                    ? t["com.myoxus.import.word.unknown"]()
+                    ? t["com.myoxus.import.text-doc.unknown"]()
                     : t["com.myoxus.folder-drop.busy"](),
                 );
                 continue;
@@ -555,7 +555,7 @@ export function useFolderFileDrop() {
         }
 
         // If a password-protected Office file was encountered earlier in the
-        // batch and a subsequent `word_doc` overwrote the workspace-scoped
+        // batch and a subsequent `text_doc` overwrote the workspace-scoped
         // attempt state, restore the pending password prompt locally without
         // re-uploading. If the slot cannot be re-armed (e.g. an `"unknown"`
         // attempt owns the slot or the folder was deleted), report it as failed
@@ -572,7 +572,7 @@ export function useFolderFileDrop() {
             docsService.restorePendingOfficePasswordRetry({
               file: armedPasswordFile,
               origin: originPath,
-              mode: "word_doc",
+              mode: "text_doc",
               folderId,
               onPasswordRetryComplete: handlePasswordRetryComplete,
             })
@@ -652,7 +652,7 @@ export function useFolderFileDrop() {
           });
         } else if (offlineOfficeCount > 0 && unsupportedCount === 0) {
           notify.error({
-            title: t["com.myoxus.import.word.unavailable"](),
+            title: t["com.myoxus.import.text-doc.unavailable"](),
           });
         } else {
           notify.error({

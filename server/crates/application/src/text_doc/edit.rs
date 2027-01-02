@@ -14,9 +14,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
-use yjs::word_doc_guard::{
-  WORD_DOC_MAX_UPDATE_BYTES, WORD_DOC_ROOT_KEY, WordDocBlockKind, WordDocGuardError, extract_word_doc_blocks_from_doc,
-  validate_word_doc_update,
+use yjs::text_doc_guard::{
+  TEXT_DOC_MAX_UPDATE_BYTES, TEXT_DOC_ROOT_KEY, TextDocBlockKind, TextDocGuardError, extract_text_doc_blocks_from_doc,
+  validate_text_doc_update,
 };
 use yrs::updates::decoder::DecodeLimits;
 use yrs::{Any, ClientID, Doc, Map, MapPrelim, OffsetKind, Options, Out, ReadTxn, Text, TextPrelim, Transact, Update};
@@ -39,10 +39,10 @@ pub enum TextDocEditError {
   #[error("{0}")]
   InvalidInput(String),
   #[error(transparent)]
-  Guard(#[from] WordDocGuardError),
+  Guard(#[from] TextDocGuardError),
 }
 
-/// One readable block projected from a `myoxus:word-doc` Yjs snapshot.
+/// One readable block projected from a `myoxus:text-doc` Yjs snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TextDocReadBlock {
@@ -91,7 +91,7 @@ pub enum TextDocEditOp {
 }
 
 /// Extract ordered blocks, headings, word count, and story count strictly from
-/// `myoxus:word-doc` Yjs bytes.
+/// `myoxus:text-doc` Yjs bytes.
 pub fn read_text_doc_blocks(snapshot: &[u8]) -> Result<TextDocReadView, TextDocEditError> {
   if snapshot.is_empty() {
     return Ok(TextDocReadView {
@@ -104,12 +104,12 @@ pub fn read_text_doc_blocks(snapshot: &[u8]) -> Result<TextDocReadView, TextDocE
     });
   }
   let doc = decode_text_doc_yjs(snapshot).map_err(|err| TextDocEditError::InvalidInput(err.to_string()))?;
-  let extracted = extract_word_doc_blocks_from_doc(&doc)?;
+  let extracted = extract_text_doc_blocks_from_doc(&doc)?;
   let heading_levels: BTreeMap<String, u8> = collect_body_heading_levels(&doc);
   let story_count = {
     let txn = doc.transact();
     txn
-      .get_map(WORD_DOC_ROOT_KEY)
+      .get_map(TEXT_DOC_ROOT_KEY)
       .and_then(|root| match root.get(&txn, root_keys::STORIES) {
         Some(Out::YMap(stories)) => Some(stories.len(&txn) as usize),
         _ => None,
@@ -122,7 +122,7 @@ pub fn read_text_doc_blocks(snapshot: &[u8]) -> Result<TextDocReadView, TextDocE
   let mut blocks = Vec::with_capacity(extracted.blocks.len());
   for block in extracted.blocks {
     let is_body = block.story_id == BODY_STORY_ID;
-    let heading_level = if is_body && block.kind == WordDocBlockKind::Paragraph {
+    let heading_level = if is_body && block.kind == TextDocBlockKind::Paragraph {
       heading_levels.get(&block.id).copied()
     } else {
       None
@@ -141,8 +141,8 @@ pub fn read_text_doc_blocks(snapshot: &[u8]) -> Result<TextDocReadView, TextDocE
       story_id: block.story_id,
       order: block.order,
       kind: match block.kind {
-        WordDocBlockKind::Paragraph => "paragraph".to_string(),
-        WordDocBlockKind::Table => "table".to_string(),
+        TextDocBlockKind::Paragraph => "paragraph".to_string(),
+        TextDocBlockKind::Table => "table".to_string(),
       },
       text: block.final_text,
       heading_level,
@@ -178,8 +178,8 @@ pub fn build_text_doc_edit_delta(
       "edit batch exceeds maximum of {MAX_TEXT_DOC_EDIT_OPS} operations"
     )));
   }
-  if current_snapshot.len() > WORD_DOC_MAX_UPDATE_BYTES {
-    return Err(TextDocEditError::Guard(WordDocGuardError::ExceedsMaxBytes));
+  if current_snapshot.len() > TEXT_DOC_MAX_UPDATE_BYTES {
+    return Err(TextDocEditError::Guard(TextDocGuardError::ExceedsMaxBytes));
   }
 
   let mut total_text_bytes = 0usize;
@@ -230,21 +230,21 @@ pub fn build_text_doc_edit_delta(
 
   {
     let mut txn = doc.transact_mut();
-    let Some(root) = txn.get_map(WORD_DOC_ROOT_KEY) else {
-      return Err(TextDocEditError::Guard(WordDocGuardError::MissingRoot));
+    let Some(root) = txn.get_map(TEXT_DOC_ROOT_KEY) else {
+      return Err(TextDocEditError::Guard(TextDocGuardError::MissingRoot));
     };
     let Some(Out::YMap(stories)) = root.get(&txn, root_keys::STORIES) else {
-      return Err(TextDocEditError::Guard(WordDocGuardError::InvalidStructure(
+      return Err(TextDocEditError::Guard(TextDocGuardError::InvalidStructure(
         "stories must be a Y.Map",
       )));
     };
     let Some(Out::YMap(body)) = stories.get(&txn, BODY_STORY_ID) else {
-      return Err(TextDocEditError::Guard(WordDocGuardError::InvalidStructure(
+      return Err(TextDocEditError::Guard(TextDocGuardError::InvalidStructure(
         "missing body story",
       )));
     };
     let Some(Out::YMap(blocks)) = body.get(&txn, story_keys::BLOCKS) else {
-      return Err(TextDocEditError::Guard(WordDocGuardError::InvalidStructure(
+      return Err(TextDocEditError::Guard(TextDocGuardError::InvalidStructure(
         "body.blocks must be a Y.Map",
       )));
     };
@@ -328,7 +328,7 @@ pub fn build_text_doc_edit_delta(
               block_map.insert(&mut txn, "props", Any::Map(Arc::new(map)));
             }
             Some(_) => {
-              return Err(TextDocEditError::Guard(WordDocGuardError::InvalidStructure(
+              return Err(TextDocEditError::Guard(TextDocGuardError::InvalidStructure(
                 "paragraph props must be a map",
               )));
             }
@@ -340,7 +340,7 @@ pub fn build_text_doc_edit_delta(
   }
 
   let delta = doc.transact().encode_state_as_update_v1(&before_sv);
-  validate_word_doc_update(current_snapshot, &delta, false)?;
+  validate_text_doc_update(current_snapshot, &delta, false)?;
   Ok((delta, affected_block_ids))
 }
 

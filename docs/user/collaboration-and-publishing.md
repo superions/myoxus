@@ -17,7 +17,7 @@ revocable public HTML pages, compare historical versions, and produce archival
 | [Internal sharing vs. public HTML reading pages](#internal-sharing-vs-public-html-reading-pages) | Member roles, 3-level public opt-in, revocation and `Classification` rules                     |
 | [Version history, diffing and Trash](#version-history-diffing-and-trash)                         | Named/pinned versions, `Changes to current`, restore safety and Trash                          |
 | [Typst PDF export](#typst-pdf-export)                                                            | All 7 bundled templates, `PDF/A-2u` default, compliance profiles and options                   |
-| [Single-document and batch exports](#single-document-and-batch-exports)                          | Word, ODT, PowerPoint, HTML, Markdown, Snapshot and `Export selection` (up to 100 docs)        |
+| [Single-document and batch exports](#single-document-and-batch-exports)                          | DOCX, ODT, PowerPoint, HTML, Markdown, Snapshot and `Export selection` (up to 100 docs)        |
 
 ## Real-time collaboration and sync safety
 
@@ -246,12 +246,12 @@ highlights` — always printed in light document branding regardless of UI dark
 
 ### Single-document export menu (`Export`)
 
-- **Page mode:** **Typst PDF**, **Word (`.docx`)** _(online)_, **OpenDocument
+- **Page mode:** **Typst PDF**, **DOCX (`.docx`)** _(online)_, **OpenDocument
   Text (`.odt`)** _(online)_, **HTML** _(standalone reading copy)_,
   **Markdown**, **PNG**, **Snapshot (`.zip`)**, and **Print**.
-- **Text documents (WordCraft Studio):** Header **Download document** menu (and
+- **Text documents:** Header **Download document** menu (and
   `… → Export`) offers **Current file (`.docx`/`.docm`/`.dotx`/`.dotm`)**,
-  **Original uploaded file**, **Download as PDF** _(WordCraft layout PDF)_ and
+  **Original uploaded file**, **Download as PDF** _(Text document layout PDF)_ and
   **Print** (`Cmd/Ctrl + P`); Version History also supports **Download this
   version**.
 - **Edgeless / Presentations:** **PowerPoint (`.pptx`)** _(requires ≥ 1 slide
@@ -266,9 +266,9 @@ highlights` — always printed in light document branding regardless of UI dark
 In **All content**, select **1 to 100 documents** via checkboxes and open the
 header menu → **Export selection**:
 
-- Choose the Page output format: **Word (`.docx`)**, **PDF** _(uses the
+- Choose the Page output format: **DOCX (`.docx`)**, **PDF** _(uses the
   workspace's default Typst template)_, or **Markdown**.
-- Selected **Text documents** export as current `.docx` or WordCraft layout
+- Selected **Text documents** export as current `.docx` or paginated layout
   **PDF** (**Text document format** is offered directly when only Text documents
   are selected; no Markdown option). If any selected Text document contains
   external mail-merge links, batch export fails closed (`HTTP 409`) — export

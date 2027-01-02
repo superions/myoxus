@@ -1074,25 +1074,25 @@ export interface CreateProjectInput {
   workspaceId: Scalars["ID"]["input"];
 }
 
-export interface CreateUserInput {
-  email: Scalars["String"]["input"];
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  password?: InputMaybe<Scalars["String"]["input"]>;
-}
-
-export interface CreateWordDocCommentInput {
-  anchor: WordDocCommentAnchorInput;
+export interface CreateTextDocCommentInput {
+  anchor: TextDocCommentAnchorInput;
   attachmentKeys?: InputMaybe<Array<Scalars["String"]["input"]>>;
   content: Scalars["JSON"]["input"];
   docId: Scalars["String"]["input"];
   workspaceId: Scalars["String"]["input"];
 }
 
-export interface CreateWordDocInput {
+export interface CreateTextDocInput {
   folderId?: InputMaybe<Scalars["String"]["input"]>;
   locale?: InputMaybe<Scalars["String"]["input"]>;
   title?: InputMaybe<Scalars["String"]["input"]>;
   workspaceId: Scalars["ID"]["input"];
+}
+
+export interface CreateUserInput {
+  email: Scalars["String"]["input"];
+  name?: InputMaybe<Scalars["String"]["input"]>;
+  password?: InputMaybe<Scalars["String"]["input"]>;
 }
 
 export interface CreateWorkbookInput {
@@ -2671,7 +2671,7 @@ export enum DocumentCustomPropertyValueType {
 
 export enum DocumentEditorKind {
   STANDARD = "STANDARD",
-  WORD_DOCUMENT = "WORD_DOCUMENT",
+  TEXT_DOCUMENT = "TEXT_DOCUMENT",
   WORKBOOK = "WORKBOOK",
 }
 
@@ -2847,7 +2847,7 @@ export enum DocumentVersionBlockDiffKindType {
   removed = "removed",
 }
 
-export interface DuplicateWordDocInput {
+export interface DuplicateTextDocInput {
   discardMailMerge?: Scalars["Boolean"]["input"];
   docId: Scalars["ID"]["input"];
   editCopy?: Scalars["Boolean"]["input"];
@@ -3213,7 +3213,7 @@ export enum InstanceStateType {
   UpdateAvailable = "UpdateAvailable",
 }
 
-export interface InstantiateWordDocTemplateInput {
+export interface InstantiateTextDocTemplateInput {
   folderId?: InputMaybe<Scalars["String"]["input"]>;
   templateDocId: Scalars["ID"]["input"];
   title?: InputMaybe<Scalars["String"]["input"]>;
@@ -3722,7 +3722,7 @@ export interface RemoveContextFileInput {
   fileId: Scalars["String"]["input"];
 }
 
-export interface RenameWordDocInput {
+export interface RenameTextDocInput {
   docId: Scalars["ID"]["input"];
   title: Scalars["String"]["input"];
   workspaceId: Scalars["ID"]["input"];
@@ -4265,6 +4265,29 @@ export enum TemplateSuggestionSurface {
   StarterBar = "StarterBar",
 }
 
+export interface TextDocCommentAnchorInput {
+  endRelPos: Scalars["Int"]["input"];
+  paraId: Scalars["String"]["input"];
+  quote?: InputMaybe<Scalars["String"]["input"]>;
+  startRelPos: Scalars["Int"]["input"];
+  storyId: Scalars["String"]["input"];
+}
+
+export enum TextDocEditProtection {
+  Comments = "Comments",
+  FormattingOnly = "FormattingOnly",
+  Forms = "Forms",
+  ReadOnly = "ReadOnly",
+  TrackedChanges = "TrackedChanges",
+}
+
+export enum TextDocPackageFlavor {
+  Docm = "Docm",
+  Docx = "Docx",
+  Dotm = "Dotm",
+  Dotx = "Dotx",
+}
+
 export enum TimeBucket {
   Day = "Day",
   Minute = "Minute",
@@ -4299,7 +4322,7 @@ export interface TypographyStylePatchInput {
   textTransform?: InputMaybe<Scalars["String"]["input"]>;
 }
 
-export interface UnlockWordDocProtectionInput {
+export interface UnlockTextDocProtectionInput {
   docId: Scalars["ID"]["input"];
   password?: InputMaybe<Scalars["String"]["input"]>;
   workspaceId: Scalars["ID"]["input"];
@@ -4534,10 +4557,10 @@ export interface UpdateUserPreferencesInput {
   showLinkedDocuments?: InputMaybe<Scalars["Boolean"]["input"]>;
   telemetryEnabled?: InputMaybe<Scalars["Boolean"]["input"]>;
   templateCatalogViews?: InputMaybe<Array<TemplateCatalogViewInput>>;
+  textDocShowPageGuides?: InputMaybe<Scalars["Boolean"]["input"]>;
+  textDocShowRuler?: InputMaybe<Scalars["Boolean"]["input"]>;
   timeFormat?: InputMaybe<Scalars["String"]["input"]>;
   timezone?: InputMaybe<Scalars["String"]["input"]>;
-  wordDocShowPageGuides?: InputMaybe<Scalars["Boolean"]["input"]>;
-  wordDocShowRuler?: InputMaybe<Scalars["Boolean"]["input"]>;
   workbenchToolLayouts?: InputMaybe<Array<WorkbenchToolLayoutInput>>;
   workspaceAssistanceOverrides?: InputMaybe<
     Array<WorkspaceAssistanceOverrideInput>
@@ -4659,29 +4682,6 @@ export interface UpsertOrganizationUnitTypeInput {
 export enum ValidationSeverityType {
   Error = "Error",
   Warning = "Warning",
-}
-
-export interface WordDocCommentAnchorInput {
-  endRelPos: Scalars["Int"]["input"];
-  paraId: Scalars["String"]["input"];
-  quote?: InputMaybe<Scalars["String"]["input"]>;
-  startRelPos: Scalars["Int"]["input"];
-  storyId: Scalars["String"]["input"];
-}
-
-export enum WordDocEditProtection {
-  Comments = "Comments",
-  FormattingOnly = "FormattingOnly",
-  Forms = "Forms",
-  ReadOnly = "ReadOnly",
-  TrackedChanges = "TrackedChanges",
-}
-
-export enum WordDocPackageFlavor {
-  Docm = "Docm",
-  Docx = "Docx",
-  Dotm = "Dotm",
-  Dotx = "Dotx",
 }
 
 export enum WorkbenchToolId {

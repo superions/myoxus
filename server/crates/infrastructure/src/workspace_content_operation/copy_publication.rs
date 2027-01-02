@@ -234,7 +234,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
       let package_id = Uuid::new_v5(
         &batch.operation.id,
         format!(
-          "word-doc-package:{}:{}",
+          "text-doc-package:{}:{}",
           resource.workspace_id(),
           resource.resource_id()
         )

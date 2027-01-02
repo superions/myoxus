@@ -1157,6 +1157,11 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
         "../migrations/1156_docs_editor_kind_and_text_doc_consolidation.sql"
       )),
     ),
+    (
+      1157,
+      "email document type seed",
+      sha384(include_bytes!("../migrations/1157_email_document_type_seed.sql")),
+    ),
   ]
 }
 
@@ -1756,6 +1761,28 @@ async fn assert_forward_schema(pool: &PgPool) {
   assert!(comment_ext_schema.2);
   assert!(comment_ext_schema.3);
   assert!(comment_ext_schema.4);
+
+  // Verify migration 1157: built-in `email` business document type seeded cleanly.
+  let email_doc_type: (Uuid, String, Option<String>, Option<String>, bool, bool) = sqlx::query_as(
+    "SELECT id, label, description, icon, is_active, is_suggested
+     FROM document_type_definition
+     WHERE key = 'email'",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1157 email document_type_definition seed");
+  assert_eq!(
+    email_doc_type.0,
+    Uuid::parse_str("9d7e3a12-4c8b-4e6f-a1b2-7f4e9c2d8105").expect("static email type uuid")
+  );
+  assert_eq!(email_doc_type.1, "E-Mail");
+  assert_eq!(
+    email_doc_type.2.as_deref(),
+    Some("Importierte oder archivierte E-Mail-Korrespondenz.")
+  );
+  assert_eq!(email_doc_type.3.as_deref(), Some("mail"));
+  assert!(email_doc_type.4);
+  assert!(email_doc_type.5);
 
   // Verify migration 1155: single sparse-override table with 0 stock rows,
   // scope CHECK ('mail','html'), composite PK (scope, slot_path), and FK ON DELETE SET NULL.

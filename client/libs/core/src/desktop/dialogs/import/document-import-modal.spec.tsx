@@ -301,7 +301,7 @@ describe("ImportDialog", () => {
       { mode?: string } | undefined,
     ];
     expect(originPath).toBe("/all");
-    expect(options).toEqual({ mode: "word_doc" });
+    expect(options).toEqual({ mode: "text_doc" });
     expect(await selectFile()).toBe(dropped);
     expect(state.openFilesWith).not.toHaveBeenCalled();
   });
@@ -365,9 +365,9 @@ describe("ImportDialog", () => {
       workspaceName: "Main",
       origin: "/all",
       filename: "proposal.docx",
-      mode: "word_doc",
+      mode: "text_doc",
       status: "complete",
-      id: "new-word-doc-1",
+      id: "new-text-doc-1",
       title: "Proposal",
       warnings: [],
       ready: true,
@@ -386,12 +386,12 @@ describe("ImportDialog", () => {
       </MyoxusUIProvider>,
     );
 
-    fireEvent.click(screen.getByTestId("office-insert-choice-word-doc"));
+    fireEvent.click(screen.getByTestId("office-insert-choice-text-doc"));
     await waitFor(() =>
-      expect(onInsertLinkedSubPage).toHaveBeenCalledWith("new-word-doc-1"),
+      expect(onInsertLinkedSubPage).toHaveBeenCalledWith("new-text-doc-1"),
     );
     expect(importDocx).toHaveBeenLastCalledWith(expect.any(Function), "/all", {
-      mode: "word_doc",
+      mode: "text_doc",
     });
     expect(close).toHaveBeenCalledTimes(1);
 
@@ -473,7 +473,7 @@ describe("ImportDialog", () => {
       ),
     );
     expect(document.body.textContent).not.toContain(
-      "com.myoxus.import.word.unknown",
+      "com.myoxus.import.text-doc.unknown",
     );
     view3.unmount();
 
@@ -494,7 +494,7 @@ describe("ImportDialog", () => {
       </MyoxusUIProvider>,
     );
     expect(screen.getByText("DOTX")).toBeTruthy();
-    expect(screen.getByTestId("office-insert-choice-word-doc")).toBeTruthy();
+    expect(screen.getByTestId("office-insert-choice-text-doc")).toBeTruthy();
     expect(screen.getByTestId("office-insert-choice-attachment")).toBeTruthy();
     expect(screen.queryByTestId("office-insert-choice-blocks")).toBeNull();
     expect(screen.queryByTestId("office-insert-choice-subpage")).toBeNull();
@@ -720,7 +720,7 @@ describe("ImportDialog", () => {
     );
     expect(collabOption.getAttribute("aria-disabled")).toBe("true");
     expect(collabOption.getAttribute("aria-description")).toBe(
-      "com.myoxus.import.word.permission",
+      "com.myoxus.import.text-doc.permission",
     );
     fireEvent.click(collabOption);
     expect(collabOpen).not.toHaveBeenCalled();

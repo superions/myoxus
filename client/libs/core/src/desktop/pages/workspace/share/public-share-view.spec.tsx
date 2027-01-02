@@ -31,7 +31,7 @@ const {
   setSelectorMock,
   shareHeaderPropsSpy,
   updateBasenameMock,
-  wordDocPrintViewerSpy,
+  textDocPrintViewerSpy,
 } = vi.hoisted(() => ({
   createEditorMock: vi.fn(),
   disposeWorkspaceMock: vi.fn(),
@@ -45,7 +45,7 @@ const {
   setSelectorMock: vi.fn(),
   shareHeaderPropsSpy: vi.fn(),
   updateBasenameMock: vi.fn(),
-  wordDocPrintViewerSpy: vi.fn(),
+  textDocPrintViewerSpy: vi.fn(),
 }));
 
 vi.mock("@myoxus/core/components/cloud/share-header-actions", () => ({
@@ -125,10 +125,10 @@ vi.mock("@myoxus/core/modules/workbench", async (importOriginal) => {
   };
 });
 
-vi.mock("@myoxus/core/editor/virgultum/word-doc/print-viewer", () => ({
-  WordDocPrintViewer: (props: Record<string, unknown>) => {
-    wordDocPrintViewerSpy(props);
-    return <div data-testid="mock-word-doc-print-viewer" />;
+vi.mock("@myoxus/core/editor/virgultum/text-doc/print-viewer", () => ({
+  TextDocPrintViewer: (props: Record<string, unknown>) => {
+    textDocPrintViewerSpy(props);
+    return <div data-testid="mock-text-doc-print-viewer" />;
   },
 }));
 
@@ -264,7 +264,7 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
     releaseMock.mockReset();
     disposeWorkspaceMock.mockReset();
     shareHeaderPropsSpy.mockReset();
-    wordDocPrintViewerSpy.mockReset();
+    textDocPrintViewerSpy.mockReset();
   });
 
   afterEach(() => {
@@ -386,7 +386,7 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
     expect(createEditorMock).not.toHaveBeenCalled();
   });
 
-  test("probes anonymous /public/{ws}/{doc}/word-meta on 401/403 or editor-kind: word_document and renders WordDocPrintViewer without StaticCloudDocStorage", async () => {
+  test("probes anonymous /public/{ws}/{doc}/text-meta on 401/403 or editor-kind: text_document and renders TextDocPrintViewer without StaticCloudDocStorage", async () => {
     const publicMetaPayload = {
       title: "Public Spec",
       pageCount: 2,
@@ -397,7 +397,7 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
       outline: [{ title: "Intro", level: 1, pageIndex: 0 }],
     };
 
-    // 1. Anonymous 401 -> word-meta 200 -> WordDocPrintViewer with primed publicTransport
+    // 1. Anonymous 401 -> text-meta 200 -> TextDocPrintViewer with primed publicTransport
     fetchMock
       .mockResolvedValueOnce({ headers: new Headers(), ok: false, status: 401 })
       .mockResolvedValueOnce(
@@ -415,21 +415,21 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
       </MyoxusUIProvider>,
     );
 
-    await screen.findByTestId("mock-word-doc-print-viewer");
-    expect(screen.getByTestId("public-word-doc-title").textContent).toBe(
+    await screen.findByTestId("mock-text-doc-print-viewer");
+    expect(screen.getByTestId("public-text-doc-title").textContent).toBe(
       "Public Spec",
     );
     expect(openWorkspaceMock).not.toHaveBeenCalled();
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      "/public/ws-1/doc-wd/word-meta",
+      "/public/ws-1/doc-wd/text-meta",
       expect.objectContaining({
         method: "GET",
         credentials: "omit",
         throwOnHttpError: false,
       }),
     );
-    const props = wordDocPrintViewerSpy.mock.calls[0]?.[0] as {
+    const props = textDocPrintViewerSpy.mock.calls[0]?.[0] as {
       publicTransport?: {
         isPublic: boolean;
         fetchMeta: (opts: {
@@ -457,15 +457,15 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
     expect(primed.outline).toEqual([
       { level: 1, title: "Intro", pageIndex: 0, pageNumber: 1 },
     ]);
-    // Primed hit consumed without issuing a duplicate word-meta fetch.
+    // Primed hit consumed without issuing a duplicate text-meta fetch.
     expect(fetchMock).toHaveBeenCalledTimes(2);
     view.unmount();
 
-    // 2. Non-member 403 -> word-meta 504 -> primes transient busy error without
+    // 2. Non-member 403 -> text-meta 504 -> primes transient busy error without
     // firing an immediate duplicate fetch.
     fetchMock.mockReset();
     openWorkspaceMock.mockReset();
-    wordDocPrintViewerSpy.mockReset();
+    textDocPrintViewerSpy.mockReset();
     fetchMock
       .mockResolvedValueOnce({ headers: new Headers(), ok: false, status: 403 })
       .mockResolvedValueOnce(new Response("", { status: 504 }));
@@ -477,8 +477,8 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
         </MemoryRouter>
       </MyoxusUIProvider>,
     );
-    await screen.findByTestId("mock-word-doc-print-viewer");
-    const busyProps = wordDocPrintViewerSpy.mock.calls[0]?.[0] as {
+    await screen.findByTestId("mock-text-doc-print-viewer");
+    const busyProps = textDocPrintViewerSpy.mock.calls[0]?.[0] as {
       publicTransport?: {
         fetchMeta: (opts: {
           markupMode: "no_markup";
@@ -496,13 +496,13 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
     expect(openWorkspaceMock).not.toHaveBeenCalled();
     busyView.unmount();
 
-    // 3. Authenticated HEAD with editor-kind: word_document whose public share is disabled (404)
+    // 3. Authenticated HEAD with editor-kind: text_document whose public share is disabled (404)
     // must fail closed to 404 without touching StaticCloudDocStorage.
     fetchMock.mockReset();
     openWorkspaceMock.mockReset();
     fetchMock
       .mockResolvedValueOnce({
-        headers: new Headers({ "editor-kind": "word_document" }),
+        headers: new Headers({ "editor-kind": "text_document" }),
         ok: true,
         status: 200,
       })
@@ -521,7 +521,7 @@ describe("PublicShareView / SharePage parity (FIX-A1)", () => {
     expect(openWorkspaceMock).not.toHaveBeenCalled();
     deniedView.unmount();
 
-    // 4. Anonymous 401 on a non-Word doc (word-meta 404) fails closed to 404.
+    // 4. Anonymous 401 on a non-text doc (text-meta 404) fails closed to 404.
     fetchMock.mockReset();
     openWorkspaceMock.mockReset();
     fetchMock

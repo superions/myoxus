@@ -54,8 +54,8 @@
     "./workbook": "./src/entries/workbook.ts",
     "./citation-controls": "./src/inlines/footnote/citation-controls.ts",
     "./disclosure": "./src/disclosure/index.ts",
-    "./word-doc": "./src/word-doc/index.ts",
-    "./word-doc/*": "./src/word-doc/*.ts"
+    "./text-doc": "./src/text-doc/index.ts",
+    "./text-doc/*": "./src/text-doc/*.ts"
   },
   "files": [
     "src",

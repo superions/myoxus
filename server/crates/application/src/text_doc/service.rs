@@ -226,7 +226,7 @@ impl TextDocService {
       || Sha256::digest(&bytes)[..] != package.package_sha256
     {
       return Err(AuthError::Storage(
-        "stored word document package failed integrity check".into(),
+        "stored text document package failed integrity check".into(),
       ));
     }
     Ok(bytes)
@@ -269,13 +269,13 @@ impl TextDocService {
       };
       if media.len() >= MAX_MEDIA_BLOBS {
         return Err(AuthError::InvalidInput(
-          "word document references too many workspace media blobs".into(),
+          "text document references too many workspace media blobs".into(),
         ));
       }
       let remaining = max_total_bytes.saturating_sub(cumulative_bytes);
       if remaining == 0 {
         return Err(AuthError::InvalidInput(
-          "word document workspace media exceeds total byte budget".into(),
+          "text document workspace media exceeds total byte budget".into(),
         ));
       }
       let Ok(blob_key) = BlobKey::parse(rel_key) else {
@@ -294,7 +294,7 @@ impl TextDocService {
         Err(AttachmentBlobError::NotFound | AttachmentBlobError::DisallowedKey | AttachmentBlobError::Empty) => {}
         Err(AttachmentBlobError::TooLarge) => {
           return Err(AuthError::InvalidInput(
-            "word document workspace media exceeds size budget".into(),
+            "text document workspace media exceeds size budget".into(),
           ));
         }
         Err(AttachmentBlobError::Storage(err)) => return Err(err),
@@ -368,9 +368,9 @@ impl TextDocService {
       doc.ensure_nonempty();
     }
     let docx_bytes = craft_docx::write_as_with_options(&doc, Flavor::Document, WriteOptions::default())
-      .map_err(|e| AuthError::Storage(format!("failed to encode blank word document: {e}")))?;
+      .map_err(|e| AuthError::Storage(format!("failed to encode blank text document: {e}")))?;
     let seeded_yjs =
-      seed_text_doc_yjs(&doc).map_err(|e| AuthError::Storage(format!("failed to seed blank word document: {e}")))?;
+      seed_text_doc_yjs(&doc).map_err(|e| AuthError::Storage(format!("failed to seed blank text document: {e}")))?;
 
     let (object_key, package_sha256, package_bytes) = self
       .packages
@@ -449,7 +449,7 @@ impl TextDocService {
       )
     })
     .await
-    .map_err(|_| AuthError::Storage("word document import worker failed".into()))??;
+    .map_err(|_| AuthError::Storage("text document import worker failed".into()))??;
 
     let (object_key, package_sha256, package_bytes) =
       self
@@ -629,7 +629,7 @@ impl TextDocService {
 
     let pkg_inspection = inspect_ooxml_word_package(&pkg_bytes);
     let pkg_doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
-      .map_err(|_| AuthError::Storage("failed to parse source word document package".into()))?;
+      .map_err(|_| AuthError::Storage("failed to parse source text document package".into()))?;
     let has_package_comments = record.has_postgres_comments
       || !pkg_doc.comments.is_empty()
       || pkg_inspection.is_none_or(|i| i.has_comments_part)
@@ -798,7 +798,7 @@ impl TextDocService {
       doc
     } else {
       let mut doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
-        .map_err(|_| AuthError::Storage("failed to parse source word document package".into()))?;
+        .map_err(|_| AuthError::Storage("failed to parse source text document package".into()))?;
       doc.core.title = target_title.clone();
       doc
     };
@@ -1099,7 +1099,7 @@ impl TextDocService {
       )
     })
     .await
-    .map_err(|_| AuthError::Storage("word document import worker failed".into()))??;
+    .map_err(|_| AuthError::Storage("text document import worker failed".into()))??;
 
     if !matches!(
       prepared.package_flavor,
@@ -1145,15 +1145,15 @@ impl TextDocService {
 
     let record = self.read_record(source, TextDocPackageSelection::Current).await?;
     if record.protected_flags.signed || record.protected_flags.write_protected {
-      return Err(AuthError::InvalidInput("WORD_DOC_CANNOT_UNLOCK_SIGNED_IN_PLACE".into()).into());
+      return Err(AuthError::InvalidInput("TEXT_DOC_CANNOT_UNLOCK_SIGNED_IN_PLACE".into()).into());
     }
     if record.protected_flags.is_empty() {
-      return Err(AuthError::InvalidInput("WORD_DOC_NOT_PROTECTED".into()).into());
+      return Err(AuthError::InvalidInput("TEXT_DOC_NOT_PROTECTED".into()).into());
     }
 
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
     let pkg_doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
-      .map_err(|_| AuthError::Storage("failed to parse protected word document package".into()))?;
+      .map_err(|_| AuthError::Storage("failed to parse protected text document package".into()))?;
 
     match craft_docx::check_protection_password(&pkg_doc.settings.protect_hash, &password) {
       PasswordCheck::Correct | PasswordCheck::NoPassword => {}
@@ -1161,7 +1161,7 @@ impl TextDocService {
         return Err(TextDocImportError::InvalidPassword.into());
       }
       PasswordCheck::Unsupported => {
-        return Err(AuthError::InvalidInput("WORD_DOC_UNSUPPORTED_PROTECTION_HASH".into()).into());
+        return Err(AuthError::InvalidInput("TEXT_DOC_UNSUPPORTED_PROTECTION_HASH".into()).into());
       }
     }
 
@@ -1343,7 +1343,7 @@ impl TextDocService {
         Ok::<_, TextDocServiceError>(encoded)
       })
       .await
-      .map_err(|_| AuthError::Storage("word document export worker failed".into()))??;
+      .map_err(|_| AuthError::Storage("text document export worker failed".into()))??;
       self.permission.assert(source, DocAction::Read).await?;
       return Ok((record, bytes));
     }
@@ -1390,7 +1390,7 @@ impl TextDocService {
       materialize_text_doc_bytes(&yjs_bytes, &mut opts)
     })
     .await
-    .map_err(|_| AuthError::Storage("word document export worker failed".into()))??;
+    .map_err(|_| AuthError::Storage("text document export worker failed".into()))??;
     self.permission.assert(source, DocAction::Read).await?;
     Ok((record, materialized.docx_bytes))
   }
@@ -1475,7 +1475,7 @@ impl TextDocService {
         Ok::<_, AuthError>(doc)
       })
       .await
-      .map_err(|_| AuthError::Storage("public word document decode worker failed".into()))??;
+      .map_err(|_| AuthError::Storage("public text document decode worker failed".into()))??;
       return Ok(doc);
     }
 
@@ -1498,7 +1498,7 @@ impl TextDocService {
       Ok::<_, TextDocMaterializeError>(doc)
     })
     .await
-    .map_err(|_| AuthError::Storage("public word document materialize worker failed".into()))??;
+    .map_err(|_| AuthError::Storage("public text document materialize worker failed".into()))??;
     Ok(doc)
   }
 
@@ -1542,7 +1542,7 @@ impl TextDocService {
         Ok::<_, AuthError>(doc)
       })
       .await
-      .map_err(|_| AuthError::Storage("word document decode worker failed".into()))??;
+      .map_err(|_| AuthError::Storage("text document decode worker failed".into()))??;
       return Ok(doc);
     }
 
@@ -1568,7 +1568,7 @@ impl TextDocService {
       Ok::<_, TextDocMaterializeError>(doc)
     })
     .await
-    .map_err(|_| AuthError::Storage("word document materialize worker failed".into()))??;
+    .map_err(|_| AuthError::Storage("text document materialize worker failed".into()))??;
     Ok(doc)
   }
 

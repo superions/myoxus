@@ -2607,11 +2607,11 @@ type ApiMutationRoot {
   createProject(input: CreateProjectInput!): DatabaseRecord!
   createReply(input: ReplyCreateInput!): ReplyObjectType!
   """
-  Create a blank native `WordDocument` (`Textdokument`) with locale paper
+  Create a blank native `TextDocument` (`Textdokument`) with locale paper
   defaults and active branding font.
   """
-  createWordDoc(input: CreateWordDocInput!): WordDocMutationResultType!
-  createWordDocComment(input: CreateWordDocCommentInput!): CommentObjectType!
+  createTextDoc(input: CreateTextDocInput!): TextDocMutationResultType!
+  createTextDocComment(input: CreateTextDocCommentInput!): CommentObjectType!
   """
   Create an empty, server-backed workbook and return its document key.
   """
@@ -2769,10 +2769,10 @@ type ApiMutationRoot {
     input: DisableWorkspaceAutomationInput!
   ): WorkspaceAutomationType!
   """
-  Duplicate a native `WordDocument` (or strip signatures/protection via
+  Duplicate a native `TextDocument` (or strip signatures/protection via
   `editCopy: true`) without copying comments.
   """
-  duplicateWordDoc(input: DuplicateWordDocInput!): WordDocMutationResultType!
+  duplicateTextDoc(input: DuplicateTextDocInput!): TextDocMutationResultType!
   emptyWorkspaceTrash(
     input: EmptyWorkspaceTrashInput!
   ): DeleteDocumentsPermanentlyPayload!
@@ -2832,12 +2832,12 @@ type ApiMutationRoot {
   ): CalendarIcsImportResult!
   importWorkspaceTags(input: ImportWorkspaceTagsInput!): WorkspaceTagTransfer!
   """
-  Instantiate a clean editable `WordDocument` from a `.dotx` or workspace
+  Instantiate a clean editable `TextDocument` from a `.dotx` or workspace
   Word template, resetting `CoreProps` and stripping comments/protection.
   """
-  instantiateWordDocTemplate(
-    input: InstantiateWordDocTemplateInput!
-  ): WordDocMutationResultType!
+  instantiateTextDocTemplate(
+    input: InstantiateTextDocTemplateInput!
+  ): TextDocMutationResultType!
   inviteMembers(emails: [String!]!, workspaceId: String!): [InviteResult!]!
   inviteServerUserById(
     role: String
@@ -2936,10 +2936,10 @@ type ApiMutationRoot {
   """
   renamePasskey(id: ID!, label: String!): PasskeyCredentialType!
   """
-  Rename a native `WordDocument` (`docs.title` + workspace root) without
+  Rename a native `TextDocument` (`docs.title` + workspace root) without
   mutating original package bytes when `edited = false`.
   """
-  renameWordDoc(input: RenameWordDocInput!): RenameWordDocResultType!
+  renameTextDoc(input: RenameTextDocInput!): RenameTextDocResultType!
   renameWorkspaceTag(input: RenameWorkspaceTagInput!): WorkspaceTag!
   reopenComment(commentId: String!): CommentType!
   reorderDatabaseFields(
@@ -3146,12 +3146,12 @@ type ApiMutationRoot {
   ): WorkspaceContentPreflightType!
   unlinkCalendarAccount(accountId: String!): Boolean!
   """
-  Verify a Word document protection password in zeroized memory and
+  Verify a Text document protection password in zeroized memory and
   permanently clear `w:documentProtection` with a durable audit record.
   """
-  unlockWordDocProtection(
-    input: UnlockWordDocProtectionInput!
-  ): UnlockWordDocProtectionResultType!
+  unlockTextDocProtection(
+    input: UnlockTextDocProtectionInput!
+  ): UnlockTextDocProtectionResultType!
   """
   Remove a named version's pinned flag.
   """
@@ -3667,11 +3667,11 @@ type ApiQueryRoot {
   on at least one workspace (`WorkspaceAction::UsersManage`).
   """
   serverUsers(search: String!, skip: Int, take: Int): [ServerUserSearchResult!]!
+  """
+  Read authoritative metadata and protection state for a native `TextDocument`.
+  """
+  textDocInfo(docId: ID!, workspaceId: ID!): TextDocInfoType!
   user(email: String!): UserOrLimitedUser
-  """
-  Read authoritative metadata and protection state for a native `WordDocument`.
-  """
-  wordDocInfo(docId: ID!, workspaceId: ID!): WordDocInfoType!
   workspace(docId: String, id: String!): WorkspaceType
   workspaceCalendarSeries(workspaceId: String!): [CalendarEventType!]!
   """
@@ -5344,12 +5344,12 @@ type CommentObjectType {
   parentCommentId: ID
   replies: [ReplyObjectType!]!
   resolved: Boolean!
-  updatedAt: DateTime!
-  user: PublicUserType!
   """
   Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
   """
-  wordDurableId: String
+  textDocDurableId: String
+  updatedAt: DateTime!
+  user: PublicUserType!
 }
 
 """
@@ -5412,14 +5412,14 @@ type CommentType {
   parentCommentId: ID
   resolved: Boolean!
   """
+  Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
+  """
+  textDocDurableId: String
+  """
   Whether the requesting user has unread activity in this thread.
   """
   unread: Boolean!
   updatedAt: DateTime!
-  """
-  Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
-  """
-  wordDurableId: String
   workspaceId: ID!
 }
 
@@ -6138,28 +6138,28 @@ input CreateProjectInput {
   workspaceId: ID!
 }
 
-input CreateUserInput {
-  email: String!
-  name: String
-  password: String
-}
-
 """
-Input for creating a comment anchored to a `WordDocument` Yjs paragraph range.
+Input for creating a comment anchored to a `TextDocument` Yjs paragraph range.
 """
-input CreateWordDocCommentInput {
-  anchor: WordDocCommentAnchorInput!
+input CreateTextDocCommentInput {
+  anchor: TextDocCommentAnchorInput!
   attachmentKeys: [String!]
   content: JSON!
   docId: String!
   workspaceId: String!
 }
 
-input CreateWordDocInput {
+input CreateTextDocInput {
   folderId: String
   locale: String
   title: String
   workspaceId: ID!
+}
+
+input CreateUserInput {
+  email: String!
+  name: String
+  password: String
 }
 
 input CreateWorkbookInput {
@@ -8894,7 +8894,7 @@ enum DocumentCustomPropertyValueType {
 
 enum DocumentEditorKind {
   STANDARD
-  WORD_DOCUMENT
+  TEXT_DOCUMENT
   WORKBOOK
 }
 
@@ -9646,7 +9646,7 @@ type DocumentVersioningSettingsType {
   retentionCount: Int!
 }
 
-input DuplicateWordDocInput {
+input DuplicateTextDocInput {
   """
   Explicit consent to drop unusable mail-merge links when materializing a copy.
   """
@@ -9710,10 +9710,10 @@ type EffectiveUserPreferenceValuesType {
   showLinkedDocuments: Boolean!
   telemetryEnabled: Boolean!
   templateCatalogViews: [TemplateCatalogViewType!]
+  textDocShowPageGuides: Boolean!
+  textDocShowRuler: Boolean!
   timeFormat: String!
   timezone: String!
-  wordDocShowPageGuides: Boolean!
-  wordDocShowRuler: Boolean!
   workbenchToolLayouts: [WorkbenchToolLayoutType!]
   workspaceDashboardLayouts: [WorkspaceDashboardLayoutType!]
 }
@@ -10768,7 +10768,7 @@ enum InstanceStateType {
   UpdateAvailable
 }
 
-input InstantiateWordDocTemplateInput {
+input InstantiateTextDocTemplateInput {
   folderId: String
   templateDocId: ID!
   title: String
@@ -12758,16 +12758,16 @@ input RemoveContextFileInput {
   fileId: String!
 }
 
-input RenameWordDocInput {
+input RenameTextDocInput {
   docId: ID!
   title: String!
   workspaceId: ID!
 }
 
 """
-Result returned by `renameWordDoc`.
+Result returned by `renameTextDoc`.
 """
-type RenameWordDocResultType {
+type RenameTextDocResultType {
   """
   Canonical workspace-scoped document key (`docs.external_id`).
   """
@@ -12821,12 +12821,12 @@ type ReplyObjectType {
   """
   externalAuthor: ExternalCommentAuthorType
   id: ID!
-  updatedAt: DateTime!
-  user: PublicUserType!
   """
   Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
   """
-  wordDurableId: String
+  textDocDurableId: String
+  updatedAt: DateTime!
+  user: PublicUserType!
 }
 
 """
@@ -14335,6 +14335,84 @@ enum TemplateSuggestionSurface {
   StarterBar
 }
 
+"""
+Word-specific anchor coordinates for `createTextDocComment`.
+"""
+input TextDocCommentAnchorInput {
+  endRelPos: Int!
+  paraId: String!
+  quote: String
+  startRelPos: Int!
+  storyId: String!
+}
+
+"""
+Active Word `w:documentProtection` edit restriction mode.
+"""
+enum TextDocEditProtection {
+  Comments
+  FormattingOnly
+  Forms
+  ReadOnly
+  TrackedChanges
+}
+
+"""
+Metadata snapshot returned by `textDocInfo`.
+"""
+type TextDocInfoType {
+  createdAt: DateTime!
+  """
+  Canonical workspace-scoped document key (`docs.external_id`).
+  """
+  docId: String!
+  edited: Boolean!
+  headPackageBytes: Int!
+  originalPackageBytes: Int!
+  packageFlavor: TextDocPackageFlavor!
+  protectedFlags: TextDocProtectedFlagsType!
+  sourceFormat: String!
+  title: String!
+  updatedAt: DateTime!
+  workspaceId: ID!
+}
+
+"""
+Result returned by `createTextDoc`, `duplicateTextDoc`, and `instantiateTextDocTemplate`.
+"""
+type TextDocMutationResultType {
+  """
+  Canonical workspace-scoped document key (`docs.external_id`).
+  """
+  docId: String!
+  packageFlavor: TextDocPackageFlavor!
+  protectedFlags: TextDocProtectedFlagsType!
+  title: String!
+}
+
+"""
+OOXML package flavor stored for a native `TextDocument`.
+"""
+enum TextDocPackageFlavor {
+  Docm
+  Docx
+  Dotm
+  Dotx
+}
+
+"""
+Structured protection, signature, privacy, and mail-merge state of a `TextDocument`.
+"""
+type TextDocProtectedFlagsType {
+  canUnlockInPlace: Boolean!
+  editRestriction: TextDocEditProtection
+  hasPasswordHash: Boolean!
+  isProtected: Boolean!
+  protectFormatting: Boolean!
+  signed: Boolean!
+  writeProtected: Boolean!
+}
+
 type ThemeCatalogType {
   catalogHash: String!
   fontFamilies: [ThemeFontFamilyType!]!
@@ -14545,21 +14623,21 @@ type UnknownOauthProviderDataType {
   message: String!
 }
 
-input UnlockWordDocProtectionInput {
+input UnlockTextDocProtectionInput {
   docId: ID!
   password: String
   workspaceId: ID!
 }
 
 """
-Result returned by `unlockWordDocProtection`.
+Result returned by `unlockTextDocProtection`.
 """
-type UnlockWordDocProtectionResultType {
+type UnlockTextDocProtectionResultType {
   """
   Canonical workspace-scoped document key (`docs.external_id`).
   """
   docId: String!
-  protectedFlags: WordDocProtectedFlagsType!
+  protectedFlags: TextDocProtectedFlagsType!
 }
 
 type UnsupportedClientVersionDataType {
@@ -14849,10 +14927,10 @@ input UpdateUserPreferencesInput {
   showLinkedDocuments: Boolean
   telemetryEnabled: Boolean
   templateCatalogViews: [TemplateCatalogViewInput!]
+  textDocShowPageGuides: Boolean
+  textDocShowRuler: Boolean
   timeFormat: String
   timezone: String
-  wordDocShowPageGuides: Boolean
-  wordDocShowRuler: Boolean
   workbenchToolLayouts: [WorkbenchToolLayoutInput!]
   """
   Each entry modifies one key. Omission or an empty list preserves all keys.
@@ -15125,10 +15203,10 @@ type UserPreferenceValuesType {
   showLinkedDocuments: Boolean
   telemetryEnabled: Boolean
   templateCatalogViews: [TemplateCatalogViewType!]
+  textDocShowPageGuides: Boolean
+  textDocShowRuler: Boolean
   timeFormat: String
   timezone: String
-  wordDocShowPageGuides: Boolean
-  wordDocShowRuler: Boolean
   workbenchToolLayouts: [WorkbenchToolLayoutType!]
   workspaceAssistanceOverrides: [WorkspaceAssistanceOverrideType!]!
   workspaceDashboardLayouts: [WorkspaceDashboardLayoutType!]
@@ -15343,84 +15421,6 @@ enum ValidationSeverityType {
 
 type VersionRejectedDataType {
   message: String!
-}
-
-"""
-Word-specific anchor coordinates for `createWordDocComment`.
-"""
-input WordDocCommentAnchorInput {
-  endRelPos: Int!
-  paraId: String!
-  quote: String
-  startRelPos: Int!
-  storyId: String!
-}
-
-"""
-Active Word `w:documentProtection` edit restriction mode.
-"""
-enum WordDocEditProtection {
-  Comments
-  FormattingOnly
-  Forms
-  ReadOnly
-  TrackedChanges
-}
-
-"""
-Metadata snapshot returned by `wordDocInfo`.
-"""
-type WordDocInfoType {
-  createdAt: DateTime!
-  """
-  Canonical workspace-scoped document key (`docs.external_id`).
-  """
-  docId: String!
-  edited: Boolean!
-  headPackageBytes: Int!
-  originalPackageBytes: Int!
-  packageFlavor: WordDocPackageFlavor!
-  protectedFlags: WordDocProtectedFlagsType!
-  sourceFormat: String!
-  title: String!
-  updatedAt: DateTime!
-  workspaceId: ID!
-}
-
-"""
-Result returned by `createWordDoc`, `duplicateWordDoc`, and `instantiateWordDocTemplate`.
-"""
-type WordDocMutationResultType {
-  """
-  Canonical workspace-scoped document key (`docs.external_id`).
-  """
-  docId: String!
-  packageFlavor: WordDocPackageFlavor!
-  protectedFlags: WordDocProtectedFlagsType!
-  title: String!
-}
-
-"""
-OOXML package flavor stored for a native `WordDocument`.
-"""
-enum WordDocPackageFlavor {
-  Docm
-  Docx
-  Dotm
-  Dotx
-}
-
-"""
-Structured protection, signature, privacy, and mail-merge state of a `WordDocument`.
-"""
-type WordDocProtectedFlagsType {
-  canUnlockInPlace: Boolean!
-  editRestriction: WordDocEditProtection
-  hasPasswordHash: Boolean!
-  isProtected: Boolean!
-  protectFormatting: Boolean!
-  signed: Boolean!
-  writeProtected: Boolean!
 }
 
 """

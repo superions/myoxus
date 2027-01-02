@@ -30,16 +30,16 @@ import {
 import { ConversionDiagnostics } from "../../../modules/file-export/conversion-diagnostics";
 
 const errorKeys = {
-  format: "com.myoxus.import.word.format",
-  empty: "com.myoxus.import.word.empty",
-  size: "com.myoxus.import.word.size",
-  policy: "com.myoxus.import.word.policy",
-  permission: "com.myoxus.import.word.permission",
-  unavailable: "com.myoxus.import.word.unavailable",
-  conversion: "com.myoxus.import.word.conversion",
-  password_required: "com.myoxus.import.word.password-required",
-  invalid_password: "com.myoxus.import.word.invalid-password",
-  unknown: "com.myoxus.import.word.unknown",
+  format: "com.myoxus.import.text-doc.format",
+  empty: "com.myoxus.import.text-doc.empty",
+  size: "com.myoxus.import.text-doc.size",
+  policy: "com.myoxus.import.text-doc.policy",
+  permission: "com.myoxus.import.text-doc.permission",
+  unavailable: "com.myoxus.import.text-doc.unavailable",
+  conversion: "com.myoxus.import.text-doc.conversion",
+  password_required: "com.myoxus.import.text-doc.password-required",
+  invalid_password: "com.myoxus.import.text-doc.invalid-password",
+  unknown: "com.myoxus.import.text-doc.unknown",
 } as const satisfies Record<DocxImportErrorReason, string>;
 
 export function DocxImportStatus({
@@ -107,9 +107,9 @@ export function DocxImportStatus({
           <Text>
             {attempt.status === "selecting"
               ? attempt.mode === "page"
-                ? t["com.myoxus.import.word.page-selecting"]()
-                : t["com.myoxus.import.word.selecting"]()
-              : t["com.myoxus.import.word.pending"]()}
+                ? t["com.myoxus.import.text-doc.page-selecting"]()
+                : t["com.myoxus.import.text-doc.selecting"]()
+              : t["com.myoxus.import.text-doc.pending"]()}
           </Text>
         </>
       ) : attempt.status === "complete" ? (
@@ -126,12 +126,12 @@ export function DocxImportStatus({
               <ConversionDiagnostics warnings={attempt.warnings} bestEffort />
             ) : (
               <MyoxusText>
-                {t["com.myoxus.import.word-doc.complete"]()}
+                {t["com.myoxus.import.text-doc.complete"]()}
               </MyoxusText>
             )}
           </Notice>
           {!attempt.ready && !attempt.detached && (
-            <Text>{t["com.myoxus.import.word.sync"]()}</Text>
+            <Text>{t["com.myoxus.import.text-doc.sync"]()}</Text>
           )}
           <Button
             variant="primary"
@@ -153,14 +153,14 @@ export function DocxImportStatus({
             }
             title={
               attempt.reason === "unknown"
-                ? t["com.myoxus.import.word.unknown-title"]()
+                ? t["com.myoxus.import.text-doc.unknown-title"]()
                 : needsPassword
                   ? t["com.myoxus.office.password.title"]()
                   : t["com.myoxus.import.status.failed.title"]()
             }
           >
             {attempt.reason === "format" && attempt.mode === "page"
-              ? t["com.myoxus.import.word.page-format"]()
+              ? t["com.myoxus.import.text-doc.page-format"]()
               : t[errorKeys[attempt.reason]]()}
           </Notice>
           {canInlineUnlock ? (
@@ -299,7 +299,7 @@ export function useOwnedDocxImport({
   const { jumpToPage } = useNavigateHelper();
   const workbench = useService(WorkbenchService).workbench;
   return useCallback(
-    async (droppedFile?: File, mode: OfficeImportMode = "word_doc") => {
+    async (droppedFile?: File, mode: OfficeImportMode = "text_doc") => {
       const state = docs.docxImport$.value;
       if (
         state?.status === "selecting" ||

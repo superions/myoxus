@@ -23,7 +23,7 @@ export interface ExternalCommentAuthor {
   source?: string | null;
 }
 
-export interface WordDocCommentAnchor {
+export interface TextDocCommentAnchor {
   readonly storyId: string;
   readonly paraId: string;
   readonly startRelPos: number;
@@ -38,7 +38,7 @@ export interface BaseComment {
   updatedAt: number;
   user: PublicUserType;
   externalAuthor?: ExternalCommentAuthor | null;
-  wordDurableId?: string | null;
+  textDocDurableId?: string | null;
 }
 
 export interface DocComment extends BaseComment {

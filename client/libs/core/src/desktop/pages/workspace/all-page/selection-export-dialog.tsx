@@ -19,7 +19,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 interface SelectionFormatClassification {
   readonly hasPages: boolean;
-  readonly hasWordDocs: boolean;
+  readonly hasTextDocs: boolean;
 }
 
 /** Hold the menu's exact selection while the underlying inventory refreshes. */
@@ -36,15 +36,15 @@ export function SelectionExportDialog({
   const docsService = useServiceOptional(DocsService);
 
   // Mirror server `Selection::source` (`workspace_export/selection.rs`) using
-  // authoritative `confirmedEditorKind$` + `primaryMode$` so WordDocument+Workbook
-  // or WordDocument+Presentation selections never advertise inapplicable Markdown
+  // authoritative `confirmedEditorKind$` + `primaryMode$` so TextDocument+Workbook
+  // or TextDocument+Presentation selections never advertise inapplicable Markdown
   // or page-template PDF copy.
   const classification: SelectionFormatClassification = useLiveData(
     useMemo(() => {
       if (!docsService || docIds.length === 0) return null;
       return LiveData.computed<SelectionFormatClassification>((get) => {
         let hasPages = false;
-        let hasWordDocs = false;
+        let hasTextDocs = false;
         for (const id of docIds) {
           const record = get(docsService.list.doc$(id));
           if (!record) {
@@ -56,8 +56,8 @@ export function SelectionExportDialog({
             hasPages = true;
             continue;
           }
-          if (kind === "word_document") {
-            hasWordDocs = true;
+          if (kind === "text_document") {
+            hasTextDocs = true;
             continue;
           }
           if (kind === "workbook") {
@@ -68,20 +68,20 @@ export function SelectionExportDialog({
             hasPages = true;
           }
         }
-        return { hasPages, hasWordDocs };
+        return { hasPages, hasTextDocs };
       });
     }, [docIds, docsService]),
-  ) ?? { hasPages: true, hasWordDocs: false };
+  ) ?? { hasPages: true, hasTextDocs: false };
 
-  const wordDocOnlyFormat =
-    classification.hasWordDocs && !classification.hasPages;
+  const textDocOnlyFormat =
+    classification.hasTextDocs && !classification.hasPages;
   const showFormatSelector =
-    classification.hasPages || classification.hasWordDocs;
+    classification.hasPages || classification.hasTextDocs;
 
   const [pageFormat, setFormat] = useState<"docx" | "pdf" | "markdown">("docx");
   const effectiveFormat: "docx" | "pdf" | "markdown" = !showFormatSelector
     ? "docx"
-    : wordDocOnlyFormat && pageFormat === "markdown"
+    : textDocOnlyFormat && pageFormat === "markdown"
       ? "docx"
       : pageFormat;
   const [phase, setPhase] = useState<"idle" | "fetching" | "saving">("idle");
@@ -152,9 +152,9 @@ export function SelectionExportDialog({
                     : status === 429
                       ? t["com.myoxus.export.selection.busy-limit"]()
                       : status === 422
-                        ? wordDocOnlyFormat
+                        ? textDocOnlyFormat
                           ? t[
-                              "com.myoxus.export.selection.word-doc-conversion"
+                              "com.myoxus.export.selection.text-doc-conversion"
                             ]()
                           : t["com.myoxus.export.selection.conversion"]()
                         : t["com.myoxus.export.selection.failed"](),
@@ -169,22 +169,22 @@ export function SelectionExportDialog({
   };
 
   const busy = phase !== "idle";
-  const formatLabel = wordDocOnlyFormat
-    ? t["com.myoxus.export.selection.word-doc-format"]()
+  const formatLabel = textDocOnlyFormat
+    ? t["com.myoxus.export.selection.text-doc-format"]()
     : t["com.myoxus.export.selection.pages"]();
-  const formatOptions = wordDocOnlyFormat
+  const formatOptions = textDocOnlyFormat
     ? [
-        { value: "docx", label: "Word (.docx)" },
+        { value: "docx", label: "DOCX" },
         { value: "pdf", label: "PDF" },
       ]
     : [
-        { value: "docx", label: "Word" },
+        { value: "docx", label: "DOCX" },
         { value: "pdf", label: "PDF" },
         { value: "markdown", label: "Markdown" },
       ];
   const formatDescription =
-    wordDocOnlyFormat && effectiveFormat === "pdf"
-      ? t["com.myoxus.export.selection.word-doc-pdf"]()
+    textDocOnlyFormat && effectiveFormat === "pdf"
+      ? t["com.myoxus.export.selection.text-doc-pdf"]()
       : t[`com.myoxus.export.selection.${effectiveFormat}`]();
 
   return (
@@ -214,7 +214,7 @@ export function SelectionExportDialog({
                 if (
                   value === "docx" ||
                   value === "pdf" ||
-                  (!wordDocOnlyFormat && value === "markdown")
+                  (!textDocOnlyFormat && value === "markdown")
                 ) {
                   setFormat(value);
                   setError(undefined);

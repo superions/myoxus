@@ -593,7 +593,7 @@ export class TemplateDocService extends Service {
     // Native isTemplate/templateState metadata identifies cloud sources even
     // when their Library page has not been loaded.
     const metadata = this.resolvedSourceMetadata();
-    const allowWordDocs = surface === TemplateSuggestionSurface.Library;
+    const allowTextDocs = surface === TemplateSuggestionSurface.Library;
     const docs = this.list
       .getTemplateDocs()
       .filter(
@@ -603,7 +603,7 @@ export class TemplateDocService extends Service {
           metadata[doc.id]?.purpose !== "guide" &&
           (!doc.templateAttribution$?.value?.templateId ||
             metadata[doc.id]?.source !== "custom") &&
-          (allowWordDocs ||
+          (allowTextDocs ||
             this.resolveConfirmedDocEditorKind(
               doc.id,
               doc.confirmedEditorKind$
@@ -664,7 +664,7 @@ export class TemplateDocService extends Service {
       typeof this.metadataCache?.watchIndexState === "function"
         ? this.metadataCache.watchIndexState()
         : null;
-    const allowWordDocs = surface === TemplateSuggestionSurface.Library;
+    const allowTextDocs = surface === TemplateSuggestionSurface.Library;
     return LiveData.computed((get) => {
       get(this.metadataCache.watchIndexRows());
       if (indexState$) get(indexState$);
@@ -681,7 +681,7 @@ export class TemplateDocService extends Service {
           metadata[doc.id]?.purpose !== "guide" &&
           (!get(doc.templateAttribution$)?.templateId ||
             metadata[doc.id]?.source !== "custom") &&
-          (allowWordDocs ||
+          (allowTextDocs ||
             this.resolveConfirmedDocEditorKind(
               doc.id,
               doc.confirmedEditorKind$
@@ -1081,7 +1081,7 @@ export class TemplateDocService extends Service {
         }
         // Cloud contextual suggestions are server-paginated (including custom
         // workspace templates); never append uncategorized client-local docs.
-        const allowWordDocs =
+        const allowTextDocs =
           options.surface === TemplateSuggestionSurface.Library;
         state.items = state.items
           .map((item) => ({
@@ -1095,7 +1095,7 @@ export class TemplateDocService extends Service {
             (item) =>
               templateCategoryMatchesSurface(item.category, options.surface) &&
               categoryFilterAllows(item.category, options.categoryFilter) &&
-              (allowWordDocs || item.editorKind !== "word_document"),
+              (allowTextDocs || item.editorKind !== "text_document"),
           );
         this.templateSuggestions$.setValue(state);
         void this.builtinReconciler.applyPageDefaultReplacements(
@@ -1322,7 +1322,7 @@ export class TemplateDocService extends Service {
           this.resolveConfirmedDocEditorKind(templateDocId))
         : await this.resolveConfirmedDocEditorKindWithRefresh(templateDocId);
       if (
-        confirmed === "word_document" ||
+        confirmed === "text_document" ||
         (!isRegistryBacked && confirmed !== "standard")
       ) {
         return false;
@@ -1763,7 +1763,7 @@ function normalizeTemplateEditorKind(
 ): ResolvedDocEditorKind {
   if (!raw) return "standard";
   const normalized = String(raw).trim().toLowerCase();
-  if (normalized === "word_document") return "word_document";
+  if (normalized === "text_document") return "text_document";
   if (normalized === "workbook") return "workbook";
   return "standard";
 }

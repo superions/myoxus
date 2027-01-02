@@ -340,9 +340,9 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [CreateEventTagInput](./inputs.md#createeventtaginput) | Input objects |
 | [CreateOrganizationProjectInput](./inputs.md#createorganizationprojectinput) | Input objects |
 | [CreateProjectInput](./inputs.md#createprojectinput) | Input objects |
+| [CreateTextDocCommentInput](./inputs.md#createtextdoccommentinput) | Input objects |
+| [CreateTextDocInput](./inputs.md#createtextdocinput) | Input objects |
 | [CreateUserInput](./inputs.md#createuserinput) | Input objects |
-| [CreateWordDocCommentInput](./inputs.md#createworddoccommentinput) | Input objects |
-| [CreateWordDocInput](./inputs.md#createworddocinput) | Input objects |
 | [CreateWorkbookInput](./inputs.md#createworkbookinput) | Input objects |
 | [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput) | Input objects |
 | [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput) | Input objects |
@@ -718,7 +718,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [DocumentVersionTextDiffType](./objects.md#documentversiontextdifftype) | Objects |
 | [DocumentVersionType](./objects.md#documentversiontype) | Objects |
 | [DocumentVersioningSettingsType](./objects.md#documentversioningsettingstype) | Objects |
-| [DuplicateWordDocInput](./inputs.md#duplicateworddocinput) | Input objects |
+| [DuplicateTextDocInput](./inputs.md#duplicatetextdocinput) | Input objects |
 | [EditorType](./objects.md#editortype) | Objects |
 | [EffectiveAssistanceType](./objects.md#effectiveassistancetype) | Objects |
 | [EffectiveUserPreferenceValuesType](./objects.md#effectiveuserpreferencevaluestype) | Objects |
@@ -782,7 +782,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [InitialDatabaseViewKind](./enums.md#initialdatabaseviewkind) | Enums |
 | [InstanceEditScope](./enums.md#instanceeditscope) | Enums |
 | [InstanceStateType](./enums.md#instancestatetype) | Enums |
-| [InstantiateWordDocTemplateInput](./inputs.md#instantiateworddoctemplateinput) | Input objects |
+| [InstantiateTextDocTemplateInput](./inputs.md#instantiatetextdoctemplateinput) | Input objects |
 | [InvalidAppConfigDataType](./objects.md#invalidappconfigdatatype) | Objects |
 | [InvalidAppConfigInputDataType](./objects.md#invalidappconfiginputdatatype) | Objects |
 | [InvalidEmailDataType](./objects.md#invalidemaildatatype) | Objects |
@@ -954,8 +954,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [RemoveContextCategoryInput](./inputs.md#removecontextcategoryinput) | Input objects |
 | [RemoveContextDocInput](./inputs.md#removecontextdocinput) | Input objects |
 | [RemoveContextFileInput](./inputs.md#removecontextfileinput) | Input objects |
-| [RenameWordDocInput](./inputs.md#renameworddocinput) | Input objects |
-| [RenameWordDocResultType](./objects.md#renameworddocresulttype) | Objects |
+| [RenameTextDocInput](./inputs.md#renametextdocinput) | Input objects |
+| [RenameTextDocResultType](./objects.md#renametextdocresulttype) | Objects |
 | [RenameWorkspaceTagInput](./inputs.md#renameworkspacetaginput) | Input objects |
 | [ReorderDatabaseFieldsInput](./inputs.md#reorderdatabasefieldsinput) | Input objects |
 | [ReorderDatabaseViewsInput](./inputs.md#reorderdatabaseviewsinput) | Input objects |
@@ -1094,6 +1094,12 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [TemplateSuggestionReason](./enums.md#templatesuggestionreason) | Enums |
 | [TemplateSuggestionResult](./objects.md#templatesuggestionresult) | Objects |
 | [TemplateSuggestionSurface](./enums.md#templatesuggestionsurface) | Enums |
+| [TextDocCommentAnchorInput](./inputs.md#textdoccommentanchorinput) | Input objects |
+| [TextDocEditProtection](./enums.md#textdoceditprotection) | Enums |
+| [TextDocInfoType](./objects.md#textdocinfotype) | Objects |
+| [TextDocMutationResultType](./objects.md#textdocmutationresulttype) | Objects |
+| [TextDocPackageFlavor](./enums.md#textdocpackageflavor) | Enums |
+| [TextDocProtectedFlagsType](./objects.md#textdocprotectedflagstype) | Objects |
 | [ThemeCatalogType](./objects.md#themecatalogtype) | Objects |
 | [ThemeDefinitionType](./objects.md#themedefinitiontype) | Objects |
 | [ThemeFontAssetType](./objects.md#themefontassettype) | Objects |
@@ -1115,8 +1121,8 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [TypographyStylePatchInput](./inputs.md#typographystylepatchinput) | Input objects |
 | [UUID](./scalars.md#uuid) | Scalars |
 | [UnknownOauthProviderDataType](./objects.md#unknownoauthproviderdatatype) | Objects |
-| [UnlockWordDocProtectionInput](./inputs.md#unlockworddocprotectioninput) | Input objects |
-| [UnlockWordDocProtectionResultType](./objects.md#unlockworddocprotectionresulttype) | Objects |
+| [UnlockTextDocProtectionInput](./inputs.md#unlocktextdocprotectioninput) | Input objects |
+| [UnlockTextDocProtectionResultType](./objects.md#unlocktextdocprotectionresulttype) | Objects |
 | [UnsupportedClientVersionDataType](./objects.md#unsupportedclientversiondatatype) | Objects |
 | [UnusedBlobPage](./objects.md#unusedblobpage) | Objects |
 | [UpdateAppConfigInput](./inputs.md#updateappconfiginput) | Input objects |
@@ -1172,12 +1178,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [ValidationErrorType](./objects.md#validationerrortype) | Objects |
 | [ValidationSeverityType](./enums.md#validationseveritytype) | Enums |
 | [VersionRejectedDataType](./objects.md#versionrejecteddatatype) | Objects |
-| [WordDocCommentAnchorInput](./inputs.md#worddoccommentanchorinput) | Input objects |
-| [WordDocEditProtection](./enums.md#worddoceditprotection) | Enums |
-| [WordDocInfoType](./objects.md#worddocinfotype) | Objects |
-| [WordDocMutationResultType](./objects.md#worddocmutationresulttype) | Objects |
-| [WordDocPackageFlavor](./enums.md#worddocpackageflavor) | Enums |
-| [WordDocProtectedFlagsType](./objects.md#worddocprotectedflagstype) | Objects |
 | [WorkbenchToolId](./enums.md#workbenchtoolid) | Enums |
 | [WorkbenchToolLayoutInput](./inputs.md#workbenchtoollayoutinput) | Input objects |
 | [WorkbenchToolLayoutType](./objects.md#workbenchtoollayouttype) | Objects |

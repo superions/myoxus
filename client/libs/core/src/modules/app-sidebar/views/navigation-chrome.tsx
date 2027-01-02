@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCreatePresentation } from "@myoxus/core/components/page-list/use-create-presentation";
-import { useCreateWordDoc } from "@myoxus/core/components/page-list/use-create-word-doc";
+import { useCreateTextDoc } from "@myoxus/core/components/page-list/use-create-text-doc";
 import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
 import { useAsyncCallback } from "@myoxus/core/components/hooks/myoxus-async-hooks";
 import { useRegionalPreferences } from "@myoxus/core/components/hooks/myoxus/use-user-preferences";
@@ -362,7 +362,7 @@ export function AddPageButton(props: AddPageButtonProps) {
   const regionalPreferences = useRegionalPreferences();
   const templateAction = useTemplateApplicationAction("sidebar");
   const workbook = useCreateWorkbook();
-  const wordDoc = useCreateWordDoc();
+  const textDoc = useCreateTextDoc();
   const presentation = useCreatePresentation();
   const pageHelper = usePageHelper(workspace.docCollection);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -431,7 +431,7 @@ export function AddPageButton(props: AddPageButtonProps) {
   const busy =
     templateAction.pending ||
     workbook.pending ||
-    wordDoc.pending ||
+    textDoc.pending ||
     presentation.pending;
   const label = copy["New Page"]();
 
@@ -446,15 +446,15 @@ export function AddPageButton(props: AddPageButtonProps) {
       >
         {copy["Page"]()}
       </UI.MenuItem>
-      {wordDoc.create && (
+      {textDoc.create && (
         <UI.MenuItem
-          data-testid="sidebar-new-menu-word-doc"
+          data-testid="sidebar-new-menu-text-doc"
           prefixIcon={<FileTextIcon />}
-          disabled={busy || wordDoc.offline}
-          onClick={wordDoc.create}
-          onAuxClick={wordDoc.create}
+          disabled={busy || textDoc.offline}
+          onClick={textDoc.create}
+          onAuxClick={textDoc.create}
         >
-          {copy["com.myoxus.word-doc.noun"]()}
+          {copy["com.myoxus.text-doc.noun"]()}
         </UI.MenuItem>
       )}
       {workbook.create && (

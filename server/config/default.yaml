@@ -720,6 +720,8 @@ git_sync:
     - "application/msword"
     - "application/vnd.ms-excel"
     - "application/vnd.ms-powerpoint"
+    - "application/vnd.ms-outlook"
+    - "message/rfc822"
     - "application/rtf"
     - "text/rtf"
     - "text/plain"

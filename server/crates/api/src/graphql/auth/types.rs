@@ -1143,8 +1143,8 @@ pub struct UserPreferenceValuesType {
   pub full_width_layout: Option<bool>,
   pub open_document_mode: Option<String>,
   pub edgeless_default_theme: Option<String>,
-  pub word_doc_show_ruler: Option<bool>,
-  pub word_doc_show_page_guides: Option<bool>,
+  pub text_doc_show_ruler: Option<bool>,
+  pub text_doc_show_page_guides: Option<bool>,
   pub telemetry_enabled: Option<bool>,
   pub ai_model_id: Option<String>,
   pub ai_reasoning_enabled: Option<bool>,
@@ -1201,8 +1201,8 @@ impl From<UserPreferences> for UserPreferenceValuesType {
       full_width_layout: values.full_width_layout,
       open_document_mode: values.open_document_mode,
       edgeless_default_theme: values.edgeless_default_theme,
-      word_doc_show_ruler: values.text_doc_show_ruler,
-      word_doc_show_page_guides: values.text_doc_show_page_guides,
+      text_doc_show_ruler: values.text_doc_show_ruler,
+      text_doc_show_page_guides: values.text_doc_show_page_guides,
       telemetry_enabled: values.telemetry_enabled,
       ai_model_id: values.ai_model_id,
       ai_reasoning_enabled: values.ai_reasoning_enabled,
@@ -1245,8 +1245,8 @@ pub struct EffectiveUserPreferenceValuesType {
   pub full_width_layout: bool,
   pub open_document_mode: String,
   pub edgeless_default_theme: String,
-  pub word_doc_show_ruler: bool,
-  pub word_doc_show_page_guides: bool,
+  pub text_doc_show_ruler: bool,
+  pub text_doc_show_page_guides: bool,
   pub telemetry_enabled: bool,
   pub ai_model_id: Option<String>,
   pub ai_reasoning_enabled: bool,
@@ -1285,8 +1285,8 @@ impl From<EffectiveUserPreferences> for EffectiveUserPreferenceValuesType {
       full_width_layout: values.full_width_layout,
       open_document_mode: values.open_document_mode,
       edgeless_default_theme: values.edgeless_default_theme,
-      word_doc_show_ruler: values.text_doc_show_ruler,
-      word_doc_show_page_guides: values.text_doc_show_page_guides,
+      text_doc_show_ruler: values.text_doc_show_ruler,
+      text_doc_show_page_guides: values.text_doc_show_page_guides,
       telemetry_enabled: values.telemetry_enabled,
       ai_model_id: values.ai_model_id,
       ai_reasoning_enabled: values.ai_reasoning_enabled,
@@ -1422,8 +1422,8 @@ pub struct UpdateUserPreferencesInput {
   pub full_width_layout: MaybeUndefined<Option<bool>>,
   pub open_document_mode: MaybeUndefined<Option<String>>,
   pub edgeless_default_theme: MaybeUndefined<Option<String>>,
-  pub word_doc_show_ruler: MaybeUndefined<Option<bool>>,
-  pub word_doc_show_page_guides: MaybeUndefined<Option<bool>>,
+  pub text_doc_show_ruler: MaybeUndefined<Option<bool>>,
+  pub text_doc_show_page_guides: MaybeUndefined<Option<bool>>,
   pub telemetry_enabled: MaybeUndefined<Option<bool>>,
   pub ai_model_id: MaybeUndefined<Option<String>>,
   pub ai_reasoning_enabled: MaybeUndefined<Option<bool>>,
@@ -2491,7 +2491,7 @@ pub struct CommentType {
   /// External author attribution when imported from `.docx` without a Myoxus user.
   pub external_author: Option<ExternalCommentAuthorType>,
   /// Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
-  pub word_durable_id: Option<String>,
+  pub text_doc_durable_id: Option<String>,
   pub body: serde_json::Value,
   pub resolved: bool,
   pub created_at: DateTime<Utc>,
@@ -2513,7 +2513,7 @@ pub struct ReplyObjectType {
   /// External author attribution when imported from `.docx` without a Myoxus user.
   pub external_author: Option<ExternalCommentAuthorType>,
   /// Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
-  pub word_durable_id: Option<String>,
+  pub text_doc_durable_id: Option<String>,
 }
 
 /// A top-level document comment with its nested replies.
@@ -2530,7 +2530,7 @@ pub struct CommentObjectType {
   /// External author attribution when imported from `.docx` without a Myoxus user.
   pub external_author: Option<ExternalCommentAuthorType>,
   /// Stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
-  pub word_durable_id: Option<String>,
+  pub text_doc_durable_id: Option<String>,
   pub replies: Vec<ReplyObjectType>,
 }
 
@@ -2600,7 +2600,7 @@ impl From<myoxus_domain::entities::Comment> for CommentType {
       parent_comment_id: c.parent_comment_id.map(|id| ID::from(id.to_string())),
       author_id,
       external_author: c.external_author.map(Into::into),
-      word_durable_id: c.text_doc_durable_id,
+      text_doc_durable_id: c.text_doc_durable_id,
       body: c.body,
       resolved: c.resolved,
       created_at: c.created_at,
@@ -2620,7 +2620,7 @@ impl From<myoxus_application::comment::CommentThreadView> for CommentType {
       parent_comment_id: c.comment.parent_comment_id.map(|id| ID::from(id.to_string())),
       author_id,
       external_author: c.comment.external_author.map(Into::into),
-      word_durable_id: c.comment.text_doc_durable_id,
+      text_doc_durable_id: c.comment.text_doc_durable_id,
       body: c.comment.body,
       resolved: c.comment.resolved,
       created_at: c.comment.created_at,
@@ -2696,9 +2696,9 @@ pub struct PaginationInputType {
   pub after: Option<String>,
 }
 
-/// Word-specific anchor coordinates for `createWordDocComment`.
+/// Word-specific anchor coordinates for `createTextDocComment`.
 #[derive(Debug, InputObject)]
-pub struct WordDocCommentAnchorInput {
+pub struct TextDocCommentAnchorInput {
   pub story_id: String,
   pub para_id: String,
   pub start_rel_pos: i32,
@@ -2706,13 +2706,13 @@ pub struct WordDocCommentAnchorInput {
   pub quote: Option<String>,
 }
 
-/// Input for creating a comment anchored to a `WordDocument` Yjs paragraph range.
+/// Input for creating a comment anchored to a `TextDocument` Yjs paragraph range.
 #[derive(InputObject)]
-pub struct CreateWordDocCommentInput {
+pub struct CreateTextDocCommentInput {
   pub workspace_id: String,
   pub doc_id: String,
   pub content: serde_json::Value,
-  pub anchor: WordDocCommentAnchorInput,
+  pub anchor: TextDocCommentAnchorInput,
   pub attachment_keys: Option<Vec<String>>,
 }
 

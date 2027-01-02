@@ -382,6 +382,19 @@ function createOfficeFramework({
     ready: true,
   }),
   convertPptxBlobToDoc = vi.fn().mockResolvedValue(null),
+  importEmailFromBlob = vi.fn().mockResolvedValue({
+    status: "complete",
+    workspaceId: "ws-1",
+    id: "email-doc-1",
+    title: "Q1 Review",
+    warnings: [],
+    attachmentsImported: 1,
+    attachmentsSkipped: 0,
+    skippedAttachments: [],
+    remoteImagesBlocked: true,
+    remoteImagesBlockedCount: 1,
+    ready: true,
+  }),
   peekClose = vi.fn(),
   peekOpen = vi.fn().mockResolvedValue(undefined),
 }: {
@@ -390,6 +403,7 @@ function createOfficeFramework({
   canCreateDoc?: boolean;
   convertBlobToDoc?: ReturnType<typeof vi.fn>;
   convertPptxBlobToDoc?: ReturnType<typeof vi.fn>;
+  importEmailFromBlob?: ReturnType<typeof vi.fn>;
   peekClose?: ReturnType<typeof vi.fn>;
   peekOpen?: ReturnType<typeof vi.fn>;
 }) {
@@ -411,7 +425,7 @@ function createOfficeFramework({
       WorkspaceService,
       { workspace: { id: "ws-1", flavour, name$: new LiveData("Workspace") } },
     ],
-    [WorkspaceServerService, { server$: new LiveData(server) }],
+    [WorkspaceServerService, { server$: new LiveData(server), server }],
     [
       GuardService,
       {
@@ -424,6 +438,14 @@ function createOfficeFramework({
       {
         convertBlobToDoc,
         convertPptxBlobToDoc,
+        importEmailFromBlob,
+        previewEmailAttachment: (
+          args: Parameters<DocsService["previewEmailAttachment"]>[0],
+        ) =>
+          DocsService.prototype.previewEmailAttachment.call(
+            { framework: provider } as unknown as DocsService,
+            args,
+          ),
         docxImport$: new LiveData(null),
         pptxImport$: new LiveData(null),
       },
@@ -440,13 +462,15 @@ function createOfficeFramework({
     ],
   ]);
 
-  return {
+  const provider = {
     get: (service: unknown) => {
       if (services.has(service)) return services.get(service);
       throw new Error(`Unexpected service: ${String(service)}`);
     },
     getOptional: (service: unknown) => services.get(service),
   };
+
+  return provider;
 }
 
 function createOfficeAttachmentModel(
@@ -770,7 +794,7 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
         blobKey: "blob-office-1",
         filename: "secret.docx",
         origin: "/doc-1",
-        mode: "word_doc",
+        mode: "text_doc",
         declaredMime:
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         password: "correct-pass",
@@ -881,7 +905,7 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       blobKey: "blob-dotx-1",
       filename: "letterhead.dotx",
       origin: "/doc-1",
-      mode: "word_doc",
+      mode: "text_doc",
       declaredMime:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
     });
@@ -990,7 +1014,7 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       blobKey: "blob-b",
       filename: "secret.docx",
       origin: "/doc-1",
-      mode: "word_doc",
+      mode: "text_doc",
       declaredMime:
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
     });
@@ -1183,5 +1207,123 @@ describe("Office attachment preview & one-click editing (OFF-09)", () => {
       filename: "Roadmap.pptx",
       origin: "/doc-1",
     });
+  });
+
+  test("e-mail attachments render header card, privacy notice, body, attachments, and convert CTA in Peek and embedded views", async () => {
+    const emailPreview = {
+      subject: "Q1 Freigabe",
+      format: "eml",
+      from: [{ name: "Jürgen Müller", address: "juergen@example.de" }],
+      to: [{ name: "Team", address: "team@example.de" }],
+      cc: [{ address: "audit@example.de" }],
+      date: "2027-01-04T08:30:00Z",
+      blocks: [
+        {
+          kind: "paragraph",
+          text: [{ text: "Bitte den Prüfbericht freigeben." }],
+        },
+      ],
+      attachments: [
+        {
+          filename: "bericht.pdf",
+          mime: "application/pdf",
+          size: 4096,
+        },
+      ],
+      remoteImagesBlocked: true,
+      remoteImagesBlockedCount: 1,
+      warnings: [],
+      truncated: false,
+    };
+    const fetchMock = vi.fn().mockImplementation(() =>
+      Promise.resolve(
+        new Response(JSON.stringify(emailPreview), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+    const importEmailFromBlob = vi.fn().mockResolvedValue({
+      status: "complete",
+      workspaceId: "ws-1",
+      id: "email-page-1",
+      title: "Q1 Freigabe",
+      warnings: [],
+      attachmentsImported: 1,
+      attachmentsSkipped: 0,
+      skippedAttachments: [],
+      remoteImagesBlocked: true,
+      remoteImagesBlockedCount: 1,
+      ready: true,
+    });
+    const peekOpen = vi.fn().mockResolvedValue(undefined);
+    const peekClose = vi.fn();
+    const provider = createOfficeFramework({
+      fetchMock,
+      importEmailFromBlob,
+      peekOpen,
+      peekClose,
+    });
+    const emlModel = createOfficeAttachmentModel({
+      id: "att-eml-1",
+      name: "freigabe.eml",
+      type: "message/rfc822",
+      sourceId: "blob-eml-1",
+    });
+
+    // 1. Peek view renders header metadata, privacy notice, body, attachments, and Convert CTA.
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <AttachmentViewer model={emlModel} />
+      </FrameworkRoot>,
+    );
+    expect(
+      screen.getByTestId("office-attachment-format-badge").textContent,
+    ).toBe("EML");
+    await screen.findByTestId("email-preview-content");
+    expect(screen.getByText("Q1 Freigabe")).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByText("Jürgen Müller <juergen@example.de>"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(screen.getByText(/2027/)).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByTestId("email-preview-remote-images-blocked"),
+    ).toBeInstanceOf(HTMLElement);
+    expect(screen.getByText("Bitte den Prüfbericht freigeben.")).toBeInstanceOf(
+      HTMLElement,
+    );
+    expect(screen.getByText("bericht.pdf")).toBeInstanceOf(HTMLElement);
+
+    fireEvent.click(screen.getByTestId("office-attachment-edit-as-page"));
+    await waitFor(() => expect(importEmailFromBlob).toHaveBeenCalledTimes(1));
+    expect(importEmailFromBlob).toHaveBeenCalledWith({
+      blobKey: "blob-eml-1",
+      filename: "freigabe.eml",
+    });
+    expect(peekClose).toHaveBeenCalledTimes(1);
+
+    // 2. Embedded block dispatches to EmailAttachmentEmbedded with Peek + Convert actions.
+    cleanup();
+    importEmailFromBlob.mockClear();
+    peekClose.mockClear();
+    renderWithProvider(
+      <FrameworkRoot framework={provider as never}>
+        <AttachmentEmbedPreview model={emlModel} />
+      </FrameworkRoot>,
+    );
+    expect(screen.getByTestId("email-attachment-embedded")).toBeInstanceOf(
+      HTMLElement,
+    );
+    await screen.findByTestId("email-preview-content");
+    expect(screen.queryByTestId("email-preview-format-badge")).toBeNull();
+    fireEvent.click(screen.getByTestId("email-embedded-open-peek"));
+    expect(peekOpen).toHaveBeenCalledWith({ element: emlModel });
+    fireEvent.click(screen.getByTestId("email-embedded-convert-to-page"));
+    await waitFor(() => expect(importEmailFromBlob).toHaveBeenCalledTimes(1));
+    expect(peekClose).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/workspaces/ws-1/docs/email-preview",
+      expect.objectContaining({ method: "POST" }),
+    );
   });
 });

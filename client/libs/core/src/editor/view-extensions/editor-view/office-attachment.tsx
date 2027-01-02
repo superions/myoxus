@@ -3,6 +3,7 @@
 
 import { isWorkbookFile } from "@myoxus/core/modules/workbook/preview";
 import { AttachmentEmbedPreview } from "@myoxus/core/editor/attachment-viewer";
+import { isSupportedEmailFile } from "@myoxus/core/editor/attachment-viewer/attachment-actions";
 import type { MountReactPortal } from "@myoxus/core/editor/portal";
 import {
   isPageConvertibleOfficeFile,
@@ -31,6 +32,10 @@ export function patchOfficeAttachmentPreview(
               type: model.props.type,
             }) ||
             isPageConvertibleOfficeFile({
+              name: model.props.name,
+              type: model.props.type,
+            }) ||
+            isSupportedEmailFile({
               name: model.props.name,
               type: model.props.type,
             })) &&

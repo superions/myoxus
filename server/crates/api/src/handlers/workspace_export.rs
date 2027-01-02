@@ -249,7 +249,7 @@ pub use selection::export_selection;
 /// Fail-closed CSRF guard for cookie-authenticated POST download/preview
 /// endpoints: reject cross-site `Sec-Fetch-Site` requests and untrusted
 /// `Origin` headers before any workspace or storage work starts.
-async fn verify_same_origin_post(state: &ApiState, headers: &HeaderMap) -> Result<(), StatusCode> {
+pub(crate) async fn verify_same_origin_post(state: &ApiState, headers: &HeaderMap) -> Result<(), StatusCode> {
   let mut fetch_site_same_origin = false;
   if let Some(fetch_site) = headers.get("sec-fetch-site") {
     let value = fetch_site.to_str().map_err(|_| StatusCode::FORBIDDEN)?;

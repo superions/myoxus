@@ -114,7 +114,7 @@ pub async fn export_selection(
         (output.title, "pptx", output.bytes.into(), output.warnings)
       }
       Source::TextDocument(id) if matches!(input.page_format, PageFormat::Pdf) => {
-        let (bytes, title) = match crate::handlers::word_doc::render_word_pdf_authorized(
+        let (bytes, title) = match crate::handlers::text_doc::render_text_pdf_authorized(
           &state,
           actor,
           workspace,
@@ -136,7 +136,7 @@ pub async fn export_selection(
           doc_id: id,
         };
         let (record, bytes) = match state
-          .word_doc_service()
+          .text_doc_service()
           .export_package_bytes(
             &source,
             myoxus_application::text_doc::TextDocPackageSelection::Current,
@@ -146,7 +146,7 @@ pub async fn export_selection(
           .await
         {
           Ok(out) => out,
-          Err(err) => return Ok(crate::handlers::word_doc::map_word_doc_service_error(err)),
+          Err(err) => return Ok(crate::handlers::text_doc::map_text_doc_service_error(err)),
         };
         (
           record.title,

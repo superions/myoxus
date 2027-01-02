@@ -1134,7 +1134,7 @@ async fn inv_workspace_doc_and_quota_compat_fields_are_available() {
 }
 
 #[tokio::test]
-async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
+async fn text_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
   use futures_util::FutureExt;
   use myoxus_application::{
     ports::blob_service::BlobService,
@@ -1152,32 +1152,32 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
   helpers::create_workspace_root_doc(&pool, ws, owner).await;
 
   let run = AssertUnwindSafe(async {
-    // 1. GraphQL createWordDoc + preview meta BEFORE rename + wordDocInfo + renameWordDoc without mutating unedited package bytes.
+    // 1. GraphQL createTextDoc + preview meta BEFORE rename + textDocInfo + renameTextDoc without mutating unedited package bytes.
     let created = helpers::gql(
       &app,
       session,
       json!({
-        "query": "mutation($input: CreateWordDocInput!) { createWordDoc(input: $input) { docId title packageFlavor protectedFlags { isProtected canUnlockInPlace } } }",
+        "query": "mutation($input: CreateTextDocInput!) { createTextDoc(input: $input) { docId title packageFlavor protectedFlags { isProtected canUnlockInPlace } } }",
         "variables": { "input": { "workspaceId": ws.to_string(), "title": "Quarterly Report", "locale": "de-DE" } }
       }),
     )
     .await;
-    assert!(created.get("errors").is_none(), "createWordDoc failed: {created}");
-    let doc_key = created["data"]["createWordDoc"]["docId"]
+    assert!(created.get("errors").is_none(), "createTextDoc failed: {created}");
+    let doc_key = created["data"]["createTextDoc"]["docId"]
       .as_str()
       .expect("docId")
       .to_string();
-    assert_eq!(created["data"]["createWordDoc"]["title"], "Quarterly Report");
-    assert_eq!(created["data"]["createWordDoc"]["packageFlavor"], "Docx");
-    assert_eq!(created["data"]["createWordDoc"]["protectedFlags"]["isProtected"], false);
+    assert_eq!(created["data"]["createTextDoc"]["title"], "Quarterly Report");
+    assert_eq!(created["data"]["createTextDoc"]["packageFlavor"], "Docx");
+    assert_eq!(created["data"]["createTextDoc"]["protectedFlags"]["isProtected"], false);
 
-    // Populate preview cache BEFORE renameWordDoc so we prove cache invalidation on rename.
+    // Populate preview cache BEFORE renameTextDoc so we prove cache invalidation on rename.
     let meta_before_resp = app
       .clone()
       .oneshot(
         Request::builder()
           .uri(format!(
-            "/api/workspaces/{ws}/docs/{doc_key}/word-preview/meta?markupMode=no_markup&showComments=false"
+            "/api/workspaces/{ws}/docs/{doc_key}/text-preview/meta?markupMode=no_markup&showComments=false"
           ))
           .header("Cookie", format!("affine_session={session}"))
           .body(Body::empty())
@@ -1196,7 +1196,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .oneshot(
       Request::builder()
         .uri(format!(
-          "/api/workspaces/{ws}/docs/{doc_key}/export/word-doc?selection=original"
+          "/api/workspaces/{ws}/docs/{doc_key}/export/text-doc?selection=original"
         ))
         .header("Cookie", format!("affine_session={session}"))
         .body(Body::empty())
@@ -1219,33 +1219,33 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     &app,
     session,
     json!({
-      "query": "mutation($input: RenameWordDocInput!) { renameWordDoc(input: $input) { docId title } }",
+      "query": "mutation($input: RenameTextDocInput!) { renameTextDoc(input: $input) { docId title } }",
       "variables": { "input": { "workspaceId": ws.to_string(), "docId": doc_key, "title": "Q4 Board Report" } }
     }),
   )
   .await;
-  assert!(renamed.get("errors").is_none(), "renameWordDoc failed: {renamed}");
-  assert_eq!(renamed["data"]["renameWordDoc"]["title"], "Q4 Board Report");
+  assert!(renamed.get("errors").is_none(), "renameTextDoc failed: {renamed}");
+  assert_eq!(renamed["data"]["renameTextDoc"]["title"], "Q4 Board Report");
 
   let info = helpers::gql(
     &app,
     session,
     json!({
-      "query": "query($w: ID!, $d: ID!) { wordDocInfo(workspaceId: $w, docId: $d) { docId title edited packageFlavor originalPackageBytes headPackageBytes } }",
+      "query": "query($w: ID!, $d: ID!) { textDocInfo(workspaceId: $w, docId: $d) { docId title edited packageFlavor originalPackageBytes headPackageBytes } }",
       "variables": { "w": ws.to_string(), "d": doc_key }
     }),
   )
   .await;
-  assert!(info.get("errors").is_none(), "wordDocInfo failed: {info}");
-  assert_eq!(info["data"]["wordDocInfo"]["title"], "Q4 Board Report");
-  assert_eq!(info["data"]["wordDocInfo"]["edited"], false);
+  assert!(info.get("errors").is_none(), "textDocInfo failed: {info}");
+  assert_eq!(info["data"]["textDocInfo"]["title"], "Q4 Board Report");
+  assert_eq!(info["data"]["textDocInfo"]["edited"], false);
 
   let export_after = app
     .clone()
     .oneshot(
       Request::builder()
         .uri(format!(
-          "/api/workspaces/{ws}/docs/{doc_key}/export/word-doc?selection=current"
+          "/api/workspaces/{ws}/docs/{doc_key}/export/text-doc?selection=current"
         ))
         .header("Cookie", format!("affine_session={session}"))
         .body(Body::empty())
@@ -1258,16 +1258,16 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
   assert_eq!(
     Sha256::digest(&bytes_after),
     sha_before,
-    "renameWordDoc must not mutate original package bytes when edited=false"
+    "renameTextDoc must not mutate original package bytes when edited=false"
   );
 
-  // 2. Outsider ACL fail-closed + private, no-store on all WordDocument routes.
+  // 2. Outsider ACL fail-closed + private, no-store on all TextDocument routes.
   for uri in [
-    format!("/api/workspaces/{ws}/docs/{doc_key}/export/word-doc"),
-    format!("/api/workspaces/{ws}/docs/{doc_key}/export/word-pdf"),
-    format!("/api/workspaces/{ws}/docs/{doc_key}/word-preview/meta"),
-    format!("/api/workspaces/{ws}/docs/{doc_key}/word-preview/pages/0"),
-    format!("/api/workspaces/{ws}/docs/{doc_key}/word-media/image1.png"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/export/text-doc"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/export/text-pdf"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/text-preview/meta"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/text-preview/pages/0"),
+    format!("/api/workspaces/{ws}/docs/{doc_key}/text-media/image1.png"),
   ] {
     let resp = app
       .clone()
@@ -1297,7 +1297,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .oneshot(
       Request::builder()
         .uri(format!(
-          "/api/workspaces/{ws}/docs/{doc_key}/word-preview/meta?markupMode=no_markup&showComments=false"
+          "/api/workspaces/{ws}/docs/{doc_key}/text-preview/meta?markupMode=no_markup&showComments=false"
         ))
         .header("Cookie", format!("affine_session={session}"))
         .body(Body::empty())
@@ -1316,7 +1316,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     assert_ne!(
       meta_json["revisionKey"].as_str().unwrap_or(""),
       rev_before,
-      "renameWordDoc must invalidate preview cache and rotate revisionKey"
+      "renameTextDoc must invalidate preview cache and rotate revisionKey"
     );
     assert!(meta_json["pageCount"].as_u64().unwrap_or(0) >= 1);
 
@@ -1325,7 +1325,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .oneshot(
       Request::builder()
         .uri(format!(
-          "/api/workspaces/{ws}/docs/{doc_key}/word-preview/pages/0?dpi=96"
+          "/api/workspaces/{ws}/docs/{doc_key}/text-preview/pages/0?dpi=96"
         ))
         .header("Cookie", format!("affine_session={session}"))
         .body(Body::empty())
@@ -1361,7 +1361,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .oneshot(
       Request::builder()
         .uri(format!(
-          "/api/workspaces/{ws}/docs/{doc_key}/export/word-pdf?markupMode=no_markup&showComments=false"
+          "/api/workspaces/{ws}/docs/{doc_key}/export/text-pdf?markupMode=no_markup&showComments=false"
         ))
         .header("Cookie", format!("affine_session={session}"))
         .body(Body::empty())
@@ -1379,7 +1379,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     Some("private, no-store")
   );
   let pdf_bytes = pdf_resp.into_body().collect().await.unwrap().to_bytes();
-  assert!(pdf_bytes.starts_with(b"%PDF-"), "word-pdf must return valid PDF");
+  assert!(pdf_bytes.starts_with(b"%PDF-"), "text-pdf must return valid PDF");
 
   let doc_uuid: Uuid = sqlx::query_scalar("SELECT id FROM docs WHERE workspace_id = $1 AND external_id = $2")
     .bind(ws)
@@ -1388,13 +1388,13 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .await
     .unwrap();
     let pdf_audit_count: i64 = sqlx::query_scalar(
-      "SELECT COUNT(*) FROM admin_audit_log WHERE event_key = 'word_doc.pdf_exported' AND target_id = $1",
+      "SELECT COUNT(*) FROM admin_audit_log WHERE event_key = 'text_doc.pdf_exported' AND target_id = $1",
     )
     .bind(doc_uuid.to_string())
     .fetch_one(&pool)
     .await
     .unwrap();
-    assert_eq!(pdf_audit_count, 1, "word-pdf export must record durable audit event");
+    assert_eq!(pdf_audit_count, 1, "text-pdf export must record durable audit event");
     let synthetic_jobs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM pdf_export_jobs WHERE doc_id = $1")
       .bind(doc_uuid)
       .fetch_one(&pool)
@@ -1402,10 +1402,10 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
       .unwrap();
     assert_eq!(
       synthetic_jobs, 0,
-      "word-pdf must never mint synthetic pdf_export_jobs rows"
+      "text-pdf must never mint synthetic pdf_export_jobs rows"
     );
 
-    // 4b. Document-local expired `valid_until` metadata policy blocks word-pdf fail-closed (HTTP 422)
+    // 4b. Document-local expired `valid_until` metadata policy blocks text-pdf fail-closed (HTTP 422)
     // without touching global `document_metadata_field_definition` rows shared by parallel DB tests.
     sqlx::query("UPDATE docs SET valid_until = NOW() - INTERVAL '1 day' WHERE id = $1")
       .bind(doc_uuid)
@@ -1416,7 +1416,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
       .clone()
       .oneshot(
         Request::builder()
-          .uri(format!("/api/workspaces/{ws}/docs/{doc_key}/export/word-pdf"))
+          .uri(format!("/api/workspaces/{ws}/docs/{doc_key}/export/text-pdf"))
           .header("Cookie", format!("affine_session={session}"))
           .body(Body::empty())
           .unwrap(),
@@ -1437,7 +1437,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
       .await
       .unwrap();
 
-    // 5. Typst exportPdf fails closed on WordDocument.
+    // 5. Typst exportPdf fails closed on TextDocument.
     let typst_resp = helpers::gql(
       &app,
       session,
@@ -1449,11 +1449,11 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .await;
     let typst_err = typst_resp["errors"][0]["message"].as_str().unwrap_or("");
     assert!(
-      typst_err.contains("/export/word-pdf"),
-      "Typst exportPdf must fail closed on WordDocument with native guidance: {typst_resp}"
+      typst_err.contains("/export/text-pdf"),
+      "Typst exportPdf must fail closed on TextDocument with native guidance: {typst_resp}"
     );
 
-  // 6. Multipart upload of a protected .docx + editCopy + unlock + instantiateWordDocTemplate.
+  // 6. Multipart upload of a protected .docx + editCopy + unlock + instantiateTextDocTemplate.
   let mut prot_doc = build_blank_text_document("Protected Spec", Some("en-US"), None, None);
   prot_doc.settings.protection = Some("readOnly".into());
   prot_doc.settings.protect_hash = craft_docx::protection_hash("secret123", 100).unwrap();
@@ -1478,7 +1478,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .oneshot(
       Request::builder()
         .method("POST")
-        .uri(format!("/api/workspaces/{ws}/docs/import/word-doc"))
+        .uri(format!("/api/workspaces/{ws}/docs/import/text-doc"))
         .header("Cookie", format!("affine_session={session}"))
         .header("Content-Type", format!("multipart/form-data; boundary={boundary}"))
         .body(Body::from(multipart_body))
@@ -1496,14 +1496,14 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     &app,
     session,
     json!({
-      "query": "mutation($input: DuplicateWordDocInput!) { duplicateWordDoc(input: $input) { docId title protectedFlags { isProtected } } }",
+      "query": "mutation($input: DuplicateTextDocInput!) { duplicateTextDoc(input: $input) { docId title protectedFlags { isProtected } } }",
       "variables": { "input": { "workspaceId": ws.to_string(), "docId": prot_key, "title": "Editable Copy", "editCopy": true } }
     }),
   )
   .await;
   assert!(edit_copy.get("errors").is_none(), "editCopy failed: {edit_copy}");
   assert_eq!(
-    edit_copy["data"]["duplicateWordDoc"]["protectedFlags"]["isProtected"],
+    edit_copy["data"]["duplicateTextDoc"]["protectedFlags"]["isProtected"],
     false
   );
 
@@ -1511,17 +1511,17 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     &app,
     session,
     json!({
-      "query": "mutation($input: UnlockWordDocProtectionInput!) { unlockWordDocProtection(input: $input) { docId protectedFlags { isProtected } } }",
+      "query": "mutation($input: UnlockTextDocProtectionInput!) { unlockTextDocProtection(input: $input) { docId protectedFlags { isProtected } } }",
       "variables": { "input": { "workspaceId": ws.to_string(), "docId": prot_key, "password": "secret123" } }
     }),
   )
   .await;
   assert!(
     unlocked.get("errors").is_none(),
-    "unlockWordDocProtection failed: {unlocked}"
+    "unlockTextDocProtection failed: {unlocked}"
   );
   assert_eq!(
-    unlocked["data"]["unlockWordDocProtection"]["protectedFlags"]["isProtected"],
+    unlocked["data"]["unlockTextDocProtection"]["protectedFlags"]["isProtected"],
     false
   );
 
@@ -1529,25 +1529,25 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     &app,
     session,
     json!({
-      "query": "mutation($input: InstantiateWordDocTemplateInput!) { instantiateWordDocTemplate(input: $input) { docId title packageFlavor } }",
+      "query": "mutation($input: InstantiateTextDocTemplateInput!) { instantiateTextDocTemplate(input: $input) { docId title packageFlavor } }",
       "variables": { "input": { "workspaceId": ws.to_string(), "templateDocId": doc_key, "title": "From Template" } }
     }),
   )
   .await;
   assert!(
     instantiated.get("errors").is_none(),
-    "instantiateWordDocTemplate failed: {instantiated}"
+    "instantiateTextDocTemplate failed: {instantiated}"
   );
   assert_eq!(
-    instantiated["data"]["instantiateWordDocTemplate"]["title"],
+    instantiated["data"]["instantiateTextDocTemplate"]["title"],
     "From Template"
   );
   assert_eq!(
-    instantiated["data"]["instantiateWordDocTemplate"]["packageFlavor"],
+    instantiated["data"]["instantiateTextDocTemplate"]["packageFlavor"],
     "Docx"
   );
 
-    // 7. POST /import/word-doc/from-blob promotes a completed workspace blob cleanly.
+    // 7. POST /import/text-doc/from-blob promotes a completed workspace blob cleanly.
     let blob_service = BlobService::new(
       Arc::new(SqlxBlobStore::new(pool.clone())),
       Arc::new(StorageAdapter::new_fs(storage_dir.path().to_str().expect("utf8 path")).expect("storage adapter")),
@@ -1570,7 +1570,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
       .oneshot(
         Request::builder()
           .method("POST")
-          .uri(format!("/api/workspaces/{ws}/docs/import/word-doc/from-blob"))
+          .uri(format!("/api/workspaces/{ws}/docs/import/text-doc/from-blob"))
           .header("Cookie", format!("affine_session={session}"))
           .header("Content-Type", "application/json")
           .body(Body::from(
@@ -1594,27 +1594,27 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     for (method, uri, expected) in [
       (
         "GET",
-        format!("/api/workspaces/{ws}/docs/{doc_key}/word-preview/pages/notanumber"),
+        format!("/api/workspaces/{ws}/docs/{doc_key}/text-preview/pages/notanumber"),
         axum::http::StatusCode::BAD_REQUEST,
       ),
       (
         "GET",
-        format!("/api/workspaces/{ws}/docs/{doc_key}/export/word-doc?historyId=bad"),
+        format!("/api/workspaces/{ws}/docs/{doc_key}/export/text-doc?historyId=bad"),
         axum::http::StatusCode::BAD_REQUEST,
       ),
       (
         "GET",
-        format!("/api/workspaces/{ws}/docs/{doc_key}/word-media/image1.png"),
+        format!("/api/workspaces/{ws}/docs/{doc_key}/text-media/image1.png"),
         axum::http::StatusCode::NOT_FOUND,
       ),
       (
         "GET",
-        format!("/api/workspaces/{ws}/docs/{doc_key}/word-graphics/g1/preview"),
+        format!("/api/workspaces/{ws}/docs/{doc_key}/text-graphics/g1/preview"),
         axum::http::StatusCode::NOT_FOUND,
       ),
       (
         "POST",
-        format!("/api/workspaces/{ws}/docs/{doc_key}/word-fields/refresh"),
+        format!("/api/workspaces/{ws}/docs/{doc_key}/text-fields/refresh"),
         axum::http::StatusCode::OK,
       ),
     ] {
@@ -1635,7 +1635,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
         resp.headers().get("cache-control").and_then(|v| v.to_str().ok()),
         Some("private, no-store")
       );
-      if uri.ends_with("/word-fields/refresh") {
+      if uri.ends_with("/text-fields/refresh") {
         assert_eq!(
           resp.headers().get("x-content-type-options").and_then(|v| v.to_str().ok()),
           Some("nosniff")
@@ -1658,7 +1658,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     .bind(owner)
     .execute(&pool)
     .await
-    .expect("cleanup word_doc audit rows");
+    .expect("cleanup text_doc audit rows");
   helpers::cleanup_users(&pool, &[owner, outsider]).await;
   if let Err(panic) = run {
     std::panic::resume_unwind(panic);
@@ -1666,7 +1666,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
 }
 
 #[tokio::test]
-async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
+async fn wd04d_text_doc_template_catalog_instantiate_and_exclusions_contract() {
   use futures_util::FutureExt;
   use myoxus_application::{
     document_metadata::DocumentMetadataService,
@@ -1720,7 +1720,7 @@ async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
     let template_svc = state.document_template_service().expect("document template service");
 
     let created = state
-      .word_doc_service()
+      .text_doc_service()
       .create_blank(
         ws,
         owner,
@@ -1738,7 +1738,7 @@ async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
     let tpl_id = created.commit.document.id;
     let tpl_ext = created.commit.document.external_id.clone();
 
-    // 1. Mark WordDocument as Workspace Template (`DocKind::Template`).
+    // 1. Mark TextDocument as Workspace Template (`DocKind::Template`).
     metadata_svc
       .set_template_state(tpl_id, owner, true)
       .await
@@ -1776,10 +1776,10 @@ async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
       .expect("read contextual templates");
     assert!(
       !contextual.sources.iter().any(|s| s.template_id == tpl_ext),
-      "WordDocument template must be excluded from contextual.rs"
+      "TextDocument template must be excluded from contextual.rs"
     );
 
-    // 4. Protocol & Admin bundle capture/sources fail closed on WordDocument templates.
+    // 4. Protocol & Admin bundle capture/sources fail closed on TextDocument templates.
     assert!(
       template_svc
         .validate_protocol_template_for_recurring(

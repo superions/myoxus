@@ -135,7 +135,7 @@ export interface TreeNodeDescriptor {
 export type TreeActionIconKey =
   | "page"
   | "workbook"
-  | "wordDoc"
+  | "textDoc"
   | "presentation"
   | "folder"
   | "open-tab"
@@ -162,7 +162,7 @@ export interface TreeActionItem {
 export interface TreeActionRuntime {
   t: ReturnType<typeof useI18n>;
   onCreateDoc?: () => void;
-  onCreateWordDoc?: () => void;
+  onCreateTextDoc?: () => void;
   onCreateWorkbook?: () => void;
   onCreatePresentation?: () => void;
   onCreateSubfolder?: () => void;
@@ -200,13 +200,13 @@ export function resolveNodeActions(
         onSelect: ctx.onCreateDoc,
       });
     }
-    if (ctx.onCreateWordDoc)
+    if (ctx.onCreateTextDoc)
       actions.push({
-        id: "folder-new-word-doc",
+        id: "folder-new-text-doc",
         section: "create",
-        label: t["com.myoxus.word-doc.new"](),
-        icon: "wordDoc",
-        onSelect: ctx.onCreateWordDoc,
+        label: t["com.myoxus.text-doc.new"](),
+        icon: "textDoc",
+        onSelect: ctx.onCreateTextDoc,
       });
     if (ctx.onCreateWorkbook)
       actions.push({

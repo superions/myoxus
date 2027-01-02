@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { WorkbookDownload } from "../../../modules/file-export/run-server-xlsx-export";
-import type { WordDocExportSource } from "../../../modules/word-doc/export";
+import type { TextDocExportSource } from "../../../modules/text-doc/export";
 import type { RefObject } from "react";
 import { EditorService } from "@myoxus/core/modules/editor";
 import { WorkspaceDialogService } from "@myoxus/core/modules/dialogs";
@@ -311,7 +311,7 @@ export function useExportWorkbook(docId: string) {
           title:
             outcome === "saved"
               ? t["com.myoxus.workbook.saved"]()
-              : t["com.myoxus.export.word.provided"](),
+              : t["com.myoxus.export.docx.provided"](),
           message: filename,
         });
       }
@@ -333,8 +333,8 @@ export function useExportWorkbook(docId: string) {
   return { busy, download };
 }
 
-/** Standalone native Text documents export packages and audited WordCraft PDFs without Page scopes. */
-export function useExportWordDoc(docId: string) {
+/** Standalone native Text documents export packages and audited Myoxus PDFs without Page scopes. */
+export function useExportTextDoc(docId: string) {
   const workspaceId = useService(WorkspaceService).workspace.id;
   const server = useService(WorkspaceServerService).server;
   const { openConfirmModal } = useConfirmModal();
@@ -352,29 +352,29 @@ export function useExportWordDoc(docId: string) {
     };
   }, []);
 
-  async function runDownload(source: WordDocExportSource): Promise<void> {
-    let WordDocExportErrorCtor:
-      | (typeof import("../../../modules/word-doc/export"))["WordDocExportError"]
+  async function runDownload(source: TextDocExportSource): Promise<void> {
+    let TextDocExportErrorCtor:
+      | (typeof import("../../../modules/text-doc/export"))["TextDocExportError"]
       | undefined;
-    let WordDocSaveErrorCtor:
-      | (typeof import("../../../modules/word-doc/export"))["WordDocSaveError"]
+    let TextDocSaveErrorCtor:
+      | (typeof import("../../../modules/text-doc/export"))["TextDocSaveError"]
       | undefined;
     let NativeUnavailableCtor:
       | (typeof import("../../../modules/file-export/deliver-file"))["NativeFileExportUnavailable"]
       | undefined;
 
     try {
-      if (!server) throw new Error("Word document server unavailable");
+      if (!server) throw new Error("Text document server unavailable");
       const [exportMod, deliverMod] = await Promise.all([
-        import("../../../modules/word-doc/export"),
+        import("../../../modules/text-doc/export"),
         import("../../../modules/file-export/deliver-file"),
       ]);
-      WordDocExportErrorCtor = exportMod.WordDocExportError;
-      WordDocSaveErrorCtor = exportMod.WordDocSaveError;
+      TextDocExportErrorCtor = exportMod.TextDocExportError;
+      TextDocSaveErrorCtor = exportMod.TextDocSaveError;
       NativeUnavailableCtor = deliverMod.NativeFileExportUnavailable;
 
       const { outcome, filename, format } =
-        await exportMod.runServerWordDocExport(
+        await exportMod.runServerTextDocExport(
           server.scope.get(FetchService),
           workspaceId,
           docId,
@@ -386,8 +386,8 @@ export function useExportWordDoc(docId: string) {
             format === "pdf"
               ? t["com.myoxus.export.pdf.success"]()
               : outcome === "saved"
-                ? t["com.myoxus.export.word.saved"]()
-                : t["com.myoxus.export.word.provided"](),
+                ? t["com.myoxus.export.docx.saved"]()
+                : t["com.myoxus.export.docx.provided"](),
           message: filename,
         });
       }
@@ -395,8 +395,8 @@ export function useExportWordDoc(docId: string) {
       if (
         source.kind === "package" &&
         !source.discardMailMerge &&
-        WordDocExportErrorCtor &&
-        error instanceof WordDocExportErrorCtor &&
+        TextDocExportErrorCtor &&
+        error instanceof TextDocExportErrorCtor &&
         error.status === 409 &&
         error.code === "mail_merge_consent_required"
       ) {
@@ -417,9 +417,9 @@ export function useExportWordDoc(docId: string) {
           }
           pendingCancelRef.current = cancel;
           openConfirmModal({
-            title: t["com.myoxus.word-doc.export.mail-merge-title"](),
+            title: t["com.myoxus.text-doc.export.mail-merge-title"](),
             description:
-              t["com.myoxus.word-doc.export.mail-merge-description"](),
+              t["com.myoxus.text-doc.export.mail-merge-description"](),
             confirmText: t["Confirm"](),
             cancelText: t["Cancel"](),
             onConfirm: () => settle(true),
@@ -433,8 +433,8 @@ export function useExportWordDoc(docId: string) {
         return;
       }
 
-      let message = t["com.myoxus.export.word.connection"]();
-      if (WordDocExportErrorCtor && error instanceof WordDocExportErrorCtor) {
+      let message = t["com.myoxus.export.docx.connection"]();
+      if (TextDocExportErrorCtor && error instanceof TextDocExportErrorCtor) {
         if (
           error.status === 422 &&
           error.code === "document_metadata_incomplete"
@@ -445,22 +445,22 @@ export function useExportWordDoc(docId: string) {
             ? `${base}: ${error.missingRequiredMetadataFields.join(", ")}`
             : base;
         } else if (error.status === 422) {
-          message = t["com.myoxus.export.word.conversion-failed"]();
+          message = t["com.myoxus.export.docx.conversion-failed"]();
         } else if ([401, 403, 404].includes(error.status)) {
           message = t["com.myoxus.no-permission"]();
         } else if (error.status === 413) {
-          message = t["com.myoxus.export.word.size"]();
+          message = t["com.myoxus.export.docx.size"]();
         }
       } else if (
         NativeUnavailableCtor &&
         error instanceof NativeUnavailableCtor
       ) {
-        message = t["com.myoxus.export.word.update-required"]();
+        message = t["com.myoxus.export.docx.update-required"]();
       } else if (
-        WordDocSaveErrorCtor &&
-        error instanceof WordDocSaveErrorCtor
+        TextDocSaveErrorCtor &&
+        error instanceof TextDocSaveErrorCtor
       ) {
-        message = t["com.myoxus.export.word.save-failed"]();
+        message = t["com.myoxus.export.docx.save-failed"]();
       }
       notify.error({
         title: t["com.myoxus.editor.resource.download-failed"](),
@@ -469,7 +469,7 @@ export function useExportWordDoc(docId: string) {
     }
   }
 
-  async function download(source: WordDocExportSource) {
+  async function download(source: TextDocExportSource) {
     if (busy) return;
     setBusy(true);
     try {

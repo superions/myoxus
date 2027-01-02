@@ -296,7 +296,7 @@ describe("Structure-tree actions & DnD invariants (FIX-A3)", () => {
 
   test("folder file-drop classifier handles supported extensions, extensionless MIMEs, and rejects directories", () => {
     expect(classifyFolderDropFile({ name: "Spec.docx", type: "" })).toBe(
-      "word_doc",
+      "text_doc",
     );
     expect(classifyFolderDropFile({ name: "Budget.xlsx", type: "" })).toBe(
       "xlsx",

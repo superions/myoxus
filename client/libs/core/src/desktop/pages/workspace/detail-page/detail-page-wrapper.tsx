@@ -125,7 +125,7 @@ function DetailPagePermissionGate({
       BUILD_CONFIG.isElectron &&
       standardPage &&
       resolvedEditorKind !== "workbook" &&
-      resolvedEditorKind !== "word_document" &&
+      resolvedEditorKind !== "text_document" &&
       canAccess &&
       lifecycleState === "available"
     )
@@ -177,7 +177,7 @@ type DetailProps = PropsWithChildren<{
   skeleton: ReactNode;
   notFound: ReactNode;
   workbook?: ReactNode;
-  wordDoc?: ReactNode;
+  textDoc?: ReactNode;
 }>;
 
 type Resolution = DocumentEditorKind | "unavailable" | "unsupported";
@@ -279,7 +279,7 @@ function ResolveDocument(props: DetailProps) {
     offlinePage &&
     !!docRecord &&
     resolvedEditorKind !== "workbook" &&
-    resolvedEditorKind !== "word_document" &&
+    resolvedEditorKind !== "text_document" &&
     guard.hasConfirmedDesktopPage(pageId);
   if (lifecycleState === "creating" && !isLocalCreate && !restorePage)
     return skeleton;
@@ -299,7 +299,7 @@ type RouteProps = DetailProps & {
 };
 
 function EditorRoute(props: RouteProps & { restorePage: boolean }) {
-  const { pageId, skeleton, workbook, wordDoc, isLocalCreate, restorePage } =
+  const { pageId, skeleton, workbook, textDoc, isLocalCreate, restorePage } =
     props;
   const docs = useService(DocsService);
   const workspace = useService(WorkspaceService).workspace;
@@ -310,7 +310,7 @@ function EditorRoute(props: RouteProps & { restorePage: boolean }) {
       : undefined,
   );
   const supportsWorkbook = !!workbook;
-  const supportsWordDoc = !!wordDoc;
+  const supportsTextDoc = !!textDoc;
   useEffect(() => {
     // Keep an already mounted editor across connectivity changes. Only
     // bootstrap an unresolved route, never replace a different editor kind.
@@ -329,9 +329,9 @@ function EditorRoute(props: RouteProps & { restorePage: boolean }) {
           setKind(
             supportsWorkbook ? DocumentEditorKind.WORKBOOK : "unsupported",
           );
-        } else if (result === DocumentEditorKind.WORD_DOCUMENT) {
+        } else if (result === DocumentEditorKind.TEXT_DOCUMENT) {
           setKind(
-            supportsWordDoc ? DocumentEditorKind.WORD_DOCUMENT : "unsupported",
+            supportsTextDoc ? DocumentEditorKind.TEXT_DOCUMENT : "unsupported",
           );
         } else {
           setKind(result ? "unsupported" : "unavailable");
@@ -344,7 +344,7 @@ function EditorRoute(props: RouteProps & { restorePage: boolean }) {
     return () => controller.abort();
   }, [
     supportsWorkbook,
-    supportsWordDoc,
+    supportsTextDoc,
     docs,
     isLocalCreate,
     restorePage,
@@ -358,8 +358,8 @@ function EditorRoute(props: RouteProps & { restorePage: boolean }) {
     <DetailPagePermissionGate {...props}>
       {kind === DocumentEditorKind.WORKBOOK ? (
         workbook
-      ) : kind === DocumentEditorKind.WORD_DOCUMENT ? (
-        wordDoc
+      ) : kind === DocumentEditorKind.TEXT_DOCUMENT ? (
+        textDoc
       ) : (
         <ViewBody>
           <Center flex={1}>

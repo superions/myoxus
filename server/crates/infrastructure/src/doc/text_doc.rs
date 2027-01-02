@@ -43,7 +43,7 @@ impl SqlxDocStore {
       .map_err(Self::map_db_err)?;
     match editor_kind.as_deref() {
       Some("workbook") => Err(AuthError::InvalidInput("MIX_WORKBOOK_COMMAND_REQUIRED".into())),
-      Some("text_document") => Err(AuthError::InvalidInput("MIX_WORD_DOC_COMMAND_REQUIRED".into())),
+      Some("text_document") => Err(AuthError::InvalidInput("MIX_TEXT_DOC_COMMAND_REQUIRED".into())),
       _ => Ok(()),
     }
   }
@@ -81,11 +81,11 @@ impl SqlxDocStore {
       .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
     if seed.package_bytes == 0 || seed.package_bytes > TEXT_DOC_MAX_PACKAGE_BYTES {
       return Err(AuthError::InvalidInput(
-        "word document package size must be between 1 and 104857600 bytes".into(),
+        "text document package size must be between 1 and 104857600 bytes".into(),
       ));
     }
-    yjs::word_doc_guard::validate_word_doc_bytes(&seed.seeded_yjs.initial_yjs_update)
-      .map_err(|error| AuthError::InvalidInput(format!("invalid word document Yjs seed: {error}")))?;
+    yjs::text_doc_guard::validate_text_doc_bytes(&seed.seeded_yjs.initial_yjs_update)
+      .map_err(|error| AuthError::InvalidInput(format!("invalid text document Yjs seed: {error}")))?;
 
     Self::lock_storage_in_tx(tx, workspace_id).await?;
 
@@ -124,7 +124,7 @@ impl SqlxDocStore {
     .map_err(Self::map_db_err)?;
 
     let package_bytes = i64::try_from(seed.package_bytes)
-      .map_err(|_| AuthError::InvalidInput("word document package size exceeds i64".into()))?;
+      .map_err(|_| AuthError::InvalidInput("text document package size exceeds i64".into()))?;
     sqlx::query(
       "INSERT INTO document_text_doc_packages (
          doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at
@@ -181,7 +181,7 @@ impl SqlxDocStore {
     }
 
     let delta = i64::try_from(write_bytes)
-      .map_err(|_| AuthError::InvalidInput("word document package size exceeds i64".into()))?;
+      .map_err(|_| AuthError::InvalidInput("text document package size exceeds i64".into()))?;
     sqlx::query(
       "UPDATE workspace_storage_stats
        SET snapshot_size = snapshot_size + $2, updated_at = now()
@@ -234,12 +234,12 @@ impl SqlxDocStore {
     }
     let ydoc = yrs::Doc::new();
     let update = yrs::Update::decode_v1(snapshot)
-      .map_err(|_| AuthError::Storage("persisted word document history snapshot is invalid".into()))?;
+      .map_err(|_| AuthError::Storage("persisted text document history snapshot is invalid".into()))?;
     {
       let mut ytx = ydoc.transact_mut();
       ytx
         .apply_update(update)
-        .map_err(|_| AuthError::Storage("persisted word document history snapshot could not be applied".into()))?;
+        .map_err(|_| AuthError::Storage("persisted text document history snapshot could not be applied".into()))?;
     }
     let qualified_keys = yjs::document_blob_keys_from_doc(workspace_id, &ydoc).map_err(AuthError::Storage)?;
     for qualified in qualified_keys {
@@ -350,13 +350,13 @@ impl SqlxDocStore {
     }
 
     let protected_flags: TextDocProtectedFlags = serde_json::from_value(protected_flags_json)
-      .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
+      .map_err(|_| AuthError::Storage("invalid text document protection flags".into()))?;
     if !protected_flags.is_empty() {
-      return Err(AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into()).into());
+      return Err(AuthError::InvalidInput("TEXT_DOC_PROTECTED_READ_ONLY".into()).into());
     }
 
     let (Some(target_package_id), Some(_)) = (target_package_id, verified_package_id) else {
-      return Err(AuthError::Storage("word document history entry has no pinned package".into()).into());
+      return Err(AuthError::Storage("text document history entry has no pinned package".into()).into());
     };
 
     crate::document_metadata::reject_guide_content_write_locked(tx, doc_id)
@@ -364,8 +364,8 @@ impl SqlxDocStore {
       .map_err(AuthError::from)?;
     Self::check_content_revision_in_tx(tx, workspace_id, doc_id, request.expected_sequence).await?;
 
-    yjs::word_doc_guard::validate_word_doc_bytes(target_snapshot)
-      .map_err(|error| AuthError::InvalidInput(format!("invalid word document history snapshot: {error}")))?;
+    yjs::text_doc_guard::validate_text_doc_bytes(target_snapshot)
+      .map_err(|error| AuthError::InvalidInput(format!("invalid text document history snapshot: {error}")))?;
 
     // Capture recovery snapshot (and pin the pre-restore head_package_id + blobs)
     // BEFORE advancing `head_package_id` or mutating Yjs state.
@@ -382,16 +382,16 @@ impl SqlxDocStore {
       )
       .await?
     else {
-      return Err(AuthError::Storage("word document recovery capture missing".into()).into());
+      return Err(AuthError::Storage("text document recovery capture missing".into()).into());
     };
 
     let current = Self::load_full_doc_in_tx(tx, workspace_id, doc_id).await?;
     let delta = yjs::restore_document_snapshot(&current, target_snapshot)
       .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
     let restored_state = yjs::merge_updates(vec![current.clone(), delta.clone()])
-      .map_err(|_| AuthError::Storage("restored word document Yjs state is invalid".into()))?;
-    yjs::word_doc_guard::validate_word_doc_bytes(&restored_state)
-      .map_err(|error| AuthError::InvalidInput(format!("restored word document Yjs state is invalid: {error}")))?;
+      .map_err(|_| AuthError::Storage("restored text document Yjs state is invalid".into()))?;
+    yjs::text_doc_guard::validate_text_doc_bytes(&restored_state)
+      .map_err(|error| AuthError::InvalidInput(format!("restored text document Yjs state is invalid: {error}")))?;
 
     let unchanged_restore = target_snapshot == current.as_slice();
 
@@ -559,17 +559,17 @@ impl SqlxDocStore {
       DocKind::parse(&doc_kind_raw).ok_or_else(|| AuthError::Storage(format!("unknown doc_kind: {doc_kind_raw}")))?;
     let protected_flags_val: serde_json::Value = row.try_get("protected_flags").map_err(Self::map_db_err)?;
     let protected_flags: TextDocProtectedFlags = serde_json::from_value(protected_flags_val)
-      .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
+      .map_err(|_| AuthError::Storage("invalid text document protection flags".into()))?;
     let sha_vec: Vec<u8> = row.try_get("package_sha256").map_err(Self::map_db_err)?;
     let package_sha256: [u8; 32] = sha_vec
       .try_into()
-      .map_err(|_| AuthError::Storage("invalid word document package digest".into()))?;
+      .map_err(|_| AuthError::Storage("invalid text document package digest".into()))?;
     let package_bytes_i64: i64 = row.try_get("package_bytes").map_err(Self::map_db_err)?;
     let package_bytes = u64::try_from(package_bytes_i64)
-      .map_err(|_| AuthError::Storage("negative word document package bytes".into()))?;
+      .map_err(|_| AuthError::Storage("negative text document package bytes".into()))?;
     let flavor_raw: String = row.try_get("package_flavor").map_err(Self::map_db_err)?;
     let package_flavor = TextDocPackageFlavor::from_str_or_ext(&flavor_raw)
-      .ok_or_else(|| AuthError::Storage(format!("invalid word document package flavor: {flavor_raw}")))?;
+      .ok_or_else(|| AuthError::Storage(format!("invalid text document package flavor: {flavor_raw}")))?;
 
     Ok(Some(TextDocStoredRecord {
       doc_id: row.try_get("doc_id").map_err(Self::map_db_err)?,
@@ -615,7 +615,7 @@ impl SqlxDocStore {
       .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
     if write.package_bytes == 0 || write.package_bytes > TEXT_DOC_MAX_PACKAGE_BYTES {
       return Err(AuthError::InvalidInput(
-        "word document package size must be between 1 and 104857600 bytes".into(),
+        "text document package size must be between 1 and 104857600 bytes".into(),
       ));
     }
 
@@ -645,7 +645,7 @@ impl SqlxDocStore {
     .map_err(Self::map_db_err)?;
 
     let Some((current_head_package_id, flags_json)) = row else {
-      return Err(AuthError::NotFound("word document".into()));
+      return Err(AuthError::NotFound("text document".into()));
     };
 
     crate::document_metadata::reject_guide_content_write_locked(&mut tx, doc_id)
@@ -653,12 +653,12 @@ impl SqlxDocStore {
       .map_err(AuthError::from)?;
 
     let flags: TextDocProtectedFlags = serde_json::from_value(flags_json)
-      .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
+      .map_err(|_| AuthError::Storage("invalid text document protection flags".into()))?;
     if flags.signed || flags.write_protected {
-      return Err(AuthError::InvalidInput("WORD_DOC_CANNOT_UNLOCK_SIGNED_IN_PLACE".into()));
+      return Err(AuthError::InvalidInput("TEXT_DOC_CANNOT_UNLOCK_SIGNED_IN_PLACE".into()));
     }
     if flags.is_empty() {
-      return Err(AuthError::InvalidInput("WORD_DOC_NOT_PROTECTED".into()));
+      return Err(AuthError::InvalidInput("TEXT_DOC_NOT_PROTECTED".into()));
     }
 
     // Optimistic concurrency guard: prevent TOCTOU / Yjs LWW resurrection of
@@ -675,7 +675,7 @@ impl SqlxDocStore {
     .await
     .map_err(Self::map_db_err)?;
     if current_head_package_id != write.expected_head_package_id || current_sequence != write.expected_sequence {
-      return Err(AuthError::InvalidInput("WORD_DOC_CONCURRENT_MODIFICATION".into()));
+      return Err(AuthError::InvalidInput("TEXT_DOC_CONCURRENT_MODIFICATION".into()));
     }
 
     let already_referenced: bool = sqlx::query_scalar(
@@ -696,7 +696,7 @@ impl SqlxDocStore {
 
     let now = chrono::Utc::now();
     let package_bytes = i64::try_from(write.package_bytes)
-      .map_err(|_| AuthError::InvalidInput("word document package size exceeds i64".into()))?;
+      .map_err(|_| AuthError::InvalidInput("text document package size exceeds i64".into()))?;
     sqlx::query(
       "INSERT INTO document_text_doc_packages (
          doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at
@@ -733,9 +733,9 @@ impl SqlxDocStore {
     let sequence: i64 = if !write.yjs_delta.is_empty() {
       let current = Self::load_full_doc_in_tx(&mut tx, workspace_id, doc_id).await?;
       let merged = yjs::merge_updates(vec![current, write.yjs_delta.clone()])
-        .map_err(|_| AuthError::Storage("unlocked word document Yjs state is invalid".into()))?;
-      yjs::word_doc_guard::validate_word_doc_bytes(&merged)
-        .map_err(|e| AuthError::InvalidInput(format!("unlocked word document Yjs state is invalid: {e}")))?;
+        .map_err(|_| AuthError::Storage("unlocked text document Yjs state is invalid".into()))?;
+      yjs::text_doc_guard::validate_text_doc_bytes(&merged)
+        .map_err(|e| AuthError::InvalidInput(format!("unlocked text document Yjs state is invalid: {e}")))?;
 
       let seq = current_sequence + 1;
       sqlx::query(

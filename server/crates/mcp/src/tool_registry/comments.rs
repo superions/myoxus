@@ -151,7 +151,7 @@ pub(super) fn comment_output_schema(name: &str) -> Value {
         }
       }),
     );
-    fields.insert("wordDurableId".into(), json!({"type": ["string", "null"]}));
+    fields.insert("textDocDurableId".into(), json!({"type": ["string", "null"]}));
     json!({"type":"object","additionalProperties":false,"required":required,"properties":fields})
   };
   properties.insert(list.into(), json!({"type":"array","maxItems":200,"items":item}));

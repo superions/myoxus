@@ -321,7 +321,7 @@ async fn test_doc_history_and_rollback() {
   }
 }
 
-fn build_word_doc_yjs(text: &str, img_blob_key: Option<&str>, svg_blob_key: Option<&str>) -> (Vec<u8>, Vec<u8>) {
+fn build_text_doc_yjs(text: &str, img_blob_key: Option<&str>, svg_blob_key: Option<&str>) -> (Vec<u8>, Vec<u8>) {
   use yrs::updates::encoder::Encode;
   use yrs::{Any, MapPrelim, OffsetKind, Options, TextPrelim};
 
@@ -330,7 +330,7 @@ fn build_word_doc_yjs(text: &str, img_blob_key: Option<&str>, svg_blob_key: Opti
     ..Default::default()
   });
   let (update, sv) = {
-    let root = doc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+    let root = doc.get_or_insert_map(yjs::text_doc_guard::TEXT_DOC_ROOT_KEY);
     let mut tx = doc.transact_mut();
     root.insert(&mut tx, "schemaVersion", Any::from(1));
     let meta = root.insert(&mut tx, "meta", MapPrelim::default());
@@ -355,12 +355,12 @@ fn build_word_doc_yjs(text: &str, img_blob_key: Option<&str>, svg_blob_key: Opti
     p1.insert(&mut tx, "text", TextPrelim::new(text));
     (tx.encode_update_v1(), tx.state_vector().encode_v1())
   };
-  yjs::word_doc_guard::validate_word_doc_bytes(&update).expect("valid minimal word doc yjs");
+  yjs::text_doc_guard::validate_text_doc_bytes(&update).expect("valid minimal word doc yjs");
   (update, sv)
 }
 
 #[tokio::test]
-async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
+async fn text_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
   use myoxus_application::{
     auth::AuthError,
     doc::history::{HistoryCaptureError, HistoryRestoreRequest},
@@ -422,7 +422,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
   let pkg1_bytes = 1024u64;
   let img_key = format!("word-img-{}.png", Uuid::new_v4().simple());
   let svg_key = format!("word-svg-{}.svg", Uuid::new_v4().simple());
-  let (yjs_v1, sv_v1) = build_word_doc_yjs("Word V1", Some(&img_key), Some(&svg_key));
+  let (yjs_v1, sv_v1) = build_text_doc_yjs("Word V1", Some(&img_key), Some(&svg_key));
 
   let result = std::panic::AssertUnwindSafe(async {
     doc_service
@@ -456,7 +456,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
         },
       )
       .await
-      .expect("create_word_doc");
+      .expect("create_text_doc");
 
     // 1. Manual capture pins text_doc_package_id, text_doc_is_original = true, and doc_history_blob_pins.
     let h1 = doc_service.capture_history_snapshot(doc_id).await.expect("capture h1");
@@ -483,7 +483,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
     expected_pins.sort();
     assert_eq!(h1_pins, expected_pins, "objects[*].blobKey and meta.svgImages[*] must both be pinned");
 
-    // 2. skip_unchanged via DocumentVersionCreateService compares word_doc_history_content_hash.
+    // 2. skip_unchanged via DocumentVersionCreateService compares text_doc_history_content_hash.
     let create_svc = DocumentVersionCreateService::new(
       Arc::new(doc_service.clone()),
       Arc::new(PgDocumentVersionRepository::new(pool.clone())),
@@ -503,7 +503,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
       )
       .await
       .expect("skip_unchanged check");
-    assert!(skipped.is_none(), "skip_unchanged must skip identical WordDoc state");
+    assert!(skipped.is_none(), "skip_unchanged must skip identical TextDoc state");
 
     // 3. Advance package + edited = true + Yjs V2 and capture ver2 (h2).
     let pkg2_id = Uuid::new_v4();
@@ -550,7 +550,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
       tx.apply_update(Update::decode_v1(&yjs_v1).expect("decode v1"))
         .expect("apply v1");
       let sv_before = tx.state_vector();
-      let root = tx.get_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY).expect("root");
+      let root = tx.get_map(yjs::text_doc_guard::TEXT_DOC_ROOT_KEY).expect("root");
       let yrs::Out::YMap(stories) = root.get(&tx, "stories").expect("stories") else {
         panic!("missing stories");
       };
@@ -594,8 +594,8 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
     assert_eq!(h2_pkg, Some(pkg2_id));
     assert!(!h2_orig);
 
-    // 4. restore_word_doc_in_tx enforces DocAction::Restore BEFORE protected_flags (no ACL oracle),
-    //    and rejects authorized restore of protected documents with WORD_DOC_PROTECTED_READ_ONLY.
+    // 4. restore_text_doc_in_tx enforces DocAction::Restore BEFORE protected_flags (no ACL oracle),
+    //    and rejects authorized restore of protected documents with TEXT_DOC_PROTECTED_READ_ONLY.
     sqlx::query("UPDATE document_text_docs SET protected_flags = '{\"signed\": true}'::jsonb WHERE doc_id = $1")
       .bind(doc_id)
       .execute(&pool)
@@ -634,7 +634,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
     assert!(
       matches!(
         protected_err,
-        HistoryCaptureError::Document(AuthError::InvalidInput(ref code)) if code == "WORD_DOC_PROTECTED_READ_ONLY"
+        HistoryCaptureError::Document(AuthError::InvalidInput(ref code)) if code == "TEXT_DOC_PROTECTED_READ_ONLY"
       ),
       "unexpected protected restore error: {protected_err:?}"
     );
@@ -723,7 +723,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
     .expect("read recovery history");
     assert_eq!(rec_pkg, Some(pkg2_id));
     assert!(!rec_orig);
-    let extracted_r1 = yjs::word_doc_guard::extract_word_doc_blocks(
+    let extracted_r1 = yjs::text_doc_guard::extract_text_doc_blocks(
       &doc_service.load_full_doc(ws.id, doc_id).await.expect("load after restore h1"),
     )
     .expect("extract after restore h1");
@@ -881,7 +881,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
       .fetch_one(&pool)
       .await
       .expect("check h4 deleted");
-    assert!(!h4_exists, "aged unlabelled WordDoc history must be drained");
+    assert!(!h4_exists, "aged unlabelled TextDoc history must be drained");
     let pkg4_exists: bool =
       sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_text_doc_packages WHERE package_id = $1)")
         .bind(pkg4_id)
@@ -937,7 +937,7 @@ async fn word_doc_history_capture_restore_pins_skip_unchanged_and_drain() {
 }
 
 #[tokio::test]
-async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
+async fn text_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
   use myoxus_application::{
     document_version::{
       DocumentVersionBlockDiffKind,
@@ -988,7 +988,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
       offset_kind: OffsetKind::Utf16,
       ..Default::default()
     });
-    let root = doc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+    let root = doc.get_or_insert_map(yjs::text_doc_guard::TEXT_DOC_ROOT_KEY);
     let mut tx = doc.transact_mut();
     root.insert(&mut tx, "schemaVersion", Any::from(1));
     root.insert(&mut tx, "meta", MapPrelim::default());
@@ -1033,7 +1033,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
 
     (tx.encode_update_v1(), tx.state_vector().encode_v1())
   };
-  yjs::word_doc_guard::validate_word_doc_bytes(&initial_yjs).expect("valid word doc table+para yjs");
+  yjs::text_doc_guard::validate_text_doc_bytes(&initial_yjs).expect("valid word doc table+para yjs");
 
   let doc_id = Uuid::new_v4();
   let result = std::panic::AssertUnwindSafe(async {
@@ -1068,7 +1068,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
         },
       )
       .await
-      .expect("create_word_doc");
+      .expect("create_text_doc");
 
     // 1. Capture original (text_doc_is_original = true) history snapshot.
     let h_orig = doc_service
@@ -1087,7 +1087,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
         .apply_update(Update::decode_v1(&initial_yjs).expect("decode initial"))
         .expect("apply initial");
       let sv_before = ydoc.transact().state_vector();
-      let root = ydoc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+      let root = ydoc.get_or_insert_map(yjs::text_doc_guard::TEXT_DOC_ROOT_KEY);
       let mut tx = ydoc.transact_mut();
       let Some(Out::YMap(stories)) = root.get(&tx, "stories") else {
         panic!("missing stories");
@@ -1155,7 +1155,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
         .apply_update(Update::decode_v1(&current_after_edit).expect("decode edited"))
         .expect("apply edited");
       let sv_before = ydoc.transact().state_vector();
-      let root = ydoc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+      let root = ydoc.get_or_insert_map(yjs::text_doc_guard::TEXT_DOC_ROOT_KEY);
       let mut tx = ydoc.transact_mut();
       let Some(Out::YMap(stories)) = root.get(&tx, "stories") else {
         panic!("missing stories");
@@ -1193,7 +1193,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
       .history
       .compare_current(ws.id, doc_id, h_orig, 64 * 1024 * 1024, None, Some(user.id))
       .await
-      .expect("compare_current from original WordDocument history");
+      .expect("compare_current from original TextDocument history");
     assert!(!cmp_orig.diff.extraction_partial);
     assert!(
       !cmp_orig
@@ -1212,7 +1212,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
     assert!(cmp_orig.diff.block_diffs.iter().any(|b| {
       b.block_id == "tbl-1"
         && b.kind == DocumentVersionBlockDiffKind::Modified
-        && b.to_flavour.as_deref() == Some("myoxus:word-table")
+        && b.to_flavour.as_deref() == Some("myoxus:text-table")
     }));
     assert!(cmp_orig.diff.block_diffs.iter().any(|b| {
       b.block_id == "p2"
@@ -1221,7 +1221,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
     }));
     assert!(cmp_orig.diff.comparison_blocks.iter().any(|b| {
       b.block_id == "p1"
-        && b.flavour == "myoxus:word-paragraph"
+        && b.flavour == "myoxus:text-paragraph"
         && b.kind == DocumentComparisonBlockKind::Modified
         && b.runs.iter().any(|r| r.kind == DocumentTextRunKind::Added)
         && b
@@ -1238,7 +1238,7 @@ async fn word_doc_pure_yjs_history_comparison_projects_paragraphs_and_tables() {
       .history
       .compare_current(ws.id, doc_id, h_edit, 64 * 1024 * 1024, None, Some(user.id))
       .await
-      .expect("compare_current from edited WordDocument history");
+      .expect("compare_current from edited TextDocument history");
     assert_eq!(cmp_edit.diff.from_block_count, 3);
     assert_eq!(cmp_edit.diff.to_block_count, 3);
     assert!(cmp_edit.diff.block_diffs.iter().any(|b| {

@@ -1979,7 +1979,6 @@
   "com.myoxus.import-template.dialog.createDocWithTemplate": "使用\"{{templateName}}\"模版创建文档",
   "com.myoxus.import-template.dialog.errorImport": "插入模板失败，请重试。",
   "com.myoxus.import-template.dialog.errorLoad": "读取模版失败，请重试。",
-  "com.myoxus.import.docx": "Microsoft Word (.docx)",
   "com.myoxus.import.docx.tooltip": "导入你的 .docx 文件。",
   "com.myoxus.import.html-files": "HTML",
   "com.myoxus.import.html-files.tooltip": "这是一个实验性功能，可能不完全完美，导入后可能会导致数据丢失。",

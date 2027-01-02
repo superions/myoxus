@@ -2594,7 +2594,7 @@ async fn binding_shape_source_blob_gc_protection_and_conflict_supersession_invar
 }
 
 #[tokio::test]
-async fn list_document_projections_excludes_word_documents() {
+async fn list_document_projections_excludes_text_documents() {
   use myoxus_application::{
     doc::DocService,
     text_doc::{TextDocSeed, seed_text_doc_yjs},
@@ -2612,7 +2612,7 @@ async fn list_document_projections_excludes_word_documents() {
     pool.clone(),
     helpers::database_starter_catalog(),
   )))
-  .seed_root_doc(ws_id, admin_id, yjs::create_initial_workspace_doc("GitSync WordDoc WS"))
+  .seed_root_doc(ws_id, admin_id, yjs::create_initial_workspace_doc("GitSync TextDoc WS"))
   .await
   .expect("seed workspace root");
 
@@ -2622,15 +2622,15 @@ async fn list_document_projections_excludes_word_documents() {
     .await
     .expect("create standard page");
 
-  let word_doc_id = Uuid::new_v4();
-  let pkg = b"PK\x03\x04gitsync-excluded-word-doc";
+  let text_doc_id = Uuid::new_v4();
+  let pkg = b"PK\x03\x04gitsync-excluded-text-doc";
   let seeded_yjs =
     seed_text_doc_yjs(&craft_wordmodel::Document::from_text("Excluded from GitSync")).expect("seed word doc yjs");
   doc_service
     .page_lifecycle
     .create_text_doc(
       ws_id,
-      word_doc_id,
+      text_doc_id,
       admin_id,
       "Native Word Doc",
       None,
@@ -2657,12 +2657,12 @@ async fn list_document_projections_excludes_word_documents() {
   let ids: Vec<Uuid> = projections.iter().map(|p| p.id).collect();
   assert!(ids.contains(&std_page.id), "standard page must be projected: {ids:?}");
   assert!(
-    !ids.contains(&word_doc_id),
-    "WordDocument must be excluded from list_document_projections: {ids:?}"
+    !ids.contains(&text_doc_id),
+    "TextDocument must be excluded from list_document_projections: {ids:?}"
   );
 
   sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = ANY($1)")
-    .bind([std_page.id.to_string(), word_doc_id.to_string()].as_slice())
+    .bind([std_page.id.to_string(), text_doc_id.to_string()].as_slice())
     .execute(&pool)
     .await
     .expect("cleanup outbox_events");

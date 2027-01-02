@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useCreatePresentation } from "@myoxus/core/components/page-list/use-create-presentation";
-import { useCreateWordDoc } from "@myoxus/core/components/page-list/use-create-word-doc";
+import { useCreateTextDoc } from "@myoxus/core/components/page-list/use-create-text-doc";
 import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
 import { registerMyoxusCommand } from "@myoxus/core/commands";
 import { useGuard } from "@myoxus/core/components/guard";
@@ -313,7 +313,7 @@ const resolveSiblingDropEffect: StructureTreeNodeDropEffect = ({
 const ACTION_ICONS: Record<TreeActionIconKey, () => React.ReactNode> = {
   page: () => <PageIcon />,
   workbook: () => <TableIcon />,
-  wordDoc: () => <FileTextIcon />,
+  textDoc: () => <FileTextIcon />,
   presentation: () => <PresentationIcon />,
   folder: () => <FolderIcon />,
   "open-tab": () => <OpenInNewIcon />,
@@ -1556,7 +1556,7 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
   const { mutate } = useSWRConfig();
   const createPageInFolder = useCreatePageInFolder();
   const folderId = folder.id ?? "";
-  const { create: createWordDoc } = useCreateWordDoc(folderId);
+  const { create: createTextDoc } = useCreateTextDoc(folderId);
   const { create: createWorkbook } = useCreateWorkbook(folderId);
   const { create: createPresentation } = useCreatePresentation({ folder });
   const path = useMemo(
@@ -1773,11 +1773,11 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
               createPageInFolder(folder);
             }
           : undefined,
-        onCreateWordDoc:
-          canOrganize && Boolean(folderId) && createWordDoc
+        onCreateTextDoc:
+          canOrganize && Boolean(folderId) && createTextDoc
             ? () => {
                 setCollapsed(false);
-                void createWordDoc();
+                void createTextDoc();
               }
             : undefined,
         onCreateWorkbook:
@@ -1980,7 +1980,7 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
     canOrganize,
     createPageInFolder,
     createPresentation,
-    createWordDoc,
+    createTextDoc,
     createWorkbook,
     docsService,
     favoriteService,

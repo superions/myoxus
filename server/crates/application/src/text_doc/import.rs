@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Bounded native Word document import, MIME-policy enforcement (pre- and
+//! Bounded native Text document import, MIME-policy enforcement (pre- and
 //! post-decryption), OOXML protection/signature inspection, blank creation, and
 //! clean stripping helpers for Duplicate / "Edit copy" / `.dotx` instantiation.
 
@@ -20,7 +20,7 @@ use yrs::updates::decoder::DecodeLimits;
 use yrs::{Doc, Map as _, OffsetKind, Options, Out, ReadTxn, Transact, Update};
 
 use super::revisions_write::yjs_out_to_json_value;
-use super::yjs_schema::{WORD_DOC_ROOT_KEY, json_to_yrs_any, meta_keys, root_keys};
+use super::yjs_schema::{TEXT_DOC_ROOT_KEY, json_to_yrs_any, meta_keys, root_keys};
 use super::yjs_seed::{SeededTextDocYjs, TextDocSeedError, seed_text_doc_yjs};
 use crate::docx::shared::{
   SharedOfficeLimits, decode_shared_office_model, decrypt_ooxml_zeroized, inspect_ooxml_word_package,
@@ -151,19 +151,19 @@ pub struct PreparedTextDocImport {
 /// Typed error returned during native TextDocument import preparation.
 #[derive(Debug, Error)]
 pub enum TextDocImportError {
-  #[error("word document upload is empty")]
+  #[error("text document upload is empty")]
   Empty,
-  #[error("word document upload exceeds maximum size limit (100 MiB)")]
+  #[error("text document upload exceeds maximum size limit (100 MiB)")]
   TooLarge,
-  #[error("unsupported or invalid Office word document")]
+  #[error("unsupported or invalid Office text document")]
   Invalid,
   #[error("MIME policy rejected upload: {0}")]
   MimePolicyDenied(String),
   #[error("macro-enabled Word packages require explicit admin MIME allowlisting: {0}")]
   MacroNotAllowed(String),
-  #[error("password is required to open this encrypted Word document")]
+  #[error("password is required to open this encrypted Text document")]
   PasswordRequired,
-  #[error("incorrect password for Word document")]
+  #[error("incorrect password for Text document")]
   InvalidPassword,
   #[error("failed to convert Office document to Word package: {0}")]
   Conversion(String),
@@ -316,7 +316,7 @@ pub(crate) fn derive_text_doc_title(
 /// Prepare an untrusted Office text upload (`<= 100 MiB`) for native `TextDocument`
 /// storage: enforces live `MimePolicyConfig` both pre- and post-decryption,
 /// inspects protection/signatures/mail-merge flags, converts legacy `.doc`/`.odt`/
-/// `.fodt`/`.rtf` into canonical `.docx`, and seeds `myoxus:word-doc` Yjs state.
+/// `.fodt`/`.rtf` into canonical `.docx`, and seeds `myoxus:text-doc` Yjs state.
 #[tracing::instrument(skip_all)]
 pub fn prepare_text_doc_import(
   bytes: &[u8],
@@ -861,7 +861,7 @@ pub fn reset_core_props_for_instantiation(doc: &mut Document, target_title: &str
 }
 
 /// Build a minimal Yjs v1 delta over `current_yjs` clearing `protection`,
-/// `protectFormatting`, and `protectHash` inside `myoxus:word-doc.meta.settings`.
+/// `protectFormatting`, and `protectHash` inside `myoxus:text-doc.meta.settings`.
 pub fn clear_yjs_protection_settings(current_yjs: &[u8]) -> Result<Vec<u8>, TextDocImportError> {
   let ydoc = Doc::with_options(Options {
     offset_kind: OffsetKind::Utf16,
@@ -880,12 +880,12 @@ pub fn clear_yjs_protection_settings(current_yjs: &[u8]) -> Result<Vec<u8>, Text
   let mut changed = false;
   {
     let mut txn = ydoc.transact_mut();
-    let Some(root) = txn.get_map(WORD_DOC_ROOT_KEY) else {
-      return Err(TextDocImportError::Conversion("missing myoxus:word-doc root".into()));
+    let Some(root) = txn.get_map(TEXT_DOC_ROOT_KEY) else {
+      return Err(TextDocImportError::Conversion("missing myoxus:text-doc root".into()));
     };
     let Some(Out::YMap(meta_map)) = root.get(&txn, root_keys::META) else {
       return Err(TextDocImportError::Conversion(
-        "missing myoxus:word-doc meta map".into(),
+        "missing myoxus:text-doc meta map".into(),
       ));
     };
     if let Some(settings_out) = meta_map.get(&txn, meta_keys::SETTINGS) {
@@ -945,7 +945,7 @@ mod tests {
   fn make_sample_docx(flavor: Flavor) -> Vec<u8> {
     let mut doc = build_blank_text_document("Quarterly Report", Some("de-DE"), Some("Inter"), Some("Inter"));
     doc.body = vec![craft_wordmodel::para_block(Paragraph::with_text(
-      "Hello WordCraft Studio",
+      "Hello Text Document",
       Default::default(),
     ))];
     craft_docx::write_as_with_options(&doc, flavor, WriteOptions::default()).expect("write sample docx")

@@ -763,7 +763,7 @@ async fn websocket_first_push_without_provenance_is_server_observed() {
 }
 
 #[tokio::test]
-async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_after_unlock() {
+async fn websocket_protected_text_doc_bypasses_circuit_breaker_and_recovers_after_unlock() {
   use myoxus_application::doc::DocService;
   use myoxus_application::text_doc::{TextDocSeed, seed_text_doc_yjs};
   use myoxus_application::workspace::WorkspaceService;
@@ -797,7 +797,7 @@ async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_afte
     let upd = Update::decode_v1(&seeded_yjs.initial_yjs_update).expect("decode seed");
     doc.transact_mut().apply_update(upd).expect("apply seed");
     let sv = doc.transact().state_vector();
-    let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+    let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
     let mut txn = doc.transact_mut();
     let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
       panic!("missing stories");
@@ -890,8 +890,8 @@ async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_afte
     )
     .await;
     assert!(
-      ack.contains("WORD_DOC_PROTECTED_READ_ONLY"),
-      "attempt {attempt} must return WORD_DOC_PROTECTED_READ_ONLY: {ack}"
+      ack.contains("TEXT_DOC_PROTECTED_READ_ONLY"),
+      "attempt {attempt} must return TEXT_DOC_PROTECTED_READ_ONLY: {ack}"
     );
     assert!(
       ack.contains(r#""retryable":false"#),
@@ -940,7 +940,7 @@ async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_afte
     .load_full_doc(workspace_id, doc_id)
     .await
     .expect("load full doc");
-  let extracted = yjs::word_doc_guard::extract_word_doc_blocks(&loaded).expect("extract word doc");
+  let extracted = yjs::text_doc_guard::extract_text_doc_blocks(&loaded).expect("extract word doc");
   assert_eq!(extracted.body_plain_text, "WS protected body unlocked");
 
   sqlx::query("DELETE FROM outbox_events WHERE aggregate_id = $1")

@@ -12,7 +12,7 @@ connections visually through the Document Graph.
 | Section                                                                                   | What it covers                                                                      |
 | ----------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
 | [Authoring in the Virgultum editor](#authoring-in-the-virgultum-editor)                   | Blocks, Slash menu (`/`), Callouts, links, embeds, math, footnotes and tables       |
-| [Text Documents (WordCraft Studio)](#text-documents-wordcraft-studio)                     | Native `.docx` authoring, Word ribbon, Comments, Track Changes, Print & PDF export  |
+| [Text Documents](#text-documents)                                                         | Native `.docx` authoring, formatting ribbon, Comments, Track Changes, Print & PDF   |
 | [Reading view, Focus mode and Find & Replace](#reading-view-focus-mode-and-find--replace) | Safe browsing, status bar metrics, page width, heading folding and Find & Replace   |
 | [Organizing with Folders and Overviews](#organizing-with-folders-and-overviews)           | Nested folder links, manual sort and Folder Overview registers                      |
 | [Collections, Tags and Daily Journals](#collections-tags-and-daily-journals)              | Manual + rule-based Collections, shared Tag catalog, hierarchical tags and Journals |
@@ -63,11 +63,10 @@ menu**, search by keyword, or press `Escape` to close it.
   switch a document between flowing **Page** mode and a freeform **Edgeless**
   canvas without creating a separate copy.
 
-## Text Documents (WordCraft Studio)
+## Text Documents
 
 Alongside flowing Pages, server-backed workspaces support native collaborative
-**Text documents** (`.docx`, `.docm`, `.dotx` and `.dotm` packages) in
-**WordCraft Studio**:
+**Text documents** (`.docx`, `.docm`, `.dotx` and `.dotm` packages):
 
 - **Create & import:** Click **New doc** in the left sidebar → **Text document**
   (blank A4/Letter paper canvas), pick a **Workspace Template** or click **New
@@ -82,7 +81,7 @@ Alongside flowing Pages, server-backed workspaces support native collaborative
   legacy `.doc`, `.odt`, `.fodt` and `.rtf` files convert into native `.docx` on
   import, and `.docm`/`.dotm` uploads require explicit server MIME allowlisting
   (macros are never executed).
-- **Modular two-row Word ribbon, ruler & contextual right-click menus:** Format
+- **Modular two-row formatting ribbon, ruler & contextual right-click menus:** Format
   text, styles, lists, paragraphs, tab stops, tables (including cell merging,
   column/row resizing and nested tables), inline and floating images, shapes,
   text boxes, content controls, equations, fields, bookmarks, footnotes,
@@ -108,7 +107,7 @@ Alongside flowing Pages, server-backed workspaces support native collaborative
   right-sidebar **Comments** panel; reply in threads, resolve or reopen
   discussions, and invite reviewers with the workspace **Commenter** role or
   per-document **Can comment** share permission so they can comment without
-  editing the document body. Imported Word comments round-trip cleanly on
+  editing the document body. Imported `.docx` comments round-trip cleanly on
   `.docx` export.
 - **Track Changes & Reviewing:** Enable **Track Changes** in the **Review**
   tab to record insertions, deletions, formatting changes and paragraph/table
@@ -193,7 +192,7 @@ databases and sub-items:
 - **Direct OS file drag-and-drop into folders:** Drag one or more supported
   files directly from Finder or Explorer onto any folder in the sidebar (or
   onto an item inside an expanded folder) to import them straight into that
-  folder — including Word/Office (`.docx`, `.docm`, `.dotx`, `.dotm`, `.doc`,
+  folder — including Office text documents (`.docx`, `.docm`, `.dotx`, `.dotm`, `.doc`,
   `.odt`, `.fodt`, `.rtf`), Excel (`.xlsx`), PowerPoint (`.pptx`, `.potx`,
   `.ppsx`, `.ppt`, `.pot`, `.pps`), Markdown (`.md`, `.markdown`), HTML
   (`.html`, `.htm`), Mermaid (`.mmd`, `.mermaid`) and BPMN 2.0 (`.bpmn`).
@@ -315,25 +314,25 @@ preset).
 
 ### Essential everyday shortcuts
 
-| Category       | Action                                                         | Shortcut                                                                                            |
-| -------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| **Navigation** | Toggle left sidebar                                            | `Cmd/Ctrl + /`                                                                                      |
-| **Navigation** | Go back / Go forward                                           | `Cmd/Ctrl + [` / `Cmd/Ctrl + ]`                                                                     |
-| **Navigation** | Open Settings                                                  | `Cmd/Ctrl + ,`                                                                                      |
-| **Navigation** | Toggle Focus mode                                              | `Cmd/Ctrl + Shift + \`                                                                              |
-| **Navigation** | Switch Page ↔ Edgeless                                         | `Alt/Option + S`                                                                                    |
-| **Navigation** | Copy private link                                              | `Cmd/Ctrl + Shift + C`                                                                              |
-| **Search**     | Find / Find & Replace                                          | `Cmd/Ctrl + F` / `Cmd/Ctrl + Shift + H` _(also `Ctrl + H` Win/Linux, `Cmd + Option + F` macOS)_     |
-| **Editing**    | Undo / Redo                                                    | `Cmd/Ctrl + Z` / `Cmd + Shift + Z` _(macOS)_ or `Ctrl + Y` _(Win/Linux)_                            |
-| **Editing**    | Bold / Italic / Underline / Strikethrough                      | `Cmd/Ctrl + B` / `I` / `U` / `Cmd/Ctrl + Shift + S`                                                 |
-| **Editing**    | Inline code / Code block                                       | `Cmd/Ctrl + E` _(default preset)_ / `Cmd/Ctrl + Alt/Option + C`                                     |
-| **Editing**    | Body text & Headings H1–H6                                     | `Cmd + Option + 0..6` _(macOS)_ / `Ctrl + Shift + 0..6` _(Win/Linux)_                               |
-| **Editing**    | Indent / Outdent list                                          | `Tab` / `Shift + Tab`                                                                               |
-| **Editing**    | Highlight selection                                            | `Cmd/Ctrl + Shift + M`                                                                              |
-| **WordCraft**  | Toggle field codes (Text document)                             | `Shift + F9`                                                                                        |
-| **WordCraft**  | Print Text document                                            | `Cmd/Ctrl + P` _(overrides Command Palette in the Obsidian preset while a Text document is active)_ |
-| **WordCraft**  | Next / previous table cell (appends row at end)                | `Tab` / `Shift + Tab`                                                                               |
-| **WordCraft**  | Follow link while editing / Cancel Format Painter or selection | `Cmd/Ctrl + Click` / `Escape`                                                                       |
+| Category          | Action                                                         | Shortcut                                                                                            |
+| ----------------- | -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **Navigation**    | Toggle left sidebar                                            | `Cmd/Ctrl + /`                                                                                      |
+| **Navigation**    | Go back / Go forward                                           | `Cmd/Ctrl + [` / `Cmd/Ctrl + ]`                                                                     |
+| **Navigation**    | Open Settings                                                  | `Cmd/Ctrl + ,`                                                                                      |
+| **Navigation**    | Toggle Focus mode                                              | `Cmd/Ctrl + Shift + \`                                                                              |
+| **Navigation**    | Switch Page ↔ Edgeless                                         | `Alt/Option + S`                                                                                    |
+| **Navigation**    | Copy private link                                              | `Cmd/Ctrl + Shift + C`                                                                              |
+| **Search**        | Find / Find & Replace                                          | `Cmd/Ctrl + F` / `Cmd/Ctrl + Shift + H` _(also `Ctrl + H` Win/Linux, `Cmd + Option + F` macOS)_     |
+| **Editing**       | Undo / Redo                                                    | `Cmd/Ctrl + Z` / `Cmd + Shift + Z` _(macOS)_ or `Ctrl + Y` _(Win/Linux)_                            |
+| **Editing**       | Bold / Italic / Underline / Strikethrough                      | `Cmd/Ctrl + B` / `I` / `U` / `Cmd/Ctrl + Shift + S`                                                 |
+| **Editing**       | Inline code / Code block                                       | `Cmd/Ctrl + E` _(default preset)_ / `Cmd/Ctrl + Alt/Option + C`                                     |
+| **Editing**       | Body text & Headings H1–H6                                     | `Cmd + Option + 0..6` _(macOS)_ / `Ctrl + Shift + 0..6` _(Win/Linux)_                               |
+| **Editing**       | Indent / Outdent list                                          | `Tab` / `Shift + Tab`                                                                               |
+| **Editing**       | Highlight selection                                            | `Cmd/Ctrl + Shift + M`                                                                              |
+| **Text document** | Toggle field codes (Text document)                             | `Shift + F9`                                                                                        |
+| **Text document** | Print Text document                                            | `Cmd/Ctrl + P` _(overrides Command Palette in the Obsidian preset while a Text document is active)_ |
+| **Text document** | Next / previous table cell (appends row at end)                | `Tab` / `Shift + Tab`                                                                               |
+| **Text document** | Follow link while editing / Cancel Format Painter or selection | `Cmd/Ctrl + Click` / `Escape`                                                                       |
 
 ## Related guides
 

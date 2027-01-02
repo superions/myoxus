@@ -75,8 +75,8 @@ fragment CurrentUserProfile on UserType {
       fullWidthLayout
       openDocumentMode
       edgelessDefaultTheme
-      wordDocShowRuler
-      wordDocShowPageGuides
+      textDocShowRuler
+      textDocShowPageGuides
       telemetryEnabled
       aiModelId
       aiReasoningEnabled
@@ -111,8 +111,8 @@ fragment CurrentUserProfile on UserType {
       fullWidthLayout
       openDocumentMode
       edgelessDefaultTheme
-      wordDocShowRuler
-      wordDocShowPageGuides
+      textDocShowRuler
+      textDocShowPageGuides
       telemetryEnabled
       aiModelId
       aiReasoningEnabled

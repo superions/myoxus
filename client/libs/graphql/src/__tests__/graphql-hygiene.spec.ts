@@ -144,23 +144,8 @@ describe("GraphQL codegen hygiene guards", () => {
       .map((file) => readFileSync(file, "utf8"))
       .join("\n");
 
-    // Frozen Sync-Barrier #2 (`WD-04b`) operations awaiting Wave 2 Lane B
-    // consumption (`WD-05a-1`, `WD-05b-1b`, `WD-06b`). Remove each entry once
-    // its production client consumer lands.
-    const stagedBarrierOperations = new Set([
-      "operations/word-docs.gql::wordDocInfo",
-      "operations/word-docs.gql::createWordDoc",
-      "operations/word-docs.gql::renameWordDoc",
-      "operations/word-docs.gql::duplicateWordDoc",
-      "operations/word-docs.gql::instantiateWordDocTemplate",
-      "operations/word-docs.gql::unlockWordDocProtection",
-    ]);
-
     const deadOperations: string[] = [];
     for (const op of operations) {
-      if (stagedBarrierOperations.has(`${op.file}::${op.opName}`)) {
-        continue;
-      }
       const tsPattern = new RegExp(`\\b${op.exportName}\\b`);
       const nativeClassName = `${capitalize(op.opName)}${capitalize(op.operation)}`;
       const nativePattern = new RegExp(`\\b${nativeClassName}\\b`);

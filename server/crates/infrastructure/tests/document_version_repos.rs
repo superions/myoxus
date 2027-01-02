@@ -1673,7 +1673,7 @@ async fn inv_edit_capture_text_doc_pins_package_and_blobs() {
       offset_kind: OffsetKind::Utf16,
       ..Default::default()
     });
-    let root = doc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+    let root = doc.get_or_insert_map(yjs::text_doc_guard::TEXT_DOC_ROOT_KEY);
     let mut tx = doc.transact_mut();
     root.insert(&mut tx, "schemaVersion", Any::from(1));
     let meta = root.insert(&mut tx, "meta", MapPrelim::default());
@@ -1694,7 +1694,7 @@ async fn inv_edit_capture_text_doc_pins_package_and_blobs() {
     p1.insert(&mut tx, "text", TextPrelim::new("Auto capture text doc body"));
     tx.encode_update_v1()
   };
-  yjs::word_doc_guard::validate_word_doc_bytes(&yjs_bytes).expect("valid text doc yjs");
+  yjs::text_doc_guard::validate_text_doc_bytes(&yjs_bytes).expect("valid text doc yjs");
 
   let (user_id, ws_id, _std_doc_id, _) = seed_base(&pool).await;
   let doc_id = Uuid::new_v4();

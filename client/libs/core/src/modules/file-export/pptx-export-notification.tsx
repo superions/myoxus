@@ -37,7 +37,7 @@ function pptxExportPhaseText(
 ): string {
   switch (phase) {
     case "sync":
-      return t["com.myoxus.export.word.syncing"]();
+      return t["com.myoxus.export.docx.syncing"]();
     case "prepare":
       return t["com.myoxus.export.pptx.preparing"]();
     case "save":
@@ -65,9 +65,9 @@ function pptxExportErrorText(
     case "empty":
       return t["com.myoxus.export.pptx.empty"]();
     case "size":
-      return t["com.myoxus.export.word.size"]();
+      return t["com.myoxus.export.docx.size"]();
     case "save":
-      return t["com.myoxus.export.word.save-failed"]();
+      return t["com.myoxus.export.docx.save-failed"]();
     case "update":
       return t["com.myoxus.export.pptx.update-required"]();
   }
@@ -110,14 +110,14 @@ function PptxExportNotification({
                 ? t["com.myoxus.conversion.limited"]()
                 : current.result.outcome === "saved"
                   ? t["com.myoxus.export.pptx.saved"]()
-                  : t["com.myoxus.export.word.provided"]()
+                  : t["com.myoxus.export.docx.provided"]()
             }
           >
             {current.result.warnings.length > 0 && (
               <Text>
                 {current.result.outcome === "saved"
                   ? t["com.myoxus.export.pptx.saved"]()
-                  : t["com.myoxus.export.word.provided"]()}
+                  : t["com.myoxus.export.docx.provided"]()}
               </Text>
             )}
             {current.result.warnings.length > 0 && (

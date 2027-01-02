@@ -134,7 +134,7 @@ function OverviewDocumentIcon({
   if (effectiveEditorKind === "workbook") {
     return <TableIcon aria-hidden="true" />;
   }
-  if (effectiveEditorKind === "word_document") {
+  if (effectiveEditorKind === "text_document") {
     return <FileTextIcon aria-hidden="true" />;
   }
 

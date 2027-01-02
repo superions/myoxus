@@ -1418,8 +1418,8 @@ fn dko11_okf_bundle_http_preview_and_export_support_workspace_and_folder_subtree
 }
 
 #[test]
-fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
-  helpers::block_on_large_stack("wd04c-word-doc-export-contract", || async {
+fn wd04c_text_doc_search_copilot_preview_obsidian_okf_selection_contract() {
+  helpers::block_on_large_stack("wd04c-text-doc-export-contract", || async {
     use futures_util::FutureExt;
     use myoxus_application::{
       copilot::context_prompt::materialize_selected_document,
@@ -1461,7 +1461,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
     );
     let overview_store: Arc<dyn WorkspaceOverviewStore> =
       Arc::new(myoxus_infrastructure::workspace_overview::SqlxWorkspaceOverviewStore::new(pool.clone()));
-    let word_docs = state.word_doc_service();
+    let text_docs = state.text_doc_service();
 
     let obsidian_service = Arc::new(
       ObsidianVaultExportService::new(
@@ -1473,7 +1473,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         state.blob_service(),
         Arc::new(EmptyProvenance),
       )
-      .with_text_docs(word_docs.clone()),
+      .with_text_docs(text_docs.clone()),
     );
     let okf_service = Arc::new(
       OkfBundleExportService::new(
@@ -1485,7 +1485,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         state.blob_service(),
         overview_store,
       )
-      .with_text_docs(word_docs.clone()),
+      .with_text_docs(text_docs.clone()),
     );
     let state = state.with_okf_bundle_export_service(okf_service.clone());
     let app = myoxus_api::build_router_for_integration_tests(state.clone());
@@ -1495,7 +1495,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
     helpers::create_workspace_root_doc(&pool, workspace_id, owner_id).await;
 
     let run = AssertUnwindSafe(async {
-      // Seed an Organizer folder and create a WordDocument whose title ends with `.docx`
+      // Seed an Organizer folder and create a TextDocument whose title ends with `.docx`
       // (proving no `.docx.docx` double-extension regression).
       let organizer = OrganizerService::new(state.doc().clone());
       organizer
@@ -1511,7 +1511,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         .await
         .expect("create folder");
 
-      let created = word_docs
+      let created = text_docs
         .create_blank(
           workspace_id,
           owner_id,
@@ -1526,8 +1526,8 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         )
         .await
         .expect("create word doc");
-      let word_doc_id = created.commit.document.id;
-      let word_doc_ext = created.commit.document.external_id.clone();
+      let text_doc_id = created.commit.document.id;
+      let text_doc_ext = created.commit.document.external_id.clone();
 
       organizer
         .create_link(
@@ -1536,7 +1536,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
             id: "entry-word-report".into(),
             parent_id: "folder-reports".into(),
             link_type: OrganizerLinkType::Doc,
-            target_id: word_doc_ext.clone(),
+            target_id: text_doc_ext.clone(),
             target_workspace_id: None,
             index: Some("a0".into()),
           },
@@ -1544,7 +1544,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         .await
         .expect("link word doc into folder");
 
-      // Inject heading, body text, and an internal WordDoc image blob reference into Yjs state.
+      // Inject heading, body text, and an internal TextDoc image blob reference into Yjs state.
       let internal_blob_key = "wd-internal-img";
       let loose_blob_key = "loose-unlinked-blob";
       let png_bytes: Vec<u8> = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 9, 8, 7, 6];
@@ -1565,7 +1565,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
 
       let current_yjs = state
         .doc()
-        .load_full_doc(workspace_id, word_doc_id)
+        .load_full_doc(workspace_id, text_doc_id)
         .await
         .expect("load word doc yjs");
       let ydoc = myoxus_application::text_doc::text_extract::decode_text_doc_yjs(&current_yjs).expect("decode word yjs");
@@ -1574,7 +1574,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         let _ = OffsetKind::Utf16;
         let sv = ydoc.transact().state_vector();
         let mut txn = ydoc.transact_mut();
-        let Some(root) = txn.get_map(yjs::WORD_DOC_ROOT_KEY) else {
+        let Some(root) = txn.get_map(yjs::TEXT_DOC_ROOT_KEY) else {
           panic!("missing word doc root");
         };
         if let Some(Out::YMap(stories)) = root.get(&txn, "stories")
@@ -1614,7 +1614,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         .doc()
         .push_update(
           workspace_id,
-          word_doc_id,
+          text_doc_id,
           delta,
           chrono::Utc::now().timestamp_millis(),
           myoxus_application::doc::DocSpaceKind::Workspace,
@@ -1623,7 +1623,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         .expect("push word doc update");
 
       // 1. Copilot pure-Yjs extraction (`materialize_selected_document`).
-      let copilot_doc = materialize_selected_document(state.doc(), workspace_id, word_doc_id, 64 * 1024)
+      let copilot_doc = materialize_selected_document(state.doc(), workspace_id, text_doc_id, 64 * 1024)
         .await
         .expect("copilot materialize");
       assert!(!copilot_doc.is_empty);
@@ -1636,15 +1636,15 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
       // 2. Hover preview returns `DocEditorKind::TextDocument` with non-empty excerpt.
       let identities = state
         .doc()
-        .preview_source_identities(workspace_id, &[word_doc_id])
+        .preview_source_identities(workspace_id, &[text_doc_id])
         .await
         .expect("preview identities");
       let preview_svc = DocumentPreviewSourceService::new(state.doc().load.clone(), state.blob_service());
       let preview_src = preview_svc
         .prepare(PreviewSourceRequest {
           workspace_id,
-          doc_id: word_doc_id,
-          identity: identities[&word_doc_id].clone(),
+          doc_id: text_doc_id,
+          identity: identities[&text_doc_id].clone(),
           limits: myoxus_public_render::PreviewProjectionLimits {
             max_input_bytes: 1024 * 1024,
             max_source_blocks: 64,
@@ -1694,7 +1694,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         .collect();
       assert!(
         !recovery_names.iter().any(|n| n.contains(internal_blob_key)),
-        "WordDoc internal image leaked into sources.zip: {recovery_names:?}"
+        "TextDoc internal image leaked into sources.zip: {recovery_names:?}"
       );
       assert!(
         recovery_names.iter().any(|n| n.contains(loose_blob_key)),
@@ -1705,9 +1705,9 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
       let source_ref = myoxus_application::permission::DocResource {
         user_id: owner_id,
         workspace_id,
-        doc_id: word_doc_id,
+        doc_id: text_doc_id,
       };
-      let wd_record = word_docs
+      let wd_record = text_docs
         .read_record(&source_ref, TextDocPackageSelection::Current)
         .await
         .expect("read word doc record");
@@ -1718,7 +1718,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
       assert_eq!(okf_preview.validation.error_count, 0, "OKF findings: {:?}", okf_preview.validation.findings);
       assert!(
         okf_preview.estimated_uncompressed_bytes >= wd_record.selected_package.package_bytes as usize,
-        "OKF preview must include WordDoc package size"
+        "OKF preview must include TextDoc package size"
       );
       let okf_artifact = okf_service
         .export(owner_id, workspace_id, OkfBundleExportRequest::default())
@@ -1743,7 +1743,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
       }
       assert!(
         okf_names.iter().any(|n| n == "assets/documents/reports/annual-report.docx"),
-        "expected WordDoc asset in OKF zip: {okf_names:?}"
+        "expected TextDoc asset in OKF zip: {okf_names:?}"
       );
       assert!(craft_docx::read(&docx_payload).is_ok(), "exported docx must parse cleanly");
 
@@ -1757,7 +1757,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
             .header(COOKIE, &owner_cookie)
             .header("content-type", "application/json")
             .body(Body::from(
-              serde_json::json!({ "docIds": [word_doc_ext], "pageFormat": "docx" }).to_string(),
+              serde_json::json!({ "docIds": [text_doc_ext], "pageFormat": "docx" }).to_string(),
             ))
             .unwrap(),
         )
@@ -1777,7 +1777,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
             .header(COOKIE, &owner_cookie)
             .header("content-type", "application/json")
             .body(Body::from(
-              serde_json::json!({ "docIds": [word_doc_ext], "pageFormat": "pdf" }).to_string(),
+              serde_json::json!({ "docIds": [text_doc_ext], "pageFormat": "pdf" }).to_string(),
             ))
             .unwrap(),
         )
@@ -1792,7 +1792,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
       entry.read_to_end(&mut pdf_bytes).unwrap();
       assert!(pdf_bytes.starts_with(b"%PDF-"), "expected PDF header bytes");
       let job_count: i64 = sqlx::query_scalar("SELECT count(*) FROM pdf_export_jobs WHERE doc_id = $1")
-        .bind(word_doc_id)
+        .bind(text_doc_id)
         .fetch_one(&pool)
         .await
         .unwrap();
@@ -1811,7 +1811,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
     .catch_unwind()
     .await;
 
-    let _ = sqlx::query("DELETE FROM admin_audit_log WHERE event_key = 'word_doc.pdf_exported' AND actor_user_id = $1")
+    let _ = sqlx::query("DELETE FROM admin_audit_log WHERE event_key = 'text_doc.pdf_exported' AND actor_user_id = $1")
       .bind(owner_id)
       .execute(&pool)
       .await;

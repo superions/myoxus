@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Server-side deterministic seeding of `myoxus:word-doc` Yjs state from
+//! Server-side deterministic seeding of `myoxus:text-doc` Yjs state from
 //! `craft_wordmodel::Document`.
 //!
 //! Produces a standalone [`SeededTextDocYjs`] update (composed into `TextDocSeed`
@@ -48,8 +48,8 @@ fn bounded_equation_latex(math: &craft_wordmodel::math::Math, linear: &str) -> O
   (!trimmed.is_empty() && trimmed.len() <= MAX_EQUATION_LATEX_BYTES).then(|| trimmed.to_string())
 }
 
-/// Fixed UUIDv5 namespace for deterministic `myoxus:word-doc` seed identities.
-const WORD_DOC_SEED_NS: Uuid = Uuid::from_bytes([
+/// Fixed UUIDv5 namespace for deterministic `myoxus:text-doc` seed identities.
+const TEXT_DOC_SEED_NS: Uuid = Uuid::from_bytes([
   0x4b, 0x9e, 0x62, 0x1a, 0x7c, 0x3f, 0x48, 0xa2, 0x91, 0x54, 0x0d, 0x3e, 0x8b, 0xc7, 0x22, 0x01,
 ]);
 
@@ -64,7 +64,7 @@ pub struct TextDocYjsSeedOptions {
   pub svg_blob_keys: BTreeMap<String, String>,
 }
 
-/// Standalone seeded `myoxus:word-doc` Yjs payload and summary metadata.
+/// Standalone seeded `myoxus:text-doc` Yjs payload and summary metadata.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SeededTextDocYjs {
   pub initial_yjs_update: Vec<u8>,
@@ -92,7 +92,7 @@ pub struct TextDocSeed {
   pub folder_id: Option<String>,
 }
 
-/// Errors returned while seeding `myoxus:word-doc` Yjs state.
+/// Errors returned while seeding `myoxus:text-doc` Yjs state.
 #[derive(Debug, Error)]
 pub enum TextDocSeedError {
   #[error(transparent)]
@@ -101,18 +101,18 @@ pub enum TextDocSeedError {
   Serialize(#[from] serde_json::Error),
   #[error("fractional order key generation failed")]
   OrderKey,
-  #[error("seeded word-doc Yjs update ({actual} bytes) exceeds maximum allowed ({max} bytes)")]
+  #[error("seeded text-doc Yjs update ({actual} bytes) exceeds maximum allowed ({max} bytes)")]
   ExceedsMaxUpdateBytes { actual: usize, max: usize },
-  #[error("seeded word-doc Yjs failed structural guard: {0}")]
-  Guard(#[from] yjs::word_doc_guard::WordDocGuardError),
+  #[error("seeded text-doc Yjs failed structural guard: {0}")]
+  Guard(#[from] yjs::text_doc_guard::TextDocGuardError),
 }
 
-/// Seed a deterministic `myoxus:word-doc` Yjs v1 snapshot from `doc` using default options.
+/// Seed a deterministic `myoxus:text-doc` Yjs v1 snapshot from `doc` using default options.
 pub fn seed_text_doc_yjs(doc: &Document) -> Result<SeededTextDocYjs, TextDocSeedError> {
   seed_text_doc_yjs_with_options(doc, &TextDocYjsSeedOptions::default())
 }
 
-/// Seed a deterministic `myoxus:word-doc` Yjs v1 snapshot from `doc` with explicit blob-key mappings.
+/// Seed a deterministic `myoxus:text-doc` Yjs v1 snapshot from `doc` with explicit blob-key mappings.
 pub fn seed_text_doc_yjs_with_options(
   doc: &Document,
   opts: &TextDocYjsSeedOptions,
@@ -124,7 +124,7 @@ pub fn seed_text_doc_yjs_with_options(
   });
 
   let rev_ids = build_revision_id_map(doc.revisions.len());
-  let root = ydoc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
+  let root = ydoc.get_or_insert_map(yjs::text_doc_guard::TEXT_DOC_ROOT_KEY);
   let comment_durable_ids = super::comments::assign_text_doc_durable_ids(doc);
   let mut ctx = SeedCtx {
     doc,
@@ -147,7 +147,7 @@ pub fn seed_text_doc_yjs_with_options(
     root.insert(
       &mut txn,
       root_keys::SCHEMA_VERSION,
-      Any::from(f64::from(yjs::word_doc_guard::WORD_DOC_SCHEMA_VERSION)),
+      Any::from(f64::from(yjs::text_doc_guard::TEXT_DOC_SCHEMA_VERSION)),
     );
 
     let meta_map = root.insert(&mut txn, root_keys::META, MapPrelim::default());
@@ -230,7 +230,7 @@ pub fn seed_text_doc_yjs_with_options(
   let state_vector = txn.state_vector().encode_v1();
   drop(txn);
 
-  yjs::word_doc_guard::validate_word_doc_bytes(&initial_yjs_update)?;
+  yjs::text_doc_guard::validate_text_doc_bytes(&initial_yjs_update)?;
 
   Ok(SeededTextDocYjs {
     initial_yjs_update,
@@ -246,7 +246,7 @@ pub fn seed_text_doc_yjs_with_options(
 }
 
 fn deterministic_id(scope: &str) -> String {
-  Uuid::new_v5(&WORD_DOC_SEED_NS, scope.as_bytes()).to_string()
+  Uuid::new_v5(&TEXT_DOC_SEED_NS, scope.as_bytes()).to_string()
 }
 
 fn deterministic_rev_id(idx: u32) -> String {
@@ -1057,7 +1057,7 @@ impl<'a> SeedCtx<'a> {
         map.insert("pairId".into(), serde_json::json!(pair_id));
         map.insert("commentId".into(), serde_json::json!(id));
         if let Some(durable_id) = self.comment_durable_ids.get(id) {
-          map.insert("wordDurableId".into(), serde_json::json!(durable_id));
+          map.insert("textDocDurableId".into(), serde_json::json!(durable_id));
         }
         Ok(serde_json::Value::Object(map))
       }
@@ -1072,7 +1072,7 @@ impl<'a> SeedCtx<'a> {
         map.insert("pairId".into(), serde_json::json!(pair_id));
         map.insert("commentId".into(), serde_json::json!(id));
         if let Some(durable_id) = self.comment_durable_ids.get(id) {
-          map.insert("wordDurableId".into(), serde_json::json!(durable_id));
+          map.insert("textDocDurableId".into(), serde_json::json!(durable_id));
         }
         Ok(serde_json::Value::Object(map))
       }
@@ -1197,7 +1197,7 @@ impl<'a> SeedCtx<'a> {
 
 #[cfg(test)]
 mod tests {
-  use super::super::yjs_schema::{WORD_DOC_ROOT_KEY, WORD_DOC_SCHEMA_VERSION};
+  use super::super::yjs_schema::{TEXT_DOC_ROOT_KEY, TEXT_DOC_SCHEMA_VERSION};
   use super::*;
   use craft_wordmodel::control::{ContentControl, ControlKind, ControlLock, ControlWrap};
   use craft_wordmodel::graphic::{Embedded, EmbeddedRef, Graphic, GraphicKind};
@@ -1217,7 +1217,7 @@ mod tests {
   use yrs::{Map, Out, ReadTxn, Transact, Update};
 
   fn fixtures_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../build/fixtures/contracts/word-doc")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../build/fixtures/contracts/text-doc")
   }
 
   fn complex_docx_path() -> PathBuf {
@@ -1225,7 +1225,7 @@ mod tests {
   }
 
   fn update_golden() -> bool {
-    std::env::var_os("UPDATE_WORD_DOC_GOLDEN_FIXTURES").is_some()
+    std::env::var_os("UPDATE_TEXT_DOC_GOLDEN_FIXTURES").is_some()
   }
 
   fn build_rich_features_doc() -> (Document, TextDocYjsSeedOptions) {
@@ -1754,7 +1754,7 @@ mod tests {
 
       for para_idx in 0..4 {
         let text = format!(
-          "Page {page} paragraph {para_idx}: collaborative WordCraft corpus stress validation with formatting and deterministic Yjs seeding."
+          "Page {page} paragraph {para_idx}: collaborative text document corpus stress validation with formatting and deterministic Yjs seeding."
         );
         body.push(craft_wordmodel::para_block(Paragraph::with_text(
           &text,
@@ -1788,7 +1788,7 @@ mod tests {
 
   fn inspect_seeded_expectations(name: &str, seeded: &SeededTextDocYjs, workspace: Uuid) -> serde_json::Value {
     let extracted =
-      yjs::word_doc_guard::extract_word_doc_blocks(&seeded.initial_yjs_update).expect("extract seeded blocks");
+      yjs::text_doc_guard::extract_text_doc_blocks(&seeded.initial_yjs_update).expect("extract seeded blocks");
     let blob_keys = yjs::document_blob_keys(workspace, &seeded.initial_yjs_update).expect("extract blob keys");
 
     let doc = Doc::new();
@@ -1800,7 +1800,7 @@ mod tests {
     doc.transact_mut().apply_update(update).expect("apply seeded update");
 
     let txn = doc.transact();
-    let root = txn.get_map(WORD_DOC_ROOT_KEY).expect("root");
+    let root = txn.get_map(TEXT_DOC_ROOT_KEY).expect("root");
     let mut story_ids = Vec::new();
     if let Some(Out::YMap(stories)) = root.get(&txn, "stories") {
       for (k, _) in stories.iter(&txn) {
@@ -1842,7 +1842,7 @@ mod tests {
 
     serde_json::json!({
       "fixture": name,
-      "schemaVersion": WORD_DOC_SCHEMA_VERSION,
+      "schemaVersion": TEXT_DOC_SCHEMA_VERSION,
       "updateBytes": seeded.initial_yjs_update.len(),
       "withinMaxUpdateBytes": seeded.initial_yjs_update.len() <= DEFAULT_EXTERNAL_UPDATE_MAX_BYTES,
       "storyCount": seeded.story_count,
@@ -1883,7 +1883,7 @@ mod tests {
     let checked_in_yjs =
       std::fs::read(&yjs_path).unwrap_or_else(|e| panic!("missing golden fixture {}: {e}", yjs_path.display()));
     assert!(checked_in_yjs.len() <= DEFAULT_EXTERNAL_UPDATE_MAX_BYTES);
-    yjs::word_doc_guard::validate_word_doc_bytes(&checked_in_yjs).expect("checked-in golden .yjs must validate");
+    yjs::text_doc_guard::validate_text_doc_bytes(&checked_in_yjs).expect("checked-in golden .yjs must validate");
 
     let checked_in_json: serde_json::Value = serde_json::from_str(
       &std::fs::read_to_string(&json_path)
@@ -1920,7 +1920,7 @@ mod tests {
     // Verify native restore_document_snapshot works directly against checked-in golden .yjs!
     let restore_delta = yjs::restore_document_snapshot(&[], &checked_in_yjs)
       .expect("restore_document_snapshot works on checked-in golden .yjs");
-    yjs::word_doc_guard::validate_word_doc_bytes(&restore_delta).expect("restored golden snapshot passes guard");
+    yjs::text_doc_guard::validate_text_doc_bytes(&restore_delta).expect("restored golden snapshot passes guard");
   }
 
   #[test]
@@ -1942,7 +1942,7 @@ mod tests {
     assert!(!seeded.ole_refs.is_empty());
 
     let extracted =
-      yjs::word_doc_guard::extract_word_doc_blocks(&seeded.initial_yjs_update).expect("extract rich features");
+      yjs::text_doc_guard::extract_text_doc_blocks(&seeded.initial_yjs_update).expect("extract rich features");
     assert!(extracted.body_plain_text.contains("Deleted "));
     assert!(!extracted.body_final_text.contains("Deleted "));
     assert!(extracted.body_plain_text.contains("AfterNested"));
@@ -1976,7 +1976,7 @@ mod tests {
         .apply_update(update)
         .expect("apply rich-features update");
       let txn = ydoc.transact();
-      let root = txn.get_map(WORD_DOC_ROOT_KEY).expect("root");
+      let root = txn.get_map(TEXT_DOC_ROOT_KEY).expect("root");
       let Some(Out::YMap(meta)) = root.get(&txn, "meta") else {
         panic!("missing meta")
       };

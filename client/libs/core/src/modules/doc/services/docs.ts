@@ -83,12 +83,12 @@ import {
   getDocumentEditorKindQuery,
 } from "@myoxus/graphql";
 import {
-  createWordDoc as createWordDocApi,
-  duplicateWordDoc as duplicateWordDocApi,
-  instantiateWordDocTemplate as instantiateWordDocTemplateApi,
-  renameWordDoc as renameWordDocApi,
-  type WordDocImportResponse,
-} from "../../word-doc/api";
+  createTextDoc as createTextDocApi,
+  duplicateTextDoc as duplicateTextDocApi,
+  instantiateTextDocTemplate as instantiateTextDocTemplateApi,
+  renameTextDoc as renameTextDocApi,
+  type TextDocImportResponse,
+} from "../../text-doc/api";
 import { WorkbookImport } from "../../workbook/import";
 import { WorkbookReader } from "../../workbook/reader";
 import { FetchService } from "../../server/services/fetch";
@@ -166,7 +166,7 @@ const logger = new DebugLogger("DocsService");
 const READONLY_DOC_HOST_ID = "core:readonly-doc-host";
 
 export type ConversionWarning = { code: string; count: number };
-export type OfficeImportMode = "word_doc" | "page";
+export type OfficeImportMode = "text_doc" | "page";
 export type DocxImportErrorReason =
   | "format"
   | "empty"
@@ -240,6 +240,233 @@ export type PptxImportAttempt = {
       reason: PptxImportErrorReason;
     }
 );
+
+export interface EmailAddress {
+  readonly name?: string;
+  readonly address: string;
+}
+
+export interface EmailPreviewAttachment {
+  readonly filename: string;
+  readonly mime: string;
+  readonly size: number;
+}
+
+export interface EmailSkippedAttachment {
+  readonly filename: string;
+  readonly mime: string;
+  readonly reason: string;
+}
+
+export interface EmailPreviewDocument {
+  readonly subject: string;
+  readonly format: string;
+  readonly from: readonly EmailAddress[];
+  readonly to: readonly EmailAddress[];
+  readonly cc: readonly EmailAddress[];
+  readonly date?: string;
+  readonly messageId?: string;
+  readonly blocks: readonly import("../../../editor/attachment-viewer/shared/structured-preview-blocks").StructuredPreviewBlock[];
+  readonly attachments: readonly EmailPreviewAttachment[];
+  readonly remoteImagesBlocked: boolean;
+  readonly remoteImagesBlockedCount: number;
+  readonly warnings: readonly ConversionWarning[];
+  readonly truncated: boolean;
+}
+
+export type EmailImportMode = "page" | "attachment_page";
+
+export type EmailImportErrorReason =
+  | "format"
+  | "empty"
+  | "size"
+  | "mime_policy"
+  | "quota"
+  | "permission"
+  | "unavailable"
+  | "invalid_folder"
+  | "unreadable"
+  | "unknown";
+
+export type EmailPreviewOutcome =
+  | { readonly status: "ready"; readonly document: EmailPreviewDocument }
+  | { readonly status: "offline" | "empty" | "unreadable" };
+
+export type EmailImportOutcome =
+  | {
+      readonly status: "complete";
+      readonly workspaceId: string;
+      readonly id: string;
+      readonly title: string;
+      readonly warnings: readonly ConversionWarning[];
+      readonly attachmentsImported: number;
+      readonly attachmentsSkipped: number;
+      readonly skippedAttachments: readonly EmailSkippedAttachment[];
+      readonly remoteImagesBlocked: boolean;
+      readonly remoteImagesBlockedCount: number;
+      readonly ready: boolean;
+    }
+  | {
+      readonly status: "error";
+      readonly reason: EmailImportErrorReason;
+    };
+
+function isEmailAddressList(value: unknown): value is EmailAddress[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (entry) =>
+        Boolean(entry) &&
+        typeof entry === "object" &&
+        typeof (entry as { address?: unknown }).address === "string" &&
+        ((entry as { name?: unknown }).name === undefined ||
+          typeof (entry as { name?: unknown }).name === "string"),
+    )
+  );
+}
+
+const MAX_EMAIL_PREVIEW_BLOCK_DEPTH = 16;
+
+function isStructuredPreviewInline(value: unknown): boolean {
+  if (!value || typeof value !== "object") return false;
+  const run = value as Record<string, unknown>;
+  return (
+    typeof run.text === "string" &&
+    (run.bold === undefined || typeof run.bold === "boolean") &&
+    (run.italic === undefined || typeof run.italic === "boolean") &&
+    (run.strike === undefined || typeof run.strike === "boolean") &&
+    (run.code === undefined || typeof run.code === "boolean") &&
+    (run.link === undefined || typeof run.link === "string") &&
+    (run.footnoteLabel === undefined || typeof run.footnoteLabel === "string")
+  );
+}
+
+function isStructuredPreviewInlineList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isStructuredPreviewInline);
+}
+
+function isStructuredPreviewBlock(value: unknown, depth = 0): boolean {
+  if (
+    depth >= MAX_EMAIL_PREVIEW_BLOCK_DEPTH ||
+    !value ||
+    typeof value !== "object"
+  ) {
+    return false;
+  }
+  const block = value as Record<string, unknown>;
+  switch (block.kind) {
+    case "heading":
+      return (
+        typeof block.level === "number" &&
+        Number.isFinite(block.level) &&
+        isStructuredPreviewInlineList(block.text)
+      );
+    case "paragraph":
+    case "quote":
+      return isStructuredPreviewInlineList(block.text);
+    case "list":
+      return (
+        typeof block.listKind === "string" &&
+        Array.isArray(block.items) &&
+        block.items.every((item) => {
+          if (!item || typeof item !== "object") return false;
+          const entry = item as Record<string, unknown>;
+          return (
+            isStructuredPreviewInlineList(entry.text) &&
+            (entry.checked === undefined ||
+              typeof entry.checked === "boolean") &&
+            (entry.children === undefined ||
+              (Array.isArray(entry.children) &&
+                entry.children.every((child) =>
+                  isStructuredPreviewBlock(child, depth + 1),
+                )))
+          );
+        })
+      );
+    case "callout":
+      return (
+        (block.title === undefined || typeof block.title === "string") &&
+        isStructuredPreviewInlineList(block.text) &&
+        (block.children === undefined ||
+          (Array.isArray(block.children) &&
+            block.children.every((child) =>
+              isStructuredPreviewBlock(child, depth + 1),
+            )))
+      );
+    case "code":
+      return (
+        typeof block.text === "string" &&
+        (block.language === undefined || typeof block.language === "string")
+      );
+    case "table":
+      return (
+        typeof block.headerRows === "number" &&
+        Number.isSafeInteger(block.headerRows) &&
+        block.headerRows >= 0 &&
+        Array.isArray(block.rows) &&
+        block.rows.every(
+          (row) =>
+            Array.isArray(row) &&
+            row.every((cell) => isStructuredPreviewInlineList(cell)),
+        )
+      );
+    case "image":
+      return (
+        typeof block.dataUri === "string" &&
+        typeof block.mime === "string" &&
+        typeof block.alt === "string"
+      );
+    case "divider":
+      return true;
+    case "bookmark":
+      return typeof block.url === "string" && typeof block.title === "string";
+    default:
+      return false;
+  }
+}
+
+export function isEmailPreviewDocument(
+  value: unknown,
+): value is EmailPreviewDocument {
+  if (!value || typeof value !== "object") return false;
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record.subject === "string" &&
+    typeof record.format === "string" &&
+    isEmailAddressList(record.from) &&
+    isEmailAddressList(record.to) &&
+    isEmailAddressList(record.cc) &&
+    (record.date === undefined || typeof record.date === "string") &&
+    (record.messageId === undefined || typeof record.messageId === "string") &&
+    Array.isArray(record.blocks) &&
+    record.blocks.every((block) => isStructuredPreviewBlock(block)) &&
+    Array.isArray(record.attachments) &&
+    record.attachments.every(
+      (att) =>
+        Boolean(att) &&
+        typeof att === "object" &&
+        typeof (att as { filename?: unknown }).filename === "string" &&
+        typeof (att as { mime?: unknown }).mime === "string" &&
+        typeof (att as { size?: unknown }).size === "number" &&
+        Number.isFinite((att as { size: number }).size) &&
+        (att as { size: number }).size >= 0,
+    ) &&
+    typeof record.remoteImagesBlocked === "boolean" &&
+    typeof record.remoteImagesBlockedCount === "number" &&
+    Number.isSafeInteger(record.remoteImagesBlockedCount) &&
+    record.remoteImagesBlockedCount >= 0 &&
+    Array.isArray(record.warnings) &&
+    record.warnings.every(
+      (warning) =>
+        Boolean(warning) &&
+        typeof warning === "object" &&
+        typeof (warning as { code?: unknown }).code === "string" &&
+        Number.isSafeInteger((warning as { count?: unknown }).count) &&
+        (warning as { count: number }).count > 0,
+    ) &&
+    typeof record.truncated === "boolean"
+  );
+}
 
 type PendingOfficePasswordRetry =
   | {
@@ -431,7 +658,7 @@ export class DocsService extends Service {
 
   /** A blank native Text document is created atomically on the server. Wait for
    * root membership so routing never bootstraps a Virgultum Page for its key. */
-  async createWordDoc(options?: {
+  async createTextDoc(options?: {
     title?: string;
     folderId?: string;
     locale?: string;
@@ -439,14 +666,14 @@ export class DocsService extends Service {
   }) {
     const server = this.framework.get(WorkspaceServerService).server;
     if (!server || !this.store.isServerBackedWorkspace()) {
-      throw new Error("MIX_WORD_DOC_UNAVAILABLE");
+      throw new Error("MIX_TEXT_DOC_UNAVAILABLE");
     }
     const workspaceId = this.framework.get(WorkspaceService).workspace.id;
     const timeout = AbortSignal.timeout(30_000);
     const signal = options?.signal
       ? AbortSignal.any([options.signal, timeout])
       : timeout;
-    const created = await createWordDocApi(
+    const created = await createTextDocApi(
       server,
       {
         workspaceId,
@@ -456,13 +683,13 @@ export class DocsService extends Service {
       },
       signal,
     );
-    this.store.markLocalEditorKindCreated(created.docId, "word_document");
+    this.store.markLocalEditorKindCreated(created.docId, "text_document");
     await this.list.doc$(created.docId).waitFor(Boolean, signal);
     return created.docId;
   }
 
   /** Duplicate a server-backed native Text document without mounting a Virgultum store. */
-  async duplicateWordDoc(
+  async duplicateTextDoc(
     sourceDocId: string,
     options?: {
       title?: string;
@@ -474,14 +701,14 @@ export class DocsService extends Service {
   ) {
     const server = this.framework.get(WorkspaceServerService).server;
     if (!server || !this.store.isServerBackedWorkspace()) {
-      throw new Error("MIX_WORD_DOC_UNAVAILABLE");
+      throw new Error("MIX_TEXT_DOC_UNAVAILABLE");
     }
     const workspaceId = this.framework.get(WorkspaceService).workspace.id;
     const timeout = AbortSignal.timeout(30_000);
     const signal = options?.signal
       ? AbortSignal.any([options.signal, timeout])
       : timeout;
-    const duplicated = await duplicateWordDocApi(
+    const duplicated = await duplicateTextDocApi(
       server,
       {
         workspaceId,
@@ -493,17 +720,17 @@ export class DocsService extends Service {
       },
       signal,
     );
-    this.store.markLocalEditorKindCreated(duplicated.docId, "word_document");
+    this.store.markLocalEditorKindCreated(duplicated.docId, "text_document");
     await this.list.doc$(duplicated.docId).waitFor(Boolean, signal);
     return duplicated.docId;
   }
 
   /**
-   * Instantiate a clean editable `.docx` `WordDocument` from an existing
-   * workspace `WordDocument` template (or `.dotx`/`.dotm`) without opening a
+   * Instantiate a clean editable `.docx` `TextDocument` from an existing
+   * workspace `TextDocument` template (or `.dotx`/`.dotm`) without opening a
    * Virgultum store.
    */
-  async instantiateWordDocTemplate(
+  async instantiateTextDocTemplate(
     templateDocId: string,
     options?: {
       title?: string;
@@ -528,7 +755,7 @@ export class DocsService extends Service {
     ]);
     try {
       const created = await waitForTemplateOperation(
-        instantiateWordDocTemplateApi(
+        instantiateTextDocTemplateApi(
           server,
           {
             workspaceId,
@@ -540,7 +767,7 @@ export class DocsService extends Service {
         ),
         signal,
       );
-      this.store.markLocalEditorKindCreated(created.docId, "word_document");
+      this.store.markLocalEditorKindCreated(created.docId, "text_document");
       await waitForTemplateOperation(
         this.list.doc$(created.docId).waitFor(Boolean, signal),
         signal,
@@ -552,11 +779,11 @@ export class DocsService extends Service {
   }
 
   /**
-   * Instantiate a clean editable `.docx` `WordDocument` directly from an
+   * Instantiate a clean editable `.docx` `TextDocument` directly from an
    * uploaded standalone `.dotx`/`.dotm` file without leaving a template copy
    * in the workspace.
    */
-  async instantiateWordDocFromDotxFile(
+  async instantiateTextDocFromDotxFile(
     file: File,
     options?: {
       password?: string;
@@ -564,10 +791,10 @@ export class DocsService extends Service {
       folderId?: string;
       signal?: AbortSignal;
     },
-  ): Promise<WordDocImportResponse> {
+  ): Promise<TextDocImportResponse> {
     const server = this.framework.get(WorkspaceServerService).server;
     if (!server || !this.store.isServerBackedWorkspace()) {
-      throw Object.assign(new Error("MIX_WORD_DOC_UNAVAILABLE"), {
+      throw Object.assign(new Error("MIX_TEXT_DOC_UNAVAILABLE"), {
         code: "unavailable",
         status: 503,
       });
@@ -593,7 +820,7 @@ export class DocsService extends Service {
     const response = await server.scope
       .get(FetchService)
       .fetch(
-        `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/import/word-doc`,
+        `/api/workspaces/${encodeURIComponent(workspaceId)}/docs/import/text-doc`,
         {
           method: "POST",
           body,
@@ -603,7 +830,7 @@ export class DocsService extends Service {
     signal.throwIfAborted();
     if (!response.ok) {
       let code: string | undefined;
-      let message = `Word template instantiation failed (${response.status})`;
+      let message = `Text document template instantiation failed (${response.status})`;
       try {
         const payload = (await response.json()) as {
           code?: unknown;
@@ -623,14 +850,17 @@ export class DocsService extends Service {
         status: response.status,
       });
     }
-    const created = (await response.json()) as WordDocImportResponse;
+    const created = (await response.json()) as TextDocImportResponse;
     if (!created || typeof created.id !== "string" || !created.id) {
-      throw Object.assign(new Error("Invalid Word template response"), {
-        code: "invalid_response",
-        status: 502,
-      });
+      throw Object.assign(
+        new Error("Invalid text document template response"),
+        {
+          code: "invalid_response",
+          status: 502,
+        },
+      );
     }
-    this.store.markLocalEditorKindCreated(created.id, "word_document");
+    this.store.markLocalEditorKindCreated(created.id, "text_document");
     await this.list.doc$(created.id).waitFor(Boolean, signal);
     return created;
   }
@@ -682,7 +912,7 @@ export class DocsService extends Service {
     const serverKind = await this.getDocumentEditorKind(docId, signal);
     if (serverKind === DocumentEditorKind.STANDARD) return "standard";
     if (serverKind === DocumentEditorKind.WORKBOOK) return "workbook";
-    if (serverKind === DocumentEditorKind.WORD_DOCUMENT) return "word_document";
+    if (serverKind === DocumentEditorKind.TEXT_DOCUMENT) return "text_document";
     return null;
   }
 
@@ -790,7 +1020,7 @@ export class DocsService extends Service {
 
   /**
    * One workspace-owned picker/request lifetime. Defaults to native
-   * `Textdokument` import (`mode: "word_doc"`, `/docs/import/word-doc`); passes
+   * `Textdokument` import (`mode: "text_doc"`, `/docs/import/text-doc`); passes
    * `mode: "page"` for explicit secondary conversion into a Myoxus Page
    * (`/docs/import/office`). Repeated triggers share the active attempt; only a
    * server-acknowledged key is ever opened locally.
@@ -810,7 +1040,7 @@ export class DocsService extends Service {
     if (previous?.status === "error" && previous.reason === "unknown")
       return Promise.resolve(previous);
     this.pendingOfficePasswordRetry = null;
-    const mode: OfficeImportMode = options?.mode ?? "word_doc";
+    const mode: OfficeImportMode = options?.mode ?? "text_doc";
     const workspace = this.framework.get(WorkspaceService).workspace;
     const server = this.framework.get(WorkspaceServerService).server;
     const context = {
@@ -891,14 +1121,14 @@ export class DocsService extends Service {
         if (options?.password !== undefined) {
           body.append("password", options.password);
         }
-        if (mode === "word_doc" && options?.folderId) {
+        if (mode === "text_doc" && options?.folderId) {
           body.append("folderId", options.folderId);
         }
         const endpoint =
-          mode === "word_doc"
-            ? `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/word-doc`
+          mode === "text_doc"
+            ? `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/text-doc`
             : `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office`;
-        const timeout = mode === "word_doc" ? 180_000 : 130_000;
+        const timeout = mode === "text_doc" ? 180_000 : 130_000;
         sent = true;
         const response = await server.scope.get(FetchService).fetch(endpoint, {
           method: "POST",
@@ -916,8 +1146,8 @@ export class DocsService extends Service {
           return fail(this.mapOfficeImportError(response.status, value.code));
         }
         this.pendingOfficePasswordRetry = null;
-        if (mode === "word_doc") {
-          return await this.finalizeCreatedWordDoc(
+        if (mode === "text_doc") {
+          return await this.finalizeCreatedTextDoc(
             context,
             filename,
             value,
@@ -949,7 +1179,7 @@ export class DocsService extends Service {
   ): string | null {
     const trimmedName = (file.name ?? "").trim();
     const extPattern =
-      mode === "word_doc"
+      mode === "text_doc"
         ? /\.(docx|docm|dotx|dotm|doc|odt|fodt|rtf)$/i
         : /\.(docx|doc|odt|fodt|rtf)$/i;
     if (extPattern.test(trimmedName)) {
@@ -963,14 +1193,14 @@ export class DocsService extends Service {
       mime ===
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         ? ".docx"
-        : mode === "word_doc" &&
+        : mode === "text_doc" &&
             mime === "application/vnd.ms-word.document.macroenabled.12"
           ? ".docm"
-          : mode === "word_doc" &&
+          : mode === "text_doc" &&
               mime ===
                 "application/vnd.openxmlformats-officedocument.wordprocessingml.template"
             ? ".dotx"
-            : mode === "word_doc" &&
+            : mode === "text_doc" &&
                 mime === "application/vnd.ms-word.template.macroenabled.12"
               ? ".dotm"
               : mime === "application/msword"
@@ -995,7 +1225,7 @@ export class DocsService extends Service {
     if (
       status === 413 ||
       status === 507 ||
-      code === "word_doc_too_large" ||
+      code === "text_doc_too_large" ||
       code === "docx_too_large" ||
       code === "payload_too_large" ||
       code === "quota_exceeded"
@@ -1008,7 +1238,7 @@ export class DocsService extends Service {
     if (
       code === "empty_docx" ||
       code === "empty_office" ||
-      code === "empty_word_doc"
+      code === "empty_text_doc"
     ) {
       return "empty";
     }
@@ -1042,10 +1272,10 @@ export class DocsService extends Service {
   }
 
   /**
-   * Finalize a server-created native `WordDocument` without opening or
+   * Finalize a server-created native `TextDocument` without opening or
    * bootstrapping a Virgultum Page store for its document ID.
    */
-  private async finalizeCreatedWordDoc(
+  private async finalizeCreatedTextDoc(
     context: {
       attemptId: string;
       workspaceId: string;
@@ -1066,7 +1296,7 @@ export class DocsService extends Service {
     ) {
       return fail("unknown");
     }
-    this.store.markLocalEditorKindCreated?.(value.id, "word_document");
+    this.store.markLocalEditorKindCreated?.(value.id, "text_document");
     let ready = false;
     if (!this.docxDisposed) {
       const release = this.store.addPriorityLoad(value.id, 10);
@@ -1082,7 +1312,7 @@ export class DocsService extends Service {
         ready = true;
       } catch {
         logger.warn(
-          "Word document committed but root membership synchronization is incomplete",
+          "Text document committed but root membership synchronization is incomplete",
         );
       } finally {
         release();
@@ -1273,8 +1503,8 @@ export class DocsService extends Service {
   /**
    * Promote or convert an already-stored workspace attachment blob into a new
    * document, reusing the single workspace-owned import status surface.
-   * Defaults to native `Textdokument` (`mode: "word_doc"`,
-   * `/docs/import/word-doc/from-blob`) without mounting a Virgultum Page store;
+   * Defaults to native `Textdokument` (`mode: "text_doc"`,
+   * `/docs/import/text-doc/from-blob`) without mounting a Virgultum Page store;
    * explicit `mode: "page"` converts into a Myoxus Page via
    * `/docs/import/office/from-blob`.
    */
@@ -1283,7 +1513,7 @@ export class DocsService extends Service {
     filename,
     origin,
     password,
-    mode = "word_doc",
+    mode = "text_doc",
     declaredMime,
     sourceDocId,
   }: {
@@ -1358,12 +1588,12 @@ export class DocsService extends Service {
           return null;
         }
         const endpoint =
-          mode === "word_doc"
-            ? `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/word-doc/from-blob`
+          mode === "text_doc"
+            ? `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/text-doc/from-blob`
             : `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/office/from-blob`;
-        const timeout = mode === "word_doc" ? 180_000 : 130_000;
+        const timeout = mode === "text_doc" ? 180_000 : 130_000;
         const bodyPayload =
-          mode === "word_doc"
+          mode === "text_doc"
             ? {
                 blobKey,
                 filename: normalizedName,
@@ -1394,8 +1624,8 @@ export class DocsService extends Service {
           return fail(this.mapOfficeImportError(response.status, value.code));
         }
         this.pendingOfficePasswordRetry = null;
-        if (mode === "word_doc") {
-          return await this.finalizeCreatedWordDoc(
+        if (mode === "text_doc") {
+          return await this.finalizeCreatedTextDoc(
             context,
             filename,
             value,
@@ -1426,7 +1656,7 @@ export class DocsService extends Service {
   restorePendingOfficePasswordRetry({
     file,
     origin,
-    mode = "word_doc",
+    mode = "text_doc",
     folderId,
     onPasswordRetryComplete,
   }: {
@@ -1805,6 +2035,262 @@ export class DocsService extends Service {
     return result;
   }
 
+  /** Fetch a bounded, zero-mutation structured preview for a stored `.eml` or
+   * `.msg` workspace attachment blob (`POST /docs/email-preview`). */
+  async previewEmailAttachment({
+    blobKey,
+    filename,
+    docId,
+    signal,
+  }: {
+    blobKey: string;
+    filename: string;
+    docId?: string;
+    signal?: AbortSignal;
+  }): Promise<EmailPreviewOutcome> {
+    const workspace = this.framework.get(WorkspaceService).workspace;
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (workspace.flavour === "local" || !server || !navigator.onLine) {
+      return { status: "offline" };
+    }
+    try {
+      const response = await server.scope
+        .get(FetchService)
+        .fetch(
+          `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/email-preview`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              blobKey,
+              filename,
+              ...(docId ? { docId } : {}),
+            }),
+            credentials: "include",
+            timeout: 35_000,
+            throwOnHttpError: false,
+            signal,
+          },
+        );
+      if (signal?.aborted) return { status: "unreadable" };
+      const payload: unknown = await response.json().catch(() => ({}));
+      if (signal?.aborted) return { status: "unreadable" };
+      if (!response.ok) {
+        const code =
+          payload && typeof payload === "object"
+            ? (payload as Record<string, unknown>).code
+            : undefined;
+        if (code === "empty_email") {
+          return { status: "empty" };
+        }
+        return { status: "unreadable" };
+      }
+      if (!isEmailPreviewDocument(payload)) {
+        return { status: "unreadable" };
+      }
+      return { status: "ready", document: payload };
+    } catch {
+      return { status: "unreadable" };
+    }
+  }
+
+  /** Convert an already-stored workspace `.eml` or `.msg` attachment blob into
+   * a new editable document (`POST /docs/import/email/from-blob`) without
+   * duplicating the original blob. */
+  async importEmailFromBlob({
+    blobKey,
+    filename,
+    folderId,
+    mode,
+    docId,
+    signal,
+  }: {
+    blobKey: string;
+    filename: string;
+    folderId?: string;
+    mode?: EmailImportMode;
+    docId?: string;
+    signal?: AbortSignal;
+  }): Promise<EmailImportOutcome> {
+    const workspace = this.framework.get(WorkspaceService).workspace;
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (workspace.flavour === "local" || !server || !navigator.onLine) {
+      return { status: "error", reason: "unavailable" };
+    }
+    let sent = false;
+    try {
+      const guard = this.framework.get(GuardService);
+      if (!(await guard.can("Workspace_CreateDoc"))) {
+        return { status: "error", reason: "permission" };
+      }
+      if (folderId && !(await guard.can("Workspace_Properties_Update"))) {
+        return { status: "error", reason: "permission" };
+      }
+      sent = true;
+      const response = await server.scope
+        .get(FetchService)
+        .fetch(
+          `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/email/from-blob`,
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({
+              blobKey,
+              filename,
+              ...(folderId ? { folderId } : {}),
+              ...(mode ? { mode } : {}),
+              ...(docId ? { docId } : {}),
+            }),
+            credentials: "include",
+            timeout: 70_000,
+            throwOnHttpError: false,
+            signal,
+          },
+        );
+      const payload: unknown = await response.json().catch(() => ({}));
+      const value =
+        payload && typeof payload === "object"
+          ? (payload as Record<string, unknown>)
+          : {};
+      if (!response.ok) {
+        return {
+          status: "error",
+          reason: this.mapEmailImportError(response.status, value.code),
+        };
+      }
+      return await this.finalizeCreatedEmail(
+        workspace.id,
+        value,
+        response.status,
+        signal,
+      );
+    } catch {
+      return { status: "error", reason: sent ? "unknown" : "unavailable" };
+    }
+  }
+
+  protected mapEmailImportError(
+    status: number,
+    code: unknown,
+  ): EmailImportErrorReason {
+    if (status === 413 || code === "email_too_large") return "size";
+    if (status === 507 || code === "quota_exceeded") return "quota";
+    if (status === 401 || status === 403 || code === "access_denied")
+      return "permission";
+    if (code === "invalid_format") return "format";
+    if (code === "empty_email") return "empty";
+    if (code === "mime_policy_blocked") return "mime_policy";
+    if (code === "invalid_folder") return "invalid_folder";
+    if (code === "unreadable_email") return "unreadable";
+    if (status === 504 || code === "import_outcome_unknown") return "unknown";
+    if (status === 503 || status === 429) return "unavailable";
+    return "unknown";
+  }
+
+  protected async finalizeCreatedEmail(
+    workspaceId: string,
+    value: Record<string, unknown>,
+    status: number,
+    callerSignal?: AbortSignal,
+  ): Promise<EmailImportOutcome> {
+    if (
+      status !== 201 ||
+      typeof value.id !== "string" ||
+      !value.id ||
+      typeof value.title !== "string"
+    ) {
+      return { status: "error", reason: "unknown" };
+    }
+    const warnings = Array.isArray(value.warnings)
+      ? value.warnings.filter(
+          (warning): warning is ConversionWarning =>
+            Boolean(warning) &&
+            typeof warning === "object" &&
+            typeof (warning as { code?: unknown }).code === "string" &&
+            Number.isSafeInteger((warning as { count?: unknown }).count) &&
+            (warning as { count: number }).count > 0,
+        )
+      : [];
+    const skippedAttachments = Array.isArray(value.skippedAttachments)
+      ? value.skippedAttachments.filter(
+          (item): item is EmailSkippedAttachment =>
+            Boolean(item) &&
+            typeof item === "object" &&
+            typeof (item as { filename?: unknown }).filename === "string" &&
+            typeof (item as { mime?: unknown }).mime === "string" &&
+            typeof (item as { reason?: unknown }).reason === "string",
+        )
+      : [];
+    const attachmentsImported =
+      typeof value.attachmentsImported === "number" &&
+      Number.isSafeInteger(value.attachmentsImported) &&
+      value.attachmentsImported >= 0
+        ? value.attachmentsImported
+        : 0;
+    const attachmentsSkipped =
+      typeof value.attachmentsSkipped === "number" &&
+      Number.isSafeInteger(value.attachmentsSkipped) &&
+      value.attachmentsSkipped >= 0
+        ? value.attachmentsSkipped
+        : skippedAttachments.length;
+    const remoteImagesBlocked = value.remoteImagesBlocked === true;
+    const remoteImagesBlockedCount =
+      typeof value.remoteImagesBlockedCount === "number" &&
+      Number.isSafeInteger(value.remoteImagesBlockedCount) &&
+      value.remoteImagesBlockedCount >= 0
+        ? value.remoteImagesBlockedCount
+        : remoteImagesBlocked
+          ? 1
+          : 0;
+
+    let ready = false;
+    if (!this.docxDisposed) {
+      const release = this.store.addPriorityLoad(value.id, 10);
+      let ref: ReturnType<DocsService["open"]> = null;
+      let stage = "membership";
+      try {
+        const signals: AbortSignal[] = [
+          this.templateAbort.signal,
+          AbortSignal.timeout(30_000),
+        ];
+        if (callerSignal) signals.push(callerSignal);
+        const signal = AbortSignal.any(signals);
+        await this.list.doc$(value.id).waitFor((r) => Boolean(r), signal);
+        if (this.docxDisposed) throw new Error("Disposed");
+        ref = this.open(value.id, { readonly: true });
+        if (!ref) throw new Error("Imported e-mail page is not available");
+        stage = "leaf";
+        await ref.doc.waitForSyncReady(signal);
+        stage = "lifecycle";
+        await this.store.waitForCreateAcknowledgement(value.id, signal);
+        if (this.docxDisposed) throw new Error("Disposed");
+        ready = true;
+      } catch {
+        logger.warn(
+          "E-mail committed but client synchronization is incomplete",
+          { stage },
+        );
+      } finally {
+        ref?.release();
+        release();
+      }
+    }
+
+    return {
+      status: "complete",
+      workspaceId,
+      id: value.id,
+      title: value.title,
+      warnings,
+      attachmentsImported,
+      attachmentsSkipped,
+      skippedAttachments,
+      remoteImagesBlocked,
+      remoteImagesBlockedCount,
+      ready,
+    };
+  }
+
   private mapPptxImportError(
     status: number,
     code: unknown,
@@ -2064,7 +2550,7 @@ export class DocsService extends Service {
       sourceDocId,
       signal,
     );
-    if (editorKind === "word_document") {
+    if (editorKind === "text_document") {
       const sourceRecord = this.list.doc$(sourceDocId).value;
       const templates = this.framework.get(TemplateDocService);
       if (
@@ -2081,7 +2567,7 @@ export class DocsService extends Service {
         sourceDocId,
         signal,
       );
-      const copyId = await this.duplicateWordDoc(sourceDocId, {
+      const copyId = await this.duplicateTextDoc(sourceDocId, {
         title: getDuplicatedDocTitle(sourceRecord.title$.value),
         signal,
       });
@@ -2495,15 +2981,15 @@ export class DocsService extends Service {
       throw error;
     }
     if (!this.store.isCurrentDocTitleIntent(docId, generation)) return;
-    if (editorKind === "word_document") {
+    if (editorKind === "text_document") {
       const server = this.framework.get(WorkspaceServerService).server;
       if (!server || !this.store.isServerBackedWorkspace()) {
         this.store.failDocTitleIntent(docId, generation);
-        throw new Error("MIX_WORD_DOC_UNAVAILABLE");
+        throw new Error("MIX_TEXT_DOC_UNAVAILABLE");
       }
       const workspaceId = this.framework.get(WorkspaceService).workspace.id;
       try {
-        const renamed = await renameWordDocApi(
+        const renamed = await renameTextDocApi(
           server,
           { workspaceId, docId, title: newTitle },
           AbortSignal.timeout(30_000),
@@ -2654,13 +3140,13 @@ export class DocsService extends Service {
       sourceDocId,
       AbortSignal.timeout(30_000),
     );
-    if (editorKind === "word_document") {
+    if (editorKind === "text_document") {
       if (_targetDocId !== undefined) {
         throw new Error(
-          "Word documents cannot duplicate into a pre-allocated target ID",
+          "Text documents cannot duplicate into a pre-allocated target ID",
         );
       }
-      return await this.duplicateWordDoc(sourceDocId, {
+      return await this.duplicateTextDoc(sourceDocId, {
         title: getDuplicatedDocTitle(sourceRecord.title$.value),
       });
     }

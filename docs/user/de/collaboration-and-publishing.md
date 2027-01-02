@@ -17,7 +17,7 @@ frühere Versionen und erzeuge archivfähige **Typst-PDF/A-2u**-Dokumente.
 | [Internes Teilen vs. öffentliche HTML-Leseseiten](#internes-teilen-vs-öffentliche-html-leseseiten) | Rollen, 3-stufiges Opt-in, Widerruf und `Klassifizierung`-Regeln                              |
 | [Versionsverlauf, Vergleich und Papierkorb](#versionsverlauf-vergleich-und-papierkorb)             | Benannte/geschützte Versionen, Änderungsvergleich, sicheres Wiederherstellen und Papierkorb   |
 | [Typst-PDF-Export](#typst-pdf-export)                                                              | Alle 7 integrierten Vorlagen, `PDF/A-2u`-Standard, Konformitätsprofile und Optionen           |
-| [Einzel- und Auswahl-Exporte](#einzel--und-auswahl-exporte)                                        | Word, ODT, PowerPoint, HTML, Markdown, Snapshot und `Auswahl exportieren` (bis 100 Dokumente) |
+| [Einzel- und Auswahl-Exporte](#einzel--und-auswahl-exporte)                                        | DOCX, ODT, PowerPoint, HTML, Markdown, Snapshot und `Auswahl exportieren` (bis 100 Dokumente) |
 
 ## Echtzeit-Zusammenarbeit und Datensicherheit
 
@@ -264,13 +264,13 @@ können eigene Typst-Vorlagen und Schriften hinterlegen.)_
 
 ### Einzel-Exportmenü (`Exportieren`)
 
-- **Seitenmodus:** **Typst-PDF**, **Word (`.docx`)** _(online)_, **OpenDocument
+- **Seitenmodus:** **Typst-PDF**, **DOCX (`.docx`)** _(online)_, **OpenDocument
   Text (`.odt`)** _(online)_, **HTML** _(eigenständige Lesekopie)_,
   **Markdown**, **PNG**, **Snapshot (`.zip`)** und **Drucken**.
-- **Textdokumente (WordCraft Studio):** Über **Dokument herunterladen** in der
+- **Textdokumente:** Über **Dokument herunterladen** in der
   Kopfzeile (und `… → Exportieren`) stehen **Aktuelle Datei
   (`.docx`/`.docm`/`.dotx`/`.dotm`)**, **Hochgeladene Originaldatei**, **Als
-  PDF herunterladen** _(WordCraft-Layout-PDF)_ und **Drucken** (`Cmd/Strg + P`)
+  PDF herunterladen** _(Textdokument-Layout-PDF)_ und **Drucken** (`Cmd/Strg + P`)
   bereit; im Versionsverlauf zusätzlich **Diese Version herunterladen**.
 - **Edgeless / Präsentationen:** **PowerPoint (`.pptx`)** _(erfordert ≥ 1
   Folienrahmen, online)_, **Typst-PDF**, **HTML**, **Markdown** und **Snapshot**.
@@ -285,10 +285,10 @@ können eigene Typst-Vorlagen und Schriften hinterlegen.)_
 Markiere in **Alle Inhalte** per Kontrollkästchen **1 bis 100 Dokumente** und
 wähle im Kopfmenü **Auswahl exportieren**:
 
-- Wähle das Zielformat für Seiten: **Word (`.docx`)**, **PDF** _(nutzt die
+- Wähle das Zielformat für Seiten: **DOCX (`.docx`)**, **PDF** _(nutzt die
   Standard-Typst-Vorlage des Arbeitsbereichs)_ oder **Markdown**.
 - Markierte **Textdokumente** werden als aktuelle `.docx`-Datei oder als
-  WordCraft-Layout-**PDF** exportiert (sind ausschließlich Textdokumente
+  Textdokument-Layout-**PDF** exportiert (sind ausschließlich Textdokumente
   markiert, erscheint direkt **Format für Textdokumente** ohne Markdown-Option).
   Enthält ein markiertes Textdokument externe Serienbrief-Verknüpfungen, bricht
   der Auswahl-Export sicher ab (`HTTP 409`) – exportiere dieses Dokument

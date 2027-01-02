@@ -17,6 +17,7 @@ pub mod blocks;
 pub mod eml;
 pub mod msg;
 pub mod sanitize;
+pub mod service;
 
 use std::path::Path;
 
@@ -26,6 +27,10 @@ use thiserror::Error;
 pub use blocks::{
   EmailBlock, EmailInline, EmailListItem, EmailPreviewAttachment, EmailPreviewDocument, EmailSkippedAttachment,
   EmailUploadedAttachment, EmailYjsBuildInput, build_email_page_yjs, build_email_preview_document,
+};
+pub use service::{
+  EMAIL_DOCUMENT_TYPE_KEY, EmailFromBlobRequest, EmailImportError, EmailImportMode, EmailImportRequest,
+  EmailImportService, EmailPreviewRequest, ImportedEmail,
 };
 
 use crate::mime_policy::{detect_mime, looks_like_rfc5322_email};
@@ -221,18 +226,23 @@ pub(crate) fn sanitize_attachment_filename(raw: &str) -> String {
 }
 
 /// Derive a clean fallback title from an uploaded e-mail filename when the
-/// `Subject` header is absent or empty.
+/// `Subject` header is absent or empty. Strips both `/` and `\` path
+/// separators, control characters, and caps length at 255 characters.
 #[must_use]
 pub fn fallback_email_title(filename: &str) -> String {
-  let stem = Path::new(filename)
-    .file_stem()
-    .and_then(|s| s.to_str())
-    .map(str::trim)
-    .unwrap_or_default();
-  if stem.is_empty() {
+  let leaf = filename.rsplit(['/', '\\']).next().unwrap_or_default().trim();
+  let stem = Path::new(leaf).file_stem().and_then(|s| s.to_str()).unwrap_or(leaf);
+  let cleaned: String = stem
+    .chars()
+    .filter(|c| !c.is_control() && !matches!(c, '/' | '\\' | '\0'))
+    .take(255)
+    .collect::<String>()
+    .trim()
+    .to_string();
+  if cleaned.is_empty() {
     "E-Mail".to_string()
   } else {
-    stem.to_string()
+    cleaned
   }
 }
 

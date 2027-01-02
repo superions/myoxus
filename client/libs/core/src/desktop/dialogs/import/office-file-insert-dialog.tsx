@@ -44,31 +44,31 @@ import {
   showPptxImportNotification,
 } from "./pptx-result";
 
-type InsertChoice = "word_doc" | "insert" | "subpage" | "attachment";
+type InsertChoice = "text_doc" | "insert" | "subpage" | "attachment";
 
 const subpageErrorKeys = {
-  format: "com.myoxus.import.word.format",
-  empty: "com.myoxus.import.word.empty",
-  size: "com.myoxus.import.word.size",
-  policy: "com.myoxus.import.word.policy",
-  permission: "com.myoxus.import.word.permission",
-  unavailable: "com.myoxus.import.word.unavailable",
-  conversion: "com.myoxus.import.word.conversion",
-  password_required: "com.myoxus.import.word.password-required",
-  invalid_password: "com.myoxus.import.word.invalid-password",
-  unknown: "com.myoxus.import.word.unknown",
+  format: "com.myoxus.import.text-doc.format",
+  empty: "com.myoxus.import.text-doc.empty",
+  size: "com.myoxus.import.text-doc.size",
+  policy: "com.myoxus.import.text-doc.policy",
+  permission: "com.myoxus.import.text-doc.permission",
+  unavailable: "com.myoxus.import.text-doc.unavailable",
+  conversion: "com.myoxus.import.text-doc.conversion",
+  password_required: "com.myoxus.import.text-doc.password-required",
+  invalid_password: "com.myoxus.import.text-doc.invalid-password",
+  unknown: "com.myoxus.import.text-doc.unknown",
 } as const satisfies Record<DocxImportErrorReason, string>;
 
 const insertErrorKeys = {
   ...subpageErrorKeys,
-  format: "com.myoxus.import.word.page-format",
+  format: "com.myoxus.import.text-doc.page-format",
   permission: "com.myoxus.no-permission",
   unknown: "com.myoxus.import.status.failed.message",
 } as const satisfies Record<DocxImportErrorReason, string>;
 
 const pageSubpageErrorKeys = {
   ...subpageErrorKeys,
-  format: "com.myoxus.import.word.page-format",
+  format: "com.myoxus.import.text-doc.page-format",
 } as const satisfies Record<DocxImportErrorReason, string>;
 
 /**
@@ -98,7 +98,7 @@ export function OfficeFileInsertDialog({
   const isPresentation = isSupportedPresentationFile(file);
   const canConvertToPage = !isPresentation && isPageConvertibleOfficeFile(file);
   const [selected, setSelected] = useState<InsertChoice>(
-    isPresentation ? "subpage" : "word_doc",
+    isPresentation ? "subpage" : "text_doc",
   );
   const [busy, setBusy] = useState(false);
   const [password, setPassword] = useState("");
@@ -118,7 +118,7 @@ export function OfficeFileInsertDialog({
     (errorReason === "password_required" || errorReason === "invalid_password");
   const isUncertainOutcome =
     errorReason === "unknown" &&
-    (selected === "word_doc" || selected === "subpage");
+    (selected === "text_doc" || selected === "subpage");
 
   useEffect(() => {
     mountedRef.current = true;
@@ -235,7 +235,7 @@ export function OfficeFileInsertDialog({
         finishBusy();
         return;
       }
-      if (choice === "word_doc" || (choice === "subpage" && canConvertToPage)) {
+      if (choice === "text_doc" || (choice === "subpage" && canConvertToPage)) {
         // Refuse to share an already-running or unknown-outcome DocsService
         // import attempt so we never link an unrelated document into this page.
         const existingAttempt = docs.docxImport$?.value ?? null;
@@ -257,7 +257,7 @@ export function OfficeFileInsertDialog({
         }
         const priorAttemptId = existingAttempt?.attemptId;
         const originPath = workbench.location$.value.pathname;
-        const importMode = choice === "word_doc" ? "word_doc" : "page";
+        const importMode = choice === "text_doc" ? "text_doc" : "page";
         const result = await docs.importDocx(async () => file, originPath, {
           mode: importMode,
           ...(submittedPassword !== undefined
@@ -357,14 +357,14 @@ export function OfficeFileInsertDialog({
             {!isPresentation ? (
               <SelectableCardRow
                 type="button"
-                data-testid="office-insert-choice-word-doc"
-                selected={selected === "word_doc"}
-                onClick={() => void runChoice("word_doc")}
+                data-testid="office-insert-choice-text-doc"
+                selected={selected === "text_doc"}
+                onClick={() => void runChoice("text_doc")}
               >
                 <Stack>
                   <Group justify="space-between" wrap="nowrap">
                     <Title order={6}>
-                      {t["com.myoxus.office.insert-dialog.word-doc.title"]()}
+                      {t["com.myoxus.office.insert-dialog.text-doc.title"]()}
                     </Title>
                     <Badge>
                       {t["com.myoxus.office.insert-dialog.recommended"]()}
@@ -372,7 +372,7 @@ export function OfficeFileInsertDialog({
                   </Group>
                   <MyoxusText tone="secondary" typographySlot="body-small">
                     {t[
-                      "com.myoxus.office.insert-dialog.word-doc.description"
+                      "com.myoxus.office.insert-dialog.text-doc.description"
                     ]()}
                   </MyoxusText>
                 </Stack>
@@ -459,7 +459,7 @@ export function OfficeFileInsertDialog({
             tone={pptxErrorReason === "unknown" ? "warning" : "error"}
             title={
               pptxErrorReason === "unknown"
-                ? t["com.myoxus.import.word.unknown-title"]()
+                ? t["com.myoxus.import.text-doc.unknown-title"]()
                 : t["com.myoxus.import.status.failed.title"]()
             }
           >
@@ -477,14 +477,14 @@ export function OfficeFileInsertDialog({
               }
               title={
                 isUncertainOutcome
-                  ? t["com.myoxus.import.word.unknown-title"]()
+                  ? t["com.myoxus.import.text-doc.unknown-title"]()
                   : needsPassword
                     ? t["com.myoxus.office.password.title"]()
                     : t["com.myoxus.import.status.failed.title"]()
               }
             >
               {t[
-                (selected === "word_doc"
+                (selected === "text_doc"
                   ? subpageErrorKeys
                   : selected === "subpage"
                     ? pageSubpageErrorKeys

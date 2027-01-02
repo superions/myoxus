@@ -25,7 +25,7 @@ export const iconNameToIcon = {
   edgeless: <EdgelessIcon />,
   presentation: <PresentationIcon />,
   workbook: <TableIcon />,
-  wordDoc: <FileTextIcon />,
+  textDoc: <FileTextIcon />,
   journal: <TodayIcon />,
   tag: <TagIcon />,
   trash: <DeleteIcon />,

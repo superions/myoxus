@@ -180,8 +180,8 @@ export class TemplateInstantiationService extends Service {
         options.regionalPreferences,
       );
       const editorKind = await this.resolveEditorKind(sourceDocId, signal);
-      if (editorKind === "word_document") {
-        // WordDocument templates can only instantiate new standalone Text
+      if (editorKind === "text_document") {
+        // TextDocument templates can only instantiate new standalone Text
         // documents, never overwrite an existing Virgultum Page target.
         if (options.targetDocId) {
           throw new TemplateInstantiationError("source-unavailable");
@@ -197,7 +197,7 @@ export class TemplateInstantiationService extends Service {
           dateLabel: variables.date_long,
           titlePolicy: options.titlePolicy ?? "template",
         });
-        return await this.docsService.instantiateWordDocTemplate(sourceDocId, {
+        return await this.docsService.instantiateTextDocTemplate(sourceDocId, {
           title: resolvedTitle,
           folderId: options.creationContext.folderId,
           signal,

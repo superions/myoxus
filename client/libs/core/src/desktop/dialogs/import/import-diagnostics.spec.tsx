@@ -23,17 +23,17 @@ vi.mock("@myoxus/i18n", () => ({
       `${count} recognized omissions`,
     "com.myoxus.database.document_link.open": () => "Open document",
     "com.myoxus.import.office": () => "Word & Office (.docx, .doc, .odt, .rtf)",
-    "com.myoxus.import.word.password-required": () =>
+    "com.myoxus.import.text-doc.password-required": () =>
       "This document is password-protected.",
-    "com.myoxus.import.word.invalid-password": () =>
+    "com.myoxus.import.text-doc.invalid-password": () =>
       "The password is incorrect.",
     "com.myoxus.office.password.title": () => "Password required",
     "com.myoxus.office.password.placeholder": () => "Document password",
     "com.myoxus.office.password.unlock": () => "Unlock & import",
     "com.myoxus.workspace-import.choose-file": () => "Choose file",
     "com.myoxus.import.status.failed.title": () => "Import failed",
-    "com.myoxus.import.word.unknown-title": () => "Import outcome unknown",
-    "com.myoxus.import.word.unknown": () =>
+    "com.myoxus.import.text-doc.unknown-title": () => "Import outcome unknown",
+    "com.myoxus.import.text-doc.unknown": () =>
       "The document may already exist. Check workspace contents before importing again.",
     "All content": () => "All content",
     "com.myoxus.markdown.math-diagnostics": ({ count }: { count: string }) =>

@@ -7258,23 +7258,23 @@
           "deprecated": false,
           "type": "ReplyObjectType!"
         },
-        "createWordDoc": {
+        "createTextDoc": {
           "args": {
             "input": {
               "deprecated": false,
               "hasDefault": false,
-              "type": "CreateWordDocInput!"
+              "type": "CreateTextDocInput!"
             }
           },
           "deprecated": false,
-          "type": "WordDocMutationResultType!"
+          "type": "TextDocMutationResultType!"
         },
-        "createWordDocComment": {
+        "createTextDocComment": {
           "args": {
             "input": {
               "deprecated": false,
               "hasDefault": false,
-              "type": "CreateWordDocCommentInput!"
+              "type": "CreateTextDocCommentInput!"
             }
           },
           "deprecated": false,
@@ -7843,16 +7843,16 @@
           "deprecated": false,
           "type": "WorkspaceAutomationType!"
         },
-        "duplicateWordDoc": {
+        "duplicateTextDoc": {
           "args": {
             "input": {
               "deprecated": false,
               "hasDefault": false,
-              "type": "DuplicateWordDocInput!"
+              "type": "DuplicateTextDocInput!"
             }
           },
           "deprecated": false,
-          "type": "WordDocMutationResultType!"
+          "type": "TextDocMutationResultType!"
         },
         "emptyWorkspaceTrash": {
           "args": {
@@ -8113,16 +8113,16 @@
           "deprecated": false,
           "type": "WorkspaceTagTransfer!"
         },
-        "instantiateWordDocTemplate": {
+        "instantiateTextDocTemplate": {
           "args": {
             "input": {
               "deprecated": false,
               "hasDefault": false,
-              "type": "InstantiateWordDocTemplateInput!"
+              "type": "InstantiateTextDocTemplateInput!"
             }
           },
           "deprecated": false,
-          "type": "WordDocMutationResultType!"
+          "type": "TextDocMutationResultType!"
         },
         "inviteMembers": {
           "args": {
@@ -8614,16 +8614,16 @@
           "deprecated": false,
           "type": "PasskeyCredentialType!"
         },
-        "renameWordDoc": {
+        "renameTextDoc": {
           "args": {
             "input": {
               "deprecated": false,
               "hasDefault": false,
-              "type": "RenameWordDocInput!"
+              "type": "RenameTextDocInput!"
             }
           },
           "deprecated": false,
-          "type": "RenameWordDocResultType!"
+          "type": "RenameTextDocResultType!"
         },
         "renameWorkspaceTag": {
           "args": {
@@ -9539,16 +9539,16 @@
           "deprecated": false,
           "type": "Boolean!"
         },
-        "unlockWordDocProtection": {
+        "unlockTextDocProtection": {
           "args": {
             "input": {
               "deprecated": false,
               "hasDefault": false,
-              "type": "UnlockWordDocProtectionInput!"
+              "type": "UnlockTextDocProtectionInput!"
             }
           },
           "deprecated": false,
-          "type": "UnlockWordDocProtectionResultType!"
+          "type": "UnlockTextDocProtectionResultType!"
         },
         "unpinDocumentVersion": {
           "args": {
@@ -11093,18 +11093,7 @@
           "deprecated": false,
           "type": "[ServerUserSearchResult!]!"
         },
-        "user": {
-          "args": {
-            "email": {
-              "deprecated": false,
-              "hasDefault": false,
-              "type": "String!"
-            }
-          },
-          "deprecated": false,
-          "type": "UserOrLimitedUser"
-        },
-        "wordDocInfo": {
+        "textDocInfo": {
           "args": {
             "docId": {
               "deprecated": false,
@@ -11118,7 +11107,18 @@
             }
           },
           "deprecated": false,
-          "type": "WordDocInfoType!"
+          "type": "TextDocInfoType!"
+        },
+        "user": {
+          "args": {
+            "email": {
+              "deprecated": false,
+              "hasDefault": false,
+              "type": "String!"
+            }
+          },
+          "deprecated": false,
+          "type": "UserOrLimitedUser"
         },
         "workspace": {
           "args": {
@@ -15404,6 +15404,10 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "textDocDurableId": {
+          "deprecated": false,
+          "type": "String"
+        },
         "updatedAt": {
           "deprecated": false,
           "type": "DateTime!"
@@ -15411,10 +15415,6 @@
         "user": {
           "deprecated": false,
           "type": "PublicUserType!"
-        },
-        "wordDurableId": {
-          "deprecated": false,
-          "type": "String"
         }
       },
       "kind": "OBJECT",
@@ -15506,6 +15506,10 @@
           "deprecated": false,
           "type": "Boolean!"
         },
+        "textDocDurableId": {
+          "deprecated": false,
+          "type": "String"
+        },
         "unread": {
           "deprecated": false,
           "type": "Boolean!"
@@ -15513,10 +15517,6 @@
         "updatedAt": {
           "deprecated": false,
           "type": "DateTime!"
-        },
-        "wordDurableId": {
-          "deprecated": false,
-          "type": "String"
         },
         "workspaceId": {
           "deprecated": false,
@@ -17306,33 +17306,12 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
-    "CreateUserInput": {
-      "fields": {
-        "email": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String!"
-        },
-        "name": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String"
-        },
-        "password": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String"
-        }
-      },
-      "kind": "INPUT_OBJECT",
-      "scope": "public"
-    },
-    "CreateWordDocCommentInput": {
+    "CreateTextDocCommentInput": {
       "fields": {
         "anchor": {
           "deprecated": false,
           "hasDefault": false,
-          "type": "WordDocCommentAnchorInput!"
+          "type": "TextDocCommentAnchorInput!"
         },
         "attachmentKeys": {
           "deprecated": false,
@@ -17358,7 +17337,7 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
-    "CreateWordDocInput": {
+    "CreateTextDocInput": {
       "fields": {
         "folderId": {
           "deprecated": false,
@@ -17379,6 +17358,27 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "ID!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "CreateUserInput": {
+      "fields": {
+        "email": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "name": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "password": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
         }
       },
       "kind": "INPUT_OBJECT",
@@ -26186,7 +26186,7 @@
         },
         {
           "deprecated": false,
-          "name": "WORD_DOCUMENT"
+          "name": "TEXT_DOCUMENT"
         },
         {
           "deprecated": false,
@@ -28640,7 +28640,7 @@
       "kind": "OBJECT",
       "scope": "public"
     },
-    "DuplicateWordDocInput": {
+    "DuplicateTextDocInput": {
       "fields": {
         "discardMailMerge": {
           "deprecated": false,
@@ -28830,6 +28830,14 @@
           "deprecated": false,
           "type": "[TemplateCatalogViewType!]"
         },
+        "textDocShowPageGuides": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "textDocShowRuler": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
         "timeFormat": {
           "deprecated": false,
           "type": "String!"
@@ -28837,14 +28845,6 @@
         "timezone": {
           "deprecated": false,
           "type": "String!"
-        },
-        "wordDocShowPageGuides": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
-        "wordDocShowRuler": {
-          "deprecated": false,
-          "type": "Boolean!"
         },
         "workbenchToolLayouts": {
           "deprecated": false,
@@ -31134,7 +31134,7 @@
         }
       ]
     },
-    "InstantiateWordDocTemplateInput": {
+    "InstantiateTextDocTemplateInput": {
       "fields": {
         "folderId": {
           "deprecated": false,
@@ -35846,7 +35846,7 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
-    "RenameWordDocInput": {
+    "RenameTextDocInput": {
       "fields": {
         "docId": {
           "deprecated": false,
@@ -35867,7 +35867,7 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
-    "RenameWordDocResultType": {
+    "RenameTextDocResultType": {
       "fields": {
         "docId": {
           "deprecated": false,
@@ -35992,6 +35992,10 @@
           "deprecated": false,
           "type": "ID!"
         },
+        "textDocDurableId": {
+          "deprecated": false,
+          "type": "String"
+        },
         "updatedAt": {
           "deprecated": false,
           "type": "DateTime!"
@@ -35999,10 +36003,6 @@
         "user": {
           "deprecated": false,
           "type": "PublicUserType!"
-        },
-        "wordDurableId": {
-          "deprecated": false,
-          "type": "String"
         }
       },
       "kind": "OBJECT",
@@ -39702,6 +39702,191 @@
         }
       ]
     },
+    "TextDocCommentAnchorInput": {
+      "fields": {
+        "endRelPos": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "paraId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        },
+        "quote": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String"
+        },
+        "startRelPos": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Int!"
+        },
+        "storyId": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "String!"
+        }
+      },
+      "kind": "INPUT_OBJECT",
+      "scope": "public"
+    },
+    "TextDocEditProtection": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "Comments"
+        },
+        {
+          "deprecated": false,
+          "name": "FormattingOnly"
+        },
+        {
+          "deprecated": false,
+          "name": "Forms"
+        },
+        {
+          "deprecated": false,
+          "name": "ReadOnly"
+        },
+        {
+          "deprecated": false,
+          "name": "TrackedChanges"
+        }
+      ]
+    },
+    "TextDocInfoType": {
+      "fields": {
+        "createdAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "docId": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "edited": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "headPackageBytes": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "originalPackageBytes": {
+          "deprecated": false,
+          "type": "Int!"
+        },
+        "packageFlavor": {
+          "deprecated": false,
+          "type": "TextDocPackageFlavor!"
+        },
+        "protectedFlags": {
+          "deprecated": false,
+          "type": "TextDocProtectedFlagsType!"
+        },
+        "sourceFormat": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "title": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "updatedAt": {
+          "deprecated": false,
+          "type": "DateTime!"
+        },
+        "workspaceId": {
+          "deprecated": false,
+          "type": "ID!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "TextDocMutationResultType": {
+      "fields": {
+        "docId": {
+          "deprecated": false,
+          "type": "String!"
+        },
+        "packageFlavor": {
+          "deprecated": false,
+          "type": "TextDocPackageFlavor!"
+        },
+        "protectedFlags": {
+          "deprecated": false,
+          "type": "TextDocProtectedFlagsType!"
+        },
+        "title": {
+          "deprecated": false,
+          "type": "String!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
+    "TextDocPackageFlavor": {
+      "kind": "ENUM",
+      "scope": "public",
+      "values": [
+        {
+          "deprecated": false,
+          "name": "Docm"
+        },
+        {
+          "deprecated": false,
+          "name": "Docx"
+        },
+        {
+          "deprecated": false,
+          "name": "Dotm"
+        },
+        {
+          "deprecated": false,
+          "name": "Dotx"
+        }
+      ]
+    },
+    "TextDocProtectedFlagsType": {
+      "fields": {
+        "canUnlockInPlace": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "editRestriction": {
+          "deprecated": false,
+          "type": "TextDocEditProtection"
+        },
+        "hasPasswordHash": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "isProtected": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "protectFormatting": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "signed": {
+          "deprecated": false,
+          "type": "Boolean!"
+        },
+        "writeProtected": {
+          "deprecated": false,
+          "type": "Boolean!"
+        }
+      },
+      "kind": "OBJECT",
+      "scope": "public"
+    },
     "ThemeCatalogType": {
       "fields": {
         "catalogHash": {
@@ -40317,7 +40502,7 @@
       "kind": "OBJECT",
       "scope": "public"
     },
-    "UnlockWordDocProtectionInput": {
+    "UnlockTextDocProtectionInput": {
       "fields": {
         "docId": {
           "deprecated": false,
@@ -40338,7 +40523,7 @@
       "kind": "INPUT_OBJECT",
       "scope": "public"
     },
-    "UnlockWordDocProtectionResultType": {
+    "UnlockTextDocProtectionResultType": {
       "fields": {
         "docId": {
           "deprecated": false,
@@ -40346,7 +40531,7 @@
         },
         "protectedFlags": {
           "deprecated": false,
-          "type": "WordDocProtectedFlagsType!"
+          "type": "TextDocProtectedFlagsType!"
         }
       },
       "kind": "OBJECT",
@@ -41300,6 +41485,16 @@
           "hasDefault": false,
           "type": "[TemplateCatalogViewInput!]"
         },
+        "textDocShowPageGuides": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
+        "textDocShowRuler": {
+          "deprecated": false,
+          "hasDefault": false,
+          "type": "Boolean"
+        },
         "timeFormat": {
           "deprecated": false,
           "hasDefault": false,
@@ -41309,16 +41504,6 @@
           "deprecated": false,
           "hasDefault": false,
           "type": "String"
-        },
-        "wordDocShowPageGuides": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "Boolean"
-        },
-        "wordDocShowRuler": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "Boolean"
         },
         "workbenchToolLayouts": {
           "deprecated": false,
@@ -42002,6 +42187,14 @@
           "deprecated": false,
           "type": "[TemplateCatalogViewType!]"
         },
+        "textDocShowPageGuides": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
+        "textDocShowRuler": {
+          "deprecated": false,
+          "type": "Boolean"
+        },
         "timeFormat": {
           "deprecated": false,
           "type": "String"
@@ -42009,14 +42202,6 @@
         "timezone": {
           "deprecated": false,
           "type": "String"
-        },
-        "wordDocShowPageGuides": {
-          "deprecated": false,
-          "type": "Boolean"
-        },
-        "wordDocShowRuler": {
-          "deprecated": false,
-          "type": "Boolean"
         },
         "workbenchToolLayouts": {
           "deprecated": false,
@@ -42409,191 +42594,6 @@
         "message": {
           "deprecated": false,
           "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "WordDocCommentAnchorInput": {
-      "fields": {
-        "endRelPos": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "Int!"
-        },
-        "paraId": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String!"
-        },
-        "quote": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String"
-        },
-        "startRelPos": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "Int!"
-        },
-        "storyId": {
-          "deprecated": false,
-          "hasDefault": false,
-          "type": "String!"
-        }
-      },
-      "kind": "INPUT_OBJECT",
-      "scope": "public"
-    },
-    "WordDocEditProtection": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "Comments"
-        },
-        {
-          "deprecated": false,
-          "name": "FormattingOnly"
-        },
-        {
-          "deprecated": false,
-          "name": "Forms"
-        },
-        {
-          "deprecated": false,
-          "name": "ReadOnly"
-        },
-        {
-          "deprecated": false,
-          "name": "TrackedChanges"
-        }
-      ]
-    },
-    "WordDocInfoType": {
-      "fields": {
-        "createdAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "docId": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "edited": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
-        "headPackageBytes": {
-          "deprecated": false,
-          "type": "Int!"
-        },
-        "originalPackageBytes": {
-          "deprecated": false,
-          "type": "Int!"
-        },
-        "packageFlavor": {
-          "deprecated": false,
-          "type": "WordDocPackageFlavor!"
-        },
-        "protectedFlags": {
-          "deprecated": false,
-          "type": "WordDocProtectedFlagsType!"
-        },
-        "sourceFormat": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "title": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "updatedAt": {
-          "deprecated": false,
-          "type": "DateTime!"
-        },
-        "workspaceId": {
-          "deprecated": false,
-          "type": "ID!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "WordDocMutationResultType": {
-      "fields": {
-        "docId": {
-          "deprecated": false,
-          "type": "String!"
-        },
-        "packageFlavor": {
-          "deprecated": false,
-          "type": "WordDocPackageFlavor!"
-        },
-        "protectedFlags": {
-          "deprecated": false,
-          "type": "WordDocProtectedFlagsType!"
-        },
-        "title": {
-          "deprecated": false,
-          "type": "String!"
-        }
-      },
-      "kind": "OBJECT",
-      "scope": "public"
-    },
-    "WordDocPackageFlavor": {
-      "kind": "ENUM",
-      "scope": "public",
-      "values": [
-        {
-          "deprecated": false,
-          "name": "Docm"
-        },
-        {
-          "deprecated": false,
-          "name": "Docx"
-        },
-        {
-          "deprecated": false,
-          "name": "Dotm"
-        },
-        {
-          "deprecated": false,
-          "name": "Dotx"
-        }
-      ]
-    },
-    "WordDocProtectedFlagsType": {
-      "fields": {
-        "canUnlockInPlace": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
-        "editRestriction": {
-          "deprecated": false,
-          "type": "WordDocEditProtection"
-        },
-        "hasPasswordHash": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
-        "isProtected": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
-        "protectFormatting": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
-        "signed": {
-          "deprecated": false,
-          "type": "Boolean!"
-        },
-        "writeProtected": {
-          "deprecated": false,
-          "type": "Boolean!"
         }
       },
       "kind": "OBJECT",

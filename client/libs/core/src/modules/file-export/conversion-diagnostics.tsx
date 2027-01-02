@@ -129,6 +129,6 @@ export function workbookDownloadError(
   if (error instanceof NativeFileExportUnavailable)
     return t["com.myoxus.workbook.download-update"]();
   if (error instanceof WorkbookSaveError)
-    return t["com.myoxus.export.word.save-failed"]();
+    return t["com.myoxus.export.docx.save-failed"]();
   return t["com.myoxus.workbook.download-error"]();
 }

@@ -9,8 +9,8 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use yjs::word_doc_guard::{
-  WORD_DOC_MAX_UPDATE_BYTES, WORD_DOC_ROOT_KEY, WordDocBlockKind, extract_word_doc_blocks_from_doc, has_word_doc_root,
+use yjs::text_doc_guard::{
+  TEXT_DOC_MAX_UPDATE_BYTES, TEXT_DOC_ROOT_KEY, TextDocBlockKind, extract_text_doc_blocks_from_doc, has_text_doc_root,
 };
 use yrs::updates::decoder::DecodeLimits;
 use yrs::{Any, Doc, Map, OffsetKind, Options, Out, ReadTxn, Transact, Update};
@@ -18,7 +18,7 @@ use yrs::{Any, Doc, Map, OffsetKind, Options, Out, ReadTxn, Transact, Update};
 use super::materialize::TextDocMaterializeError;
 use super::yjs_schema::{BODY_STORY_ID, meta_keys, root_keys, story_keys};
 
-/// Extracted plain-text projection derived strictly from `myoxus:word-doc` Yjs state.
+/// Extracted plain-text projection derived strictly from `myoxus:text-doc` Yjs state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TextDocExtractedText {
   /// Full searchable text across body, headers/footers, footnotes, endnotes, text boxes, and tables.
@@ -35,29 +35,29 @@ pub struct TextDocExtractedText {
   pub partial: bool,
 }
 
-/// Returns `true` when `yjs_bytes` decodes cleanly as a `myoxus:word-doc` snapshot.
+/// Returns `true` when `yjs_bytes` decodes cleanly as a `myoxus:text-doc` snapshot.
 pub fn is_text_doc_yjs(yjs_bytes: &[u8]) -> bool {
   decode_if_text_doc_yjs(yjs_bytes).is_ok_and(|doc| doc.is_some())
 }
 
-/// Decode `yjs_bytes` once and return `Ok(Some(doc))` when it carries a `myoxus:word-doc`
-/// root map, or `Ok(None)` for empty payloads, non-Word documents, or payloads above
-/// `WORD_DOC_MAX_UPDATE_BYTES` (allowing callers with known non-Word documents to keep
+/// Decode `yjs_bytes` once and return `Ok(Some(doc))` when it carries a `myoxus:text-doc`
+/// root map, or `Ok(None)` for empty payloads, non-Text documents, or payloads above
+/// `TEXT_DOC_MAX_UPDATE_BYTES` (allowing callers with known non-Text documents to keep
 /// their own size policies while avoiding double decoding).
 ///
 /// Callers that already know a document is a `TextDocument` should call
 /// [`extract_text_doc_text_from_yjs`] directly so `ExceedsMaxBytes` fails closed.
 pub fn decode_if_text_doc_yjs(yjs_bytes: &[u8]) -> Result<Option<Doc>, TextDocMaterializeError> {
-  if yjs_bytes.is_empty() || yjs_bytes.len() > WORD_DOC_MAX_UPDATE_BYTES {
+  if yjs_bytes.is_empty() || yjs_bytes.len() > TEXT_DOC_MAX_UPDATE_BYTES {
     return Ok(None);
   }
   let doc = decode_text_doc_yjs(yjs_bytes)?;
-  Ok(has_word_doc_root(&doc).then_some(doc))
+  Ok(has_text_doc_root(&doc).then_some(doc))
 }
 
-/// Decode a `myoxus:word-doc` Yjs v1 snapshot with UTF-16 offset semantics and strict limits.
+/// Decode a `myoxus:text-doc` Yjs v1 snapshot with UTF-16 offset semantics and strict limits.
 pub fn decode_text_doc_yjs(yjs_bytes: &[u8]) -> Result<Doc, TextDocMaterializeError> {
-  if yjs_bytes.len() > WORD_DOC_MAX_UPDATE_BYTES {
+  if yjs_bytes.len() > TEXT_DOC_MAX_UPDATE_BYTES {
     return Err(TextDocMaterializeError::ExceedsMaxBytes);
   }
   let doc = Doc::with_options(Options {
@@ -75,7 +75,7 @@ pub fn decode_text_doc_yjs(yjs_bytes: &[u8]) -> Result<Doc, TextDocMaterializeEr
   Ok(doc)
 }
 
-/// Extract searchable plain text, headings, markdown, and excerpt from a `myoxus:word-doc` Yjs snapshot.
+/// Extract searchable plain text, headings, markdown, and excerpt from a `myoxus:text-doc` Yjs snapshot.
 pub fn extract_text_doc_text_from_yjs(yjs_bytes: &[u8]) -> Result<TextDocExtractedText, TextDocMaterializeError> {
   if yjs_bytes.is_empty() {
     return Ok(TextDocExtractedText::default());
@@ -86,7 +86,7 @@ pub fn extract_text_doc_text_from_yjs(yjs_bytes: &[u8]) -> Result<TextDocExtract
 
 /// Extract searchable plain text, headings, markdown, and excerpt from an open `yrs::Doc`.
 pub fn extract_text_doc_text_from_doc(doc: &Doc) -> Result<TextDocExtractedText, TextDocMaterializeError> {
-  let extracted = extract_word_doc_blocks_from_doc(doc)?;
+  let extracted = extract_text_doc_blocks_from_doc(doc)?;
   let heading_levels = collect_body_heading_levels(doc);
 
   let mut headings = Vec::new();
@@ -102,7 +102,7 @@ pub fn extract_text_doc_text_from_doc(doc: &Doc) -> Result<TextDocExtractedText,
       continue;
     }
     word_count = word_count.saturating_add(text.split_whitespace().count());
-    if block.kind == WordDocBlockKind::Paragraph
+    if block.kind == TextDocBlockKind::Paragraph
       && let Some(&level) = heading_levels.get(&block.id)
     {
       let single_line = collapse_whitespace(text);
@@ -128,7 +128,7 @@ pub fn extract_text_doc_text_from_doc(doc: &Doc) -> Result<TextDocExtractedText,
   })
 }
 
-/// Extract a bounded plain-text preview excerpt from a `myoxus:word-doc` Yjs snapshot.
+/// Extract a bounded plain-text preview excerpt from a `myoxus:text-doc` Yjs snapshot.
 pub fn extract_text_doc_excerpt_from_yjs(
   yjs_bytes: &[u8],
   max_chars: usize,
@@ -145,7 +145,7 @@ pub fn extract_text_doc_excerpt_from_doc(doc: &Doc, max_chars: usize) -> Result<
   if max_chars == 0 {
     return Ok(String::new());
   }
-  let extracted = extract_word_doc_blocks_from_doc(doc)?;
+  let extracted = extract_text_doc_blocks_from_doc(doc)?;
   Ok(bounded_excerpt(&extracted.body_final_text, max_chars))
 }
 
@@ -184,7 +184,7 @@ fn bounded_excerpt(input: &str, max_chars: usize) -> String {
 pub(crate) fn collect_body_heading_levels(doc: &Doc) -> BTreeMap<String, u8> {
   let mut levels = BTreeMap::new();
   let txn = doc.transact();
-  let Some(root) = txn.get_map(WORD_DOC_ROOT_KEY) else {
+  let Some(root) = txn.get_map(TEXT_DOC_ROOT_KEY) else {
     return levels;
   };
   let style_outline_levels = collect_style_outline_levels(&root, &txn);

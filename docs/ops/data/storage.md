@@ -26,8 +26,8 @@ one side is not a valid restore point.
 
 | Store                    | Content                                                                                                                                                                                                                                                                                          | Include in backups?            |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------ |
-| PostgreSQL               | Users, sessions, workspaces, document history (`doc_history_blob_pins`), native Text document metadata/package records (`document_word_docs`/`document_word_doc_packages`), inline workbooks (`document_workbooks`/`workbook_revisions`), configuration, audit state, and template/blob metadata | Yes                            |
-| Primary blob storage     | Workspace blobs (`{workspace_id}/`), native Text document OOXML packages (`word-doc-packages/`), avatars, Copilot outputs, PDF exports/brand/fonts/ICC/templates, template registry bundles/previews, and active staging objects                                                                 | Yes                            |
+| PostgreSQL               | Users, sessions, workspaces, document history (`doc_history_blob_pins`), native Text document metadata/package records (`document_text_docs`/`document_text_doc_packages`), inline workbooks (`document_workbooks`/`workbook_revisions`), configuration, audit state, and template/blob metadata | Yes                            |
+| Primary blob storage     | Workspace blobs (`{workspace_id}/`), native Text document OOXML packages (`text-doc-packages/`), avatars, Copilot outputs, PDF exports/brand/fonts/ICC/templates, template registry bundles/previews, and active staging objects                                                                 | Yes                            |
 | Local branding directory | Operator web/style branding assets (`brand_assets.storage_kind = 'style_static'`) under `branding.style_dir`                                                                                                                                                                                     | Yes                            |
 | Redis / Valkey           | Session cache, queues, locks, document cache, and socket fan-out                                                                                                                                                                                                                                 | No; rebuild from durable state |
 
@@ -46,10 +46,10 @@ authoritative namespace:
   `__multipart/{upload_id}/`, `git-sync-staging/{profile_id}/{uuid}`,
   `workspace-content/{op_id}/...`, `workspace-import/{actor_id}/{import_id}`,
   and ephemeral `startup-probe/`.
-- **Native Text document packages (`word-doc-packages/{object_id}`):**
+- **Native Text document packages (`text-doc-packages/{object_id}`):**
   immutable uploaded and materialized `.docx`/`.docm`/`.dotx`/`.dotm` packages
-  owned by `document_word_docs`, `document_word_doc_packages`, and historical
-  version pins via `doc_histories.word_doc_package_id` (while historical
+  owned by `document_text_docs`, `document_text_doc_packages`, and historical
+  version pins via `doc_histories.text_doc_package_id` (while historical
   workspace media references are pinned in `doc_history_blob_pins`; protected
   from blob GC while active or pinned by version history).
 - **Global assets:** `avatars/`, `copilot-output/{workspace_id}/{user_id}/{file_id}`,

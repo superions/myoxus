@@ -286,10 +286,10 @@ pub struct ServiceRegistry {
   /// PDF-Export V2 blob store (templates/brand/fonts/icc). Optional for the
   /// same reason as `pdf_icc_repo`.
   pub(crate) pdf_blob_store: Option<Arc<myoxus_infrastructure::pdf_export::PdfBlobStore>>,
-  /// Authoritative `WordDocPackages` object-storage adapter for native Text documents.
-  /// Narrow in-memory tests fall back to `word_doc_in_memory_package_store`; production
+  /// Authoritative `TextDocPackages` object-storage adapter for native Text documents.
+  /// Narrow in-memory tests fall back to `text_doc_in_memory_package_store`; production
   /// composition requires wiring `TextDocPackageStore`.
-  pub(crate) word_doc_package_store: Option<Arc<dyn myoxus_application::ports::blob::TextDocPackageStoragePort>>,
+  pub(crate) text_doc_package_store: Option<Arc<dyn myoxus_application::ports::blob::TextDocPackageStoragePort>>,
   /// PDF-Export V2 template registry (P-PDF-TPL-08). Backs both admin
   /// templated CRUD and the workspace-scoped read-only listing
   /// (`P-PDF-TPL-10`). Optional for the same reason as `pdf_icc_repo`.
@@ -748,11 +748,11 @@ pub struct ApiStateInner {
   pub preview_runtime: Arc<PreviewRuntime>,
   /// Shared per-state in-memory fallback package store used only in narrow tests
   /// where production `TextDocPackageStore` is not attached.
-  pub(crate) word_doc_in_memory_package_store: Arc<myoxus_application::ports::blob::InMemoryTextDocPackageStore>,
-  /// Bounded private cache for `WordDocument` preview metadata and page PNGs.
-  pub(crate) word_doc_preview_cache: Arc<myoxus_application::text_doc::TextDocPreviewCache>,
-  /// Bounded concurrency permits for `WordDocument` upload, import, preview, and export routes.
-  pub(crate) word_doc_semaphores: crate::handlers::word_doc::WordDocSemaphores,
+  pub(crate) text_doc_in_memory_package_store: Arc<myoxus_application::ports::blob::InMemoryTextDocPackageStore>,
+  /// Bounded private cache for `TextDocument` preview metadata and page PNGs.
+  pub(crate) text_doc_preview_cache: Arc<myoxus_application::text_doc::TextDocPreviewCache>,
+  /// Bounded concurrency permits for `TextDocument` upload, import, preview, and export routes.
+  pub(crate) text_doc_semaphores: crate::handlers::text_doc::TextDocSemaphores,
   /// Runtime-configurable logging service (P33-B).
   ///
   /// `None` only in minimal test configurations where no reload handle
@@ -1054,7 +1054,7 @@ impl ApiState {
           pdf_icc_repo: None,
           pdf_font_repo: None,
           pdf_blob_store: None,
-          word_doc_package_store: None,
+          text_doc_package_store: None,
           pdf_template_repo: None,
           pdf_system_catalog: None,
           pdf_assignment_repo: None,
@@ -1109,9 +1109,9 @@ impl ApiState {
         },
         query_cache,
         preview_runtime,
-        word_doc_in_memory_package_store: Arc::new(myoxus_application::ports::blob::InMemoryTextDocPackageStore::new()),
-        word_doc_preview_cache: Arc::new(myoxus_application::text_doc::TextDocPreviewCache::default()),
-        word_doc_semaphores: crate::handlers::word_doc::WordDocSemaphores::default(),
+        text_doc_in_memory_package_store: Arc::new(myoxus_application::ports::blob::InMemoryTextDocPackageStore::new()),
+        text_doc_preview_cache: Arc::new(myoxus_application::text_doc::TextDocPreviewCache::default()),
+        text_doc_semaphores: crate::handlers::text_doc::TextDocSemaphores::default(),
         socket_io: Arc::new(std::sync::RwLock::new(None)),
         logging: None,
         redis_ws_adapter: None,
@@ -1293,7 +1293,7 @@ impl ApiState {
           pdf_icc_repo: None,
           pdf_font_repo: None,
           pdf_blob_store: None,
-          word_doc_package_store: None,
+          text_doc_package_store: None,
           pdf_template_repo: None,
           pdf_system_catalog: None,
           pdf_assignment_repo: None,
@@ -1348,9 +1348,9 @@ impl ApiState {
         },
         query_cache,
         preview_runtime,
-        word_doc_in_memory_package_store: Arc::new(myoxus_application::ports::blob::InMemoryTextDocPackageStore::new()),
-        word_doc_preview_cache: Arc::new(myoxus_application::text_doc::TextDocPreviewCache::default()),
-        word_doc_semaphores: crate::handlers::word_doc::WordDocSemaphores::default(),
+        text_doc_in_memory_package_store: Arc::new(myoxus_application::ports::blob::InMemoryTextDocPackageStore::new()),
+        text_doc_preview_cache: Arc::new(myoxus_application::text_doc::TextDocPreviewCache::default()),
+        text_doc_semaphores: crate::handlers::text_doc::TextDocSemaphores::default(),
         socket_io: Arc::new(std::sync::RwLock::new(None)),
         logging: None,
         redis_ws_adapter: None,
@@ -1519,8 +1519,8 @@ impl ApiState {
         "template_registry_service",
         self.services.template_registry_service.is_none(),
       ),
+      ("text_doc_package_store", self.services.text_doc_package_store.is_none()),
       ("webauthn_service", self.services.webauthn_service.is_none()),
-      ("word_doc_package_store", self.services.word_doc_package_store.is_none()),
       (
         "workspace_automation_service",
         self.services.workspace_automation_service.is_none(),
@@ -2273,7 +2273,7 @@ impl ApiState {
       .with_organization_context(self.organization_template_context_service())
       .with_workspace_context(self.workspace().clone())
       .with_account(Arc::new(self.clone()))
-      .with_text_docs(self.word_doc_service()),
+      .with_text_docs(self.text_doc_service()),
     ))
   }
 
@@ -2768,47 +2768,47 @@ impl ApiState {
   }
 
   /// Wire the production `TextDocPackageStore` for native Text documents (`WD-04b`).
-  pub fn with_word_doc_package_store(
+  pub fn with_text_doc_package_store(
     mut self,
     store: Arc<dyn myoxus_application::ports::blob::TextDocPackageStoragePort>,
   ) -> Self {
     let inner = self.inner_mut();
-    inner.services.word_doc_package_store = Some(store);
+    inner.services.text_doc_package_store = Some(store);
     self
   }
 
-  /// Resolve the active `WordDocPackages` storage port (falling back to the
+  /// Resolve the active `TextDocPackages` storage port (falling back to the
   /// state-scoped in-memory store only in narrow tests).
-  pub fn word_doc_package_store(&self) -> Arc<dyn myoxus_application::ports::blob::TextDocPackageStoragePort> {
+  pub fn text_doc_package_store(&self) -> Arc<dyn myoxus_application::ports::blob::TextDocPackageStoragePort> {
     self
       .services
-      .word_doc_package_store
+      .text_doc_package_store
       .clone()
-      .unwrap_or_else(|| self.word_doc_in_memory_package_store.clone())
+      .unwrap_or_else(|| self.text_doc_in_memory_package_store.clone())
   }
 
-  /// Authoritative native `WordDocument` service bound to current state services.
-  pub fn word_doc_service(&self) -> Arc<myoxus_application::text_doc::TextDocService> {
+  /// Authoritative native `TextDocument` service bound to current state services.
+  pub fn text_doc_service(&self) -> Arc<myoxus_application::text_doc::TextDocService> {
     Arc::new(
       myoxus_application::text_doc::TextDocService::new(
         Arc::new(self.doc().clone()),
         self.permission_service(),
         self.blob_service(),
-        self.word_doc_package_store(),
+        self.text_doc_package_store(),
         self.audit_recorder().clone(),
       )
       .with_comments(self.comment().store_arc(), self.auth().store.clone()),
     )
   }
 
-  /// Bounded private preview cache for `WordDocument` metadata and page PNGs.
-  pub fn word_doc_preview_cache(&self) -> Arc<myoxus_application::text_doc::TextDocPreviewCache> {
-    self.word_doc_preview_cache.clone()
+  /// Bounded private preview cache for `TextDocument` metadata and page PNGs.
+  pub fn text_doc_preview_cache(&self) -> Arc<myoxus_application::text_doc::TextDocPreviewCache> {
+    self.text_doc_preview_cache.clone()
   }
 
-  /// Bounded concurrency semaphores for `WordDocument` HTTP routes.
-  pub fn word_doc_semaphores(&self) -> &crate::handlers::word_doc::WordDocSemaphores {
-    &self.word_doc_semaphores
+  /// Bounded concurrency semaphores for `TextDocument` HTTP routes.
+  pub fn text_doc_semaphores(&self) -> &crate::handlers::text_doc::TextDocSemaphores {
+    &self.text_doc_semaphores
   }
 
   /// P-PDF-TPL-08: wire the template registry repository.
@@ -3806,8 +3806,8 @@ oauth:
         "search_repository",
         "task_recurrence_service",
         "template_registry_service",
+        "text_doc_package_store",
         "webauthn_service",
-        "word_doc_package_store",
         "workspace_automation_service",
         "workspace_content_cluster_coordinator",
         "workspace_content_control_service",

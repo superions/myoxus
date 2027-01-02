@@ -287,6 +287,23 @@ impl SqlxBlobStore {
     Self::is_import_object_unreferenced_in_tx(tx, storage_key, exclude_promotion_id).await
   }
 
+  fn bound_extracted_search_text(extracted_search_text: Option<&str>) -> Option<&str> {
+    extracted_search_text
+      .map(|raw| {
+        let trimmed = raw.trim();
+        if trimmed.len() <= 65_536 {
+          trimmed
+        } else {
+          let mut end = 65_536;
+          while end > 0 && !trimmed.is_char_boundary(end) {
+            end -= 1;
+          }
+          &trimmed[..end]
+        }
+      })
+      .filter(|text| !text.is_empty())
+  }
+
   /// Persist bounded extracted plain text (`<= 65536` UTF-8 bytes) on a
   /// content-addressed `blobs` row inside the caller's transaction so
   /// `SearchService::current_text_projection` can index binary attachment text
@@ -297,19 +314,7 @@ impl SqlxBlobStore {
     blob_key: &str,
     extracted_search_text: Option<&str>,
   ) -> AuthResult<()> {
-    let bounded = extracted_search_text.map(|raw| {
-      let trimmed = raw.trim();
-      if trimmed.len() <= 65_536 {
-        trimmed
-      } else {
-        let mut end = 65_536;
-        while end > 0 && !trimmed.is_char_boundary(end) {
-          end -= 1;
-        }
-        &trimmed[..end]
-      }
-    });
-    let value = bounded.filter(|text| !text.is_empty());
+    let value = Self::bound_extracted_search_text(extracted_search_text);
     sqlx::query(
       "UPDATE blobs
        SET extracted_search_text = COALESCE($3, extracted_search_text),
@@ -887,6 +892,73 @@ impl BlobStore for SqlxBlobStore {
     } else {
       info!(%workspace_id, key = %key.as_str(), status = status_str, "blob status updated");
     }
+    Ok(())
+  }
+
+  /// Atomically transition an in-flight (`pending` / `uploading`) blob to
+  /// `completed` and persist bounded `extracted_search_text` in the same SQL
+  /// statement. Fails closed when no matching in-flight row exists.
+  #[instrument(skip(self, extracted_search_text))]
+  async fn complete_blob_upload_with_search_text(
+    &self,
+    workspace_id: Uuid,
+    key: &BlobKey,
+    extracted_search_text: Option<&str>,
+  ) -> AuthResult<()> {
+    let value = Self::bound_extracted_search_text(extracted_search_text);
+    let result = sqlx::query(
+      "UPDATE blobs
+       SET status = 'completed',
+           extracted_search_text = COALESCE($3, extracted_search_text),
+           updated_at = now()
+       WHERE workspace_id = $1
+         AND key = $2
+         AND deleted_at IS NULL
+         AND status IN ('pending', 'uploading')",
+    )
+    .bind(workspace_id)
+    .bind(key.as_str())
+    .bind(value)
+    .execute(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
+    if result.rows_affected() == 0 {
+      warn!(%workspace_id, key = %key.as_str(), "complete_blob_upload_with_search_text found no in-flight blob row");
+      return Err(AuthError::Storage(
+        "blob metadata missing or already finalized during upload completion".to_string(),
+      ));
+    }
+    info!(%workspace_id, key = %key.as_str(), has_search_text = value.is_some(), "blob upload completed with search text");
+    Ok(())
+  }
+
+  /// Backfill bounded `extracted_search_text` on an already-`completed` blob
+  /// without mutating `status`.
+  #[instrument(skip(self, extracted_search_text))]
+  async fn set_completed_blob_search_text(
+    &self,
+    workspace_id: Uuid,
+    key: &BlobKey,
+    extracted_search_text: &str,
+  ) -> AuthResult<()> {
+    let Some(value) = Self::bound_extracted_search_text(Some(extracted_search_text)) else {
+      return Ok(());
+    };
+    sqlx::query(
+      "UPDATE blobs
+       SET extracted_search_text = COALESCE($3, extracted_search_text),
+           updated_at = now()
+       WHERE workspace_id = $1
+         AND key = $2
+         AND deleted_at IS NULL
+         AND status = 'completed'",
+    )
+    .bind(workspace_id)
+    .bind(key.as_str())
+    .bind(value)
+    .execute(&self.pool)
+    .await
+    .map_err(Self::map_db_err)?;
     Ok(())
   }
 

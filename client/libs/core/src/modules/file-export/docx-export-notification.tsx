@@ -31,28 +31,28 @@ type ExportState =
   | { phase: "error"; reason: DocxExportFailure };
 
 const wordPhaseKeys = {
-  sync: "com.myoxus.export.word.syncing",
-  prepare: "com.myoxus.export.word.preparing",
-  save: "com.myoxus.export.word.saving",
+  sync: "com.myoxus.export.docx.syncing",
+  prepare: "com.myoxus.export.docx.preparing",
+  save: "com.myoxus.export.docx.saving",
 } as const;
 
 const odtPhaseKeys = {
-  sync: "com.myoxus.export.word.syncing",
+  sync: "com.myoxus.export.docx.syncing",
   prepare: "com.myoxus.export.odt.preparing",
   save: "com.myoxus.export.odt.saving",
 } as const;
 
 const wordErrorKeys = {
-  unavailable: "com.myoxus.export.word.unavailable",
-  mode: "com.myoxus.export.word.mode",
+  unavailable: "com.myoxus.export.docx.unavailable",
+  mode: "com.myoxus.export.docx.mode",
   permission: "com.myoxus.no-permission",
-  sync: "com.myoxus.export.word.sync-failed",
-  connection: "com.myoxus.export.word.connection",
-  conversion: "com.myoxus.export.word.conversion-failed",
-  empty: "com.myoxus.export.word.empty",
-  size: "com.myoxus.export.word.size",
-  save: "com.myoxus.export.word.save-failed",
-  update: "com.myoxus.export.word.update-required",
+  sync: "com.myoxus.export.docx.sync-failed",
+  connection: "com.myoxus.export.docx.connection",
+  conversion: "com.myoxus.export.docx.conversion-failed",
+  empty: "com.myoxus.export.docx.empty",
+  size: "com.myoxus.export.docx.size",
+  save: "com.myoxus.export.docx.save-failed",
+  update: "com.myoxus.export.docx.update-required",
 } as const;
 
 const odtErrorKeys = {
@@ -63,8 +63,8 @@ const odtErrorKeys = {
   connection: "com.myoxus.export.odt.connection",
   conversion: "com.myoxus.export.odt.conversion-failed",
   empty: "com.myoxus.export.odt.empty",
-  size: "com.myoxus.export.word.size",
-  save: "com.myoxus.export.word.save-failed",
+  size: "com.myoxus.export.docx.size",
+  save: "com.myoxus.export.docx.save-failed",
   update: "com.myoxus.export.odt.update-required",
 } as const;
 
@@ -90,12 +90,12 @@ function OfficeExportNotification({
   const savedLabel =
     format === "odt"
       ? t["com.myoxus.export.odt.saved"]()
-      : t["com.myoxus.export.word.saved"]();
-  const providedLabel = t["com.myoxus.export.word.provided"]();
+      : t["com.myoxus.export.docx.saved"]();
+  const providedLabel = t["com.myoxus.export.docx.provided"]();
   const failedLabel =
     format === "odt"
       ? t["com.myoxus.export.odt.failed"]()
-      : t["com.myoxus.export.word.failed"]();
+      : t["com.myoxus.export.docx.failed"]();
   return (
     <Stack
       data-testid={

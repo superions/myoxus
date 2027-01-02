@@ -817,20 +817,20 @@ img {
 
 /* Public read-only WordDocument pages (WD-04f / WD-05a-3): paginated paper
    sheets plus PDF download action using server-projected semantic tokens. */
-.public-word-doc {
+.public-text-doc {
   display: flex;
   flex-direction: column;
   gap: var(--myoxus-spacing-lg, 1.5rem);
 }
 
-.public-word-toolbar {
+.public-text-toolbar {
   display: flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--myoxus-spacing-sm, 0.75rem);
 }
 
-.public-word-pdf-link {
+.public-text-pdf-link {
   display: inline-flex;
   align-items: center;
   gap: var(--myoxus-spacing-xs, 0.5rem);
@@ -846,24 +846,24 @@ img {
   text-decoration: none;
 }
 
-.public-word-pdf-link:hover {
+.public-text-pdf-link:hover {
   background: var(--myoxus-sem-surface-muted);
   border-color: var(--myoxus-sem-link-default);
 }
 
-.public-word-pdf-link:focus-visible {
+.public-text-pdf-link:focus-visible {
   outline: 2px solid var(--myoxus-sem-link-default);
   outline-offset: 2px;
 }
 
-.public-word-pages {
+.public-text-pages {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: var(--myoxus-spacing-lg, 1.5rem);
 }
 
-.public-word-page {
+.public-text-page {
   margin: 0;
   inline-size: min(100%, 54rem);
   border: 1px solid var(--myoxus-sem-border-default);
@@ -872,13 +872,13 @@ img {
   overflow: hidden;
 }
 
-.public-word-page img {
+.public-text-page img {
   display: block;
   inline-size: 100%;
   block-size: auto;
 }
 
-.public-word-empty {
+.public-text-empty {
   margin: 0;
   color: var(--myoxus-sem-text-secondary);
 }

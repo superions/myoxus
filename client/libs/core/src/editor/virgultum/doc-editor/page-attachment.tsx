@@ -47,6 +47,7 @@ import {
   useState,
   type ClipboardEvent,
 } from "react";
+import { isSupportedEmailFile } from "../../attachment-viewer/attachment-actions";
 import {
   TextAttachmentPreview,
   textAttachmentFormat,
@@ -219,17 +220,22 @@ export default function PageAttachment({
         ? "office"
         : isPresentation
           ? "presentation"
-          : type.startsWith("video/")
-            ? "video"
-            : type.startsWith("audio/")
-              ? "audio"
-              : type.startsWith("image/")
-                ? "image"
-                : textAttachmentFormat(name, type)
-                  ? "text"
-                  : undefined;
+          : isSupportedEmailFile({ name, type })
+            ? "email"
+            : type.startsWith("video/")
+              ? "video"
+              : type.startsWith("audio/")
+                ? "audio"
+                : type.startsWith("image/")
+                  ? "image"
+                  : textAttachmentFormat(name, type)
+                    ? "text"
+                    : undefined;
   const serverPreview =
-    media === "office" || media === "presentation" || media === "workbook";
+    media === "office" ||
+    media === "presentation" ||
+    media === "workbook" ||
+    media === "email";
   const { state, resource, refresh } = usePageResource(model, type);
   usePageFloatingAnchor({
     active: selected || renaming,
@@ -349,7 +355,7 @@ export default function PageAttachment({
       Boolean(docsService.list.doc$(rawStoreId).value))
       ? rawStoreId
       : undefined;
-  const triggerOfficeConvert = (mode: "word_doc" | "page") => {
+  const triggerOfficeConvert = (mode: "text_doc" | "page") => {
     if (!convertAllowed || !docsService || !sourceId) return;
     const origin = workbench?.location$?.value?.pathname ?? "/";
     const originView = workbench?.activeView$?.value;
@@ -379,10 +385,10 @@ export default function PageAttachment({
       filename: normalizeOfficeFilename(name, model.props.type),
       origin,
       mode,
-      ...(mode === "word_doc" && declaredOfficeMime
+      ...(mode === "text_doc" && declaredOfficeMime
         ? { declaredMime: declaredOfficeMime }
         : {}),
-      ...(mode === "word_doc" && sourceDocId ? { sourceDocId } : {}),
+      ...(mode === "text_doc" && sourceDocId ? { sourceDocId } : {}),
     });
     if (docsService.docxImport$) {
       showDocxImportNotification(docsService, jump);
@@ -540,7 +546,7 @@ export default function PageAttachment({
           },
         },
       },
-      ...(media === "workbook" && peekView && !embed
+      ...((media === "workbook" || media === "email") && peekView && !embed
         ? [
             {
               id: "b.preview",
@@ -563,7 +569,7 @@ export default function PageAttachment({
                 ? t["com.myoxus.office.convert-to-page.uploading"]()
                 : isPresentation
                   ? t["com.myoxus.pptx.convert-to-presentation"]()
-                  : t["com.myoxus.office.convert-to-word-doc"](),
+                  : t["com.myoxus.office.convert-to-text-doc"](),
               icon: "FileTextIcon" as const,
               disabled: !convertAllowed,
               run: () => {
@@ -588,7 +594,7 @@ export default function PageAttachment({
                   showPptxImportNotification(docsService, jump);
                   select(false);
                 } else {
-                  triggerOfficeConvert("word_doc");
+                  triggerOfficeConvert("text_doc");
                 }
               },
             },

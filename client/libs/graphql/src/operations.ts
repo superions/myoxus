@@ -7895,8 +7895,8 @@ export interface GetUserPreferencesQuery {
         fullWidthLayout: boolean | null;
         openDocumentMode: string | null;
         edgelessDefaultTheme: string | null;
-        wordDocShowRuler: boolean | null;
-        wordDocShowPageGuides: boolean | null;
+        textDocShowRuler: boolean | null;
+        textDocShowPageGuides: boolean | null;
         telemetryEnabled: boolean | null;
         aiModelId: string | null;
         keymapPreset: string | null;
@@ -7964,8 +7964,8 @@ export interface GetUserPreferencesQuery {
         fullWidthLayout: boolean;
         openDocumentMode: string;
         edgelessDefaultTheme: string;
-        wordDocShowRuler: boolean;
-        wordDocShowPageGuides: boolean;
+        textDocShowRuler: boolean;
+        textDocShowPageGuides: boolean;
         telemetryEnabled: boolean;
         aiModelId: string | null;
         keymapPreset: string;
@@ -9005,8 +9005,8 @@ export type CurrentUserProfileFragment = {
       fullWidthLayout: boolean | null;
       openDocumentMode: string | null;
       edgelessDefaultTheme: string | null;
-      wordDocShowRuler: boolean | null;
-      wordDocShowPageGuides: boolean | null;
+      textDocShowRuler: boolean | null;
+      textDocShowPageGuides: boolean | null;
       telemetryEnabled: boolean | null;
       aiModelId: string | null;
       aiReasoningEnabled: boolean | null;
@@ -9038,8 +9038,8 @@ export type CurrentUserProfileFragment = {
       fullWidthLayout: boolean;
       openDocumentMode: string;
       edgelessDefaultTheme: string;
-      wordDocShowRuler: boolean;
-      wordDocShowPageGuides: boolean;
+      textDocShowRuler: boolean;
+      textDocShowPageGuides: boolean;
       telemetryEnabled: boolean;
       aiModelId: string | null;
       aiReasoningEnabled: boolean;
@@ -9721,7 +9721,7 @@ export interface CreateCommentMutation {
     resolved: boolean;
     createdAt: string;
     updatedAt: string;
-    wordDurableId: string | null;
+    textDocDurableId: string | null;
     externalAuthor: { name: string; source: string | null } | null;
     user: { id: string; name: string; avatarUrl: string | null };
     replies: Array<{
@@ -9736,18 +9736,18 @@ export interface CreateCommentMutation {
   };
 }
 
-export type CreateWordDocCommentMutationVariables = Exact<{
-  input: Types.CreateWordDocCommentInput;
+export type CreateTextDocCommentMutationVariables = Exact<{
+  input: Types.CreateTextDocCommentInput;
 }>;
 
-export interface CreateWordDocCommentMutation {
-  createWordDocComment: {
+export interface CreateTextDocCommentMutation {
+  createTextDocComment: {
     id: string;
     content: any;
     resolved: boolean;
     createdAt: string;
     updatedAt: string;
-    wordDurableId: string | null;
+    textDocDurableId: string | null;
     externalAuthor: { name: string; source: string | null } | null;
     user: { id: string; name: string; avatarUrl: string | null };
     replies: Array<{
@@ -9788,7 +9788,7 @@ export interface ListCommentsQuery {
           resolved: boolean;
           createdAt: string;
           updatedAt: string;
-          wordDurableId: string | null;
+          textDocDurableId: string | null;
           externalAuthor: { name: string; source: string | null } | null;
           user: { id: string; name: string; avatarUrl: string | null };
           replies: Array<{
@@ -11009,92 +11009,92 @@ export interface ReadNotificationMutation {
   readNotification: boolean;
 }
 
-export type WordDocProtectedFlagsFieldsFragment = {
+export type TextDocProtectedFlagsFieldsFragment = {
   signed: boolean;
   writeProtected: boolean;
-  editRestriction: Types.WordDocEditProtection | null;
+  editRestriction: Types.TextDocEditProtection | null;
   protectFormatting: boolean;
   hasPasswordHash: boolean;
   isProtected: boolean;
   canUnlockInPlace: boolean;
 };
 
-export type WordDocInfoQueryVariables = Exact<{
+export type TextDocInfoQueryVariables = Exact<{
   workspaceId: string;
   docId: string;
 }>;
 
-export interface WordDocInfoQuery {
-  wordDocInfo: {
+export interface TextDocInfoQuery {
+  textDocInfo: {
     workspaceId: string;
     docId: string;
     title: string;
     edited: boolean;
     sourceFormat: string;
-    packageFlavor: Types.WordDocPackageFlavor;
+    packageFlavor: Types.TextDocPackageFlavor;
     originalPackageBytes: number;
     headPackageBytes: number;
     createdAt: string;
     updatedAt: string;
-    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+    protectedFlags: TextDocProtectedFlagsFieldsFragment;
   };
 }
 
-export type CreateWordDocMutationVariables = Exact<{
-  input: Types.CreateWordDocInput;
+export type CreateTextDocMutationVariables = Exact<{
+  input: Types.CreateTextDocInput;
 }>;
 
-export interface CreateWordDocMutation {
-  createWordDoc: {
+export interface CreateTextDocMutation {
+  createTextDoc: {
     docId: string;
     title: string;
-    packageFlavor: Types.WordDocPackageFlavor;
-    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+    packageFlavor: Types.TextDocPackageFlavor;
+    protectedFlags: TextDocProtectedFlagsFieldsFragment;
   };
 }
 
-export type RenameWordDocMutationVariables = Exact<{
-  input: Types.RenameWordDocInput;
+export type RenameTextDocMutationVariables = Exact<{
+  input: Types.RenameTextDocInput;
 }>;
 
-export interface RenameWordDocMutation {
-  renameWordDoc: { docId: string; title: string };
+export interface RenameTextDocMutation {
+  renameTextDoc: { docId: string; title: string };
 }
 
-export type DuplicateWordDocMutationVariables = Exact<{
-  input: Types.DuplicateWordDocInput;
+export type DuplicateTextDocMutationVariables = Exact<{
+  input: Types.DuplicateTextDocInput;
 }>;
 
-export interface DuplicateWordDocMutation {
-  duplicateWordDoc: {
+export interface DuplicateTextDocMutation {
+  duplicateTextDoc: {
     docId: string;
     title: string;
-    packageFlavor: Types.WordDocPackageFlavor;
-    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+    packageFlavor: Types.TextDocPackageFlavor;
+    protectedFlags: TextDocProtectedFlagsFieldsFragment;
   };
 }
 
-export type InstantiateWordDocTemplateMutationVariables = Exact<{
-  input: Types.InstantiateWordDocTemplateInput;
+export type InstantiateTextDocTemplateMutationVariables = Exact<{
+  input: Types.InstantiateTextDocTemplateInput;
 }>;
 
-export interface InstantiateWordDocTemplateMutation {
-  instantiateWordDocTemplate: {
+export interface InstantiateTextDocTemplateMutation {
+  instantiateTextDocTemplate: {
     docId: string;
     title: string;
-    packageFlavor: Types.WordDocPackageFlavor;
-    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+    packageFlavor: Types.TextDocPackageFlavor;
+    protectedFlags: TextDocProtectedFlagsFieldsFragment;
   };
 }
 
-export type UnlockWordDocProtectionMutationVariables = Exact<{
-  input: Types.UnlockWordDocProtectionInput;
+export type UnlockTextDocProtectionMutationVariables = Exact<{
+  input: Types.UnlockTextDocProtectionInput;
 }>;
 
-export interface UnlockWordDocProtectionMutation {
-  unlockWordDocProtection: {
+export interface UnlockTextDocProtectionMutation {
+  unlockTextDocProtection: {
     docId: string;
-    protectedFlags: WordDocProtectedFlagsFieldsFragment;
+    protectedFlags: TextDocProtectedFlagsFieldsFragment;
   };
 }
 
@@ -12568,8 +12568,8 @@ export interface UpdateUserPreferencesMutation {
       fullWidthLayout: boolean | null;
       openDocumentMode: string | null;
       edgelessDefaultTheme: string | null;
-      wordDocShowRuler: boolean | null;
-      wordDocShowPageGuides: boolean | null;
+      textDocShowRuler: boolean | null;
+      textDocShowPageGuides: boolean | null;
       telemetryEnabled: boolean | null;
       aiModelId: string | null;
       keymapPreset: string | null;
@@ -12634,8 +12634,8 @@ export interface UpdateUserPreferencesMutation {
       fullWidthLayout: boolean;
       openDocumentMode: string;
       edgelessDefaultTheme: string;
-      wordDocShowRuler: boolean;
-      wordDocShowPageGuides: boolean;
+      textDocShowRuler: boolean;
+      textDocShowPageGuides: boolean;
       telemetryEnabled: boolean;
       aiModelId: string | null;
       keymapPreset: string;

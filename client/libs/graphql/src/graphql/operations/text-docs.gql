@@ -1,0 +1,79 @@
+# SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+fragment TextDocProtectedFlagsFields on TextDocProtectedFlagsType {
+  signed
+  writeProtected
+  editRestriction
+  protectFormatting
+  hasPasswordHash
+  isProtected
+  canUnlockInPlace
+}
+
+query textDocInfo($workspaceId: ID!, $docId: ID!) {
+  textDocInfo(workspaceId: $workspaceId, docId: $docId) {
+    workspaceId
+    docId
+    title
+    edited
+    sourceFormat
+    packageFlavor
+    originalPackageBytes
+    headPackageBytes
+    protectedFlags {
+      ...TextDocProtectedFlagsFields
+    }
+    createdAt
+    updatedAt
+  }
+}
+
+mutation createTextDoc($input: CreateTextDocInput!) {
+  createTextDoc(input: $input) {
+    docId
+    title
+    packageFlavor
+    protectedFlags {
+      ...TextDocProtectedFlagsFields
+    }
+  }
+}
+
+mutation renameTextDoc($input: RenameTextDocInput!) {
+  renameTextDoc(input: $input) {
+    docId
+    title
+  }
+}
+
+mutation duplicateTextDoc($input: DuplicateTextDocInput!) {
+  duplicateTextDoc(input: $input) {
+    docId
+    title
+    packageFlavor
+    protectedFlags {
+      ...TextDocProtectedFlagsFields
+    }
+  }
+}
+
+mutation instantiateTextDocTemplate($input: InstantiateTextDocTemplateInput!) {
+  instantiateTextDocTemplate(input: $input) {
+    docId
+    title
+    packageFlavor
+    protectedFlags {
+      ...TextDocProtectedFlagsFields
+    }
+  }
+}
+
+mutation unlockTextDocProtection($input: UnlockTextDocProtectionInput!) {
+  unlockTextDocProtection(input: $input) {
+    docId
+    protectedFlags {
+      ...TextDocProtectedFlagsFields
+    }
+  }
+}

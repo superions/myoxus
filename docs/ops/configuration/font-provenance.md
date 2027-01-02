@@ -47,7 +47,7 @@ Every variable Google Fonts family in the catalog also ships pre-materialized
 static TTF weights (`*-word-400.ttf`, `*-word-700.ttf`, and matching italic
 faces where available) under `server/static/fonts/` (`families[*].ttf.static`
 in `manifest.json`), alongside the static TTF families already in the catalog.
-Native Text document (`WordDocument`) server layout, Print Preview, PDF export,
+Native Text document (`TextDocument`) server layout, Print Preview, PDF export,
 and Page DOCX font embedding consume exclusively this approved server catalog
 with zero host OS font scanning and zero untrusted `.odttf` embedded-font
 execution.

@@ -36,7 +36,7 @@ export function revalidateCatalogTemplateSource(
       surface:
         row.category === "building-blocks"
           ? TemplateSuggestionSurface.BuildingBlock
-          : row.editorKind === "word_document"
+          : row.editorKind === "text_document"
             ? TemplateSuggestionSurface.Library
             : TemplateSuggestionSurface.AllPagesNewPage,
       categoryFilter: { exclude: ["onboarding"] },

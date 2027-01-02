@@ -847,7 +847,7 @@ impl SqlxDocStore {
       .map_err(Self::map_db_err)?
       .map(serde_json::from_value)
       .transpose()
-      .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
+      .map_err(|_| AuthError::Storage("invalid text document protection flags".into()))?;
 
       if update.text_doc_write_mode == TextDocWriteMode::CommentAnchor && text_doc_flags.is_none() {
         return Err(AuthError::InvalidInput(
@@ -857,10 +857,10 @@ impl SqlxDocStore {
       if let Some(flags) = &text_doc_flags {
         match update.text_doc_write_mode {
           TextDocWriteMode::BodyMutate if flags.blocks_body_mutate() => {
-            return Err(AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into()));
+            return Err(AuthError::InvalidInput("TEXT_DOC_PROTECTED_READ_ONLY".into()));
           }
           TextDocWriteMode::CommentAnchor if !flags.allows_comment_anchor() => {
-            return Err(AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into()));
+            return Err(AuthError::InvalidInput("TEXT_DOC_PROTECTED_READ_ONLY".into()));
           }
           _ => {}
         }
@@ -1073,12 +1073,12 @@ impl SqlxDocStore {
           page_registration: prior_registration,
         });
       }
-      yjs::word_doc_guard::validate_word_doc_update(
+      yjs::text_doc_guard::validate_text_doc_update(
         &current_bytes,
         &update.payload,
         matches!(update.text_doc_write_mode, TextDocWriteMode::CommentAnchor),
       )
-      .map_err(map_word_doc_guard_error)?;
+      .map_err(map_text_doc_guard_error)?;
       if flags.requires_tracked_changes() && matches!(update.text_doc_write_mode, TextDocWriteMode::BodyMutate) {
         enforce_text_doc_tracked_changes(&current_bytes, &update.payload)?;
       }
@@ -1525,12 +1525,12 @@ impl SqlxDocStore {
   }
 }
 
-fn map_word_doc_guard_error(error: yjs::WordDocGuardError) -> AuthError {
+fn map_text_doc_guard_error(error: yjs::TextDocGuardError) -> AuthError {
   match error {
-    yjs::WordDocGuardError::ExceedsMaxBytes => AuthError::UpdateTooLarge {
-      max_bytes: yjs::WORD_DOC_MAX_UPDATE_BYTES,
+    yjs::TextDocGuardError::ExceedsMaxBytes => AuthError::UpdateTooLarge {
+      max_bytes: yjs::TEXT_DOC_MAX_UPDATE_BYTES,
     },
-    yjs::WordDocGuardError::InvalidUpdate => AuthError::InvalidYjsUpdate,
+    yjs::TextDocGuardError::InvalidUpdate => AuthError::InvalidYjsUpdate,
     other => AuthError::InvalidInput(other.to_string()),
   }
 }
@@ -1550,11 +1550,11 @@ fn text_doc_delta_is_noop(current_bytes: &[u8], delta_bytes: &[u8]) -> AuthResul
   let doc = new_word_utf16_doc();
   if !current_bytes.is_empty() {
     let base = Update::decode_v1_with_limits(current_bytes, &text_doc_strict_limits())
-      .map_err(|_| AuthError::Storage("persisted word document Yjs state is invalid".into()))?;
+      .map_err(|_| AuthError::Storage("persisted text document Yjs state is invalid".into()))?;
     doc
       .transact_mut()
       .apply_update(base)
-      .map_err(|_| AuthError::Storage("persisted word document Yjs state could not be applied".into()))?;
+      .map_err(|_| AuthError::Storage("persisted text document Yjs state could not be applied".into()))?;
   }
   let (sv_before, encoded_before) = {
     let txn = doc.transact();
@@ -1873,7 +1873,7 @@ fn canonical_char_props_for_uninserted(
 fn capture_tracked_changes_state(doc: &Doc) -> TrackedChangesDocState {
   let txn = doc.transact();
   let mut state = TrackedChangesDocState::default();
-  let Some(root) = txn.get_map(yjs::WORD_DOC_ROOT_KEY) else {
+  let Some(root) = txn.get_map(yjs::TEXT_DOC_ROOT_KEY) else {
     return state;
   };
 
@@ -2685,11 +2685,11 @@ fn enforce_text_doc_tracked_changes(before_bytes: &[u8], delta_bytes: &[u8]) -> 
   let doc = new_word_utf16_doc();
   if !before_bytes.is_empty() {
     let base = Update::decode_v1_with_limits(before_bytes, &text_doc_strict_limits())
-      .map_err(|_| AuthError::Storage("persisted word document Yjs state is invalid".into()))?;
+      .map_err(|_| AuthError::Storage("persisted text document Yjs state is invalid".into()))?;
     doc
       .transact_mut()
       .apply_update(base)
-      .map_err(|_| AuthError::Storage("persisted word document Yjs state could not be applied".into()))?;
+      .map_err(|_| AuthError::Storage("persisted text document Yjs state could not be applied".into()))?;
   }
   let before = capture_tracked_changes_state(&doc);
 
@@ -2701,7 +2701,7 @@ fn enforce_text_doc_tracked_changes(before_bytes: &[u8], delta_bytes: &[u8]) -> 
     .map_err(|_| AuthError::InvalidYjsUpdate)?;
   let after = capture_tracked_changes_state(&doc);
 
-  let reject = || AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into());
+  let reject = || AuthError::InvalidInput("TEXT_DOC_PROTECTED_READ_ONLY".into());
 
   // 1. Settings / protection enforcement (matching `shouldTrackChanges` in track-changes.ts:
   // `protection === "trackedChanges"` enforces tracking even when `trackChanges === false`,
@@ -2805,7 +2805,7 @@ mod text_doc_tracked_changes_tests {
   fn seed_tracked_doc(track_changes_flag: bool) -> (Doc, Vec<u8>) {
     let doc = new_word_utf16_doc();
     {
-      let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+      let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
       let mut txn = doc.transact_mut();
       root.insert(&mut txn, "schemaVersion", Any::from(1.0));
       let meta = root.insert(&mut txn, "meta", MapPrelim::default());
@@ -2918,7 +2918,7 @@ mod text_doc_tracked_changes_tests {
     let (doc, base_bytes) = seed_tracked_doc(false);
     let sv = doc.transact().state_vector();
     {
-      let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+      let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
       let mut txn = doc.transact_mut();
       let Some(Out::YMap(revisions)) = root.get(&txn, "revisions") else {
         unreachable!()
@@ -2992,7 +2992,7 @@ mod text_doc_tracked_changes_tests {
     let (doc, base_bytes) = seed_tracked_doc(true);
     let sv = doc.transact().state_vector();
     {
-      let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+      let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
       let mut txn = doc.transact_mut();
       let Some(Out::YMap(revisions)) = root.get(&txn, "revisions") else {
         unreachable!()
@@ -3064,7 +3064,7 @@ mod text_doc_tracked_changes_tests {
       let (doc, base_bytes) = seed_tracked_doc(true);
       let sv = doc.transact().state_vector();
       {
-        let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+        let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
         let mut txn = doc.transact_mut();
         let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
           unreachable!()
@@ -3091,7 +3091,7 @@ mod text_doc_tracked_changes_tests {
       let (doc, base_bytes) = seed_tracked_doc(true);
       let sv = doc.transact().state_vector();
       {
-        let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+        let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
         let mut txn = doc.transact_mut();
         let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
           unreachable!()
@@ -3128,7 +3128,7 @@ mod text_doc_tracked_changes_tests {
       let (doc, base_bytes) = seed_tracked_doc(true);
       let sv = doc.transact().state_vector();
       {
-        let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+        let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
         let mut txn = doc.transact_mut();
         let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
           unreachable!()
@@ -3155,7 +3155,7 @@ mod text_doc_tracked_changes_tests {
       let (doc, base_bytes) = seed_tracked_doc(true);
       let sv = doc.transact().state_vector();
       {
-        let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+        let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
         let mut txn = doc.transact_mut();
         let Some(Out::YMap(meta)) = root.get(&txn, "meta") else {
           unreachable!()
@@ -3186,7 +3186,7 @@ mod text_doc_tracked_changes_tests {
       let (doc, base_bytes) = seed_tracked_doc(true);
       let sv = doc.transact().state_vector();
       {
-        let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+        let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
         let mut txn = doc.transact_mut();
         let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
           unreachable!()
@@ -3219,7 +3219,7 @@ mod text_doc_tracked_changes_tests {
       let (doc, base_bytes) = seed_tracked_doc(true);
       let sv = doc.transact().state_vector();
       {
-        let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+        let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
         let mut txn = doc.transact_mut();
         let Some(Out::YMap(meta)) = root.get(&txn, "meta") else {
           unreachable!()

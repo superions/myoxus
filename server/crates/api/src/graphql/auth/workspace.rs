@@ -2151,7 +2151,7 @@ impl WorkspaceType {
             updated_at: reply.updated_at,
             user: reply_user,
             external_author: reply.external_author.map(Into::into),
-            word_durable_id: reply.text_doc_durable_id,
+            text_doc_durable_id: reply.text_doc_durable_id,
           }
         })
         .collect();
@@ -2169,7 +2169,7 @@ impl WorkspaceType {
           updated_at: thread.comment.updated_at,
           user,
           external_author: thread.comment.external_author.map(Into::into),
-          word_durable_id: thread.comment.text_doc_durable_id,
+          text_doc_durable_id: thread.comment.text_doc_durable_id,
           replies: mapped_replies,
         },
       });

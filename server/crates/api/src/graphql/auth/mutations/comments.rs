@@ -19,7 +19,7 @@ use crate::graphql::utils::{map_gql_error, require_session};
 use crate::websocket;
 
 use super::super::{
-  CommentCreateInput, CommentObjectType, CommentResolveInput, CommentUpdateInput, CreateWordDocCommentInput,
+  CommentCreateInput, CommentObjectType, CommentResolveInput, CommentUpdateInput, CreateTextDocCommentInput,
   MentionInput, PublicUserType, ReplyCreateInput, ReplyObjectType, SelectionAnchorInput,
 };
 
@@ -119,20 +119,20 @@ pub(super) async fn create_comment(
     updated_at: comment.updated_at,
     user,
     external_author: comment.external_author.map(Into::into),
-    word_durable_id: comment.text_doc_durable_id,
+    text_doc_durable_id: comment.text_doc_durable_id,
     replies: Vec::new(),
   })
 }
 
-/// Create a comment anchored to a `WordDocument` Yjs paragraph range (`WD-10a`).
+/// Create a comment anchored to a `TextDocument` Yjs paragraph range (`WD-10a`).
 ///
 /// Validates Yjs anchor coordinates BEFORE inserting the Postgres row so invalid
 /// anchors leave zero orphan comments or notification intents. On signed or
 /// read-only documents, stores the comment and quote-only anchor without mutating Yjs.
 #[instrument(skip_all)]
-pub(super) async fn create_word_doc_comment(
+pub(super) async fn create_text_doc_comment(
   ctx: &Context<'_>,
-  input: CreateWordDocCommentInput,
+  input: CreateTextDocCommentInput,
 ) -> Result<CommentObjectType> {
   let (state, snapshot) = require_session(ctx).await?;
   let workspace_uuid = Uuid::parse_str(&input.workspace_id)
@@ -150,13 +150,13 @@ pub(super) async fn create_word_doc_comment(
     .map_err(map_gql_error)?;
 
   let record = state
-    .word_doc_service()
+    .text_doc_service()
     .read_record(&source, TextDocPackageSelection::Current)
     .await
     .map_err(map_gql_error)?;
   if input.anchor.start_rel_pos < 0 || input.anchor.end_rel_pos < input.anchor.start_rel_pos {
     return Err(map_gql_error(AuthError::InvalidInput(
-      "invalid Word comment anchor offsets".to_string(),
+      "invalid Text document comment anchor offsets".to_string(),
     )));
   }
   let anchor_spec = TextDocCommentAnchorSpec {
@@ -240,7 +240,7 @@ pub(super) async fn create_word_doc_comment(
   }
   let comment = created_comment.ok_or_else(|| {
     map_gql_error(AuthError::Storage(
-      "failed to allocate unique Word comment identifier".to_string(),
+      "failed to allocate unique Text document comment identifier".to_string(),
     ))
   })?;
 
@@ -250,7 +250,7 @@ pub(super) async fn create_word_doc_comment(
     "startRelPos": anchor_spec.start_rel_pos,
     "endRelPos": anchor_spec.end_rel_pos,
     "quote": anchor_spec.quote,
-    "wordDurableId": active_durable_id,
+    "textDocDurableId": active_durable_id,
     "quoteOnly": !allow_yjs_anchor,
   });
   if let Err(err) = state
@@ -286,7 +286,7 @@ pub(super) async fn create_word_doc_comment(
         workspace_id = %workspace_uuid,
         doc_id = %doc_uuid,
         user_id = %snapshot.user.id,
-        "attachment key could not be linked to Word document comment"
+        "attachment key could not be linked to Text document comment"
       );
     }
   }
@@ -317,7 +317,7 @@ pub(super) async fn create_word_doc_comment(
     updated_at: comment.updated_at,
     user,
     external_author: comment.external_author.map(Into::into),
-    word_durable_id: comment.text_doc_durable_id,
+    text_doc_durable_id: comment.text_doc_durable_id,
     replies: Vec::new(),
   })
 }
@@ -427,7 +427,7 @@ pub(super) async fn create_reply(ctx: &Context<'_>, input: ReplyCreateInput) -> 
     updated_at: reply.updated_at,
     user,
     external_author: reply.external_author.map(Into::into),
-    word_durable_id: reply.text_doc_durable_id,
+    text_doc_durable_id: reply.text_doc_durable_id,
   })
 }
 

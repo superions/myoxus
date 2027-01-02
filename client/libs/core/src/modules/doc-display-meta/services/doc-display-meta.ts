@@ -120,7 +120,7 @@ export class DocDisplayMetaService extends Service {
         return "TableIcon" as const;
       }
 
-      if (editorKind === "word_document") {
+      if (editorKind === "text_document") {
         return "FileTextIcon" as const;
       }
 

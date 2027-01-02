@@ -23,7 +23,7 @@ use super::{
 pub enum DocumentEditorKind {
   Standard,
   Workbook,
-  WordDocument,
+  TextDocument,
 }
 
 impl From<DocEditorKind> for DocumentEditorKind {
@@ -31,7 +31,7 @@ impl From<DocEditorKind> for DocumentEditorKind {
     match value {
       DocEditorKind::Standard => Self::Standard,
       DocEditorKind::Workbook => Self::Workbook,
-      DocEditorKind::TextDocument => Self::WordDocument,
+      DocEditorKind::TextDocument => Self::TextDocument,
     }
   }
 }

@@ -734,7 +734,7 @@ async fn inv_p101_merge_preserves_create_date_through_pipeline() {
 }
 
 #[tokio::test]
-async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision() {
+async fn text_doc_protection_modes_comment_anchor_outbox_and_expected_revision() {
   use myoxus_application::doc::{DocUpdatePersistenceOutcome, canonical_yjs_revision};
   use myoxus_application::text_doc::{TextDocSeed, seed_text_doc_yjs};
   use myoxus_application::workspace::WorkspaceService;
@@ -765,7 +765,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let seeded_yjs = seed_text_doc_yjs(&word_model).expect("seed word doc");
   let pkg = b"PK\x03\x04wd-03c-prot";
 
-  let create_word_doc =
+  let create_text_doc =
     |doc_id: Uuid, flags: TextDocProtectedFlags, yjs_seed: myoxus_application::text_doc::SeededTextDocYjs| {
       let page_lifecycle = doc_service.page_lifecycle.clone();
       async move {
@@ -793,7 +793,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
       }
     };
 
-  let decode_word_doc = |bytes: &[u8]| -> Doc {
+  let decode_text_doc = |bytes: &[u8]| -> Doc {
     let doc = Doc::with_options(Options {
       offset_kind: OffsetKind::Utf16,
       ..Default::default()
@@ -804,9 +804,9 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   };
 
   let body_delta_from = |bytes: &[u8], suffix: &str| -> Vec<u8> {
-    let doc = decode_word_doc(bytes);
+    let doc = decode_text_doc(bytes);
     let sv = doc.transact().state_vector();
-    let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+    let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
     let mut txn = doc.transact_mut();
     let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
       panic!("missing stories");
@@ -834,9 +834,9 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   };
 
   let comment_anchor_delta_from = |bytes: &[u8], durable_id: &str| -> Vec<u8> {
-    let doc = decode_word_doc(bytes);
+    let doc = decode_text_doc(bytes);
     let sv = doc.transact().state_vector();
-    let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+    let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
     let mut txn = doc.transact_mut();
     let Some(Out::YMap(objects)) = root.get(&txn, "objects") else {
       panic!("missing objects");
@@ -891,9 +891,9 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   };
 
   let tracked_valid_delta_from = |bytes: &[u8], rev_id: &str, suffix: &str| -> Vec<u8> {
-    let doc = decode_word_doc(bytes);
+    let doc = decode_text_doc(bytes);
     let sv = doc.transact().state_vector();
-    let root = doc.get_or_insert_map(yjs::WORD_DOC_ROOT_KEY);
+    let root = doc.get_or_insert_map(yjs::TEXT_DOC_ROOT_KEY);
     let mut txn = doc.transact_mut();
     let Some(Out::YMap(revisions)) = root.get(&txn, "revisions") else {
       panic!("missing revisions");
@@ -957,7 +957,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   };
 
   let doc_id = Uuid::new_v4();
-  create_word_doc(doc_id, TextDocProtectedFlags::default(), seeded_yjs.clone()).await;
+  create_text_doc(doc_id, TextDocProtectedFlags::default(), seeded_yjs.clone()).await;
   let base_bytes = doc_service.load_full_doc(ws_id, doc_id).await.expect("load base doc");
   let body_delta = body_delta_from(&base_bytes, " edit");
   let comment_delta = comment_anchor_delta_from(&base_bytes, "d1");
@@ -997,7 +997,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
     .await
     .expect_err("BodyMutate must fail on read-only mode");
     assert!(
-      matches!(body_err, AuthError::InvalidInput(ref c) if c == "WORD_DOC_PROTECTED_READ_ONLY"),
+      matches!(body_err, AuthError::InvalidInput(ref c) if c == "TEXT_DOC_PROTECTED_READ_ONLY"),
       "unexpected BodyMutate error for {ro_flags:?}: {body_err}"
     );
 
@@ -1010,7 +1010,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
     .await
     .expect_err("CommentAnchor must fail on read-only mode");
     assert!(
-      matches!(anchor_err, AuthError::InvalidInput(ref c) if c == "WORD_DOC_PROTECTED_READ_ONLY"),
+      matches!(anchor_err, AuthError::InvalidInput(ref c) if c == "TEXT_DOC_PROTECTED_READ_ONLY"),
       "unexpected CommentAnchor error for {ro_flags:?}: {anchor_err}"
     );
   }
@@ -1039,7 +1039,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   .await
   .expect_err("BodyMutate blocked under comments protection");
   assert!(
-    matches!(body_comments_err, AuthError::InvalidInput(ref c) if c == "WORD_DOC_PROTECTED_READ_ONLY"),
+    matches!(body_comments_err, AuthError::InvalidInput(ref c) if c == "TEXT_DOC_PROTECTED_READ_ONLY"),
     "{body_comments_err}"
   );
 
@@ -1126,7 +1126,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   tc_model.settings.track_changes = true;
   let tc_seeded_yjs = seed_text_doc_yjs(&tc_model).expect("seed tracked word doc");
   let tc_doc_id = Uuid::new_v4();
-  create_word_doc(
+  create_text_doc(
     tc_doc_id,
     TextDocProtectedFlags {
       edit_restriction: Some(TextDocEditProtection::TrackedChanges),

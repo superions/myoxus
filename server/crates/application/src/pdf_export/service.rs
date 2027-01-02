@@ -536,7 +536,7 @@ impl PdfExportService {
       && meta.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
     {
       return Err(validation_error(
-        "Word documents use the native Word PDF export endpoint (/export/word-pdf) instead of Typst PDF export.",
+        "Text documents use the native text document PDF export endpoint (/export/text-pdf) instead of Typst PDF export.",
         "doc_id",
       ));
     }

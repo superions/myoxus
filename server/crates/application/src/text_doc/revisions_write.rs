@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Round-trip revision metadata and revision-reference rewriting from
-//! `myoxus:word-doc` Yjs payloads into [`craft_wordmodel`] revisions.
+//! `myoxus:text-doc` Yjs payloads into [`craft_wordmodel`] revisions.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -12,7 +12,7 @@ use yrs::{Any, Array as _, Map as YMap, Out, ReadTxn};
 
 use super::yjs_schema::TextDocRevisionMeta;
 
-/// Deterministic mapping from `myoxus:word-doc.revisions` string `revId` keys
+/// Deterministic mapping from `myoxus:text-doc.revisions` string `revId` keys
 /// to dense `u32` indices into `craft_wordmodel::Document::revisions`.
 #[derive(Clone, Debug, Default)]
 pub struct RevisionRegistry {
@@ -21,7 +21,7 @@ pub struct RevisionRegistry {
 }
 
 impl RevisionRegistry {
-  /// Build a deterministic registry from `myoxus:word-doc.revisions`.
+  /// Build a deterministic registry from `myoxus:text-doc.revisions`.
   pub fn from_yjs_map<T: ReadTxn>(revisions_map: Option<&yrs::MapRef>, txn: &T) -> Self {
     let Some(map) = revisions_map else {
       return Self::default();

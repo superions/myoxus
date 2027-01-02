@@ -64,7 +64,7 @@ const NATIVE_METADATA_PROPERTY_KEYS = [
   "integrationType",
 ] as const;
 
-export type ResolvedDocEditorKind = "standard" | "workbook" | "word_document";
+export type ResolvedDocEditorKind = "standard" | "workbook" | "text_document";
 
 export type ResolvedDocKind =
   | "content"
@@ -1116,9 +1116,9 @@ export class DocsStore extends Store {
         this.locallyCreatedEditorKinds.delete(docId);
         return "workbook";
       }
-      if (row.editorKind === "WORD_DOCUMENT") {
+      if (row.editorKind === "TEXT_DOCUMENT") {
         this.locallyCreatedEditorKinds.delete(docId);
-        return "word_document";
+        return "text_document";
       }
       if (!this.locallyCreatedEditorKinds.has(docId)) {
         return "standard";

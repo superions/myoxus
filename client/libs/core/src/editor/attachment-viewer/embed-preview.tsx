@@ -9,6 +9,7 @@ import { isPageConvertibleOfficeFile } from "../virgultum/doc-editor/office-bloc
 import { classifyAttachment } from "./attachment-actions";
 import { AudioBlockEmbedded } from "./audio/audio-player-block";
 import type { AttachmentEmbedPreviewProps } from "./contracts";
+import { EmailAttachmentEmbedded } from "./email/email-preview";
 import { OfficeAttachmentEmbedded } from "./office/office-preview";
 import { WorkbookAttachmentPreview } from "./office/workbook-preview";
 import { PresentationAttachmentEmbedded } from "./office/presentation-preview";
@@ -72,6 +73,16 @@ export function AttachmentEmbedPreview({ model }: AttachmentEmbedPreviewProps) {
     return (
       <AttachmentPreviewErrorBoundary>
         <PresentationAttachmentEmbedded
+          model={model}
+          onOpenPeek={peekView ? openInPeek : undefined}
+        />
+      </AttachmentPreviewErrorBoundary>
+    );
+  }
+  if (kind === "email") {
+    return (
+      <AttachmentPreviewErrorBoundary>
+        <EmailAttachmentEmbedded
           model={model}
           onOpenPeek={peekView ? openInPeek : undefined}
         />

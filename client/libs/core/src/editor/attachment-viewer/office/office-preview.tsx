@@ -367,7 +367,7 @@ function OfficePreviewPasswordPrompt({
         title={t["com.myoxus.office.password.title"]()}
       >
         {invalid
-          ? t["com.myoxus.import.word.invalid-password"]()
+          ? t["com.myoxus.import.text-doc.invalid-password"]()
           : t["com.myoxus.office.preview.password-required"]()}
       </Notice>
       <PasswordInput

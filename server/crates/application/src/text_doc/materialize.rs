@@ -1,13 +1,13 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Fail-closed materialization of `myoxus:word-doc` Yjs state plus the active
+//! Fail-closed materialization of `myoxus:text-doc` Yjs state plus the active
 //! immutable package object into [`craft_wordmodel::Document`] and `.docx`/`.docm`/
 //! `.dotx`/`.dotm` package bytes via [`craft_docx::write_as_with_options`].
 //!
 //! Security & fidelity guarantees:
 //! - Validates incoming Yjs snapshots with strict `DecodeLimits` and
-//!   `yjs::word_doc_guard::validate_word_doc_doc`.
+//!   `yjs::text_doc_guard::validate_text_doc_doc`.
 //! - Reconciles all 5 paired marker kinds (`CommentStart/End`, `BookmarkStart/End`,
 //!   `PermStart/End`, `FieldStart/End`, `ControlStart/End`) by `pairId` before
 //!   writing OOXML.
@@ -45,7 +45,7 @@ use myoxus_domain::text_doc::TextDocPackageFlavor;
 use serde_json::{Map, Value};
 use thiserror::Error;
 use tracing::warn;
-use yjs::word_doc_guard::{WORD_DOC_MAX_UPDATE_BYTES, WORD_DOC_ROOT_KEY, WordDocGuardError, validate_word_doc_doc};
+use yjs::text_doc_guard::{TEXT_DOC_MAX_UPDATE_BYTES, TEXT_DOC_ROOT_KEY, TextDocGuardError, validate_text_doc_doc};
 use yrs::types::text::YChange;
 use yrs::updates::decoder::DecodeLimits;
 use yrs::{Any, Doc, Map as _, OffsetKind, Options, Out, ReadTxn, Text as _, Transact, Update};
@@ -64,13 +64,13 @@ const MAX_PACKAGE_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
 const MAX_PACKAGE_XML_ELEMENTS: usize = 2_000_000;
 const MAX_GROUP_NESTING_DEPTH: usize = 16;
 
-/// Pluggable comments-overlay hook invoked during `myoxus:word-doc` materialization
-/// to resolve durable Postgres comment anchors (`wordDurableId`) and overlay live
+/// Pluggable comments-overlay hook invoked during `myoxus:text-doc` materialization
+/// to resolve durable Postgres comment anchors (`textDocDurableId`) and overlay live
 /// Postgres comments onto the materialized [`craft_wordmodel::Document`].
 ///
 /// Wave 1 callers pass `None`; Wave 2 (`WD-10b`) wires `comments_overlay.rs` here.
 pub trait TextDocCommentsOverlay {
-  /// Resolve a `commentStart`/`commentEnd` anchor carrying a `wordDurableId`:
+  /// Resolve a `commentStart`/`commentEnd` anchor carrying a `textDocDurableId`:
   /// - `Some(Some(id))`: map this anchor to `id`.
   /// - `Some(None)`: suppress this anchor (e.g. deleted comment in Postgres).
   /// - `None`: fall back to package durable-ID mapping or sequential allocation.
@@ -113,7 +113,7 @@ impl Default for MaterializeTextDocOptions<'_> {
   }
 }
 
-/// Materialized Word document model and encoded OOXML package bytes.
+/// Materialized Text document model and encoded OOXML package bytes.
 #[derive(Clone, Debug)]
 pub struct MaterializedTextDoc {
   pub docx_bytes: Vec<u8>,
@@ -124,23 +124,23 @@ pub struct MaterializedTextDoc {
 /// Fail-closed materialization error.
 #[derive(Debug, Error)]
 pub enum TextDocMaterializeError {
-  #[error("word document Yjs payload exceeds maximum allowed size")]
+  #[error("text document Yjs payload exceeds maximum allowed size")]
   ExceedsMaxBytes,
-  #[error("invalid word document Yjs payload: {0}")]
+  #[error("invalid text document Yjs payload: {0}")]
   InvalidYjs(String),
-  #[error("word document Yjs validation failed: {0}")]
-  Guard(#[from] WordDocGuardError),
+  #[error("text document Yjs validation failed: {0}")]
+  Guard(#[from] TextDocGuardError),
   #[error("failed to read active word package: {0}")]
   PackageRead(String),
   #[error("mail merge settings cannot be preserved without explicit consent: {0}")]
   MailMerge(String),
   #[error("failed to write word package: {0}")]
   DocxWrite(String),
-  #[error("word document structural bounds exceeded: {0}")]
+  #[error("text document structural bounds exceeded: {0}")]
   BoundsExceeded(&'static str),
-  #[error("invalid word document structure: {0}")]
+  #[error("invalid text document structure: {0}")]
   InvalidStructure(&'static str),
-  #[error("failed to deserialize word document payload: {0}")]
+  #[error("failed to deserialize text document payload: {0}")]
   Json(#[from] serde_json::Error),
   #[error("comments overlay failed: {0}")]
   CommentsOverlay(String),
@@ -189,7 +189,7 @@ pub fn materialize_text_doc_to_model(
   yjs_bytes: &[u8],
   opts: &mut MaterializeTextDocOptions<'_>,
 ) -> Result<(Document, bool), TextDocMaterializeError> {
-  if yjs_bytes.len() > WORD_DOC_MAX_UPDATE_BYTES {
+  if yjs_bytes.len() > TEXT_DOC_MAX_UPDATE_BYTES {
     return Err(TextDocMaterializeError::ExceedsMaxBytes);
   }
 
@@ -205,7 +205,7 @@ pub fn materialize_text_doc_to_model(
       .apply_update(update)
       .map_err(|e| TextDocMaterializeError::InvalidYjs(e.to_string()))?;
   }
-  validate_word_doc_doc(&ydoc)?;
+  validate_text_doc_doc(&ydoc)?;
 
   let pkg_doc = match opts.active_package_bytes {
     Some(bytes) => {
@@ -225,9 +225,9 @@ pub fn materialize_text_doc_to_model(
   let pkg_index = PackageIndex::from_package(pkg_doc.as_ref());
   let txn = ydoc.transact();
   let root = txn
-    .get_map(WORD_DOC_ROOT_KEY)
+    .get_map(TEXT_DOC_ROOT_KEY)
     .ok_or(TextDocMaterializeError::InvalidStructure(
-      "missing myoxus:word-doc root",
+      "missing myoxus:text-doc root",
     ))?;
 
   let mut revisions = match root.get(&txn, root_keys::REVISIONS) {
@@ -2525,7 +2525,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
 
   fn resolve_comment_id(&mut self, obj_map: &Map<String, Value>) -> Option<u32> {
     let durable_id = obj_map
-      .get("wordDurableId")
+      .get("textDocDurableId")
       .and_then(Value::as_str)
       .map(str::trim)
       .filter(|s| !s.is_empty());
@@ -3371,7 +3371,7 @@ mod tests {
       offset_kind: OffsetKind::Utf16,
       ..Default::default()
     });
-    let root = ydoc.get_or_insert_map(WORD_DOC_ROOT_KEY);
+    let root = ydoc.get_or_insert_map(TEXT_DOC_ROOT_KEY);
     {
       let mut txn = ydoc.transact_mut();
       root.insert(&mut txn, root_keys::SCHEMA_VERSION, Any::from(1.0_f64));
@@ -3601,7 +3601,7 @@ mod tests {
       offset_kind: OffsetKind::Utf16,
       ..Default::default()
     });
-    let root = ydoc.get_or_insert_map(WORD_DOC_ROOT_KEY);
+    let root = ydoc.get_or_insert_map(TEXT_DOC_ROOT_KEY);
     {
       let mut txn = ydoc.transact_mut();
       root.insert(&mut txn, root_keys::SCHEMA_VERSION, Any::from(1.0_f64));
@@ -3635,19 +3635,19 @@ mod tests {
       for (id, val) in [
         (
           "cm-a-start",
-          serde_json::json!({ "type": "commentStart", "pairId": "p-a", "wordDurableId": "0A1B2C3D" }),
+          serde_json::json!({ "type": "commentStart", "pairId": "p-a", "textDocDurableId": "0A1B2C3D" }),
         ),
         (
           "cm-a-end",
-          serde_json::json!({ "type": "commentEnd", "pairId": "p-a", "wordDurableId": "0A1B2C3D" }),
+          serde_json::json!({ "type": "commentEnd", "pairId": "p-a", "textDocDurableId": "0A1B2C3D" }),
         ),
         (
           "cm-b-start",
-          serde_json::json!({ "type": "commentStart", "pairId": "p-b", "wordDurableId": "0A1B2C3E" }),
+          serde_json::json!({ "type": "commentStart", "pairId": "p-b", "textDocDurableId": "0A1B2C3E" }),
         ),
         (
           "cm-b-end",
-          serde_json::json!({ "type": "commentEnd", "pairId": "p-b", "wordDurableId": "0A1B2C3E" }),
+          serde_json::json!({ "type": "commentEnd", "pairId": "p-b", "textDocDurableId": "0A1B2C3E" }),
         ),
       ] {
         let m = objects.insert(&mut txn, id, MapPrelim::default());
@@ -3694,7 +3694,7 @@ mod tests {
 
     let bytes = ydoc.transact().encode_state_as_update_v1(&yrs::StateVector::default());
 
-    // 1. Without overlay: `para.props.num` -> `ParaProps::numbering`, and distinct `wordDurableId`
+    // 1. Without overlay: `para.props.num` -> `ParaProps::numbering`, and distinct `textDocDurableId`
     //    anchors allocate distinct non-zero sequential IDs (never collapsing to 0).
     let mut no_overlay_opts = MaterializeTextDocOptions {
       doc_title: "Durable Comments",

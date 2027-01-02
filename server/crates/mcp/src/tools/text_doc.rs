@@ -104,9 +104,9 @@ fn map_text_doc_auth_error(error: AuthError) -> HandlerError {
     | AuthError::ExpiredToken => (-32003, error.to_string()),
     AuthError::NotFound(msg) => (-32004, msg),
     AuthError::InvalidInput(code) if code.starts_with("MIX_DOCUMENT_MUTATION_CONFLICT") => (-32009, code),
-    AuthError::InvalidInput(code) if code == "WORD_DOC_PROTECTED_READ_ONLY" => (
+    AuthError::InvalidInput(code) if code == "TEXT_DOC_PROTECTED_READ_ONLY" => (
       -32003,
-      "WORD_DOC_PROTECTED_READ_ONLY: document protection blocks body edits".to_string(),
+      "TEXT_DOC_PROTECTED_READ_ONLY: document protection blocks body edits".to_string(),
     ),
     AuthError::InvalidInput(code) => (-32602, code),
     other => (-32002, format!("Text document operation failed: {other}")),
@@ -785,7 +785,7 @@ pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToo
     let ext = flavor.extension();
     let filename = format!("{}.{ext}", safe_filename_stem(&record.title));
     let mime = package_mime_type(flavor).to_string();
-    let path = format!("/api/workspaces/{workspace_id}/docs/{encoded_id}/export/word-doc{query}");
+    let path = format!("/api/workspaces/{workspace_id}/docs/{encoded_id}/export/text-doc{query}");
     (bytes, filename, mime, path)
   } else {
     if params.get("selection").is_some_and(|v| !v.is_null()) || params.get("history_id").is_some_and(|v| !v.is_null()) {
@@ -794,7 +794,7 @@ pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToo
         "selection and history_id are only valid when format is 'docx'".to_string(),
       ));
     }
-    // Match HTTP GET /export/word-pdf default (`AllMarkup`) so downloadUrl serves identical bytes.
+    // Match HTTP GET /export/text-pdf default (`AllMarkup`) so downloadUrl serves identical bytes.
     let markup_mode = match parse_optional_string(params, "markup_mode")?.as_deref() {
       None | Some("all_markup") => TextDocMarkupViewMode::AllMarkup,
       Some("no_markup") => TextDocMarkupViewMode::NoMarkup,
@@ -828,7 +828,7 @@ pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToo
       })?;
     let filename = format!("{}.pdf", safe_filename_stem(&title));
     let path = format!(
-      "/api/workspaces/{workspace_id}/docs/{encoded_id}/export/word-pdf?markupMode={}&showComments={show_comments}",
+      "/api/workspaces/{workspace_id}/docs/{encoded_id}/export/text-pdf?markupMode={}&showComments={show_comments}",
       markup_mode.as_str()
     );
     (bytes, filename, "application/pdf".to_string(), path)
