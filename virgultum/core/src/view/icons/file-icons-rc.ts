@@ -40,10 +40,12 @@ import {
   FileIconXmlIcon,
   FileIconZipIcon,
   ImageIcon,
+  MailIcon,
 } from "@myoxus/icons/react";
 
 export function getAttachmentFileIconRC(filetype: string) {
-  switch (filetype) {
+  const normalized = (filetype ?? "").split(";")[0]?.trim().toLowerCase() ?? "";
+  switch (normalized) {
     case "img":
       return ImageIcon;
     case "image/jpeg":
@@ -173,6 +175,11 @@ export function getAttachmentFileIconRC(filetype: string) {
     case "application/x-rar-compressed":
     case "rar":
       return FileIconRarIcon;
+    case "message/rfc822":
+    case "eml":
+    case "application/vnd.ms-outlook":
+    case "msg":
+      return MailIcon;
     default:
       return FileIconNoneIcon;
   }

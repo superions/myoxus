@@ -103,8 +103,9 @@ export interface AttachmentHeaderProps {
 }
 
 /**
- * One-click server conversion CTA for Office documents (`convertBlobToDoc`) and
- * PowerPoint decks (`convertPptxBlobToDoc`). Fails closed while offline,
+ * One-click server conversion CTA for Office documents (`convertBlobToDoc`),
+ * PowerPoint decks (`convertPptxBlobToDoc`), and E-Mails
+ * (`importEmailFromBlob`). Fails closed while offline,
  * uploading, missing `Workspace_CreateDoc` permission, or lacking a server blob
  * ID, and consumes/clears `unlockedPasswordRef` on conversion dispatch (while
  * `useAttachmentHeaderState` clears it on close, unmount, or attachment change).
@@ -742,7 +743,8 @@ export function Titlebar({
 
 /**
  * Dispatches Peek attachment inspection to the matching inline viewer (`pdf`,
- * `office`, `presentation`, or fallback card) inside an error boundary.
+ * `office`, `workbook`, `presentation`, `email`, or fallback card) inside an
+ * error boundary.
  */
 function AttachmentViewerBody({
   model,

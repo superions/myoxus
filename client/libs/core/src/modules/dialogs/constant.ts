@@ -169,6 +169,7 @@ export type WORKSPACE_DIALOG_SCHEMA = {
   }) => string;
   import: (props?: {
     xlsxId?: string;
+    targetFolderId?: string;
     returnFocusRef?: RefObject<HTMLElement | null>;
     bpmnImport?: import("../mermaid-diagrams/services/bpmn-import").BpmnImportResult;
   }) => {

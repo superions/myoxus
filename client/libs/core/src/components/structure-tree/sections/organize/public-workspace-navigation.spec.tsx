@@ -83,6 +83,12 @@ vi.mock("@myoxus/core/modules/global-context", () => ({
   GlobalContextService: class {},
 }));
 vi.mock(
+  "@myoxus/core/components/page-list/operation-menu-items/import",
+  () => ({
+    Import: () => null,
+  }),
+);
+vi.mock(
   "@myoxus/core/components/workspace-content-operation/menu-items",
   () => ({
     WorkspaceContentOperationMenuItems: () => null,

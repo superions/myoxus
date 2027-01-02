@@ -4617,6 +4617,7 @@ path = [
   "libs/core/src/desktop/dialogs/calendar/event-edit-input.ts",
   "libs/core/src/desktop/dialogs/calendar/meeting-scheduling-assistant.tsx",
   "libs/core/src/desktop/dialogs/import/docx-result.tsx",
+  "libs/core/src/desktop/dialogs/import/email-result.tsx",
   "libs/core/src/desktop/dialogs/import/office-file-insert-dialog.tsx",
   "libs/core/src/desktop/dialogs/import/xlsx-result.tsx",
   "libs/core/src/desktop/dialogs/okf-bundle/okf-bundle-client.ts",

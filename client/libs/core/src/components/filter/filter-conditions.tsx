@@ -67,6 +67,8 @@ export function FilterOptionsGroup({
   const [step, setStep] = useState(initialStep);
   const menus = useRef<Record<number, MenuRef | null>>({});
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onDraftCompletedRef = useRef(onDraftCompleted);
+  onDraftCompletedRef.current = onDraftCompleted;
   const stepCount = useMemo(
     () => items.filter((entry) => typeof entry === "function").length,
     [items],
@@ -75,11 +77,11 @@ export function FilterOptionsGroup({
   useEffect(() => {
     if (!isDraft) return;
     if (stepCount === 0 || step >= stepCount) {
-      onDraftCompleted?.();
+      onDraftCompletedRef.current?.();
       return;
     }
     menus.current[step]?.changeOpen(true);
-  }, [isDraft, onDraftCompleted, step, stepCount]);
+  }, [isDraft, step, stepCount]);
 
   useEffect(
     () => () => {
@@ -94,9 +96,9 @@ export function FilterOptionsGroup({
     timer.current = setTimeout(() => {
       timer.current = null;
       if (step + 1 < stepCount) setStep((prev) => prev + 1);
-      else onDraftCompleted?.();
+      else onDraftCompletedRef.current?.();
     }, 50);
-  }, [isDraft, onDraftCompleted, step, stepCount]);
+  }, [isDraft, step, stepCount]);
 
   let current = 0;
   return items.map((entry) => {
@@ -154,9 +156,11 @@ export function UnknownFilterCondition({
   isDraft?: boolean;
   onDraftCompleted?: () => void;
 }) {
+  const onDraftCompletedRef = useRef(onDraftCompleted);
+  onDraftCompletedRef.current = onDraftCompleted;
   useEffect(() => {
-    if (isDraft) onDraftCompleted?.();
-  }, [isDraft, onDraftCompleted]);
+    if (isDraft) onDraftCompletedRef.current?.();
+  }, [isDraft]);
 
   return (
     <FilterChipSegment icon={<WarningIcon />} tone="danger">

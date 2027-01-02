@@ -24,6 +24,7 @@ type Result =
 export type WorkbookImportAttempt = Result & {
   operationId: string;
   filename?: string;
+  folderId?: string;
 };
 
 type ImportContext = {
@@ -141,6 +142,7 @@ export class WorkbookImport {
       this.state$.next({
         operationId: id,
         filename: this.source?.name,
+        ...(this.folderId ? { folderId: this.folderId } : {}),
         status: "error",
         reason: "uncertain",
       });
@@ -174,6 +176,7 @@ export class WorkbookImport {
         this.state$.next({
           operationId,
           filename: this.source?.name,
+          ...(this.folderId ? { folderId: this.folderId } : {}),
           ...result,
         });
     };

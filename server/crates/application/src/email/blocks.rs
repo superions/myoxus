@@ -161,7 +161,7 @@ pub struct EmailYjsBuildInput {
   pub inline_image_blobs: BTreeMap<String, String>,
   /// Permitted extracted attachments uploaded as workspace blobs.
   pub uploaded_attachments: Vec<EmailUploadedAttachment>,
-  /// Extracted attachments skipped by MIME policy or size limits.
+  /// Extracted attachments skipped by the effective workspace MIME policy.
   pub skipped_attachments: Vec<EmailSkippedAttachment>,
   /// Lossless original `.eml` or `.msg` blob descriptor.
   pub original_blob_key: String,

@@ -1,14 +1,28 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { isSupportedEmailFile } from "@myoxus/core/editor/attachment-viewer/attachment-actions";
 import {
   isSupportedOfficeFile,
   isSupportedPresentationFile,
 } from "@myoxus/core/editor/virgultum/doc-editor/office-block-insert";
 import { isWorkbookFile } from "@myoxus/core/modules/workbook/preview";
+import type { StructureTreeStateService } from "@myoxus/core/modules/structure-tree";
+import { generateFractionalIndexingKeyBetween } from "@myoxus/infra";
+
+import type { OrganizeService } from "./services/organize";
+
+const ORGANIZE_ROOT_PATH = ["organize"];
 
 export type FolderDropFileKind =
-  "text_doc" | "xlsx" | "pptx" | "markdown" | "html" | "mermaid" | "bpmn";
+  | "text_doc"
+  | "xlsx"
+  | "pptx"
+  | "email"
+  | "markdown"
+  | "html"
+  | "mermaid"
+  | "bpmn";
 
 export interface ExtractedDroppedFiles {
   readonly files: File[];
@@ -28,9 +42,10 @@ type DataTransferItemWithEntry = DataTransferItem & {
  * or `null` when the file is unsupported for direct folder import.
  *
  * Matches the authoritative single-file import matrix:
- * - Native Word / Office text (`text_doc`, server-backed)
+ * - Native Text document (`text_doc`, server-backed)
  * - Native Spreadsheet (`.xlsx`, server-backed)
  * - Native Presentation (`pptx`, server-backed)
+ * - E-mail (`.eml` / `.msg`, server-backed)
  * - Client-imported single documents (`markdown`, `html`, `mermaid`, `bpmn`)
  */
 export function classifyFolderDropFile(
@@ -41,6 +56,7 @@ export function classifyFolderDropFile(
   if (isWorkbookFile(file)) return "xlsx";
   if (isSupportedPresentationFile(file)) return "pptx";
   if (isSupportedOfficeFile(file)) return "text_doc";
+  if (isSupportedEmailFile(file)) return "email";
   if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "markdown";
   if (lower.endsWith(".html") || lower.endsWith(".htm")) return "html";
   if (lower.endsWith(".mmd") || lower.endsWith(".mermaid")) return "mermaid";
@@ -57,9 +73,98 @@ export function classifyFolderDropFile(
   return null;
 }
 
-/** Server-backed Office formats require an online cloud workspace. */
+/** Server-backed Office and e-mail formats require an online cloud workspace. */
 export function isCloudOnlyFolderDropKind(kind: FolderDropFileKind): boolean {
-  return kind === "text_doc" || kind === "xlsx" || kind === "pptx";
+  return (
+    kind === "text_doc" ||
+    kind === "xlsx" ||
+    kind === "pptx" ||
+    kind === "email"
+  );
+}
+
+/**
+ * Expands every ancestor branch up to `folderId` in the sidebar structure tree
+ * so newly imported items become immediately visible in the Organizer.
+ */
+export function expandFolderBranchInSidebar(
+  organizeService: OrganizeService | undefined,
+  structureTreeStateService: StructureTreeStateService | undefined,
+  folderId: string,
+): void {
+  if (!organizeService || !structureTreeStateService) return;
+  const rows = organizeService.folderTree.allFolderRows$.value;
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const chain: string[] = [];
+  const visited = new Set<string>();
+  let cursor: string | null = folderId;
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const row = byId.get(cursor);
+    if (!row || row.type !== "folder") break;
+    chain.unshift(row.id);
+    cursor = row.parentId ?? null;
+  }
+  if (chain.length === 0) {
+    chain.push(folderId);
+  }
+  let path = ORGANIZE_ROOT_PATH;
+  for (const id of chain) {
+    path = [...path, `folder-${id}`];
+    structureTreeStateService.setCollapsed(path, false);
+  }
+}
+
+/**
+ * Links client-imported document IDs into `folderId` directly through
+ * `FolderStore` (avoiding eager `FolderNode` hydration across collapsed
+ * branches), expands the sidebar folder branch, and highlights imported rows.
+ */
+export function linkDocIdsIntoFolder(
+  organizeService: OrganizeService | undefined,
+  structureTreeStateService: StructureTreeStateService | undefined,
+  folderId: string,
+  docIds: readonly string[],
+): string[] {
+  if (!organizeService || docIds.length === 0) return [];
+  const folderTree = organizeService.folderTree;
+  const rows = folderTree.allFolderRows$.value;
+  const folderRow = rows.find(
+    (row) => row.id === folderId && row.type === "folder",
+  );
+  if (!folderRow) return [];
+
+  let minIndex: string | null = null;
+  for (const row of rows) {
+    if (row.parentId === folderId && row.index) {
+      if (minIndex === null || row.index < minIndex) {
+        minIndex = row.index;
+      }
+    }
+  }
+
+  const linked: string[] = [];
+  for (const docId of docIds) {
+    try {
+      const nextIndex = generateFractionalIndexingKeyBetween(null, minIndex);
+      folderTree.rootFolder.store.createLink(folderId, "doc", docId, nextIndex);
+      minIndex = nextIndex;
+      linked.push(docId);
+    } catch {
+      // Folder may have been deleted concurrently; leave the document accessible in All content.
+    }
+  }
+
+  if (linked.length > 0) {
+    expandFolderBranchInSidebar(
+      organizeService,
+      structureTreeStateService,
+      folderId,
+    );
+    organizeService.markRecentlyImportedDocs(linked);
+    organizeService.notifyFolderImportCompleted();
+  }
+  return linked;
 }
 
 /** Checks whether a drag payload advertises OS files (`Files` MIME token). */

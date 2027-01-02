@@ -5263,7 +5263,7 @@
         },
         {
           "path": "virgultum/core/src/view/icons/file-icons-rc.ts",
-          "sha256": "c5a3ebc5468ebd2ae22ccfdb2bef7df99560d788c5f02cd36ce539cd7398f01d",
+          "sha256": "23aba68c5086a1357ccc468167f6572a235834051a7c3c306168589e2462a5c6",
           "originalPath": "blocksuite/affine/components/src/icons/file-icons-rc.ts",
           "originalGitBlob": "60a64db05fe6e24d8d8c8bf2a0b07241faa6988a"
         },

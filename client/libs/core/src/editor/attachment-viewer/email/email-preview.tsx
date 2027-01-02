@@ -69,13 +69,20 @@ import {
   useState,
 } from "react";
 
-import { download, formatAttachmentSize } from "../attachment-actions";
+import {
+  download,
+  emailFileFormatBadge,
+  formatAttachmentSize,
+  normalizeEmailFilename,
+} from "../attachment-actions";
 import type { AttachmentViewerProps } from "../contracts";
 import {
   renderStructuredPreviewBlocks,
   SELECTABLE_TEXT_STYLE,
 } from "../shared/structured-preview-blocks";
 import { useAttachmentTextSelection } from "../text/use-text-selection";
+
+export { emailFileFormatBadge, normalizeEmailFilename };
 
 type EmailPreviewState =
   | { readonly status: "uploading" }
@@ -84,57 +91,6 @@ type EmailPreviewState =
   | { readonly status: "empty" }
   | { readonly status: "unreadable" }
   | { readonly status: "ready"; readonly document: EmailPreviewDocument };
-
-/**
- * Resolve a normalized `.eml` or `.msg` filename for server preview/import
- * requests when the attachment metadata only carries a MIME type.
- */
-export function normalizeEmailFilename(
-  name?: string | null,
-  mime?: string | null,
-): string {
-  const leaf = ((name ?? "").trim().split(/[\\/]/).pop() ?? "").trim();
-  const lower = leaf.toLowerCase();
-  if (lower.endsWith(".eml") || lower.endsWith(".msg")) {
-    const ext = lower.slice(-4);
-    const stem = leaf.slice(0, -4).trim();
-    if (stem.length > 0 && !/^\.+$/.test(stem)) {
-      return leaf;
-    }
-    return `message${ext}`;
-  }
-  const normalizedMime = (mime ?? "")
-    .trim()
-    .toLowerCase()
-    .split(";")[0]
-    ?.trim();
-  const ext = normalizedMime === "application/vnd.ms-outlook" ? ".msg" : ".eml";
-  const cleanedStem = leaf.replace(/\.+$/, "").trim();
-  return cleanedStem.length > 0 && !/^\.+$/.test(cleanedStem)
-    ? `${cleanedStem}${ext}`
-    : `message${ext}`;
-}
-
-/**
- * Short uppercase format badge (`EML` or `MSG`) for header and embedded card chrome.
- */
-export function emailFileFormatBadge(
-  name?: string | null,
-  mime?: string | null,
-): "EML" | "MSG" | null {
-  const leaf = ((name ?? "").trim().split(/[\\/]/).pop() ?? "").trim();
-  const lower = leaf.toLowerCase();
-  if (lower.endsWith(".msg")) return "MSG";
-  if (lower.endsWith(".eml")) return "EML";
-  const normalizedMime = (mime ?? "")
-    .trim()
-    .toLowerCase()
-    .split(";")[0]
-    ?.trim();
-  if (normalizedMime === "application/vnd.ms-outlook") return "MSG";
-  if (normalizedMime === "message/rfc822") return "EML";
-  return null;
-}
 
 /**
  * Format an array of parsed e-mail mailbox descriptors for display.

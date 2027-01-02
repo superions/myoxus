@@ -5,6 +5,7 @@
 import type { BpmnImportResult } from "@myoxus/core/modules/mermaid-diagrams/services/bpmn-import";
 import type {
   DocxImportAttempt,
+  EmailImportOutcome,
   PptxImportAttempt,
 } from "@myoxus/core/modules/doc/services/docs";
 import { LiveData } from "@myoxus/infra";
@@ -116,6 +117,20 @@ function setupServices(initialDocx: DocxImportAttempt | null = null) {
   const pptxImport$ = new LiveData<PptxImportAttempt | null>(null);
   const importDocx = vi.fn(async () => null);
   const importPptx = vi.fn(async (): Promise<PptxImportAttempt | null> => null);
+  const importEmail = vi.fn(async (): Promise<EmailImportOutcome> => ({
+    status: "complete",
+    workspaceId: "ws-1",
+    id: "email-doc-1",
+    title: "Q1 Freigabe",
+    filename: "freigabe.eml",
+    warnings: [],
+    attachmentsImported: 1,
+    attachmentsSkipped: 0,
+    skippedAttachments: [],
+    remoteImagesBlocked: true,
+    remoteImagesBlockedCount: 1,
+    ready: true,
+  }));
   const creation$ = new LiveData(null);
   state.services.clear();
   state.services.set(WorkspaceService, {
@@ -126,6 +141,7 @@ function setupServices(initialDocx: DocxImportAttempt | null = null) {
     importDocx,
     pptxImport$,
     importPptx,
+    importEmail,
   });
   state.services.set(GuardService, {});
   state.services.set(MermaidDiagramsService, { creation$ });
@@ -141,7 +157,14 @@ function setupServices(initialDocx: DocxImportAttempt | null = null) {
       location$: new LiveData({ pathname: "/all" }),
     },
   });
-  return { docxImport$, pptxImport$, importDocx, importPptx, creation$ };
+  return {
+    docxImport$,
+    pptxImport$,
+    importDocx,
+    importPptx,
+    importEmail,
+    creation$,
+  };
 }
 
 beforeEach(() => {
@@ -800,5 +823,85 @@ describe("ImportDialog", () => {
     fireEvent.click(screen.getByTestId("office-insert-choice-attachment"));
     await waitFor(() => expect(onKeepAttachment).toHaveBeenCalledTimes(1));
     expect(close2).toHaveBeenCalledTimes(1);
+  });
+
+  test("ImportDialog imports .eml files, surfaces skipped attachment MIME diagnostics & privacy notice, and opens the created doc", async () => {
+    const { importEmail } = setupServices();
+    const emlFile = new File(["From: a@b.de\r\n\r\nHi"], "freigabe.eml", {
+      type: "message/rfc822",
+    });
+    state.openFilesWith.mockResolvedValueOnce([emlFile]);
+    importEmail.mockResolvedValueOnce({
+      status: "complete",
+      workspaceId: "ws-1",
+      id: "email-doc-9",
+      title: "Q1 Freigabe",
+      filename: "freigabe.eml",
+      warnings: [{ code: "attachment_blocked_by_mime_policy", count: 1 }],
+      attachmentsImported: 1,
+      attachmentsSkipped: 1,
+      skippedAttachments: [
+        {
+          filename: "payload.exe",
+          mime: "application/x-msdownload",
+          reason: "blocked by MIME policy",
+        },
+      ],
+      remoteImagesBlocked: true,
+      remoteImagesBlockedCount: 2,
+      ready: true,
+    });
+    const close = vi.fn();
+
+    render(
+      <MyoxusUIProvider>
+        <ImportDialog close={close} />
+      </MyoxusUIProvider>,
+    );
+
+    fireEvent.click(screen.getByTestId("editor-option-menu-import-email"));
+    await waitFor(() => expect(importEmail).toHaveBeenCalledWith(emlFile));
+    await screen.findByTestId("email-import-result");
+    expect(screen.getByText("Q1 Freigabe")).toBeInstanceOf(HTMLElement);
+    expect(screen.getByText("EML")).toBeInstanceOf(HTMLElement);
+    expect(
+      screen.getByTestId("email-import-skipped-attachments").textContent,
+    ).toContain("payload.exe");
+    expect(
+      screen.getByTestId("email-import-remote-images-blocked"),
+    ).toBeInstanceOf(HTMLElement);
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: "com.myoxus.database.document_link.open",
+      }),
+    );
+    expect(close).toHaveBeenCalledWith({
+      docIds: ["email-doc-9"],
+      opened: true,
+    });
+    expect(state.jumpToPage).toHaveBeenCalledWith("ws-1", "email-doc-9");
+
+    // Folder-targeted ImportDialog hides workspace/snapshot items and forwards targetFolderId.
+    cleanup();
+    importEmail.mockClear();
+    state.openFilesWith.mockResolvedValueOnce([emlFile]);
+    render(
+      <MyoxusUIProvider>
+        <ImportDialog close={vi.fn()} targetFolderId="folder-42" />
+      </MyoxusUIProvider>,
+    );
+    expect(
+      screen.queryByTestId("editor-option-menu-import-workspace"),
+    ).toBeNull();
+    expect(
+      screen.queryByTestId("editor-option-menu-import-snapshot"),
+    ).toBeNull();
+    fireEvent.click(screen.getByTestId("editor-option-menu-import-email"));
+    await waitFor(() =>
+      expect(importEmail).toHaveBeenCalledWith(emlFile, {
+        folderId: "folder-42",
+      }),
+    );
   });
 });

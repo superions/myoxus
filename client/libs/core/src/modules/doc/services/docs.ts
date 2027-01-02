@@ -34,6 +34,10 @@ import {
 
 import { initDocFromProps } from "../../../editor/initialization";
 import {
+  isSupportedEmailFile,
+  normalizeEmailFilename,
+} from "../../../editor/attachment-viewer/attachment-actions";
+import {
   isSupportedPresentationFile,
   normalizePresentationFilename,
 } from "../../../editor/virgultum/doc-editor/office-block-insert";
@@ -298,6 +302,7 @@ export type EmailImportOutcome =
       readonly workspaceId: string;
       readonly id: string;
       readonly title: string;
+      readonly filename?: string;
       readonly warnings: readonly ConversionWarning[];
       readonly attachmentsImported: number;
       readonly attachmentsSkipped: number;
@@ -310,6 +315,8 @@ export type EmailImportOutcome =
       readonly status: "error";
       readonly reason: EmailImportErrorReason;
     };
+
+const MAX_EMAIL_UPLOAD_BYTES = 50 * 1024 * 1024;
 
 function isEmailAddressList(value: unknown): value is EmailAddress[] {
   return (
@@ -2094,6 +2101,96 @@ export class DocsService extends Service {
     }
   }
 
+  /** Upload and import a local `.eml` or `.msg` file as a workspace e-mail
+   * document (`POST /docs/import/email`), optionally placing it atomically
+   * into `options.folderId`. */
+  async importEmail(
+    file: File,
+    options?: {
+      folderId?: string;
+      mode?: EmailImportMode;
+      signal?: AbortSignal;
+    },
+  ): Promise<EmailImportOutcome> {
+    const workspace = this.framework.get(WorkspaceService).workspace;
+    const server = this.framework.get(WorkspaceServerService).server;
+    if (
+      this.docxDisposed ||
+      options?.signal?.aborted ||
+      workspace.flavour === "local" ||
+      !server ||
+      !navigator.onLine
+    ) {
+      return { status: "error", reason: "unavailable" };
+    }
+    if (!isSupportedEmailFile({ name: file.name, type: file.type })) {
+      return { status: "error", reason: "format" };
+    }
+    if (file.size === 0) {
+      return { status: "error", reason: "empty" };
+    }
+    if (file.size > MAX_EMAIL_UPLOAD_BYTES) {
+      return { status: "error", reason: "size" };
+    }
+    const normalizedFilename = normalizeEmailFilename(file.name, file.type);
+    const folderId = options?.folderId?.trim() || undefined;
+    let sent = false;
+    try {
+      const guard = this.framework.get(GuardService);
+      if (!(await guard.can("Workspace_CreateDoc"))) {
+        return { status: "error", reason: "permission" };
+      }
+      if (folderId && !(await guard.can("Workspace_Properties_Update"))) {
+        return { status: "error", reason: "permission" };
+      }
+      if (this.docxDisposed || options?.signal?.aborted) {
+        return { status: "error", reason: "unavailable" };
+      }
+      const formData = new FormData();
+      formData.append("file", file, normalizedFilename);
+      if (folderId) {
+        formData.append("folderId", folderId);
+      }
+      if (options?.mode) {
+        formData.append("mode", options.mode);
+      }
+      sent = true;
+      const response = await server.scope
+        .get(FetchService)
+        .fetch(
+          `/api/workspaces/${encodeURIComponent(workspace.id)}/docs/import/email`,
+          {
+            method: "POST",
+            body: formData,
+            credentials: "include",
+            timeout: 130_000,
+            throwOnHttpError: false,
+            signal: options?.signal,
+          },
+        );
+      const payload: unknown = await response.json().catch(() => ({}));
+      const value =
+        payload && typeof payload === "object"
+          ? (payload as Record<string, unknown>)
+          : {};
+      if (!response.ok) {
+        return {
+          status: "error",
+          reason: this.mapEmailImportError(response.status, value.code),
+        };
+      }
+      return await this.finalizeCreatedEmail(
+        workspace.id,
+        value,
+        response.status,
+        options?.signal,
+        normalizedFilename,
+      );
+    } catch {
+      return { status: "error", reason: sent ? "unknown" : "unavailable" };
+    }
+  }
+
   /** Convert an already-stored workspace `.eml` or `.msg` attachment blob into
    * a new editable document (`POST /docs/import/email/from-blob`) without
    * duplicating the original blob. */
@@ -2114,17 +2211,30 @@ export class DocsService extends Service {
   }): Promise<EmailImportOutcome> {
     const workspace = this.framework.get(WorkspaceService).workspace;
     const server = this.framework.get(WorkspaceServerService).server;
-    if (workspace.flavour === "local" || !server || !navigator.onLine) {
+    if (
+      this.docxDisposed ||
+      signal?.aborted ||
+      workspace.flavour === "local" ||
+      !server ||
+      !navigator.onLine
+    ) {
       return { status: "error", reason: "unavailable" };
     }
+    const trimmedFolderId = folderId?.trim() || undefined;
     let sent = false;
     try {
       const guard = this.framework.get(GuardService);
       if (!(await guard.can("Workspace_CreateDoc"))) {
         return { status: "error", reason: "permission" };
       }
-      if (folderId && !(await guard.can("Workspace_Properties_Update"))) {
+      if (
+        trimmedFolderId &&
+        !(await guard.can("Workspace_Properties_Update"))
+      ) {
         return { status: "error", reason: "permission" };
+      }
+      if (this.docxDisposed || signal?.aborted) {
+        return { status: "error", reason: "unavailable" };
       }
       sent = true;
       const response = await server.scope
@@ -2137,7 +2247,7 @@ export class DocsService extends Service {
             body: JSON.stringify({
               blobKey,
               filename,
-              ...(folderId ? { folderId } : {}),
+              ...(trimmedFolderId ? { folderId: trimmedFolderId } : {}),
               ...(mode ? { mode } : {}),
               ...(docId ? { docId } : {}),
             }),
@@ -2163,6 +2273,7 @@ export class DocsService extends Service {
         value,
         response.status,
         signal,
+        filename,
       );
     } catch {
       return { status: "error", reason: sent ? "unknown" : "unavailable" };
@@ -2177,13 +2288,20 @@ export class DocsService extends Service {
     if (status === 507 || code === "quota_exceeded") return "quota";
     if (status === 401 || status === 403 || code === "access_denied")
       return "permission";
-    if (code === "invalid_format") return "format";
+    if (code === "invalid_format" || code === "invalid_upload") return "format";
     if (code === "empty_email") return "empty";
     if (code === "mime_policy_blocked") return "mime_policy";
     if (code === "invalid_folder") return "invalid_folder";
     if (code === "unreadable_email") return "unreadable";
     if (status === 504 || code === "import_outcome_unknown") return "unknown";
-    if (status === 503 || status === 429) return "unavailable";
+    if (
+      status === 408 ||
+      code === "upload_timeout" ||
+      status === 503 ||
+      status === 429
+    ) {
+      return "unavailable";
+    }
     return "unknown";
   }
 
@@ -2192,6 +2310,7 @@ export class DocsService extends Service {
     value: Record<string, unknown>,
     status: number,
     callerSignal?: AbortSignal,
+    filename?: string,
   ): Promise<EmailImportOutcome> {
     if (
       status !== 201 ||
@@ -2281,6 +2400,7 @@ export class DocsService extends Service {
       workspaceId,
       id: value.id,
       title: value.title,
+      ...(filename ? { filename } : {}),
       warnings,
       attachmentsImported,
       attachmentsSkipped,

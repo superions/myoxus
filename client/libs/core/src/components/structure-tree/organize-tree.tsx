@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { Import } from "@myoxus/core/components/page-list/operation-menu-items/import";
 import { useCreatePresentation } from "@myoxus/core/components/page-list/use-create-presentation";
 import { useCreateTextDoc } from "@myoxus/core/components/page-list/use-create-text-doc";
 import { useCreateWorkbook } from "@myoxus/core/components/page-list/use-create-workbook";
@@ -73,7 +74,6 @@ import {
   FolderOpenIcon,
   GlobeIcon,
   HomeIcon,
-  ImportIcon,
   InformationIcon,
   LinkIcon,
   LocateIcon,
@@ -1928,18 +1928,17 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
           {t["com.myoxus.rootAppSidebar.organize.folder.add-others"]()}
         </MenuSub>
       ) : null;
+    const hasFolderTransferActions =
+      (isCloudWorkspace && Boolean(workspaceDialogService)) ||
+      (canOrganize && canCreateDoc);
     return [
       {
         index: 0,
         view: renderGroupedActionMenu(
           items,
-          <>
-            <WorkspaceContentOperationMenuItems
-              selection={{ type: "folder", folderId, label: name }}
-            />
-            {isCloudWorkspace && workspaceDialogService ? (
-              <>
-                <MenuSeparator />
+          hasFolderTransferActions ? (
+            <>
+              {isCloudWorkspace && workspaceDialogService ? (
                 <MenuItem
                   data-testid={`organize-folder-export-okf-${folderId}`}
                   prefixIcon={<ExportIcon />}
@@ -1952,23 +1951,34 @@ const OrganizeFolderBranch = memo(function OrganizeFolderBranch({
                 >
                   {t["com.myoxus.okf-bundle.export.action"]()}
                 </MenuItem>
-                {canOrganize && canCreateDoc ? (
-                  <MenuItem
-                    data-testid={`organize-folder-import-okf-${folderId}`}
-                    prefixIcon={<ImportIcon />}
-                    disabled={!server}
-                    onSelect={() =>
-                      workspaceDialogService.open("okf-bundle-import", {
-                        targetFolderId: folderId,
-                      })
+              ) : null}
+              {canOrganize && canCreateDoc ? (
+                <Import
+                  targetFolderId={folderId}
+                  onComplete={(result) => {
+                    setCollapsed(false);
+                    if (result.entryId) {
+                      workbenchService?.workbench.openDoc(result.entryId);
+                    } else if (result.docIds.length === 1) {
+                      workbenchService?.workbench.openDoc(
+                        result.pptx
+                          ? { docId: result.docIds[0], mode: "edgeless" }
+                          : result.docIds[0],
+                      );
                     }
-                  >
-                    {t["com.myoxus.okf-bundle.import.action"]()}
-                  </MenuItem>
-                ) : null}
-              </>
-            ) : null}
-          </>,
+                  }}
+                />
+              ) : null}
+              <WorkspaceContentOperationMenuItems
+                selection={{ type: "folder", folderId, label: name }}
+              />
+            </>
+          ) : isCloudWorkspace ? (
+            <WorkspaceContentOperationMenuItems
+              withSeparator={false}
+              selection={{ type: "folder", folderId, label: name }}
+            />
+          ) : undefined,
           addOthersMenu,
         ),
       },

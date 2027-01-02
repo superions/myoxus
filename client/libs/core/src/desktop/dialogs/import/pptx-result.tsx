@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useI18n } from "@myoxus/i18n";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import {
   Badge,
   Button,
@@ -25,6 +25,9 @@ import {
   type PptxImportErrorReason,
 } from "../../../modules/doc/services/docs";
 import { ConversionDiagnostics } from "../../../modules/file-export/conversion-diagnostics";
+import { expandFolderBranchInSidebar } from "../../../modules/organize/folder-file-drop";
+import { OrganizeService } from "../../../modules/organize/services/organize";
+import { StructureTreeStateService } from "../../../modules/structure-tree";
 import { WorkbenchService } from "../../../modules/workbench/services/workbench";
 
 export function formatPptxImportErrorMessage(
@@ -217,16 +220,22 @@ export function showPptxImportNotification(
 export function useOwnedPptxImport({
   onComplete,
   presentation,
+  targetFolderId,
 }: {
   onComplete?: (result: {
     docIds: string[];
     pptx: Extract<PptxImportAttempt, { status: "complete" }>;
   }) => void;
   presentation: "dialog" | "notification";
+  targetFolderId?: string;
 }) {
   const docs = useService(DocsService);
   const { jumpToPage } = useNavigateHelper();
   const workbench = useService(WorkbenchService).workbench;
+  const organizeService = useServiceOptional(OrganizeService);
+  const structureTreeStateService = useServiceOptional(
+    StructureTreeStateService,
+  );
   return useCallback(
     async (droppedFile?: File) => {
       const state = docs.pptxImport$.value;
@@ -241,15 +250,29 @@ export function useOwnedPptxImport({
       }
       const originView = workbench.activeView$.value;
       const originPath = workbench.location$.value.pathname;
-      const request = docs.importPptx(
-        droppedFile
-          ? async () => droppedFile
-          : async () => (await openFilesWith("PowerPoint", false))?.[0],
-        originPath,
-      );
+      const selectPptx = droppedFile
+        ? async () => droppedFile
+        : async () => (await openFilesWith("PowerPoint", false))?.[0];
+      const request = targetFolderId
+        ? docs.importPptx(selectPptx, originPath, { folderId: targetFolderId })
+        : docs.importPptx(selectPptx, originPath);
       if (presentation === "notification")
         showPptxImportNotification(docs, jumpToPage);
       const result = await request;
+      if (
+        result?.status === "complete" &&
+        !result.detached &&
+        targetFolderId &&
+        organizeService
+      ) {
+        expandFolderBranchInSidebar(
+          organizeService,
+          structureTreeStateService,
+          targetFolderId,
+        );
+        organizeService.markRecentlyImportedDocs([result.id]);
+        organizeService.notifyFolderImportCompleted();
+      }
       if (
         presentation === "notification" &&
         result?.status === "complete" &&
@@ -261,6 +284,15 @@ export function useOwnedPptxImport({
         onComplete?.({ docIds: [result.id], pptx: result });
       }
     },
-    [docs, jumpToPage, presentation, onComplete, workbench],
+    [
+      docs,
+      jumpToPage,
+      onComplete,
+      organizeService,
+      presentation,
+      structureTreeStateService,
+      targetFolderId,
+      workbench,
+    ],
   );
 }

@@ -617,7 +617,7 @@ impl EmailImportService<'_> {
     };
 
     // 6. Assign the seeded `email` business document type (`document_type_source = 'document'`)
-    //    if it is active; fall back gracefully to `None` if an operator deactivated it.
+    //    if it is active; if an operator deactivated it, preserve the lifecycle default.
     self
       .assign_email_document_type(workspace_id, doc.id, actor_user_id)
       .await;

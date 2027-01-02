@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { useI18n } from "@myoxus/i18n";
-import { useLiveData, useService } from "@myoxus/infra";
+import { useLiveData, useService, useServiceOptional } from "@myoxus/infra";
 import {
   Badge,
   Button,
@@ -20,6 +20,12 @@ import { useCallback, useEffect, useState } from "react";
 
 import { useNavigateHelper } from "../../../components/hooks/use-navigate-helper";
 import { officeFileFormatBadge } from "../../../editor/virgultum/doc-editor/office-block-insert";
+import {
+  expandFolderBranchInSidebar,
+  linkDocIdsIntoFolder,
+} from "../../../modules/organize/folder-file-drop";
+import { OrganizeService } from "../../../modules/organize/services/organize";
+import { StructureTreeStateService } from "../../../modules/structure-tree";
 import { WorkbenchService } from "../../../modules/workbench/services/workbench";
 import {
   DocsService,
@@ -288,16 +294,22 @@ export function showDocxImportNotification(
 export function useOwnedDocxImport({
   onComplete,
   presentation,
+  targetFolderId,
 }: {
   onComplete?: (result: {
     docIds: string[];
     docx: Extract<DocxImportAttempt, { status: "complete" }>;
   }) => void;
   presentation: "dialog" | "notification";
+  targetFolderId?: string;
 }) {
   const docs = useService(DocsService);
   const { jumpToPage } = useNavigateHelper();
   const workbench = useService(WorkbenchService).workbench;
+  const organizeService = useServiceOptional(OrganizeService);
+  const structureTreeStateService = useServiceOptional(
+    StructureTreeStateService,
+  );
   return useCallback(
     async (droppedFile?: File, mode: OfficeImportMode = "text_doc") => {
       const state = docs.docxImport$.value;
@@ -313,16 +325,46 @@ export function useOwnedDocxImport({
       const originView = workbench.activeView$.value;
       const originPath = workbench.location$.value.pathname;
       const acceptType = mode === "page" ? "OfficePage" : "Office";
+      const notifyFolderImported = (docId: string) => {
+        if (!targetFolderId || !organizeService) return;
+        if (mode === "page") {
+          linkDocIdsIntoFolder(
+            organizeService,
+            structureTreeStateService,
+            targetFolderId,
+            [docId],
+          );
+          return;
+        }
+        expandFolderBranchInSidebar(
+          organizeService,
+          structureTreeStateService,
+          targetFolderId,
+        );
+        organizeService.markRecentlyImportedDocs([docId]);
+        organizeService.notifyFolderImportCompleted();
+      };
       const request = docs.importDocx(
         droppedFile
           ? async () => droppedFile
           : async () => (await openFilesWith(acceptType, false))?.[0],
         originPath,
-        { mode },
+        {
+          mode,
+          ...(targetFolderId
+            ? {
+                ...(mode === "text_doc" ? { folderId: targetFolderId } : {}),
+                onPasswordRetryComplete: notifyFolderImported,
+              }
+            : {}),
+        },
       );
       if (presentation === "notification")
         showDocxImportNotification(docs, jumpToPage);
       const result = await request;
+      if (result?.status === "complete" && !result.detached && targetFolderId) {
+        notifyFolderImported(result.id);
+      }
       // An old menu closure must not navigate the user away from a later document
       // or reinterpret completion in a different workspace. Its notice retains Open.
       if (
@@ -336,6 +378,15 @@ export function useOwnedDocxImport({
         onComplete?.({ docIds: [result.id], docx: result });
       }
     },
-    [docs, jumpToPage, presentation, onComplete, workbench],
+    [
+      docs,
+      jumpToPage,
+      onComplete,
+      organizeService,
+      presentation,
+      structureTreeStateService,
+      targetFolderId,
+      workbench,
+    ],
   );
 }

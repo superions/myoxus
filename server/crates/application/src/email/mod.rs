@@ -253,7 +253,7 @@ mod tests {
   use base64::{Engine as _, engine::general_purpose::STANDARD};
   use std::collections::BTreeMap;
 
-  /// Minimal valid 1x1 transparent PNG payload for inline `cid:` image tests.
+  /// Minimal valid 2x2 opaque PNG payload for inline `cid:` image tests.
   fn tiny_png() -> Vec<u8> {
     let img = image::RgbaImage::from_pixel(2, 2, image::Rgba([0x22, 0x66, 0xAA, 0xFF]));
     let mut buf = Vec::new();

@@ -32,6 +32,7 @@ import {
   GraphQLService,
   WorkspaceServerService,
 } from "@myoxus/core/modules/server";
+import { StructureTreeStateService } from "@myoxus/core/modules/structure-tree";
 import { WorkbenchService } from "@myoxus/core/modules/workbench/services/workbench";
 import {
   getMyoxusWorkspaceSchema,
@@ -54,23 +55,38 @@ import {
   type MarkdownImportDiagnostics,
 } from "@virgultum/editor/shared/adapters";
 import { downloadBlob, openFilesWith } from "@virgultum/editor/shared/utils";
+import { nanoid } from "nanoid";
 import {
   type ReactElement,
   type RefObject,
   type SVGAttributes,
   useCallback,
+  useEffect,
+  useRef,
   useState,
 } from "react";
 
+import { isSupportedEmailFile } from "../../../editor/attachment-viewer/attachment-actions";
 import {
   isSupportedOfficeFile,
   isSupportedPresentationFile,
 } from "../../../editor/virgultum/doc-editor/office-block-insert";
 import {
+  expandFolderBranchInSidebar,
+  linkDocIdsIntoFolder,
+} from "../../../modules/organize/folder-file-drop";
+import { OrganizeService } from "../../../modules/organize/services/organize";
+import {
   DocxImportStatus,
   showDocxImportNotification,
   useOwnedDocxImport,
 } from "./docx-result";
+import {
+  type EmailImportComplete,
+  EmailImportStatus,
+  formatEmailImportErrorMessage,
+  notifyEmailImportResult,
+} from "./email-result";
 import { XlsxImportStatus } from "./xlsx-result";
 import { snapshotLabelImportHooks } from "./import-labels";
 import {
@@ -91,6 +107,7 @@ export type ImportType =
   | "docxPage"
   | "pptx"
   | "xlsx"
+  | "email"
   | "workspace";
 export type ImportStatus = "idle" | "importing" | "success" | "error";
 export type ImportResult = {
@@ -100,6 +117,8 @@ export type ImportResult = {
   readonly isWorkspaceFile?: boolean;
   readonly docx?: Extract<DocxImportAttempt, { status: "complete" }>;
   readonly pptx?: Extract<PptxImportAttempt, { status: "complete" }>;
+  readonly email?: EmailImportComplete;
+  readonly emailNavigatedAway?: boolean;
   readonly bpmn?: BpmnImportResult;
   readonly markdownDiagnostics?: MarkdownImportDiagnostics;
 };
@@ -174,6 +193,12 @@ function getFormats(t: ReturnType<typeof useI18n>): FormatDef[] {
       icon: <Icons.FileIconPptxIcon />,
     },
     {
+      key: "email",
+      label: t["com.myoxus.import.email"](),
+      testId: "editor-option-menu-import-email",
+      icon: <Icons.MailIcon />,
+    },
+    {
       key: "snapshot",
       label: t["com.myoxus.import.snapshot"](),
       testId: "editor-option-menu-import-snapshot",
@@ -194,6 +219,8 @@ function inferDroppedImportType(files: readonly File[]): ImportType | null {
   if (!first || !firstFile) return null;
   if (files.some((file) => /\.xlsx$/i.test(file.name)))
     return files.length === 1 ? "xlsx" : null;
+  if (files.some((file) => isSupportedEmailFile(file)))
+    return files.length === 1 ? "email" : null;
   if (first.endsWith(".md") || first.endsWith(".markdown")) return "markdown";
   if (first.endsWith(".mmd") || first.endsWith(".mermaid")) return "mermaid";
   if (first.endsWith(".bpmn")) return "bpmn";
@@ -207,9 +234,11 @@ function inferDroppedImportType(files: readonly File[]): ImportType | null {
 export function ImportMenuItems({
   onImport,
   disabled,
+  targetFolderId,
 }: {
   onImport: (type: ImportType) => void;
   disabled?: boolean;
+  targetFolderId?: string;
 }) {
   const t = useI18n();
   const workspace = useService(WorkspaceService).workspace;
@@ -218,27 +247,46 @@ export function ImportMenuItems({
   const canCreate = useGuard("Workspace_CreateDoc") as boolean | undefined;
   const canOrganize = useGuard("Workspace_Properties_Update") as
     boolean | undefined;
+  const folderPermissionUnavailable =
+    targetFolderId && workspace.flavour !== "local"
+      ? canCreate === false || canOrganize === false
+        ? t["com.myoxus.import.text-doc.permission"]()
+        : canCreate === undefined || canOrganize === undefined
+          ? t["Loading"]()
+          : undefined
+      : undefined;
 
   const wordUnavailable =
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.text-doc.unavailable"]()
-      : canCreate === false
-        ? t["com.myoxus.import.text-doc.permission"]()
-        : canCreate === undefined
-          ? t["Loading"]()
-          : undefined;
+      : (folderPermissionUnavailable ??
+        (canCreate === false
+          ? t["com.myoxus.import.text-doc.permission"]()
+          : canCreate === undefined
+            ? t["Loading"]()
+            : undefined));
   const pptxUnavailable =
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.pptx.unavailable"]()
-      : canCreate === false
-        ? t["com.myoxus.import.text-doc.permission"]()
-        : canCreate === undefined
-          ? t["Loading"]()
-          : undefined;
+      : (folderPermissionUnavailable ??
+        (canCreate === false
+          ? t["com.myoxus.import.text-doc.permission"]()
+          : canCreate === undefined
+            ? t["Loading"]()
+            : undefined));
   const xlsxUnavailable =
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.xlsx.unavailable"]()
       : wordUnavailable;
+  const emailUnavailable =
+    workspace.flavour === "local" || !server || !online
+      ? t["com.myoxus.import.email.unavailable"]()
+      : (folderPermissionUnavailable ??
+        (canCreate === false
+          ? t["com.myoxus.import.text-doc.permission"]()
+          : canCreate === undefined
+            ? t["Loading"]()
+            : undefined));
   const okfUnavailable =
     workspace.flavour === "local" || !server || !online
       ? t["com.myoxus.import.okf-bundle.unavailable"]()
@@ -248,9 +296,15 @@ export function ImportMenuItems({
           ? t["Loading"]()
           : undefined;
 
+  const formats = targetFolderId
+    ? getFormats(t).filter(
+        (opt) => opt.key !== "workspace" && opt.key !== "snapshot",
+      )
+    : getFormats(t);
+
   return (
     <>
-      {getFormats(t).map((opt) => {
+      {formats.map((opt) => {
         const unavailableReason =
           opt.key === "docx" || opt.key === "docxPage"
             ? wordUnavailable
@@ -258,9 +312,11 @@ export function ImportMenuItems({
               ? xlsxUnavailable
               : opt.key === "pptx"
                 ? pptxUnavailable
-                : opt.key === "okfBundle"
-                  ? okfUnavailable
-                  : undefined;
+                : opt.key === "email"
+                  ? emailUnavailable
+                  : opt.key === "okfBundle"
+                    ? okfUnavailable
+                    : folderPermissionUnavailable;
         const item = (
           <UI.MenuItem
             key={opt.key}
@@ -491,9 +547,10 @@ export function SuccessStatus({
   );
 }
 
-/** Callable hook orchestrating document imports (Markdown, HTML, Zip, Office, PPTX, BPMN, Mermaid, Workspace). */
+/** Callable hook orchestrating document imports (Markdown, HTML, Zip, Office, PPTX, E-Mail, BPMN, Mermaid, Workspace). */
 export function useWorkspaceImport({
   returnFocusRef,
+  targetFolderId,
   onComplete,
   onError,
   onStatusChange,
@@ -501,28 +558,48 @@ export function useWorkspaceImport({
   onWorkbook,
 }: {
   returnFocusRef?: RefObject<HTMLElement | null>;
+  targetFolderId?: string;
   onComplete?: (result: ImportResult) => void;
-  onError?: (error: string | null) => void;
+  onError?: (
+    error: string | null,
+    options?: { readonly uncertain?: boolean },
+  ) => void;
   onStatusChange?: (status: ImportStatus) => void;
   onWorkbook?: (id: string) => void;
   docxPresentation?: "dialog" | "notification";
 } = {}) {
   const workspace = useService(WorkspaceService).workspace;
   const docsService = useService(DocsService);
+  const t = useI18n();
   const guardService = useService(GuardService);
   const diagramRegistry = useService(MermaidDiagramsService);
   const workspaceServer = useService(WorkspaceServerService);
   const defaultServer = useService(DefaultServerService);
   const globalDialogs = useService(GlobalDialogService);
   const workspaceDialogs = useServiceOptional(WorkspaceDialogService);
+  const organizeService = useServiceOptional(OrganizeService);
+  const structureTreeStateService = useServiceOptional(
+    StructureTreeStateService,
+  );
+  const workbench = useServiceOptional(WorkbenchService)?.workbench;
   const { jumpToPage } = useNavigateHelper();
+  const mountedRef = useRef(true);
+  const emailBusyRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const runDocx = useOwnedDocxImport({
     onComplete,
     presentation: docxPresentation,
+    targetFolderId,
   });
   const runPptx = useOwnedPptxImport({
     onComplete,
     presentation: docxPresentation,
+    targetFolderId,
   });
 
   return useCallback(
@@ -533,9 +610,28 @@ export function useWorkspaceImport({
       if (type === "okfBundle") {
         if (!workspaceDialogs) return undefined;
         return new Promise((resolve) =>
-          workspaceDialogs.open("okf-bundle-import", { returnFocusRef }, () => {
-            resolve(undefined);
-          }),
+          workspaceDialogs.open(
+            "okf-bundle-import",
+            {
+              ...(targetFolderId ? { targetFolderId } : {}),
+              returnFocusRef,
+            },
+            (result) => {
+              if (result?.imported) {
+                const effectiveFolderId =
+                  result.targetFolderId ?? targetFolderId;
+                if (effectiveFolderId && organizeService) {
+                  expandFolderBranchInSidebar(
+                    organizeService,
+                    structureTreeStateService,
+                    effectiveFolderId,
+                  );
+                  organizeService.notifyFolderImportCompleted();
+                }
+              }
+              resolve(undefined);
+            },
+          ),
         );
       }
       if (type === "workspace") {
@@ -556,14 +652,26 @@ export function useWorkspaceImport({
         );
       }
       if (type === "xlsx") {
-        const id = docsService.startXlsxImport(
-          droppedFiles?.length
-            ? async () => droppedFiles[0]
-            : async () => (await openFilesWith("Excel", false))?.[0],
-        );
+        const selectXlsx = droppedFiles?.length
+          ? async () => droppedFiles[0]
+          : async () => (await openFilesWith("Excel", false))?.[0];
+        const id = targetFolderId
+          ? docsService.startXlsxImport(selectXlsx, {
+              folderId: targetFolderId,
+            })
+          : docsService.startXlsxImport(selectXlsx);
         if (id) {
+          const activeFolderId =
+            docsService.xlsxImport$?.value?.operationId === id
+              ? docsService.xlsxImport$.value.folderId
+              : targetFolderId;
           if (onWorkbook) onWorkbook(id);
-          else workspaceDialogs?.open("import", { xlsxId: id, returnFocusRef });
+          else
+            workspaceDialogs?.open("import", {
+              xlsxId: id,
+              ...(activeFolderId ? { targetFolderId: activeFolderId } : {}),
+              returnFocusRef,
+            });
         }
         return;
       }
@@ -578,6 +686,135 @@ export function useWorkspaceImport({
       if (type === "pptx") {
         await runPptx(droppedFiles?.[0]);
         return undefined;
+      }
+      if (type === "email") {
+        const isDialog = docxPresentation === "dialog";
+        if (emailBusyRef.current) {
+          if (!isDialog) {
+            UI.notify({
+              title: t["com.myoxus.import.status.importing.title"](),
+            });
+          }
+          return undefined;
+        }
+        emailBusyRef.current = true;
+        if (!isDialog || mountedRef.current) {
+          onStatusChange?.("importing");
+        }
+        let progressToastId: string | null = null;
+        try {
+          let selectedFile: File | undefined;
+          try {
+            selectedFile = droppedFiles?.length
+              ? droppedFiles[0]
+              : (await openFilesWith("Email", false))?.[0];
+          } catch (err) {
+            if (err instanceof Error && err.name === "AbortError") {
+              if (!isDialog || mountedRef.current) onStatusChange?.("idle");
+              return undefined;
+            }
+            if (!isDialog) {
+              onError?.(null);
+            } else if (mountedRef.current) {
+              onError?.(null);
+              onStatusChange?.("error");
+            }
+            return undefined;
+          }
+          if (!selectedFile) {
+            if (!isDialog || mountedRef.current) onStatusChange?.("idle");
+            return undefined;
+          }
+          const originView = workbench?.activeView$?.value;
+          const originPath = workbench?.location$?.value?.pathname ?? "/";
+          if (!isDialog) {
+            progressToastId = `email-import-${workspace.id}-${nanoid()}`;
+            UI.notify(
+              {
+                title: t["com.myoxus.import.status.importing.title"](),
+                message: selectedFile.name,
+              },
+              { id: progressToastId, duration: 0 },
+            );
+          }
+          try {
+            const outcome = targetFolderId
+              ? await docsService.importEmail(selectedFile, {
+                  folderId: targetFolderId,
+                })
+              : await docsService.importEmail(selectedFile);
+            const navigatedAway = Boolean(
+              workbench &&
+              ((workbench.activeView$ &&
+                workbench.activeView$.value !== originView) ||
+                (workbench.location$ &&
+                  (workbench.location$.value?.pathname ?? "/") !== originPath)),
+            );
+            if (outcome.status === "complete") {
+              if (targetFolderId && organizeService) {
+                expandFolderBranchInSidebar(
+                  organizeService,
+                  structureTreeStateService,
+                  targetFolderId,
+                );
+                organizeService.markRecentlyImportedDocs([outcome.id]);
+                organizeService.notifyFolderImportCompleted();
+              }
+              const res: ImportResult = {
+                docIds: [outcome.id],
+                email: outcome,
+                emailNavigatedAway: navigatedAway,
+              };
+              if (!isDialog || mountedRef.current) {
+                onComplete?.(res);
+                if (!isDialog || mountedRef.current) {
+                  onStatusChange?.("success");
+                }
+              } else {
+                notifyEmailImportResult(t, outcome, {
+                  onOpen: () => jumpToPage(outcome.workspaceId, outcome.id),
+                  onInspect: () => jumpToPage(outcome.workspaceId, "all"),
+                });
+              }
+              return res;
+            }
+            const message = formatEmailImportErrorMessage(t, outcome.reason);
+            const uncertain = outcome.reason === "unknown";
+            if (!isDialog || mountedRef.current) {
+              onError?.(message, { uncertain });
+              if (isDialog && mountedRef.current) {
+                onStatusChange?.("error");
+              }
+            } else if (uncertain) {
+              UI.notify.warning({
+                title: t["com.myoxus.import.text-doc.unknown-title"](),
+                message,
+              });
+            } else {
+              UI.notify.error({
+                title: t["com.myoxus.import.status.failed.title"](),
+                message,
+              });
+            }
+            return undefined;
+          } catch {
+            if (!isDialog || mountedRef.current) {
+              onError?.(null);
+              if (isDialog && mountedRef.current) {
+                onStatusChange?.("error");
+              }
+            } else {
+              UI.notify.error({
+                title: t["com.myoxus.import.status.failed.title"](),
+                message: t["com.myoxus.import.status.failed.message"](),
+              });
+            }
+            return undefined;
+          }
+        } finally {
+          emailBusyRef.current = false;
+          if (progressToastId) UI.notify.dismiss(progressToastId);
+        }
       }
 
       onStatusChange?.("importing");
@@ -594,7 +831,13 @@ export function useWorkspaceImport({
         const specs: Record<
           Exclude<
             ImportType,
-            "docx" | "docxPage" | "xlsx" | "pptx" | "workspace" | "okfBundle"
+            | "docx"
+            | "docxPage"
+            | "xlsx"
+            | "pptx"
+            | "email"
+            | "workspace"
+            | "okfBundle"
           >,
           [
             Parameters<typeof openFilesWith>[0],
@@ -746,6 +989,14 @@ export function useWorkspaceImport({
           return undefined;
         }
         const res = await run(files);
+        if (targetFolderId && type !== "snapshot" && res.docIds.length > 0) {
+          linkDocIdsIntoFolder(
+            organizeService,
+            structureTreeStateService,
+            targetFolderId,
+            res.docIds,
+          );
+        }
         onComplete?.(res);
         onStatusChange?.("success");
         return res;
@@ -765,16 +1016,22 @@ export function useWorkspaceImport({
       defaultServer,
       diagramRegistry,
       docsService,
+      docxPresentation,
       globalDialogs,
       guardService,
       jumpToPage,
       onComplete,
       onError,
       onStatusChange,
+      organizeService,
       returnFocusRef,
       runDocx,
       runPptx,
+      structureTreeStateService,
+      t,
+      targetFolderId,
       onWorkbook,
+      workbench,
       workspace,
       workspaceDialogs,
       workspaceServer,
@@ -787,6 +1044,7 @@ export function ImportDialog({
   close,
   bpmnImport,
   xlsxId,
+  targetFolderId,
   returnFocusRef,
 }: DialogComponentProps<WORKSPACE_DIALOG_SCHEMA["import"]>) {
   const t = useI18n();
@@ -794,9 +1052,35 @@ export function ImportDialog({
   const diagramRegistry = useService(MermaidDiagramsService);
   const workbench = useService(WorkbenchService).workbench;
   const workspace = useService(WorkspaceService).workspace;
+  const organizeService = useServiceOptional(OrganizeService);
+  const structureTreeStateService = useServiceOptional(
+    StructureTreeStateService,
+  );
   const { jumpToPage } = useNavigateHelper();
   const [workbookId, setWorkbookId] = useState(xlsxId);
   const workbook = useLiveData(docsService.xlsxImport$ ?? null);
+  const notifiedWorkbookFolderRef = useRef<string | null>(null);
+  useEffect(() => {
+    const authoritativeFolderId = workbook?.folderId;
+    if (
+      !authoritativeFolderId ||
+      !organizeService ||
+      !workbook ||
+      workbookId !== workbook.operationId ||
+      workbook.status !== "complete" ||
+      notifiedWorkbookFolderRef.current === workbook.operationId
+    ) {
+      return;
+    }
+    notifiedWorkbookFolderRef.current = workbook.operationId;
+    expandFolderBranchInSidebar(
+      organizeService,
+      structureTreeStateService,
+      authoritativeFolderId,
+    );
+    organizeService.markRecentlyImportedDocs([workbook.id]);
+    organizeService.notifyFolderImportCompleted();
+  }, [organizeService, structureTreeStateService, workbook, workbookId]);
   const wordAttempt = useLiveData(docsService.docxImport$);
   const pptxAttempt = useLiveData(docsService.pptxImport$ ?? null);
   const [wordActive, setWordActive] = useState(
@@ -808,10 +1092,12 @@ export function ImportDialog({
   const [machine, setMachine] = useState<{
     status: ImportStatus;
     error: string | null;
+    uncertain: boolean;
     result: ImportResult | null;
   }>(() => ({
     status: bpmnImport ? "success" : "idle",
     error: null,
+    uncertain: false,
     result: bpmnImport ? { docIds: bpmnImport.docIds, bpmn: bpmnImport } : null,
   }));
 
@@ -819,25 +1105,38 @@ export function ImportDialog({
     docxPresentation: "dialog",
     onWorkbook: setWorkbookId,
     returnFocusRef,
+    targetFolderId,
     onStatusChange: (s) => {
       if (s === "importing") {
-        setMachine((m) => ({ ...m, status: "importing", error: null }));
+        setMachine((m) => ({
+          ...m,
+          status: "importing",
+          error: null,
+          uncertain: false,
+        }));
       }
       if (s === "idle") {
-        setMachine({ status: "idle", error: null, result: null });
+        setMachine({
+          status: "idle",
+          error: null,
+          uncertain: false,
+          result: null,
+        });
       }
     },
     onComplete: (result) =>
       setMachine({
         status: "success",
         error: null,
+        uncertain: false,
         result,
       }),
-    onError: (err) =>
+    onError: (err, options) =>
       setMachine((m) => ({
         ...m,
         status: "error",
         error: err,
+        uncertain: Boolean(options?.uncertain),
       })),
   });
 
@@ -857,11 +1156,26 @@ export function ImportDialog({
     const current = machine.result?.bpmn;
     if (!current) return;
     setMachine((m) => ({ ...m, status: "importing", error: null }));
+    const previousDocIds = new Set(current.docIds);
     try {
       const bpmn = await runBpmnImport(diagramRegistry, current);
+      if (targetFolderId) {
+        const newlyCreatedDocIds = bpmn.docIds.filter(
+          (id) => !previousDocIds.has(id),
+        );
+        if (newlyCreatedDocIds.length > 0) {
+          linkDocIdsIntoFolder(
+            organizeService,
+            structureTreeStateService,
+            targetFolderId,
+            newlyCreatedDocIds,
+          );
+        }
+      }
       setMachine({
         status: "success",
         error: null,
+        uncertain: false,
         result: { docIds: bpmn.docIds, bpmn },
       });
     } finally {
@@ -874,7 +1188,18 @@ export function ImportDialog({
   const handleRetry = () => {
     setWordActive(false);
     setPptxActive(false);
-    setMachine({ status: "idle", error: null, result: null });
+    setMachine({ status: "idle", error: null, uncertain: false, result: null });
+  };
+
+  const closeEmailResultWithoutNavigating = (email: EmailImportComplete) => {
+    if (email.ready) {
+      close({ docIds: [email.id], opened: true });
+    } else {
+      close();
+    }
+    if (returnFocusRef) {
+      requestAnimationFrame(() => returnFocusRef.current?.focus());
+    }
   };
 
   const blockingImport =
@@ -909,6 +1234,10 @@ export function ImportDialog({
           if (pptxActive && docsService.pptxImport$?.value) {
             showPptxImportNotification(docsService, jumpToPage);
             close();
+            return;
+          }
+          if (machine.result?.email) {
+            closeEmailResultWithoutNavigating(machine.result.email);
             return;
           }
           close(machine.result ?? undefined);
@@ -1018,6 +1347,30 @@ export function ImportDialog({
               onRetry={() => void handleRetryBpmn()}
               onComplete={() => close(machine.result ?? undefined)}
             />
+          ) : machine.result.email ? (
+            <EmailImportStatus
+              result={machine.result.email}
+              onOpen={() => {
+                const email = machine.result?.email;
+                if (!email) return;
+                close({ docIds: [email.id], opened: true });
+                jumpToPage(email.workspaceId, email.id);
+              }}
+              onInspect={() => {
+                const email = machine.result?.email;
+                if (!email) return;
+                close();
+                jumpToPage(email.workspaceId, "all");
+              }}
+              onComplete={() => {
+                const email = machine.result?.email;
+                if (!email) {
+                  close();
+                  return;
+                }
+                closeEmailResultWithoutNavigating(email);
+              }}
+            />
           ) : (
             <SuccessStatus
               result={machine.result}
@@ -1027,16 +1380,32 @@ export function ImportDialog({
         ) : machine.status === "error" ? (
           <UI.Stack gap="sm">
             <UI.Alert
-              color="myoxusError"
-              title={t["com.myoxus.import.status.failed.title"]()}
+              color={machine.uncertain ? "myoxusWarning" : "myoxusError"}
+              title={
+                machine.uncertain
+                  ? t["com.myoxus.import.text-doc.unknown-title"]()
+                  : t["com.myoxus.import.status.failed.title"]()
+              }
             >
               {machine.error || t["com.myoxus.import.status.failed.message"]()}
             </UI.Alert>
             <UI.DialogFooterActions>
               <UI.Button onClick={() => close()}>{t["Cancel"]()}</UI.Button>
-              <UI.Button variant="primary" onClick={handleRetry}>
-                {t["Retry"]()}
-              </UI.Button>
+              {machine.uncertain ? (
+                <UI.Button
+                  variant="primary"
+                  onClick={() => {
+                    close();
+                    jumpToPage(workspace.id, "all");
+                  }}
+                >
+                  {t["All content"]()}
+                </UI.Button>
+              ) : (
+                <UI.Button variant="primary" onClick={handleRetry}>
+                  {t["Retry"]()}
+                </UI.Button>
+              )}
             </UI.DialogFooterActions>
           </UI.Stack>
         ) : (
@@ -1061,7 +1430,10 @@ export function ImportDialog({
               {t["com.myoxus.import.drop"]()}
             </UI.MyoxusText>
             <UI.MenuPanel panelWidth="wide">
-              <ImportMenuItems onImport={(type) => handleSelectOption(type)} />
+              <ImportMenuItems
+                targetFolderId={targetFolderId}
+                onImport={(type) => handleSelectOption(type)}
+              />
             </UI.MenuPanel>
           </UI.Dropzone>
         )}

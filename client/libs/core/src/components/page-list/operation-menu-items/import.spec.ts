@@ -7,6 +7,17 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { notifyImportResult } from "./import";
 
 const t = {
+  language: "en",
+  "com.myoxus.conversion.best-effort": () =>
+    "Unsupported document content may be omitted.",
+  "com.myoxus.conversion.limited": () => "Imported with limitations",
+  "com.myoxus.email.preview.remote-images-blocked": () =>
+    "External images were blocked for privacy.",
+  "com.myoxus.import.email.attachments-skipped": ({
+    count,
+  }: {
+    count: string;
+  }) => `Skipped attachments: ${count}`,
   "com.myoxus.import.markdown.reference-diagnostics.title": () =>
     "Diagnostic title",
   "com.myoxus.import.markdown.reference-diagnostics.message": (options: {
@@ -115,6 +126,46 @@ describe("document import result notification", () => {
     expect(warning).toHaveBeenCalledWith({
       title: "Diagnostic title",
       message: "2 unresolved, 1 unsupported",
+    });
+    expect(success).not.toHaveBeenCalled();
+  });
+
+  test("surfaces skipped attachments and blocked remote images for e-mail imports", () => {
+    const warning = vi
+      .spyOn(notify, "warning")
+      .mockImplementation(() => "warning");
+    const success = vi
+      .spyOn(notify, "success")
+      .mockImplementation(() => "success");
+
+    notifyImportResult(t, {
+      docIds: ["email-1"],
+      email: {
+        status: "complete",
+        workspaceId: "ws-1",
+        id: "email-1",
+        title: "Budget Update",
+        filename: "budget.eml",
+        warnings: [{ code: "attachment_blocked_by_mime_policy", count: 1 }],
+        attachmentsImported: 1,
+        attachmentsSkipped: 1,
+        skippedAttachments: [
+          {
+            filename: "macro.exe",
+            mime: "application/x-msdownload",
+            reason: "blocked",
+          },
+        ],
+        remoteImagesBlocked: true,
+        remoteImagesBlockedCount: 1,
+        ready: true,
+      },
+    });
+
+    expect(warning).toHaveBeenCalledWith({
+      title: "Imported with limitations",
+      message:
+        "Skipped attachments: 1 External images were blocked for privacy.",
     });
     expect(success).not.toHaveBeenCalled();
   });

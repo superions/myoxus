@@ -18,9 +18,9 @@ import { AttachmentPreviewErrorBoundary } from "./unsupported-preview";
 
 /**
  * Dispatches embedded attachment blocks inside page or edgeless views to the
- * matching AGPL inline preview (PDF, Office, Workbook, Presentation, or Audio), isolated
- * inside an error and suspense boundary so attachment failures never crash the
- * document view.
+ * matching AGPL inline preview (PDF, Office, Workbook, Presentation, E-Mail,
+ * or Audio), isolated inside an error and suspense boundary so attachment
+ * failures never crash the document view.
  */
 export function AttachmentEmbedPreview({ model }: AttachmentEmbedPreviewProps) {
   const peekView = useServiceOptional(PeekViewService)?.peekView;

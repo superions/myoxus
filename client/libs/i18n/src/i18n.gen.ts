@@ -18677,7 +18677,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.folder-drop.empty-hint"](): string;
   /** Imported {{count}} documents into "{{folder}}" */
   ["com.myoxus.folder-drop.multi-success"](options: { readonly ["count"]: string; readonly ["folder"]: string; }): string;
-  /** Text documents (.docx, .odt, .rtf), spreadsheets (.xlsx), presentations (.pptx), Markdown, HTML, Mermaid, and BPMN files are imported directly into this folder. */
+  /** Text documents (.docx, .odt, .rtf), spreadsheets (.xlsx), presentations (.pptx), e-mails (.eml, .msg), Markdown, HTML, Mermaid, and BPMN files are imported directly into this folder. */
   ["com.myoxus.folder-drop.overlay.hint"](): string;
   /** Drop files into "{{folder}}" */
   ["com.myoxus.folder-drop.overlay.title"](options: { readonly ["folder"]: string; }): string;
@@ -18687,7 +18687,7 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.folder-drop.progress"](options: { readonly ["current"]: string; readonly ["total"]: string; readonly ["folder"]: string; readonly ["filename"]: string; }): string;
   /** Imported "{{title}}" into "{{folder}}" */
   ["com.myoxus.folder-drop.single-success"](options: { readonly ["title"]: string; readonly ["folder"]: string; }): string;
-  /** Unsupported file type. Supported: .docx, .odt, .rtf, .xlsx, .pptx, Markdown, HTML, Mermaid, and BPMN. */
+  /** Unsupported file type. Supported: .docx, .odt, .rtf, .xlsx, .pptx, .eml, .msg, Markdown, HTML, Mermaid, and BPMN. */
   ["com.myoxus.folder-drop.unsupported"](): string;
   /** Table of contents */
   ["com.myoxus.header.menu.toc"](): string;
@@ -18889,6 +18889,24 @@ export interface MyoxusI18nFunctions {
   ["com.myoxus.import.docx.tooltip"](): string;
   /** Drop a file here or choose a format. */
   ["com.myoxus.import.drop"](): string;
+  /** E-mail (.eml, .msg) */
+  ["com.myoxus.import.email"](): string;
+  /** Imported attachments: {{count}} */
+  ["com.myoxus.import.email.attachments-imported"](options: { readonly ["count"]: string; }): string;
+  /** Skipped attachments (MIME policy or limits): {{count}} */
+  ["com.myoxus.import.email.attachments-skipped"](options: { readonly ["count"]: string; }): string;
+  /** This e-mail file is empty. Nothing was imported. */
+  ["com.myoxus.import.email.empty"](): string;
+  /** Select one valid e-mail file (.eml or .msg). The selected file could not be imported. */
+  ["com.myoxus.import.email.format"](): string;
+  /** The target folder is no longer available. Choose another folder and try again. */
+  ["com.myoxus.import.email.invalid-folder"](): string;
+  /** There is not enough workspace storage for this e-mail and its attachments. */
+  ["com.myoxus.import.email.quota"](): string;
+  /** E-mail import requires a connection to this workspace's server. Local workspaces are not supported. */
+  ["com.myoxus.import.email.unavailable"](): string;
+  /** The e-mail file could not be read. Choose another file or check its contents. */
+  ["com.myoxus.import.email.unreadable"](): string;
   /** HTML */
   ["com.myoxus.import.html-files"](): string;
   /** This is an experimental feature that is not perfect and may cause your data to be missing after import. */

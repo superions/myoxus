@@ -48,6 +48,7 @@ import {
   type RefObject,
   useRef,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -229,6 +230,16 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
     };
   }, [col, routeActive, s.globalContextService.globalContext]);
   const [draft, setDraft] = useState<DraftState | null>(null);
+  const onDraftFiltersChange = useCallback(
+    (filters: FilterParams[]) =>
+      setDraft((prev) => (prev ? { ...prev, filters } : prev)),
+    [],
+  );
+  const onDraftPreviewChange = useCallback(
+    (preview: FilterParams[]) =>
+      setDraft((prev) => (prev ? { ...prev, preview } : prev)),
+    [],
+  );
   const custom = draft
     ? (draft.preview ?? draft.filters)
     : (activeSaved?.filters ?? null);
@@ -770,12 +781,8 @@ function AllContentInventory(opts: ReturnType<typeof EXP.useAllDocsOptions>) {
                     filters={draft.filters}
                     includeAllPagesOnly
                     key={sfId ?? "all"}
-                    onChange={(filters) =>
-                      setDraft((p) => (p ? { ...p, filters } : p))
-                    }
-                    onPreviewChange={(preview) =>
-                      setDraft((p) => (p ? { ...p, preview } : p))
-                    }
+                    onChange={onDraftFiltersChange}
+                    onPreviewChange={onDraftPreviewChange}
                   />
                 </UI.Box>
                 <UI.FilterBar data-myoxus-ui-role="all-docs-filter-actions">

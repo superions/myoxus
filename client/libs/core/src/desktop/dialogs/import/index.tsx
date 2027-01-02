@@ -3,3 +3,4 @@
 
 export * from "./document-import-modal";
 export * from "./docx-result";
+export * from "./email-result";

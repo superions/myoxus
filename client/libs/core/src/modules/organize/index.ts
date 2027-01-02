@@ -10,10 +10,12 @@ import { FolderStore } from "./stores/folder";
 export type { FolderNode } from "./entities/folder-node";
 export {
   classifyFolderDropFile,
+  expandFolderBranchInSidebar,
   extractDroppedFilesFromDataTransfer,
   extractDroppedFilesFromExternalSource,
   isCloudOnlyFolderDropKind,
   isExternalFileDragTypes,
+  linkDocIdsIntoFolder,
   type ExtractedDroppedFiles,
   type FolderDropFileKind,
 } from "./folder-file-drop";

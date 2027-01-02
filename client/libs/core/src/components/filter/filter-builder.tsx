@@ -286,15 +286,23 @@ export function Filters({
   );
   const latestDraft = useRef<FilterParams | null>(pendingDraft);
   const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const onPreviewChangeRef = useRef(onPreviewChange);
+  onPreviewChangeRef.current = onPreviewChange;
 
   const assignDraft = useCallback((next: FilterParams | null) => {
     latestDraft.current = next;
     setPendingDraft(next);
   }, []);
 
+  // Store callback props in refs so inline handlers passed by callers such as
+  // `/all` do not re-trigger preview emissions and cause a React #185 loop.
   useEffect(() => {
-    onPreviewChange?.(pendingDraft ? [...filters, pendingDraft] : filters);
-  }, [filters, onPreviewChange, pendingDraft]);
+    onPreviewChangeRef.current?.(
+      pendingDraft ? [...filters, pendingDraft] : filters,
+    );
+  }, [filters, pendingDraft]);
 
   useEffect(() => {
     return () => {
@@ -322,8 +330,8 @@ export function Filters({
     const active = latestDraft.current;
     if (!active) return;
     assignDraft(null);
-    onChange?.([...filters, active]);
-  }, [assignDraft, filters, onChange]);
+    onChangeRef.current?.([...filters, active]);
+  }, [assignDraft, filters]);
 
   const replaceAt = (targetIndex: number, nextValue: FilterParams) => {
     onChange?.(

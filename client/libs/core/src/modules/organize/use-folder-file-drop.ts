@@ -3,6 +3,7 @@
 
 import { useNavigateHelper } from "@myoxus/core/components/hooks/use-navigate-helper";
 import { showDocxImportNotification } from "@myoxus/core/desktop/dialogs/import/docx-result";
+import { formatEmailImportErrorMessage } from "@myoxus/core/desktop/dialogs/import/email-result";
 import {
   formatPptxImportErrorMessage,
   showPptxImportNotification,
@@ -37,13 +38,12 @@ import { useCallback } from "react";
 import type { FolderNode } from "./entities/folder-node";
 import {
   classifyFolderDropFile,
+  expandFolderBranchInSidebar,
   type ExtractedDroppedFiles,
   type FolderDropFileKind,
   isCloudOnlyFolderDropKind,
 } from "./folder-file-drop";
 import { OrganizeService } from "./services/organize";
-
-const ORGANIZE_ROOT_PATH = ["organize"];
 
 function formatDocxImportErrorMessage(
   t: ReturnType<typeof useI18n>,
@@ -99,34 +99,6 @@ function formatXlsxImportErrorMessage(
       return t["com.myoxus.import.xlsx.uncertain"]();
     case "failed":
       return t["com.myoxus.import.status.failed.message"]();
-  }
-}
-
-function expandFolderBranchInSidebar(
-  organizeService: OrganizeService,
-  structureTreeStateService: StructureTreeStateService | undefined,
-  folderId: string,
-) {
-  if (!structureTreeStateService) return;
-  const rows = organizeService.folderTree.allFolderRows$.value;
-  const byId = new Map(rows.map((row) => [row.id, row]));
-  const chain: string[] = [];
-  const visited = new Set<string>();
-  let cursor: string | null = folderId;
-  while (cursor && !visited.has(cursor)) {
-    visited.add(cursor);
-    const row = byId.get(cursor);
-    if (!row || row.type !== "folder") break;
-    chain.unshift(row.id);
-    cursor = row.parentId ?? null;
-  }
-  if (chain.length === 0) {
-    chain.push(folderId);
-  }
-  let path = ORGANIZE_ROOT_PATH;
-  for (const id of chain) {
-    path = [...path, `folder-${id}`];
-    structureTreeStateService.setCollapsed(path, false);
   }
 }
 
@@ -198,7 +170,9 @@ export function useFolderFileDrop() {
       const importedTitles: string[] = [];
       let unsupportedCount = 0;
       let offlineOfficeCount = 0;
+      let offlineEmailCount = 0;
       let failedCount = 0;
+      let skippedEmailAttachments = 0;
       let passwordPromptedCount = 0;
       let armedPasswordAttemptId: string | null = null;
       let armedPasswordFile: File | null = null;
@@ -258,6 +232,7 @@ export function useFolderFileDrop() {
           }
           if (isCloudOnlyFolderDropKind(kind) && !canRunCloudOffice) {
             offlineOfficeCount += 1;
+            if (kind === "email") offlineEmailCount += 1;
             continue;
           }
           eligible.push({ file, kind });
@@ -274,7 +249,10 @@ export function useFolderFileDrop() {
             });
           } else if (offlineOfficeCount > 0 && unsupportedCount === 0) {
             notify.error({
-              title: t["com.myoxus.import.text-doc.unavailable"](),
+              title:
+                offlineEmailCount === offlineOfficeCount
+                  ? t["com.myoxus.import.email.unavailable"]()
+                  : t["com.myoxus.import.text-doc.unavailable"](),
             });
           } else {
             notify.error({
@@ -409,6 +387,9 @@ export function useFolderFileDrop() {
                 if (currentXlsx) {
                   workspaceDialogService?.open("import", {
                     xlsxId: currentXlsx.operationId,
+                    ...(currentXlsx.folderId
+                      ? { targetFolderId: currentXlsx.folderId }
+                      : {}),
                   });
                 }
                 recordFailure(
@@ -426,6 +407,7 @@ export function useFolderFileDrop() {
                 if (res.reason === "uncertain") {
                   workspaceDialogService?.open("import", {
                     xlsxId: res.operationId,
+                    targetFolderId: res.folderId ?? folderId,
                   });
                 } else {
                   docsService.dismissXlsxImportResult(res.operationId);
@@ -467,6 +449,17 @@ export function useFolderFileDrop() {
                 }
               } else {
                 recordFailure();
+              }
+            } else if (kind === "email") {
+              const res = await docsService.importEmail(file, { folderId });
+              if (res.status === "complete") {
+                importedIds.push(res.id);
+                importedTitles.push(res.title || file.name);
+                if (res.attachmentsSkipped > 0) {
+                  skippedEmailAttachments += res.attachmentsSkipped;
+                }
+              } else {
+                recordFailure(formatEmailImportErrorMessage(t, res.reason));
               }
             } else if (kind === "markdown") {
               const schema = getMyoxusWorkspaceSchema();
@@ -609,7 +602,18 @@ export function useFolderFileDrop() {
         options?.onImported?.(importedIds);
         scrollDocIntoSidebarView(importedIds[0]);
 
+        const skippedEmailNote =
+          skippedEmailAttachments > 0
+            ? t["com.myoxus.import.email.attachments-skipped"]({
+                count: new Intl.NumberFormat(t.language).format(
+                  skippedEmailAttachments,
+                ),
+              })
+            : null;
         if (skippedCount > 0 || passwordPromptedCount > 0) {
+          const summaryDetails = [firstFailureMessage, skippedEmailNote]
+            .filter(Boolean)
+            .join(" ");
           notify({
             title: t["com.myoxus.folder-drop.partial-summary"]({
               imported: String(importedIds.length),
@@ -617,22 +621,28 @@ export function useFolderFileDrop() {
               folder: folderName,
               skipped: String(skippedCount + passwordPromptedCount),
             }),
-            ...(firstFailureMessage ? { message: firstFailureMessage } : {}),
+            ...(summaryDetails ? { message: summaryDetails } : {}),
           });
         } else if (importedIds.length === 1) {
-          notify.success({
-            title: t["com.myoxus.folder-drop.single-success"]({
-              title: importedTitles[0] || t["Untitled"](),
-              folder: folderName,
-            }),
+          const title = t["com.myoxus.folder-drop.single-success"]({
+            title: importedTitles[0] || t["Untitled"](),
+            folder: folderName,
           });
+          if (skippedEmailNote) {
+            notify.warning({ title, message: skippedEmailNote });
+          } else {
+            notify.success({ title });
+          }
         } else {
-          notify.success({
-            title: t["com.myoxus.folder-drop.multi-success"]({
-              count: String(importedIds.length),
-              folder: folderName,
-            }),
+          const title = t["com.myoxus.folder-drop.multi-success"]({
+            count: String(importedIds.length),
+            folder: folderName,
           });
+          if (skippedEmailNote) {
+            notify.warning({ title, message: skippedEmailNote });
+          } else {
+            notify.success({ title });
+          }
         }
       } else if (failedCount > 0) {
         notify.error({
@@ -652,7 +662,10 @@ export function useFolderFileDrop() {
           });
         } else if (offlineOfficeCount > 0 && unsupportedCount === 0) {
           notify.error({
-            title: t["com.myoxus.import.text-doc.unavailable"](),
+            title:
+              offlineEmailCount === offlineOfficeCount
+                ? t["com.myoxus.import.email.unavailable"]()
+                : t["com.myoxus.import.text-doc.unavailable"](),
           });
         } else {
           notify.error({

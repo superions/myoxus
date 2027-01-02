@@ -26,6 +26,7 @@ import { Doc as YDoc } from "yjs";
 import {
   classifyFolderDropFile,
   extractDroppedFilesFromExternalSource,
+  isCloudOnlyFolderDropKind,
 } from "../../modules/organize/folder-file-drop";
 import {
   applyFolderDrop,
@@ -311,6 +312,23 @@ describe("Structure-tree actions & DnD invariants (FIX-A3)", () => {
     expect(classifyFolderDropFile({ name: "Deck.ppsx", type: "" })).toBe(
       "pptx",
     );
+    expect(classifyFolderDropFile({ name: "Freigabe.eml", type: "" })).toBe(
+      "email",
+    );
+    expect(classifyFolderDropFile({ name: "Kunde.msg", type: "" })).toBe(
+      "email",
+    );
+    expect(
+      classifyFolderDropFile({ name: "Message", type: "message/rfc822" }),
+    ).toBe("email");
+    expect(
+      classifyFolderDropFile({
+        name: "Outlook",
+        type: "application/vnd.ms-outlook",
+      }),
+    ).toBe("email");
+    expect(classifyFolderDropFile({ name: ".eml", type: "" })).toBeNull();
+    expect(isCloudOnlyFolderDropKind("email")).toBe(true);
     expect(
       classifyFolderDropFile({ name: "Notes", type: "text/markdown" }),
     ).toBe("markdown");
