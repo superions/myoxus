@@ -237,12 +237,7 @@ fn metadata_index_sql() -> String {
     r#"
   WITH runtime_docs AS (
     SELECT
-      d.id AS doc_id, d.external_id, d.doc_kind,
-      CASE
-        WHEN EXISTS(SELECT 1 FROM document_workbooks w WHERE w.doc_id = d.id) THEN 'workbook'
-        WHEN EXISTS(SELECT 1 FROM document_word_docs wd WHERE wd.doc_id = d.id) THEN 'word_document'
-        ELSE 'standard'
-      END AS editor_kind,
+      d.id AS doc_id, d.external_id, d.doc_kind, d.editor_kind,
       d.created_by, d.updated_by, d.journal_date, d.responsible_user_id,
       (d.doc_kind = 'template') AS is_template,
       template.state AS template_state,

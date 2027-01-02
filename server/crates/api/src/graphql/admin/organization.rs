@@ -121,3 +121,119 @@ pub(super) async fn user_organization_memberships(
       .collect(),
   )
 }
+
+// Merged into `AdminRoot` via `MergedObject`.
+#[derive(Default)]
+pub(super) struct AdminOrganizationRoot;
+
+#[async_graphql::Object]
+impl AdminOrganizationRoot {
+  /// Read the saved effective directory only. No draft URL/credential inputs,
+  /// provider side effects, membership mutation or login dependency.
+  #[tracing::instrument(skip_all)]
+  async fn oidc_group_directory(&self, ctx: &Context<'_>) -> Result<AdminOidcGroupDirectory> {
+    self::oidc_group_directory(ctx).await
+  }
+
+  /// List all OU memberships for a single user.
+  ///
+  /// Powers the admin user-detail panel (`P-AR-2-S02`). Returns one row
+  /// per `(unit, user)` membership including the OU snapshot (id, name,
+  /// slug), the role within the OU, the membership source (manual / sync
+  /// origin) and the join timestamp. Rows are ordered by OU name ASC.
+  /// Empty list when the user has no memberships.
+  #[graphql(name = "userOrganizationMemberships")]
+  async fn user_organization_memberships(
+    &self,
+    ctx: &Context<'_>,
+    user_id: ID,
+  ) -> Result<Vec<UserOrganizationMembershipResult>> {
+    self::user_organization_memberships(ctx, user_id).await
+  }
+
+  async fn organization(&self, ctx: &Context<'_>) -> Result<crate::graphql::organization::OrganizationType> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .organization(ctx)
+      .await
+  }
+
+  async fn organization_units(
+    &self,
+    ctx: &Context<'_>,
+    status: Option<crate::graphql::organization::OrganizationUnitStatusEnum>,
+  ) -> Result<Vec<crate::graphql::organization::OrganizationUnitTypeOutput>> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .organization_units(ctx, status)
+      .await
+  }
+
+  async fn organization_unit(
+    &self,
+    ctx: &Context<'_>,
+    id: ID,
+  ) -> Result<Option<crate::graphql::organization::OrganizationUnitTypeOutput>> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .organization_unit(ctx, id)
+      .await
+  }
+
+  async fn organization_unit_types(
+    &self,
+    ctx: &Context<'_>,
+    include_inactive: Option<bool>,
+  ) -> Result<Vec<crate::graphql::organization::OrganizationUnitTypeType>> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .organization_unit_types(ctx, include_inactive)
+      .await
+  }
+
+  async fn organization_unit_members(
+    &self,
+    ctx: &Context<'_>,
+    unit_id: ID,
+    role: Option<crate::graphql::organization::OrganizationUnitRoleEnum>,
+  ) -> Result<Vec<crate::graphql::organization::OrganizationUnitMemberType>> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .organization_unit_members(ctx, unit_id, role)
+      .await
+  }
+
+  async fn organization_unit_workspaces(
+    &self,
+    ctx: &Context<'_>,
+    unit_id: ID,
+  ) -> Result<Vec<crate::graphql::organization::OrganizationUnitWorkspaceType>> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .organization_unit_workspaces(ctx, unit_id)
+      .await
+  }
+
+  async fn workspace_organization_unit_workspaces(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: ID,
+  ) -> Result<Vec<crate::graphql::organization::OrganizationUnitWorkspaceType>> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .workspace_organization_unit_workspaces(ctx, workspace_id)
+      .await
+  }
+
+  async fn organization_policy(
+    &self,
+    ctx: &Context<'_>,
+  ) -> Result<crate::graphql::organization::OrganizationPolicyType> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .organization_policy(ctx)
+      .await
+  }
+
+  async fn organization_project_requests(
+    &self,
+    ctx: &Context<'_>,
+    status: Option<crate::graphql::organization::ProjectRequestStatusEnum>,
+  ) -> Result<Vec<crate::graphql::organization::OrganizationProjectRequestType>> {
+    crate::graphql::organization::OrganizationQueryRoot
+      .organization_project_requests(ctx, status)
+      .await
+  }
+}

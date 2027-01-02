@@ -4,20 +4,37 @@
 //! authenticated GraphQL root. Handles per-document access-control checks and
 //! delegates persistence to `myoxus_application::doc::DocService`.
 
-use async_graphql::{Context, InputObject, Object, Result, SimpleObject};
+use async_graphql::{Context, Enum, InputObject, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::graphql::utils::{map_gql_error, require_session};
 use myoxus_application::auth::AuthError;
 use myoxus_application::permission::{AccessController, WorkspaceResource};
-use myoxus_domain::permission::WorkspaceAction;
+use myoxus_domain::{entities::DocEditorKind, permission::WorkspaceAction};
 
 use super::workbook;
 use super::{
   DocPermissionsType, EditorType, PageInfoType, PaginatedDocGrantedUserType, PaginationInputType, WorkspaceDocType,
   doc_permissions_for_role,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq, Enum)]
+pub enum DocumentEditorKind {
+  Standard,
+  Workbook,
+  WordDocument,
+}
+
+impl From<DocEditorKind> for DocumentEditorKind {
+  fn from(value: DocEditorKind) -> Self {
+    match value {
+      DocEditorKind::Standard => Self::Standard,
+      DocEditorKind::Workbook => Self::Workbook,
+      DocEditorKind::TextDocument => Self::WordDocument,
+    }
+  }
+}
 
 // ─── Analytics types (P24-D-03) ──────────────────────────────────────────────
 
@@ -100,7 +117,7 @@ pub struct PaginatedDocMemberLastAccess {
 impl WorkspaceDocType {
   /// Native editor identity independent of user classifications and Page modes.
   #[graphql(complexity = 20)]
-  async fn editor_kind(&self, ctx: &Context<'_>) -> Result<workbook::DocumentEditorKind> {
+  async fn editor_kind(&self, ctx: &Context<'_>) -> Result<DocumentEditorKind> {
     workbook::Read::new(ctx, self).await?.kind().await
   }
 

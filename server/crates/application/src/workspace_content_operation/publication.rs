@@ -46,8 +46,8 @@ pub enum WorkspaceContentPublicationObject {
     metadata: serde_json::Value,
     tag_ids: Vec<Uuid>,
   },
-  /// Raw binary `.docx`/`.docm`/`.dotx`/`.dotm` package staged under `'word_doc_package'` (`WD-04e`).
-  WordDocPackage {
+  /// Raw binary `.docx`/`.docm`/`.dotx`/`.dotm` package staged under `'text_doc_package'` (`WD-04e`).
+  TextDocPackage {
     resource: WorkspaceContentResourceRef,
     internal_doc_id: Uuid,
     source_format: String,
@@ -233,12 +233,12 @@ impl WorkspaceContentCopyPublicationService {
     }
     let mut target_document_ids = std::collections::BTreeMap::new();
     let mut source_document_ids = std::collections::HashMap::new();
-    let mut word_doc_staged_bytes = std::collections::HashMap::new();
+    let mut text_doc_staged_bytes = std::collections::HashMap::new();
     for (entry, data) in &staged_objects {
       if entry.effective_storage_kind()
-        == myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::WordDocPackage
+        == myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::TextDocPackage
       {
-        word_doc_staged_bytes.insert(entry.sequence, (entry.content_hash().to_string(), data.clone()));
+        text_doc_staged_bytes.insert(entry.sequence, (entry.content_hash().to_string(), data.clone()));
         continue;
       }
       if entry.resource.kind() != WorkspaceContentResourceKind::Document {
@@ -311,9 +311,9 @@ impl WorkspaceContentCopyPublicationService {
     let mut objects = Vec::with_capacity(staged_objects.len());
     for (entry, data) in staged_objects {
       if entry.effective_storage_kind()
-        == myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::WordDocPackage
+        == myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::TextDocPackage
       {
-        // Paired directly by its owning Document entry's `word_doc_package.staging_sequence`.
+        // Paired directly by its owning Document entry's `text_doc_package.staging_sequence`.
         continue;
       }
       let resource = entry.resource;
@@ -346,8 +346,8 @@ impl WorkspaceContentCopyPublicationService {
           let tag_ids = map_tag_ids(&staged.tag_ids, &mappings)?;
           let target_key = resource.resource_id().to_string();
           let target_doc_id = staged.target_doc_id;
-          if let Some(meta) = staged.word_doc_package {
-            let (stored_hash, pkg_bytes) = word_doc_staged_bytes.remove(&meta.staging_sequence).ok_or_else(|| {
+          if let Some(meta) = staged.text_doc_package {
+            let (stored_hash, pkg_bytes) = text_doc_staged_bytes.remove(&meta.staging_sequence).ok_or_else(|| {
               AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string())
             })?;
             verify(&pkg_bytes, &meta.package_sha256, meta.package_bytes)?;
@@ -356,7 +356,7 @@ impl WorkspaceContentCopyPublicationService {
                 AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string()).into(),
               );
             }
-            objects.push(WorkspaceContentPublicationObject::WordDocPackage {
+            objects.push(WorkspaceContentPublicationObject::TextDocPackage {
               resource: resource.clone(),
               internal_doc_id: target_doc_id,
               source_format: meta.source_format,
@@ -497,7 +497,7 @@ impl WorkspaceContentCopyPublicationService {
         }
       }
     }
-    if !word_doc_staged_bytes.is_empty() {
+    if !text_doc_staged_bytes.is_empty() {
       return Err(
         AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string()).into(),
       );

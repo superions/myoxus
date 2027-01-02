@@ -44,7 +44,7 @@ pub struct CreatedPageSyncUpdates {
 pub enum InitialDocument {
   Page(Vec<u8>),
   Workbook(Box<crate::xlsx::WorkbookSeed>),
-  WordDocument(Box<crate::word_doc::WordDocSeed>),
+  TextDocument(Box<crate::text_doc::TextDocSeed>),
 }
 
 #[derive(Clone)]
@@ -188,14 +188,14 @@ impl PageLifecycleService {
   }
 
   #[instrument(skip_all, fields(%workspace_id, %doc_id))]
-  pub async fn create_word_doc(
+  pub async fn create_text_doc(
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
     actor_user_id: Uuid,
     title: &str,
     doc_kind: Option<myoxus_domain::entities::DocKind>,
-    seed: crate::word_doc::WordDocSeed,
+    seed: crate::text_doc::TextDocSeed,
   ) -> AuthResult<PageLifecycleCommit> {
     let title = normalize_title(title)?;
     let resolved_kind = doc_kind.unwrap_or(myoxus_domain::entities::DocKind::Content);
@@ -205,7 +205,7 @@ impl PageLifecycleService {
         doc_id,
         actor_user_id: Some(actor_user_id),
         title,
-        initial: InitialDocument::WordDocument(Box::new(seed)),
+        initial: InitialDocument::TextDocument(Box::new(seed)),
         row_content: None,
         doc_kind: Some(resolved_kind),
         folder_id: None,

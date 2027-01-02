@@ -114,10 +114,10 @@ mod pdf_export;
 mod presentation;
 #[path = "tools/tag.rs"]
 mod tag;
+#[path = "tools/text_doc.rs"]
+mod text_doc;
 #[path = "tools/transcription.rs"]
 mod transcription;
-#[path = "tools/word_doc.rs"]
-mod word_doc;
 #[path = "tools/workbook.rs"]
 mod workbook;
 #[path = "tools/xws.rs"]
@@ -303,10 +303,10 @@ pub struct McpToolState {
   pub presentation_service: Option<Arc<myoxus_application::pptx::PresentationService>>,
   /// Optional live WebSocket publisher for committed MCP workbook lifecycle & edit signals.
   pub workbook_publisher: Option<Arc<dyn myoxus_application::xlsx::WorkbookLivePublisher>>,
-  /// Authoritative native Word document service (pre-wired in `WD-04b` for `WD-13`).
-  pub word_doc_service: Option<Arc<myoxus_application::word_doc::WordDocService>>,
-  /// Optional live WebSocket publisher for committed MCP Word document lifecycle & edit signals.
-  pub word_doc_publisher: Option<Arc<dyn myoxus_application::word_doc::WordDocLivePublisher>>,
+  /// Authoritative native text document service.
+  pub text_doc_service: Option<Arc<myoxus_application::text_doc::TextDocService>>,
+  /// Optional live WebSocket publisher for committed MCP text document lifecycle & edit signals.
+  pub text_doc_publisher: Option<Arc<dyn myoxus_application::text_doc::TextDocLivePublisher>>,
   /// Phase 4 search, metadata taxonomy/custom properties/review planning, and OKF v0.3 services.
   pub phase4_services: Option<Arc<dyn myoxus_application::mcp::phase4::McpPhase4Services>>,
   /// Phase 5 document governance, version diff/lifecycle, diagrams, and Office Hub services.
@@ -370,7 +370,7 @@ impl McpToolState {
       blob: self.blob_service.is_some(),
       blob_upload: self.upload_policy.is_some(),
       presentations: self.presentation_service.is_some(),
-      word_docs: self.word_doc_service.is_some(),
+      text_docs: self.text_doc_service.is_some(),
       workbooks: self.workbook_publisher.is_some(),
       phase4: self.phase4_services.is_some(),
       phase5: self.phase5_services.is_some(),
@@ -850,11 +850,11 @@ pub(crate) fn handler_bindings() -> HashMap<&'static str, ToolHandlerBinding> {
   bind!("presentation_preview", presentation::preview);
   bind!("presentation_import_pptx", presentation::import_pptx);
   bind!("presentation_export_pptx", presentation::export_pptx);
-  bind!("word_doc_create", word_doc::create);
-  bind!("word_doc_get", word_doc::get);
-  bind!("word_doc_read", word_doc::read);
-  bind!("word_doc_edit", word_doc::edit);
-  bind!("word_doc_export", word_doc::export);
+  bind!("text_doc_create", text_doc::create);
+  bind!("text_doc_get", text_doc::get);
+  bind!("text_doc_read", text_doc::read);
+  bind!("text_doc_edit", text_doc::edit);
+  bind!("text_doc_export", text_doc::export);
   bind!("workbook_list", workbook::list);
   bind!("workbook_create", workbook::create);
   bind!("workbook_get", workbook::get, native_read workbook::get_for_user);

@@ -12,7 +12,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use myoxus_domain::word_doc::WordDocMarkupViewMode;
+use myoxus_domain::text_doc::TextDocMarkupViewMode;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use wordcraft_doc::control::{ControlEvent, control_events, pair_events};
@@ -28,7 +28,7 @@ const MAX_TITLE_CHARS: usize = 200;
 /// One heading/outline entry computed from laid-out `wordcraft-layout` pages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocTocEntry {
+pub struct TextDocTocEntry {
   pub level: u8,
   pub title: String,
   pub page_index: usize,
@@ -39,7 +39,7 @@ pub struct WordDocTocEntry {
 /// One resolved `PAGEREF` bookmark target computed from laid-out pages.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocPageRefEntry {
+pub struct TextDocPageRefEntry {
   pub bookmark: String,
   pub page_index: usize,
   pub page_number: usize,
@@ -50,7 +50,7 @@ pub struct WordDocPageRefEntry {
 /// Body block span matching `craft-docx`'s `written_toc_span` SDT structure.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocTocSpan {
+pub struct TextDocTocSpan {
   pub start_block: usize,
   pub end_block: usize,
   /// `true` when the TOC heading paragraph is already enclosed in a block-level
@@ -61,42 +61,42 @@ pub struct WordDocTocSpan {
 /// Result returned by dynamic Field / TOC refresh.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocFieldRefreshResult {
-  pub toc_entries: Vec<WordDocTocEntry>,
-  pub page_refs: Vec<WordDocPageRefEntry>,
+pub struct TextDocFieldRefreshResult {
+  pub toc_entries: Vec<TextDocTocEntry>,
+  pub page_refs: Vec<TextDocPageRefEntry>,
   pub page_count: usize,
   #[serde(skip_serializing_if = "Option::is_none")]
-  pub toc_span: Option<WordDocTocSpan>,
+  pub toc_span: Option<TextDocTocSpan>,
 }
 
-/// Typed error returned by `WordDocument` dynamic field refresh.
+/// Typed error returned by `TextDocument` dynamic field refresh.
 #[derive(Debug, Error)]
-pub enum WordDocFieldRefreshError {
+pub enum TextDocFieldRefreshError {
   #[error("word document field refresh failed: {0}")]
   Layout(String),
 }
 
 /// Compute refreshed TOC and `PAGEREF` field values using `AllMarkup` view
 /// (matching default HTTP Print Preview and PDF export).
-pub fn refresh_word_doc_fields(
+pub fn refresh_text_doc_fields(
   doc: &craft_wordmodel::Document,
-) -> Result<WordDocFieldRefreshResult, WordDocFieldRefreshError> {
-  refresh_word_doc_fields_with_options(doc, WordDocMarkupViewMode::AllMarkup, false)
+) -> Result<TextDocFieldRefreshResult, TextDocFieldRefreshError> {
+  refresh_text_doc_fields_with_options(doc, TextDocMarkupViewMode::AllMarkup, false)
 }
 
 /// Compute refreshed TOC and `PAGEREF` field values under an explicit markup
 /// view mode and comment-balloon flag.
-pub fn refresh_word_doc_fields_with_options(
+pub fn refresh_text_doc_fields_with_options(
   doc: &craft_wordmodel::Document,
-  markup_mode: WordDocMarkupViewMode,
+  markup_mode: TextDocMarkupViewMode,
   show_comments: bool,
-) -> Result<WordDocFieldRefreshResult, WordDocFieldRefreshError> {
+) -> Result<TextDocFieldRefreshResult, TextDocFieldRefreshError> {
   let (wd_doc, layout) = super::layout::layout_for_fields(doc, markup_mode, show_comments)
-    .map_err(|err| WordDocFieldRefreshError::Layout(err.to_string()))?;
+    .map_err(|err| TextDocFieldRefreshError::Layout(err.to_string()))?;
 
   let hide_deleted = matches!(
     markup_mode,
-    WordDocMarkupViewMode::NoMarkup | WordDocMarkupViewMode::SimpleMarkup
+    TextDocMarkupViewMode::NoMarkup | TextDocMarkupViewMode::SimpleMarkup
   );
   let toc_entries = extract_toc_entries(&wd_doc, &layout, hide_deleted);
   let pageref_uses = collect_pageref_uses(&wd_doc);
@@ -109,7 +109,7 @@ pub fn refresh_word_doc_fields_with_options(
   let page_refs = resolve_pageref_entries(&pageref_uses, &bookmark_pages);
   let toc_span = detect_toc_span(&wd_doc.body);
 
-  Ok(WordDocFieldRefreshResult {
+  Ok(TextDocFieldRefreshResult {
     toc_entries,
     page_refs,
     page_count: layout.pages.len(),
@@ -125,7 +125,7 @@ fn displayed_page_number(page_index: usize, page_number: u32) -> usize {
   }
 }
 
-fn extract_toc_entries(doc: &Document, layout: &DocLayout, hide_deleted: bool) -> Vec<WordDocTocEntry> {
+fn extract_toc_entries(doc: &Document, layout: &DocLayout, hide_deleted: bool) -> Vec<TextDocTocEntry> {
   let mut out = Vec::new();
   for (page_index, page) in layout.pages.iter().enumerate() {
     let page_number = displayed_page_number(page_index, page.number);
@@ -181,7 +181,7 @@ fn extract_toc_entries(doc: &Document, layout: &DocLayout, hide_deleted: bool) -
         continue;
       }
       let bookmark = preferred_heading_bookmark(p);
-      out.push(WordDocTocEntry {
+      out.push(TextDocTocEntry {
         level: level.min(8) + 1,
         title,
         page_index,
@@ -428,7 +428,7 @@ fn collect_text_box_bookmarks(
 fn resolve_pageref_entries(
   uses: &[PageRefUse],
   bookmark_pages: &HashMap<String, BookmarkPageInfo>,
-) -> Vec<WordDocPageRefEntry> {
+) -> Vec<TextDocPageRefEntry> {
   let mut seen: HashSet<(String, Option<String>)> = HashSet::new();
   let mut out = Vec::new();
   for use_site in uses {
@@ -445,7 +445,7 @@ fn resolve_pageref_entries(
     if !seen.insert(key) {
       continue;
     }
-    out.push(WordDocPageRefEntry {
+    out.push(TextDocPageRefEntry {
       bookmark: use_site.target.clone(),
       page_index,
       page_number: displayed_page_number(page_index, page_num),
@@ -486,7 +486,7 @@ fn is_toc_instr(instr: &str) -> bool {
 /// Mirror `craft-docx`'s `written_toc_span` predicate: locate an empty `TOC`
 /// field paragraph followed by contiguous `TOC*` (non-`TOCHeading`) paragraphs
 /// without section breaks, reporting whether `sdt::plan(blocks).covers(start)`.
-fn detect_toc_span(blocks: &Blocks) -> Option<WordDocTocSpan> {
+fn detect_toc_span(blocks: &Blocks) -> Option<TextDocTocSpan> {
   let start = blocks.iter().position(|b| {
     b.as_para().is_some_and(|p| {
       p.objects
@@ -510,7 +510,7 @@ fn detect_toc_span(blocks: &Blocks) -> Option<WordDocTocSpan> {
   if entries == 0 {
     return None;
   }
-  Some(WordDocTocSpan {
+  Some(TextDocTocSpan {
     start_block: start,
     end_block: start + entries,
     in_sdt: sdt_block_covers(blocks, start),
@@ -822,11 +822,11 @@ mod tests {
       heading("Sub Section", 2, None, false),
     ];
 
-    let refreshed = refresh_word_doc_fields(&doc).expect("refresh fields");
+    let refreshed = refresh_text_doc_fields(&doc).expect("refresh fields");
     assert_eq!(refreshed.page_count, 2);
     assert_eq!(
       refreshed.toc_span,
-      Some(WordDocTocSpan {
+      Some(TextDocTocSpan {
         start_block: 0,
         end_block: 1,
         in_sdt: false,
@@ -901,7 +901,7 @@ mod tests {
       p.insert_object(end, WmInlineObject::ControlEnd, &CharProps::default())
         .expect("insert control end");
     }
-    let sdt_refreshed = refresh_word_doc_fields(&sdt_doc).expect("refresh sdt fields");
+    let sdt_refreshed = refresh_text_doc_fields(&sdt_doc).expect("refresh sdt fields");
     assert_eq!(sdt_refreshed.toc_span.map(|s| s.in_sdt), Some(true));
   }
 }

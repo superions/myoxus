@@ -95,11 +95,11 @@ pub(super) const PRESENTATIONS: &[ToolService] = &[ToolService::Presentations];
 
 pub(super) const PRESENTATIONS_WRITE: &[ToolService] = &[ToolService::Presentations, ToolService::Idempotency];
 
-pub(super) const WORD_DOCS: &[ToolService] = &[ToolService::DocumentPersistence, ToolService::WordDocs];
+pub(super) const TEXT_DOCS: &[ToolService] = &[ToolService::DocumentPersistence, ToolService::TextDocs];
 
-pub(super) const WORD_DOCS_WRITE: &[ToolService] = &[
+pub(super) const TEXT_DOCS_WRITE: &[ToolService] = &[
   ToolService::DocumentPersistence,
-  ToolService::WordDocs,
+  ToolService::TextDocs,
   ToolService::Idempotency,
 ];
 
@@ -933,20 +933,20 @@ pub(super) fn policy(name: &str) -> Option<ToolPolicy> {
       false,
       true,
     ),
-    "word_doc_get" | "word_doc_read" | "word_doc_export" => read("read:docs", WORD_DOCS, "word_doc"),
-    "word_doc_create" => write(
+    "text_doc_get" | "text_doc_read" | "text_doc_export" => read("read:docs", TEXT_DOCS, "text_doc"),
+    "text_doc_create" => write(
       "write:docs",
-      WORD_DOCS_WRITE,
-      "word_doc",
-      Some("mcp.word_doc.create"),
+      TEXT_DOCS_WRITE,
+      "text_doc",
+      Some("mcp.text_doc.create"),
       false,
       true,
     ),
-    "word_doc_edit" => write(
+    "text_doc_edit" => write(
       "write:docs",
-      WORD_DOCS_WRITE,
-      "word_doc",
-      Some("mcp.word_doc.edit"),
+      TEXT_DOCS_WRITE,
+      "text_doc",
+      Some("mcp.text_doc.edit"),
       true,
       true,
     ),

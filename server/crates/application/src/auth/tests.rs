@@ -260,37 +260,37 @@ fn user_preferences_patch_sets_resets_and_rejects_invalid_values() {
   assert!(preferences.template_catalog_views.is_none());
   let resolved = preferences.resolve(&UserPreferenceDefaults::default());
   assert!(resolved.notify_created_documents);
-  assert!(resolved.word_doc_show_ruler);
-  assert!(resolved.word_doc_show_page_guides);
+  assert!(resolved.text_doc_show_ruler);
+  assert!(resolved.text_doc_show_page_guides);
   preferences
     .apply_patch(UserPreferencesPatch {
       notify_created_documents: Some(Some(false)),
-      word_doc_show_ruler: Some(Some(false)),
-      word_doc_show_page_guides: Some(Some(false)),
+      text_doc_show_ruler: Some(Some(false)),
+      text_doc_show_page_guides: Some(Some(false)),
       ..Default::default()
     })
     .unwrap();
   preferences.apply_patch(UserPreferencesPatch::default()).unwrap();
   let resolved = preferences.resolve(&UserPreferenceDefaults::default());
   assert!(!resolved.notify_created_documents);
-  assert!(!resolved.word_doc_show_ruler);
-  assert!(!resolved.word_doc_show_page_guides);
+  assert!(!resolved.text_doc_show_ruler);
+  assert!(!resolved.text_doc_show_page_guides);
   preferences
     .apply_patch(UserPreferencesPatch {
       notify_created_documents: Some(None),
-      word_doc_show_ruler: Some(None),
-      word_doc_show_page_guides: Some(None),
+      text_doc_show_ruler: Some(None),
+      text_doc_show_page_guides: Some(None),
       ..Default::default()
     })
     .unwrap();
   let resolved = preferences.resolve(&UserPreferenceDefaults::default());
   assert!(resolved.notify_created_documents);
-  assert!(resolved.word_doc_show_ruler);
-  assert!(resolved.word_doc_show_page_guides);
+  assert!(resolved.text_doc_show_ruler);
+  assert!(resolved.text_doc_show_page_guides);
   let encoded = serde_json::to_value(&preferences).unwrap();
   assert!(encoded.get("notifyCreatedDocuments").is_none());
-  assert!(encoded.get("wordDocShowRuler").is_none());
-  assert!(encoded.get("wordDocShowPageGuides").is_none());
+  assert!(encoded.get("textDocShowRuler").is_none());
+  assert!(encoded.get("textDocShowPageGuides").is_none());
   preferences
     .apply_patch(UserPreferencesPatch {
       assistance_mode: Some(Some(AssistanceMode::Automatic)),

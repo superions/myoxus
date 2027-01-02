@@ -122,7 +122,7 @@ impl DocumentTemplateService {
       editor_kind,
       update,
     } = source;
-    if editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+    if editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
       return Err(DocumentTemplateCaptureError::UnsupportedContent);
     }
     self

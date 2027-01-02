@@ -338,9 +338,9 @@ impl ValidatedExternalYjsUpdate {
   }
 }
 
-/// Explicit write intent when updating a collaborative `WordDocument`.
+/// Explicit write intent when updating a collaborative `TextDocument`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum WordDocWriteMode {
+pub enum TextDocWriteMode {
   /// Standard body/metadata/settings mutation on `myoxus:word-doc`.
   #[default]
   BodyMutate,
@@ -367,8 +367,8 @@ pub struct DocUpdateWrite {
   /// ingress decoder. Internal server-authored writes deliberately leave it
   /// absent and invalidate the derived state-vector acceleration value.
   pub validated_external_update: Option<ValidatedExternalYjsUpdate>,
-  /// Enforced write mode for `WordDocument` rows (defaults to `BodyMutate`).
-  pub word_doc_write_mode: WordDocWriteMode,
+  /// Enforced write mode for `TextDocument` rows (defaults to `BodyMutate`).
+  pub text_doc_write_mode: TextDocWriteMode,
   /// Optional optimistic-concurrency revision (`canonical_yjs_revision(&current)`).
   pub expected_revision: Option<String>,
 }
@@ -2422,9 +2422,9 @@ impl DocService {
   }
 
   /// Apply a server-validated `CommentAnchor`-only Yjs delta to an existing
-  /// workspace `WordDocument` without mutating document prose.
+  /// workspace `TextDocument` without mutating document prose.
   #[instrument(skip_all)]
-  pub async fn push_word_doc_comment_anchor(
+  pub async fn push_text_doc_comment_anchor(
     &self,
     actor_user_id: Uuid,
     workspace_id: Uuid,
@@ -2445,7 +2445,7 @@ impl DocService {
         client_capabilities: None,
         initial_provenance: None,
         validated_external_update: None,
-        word_doc_write_mode: WordDocWriteMode::CommentAnchor,
+        text_doc_write_mode: TextDocWriteMode::CommentAnchor,
         expected_revision: None,
       })
       .await?;
@@ -2455,15 +2455,15 @@ impl DocService {
       cache.invalidate_timestamps(workspace_id).await;
     }
     if let Err(error) = self.write.compaction.maybe_compact(workspace_id, doc_id).await {
-      tracing::warn!(%workspace_id, %doc_id, error = %error, "WordDocument comment-anchor compaction failed");
+      tracing::warn!(%workspace_id, %doc_id, error = %error, "TextDocument comment-anchor compaction failed");
     }
     Ok(result)
   }
 
-  /// Commit one validated `WordDocument` body delta with optional optimistic
+  /// Commit one validated `TextDocument` body delta with optional optimistic
   /// `expected_revision` checking, invalidating snapshot/metadata caches and
   /// triggering non-fatal compaction.
-  pub async fn push_word_doc_body_update(
+  pub async fn push_text_doc_body_update(
     &self,
     workspace_id: Uuid,
     actor_user_id: Uuid,
@@ -2485,7 +2485,7 @@ impl DocService {
         client_capabilities: None,
         initial_provenance: None,
         validated_external_update: None,
-        word_doc_write_mode: WordDocWriteMode::BodyMutate,
+        text_doc_write_mode: TextDocWriteMode::BodyMutate,
         expected_revision,
       })
       .await?;
@@ -2495,7 +2495,7 @@ impl DocService {
       cache.invalidate_timestamps(workspace_id).await;
     }
     if let Err(error) = self.write.compaction.maybe_compact(workspace_id, doc_id).await {
-      tracing::warn!(%workspace_id, %doc_id, error = %error, "WordDocument body-update compaction failed");
+      tracing::warn!(%workspace_id, %doc_id, error = %error, "TextDocument body-update compaction failed");
     }
     Ok(result)
   }
@@ -2527,7 +2527,7 @@ impl DocService {
           client_capabilities: None,
           initial_provenance: None,
           validated_external_update: Some(validated),
-          word_doc_write_mode: WordDocWriteMode::BodyMutate,
+          text_doc_write_mode: TextDocWriteMode::BodyMutate,
           expected_revision: None,
         },
         ack,

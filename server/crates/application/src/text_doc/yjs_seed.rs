@@ -4,7 +4,7 @@
 //! Server-side deterministic seeding of `myoxus:word-doc` Yjs state from
 //! `craft_wordmodel::Document`.
 //!
-//! Produces a standalone [`SeededWordYjs`] update (composed into `WordDocSeed`
+//! Produces a standalone [`SeededTextDocYjs`] update (composed into `TextDocSeed`
 //! during document persistence) with deterministic UUIDs, fractional order keys,
 //! SHA-256 `opaqueRef` / `oleRef` addressing into the active package object,
 //! and strict enforcement of `DEFAULT_EXTERNAL_UPDATE_MAX_BYTES` (32 MiB).
@@ -24,7 +24,7 @@ use yrs::{
 };
 
 use super::yjs_schema::{
-  BODY_STORY_ID, WordDocRevisionMeta, WordDocSchemaError, WordDocStoryKind, WordDocVMerge, compute_embedded_ole_ref,
+  BODY_STORY_ID, TextDocRevisionMeta, TextDocSchemaError, TextDocStoryKind, TextDocVMerge, compute_embedded_ole_ref,
   compute_graphic_opaque_ref, json_object_to_attrs, json_to_yrs_any, meta_keys, part_story_id,
   rewrite_props_revision_refs, rewrite_section_story_refs, root_keys, story_keys,
 };
@@ -55,7 +55,7 @@ const WORD_DOC_SEED_NS: Uuid = Uuid::from_bytes([
 
 /// Options controlling optional workspace-blob mappings during Word Yjs seeding.
 #[derive(Clone, Debug, Default)]
-pub struct WordYjsSeedOptions {
+pub struct TextDocYjsSeedOptions {
   /// Optional mapping from `Document::media` key -> workspace `blobKey` (when
   /// an image is stored in workspace `blobs` instead of only inside the package).
   pub media_blob_keys: BTreeMap<String, String>,
@@ -66,7 +66,7 @@ pub struct WordYjsSeedOptions {
 
 /// Standalone seeded `myoxus:word-doc` Yjs payload and summary metadata.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SeededWordYjs {
+pub struct SeededTextDocYjs {
   pub initial_yjs_update: Vec<u8>,
   pub state_vector: Vec<u8>,
   pub story_count: usize,
@@ -78,25 +78,25 @@ pub struct SeededWordYjs {
   pub referenced_media_keys: BTreeSet<String>,
 }
 
-/// Server-prepared initial seed for creating a `WordDocument` through [`crate::doc::PageLifecycleService`].
+/// Server-prepared initial seed for creating a `TextDocument` through [`crate::doc::PageLifecycleService`].
 #[derive(Clone, Debug)]
-pub struct WordDocSeed {
+pub struct TextDocSeed {
   pub package_id: Uuid,
   pub object_key: String,
   pub package_sha256: [u8; 32],
   pub package_bytes: u64,
   pub source_format: String,
-  pub package_flavor: myoxus_domain::word_doc::WordDocPackageFlavor,
-  pub protected_flags: myoxus_domain::word_doc::WordDocProtectedFlags,
-  pub seeded_yjs: SeededWordYjs,
+  pub package_flavor: myoxus_domain::text_doc::TextDocPackageFlavor,
+  pub protected_flags: myoxus_domain::text_doc::TextDocProtectedFlags,
+  pub seeded_yjs: SeededTextDocYjs,
   pub folder_id: Option<String>,
 }
 
 /// Errors returned while seeding `myoxus:word-doc` Yjs state.
 #[derive(Debug, Error)]
-pub enum WordDocSeedError {
+pub enum TextDocSeedError {
   #[error(transparent)]
-  Schema(#[from] WordDocSchemaError),
+  Schema(#[from] TextDocSchemaError),
   #[error("failed to serialize word model payload: {0}")]
   Serialize(#[from] serde_json::Error),
   #[error("fractional order key generation failed")]
@@ -108,15 +108,15 @@ pub enum WordDocSeedError {
 }
 
 /// Seed a deterministic `myoxus:word-doc` Yjs v1 snapshot from `doc` using default options.
-pub fn seed_word_doc_yjs(doc: &Document) -> Result<SeededWordYjs, WordDocSeedError> {
-  seed_word_doc_yjs_with_options(doc, &WordYjsSeedOptions::default())
+pub fn seed_text_doc_yjs(doc: &Document) -> Result<SeededTextDocYjs, TextDocSeedError> {
+  seed_text_doc_yjs_with_options(doc, &TextDocYjsSeedOptions::default())
 }
 
 /// Seed a deterministic `myoxus:word-doc` Yjs v1 snapshot from `doc` with explicit blob-key mappings.
-pub fn seed_word_doc_yjs_with_options(
+pub fn seed_text_doc_yjs_with_options(
   doc: &Document,
-  opts: &WordYjsSeedOptions,
-) -> Result<SeededWordYjs, WordDocSeedError> {
+  opts: &TextDocYjsSeedOptions,
+) -> Result<SeededTextDocYjs, TextDocSeedError> {
   let ydoc = Doc::with_options(Options {
     client_id: yrs::ClientID::new(1),
     offset_kind: OffsetKind::Utf16,
@@ -125,7 +125,7 @@ pub fn seed_word_doc_yjs_with_options(
 
   let rev_ids = build_revision_id_map(doc.revisions.len());
   let root = ydoc.get_or_insert_map(yjs::word_doc_guard::WORD_DOC_ROOT_KEY);
-  let comment_durable_ids = super::comments::assign_word_durable_ids(doc);
+  let comment_durable_ids = super::comments::assign_text_doc_durable_ids(doc);
   let mut ctx = SeedCtx {
     doc,
     opts,
@@ -159,7 +159,7 @@ pub fn seed_word_doc_yjs_with_options(
         .get(&(idx as u32))
         .cloned()
         .unwrap_or_else(|| deterministic_rev_id(idx as u32));
-      let meta = WordDocRevisionMeta {
+      let meta = TextDocRevisionMeta {
         kind: rev.kind,
         author: rev.author.clone(),
         date: rev.date.clone(),
@@ -184,7 +184,7 @@ pub fn seed_word_doc_yjs_with_options(
     ctx.seed_story(
       &mut txn,
       BODY_STORY_ID,
-      WordDocStoryKind::Body,
+      TextDocStoryKind::Body,
       None,
       body_blocks,
       &mut body_stacks,
@@ -195,11 +195,11 @@ pub fn seed_word_doc_yjs_with_options(
         continue;
       };
       let kind = match part.kind {
-        PartKind::Header => WordDocStoryKind::Header,
-        PartKind::Footer => WordDocStoryKind::Footer,
-        PartKind::Footnote => WordDocStoryKind::Footnote,
-        PartKind::Endnote => WordDocStoryKind::Endnote,
-        PartKind::TextBox => WordDocStoryKind::Textbox,
+        PartKind::Header => TextDocStoryKind::Header,
+        PartKind::Footer => TextDocStoryKind::Footer,
+        PartKind::Footnote => TextDocStoryKind::Footnote,
+        PartKind::Endnote => TextDocStoryKind::Endnote,
+        PartKind::TextBox => TextDocStoryKind::Textbox,
         PartKind::Comment => continue,
       };
       let part_body_json = if part.kind == PartKind::TextBox && !part.body.is_default() {
@@ -222,7 +222,7 @@ pub fn seed_word_doc_yjs_with_options(
   let txn = ydoc.transact();
   let initial_yjs_update = txn.encode_state_as_update_v1(&StateVector::default());
   if initial_yjs_update.len() > DEFAULT_EXTERNAL_UPDATE_MAX_BYTES {
-    return Err(WordDocSeedError::ExceedsMaxUpdateBytes {
+    return Err(TextDocSeedError::ExceedsMaxUpdateBytes {
       actual: initial_yjs_update.len(),
       max: DEFAULT_EXTERNAL_UPDATE_MAX_BYTES,
     });
@@ -232,7 +232,7 @@ pub fn seed_word_doc_yjs_with_options(
 
   yjs::word_doc_guard::validate_word_doc_bytes(&initial_yjs_update)?;
 
-  Ok(SeededWordYjs {
+  Ok(SeededTextDocYjs {
     initial_yjs_update,
     state_vector,
     story_count: ctx.story_count,
@@ -261,10 +261,10 @@ fn seed_meta(
   meta_map: &yrs::MapRef,
   txn: &mut TransactionMut<'_>,
   doc: &Document,
-  opts: &WordYjsSeedOptions,
+  opts: &TextDocYjsSeedOptions,
   rev_ids: &BTreeMap<u32, String>,
   referenced_media_keys: &mut BTreeSet<String>,
-) -> Result<(), WordDocSeedError> {
+) -> Result<(), TextDocSeedError> {
   meta_map.insert(
     txn,
     meta_keys::CORE_PROPS,
@@ -414,7 +414,7 @@ fn seed_meta(
   Ok(())
 }
 
-fn serialize_text_body(body: &craft_wordmodel::TextBody) -> Result<serde_json::Value, WordDocSeedError> {
+fn serialize_text_body(body: &craft_wordmodel::TextBody) -> Result<serde_json::Value, TextDocSeedError> {
   let mut val = serde_json::to_value(body)?;
   if let Some(obj) = val.as_object_mut()
     && let Some(next_id) = obj.remove("next").and_then(|v| v.as_u64())
@@ -438,7 +438,7 @@ struct StoryPairStacks {
 
 struct SeedCtx<'a> {
   doc: &'a Document,
-  opts: &'a WordYjsSeedOptions,
+  opts: &'a TextDocYjsSeedOptions,
   rev_ids: &'a BTreeMap<u32, String>,
   comment_durable_ids: &'a BTreeMap<u32, String>,
   stories_map: yrs::MapRef,
@@ -462,11 +462,11 @@ impl<'a> SeedCtx<'a> {
     &mut self,
     txn: &mut TransactionMut<'_>,
     story_id: &str,
-    kind: WordDocStoryKind,
+    kind: TextDocStoryKind,
     part_body: Option<serde_json::Value>,
     blocks: &[Arc<Block>],
     stacks: &mut StoryPairStacks,
-  ) -> Result<(), WordDocSeedError> {
+  ) -> Result<(), TextDocSeedError> {
     self.story_count += 1;
     let story_map = self.stories_map.insert(txn, story_id, MapPrelim::default());
     story_map.insert(txn, story_keys::KIND, Any::String(kind.as_str().into()));
@@ -478,7 +478,7 @@ impl<'a> SeedCtx<'a> {
 
     for (idx, block) in blocks.iter().enumerate() {
       let order = yjs::order_key::generate_base_key_between(prev_order.as_deref(), None)
-        .map_err(|_| WordDocSeedError::OrderKey)?;
+        .map_err(|_| TextDocSeedError::OrderKey)?;
       prev_order = Some(order.clone());
       let block_id = deterministic_id(&format!("story:{story_id}:block:{idx}"));
       self.block_count += 1;
@@ -506,7 +506,7 @@ impl<'a> SeedCtx<'a> {
     order: &str,
     para: &Paragraph,
     stacks: &mut StoryPairStacks,
-  ) -> Result<(), WordDocSeedError> {
+  ) -> Result<(), TextDocSeedError> {
     let block_map = blocks_map.insert(txn, block_id, MapPrelim::default());
     block_map.insert(txn, "order", Any::String(order.into()));
     block_map.insert(txn, "kind", Any::String("para".into()));
@@ -592,7 +592,7 @@ impl<'a> SeedCtx<'a> {
     obj_idx: &mut usize,
     stacks: &mut StoryPairStacks,
     deltas: &mut Vec<Delta<In>>,
-  ) -> Result<(), WordDocSeedError> {
+  ) -> Result<(), TextDocSeedError> {
     let mut plain_start = 0usize;
     for (rel_idx, ch) in slice.char_indices() {
       if ch == OBJ || ch == PAGE_BREAK || ch == COLUMN_BREAK {
@@ -645,7 +645,7 @@ impl<'a> SeedCtx<'a> {
     order: &str,
     table: &Table,
     stacks: &mut StoryPairStacks,
-  ) -> Result<(), WordDocSeedError> {
+  ) -> Result<(), TextDocSeedError> {
     let block_map = blocks_map.insert(txn, block_id, MapPrelim::default());
     block_map.insert(txn, "order", Any::String(order.into()));
     block_map.insert(txn, "kind", Any::String("table".into()));
@@ -667,7 +667,7 @@ impl<'a> SeedCtx<'a> {
     let mut prev_col_order: Option<String> = None;
     for c_idx in 0..num_cols {
       let col_order = yjs::order_key::generate_base_key_between(prev_col_order.as_deref(), None)
-        .map_err(|_| WordDocSeedError::OrderKey)?;
+        .map_err(|_| TextDocSeedError::OrderKey)?;
       prev_col_order = Some(col_order.clone());
       let col_id = deterministic_id(&format!("table:{parent_story_id}:{block_id}:col:{c_idx}"));
       let width = table.grid.get(c_idx).copied().unwrap_or(72.0);
@@ -685,7 +685,7 @@ impl<'a> SeedCtx<'a> {
 
     for (r_idx, row) in table.rows.iter().enumerate() {
       let row_order = yjs::order_key::generate_base_key_between(prev_row_order.as_deref(), None)
-        .map_err(|_| WordDocSeedError::OrderKey)?;
+        .map_err(|_| TextDocSeedError::OrderKey)?;
       prev_row_order = Some(row_order.clone());
       let row_id = deterministic_id(&format!("table:{parent_story_id}:{block_id}:row:{r_idx}"));
 
@@ -726,7 +726,7 @@ impl<'a> SeedCtx<'a> {
         cell_map.insert(
           txn,
           "vmerge",
-          Any::String(WordDocVMerge::from(cell.props.vmerge).as_str().into()),
+          Any::String(TextDocVMerge::from(cell.props.vmerge).as_str().into()),
         );
         cell_map.insert(txn, "storyId", Any::String(cell_story_id.clone().into()));
 
@@ -761,7 +761,7 @@ impl<'a> SeedCtx<'a> {
         } else {
           &cell.blocks
         };
-        self.seed_story(txn, &cell_story_id, WordDocStoryKind::Cell, None, cell_blocks, stacks)?;
+        self.seed_story(txn, &cell_story_id, TextDocStoryKind::Cell, None, cell_blocks, stacks)?;
       }
     }
 
@@ -774,7 +774,7 @@ impl<'a> SeedCtx<'a> {
     obj_id: &str,
     obj: &InlineObject,
     stacks: &mut StoryPairStacks,
-  ) -> Result<(), WordDocSeedError> {
+  ) -> Result<(), TextDocSeedError> {
     self.object_count += 1;
     let obj_map = self.objects_map.insert(txn, obj_id, MapPrelim::default());
     let json_val = self.inline_object_to_json(obj, stacks)?;
@@ -792,7 +792,7 @@ impl<'a> SeedCtx<'a> {
     &mut self,
     obj: &InlineObject,
     stacks: &mut StoryPairStacks,
-  ) -> Result<serde_json::Value, WordDocSeedError> {
+  ) -> Result<serde_json::Value, TextDocSeedError> {
     match obj {
       InlineObject::Image {
         media,
@@ -1174,7 +1174,7 @@ impl<'a> SeedCtx<'a> {
   fn serialize_content_control(
     &self,
     control: &craft_wordmodel::ContentControl,
-  ) -> Result<serde_json::Value, WordDocSeedError> {
+  ) -> Result<serde_json::Value, TextDocSeedError> {
     let mut val = serde_json::to_value(control)?;
     if let Some(run_props) = val.get_mut("runProps") {
       rewrite_props_revision_refs(run_props, self.rev_ids, &deterministic_rev_id);
@@ -1182,7 +1182,7 @@ impl<'a> SeedCtx<'a> {
     Ok(val)
   }
 
-  fn serialize_control_wrap(&self, wrap: &craft_wordmodel::ControlWrap) -> Result<serde_json::Value, WordDocSeedError> {
+  fn serialize_control_wrap(&self, wrap: &craft_wordmodel::ControlWrap) -> Result<serde_json::Value, TextDocSeedError> {
     let open: Vec<serde_json::Value> = wrap
       .open
       .iter()
@@ -1228,12 +1228,12 @@ mod tests {
     std::env::var_os("UPDATE_WORD_DOC_GOLDEN_FIXTURES").is_some()
   }
 
-  fn build_rich_features_doc() -> (Document, WordYjsSeedOptions) {
+  fn build_rich_features_doc() -> (Document, TextDocYjsSeedOptions) {
     let mut doc = Document::new();
     doc.core = CoreProps {
       title: "Golden Interop Contract".into(),
       creator: "Daniel Scharf".into(),
-      subject: "WordDoc Yjs Schema".into(),
+      subject: "TextDoc Yjs Schema".into(),
       revision: 3,
       ..Default::default()
     };
@@ -1719,7 +1719,7 @@ mod tests {
       craft_wordmodel::para_block(Paragraph::with_text("Trailing Section 2", CharProps::default())),
     ];
 
-    let mut opts = WordYjsSeedOptions::default();
+    let mut opts = TextDocYjsSeedOptions::default();
     opts.media_blob_keys.insert("image1.png".into(), "blob-img-01".into());
     opts
       .media_blob_keys
@@ -1786,7 +1786,7 @@ mod tests {
     craft_docx::write(&doc).expect("write 100-page docx")
   }
 
-  fn inspect_seeded_expectations(name: &str, seeded: &SeededWordYjs, workspace: Uuid) -> serde_json::Value {
+  fn inspect_seeded_expectations(name: &str, seeded: &SeededTextDocYjs, workspace: Uuid) -> serde_json::Value {
     let extracted =
       yjs::word_doc_guard::extract_word_doc_blocks(&seeded.initial_yjs_update).expect("extract seeded blocks");
     let blob_keys = yjs::document_blob_keys(workspace, &seeded.initial_yjs_update).expect("extract blob keys");
@@ -1862,7 +1862,7 @@ mod tests {
     })
   }
 
-  fn write_or_verify_fixture(name: &str, seeded: &SeededWordYjs) {
+  fn write_or_verify_fixture(name: &str, seeded: &SeededTextDocYjs) {
     let dir = fixtures_dir();
     let yjs_path = dir.join(format!("{name}.yjs"));
     let json_path = dir.join(format!("{name}.json"));
@@ -1926,8 +1926,8 @@ mod tests {
   #[test]
   fn golden_complex_fidelity_fixture_roundtrips_and_validates() {
     let docx_bytes = std::fs::read(complex_docx_path()).expect("read complex-multipage-fidelity.docx");
-    let word_doc = craft_docx::read(&docx_bytes).expect("parse complex docx");
-    let seeded = seed_word_doc_yjs(&word_doc).expect("seed complex docx");
+    let text_doc = craft_docx::read(&docx_bytes).expect("parse complex docx");
+    let seeded = seed_text_doc_yjs(&text_doc).expect("seed complex docx");
     assert!(seeded.block_count > 10);
     assert!(seeded.initial_yjs_update.len() <= DEFAULT_EXTERNAL_UPDATE_MAX_BYTES);
     write_or_verify_fixture("complex-fidelity", &seeded);
@@ -1935,8 +1935,8 @@ mod tests {
 
   #[test]
   fn golden_rich_features_fixture_covers_all_schema_constructs() {
-    let (word_doc, opts) = build_rich_features_doc();
-    let seeded = seed_word_doc_yjs_with_options(&word_doc, &opts).expect("seed rich features");
+    let (text_doc, opts) = build_rich_features_doc();
+    let seeded = seed_text_doc_yjs_with_options(&text_doc, &opts).expect("seed rich features");
     assert_eq!(seeded.revision_count, 4);
     assert!(!seeded.opaque_refs.is_empty());
     assert!(!seeded.ole_refs.is_empty());
@@ -2001,9 +2001,9 @@ mod tests {
   #[test]
   fn golden_100_page_docx_seed_respects_decode_limits_and_32_mib_cap() {
     let docx_bytes = build_100_page_docx_bytes();
-    let word_doc = craft_docx::read_with_limits(&docx_bytes, None, 16 * 1024 * 1024, 64 * 1024 * 1024, 500_000)
+    let text_doc = craft_docx::read_with_limits(&docx_bytes, None, 16 * 1024 * 1024, 64 * 1024 * 1024, 500_000)
       .expect("read 100-page docx with limits");
-    let seeded = seed_word_doc_yjs(&word_doc).expect("seed 100-page docx");
+    let seeded = seed_text_doc_yjs(&text_doc).expect("seed 100-page docx");
     assert!(
       seeded.block_count >= 520,
       "expected >= 520 blocks, got {}",
@@ -2067,7 +2067,7 @@ mod tests {
     let mut doc = Document::new();
     doc.body = vec![Arc::new(Block::Table(table))];
 
-    let seeded = seed_word_doc_yjs(&doc).expect("seed cross-cell markers");
+    let seeded = seed_text_doc_yjs(&doc).expect("seed cross-cell markers");
     let inspected = inspect_seeded_expectations("cross-cell", &seeded, Uuid::new_v4());
     let marker_pairs = inspected["markerPairs"].as_object().expect("markerPairs map");
     assert_eq!(marker_pairs.get("commentStart"), marker_pairs.get("commentEnd"));
@@ -2080,7 +2080,7 @@ mod tests {
   fn reject_oversized_text_above_32_mib_cap() {
     let big = "x".repeat(DEFAULT_EXTERNAL_UPDATE_MAX_BYTES + 1024);
     let doc = Document::from_text(&big);
-    let err = seed_word_doc_yjs(&doc).expect_err("must reject > 32 MiB seed");
-    assert!(matches!(err, WordDocSeedError::ExceedsMaxUpdateBytes { .. }));
+    let err = seed_text_doc_yjs(&doc).expect_err("must reject > 32 MiB seed");
+    assert!(matches!(err, TextDocSeedError::ExceedsMaxUpdateBytes { .. }));
   }
 }

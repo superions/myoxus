@@ -67,7 +67,7 @@ impl WorkspaceContentResourceKind {
 }
 
 /// Internal staging/compensation kind extending [`WorkspaceContentResourceKind`]
-/// with binary `'word_doc_package'` support without changing public GraphQL/MCP
+/// with binary `'text_doc_package'` support without changing public GraphQL/MCP
 /// or exhaustive organizer/preflight enums (`WD-04e`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -78,7 +78,7 @@ pub enum WorkspaceContentStagingKind {
   Folder,
   Tag,
   Blob,
-  WordDocPackage,
+  TextDocPackage,
 }
 
 impl WorkspaceContentStagingKind {
@@ -90,7 +90,7 @@ impl WorkspaceContentStagingKind {
       Self::Folder => "folder",
       Self::Tag => "tag",
       Self::Blob => "blob",
-      Self::WordDocPackage => "word_doc_package",
+      Self::TextDocPackage => "text_doc_package",
     }
   }
 }

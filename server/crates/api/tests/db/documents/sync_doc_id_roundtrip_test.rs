@@ -3,8 +3,8 @@
 use crate::helpers;
 
 use myoxus_application::doc::{
-  DocMetadataStore, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, ValidatedExternalYjsUpdate,
-  WordDocWriteMode,
+  DocMetadataStore, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, TextDocWriteMode,
+  ValidatedExternalYjsUpdate,
 };
 use myoxus_domain::document_key::DocumentKey;
 use myoxus_infrastructure::doc::SqlxDocStore;
@@ -64,7 +64,7 @@ async fn inv_doc_id_same_external_key_is_isolated_between_workspaces() {
         client_format: None,
         client_capabilities: None,
         initial_provenance: None,
-        word_doc_write_mode: WordDocWriteMode::BodyMutate,
+        text_doc_write_mode: TextDocWriteMode::BodyMutate,
         expected_revision: None,
       })
       .await
@@ -97,7 +97,7 @@ async fn inv_doc_id_same_external_key_is_isolated_between_workspaces() {
       client_format: None,
       client_capabilities: None,
       initial_provenance: None,
-      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      text_doc_write_mode: TextDocWriteMode::BodyMutate,
       expected_revision: None,
     })
     .await
@@ -188,7 +188,7 @@ async fn inv_doc_id_uuid_shaped_external_key_never_falls_back_to_internal_uuid()
       client_format: None,
       client_capabilities: None,
       initial_provenance: None,
-      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      text_doc_write_mode: TextDocWriteMode::BodyMutate,
       expected_revision: None,
     })
     .await
@@ -209,7 +209,7 @@ async fn inv_doc_id_uuid_shaped_external_key_never_falls_back_to_internal_uuid()
       client_format: None,
       client_capabilities: None,
       initial_provenance: None,
-      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      text_doc_write_mode: TextDocWriteMode::BodyMutate,
       expected_revision: None,
     })
     .await

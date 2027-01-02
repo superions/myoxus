@@ -16,7 +16,7 @@ use myoxus_application::auth::{AuthError, AuthResult};
 use myoxus_application::doc::{
   DocContentMutationCommit, DocRevisionCheckedUpdateOutcome, DocUpdate, DocUpdatePersistenceOutcome,
   DocUpdatePersistenceResult, DocUpdateStore, DocUpdateWrite, DocWriteTarget, InitialDocumentProvenanceSource,
-  PageLifecycleDelta, WordDocWriteMode, canonical_yjs_revision, resolve_initial_document_provenance,
+  PageLifecycleDelta, TextDocWriteMode, canonical_yjs_revision, resolve_initial_document_provenance,
 };
 
 use crate::document_metadata::initial_sync_audit::workspace_document_first_create_lock_key;
@@ -72,15 +72,15 @@ impl DocUpdateStore for SqlxDocStore {
   }
 
   #[instrument(skip_all)]
-  async fn unlock_word_doc_protection(
+  async fn unlock_text_doc_protection(
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
     actor_user_id: Uuid,
-    write: myoxus_application::word_doc::WordDocProtectionUnlockWrite,
-  ) -> AuthResult<myoxus_application::word_doc::WordDocProtectionUnlockCommit> {
+    write: myoxus_application::text_doc::TextDocProtectionUnlockWrite,
+  ) -> AuthResult<myoxus_application::text_doc::TextDocProtectionUnlockCommit> {
     self
-      .unlock_word_doc_protection_in_tx(workspace_id, doc_id, actor_user_id, write)
+      .unlock_text_doc_protection_in_tx(workspace_id, doc_id, actor_user_id, write)
       .await
   }
 
@@ -805,17 +805,17 @@ impl SqlxDocStore {
         return Err(AuthError::NotFound("document".into()));
       }
     }
-    if update.word_doc_write_mode == WordDocWriteMode::CommentAnchor
+    if update.text_doc_write_mode == TextDocWriteMode::CommentAnchor
       && (auto_created_doc
         || !matches!(update.space_kind, DocSpaceKind::Workspace)
         || !matches!(&update.target, DocWriteTarget::Internal(_)))
     {
       return Err(AuthError::InvalidInput(
-        "CommentAnchor writes require an existing workspace WordDocument internal target".into(),
+        "CommentAnchor writes require an existing workspace TextDocument internal target".into(),
       ));
     }
 
-    let mut word_doc_flags: Option<myoxus_domain::word_doc::WordDocProtectedFlags> = None;
+    let mut text_doc_flags: Option<myoxus_domain::text_doc::TextDocProtectedFlags> = None;
     let mut preloaded_current_doc: Option<Vec<u8>> = None;
 
     if !auto_created_doc && matches!(update.space_kind, DocSpaceKind::Workspace) {
@@ -838,8 +838,8 @@ impl SqlxDocStore {
 
       Self::require_yjs_sync_leaf_in_tx(&mut tx, doc_id).await?;
 
-      word_doc_flags = sqlx::query_scalar::<_, serde_json::Value>(
-        "SELECT protected_flags FROM document_word_docs WHERE doc_id = $1 FOR UPDATE",
+      text_doc_flags = sqlx::query_scalar::<_, serde_json::Value>(
+        "SELECT protected_flags FROM document_text_docs WHERE doc_id = $1 FOR UPDATE",
       )
       .bind(doc_id)
       .fetch_optional(&mut *tx)
@@ -849,17 +849,17 @@ impl SqlxDocStore {
       .transpose()
       .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
 
-      if update.word_doc_write_mode == WordDocWriteMode::CommentAnchor && word_doc_flags.is_none() {
+      if update.text_doc_write_mode == TextDocWriteMode::CommentAnchor && text_doc_flags.is_none() {
         return Err(AuthError::InvalidInput(
-          "CommentAnchor writes require an existing workspace WordDocument".into(),
+          "CommentAnchor writes require an existing workspace TextDocument".into(),
         ));
       }
-      if let Some(flags) = &word_doc_flags {
-        match update.word_doc_write_mode {
-          WordDocWriteMode::BodyMutate if flags.blocks_body_mutate() => {
+      if let Some(flags) = &text_doc_flags {
+        match update.text_doc_write_mode {
+          TextDocWriteMode::BodyMutate if flags.blocks_body_mutate() => {
             return Err(AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into()));
           }
-          WordDocWriteMode::CommentAnchor if !flags.allows_comment_anchor() => {
+          TextDocWriteMode::CommentAnchor if !flags.allows_comment_anchor() => {
             return Err(AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into()));
           }
           _ => {}
@@ -1056,12 +1056,12 @@ impl SqlxDocStore {
       None
     };
 
-    if let Some(flags) = &word_doc_flags {
+    if let Some(flags) = &text_doc_flags {
       let current_bytes = match preloaded_current_doc.take() {
         Some(bytes) => bytes,
         None => Self::load_full_doc_in_tx(&mut tx, ws_id, doc_id).await?,
       };
-      if !is_external_write && (update.payload.is_empty() || word_doc_delta_is_noop(&current_bytes, &update.payload)?) {
+      if !is_external_write && (update.payload.is_empty() || text_doc_delta_is_noop(&current_bytes, &update.payload)?) {
         if let (Some(ack), Some(receipt)) = (&ack, project.as_mut()) {
           Self::acknowledge_project_placement(&mut tx, doc_id, ack, receipt).await?;
         }
@@ -1076,11 +1076,11 @@ impl SqlxDocStore {
       yjs::word_doc_guard::validate_word_doc_update(
         &current_bytes,
         &update.payload,
-        matches!(update.word_doc_write_mode, WordDocWriteMode::CommentAnchor),
+        matches!(update.text_doc_write_mode, TextDocWriteMode::CommentAnchor),
       )
       .map_err(map_word_doc_guard_error)?;
-      if flags.requires_tracked_changes() && matches!(update.word_doc_write_mode, WordDocWriteMode::BodyMutate) {
-        enforce_word_doc_tracked_changes(&current_bytes, &update.payload)?;
+      if flags.requires_tracked_changes() && matches!(update.text_doc_write_mode, TextDocWriteMode::BodyMutate) {
+        enforce_text_doc_tracked_changes(&current_bytes, &update.payload)?;
       }
     }
 
@@ -1302,8 +1302,8 @@ impl SqlxDocStore {
       .execute(&mut *tx)
       .await
       .map_err(Self::map_db_err)?;
-    if word_doc_flags.is_some() {
-      sqlx::query("UPDATE document_word_docs SET edited = true, updated_at = now() WHERE doc_id = $1")
+    if text_doc_flags.is_some() {
+      sqlx::query("UPDATE document_text_docs SET edited = true, updated_at = now() WHERE doc_id = $1")
         .bind(doc_id)
         .execute(&mut *tx)
         .await
@@ -1535,7 +1535,7 @@ fn map_word_doc_guard_error(error: yjs::WordDocGuardError) -> AuthError {
   }
 }
 
-fn word_doc_strict_limits() -> DecodeLimits {
+fn text_doc_strict_limits() -> DecodeLimits {
   DecodeLimits::default().with_reject_trailing_bytes(true)
 }
 
@@ -1546,10 +1546,10 @@ fn new_word_utf16_doc() -> Doc {
   })
 }
 
-fn word_doc_delta_is_noop(current_bytes: &[u8], delta_bytes: &[u8]) -> AuthResult<bool> {
+fn text_doc_delta_is_noop(current_bytes: &[u8], delta_bytes: &[u8]) -> AuthResult<bool> {
   let doc = new_word_utf16_doc();
   if !current_bytes.is_empty() {
-    let base = Update::decode_v1_with_limits(current_bytes, &word_doc_strict_limits())
+    let base = Update::decode_v1_with_limits(current_bytes, &text_doc_strict_limits())
       .map_err(|_| AuthError::Storage("persisted word document Yjs state is invalid".into()))?;
     doc
       .transact_mut()
@@ -1564,7 +1564,7 @@ fn word_doc_delta_is_noop(current_bytes: &[u8], delta_bytes: &[u8]) -> AuthResul
     )
   };
   let inc =
-    Update::decode_v1_with_limits(delta_bytes, &word_doc_strict_limits()).map_err(|_| AuthError::InvalidYjsUpdate)?;
+    Update::decode_v1_with_limits(delta_bytes, &text_doc_strict_limits()).map_err(|_| AuthError::InvalidYjsUpdate)?;
   {
     let mut txn = doc.transact_mut();
     txn.apply_update(inc).map_err(|_| AuthError::InvalidYjsUpdate)?;
@@ -2681,10 +2681,10 @@ fn check_story_tracked(
   true
 }
 
-fn enforce_word_doc_tracked_changes(before_bytes: &[u8], delta_bytes: &[u8]) -> AuthResult<()> {
+fn enforce_text_doc_tracked_changes(before_bytes: &[u8], delta_bytes: &[u8]) -> AuthResult<()> {
   let doc = new_word_utf16_doc();
   if !before_bytes.is_empty() {
-    let base = Update::decode_v1_with_limits(before_bytes, &word_doc_strict_limits())
+    let base = Update::decode_v1_with_limits(before_bytes, &text_doc_strict_limits())
       .map_err(|_| AuthError::Storage("persisted word document Yjs state is invalid".into()))?;
     doc
       .transact_mut()
@@ -2694,7 +2694,7 @@ fn enforce_word_doc_tracked_changes(before_bytes: &[u8], delta_bytes: &[u8]) -> 
   let before = capture_tracked_changes_state(&doc);
 
   let inc =
-    Update::decode_v1_with_limits(delta_bytes, &word_doc_strict_limits()).map_err(|_| AuthError::InvalidYjsUpdate)?;
+    Update::decode_v1_with_limits(delta_bytes, &text_doc_strict_limits()).map_err(|_| AuthError::InvalidYjsUpdate)?;
   doc
     .transact_mut()
     .apply_update(inc)
@@ -2796,7 +2796,7 @@ fn enforce_word_doc_tracked_changes(before_bytes: &[u8], delta_bytes: &[u8]) -> 
 }
 
 #[cfg(test)]
-mod word_doc_tracked_changes_tests {
+mod text_doc_tracked_changes_tests {
   use super::*;
   use std::sync::Arc;
   use yrs::types::Delta;
@@ -2983,7 +2983,7 @@ mod word_doc_tracked_changes_tests {
       );
     }
     let delta = encode_delta(&doc, &sv);
-    enforce_word_doc_tracked_changes(&base_bytes, &delta)
+    enforce_text_doc_tracked_changes(&base_bytes, &delta)
       .expect("trackedSplitParagraph must succeed even when trackChanges=false");
   }
 
@@ -3054,7 +3054,7 @@ mod word_doc_tracked_changes_tests {
       );
     }
     let delta = encode_delta(&doc, &sv);
-    enforce_word_doc_tracked_changes(&base_bytes, &delta).expect("typing burst + tracked cell format must succeed");
+    enforce_text_doc_tracked_changes(&base_bytes, &delta).expect("typing burst + tracked cell format must succeed");
   }
 
   #[test]
@@ -3083,7 +3083,7 @@ mod word_doc_tracked_changes_tests {
         };
         rows.remove(&mut txn, "row-1");
       }
-      assert!(enforce_word_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
+      assert!(enforce_text_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
     }
 
     // 2. Unattributed cell formatting without fmtChange.
@@ -3120,7 +3120,7 @@ mod word_doc_tracked_changes_tests {
           )]))),
         );
       }
-      assert!(enforce_word_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
+      assert!(enforce_text_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
     }
 
     // 3. Unattributed run formatting without fmtChange.
@@ -3147,7 +3147,7 @@ mod word_doc_tracked_changes_tests {
         };
         t1.format(&mut txn, 0, 5, HashMap::from([(Arc::from("bold"), Any::Bool(true))]));
       }
-      assert!(enforce_word_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
+      assert!(enforce_text_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
     }
 
     // 4. Unattributed style edit in meta.styles without chrChange.
@@ -3178,7 +3178,7 @@ mod word_doc_tracked_changes_tests {
           )]))),
         );
       }
-      assert!(enforce_word_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
+      assert!(enforce_text_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
     }
 
     // 5. Swapping text inside an existing `rev-1` `ins` run without creating a new ins/del.
@@ -3211,7 +3211,7 @@ mod word_doc_tracked_changes_tests {
           HashMap::from([(Arc::from("ins"), Any::String("rev-1".into()))]),
         );
       }
-      assert!(enforce_word_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
+      assert!(enforce_text_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
     }
 
     // 6. Turning `trackChanges` from true -> false.
@@ -3233,7 +3233,7 @@ mod word_doc_tracked_changes_tests {
           ]))),
         );
       }
-      assert!(enforce_word_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
+      assert!(enforce_text_doc_tracked_changes(&base_bytes, &encode_delta(&doc, &sv)).is_err());
     }
   }
 }

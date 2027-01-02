@@ -1513,7 +1513,7 @@ async fn inv_edit_capture05_bounded_repair_covers_clean_unknown_busy_and_disable
 
 #[tokio::test]
 async fn inv_edit_capture06_writer_and_capture_share_the_scoped_document_lock() {
-  use myoxus_application::doc::{DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, WordDocWriteMode};
+  use myoxus_application::doc::{DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, TextDocWriteMode};
   let pool = setup_pool().await;
   myoxus_infrastructure::migrations::run(&pool).await.expect("migrate");
   let (user, workspace, doc) = seed_edit_capture_state(&pool, &text_update("before concurrent edit")).await;
@@ -1553,7 +1553,7 @@ async fn inv_edit_capture06_writer_and_capture_share_the_scoped_document_lock() 
       client_format: None,
       client_capabilities: None,
       initial_provenance: None,
-      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      text_doc_write_mode: TextDocWriteMode::BodyMutate,
       expected_revision: None,
     });
     let (accepted, capture) = tokio::join!(write, repo.capture_due(&settings, now, 10));
@@ -1658,7 +1658,7 @@ async fn inv_edit_capture07_unpolled_source_disable_breaks_move_schedule_continu
 }
 
 #[tokio::test]
-async fn inv_edit_capture_word_doc_pins_package_and_blobs() {
+async fn inv_edit_capture_text_doc_pins_package_and_blobs() {
   use sha2::{Digest, Sha256};
   use yrs::updates::encoder::Encode;
   use yrs::{Any, Map, MapPrelim, OffsetKind, Options, TextPrelim};
@@ -1691,12 +1691,13 @@ async fn inv_edit_capture_word_doc_pins_package_and_blobs() {
     let p1 = blocks.insert(&mut tx, "p1", MapPrelim::default());
     p1.insert(&mut tx, "order", "a0");
     p1.insert(&mut tx, "kind", "para");
-    p1.insert(&mut tx, "text", TextPrelim::new("Auto capture word body"));
+    p1.insert(&mut tx, "text", TextPrelim::new("Auto capture text doc body"));
     tx.encode_update_v1()
   };
-  yjs::word_doc_guard::validate_word_doc_bytes(&yjs_bytes).expect("valid word doc yjs");
+  yjs::word_doc_guard::validate_word_doc_bytes(&yjs_bytes).expect("valid text doc yjs");
 
-  let (user_id, ws_id, doc_id) = seed_edit_capture_state(&pool, &yjs_bytes).await;
+  let (user_id, ws_id, _std_doc_id, _) = seed_base(&pool).await;
+  let doc_id = Uuid::new_v4();
   let pkg_id = Uuid::new_v4();
   let now = chrono::DateTime::from_timestamp_micros(Utc::now().timestamp_micros()).unwrap();
 
@@ -1711,25 +1712,52 @@ async fn inv_edit_capture_word_doc_pins_package_and_blobs() {
     .expect("seed workspace_storage_stats");
     let mut seed_tx = pool.begin().await.expect("begin seed tx");
     sqlx::query(
-      "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, edited, created_at, updated_at)
+      "INSERT INTO docs (id, workspace_id, external_id, title, is_workspace_root, editor_kind, created_by)
+       VALUES ($1, $2, $3, 'RepoTest TextDoc', false, 'text_document', $4)",
+    )
+    .bind(doc_id)
+    .bind(ws_id)
+    .bind(format!("capture-{doc_id}"))
+    .bind(user_id)
+    .execute(&mut *seed_tx)
+    .await
+    .expect("seed text_document docs row");
+    sqlx::query(
+      "INSERT INTO document_text_docs (doc_id, original_package_id, head_package_id, edited, created_at, updated_at)
        VALUES ($1, $2, $2, false, now(), now())",
     )
     .bind(doc_id)
     .bind(pkg_id)
     .execute(&mut *seed_tx)
     .await
-    .expect("seed document_word_docs");
+    .expect("seed document_text_docs");
     sqlx::query(
-      "INSERT INTO document_word_doc_packages (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+      "INSERT INTO document_text_doc_packages (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
        VALUES ($1, $2, $3, $4, 1024, 'docx', 'docx', now())",
     )
     .bind(doc_id)
     .bind(pkg_id)
-    .bind(format!("word-doc-packages/{}", Uuid::new_v4()))
+    .bind(format!("text-doc-packages/{}", Uuid::new_v4()))
     .bind(Sha256::digest(b"auto-cap-pkg").as_slice())
     .execute(&mut *seed_tx)
     .await
-    .expect("seed document_word_doc_packages");
+    .expect("seed document_text_doc_packages");
+    sqlx::query("INSERT INTO doc_updates (workspace_id, doc_id, payload, sequence) VALUES ($1, $2, $3, 1)")
+      .bind(ws_id)
+      .bind(doc_id)
+      .bind(&yjs_bytes)
+      .execute(&mut *seed_tx)
+      .await
+      .expect("insert persisted text doc content");
+    sqlx::query(
+      "INSERT INTO document_edit_capture_state (workspace_id, doc_id, dirty_revision)
+       VALUES ($1, $2, 1)",
+    )
+    .bind(ws_id)
+    .bind(doc_id)
+    .execute(&mut *seed_tx)
+    .await
+    .expect("insert capture intent");
     seed_tx.commit().await.expect("commit seed tx");
     sqlx::query(
       "UPDATE document_edit_capture_state
@@ -1753,7 +1781,7 @@ async fn inv_edit_capture_word_doc_pins_package_and_blobs() {
     assert!(run1.captured >= 1);
 
     let (h1_id, h1_pkg, h1_orig): (i64, Option<Uuid>, bool) = sqlx::query_as(
-      "SELECT id, word_doc_package_id, word_doc_is_original
+      "SELECT id, text_doc_package_id, text_doc_is_original
        FROM doc_histories
        WHERE doc_id = $1 AND origin = 'automatic'
        ORDER BY id DESC LIMIT 1",
@@ -1793,8 +1821,8 @@ async fn inv_edit_capture_word_doc_pins_package_and_blobs() {
     let run2 = repo.capture_due(&settings, now, 10).await.expect("capture_due 2");
     assert_eq!(run2.captured, 0);
 
-    // Flipping edited = true changes word_doc_history_content_hash and captures a new automatic entry.
-    sqlx::query("UPDATE document_word_docs SET edited = true WHERE doc_id = $1")
+    // Flipping edited = true changes text_doc_history_content_hash and captures a new automatic entry.
+    sqlx::query("UPDATE document_text_docs SET edited = true WHERE doc_id = $1")
       .bind(doc_id)
       .execute(&pool)
       .await
@@ -1814,7 +1842,7 @@ async fn inv_edit_capture_word_doc_pins_package_and_blobs() {
     assert!(run3.captured >= 1);
 
     let (h2_pkg, h2_orig): (Option<Uuid>, bool) = sqlx::query_as(
-      "SELECT word_doc_package_id, word_doc_is_original
+      "SELECT text_doc_package_id, text_doc_is_original
        FROM doc_histories
        WHERE doc_id = $1 AND origin = 'automatic'
        ORDER BY id DESC LIMIT 1",

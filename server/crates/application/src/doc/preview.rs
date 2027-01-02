@@ -115,7 +115,7 @@ impl DocumentPreviewSourceService {
             if txn.get_map("myoxus:workbook").is_some() {
               myoxus_domain::entities::DocEditorKind::Workbook
             } else if txn.get_map(yjs::WORD_DOC_ROOT_KEY).is_some() {
-              myoxus_domain::entities::DocEditorKind::WordDocument
+              myoxus_domain::entities::DocEditorKind::TextDocument
             } else {
               myoxus_domain::entities::DocEditorKind::Standard
             }
@@ -141,8 +141,8 @@ impl DocumentPreviewSourceService {
             };
             return (Ok(ir), Vec::new(), detected_kind);
           }
-          if detected_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
-            let excerpt = match crate::word_doc::text_extract::extract_word_doc_excerpt_from_doc(
+          if detected_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
+            let excerpt = match crate::text_doc::text_extract::extract_text_doc_excerpt_from_doc(
               doc,
               extraction.limits.max_text_chars,
             ) {
@@ -150,7 +150,7 @@ impl DocumentPreviewSourceService {
               Err(err) => {
                 return (
                   Err(myoxus_public_render::RenderDiagnostic {
-                    code: "preview_invalid_word_doc".to_string(),
+                    code: "preview_invalid_text_doc".to_string(),
                     message: err.to_string(),
                     block_id: None,
                   }),
@@ -266,7 +266,7 @@ impl DocumentPreviewSourceService {
     let projection_wall_us = projection_started.elapsed().as_micros() as u64;
     tracing::debug!(target: "myoxus_preview_perf", source_read_us, projection_wall_us, "projected bounded preview source");
     let empty = !loaded.has_real_content
-      || (editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument && ir.document.blocks.is_empty());
+      || (editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument && ir.document.blocks.is_empty());
     Ok(DocumentPreviewSource {
       ir,
       revision: loaded.revision,

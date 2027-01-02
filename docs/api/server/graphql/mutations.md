@@ -18,20 +18,19 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `addContextCategory`<br>[CopilotContextCategory](./objects.md#copilotcontextcategory)! | `options`: [AddContextCategoryInput](./inputs.md#addcontextcategoryinput)! |
 | `addContextDoc`<br>[CopilotContextDoc](./objects.md#copilotcontextdoc)! | `options`: [AddContextDocInput](./inputs.md#addcontextdocinput)! |
 | `addContextFile`<br>[CopilotContextFile](./objects.md#copilotcontextfile)! | `content`: [Upload](./scalars.md#upload)!<br>`options`: [AddContextFileInput](./inputs.md#addcontextfileinput)! |
-| `addOrganizationUnitMemberAsManager`<br>[OrganizationUnitMemberType](./objects.md#organizationunitmembertype)! | `role`: [OrganizationUnitRoleEnum](./enums.md#organizationunitroleenum)!<br>`unitId`: `ID`!<br>`userId`: `ID`!<br><br>Manager-scoped: add (or update) an OU member's role. Anti-escalation rules apply (no \`manager\` role, no admin escalation). |
+| `addOrganizationUnitMemberAsManager`<br>[OrganizationUnitMemberType](./objects.md#organizationunitmembertype)! | `role`: [OrganizationUnitRoleEnum](./enums.md#organizationunitroleenum)!<br>`unitId`: `ID`!<br>`userId`: `ID`!<br><br>Manager-scoped: add (or update) a member's role on an OU the caller manages. The role is capped at \`member\` for non-manager targets. Changing a Manager target requires the admin-only \`assignOrganizationManager\` mutation. Server checks: - \`is\_manager\_for\_unit(caller, unit)\` - \`policy.manager\_can\_manage\_ou\_members\` - role ∈ {\`reader\`, \`member\`} — never \`manager\` (admin scope) |
 | `addWorkspaceEmbeddingFiles`<br>[CopilotWorkspaceFile](./objects.md#copilotworkspacefile)! | `blob`: [Upload](./scalars.md#upload)!<br>`workspaceId`: `String`! |
 | `admin`<br>[AdminRoot](./objects.md#adminroot)! | Admin operations sub-root. All admin mutations are accessible via this field. |
-| `adoptCopilotBlob`<br>`String`! | `copilotBlobKey`: `String`!<br>`workspaceId`: `String`!<br><br>Adopt a copilot-generated blob into the workspace blob store (root-level alias). |
+| `adoptCopilotBlob`<br>`String`! | `copilotBlobKey`: `String`!<br>`workspaceId`: `String`!<br><br>Adopt a copilot-generated blob into the workspace blob store. Copilot blobs are stored ephemerally under a \`{user\_id}/{workspace\_id}/{filename}\` key and are not tracked in the \`blobs\` DB table — they are subject to nightly cleanup once the session that produced them is deleted. This mutation copies the bytes into the workspace blob store (under \`{workspace\_id}/{new\_key}\`) and creates a \`blobs\` DB record so the blob is permanent and accessible via the regular blob API. \`copilot\_blob\_key\` must be a path of the form \`{user\_id}/{workspace\_id}/{filename}\` where \`user\_id\` matches the authenticated caller. Returns the new workspace-scoped blob key on success. |
 | `apiKeys`<br>[ApiKeyMutationRoot](./objects.md#apikeymutationroot)! | MCP API key management mutations. |
 | `applyContextDocuments`<br>[ContextDocuments](./objects.md#contextdocuments)! | `input`: [ApplyContextDocumentsInput](./inputs.md#applycontextdocumentsinput)! |
 | `applyDocUpdates`<br>`String`! | `docId`: `String`!<br>`op`: `String`!<br>`updates`: `String`!<br>`workspaceId`: `String`! |
-| `applyLegacyDatabaseMigration`<br>[LegacyDatabaseMigrationApplyObjectType](./objects.md#legacydatabasemigrationapplyobjecttype)! | `input`: [LegacyDatabaseMigrationInput](./inputs.md#legacydatabasemigrationinput)! |
+| `applyLegacyDatabaseMigration`<br>[LegacyDatabaseMigrationApplyObjectType](./objects.md#legacydatabasemigrationapplyobjecttype)! | `input`: [LegacyDatabaseMigrationInput](./inputs.md#legacydatabasemigrationinput)!<br><br>Migrate persisted editor-local Databases through the canonical service. |
 | `applyWorkspaceImport`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
 | `approveMember`<br>`Boolean`! | `userId`: `String`!<br>`workspaceId`: `String`! |
 | `archiveWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
-| `attachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [AttachDatabaseRowContentDocumentInput](./inputs.md#attachdatabaserowcontentdocumentinput)! |
-| `auth`<br>[MutationRoot](./objects.md#mutationroot)! |  |
-| `beginTotpEnrollment`<br>[TotpEnrollmentSetupType](./objects.md#totpenrollmentsetuptype)! |  |
+| `attachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [AttachDatabaseRowContentDocumentInput](./inputs.md#attachdatabaserowcontentdocumentinput)!<br><br>Attach an existing readable document as optional Row content. |
+| `beginTotpEnrollment`<br>[TotpEnrollmentSetupType](./objects.md#totpenrollmentsetuptype)! | Begin local TOTP MFA enrollment and return the one-time secret and \`otpauth://\` URI. |
 | `bindCalcRange`<br>`String`! | `input`: [BindCalcRangeInput](./inputs.md#bindcalcrangeinput)! |
 | `bootstrapWorkspaceTags`<br>[WorkspaceTagBootstrapResultObjectType](./objects.md#workspacetagbootstrapresultobjecttype)! | `input`: [BootstrapWorkspaceTagsInput](./inputs.md#bootstrapworkspacetagsinput)! |
 | `bulkApplyDatabaseCellPatches`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkApplyDatabaseCellPatchesInput](./inputs.md#bulkapplydatabasecellpatchesinput)! |
@@ -40,11 +39,11 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `bulkRestoreDatabaseRows`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkRestoreDatabaseRowsInput](./inputs.md#bulkrestoredatabaserowsinput)! |
 | `bulkSetDatabaseCellValue`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkSetDatabaseCellValueInput](./inputs.md#bulksetdatabasecellvalueinput)! |
 | `bulkUpdateDatabaseRowPositions`<br>[DatabaseBulkOperationResult](./objects.md#databasebulkoperationresult)! | `input`: [BulkUpdateDatabaseRowPositionsInput](./inputs.md#bulkupdatedatabaserowpositionsinput)! |
-| `cancelOrganizationProjectRequest`<br>`Boolean`! | `id`: `ID`!<br><br>Manager cancels their own pending project request. |
+| `cancelOrganizationProjectRequest`<br>`Boolean`! | `id`: `ID`!<br><br>Manager cancels their own pending project request. Admin-decided requests cannot be re-cancelled. |
 | `cancelPdfExportJob`<br>`Boolean`! | `jobId`: `String`!<br><br>Cancel a queued PDF export job as the requester or as an admin. |
-| `cancelWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Cancel an actor-owned XWS operation before canonical publication. |
+| `cancelWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Cancel an actor-owned operation before canonical publication. |
 | `cancelWorkspaceImport`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
-| `captureDocumentHistory`<br>[DocumentHistoryCaptureType](./objects.md#documenthistorycapturetype)! | `description`: `String`<br>`docId`: `ID`!<br>`name`: `String`<br>`requestKey`: `ID`!<br>`workspaceId`: `ID`!<br><br>Create a named document version from the current document state. |
+| `captureDocumentHistory`<br>[DocumentHistoryCaptureType](./objects.md#documenthistorycapturetype)! | `description`: `String`<br>`docId`: `ID`!<br>`name`: `String`<br>`requestKey`: `ID`!<br>`workspaceId`: `ID`!<br><br>Save the current acknowledged document state, optionally attaching an explicit name. The request key makes lost-response retries replay-safe. |
 | `changeEmail`<br>[UserType](./objects.md#usertype)! | `email`: `String`!<br>`token`: `String`! |
 | `changePassword`<br>`Boolean`! | `newPassword`: `String`!<br>`token`: `String`!<br>`userId`: `String` |
 | `claimAudioTranscription`<br>[TranscriptionResultType](./objects.md#transcriptionresulttype)! | `jobId`: `String`! |
@@ -58,9 +57,9 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `configureTaskPreparation`<br>[TaskPreparationConfiguration](./objects.md#taskpreparationconfiguration)! | `input`: [ConfigureTaskPreparationInput](./inputs.md#configuretaskpreparationinput)! |
 | `configureTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [ConfigureTaskRecurrenceInput](./inputs.md#configuretaskrecurrenceinput)! |
 | `confirmTaskCorrections`<br>[TaskMaintenance](./objects.md#taskmaintenance)! | `input`: [ConfirmTaskCorrectionsInput](./inputs.md#confirmtaskcorrectionsinput)! |
-| `confirmTotpEnrollment`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`! |
+| `confirmTotpEnrollment`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`!<br><br>Confirm local TOTP MFA enrollment with a 6-digit code and return single-use recovery codes once. |
 | `controlWorkspaceEventRecurrence`<br>[CalendarEventType](./objects.md#calendareventtype)! | `action`: [CalendarTimingAction](./enums.md#calendartimingaction)!<br>`eventId`: `String`!<br>`expectedRevision`: `Int`!<br>`workspaceId`: `String`! |
-| `createApiKey`<br>[CreatedApiKeyType](./objects.md#createdapikeytype)! | `expiresInDays`: `Int`<br>`name`: `String`!<br>`scopes`: \[`String`!\]!<br><br>Create a new MCP API key (root-level alias). |
+| `createApiKey`<br>[CreatedApiKeyType](./objects.md#createdapikeytype)! | `expiresInDays`: `Int`<br>`name`: `String`!<br>`scopes`: \[`String`!\]! |
 | `createBlobUpload`<br>[BlobUploadInitType](./objects.md#blobuploadinittype)! | `key`: `String`!<br>`mime`: `String`!<br>`size`: `Int`!<br>`workspaceId`: `String`! |
 | `createComment`<br>[CommentObjectType](./objects.md#commentobjecttype)! | `attachmentKeys`: \[`String`!\]<br>`body`: [JSON](./scalars.md#json)<br>`docId`: `String`<br>`docText`: `String`<br>`input`: [CommentCreateInput](./inputs.md#commentcreateinput)<br>`parentCommentId`: `String`<br>`selectionAnchor`: [SelectionAnchorInput](./inputs.md#selectionanchorinput)<br>`workspaceId`: `String` |
 | `createCopilotContext`<br>`String`! | `sessionId`: `String`!<br>`workspaceId`: `String`! |
@@ -71,18 +70,18 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `createDatabaseField`<br>[DatabaseFieldType](./objects.md#databasefieldtype)! | `input`: [CreateDatabaseFieldInput](./inputs.md#createdatabasefieldinput)! |
 | `createDatabaseFromTemplate`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateDatabaseFromTemplateInput](./inputs.md#createdatabasefromtemplateinput)! |
 | `createDatabaseRow`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [CreateDatabaseRowInput](./inputs.md#createdatabaserowinput)! |
-| `createDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [CreateDatabaseRowContentDocumentInput](./inputs.md#createdatabaserowcontentdocumentinput)! |
+| `createDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [CreateDatabaseRowContentDocumentInput](./inputs.md#createdatabaserowcontentdocumentinput)!<br><br>Create and attach a normal workspace document as optional Row content. |
 | `createDatabaseRowFromTemplate`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [CreateDatabaseRowFromTemplateInput](./inputs.md#createdatabaserowfromtemplateinput)! |
 | `createDatabaseRowTemplate`<br>[DatabaseRowTemplateBinding](./objects.md#databaserowtemplatebinding)! | `input`: [CreateDatabaseRowTemplateInput](./inputs.md#createdatabaserowtemplateinput)! |
 | `createDatabaseTaskFromSource`<br>[DatabaseTaskCaptureResult](./objects.md#databasetaskcaptureresult)! | `input`: [CreateDatabaseTaskFromSourceInput](./inputs.md#createdatabasetaskfromsourceinput)! |
 | `createDatabaseView`<br>[DatabaseViewType](./objects.md#databaseviewtype)! | `input`: [CreateDatabaseViewInput](./inputs.md#createdatabaseviewinput)! |
-| `createDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `description`: `String`<br>`docId`: `ID`!<br>`label`: `String`!<br>`workspaceId`: `ID`!<br><br>Create a named document version from the current document state. |
+| `createDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `description`: `String`<br>`docId`: `ID`!<br>`label`: `String`!<br>`workspaceId`: `ID`!<br><br>Create a named document version by capturing the current merged Yjs state into \`doc\_histories\` and adding a user-visible label row. |
 | `createEventProtocol`<br>[CreateEventProtocolResult](./objects.md#createeventprotocolresult)! | `input`: [CreateEventProtocolInput](./inputs.md#createeventprotocolinput)!<br><br>Create a prefilled protocol document from a template for an existing native calendar event or recurrence occurrence (MSA10-05). |
-| `createEventTag`<br>[CalendarEventTagType](./objects.md#calendareventtagtype)! | `input`: [CreateEventTagInput](./inputs.md#createeventtaginput)!<br><br>Create a workspace event tag (INV-CAL-TAG-01). |
+| `createEventTag`<br>[CalendarEventTagType](./objects.md#calendareventtagtype)! | `input`: [CreateEventTagInput](./inputs.md#createeventtaginput)!<br><br>Create a workspace event tag. Enforces workspace write permission (INV-CAL-TAG-01). |
 | `createGitSyncProfile`<br>[GitSyncProfileType](./objects.md#gitsyncprofiletype)! | `input`: [GitSyncProfileInput](./inputs.md#gitsyncprofileinput)!<br>`workspaceId`: `String`!<br><br>Create a Git Sync profile for a workspace. Requires workspace admin/owner permission. Existing profiles are changed only through the partial-update mutation so their identity and history cannot be replaced accidentally. |
 | `createInviteLink`<br>[InviteLink](./objects.md#invitelink)! | `expireTime`: [WorkspaceInviteLinkExpireTime](./enums.md#workspaceinvitelinkexpiretime)!<br>`workspaceId`: `String`! |
-| `createOrganizationProject`<br>[OrganizationProjectCreationResult](./objects.md#organizationprojectcreationresult)! | `input`: [CreateOrganizationProjectInput](./inputs.md#createorganizationprojectinput)!<br><br>Manager-scoped project creation. Routes through the policy gate; see \`OrganizationManagerMutationRoot\` for the three-state outcome. |
-| `createOverviewDocument`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`workspaceId`: `String`! |
+| `createOrganizationProject`<br>[OrganizationProjectCreationResult](./objects.md#organizationprojectcreationresult)! | `input`: [CreateOrganizationProjectInput](./inputs.md#createorganizationprojectinput)!<br><br>Manager-scoped project creation. Routes through \`ProjectRequestService::request\_creation\` so policy state (\`Allowed\`/\`RequiresApproval\`/\`Denied\`) decides whether the row is created directly, queued for admin decision, or refused. |
+| `createOverviewDocument`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`workspaceId`: `String`!<br><br>Create an exclusive \`doc\_kind = 'overview'\` document bound to the workspace root (\`folderId = null\`, requires \`SettingsUpdate\`) or an Organizer folder (\`folderId != null\`, requires \`OrganizeUpdate\`). |
 | `createProject`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [CreateProjectInput](./inputs.md#createprojectinput)! |
 | `createReply`<br>[ReplyObjectType](./objects.md#replyobjecttype)! | `input`: [ReplyCreateInput](./inputs.md#replycreateinput)! |
 | `createWordDoc`<br>[WordDocMutationResultType](./objects.md#worddocmutationresulttype)! | `input`: [CreateWordDocInput](./inputs.md#createworddocinput)!<br><br>Create a blank native \`WordDocument\` (\`Textdokument\`) with locale paper defaults and active branding font. |
@@ -90,9 +89,9 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `createWorkbook`<br>`String`! | `input`: [CreateWorkbookInput](./inputs.md#createworkbookinput)!<br><br>Create an empty, server-backed workbook and return its document key. |
 | `createWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `init`: [Upload](./scalars.md#upload)<br>`input`: [CreateWorkspaceInput](./inputs.md#createworkspaceinput) |
 | `createWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [CreateWorkspaceAutomationInput](./inputs.md#createworkspaceautomationinput)! |
-| `createWorkspaceEvent`<br>[CalendarEventType](./objects.md#calendareventtype)! | `input`: [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput)!<br><br>Create a workspace-native calendar event (INV-CAL-NATIVE-03). |
+| `createWorkspaceEvent`<br>[CalendarEventType](./objects.md#calendareventtype)! | `input`: [CreateWorkspaceEventInput](./inputs.md#createworkspaceeventinput)!<br><br>Create a workspace-native calendar event. Enforces INV-CAL-NATIVE-03 (workspace write permission). |
 | `createWorkspaceImportUpload`<br>[WorkspaceImportUploadType](./objects.md#workspaceimportuploadtype)! | `parts`: \[[WorkspaceImportPartManifestInput](./inputs.md#workspaceimportpartmanifestinput)!\]!<br>`placementMode`: [WorkspaceImportPlacementModeInput](./enums.md#workspaceimportplacementmodeinput)<br>`sourceFormat`: [WorkspaceImportSourceFormatInput](./enums.md#workspaceimportsourceformatinput)<br>`sourceHash`: `String`!<br>`sourceSizeBytes`: `Int`!<br>`targetFolderId`: `String`<br>`targetMode`: [WorkspaceImportTargetModeInput](./enums.md#workspaceimporttargetmodeinput)<br>`targetWorkspaceId`: `ID` |
-| `createWorkspaceInOrganizationUnit`<br>[WorkspaceType](./objects.md#workspacetype)! | `input`: [CreateWorkspaceInOrganizationUnitInput](./inputs.md#createworkspaceinorganizationunitinput)!<br><br>Manager-scoped workspace creation inside a specific OU. Combines the workspace-creation flow with an \`owner\` link in the OU. |
+| `createWorkspaceInOrganizationUnit`<br>[WorkspaceType](./objects.md#workspacetype)! | `input`: [CreateWorkspaceInOrganizationUnitInput](./inputs.md#createworkspaceinorganizationunitinput)!<br><br>Manager-scoped workspace creation inside a specific OU. Combines: 1. \`OrganizationPermissionService::can\_create\_workspace\_in\_ou\` (capability + policy + scope check) 2. atomic \`WorkspaceService::create\_shared\_workspace\` Audit-logs the creation under category \`organization\`. |
 | `createWorkspaceInviteLink`<br>[WorkspaceInviteLinkType](./objects.md#workspaceinvitelinktype)! | `expireTime`: `Float`!<br>`workspaceId`: `String`! |
 | `createWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [CreateWorkspaceTagInput](./inputs.md#createworkspacetaginput)! |
 | `decideDocumentReview`<br>[DocumentReview](./objects.md#documentreview)! | `input`: [DecideDocumentReviewInput](./inputs.md#decidedocumentreviewinput)! |
@@ -106,33 +105,33 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `deleteDatabaseField`<br>`Boolean`! | `input`: [DeleteDatabaseFieldInput](./inputs.md#deletedatabasefieldinput)! |
 | `deleteDatabasePermanently`<br>`Boolean`! | `input`: [DatabaseLifecycleInput](./inputs.md#databaselifecycleinput)! |
 | `deleteDatabaseRow`<br>`Boolean`! | `input`: [DeleteDatabaseRowInput](./inputs.md#deletedatabaserowinput)! |
-| `deleteDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [DeleteDatabaseRowContentDocumentInput](./inputs.md#deletedatabaserowcontentdocumentinput)! |
+| `deleteDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [DeleteDatabaseRowContentDocumentInput](./inputs.md#deletedatabaserowcontentdocumentinput)!<br><br>Atomically unlink and permanently delete an owned \`database\_row\` content document. |
 | `deleteDatabaseRowReminder`<br>`Boolean`! | `input`: [DeleteDatabaseRowReminderInput](./inputs.md#deletedatabaserowreminderinput)! |
 | `deleteDatabaseRowTemplate`<br>`Boolean`! | `input`: [DeleteDatabaseRowTemplateInput](./inputs.md#deletedatabaserowtemplateinput)! |
 | `deleteDatabaseView`<br>`Boolean`! | `input`: [DeleteDatabaseViewInput](./inputs.md#deletedatabaseviewinput)! |
 | `deleteDocumentPermanently`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [DeleteDocumentPermanentlyInput](./inputs.md#deletedocumentpermanentlyinput)! |
-| `deleteDocumentVersion`<br>`Boolean`! | `id`: `ID`!<br><br>Delete a non-pinned named document version. |
+| `deleteDocumentVersion`<br>`Boolean`! | `id`: `ID`!<br><br>Delete a non-pinned named version. The underlying \`doc\_histories\` snapshot is intentionally retained; it belongs to the append-only history chain. |
 | `deleteDocumentsPermanently`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [DeleteDocumentsPermanentlyInput](./inputs.md#deletedocumentspermanentlyinput)! |
-| `deleteEventTag`<br>`Boolean`! | `tagId`: `String`!<br>`workspaceId`: `String`!<br><br>Delete a workspace event tag (events lose their tag via FK SET NULL). |
-| `deleteFolder`<br>[DeleteFolderResult](./objects.md#deletefolderresult)! | `folderId`: `String`!<br>`workspaceId`: `String`! |
+| `deleteEventTag`<br>`Boolean`! | `tagId`: `String`!<br>`workspaceId`: `String`!<br><br>Delete a workspace event tag. Events referencing the tag will have their \`tag\_id\` set to NULL (FK SET NULL). |
+| `deleteFolder`<br>[DeleteFolderResult](./objects.md#deletefolderresult)! | `folderId`: `String`!<br>`workspaceId`: `String`!<br><br>Delete an Organizer folder subtree in a single Yjs transaction, cascading soft-deletion onto bound subtree overviews and cleaning orphaned folder settings. |
 | `deleteGitSyncProfile`<br>`Boolean`! | `profileId`: `String`!<br><br>Delete a Git Sync profile. Cascades to all bindings, runs, conflicts, credentials, and baselines. Requires workspace admin/owner permission. |
 | `deleteGitSyncSshHostKey`<br>`Boolean`! | `host`: `String`!<br>`keyType`: `String`!<br>`port`: `Int`!<br><br>Admin-only: delete a persisted Git-Sync SSH host key pin. |
-| `deleteOverviewDocument`<br>[DeleteOverviewDocumentResult](./objects.md#deleteoverviewdocumentresult)! | `folderId`: `String`<br>`workspaceId`: `String`! |
-| `deletePasskey`<br>`Boolean`! | `id`: `ID`! |
+| `deleteOverviewDocument`<br>[DeleteOverviewDocumentResult](./objects.md#deleteoverviewdocumentresult)! | `folderId`: `String`<br>`workspaceId`: `String`!<br><br>Remove the scope binding and immediately hard-delete the bound \`doc\_kind = 'overview'\` document and its \`meta.pages\` entry. |
+| `deletePasskey`<br>`Boolean`! | `id`: `ID`!<br><br>Delete a registered Passkey / WebAuthn credential owned by the caller. |
 | `deleteReply`<br>`Boolean`! | `id`: `String`! |
 | `deleteWorkspace`<br>`Boolean`! | `id`: `String`! |
-| `deleteWorkspaceEvent`<br>`Boolean`! | `eventId`: `String`!<br>`instanceStart`: [DateTime](./scalars.md#datetime)<br>`scope`: [NativeEventScope](./enums.md#nativeeventscope)!<br>`workspaceId`: `String`!<br><br>Delete a workspace-native calendar event (INV-CAL-NATIVE-02). |
+| `deleteWorkspaceEvent`<br>`Boolean`! | `eventId`: `String`!<br>`instanceStart`: [DateTime](./scalars.md#datetime)<br>`scope`: [NativeEventScope](./enums.md#nativeeventscope)!<br>`workspaceId`: `String`!<br><br>Delete a workspace-native calendar event. scope=All removes the master (FK cascade removes overrides). scope=This adds an EXDATE, hiding the single occurrence. Returns \`FORBIDDEN\` for external events (INV-CAL-NATIVE-02). |
 | `deleteWorkspaceTagPermanently`<br>`Boolean`! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
-| `detachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [DetachDatabaseRowContentDocumentInput](./inputs.md#detachdatabaserowcontentdocumentinput)! |
+| `detachDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [DetachDatabaseRowContentDocumentInput](./inputs.md#detachdatabaserowcontentdocumentinput)!<br><br>Detach optional Row content without deleting the document. |
 | `disableGitSyncSshHostKey`<br>`Boolean`! | `host`: `String`!<br>`keyType`: `String`!<br>`port`: `Int`!<br><br>Admin-only: disable a persisted Git-Sync SSH host key without deleting audit context. |
-| `disableTotpMfa`<br>`Boolean`! | `code`: `String`! |
+| `disableTotpMfa`<br>`Boolean`! | `code`: `String`!<br><br>Disable local TOTP MFA after verifying a live TOTP or recovery code and rotate session epoch. |
 | `disableWorkspaceAutomation`<br>[WorkspaceAutomationType](./objects.md#workspaceautomationtype)! | `input`: [DisableWorkspaceAutomationInput](./inputs.md#disableworkspaceautomationinput)! |
 | `duplicateWordDoc`<br>[WordDocMutationResultType](./objects.md#worddocmutationresulttype)! | `input`: [DuplicateWordDocInput](./inputs.md#duplicateworddocinput)!<br><br>Duplicate a native \`WordDocument\` (or strip signatures/protection via \`editCopy: true\`) without copying comments. |
 | `emptyWorkspaceTrash`<br>[DeleteDocumentsPermanentlyPayload](./objects.md#deletedocumentspermanentlypayload)! | `input`: [EmptyWorkspaceTrashInput](./inputs.md#emptyworkspacetrashinput)! |
 | `endTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [TaskRecurrenceControlInput](./inputs.md#taskrecurrencecontrolinput)! |
 | `enrichAudioTranscription`<br>[TranscriptionEnrichmentType](./objects.md#transcriptionenrichmenttype)! | `actions`: `Boolean`!<br>`jobId`: `String`!<br>`summary`: `Boolean`!<br>`workspaceId`: `String`!<br><br>Explicit, independently gated generation; never submits or retries speech. |
 | `executeWorkbookCommand`<br>[WorkbookCommandResult](./objects.md#workbookcommandresult)! | `input`: [WorkbookCommandInput](./inputs.md#workbookcommandinput)! |
-| `executeWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `input`: [WorkspaceContentExecuteInput](./inputs.md#workspacecontentexecuteinput)!<br><br>Execute exactly the current XWS preflight revision. |
+| `executeWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `input`: [WorkspaceContentExecuteInput](./inputs.md#workspacecontentexecuteinput)!<br><br>Execute exactly the current preflight revision and confirmation set. |
 | `exportCopilotMessage`<br>[CopilotGeneratedFileType](./objects.md#copilotgeneratedfiletype)! | `format`: [CopilotExportFormat](./enums.md#copilotexportformat)!<br>`messageId`: `ID`! |
 | `exportDatabaseCsv`<br>[DatabaseCsvExport](./objects.md#databasecsvexport)! | `input`: [ExportDatabaseCsvInput](./inputs.md#exportdatabasecsvinput)! |
 | `exportDatabaseJson`<br>[DatabaseJsonExport](./objects.md#databasejsonexport)! | `input`: [ExportDatabaseJsonInput](./inputs.md#exportdatabasejsoninput)! |
@@ -158,45 +157,45 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `markCommentThreadRead`<br>`Boolean`! | `commentId`: `String`!<br>`docId`: `String`!<br>`workspaceId`: `String`! |
 | `mentionUser`<br>`ID`! | `input`: [MentionInput](./inputs.md#mentioninput)! |
 | `moveDatabaseTasks`<br>[DatabaseTaskMoveResult](./objects.md#databasetaskmoveresult)! | `input`: [DatabaseTaskMoveInput](./inputs.md#databasetaskmoveinput)! |
-| `nameDocumentHistoryState`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `description`: `String`<br>`docId`: `ID`!<br>`expectedVersionIds`: \[`ID`!\]!<br>`historyId`: `ID`!<br>`name`: `String`!<br>`workspaceId`: `ID`!<br><br>Attach a name to an existing immutable document history state. |
+| `nameDocumentHistoryState`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `description`: `String`<br>`docId`: `ID`!<br>`expectedVersionIds`: \[`ID`!\]!<br>`historyId`: `ID`!<br>`name`: `String`!<br>`workspaceId`: `ID`!<br><br>Attach an explicit name to one existing immutable history state without recapturing current content or moving the document's version head. |
 | `pauseTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [TaskRecurrenceControlInput](./inputs.md#taskrecurrencecontrolinput)! |
-| `pinDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `id`: `ID`!<br><br>Pin a named document version. |
+| `pinDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `id`: `ID`!<br><br>Pin a named version so retention GC cannot prune it. |
 | `previewDatabaseCsvImport`<br>[DatabaseCsvPreview](./objects.md#databasecsvpreview)! | `file`: [Upload](./scalars.md#upload)!<br>`input`: [PreviewDatabaseCsvImportInput](./inputs.md#previewdatabasecsvimportinput)! |
 | `previewDatabaseJsonImport`<br>[DatabaseJsonPreview](./objects.md#databasejsonpreview)! | `file`: [Upload](./scalars.md#upload)!<br>`input`: [PreviewDatabaseJsonImportInput](./inputs.md#previewdatabasejsonimportinput)! |
 | `previewDatabaseNotionImport`<br>[DatabaseJsonPreview](./objects.md#databasejsonpreview)! | `file`: [Upload](./scalars.md#upload)!<br>`input`: [PreviewDatabaseJsonImportInput](./inputs.md#previewdatabasejsonimportinput)! |
 | `previewWorkspaceImport`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
-| `promoteDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [PromoteDatabaseRowContentDocumentInput](./inputs.md#promotedatabaserowcontentdocumentinput)! |
+| `promoteDatabaseRowContentDocument`<br>[DatabaseRowRecord](./objects.md#databaserowrecord)! | `input`: [PromoteDatabaseRowContentDocumentInput](./inputs.md#promotedatabaserowcontentdocumentinput)!<br><br>Atomically promote an owned \`database\_row\` content document into a standalone \`content\` document. |
 | `publishDoc`<br>[DocType](./objects.md#doctype)! | `docId`: `String`!<br>`mode`: [PublicDocMode](./enums.md#publicdocmode)<br>`workspaceId`: `String`! |
 | `queueWorkspaceEmbedding`<br>`Boolean`! | `docId`: \[`String`!\]!<br>`workspaceId`: `String`! |
 | `readAllNotifications`<br>`Boolean`! |  |
 | `readNotification`<br>`Boolean`! | `id`: `String`! |
 | `recolorWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RecolorWorkspaceTagInput](./inputs.md#recolorworkspacetaginput)! |
 | `recoverDoc`<br>[DateTime](./scalars.md#datetime)! | `expectedRevision`: `String`<br>`guid`: `String`!<br>`snapshotId`: `ID`<br>`timestamp`: [DateTime](./scalars.md#datetime)<br>`workspaceId`: `String`! |
-| `regenerateMfaRecoveryCodes`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`! |
+| `regenerateMfaRecoveryCodes`<br>[TotpRecoveryCodesPayload](./objects.md#totprecoverycodespayload)! | `code`: `String`!<br><br>Regenerate single-use MFA recovery codes after verifying a live TOTP code. |
 | `releaseDeletedBlobs`<br>`Boolean`! | `workspaceId`: `String`! |
 | `removeAvatar`<br>[RemoveAvatar](./objects.md#removeavatar)! |  |
 | `removeContextBlob`<br>`Boolean`! | `options`: [RemoveContextBlobInput](./inputs.md#removecontextblobinput)! |
 | `removeContextCategory`<br>`Boolean`! | `options`: [RemoveContextCategoryInput](./inputs.md#removecontextcategoryinput)! |
 | `removeContextDoc`<br>`Boolean`! | `options`: [RemoveContextDocInput](./inputs.md#removecontextdocinput)! |
 | `removeContextFile`<br>`Boolean`! | `options`: [RemoveContextFileInput](./inputs.md#removecontextfileinput)! |
-| `removeOrganizationUnitMemberAsManager`<br>`Boolean`! | `unitId`: `ID`!<br>`userId`: `ID`!<br><br>Manager-scoped: remove a non-manager OU member. |
+| `removeOrganizationUnitMemberAsManager`<br>`Boolean`! | `unitId`: `ID`!<br>`userId`: `ID`!<br><br>Manager-scoped: remove a member from an OU the caller manages. Refuses if the target carries the \`manager\` role — admins manage manager removals via \`unassignOrganizationManager\`. |
 | `removeWorkspaceEmbeddingFiles`<br>`Boolean`! | `fileId`: `String`!<br>`workspaceId`: `String`! |
-| `renamePasskey`<br>[PasskeyCredentialType](./objects.md#passkeycredentialtype)! | `id`: `ID`!<br>`label`: `String`! |
+| `renamePasskey`<br>[PasskeyCredentialType](./objects.md#passkeycredentialtype)! | `id`: `ID`!<br>`label`: `String`!<br><br>Rename a registered Passkey / WebAuthn credential owned by the caller. |
 | `renameWordDoc`<br>[RenameWordDocResultType](./objects.md#renameworddocresulttype)! | `input`: [RenameWordDocInput](./inputs.md#renameworddocinput)!<br><br>Rename a native \`WordDocument\` (\`docs.title\` + workspace root) without mutating original package bytes when \`edited = false\`. |
 | `renameWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [RenameWorkspaceTagInput](./inputs.md#renameworkspacetaginput)! |
 | `reopenComment`<br>[CommentType](./objects.md#commenttype)! | `commentId`: `String`! |
 | `reorderDatabaseFields`<br>\[[DatabaseFieldType](./objects.md#databasefieldtype)!\]! | `input`: [ReorderDatabaseFieldsInput](./inputs.md#reorderdatabasefieldsinput)! |
 | `reorderDatabaseViews`<br>\[[DatabaseViewType](./objects.md#databaseviewtype)!\]! | `input`: [ReorderDatabaseViewsInput](./inputs.md#reorderdatabaseviewsinput)! |
-| `reportTemplateBuilderApplied`<br>`Boolean`! | `input`: [ReportBuilderAppliedInput](./inputs.md#reportbuilderappliedinput)! |
-| `reportTemplateBuilderTrashed`<br>`Boolean`! | `slug`: `String`!<br>`workspaceId`: `String`! |
+| `reportTemplateBuilderApplied`<br>`Boolean`! | `input`: [ReportBuilderAppliedInput](./inputs.md#reportbuilderappliedinput)!<br><br>Report that the client builder has successfully applied a builtin template. |
+| `reportTemplateBuilderTrashed`<br>`Boolean`! | `slug`: `String`!<br>`workspaceId`: `String`!<br><br>Report that the client has trashed a builtin template document. |
 | `resetDatabaseViewUserState`<br>`Boolean`! | `input`: [ResetDatabaseViewUserStateInput](./inputs.md#resetdatabaseviewuserstateinput)! |
-| `resetPersonalWorkspaceTheme`<br>[PersonalWorkspaceThemeSelectionType](./objects.md#personalworkspacethemeselectiontype)! | `workspaceId`: `ID`!<br><br>Reset the canonical personal workspace to the inherited server theme. |
+| `resetPersonalWorkspaceTheme`<br>[PersonalWorkspaceThemeSelectionType](./objects.md#personalworkspacethemeselectiontype)! | `workspaceId`: `ID`!<br><br>Remove the canonical personal workspace override and inherit the global theme. |
 | `resolveCalendarConflict`<br>[CalendarEventType](./objects.md#calendareventtype)! | `baseVersion`: [JSON](./scalars.md#json)<br>`eventId`: `String`!<br>`resolution`: [ConflictResolution](./enums.md#conflictresolution)! |
 | `resolveComment`<br>`Boolean`! | `commentId`: `String`<br>`input`: [CommentResolveInput](./inputs.md#commentresolveinput) |
 | `resolveGitSyncConflict`<br>`Boolean`! | `input`: [ResolveConflictInput](./inputs.md#resolveconflictinput)!<br><br>Resolve a Git Sync conflict. Applies the selected document resolution server-side, updates document snapshot/baseline state where required, then marks the conflict resolved. Requires workspace admin/owner permission on the conflict's workspace. |
 | `resolveGitSyncFileConflict`<br>`Boolean`! | `input`: [ResolveFileConflictInput](./inputs.md#resolvefileconflictinput)!<br><br>Resolve a non-Markdown Git Sync file conflict. File conflicts are resolved server-side because they mutate Git-Sync baseline/binding/blob state. Clients only choose the strategy. |
 | `restoreDatabase`<br>[DatabaseRecord](./objects.md#databaserecord)! | `input`: [DatabaseLifecycleInput](./inputs.md#databaselifecycleinput)! |
-| `restoreDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `expectedRevision`: `String`<br>`id`: `ID`!<br><br>Restore a named document version as a new document update and snapshot. |
+| `restoreDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `expectedRevision`: `String`<br>`id`: `ID`!<br><br>Restore a named version by applying its DocHistory snapshot as a new doc update, then capturing that new current state as another named version. |
 | `restoreWorkspaceTag`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [WorkspaceTagLifecycleInput](./inputs.md#workspacetaglifecycleinput)! |
 | `resumeTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [TaskRecurrenceControlInput](./inputs.md#taskrecurrencecontrolinput)! |
 | `retryAudioTranscription`<br>[TranscriptionResultType](./objects.md#transcriptionresulttype)! | `jobId`: `String`!<br>`workspaceId`: `String`! |
@@ -206,15 +205,15 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `retryTaskHandover`<br>[TaskHandover](./objects.md#taskhandover)! | `input`: [TaskHandoverRunInput](./inputs.md#taskhandoverruninput)! |
 | `retryTaskMaintenance`<br>[TaskMaintenance](./objects.md#taskmaintenance)! | `input`: [TaskMaintenanceRunInput](./inputs.md#taskmaintenanceruninput)! |
 | `retryTaskPreparationRun`<br>[TaskPreparationRun](./objects.md#taskpreparationrun)! | `runId`: `ID`! |
-| `retryWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Re-authorize and resume an actor-owned failed XWS operation. |
-| `retryWorkspaceCreation`<br>[WorkspaceCreationResultType](./objects.md#workspacecreationresulttype) | `input`: [RetryWorkspaceCreationInput](./inputs.md#retryworkspacecreationinput)! |
+| `retryWorkspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Re-authorize failed content work or a successful Extract's pending Git work. |
+| `retryWorkspaceCreation`<br>[WorkspaceCreationResultType](./objects.md#workspacecreationresulttype) | `input`: [RetryWorkspaceCreationInput](./inputs.md#retryworkspacecreationinput)!<br><br>Retry addresses the existing actor-bound receipt; no allocation input or new result identity is accepted through this recovery command. |
 | `retryWorkspaceImportCleanup`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
-| `revokeActiveSession`<br>`Boolean`! | `sessionId`: `ID`! |
-| `revokeApiKey`<br>`Boolean`! | `id`: `String`!<br><br>Revoke an MCP API key (root-level alias). |
+| `revokeActiveSession`<br>`Boolean`! | `sessionId`: `ID`!<br><br>Revoke one active session owned by the caller (fails closed on foreign session IDs). |
+| `revokeApiKey`<br>`Boolean`! | `id`: `String`!<br><br>Revoke (delete) an API key. |
 | `revokeDocUserRoles`<br>`Boolean`! | `input`: [RevokeDocUserRoleInput](./inputs.md#revokedocuserroleinput)! |
 | `revokeInviteLink`<br>`Boolean`! | `workspaceId`: `String`! |
 | `revokeMember`<br>`Boolean`! | `userId`: `String`!<br>`workspaceId`: `String`! |
-| `revokeOtherSessions`<br>`Int`! |  |
+| `revokeOtherSessions`<br>`Int`! | Revoke all other active sessions owned by the caller, preserving the current session. |
 | `revokePublicDoc`<br>[DocType](./objects.md#doctype)! | `docId`: `String`!<br>`workspaceId`: `String`! |
 | `revokeUserAccessToken`<br>`Boolean`! | `id`: `String`! |
 | `revokeWorkspaceInviteLink`<br>`Boolean`! | `workspaceId`: `String`! |
@@ -231,7 +230,7 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `setDatabaseRowReminder`<br>[DatabaseRowReminder](./objects.md#databaserowreminder)! | `input`: [SetDatabaseRowReminderInput](./inputs.md#setdatabaserowreminderinput)! |
 | `setDocumentMetadata`<br>[SetDocumentMetadataPayload](./objects.md#setdocumentmetadatapayload)! | `docId`: `ID`!<br>`input`: [SetDocumentMetadataInput](./inputs.md#setdocumentmetadatainput)!<br>`workspaceId`: `ID`! |
 | `setDocumentWorkspaceTags`<br>\[`ID`!\]! | `input`: [SetDocumentWorkspaceTagsInput](./inputs.md#setdocumentworkspacetagsinput)! |
-| `setOverviewPublication`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`published`: `Boolean`!<br>`workspaceId`: `String`! |
+| `setOverviewPublication`<br>[WorkspaceOverviewMutationResult](./objects.md#workspaceoverviewmutationresult)! | `folderId`: `String`<br>`published`: `Boolean`!<br>`workspaceId`: `String`!<br><br>Toggle overview-only publication for a live workspace or folder overview. |
 | `setPersonalWorkspaceTheme`<br>[PersonalWorkspaceThemeSelectionType](./objects.md#personalworkspacethemeselectiontype)! | `input`: [SetPersonalWorkspaceThemeInput](./inputs.md#setpersonalworkspacethemeinput)!<br><br>Select an existing server-owned theme for the canonical personal workspace. |
 | `skipTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [SkipTaskRecurrenceInput](./inputs.md#skiptaskrecurrenceinput)! |
 | `startDocumentReview`<br>[DocumentReview](./objects.md#documentreview)! | `input`: [StartDocumentReviewInput](./inputs.md#startdocumentreviewinput)! |
@@ -251,12 +250,12 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `triggerCleanupTrashedDocEmbeddings`<br>`Boolean`! |  |
 | `triggerGenerateTitleCron`<br>`Boolean`! |  |
 | `triggerGitSync`<br>[GitSyncRunType](./objects.md#gitsyncruntype)! | `direction`: [GitSyncDirection](./enums.md#gitsyncdirection)<br>`workspaceId`: `String`!<br><br>Trigger a manual sync run. Creates a \`Pending\` run record and queues a worker job. Requires workspace admin/owner permission. |
-| `undoWorkspaceContentOperation`<br>[WorkspaceContentPreflightType](./objects.md#workspacecontentpreflighttype)! | `idempotencyId`: [UUID](./scalars.md#uuid)!<br>`originOperationId`: [UUID](./scalars.md#uuid)!<br><br>Preflight Undo as a separately authorized counter-operation. |
+| `undoWorkspaceContentOperation`<br>[WorkspaceContentPreflightType](./objects.md#workspacecontentpreflighttype)! | `idempotencyId`: [UUID](./scalars.md#uuid)!<br>`originOperationId`: [UUID](./scalars.md#uuid)!<br><br>Preflight an Undo as a new correlated counter-operation. |
 | `unlinkCalendarAccount`<br>`Boolean`! | `accountId`: `String`! |
 | `unlockWordDocProtection`<br>[UnlockWordDocProtectionResultType](./objects.md#unlockworddocprotectionresulttype)! | `input`: [UnlockWordDocProtectionInput](./inputs.md#unlockworddocprotectioninput)!<br><br>Verify a Word document protection password in zeroized memory and permanently clear \`w:documentProtection\` with a durable audit record. |
-| `unpinDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `id`: `ID`!<br><br>Unpin a named document version. |
+| `unpinDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `id`: `ID`!<br><br>Remove a named version's pinned flag. |
 | `updateCalendarAccount`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype) | `accountId`: `String`<br>`input`: [UpdateCalendarAccountInput](./inputs.md#updatecalendaraccountinput)<br>`refreshIntervalMinutes`: `Int` |
-| `updateCalendarAccountFreeBusy`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype)! | `accountId`: `ID`!<br>`shareFreeBusy`: `Boolean`!<br><br>Toggle anonymized external calendar free/busy sharing on one self-owned account. |
+| `updateCalendarAccountFreeBusy`<br>[CalendarAccountObjectType](./objects.md#calendaraccountobjecttype)! | `accountId`: `ID`!<br>`shareFreeBusy`: `Boolean`!<br><br>Update anonymized external calendar free/busy sharing on a self-owned account. |
 | `updateCalendarEventInstance`<br>[UpdateCalendarEventInstanceResult](./objects.md#updatecalendareventinstanceresult)! | `input`: [UpdateCalendarEventInstanceInput](./inputs.md#updatecalendareventinstanceinput)! |
 | `updateCalendarEventRsvp`<br>[CalendarEventType](./objects.md#calendareventtype)! | `eventId`: `String`!<br>`status`: [CalendarRsvpStatus](./enums.md#calendarrsvpstatus)! |
 | `updateCalendarReminderStatus`<br>[CalendarReminderStatusResult](./objects.md#calendarreminderstatusresult)! | `delivered`: `Boolean`!<br>`reminderId`: `String`!<br>`workspaceId`: `String`! |
@@ -272,21 +271,21 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `updateDocDefaultRole`<br>`Boolean`! | `input`: [UpdateDocDefaultRoleInput](./inputs.md#updatedocdefaultroleinput)! |
 | `updateDocUserRole`<br>`Boolean`! | `input`: [UpdateDocUserRoleInput](./inputs.md#updatedocuserroleinput)! |
 | `updateDocumentCustomProperties`<br>[DocumentCustomProperties](./objects.md#documentcustomproperties)! | `input`: [UpdateDocumentCustomPropertiesInput](./inputs.md#updatedocumentcustompropertiesinput)! |
-| `updateDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `description`: `String`<br>`id`: `ID`!<br>`label`: `String`!<br><br>Update a named document version's mutable label/description metadata. |
-| `updateDocumentVersioningSettings`<br>[DocumentVersioningSettingsType](./objects.md#documentversioningsettingstype)! | `autoVersionOn`: \[[AutoVersionTriggerType](./enums.md#autoversiontriggertype)!\]<br>`docId`: `ID`!<br>`enabled`: `Boolean`<br>`retentionCount`: `Int`<br>`workspaceId`: `ID`!<br><br>Update per-document versioning settings. |
-| `updateEventTag`<br>[CalendarEventTagType](./objects.md#calendareventtagtype)! | `input`: [UpdateEventTagInput](./inputs.md#updateeventtaginput)!<br>`tagId`: `String`!<br><br>Update a workspace event tag. |
+| `updateDocumentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype)! | `description`: `String`<br>`id`: `ID`!<br>`label`: `String`!<br><br>Update a version's mutable label/description metadata. The snapshot link, creator, timestamp and pin state stay immutable; only the creator or a workspace admin/owner may change the user-facing metadata. |
+| `updateDocumentVersioningSettings`<br>[DocumentVersioningSettingsType](./objects.md#documentversioningsettingstype)! | `autoVersionOn`: \[[AutoVersionTriggerType](./enums.md#autoversiontriggertype)!\]<br>`docId`: `ID`!<br>`enabled`: `Boolean`<br>`retentionCount`: `Int`<br>`workspaceId`: `ID`!<br><br>Update per-document auto-versioning settings. Omitted fields keep their previous value; reading defaults still never inserts rows. |
+| `updateEventTag`<br>[CalendarEventTagType](./objects.md#calendareventtagtype)! | `input`: [UpdateEventTagInput](./inputs.md#updateeventtaginput)!<br>`tagId`: `String`!<br><br>Update an existing workspace event tag. |
 | `updateGitSyncProfile`<br>[GitSyncProfileType](./objects.md#gitsyncprofiletype)! | `input`: [UpdateGitSyncProfileInput](./inputs.md#updategitsyncprofileinput)!<br>`profileId`: `String`!<br><br>Partially update a Git-Sync profile while preserving profile identity and history. A replacement credential is atomically rotated when present. |
 | `updatePreferences`<br>[UserPreferencesType](./objects.md#userpreferencestype)! | `input`: [UpdateUserPreferencesInput](./inputs.md#updateuserpreferencesinput)! |
 | `updateProfile`<br>[UserType](./objects.md#usertype)! | `input`: [UpdateUserInput](./inputs.md#updateuserinput)! |
 | `updateReply`<br>`Boolean`! | `input`: [ReplyUpdateInput](./inputs.md#replyupdateinput)! |
 | `updateTaskRecurrence`<br>[TaskRecurrence](./objects.md#taskrecurrence)! | `input`: [UpdateTaskRecurrenceInput](./inputs.md#updatetaskrecurrenceinput)! |
 | `updateWorkspace`<br>[WorkspaceType](./objects.md#workspacetype)! | `input`: [UpdateWorkspaceInput](./inputs.md#updateworkspaceinput)! |
-| `updateWorkspaceCalendarSettings`<br>[WorkspaceCalendarSettingsType](./objects.md#workspacecalendarsettingstype)! | `input`: [UpdateWorkspaceCalendarSettingsInput](./inputs.md#updateworkspacecalendarsettingsinput)!<br><br>Update workspace-level calendar settings (writeback target + default reminder). |
+| `updateWorkspaceCalendarSettings`<br>[WorkspaceCalendarSettingsType](./objects.md#workspacecalendarsettingstype)! | `input`: [UpdateWorkspaceCalendarSettingsInput](./inputs.md#updateworkspacecalendarsettingsinput)!<br><br>Update workspace-level calendar settings (writeback target + default reminder). Requires SettingsUpdate permission on the workspace. |
 | `updateWorkspaceCalendars`<br>[WorkspaceCalendarObjectType](./objects.md#workspacecalendarobjecttype)! | `input`: [UpdateWorkspaceCalendarsInput](./inputs.md#updateworkspacecalendarsinput)! |
 | `updateWorkspaceDocumentSettings`<br>[WorkspaceDocumentSettingsType](./objects.md#workspacedocumentsettingstype)! | `input`: [UpdateWorkspaceDocumentSettingsInput](./inputs.md#updateworkspacedocumentsettingsinput)!<br>`workspaceId`: `ID`! |
 | `updateWorkspaceEmbeddingIgnoredDocs`<br>`Int`! | `add`: \[`String`!\]<br>`remove`: \[`String`!\]<br>`workspaceId`: `String`! |
-| `updateWorkspaceEvent`<br>[CalendarEventType](./objects.md#calendareventtype)! | `eventId`: `String`!<br>`input`: [UpdateWorkspaceEventInput](./inputs.md#updateworkspaceeventinput)!<br>`instanceStart`: [DateTime](./scalars.md#datetime)<br>`scope`: [NativeEventScope](./enums.md#nativeeventscope)!<br>`workspaceId`: `String`!<br><br>Update a workspace-native calendar event. \`scope=All\` edits the master; \`scope=This\` creates an EXDATE+override. Returns FORBIDDEN for external events (INV-CAL-NATIVE-02). |
-| `updateWorkspaceHistorySettings`<br>[WorkspaceHistorySettingsType](./objects.md#workspacehistorysettingstype)! | `input`: [UpdateWorkspaceHistorySettingsInput](./inputs.md#updateworkspacehistorysettingsinput)!<br>`workspaceId`: `ID`! |
+| `updateWorkspaceEvent`<br>[CalendarEventType](./objects.md#calendareventtype)! | `eventId`: `String`!<br>`input`: [UpdateWorkspaceEventInput](./inputs.md#updateworkspaceeventinput)!<br>`instanceStart`: [DateTime](./scalars.md#datetime)<br>`scope`: [NativeEventScope](./enums.md#nativeeventscope)!<br>`workspaceId`: `String`!<br><br>Update a workspace-native calendar event. scope=All edits the master; scope=This creates an EXDATE + override row. Returns \`FORBIDDEN\` for external events (INV-CAL-NATIVE-02). |
+| `updateWorkspaceHistorySettings`<br>[WorkspaceHistorySettingsType](./objects.md#workspacehistorysettingstype)! | `input`: [UpdateWorkspaceHistorySettingsInput](./inputs.md#updateworkspacehistorysettingsinput)!<br>`workspaceId`: `ID`!<br><br>Patch workspace history policy under one serialized settings lock. |
 | `updateWorkspaceTagDescription`<br>[WorkspaceTag](./objects.md#workspacetag)! | `input`: [UpdateWorkspaceTagDescriptionInput](./inputs.md#updateworkspacetagdescriptioninput)! |
 | `uploadAvatar`<br>[UserType](./objects.md#usertype)! | `avatar`: [Upload](./scalars.md#upload)! |
 | `uploadCommentAttachment`<br>`String`! | `attachment`: [Upload](./scalars.md#upload)!<br>`docId`: `String`!<br>`workspaceId`: `String`! |
@@ -294,4 +293,4 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `upsertDatabaseViewUserState`<br>[DatabaseViewUserStateType](./objects.md#databaseviewuserstatetype)! | `input`: [UpsertDatabaseViewUserStateInput](./inputs.md#upsertdatabaseviewuserstateinput)! |
 | `verifyEmail`<br>`Boolean`! | `token`: `String`! |
 | `workspaceContentPreflight`<br>[WorkspaceContentPreflightType](./objects.md#workspacecontentpreflighttype)! | `input`: [WorkspaceContentPreflightInput](./inputs.md#workspacecontentpreflightinput)!<br><br>Build and persist one server-authoritative XWS preflight. |
-| `workspaceTemplateReconcileSlugs`<br>\[[BuiltinReconcileEntryType](./objects.md#builtinreconcileentrytype)!\]! | `locale`: `String`!<br>`provisionSources`: `Boolean`<br>`workspaceId`: `String`! |
+| `workspaceTemplateReconcileSlugs`<br>\[[BuiltinReconcileEntryType](./objects.md#builtinreconcileentrytype)!\]! | `locale`: `String`!<br>`provisionSources`: `Boolean`<br>`workspaceId`: `String`!<br><br>Read retained builtin bindings, optionally repairing assigned native sources. Passive callers retain read-only behavior; explicit recovery requires document creation permission and never overrides detached source ownership. |

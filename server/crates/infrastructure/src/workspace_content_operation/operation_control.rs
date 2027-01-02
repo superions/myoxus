@@ -307,10 +307,10 @@ pub(super) fn staging_kind(
   Option<myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind>,
 )> {
   use myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind;
-  if value == WorkspaceContentStagingKind::WordDocPackage.as_str() {
+  if value == WorkspaceContentStagingKind::TextDocPackage.as_str() {
     return Ok((
       WorkspaceContentResourceKind::Document,
-      Some(WorkspaceContentStagingKind::WordDocPackage),
+      Some(WorkspaceContentStagingKind::TextDocPackage),
     ));
   }
   Ok((resource_kind(value)?, None))
@@ -1118,9 +1118,9 @@ impl WorkspaceContentControlRepository for PgWorkspaceContentOperationRepository
         WorkspaceContentErrorCode::PublicationStateInvalid.as_str(),
       ));
     }
-    // Keep blob cancellation targets strictly `blob`-typed so `word-doc-packages/*`
-    // are never routed through blob cleanup; sweep WordDocPackage intents separately
-    // via `cleanup_operation_word_doc_package_in_tx`.
+    // Keep blob cancellation targets strictly `blob`-typed so `text-doc-packages/*`
+    // are never routed through blob cleanup; sweep TextDocPackage intents separately
+    // via `cleanup_operation_text_doc_package_in_tx`.
     let rows = sqlx::query(
       "SELECT target_workspace_id, target_id FROM workspace_content_operation_compensations intent
        WHERE operation_id=$1 AND kind='delete_operation_blob' AND target_kind='blob'
@@ -2430,9 +2430,9 @@ pub(super) async fn cleanup_operation_blob_keys_in_tx(
   Ok(())
 }
 
-/// Fenced compensation cleanup for unpublished `word-doc-packages/*` objects.
-/// Never feeds `word-doc-packages/*` keys into `cleanup_operation_blob_keys_in_tx`.
-pub(super) async fn cleanup_operation_word_doc_package_in_tx(
+/// Fenced compensation cleanup for unpublished `text-doc-packages/*` objects.
+/// Never feeds `text-doc-packages/*` keys into `cleanup_operation_blob_keys_in_tx`.
+pub(super) async fn cleanup_operation_text_doc_package_in_tx(
   tx: &mut Transaction<'_, Postgres>,
   storage: &dyn BlobStoragePort,
   operation_id: Uuid,
@@ -2440,13 +2440,13 @@ pub(super) async fn cleanup_operation_word_doc_package_in_tx(
   target_workspace_id: Uuid,
   target_doc_key: &str,
 ) -> AuthResult<()> {
-  if !object_key.starts_with("word-doc-packages/") {
+  if !object_key.starts_with("text-doc-packages/") {
     return Err(AuthError::InvalidInput(
       WorkspaceContentErrorCode::MappingPlanInvalid.as_str().into(),
     ));
   }
   let referenced: bool =
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_word_doc_packages WHERE object_key = $1)")
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_text_doc_packages WHERE object_key = $1)")
       .bind(object_key)
       .fetch_one(&mut **tx)
       .await
@@ -2469,7 +2469,7 @@ pub(super) async fn cleanup_operation_word_doc_package_in_tx(
       operation_id = %operation_id,
       phase = "compensation",
       error_kind = port_error_kind(&error),
-      "workspace_content.word_doc_package_compensation_failed"
+      "workspace_content.text_doc_package_compensation_failed"
     );
     return Err(AuthError::Storage(
       WorkspaceContentErrorCode::BlobCompensationFailed.as_str().into(),
@@ -2478,8 +2478,8 @@ pub(super) async fn cleanup_operation_word_doc_package_in_tx(
   sqlx::query(
     "UPDATE workspace_content_operation_compensations
         SET completed_at = now(), last_error_code = NULL, last_error_message = NULL
-      WHERE operation_id = $1 AND kind = 'delete_operation_word_doc_package'
-        AND target_workspace_id = $2 AND target_kind = 'word_doc_package' AND target_id = $3",
+      WHERE operation_id = $1 AND kind = 'delete_operation_text_doc_package'
+        AND target_workspace_id = $2 AND target_kind = 'text_doc_package' AND target_id = $3",
   )
   .bind(operation_id)
   .bind(target_workspace_id)

@@ -182,24 +182,24 @@ impl PgDocumentEditCaptureRepository {
     let workbook = crate::doc::SqlxDocStore::workbook_capture_in_tx(&mut tx, doc_id)
       .await
       .map_err(Self::storage)?;
-    let word_doc = if workbook.is_some() {
+    let text_doc = if workbook.is_some() {
       None
     } else {
-      crate::doc::SqlxDocStore::word_doc_capture_in_tx(&mut tx, doc_id)
+      crate::doc::SqlxDocStore::text_doc_capture_in_tx(&mut tx, doc_id)
         .await
         .map_err(Self::storage)?
     };
     let hash = if let Some((_, hash)) = &workbook {
       hash.clone()
-    } else if let Some((package_id, is_original)) = word_doc {
-      crate::doc::SqlxDocStore::word_doc_history_content_hash(package_id, is_original, &snapshot)
+    } else if let Some((package_id, is_original)) = text_doc {
+      crate::doc::SqlxDocStore::text_doc_history_content_hash(package_id, is_original, &snapshot)
     } else {
       Sha256::digest(&snapshot).to_vec()
     };
     let prior_hash = state.get::<Option<Vec<u8>>, _>("last_captured_content_hash");
     let changed = prior_hash.as_deref() != Some(hash.as_slice());
     if changed {
-      let frozen = if workbook.is_some() || word_doc.is_some() {
+      let frozen = if workbook.is_some() || text_doc.is_some() {
         snapshot.clone()
       } else {
         match crate::document_field_capture::FieldCapture::load(
@@ -220,7 +220,7 @@ impl PgDocumentEditCaptureRepository {
         }
       };
       let history_id = sqlx::query_scalar::<_, i64>(
-        "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id, workbook_revision_id, word_doc_package_id, word_doc_is_original)
+        "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, created_at, origin, actor_id, reference_workspace_id, workbook_revision_id, text_doc_package_id, text_doc_is_original)
          VALUES ($1, $2, $3, $4, 'automatic', NULL, $2, $5, $6, $7) RETURNING id",
       )
       .bind(doc_id)
@@ -228,17 +228,17 @@ impl PgDocumentEditCaptureRepository {
       .bind(&frozen)
       .bind(now)
       .bind(workbook.as_ref().map(|(id, _)| *id))
-      .bind(word_doc.map(|(pkg_id, _)| pkg_id))
-      .bind(word_doc.is_some_and(|(_, is_orig)| is_orig))
+      .bind(text_doc.map(|(pkg_id, _)| pkg_id))
+      .bind(text_doc.is_some_and(|(_, is_orig)| is_orig))
       .fetch_one(&mut *tx)
       .await
       .map_err(Self::storage)?;
-      if workbook.is_none() && word_doc.is_none() {
+      if workbook.is_none() && text_doc.is_none() {
         crate::doc::SqlxDocStore::capture_history_calc_embeds_in_tx(&mut tx, workspace_id, doc_id, history_id, &frozen)
           .await
           .map_err(Self::storage)?;
       }
-      if word_doc.is_some() {
+      if text_doc.is_some() {
         crate::doc::SqlxDocStore::capture_history_blob_pins_in_tx(&mut tx, workspace_id, doc_id, history_id, &frozen)
           .await
           .map_err(|error| RepositoryError::Storage(error.to_string()))?;

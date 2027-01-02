@@ -16,7 +16,7 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [Query root](./queries.md) | 1 |
 | [Mutation root](./mutations.md) | 1 |
 | [Subscription root](./subscriptions.md) | 0 |
-| [Objects](./objects.md) | 731 |
+| [Objects](./objects.md) | 729 |
 | [Input objects](./inputs.md) | 382 |
 | [Enums](./enums.md) | 247 |
 | [Unions](./unions.md) | 3 |
@@ -824,7 +824,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [MentionInput](./inputs.md#mentioninput) | Input objects |
 | [MentionUserDocAccessDeniedDataType](./objects.md#mentionuserdocaccessdenieddatatype) | Objects |
 | [MissingOauthQueryParameterDataType](./objects.md#missingoauthqueryparameterdatatype) | Objects |
-| [MutationRoot](./objects.md#mutationroot) | Objects |
 | [MyOrganizationUnitWorkspace](./objects.md#myorganizationunitworkspace) | Objects |
 | [NaiveDate](./scalars.md#naivedate) | Scalars |
 | [NativeEventScope](./enums.md#nativeeventscope) | Enums |
@@ -933,7 +932,6 @@ This reference describes the compiled server schema. A trailing `!` means non-nu
 | [PublicDocMode](./enums.md#publicdocmode) | Enums |
 | [PublicUserType](./objects.md#publicusertype) | Objects |
 | [QueryChatHistoriesInput](./inputs.md#querychathistoriesinput) | Input objects |
-| [QueryRoot](./objects.md#queryroot) | Objects |
 | [QueryTooLongDataType](./objects.md#querytoolongdatatype) | Objects |
 | [RecentDocEdge](./objects.md#recentdocedge) | Objects |
 | [RecentDocNode](./objects.md#recentdocnode) | Objects |

@@ -113,11 +113,12 @@ fn map_repo_err(err: RepositoryError) -> async_graphql::Error {
   }
 }
 
+#[derive(Default)]
 pub struct PdfIccQueryRoot;
 
 #[Object]
 impl PdfIccQueryRoot {
-  /// List all ICC profiles, ordered by name. Admin-only.
+  /// List all ICC color profiles configured for PDF export. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_icc_profiles(&self, ctx: &Context<'_>) -> Result<Vec<PdfIccProfileType_>> {
     let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
@@ -127,7 +128,7 @@ impl PdfIccQueryRoot {
     Ok(rows.into_iter().map(Into::into).collect())
   }
 
-  /// Fetch a single ICC profile by id. Admin-only.
+  /// Fetch a single ICC color profile by id. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_icc_profile(&self, ctx: &Context<'_>, id: ID) -> Result<Option<PdfIccProfileType_>> {
     let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
@@ -139,12 +140,13 @@ impl PdfIccQueryRoot {
   }
 }
 
+#[derive(Default)]
 pub struct PdfIccMutationRoot;
 
 #[Object]
 impl PdfIccMutationRoot {
-  /// Upload a new ICC profile. The file is validated against the ICC header
-  /// (`moxcms`) before any blob is written. Admin-only.
+  /// Upload a new ICC color profile for PDF export. Admin-only.
+  // Invariant: validated against the ICC header (`moxcms`) before any blob write.
   #[instrument(skip_all)]
   pub async fn upload_icc_profile(
     &self,
@@ -228,8 +230,7 @@ impl PdfIccMutationRoot {
     Ok(row.into())
   }
 
-  /// Delete an ICC profile by id. Returns `true` when the row existed and
-  /// was removed, `false` when the id was unknown. Admin-only.
+  /// Delete an ICC color profile by id. Admin-only.
   #[instrument(skip_all)]
   pub async fn delete_icc_profile(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
     let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;

@@ -421,7 +421,7 @@ impl DocumentGraphService {
     doc_id: DocId,
     loaded: DocLoadResult,
   ) -> DocumentGraphResult<DocumentGraphReindexOutcome> {
-    if crate::word_doc::text_extract::is_word_doc_yjs(&loaded.payload) {
+    if crate::text_doc::text_extract::is_text_doc_yjs(&loaded.payload) {
       self
         .repo
         .replace_doc_occurrences(workspace_id, doc_id, loaded.updated_at, Vec::new())

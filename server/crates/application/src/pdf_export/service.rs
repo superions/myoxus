@@ -521,19 +521,19 @@ impl PdfExportService {
       )
       .await
       .map_err(PdfExportError::authorization)?;
-    self.reject_word_document(workspace_id, doc_id).await?;
+    self.reject_text_document(workspace_id, doc_id).await?;
     load_pdf_export_metadata_snapshot(self, workspace_id, doc_id, None).await?;
     Ok(())
   }
 
-  async fn reject_word_document(&self, workspace_id: Uuid, doc_id: Uuid) -> Result<()> {
+  async fn reject_text_document(&self, workspace_id: Uuid, doc_id: Uuid) -> Result<()> {
     if let Some(meta) = self
       .doc
       .get_doc_metadata(doc_id)
       .await
       .map_err(|e| PdfExportError::new(e.to_string()))?
       && meta.workspace_id == Some(workspace_id)
-      && meta.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+      && meta.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
     {
       return Err(validation_error(
         "Word documents use the native Word PDF export endpoint (/export/word-pdf) instead of Typst PDF export.",
@@ -618,7 +618,7 @@ impl PdfExportService {
       )
       .await
       .map_err(PdfExportError::authorization)?;
-    state.reject_word_document(workspace_uuid, doc_uuid).await?;
+    state.reject_text_document(workspace_uuid, doc_uuid).await?;
 
     // Resolve the factory profile only for new admission. Durable callers replay
     // matching receipts before entering here; queued resumption uses captured

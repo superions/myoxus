@@ -175,17 +175,11 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
     for external_id in external_ids {
       let row = sqlx::query(
         "SELECT d.id, d.external_id, d.title, d.metadata_revision, p.primary_mode,
-          CASE
-            WHEN w.doc_id IS NOT NULL THEN 'workbook'
-            WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-            ELSE 'standard'
-          END AS editor_kind,
+          d.editor_kind,
           GREATEST(COALESCE((SELECT MAX(sequence) FROM doc_updates WHERE workspace_id=$1 AND doc_id=d.id),0),
                    COALESCE((SELECT last_sequence FROM doc_snapshots WHERE workspace_id=$1 AND doc_id=d.id),0)) AS document_revision
          FROM docs d
          JOIN document_template_state t ON t.doc_id=d.id
-         LEFT JOIN document_workbooks w ON w.doc_id=d.id
-         LEFT JOIN document_word_docs wd ON wd.doc_id=d.id
          LEFT JOIN document_presentation_state p ON p.doc_id=d.id
          WHERE d.workspace_id=$1 AND d.external_id=$2 AND d.deleted_at IS NULL
            AND d.blocked=FALSE AND d.is_workspace_root=FALSE
@@ -225,16 +219,9 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
       i64::try_from(offset).map_err(|_| RepositoryError::Validation("template offset is too large".into()))?;
     let sql = format!(
       r#"
-      SELECT d.id, d.external_id, d.title,
-             CASE
-               WHEN w.doc_id IS NOT NULL THEN 'workbook'
-               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-               ELSE 'standard'
-             END AS editor_kind
+      SELECT d.id, d.external_id, d.title, d.editor_kind
       FROM docs d
       INNER JOIN document_template_state template ON template.doc_id = d.id
-      LEFT JOIN document_workbooks w ON w.doc_id = d.id
-      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       WHERE d.workspace_id = $1
         AND {NATIVE_TEMPLATE_SOURCE_PREDICATE}
       ORDER BY d.created_at DESC, d.id DESC
@@ -265,16 +252,9 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
   async fn get_candidate(&self, workspace_id: Uuid, doc_id: Uuid) -> RepoResult<Option<DocumentTemplateCandidate>> {
     let sql = format!(
       r#"
-      SELECT d.id, d.external_id, d.title,
-             CASE
-               WHEN w.doc_id IS NOT NULL THEN 'workbook'
-               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-               ELSE 'standard'
-             END AS editor_kind
+      SELECT d.id, d.external_id, d.title, d.editor_kind
       FROM docs d
       INNER JOIN document_template_state template ON template.doc_id = d.id
-      LEFT JOIN document_workbooks w ON w.doc_id = d.id
-      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       WHERE d.workspace_id = $1
         AND d.id = $2
         AND {NATIVE_TEMPLATE_SOURCE_PREDICATE}
@@ -298,7 +278,7 @@ impl DocumentTemplateRepository for PgDocumentMetadataRepository {
 fn parse_editor_kind(raw: &str) -> myoxus_domain::entities::DocEditorKind {
   match raw {
     "workbook" => myoxus_domain::entities::DocEditorKind::Workbook,
-    "word_document" => myoxus_domain::entities::DocEditorKind::WordDocument,
+    "text_document" => myoxus_domain::entities::DocEditorKind::TextDocument,
     _ => myoxus_domain::entities::DocEditorKind::Standard,
   }
 }
@@ -1193,7 +1173,7 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
           current_doc_kind.as_str()
         )));
       }
-      // Workbooks cannot be marked as templates; WordDocuments are eligible for
+      // Workbooks cannot be marked as templates; TextDocuments are eligible for
       // the Workspace Template Catalog (`DocKind::Template`).
       if crate::doc::SqlxDocStore::is_workbook_in_tx(&mut tx, doc_id)
         .await
@@ -1207,13 +1187,14 @@ impl DocumentMetadataRepository for PgDocumentMetadataRepository {
         .and_then(|v| v.as_deref())
         .is_some_and(|category| category.trim().eq_ignore_ascii_case("building-blocks"))
       {
-        let is_word_doc =
-          sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT 1 FROM document_word_docs WHERE doc_id = $1)")
-            .bind(doc_id)
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(db_error)?;
-        if is_word_doc {
+        let is_text_doc = sqlx::query_scalar::<_, bool>(
+          "SELECT COALESCE((SELECT editor_kind = 'text_document' FROM docs WHERE id = $1), false)",
+        )
+        .bind(doc_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        if is_text_doc {
           return Err(RepositoryError::Validation(
             "WORD_DOC_BUILDING_BLOCK_UNSUPPORTED".into(),
           ));

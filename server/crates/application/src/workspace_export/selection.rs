@@ -26,7 +26,7 @@ use crate::{
 pub enum Source {
   Page(Uuid),
   Presentation(Uuid),
-  WordDocument(Uuid),
+  TextDocument(Uuid),
   Workbook { title: String, package: Bytes },
 }
 
@@ -91,8 +91,8 @@ impl<'a> Selection<'a> {
     let record = self.records.get(index).ok_or(Error::Projection)?;
     let id = record.id;
     let ws = self.scope.workspace_id;
-    if record.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
-      return Ok(Source::WordDocument(id));
+    if record.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
+      return Ok(Source::TextDocument(id));
     }
     if self.docs.load.workbook_pointer(ws, id, None).await?.is_some() {
       let revision = self

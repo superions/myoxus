@@ -1398,7 +1398,7 @@ fn move_publication_preserves_identity_history_acl_and_rolls_back_conflicts() {
             client_format: None,
             client_capabilities: None,
             initial_provenance: None,
-            word_doc_write_mode: WordDocWriteMode::BodyMutate,
+            text_doc_write_mode: TextDocWriteMode::BodyMutate,
             expected_revision: None,
           })
           .await,
@@ -1458,7 +1458,7 @@ fn move_publication_preserves_identity_history_acl_and_rolls_back_conflicts() {
           client_format: None,
           client_capabilities: None,
           initial_provenance: None,
-          word_doc_write_mode: WordDocWriteMode::BodyMutate,
+          text_doc_write_mode: TextDocWriteMode::BodyMutate,
           expected_revision: None,
         })
         .await

@@ -31,7 +31,7 @@ mod phase6_ops;
 mod policies;
 mod presentation;
 mod tag;
-mod word_doc;
+mod text_doc;
 mod workbook;
 mod workspace;
 
@@ -78,7 +78,7 @@ pub enum ToolService {
   Blob,
   BlobUpload,
   Presentations,
-  WordDocs,
+  TextDocs,
   Workbooks,
   Phase4,
   Phase5,
@@ -117,7 +117,7 @@ pub struct ToolAvailability {
   pub blob: bool,
   pub blob_upload: bool,
   pub presentations: bool,
-  pub word_docs: bool,
+  pub text_docs: bool,
   pub workbooks: bool,
   pub phase4: bool,
   pub phase5: bool,
@@ -156,7 +156,7 @@ impl ToolAvailability {
       ToolService::Blob => self.blob,
       ToolService::BlobUpload => self.blob_upload,
       ToolService::Presentations => self.presentations,
-      ToolService::WordDocs => self.word_docs,
+      ToolService::TextDocs => self.text_docs,
       ToolService::Workbooks => self.workbooks,
       ToolService::Phase4 => self.phase4,
       ToolService::Phase5 => self.phase5,

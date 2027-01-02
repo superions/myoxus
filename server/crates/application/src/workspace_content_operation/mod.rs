@@ -451,7 +451,7 @@ pub struct WorkspaceContentCompensationIntent {
   pub sequence: i64,
   pub kind: String,
   pub target: WorkspaceContentResourceRef,
-  /// Optional storage/compensation kind override (e.g. `WordDocPackage`).
+  /// Optional storage/compensation kind override (e.g. `TextDocPackage`).
   pub target_kind_override: Option<myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind>,
 }
 

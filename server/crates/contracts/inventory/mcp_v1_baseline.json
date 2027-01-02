@@ -5996,6 +5996,25 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "externalAuthor": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "initials": {
+                      "type": ["string", "null"]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["name"],
+                  "type": ["object", "null"]
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -6010,6 +6029,9 @@
                 "updatedAt": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "wordDurableId": {
+                  "type": ["string", "null"]
                 }
               },
               "required": [
@@ -6219,6 +6241,25 @@
                   "format": "date-time",
                   "type": "string"
                 },
+                "externalAuthor": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "email": {
+                      "type": ["string", "null"]
+                    },
+                    "initials": {
+                      "type": ["string", "null"]
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["name"],
+                  "type": ["object", "null"]
+                },
                 "id": {
                   "format": "uuid",
                   "type": "string"
@@ -6240,6 +6281,9 @@
                 "updatedAt": {
                   "format": "date-time",
                   "type": "string"
+                },
+                "wordDurableId": {
+                  "type": ["string", "null"]
                 }
               },
               "required": [
@@ -9299,6 +9343,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -10173,6 +10246,10 @@
             "minLength": 2,
             "type": ["string", "null"]
           },
+          "note": {
+            "maxLength": 8192,
+            "type": ["string", "null"]
+          },
           "outcome": {
             "enum": ["apply", "decline", null],
             "type": ["string", "null"]
@@ -10181,13 +10258,17 @@
             "pattern": "^[a-f0-9]{64}$",
             "type": ["string", "null"]
           },
+          "previous_review_run_id": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
           "proposal_digest": {
             "maxLength": 128,
             "minLength": 1,
             "type": ["string", "null"]
           },
           "reason": {
-            "maxLength": 4096,
+            "maxLength": 65536,
             "type": ["string", "null"]
           },
           "request_id": {
@@ -12063,9 +12144,18 @@
                         "maxProperties": 128,
                         "type": "object"
                       },
+                      "autoTransitionStatus": {
+                        "type": "boolean"
+                      },
+                      "autoVersionOnApproval": {
+                        "type": "boolean"
+                      },
                       "clientVersion": {
                         "minimum": 1,
                         "type": "integer"
+                      },
+                      "createHandoverTask": {
+                        "type": "boolean"
                       },
                       "deadlineAt": {
                         "format": "date-time",
@@ -12083,6 +12173,9 @@
                       },
                       "locale": {
                         "type": "string"
+                      },
+                      "note": {
+                        "type": ["string", "null"]
                       },
                       "package": {
                         "additionalProperties": false,
@@ -12103,6 +12196,10 @@
                         },
                         "required": ["id", "version", "digest"],
                         "type": "object"
+                      },
+                      "previousReviewRunId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
                       },
                       "reviewerId": {
                         "format": "uuid",
@@ -12162,6 +12259,11 @@
                       "deadlineAt",
                       "deadlineTimeZone",
                       "sourceMetadataDeadline",
+                      "note",
+                      "createHandoverTask",
+                      "autoTransitionStatus",
+                      "autoVersionOnApproval",
+                      "previousReviewRunId",
                       "executionAvailable"
                     ],
                     "type": "object"
@@ -12170,8 +12272,96 @@
                     "pattern": "^[a-f0-9]{64}$",
                     "type": "string"
                   },
+                  "approvalNote": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionHistoryId": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionLabel": {
+                    "type": ["string", "null"]
+                  },
                   "assistantKind": {
                     "const": "document_review"
+                  },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
+                  "automationOutcomes": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvalVersionOutcome": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "handoverTaskSkipped": {
+                            "type": "boolean"
+                          },
+                          "renewedReviewDueAt": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "renewedValidUntil": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "startStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "startStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "validUntilPrecedesNextReview": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "startStatusOutcome",
+                          "startStatusKey",
+                          "decisionStatusOutcome",
+                          "decisionStatusKey",
+                          "handoverTaskSkipped",
+                          "renewedReviewDueAt",
+                          "renewedValidUntil",
+                          "validUntilPrecedesNextReview",
+                          "approvalVersionOutcome"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "canApprove": {
                     "type": "boolean"
@@ -12185,7 +12375,18 @@
                   "canStop": {
                     "type": "boolean"
                   },
+                  "createHandoverTask": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
                   "currentSourceRevision": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedAt": {
+                    "format": "date-time",
                     "type": ["string", "null"]
                   },
                   "decision": {
@@ -12193,6 +12394,9 @@
                     "type": ["string", "null"]
                   },
                   "decisionReason": {
+                    "type": ["string", "null"]
+                  },
+                  "documentTitle": {
                     "type": ["string", "null"]
                   },
                   "expectedStatusEditRevision": {
@@ -12208,13 +12412,43 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
                   "reasonCode": {
                     "type": ["string", "null"]
+                  },
+                  "requesterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewSnapshotId": {
+                    "type": ["string", "null"]
+                  },
+                  "reviewState": {
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "changes_requested",
+                      "expired",
+                      "invalidated",
+                      "stopped",
+                      "failed"
+                    ],
+                    "type": "string"
                   },
                   "reviewTaskAvailable": {
                     "type": "boolean"
                   },
                   "reviewTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewerId": {
                     "format": "uuid",
                     "type": "string"
                   },
@@ -12288,6 +12522,9 @@
                   "sourceAvailable": {
                     "type": "boolean"
                   },
+                  "sourceChangedSinceStart": {
+                    "type": "boolean"
+                  },
                   "waitId": {
                     "type": "string"
                   }
@@ -12312,7 +12549,25 @@
                   "canRequestChanges",
                   "canRetry",
                   "canStop",
-                  "reasonCode"
+                  "reasonCode",
+                  "documentTitle",
+                  "requesterId",
+                  "reviewerId",
+                  "note",
+                  "approvalNote",
+                  "reviewState",
+                  "reviewSnapshotId",
+                  "approvedVersionId",
+                  "approvedVersionHistoryId",
+                  "approvedVersionLabel",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "createHandoverTask",
+                  "automationOutcomes",
+                  "sourceChangedSinceStart",
+                  "previousReviewRunId",
+                  "createdAt",
+                  "decidedAt"
                 ],
                 "type": "object"
               },
@@ -13458,6 +13713,11 @@
             "type": "object"
           },
           "locale": {
+            "type": ["string", "null"]
+          },
+          "previous_review_run_id": {
+            "description": "Optional prior document_review run ID when preparing a re-review for assistant_kind='document_review'.",
+            "format": "uuid",
             "type": ["string", "null"]
           },
           "target": {
@@ -15303,9 +15563,18 @@
                     "maxProperties": 128,
                     "type": "object"
                   },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
                   "clientVersion": {
                     "minimum": 1,
                     "type": "integer"
+                  },
+                  "createHandoverTask": {
+                    "type": "boolean"
                   },
                   "deadlineAt": {
                     "format": "date-time",
@@ -15323,6 +15592,9 @@
                   },
                   "locale": {
                     "type": "string"
+                  },
+                  "note": {
+                    "type": ["string", "null"]
                   },
                   "package": {
                     "additionalProperties": false,
@@ -15343,6 +15615,10 @@
                     },
                     "required": ["id", "version", "digest"],
                     "type": "object"
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
                   },
                   "reviewerId": {
                     "format": "uuid",
@@ -15402,6 +15678,11 @@
                   "deadlineAt",
                   "deadlineTimeZone",
                   "sourceMetadataDeadline",
+                  "note",
+                  "createHandoverTask",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "previousReviewRunId",
                   "executionAvailable"
                 ],
                 "type": "object"
@@ -21565,9 +21846,18 @@
                         "maxProperties": 128,
                         "type": "object"
                       },
+                      "autoTransitionStatus": {
+                        "type": "boolean"
+                      },
+                      "autoVersionOnApproval": {
+                        "type": "boolean"
+                      },
                       "clientVersion": {
                         "minimum": 1,
                         "type": "integer"
+                      },
+                      "createHandoverTask": {
+                        "type": "boolean"
                       },
                       "deadlineAt": {
                         "format": "date-time",
@@ -21585,6 +21875,9 @@
                       },
                       "locale": {
                         "type": "string"
+                      },
+                      "note": {
+                        "type": ["string", "null"]
                       },
                       "package": {
                         "additionalProperties": false,
@@ -21605,6 +21898,10 @@
                         },
                         "required": ["id", "version", "digest"],
                         "type": "object"
+                      },
+                      "previousReviewRunId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
                       },
                       "reviewerId": {
                         "format": "uuid",
@@ -21664,6 +21961,11 @@
                       "deadlineAt",
                       "deadlineTimeZone",
                       "sourceMetadataDeadline",
+                      "note",
+                      "createHandoverTask",
+                      "autoTransitionStatus",
+                      "autoVersionOnApproval",
+                      "previousReviewRunId",
                       "executionAvailable"
                     ],
                     "type": "object"
@@ -21672,8 +21974,96 @@
                     "pattern": "^[a-f0-9]{64}$",
                     "type": "string"
                   },
+                  "approvalNote": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionHistoryId": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionLabel": {
+                    "type": ["string", "null"]
+                  },
                   "assistantKind": {
                     "const": "document_review"
+                  },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
+                  "automationOutcomes": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvalVersionOutcome": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "handoverTaskSkipped": {
+                            "type": "boolean"
+                          },
+                          "renewedReviewDueAt": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "renewedValidUntil": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "startStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "startStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "validUntilPrecedesNextReview": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "startStatusOutcome",
+                          "startStatusKey",
+                          "decisionStatusOutcome",
+                          "decisionStatusKey",
+                          "handoverTaskSkipped",
+                          "renewedReviewDueAt",
+                          "renewedValidUntil",
+                          "validUntilPrecedesNextReview",
+                          "approvalVersionOutcome"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "canApprove": {
                     "type": "boolean"
@@ -21687,7 +22077,18 @@
                   "canStop": {
                     "type": "boolean"
                   },
+                  "createHandoverTask": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
                   "currentSourceRevision": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedAt": {
+                    "format": "date-time",
                     "type": ["string", "null"]
                   },
                   "decision": {
@@ -21695,6 +22096,9 @@
                     "type": ["string", "null"]
                   },
                   "decisionReason": {
+                    "type": ["string", "null"]
+                  },
+                  "documentTitle": {
                     "type": ["string", "null"]
                   },
                   "expectedStatusEditRevision": {
@@ -21710,13 +22114,43 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
                   "reasonCode": {
                     "type": ["string", "null"]
+                  },
+                  "requesterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewSnapshotId": {
+                    "type": ["string", "null"]
+                  },
+                  "reviewState": {
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "changes_requested",
+                      "expired",
+                      "invalidated",
+                      "stopped",
+                      "failed"
+                    ],
+                    "type": "string"
                   },
                   "reviewTaskAvailable": {
                     "type": "boolean"
                   },
                   "reviewTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewerId": {
                     "format": "uuid",
                     "type": "string"
                   },
@@ -21790,6 +22224,9 @@
                   "sourceAvailable": {
                     "type": "boolean"
                   },
+                  "sourceChangedSinceStart": {
+                    "type": "boolean"
+                  },
                   "waitId": {
                     "type": "string"
                   }
@@ -21814,7 +22251,25 @@
                   "canRequestChanges",
                   "canRetry",
                   "canStop",
-                  "reasonCode"
+                  "reasonCode",
+                  "documentTitle",
+                  "requesterId",
+                  "reviewerId",
+                  "note",
+                  "approvalNote",
+                  "reviewState",
+                  "reviewSnapshotId",
+                  "approvedVersionId",
+                  "approvedVersionHistoryId",
+                  "approvedVersionLabel",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "createHandoverTask",
+                  "automationOutcomes",
+                  "sourceChangedSinceStart",
+                  "previousReviewRunId",
+                  "createdAt",
+                  "decidedAt"
                 ],
                 "type": "object"
               },
@@ -28429,9 +28884,18 @@
                         "maxProperties": 128,
                         "type": "object"
                       },
+                      "autoTransitionStatus": {
+                        "type": "boolean"
+                      },
+                      "autoVersionOnApproval": {
+                        "type": "boolean"
+                      },
                       "clientVersion": {
                         "minimum": 1,
                         "type": "integer"
+                      },
+                      "createHandoverTask": {
+                        "type": "boolean"
                       },
                       "deadlineAt": {
                         "format": "date-time",
@@ -28449,6 +28913,9 @@
                       },
                       "locale": {
                         "type": "string"
+                      },
+                      "note": {
+                        "type": ["string", "null"]
                       },
                       "package": {
                         "additionalProperties": false,
@@ -28469,6 +28936,10 @@
                         },
                         "required": ["id", "version", "digest"],
                         "type": "object"
+                      },
+                      "previousReviewRunId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
                       },
                       "reviewerId": {
                         "format": "uuid",
@@ -28528,6 +28999,11 @@
                       "deadlineAt",
                       "deadlineTimeZone",
                       "sourceMetadataDeadline",
+                      "note",
+                      "createHandoverTask",
+                      "autoTransitionStatus",
+                      "autoVersionOnApproval",
+                      "previousReviewRunId",
                       "executionAvailable"
                     ],
                     "type": "object"
@@ -28536,8 +29012,96 @@
                     "pattern": "^[a-f0-9]{64}$",
                     "type": "string"
                   },
+                  "approvalNote": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionHistoryId": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionLabel": {
+                    "type": ["string", "null"]
+                  },
                   "assistantKind": {
                     "const": "document_review"
+                  },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
+                  "automationOutcomes": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvalVersionOutcome": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "handoverTaskSkipped": {
+                            "type": "boolean"
+                          },
+                          "renewedReviewDueAt": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "renewedValidUntil": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "startStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "startStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "validUntilPrecedesNextReview": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "startStatusOutcome",
+                          "startStatusKey",
+                          "decisionStatusOutcome",
+                          "decisionStatusKey",
+                          "handoverTaskSkipped",
+                          "renewedReviewDueAt",
+                          "renewedValidUntil",
+                          "validUntilPrecedesNextReview",
+                          "approvalVersionOutcome"
+                        ],
+                        "type": "object"
+                      }
+                    ]
                   },
                   "canApprove": {
                     "type": "boolean"
@@ -28551,7 +29115,18 @@
                   "canStop": {
                     "type": "boolean"
                   },
+                  "createHandoverTask": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
                   "currentSourceRevision": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedAt": {
+                    "format": "date-time",
                     "type": ["string", "null"]
                   },
                   "decision": {
@@ -28559,6 +29134,9 @@
                     "type": ["string", "null"]
                   },
                   "decisionReason": {
+                    "type": ["string", "null"]
+                  },
+                  "documentTitle": {
                     "type": ["string", "null"]
                   },
                   "expectedStatusEditRevision": {
@@ -28574,13 +29152,43 @@
                     "format": "uuid",
                     "type": "string"
                   },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
                   "reasonCode": {
                     "type": ["string", "null"]
+                  },
+                  "requesterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewSnapshotId": {
+                    "type": ["string", "null"]
+                  },
+                  "reviewState": {
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "changes_requested",
+                      "expired",
+                      "invalidated",
+                      "stopped",
+                      "failed"
+                    ],
+                    "type": "string"
                   },
                   "reviewTaskAvailable": {
                     "type": "boolean"
                   },
                   "reviewTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewerId": {
                     "format": "uuid",
                     "type": "string"
                   },
@@ -28654,6 +29262,9 @@
                   "sourceAvailable": {
                     "type": "boolean"
                   },
+                  "sourceChangedSinceStart": {
+                    "type": "boolean"
+                  },
                   "waitId": {
                     "type": "string"
                   }
@@ -28678,7 +29289,25 @@
                   "canRequestChanges",
                   "canRetry",
                   "canStop",
-                  "reasonCode"
+                  "reasonCode",
+                  "documentTitle",
+                  "requesterId",
+                  "reviewerId",
+                  "note",
+                  "approvalNote",
+                  "reviewState",
+                  "reviewSnapshotId",
+                  "approvedVersionId",
+                  "approvedVersionHistoryId",
+                  "approvedVersionLabel",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "createHandoverTask",
+                  "automationOutcomes",
+                  "sourceChangedSinceStart",
+                  "previousReviewRunId",
+                  "createdAt",
+                  "decidedAt"
                 ],
                 "type": "object"
               },
@@ -100691,6 +101320,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -101403,6 +102061,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -101498,6 +102162,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -101590,6 +102260,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -101680,6 +102356,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -101777,6 +102459,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -101869,6 +102557,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -101959,6 +102653,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102054,6 +102754,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102154,6 +102860,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102247,6 +102959,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102332,6 +103050,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102422,6 +103146,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102517,6 +103247,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -102607,6 +103343,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["expected_text"]
                 },
                 {
@@ -102692,6 +103434,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -102797,6 +103545,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["properties"]
                 },
                 {
@@ -102875,6 +103629,12 @@
                 },
                 {
                   "required": ["formatting"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["properties"]
@@ -102966,6 +103726,12 @@
                   "required": ["text_field"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["properties"]
                 },
                 {
@@ -103052,6 +103818,12 @@
                   "required": ["formatting"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["properties"]
                 },
                 {
@@ -103114,6 +103886,192 @@
                   "required": ["source_block_id"]
                 },
                 {
+                  "required": ["after_row_id"]
+                },
+                {
+                  "required": ["after_column_id"]
+                },
+                {
+                  "required": ["start"]
+                },
+                {
+                  "required": ["end"]
+                },
+                {
+                  "required": ["replacement"]
+                },
+                {
+                  "required": ["replacement_spans"]
+                },
+                {
+                  "required": ["annotation_id"]
+                },
+                {
+                  "required": ["text_field"]
+                },
+                {
+                  "required": ["formatting"]
+                },
+                {
+                  "required": ["range_unit"]
+                },
+                {
+                  "required": ["expected_text"]
+                },
+                {
+                  "required": ["properties"]
+                },
+                {
+                  "required": ["heading"]
+                },
+                {
+                  "required": ["strict_loss"]
+                },
+                {
+                  "required": ["label"]
+                },
+                {
+                  "required": ["new_label"]
+                },
+                {
+                  "required": ["reference"]
+                }
+              ]
+            },
+            "properties": {
+              "operation": {
+                "const": "merge_table_cells"
+              }
+            },
+            "required": [
+              "block_id",
+              "row_id",
+              "column_id",
+              "colspan",
+              "rowspan"
+            ]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["title"]
+                },
+                {
+                  "required": ["fragment"]
+                },
+                {
+                  "required": ["content_markdown"]
+                },
+                {
+                  "required": ["after_block_id"]
+                },
+                {
+                  "required": ["parent_block_id"]
+                },
+                {
+                  "required": ["block_kind"]
+                },
+                {
+                  "required": ["position"]
+                },
+                {
+                  "required": ["source_block_id"]
+                },
+                {
+                  "required": ["after_row_id"]
+                },
+                {
+                  "required": ["after_column_id"]
+                },
+                {
+                  "required": ["start"]
+                },
+                {
+                  "required": ["end"]
+                },
+                {
+                  "required": ["replacement"]
+                },
+                {
+                  "required": ["replacement_spans"]
+                },
+                {
+                  "required": ["annotation_id"]
+                },
+                {
+                  "required": ["text_field"]
+                },
+                {
+                  "required": ["formatting"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
+                  "required": ["range_unit"]
+                },
+                {
+                  "required": ["expected_text"]
+                },
+                {
+                  "required": ["properties"]
+                },
+                {
+                  "required": ["heading"]
+                },
+                {
+                  "required": ["strict_loss"]
+                },
+                {
+                  "required": ["label"]
+                },
+                {
+                  "required": ["new_label"]
+                },
+                {
+                  "required": ["reference"]
+                }
+              ]
+            },
+            "properties": {
+              "operation": {
+                "const": "unmerge_table_cells"
+              }
+            },
+            "required": ["block_id", "row_id", "column_id"]
+          },
+          {
+            "not": {
+              "anyOf": [
+                {
+                  "required": ["title"]
+                },
+                {
+                  "required": ["fragment"]
+                },
+                {
+                  "required": ["content_markdown"]
+                },
+                {
+                  "required": ["after_block_id"]
+                },
+                {
+                  "required": ["parent_block_id"]
+                },
+                {
+                  "required": ["block_kind"]
+                },
+                {
+                  "required": ["position"]
+                },
+                {
+                  "required": ["source_block_id"]
+                },
+                {
                   "required": ["after_column_id"]
                 },
                 {
@@ -103142,6 +104100,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -103234,6 +104198,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -103319,6 +104289,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -103411,6 +104387,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -103499,6 +104481,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -103591,6 +104579,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -103681,6 +104675,12 @@
                   "required": ["row_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -103766,6 +104766,12 @@
                 },
                 {
                   "required": ["row_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -103858,6 +104864,12 @@
                   "required": ["row_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -103948,6 +104960,12 @@
                   "required": ["row_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -104036,6 +105054,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -104167,6 +105191,12 @@
                 },
                 {
                   "required": ["row_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -104357,6 +105387,12 @@
                 },
                 {
                   "required": ["column_id"]
+                },
+                {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
                 },
                 {
                   "required": ["range_unit"]
@@ -105144,6 +106180,12 @@
                   "required": ["column_id"]
                 },
                 {
+                  "required": ["colspan"]
+                },
+                {
+                  "required": ["rowspan"]
+                },
+                {
                   "required": ["range_unit"]
                 },
                 {
@@ -105207,6 +106249,12 @@
               "numbered",
               "todo"
             ]
+          },
+          "colspan": {
+            "description": "Merged column width for merge_table_cells.",
+            "maximum": 100,
+            "minimum": 1,
+            "type": "integer"
           },
           "column_id": {
             "minLength": 1,
@@ -105285,6 +106333,8 @@
               "edit_annotation",
               "format_text",
               "edit_table_cell",
+              "merge_table_cells",
+              "unmerge_table_cells",
               "insert_table_row",
               "delete_table_row",
               "move_table_row",
@@ -105865,6 +106915,12 @@
             "minLength": 1,
             "type": "string"
           },
+          "rowspan": {
+            "description": "Merged row height for merge_table_cells.",
+            "maximum": 2000,
+            "minimum": 1,
+            "type": "integer"
+          },
           "source_block_id": {
             "minLength": 1,
             "type": "string"
@@ -105969,6 +107025,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -105987,6 +107048,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -106009,6 +107073,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -106059,6 +107129,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -106077,6 +107152,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -106099,6 +107177,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -106161,6 +107245,11 @@
                                   "code": {
                                     "type": "boolean"
                                   },
+                                  "font_size": {
+                                    "maximum": 200,
+                                    "minimum": 6,
+                                    "type": "integer"
+                                  },
                                   "italic": {
                                     "type": "boolean"
                                   },
@@ -106179,6 +107268,9 @@
                                       "number": {
                                         "minimum": 1,
                                         "type": ["integer", "null"]
+                                      },
+                                      "number_style": {
+                                        "enum": ["decimal", "lower-roman"]
                                       },
                                       "placement": {
                                         "enum": ["footnote", "endnote", null]
@@ -106201,6 +107293,12 @@
                                     "type": "object"
                                   },
                                   "strike": {
+                                    "type": "boolean"
+                                  },
+                                  "subscript": {
+                                    "type": "boolean"
+                                  },
+                                  "superscript": {
                                     "type": "boolean"
                                   },
                                   "text": {
@@ -106271,6 +107369,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -106289,6 +107392,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -106311,6 +107417,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -106365,6 +107477,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -106383,6 +107500,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -106405,6 +107525,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -106467,6 +107593,9 @@
                   "number": {
                     "minimum": 1,
                     "type": ["integer", "null"]
+                  },
+                  "numberStyle": {
+                    "enum": ["decimal", "lower-roman"]
                   },
                   "placement": {
                     "enum": ["footnote", "endnote", null]
@@ -106768,6 +107897,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "cellSpans": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "column": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "row": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rowspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["row", "column", "colspan", "rowspan"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "density": {
                     "enum": ["normal", "compact"]
                   },
@@ -106793,6 +107948,11 @@
                             "code": {
                               "type": "boolean"
                             },
+                            "font_size": {
+                              "maximum": 200,
+                              "minimum": 6,
+                              "type": "integer"
+                            },
                             "italic": {
                               "type": "boolean"
                             },
@@ -106811,6 +107971,9 @@
                                 "number": {
                                   "minimum": 1,
                                   "type": ["integer", "null"]
+                                },
+                                "number_style": {
+                                  "enum": ["decimal", "lower-roman"]
                                 },
                                 "placement": {
                                   "enum": ["footnote", "endnote", null]
@@ -106833,6 +107996,12 @@
                               "type": "object"
                             },
                             "strike": {
+                              "type": "boolean"
+                            },
+                            "subscript": {
+                              "type": "boolean"
+                            },
+                            "superscript": {
                               "type": "boolean"
                             },
                             "text": {
@@ -106995,6 +108164,14 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "fontFamily": {
+                            "type": ["string", "null"]
+                          },
+                          "fontSize": {
+                            "maximum": 200,
+                            "minimum": 6,
+                            "type": "integer"
+                          },
                           "footnote": {
                             "additionalProperties": false,
                             "properties": {
@@ -107056,6 +108233,12 @@
                             "type": "integer"
                           },
                           "strike": {
+                            "type": "boolean"
+                          },
+                          "subscript": {
+                            "type": "boolean"
+                          },
+                          "superscript": {
                             "type": "boolean"
                           },
                           "text": {
@@ -107226,6 +108409,9 @@
                   },
                   "lineNumber": {
                     "type": ["boolean", "null"]
+                  },
+                  "numberStyle": {
+                    "type": ["string", "null"]
                   },
                   "order": {
                     "type": ["number", "null"]
@@ -107834,6 +109020,19 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "auto_transition_status": {
+            "type": ["boolean", "null"]
+          },
+          "auto_version_on_approval": {
+            "type": ["boolean", "null"]
+          },
+          "create_handover_task": {
+            "type": ["boolean", "null"]
+          },
+          "destination_database_id": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
           "enabled": {
             "type": "boolean"
           },
@@ -107850,6 +109049,41 @@
             "maxLength": 160,
             "minLength": 1,
             "type": "string"
+          },
+          "lead_days": {
+            "maximum": 90,
+            "minimum": 1,
+            "type": ["integer", "null"]
+          },
+          "renew_valid_until": {
+            "type": ["boolean", "null"]
+          },
+          "renewal_interval": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 3650,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "enum": ["days", "weeks", "months"],
+                    "type": "string"
+                  }
+                },
+                "required": ["amount", "unit"],
+                "type": "object"
+              }
+            ]
+          },
+          "reviewer_override_id": {
+            "format": "uuid",
+            "type": ["string", "null"]
           },
           "workspace_id": {
             "format": "uuid",
@@ -107869,7 +109103,20 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
+          "autoTransitionStatus": {
+            "type": "boolean"
+          },
+          "autoVersionOnApproval": {
+            "type": "boolean"
+          },
           "blockedReason": {
+            "type": ["string", "null"]
+          },
+          "createHandoverTask": {
+            "type": "boolean"
+          },
+          "destinationDatabaseId": {
+            "format": "uuid",
             "type": ["string", "null"]
           },
           "enabled": {
@@ -107879,7 +109126,8 @@
             "type": "string"
           },
           "leadDays": {
-            "minimum": 0,
+            "maximum": 90,
+            "minimum": 1,
             "type": "integer"
           },
           "metadataRevision": {
@@ -107897,7 +109145,37 @@
           "ready": {
             "type": "boolean"
           },
+          "renewValidUntil": {
+            "type": "boolean"
+          },
+          "renewalInterval": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 3650,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "enum": ["days", "weeks", "months"],
+                    "type": "string"
+                  }
+                },
+                "required": ["amount", "unit"],
+                "type": "object"
+              }
+            ]
+          },
           "responsibleId": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "reviewerOverrideId": {
             "format": "uuid",
             "type": ["string", "null"]
           },
@@ -107923,6 +109201,13 @@
           "processDeadline",
           "zone",
           "leadDays",
+          "renewalInterval",
+          "renewValidUntil",
+          "destinationDatabaseId",
+          "reviewerOverrideId",
+          "autoTransitionStatus",
+          "autoVersionOnApproval",
+          "createHandoverTask",
           "ready",
           "blockedReason",
           "runId"
@@ -107961,7 +109246,20 @@
       "outputSchema": {
         "additionalProperties": false,
         "properties": {
+          "autoTransitionStatus": {
+            "type": "boolean"
+          },
+          "autoVersionOnApproval": {
+            "type": "boolean"
+          },
           "blockedReason": {
+            "type": ["string", "null"]
+          },
+          "createHandoverTask": {
+            "type": "boolean"
+          },
+          "destinationDatabaseId": {
+            "format": "uuid",
             "type": ["string", "null"]
           },
           "enabled": {
@@ -107971,7 +109269,8 @@
             "type": "string"
           },
           "leadDays": {
-            "minimum": 0,
+            "maximum": 90,
+            "minimum": 1,
             "type": "integer"
           },
           "metadataRevision": {
@@ -107989,7 +109288,37 @@
           "ready": {
             "type": "boolean"
           },
+          "renewValidUntil": {
+            "type": "boolean"
+          },
+          "renewalInterval": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "amount": {
+                    "maximum": 3650,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "unit": {
+                    "enum": ["days", "weeks", "months"],
+                    "type": "string"
+                  }
+                },
+                "required": ["amount", "unit"],
+                "type": "object"
+              }
+            ]
+          },
           "responsibleId": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "reviewerOverrideId": {
             "format": "uuid",
             "type": ["string", "null"]
           },
@@ -108015,6 +109344,13 @@
           "processDeadline",
           "zone",
           "leadDays",
+          "renewalInterval",
+          "renewValidUntil",
+          "destinationDatabaseId",
+          "reviewerOverrideId",
+          "autoTransitionStatus",
+          "autoVersionOnApproval",
+          "createHandoverTask",
           "ready",
           "blockedReason",
           "runId"
@@ -108771,6 +110107,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -108789,6 +110130,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -108811,6 +110155,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -108861,6 +110211,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -108879,6 +110234,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -108901,6 +110259,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -108963,6 +110327,11 @@
                                   "code": {
                                     "type": "boolean"
                                   },
+                                  "font_size": {
+                                    "maximum": 200,
+                                    "minimum": 6,
+                                    "type": "integer"
+                                  },
                                   "italic": {
                                     "type": "boolean"
                                   },
@@ -108981,6 +110350,9 @@
                                       "number": {
                                         "minimum": 1,
                                         "type": ["integer", "null"]
+                                      },
+                                      "number_style": {
+                                        "enum": ["decimal", "lower-roman"]
                                       },
                                       "placement": {
                                         "enum": ["footnote", "endnote", null]
@@ -109003,6 +110375,12 @@
                                     "type": "object"
                                   },
                                   "strike": {
+                                    "type": "boolean"
+                                  },
+                                  "subscript": {
+                                    "type": "boolean"
+                                  },
+                                  "superscript": {
                                     "type": "boolean"
                                   },
                                   "text": {
@@ -109073,6 +110451,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -109091,6 +110474,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -109113,6 +110499,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -109167,6 +110559,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -109185,6 +110582,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -109207,6 +110607,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -109269,6 +110675,9 @@
                   "number": {
                     "minimum": 1,
                     "type": ["integer", "null"]
+                  },
+                  "numberStyle": {
+                    "enum": ["decimal", "lower-roman"]
                   },
                   "placement": {
                     "enum": ["footnote", "endnote", null]
@@ -109570,6 +110979,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "cellSpans": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "column": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "row": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rowspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["row", "column", "colspan", "rowspan"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "density": {
                     "enum": ["normal", "compact"]
                   },
@@ -109595,6 +111030,11 @@
                             "code": {
                               "type": "boolean"
                             },
+                            "font_size": {
+                              "maximum": 200,
+                              "minimum": 6,
+                              "type": "integer"
+                            },
                             "italic": {
                               "type": "boolean"
                             },
@@ -109613,6 +111053,9 @@
                                 "number": {
                                   "minimum": 1,
                                   "type": ["integer", "null"]
+                                },
+                                "number_style": {
+                                  "enum": ["decimal", "lower-roman"]
                                 },
                                 "placement": {
                                   "enum": ["footnote", "endnote", null]
@@ -109635,6 +111078,12 @@
                               "type": "object"
                             },
                             "strike": {
+                              "type": "boolean"
+                            },
+                            "subscript": {
+                              "type": "boolean"
+                            },
+                            "superscript": {
                               "type": "boolean"
                             },
                             "text": {
@@ -109797,6 +111246,14 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "fontFamily": {
+                            "type": ["string", "null"]
+                          },
+                          "fontSize": {
+                            "maximum": 200,
+                            "minimum": 6,
+                            "type": "integer"
+                          },
                           "footnote": {
                             "additionalProperties": false,
                             "properties": {
@@ -109858,6 +111315,12 @@
                             "type": "integer"
                           },
                           "strike": {
+                            "type": "boolean"
+                          },
+                          "subscript": {
+                            "type": "boolean"
+                          },
+                          "superscript": {
                             "type": "boolean"
                           },
                           "text": {
@@ -110029,6 +111492,9 @@
                   "lineNumber": {
                     "type": ["boolean", "null"]
                   },
+                  "numberStyle": {
+                    "type": ["string", "null"]
+                  },
                   "order": {
                     "type": ["number", "null"]
                   },
@@ -110159,7 +111625,7 @@
                 "type": "array"
               },
               "editorKind": {
-                "enum": ["standard", "workbook"],
+                "enum": ["standard", "workbook", "text_document"],
                 "type": "string"
               },
               "externalId": {
@@ -114550,6 +116016,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -115776,6 +117271,10 @@
             "maxItems": 50,
             "type": "array"
           },
+          "editor_kind": {
+            "enum": ["standard", "workbook", "text_document", null],
+            "type": ["string", "null"]
+          },
           "is_template": {
             "type": ["boolean", "null"]
           },
@@ -115876,6 +117375,10 @@
                 },
                 "documentTypeLabel": {
                   "type": ["string", "null"]
+                },
+                "editorKind": {
+                  "enum": ["standard", "workbook", "text_document"],
+                  "type": "string"
                 },
                 "externalId": {
                   "type": "string"
@@ -116064,6 +117567,1136 @@
       "requiredScope": "write:docs",
       "targetType": "document",
       "title": "Document Reference Insert"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Lists formal document reviews in a workspace (filtered by role assigned_to_me/requested_by_me/all, lifecycle states, and search) or for a single document by workspace-local `external_id` (mutually exclusive with role/states/search and additionally requires `read:docs` scope plus live document Read). Read-only; `role=all` requires Workspace Manager+.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": ["string", "null"]
+          },
+          "limit": {
+            "maximum": 100,
+            "minimum": 1,
+            "type": ["integer", "null"]
+          },
+          "offset": {
+            "maximum": 100000,
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "role": {
+            "enum": ["assigned_to_me", "requested_by_me", "all", null],
+            "type": ["string", "null"]
+          },
+          "search": {
+            "maxLength": 256,
+            "type": ["string", "null"]
+          },
+          "states": {
+            "items": {
+              "enum": [
+                "pending",
+                "approved",
+                "changes_requested",
+                "expired",
+                "invalidated",
+                "stopped",
+                "failed"
+              ],
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": ["array", "null"]
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id"],
+        "type": "object"
+      },
+      "name": "document_review_list",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "activeReview": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "acceptedPlan": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "actorId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "answers": {
+                        "additionalProperties": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "enum": [
+                                "taskReferences",
+                                "document",
+                                "text",
+                                "boolean",
+                                "choice",
+                                "choices",
+                                "date",
+                                "dateTime",
+                                "members",
+                                "databaseDestination",
+                                "rowTemplate",
+                                "row",
+                                "rowSelection",
+                                "folder"
+                              ],
+                              "type": "string"
+                            },
+                            "value": {}
+                          },
+                          "required": ["kind", "value"],
+                          "type": "object"
+                        },
+                        "maxProperties": 128,
+                        "type": "object"
+                      },
+                      "autoTransitionStatus": {
+                        "type": "boolean"
+                      },
+                      "autoVersionOnApproval": {
+                        "type": "boolean"
+                      },
+                      "clientVersion": {
+                        "minimum": 1,
+                        "type": "integer"
+                      },
+                      "createHandoverTask": {
+                        "type": "boolean"
+                      },
+                      "deadlineAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "deadlineTimeZone": {
+                        "type": "string"
+                      },
+                      "destinationDatabaseId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "executionAvailable": {
+                        "type": "boolean"
+                      },
+                      "locale": {
+                        "type": "string"
+                      },
+                      "note": {
+                        "type": ["string", "null"]
+                      },
+                      "package": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "digest": {
+                            "pattern": "^[a-f0-9]{64}$",
+                            "type": "string"
+                          },
+                          "id": {
+                            "maxLength": 128,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "version": {
+                            "maxLength": 64,
+                            "type": "string"
+                          }
+                        },
+                        "required": ["id", "version", "digest"],
+                        "type": "object"
+                      },
+                      "previousReviewRunId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
+                      },
+                      "reviewerId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "sourceDocumentId": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "sourceExternalId": {
+                        "type": "string"
+                      },
+                      "sourceMetadataDeadline": {
+                        "format": "date-time",
+                        "type": ["string", "null"]
+                      },
+                      "sourceRevision": {
+                        "type": "string"
+                      },
+                      "target": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "databaseId": {
+                            "format": "uuid",
+                            "type": "string"
+                          },
+                          "taskId": {
+                            "format": "uuid",
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["databaseId", "taskId"],
+                        "type": "object"
+                      },
+                      "title": {
+                        "type": "string"
+                      },
+                      "workspaceId": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "actorId",
+                      "workspaceId",
+                      "target",
+                      "package",
+                      "answers",
+                      "locale",
+                      "clientVersion",
+                      "sourceDocumentId",
+                      "sourceExternalId",
+                      "sourceRevision",
+                      "reviewerId",
+                      "destinationDatabaseId",
+                      "title",
+                      "deadlineAt",
+                      "deadlineTimeZone",
+                      "sourceMetadataDeadline",
+                      "note",
+                      "createHandoverTask",
+                      "autoTransitionStatus",
+                      "autoVersionOnApproval",
+                      "previousReviewRunId",
+                      "executionAvailable"
+                    ],
+                    "type": "object"
+                  },
+                  "acceptedPlanDigest": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  },
+                  "approvalNote": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionHistoryId": {
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "approvedVersionLabel": {
+                    "type": ["string", "null"]
+                  },
+                  "assistantKind": {
+                    "const": "document_review"
+                  },
+                  "autoTransitionStatus": {
+                    "type": "boolean"
+                  },
+                  "autoVersionOnApproval": {
+                    "type": "boolean"
+                  },
+                  "automationOutcomes": {
+                    "anyOf": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "approvalVersionOutcome": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "decisionStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "handoverTaskSkipped": {
+                            "type": "boolean"
+                          },
+                          "renewedReviewDueAt": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "renewedValidUntil": {
+                            "format": "date-time",
+                            "type": ["string", "null"]
+                          },
+                          "startStatusKey": {
+                            "type": ["string", "null"]
+                          },
+                          "startStatusOutcome": {
+                            "enum": [
+                              "transitioned",
+                              "already_in_target",
+                              "schema_not_applicable",
+                              "edge_unavailable",
+                              "validation_blocked",
+                              null
+                            ],
+                            "type": ["string", "null"]
+                          },
+                          "validUntilPrecedesNextReview": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "startStatusOutcome",
+                          "startStatusKey",
+                          "decisionStatusOutcome",
+                          "decisionStatusKey",
+                          "handoverTaskSkipped",
+                          "renewedReviewDueAt",
+                          "renewedValidUntil",
+                          "validUntilPrecedesNextReview",
+                          "approvalVersionOutcome"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "canApprove": {
+                    "type": "boolean"
+                  },
+                  "canRequestChanges": {
+                    "type": "boolean"
+                  },
+                  "canRetry": {
+                    "type": "boolean"
+                  },
+                  "canStop": {
+                    "type": "boolean"
+                  },
+                  "createHandoverTask": {
+                    "type": "boolean"
+                  },
+                  "createdAt": {
+                    "format": "date-time",
+                    "type": "string"
+                  },
+                  "currentSourceRevision": {
+                    "type": ["string", "null"]
+                  },
+                  "decidedAt": {
+                    "format": "date-time",
+                    "type": ["string", "null"]
+                  },
+                  "decision": {
+                    "enum": ["approve", "request_changes", null],
+                    "type": ["string", "null"]
+                  },
+                  "decisionReason": {
+                    "type": ["string", "null"]
+                  },
+                  "documentTitle": {
+                    "type": ["string", "null"]
+                  },
+                  "expectedStatusEditRevision": {
+                    "type": ["integer", "null"]
+                  },
+                  "expectedTaskEditRevision": {
+                    "type": ["integer", "null"]
+                  },
+                  "followUpTaskAvailable": {
+                    "type": "boolean"
+                  },
+                  "followUpTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "note": {
+                    "type": ["string", "null"]
+                  },
+                  "previousReviewRunId": {
+                    "format": "uuid",
+                    "type": ["string", "null"]
+                  },
+                  "reasonCode": {
+                    "type": ["string", "null"]
+                  },
+                  "requesterId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewSnapshotId": {
+                    "type": ["string", "null"]
+                  },
+                  "reviewState": {
+                    "enum": [
+                      "pending",
+                      "approved",
+                      "changes_requested",
+                      "expired",
+                      "invalidated",
+                      "stopped",
+                      "failed"
+                    ],
+                    "type": "string"
+                  },
+                  "reviewTaskAvailable": {
+                    "type": "boolean"
+                  },
+                  "reviewTaskId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "reviewerId": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "run": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "attemptCount": {
+                        "minimum": 0,
+                        "type": "integer"
+                      },
+                      "automationId": {
+                        "format": "uuid",
+                        "type": ["string", "null"]
+                      },
+                      "deadLetter": {
+                        "type": "boolean"
+                      },
+                      "errorCode": {
+                        "type": ["string", "null"]
+                      },
+                      "errorMessage": {
+                        "type": ["string", "null"]
+                      },
+                      "finishedAt": {
+                        "format": "date-time",
+                        "type": ["string", "null"]
+                      },
+                      "id": {
+                        "format": "uuid",
+                        "type": "string"
+                      },
+                      "queuedAt": {
+                        "format": "date-time",
+                        "type": "string"
+                      },
+                      "startedAt": {
+                        "format": "date-time",
+                        "type": ["string", "null"]
+                      },
+                      "status": {
+                        "enum": [
+                          "queued",
+                          "running",
+                          "succeeded",
+                          "failed",
+                          "dead_letter",
+                          "skipped"
+                        ],
+                        "type": "string"
+                      },
+                      "workspaceId": {
+                        "format": "uuid",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "workspaceId",
+                      "automationId",
+                      "status",
+                      "attemptCount",
+                      "errorCode",
+                      "errorMessage",
+                      "deadLetter",
+                      "queuedAt",
+                      "startedAt",
+                      "finishedAt"
+                    ],
+                    "type": "object"
+                  },
+                  "sourceAvailable": {
+                    "type": "boolean"
+                  },
+                  "sourceChangedSinceStart": {
+                    "type": "boolean"
+                  },
+                  "waitId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "assistantKind",
+                  "run",
+                  "acceptedPlan",
+                  "acceptedPlanDigest",
+                  "waitId",
+                  "expectedTaskEditRevision",
+                  "expectedStatusEditRevision",
+                  "sourceAvailable",
+                  "currentSourceRevision",
+                  "reviewTaskId",
+                  "followUpTaskId",
+                  "reviewTaskAvailable",
+                  "followUpTaskAvailable",
+                  "decision",
+                  "decisionReason",
+                  "canApprove",
+                  "canRequestChanges",
+                  "canRetry",
+                  "canStop",
+                  "reasonCode",
+                  "documentTitle",
+                  "requesterId",
+                  "reviewerId",
+                  "note",
+                  "approvalNote",
+                  "reviewState",
+                  "reviewSnapshotId",
+                  "approvedVersionId",
+                  "approvedVersionHistoryId",
+                  "approvedVersionLabel",
+                  "autoTransitionStatus",
+                  "autoVersionOnApproval",
+                  "createHandoverTask",
+                  "automationOutcomes",
+                  "sourceChangedSinceStart",
+                  "previousReviewRunId",
+                  "createdAt",
+                  "decidedAt"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "items": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "acceptedPlan": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "actorId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "answers": {
+                      "additionalProperties": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "kind": {
+                            "enum": [
+                              "taskReferences",
+                              "document",
+                              "text",
+                              "boolean",
+                              "choice",
+                              "choices",
+                              "date",
+                              "dateTime",
+                              "members",
+                              "databaseDestination",
+                              "rowTemplate",
+                              "row",
+                              "rowSelection",
+                              "folder"
+                            ],
+                            "type": "string"
+                          },
+                          "value": {}
+                        },
+                        "required": ["kind", "value"],
+                        "type": "object"
+                      },
+                      "maxProperties": 128,
+                      "type": "object"
+                    },
+                    "autoTransitionStatus": {
+                      "type": "boolean"
+                    },
+                    "autoVersionOnApproval": {
+                      "type": "boolean"
+                    },
+                    "clientVersion": {
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "createHandoverTask": {
+                      "type": "boolean"
+                    },
+                    "deadlineAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "deadlineTimeZone": {
+                      "type": "string"
+                    },
+                    "destinationDatabaseId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "executionAvailable": {
+                      "type": "boolean"
+                    },
+                    "locale": {
+                      "type": "string"
+                    },
+                    "note": {
+                      "type": ["string", "null"]
+                    },
+                    "package": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "digest": {
+                          "pattern": "^[a-f0-9]{64}$",
+                          "type": "string"
+                        },
+                        "id": {
+                          "maxLength": 128,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "version": {
+                          "maxLength": 64,
+                          "type": "string"
+                        }
+                      },
+                      "required": ["id", "version", "digest"],
+                      "type": "object"
+                    },
+                    "previousReviewRunId": {
+                      "format": "uuid",
+                      "type": ["string", "null"]
+                    },
+                    "reviewerId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "sourceDocumentId": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "sourceExternalId": {
+                      "type": "string"
+                    },
+                    "sourceMetadataDeadline": {
+                      "format": "date-time",
+                      "type": ["string", "null"]
+                    },
+                    "sourceRevision": {
+                      "type": "string"
+                    },
+                    "target": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "databaseId": {
+                          "format": "uuid",
+                          "type": "string"
+                        },
+                        "taskId": {
+                          "format": "uuid",
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["databaseId", "taskId"],
+                      "type": "object"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "workspaceId": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "actorId",
+                    "workspaceId",
+                    "target",
+                    "package",
+                    "answers",
+                    "locale",
+                    "clientVersion",
+                    "sourceDocumentId",
+                    "sourceExternalId",
+                    "sourceRevision",
+                    "reviewerId",
+                    "destinationDatabaseId",
+                    "title",
+                    "deadlineAt",
+                    "deadlineTimeZone",
+                    "sourceMetadataDeadline",
+                    "note",
+                    "createHandoverTask",
+                    "autoTransitionStatus",
+                    "autoVersionOnApproval",
+                    "previousReviewRunId",
+                    "executionAvailable"
+                  ],
+                  "type": "object"
+                },
+                "acceptedPlanDigest": {
+                  "pattern": "^[a-f0-9]{64}$",
+                  "type": "string"
+                },
+                "approvalNote": {
+                  "type": ["string", "null"]
+                },
+                "approvedVersionHistoryId": {
+                  "type": ["string", "null"]
+                },
+                "approvedVersionId": {
+                  "format": "uuid",
+                  "type": ["string", "null"]
+                },
+                "approvedVersionLabel": {
+                  "type": ["string", "null"]
+                },
+                "assistantKind": {
+                  "const": "document_review"
+                },
+                "autoTransitionStatus": {
+                  "type": "boolean"
+                },
+                "autoVersionOnApproval": {
+                  "type": "boolean"
+                },
+                "automationOutcomes": {
+                  "anyOf": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "approvalVersionOutcome": {
+                          "type": ["string", "null"]
+                        },
+                        "decisionStatusKey": {
+                          "type": ["string", "null"]
+                        },
+                        "decisionStatusOutcome": {
+                          "enum": [
+                            "transitioned",
+                            "already_in_target",
+                            "schema_not_applicable",
+                            "edge_unavailable",
+                            "validation_blocked",
+                            null
+                          ],
+                          "type": ["string", "null"]
+                        },
+                        "handoverTaskSkipped": {
+                          "type": "boolean"
+                        },
+                        "renewedReviewDueAt": {
+                          "format": "date-time",
+                          "type": ["string", "null"]
+                        },
+                        "renewedValidUntil": {
+                          "format": "date-time",
+                          "type": ["string", "null"]
+                        },
+                        "startStatusKey": {
+                          "type": ["string", "null"]
+                        },
+                        "startStatusOutcome": {
+                          "enum": [
+                            "transitioned",
+                            "already_in_target",
+                            "schema_not_applicable",
+                            "edge_unavailable",
+                            "validation_blocked",
+                            null
+                          ],
+                          "type": ["string", "null"]
+                        },
+                        "validUntilPrecedesNextReview": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "startStatusOutcome",
+                        "startStatusKey",
+                        "decisionStatusOutcome",
+                        "decisionStatusKey",
+                        "handoverTaskSkipped",
+                        "renewedReviewDueAt",
+                        "renewedValidUntil",
+                        "validUntilPrecedesNextReview",
+                        "approvalVersionOutcome"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "canApprove": {
+                  "type": "boolean"
+                },
+                "canRequestChanges": {
+                  "type": "boolean"
+                },
+                "canRetry": {
+                  "type": "boolean"
+                },
+                "canStop": {
+                  "type": "boolean"
+                },
+                "createHandoverTask": {
+                  "type": "boolean"
+                },
+                "createdAt": {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "currentSourceRevision": {
+                  "type": ["string", "null"]
+                },
+                "decidedAt": {
+                  "format": "date-time",
+                  "type": ["string", "null"]
+                },
+                "decision": {
+                  "enum": ["approve", "request_changes", null],
+                  "type": ["string", "null"]
+                },
+                "decisionReason": {
+                  "type": ["string", "null"]
+                },
+                "documentTitle": {
+                  "type": ["string", "null"]
+                },
+                "expectedStatusEditRevision": {
+                  "type": ["integer", "null"]
+                },
+                "expectedTaskEditRevision": {
+                  "type": ["integer", "null"]
+                },
+                "followUpTaskAvailable": {
+                  "type": "boolean"
+                },
+                "followUpTaskId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "note": {
+                  "type": ["string", "null"]
+                },
+                "previousReviewRunId": {
+                  "format": "uuid",
+                  "type": ["string", "null"]
+                },
+                "reasonCode": {
+                  "type": ["string", "null"]
+                },
+                "requesterId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "reviewSnapshotId": {
+                  "type": ["string", "null"]
+                },
+                "reviewState": {
+                  "enum": [
+                    "pending",
+                    "approved",
+                    "changes_requested",
+                    "expired",
+                    "invalidated",
+                    "stopped",
+                    "failed"
+                  ],
+                  "type": "string"
+                },
+                "reviewTaskAvailable": {
+                  "type": "boolean"
+                },
+                "reviewTaskId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "reviewerId": {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "run": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "attemptCount": {
+                      "minimum": 0,
+                      "type": "integer"
+                    },
+                    "automationId": {
+                      "format": "uuid",
+                      "type": ["string", "null"]
+                    },
+                    "deadLetter": {
+                      "type": "boolean"
+                    },
+                    "errorCode": {
+                      "type": ["string", "null"]
+                    },
+                    "errorMessage": {
+                      "type": ["string", "null"]
+                    },
+                    "finishedAt": {
+                      "format": "date-time",
+                      "type": ["string", "null"]
+                    },
+                    "id": {
+                      "format": "uuid",
+                      "type": "string"
+                    },
+                    "queuedAt": {
+                      "format": "date-time",
+                      "type": "string"
+                    },
+                    "startedAt": {
+                      "format": "date-time",
+                      "type": ["string", "null"]
+                    },
+                    "status": {
+                      "enum": [
+                        "queued",
+                        "running",
+                        "succeeded",
+                        "failed",
+                        "dead_letter",
+                        "skipped"
+                      ],
+                      "type": "string"
+                    },
+                    "workspaceId": {
+                      "format": "uuid",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "workspaceId",
+                    "automationId",
+                    "status",
+                    "attemptCount",
+                    "errorCode",
+                    "errorMessage",
+                    "deadLetter",
+                    "queuedAt",
+                    "startedAt",
+                    "finishedAt"
+                  ],
+                  "type": "object"
+                },
+                "sourceAvailable": {
+                  "type": "boolean"
+                },
+                "sourceChangedSinceStart": {
+                  "type": "boolean"
+                },
+                "waitId": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "assistantKind",
+                "run",
+                "acceptedPlan",
+                "acceptedPlanDigest",
+                "waitId",
+                "expectedTaskEditRevision",
+                "expectedStatusEditRevision",
+                "sourceAvailable",
+                "currentSourceRevision",
+                "reviewTaskId",
+                "followUpTaskId",
+                "reviewTaskAvailable",
+                "followUpTaskAvailable",
+                "decision",
+                "decisionReason",
+                "canApprove",
+                "canRequestChanges",
+                "canRetry",
+                "canStop",
+                "reasonCode",
+                "documentTitle",
+                "requesterId",
+                "reviewerId",
+                "note",
+                "approvalNote",
+                "reviewState",
+                "reviewSnapshotId",
+                "approvedVersionId",
+                "approvedVersionHistoryId",
+                "approvedVersionLabel",
+                "autoTransitionStatus",
+                "autoVersionOnApproval",
+                "createHandoverTask",
+                "automationOutcomes",
+                "sourceChangedSinceStart",
+                "previousReviewRunId",
+                "createdAt",
+                "decidedAt"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "totalCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "activeReview",
+          "items",
+          "totalCount",
+          "hasMore"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:databases",
+      "targetType": "document_review",
+      "title": "Document Review List"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Runs read-only pre-flight diagnostics for requesting a formal document review on an existing document identified by workspace-local `external_id` (title, reviewer read/decide permissions, missing required metadata count, unresolved comment count, active review run, status schema capability, and suggested reviewer/deadline). Requires `read:docs` scope and document Read.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "reviewer_id": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "external_id"],
+        "type": "object"
+      },
+      "name": "document_review_preflight",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "activeReviewRunId": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "activeStatusSchemaKey": {
+            "type": ["string", "null"]
+          },
+          "canCreateNamedVersion": {
+            "type": "boolean"
+          },
+          "documentTitle": {
+            "type": "string"
+          },
+          "missingRequiredMetadataCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "reviewerCanDecide": {
+            "type": ["boolean", "null"]
+          },
+          "reviewerCanRead": {
+            "type": ["boolean", "null"]
+          },
+          "suggestedDeadlineAt": {
+            "format": "date-time",
+            "type": ["string", "null"]
+          },
+          "suggestedReviewerId": {
+            "format": "uuid",
+            "type": ["string", "null"]
+          },
+          "supportsAutoStatusTransition": {
+            "type": "boolean"
+          },
+          "unresolvedCommentCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "documentTitle",
+          "reviewerCanRead",
+          "reviewerCanDecide",
+          "missingRequiredMetadataCount",
+          "unresolvedCommentCount",
+          "activeReviewRunId",
+          "activeStatusSchemaKey",
+          "supportsAutoStatusTransition",
+          "canCreateNamedVersion",
+          "suggestedReviewerId",
+          "suggestedDeadlineAt"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:docs",
+      "targetType": "document_review",
+      "title": "Document Review Preflight"
     },
     {
       "access": "read",
@@ -119045,6 +121678,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -122727,8 +125389,8 @@
             "type": "string"
           },
           "editor_kind": {
-            "description": "Optional editor surface filter (`standard` for Virgultum pages/edgeless/presentations, `workbook` for GridCraft spreadsheets).",
-            "enum": ["standard", "workbook"],
+            "description": "Optional editor surface filter (`standard` for Virgultum pages/edgeless/presentations, `workbook` for spreadsheets, `text_document` for native text documents).",
+            "enum": ["standard", "workbook", "text_document"],
             "type": "string"
           },
           "limit": {
@@ -122771,7 +125433,7 @@
                 "type": "string"
               },
               "editorKind": {
-                "enum": ["standard", "workbook"],
+                "enum": ["standard", "workbook", "text_document"],
                 "type": "string"
               },
               "externalId": {
@@ -122932,12 +125594,18 @@
                 "role_changed",
                 "comment_mention",
                 "calendar_reminder",
+                "calendar_protocol_ready",
                 "database_row_reminder",
                 "database_row_assigned",
                 "database_task_changed",
                 "doc_shared",
                 "workspace_content_moved",
-                "document_changed"
+                "document_changed",
+                "document_review_requested",
+                "document_review_reminder",
+                "document_review_approved",
+                "document_review_changes_requested",
+                "document_review_attention_required"
               ],
               "type": "string"
             },
@@ -131787,6 +134455,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -131805,6 +134478,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -131827,6 +134503,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -131877,6 +134559,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -131895,6 +134582,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -131917,6 +134607,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -131979,6 +134675,11 @@
                                   "code": {
                                     "type": "boolean"
                                   },
+                                  "font_size": {
+                                    "maximum": 200,
+                                    "minimum": 6,
+                                    "type": "integer"
+                                  },
                                   "italic": {
                                     "type": "boolean"
                                   },
@@ -131997,6 +134698,9 @@
                                       "number": {
                                         "minimum": 1,
                                         "type": ["integer", "null"]
+                                      },
+                                      "number_style": {
+                                        "enum": ["decimal", "lower-roman"]
                                       },
                                       "placement": {
                                         "enum": ["footnote", "endnote", null]
@@ -132019,6 +134723,12 @@
                                     "type": "object"
                                   },
                                   "strike": {
+                                    "type": "boolean"
+                                  },
+                                  "subscript": {
+                                    "type": "boolean"
+                                  },
+                                  "superscript": {
                                     "type": "boolean"
                                   },
                                   "text": {
@@ -132089,6 +134799,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -132107,6 +134822,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -132129,6 +134847,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -132183,6 +134907,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -132201,6 +134930,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -132223,6 +134955,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -132285,6 +135023,9 @@
                   "number": {
                     "minimum": 1,
                     "type": ["integer", "null"]
+                  },
+                  "numberStyle": {
+                    "enum": ["decimal", "lower-roman"]
                   },
                   "placement": {
                     "enum": ["footnote", "endnote", null]
@@ -132586,6 +135327,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "cellSpans": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "column": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "row": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rowspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["row", "column", "colspan", "rowspan"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "density": {
                     "enum": ["normal", "compact"]
                   },
@@ -132611,6 +135378,11 @@
                             "code": {
                               "type": "boolean"
                             },
+                            "font_size": {
+                              "maximum": 200,
+                              "minimum": 6,
+                              "type": "integer"
+                            },
                             "italic": {
                               "type": "boolean"
                             },
@@ -132629,6 +135401,9 @@
                                 "number": {
                                   "minimum": 1,
                                   "type": ["integer", "null"]
+                                },
+                                "number_style": {
+                                  "enum": ["decimal", "lower-roman"]
                                 },
                                 "placement": {
                                   "enum": ["footnote", "endnote", null]
@@ -132651,6 +135426,12 @@
                               "type": "object"
                             },
                             "strike": {
+                              "type": "boolean"
+                            },
+                            "subscript": {
+                              "type": "boolean"
+                            },
+                            "superscript": {
                               "type": "boolean"
                             },
                             "text": {
@@ -132813,6 +135594,14 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "fontFamily": {
+                            "type": ["string", "null"]
+                          },
+                          "fontSize": {
+                            "maximum": 200,
+                            "minimum": 6,
+                            "type": "integer"
+                          },
                           "footnote": {
                             "additionalProperties": false,
                             "properties": {
@@ -132874,6 +135663,12 @@
                             "type": "integer"
                           },
                           "strike": {
+                            "type": "boolean"
+                          },
+                          "subscript": {
+                            "type": "boolean"
+                          },
+                          "superscript": {
                             "type": "boolean"
                           },
                           "text": {
@@ -133045,6 +135840,9 @@
                   "lineNumber": {
                     "type": ["boolean", "null"]
                   },
+                  "numberStyle": {
+                    "type": ["string", "null"]
+                  },
                   "order": {
                     "type": ["number", "null"]
                   },
@@ -133173,7 +135971,7 @@
                     "type": "array"
                   },
                   "editorKind": {
-                    "enum": ["standard", "workbook"],
+                    "enum": ["standard", "workbook", "text_document"],
                     "type": "string"
                   },
                   "externalId": {
@@ -133734,7 +136532,7 @@
             "type": "array"
           },
           "editor_kind": {
-            "enum": ["standard", "workbook", null],
+            "enum": ["standard", "workbook", "text_document", null],
             "type": ["string", "null"]
           },
           "folder_id": {
@@ -133838,7 +136636,7 @@
                   "type": "string"
                 },
                 "editorKind": {
-                  "enum": ["standard", "workbook"],
+                  "enum": ["standard", "workbook", "text_document"],
                   "type": "string"
                 },
                 "enrichment_diagnostics": {
@@ -136212,6 +139010,656 @@
       "requiredScope": "read:templates",
       "targetType": "template",
       "title": "Template Suggestions"
+    },
+    {
+      "access": "write",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Creates a new native text document (`.docx`) in a workspace. Optionally seeds initial body paragraphs atomically after creation and requires `idempotency_key`.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "folder_id": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": ["string", "null"]
+          },
+          "idempotency_key": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "locale": {
+            "maxLength": 32,
+            "minLength": 2,
+            "type": ["string", "null"]
+          },
+          "paragraphs": {
+            "items": {
+              "maxLength": 262144,
+              "type": "string"
+            },
+            "maxItems": 200,
+            "type": ["array", "null"]
+          },
+          "title": {
+            "maxLength": 255,
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "title", "idempotency_key"],
+        "type": "object"
+      },
+      "name": "text_doc_create",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "editorKind": {
+            "const": "text_document"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "packageFlavor": {
+            "type": "string"
+          },
+          "packageId": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "title",
+          "editorKind",
+          "revision",
+          "packageId",
+          "packageFlavor"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "write:docs",
+      "targetType": "text_doc",
+      "title": "Text Document Create"
+    },
+    {
+      "access": "write",
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": false
+      },
+      "description": "Applies 1..=50 live collaborative body mutations atomically to a native text document via `TextDocWriteMode::BodyMutate` with optimistic `expected_revision` checking, protection-lock enforcement, WebSocket peer wakeup, and required `idempotency_key`.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_revision": {
+            "maxLength": 256,
+            "minLength": 1,
+            "type": "string"
+          },
+          "external_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "idempotency_key": {
+            "maxLength": 160,
+            "minLength": 1,
+            "type": "string"
+          },
+          "operations": {
+            "items": {
+              "oneOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "insert_paragraph"
+                    },
+                    "after_block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": ["string", "null"]
+                    },
+                    "text": {
+                      "maxLength": 262144,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "text"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "append_text"
+                    },
+                    "block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "text": {
+                      "maxLength": 262144,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "block_id", "text"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "replace_paragraph_text"
+                    },
+                    "block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "text": {
+                      "maxLength": 262144,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "block_id", "text"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "delete_paragraph"
+                    },
+                    "block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": ["action", "block_id"],
+                  "type": "object"
+                },
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "action": {
+                      "const": "set_heading_level"
+                    },
+                    "block_id": {
+                      "maxLength": 256,
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "level": {
+                      "maximum": 6,
+                      "minimum": 1,
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["action", "block_id", "level"],
+                  "type": "object"
+                }
+              ]
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "type": "array"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "external_id",
+          "expected_revision",
+          "idempotency_key",
+          "operations"
+        ],
+        "type": "object"
+      },
+      "name": "text_doc_edit",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "affectedBlockIds": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "appliedCount": {
+            "maximum": 50,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "noop": {
+            "type": "boolean"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "revision",
+          "appliedCount",
+          "affectedBlockIds",
+          "noop"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "write:docs",
+      "targetType": "text_doc",
+      "title": "Text Document Edit"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Exports a native text document as `.docx` (or its native package flavor) or as an audited PDF (reusing server metadata-policy validation and approved fonts). Returns SHA-256, Bearer download path/URL, and optional `inlineBase64` capped at 2 MiB.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "format": {
+            "enum": ["docx", "pdf"],
+            "type": "string"
+          },
+          "history_id": {
+            "minimum": 1,
+            "type": ["integer", "null"]
+          },
+          "inline_base64": {
+            "default": false,
+            "type": ["boolean", "null"]
+          },
+          "markup_mode": {
+            "default": "all_markup",
+            "enum": ["all_markup", "no_markup", "original", null],
+            "type": ["string", "null"]
+          },
+          "selection": {
+            "enum": ["current", "original", "history", null],
+            "type": ["string", "null"]
+          },
+          "show_comments": {
+            "default": false,
+            "type": ["boolean", "null"]
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "external_id", "format"],
+        "type": "object"
+      },
+      "name": "text_doc_export",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "downloadPath": {
+            "type": "string"
+          },
+          "downloadUrl": {
+            "type": "string"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "format": {
+            "enum": ["docx", "pdf"],
+            "type": "string"
+          },
+          "inlineBase64": {
+            "type": "string"
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sha256": {
+            "maxLength": 64,
+            "minLength": 64,
+            "type": "string"
+          },
+          "sizeBytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "format",
+          "filename",
+          "mimeType",
+          "sizeBytes",
+          "sha256",
+          "downloadPath",
+          "downloadUrl"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:docs",
+      "targetType": "text_doc",
+      "title": "Text Document Export"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Reads authoritative metadata for a native text document: external ID, title, canonical Yjs revision, package flavor/size, edit state, protection flags, block/story counts, and word count. Requires `read:docs` scope and live document Read access.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "external_id"],
+        "type": "object"
+      },
+      "name": "text_doc_get",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "blocksCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "edited": {
+            "type": "boolean"
+          },
+          "editorKind": {
+            "const": "text_document"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "packageBytes": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "packageFlavor": {
+            "type": "string"
+          },
+          "protectedFlags": {
+            "additionalProperties": false,
+            "properties": {
+              "blocksEditing": {
+                "type": "boolean"
+              },
+              "editRestriction": {
+                "type": ["string", "null"]
+              },
+              "hasPasswordHash": {
+                "type": "boolean"
+              },
+              "protectFormatting": {
+                "type": "boolean"
+              },
+              "signed": {
+                "type": "boolean"
+              },
+              "writeProtected": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "signed",
+              "writeProtected",
+              "editRestriction",
+              "protectFormatting",
+              "hasPasswordHash",
+              "blocksEditing"
+            ],
+            "type": "object"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "sourceFormat": {
+            "type": "string"
+          },
+          "storyCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "title": {
+            "type": "string"
+          },
+          "wordCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "title",
+          "editorKind",
+          "revision",
+          "edited",
+          "sourceFormat",
+          "packageFlavor",
+          "packageBytes",
+          "protectedFlags",
+          "blocksCount",
+          "storyCount",
+          "wordCount"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:docs",
+      "targetType": "text_doc",
+      "title": "Text Document Get"
+    },
+    {
+      "access": "read",
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "description": "Reads content from a native text document directly from its canonical Yjs state as bounded paginated blocks (default), Markdown, or plain text, along with extracted headings, canonical revision, and word count.",
+      "inputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "external_id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "format": {
+            "default": "blocks",
+            "enum": ["blocks", "markdown", "plain_text"],
+            "type": "string"
+          },
+          "limit": {
+            "default": 50,
+            "maximum": 200,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "offset": {
+            "default": 0,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspace_id": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": ["workspace_id", "external_id"],
+        "type": "object"
+      },
+      "name": "text_doc_read",
+      "outputSchema": {
+        "additionalProperties": false,
+        "properties": {
+          "blocks": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "blockId": {
+                  "type": "string"
+                },
+                "headingLevel": {
+                  "maximum": 9,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "kind": {
+                  "enum": ["paragraph", "table"],
+                  "type": "string"
+                },
+                "order": {
+                  "type": "string"
+                },
+                "storyId": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": ["blockId", "storyId", "order", "kind", "text"],
+              "type": "object"
+            },
+            "maxItems": 200,
+            "type": "array"
+          },
+          "externalId": {
+            "type": "string"
+          },
+          "format": {
+            "enum": ["blocks", "markdown", "plain_text"],
+            "type": "string"
+          },
+          "headings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "nextOffset": {
+            "minimum": 0,
+            "type": ["integer", "null"]
+          },
+          "partial": {
+            "type": "boolean"
+          },
+          "revision": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "totalBlocks": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "wordCount": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "workspaceId": {
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "workspaceId",
+          "externalId",
+          "title",
+          "revision",
+          "format",
+          "headings",
+          "totalBlocks",
+          "nextOffset",
+          "truncated",
+          "partial",
+          "wordCount"
+        ],
+        "type": "object"
+      },
+      "requiredScope": "read:docs",
+      "targetType": "text_doc",
+      "title": "Text Document Read"
     },
     {
       "access": "read",
@@ -139395,6 +142843,35 @@
                   {
                     "additionalProperties": false,
                     "properties": {
+                      "cellSpans": {
+                        "description": "Merged anchor cells (colspan > 1 or rowspan > 1). Covered slots in rows must be empty; spans must not overlap or cross headerRows.",
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "colspan": {
+                              "maximum": 100,
+                              "minimum": 1,
+                              "type": "integer"
+                            },
+                            "column": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "row": {
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "rowspan": {
+                              "maximum": 2000,
+                              "minimum": 1,
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["row", "column", "colspan", "rowspan"],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
                       "headerRows": {
                         "description": "Number of leading header rows, bounded by the row count. Zero means no header; omission preserves the absent native property.",
                         "minimum": 0,
@@ -140007,6 +143484,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -140025,6 +143507,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -140047,6 +143532,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -140097,6 +143588,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -140115,6 +143611,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -140137,6 +143636,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -140199,6 +143704,11 @@
                                   "code": {
                                     "type": "boolean"
                                   },
+                                  "font_size": {
+                                    "maximum": 200,
+                                    "minimum": 6,
+                                    "type": "integer"
+                                  },
                                   "italic": {
                                     "type": "boolean"
                                   },
@@ -140217,6 +143727,9 @@
                                       "number": {
                                         "minimum": 1,
                                         "type": ["integer", "null"]
+                                      },
+                                      "number_style": {
+                                        "enum": ["decimal", "lower-roman"]
                                       },
                                       "placement": {
                                         "enum": ["footnote", "endnote", null]
@@ -140239,6 +143752,12 @@
                                     "type": "object"
                                   },
                                   "strike": {
+                                    "type": "boolean"
+                                  },
+                                  "subscript": {
+                                    "type": "boolean"
+                                  },
+                                  "superscript": {
                                     "type": "boolean"
                                   },
                                   "text": {
@@ -140309,6 +143828,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -140327,6 +143851,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -140349,6 +143876,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -140403,6 +143936,11 @@
                         "code": {
                           "type": "boolean"
                         },
+                        "font_size": {
+                          "maximum": 200,
+                          "minimum": 6,
+                          "type": "integer"
+                        },
                         "italic": {
                           "type": "boolean"
                         },
@@ -140421,6 +143959,9 @@
                             "number": {
                               "minimum": 1,
                               "type": ["integer", "null"]
+                            },
+                            "number_style": {
+                              "enum": ["decimal", "lower-roman"]
                             },
                             "placement": {
                               "enum": ["footnote", "endnote", null]
@@ -140443,6 +143984,12 @@
                           "type": "object"
                         },
                         "strike": {
+                          "type": "boolean"
+                        },
+                        "subscript": {
+                          "type": "boolean"
+                        },
+                        "superscript": {
                           "type": "boolean"
                         },
                         "text": {
@@ -140505,6 +144052,9 @@
                   "number": {
                     "minimum": 1,
                     "type": ["integer", "null"]
+                  },
+                  "numberStyle": {
+                    "enum": ["decimal", "lower-roman"]
                   },
                   "placement": {
                     "enum": ["footnote", "endnote", null]
@@ -140806,6 +144356,32 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "cellSpans": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "colspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "column": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "row": {
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "rowspan": {
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": ["row", "column", "colspan", "rowspan"],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "density": {
                     "enum": ["normal", "compact"]
                   },
@@ -140831,6 +144407,11 @@
                             "code": {
                               "type": "boolean"
                             },
+                            "font_size": {
+                              "maximum": 200,
+                              "minimum": 6,
+                              "type": "integer"
+                            },
                             "italic": {
                               "type": "boolean"
                             },
@@ -140849,6 +144430,9 @@
                                 "number": {
                                   "minimum": 1,
                                   "type": ["integer", "null"]
+                                },
+                                "number_style": {
+                                  "enum": ["decimal", "lower-roman"]
                                 },
                                 "placement": {
                                   "enum": ["footnote", "endnote", null]
@@ -140871,6 +144455,12 @@
                               "type": "object"
                             },
                             "strike": {
+                              "type": "boolean"
+                            },
+                            "subscript": {
+                              "type": "boolean"
+                            },
+                            "superscript": {
                               "type": "boolean"
                             },
                             "text": {
@@ -141033,6 +144623,14 @@
                             "minimum": 0,
                             "type": "integer"
                           },
+                          "fontFamily": {
+                            "type": ["string", "null"]
+                          },
+                          "fontSize": {
+                            "maximum": 200,
+                            "minimum": 6,
+                            "type": "integer"
+                          },
                           "footnote": {
                             "additionalProperties": false,
                             "properties": {
@@ -141094,6 +144692,12 @@
                             "type": "integer"
                           },
                           "strike": {
+                            "type": "boolean"
+                          },
+                          "subscript": {
+                            "type": "boolean"
+                          },
+                          "superscript": {
                             "type": "boolean"
                           },
                           "text": {
@@ -141264,6 +144868,9 @@
                   },
                   "lineNumber": {
                     "type": ["boolean", "null"]
+                  },
+                  "numberStyle": {
+                    "type": ["string", "null"]
                   },
                   "order": {
                     "type": ["number", "null"]
@@ -153550,6 +157157,10 @@
           "DatabaseTaskSummary": {
             "additionalProperties": false,
             "properties": {
+              "activeDocumentReviewRunId": {
+                "format": "uuid",
+                "type": ["string", "null"]
+              },
               "assignees": {
                 "items": {
                   "additionalProperties": false,
@@ -153615,6 +157226,10 @@
                 "type": ["string", "null"]
               },
               "descriptionPreview": {
+                "type": ["string", "null"]
+              },
+              "documentReviewRole": {
+                "enum": ["review", "follow_up", null],
                 "type": ["string", "null"]
               },
               "due": {
@@ -153705,7 +157320,9 @@
               "hasPriority",
               "isSubtask",
               "hasDependencies",
-              "blockers"
+              "blockers",
+              "activeDocumentReviewRunId",
+              "documentReviewRole"
             ],
             "type": "object"
           },

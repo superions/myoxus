@@ -380,16 +380,20 @@ opt-level     = 1
   [profile.release.package."*"]
   opt-level = 3
 
-  # Measured in V1P2-24 (2026-12-24, dev-02, 22 vCPU / 15 GiB RAM + 15 GiB swap,
-  # CARGO_BUILD_JOBS=16): compiling monolithic `myoxus-api` (75k+ lines of
-  # `async-graphql` `#[Object]` macro expansions) at `opt-level = 1` triggers
-  # LLVM OOM `SIGKILL` at both `codegen-units = 16` (6m37s) and `256` (5m07s).
+  # Measured in V1P2-24 (2026-12-24) and re-measured after SC-06/SC-07
+  # `MergedObject` root deduplication and `AdminRoot` decomposition (2027-01-01,
+  # dev-02, 22 vCPU / 15 GiB RAM + 15 GiB swap, CARGO_BUILD_JOBS=16,
+  # codegen-units=16): compiling `myoxus-api --lib` at `opt-level = 0` succeeds
+  # deterministically in 3m42s (226s wall, 11.72 GiB peak RSS / 0.31 GiB swap,
+  # zero OOMs), whereas `opt-level = 1` still triggers kernel OOM `SIGKILL` at
+  # 4m00s (13.42 GiB peak RSS + 2.07 GiB swap = 15.47 GiB total) because the
+  # full `async-graphql` schema still compiles in one crate unit.
   # Keeping `myoxus-api` at `opt-level = 0` preserves deterministic CI release
-  # builds (~3m35s unit, zero OOMs) while keeping transport hotpaths fast via
-  # `Arc<ApiStateInner>` O(1) cloning, per-request GraphQL session caching,
-  # stateless `/live`, and downward relocation of non-transport helpers into
-  # `opt-level = 1` (`myoxus-application`) / `opt-level = 3` (`yjs`) crates
-  # (-44.3% peak RSS, -28.8% mixed CPU, -91.2% WS reconnect p95, -96.8% `/live` CPU).
+  # builds while keeping transport hotpaths fast via `Arc<ApiStateInner>` O(1)
+  # cloning, per-request GraphQL session caching, stateless `/live`, and
+  # downward relocation of non-transport helpers into `opt-level = 1`
+  # (`myoxus-application`) / `opt-level = 3` (`yjs`) crates (-44.3% peak RSS,
+  # -28.8% mixed CPU, -91.2% WS reconnect p95, -96.8% `/live` CPU).
   [profile.release.package.myoxus-api]
   opt-level = 0
 

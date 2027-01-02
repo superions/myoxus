@@ -390,22 +390,22 @@ pub async fn materialize_selected_document(
     .load
     .load_full_doc_with_revision_bounded(workspace_id, doc_id, max_bytes)
     .await?;
-  let extracted_word_doc = if metadata.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+  let extracted_text_doc = if metadata.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
     Some(
-      crate::word_doc::text_extract::extract_word_doc_text_from_yjs(&state.payload)
+      crate::text_doc::text_extract::extract_text_doc_text_from_yjs(&state.payload)
         .map_err(|_| AuthError::InvalidInput("selected word document could not be extracted".into()))?,
     )
-  } else if let Some(word_doc) = crate::word_doc::text_extract::decode_if_word_doc_yjs(&state.payload)
+  } else if let Some(text_doc) = crate::text_doc::text_extract::decode_if_text_doc_yjs(&state.payload)
     .map_err(|_| AuthError::InvalidInput("selected document could not be decoded".into()))?
   {
     Some(
-      crate::word_doc::text_extract::extract_word_doc_text_from_doc(&word_doc)
+      crate::text_doc::text_extract::extract_text_doc_text_from_doc(&text_doc)
         .map_err(|_| AuthError::InvalidInput("selected word document could not be extracted".into()))?,
     )
   } else {
     None
   };
-  if let Some(extracted) = extracted_word_doc {
+  if let Some(extracted) = extracted_text_doc {
     let body = if extracted.markdown.trim().is_empty() {
       extracted.plain_text
     } else {

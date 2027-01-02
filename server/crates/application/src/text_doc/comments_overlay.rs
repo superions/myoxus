@@ -20,15 +20,15 @@ use craft_wordmodel::props::CharProps;
 use craft_wordmodel::{Block, Comment, Document, Paragraph, Part, PartKind, para_block};
 use uuid::Uuid;
 
-use super::comments::assign_word_durable_ids;
-use super::materialize::{WordDocCommentsOverlay, WordDocMaterializeError};
+use super::comments::assign_text_doc_durable_ids;
+use super::materialize::{TextDocCommentsOverlay, TextDocMaterializeError};
 
 /// No-op overlay kept for callers that explicitly disable Postgres comment overlay.
 #[derive(Debug, Default, Clone)]
-pub struct NoopWordDocCommentsOverlay;
+pub struct NoopTextDocCommentsOverlay;
 
-impl WordDocCommentsOverlay for NoopWordDocCommentsOverlay {
-  fn apply(&mut self, _doc: &mut Document) -> Result<(), WordDocMaterializeError> {
+impl TextDocCommentsOverlay for NoopTextDocCommentsOverlay {
+  fn apply(&mut self, _doc: &mut Document) -> Result<(), TextDocMaterializeError> {
     Ok(())
   }
 }
@@ -38,7 +38,7 @@ impl WordDocCommentsOverlay for NoopWordDocCommentsOverlay {
 pub struct OverlayCommentRecord {
   pub id: Uuid,
   pub parent_id: Option<Uuid>,
-  pub word_durable_id: Option<String>,
+  pub text_doc_durable_id: Option<String>,
   pub author_name: String,
   pub author_initials: String,
   pub created_at_iso: String,
@@ -49,16 +49,16 @@ pub struct OverlayCommentRecord {
 
 /// Authoritative overlay mapping live Postgres comments onto `craft_wordmodel::Document`.
 #[derive(Debug, Clone)]
-pub struct PostgresWordDocCommentsOverlay {
+pub struct PostgresTextDocCommentsOverlay {
   records: Vec<OverlayCommentRecord>,
   uuid_to_cid: HashMap<Uuid, u32>,
   durable_to_cid: HashMap<String, u32>,
   remap_raw_package: bool,
 }
 
-impl PostgresWordDocCommentsOverlay {
+impl PostgresTextDocCommentsOverlay {
   /// Construct an overlay for a materialized Yjs document whose anchors were
-  /// already resolved through [`WordDocCommentsOverlay::resolve_durable_id`].
+  /// already resolved through [`TextDocCommentsOverlay::resolve_durable_id`].
   pub fn new(records: Vec<OverlayCommentRecord>) -> Self {
     let mut uuid_to_cid = HashMap::with_capacity(records.len());
     let mut durable_to_cid = HashMap::new();
@@ -67,7 +67,12 @@ impl PostgresWordDocCommentsOverlay {
       let cid = next_id;
       next_id = next_id.saturating_add(1).max(1);
       uuid_to_cid.insert(rec.id, cid);
-      if let Some(durable) = rec.word_durable_id.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+      if let Some(durable) = rec
+        .text_doc_durable_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+      {
         durable_to_cid.entry(durable.to_owned()).or_insert(cid);
       }
     }
@@ -94,7 +99,7 @@ impl PostgresWordDocCommentsOverlay {
   }
 }
 
-impl WordDocCommentsOverlay for PostgresWordDocCommentsOverlay {
+impl TextDocCommentsOverlay for PostgresTextDocCommentsOverlay {
   fn resolve_durable_id(&mut self, durable_id: &str) -> Option<Option<u32>> {
     let trimmed = durable_id.trim();
     if trimmed.is_empty() {
@@ -104,11 +109,11 @@ impl WordDocCommentsOverlay for PostgresWordDocCommentsOverlay {
     Some(self.durable_to_cid.get(trimmed).copied())
   }
 
-  fn apply(&mut self, doc: &mut Document) -> Result<(), WordDocMaterializeError> {
+  fn apply(&mut self, doc: &mut Document) -> Result<(), TextDocMaterializeError> {
     // 0. For raw `.docx` packages, remap existing package CommentStart/End IDs
     //    via durable_id -> new Postgres cid BEFORE clearing `doc.comments`.
     if self.remap_raw_package {
-      let pkg_id_to_durable = assign_word_durable_ids(doc);
+      let pkg_id_to_durable = assign_text_doc_durable_ids(doc);
       let old_to_new: HashMap<u32, u32> = pkg_id_to_durable
         .into_iter()
         .filter_map(|(old_cid, durable)| {
@@ -156,7 +161,7 @@ impl WordDocCommentsOverlay for PostgresWordDocCommentsOverlay {
 
       let parent = rec.parent_id.and_then(|pid| self.uuid_to_cid.get(&pid).copied());
       let durable_id = rec
-        .word_durable_id
+        .text_doc_durable_id
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -395,8 +400,8 @@ fn attach_quote_anchor(blocks: &mut [Arc<Block>], cid: u32, quote: &str) -> bool
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::word_doc::comments::{
-    build_doc_comment_content, extract_comment_plain_text, extract_imported_word_doc_comments,
+  use crate::text_doc::comments::{
+    build_doc_comment_content, extract_comment_plain_text, extract_imported_text_doc_comments,
   };
 
   #[test]
@@ -464,11 +469,11 @@ mod tests {
       },
     );
 
-    let extracted = extract_imported_word_doc_comments(&doc);
+    let extracted = extract_imported_text_doc_comments(&doc);
     assert_eq!(extracted.len(), 2);
     // Empty date_utc falls back cleanly to `comment.date`.
     assert_eq!(extracted[0].date_utc.as_deref(), Some("2026-12-29T10:00:00Z"));
-    assert_eq!(extracted[1].word_durable_id, "BBBBBBBB");
+    assert_eq!(extracted[1].text_doc_durable_id, "BBBBBBBB");
 
     // Envelope must use canonical Virgultum schema (`myoxus:page` -> `myoxus:note` -> `myoxus:paragraph`).
     let envelope = build_doc_comment_content("Line 1\n\nLine 3", Some("beta"));
@@ -489,11 +494,11 @@ mod tests {
     // plus a new empty-body quote-fallback comment (cid=2).
     let surviving_uuid = Uuid::new_v4();
     let quote_uuid = Uuid::new_v4();
-    let mut overlay = PostgresWordDocCommentsOverlay::for_raw_package(vec![
+    let mut overlay = PostgresTextDocCommentsOverlay::for_raw_package(vec![
       OverlayCommentRecord {
         id: surviving_uuid,
         parent_id: None,
-        word_durable_id: Some("BBBBBBBB".to_owned()),
+        text_doc_durable_id: Some("BBBBBBBB".to_owned()),
         author_name: "Alice Reviewer".to_owned(),
         author_initials: "AR".to_owned(),
         created_at_iso: "2026-12-30T10:00:00Z".to_owned(),
@@ -504,7 +509,7 @@ mod tests {
       OverlayCommentRecord {
         id: quote_uuid,
         parent_id: None,
-        word_durable_id: Some("CCCCCCCC".to_owned()),
+        text_doc_durable_id: Some("CCCCCCCC".to_owned()),
         author_name: "Carol Quote".to_owned(),
         author_initials: "CQ".to_owned(),
         created_at_iso: "2026-12-30T12:00:00Z".to_owned(),

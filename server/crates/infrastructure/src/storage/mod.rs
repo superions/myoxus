@@ -279,7 +279,7 @@ impl StorageAdapter {
   /// Borrow a clone of the underlying opendal operator.
   ///
   /// Used by typed sub-stores (e.g. [`crate::pdf_export::PdfBlobStore`],
-  /// [`WordDocPackageStore`]) that want to share the same backend configuration
+  /// [`TextDocPackageStore`]) that want to share the same backend configuration
   /// (Fs vs. S3) but enforce their own path conventions on top of it.
   pub fn operator(&self) -> Operator {
     self.op.clone()
@@ -1204,16 +1204,16 @@ impl BlobStoragePort for StorageAdapter {
   }
 }
 
-/// Typed object-store adapter for immutable `WordDocument` packages under
-/// `StorageObjectNamespace::WordDocPackages` (`word-doc-packages/{object_id}`).
+/// Typed object-store adapter for immutable `TextDocument` packages under
+/// `StorageObjectNamespace::TextDocPackages` (`text-doc-packages/{object_id}`).
 #[derive(Clone)]
-pub struct WordDocPackageStore {
+pub struct TextDocPackageStore {
   op: Operator,
 }
 
-impl WordDocPackageStore {
-  /// Object key prefix owned exclusively by `WordDocPackageStore`.
-  pub const NAMESPACE_PREFIX: &str = "word-doc-packages/";
+impl TextDocPackageStore {
+  /// Object key prefix owned exclusively by `TextDocPackageStore`.
+  pub const NAMESPACE_PREFIX: &str = "text-doc-packages/";
 
   /// Construct from any configured opendal operator.
   pub fn new(op: Operator) -> Self {
@@ -1225,7 +1225,7 @@ impl WordDocPackageStore {
     format!("{}{object_id}", Self::NAMESPACE_PREFIX)
   }
 
-  /// Validate that `object_key` belongs strictly to `word-doc-packages/{id}`
+  /// Validate that `object_key` belongs strictly to `text-doc-packages/{id}`
   /// with no traversal or extra path segments.
   pub fn validate_package_key(object_key: &str) -> Result<&str, myoxus_domain::repositories::RepositoryError> {
     use myoxus_domain::repositories::RepositoryError;
@@ -1241,13 +1241,13 @@ impl WordDocPackageStore {
 
   fn map_opendal_err(key: &str, err: opendal::Error) -> myoxus_domain::repositories::RepositoryError {
     if err.kind() == opendal::ErrorKind::NotFound {
-      return myoxus_domain::repositories::RepositoryError::NotFound("word_doc_package");
+      return myoxus_domain::repositories::RepositoryError::NotFound("text_doc_package");
     }
     error!(key, error = %err, "opendal error in word doc package store");
     myoxus_domain::repositories::RepositoryError::Storage(err.to_string())
   }
 
-  /// Store an immutable Word package under a fresh `word-doc-packages/{object_id}`
+  /// Store an immutable Word package under a fresh `text-doc-packages/{object_id}`
   /// key, returning `(object_key, sha256, package_bytes)`.
   #[instrument(skip(self, bytes), fields(bytes = bytes.len()), err)]
   pub async fn put_package(
@@ -1255,12 +1255,12 @@ impl WordDocPackageStore {
     bytes: &[u8],
   ) -> Result<(String, [u8; 32], u64), myoxus_domain::repositories::RepositoryError> {
     use myoxus_domain::repositories::RepositoryError;
-    use myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES;
+    use myoxus_domain::text_doc::TEXT_DOC_MAX_PACKAGE_BYTES;
     use sha2::{Digest, Sha256};
 
     let size = u64::try_from(bytes.len())
       .map_err(|_| RepositoryError::Validation("word document package exceeds byte limit".into()))?;
-    if size == 0 || size > WORD_DOC_MAX_PACKAGE_BYTES {
+    if size == 0 || size > TEXT_DOC_MAX_PACKAGE_BYTES {
       return Err(RepositoryError::Validation(
         "word document package size must be between 1 and 104857600 bytes".into(),
       ));
@@ -1277,12 +1277,12 @@ impl WordDocPackageStore {
     Ok((object_key, sha256, size))
   }
 
-  /// Download an immutable Word package by its `word-doc-packages/{object_id}` key,
-  /// enforcing [`myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES`].
+  /// Download an immutable Word package by its `text-doc-packages/{object_id}` key,
+  /// enforcing [`myoxus_domain::text_doc::TEXT_DOC_MAX_PACKAGE_BYTES`].
   #[instrument(skip(self), err)]
   pub async fn get_package(&self, object_key: &str) -> Result<Vec<u8>, myoxus_domain::repositories::RepositoryError> {
     use myoxus_domain::repositories::RepositoryError;
-    use myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES;
+    use myoxus_domain::text_doc::TEXT_DOC_MAX_PACKAGE_BYTES;
 
     let validated = Self::validate_package_key(object_key)?;
     let stat = self
@@ -1290,7 +1290,7 @@ impl WordDocPackageStore {
       .stat(validated)
       .await
       .map_err(|e| Self::map_opendal_err(validated, e))?;
-    if stat.content_length() == 0 || stat.content_length() > WORD_DOC_MAX_PACKAGE_BYTES {
+    if stat.content_length() == 0 || stat.content_length() > TEXT_DOC_MAX_PACKAGE_BYTES {
       return Err(RepositoryError::Validation(
         "word document package exceeds size limits".into(),
       ));
@@ -1301,7 +1301,7 @@ impl WordDocPackageStore {
       .await
       .map_err(|e| Self::map_opendal_err(validated, e))?;
     let bytes = data.to_vec();
-    if bytes.is_empty() || (bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
+    if bytes.is_empty() || (bytes.len() as u64) > TEXT_DOC_MAX_PACKAGE_BYTES {
       return Err(RepositoryError::Validation(
         "word document package exceeds size limits".into(),
       ));
@@ -1322,7 +1322,7 @@ impl WordDocPackageStore {
 }
 
 #[async_trait]
-impl myoxus_application::ports::blob::WordDocPackageStoragePort for WordDocPackageStore {
+impl myoxus_application::ports::blob::TextDocPackageStoragePort for TextDocPackageStore {
   async fn put_package(
     &self,
     bytes: &[u8],
@@ -1712,16 +1712,16 @@ mod tests {
   }
 
   #[tokio::test]
-  async fn word_doc_package_store_roundtrip_and_namespace_guards() {
+  async fn text_doc_package_store_roundtrip_and_namespace_guards() {
     use sha2::{Digest, Sha256};
 
     let root = tempfile::tempdir().expect("owned temporary storage");
     let adapter = StorageAdapter::new_fs(root.path().to_str().unwrap()).expect("fs adapter");
-    let pkg_store = WordDocPackageStore::new(adapter.operator());
+    let pkg_store = TextDocPackageStore::new(adapter.operator());
 
     let payload = b"PK\x03\x04word-package-payload";
     let (key, sha, bytes) = pkg_store.put_package(payload).await.expect("put_package");
-    assert!(key.starts_with(WordDocPackageStore::NAMESPACE_PREFIX));
+    assert!(key.starts_with(TextDocPackageStore::NAMESPACE_PREFIX));
     assert_eq!(bytes, payload.len() as u64);
     assert_eq!(sha, <[u8; 32]>::from(Sha256::digest(payload)));
 
@@ -1730,8 +1730,8 @@ mod tests {
 
     assert!(pkg_store.put_package(b"").await.is_err());
     assert!(pkg_store.get_package("blobs/not-word-pkg").await.is_err());
-    assert!(pkg_store.get_package("word-doc-packages/../escape").await.is_err());
-    assert!(pkg_store.get_package("word-doc-packages/a/nested").await.is_err());
+    assert!(pkg_store.get_package("text-doc-packages/../escape").await.is_err());
+    assert!(pkg_store.get_package("text-doc-packages/a/nested").await.is_err());
 
     pkg_store.delete(&key).await.expect("delete");
     pkg_store.delete(&key).await.expect("idempotent delete");

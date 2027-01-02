@@ -11,8 +11,8 @@ use bytes::Bytes;
 use chrono::Utc;
 use myoxus_application::auth::AuthError;
 use myoxus_application::doc::{
-  DocService, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, ValidatedExternalYjsUpdate,
-  WordDocWriteMode,
+  DocService, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget, TextDocWriteMode,
+  ValidatedExternalYjsUpdate,
 };
 use myoxus_application::git_sync::export::{
   GitSyncManifest, GitSyncManifestDocument, GitSyncManifestFolder, GitSyncManifestOverview,

@@ -2952,13 +2952,13 @@ impl McpPhase5Services for ApiPhase5Services {
                 .await?;
               (output.title, "pptx", output.bytes, output.warnings)
             }
-            Source::WordDocument(id) if matches!(input.page_format, SelectionPageFormat::Pdf) => {
+            Source::TextDocument(id) if matches!(input.page_format, SelectionPageFormat::Pdf) => {
               let (bytes, title) = crate::handlers::word_doc::render_word_pdf_authorized(
                 &self.state,
                 actor_id,
                 workspace_id,
                 id,
-                myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+                myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
                 false,
               )
               .await
@@ -2975,7 +2975,7 @@ impl McpPhase5Services for ApiPhase5Services {
               })?;
               (title, "pdf", bytes, vec![])
             }
-            Source::WordDocument(id) => {
+            Source::TextDocument(id) => {
               let source = myoxus_application::permission::DocResource {
                 user_id: actor_id,
                 workspace_id,
@@ -2986,20 +2986,20 @@ impl McpPhase5Services for ApiPhase5Services {
                 .word_doc_service()
                 .export_package_bytes(
                   &source,
-                  myoxus_application::word_doc::WordDocPackageSelection::Current,
+                  myoxus_application::text_doc::TextDocPackageSelection::Current,
                   false,
                   None,
                 )
                 .await
                 .map_err(|err| match err {
-                  myoxus_application::word_doc::WordDocServiceError::Auth(auth_err) => map_auth_err(auth_err),
-                  myoxus_application::word_doc::WordDocServiceError::Materialize(
-                    myoxus_application::word_doc::WordDocMaterializeError::ExceedsMaxBytes,
+                  myoxus_application::text_doc::TextDocServiceError::Auth(auth_err) => map_auth_err(auth_err),
+                  myoxus_application::text_doc::TextDocServiceError::Materialize(
+                    myoxus_application::text_doc::TextDocMaterializeError::ExceedsMaxBytes,
                   ) => McpPhase5Error::TooLarge("Word document exceeds size limit".to_string()),
-                  myoxus_application::word_doc::WordDocServiceError::Materialize(err) => {
+                  myoxus_application::text_doc::TextDocServiceError::Materialize(err) => {
                     McpPhase5Error::InvalidInput(err.to_string())
                   }
-                  myoxus_application::word_doc::WordDocServiceError::Import(err) => {
+                  myoxus_application::text_doc::TextDocServiceError::Import(err) => {
                     McpPhase5Error::InvalidInput(err.to_string())
                   }
                 })?;

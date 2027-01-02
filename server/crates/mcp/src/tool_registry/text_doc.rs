@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! MCP WordCraft Text Document (`word_doc_*`) tool definitions and strict output schemas (`WD-13`).
+//! MCP Text Document (`text_doc_*`) tool definitions and strict output schemas.
 
 use serde_json::{Value, json};
 
@@ -63,10 +63,10 @@ fn edit_operation_schema() -> Value {
 
 pub(super) fn tools() -> Vec<Value> {
   vec![
-    // 1. word_doc_create
+    // 1. text_doc_create
     json!({
-      "name": "word_doc_create",
-      "description": "Creates a new native WordCraft Text document (`.docx`) in a workspace. Optionally seeds initial body paragraphs atomically after creation and requires `idempotency_key`.",
+      "name": "text_doc_create",
+      "description": "Creates a new native text document (`.docx`) in a workspace. Optionally seeds initial body paragraphs atomically after creation and requires `idempotency_key`.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -85,10 +85,10 @@ pub(super) fn tools() -> Vec<Value> {
         }
       }
     }),
-    // 2. word_doc_get
+    // 2. text_doc_get
     json!({
-      "name": "word_doc_get",
-      "description": "Reads authoritative metadata for a native WordCraft Text document: external ID, title, canonical Yjs revision, package flavor/size, edit state, protection flags, block/story counts, and word count. Requires `read:docs` scope and live document Read access.",
+      "name": "text_doc_get",
+      "description": "Reads authoritative metadata for a native text document: external ID, title, canonical Yjs revision, package flavor/size, edit state, protection flags, block/story counts, and word count. Requires `read:docs` scope and live document Read access.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -99,10 +99,10 @@ pub(super) fn tools() -> Vec<Value> {
         }
       }
     }),
-    // 3. word_doc_read
+    // 3. text_doc_read
     json!({
-      "name": "word_doc_read",
-      "description": "Reads content from a native WordCraft Text document directly from its canonical `myoxus:word-doc` Yjs state as bounded paginated blocks (default), Markdown, or plain text, along with extracted headings, canonical revision, and word count.",
+      "name": "text_doc_read",
+      "description": "Reads content from a native text document directly from its canonical Yjs state as bounded paginated blocks (default), Markdown, or plain text, along with extracted headings, canonical revision, and word count.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -116,10 +116,10 @@ pub(super) fn tools() -> Vec<Value> {
         }
       }
     }),
-    // 4. word_doc_edit
+    // 4. text_doc_edit
     json!({
-      "name": "word_doc_edit",
-      "description": "Applies 1..=50 live collaborative body mutations atomically to a native WordCraft Text document via `WordDocWriteMode::BodyMutate` with optimistic `expected_revision` checking, protection-lock enforcement, WebSocket peer wakeup, and required `idempotency_key`.",
+      "name": "text_doc_edit",
+      "description": "Applies 1..=50 live collaborative body mutations atomically to a native text document via `TextDocWriteMode::BodyMutate` with optimistic `expected_revision` checking, protection-lock enforcement, WebSocket peer wakeup, and required `idempotency_key`.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -138,10 +138,10 @@ pub(super) fn tools() -> Vec<Value> {
         }
       }
     }),
-    // 5. word_doc_export
+    // 5. text_doc_export
     json!({
-      "name": "word_doc_export",
-      "description": "Exports a native WordCraft Text document as `.docx` (or its native package flavor) or as an audited WordCraft PDF (reusing server metadata-policy validation and approved fonts). Returns SHA-256, Bearer download path/URL, and optional `inlineBase64` capped at 2 MiB.",
+      "name": "text_doc_export",
+      "description": "Exports a native text document as `.docx` (or its native package flavor) or as an audited PDF (reusing server metadata-policy validation and approved fonts). Returns SHA-256, Bearer download path/URL, and optional `inlineBase64` capped at 2 MiB.",
       "inputSchema": {
         "type": "object",
         "additionalProperties": false,
@@ -179,7 +179,7 @@ fn protected_flags_schema() -> Value {
 
 pub(super) fn output_schema(name: &str) -> Option<Value> {
   Some(match name {
-    "word_doc_create" => json!({
+    "text_doc_create" => json!({
       "type": "object",
       "additionalProperties": false,
       "required": ["workspaceId", "externalId", "title", "editorKind", "revision", "packageId", "packageFlavor"],
@@ -187,14 +187,14 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         "workspaceId": { "type": "string", "format": "uuid" },
         "externalId": { "type": "string" },
         "title": { "type": "string" },
-        "editorKind": { "const": "word_document" },
+        "editorKind": { "const": "text_document" },
         "revision": { "type": "string" },
         "packageId": { "type": "string", "format": "uuid" },
         "packageFlavor": { "type": "string" },
         "replayed": { "type": "boolean" }
       }
     }),
-    "word_doc_get" => json!({
+    "text_doc_get" => json!({
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -216,7 +216,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         "workspaceId": { "type": "string", "format": "uuid" },
         "externalId": { "type": "string" },
         "title": { "type": "string" },
-        "editorKind": { "const": "word_document" },
+        "editorKind": { "const": "text_document" },
         "revision": { "type": "string" },
         "edited": { "type": "boolean" },
         "sourceFormat": { "type": "string" },
@@ -228,7 +228,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         "wordCount": { "type": "integer", "minimum": 0 }
       }
     }),
-    "word_doc_read" => json!({
+    "text_doc_read" => json!({
       "type": "object",
       "additionalProperties": false,
       "required": ["workspaceId", "externalId", "title", "revision", "format", "headings", "totalBlocks", "nextOffset", "truncated", "partial", "wordCount"],
@@ -264,7 +264,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         "wordCount": { "type": "integer", "minimum": 0 }
       }
     }),
-    "word_doc_edit" => json!({
+    "text_doc_edit" => json!({
       "type": "object",
       "additionalProperties": false,
       "required": ["workspaceId", "externalId", "revision", "appliedCount", "affectedBlockIds", "noop"],
@@ -278,7 +278,7 @@ pub(super) fn output_schema(name: &str) -> Option<Value> {
         "replayed": { "type": "boolean" }
       }
     }),
-    "word_doc_export" => json!({
+    "text_doc_export" => json!({
       "type": "object",
       "additionalProperties": false,
       "required": ["workspaceId", "externalId", "format", "filename", "mimeType", "sizeBytes", "sha256", "downloadPath", "downloadUrl"],

@@ -33,7 +33,7 @@ struct NewCommentRow {
   parent_comment_id: Option<Uuid>,
   author_id: Option<Uuid>,
   external_author: Option<ExternalCommentAuthor>,
-  word_durable_id: Option<String>,
+  text_doc_durable_id: Option<String>,
   body: serde_json::Value,
   now: DateTime<Utc>,
 }
@@ -70,7 +70,7 @@ impl SqlxCommentRepository {
       parent_comment_id: row.get("parent_comment_id"),
       author_id: row.get("author_id"),
       external_author,
-      word_durable_id: row.get("word_durable_id"),
+      text_doc_durable_id: row.get("text_doc_durable_id"),
       body: row.get("body"),
       resolved: row.get("resolved"),
       created_at: row.get("created_at"),
@@ -89,7 +89,7 @@ impl SqlxCommentRepository {
     };
     sqlx::query(
             r#"
-            INSERT INTO comments (id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at)
+            INSERT INTO comments (id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at)
             SELECT $1, $2, $3, $4, $5, $6, $7, $8, false, $9, $9, NULL
             WHERE $4 IS NULL OR EXISTS (
                 SELECT 1
@@ -99,7 +99,7 @@ impl SqlxCommentRepository {
                   AND parent.doc_id = $3
                   AND parent.deleted_at IS NULL
             )
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
     .bind(row.id)
@@ -108,7 +108,7 @@ impl SqlxCommentRepository {
     .bind(row.parent_comment_id)
     .bind(row.author_id)
     .bind(external_json)
-    .bind(row.word_durable_id)
+    .bind(row.text_doc_durable_id)
     .bind(row.body)
     .bind(row.now)
         .fetch_optional(executor)
@@ -130,7 +130,7 @@ impl CommentRepository for SqlxCommentRepository {
         parent_comment_id: comment.parent_comment_id,
         author_id: comment.author_id,
         external_author: comment.external_author.clone(),
-        word_durable_id: comment.word_durable_id.clone(),
+        text_doc_durable_id: comment.text_doc_durable_id.clone(),
         body: comment.body.clone(),
         now: comment.created_at,
       },
@@ -166,7 +166,7 @@ impl CommentRepository for SqlxCommentRepository {
             UPDATE comments
             SET body = $2, updated_at = $3
             WHERE id = $1 AND deleted_at IS NULL
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
         .bind(comment_id)
@@ -195,7 +195,7 @@ impl CommentRepository for SqlxCommentRepository {
             UPDATE comments
             SET resolved = $2, updated_at = $3
             WHERE id = $1 AND deleted_at IS NULL
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
         .bind(comment_id)
@@ -238,7 +238,7 @@ impl CommentRepository for SqlxCommentRepository {
   async fn list_comments_for_doc(&self, doc_id: DocId, page: PageRequest) -> RepoResult<Vec<Comment>> {
     let rows = sqlx::query(
             r#"
-            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
+            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at
             FROM comments
             WHERE doc_id = $1 AND deleted_at IS NULL
             ORDER BY created_at ASC
@@ -277,7 +277,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
         parent_comment_id: input.parent_comment_id,
         author_id: input.author_id,
         external_author: input.external_author,
-        word_durable_id: input.word_durable_id,
+        text_doc_durable_id: input.text_doc_durable_id,
         body: input.body,
         now: input.now,
       },
@@ -316,7 +316,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
   async fn get_comment(&self, comment_id: Uuid) -> AuthResult<Option<Comment>> {
     let row = sqlx::query(
             r#"
-            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
+            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at
             FROM comments
             WHERE id = $1
             "#
@@ -371,7 +371,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
             UPDATE comments
             SET body = $2, updated_at = $3, last_edited_by = $4
             WHERE id = $1 AND deleted_at IS NULL
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
         .bind(comment_id)
@@ -402,7 +402,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
                 resolved_by = CASE WHEN $2 THEN $4 ELSE NULL END,
                 resolved_at = CASE WHEN $2 THEN $3 ELSE NULL END
             WHERE id = $1 AND deleted_at IS NULL
-            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
+            RETURNING id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at
             "#
         )
         .bind(comment_id)
@@ -508,7 +508,7 @@ impl ApplicationCommentStore for SqlxCommentRepository {
     // Filter the same deterministic result set that OFFSET/LIMIT paginate.
     let rows = sqlx::query(
             r#"
-            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, word_durable_id, body, resolved, created_at, updated_at, deleted_at
+            SELECT id, workspace_id, doc_id, parent_comment_id, author_id, external_author, text_doc_durable_id, body, resolved, created_at, updated_at, deleted_at
             FROM comments
             WHERE doc_id = $1
               AND (($2::uuid IS NULL AND parent_comment_id IS NULL) OR parent_comment_id = $2)

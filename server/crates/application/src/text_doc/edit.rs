@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Pure-Yjs structured read & live body-edit delta builder for `WordDocument`
+//! Pure-Yjs structured read & live body-edit delta builder for `TextDocument`
 //! MCP tools (`WD-13`).
 //!
 //! Keeps all `yrs` mutation and guard-validation logic inside `myoxus-application`
@@ -21,19 +21,19 @@ use yjs::word_doc_guard::{
 use yrs::updates::decoder::DecodeLimits;
 use yrs::{Any, ClientID, Doc, Map, MapPrelim, OffsetKind, Options, Out, ReadTxn, Text, TextPrelim, Transact, Update};
 
-use super::text_extract::{collect_body_heading_levels, decode_word_doc_yjs};
+use super::text_extract::{collect_body_heading_levels, decode_text_doc_yjs};
 use super::yjs_schema::{BODY_STORY_ID, root_keys, story_keys};
 
-/// Maximum operations accepted in one atomic `word_doc_edit` batch.
-pub const MAX_WORD_DOC_EDIT_OPS: usize = 50;
-/// Maximum total UTF-8 text bytes accepted across one `word_doc_edit` or seed batch.
-pub const MAX_WORD_DOC_EDIT_TEXT_BYTES: usize = 512 * 1024;
-/// Maximum initial paragraphs accepted when creating a seeded `word_doc_create`.
-pub const MAX_WORD_DOC_CREATE_PARAGRAPHS: usize = 200;
+/// Maximum operations accepted in one atomic `text_doc_edit` batch.
+pub const MAX_TEXT_DOC_EDIT_OPS: usize = 50;
+/// Maximum total UTF-8 text bytes accepted across one `text_doc_edit` or seed batch.
+pub const MAX_TEXT_DOC_EDIT_TEXT_BYTES: usize = 512 * 1024;
+/// Maximum initial paragraphs accepted when creating a seeded `text_doc_create`.
+pub const MAX_TEXT_DOC_CREATE_PARAGRAPHS: usize = 200;
 
-/// Structured error returned by [`read_word_doc_blocks`] and [`build_word_doc_edit_delta`].
+/// Structured error returned by [`read_text_doc_blocks`] and [`build_text_doc_edit_delta`].
 #[derive(Debug, Error)]
-pub enum WordDocEditError {
+pub enum TextDocEditError {
   #[error("{0}")]
   NotFound(String),
   #[error("{0}")]
@@ -45,7 +45,7 @@ pub enum WordDocEditError {
 /// One readable block projected from a `myoxus:word-doc` Yjs snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocReadBlock {
+pub struct TextDocReadBlock {
   pub block_id: String,
   pub story_id: String,
   pub order: String,
@@ -55,10 +55,10 @@ pub struct WordDocReadBlock {
   pub heading_level: Option<u8>,
 }
 
-/// Full pure-Yjs structural projection of a `WordDocument`.
+/// Full pure-Yjs structural projection of a `TextDocument`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WordDocReadView {
-  pub blocks: Vec<WordDocReadBlock>,
+pub struct TextDocReadView {
+  pub blocks: Vec<TextDocReadBlock>,
   pub headings: Vec<String>,
   pub total_blocks: usize,
   pub word_count: usize,
@@ -66,9 +66,9 @@ pub struct WordDocReadView {
   pub partial: bool,
 }
 
-/// One live collaborative mutation inside `word_doc_edit`.
+/// One live collaborative mutation inside `text_doc_edit`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WordDocEditOp {
+pub enum TextDocEditOp {
   InsertParagraph {
     text: String,
     after_block_id: Option<String>,
@@ -92,9 +92,9 @@ pub enum WordDocEditOp {
 
 /// Extract ordered blocks, headings, word count, and story count strictly from
 /// `myoxus:word-doc` Yjs bytes.
-pub fn read_word_doc_blocks(snapshot: &[u8]) -> Result<WordDocReadView, WordDocEditError> {
+pub fn read_text_doc_blocks(snapshot: &[u8]) -> Result<TextDocReadView, TextDocEditError> {
   if snapshot.is_empty() {
-    return Ok(WordDocReadView {
+    return Ok(TextDocReadView {
       blocks: Vec::new(),
       headings: Vec::new(),
       total_blocks: 0,
@@ -103,7 +103,7 @@ pub fn read_word_doc_blocks(snapshot: &[u8]) -> Result<WordDocReadView, WordDocE
       partial: false,
     });
   }
-  let doc = decode_word_doc_yjs(snapshot).map_err(|err| WordDocEditError::InvalidInput(err.to_string()))?;
+  let doc = decode_text_doc_yjs(snapshot).map_err(|err| TextDocEditError::InvalidInput(err.to_string()))?;
   let extracted = extract_word_doc_blocks_from_doc(&doc)?;
   let heading_levels: BTreeMap<String, u8> = collect_body_heading_levels(&doc);
   let story_count = {
@@ -136,7 +136,7 @@ pub fn read_word_doc_blocks(snapshot: &[u8]) -> Result<WordDocReadView, WordDocE
         }
       }
     }
-    blocks.push(WordDocReadBlock {
+    blocks.push(TextDocReadBlock {
       block_id: block.id,
       story_id: block.story_id,
       order: block.order,
@@ -150,7 +150,7 @@ pub fn read_word_doc_blocks(snapshot: &[u8]) -> Result<WordDocReadView, WordDocE
   }
 
   let total_blocks = blocks.len();
-  Ok(WordDocReadView {
+  Ok(TextDocReadView {
     blocks,
     headings,
     total_blocks,
@@ -164,43 +164,43 @@ pub fn read_word_doc_blocks(snapshot: &[u8]) -> Result<WordDocReadView, WordDocE
 /// the `body` story of `current_snapshot`.
 ///
 /// Returns `(delta_bytes, affected_block_ids)`.
-pub fn build_word_doc_edit_delta(
+pub fn build_text_doc_edit_delta(
   current_snapshot: &[u8],
-  ops: &[WordDocEditOp],
-) -> Result<(Vec<u8>, Vec<String>), WordDocEditError> {
+  ops: &[TextDocEditOp],
+) -> Result<(Vec<u8>, Vec<String>), TextDocEditError> {
   if ops.is_empty() {
-    return Err(WordDocEditError::InvalidInput(
+    return Err(TextDocEditError::InvalidInput(
       "at least one edit operation is required".to_string(),
     ));
   }
-  if ops.len() > MAX_WORD_DOC_EDIT_OPS {
-    return Err(WordDocEditError::InvalidInput(format!(
-      "edit batch exceeds maximum of {MAX_WORD_DOC_EDIT_OPS} operations"
+  if ops.len() > MAX_TEXT_DOC_EDIT_OPS {
+    return Err(TextDocEditError::InvalidInput(format!(
+      "edit batch exceeds maximum of {MAX_TEXT_DOC_EDIT_OPS} operations"
     )));
   }
   if current_snapshot.len() > WORD_DOC_MAX_UPDATE_BYTES {
-    return Err(WordDocEditError::Guard(WordDocGuardError::ExceedsMaxBytes));
+    return Err(TextDocEditError::Guard(WordDocGuardError::ExceedsMaxBytes));
   }
 
   let mut total_text_bytes = 0usize;
   for op in ops {
     match op {
-      WordDocEditOp::InsertParagraph { text, .. }
-      | WordDocEditOp::AppendText { text, .. }
-      | WordDocEditOp::ReplaceParagraphText { text, .. } => {
+      TextDocEditOp::InsertParagraph { text, .. }
+      | TextDocEditOp::AppendText { text, .. }
+      | TextDocEditOp::ReplaceParagraphText { text, .. } => {
         total_text_bytes = total_text_bytes.saturating_add(text.len());
       }
-      WordDocEditOp::SetHeadingLevel { level: Some(lvl), .. } if !(1..=6).contains(lvl) => {
-        return Err(WordDocEditError::InvalidInput(
+      TextDocEditOp::SetHeadingLevel { level: Some(lvl), .. } if !(1..=6).contains(lvl) => {
+        return Err(TextDocEditError::InvalidInput(
           "heading level must be between 1 and 6, or null to clear".to_string(),
         ));
       }
-      WordDocEditOp::DeleteParagraph { .. } | WordDocEditOp::SetHeadingLevel { .. } => {}
+      TextDocEditOp::DeleteParagraph { .. } | TextDocEditOp::SetHeadingLevel { .. } => {}
     }
   }
-  if total_text_bytes > MAX_WORD_DOC_EDIT_TEXT_BYTES {
-    return Err(WordDocEditError::InvalidInput(format!(
-      "edit batch text exceeds maximum of {MAX_WORD_DOC_EDIT_TEXT_BYTES} bytes"
+  if total_text_bytes > MAX_TEXT_DOC_EDIT_TEXT_BYTES {
+    return Err(TextDocEditError::InvalidInput(format!(
+      "edit batch text exceeds maximum of {MAX_TEXT_DOC_EDIT_TEXT_BYTES} bytes"
     )));
   }
 
@@ -218,11 +218,11 @@ pub fn build_word_doc_edit_delta(
       current_snapshot,
       &DecodeLimits::default().with_reject_trailing_bytes(true),
     )
-    .map_err(|err| WordDocEditError::InvalidInput(format!("invalid current Yjs snapshot: {err}")))?;
+    .map_err(|err| TextDocEditError::InvalidInput(format!("invalid current Yjs snapshot: {err}")))?;
     let mut txn = doc.transact_mut();
     txn
       .apply_update(base)
-      .map_err(|err| WordDocEditError::InvalidInput(format!("failed to apply current Yjs snapshot: {err}")))?;
+      .map_err(|err| TextDocEditError::InvalidInput(format!("failed to apply current Yjs snapshot: {err}")))?;
   }
 
   let before_sv = doc.transact().state_vector();
@@ -231,27 +231,27 @@ pub fn build_word_doc_edit_delta(
   {
     let mut txn = doc.transact_mut();
     let Some(root) = txn.get_map(WORD_DOC_ROOT_KEY) else {
-      return Err(WordDocEditError::Guard(WordDocGuardError::MissingRoot));
+      return Err(TextDocEditError::Guard(WordDocGuardError::MissingRoot));
     };
     let Some(Out::YMap(stories)) = root.get(&txn, root_keys::STORIES) else {
-      return Err(WordDocEditError::Guard(WordDocGuardError::InvalidStructure(
+      return Err(TextDocEditError::Guard(WordDocGuardError::InvalidStructure(
         "stories must be a Y.Map",
       )));
     };
     let Some(Out::YMap(body)) = stories.get(&txn, BODY_STORY_ID) else {
-      return Err(WordDocEditError::Guard(WordDocGuardError::InvalidStructure(
+      return Err(TextDocEditError::Guard(WordDocGuardError::InvalidStructure(
         "missing body story",
       )));
     };
     let Some(Out::YMap(blocks)) = body.get(&txn, story_keys::BLOCKS) else {
-      return Err(WordDocEditError::Guard(WordDocGuardError::InvalidStructure(
+      return Err(TextDocEditError::Guard(WordDocGuardError::InvalidStructure(
         "body.blocks must be a Y.Map",
       )));
     };
 
     for op in ops {
       match op {
-        WordDocEditOp::InsertParagraph { text, after_block_id } => {
+        TextDocEditOp::InsertParagraph { text, after_block_id } => {
           let ordered = ordered_body_blocks(&blocks, &txn);
           let (prev_order, next_order) = match after_block_id.as_deref() {
             None => (ordered.last().map(|(_, ord)| ord.as_str()), None),
@@ -259,14 +259,14 @@ pub fn build_word_doc_edit_delta(
               let pos = ordered
                 .iter()
                 .position(|(id, _)| id == after_id)
-                .ok_or_else(|| WordDocEditError::NotFound(format!("body block '{after_id}' not found")))?;
+                .ok_or_else(|| TextDocEditError::NotFound(format!("body block '{after_id}' not found")))?;
               let prev = Some(ordered[pos].1.as_str());
               let next = ordered.get(pos + 1).map(|(_, ord)| ord.as_str());
               (prev, next)
             }
           };
           let order = yjs::order_key::generate_base_key_between(prev_order, next_order)
-            .map_err(|_| WordDocEditError::InvalidInput("failed to allocate block order key".to_string()))?;
+            .map_err(|_| TextDocEditError::InvalidInput("failed to allocate block order key".to_string()))?;
 
           let block_id = format!("p-{}", Uuid::new_v4());
           let block_map = blocks.insert(&mut txn, block_id.as_str(), MapPrelim::default());
@@ -275,7 +275,7 @@ pub fn build_word_doc_edit_delta(
           block_map.insert(&mut txn, "text", TextPrelim::new(text.as_str()));
           affected_block_ids.push(block_id);
         }
-        WordDocEditOp::AppendText { block_id, text } => {
+        TextDocEditOp::AppendText { block_id, text } => {
           let block_map = require_body_para_block(&blocks, &txn, block_id)?;
           let ytext = ensure_para_ytext(&block_map, &mut txn);
           let end = ytext.len(&txn);
@@ -284,7 +284,7 @@ pub fn build_word_doc_edit_delta(
           }
           affected_block_ids.push(block_id.clone());
         }
-        WordDocEditOp::ReplaceParagraphText { block_id, text } => {
+        TextDocEditOp::ReplaceParagraphText { block_id, text } => {
           // Plain-text replacement replaces the full Y.Text range while keeping paragraph props/mark/section intact.
           let block_map = require_body_para_block(&blocks, &txn, block_id)?;
           let ytext = ensure_para_ytext(&block_map, &mut txn);
@@ -297,17 +297,17 @@ pub fn build_word_doc_edit_delta(
           }
           affected_block_ids.push(block_id.clone());
         }
-        WordDocEditOp::DeleteParagraph { block_id } => {
+        TextDocEditOp::DeleteParagraph { block_id } => {
           let _ = require_body_para_block(&blocks, &txn, block_id)?;
           if blocks.len(&txn) <= 1 {
-            return Err(WordDocEditError::InvalidInput(
+            return Err(TextDocEditError::InvalidInput(
               "cannot delete the last remaining block in body".to_string(),
             ));
           }
           blocks.remove(&mut txn, block_id.as_str());
           affected_block_ids.push(block_id.clone());
         }
-        WordDocEditOp::SetHeadingLevel { block_id, level } => {
+        TextDocEditOp::SetHeadingLevel { block_id, level } => {
           let block_map = require_body_para_block(&blocks, &txn, block_id)?;
           // OOXML outlineLvl is 0-based (0..=8 -> headings 1..=9); 9 explicitly overrides style-inherited headings.
           let outline_value = Any::from(f64::from(level.map_or(9, |lvl| lvl - 1)));
@@ -328,7 +328,7 @@ pub fn build_word_doc_edit_delta(
               block_map.insert(&mut txn, "props", Any::Map(Arc::new(map)));
             }
             Some(_) => {
-              return Err(WordDocEditError::Guard(WordDocGuardError::InvalidStructure(
+              return Err(TextDocEditError::Guard(WordDocGuardError::InvalidStructure(
                 "paragraph props must be a map",
               )));
             }
@@ -366,13 +366,13 @@ fn require_body_para_block<T: ReadTxn>(
   blocks: &yrs::MapRef,
   txn: &T,
   block_id: &str,
-) -> Result<yrs::MapRef, WordDocEditError> {
+) -> Result<yrs::MapRef, TextDocEditError> {
   let Some(Out::YMap(block_map)) = blocks.get(txn, block_id) else {
-    return Err(WordDocEditError::NotFound(format!("body block '{block_id}' not found")));
+    return Err(TextDocEditError::NotFound(format!("body block '{block_id}' not found")));
   };
   let is_para = matches!(block_map.get(txn, "kind"), Some(Out::Any(Any::String(k))) if k.as_ref() == "para");
   if !is_para {
-    return Err(WordDocEditError::InvalidInput(format!(
+    return Err(TextDocEditError::InvalidInput(format!(
       "body block '{block_id}' is not a text paragraph"
     )));
   }
@@ -401,25 +401,25 @@ mod tests {
     });
     let mut doc = Document::default();
     doc.body = vec![para_block(para)];
-    let seeded = crate::word_doc::seed_word_doc_yjs(&doc).expect("seed");
+    let seeded = crate::text_doc::seed_text_doc_yjs(&doc).expect("seed");
 
-    let initial = read_word_doc_blocks(&seeded.initial_yjs_update).expect("initial read");
+    let initial = read_text_doc_blocks(&seeded.initial_yjs_update).expect("initial read");
     assert_eq!(initial.total_blocks, 1);
     assert_eq!(initial.blocks[0].text, "Hello World");
     let first_id = initial.blocks[0].block_id.clone();
 
-    let (delta, affected) = build_word_doc_edit_delta(
+    let (delta, affected) = build_text_doc_edit_delta(
       &seeded.initial_yjs_update,
       &[
-        WordDocEditOp::SetHeadingLevel {
+        TextDocEditOp::SetHeadingLevel {
           block_id: first_id.clone(),
           level: Some(1),
         },
-        WordDocEditOp::InsertParagraph {
+        TextDocEditOp::InsertParagraph {
           text: "Second paragraph".to_string(),
           after_block_id: Some(first_id.clone()),
         },
-        WordDocEditOp::AppendText {
+        TextDocEditOp::AppendText {
           block_id: first_id.clone(),
           text: "!".to_string(),
         },
@@ -429,7 +429,7 @@ mod tests {
     assert_eq!(affected.len(), 3);
     let inserted_id = affected[1].clone();
 
-    let merged_doc = decode_word_doc_yjs(&seeded.initial_yjs_update).expect("decode");
+    let merged_doc = decode_text_doc_yjs(&seeded.initial_yjs_update).expect("decode");
     {
       let upd = Update::decode_v1_with_limits(&delta, &DecodeLimits::default().with_reject_trailing_bytes(true))
         .expect("decode delta");
@@ -438,7 +438,7 @@ mod tests {
     let merged = merged_doc
       .transact()
       .encode_state_as_update_v1(&yrs::StateVector::default());
-    let after = read_word_doc_blocks(&merged).expect("after read");
+    let after = read_text_doc_blocks(&merged).expect("after read");
     assert_eq!(after.total_blocks, 2);
     assert_eq!(after.blocks[0].text, "Hello World!");
     assert_eq!(after.blocks[0].heading_level, Some(1));
@@ -447,15 +447,15 @@ mod tests {
     assert_eq!(after.headings, vec!["Hello World!"]);
 
     // Clearing heading level writes explicit outlineLevel=9 to override style inheritance.
-    let (clear_delta, _) = build_word_doc_edit_delta(
+    let (clear_delta, _) = build_text_doc_edit_delta(
       &merged,
-      &[WordDocEditOp::SetHeadingLevel {
+      &[TextDocEditOp::SetHeadingLevel {
         block_id: first_id.clone(),
         level: None,
       }],
     )
     .expect("clear heading");
-    let cleared_doc = decode_word_doc_yjs(&merged).expect("decode merged");
+    let cleared_doc = decode_text_doc_yjs(&merged).expect("decode merged");
     {
       let upd = Update::decode_v1_with_limits(&clear_delta, &DecodeLimits::default().with_reject_trailing_bytes(true))
         .expect("decode clear");
@@ -464,16 +464,16 @@ mod tests {
     let cleared = cleared_doc
       .transact()
       .encode_state_as_update_v1(&yrs::StateVector::default());
-    let after_clear = read_word_doc_blocks(&cleared).expect("read cleared");
+    let after_clear = read_text_doc_blocks(&cleared).expect("read cleared");
     assert_eq!(after_clear.blocks[0].heading_level, None);
     assert!(after_clear.headings.is_empty());
 
     // Deleting the last remaining block must be rejected.
-    let err = build_word_doc_edit_delta(
+    let err = build_text_doc_edit_delta(
       &seeded.initial_yjs_update,
-      &[WordDocEditOp::DeleteParagraph { block_id: first_id }],
+      &[TextDocEditOp::DeleteParagraph { block_id: first_id }],
     )
     .expect_err("cannot delete last block");
-    assert!(matches!(err, WordDocEditError::InvalidInput(_)));
+    assert!(matches!(err, TextDocEditError::InvalidInput(_)));
   }
 }

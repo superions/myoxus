@@ -272,7 +272,7 @@ pub struct NewComment {
   /// Imported external author attribution (`Some` iff `author_id` is `None`).
   pub external_author: Option<ExternalCommentAuthor>,
   /// Optional stable Word durable comment identifier (`w14:paraId` / `w15:durableId`).
-  pub word_durable_id: Option<String>,
+  pub text_doc_durable_id: Option<String>,
   pub body: Value,
   pub now: DateTime<Utc>,
   pub notification_intents: Vec<CommentNotificationIntent>,
@@ -411,7 +411,7 @@ impl CommentService {
   }
 
   /// Clone the underlying [`CommentStore`] handle for cross-service composition
-  /// (e.g. `WordDocService` `.docx` comment ingestion and overlay).
+  /// (e.g. `TextDocService` `.docx` comment ingestion and overlay).
   pub fn store_arc(&self) -> Arc<dyn CommentStore> {
     self.store.clone()
   }
@@ -707,7 +707,7 @@ impl CommentService {
         parent_comment_id,
         author_id: Some(user_id),
         external_author: None,
-        word_durable_id: None,
+        text_doc_durable_id: None,
         body,
         now: Utc::now(),
         notification_intents,
@@ -718,16 +718,16 @@ impl CommentService {
   }
 
   /// Create a top-level comment carrying a Word durable identifier for
-  /// `createWordDocComment` (`WD-10a`), preserving the exact `CommentsCreate`
+  /// `createTextDocComment` (`WD-10a`), preserving the exact `CommentsCreate`
   /// check and atomic comment/outbox transaction.
   #[instrument(skip(self, body))]
-  pub async fn create_word_doc_comment(
+  pub async fn create_text_doc_comment(
     &self,
     user_id: Uuid,
     workspace_id: Uuid,
     doc_id: Uuid,
     body: Value,
-    word_durable_id: String,
+    text_doc_durable_id: String,
   ) -> AuthResult<Comment> {
     self.assert_can_create_comment(user_id, workspace_id, doc_id).await?;
     let notification_intents = self
@@ -741,7 +741,7 @@ impl CommentService {
         parent_comment_id: None,
         author_id: Some(user_id),
         external_author: None,
-        word_durable_id: Some(word_durable_id),
+        text_doc_durable_id: Some(text_doc_durable_id),
         body,
         now: Utc::now(),
         notification_intents,
@@ -752,11 +752,11 @@ impl CommentService {
   }
 
   /// Persist the initial structured Word comment anchor JSON for a freshly
-  /// created `WordDocument` comment (`WD-10a`), scoped to `(workspace_id, doc_id)`
+  /// created `TextDocument` comment (`WD-10a`), scoped to `(workspace_id, doc_id)`
   /// and requiring current `CommentsCreate` ownership without overwriting an
   /// existing anchor.
   #[instrument(skip(self, anchor))]
-  pub async fn set_initial_word_doc_comment_anchor(
+  pub async fn set_initial_text_doc_comment_anchor(
     &self,
     user_id: Uuid,
     workspace_id: Uuid,
@@ -1314,7 +1314,7 @@ impl CommentStore for InMemoryCommentStore {
       parent_comment_id,
       author_id,
       external_author,
-      word_durable_id,
+      text_doc_durable_id,
       body,
       now,
       notification_intents,
@@ -1326,7 +1326,7 @@ impl CommentStore for InMemoryCommentStore {
       parent_comment_id,
       author_id,
       external_author,
-      word_durable_id,
+      text_doc_durable_id,
       body,
       resolved: false,
       created_at: now,
@@ -1663,7 +1663,7 @@ mod tests {
         parent_comment_id,
         author_id,
         external_author,
-        word_durable_id,
+        text_doc_durable_id,
         body,
         now,
         notification_intents,
@@ -1675,7 +1675,7 @@ mod tests {
         parent_comment_id,
         author_id,
         external_author,
-        word_durable_id,
+        text_doc_durable_id,
         body,
         resolved: false,
         created_at: now,

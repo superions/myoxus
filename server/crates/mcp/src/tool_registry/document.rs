@@ -684,7 +684,7 @@ pub(super) fn document_output_schema(name: &str) -> Option<Value> {
   if let Some(schema) = super::presentation::output_schema(name) {
     return Some(schema);
   }
-  if let Some(schema) = super::word_doc::output_schema(name) {
+  if let Some(schema) = super::text_doc::output_schema(name) {
     return Some(schema);
   }
   if let Some(schema) = super::workbook::output_schema(name) {
@@ -848,7 +848,7 @@ pub(super) fn document_output_schema(name: &str) -> Option<Value> {
           "properties": {
             "externalId": {"type": "string"}, "title": {"type": "string"}, "snippet": {"type": "string"},
             "docKind": {"type": "string", "enum": ["content", "overview", "database_row", "template", "guide"]},
-            "editorKind": {"type": "string", "enum": ["standard", "workbook", "word_document"]},
+            "editorKind": {"type": "string", "enum": ["standard", "workbook", "text_document"]},
             "primaryMode": {"type": ["string", "null"], "enum": ["page", "edgeless", "presentation", null]},
             "updated_at": {"type": "string", "format": "date-time", "description": "Index timestamp; not source verification or current native modification time."},
             "okf_type": {"type": "string"}, "description": {"type": "string"},
@@ -1963,7 +1963,7 @@ pub(super) fn document_read_output_schema() -> Value {
               "externalId": { "type": "string" },
               "title": { "type": "string" },
               "metadataBadges": { "type": "array", "items": { "$ref": "#/$defs/documentBadge" } },
-              "editorKind": { "type": "string", "enum": ["standard", "workbook", "word_document"] },
+              "editorKind": { "type": "string", "enum": ["standard", "workbook", "text_document"] },
               "primaryMode": { "type": "string", "enum": ["page", "edgeless", "presentation"] },
               "workbookSummary": {
                 "type": "object",

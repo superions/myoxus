@@ -15,10 +15,11 @@ use super::helpers::{
   require_document_metadata_policy_repo_admin, resolve_audit_actor,
 };
 use super::types::{
-  AdminDocumentVersioningWorkspaceSettingsType, AdminUpdateDocumentMetadataFieldDefinitionInput,
-  AdminUpdateDocumentVersioningWorkspaceSettingsInput, AdminUpsertDocumentMetadataValueDefinitionInput,
-  AdminUpsertDocumentStatusSchemaInput, AdminUpsertDocumentStatusTransitionInput, AdminUpsertDocumentStatusValueInput,
-  AdminUpsertDocumentTypeInput, AdminUpsertDocumentVersionPolicyInput,
+  AdminDocumentRuntimeOverviewType, AdminDocumentVersioningDefaultsType, AdminDocumentVersioningWorkspaceSettingsType,
+  AdminUpdateDocumentMetadataFieldDefinitionInput, AdminUpdateDocumentVersioningWorkspaceSettingsInput,
+  AdminUpsertDocumentMetadataValueDefinitionInput, AdminUpsertDocumentStatusSchemaInput,
+  AdminUpsertDocumentStatusTransitionInput, AdminUpsertDocumentStatusValueInput, AdminUpsertDocumentTypeInput,
+  AdminUpsertDocumentVersionPolicyInput,
 };
 
 #[instrument(skip(ctx))]
@@ -467,4 +468,322 @@ pub(super) async fn admin_flush_all_doc_caches(ctx: &Context<'_>) -> Result<i32>
       .await;
   }
   Ok(count)
+}
+
+// Merged into `AdminRoot` via `MergedObject`.
+#[derive(Default)]
+pub(super) struct AdminDocMetadataRoot;
+
+#[async_graphql::Object]
+impl AdminDocMetadataRoot {
+  /// Admin-only render-job list for the PDF Export diagnostics tab.
+  ///
+  /// The user-facing PDF export lifecycle remains on the public root
+  /// (`exportPdf`, `pdfExportJob`, `documentPdfExportHistory`) because regular
+  /// workspace members start and poll their own jobs. Operator diagnostics and
+  /// configuration data live here so the admin frontend has one auth/cache
+  /// contract for business data.
+  #[graphql(name = "pdfExportJobs")]
+  #[instrument(skip(self, ctx), level = "debug")]
+  async fn pdf_export_jobs(
+    &self,
+    ctx: &Context<'_>,
+    filter: Option<crate::graphql::pdf_export::AdminPdfExportJobsFilterInput>,
+  ) -> Result<Vec<crate::graphql::pdf_export::PdfExportAdminJobType>> {
+    crate::graphql::pdf_export::PdfExportQueryRoot
+      .admin_pdf_export_jobs(ctx, filter)
+      .await
+  }
+
+  /// Render an admin-side template preview PDF with representative document content.
+  #[graphql(name = "pdfTemplatePreviewPdf")]
+  #[instrument(skip(self, ctx), level = "debug")]
+  async fn pdf_template_preview_pdf(
+    &self,
+    ctx: &Context<'_>,
+    template_id: String,
+    locale: Option<String>,
+  ) -> Result<String> {
+    crate::graphql::pdf_export::PdfExportQueryRoot
+      .pdf_template_preview_pdf(ctx, template_id, locale, None)
+      .await
+  }
+
+  /// Cancel a queued PDF export job from the admin diagnostics view.
+  #[graphql(name = "cancelPdfExportJob")]
+  #[instrument(skip(self, ctx), level = "debug")]
+  async fn cancel_pdf_export_job(&self, ctx: &Context<'_>, job_id: String) -> Result<bool> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::pdf_export::PdfExportMutationRoot
+      .cancel_pdf_export_job(ctx, job_id)
+      .await
+  }
+
+  /// Global document-versioning defaults, used only when a document has no
+  /// explicit settings row and its workspace has no override for a field.
+  #[graphql(name = "documentVersioningDefaults")]
+  #[instrument(skip(self, ctx))]
+  async fn document_versioning_defaults(&self, ctx: &Context<'_>) -> Result<AdminDocumentVersioningDefaultsType> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    let defaults = load_document_versioning_defaults(state).await?;
+    debug!(?defaults, "admin document-versioning defaults loaded");
+    Ok(defaults)
+  }
+
+  /// Workspace override matrix for document-versioning defaults.
+  ///
+  /// Null override fields mean the workspace currently inherits the global
+  /// default. Effective fields are materialised so the UI can show the actual
+  /// runtime policy without duplicating inheritance rules.
+  #[graphql(name = "documentVersioningWorkspaceSettings")]
+  async fn document_versioning_workspace_settings(
+    &self,
+    ctx: &Context<'_>,
+  ) -> Result<Vec<AdminDocumentVersioningWorkspaceSettingsType>> {
+    self::document_versioning_workspace_settings(ctx).await
+  }
+
+  /// Replace the Admin-owned workspace overrides without changing Web-owned
+  /// edit-capture fields or non-PDF event triggers.
+  #[graphql(name = "updateDocumentVersioningWorkspaceSettings")]
+  async fn update_document_versioning_workspace_settings(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminUpdateDocumentVersioningWorkspaceSettingsInput,
+  ) -> Result<AdminDocumentVersioningWorkspaceSettingsType> {
+    self::update_document_versioning_workspace_settings(ctx, input).await
+  }
+
+  #[graphql(name = "documentMetadataFieldDefinitions")]
+  #[instrument(skip(self, ctx))]
+  async fn admin_document_metadata_field_definitions(
+    &self,
+    ctx: &Context<'_>,
+  ) -> Result<Vec<crate::graphql::document_metadata_policy::DocumentMetadataFieldDefinitionType>> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    Ok(
+      require_document_metadata_policy_repo_admin(state)?
+        .list_metadata_field_definitions()
+        .await
+        .map_err(map_document_metadata_policy_repo_error)?
+        .into_iter()
+        .map(Into::into)
+        .collect(),
+    )
+  }
+
+  #[graphql(name = "documentMetadataValueDefinitions")]
+  #[instrument(skip(self, ctx))]
+  async fn admin_document_metadata_value_definitions(
+    &self,
+    ctx: &Context<'_>,
+    field_key: String,
+  ) -> Result<Vec<crate::graphql::document_metadata_policy::DocumentMetadataValueDefinitionType>> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    Ok(
+      require_document_metadata_policy_repo_admin(state)?
+        .list_metadata_value_definitions(&field_key)
+        .await
+        .map_err(map_document_metadata_policy_repo_error)?
+        .into_iter()
+        .map(Into::into)
+        .collect(),
+    )
+  }
+
+  #[graphql(name = "documentStatusSchemas")]
+  #[instrument(skip(self, ctx))]
+  async fn admin_document_status_schemas(
+    &self,
+    ctx: &Context<'_>,
+  ) -> Result<Vec<crate::graphql::document_metadata_policy::DocumentStatusSchemaType>> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    Ok(
+      require_document_metadata_policy_repo_admin(state)?
+        .list_status_schemas()
+        .await
+        .map_err(map_document_metadata_policy_repo_error)?
+        .into_iter()
+        .map(Into::into)
+        .collect(),
+    )
+  }
+
+  #[graphql(name = "documentStatusValues")]
+  #[instrument(skip(self, ctx))]
+  async fn admin_document_status_values(
+    &self,
+    ctx: &Context<'_>,
+    schema_key: String,
+  ) -> Result<Vec<crate::graphql::document_metadata_policy::DocumentStatusValueType>> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    Ok(
+      require_document_metadata_policy_repo_admin(state)?
+        .list_status_values(&schema_key)
+        .await
+        .map_err(map_document_metadata_policy_repo_error)?
+        .into_iter()
+        .map(Into::into)
+        .collect(),
+    )
+  }
+
+  #[graphql(name = "documentTypes")]
+  #[instrument(skip(self, ctx))]
+  async fn admin_document_types(
+    &self,
+    ctx: &Context<'_>,
+  ) -> Result<Vec<crate::graphql::document_metadata_policy::DocumentTypeDefinitionType>> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    Ok(
+      require_document_metadata_policy_repo_admin(state)?
+        .list_document_types()
+        .await
+        .map_err(map_document_metadata_policy_repo_error)?
+        .into_iter()
+        .map(Into::into)
+        .collect(),
+    )
+  }
+
+  #[graphql(name = "documentRuntimeOverview")]
+  #[instrument(skip(self, ctx))]
+  async fn admin_document_runtime_overview(&self, ctx: &Context<'_>) -> Result<AdminDocumentRuntimeOverviewType> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    let overview = require_document_metadata_policy_repo_admin(state)?
+      .document_runtime_overview()
+      .await
+      .map_err(map_document_metadata_policy_repo_error)?;
+    debug!(
+      total_documents = overview.total_documents,
+      "loaded admin document runtime overview"
+    );
+    Ok(overview.into())
+  }
+
+  #[graphql(name = "documentVersionPolicies")]
+  #[instrument(skip(self, ctx))]
+  async fn admin_document_version_policies(
+    &self,
+    ctx: &Context<'_>,
+  ) -> Result<Vec<crate::graphql::document_version::DocumentVersionPolicyType>> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    let repo = state
+      .document_version_repo()
+      .ok_or_else(|| async_graphql::Error::new("document version repository is not configured on this server"))?;
+    Ok(
+      repo
+        .list_policies()
+        .await
+        .map_err(|error| async_graphql::Error::new(error.to_string()))?
+        .into_iter()
+        .map(Into::into)
+        .collect(),
+    )
+  }
+
+  #[graphql(name = "updateDocumentMetadataFieldDefinition")]
+  async fn update_document_metadata_field_definition(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminUpdateDocumentMetadataFieldDefinitionInput,
+  ) -> Result<crate::graphql::document_metadata_policy::DocumentMetadataFieldDefinitionType> {
+    self::update_document_metadata_field_definition(ctx, input).await
+  }
+
+  #[graphql(name = "upsertDocumentMetadataValueDefinition")]
+  async fn upsert_document_metadata_value_definition(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminUpsertDocumentMetadataValueDefinitionInput,
+  ) -> Result<crate::graphql::document_metadata_policy::DocumentMetadataValueDefinitionType> {
+    self::upsert_document_metadata_value_definition(ctx, input).await
+  }
+
+  #[graphql(name = "upsertDocumentStatusSchema")]
+  async fn upsert_document_status_schema(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminUpsertDocumentStatusSchemaInput,
+  ) -> Result<crate::graphql::document_metadata_policy::DocumentStatusSchemaType> {
+    self::upsert_document_status_schema(ctx, input).await
+  }
+
+  #[graphql(name = "upsertDocumentStatusValue")]
+  async fn upsert_document_status_value(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminUpsertDocumentStatusValueInput,
+  ) -> Result<crate::graphql::document_metadata_policy::DocumentStatusValueType> {
+    self::upsert_document_status_value(ctx, input).await
+  }
+
+  #[graphql(name = "upsertDocumentStatusTransition")]
+  async fn upsert_document_status_transition(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminUpsertDocumentStatusTransitionInput,
+  ) -> Result<crate::graphql::document_metadata_policy::DocumentStatusTransitionType> {
+    self::upsert_document_status_transition(ctx, input).await
+  }
+
+  #[graphql(name = "upsertDocumentType")]
+  async fn upsert_document_type(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminUpsertDocumentTypeInput,
+  ) -> Result<crate::graphql::document_metadata_policy::DocumentTypeDefinitionType> {
+    self::upsert_document_type(ctx, input).await
+  }
+
+  #[graphql(name = "upsertDocumentVersionPolicy")]
+  async fn upsert_document_version_policy(
+    &self,
+    ctx: &Context<'_>,
+    input: AdminUpsertDocumentVersionPolicyInput,
+  ) -> Result<crate::graphql::document_version::DocumentVersionPolicyType> {
+    self::upsert_document_version_policy(ctx, input).await
+  }
+
+  /// Flush the doc snapshot Redis cache.
+  ///
+  /// Deletes all `doc_snapshot:*` keys in Redis. Returns the number of
+  /// deleted keys (or 0 when the cache is not configured). Requires admin.
+  #[graphql(name = "adminFlushDocSnapshotCache")]
+  async fn admin_flush_doc_snapshot_cache(&self, ctx: &Context<'_>) -> Result<i32> {
+    self::admin_flush_doc_snapshot_cache(ctx).await
+  }
+
+  /// Flush the doc metadata Redis cache.
+  ///
+  /// Deletes all `doc_meta:*` keys in Redis. Returns the number of deleted
+  /// keys. Requires admin.
+  #[graphql(name = "adminFlushDocMetadataCache")]
+  async fn admin_flush_doc_metadata_cache(&self, ctx: &Context<'_>) -> Result<i32> {
+    self::admin_flush_doc_metadata_cache(ctx).await
+  }
+
+  /// Flush the canonical document metadata projection Redis cache.
+  ///
+  /// Deletes all `doc_metadata_projection:*` keys in Redis. Returns the number
+  /// of deleted keys. Requires admin.
+  #[graphql(name = "adminFlushDocMetadataProjectionCache")]
+  async fn admin_flush_doc_metadata_projection_cache(&self, ctx: &Context<'_>) -> Result<i32> {
+    self::admin_flush_doc_metadata_projection_cache(ctx).await
+  }
+
+  /// Flush all doc Redis caches (snapshot, metadata, timestamps, compaction
+  /// locks). Returns the total number of deleted keys. Requires admin.
+  #[graphql(name = "adminFlushAllDocCaches")]
+  async fn admin_flush_all_doc_caches(&self, ctx: &Context<'_>) -> Result<i32> {
+    self::admin_flush_all_doc_caches(ctx).await
+  }
 }

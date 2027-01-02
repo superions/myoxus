@@ -509,7 +509,7 @@ pub(super) async fn list_pages(
     Some(Value::String(raw)) => Some(DocEditorKind::parse(raw).ok_or_else(|| {
       (
         -32602,
-        "editor_kind must be standard, workbook, or word_document".to_string(),
+        "editor_kind must be standard, workbook, or text_document".to_string(),
       )
     })?),
     Some(_) => return Err((-32602, "editor_kind must be a string".to_string())),
@@ -651,7 +651,7 @@ pub(super) async fn search_docs_for_user(
     Some(Value::String(raw)) => Some(DocEditorKind::parse(raw).ok_or_else(|| {
       (
         -32602,
-        "editor_kind must be standard, workbook, or word_document".to_string(),
+        "editor_kind must be standard, workbook, or text_document".to_string(),
       )
     })?),
     Some(_) => return Err((-32602, "editor_kind must be a string".to_string())),
@@ -902,7 +902,7 @@ pub(super) async fn document_metadata_index_query(
     Some(Value::String(raw)) => Some(DocEditorKind::parse(raw).ok_or_else(|| {
       (
         -32602,
-        "editor_kind must be standard, workbook, or word_document".to_string(),
+        "editor_kind must be standard, workbook, or text_document".to_string(),
       )
     })?),
     Some(_) => return Err((-32602, "editor_kind must be a string".to_string())),

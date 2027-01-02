@@ -11,7 +11,7 @@
 //! - Passes every SVG payload through the central `usvg`-AST sanitizer
 //!   (`crate::svg_sanitizer::sanitize_svg`) so callers can stream it strictly
 //!   with `Content-Security-Policy: sandbox` and `X-Content-Type-Options: nosniff`.
-//! - Reuses `crate::word_doc::layout::render_page_png` with central approved
+//! - Reuses `crate::text_doc::layout::render_page_png` with central approved
 //!   fonts and pixel/DPI caps to render preserved `Graphic` / `Image.ole` / `Group`
 //!   (including WMF/EMF OLE metafiles).
 
@@ -20,10 +20,10 @@ use std::sync::Arc;
 use craft_wordmodel::para::{Float, InlineObject, OBJ};
 use craft_wordmodel::section::SectionProps;
 use craft_wordmodel::{Block, Document, Paragraph, Run, Settings, para_block};
-use myoxus_domain::word_doc::WordDocMarkupViewMode;
+use myoxus_domain::text_doc::TextDocMarkupViewMode;
 use thiserror::Error;
 
-use super::layout::{DEFAULT_PREVIEW_DPI, WordDocPreviewOptions, render_page_png};
+use super::layout::{DEFAULT_PREVIEW_DPI, TextDocPreviewOptions, render_page_png};
 use super::yjs_schema::{compute_embedded_ole_ref, compute_graphic_opaque_ref};
 use crate::docx::shared::{SharedOfficeLimits, read_shared_ooxml_bounded};
 use crate::svg_sanitizer::sanitize_svg;
@@ -37,15 +37,15 @@ const SVG_SNIFF_PREFIX_BYTES: usize = 4_096;
 
 /// Resolved media payload ready for authenticated HTTP delivery.
 #[derive(Debug, Clone)]
-pub struct WordDocMediaPayload {
+pub struct TextDocMediaPayload {
   pub content_type: String,
   pub bytes: Vec<u8>,
   pub is_svg: bool,
 }
 
-/// Typed error returned by `WordDocument` media resolution and preview rendering.
+/// Typed error returned by `TextDocument` media resolution and preview rendering.
 #[derive(Debug, Error)]
-pub enum WordDocMediaError {
+pub enum TextDocMediaError {
   #[error("word document media item was not found")]
   NotFound,
   #[error("word document media item is invalid: {0}")]
@@ -56,7 +56,7 @@ pub enum WordDocMediaError {
 
 /// Validate a safe single-segment package media key (rejecting empty keys,
 /// traversal, separators, NUL, and control characters).
-pub fn validate_media_key(media_key: &str) -> Result<(), WordDocMediaError> {
+pub fn validate_media_key(media_key: &str) -> Result<(), TextDocMediaError> {
   if media_key.is_empty()
     || media_key.len() > MAX_MEDIA_KEY_LEN
     || media_key == "."
@@ -64,40 +64,40 @@ pub fn validate_media_key(media_key: &str) -> Result<(), WordDocMediaError> {
     || media_key.contains(['/', '\\', '\0'])
     || media_key.chars().any(char::is_control)
   {
-    return Err(WordDocMediaError::Invalid("invalid media key".into()));
+    return Err(TextDocMediaError::Invalid("invalid media key".into()));
   }
   Ok(())
 }
 
 /// Validate a graphic preview identifier before acquiring render permits.
-pub fn validate_graphic_id(graphic_id: &str) -> Result<(), WordDocMediaError> {
+pub fn validate_graphic_id(graphic_id: &str) -> Result<(), TextDocMediaError> {
   let trimmed = graphic_id.trim();
   if trimmed.is_empty() || trimmed.len() > MAX_MEDIA_KEY_LEN || trimmed.chars().any(char::is_control) {
-    return Err(WordDocMediaError::Invalid("invalid graphic identifier".into()));
+    return Err(TextDocMediaError::Invalid("invalid graphic identifier".into()));
   }
   Ok(())
 }
 
 /// Resolve an active-package media entry, sniffing real bytes and sanitizing
 /// any SVG payload through the central `usvg` AST sanitizer.
-pub fn resolve_package_media(package_bytes: &[u8], media_key: &str) -> Result<WordDocMediaPayload, WordDocMediaError> {
+pub fn resolve_package_media(package_bytes: &[u8], media_key: &str) -> Result<TextDocMediaPayload, TextDocMediaError> {
   validate_media_key(media_key)?;
   let doc = read_shared_ooxml_bounded(package_bytes, None, SharedOfficeLimits::IMPORT)
-    .map_err(|err| WordDocMediaError::Invalid(format!("failed to read word package: {err:?}")))?;
-  let raw = doc.media.get(media_key).ok_or(WordDocMediaError::NotFound)?;
+    .map_err(|err| TextDocMediaError::Invalid(format!("failed to read word package: {err:?}")))?;
+  let raw = doc.media.get(media_key).ok_or(TextDocMediaError::NotFound)?;
   classify_and_sanitize_media(raw.as_slice())
 }
 
 /// Resolve and sanitize a raw image or SVG payload from package or workspace storage.
-pub fn classify_and_sanitize_media(raw: &[u8]) -> Result<WordDocMediaPayload, WordDocMediaError> {
+pub fn classify_and_sanitize_media(raw: &[u8]) -> Result<TextDocMediaPayload, TextDocMediaError> {
   if raw.is_empty() {
-    return Err(WordDocMediaError::Invalid("media payload is empty".into()));
+    return Err(TextDocMediaError::Invalid("media payload is empty".into()));
   }
   if raw.len() > MAX_MEDIA_PAYLOAD_BYTES {
-    return Err(WordDocMediaError::Invalid("media payload exceeds byte limit".into()));
+    return Err(TextDocMediaError::Invalid("media payload exceeds byte limit".into()));
   }
   if let Some(mime) = sniff_safe_raster_mime(raw) {
-    return Ok(WordDocMediaPayload {
+    return Ok(TextDocMediaPayload {
       content_type: mime.to_string(),
       bytes: raw.to_vec(),
       is_svg: false,
@@ -105,14 +105,14 @@ pub fn classify_and_sanitize_media(raw: &[u8]) -> Result<WordDocMediaPayload, Wo
   }
   if looks_like_svg(raw) {
     let sanitized =
-      sanitize_svg(raw).map_err(|err| WordDocMediaError::Invalid(format!("svg sanitization failed: {err}")))?;
-    return Ok(WordDocMediaPayload {
+      sanitize_svg(raw).map_err(|err| TextDocMediaError::Invalid(format!("svg sanitization failed: {err}")))?;
+    return Ok(TextDocMediaPayload {
       content_type: "image/svg+xml".to_string(),
       bytes: sanitized.bytes,
       is_svg: true,
     });
   }
-  Err(WordDocMediaError::Invalid("unsupported or unsafe media format".into()))
+  Err(TextDocMediaError::Invalid("unsupported or unsafe media format".into()))
 }
 
 fn sniff_safe_raster_mime(bytes: &[u8]) -> Option<&'static str> {
@@ -153,12 +153,12 @@ fn looks_like_svg(bytes: &[u8]) -> bool {
 pub fn render_preserved_graphic_preview(
   doc: &Document,
   graphic_id: &str,
-) -> Result<WordDocMediaPayload, WordDocMediaError> {
+) -> Result<TextDocMediaPayload, TextDocMediaError> {
   validate_graphic_id(graphic_id)?;
   let trimmed = graphic_id.trim();
 
   let Some(found) = find_preserved_object(doc, trimmed) else {
-    return Err(WordDocMediaError::NotFound);
+    return Err(TextDocMediaError::NotFound);
   };
 
   // For OLE preview images carrying a direct safe raster/SVG preview payload,
@@ -217,16 +217,16 @@ pub fn render_preserved_graphic_preview(
   let rendered = render_page_png(
     &preview_doc,
     0,
-    &WordDocPreviewOptions {
-      markup_mode: WordDocMarkupViewMode::NoMarkup,
+    &TextDocPreviewOptions {
+      markup_mode: TextDocMarkupViewMode::NoMarkup,
       show_comments: false,
       dpi: DEFAULT_PREVIEW_DPI,
       dark_mode: false,
     },
   )
-  .map_err(|err| WordDocMediaError::Render(err.to_string()))?;
+  .map_err(|err| TextDocMediaError::Render(err.to_string()))?;
 
-  Ok(WordDocMediaPayload {
+  Ok(TextDocMediaPayload {
     content_type: "image/png".to_string(),
     bytes: rendered.png_bytes,
     is_svg: false,
@@ -337,11 +337,11 @@ mod tests {
     let html = b"<html><script>alert(1)</script></html>";
     assert!(matches!(
       classify_and_sanitize_media(html),
-      Err(WordDocMediaError::Invalid(_))
+      Err(TextDocMediaError::Invalid(_))
     ));
     assert!(matches!(
       classify_and_sanitize_media(b"BM"),
-      Err(WordDocMediaError::Invalid(_))
+      Err(TextDocMediaError::Invalid(_))
     ));
 
     let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><script>alert(1)</script><rect width="10" height="10" fill="red"/></svg>"#;

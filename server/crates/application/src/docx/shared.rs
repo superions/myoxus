@@ -3,12 +3,12 @@
 
 //! Shared Office reading, zeroized password unlock, SVG sanitization, and
 //! server font-catalog helpers shared between `application::docx` (Page import/export)
-//! and `application::word_doc` (native collaborative Text documents).
+//! and `application::text_doc` (native collaborative Text documents).
 
 use std::borrow::Cow;
 use std::io::{Read, Seek};
 
-use myoxus_domain::word_doc::WordDocPackageFlavor;
+use myoxus_domain::text_doc::TextDocPackageFlavor;
 use zeroize::Zeroizing;
 
 use super::vector_media::{MediaReject, PreviewVisuals};
@@ -57,7 +57,7 @@ pub(crate) enum WordContentTypesKind {
 /// Structural classification of an OOXML WordprocessingML ZIP container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct OoxmlWordInspection {
-  pub flavor: WordDocPackageFlavor,
+  pub flavor: TextDocPackageFlavor,
   pub has_vba_project: bool,
   pub has_digital_signature: bool,
   pub has_write_protection: bool,
@@ -253,7 +253,7 @@ pub(crate) fn inspect_ooxml_word_package(bytes: &[u8]) -> Option<OoxmlWordInspec
   let mut doc_rels_names: Vec<String> = Vec::new();
   let mut other_word_rels_names: Vec<String> = Vec::new();
   let mut settings_names: Vec<String> = Vec::new();
-  let mut has_word_doc = false;
+  let mut has_text_doc = false;
   let mut has_vba_entry = false;
   let mut has_sig_entry = false;
   let mut has_comments_part = false;
@@ -263,7 +263,7 @@ pub(crate) fn inspect_ooxml_word_package(bytes: &[u8]) -> Option<OoxmlWordInspec
     let trimmed = normalized.trim_start_matches('/');
     let lower = trimmed.to_ascii_lowercase();
     if lower == "word/document.xml" {
-      has_word_doc = true;
+      has_text_doc = true;
     } else if lower == "[content_types].xml" {
       content_types_names.push(name.into_owned());
     } else if lower == "_rels/.rels" {
@@ -316,27 +316,27 @@ pub(crate) fn inspect_ooxml_word_package(bytes: &[u8]) -> Option<OoxmlWordInspec
 
   // Priority order matches `mime_policy.rs`: macro-enabled strictly before macro-free.
   let flavor = match word_ct_kind {
-    WordContentTypesKind::MacroTemplate => WordDocPackageFlavor::Dotm,
-    WordContentTypesKind::MacroDocument => WordDocPackageFlavor::Docm,
+    WordContentTypesKind::MacroTemplate => TextDocPackageFlavor::Dotm,
+    WordContentTypesKind::MacroDocument => TextDocPackageFlavor::Docm,
     WordContentTypesKind::Template => {
       if has_vba_project {
-        WordDocPackageFlavor::Dotm
+        TextDocPackageFlavor::Dotm
       } else {
-        WordDocPackageFlavor::Dotx
+        TextDocPackageFlavor::Dotx
       }
     }
     WordContentTypesKind::Document => {
       if has_vba_project {
-        WordDocPackageFlavor::Docm
+        TextDocPackageFlavor::Docm
       } else {
-        WordDocPackageFlavor::Docx
+        TextDocPackageFlavor::Docx
       }
     }
-    WordContentTypesKind::None if has_word_doc => {
+    WordContentTypesKind::None if has_text_doc => {
       if has_vba_project {
-        WordDocPackageFlavor::Docm
+        TextDocPackageFlavor::Docm
       } else {
-        WordDocPackageFlavor::Docx
+        TextDocPackageFlavor::Docx
       }
     }
     WordContentTypesKind::None => return None,
@@ -562,5 +562,5 @@ pub fn resolve_server_document_fonts(body_font: Option<&str>, heading_font: Opti
 /// Register approved central server font binaries into the isolated
 /// `wordcraft-fonts` catalog (used by both WordCraft layout and shared Office rendering).
 pub fn register_server_catalog_fonts(font_blobs: &[Vec<u8>]) -> usize {
-  crate::word_doc::layout::register_approved_server_fonts(font_blobs)
+  crate::text_doc::layout::register_approved_server_fonts(font_blobs)
 }

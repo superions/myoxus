@@ -7,7 +7,7 @@ use myoxus_application::{
   doc::{
     DocLoadCancellation, DocService, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget,
     PageLifecycleDriftClass, PageLifecycleRepairMode, PageProjectionCompleteness, PageProjectionPresenceEvidence,
-    PermanentDeleteMode, PermanentDeleteRequest, ValidatedExternalYjsUpdate, WordDocWriteMode,
+    PermanentDeleteMode, PermanentDeleteRequest, TextDocWriteMode, ValidatedExternalYjsUpdate,
     content_mutation::{DocumentFragment, DocumentFragmentBlock, DocumentTextSegment},
   },
   metrics::{METRICS_CATEGORIES, MetricsPolicy, MetricsService},
@@ -75,7 +75,7 @@ async fn try_push_registration_update(
       client_capabilities: None,
       initial_provenance: None,
       validated_external_update: Some(ValidatedExternalYjsUpdate::new(decoded, 1024 * 1024)),
-      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      text_doc_write_mode: TextDocWriteMode::BodyMutate,
       expected_revision: None,
     })
     .await
@@ -605,7 +605,7 @@ async fn materialize_browser_page(
       client_capabilities: None,
       initial_provenance: None,
       validated_external_update: Some(ValidatedExternalYjsUpdate::new(decoded, 1024 * 1024)),
-      word_doc_write_mode: WordDocWriteMode::BodyMutate,
+      text_doc_write_mode: TextDocWriteMode::BodyMutate,
       expected_revision: None,
     })
     .await
@@ -2859,12 +2859,12 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
     auth::AuthError,
     organizer::{CreateOrganizerFolder, OrganizerService},
     permission::DocResource,
-    word_doc::{WordDocSeed, seed_word_doc_yjs},
+    text_doc::{TextDocSeed, seed_text_doc_yjs},
     xlsx::{CalcLink, CalcRange, WorkbookSelection::*, WorkbookService, blank_workbook, prepare_xlsx},
   };
   use myoxus_domain::{
     entities::DocEditorKind,
-    word_doc::{WordDocPackageFlavor, WordDocProtectedFlags},
+    text_doc::{TextDocPackageFlavor, TextDocProtectedFlags},
   };
   use sha2::{Digest, Sha256};
 
@@ -2902,30 +2902,30 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
   let payload = b"PK\x03\x04word-doc-lifecycle-payload";
   let pkg_bytes = payload.len() as u64;
   let pkg_sha: [u8; 32] = Sha256::digest(payload).into();
-  let shared_object_key = format!("word-doc-packages/{}", Uuid::new_v4());
+  let shared_object_key = format!("text-doc-packages/{}", Uuid::new_v4());
 
   let word_model = craft_wordmodel::Document::from_text("Initial Word body");
-  let seeded_yjs = seed_word_doc_yjs(&word_model).expect("seed word doc yjs");
+  let seeded_yjs = seed_text_doc_yjs(&word_model).expect("seed word doc yjs");
   let doc1 = Uuid::new_v4();
-  let seed1 = WordDocSeed {
+  let seed1 = TextDocSeed {
     package_id: Uuid::new_v4(),
     object_key: shared_object_key.clone(),
     package_sha256: pkg_sha,
     package_bytes: pkg_bytes,
     source_format: "docx".into(),
-    package_flavor: WordDocPackageFlavor::Docx,
-    protected_flags: WordDocProtectedFlags::default(),
+    package_flavor: TextDocPackageFlavor::Docx,
+    protected_flags: TextDocProtectedFlags::default(),
     seeded_yjs: seeded_yjs.clone(),
     folder_id: Some(folder.clone()),
   };
 
   let created1 = service
     .page_lifecycle
-    .create_word_doc(ws, doc1, user, "Draft Spec", None, seed1)
+    .create_text_doc(ws, doc1, user, "Draft Spec", None, seed1)
     .await
     .expect("create_word_doc 1");
   assert_eq!(created1.document.id, doc1);
-  assert_eq!(created1.document.editor_kind, DocEditorKind::WordDocument);
+  assert_eq!(created1.document.editor_kind, DocEditorKind::TextDocument);
   assert_eq!(created1.document.title, "Draft Spec");
   assert_eq!(
     usage().await.expect("snapshot_size after doc1"),
@@ -2933,11 +2933,11 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
   );
 
   let (orig_id, head_id, edited): (Uuid, Uuid, bool) =
-    sqlx::query_as("SELECT original_package_id, head_package_id, edited FROM document_word_docs WHERE doc_id = $1")
+    sqlx::query_as("SELECT original_package_id, head_package_id, edited FROM document_text_docs WHERE doc_id = $1")
       .bind(doc1)
       .fetch_one(&pool)
       .await
-      .expect("read document_word_docs");
+      .expect("read document_text_docs");
   assert_eq!(orig_id, head_id);
   assert!(!edited);
 
@@ -2948,30 +2948,30 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
 
   // Zero-copy reuse of the same object_key inside the same workspace must not double-charge snapshot_size.
   let doc2 = Uuid::new_v4();
-  let seed2 = WordDocSeed {
+  let seed2 = TextDocSeed {
     package_id: Uuid::new_v4(),
     object_key: shared_object_key.clone(),
     package_sha256: pkg_sha,
     package_bytes: pkg_bytes,
     source_format: "docx".into(),
-    package_flavor: WordDocPackageFlavor::Docx,
-    protected_flags: WordDocProtectedFlags::default(),
+    package_flavor: TextDocPackageFlavor::Docx,
+    protected_flags: TextDocProtectedFlags::default(),
     seeded_yjs,
     folder_id: None,
   };
   let created2 = service
     .page_lifecycle
-    .create_word_doc(ws, doc2, user, "Zero Copy Spec", None, seed2)
+    .create_text_doc(ws, doc2, user, "Zero Copy Spec", None, seed2)
     .await
     .expect("create_word_doc 2 zero-copy");
-  assert_eq!(created2.document.editor_kind, DocEditorKind::WordDocument);
+  assert_eq!(created2.document.editor_kind, DocEditorKind::TextDocument);
   assert_eq!(
     usage().await.expect("snapshot_size after zero-copy doc2"),
     before + pkg_bytes as i64,
     "zero-copy object_key reuse must not double-charge snapshot_size"
   );
   let pkg_rows_for_key: i64 =
-    sqlx::query_scalar("SELECT COUNT(*) FROM document_word_doc_packages WHERE object_key = $1")
+    sqlx::query_scalar("SELECT COUNT(*) FROM document_text_doc_packages WHERE object_key = $1")
       .bind(&shared_object_key)
       .fetch_one(&pool)
       .await
@@ -2995,7 +2995,7 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
     "rename must not mutate word doc leaf Yjs"
   );
   let (head_after_rename, edited_after_rename): (Uuid, bool) =
-    sqlx::query_as("SELECT head_package_id, edited FROM document_word_docs WHERE doc_id = $1")
+    sqlx::query_as("SELECT head_package_id, edited FROM document_text_docs WHERE doc_id = $1")
       .bind(doc1)
       .fetch_one(&pool)
       .await
@@ -3108,7 +3108,7 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
     .await
     .expect("permanently delete doc1");
   assert_eq!(del1.deleted, 1);
-  let doc1_pkg_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM document_word_doc_packages WHERE doc_id = $1")
+  let doc1_pkg_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM document_text_doc_packages WHERE doc_id = $1")
     .bind(doc1)
     .fetch_one(&pool)
     .await
@@ -3131,7 +3131,7 @@ async fn word_doc_lifecycle_reuse_rename_delete_and_calc_exclusion() {
     .await
     .expect("permanently delete doc2");
   assert_eq!(del2.deleted, 1);
-  let doc2_pkg_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM document_word_doc_packages WHERE doc_id = $1")
+  let doc2_pkg_left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM document_text_doc_packages WHERE doc_id = $1")
     .bind(doc2)
     .fetch_one(&pool)
     .await

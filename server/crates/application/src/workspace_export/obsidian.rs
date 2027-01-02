@@ -95,9 +95,9 @@ impl ObsidianVaultExportService {
     }
   }
 
-  /// Attach the authoritative `WordDocService` for native `.docx` vault export (`WD-04c`).
-  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
-    self.capture = self.capture.with_word_docs(word_docs);
+  /// Attach the authoritative `TextDocService` for native `.docx` vault export (`WD-04c`).
+  pub fn with_text_docs(mut self, text_docs: Arc<crate::text_doc::TextDocService>) -> Self {
+    self.capture = self.capture.with_text_docs(text_docs);
     self
   }
 
@@ -133,14 +133,14 @@ impl ObsidianVaultExportService {
       .documents
       .iter()
       .map(|document| {
-        let preferred_path = if document.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+        let preferred_path = if document.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
           if is_safe_relative_path(&document.preferred_path) {
             document.preferred_path.clone()
           } else {
             format!(
               "untitled-{}.{}",
               &document.id.simple().to_string()[..12],
-              document.word_doc_extension.unwrap_or("docx")
+              document.text_doc_extension.unwrap_or("docx")
             )
           }
         } else {
@@ -189,7 +189,7 @@ impl ObsidianVaultExportService {
     let markdown_docs: Vec<_> = captured
       .documents
       .iter()
-      .filter(|document| document.editor_kind != myoxus_domain::entities::DocEditorKind::WordDocument)
+      .filter(|document| document.editor_kind != myoxus_domain::entities::DocEditorKind::TextDocument)
       .collect();
     let authorized = markdown_docs
       .iter()
@@ -226,7 +226,7 @@ impl ObsidianVaultExportService {
     let mut partial_documents = Vec::new();
     for document in &captured.documents {
       let path = paths[&document.id].clone();
-      if document.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+      if document.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
         let contents = document
           .package_bytes
           .clone()
@@ -287,7 +287,7 @@ impl ObsidianVaultExportService {
       &captured.blob_metadata,
       &captured.blob_bytes,
       &captured.referenced_blob_keys,
-      &captured.word_doc_blob_keys,
+      &captured.text_doc_blob_keys,
       &source_by_target,
       recovery_budget,
     )?;
@@ -399,13 +399,13 @@ fn build_recovery_archive(
   metadata: &BTreeMap<String, crate::ports::blob::BlobMetadata>,
   bytes: &BTreeMap<String, Vec<u8>>,
   active: &BTreeSet<String>,
-  excluded_word_doc_blobs: &BTreeSet<String>,
+  excluded_text_doc_blobs: &BTreeSet<String>,
   source_by_target: &HashMap<String, String>,
   max_expanded_bytes: usize,
 ) -> Result<Option<RecoveryArchive>, WorkspaceExportError> {
   let mut recovery = BTreeMap::new();
   for (key, blob) in metadata {
-    if active.contains(key) || excluded_word_doc_blobs.contains(key) {
+    if active.contains(key) || excluded_text_doc_blobs.contains(key) {
       continue;
     }
     let source = source_by_target

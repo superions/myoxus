@@ -431,12 +431,12 @@ async fn write_template_bundle(
 
 // ── Queries ──────────────────────────────────────────────────────────────────
 
+#[derive(Default)]
 pub struct PdfTemplateAdminQueryRoot;
 
 #[Object]
 impl PdfTemplateAdminQueryRoot {
-  /// List all PDF templates. By default soft-deleted rows are excluded;
-  /// pass `includeDeleted: true` to include them (admin diagnostic view).
+  /// List every registered PDF template. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_templates(
     &self,
@@ -449,8 +449,7 @@ impl PdfTemplateAdminQueryRoot {
     Ok(rows.into_iter().map(Into::into).collect())
   }
 
-  /// Fetch a single PDF template by its UUID. Returns `null` when no row
-  /// matches.
+  /// Fetch a single PDF template by id. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_template(&self, ctx: &Context<'_>, id: ID) -> Result<Option<PdfTemplateAdminType>> {
     let (state, _admin_id) = require_admin(ctx).await?;
@@ -460,8 +459,7 @@ impl PdfTemplateAdminQueryRoot {
     Ok(row.map(Into::into))
   }
 
-  /// Return every bundle file row associated with `templateId`. The order is
-  /// alphabetical by `file_path` (same as the underlying SQL query).
+  /// List every bundle file row for a PDF template. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_template_files(&self, ctx: &Context<'_>, template_id: ID) -> Result<Vec<PdfTemplateFileType>> {
     let (state, _admin_id) = require_admin(ctx).await?;
@@ -510,21 +508,15 @@ impl PdfTemplateAdminQueryRoot {
 
 // ── Mutations ────────────────────────────────────────────────────────────────
 
+#[derive(Default)]
 pub struct PdfTemplateAdminMutationRoot;
 
 #[Object]
 impl PdfTemplateAdminMutationRoot {
-  /// Upload a new PDF template bundle. The mutation enforces the full V2
-  /// pipeline up-front: manifest schema (`PdfTemplateManifest` deserialise
-  /// + locale check) → bundle file consistency check → Typst compile
-  /// validation. Only after every check passes does the server write blobs
-  /// or insert DB rows.
-  ///
-  /// `filePaths[i]` declares the in-bundle relative path for `files[i]`;
-  /// the two arrays must have the same length and together cover every
-  /// asset declared by the manifest.
-  ///
-  /// Returns the persisted [`PdfTemplateAdminType`].
+  /// Upload a new PDF template bundle. Admin-only.
+  // Invariant: full V2 validation runs up-front (manifest schema + locale check
+  // -> bundle file consistency -> Typst compile validation) before writing any
+  // blobs or DB rows; `filePaths[i]` maps 1:1 to `files[i]`.
   #[instrument(skip_all)]
   pub async fn upload_pdf_template(
     &self,
@@ -576,8 +568,7 @@ impl PdfTemplateAdminMutationRoot {
     Ok(row.into())
   }
 
-  /// Atomically publish a newer complete bundle for an administrator-owned
-  /// template while preserving its UUID and workspace assignments.
+  /// Atomically replace an administrator-owned PDF template bundle.
   #[instrument(skip_all)]
   pub async fn replace_pdf_template_bundle(
     &self,
@@ -664,12 +655,9 @@ impl PdfTemplateAdminMutationRoot {
     Ok(replacement.into())
   }
 
-  /// Soft-delete a PDF template. Refused while any active workspace
-  /// assignment still references the template — admins must un-assign first
-  /// (or delete the workspace) to keep the FK referential integrity clear.
-  ///
-  /// Returns `true` when a row was soft-deleted, `false` when the id was
-  /// unknown or already archived.
+  /// Soft-delete a PDF template. Admin-only.
+  // Invariant: refused while any active workspace assignment still references
+  // the template to preserve FK referential integrity.
   #[instrument(skip_all)]
   pub async fn delete_pdf_template(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
     let (state, admin_id) = require_admin(ctx).await?;
@@ -686,13 +674,9 @@ impl PdfTemplateAdminMutationRoot {
     Ok(true)
   }
 
-  /// Update a template's display metadata. Either argument may be omitted.
-  /// Updates the `name` column and the corresponding `manifest.name` /
-  /// `manifest.description` fields atomically — readers never see a
-  /// half-renamed row.
-  ///
-  /// To swap the manifest's capability matrix or files, re-upload the
-  /// template via [`replace_pdf_template_bundle`](Self::replace_pdf_template_bundle).
+  /// Update display metadata of an existing PDF template. Admin-only.
+  // Invariant: updates `name` and `manifest.name`/`manifest.description`
+  // atomically; swapping capabilities/files requires `replace_pdf_template_bundle`.
   #[instrument(skip_all)]
   pub async fn update_pdf_template_metadata(
     &self,

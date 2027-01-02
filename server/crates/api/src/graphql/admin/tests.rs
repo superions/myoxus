@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! Unit tests for admin GraphQL CA authorization and OIDC diagnostics.
 
-use super::*;
+use std::sync::Arc;
+
+use crate::config::OAuthCustomProviderConfig;
 use serde_json::json;
+
+use super::helpers::{apply_oidc_claim_sample, fetch_oidc_test_json, parse_safe_oidc_test_url};
+use super::*;
 
 #[tokio::test]
 async fn ca_administration_authenticates_before_touching_bootstrap_or_uploads() {
@@ -17,10 +22,14 @@ oauth: {google_client_id: null, google_client_secret: null, github_client_id: nu
 "#,
   )
   .expect("in-memory config");
-  let schema = async_graphql::Schema::build(AdminRoot, AdminRoot, async_graphql::EmptySubscription)
-    .data(Arc::new(crate::state::ApiState::new(config)))
-    .data(axum::http::HeaderMap::new())
-    .finish();
+  let schema = async_graphql::Schema::build(
+    AdminRoot::default(),
+    AdminRoot::default(),
+    async_graphql::EmptySubscription,
+  )
+  .data(Arc::new(crate::state::ApiState::new(config)))
+  .data(axum::http::HeaderMap::new())
+  .finish();
   let mut upload = async_graphql::Request::new("mutation($file: Upload!){adminApplyCaBundle(file:$file){path}}")
     .variables(async_graphql::Variables::from_json(json!({"file": null})));
   upload.set_upload(

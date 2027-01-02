@@ -276,7 +276,7 @@ pub struct DocumentMetadataIndexRowType {
   pub doc_id: ID,
   pub external_id: Option<ID>,
   pub doc_kind: DocumentKindType,
-  pub editor_kind: super::auth::workbook::DocumentEditorKind,
+  pub editor_kind: super::auth::document::DocumentEditorKind,
   pub created_by: Option<ID>,
   pub updated_by: Option<ID>,
   pub journal_date: Option<NaiveDate>,

@@ -1138,7 +1138,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
   use futures_util::FutureExt;
   use myoxus_application::{
     ports::blob_service::BlobService,
-    word_doc::{build_blank_word_document, craft_docx},
+    text_doc::{build_blank_text_document, craft_docx},
   };
   use myoxus_infrastructure::{blob::SqlxBlobStore, storage::StorageAdapter};
   use sha2::{Digest, Sha256};
@@ -1454,7 +1454,7 @@ async fn word_doc_graphql_http_preview_pdf_audit_and_typst_guard_contract() {
     );
 
   // 6. Multipart upload of a protected .docx + editCopy + unlock + instantiateWordDocTemplate.
-  let mut prot_doc = build_blank_word_document("Protected Spec", Some("en-US"), None, None);
+  let mut prot_doc = build_blank_text_document("Protected Spec", Some("en-US"), None, None);
   prot_doc.settings.protection = Some("readOnly".into());
   prot_doc.settings.protect_hash = craft_docx::protection_hash("secret123", 100).unwrap();
   let prot_bytes = craft_docx::write_as_with_options(
@@ -1676,7 +1676,7 @@ async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
     },
     organizer::{CreateOrganizerFolder, OrganizerService},
     template_registry::{TemplateRegistryStore as _, TemplateRegistryZipLimits, suggestions::ContextualTemplateQuery},
-    word_doc::BlankWordDocOptions,
+    text_doc::BlankTextDocOptions,
   };
   use myoxus_domain::entities::{CalendarProtocolTemplateSource, DocEditorKind, DocKind};
   use std::{collections::HashMap, panic::AssertUnwindSafe, sync::Arc};
@@ -1724,7 +1724,7 @@ async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
       .create_blank(
         ws,
         owner,
-        BlankWordDocOptions {
+        BlankTextDocOptions {
           title: "SOP {{ignored}} Template".into(),
           folder_id: None,
           locale: Some("en-US".into()),
@@ -1751,13 +1751,13 @@ async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
       .iter()
       .find(|t| t.external_id == tpl_ext)
       .expect("word doc template in list");
-    assert_eq!(summary.editor_kind, DocEditorKind::WordDocument);
+    assert_eq!(summary.editor_kind, DocEditorKind::TextDocument);
     assert!(summary.required_variables.is_empty());
     let summary_json = serde_json::to_value(summary).expect("serialize summary");
     assert!(summary_json.get("editorKind").is_none());
     assert!(summary_json.get("editor_kind").is_none());
 
-    // 3. `contextual.rs` excludes `document_word_docs` custom templates.
+    // 3. `contextual.rs` excludes `document_text_docs` custom templates.
     let registry_store = myoxus_infrastructure::template_registry::SqlxTemplateRegistryStore::new(pool.clone());
     let contextual = registry_store
       .contextual_template_page(&ContextualTemplateQuery {
@@ -1864,7 +1864,7 @@ async fn wd04d_word_doc_template_catalog_instantiate_and_exclusions_contract() {
       .expect("load instantiated metadata")
       .expect("instantiated doc exists");
     assert_eq!(new_meta.doc_kind, DocKind::Content);
-    assert_eq!(new_meta.editor_kind, DocEditorKind::WordDocument);
+    assert_eq!(new_meta.editor_kind, DocEditorKind::TextDocument);
     assert_eq!(new_meta.title, "Clean SOP Instance");
     assert_eq!(instantiated.folder_id, "wd04d-dest");
   })

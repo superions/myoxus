@@ -66,7 +66,7 @@ impl DocumentTemplateService {
     };
     let mut sources = Vec::with_capacity(page.templates.len());
     for summary in page.templates {
-      if summary.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+      if summary.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
         continue;
       }
       let key =

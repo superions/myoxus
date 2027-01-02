@@ -2,17 +2,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Transactional persistence, history pinning, and restore helpers for
-//! native collaborative Text documents (`WordDocument`).
+//! native collaborative Text documents (`TextDocument`).
 
 use myoxus_application::{
   auth::{AuthError, AuthResult},
   doc::PageLifecycleDelta,
   permission::DocResource,
-  word_doc::WordDocSeed,
+  text_doc::TextDocSeed,
 };
 use myoxus_domain::{
   permission::DocAction,
-  word_doc::{WORD_DOC_MAX_PACKAGE_BYTES, WordDocProtectedFlags},
+  text_doc::{TEXT_DOC_MAX_PACKAGE_BYTES, TextDocProtectedFlags},
 };
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
@@ -22,39 +22,33 @@ use yrs::updates::decoder::Decode;
 
 use super::SqlxDocStore;
 use crate::document_version::edit_capture_state;
-use crate::storage::WordDocPackageStore;
+use crate::storage::TextDocPackageStore;
 
 impl SqlxDocStore {
-  /// Returns `true` when `doc_id` is bound to `document_word_docs`.
-  pub(crate) async fn is_word_doc_in_tx(tx: &mut Transaction<'_, Postgres>, doc_id: Uuid) -> AuthResult<bool> {
-    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM document_word_docs WHERE doc_id = $1)")
+  /// Returns `true` when `doc_id` has materialized `docs.editor_kind = 'text_document'`.
+  pub(crate) async fn is_text_doc_in_tx(tx: &mut Transaction<'_, Postgres>, doc_id: Uuid) -> AuthResult<bool> {
+    sqlx::query_scalar("SELECT COALESCE((SELECT editor_kind = 'text_document' FROM docs WHERE id = $1), false)")
       .bind(doc_id)
       .fetch_one(&mut **tx)
       .await
       .map_err(Self::map_db_err)
   }
 
-  /// Require a standard Virgultum page leaf (rejecting both `Workbook` and `WordDocument`).
+  /// Require a standard Virgultum page leaf (rejecting both `Workbook` and `TextDocument`).
   pub(super) async fn require_standard_page_in_tx(tx: &mut Transaction<'_, Postgres>, doc_id: Uuid) -> AuthResult<()> {
-    let (is_workbook, is_word_doc): (bool, bool) = sqlx::query_as(
-      "SELECT
-         EXISTS(SELECT 1 FROM document_workbooks WHERE doc_id = $1),
-         EXISTS(SELECT 1 FROM document_word_docs WHERE doc_id = $1)",
-    )
-    .bind(doc_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(Self::map_db_err)?;
-    if is_workbook {
-      return Err(AuthError::InvalidInput("MIX_WORKBOOK_COMMAND_REQUIRED".into()));
+    let editor_kind: Option<String> = sqlx::query_scalar("SELECT editor_kind FROM docs WHERE id = $1")
+      .bind(doc_id)
+      .fetch_optional(&mut **tx)
+      .await
+      .map_err(Self::map_db_err)?;
+    match editor_kind.as_deref() {
+      Some("workbook") => Err(AuthError::InvalidInput("MIX_WORKBOOK_COMMAND_REQUIRED".into())),
+      Some("text_document") => Err(AuthError::InvalidInput("MIX_WORD_DOC_COMMAND_REQUIRED".into())),
+      _ => Ok(()),
     }
-    if is_word_doc {
-      return Err(AuthError::InvalidInput("MIX_WORD_DOC_COMMAND_REQUIRED".into()));
-    }
-    Ok(())
   }
 
-  /// Require a Yjs-syncable leaf (`Standard` or `WordDocument`, rejecting `Workbook`).
+  /// Require a Yjs-syncable leaf (`Standard` or `TextDocument`, rejecting `Workbook`).
   pub(super) async fn require_yjs_sync_leaf_in_tx(tx: &mut Transaction<'_, Postgres>, doc_id: Uuid) -> AuthResult<()> {
     if Self::is_workbook_in_tx(tx, doc_id).await? {
       return Err(AuthError::InvalidInput("MIX_WORKBOOK_COMMAND_REQUIRED".into()));
@@ -62,7 +56,7 @@ impl SqlxDocStore {
     Ok(())
   }
 
-  /// Require a non-workbook document (allowing `Standard` and `WordDocument`
+  /// Require a non-workbook document (allowing `Standard` and `TextDocument`
   /// so background snapshot compaction never stalls).
   pub(super) async fn require_non_workbook_in_tx(tx: &mut Transaction<'_, Postgres>, doc_id: Uuid) -> AuthResult<()> {
     if Self::is_workbook_in_tx(tx, doc_id).await? {
@@ -71,21 +65,21 @@ impl SqlxDocStore {
     Ok(())
   }
 
-  /// Persist initial `document_word_docs` + `document_word_doc_packages` rows
+  /// Persist initial `document_text_docs` + `document_text_doc_packages` rows
   /// under canonical lock order (`workspace_storage_stats FOR UPDATE` first),
   /// charging `snapshot_size` only when `object_key` is not already referenced
   /// inside `workspace_id`.
-  pub(super) async fn insert_word_doc_in_tx(
+  pub(super) async fn insert_text_doc_in_tx(
     &self,
     tx: &mut Transaction<'_, Postgres>,
     workspace_id: Uuid,
     doc_id: Uuid,
-    seed: &WordDocSeed,
+    seed: &TextDocSeed,
     created_at: chrono::DateTime<chrono::Utc>,
   ) -> AuthResult<()> {
-    WordDocPackageStore::validate_package_key(&seed.object_key)
+    TextDocPackageStore::validate_package_key(&seed.object_key)
       .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
-    if seed.package_bytes == 0 || seed.package_bytes > WORD_DOC_MAX_PACKAGE_BYTES {
+    if seed.package_bytes == 0 || seed.package_bytes > TEXT_DOC_MAX_PACKAGE_BYTES {
       return Err(AuthError::InvalidInput(
         "word document package size must be between 1 and 104857600 bytes".into(),
       ));
@@ -98,7 +92,7 @@ impl SqlxDocStore {
     let already_referenced: bool = sqlx::query_scalar(
       "SELECT EXISTS(
          SELECT 1
-         FROM document_word_doc_packages p
+         FROM document_text_doc_packages p
          JOIN docs d ON d.id = p.doc_id
          WHERE d.workspace_id = $1 AND p.object_key = $2
        )",
@@ -110,13 +104,13 @@ impl SqlxDocStore {
     .map_err(Self::map_db_err)?;
 
     let charge_bytes = if already_referenced { 0 } else { seed.package_bytes };
-    self.reserve_word_doc_bytes(tx, workspace_id, charge_bytes).await?;
+    self.reserve_text_doc_bytes(tx, workspace_id, charge_bytes).await?;
 
     let protected_flags = serde_json::to_value(&seed.protected_flags)
       .map_err(|error| AuthError::Storage(format!("failed to serialize word protection flags: {error}")))?;
 
     sqlx::query(
-      "INSERT INTO document_word_docs (
+      "INSERT INTO document_text_docs (
          doc_id, original_package_id, head_package_id, edited, protected_flags, created_at, updated_at
        )
        VALUES ($1, $2, $2, false, $3, $4, $4)",
@@ -132,7 +126,7 @@ impl SqlxDocStore {
     let package_bytes = i64::try_from(seed.package_bytes)
       .map_err(|_| AuthError::InvalidInput("word document package size exceeds i64".into()))?;
     sqlx::query(
-      "INSERT INTO document_word_doc_packages (
+      "INSERT INTO document_text_doc_packages (
          doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at
        )
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -153,7 +147,7 @@ impl SqlxDocStore {
   }
 
   /// Caller must hold `workspace_storage_stats FOR UPDATE` via [`Self::lock_storage_in_tx`].
-  async fn reserve_word_doc_bytes(
+  async fn reserve_text_doc_bytes(
     &self,
     tx: &mut Transaction<'_, Postgres>,
     workspace_id: Uuid,
@@ -202,12 +196,12 @@ impl SqlxDocStore {
     Ok(())
   }
 
-  /// Return `(head_package_id, word_doc_is_original)` for history capture.
-  pub(crate) async fn word_doc_capture_in_tx(
+  /// Return `(head_package_id, text_doc_is_original)` for history capture.
+  pub(crate) async fn text_doc_capture_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     doc_id: Uuid,
   ) -> Result<Option<(Uuid, bool)>, sqlx::Error> {
-    sqlx::query_as("SELECT head_package_id, NOT edited FROM document_word_docs WHERE doc_id = $1")
+    sqlx::query_as("SELECT head_package_id, NOT edited FROM document_text_docs WHERE doc_id = $1")
       .bind(doc_id)
       .fetch_optional(&mut **tx)
       .await
@@ -216,9 +210,9 @@ impl SqlxDocStore {
   /// Deterministic history content digest binding `(package_id, is_original, snapshot)`
   /// identically across `capture_history_in_tx`, `PgDocumentEditCaptureRepository`,
   /// and `name_history`.
-  pub(crate) fn word_doc_history_content_hash(package_id: Uuid, is_original: bool, snapshot: &[u8]) -> Vec<u8> {
+  pub(crate) fn text_doc_history_content_hash(package_id: Uuid, is_original: bool, snapshot: &[u8]) -> Vec<u8> {
     let mut hasher = Sha256::new();
-    hasher.update(b"myoxus.word-doc.history-content-hash.v1:");
+    hasher.update(b"myoxus.text-doc.history-content-hash.v1:");
     hasher.update(package_id.as_bytes());
     hasher.update([u8::from(is_original)]);
     hasher.update(Sha256::digest(snapshot));
@@ -227,7 +221,7 @@ impl SqlxDocStore {
 
   /// Pin every workspace-qualified image/SVG blob key referenced in `snapshot`
   /// into `doc_history_blob_pins` so Blob GC, `unused.sql`, soft-delete, and
-  /// hard-delete preserve historical WordDocument assets.
+  /// hard-delete preserve historical TextDocument assets.
   pub(crate) async fn capture_history_blob_pins_in_tx(
     tx: &mut Transaction<'_, Postgres>,
     workspace_id: Uuid,
@@ -275,9 +269,9 @@ impl SqlxDocStore {
     Ok(())
   }
 
-  /// Restore a `WordDocument` history snapshot atomically under canonical lock order
-  /// (`workspace_storage_stats FOR UPDATE` before `document_word_docs`), restoring
-  /// `head_package_id`, `edited = !target.word_doc_is_original`, and Yjs snapshot
+  /// Restore a `TextDocument` history snapshot atomically under canonical lock order
+  /// (`workspace_storage_stats FOR UPDATE` before `document_text_docs`), restoring
+  /// `head_package_id`, `edited = !target.text_doc_is_original`, and Yjs snapshot
   /// via `yjs::restore_document_snapshot`, while rejecting protected documents.
   pub(super) async fn lock_storage_for_history_in_tx(
     tx: &mut Transaction<'_, Postgres>,
@@ -299,7 +293,7 @@ impl SqlxDocStore {
     Ok(())
   }
 
-  pub(super) async fn restore_word_doc_in_tx(
+  pub(super) async fn restore_text_doc_in_tx(
     &self,
     tx: &mut Transaction<'_, Postgres>,
     request: &myoxus_application::doc::history::HistoryRestoreRequest,
@@ -311,16 +305,16 @@ impl SqlxDocStore {
 
     let (workspace_id, doc_id) = (request.workspace_id, request.doc_id);
     // Canonical lock order: acquire `workspace_storage_stats FOR UPDATE` before
-    // locking `document_word_docs` (whose `head_package_id` UPDATE trigger calls
-    // `release_word_doc_package`).
+    // locking `document_text_docs` (whose `head_package_id` UPDATE trigger calls
+    // `release_text_doc_package`).
     Self::lock_storage_for_history_in_tx(tx, workspace_id).await?;
 
     let row: Option<(serde_json::Value, Option<Uuid>, bool, Option<Uuid>)> = sqlx::query_as(
-      "SELECT wd.protected_flags, h.word_doc_package_id, h.word_doc_is_original, p.package_id
+      "SELECT wd.protected_flags, h.text_doc_package_id, h.text_doc_is_original, p.package_id
        FROM docs d
-       JOIN document_word_docs wd ON wd.doc_id = d.id
+       JOIN document_text_docs wd ON wd.doc_id = d.id
        JOIN doc_histories h ON h.doc_id = d.id AND h.workspace_id = d.workspace_id
-       LEFT JOIN document_word_doc_packages p ON p.doc_id = d.id AND p.package_id = h.word_doc_package_id
+       LEFT JOIN document_text_doc_packages p ON p.doc_id = d.id AND p.package_id = h.text_doc_package_id
        WHERE d.workspace_id = $1
          AND d.id = $2
          AND h.id = $3
@@ -355,7 +349,7 @@ impl SqlxDocStore {
       .await?;
     }
 
-    let protected_flags: WordDocProtectedFlags = serde_json::from_value(protected_flags_json)
+    let protected_flags: TextDocProtectedFlags = serde_json::from_value(protected_flags_json)
       .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
     if !protected_flags.is_empty() {
       return Err(AuthError::InvalidInput("WORD_DOC_PROTECTED_READ_ONLY".into()).into());
@@ -402,7 +396,7 @@ impl SqlxDocStore {
     let unchanged_restore = target_snapshot == current.as_slice();
 
     sqlx::query(
-      "UPDATE document_word_docs
+      "UPDATE document_text_docs
        SET head_package_id = $2,
            edited = $3,
            updated_at = now()
@@ -484,24 +478,24 @@ impl SqlxDocStore {
     Ok((sequence, recovery_history_id))
   }
 
-  /// Consistently load `document_word_docs` + selected `document_word_doc_packages`
+  /// Consistently load `document_text_docs` + selected `document_text_doc_packages`
   /// row (and optional history snapshot when `selection == History(id)`).
-  pub(super) async fn load_word_doc_record(
+  pub(super) async fn load_text_doc_record(
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
-    selection: myoxus_application::word_doc::WordDocPackageSelection,
-  ) -> AuthResult<Option<myoxus_application::word_doc::WordDocStoredRecord>> {
-    use myoxus_application::word_doc::{WordDocPackageSelection, WordDocStoredRecord};
+    selection: myoxus_application::text_doc::TextDocPackageSelection,
+  ) -> AuthResult<Option<myoxus_application::text_doc::TextDocStoredRecord>> {
+    use myoxus_application::text_doc::{TextDocPackageSelection, TextDocStoredRecord};
     use myoxus_domain::entities::DocKind;
-    use myoxus_domain::word_doc::{WordDocPackageFlavor, WordDocPackageRef};
+    use myoxus_domain::text_doc::{TextDocPackageFlavor, TextDocPackageRef};
     use sqlx::Row;
 
     let history_id = match selection {
-      WordDocPackageSelection::History(id) => Some(id),
-      WordDocPackageSelection::Current | WordDocPackageSelection::Original => None,
+      TextDocPackageSelection::History(id) => Some(id),
+      TextDocPackageSelection::Current | TextDocPackageSelection::Original => None,
     };
-    let select_original = matches!(selection, WordDocPackageSelection::Original);
+    let select_original = matches!(selection, TextDocPackageSelection::Original);
 
     let row = sqlx::query(
       "SELECT
@@ -527,18 +521,18 @@ impl SqlxDocStore {
          ) AS sequence,
          EXISTS(SELECT 1 FROM comments c WHERE c.doc_id = d.id AND c.deleted_at IS NULL) AS has_postgres_comments,
          h.snapshot AS history_snapshot,
-         COALESCE(h.word_doc_is_original, false) AS history_is_original
+         COALESCE(h.text_doc_is_original, false) AS history_is_original
        FROM docs d
-       JOIN document_word_docs wd ON wd.doc_id = d.id
+       JOIN document_text_docs wd ON wd.doc_id = d.id
        LEFT JOIN doc_histories h
          ON $3::bigint IS NOT NULL
         AND h.id = $3
         AND h.doc_id = d.id
         AND h.workspace_id = d.workspace_id
-       JOIN document_word_doc_packages p
+       JOIN document_text_doc_packages p
          ON p.doc_id = d.id
         AND p.package_id = CASE
-          WHEN $3::bigint IS NOT NULL THEN h.word_doc_package_id
+          WHEN $3::bigint IS NOT NULL THEN h.text_doc_package_id
           WHEN $4 THEN wd.original_package_id
           ELSE wd.head_package_id
         END
@@ -564,7 +558,7 @@ impl SqlxDocStore {
     let doc_kind =
       DocKind::parse(&doc_kind_raw).ok_or_else(|| AuthError::Storage(format!("unknown doc_kind: {doc_kind_raw}")))?;
     let protected_flags_val: serde_json::Value = row.try_get("protected_flags").map_err(Self::map_db_err)?;
-    let protected_flags: WordDocProtectedFlags = serde_json::from_value(protected_flags_val)
+    let protected_flags: TextDocProtectedFlags = serde_json::from_value(protected_flags_val)
       .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
     let sha_vec: Vec<u8> = row.try_get("package_sha256").map_err(Self::map_db_err)?;
     let package_sha256: [u8; 32] = sha_vec
@@ -574,10 +568,10 @@ impl SqlxDocStore {
     let package_bytes = u64::try_from(package_bytes_i64)
       .map_err(|_| AuthError::Storage("negative word document package bytes".into()))?;
     let flavor_raw: String = row.try_get("package_flavor").map_err(Self::map_db_err)?;
-    let package_flavor = WordDocPackageFlavor::from_str_or_ext(&flavor_raw)
+    let package_flavor = TextDocPackageFlavor::from_str_or_ext(&flavor_raw)
       .ok_or_else(|| AuthError::Storage(format!("invalid word document package flavor: {flavor_raw}")))?;
 
-    Ok(Some(WordDocStoredRecord {
+    Ok(Some(TextDocStoredRecord {
       doc_id: row.try_get("doc_id").map_err(Self::map_db_err)?,
       workspace_id: row.try_get("workspace_id").map_err(Self::map_db_err)?,
       title: row.try_get("title").map_err(Self::map_db_err)?,
@@ -586,7 +580,7 @@ impl SqlxDocStore {
       head_package_id: row.try_get("head_package_id").map_err(Self::map_db_err)?,
       edited: row.try_get("edited").map_err(Self::map_db_err)?,
       protected_flags,
-      selected_package: WordDocPackageRef {
+      selected_package: TextDocPackageRef {
         doc_id,
         package_id: row.try_get("package_id").map_err(Self::map_db_err)?,
         object_key: row.try_get("object_key").map_err(Self::map_db_err)?,
@@ -604,22 +598,22 @@ impl SqlxDocStore {
     }))
   }
 
-  /// Atomically clear `w:documentProtection` on `document_word_docs` under
+  /// Atomically clear `w:documentProtection` on `document_text_docs` under
   /// canonical lock order (`workspace_storage_stats FOR UPDATE` BEFORE
-  /// `document_word_docs FOR UPDATE`), inserting the unlocked head package row,
+  /// `document_text_docs FOR UPDATE`), inserting the unlocked head package row,
   /// appending the Yjs settings delta, and emitting live broadcast/doc-updated outbox events.
-  pub(super) async fn unlock_word_doc_protection_in_tx(
+  pub(super) async fn unlock_text_doc_protection_in_tx(
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
     actor_user_id: Uuid,
-    write: myoxus_application::word_doc::WordDocProtectionUnlockWrite,
-  ) -> AuthResult<myoxus_application::word_doc::WordDocProtectionUnlockCommit> {
-    use myoxus_application::word_doc::WordDocProtectionUnlockCommit;
+    write: myoxus_application::text_doc::TextDocProtectionUnlockWrite,
+  ) -> AuthResult<myoxus_application::text_doc::TextDocProtectionUnlockCommit> {
+    use myoxus_application::text_doc::TextDocProtectionUnlockCommit;
 
-    WordDocPackageStore::validate_package_key(&write.object_key)
+    TextDocPackageStore::validate_package_key(&write.object_key)
       .map_err(|error| AuthError::InvalidInput(error.to_string()))?;
-    if write.package_bytes == 0 || write.package_bytes > WORD_DOC_MAX_PACKAGE_BYTES {
+    if write.package_bytes == 0 || write.package_bytes > TEXT_DOC_MAX_PACKAGE_BYTES {
       return Err(AuthError::InvalidInput(
         "word document package size must be between 1 and 104857600 bytes".into(),
       ));
@@ -628,15 +622,15 @@ impl SqlxDocStore {
     let mut tx = self.pool.begin().await.map_err(Self::map_db_err)?;
 
     // Acquire per-doc advisory lock + canonical `workspace_storage_stats FOR UPDATE`
-    // BEFORE locking `document_word_docs` (whose `head_package_id` UPDATE trigger
-    // invokes `release_word_doc_package`).
+    // BEFORE locking `document_text_docs` (whose `head_package_id` UPDATE trigger
+    // invokes `release_text_doc_package`).
     Self::lock_page_lifecycle_document_set(&mut tx, workspace_id, &[doc_id]).await?;
     Self::lock_storage_in_tx(&mut tx, workspace_id).await?;
 
     let row: Option<(Uuid, serde_json::Value)> = sqlx::query_as(
       "SELECT wd.head_package_id, wd.protected_flags
        FROM docs d
-       JOIN document_word_docs wd ON wd.doc_id = d.id
+       JOIN document_text_docs wd ON wd.doc_id = d.id
        WHERE d.workspace_id = $1
          AND d.id = $2
          AND d.deleted_at IS NULL
@@ -658,7 +652,7 @@ impl SqlxDocStore {
       .await
       .map_err(AuthError::from)?;
 
-    let flags: WordDocProtectedFlags = serde_json::from_value(flags_json)
+    let flags: TextDocProtectedFlags = serde_json::from_value(flags_json)
       .map_err(|_| AuthError::Storage("invalid word document protection flags".into()))?;
     if flags.signed || flags.write_protected {
       return Err(AuthError::InvalidInput("WORD_DOC_CANNOT_UNLOCK_SIGNED_IN_PLACE".into()));
@@ -687,7 +681,7 @@ impl SqlxDocStore {
     let already_referenced: bool = sqlx::query_scalar(
       "SELECT EXISTS(
          SELECT 1
-         FROM document_word_doc_packages p
+         FROM document_text_doc_packages p
          JOIN docs d ON d.id = p.doc_id
          WHERE d.workspace_id = $1 AND p.object_key = $2
        )",
@@ -698,13 +692,13 @@ impl SqlxDocStore {
     .await
     .map_err(Self::map_db_err)?;
     let charge_bytes = if already_referenced { 0 } else { write.package_bytes };
-    self.reserve_word_doc_bytes(&mut tx, workspace_id, charge_bytes).await?;
+    self.reserve_text_doc_bytes(&mut tx, workspace_id, charge_bytes).await?;
 
     let now = chrono::Utc::now();
     let package_bytes = i64::try_from(write.package_bytes)
       .map_err(|_| AuthError::InvalidInput("word document package size exceeds i64".into()))?;
     sqlx::query(
-      "INSERT INTO document_word_doc_packages (
+      "INSERT INTO document_text_doc_packages (
          doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at
        )
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
@@ -722,7 +716,7 @@ impl SqlxDocStore {
     .map_err(Self::map_db_err)?;
 
     sqlx::query(
-      "UPDATE document_word_docs
+      "UPDATE document_text_docs
        SET head_package_id = $2,
            edited = true,
            protected_flags = '{}'::jsonb,
@@ -780,7 +774,7 @@ impl SqlxDocStore {
         doc_id,
         workspace_id,
         Some(actor_user_id),
-        "unlock_word_doc_protection",
+        "unlock_text_doc_protection",
         &[accepted],
       )
       .await?;
@@ -814,7 +808,7 @@ impl SqlxDocStore {
       cache.invalidate_usage(workspace_id).await;
     }
 
-    Ok(WordDocProtectionUnlockCommit {
+    Ok(TextDocProtectionUnlockCommit {
       doc_id,
       head_package_id: write.package_id,
       sequence,

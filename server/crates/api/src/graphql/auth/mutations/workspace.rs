@@ -1203,42 +1203,6 @@ pub(super) async fn report_template_builder_trashed(
 }
 
 #[instrument(skip_all)]
-pub(super) async fn set_workspace_template_override(
-  ctx: &Context<'_>,
-  input: crate::graphql::template_registry::SetWorkspaceTemplateOverrideInput,
-) -> Result<bool> {
-  let (state, snapshot) = require_session(ctx).await?;
-  let workspace_uuid = Uuid::parse_str(&input.workspace_id).map_err(|_| "invalid workspace_id")?;
-  let template_uuid = Uuid::parse_str(&input.template_id).map_err(|_| "invalid template_id")?;
-  let pc = state.permission_service();
-  pc.assert(
-    &WorkspaceResource {
-      user_id: snapshot.user.id,
-      workspace_id: workspace_uuid,
-    },
-    WorkspaceAction::SettingsUpdate,
-  )
-  .await
-  .map_err(map_gql_error)?;
-
-  let service = crate::graphql::template_registry::require_template_registry(&state).await?;
-  let provisioning_mode = input
-    .provisioning_mode
-    .map(myoxus_domain::template_registry::ProvisioningMode::from);
-  service
-    .set_workspace_template_override(
-      workspace_uuid,
-      template_uuid,
-      input.is_enabled,
-      provisioning_mode,
-      Some(snapshot.user.id),
-    )
-    .await
-    .map_err(map_gql_error)?;
-  Ok(true)
-}
-
-#[instrument(skip_all)]
 pub(super) async fn retry_workspace_creation(
   ctx: &Context<'_>,
   input: super::super::RetryWorkspaceCreationInput,

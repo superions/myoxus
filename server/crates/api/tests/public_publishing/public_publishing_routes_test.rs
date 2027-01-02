@@ -1935,7 +1935,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
   use futures_util::FutureExt;
   use myoxus_application::{
     public::{DocumentPublicationService, PublicDocumentMode, PublicService},
-    word_doc::{UploadWordDocRequest, craft_docx},
+    text_doc::{UploadTextDocRequest, craft_docx},
   };
   use myoxus_infrastructure::public::PgPublicRepository;
   use std::panic::AssertUnwindSafe;
@@ -1953,7 +1953,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
 
   let outcome = AssertUnwindSafe(async {
     // Build a `.docx` containing a secret author & body text.
-    let mut doc = myoxus_application::word_doc::build_blank_word_document("Public Handbook", Some("en-US"), None, None);
+    let mut doc = myoxus_application::text_doc::build_blank_text_document("Public Handbook", Some("en-US"), None, None);
     doc.core.creator = "Secret Author Name".to_string();
     doc.core.description = "Internal Draft Memo".to_string();
     let docx_bytes = craft_docx::write(&doc).expect("write docx");
@@ -1972,7 +1972,7 @@ async fn wd04f_public_word_doc_ssr_meta_png_pdf_and_privacy_contract() {
       .upload(
         workspace,
         owner,
-        UploadWordDocRequest {
+        UploadTextDocRequest {
           filename: "handbook.docx".into(),
           declared_mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document".into(),
           bytes: docx_bytes,

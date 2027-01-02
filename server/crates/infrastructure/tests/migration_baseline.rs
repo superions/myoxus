@@ -1150,6 +1150,13 @@ fn expected_ledger() -> Vec<(i64, &'static str, Vec<u8>)> {
       "template slot overrides",
       sha384(include_bytes!("../migrations/1155_template_slot_overrides.sql")),
     ),
+    (
+      1156,
+      "docs editor kind and text doc consolidation",
+      sha384(include_bytes!(
+        "../migrations/1156_docs_editor_kind_and_text_doc_consolidation.sql"
+      )),
+    ),
   ]
 }
 
@@ -1638,7 +1645,7 @@ async fn assert_forward_schema(pool: &PgPool) {
     ]
     .map(|(slug, version, policy)| (slug.to_owned(), version, policy.to_owned()))
   );
-  let word_doc_schema: (
+  let text_doc_schema: (
     bool,
     bool,
     bool,
@@ -1653,17 +1660,17 @@ async fn assert_forward_schema(pool: &PgPool) {
     String,
   ) = sqlx::query_as(
     "SELECT
-       to_regclass('public.document_word_docs') IS NOT NULL,
-       to_regclass('public.document_word_doc_packages') IS NOT NULL,
-       to_regclass('public.document_word_doc_packages_object_key_idx') IS NOT NULL,
+       to_regclass('public.document_text_docs') IS NOT NULL,
+       to_regclass('public.document_text_doc_packages') IS NOT NULL,
+       to_regclass('public.document_text_doc_packages_object_key_idx') IS NOT NULL,
        to_regclass('public.doc_history_blob_pins') IS NOT NULL,
        to_regclass('public.doc_history_blob_pins_blob_idx') IS NOT NULL,
-       to_regclass('public.doc_histories_word_doc_package') IS NOT NULL,
+       to_regclass('public.doc_histories_text_doc_package') IS NOT NULL,
        (SELECT count(*) FROM information_schema.columns
         WHERE table_schema='public' AND table_name='doc_histories'
-          AND column_name IN ('word_doc_package_id', 'word_doc_is_original')),
+          AND column_name IN ('text_doc_package_id', 'text_doc_is_original')),
        pg_get_functiondef('public.workspace_snapshot_bytes(uuid)'::regprocedure),
-       pg_get_functiondef('public.release_word_doc_package(uuid, uuid)'::regprocedure),
+       pg_get_functiondef('public.release_text_doc_package(uuid, uuid)'::regprocedure),
        (SELECT pg_get_constraintdef(oid) FROM pg_constraint
         WHERE conrelid='public.workspace_content_operation_staging'::regclass
           AND conname='workspace_content_operation_staging_resource_kind_check' AND convalidated),
@@ -1676,24 +1683,53 @@ async fn assert_forward_schema(pool: &PgPool) {
   )
   .fetch_one(pool)
   .await
-  .expect("verify migration 1153 document_word_docs schema");
+  .expect("verify migration 1156 document_text_docs schema");
   assert_eq!(
     (
-      word_doc_schema.0,
-      word_doc_schema.1,
-      word_doc_schema.2,
-      word_doc_schema.3,
-      word_doc_schema.4,
-      word_doc_schema.5,
-      word_doc_schema.6,
+      text_doc_schema.0,
+      text_doc_schema.1,
+      text_doc_schema.2,
+      text_doc_schema.3,
+      text_doc_schema.4,
+      text_doc_schema.5,
+      text_doc_schema.6,
     ),
     (true, true, true, true, true, true, 2)
   );
-  assert!(word_doc_schema.7.contains("document_word_doc_packages"));
-  assert!(word_doc_schema.8.contains("workspace_storage_stats"));
-  assert!(word_doc_schema.9.contains("'word_doc_package'"));
-  assert!(word_doc_schema.10.contains("'word_doc_package'"));
-  assert!(!word_doc_schema.11.contains("'word_doc_package'"));
+  assert!(text_doc_schema.7.contains("document_text_doc_packages"));
+  assert!(text_doc_schema.8.contains("workspace_storage_stats"));
+  assert!(text_doc_schema.9.contains("'text_doc_package'"));
+  assert!(text_doc_schema.10.contains("'text_doc_package'"));
+  assert!(!text_doc_schema.11.contains("'text_doc_package'"));
+  assert!(!text_doc_schema.11.contains("'word_doc_package'"));
+
+  let editor_kind_schema: (bool, bool, bool, bool, bool, bool) = sqlx::query_as(
+    "SELECT
+       to_regclass('public.idx_docs_workspace_live_kind_editor') IS NOT NULL,
+       to_regclass('public.document_word_docs') IS NULL,
+       to_regclass('public.document_word_doc_packages') IS NULL,
+       to_regprocedure('public.enforce_doc_editor_exclusivity()') IS NULL,
+       EXISTS (
+         SELECT 1 FROM pg_trigger
+         WHERE tgrelid = 'public.docs'::regclass
+           AND tgname = 'docs_04_guard_editor_kind_transition'
+           AND NOT tgisinternal
+       ),
+       EXISTS (
+         SELECT 1 FROM pg_constraint
+         WHERE conname IN (
+           'docs_editor_kind_check',
+           'docs_editor_kind_scope_check',
+           'docs_id_editor_kind_key',
+           'document_workbooks_doc_id_editor_kind_fkey',
+           'document_text_docs_doc_id_editor_kind_fkey'
+         ) AND convalidated
+       )",
+  )
+  .fetch_one(pool)
+  .await
+  .expect("verify migration 1156 docs.editor_kind schema");
+  assert_eq!(editor_kind_schema, (true, true, true, true, true, true));
 
   let comment_ext_schema: (String, Option<String>, bool, bool, bool) = sqlx::query_as(
     "SELECT
@@ -1704,8 +1740,8 @@ async fn assert_forward_schema(pool: &PgPool) {
           AND conname='comments_author_or_external_check' AND convalidated),
        (SELECT count(*) = 2 FROM information_schema.columns
         WHERE table_schema='public' AND table_name='comments'
-          AND column_name IN ('external_author', 'word_durable_id')),
-       to_regclass('public.comments_doc_word_durable_id_uidx') IS NOT NULL,
+          AND column_name IN ('external_author', 'text_doc_durable_id')),
+       to_regclass('public.comments_doc_text_doc_durable_id_uidx') IS NOT NULL,
        EXISTS (
          SELECT 1 FROM pg_constraint
          WHERE conrelid='public.comments'::regclass
@@ -1714,7 +1750,7 @@ async fn assert_forward_schema(pool: &PgPool) {
   )
   .fetch_one(pool)
   .await
-  .expect("verify migration 1154 comments_word_external_author schema");
+  .expect("verify migration 1156 comments_doc_text_doc_durable_id schema");
   assert_eq!(comment_ext_schema.0, "YES");
   assert!(comment_ext_schema.1.is_some());
   assert!(comment_ext_schema.2);
@@ -4450,6 +4486,216 @@ async fn migration_1155_template_slot_overrides_roundtrip_and_failsafe_audit() {
   cleanup.expect("remove isolated template_slot_overrides_1155 database");
   match result {
     Ok(result) => result.expect("verify migration 1155 template_slot_overrides roundtrip and fail-safe audit"),
+    Err(panic) => std::panic::resume_unwind(panic),
+  }
+}
+
+#[tokio::test]
+async fn migration_1156_docs_editor_kind_and_text_doc_consolidation_upgrade_from_1155() {
+  let mut harness = DatabaseHarness::new().await.expect("connect migration harness");
+  let mut pools = Vec::new();
+  let result = std::panic::AssertUnwindSafe(async {
+    let pool = harness.create("upgrade_1155_to_1156").await?;
+    pools.push(pool.clone());
+
+    install_checkpoint_through(&pool, 1155).await?;
+
+    let user_id = Uuid::new_v4();
+    let ws_id = Uuid::new_v4();
+    let dst_ws_id = Uuid::new_v4();
+    let std_doc_id = Uuid::new_v4();
+    let wb_doc_id = Uuid::new_v4();
+    let wb_rev_id = Uuid::new_v4();
+    let td_doc_id = Uuid::new_v4();
+    let td_pkg_id = Uuid::new_v4();
+    let op_id = Uuid::new_v4();
+    let sha = vec![0x5Au8; 32];
+
+    sqlx::query("INSERT INTO users (id, email, name) VALUES ($1, $2, 'Upgrade 1156')")
+      .bind(user_id)
+      .bind(format!("upgrade-1156-{user_id}@myoxus.test"))
+      .execute(&pool)
+      .await?;
+    for ws in [ws_id, dst_ws_id] {
+      sqlx::query("INSERT INTO workspaces (id, owner_user_id, name) VALUES ($1, $2, 'Upgrade 1156 WS')")
+        .bind(ws)
+        .bind(user_id)
+        .execute(&pool)
+        .await?;
+    }
+    sqlx::query(
+      r#"INSERT INTO user_preferences (user_id, "values")
+         VALUES ($1, '{"wordDocShowRuler": false, "wordDocShowPageGuides": false, "locale": "de"}'::jsonb)"#,
+    )
+    .bind(user_id)
+    .execute(&pool)
+    .await?;
+
+    for (doc_id, title) in [
+      (std_doc_id, "Standard Doc"),
+      (wb_doc_id, "Workbook Doc"),
+      (td_doc_id, "Text Doc"),
+    ] {
+      sqlx::query(
+        "INSERT INTO docs (id, workspace_id, external_id, title, created_by)
+         VALUES ($1, $2, $3, $4, $5)",
+      )
+      .bind(doc_id)
+      .bind(ws_id)
+      .bind(doc_id.to_string())
+      .bind(title)
+      .bind(user_id)
+      .execute(&pool)
+      .await?;
+    }
+
+    let mut tx = pool.begin().await?;
+    sqlx::query("INSERT INTO document_workbooks (doc_id, original_revision_id, head_revision_id) VALUES ($1, $2, $2)")
+      .bind(wb_doc_id)
+      .bind(wb_rev_id)
+      .execute(&mut *tx)
+      .await?;
+    sqlx::query(
+      r#"INSERT INTO workbook_revisions (doc_id, revision_id, package, sheets, calculation, signed, created_at)
+         VALUES ($1, $2, '\x01020304'::bytea, '[{"id":"00000000-0000-0000-0000-000000000001","name":"Sheet1"}]'::jsonb, '{}'::jsonb, false, now())"#,
+    )
+    .bind(wb_doc_id)
+    .bind(wb_rev_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+      "INSERT INTO document_word_docs (doc_id, original_package_id, head_package_id, edited, created_at, updated_at)
+       VALUES ($1, $2, $2, false, now(), now())",
+    )
+    .bind(td_doc_id)
+    .bind(td_pkg_id)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+      "INSERT INTO document_word_doc_packages (doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at)
+       VALUES ($1, $2, 'text-doc-packages/pre1156', $3, 2048, 'docx', 'docx', now())",
+    )
+    .bind(td_doc_id)
+    .bind(td_pkg_id)
+    .bind(&sha)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let history_id: i64 = sqlx::query_scalar(
+      "INSERT INTO doc_histories (doc_id, workspace_id, snapshot, word_doc_package_id, word_doc_is_original)
+       VALUES ($1, $2, '\x01'::bytea, $3, true) RETURNING id",
+    )
+    .bind(td_doc_id)
+    .bind(ws_id)
+    .bind(td_pkg_id)
+    .fetch_one(&pool)
+    .await?;
+    sqlx::query(
+      "INSERT INTO comments (id, workspace_id, doc_id, external_author, word_durable_id, body, resolved)
+       VALUES ($1, $2, $3, '{\"displayName\":\"Alice\"}'::jsonb, 'dur-1156', '{}'::jsonb, false)",
+    )
+    .bind(Uuid::new_v4())
+    .bind(ws_id)
+    .bind(td_doc_id)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+      "INSERT INTO workspace_content_operations (id, idempotency_id, actor_id, kind, source_workspace_id, target_workspace_id, status, manifest_hash)
+       VALUES ($1, $2, $3, 'copy', $4, $5, 'queued', repeat('c', 64))",
+    )
+    .bind(op_id)
+    .bind(Uuid::new_v4())
+    .bind(user_id)
+    .bind(ws_id)
+    .bind(dst_ws_id)
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+      "INSERT INTO workspace_content_operation_staging
+       (operation_id, sequence, resource_workspace_id, resource_kind, resource_id, object_key, content_hash, size_bytes)
+       VALUES ($1, 0, $2, 'word_doc_package', $3, 'text-doc-packages/pre1156', repeat('d', 64), 2048)",
+    )
+    .bind(op_id)
+    .bind(ws_id)
+    .bind(td_pkg_id.to_string())
+    .execute(&pool)
+    .await?;
+    sqlx::query(
+      "INSERT INTO workspace_content_operation_compensations
+       (operation_id, sequence, kind, target_workspace_id, target_kind, target_id)
+       VALUES ($1, 0, 'delete_package', $2, 'word_doc_package', 'text-doc-packages/pre1156')",
+    )
+    .bind(op_id)
+    .bind(dst_ws_id)
+    .execute(&pool)
+    .await?;
+
+    // Run canonical forward migration 1156 on the populated 1155 checkpoint.
+    myoxus_infrastructure::migrations::run(&pool)
+      .await
+      .expect("upgrade populated 1155 checkpoint through 1156");
+    assert_current_ledger(&pool).await;
+    assert_forward_schema(&pool).await;
+
+    let kinds: Vec<(Uuid, String)> = sqlx::query_as("SELECT id, editor_kind FROM docs WHERE id = ANY($1)")
+      .bind(&[std_doc_id, wb_doc_id, td_doc_id][..])
+      .fetch_all(&pool)
+      .await?;
+    let kind_of = |id: Uuid| kinds.iter().find(|(k, _)| *k == id).map(|(_, v)| v.as_str());
+    assert_eq!(kind_of(std_doc_id), Some("standard"));
+    assert_eq!(kind_of(wb_doc_id), Some("workbook"));
+    assert_eq!(kind_of(td_doc_id), Some("text_document"));
+
+    let (hist_pkg, hist_orig): (Option<Uuid>, bool) =
+      sqlx::query_as("SELECT text_doc_package_id, text_doc_is_original FROM doc_histories WHERE id = $1")
+        .bind(history_id)
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!((hist_pkg, hist_orig), (Some(td_pkg_id), true));
+
+    let durable_id: Option<String> =
+      sqlx::query_scalar("SELECT text_doc_durable_id FROM comments WHERE doc_id = $1")
+        .bind(td_doc_id)
+        .fetch_one(&pool)
+        .await?;
+    assert_eq!(durable_id.as_deref(), Some("dur-1156"));
+
+    let (staging_kind, comp_kind): (String, String) = sqlx::query_as(
+      "SELECT
+         (SELECT resource_kind FROM workspace_content_operation_staging WHERE operation_id = $1),
+         (SELECT target_kind FROM workspace_content_operation_compensations WHERE operation_id = $1)",
+    )
+    .bind(op_id)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!((staging_kind.as_str(), comp_kind.as_str()), ("text_doc_package", "text_doc_package"));
+
+    let prefs_json: serde_json::Value =
+      sqlx::query_scalar(r#"SELECT "values" FROM user_preferences WHERE user_id = $1"#)
+        .bind(user_id)
+        .fetch_one(&pool)
+        .await?;
+    assert!(prefs_json.get("wordDocShowRuler").is_none());
+    assert!(prefs_json.get("wordDocShowPageGuides").is_none());
+    assert_eq!(prefs_json.get("textDocShowRuler"), Some(&serde_json::json!(false)));
+    assert_eq!(prefs_json.get("textDocShowPageGuides"), Some(&serde_json::json!(false)));
+    assert_eq!(prefs_json.get("locale"), Some(&serde_json::json!("de")));
+
+    // Verify UserPreferences strict #[serde(deny_unknown_fields)] deserializes migrated JSONB cleanly.
+    let parsed: myoxus_application::auth::UserPreferences =
+      serde_json::from_value(prefs_json).expect("migrated user_preferences must deserialize strictly");
+    assert_eq!(parsed.text_doc_show_ruler, Some(false));
+    assert_eq!(parsed.text_doc_show_page_guides, Some(false));
+
+    Ok::<(), sqlx::Error>(())
+  })
+  .catch_unwind()
+  .await;
+  let cleanup = harness.cleanup(pools).await;
+  cleanup.expect("remove isolated upgrade_1155_to_1156 database");
+  match result {
+    Ok(result) => result.expect("verify migration 1156 upgrade from populated 1155 checkpoint"),
     Err(panic) => std::panic::resume_unwind(panic),
   }
 }

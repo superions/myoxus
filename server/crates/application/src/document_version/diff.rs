@@ -174,10 +174,10 @@ pub(crate) fn diff_snapshots_with_current_reading(
       || (!current_reading.is_empty() && !current_is_word)
     {
       return Err(DocumentVersionDiffError::Yjs(
-        "cannot compare WordDocument snapshot with non-WordDocument snapshot".to_string(),
+        "cannot compare TextDocument snapshot with non-TextDocument snapshot".to_string(),
       ));
     }
-    return diff_word_doc_snapshots(from_snapshot, to_snapshot, current_reading);
+    return diff_text_doc_snapshots(from_snapshot, to_snapshot, current_reading);
   }
   let from_state_vector = yjs::get_state_vector(from_snapshot).map_err(DocumentVersionDiffError::Yjs)?;
   let to_state_vector = yjs::get_state_vector(to_snapshot).map_err(DocumentVersionDiffError::Yjs)?;
@@ -647,7 +647,7 @@ fn has_word_doc_root_bytes(bytes: &[u8]) -> Result<bool, DocumentVersionDiffErro
   Ok(yjs::word_doc_guard::has_word_doc_root(&doc))
 }
 
-fn empty_word_doc_extract() -> yjs::WordDocExtractResult {
+fn empty_text_doc_extract() -> yjs::WordDocExtractResult {
   yjs::WordDocExtractResult {
     blocks: Vec::new(),
     body_plain_text: String::new(),
@@ -657,7 +657,7 @@ fn empty_word_doc_extract() -> yjs::WordDocExtractResult {
   }
 }
 
-fn diff_word_doc_snapshots(
+fn diff_text_doc_snapshots(
   from_snapshot: &[u8],
   to_snapshot: &[u8],
   current_reading: &[u8],
@@ -665,13 +665,13 @@ fn diff_word_doc_snapshots(
   let from_state_vector = yjs::get_state_vector(from_snapshot).map_err(DocumentVersionDiffError::Yjs)?;
   let to_state_vector = yjs::get_state_vector(to_snapshot).map_err(DocumentVersionDiffError::Yjs)?;
   let from_extract = if from_snapshot.is_empty() {
-    empty_word_doc_extract()
+    empty_text_doc_extract()
   } else {
     yjs::word_doc_guard::extract_word_doc_blocks(from_snapshot)
       .map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?
   };
   let to_extract = if current_reading.is_empty() {
-    empty_word_doc_extract()
+    empty_text_doc_extract()
   } else {
     yjs::word_doc_guard::extract_word_doc_blocks(current_reading)
       .map_err(|error| DocumentVersionDiffError::Yjs(error.to_string()))?
@@ -783,7 +783,7 @@ fn diff_word_doc_snapshots(
     kind: DocumentComparisonNoticeKind::PresentationNotCompared,
     block_id: None,
   }];
-  let comparison_blocks = word_doc_ordered_comparison_blocks(
+  let comparison_blocks = text_doc_ordered_comparison_blocks(
     &from_extract.blocks,
     &to_extract.blocks,
     projected,
@@ -842,7 +842,7 @@ fn diff_word_doc_snapshots(
   })
 }
 
-fn word_doc_ordered_comparison_blocks(
+fn text_doc_ordered_comparison_blocks(
   from: &[yjs::WordDocExtractedBlock],
   to: &[yjs::WordDocExtractedBlock],
   mut projected: BTreeMap<String, DocumentComparisonBlock>,
@@ -949,19 +949,19 @@ fn word_doc_ordered_comparison_blocks(
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::word_doc::seed_word_doc_yjs;
+  use crate::text_doc::seed_text_doc_yjs;
   use craft_wordmodel::{Block, CharProps, Document, Paragraph, Table};
   use yrs::{Map, Out, ReadTxn, StateVector, Text};
 
   #[test]
-  fn word_doc_version_diff_projects_paragraphs_and_tables_without_partial_warnings() {
+  fn text_doc_version_diff_projects_paragraphs_and_tables_without_partial_warnings() {
     let mut doc = Document::new();
     doc.body = vec![
       craft_wordmodel::para_block(Paragraph::with_text("First line", CharProps::default())),
       std::sync::Arc::new(Block::Table(Table::new(1, 1, 240.0))),
     ];
 
-    let from_seed = seed_word_doc_yjs(&doc).expect("seed word doc");
+    let from_seed = seed_text_doc_yjs(&doc).expect("seed word doc");
     let ydoc = Doc::with_options(Options {
       offset_kind: OffsetKind::Utf16,
       ..Default::default()

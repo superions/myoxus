@@ -47,8 +47,8 @@ impl DocHistoryStore for SqlxDocStore {
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document history".into()))?;
     let history_snapshot: Vec<u8> = history.get::<Option<Vec<u8>>, _>("payload").ok_or_else(too_large)?;
-    let word_doc = Self::is_word_doc_in_tx(&mut tx, doc_id).await?;
-    let history_snapshot = if word_doc {
+    let text_doc = Self::is_text_doc_in_tx(&mut tx, doc_id).await?;
+    let history_snapshot = if text_doc {
       history_snapshot
     } else {
       reference_lineage::project_snapshot_in_tx(&mut tx, history_id, doc_id, workspace_id, &history_snapshot).await?
@@ -187,16 +187,16 @@ impl DocHistoryStore for SqlxDocStore {
     )
     .await?;
     let workbook = Self::is_workbook_in_tx(&mut tx, request.doc_id).await?;
-    let word_doc = if workbook {
+    let text_doc = if workbook {
       false
     } else {
-      Self::is_word_doc_in_tx(&mut tx, request.doc_id).await?
+      Self::is_text_doc_in_tx(&mut tx, request.doc_id).await?
     };
     // History is immutable; only the detached restore target is reactivated.
     // Never substitute today's facts for an older uncaptured field. Skip
-    // Virgultum document_fields validation for non-Page editors (Workbook/WordDocument).
+    // Virgultum document_fields validation for non-Page editors (Workbook/TextDocument).
     let snapshot = if !workbook
-      && !word_doc
+      && !text_doc
       && snapshot
         .windows(yjs::document_field::FIELD_ATTRIBUTE.len())
         .any(|bytes| bytes == yjs::document_field::FIELD_ATTRIBUTE.as_bytes())
@@ -229,8 +229,8 @@ impl DocHistoryStore for SqlxDocStore {
     };
     let (sequence, recovery_history_id) = if workbook {
       self.restore_workbook_in_tx(&mut tx, &request).await?
-    } else if word_doc {
-      self.restore_word_doc_in_tx(&mut tx, &request, &snapshot).await?
+    } else if text_doc {
+      self.restore_text_doc_in_tx(&mut tx, &request, &snapshot).await?
     } else {
       let applied = self
         .mutate_content_in_tx(
@@ -332,7 +332,7 @@ impl DocHistoryStore for SqlxDocStore {
     )
     .await
     .map_err(super::history_mutation_error)?;
-    Ok((committed, workbook || word_doc))
+    Ok((committed, workbook || text_doc))
         }
         .await;
 
@@ -553,14 +553,14 @@ impl DocHistoryStore for SqlxDocStore {
     .await
     .map_err(Self::map_db_err)?
     .ok_or_else(|| AuthError::NotFound("document".into()))?;
-    let (snapshot, workbook_hash, word_doc_package_id, word_doc_is_original): (
+    let (snapshot, workbook_hash, text_doc_package_id, text_doc_is_original): (
       Vec<u8>,
       Option<Vec<u8>>,
       Option<Uuid>,
       bool,
     ) = sqlx::query_as(
       "SELECT snapshot, workbook_content_hash(doc_id, workbook_revision_id, workbook_linked_sheets),
-              word_doc_package_id, word_doc_is_original
+              text_doc_package_id, text_doc_is_original
        FROM doc_histories
        WHERE id = $1 AND workspace_id = $2 AND doc_id = $3 FOR UPDATE",
     )
@@ -641,8 +641,8 @@ impl DocHistoryStore for SqlxDocStore {
       policy_snapshot: serde_json::json!({}),
       content_hash: Some(hex::encode(if let Some(wb_hash) = workbook_hash {
         wb_hash
-      } else if let Some(pkg_id) = word_doc_package_id {
-        Self::word_doc_history_content_hash(pkg_id, word_doc_is_original, &snapshot)
+      } else if let Some(pkg_id) = text_doc_package_id {
+        Self::text_doc_history_content_hash(pkg_id, text_doc_is_original, &snapshot)
       } else {
         Sha256::digest(&snapshot).to_vec()
       })),
@@ -918,7 +918,7 @@ impl DocHistoryStore for SqlxDocStore {
          WHERE id = $1 AND workspace_id = $2
          RETURNING workspace_id,
                    workbook_revision_id IS NOT NULL
-                   OR word_doc_package_id IS NOT NULL
+                   OR text_doc_package_id IS NOT NULL
                    OR (SELECT has_calc FROM pins)",
       )
       .bind(history_id)

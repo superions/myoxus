@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Standalone SSR HTML renderer for publicly published `WordDocument` pages (`WD-04f`).
+//! Standalone SSR HTML renderer for publicly published `TextDocument` pages (`WD-04f`).
 //!
 //! Renders strictly read-only, comment-free, `No Markup` paginated page images
 //! plus a PDF download link inside the canonical public page shell. Never emits
@@ -14,9 +14,9 @@ use crate::seo::SeoMetadata;
 use crate::site_shell::TocEntry;
 use uuid::Uuid;
 
-/// One rendered page image slot inside a public `WordDocument` SSR page.
+/// One rendered page image slot inside a public `TextDocument` SSR page.
 #[derive(Debug, Clone, PartialEq)]
-pub struct PublicWordPage {
+pub struct PublicTextPage {
   pub page_index: usize,
   pub width_pt: f32,
   pub height_pt: f32,
@@ -25,29 +25,29 @@ pub struct PublicWordPage {
 
 /// One outline jump link targeting a rendered page anchor (`#word-page-{i}`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct PublicWordOutlineItem {
+pub struct PublicTextOutlineItem {
   pub title: String,
   pub level: u8,
   pub page_index: usize,
 }
 
-/// Read-only projection of a publicly published `WordDocument` (`No Markup`,
+/// Read-only projection of a publicly published `TextDocument` (`No Markup`,
 /// zero comments, zero `.docx` reference).
 #[derive(Debug, Clone)]
-pub struct PublicWordDocument {
+pub struct PublicTextDocument {
   pub workspace_id: Uuid,
   pub doc_id: Uuid,
   pub title: String,
   pub metadata_badges: Vec<DocumentBadge>,
-  pub pages: Vec<PublicWordPage>,
-  pub outline: Vec<PublicWordOutlineItem>,
+  pub pages: Vec<PublicTextPage>,
+  pub outline: Vec<PublicTextOutlineItem>,
   pub pdf_url: String,
 }
 
-/// Render a standalone SSR HTML read-only viewer for a published `WordDocument`.
-pub fn render_word_document_html(
+/// Render a standalone SSR HTML read-only viewer for a published `TextDocument`.
+pub fn render_text_document_html(
   renderer: &HtmlRenderer,
-  doc: &PublicWordDocument,
+  doc: &PublicTextDocument,
   options: &HtmlRenderOptions,
 ) -> Result<HtmlRenderOutput, String> {
   let title = if doc.title.trim().is_empty() {

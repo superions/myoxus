@@ -49,7 +49,7 @@ fn inv_p102_mod_01_snapshot_stub_panics_save_snapshot() {
 #[test]
 #[should_panic(expected = "PanicDocUpdateStore: push_update called")]
 fn inv_p102_mod_02_update_stub_panics_push_update() {
-  use myoxus_application::doc::{DocSpaceKind, DocUpdateWrite, DocWriteTarget, WordDocWriteMode};
+  use myoxus_application::doc::{DocSpaceKind, DocUpdateWrite, DocWriteTarget, TextDocWriteMode};
   let rt = tokio::runtime::Runtime::new().unwrap();
   rt.block_on(async {
     let store = PanicDocUpdateStore;
@@ -66,7 +66,7 @@ fn inv_p102_mod_02_update_stub_panics_push_update() {
         client_capabilities: None,
         initial_provenance: None,
         validated_external_update: None,
-        word_doc_write_mode: WordDocWriteMode::BodyMutate,
+        text_doc_write_mode: TextDocWriteMode::BodyMutate,
         expected_revision: None,
       })
       .await;

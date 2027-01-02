@@ -2325,8 +2325,15 @@ type ApiMutationRoot {
     options: AddContextFileInput!
   ): CopilotContextFile!
   """
-  Manager-scoped: add (or update) an OU member's role. Anti-escalation
-  rules apply (no `manager` role, no admin escalation).
+  Manager-scoped: add (or update) a member's role on an OU the
+  caller manages. The role is capped at `member` for non-manager
+  targets. Changing a Manager target requires the admin-only
+  `assignOrganizationManager` mutation.
+
+  Server checks:
+  - `is_manager_for_unit(caller, unit)`
+  - `policy.manager_can_manage_ou_members`
+  - role ∈ {`reader`, `member`} — never `manager` (admin scope)
   """
   addOrganizationUnitMemberAsManager(
     role: OrganizationUnitRoleEnum!
@@ -2342,7 +2349,18 @@ type ApiMutationRoot {
   """
   admin: AdminRoot!
   """
-  Adopt a copilot-generated blob into the workspace blob store (root-level alias).
+  Adopt a copilot-generated blob into the workspace blob store.
+
+  Copilot blobs are stored ephemerally under a `{user_id}/{workspace_id}/{filename}`
+  key and are not tracked in the `blobs` DB table — they are subject to nightly
+  cleanup once the session that produced them is deleted.  This mutation copies the
+  bytes into the workspace blob store (under `{workspace_id}/{new_key}`) and creates
+  a `blobs` DB record so the blob is permanent and accessible via the regular blob API.
+
+  `copilot_blob_key` must be a path of the form `{user_id}/{workspace_id}/{filename}`
+  where `user_id` matches the authenticated caller.
+
+  Returns the new workspace-scoped blob key on success.
   """
   adoptCopilotBlob(copilotBlobKey: String!, workspaceId: String!): String!
   """
@@ -2356,16 +2374,24 @@ type ApiMutationRoot {
     updates: String!
     workspaceId: String!
   ): String!
+  """
+  Migrate persisted editor-local Databases through the canonical service.
+  """
   applyLegacyDatabaseMigration(
     input: LegacyDatabaseMigrationInput!
   ): LegacyDatabaseMigrationApplyObjectType!
   applyWorkspaceImport(workspaceImportId: ID!): WorkspaceImportType!
   approveMember(userId: String!, workspaceId: String!): Boolean!
   archiveWorkspaceTag(input: WorkspaceTagLifecycleInput!): WorkspaceTag!
+  """
+  Attach an existing readable document as optional Row content.
+  """
   attachDatabaseRowContentDocument(
     input: AttachDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
-  auth: MutationRoot!
+  """
+  Begin local TOTP MFA enrollment and return the one-time secret and `otpauth://` URI.
+  """
   beginTotpEnrollment: TotpEnrollmentSetupType!
   bindCalcRange(input: BindCalcRangeInput!): String!
   bootstrapWorkspaceTags(
@@ -2390,7 +2416,8 @@ type ApiMutationRoot {
     input: BulkUpdateDatabaseRowPositionsInput!
   ): DatabaseBulkOperationResult!
   """
-  Manager cancels their own pending project request.
+  Manager cancels their own pending project request. Admin-decided
+  requests cannot be re-cancelled.
   """
   cancelOrganizationProjectRequest(id: ID!): Boolean!
   """
@@ -2398,14 +2425,15 @@ type ApiMutationRoot {
   """
   cancelPdfExportJob(jobId: String!): Boolean!
   """
-  Cancel an actor-owned XWS operation before canonical publication.
+  Cancel an actor-owned operation before canonical publication.
   """
   cancelWorkspaceContentOperation(
     operationId: UUID!
   ): WorkspaceContentOperationType!
   cancelWorkspaceImport(workspaceImportId: ID!): WorkspaceImportType!
   """
-  Create a named document version from the current document state.
+  Save the current acknowledged document state, optionally attaching an
+  explicit name. The request key makes lost-response retries replay-safe.
   """
   captureDocumentHistory(
     description: String
@@ -2461,6 +2489,9 @@ type ApiMutationRoot {
   ): TaskPreparationConfiguration!
   configureTaskRecurrence(input: ConfigureTaskRecurrenceInput!): TaskRecurrence!
   confirmTaskCorrections(input: ConfirmTaskCorrectionsInput!): TaskMaintenance!
+  """
+  Confirm local TOTP MFA enrollment with a 6-digit code and return single-use recovery codes once.
+  """
   confirmTotpEnrollment(code: String!): TotpRecoveryCodesPayload!
   controlWorkspaceEventRecurrence(
     action: CalendarTimingAction!
@@ -2468,9 +2499,6 @@ type ApiMutationRoot {
     expectedRevision: Int!
     workspaceId: String!
   ): CalendarEventType!
-  """
-  Create a new MCP API key (root-level alias).
-  """
   createApiKey(
     expiresInDays: Int
     name: String!
@@ -2504,6 +2532,9 @@ type ApiMutationRoot {
     input: CreateDatabaseFromTemplateInput!
   ): DatabaseRecord!
   createDatabaseRow(input: CreateDatabaseRowInput!): DatabaseRowRecord!
+  """
+  Create and attach a normal workspace document as optional Row content.
+  """
   createDatabaseRowContentDocument(
     input: CreateDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
@@ -2518,7 +2549,8 @@ type ApiMutationRoot {
   ): DatabaseTaskCaptureResult!
   createDatabaseView(input: CreateDatabaseViewInput!): DatabaseViewType!
   """
-  Create a named document version from the current document state.
+  Create a named document version by capturing the current merged Yjs state
+  into `doc_histories` and adding a user-visible label row.
   """
   createDocumentVersion(
     description: String
@@ -2534,7 +2566,9 @@ type ApiMutationRoot {
     input: CreateEventProtocolInput!
   ): CreateEventProtocolResult!
   """
-  Create a workspace event tag (INV-CAL-TAG-01).
+  Create a workspace event tag.
+
+  Enforces workspace write permission (INV-CAL-TAG-01).
   """
   createEventTag(input: CreateEventTagInput!): CalendarEventTagType!
   """
@@ -2553,12 +2587,19 @@ type ApiMutationRoot {
     workspaceId: String!
   ): InviteLink!
   """
-  Manager-scoped project creation. Routes through the policy gate;
-  see `OrganizationManagerMutationRoot` for the three-state outcome.
+  Manager-scoped project creation. Routes through
+  `ProjectRequestService::request_creation` so policy state
+  (`Allowed`/`RequiresApproval`/`Denied`) decides whether the row
+  is created directly, queued for admin decision, or refused.
   """
   createOrganizationProject(
     input: CreateOrganizationProjectInput!
   ): OrganizationProjectCreationResult!
+  """
+  Create an exclusive `doc_kind = 'overview'` document bound to the workspace
+  root (`folderId = null`, requires `SettingsUpdate`) or an Organizer folder
+  (`folderId != null`, requires `OrganizeUpdate`).
+  """
   createOverviewDocument(
     folderId: String
     workspaceId: String!
@@ -2580,7 +2621,9 @@ type ApiMutationRoot {
     input: CreateWorkspaceAutomationInput!
   ): WorkspaceAutomationType!
   """
-  Create a workspace-native calendar event (INV-CAL-NATIVE-03).
+  Create a workspace-native calendar event.
+
+  Enforces INV-CAL-NATIVE-03 (workspace write permission).
   """
   createWorkspaceEvent(input: CreateWorkspaceEventInput!): CalendarEventType!
   createWorkspaceImportUpload(
@@ -2594,8 +2637,14 @@ type ApiMutationRoot {
     targetWorkspaceId: ID
   ): WorkspaceImportUploadType!
   """
-  Manager-scoped workspace creation inside a specific OU. Combines
-  the workspace-creation flow with an `owner` link in the OU.
+  Manager-scoped workspace creation inside a specific OU.
+
+  Combines:
+  1. `OrganizationPermissionService::can_create_workspace_in_ou`
+  (capability + policy + scope check)
+  2. atomic `WorkspaceService::create_shared_workspace`
+
+  Audit-logs the creation under category `organization`.
   """
   createWorkspaceInOrganizationUnit(
     input: CreateWorkspaceInOrganizationUnitInput!
@@ -2628,6 +2677,9 @@ type ApiMutationRoot {
   deleteDatabaseField(input: DeleteDatabaseFieldInput!): Boolean!
   deleteDatabasePermanently(input: DatabaseLifecycleInput!): Boolean!
   deleteDatabaseRow(input: DeleteDatabaseRowInput!): Boolean!
+  """
+  Atomically unlink and permanently delete an owned `database_row` content document.
+  """
   deleteDatabaseRowContentDocument(
     input: DeleteDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
@@ -2638,16 +2690,23 @@ type ApiMutationRoot {
     input: DeleteDocumentPermanentlyInput!
   ): DeleteDocumentsPermanentlyPayload!
   """
-  Delete a non-pinned named document version.
+  Delete a non-pinned named version. The underlying `doc_histories` snapshot
+  is intentionally retained; it belongs to the append-only history chain.
   """
   deleteDocumentVersion(id: ID!): Boolean!
   deleteDocumentsPermanently(
     input: DeleteDocumentsPermanentlyInput!
   ): DeleteDocumentsPermanentlyPayload!
   """
-  Delete a workspace event tag (events lose their tag via FK SET NULL).
+  Delete a workspace event tag.
+
+  Events referencing the tag will have their `tag_id` set to NULL (FK SET NULL).
   """
   deleteEventTag(tagId: String!, workspaceId: String!): Boolean!
+  """
+  Delete an Organizer folder subtree in a single Yjs transaction, cascading
+  soft-deletion onto bound subtree overviews and cleaning orphaned folder settings.
+  """
   deleteFolder(folderId: String!, workspaceId: String!): DeleteFolderResult!
   """
   Delete a Git Sync profile.
@@ -2660,15 +2719,26 @@ type ApiMutationRoot {
   Admin-only: delete a persisted Git-Sync SSH host key pin.
   """
   deleteGitSyncSshHostKey(host: String!, keyType: String!, port: Int!): Boolean!
+  """
+  Remove the scope binding and immediately hard-delete the bound
+  `doc_kind = 'overview'` document and its `meta.pages` entry.
+  """
   deleteOverviewDocument(
     folderId: String
     workspaceId: String!
   ): DeleteOverviewDocumentResult!
+  """
+  Delete a registered Passkey / WebAuthn credential owned by the caller.
+  """
   deletePasskey(id: ID!): Boolean!
   deleteReply(id: String!): Boolean!
   deleteWorkspace(id: String!): Boolean!
   """
-  Delete a workspace-native calendar event (INV-CAL-NATIVE-02).
+  Delete a workspace-native calendar event.
+
+  scope=All removes the master (FK cascade removes overrides).
+  scope=This adds an EXDATE, hiding the single occurrence.
+  Returns `FORBIDDEN` for external events (INV-CAL-NATIVE-02).
   """
   deleteWorkspaceEvent(
     eventId: String!
@@ -2677,6 +2747,9 @@ type ApiMutationRoot {
     workspaceId: String!
   ): Boolean!
   deleteWorkspaceTagPermanently(input: WorkspaceTagLifecycleInput!): Boolean!
+  """
+  Detach optional Row content without deleting the document.
+  """
   detachDatabaseRowContentDocument(
     input: DetachDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
@@ -2688,6 +2761,9 @@ type ApiMutationRoot {
     keyType: String!
     port: Int!
   ): Boolean!
+  """
+  Disable local TOTP MFA after verifying a live TOTP or recovery code and rotate session epoch.
+  """
   disableTotpMfa(code: String!): Boolean!
   disableWorkspaceAutomation(
     input: DisableWorkspaceAutomationInput!
@@ -2712,7 +2788,7 @@ type ApiMutationRoot {
   ): TranscriptionEnrichmentType!
   executeWorkbookCommand(input: WorkbookCommandInput!): WorkbookCommandResult!
   """
-  Execute exactly the current XWS preflight revision.
+  Execute exactly the current preflight revision and confirmation set.
   """
   executeWorkspaceContentOperation(
     input: WorkspaceContentExecuteInput!
@@ -2787,7 +2863,8 @@ type ApiMutationRoot {
   mentionUser(input: MentionInput!): ID!
   moveDatabaseTasks(input: DatabaseTaskMoveInput!): DatabaseTaskMoveResult!
   """
-  Attach a name to an existing immutable document history state.
+  Attach an explicit name to one existing immutable history state without
+  recapturing current content or moving the document's version head.
   """
   nameDocumentHistoryState(
     description: String
@@ -2799,7 +2876,7 @@ type ApiMutationRoot {
   ): DocumentVersionType!
   pauseTaskRecurrence(input: TaskRecurrenceControlInput!): TaskRecurrence!
   """
-  Pin a named document version.
+  Pin a named version so retention GC cannot prune it.
   """
   pinDocumentVersion(id: ID!): DocumentVersionType!
   previewDatabaseCsvImport(
@@ -2815,6 +2892,9 @@ type ApiMutationRoot {
     input: PreviewDatabaseJsonImportInput!
   ): DatabaseJsonPreview!
   previewWorkspaceImport(workspaceImportId: ID!): WorkspaceImportType!
+  """
+  Atomically promote an owned `database_row` content document into a standalone `content` document.
+  """
   promoteDatabaseRowContentDocument(
     input: PromoteDatabaseRowContentDocumentInput!
   ): DatabaseRowRecord!
@@ -2834,6 +2914,9 @@ type ApiMutationRoot {
     timestamp: DateTime
     workspaceId: String!
   ): DateTime!
+  """
+  Regenerate single-use MFA recovery codes after verifying a live TOTP code.
+  """
   regenerateMfaRecoveryCodes(code: String!): TotpRecoveryCodesPayload!
   releaseDeletedBlobs(workspaceId: String!): Boolean!
   removeAvatar: RemoveAvatar!
@@ -2842,10 +2925,15 @@ type ApiMutationRoot {
   removeContextDoc(options: RemoveContextDocInput!): Boolean!
   removeContextFile(options: RemoveContextFileInput!): Boolean!
   """
-  Manager-scoped: remove a non-manager OU member.
+  Manager-scoped: remove a member from an OU the caller manages.
+  Refuses if the target carries the `manager` role — admins manage
+  manager removals via `unassignOrganizationManager`.
   """
   removeOrganizationUnitMemberAsManager(unitId: ID!, userId: ID!): Boolean!
   removeWorkspaceEmbeddingFiles(fileId: String!, workspaceId: String!): Boolean!
+  """
+  Rename a registered Passkey / WebAuthn credential owned by the caller.
+  """
   renamePasskey(id: ID!, label: String!): PasskeyCredentialType!
   """
   Rename a native `WordDocument` (`docs.title` + workspace root) without
@@ -2858,11 +2946,17 @@ type ApiMutationRoot {
     input: ReorderDatabaseFieldsInput!
   ): [DatabaseFieldType!]!
   reorderDatabaseViews(input: ReorderDatabaseViewsInput!): [DatabaseViewType!]!
+  """
+  Report that the client builder has successfully applied a builtin template.
+  """
   reportTemplateBuilderApplied(input: ReportBuilderAppliedInput!): Boolean!
+  """
+  Report that the client has trashed a builtin template document.
+  """
   reportTemplateBuilderTrashed(slug: String!, workspaceId: String!): Boolean!
   resetDatabaseViewUserState(input: ResetDatabaseViewUserStateInput!): Boolean!
   """
-  Reset the canonical personal workspace to the inherited server theme.
+  Remove the canonical personal workspace override and inherit the global theme.
   """
   resetPersonalWorkspaceTheme(
     workspaceId: ID!
@@ -2890,7 +2984,8 @@ type ApiMutationRoot {
   resolveGitSyncFileConflict(input: ResolveFileConflictInput!): Boolean!
   restoreDatabase(input: DatabaseLifecycleInput!): DatabaseRecord!
   """
-  Restore a named document version as a new document update and snapshot.
+  Restore a named version by applying its DocHistory snapshot as a new doc
+  update, then capturing that new current state as another named version.
   """
   restoreDocumentVersion(
     expectedRevision: String
@@ -2909,23 +3004,33 @@ type ApiMutationRoot {
   retryTaskMaintenance(input: TaskMaintenanceRunInput!): TaskMaintenance!
   retryTaskPreparationRun(runId: ID!): TaskPreparationRun!
   """
-  Re-authorize and resume an actor-owned failed XWS operation.
+  Re-authorize failed content work or a successful Extract's pending Git work.
   """
   retryWorkspaceContentOperation(
     operationId: UUID!
   ): WorkspaceContentOperationType!
+  """
+  Retry addresses the existing actor-bound receipt; no allocation input or
+  new result identity is accepted through this recovery command.
+  """
   retryWorkspaceCreation(
     input: RetryWorkspaceCreationInput!
   ): WorkspaceCreationResultType
   retryWorkspaceImportCleanup(workspaceImportId: ID!): WorkspaceImportType!
+  """
+  Revoke one active session owned by the caller (fails closed on foreign session IDs).
+  """
   revokeActiveSession(sessionId: ID!): Boolean!
   """
-  Revoke an MCP API key (root-level alias).
+  Revoke (delete) an API key.
   """
   revokeApiKey(id: String!): Boolean!
   revokeDocUserRoles(input: RevokeDocUserRoleInput!): Boolean!
   revokeInviteLink(workspaceId: String!): Boolean!
   revokeMember(userId: String!, workspaceId: String!): Boolean!
+  """
+  Revoke all other active sessions owned by the caller, preserving the current session.
+  """
   revokeOtherSessions: Int!
   revokePublicDoc(docId: String!, workspaceId: String!): DocType!
   revokeUserAccessToken(id: String!): Boolean!
@@ -2964,6 +3069,9 @@ type ApiMutationRoot {
     workspaceId: ID!
   ): SetDocumentMetadataPayload!
   setDocumentWorkspaceTags(input: SetDocumentWorkspaceTagsInput!): [ID!]!
+  """
+  Toggle overview-only publication for a live workspace or folder overview.
+  """
   setOverviewPublication(
     folderId: String
     published: Boolean!
@@ -3030,7 +3138,7 @@ type ApiMutationRoot {
     workspaceId: String!
   ): GitSyncRunType!
   """
-  Preflight Undo as a separately authorized counter-operation.
+  Preflight an Undo as a new correlated counter-operation.
   """
   undoWorkspaceContentOperation(
     idempotencyId: UUID!
@@ -3045,7 +3153,7 @@ type ApiMutationRoot {
     input: UnlockWordDocProtectionInput!
   ): UnlockWordDocProtectionResultType!
   """
-  Unpin a named document version.
+  Remove a named version's pinned flag.
   """
   unpinDocumentVersion(id: ID!): DocumentVersionType!
   updateCalendarAccount(
@@ -3054,7 +3162,7 @@ type ApiMutationRoot {
     refreshIntervalMinutes: Int
   ): CalendarAccountObjectType
   """
-  Toggle anonymized external calendar free/busy sharing on one self-owned account.
+  Update anonymized external calendar free/busy sharing on a self-owned account.
   """
   updateCalendarAccountFreeBusy(
     accountId: ID!
@@ -3099,7 +3207,9 @@ type ApiMutationRoot {
     input: UpdateDocumentCustomPropertiesInput!
   ): DocumentCustomProperties!
   """
-  Update a named document version's mutable label/description metadata.
+  Update a version's mutable label/description metadata. The snapshot link,
+  creator, timestamp and pin state stay immutable; only the creator or a
+  workspace admin/owner may change the user-facing metadata.
   """
   updateDocumentVersion(
     description: String
@@ -3107,7 +3217,8 @@ type ApiMutationRoot {
     label: String!
   ): DocumentVersionType!
   """
-  Update per-document versioning settings.
+  Update per-document auto-versioning settings. Omitted fields keep their
+  previous value; reading defaults still never inserts rows.
   """
   updateDocumentVersioningSettings(
     autoVersionOn: [AutoVersionTriggerType!]
@@ -3117,7 +3228,7 @@ type ApiMutationRoot {
     workspaceId: ID!
   ): DocumentVersioningSettingsType!
   """
-  Update a workspace event tag.
+  Update an existing workspace event tag.
   """
   updateEventTag(
     input: UpdateEventTagInput!
@@ -3138,6 +3249,8 @@ type ApiMutationRoot {
   updateWorkspace(input: UpdateWorkspaceInput!): WorkspaceType!
   """
   Update workspace-level calendar settings (writeback target + default reminder).
+
+  Requires SettingsUpdate permission on the workspace.
   """
   updateWorkspaceCalendarSettings(
     input: UpdateWorkspaceCalendarSettingsInput!
@@ -3157,8 +3270,8 @@ type ApiMutationRoot {
   """
   Update a workspace-native calendar event.
 
-  `scope=All` edits the master; `scope=This` creates an EXDATE+override.
-  Returns FORBIDDEN for external events (INV-CAL-NATIVE-02).
+  scope=All edits the master; scope=This creates an EXDATE + override row.
+  Returns `FORBIDDEN` for external events (INV-CAL-NATIVE-02).
   """
   updateWorkspaceEvent(
     eventId: String!
@@ -3167,6 +3280,9 @@ type ApiMutationRoot {
     scope: NativeEventScope!
     workspaceId: String!
   ): CalendarEventType!
+  """
+  Patch workspace history policy under one serialized settings lock.
+  """
   updateWorkspaceHistorySettings(
     input: UpdateWorkspaceHistorySettingsInput!
     workspaceId: ID!
@@ -3191,6 +3307,11 @@ type ApiMutationRoot {
   workspaceContentPreflight(
     input: WorkspaceContentPreflightInput!
   ): WorkspaceContentPreflightType!
+  """
+  Read retained builtin bindings, optionally repairing assigned native sources.
+  Passive callers retain read-only behavior; explicit recovery requires document
+  creation permission and never overrides detached source ownership.
+  """
   workspaceTemplateReconcileSlugs(
     locale: String!
     provisionSources: Boolean
@@ -3199,6 +3320,9 @@ type ApiMutationRoot {
 }
 
 type ApiQueryRoot {
+  """
+  List all active (non-revoked, unexpired) sessions owned by the authenticated caller.
+  """
   activeSessions: [ActiveSessionType!]!
   admin: AdminRoot!
   aggregate(
@@ -3216,20 +3340,40 @@ type ApiQueryRoot {
     updates: String!
     workspaceId: String!
   ): String!
-  auth: QueryRoot!
+  """
+  List the PDF templates assigned to `workspace_id`. Each row carries
+  the workspace's per-assignment `is_default` flag and the template's
+  `manifest.capabilities` block as JSON.
+
+  Permission: caller must be a member of the workspace. Soft-deleted
+  templates are filtered out — a leftover assignment to a tombstoned
+  template is silently dropped.
+  """
   availablePdfTemplates(locale: String, workspaceId: ID!): [PdfTemplatePublic!]!
   calendarAccounts: [CalendarAccountType!]!
   calendarCalDAVProviders: [String!]!
   """
-  Resolve a single workspace event by its stable local identifier.
+  Resolve one calendar event inside an explicitly authorized workspace.
+
+  Event blocks store only the stable event/workspace identifiers.  A
+  dedicated lookup keeps their rendering independent from whichever date
+  range the Journal currently has in its client cache.
   """
   calendarEvent(eventId: String!, workspaceId: String!): CalendarEventType
+  """
+  List all event tags for the workspace.
+  """
   calendarEventTags(workspaceId: String!): [CalendarEventTagType!]!
   calendarEvents(
     from: DateTime!
     to: DateTime!
     workspaceId: String!
   ): [CalendarEventType!]!
+  """
+  Returns true per-user busy periods for workspace members.
+  Caller must hold workspace read and member-list access, and every
+  requested user must be an active member of that workspace.
+  """
   calendarFreeBusy(
     from: DateTime!
     to: DateTime!
@@ -3238,22 +3382,31 @@ type ApiQueryRoot {
   ): [UserFreeBusy!]!
   calendarProviders: [String!]!
   """
-  Privacy-hardened per-member availability + deterministic slot suggestions (MSA10-03).
+  Returns privacy-hardened per-member availability across the current
+  workspace, other active Myoxus workspaces (anonymized), and opted-in
+  external calendar accounts (anonymized), plus deterministic slot
+  suggestions in the same read-only pass.
   """
   calendarSchedulingAvailability(
     input: CalendarSchedulingAvailabilityInput!
   ): CalendarSchedulingAvailabilityResult!
   """
-  Caller-scoped: project-creation policy gate. `unitId=null` queries
-  the root-policy.
+  Run the project-creation policy gate without persisting anything.
+  `unit_id=None` queries the root-policy, `Some(id)` queries the
+  unit-policy combined with manager-scope on that OU.
   """
   canCreateOrganizationProject(unitId: ID): ProjectCreationDecisionEnum!
   """
-  Caller-scoped: workspace-creation policy gate for a specific OU.
+  Run the workspace-creation policy gate for an OU without
+  persisting anything. Returns `true` iff the caller may create a
+  new workspace owned by the given OU.
   """
   canCreateWorkspaceInOrganizationUnit(unitId: ID!): Boolean!
   """
-  Public, cache-free Browser Web update policy.
+  Public, cache-free projection of the server-owned Browser Web update policy.
+
+  A malformed or unavailable value fails closed with a stable transport code;
+  persistence details are intentionally kept out of the client-visible error.
   """
   clientUpdateControl: ClientUpdateControlV1!
   commentEditHistory(
@@ -3279,19 +3432,29 @@ type ApiQueryRoot {
   ): [CommentType!]!
   currentUser: UserType
   """
-  Workspace document-branding profile (audit fields stripped).
-  Members-only.
+  Return the workspace's document-branding row. Returns a default-filled
+  object when it has not yet been configured by an admin.
+
+  Permission: caller must be a member of the workspace.
   """
   documentBrandingProfile(workspaceId: ID!): DocumentBrandingProfile!
   documentFieldCatalog: DocumentFieldCatalogType!
+  """
+  Present one captured native excerpt for output, never canonical answers.
+  The caller may have unsynchronized input edits; metadata always belongs to
+  the authorized target document, not a supplied source or identity catalog.
+  """
   documentFieldOutput(docId: ID!, fields: JSON!, workspaceId: ID!): [String!]!
+  """
+  Return per-occurrence display states without persisting presentation text.
+  """
   documentFieldPresentations(
     docId: ID!
     fields: JSON!
     workspaceId: ID!
   ): [DocumentFieldPresentationType!]!
   """
-  Read the committed content revision used to confirm a history restore.
+  Decimal string avoids JavaScript integer rounding of an append sequence.
   """
   documentHistoryRevision(docId: ID!, workspaceId: ID!): String!
   documentMetadata(
@@ -3317,6 +3480,9 @@ type ApiQueryRoot {
     limit: Int
     workspaceId: String!
   ): [PdfExportHistoryEntryType!]!
+  """
+  Requested consent is distinct from current source/authority readiness.
+  """
   documentReviewPlanning(
     docId: ID!
     workspaceId: ID!
@@ -3325,26 +3491,40 @@ type ApiQueryRoot {
   documentStatusValues(schemaKey: String!): [DocumentStatusValueType!]!
   documentTypes: [DocumentTypeDefinitionType!]!
   """
-  Fetch one named document version by id.
+  Fetch one named version by id. Authorization is checked against the
+  version's workspace before the row is returned.
   """
   documentVersion(id: ID!): DocumentVersionType
   """
-  Compute a diff between two named document versions.
+  Compute a read-only diff between two named versions of the same document.
+  Both ids must point to the same workspace/document; the caller needs
+  document Read permission before any snapshot content is returned.
   """
   documentVersionDiff(fromId: ID!, toId: ID!): DocumentVersionDiffType!
   """
-  List global/workspace versioning policies selectable in workspace settings.
+  List versioning policies that a workspace can select.
+
+  The admin root exposes the full policy inventory for governance. This
+  workspace-scoped query intentionally returns only global policies and
+  policies bound to the requested workspace, after checking workspace read
+  permission. Workspace settings can therefore render labels instead of
+  treating `versionPolicyId` as an opaque UUID without depending on admin
+  APIs.
   """
   documentVersionPolicies(workspaceId: ID!): [DocumentVersionPolicyType!]!
   """
-  Fetch per-document versioning settings for the PDF export picker.
+  Return per-document versioning settings. Missing rows are represented by
+  repository defaults (`enabled=false`, `retentionCount=10`,
+  `autoVersionOn=[]`) without writing to the database.
   """
   documentVersioningSettings(
     docId: ID!
     workspaceId: ID!
   ): DocumentVersioningSettingsType!
   """
-  List user-visible named versions for a document.
+  List named versions for a document. The caller must have workspace Read
+  permission on the document's workspace; rows from other workspaces never
+  leak through this resolver.
   """
   documentVersions(docId: ID!, workspaceId: ID!): [DocumentVersionType!]!
   """
@@ -3372,7 +3552,7 @@ type ApiQueryRoot {
   gitSyncStorageUsage: GitSyncStorageUsageType!
   gitSyncTimezones: [String!]!
   """
-  List the current user's MCP API keys (root-level alias).
+  List all API keys for the current user.
   """
   listApiKeys: [ApiKeyType!]!
   managerSearchUsers(
@@ -3390,11 +3570,16 @@ type ApiQueryRoot {
     unitId: ID!
   ): [AdminAuditLogEntryType!]!
   """
-  Caller-scoped: members of an OU the user manages (manager-only).
+  Caller-scoped: members of an OU the user manages. Refuses with
+  `ActionForbidden` if the user is not a manager of `unit_id`.
+  Used by the Web frontend Workspace-Setting → Organisation tab to
+  surface the OU's member roster without exposing the admin-only
+  `admin.organizationUnitMembers` field.
   """
   myOrganizationUnitMembers(unitId: ID!): [OrganizationUnitMemberType!]!
   """
-  Caller-scoped: workspaces accessible via the user's OU memberships.
+  All OU↔workspace links accessible via the caller's OU memberships.
+  Returns the union over `list_for_unit` for each of the user's OUs.
   """
   myOrganizationUnitWorkspaces: [MyOrganizationUnitWorkspace!]!
   """
@@ -3408,8 +3593,9 @@ type ApiQueryRoot {
   """
   pdfExportJob(jobId: String!): PdfExportJobType!
   """
-  Per-workspace export-time defaults (default template, locale, paper size,
-  color profile, image quality, ligatures). Members-only.
+  Return the workspace's export-time defaults with a single round-trip.
+
+  Permission: caller must be a member of the workspace.
   """
   pdfExportSettings(workspaceId: ID!): PdfExportSettings!
   """
@@ -3425,17 +3611,20 @@ type ApiQueryRoot {
     workspaceId: String
   ): String!
   """
-  Existing catalog themes selectable for the canonical personal workspace.
+  List existing catalog themes selectable for the canonical personal workspace.
   """
   personalWorkspaceThemeCatalog(
     workspaceId: ID!
   ): [PersonalWorkspaceThemeOptionType!]!
   """
-  Effective catalog-theme selection for the canonical personal workspace.
+  Return the effective catalog-theme selection for the personal workspace.
   """
   personalWorkspaceThemeSelection(
     workspaceId: ID!
   ): PersonalWorkspaceThemeSelectionType!
+  """
+  Plan persisted editor-local Database migration without product writes.
+  """
   previewLegacyDatabaseMigration(
     input: LegacyDatabaseMigrationInput!
   ): LegacyDatabaseMigrationPlanObjectType!
@@ -3471,6 +3660,12 @@ type ApiQueryRoot {
   ): [OrganizationUnitSearchResult!]!
   serverConfig: ServerConfigType!
   serverSetupStatus: ServerSetupStatusType!
+  """
+  Search server users by name or email (privacy-scoped — no email/admin field exposure).
+
+  Permission: caller must be admin OR must hold `WorkspaceRole::Admin` (or higher)
+  on at least one workspace (`WorkspaceAction::UsersManage`).
+  """
   serverUsers(search: String!, skip: Int, take: Int): [ServerUserSearchResult!]!
   user(email: String!): UserOrLimitedUser
   """
@@ -3478,12 +3673,11 @@ type ApiQueryRoot {
   """
   wordDocInfo(docId: ID!, workspaceId: ID!): WordDocInfoType!
   workspace(docId: String, id: String!): WorkspaceType
-  """
-  Authored native series, independent of their current projected window.
-  """
   workspaceCalendarSeries(workspaceId: String!): [CalendarEventType!]!
   """
-  Get workspace calendar settings (writeback target + default reminder).
+  Get workspace calendar settings (writeback target, default reminder).
+
+  Returns `None` when no settings have been saved yet (defaults apply).
   """
   workspaceCalendarSettings(workspaceId: String!): WorkspaceCalendarSettingsType
   workspaceCalendars(workspaceId: String!): [WorkspaceCalendarType!]!
@@ -3492,12 +3686,17 @@ type ApiQueryRoot {
   """
   workspaceContentOperation(operationId: UUID!): WorkspaceContentOperationType!
   """
-  Resolve an old XWS route without exposing a target the actor cannot read.
+  Resolve an old XWS route only when the actor can currently read the
+  canonical target. Denied and missing targets both return `null`.
   """
   workspaceContentRedirect(
     input: WorkspaceContentRedirectInput!
   ): WorkspaceContentRedirectType
   workspaceDocumentSettings(workspaceId: ID!): WorkspaceDocumentSettingsType
+  """
+  Return the effective workspace history policy. Reads never materialize a
+  settings row and require ordinary workspace Read permission.
+  """
   workspaceHistorySettings(workspaceId: ID!): WorkspaceHistorySettingsType!
   workspaceImport(workspaceImportId: ID!): WorkspaceImportType!
   workspaceLinkedFolder(
@@ -10946,639 +11145,6 @@ type MissingOauthQueryParameterDataType {
   message: String!
 }
 
-type MutationRoot {
-  abortBlobUpload(
-    key: String!
-    uploadId: String!
-    workspaceId: String!
-  ): Boolean!
-  acceptInviteById(inviteId: String!, workspaceId: String!): Boolean!
-  acceptWorkspaceInvite(inviteId: String!, workspaceId: String!): Boolean!
-  """
-  Adopt a copilot-generated blob into the workspace blob store.
-
-  Copilot blobs are stored ephemerally under a `{user_id}/{workspace_id}/{filename}`
-  key and are not tracked in the `blobs` DB table — they are subject to nightly
-  cleanup once the session that produced them is deleted.  This mutation copies the
-  bytes into the workspace blob store (under `{workspace_id}/{new_key}`) and creates
-  a `blobs` DB record so the blob is permanent and accessible via the regular blob API.
-
-  `copilot_blob_key` must be a path of the form `{user_id}/{workspace_id}/{filename}`
-  where `user_id` matches the authenticated caller.
-
-  Returns the new workspace-scoped blob key on success.
-  """
-  adoptCopilotBlob(copilotBlobKey: String!, workspaceId: String!): String!
-  applyContextDocuments(input: ApplyContextDocumentsInput!): ContextDocuments!
-  """
-  Migrate persisted editor-local Databases through the canonical service.
-  """
-  applyLegacyDatabaseMigration(
-    input: LegacyDatabaseMigrationInput!
-  ): LegacyDatabaseMigrationApplyObjectType!
-  applyWorkspaceImport(workspaceImportId: ID!): WorkspaceImportType!
-  approveMember(userId: String!, workspaceId: String!): Boolean!
-  archiveWorkspaceTag(input: WorkspaceTagLifecycleInput!): WorkspaceTag!
-  """
-  Attach an existing readable document as optional Row content.
-  """
-  attachDatabaseRowContentDocument(
-    input: AttachDatabaseRowContentDocumentInput!
-  ): DatabaseRowRecord!
-  """
-  Begin local TOTP MFA enrollment and return the one-time secret and `otpauth://` URI.
-  """
-  beginTotpEnrollment: TotpEnrollmentSetupType!
-  bootstrapWorkspaceTags(
-    input: BootstrapWorkspaceTagsInput!
-  ): WorkspaceTagBootstrapResultObjectType!
-  bulkApplyDatabaseCellPatches(
-    input: BulkApplyDatabaseCellPatchesInput!
-  ): DatabaseBulkOperationResult!
-  bulkClearDatabaseCellValue(
-    input: BulkClearDatabaseCellValueInput!
-  ): DatabaseBulkOperationResult!
-  bulkDeleteDatabaseRows(
-    input: BulkDeleteDatabaseRowsInput!
-  ): DatabaseBulkOperationResult!
-  bulkRestoreDatabaseRows(
-    input: BulkRestoreDatabaseRowsInput!
-  ): DatabaseBulkOperationResult!
-  bulkSetDatabaseCellValue(
-    input: BulkSetDatabaseCellValueInput!
-  ): DatabaseBulkOperationResult!
-  bulkUpdateDatabaseRowPositions(
-    input: BulkUpdateDatabaseRowPositionsInput!
-  ): DatabaseBulkOperationResult!
-  """
-  Cancel an actor-owned operation before canonical publication.
-  """
-  cancelWorkspaceContentOperation(
-    operationId: UUID!
-  ): WorkspaceContentOperationType!
-  cancelWorkspaceImport(workspaceImportId: ID!): WorkspaceImportType!
-  changeEmail(email: String!, token: String!): UserType!
-  changePassword(newPassword: String!, token: String!, userId: String): Boolean!
-  cleanupCopilotSession(options: DeleteSessionInput!): [String!]!
-  clearDatabaseCellValue(
-    input: ClearDatabaseCellValueInput!
-  ): DatabaseCellRevisionType!
-  completeBlobUpload(
-    key: String!
-    parts: [BlobUploadPartInput!]
-    uploadId: String
-    workspaceId: String!
-  ): String!
-  completeWorkspaceImportUpload(
-    sourceHash: String!
-    sourceSizeBytes: Int!
-    workspaceImportId: ID!
-  ): WorkspaceImportType!
-  """
-  Configure or remove recurring advance protocol generation for a native
-  recurring master event (MSA10-05).
-  """
-  configureEventProtocolSchedule(
-    input: ConfigureEventProtocolScheduleInput!
-  ): CalendarEventType!
-  configureTaskMaintenance(
-    input: ConfigureTaskPreparationInput!
-  ): TaskPreparationConfiguration!
-  configureTaskPreparation(
-    input: ConfigureTaskPreparationInput!
-  ): TaskPreparationConfiguration!
-  configureTaskRecurrence(input: ConfigureTaskRecurrenceInput!): TaskRecurrence!
-  confirmTaskCorrections(input: ConfirmTaskCorrectionsInput!): TaskMaintenance!
-  """
-  Confirm local TOTP MFA enrollment with a 6-digit code and return single-use recovery codes once.
-  """
-  confirmTotpEnrollment(code: String!): TotpRecoveryCodesPayload!
-  controlWorkspaceEventRecurrence(
-    action: CalendarTimingAction!
-    eventId: String!
-    expectedRevision: Int!
-    workspaceId: String!
-  ): CalendarEventType!
-  createBlobUpload(
-    key: String!
-    mime: String!
-    size: Int!
-    workspaceId: String!
-  ): BlobUploadInitType!
-  createComment(
-    attachmentKeys: [String!]
-    body: JSON
-    docId: String
-    docText: String
-    input: CommentCreateInput
-    parentCommentId: String
-    selectionAnchor: SelectionAnchorInput
-    workspaceId: String
-  ): CommentObjectType!
-  createCopilotMessage(options: CreateChatMessageInput!): String!
-  createCopilotSession(options: CreateChatSessionInput!): String!
-  createCopilotSessionWithHistory(
-    options: CreateChatSessionInput!
-  ): CopilotHistories!
-  createDatabase(input: CreateDatabaseInput!): DatabaseRecord!
-  createDatabaseField(input: CreateDatabaseFieldInput!): DatabaseFieldType!
-  createDatabaseFromTemplate(
-    input: CreateDatabaseFromTemplateInput!
-  ): DatabaseRecord!
-  createDatabaseRow(input: CreateDatabaseRowInput!): DatabaseRowRecord!
-  """
-  Create and attach a normal workspace document as optional Row content.
-  """
-  createDatabaseRowContentDocument(
-    input: CreateDatabaseRowContentDocumentInput!
-  ): DatabaseRowRecord!
-  createDatabaseRowFromTemplate(
-    input: CreateDatabaseRowFromTemplateInput!
-  ): DatabaseRowRecord!
-  createDatabaseRowTemplate(
-    input: CreateDatabaseRowTemplateInput!
-  ): DatabaseRowTemplateBinding!
-  createDatabaseTaskFromSource(
-    input: CreateDatabaseTaskFromSourceInput!
-  ): DatabaseTaskCaptureResult!
-  createDatabaseView(input: CreateDatabaseViewInput!): DatabaseViewType!
-  """
-  Create a prefilled protocol document from a template for an existing
-  native calendar event or recurrence occurrence (MSA10-05).
-  """
-  createEventProtocol(
-    input: CreateEventProtocolInput!
-  ): CreateEventProtocolResult!
-  """
-  Create a workspace event tag.
-
-  Enforces workspace write permission (INV-CAL-TAG-01).
-  """
-  createEventTag(input: CreateEventTagInput!): CalendarEventTagType!
-  createInviteLink(
-    expireTime: WorkspaceInviteLinkExpireTime!
-    workspaceId: String!
-  ): InviteLink!
-  """
-  Create an exclusive `doc_kind = 'overview'` document bound to the workspace
-  root (`folderId = null`, requires `SettingsUpdate`) or an Organizer folder
-  (`folderId != null`, requires `OrganizeUpdate`).
-  """
-  createOverviewDocument(
-    folderId: String
-    workspaceId: String!
-  ): WorkspaceOverviewMutationResult!
-  createProject(input: CreateProjectInput!): DatabaseRecord!
-  createReply(input: ReplyCreateInput!): ReplyObjectType!
-  createWordDocComment(input: CreateWordDocCommentInput!): CommentObjectType!
-  createWorkspace(init: Upload, input: CreateWorkspaceInput): WorkspaceType!
-  createWorkspaceAutomation(
-    input: CreateWorkspaceAutomationInput!
-  ): WorkspaceAutomationType!
-  """
-  Create a workspace-native calendar event.
-
-  Enforces INV-CAL-NATIVE-03 (workspace write permission).
-  """
-  createWorkspaceEvent(input: CreateWorkspaceEventInput!): CalendarEventType!
-  createWorkspaceImportUpload(
-    parts: [WorkspaceImportPartManifestInput!]!
-    placementMode: WorkspaceImportPlacementModeInput
-    sourceFormat: WorkspaceImportSourceFormatInput
-    sourceHash: String!
-    sourceSizeBytes: Int!
-    targetFolderId: String
-    targetMode: WorkspaceImportTargetModeInput
-    targetWorkspaceId: ID
-  ): WorkspaceImportUploadType!
-  createWorkspaceInviteLink(
-    expireTime: Float!
-    workspaceId: String!
-  ): WorkspaceInviteLinkType!
-  createWorkspaceTag(input: CreateWorkspaceTagInput!): WorkspaceTag!
-  decideDocumentReview(input: DecideDocumentReviewInput!): DocumentReview!
-  deleteAccount: DeleteAccount!
-  deleteAssistantSetup(expectedUserId: ID!, id: ID!): UserPreferencesType!
-  deleteBlob(
-    hash: String
-    key: String
-    onlyIfUnused: Boolean
-    permanently: Boolean
-    workspaceId: String!
-  ): Boolean!
-  deleteCalendarEvent(eventId: String!): Boolean!
-  deleteCalendarEventInstance(
-    eventId: String!
-    instanceStart: DateTime!
-    scope: InstanceEditScope!
-  ): Boolean!
-  deleteComment(id: String!): Boolean!
-  deleteDatabaseCsvMappingTemplate(
-    input: DeleteDatabaseCsvMappingTemplateInput!
-  ): Boolean!
-  deleteDatabaseField(input: DeleteDatabaseFieldInput!): Boolean!
-  deleteDatabasePermanently(input: DatabaseLifecycleInput!): Boolean!
-  deleteDatabaseRow(input: DeleteDatabaseRowInput!): Boolean!
-  """
-  Atomically unlink and permanently delete an owned `database_row` content document.
-  """
-  deleteDatabaseRowContentDocument(
-    input: DeleteDatabaseRowContentDocumentInput!
-  ): DatabaseRowRecord!
-  deleteDatabaseRowReminder(input: DeleteDatabaseRowReminderInput!): Boolean!
-  deleteDatabaseRowTemplate(input: DeleteDatabaseRowTemplateInput!): Boolean!
-  deleteDatabaseView(input: DeleteDatabaseViewInput!): Boolean!
-  deleteDocumentPermanently(
-    input: DeleteDocumentPermanentlyInput!
-  ): DeleteDocumentsPermanentlyPayload!
-  deleteDocumentsPermanently(
-    input: DeleteDocumentsPermanentlyInput!
-  ): DeleteDocumentsPermanentlyPayload!
-  """
-  Delete a workspace event tag.
-
-  Events referencing the tag will have their `tag_id` set to NULL (FK SET NULL).
-  """
-  deleteEventTag(tagId: String!, workspaceId: String!): Boolean!
-  """
-  Delete an Organizer folder subtree in a single Yjs transaction, cascading
-  soft-deletion onto bound subtree overviews and cleaning orphaned folder settings.
-  """
-  deleteFolder(folderId: String!, workspaceId: String!): DeleteFolderResult!
-  """
-  Remove the scope binding and immediately hard-delete the bound
-  `doc_kind = 'overview'` document and its `meta.pages` entry.
-  """
-  deleteOverviewDocument(
-    folderId: String
-    workspaceId: String!
-  ): DeleteOverviewDocumentResult!
-  """
-  Delete a registered Passkey / WebAuthn credential owned by the caller.
-  """
-  deletePasskey(id: ID!): Boolean!
-  deleteReply(id: String!): Boolean!
-  deleteWorkspace(id: String!): Boolean!
-  """
-  Delete a workspace-native calendar event.
-
-  scope=All removes the master (FK cascade removes overrides).
-  scope=This adds an EXDATE, hiding the single occurrence.
-  Returns `FORBIDDEN` for external events (INV-CAL-NATIVE-02).
-  """
-  deleteWorkspaceEvent(
-    eventId: String!
-    instanceStart: DateTime
-    scope: NativeEventScope!
-    workspaceId: String!
-  ): Boolean!
-  deleteWorkspaceTagPermanently(input: WorkspaceTagLifecycleInput!): Boolean!
-  """
-  Detach optional Row content without deleting the document.
-  """
-  detachDatabaseRowContentDocument(
-    input: DetachDatabaseRowContentDocumentInput!
-  ): DatabaseRowRecord!
-  """
-  Disable local TOTP MFA after verifying a live TOTP or recovery code and rotate session epoch.
-  """
-  disableTotpMfa(code: String!): Boolean!
-  disableWorkspaceAutomation(
-    input: DisableWorkspaceAutomationInput!
-  ): WorkspaceAutomationType!
-  emptyWorkspaceTrash(
-    input: EmptyWorkspaceTrashInput!
-  ): DeleteDocumentsPermanentlyPayload!
-  endTaskRecurrence(input: TaskRecurrenceControlInput!): TaskRecurrence!
-  """
-  Execute exactly the current preflight revision and confirmation set.
-  """
-  executeWorkspaceContentOperation(
-    input: WorkspaceContentExecuteInput!
-  ): WorkspaceContentOperationType!
-  exportCopilotMessage(
-    format: CopilotExportFormat!
-    messageId: ID!
-  ): CopilotGeneratedFileType!
-  exportDatabaseCsv(input: ExportDatabaseCsvInput!): DatabaseCsvExport!
-  exportDatabaseJson(input: ExportDatabaseJsonInput!): DatabaseJsonExport!
-  generateUserAccessToken(
-    input: GenerateAccessTokenInput!
-  ): RevealedAccessToken!
-  grantMember(
-    permission: Permission!
-    userId: String!
-    workspaceId: String!
-  ): Boolean!
-  importDatabaseCsv(
-    file: Upload!
-    input: ImportDatabaseCsvInput!
-  ): DatabaseCsvImportResult!
-  importDatabaseJson(
-    file: Upload!
-    input: ImportDatabaseJsonInput!
-  ): DatabaseJsonImportResult!
-  importDatabaseNotion(
-    file: Upload!
-    input: ImportDatabaseJsonInput!
-  ): DatabaseJsonImportResult!
-  importWorkspaceCalendarIcs(
-    icsBody: String!
-    workspaceId: String!
-  ): CalendarIcsImportResult!
-  importWorkspaceTags(input: ImportWorkspaceTagsInput!): WorkspaceTagTransfer!
-  inviteMembers(emails: [String!]!, workspaceId: String!): [InviteResult!]!
-  inviteServerUserById(
-    role: String
-    userId: String!
-    workspaceId: String!
-  ): String!
-  leaveWorkspace(
-    sendLeaveMail: Boolean
-    workspaceId: String!
-    workspaceName: String
-  ): Boolean!
-  linkCaldavAccount(input: LinkCalDAVAccountInput!): CalendarAccountObjectType!
-  linkCalendarAccount(input: LinkCalendarAccountInput!): String!
-  loadDatabaseCsvMappingTemplate(
-    input: LoadDatabaseCsvMappingTemplateInput!
-  ): DatabaseCsvMappingTemplate
-  markAllCommentThreadsRead(docId: String!, workspaceId: String!): Int!
-  markCommentThreadRead(
-    commentId: String!
-    docId: String!
-    workspaceId: String!
-  ): Boolean!
-  mentionUser(input: MentionInput!): ID!
-  moveDatabaseTasks(input: DatabaseTaskMoveInput!): DatabaseTaskMoveResult!
-  pauseTaskRecurrence(input: TaskRecurrenceControlInput!): TaskRecurrence!
-  previewDatabaseCsvImport(
-    file: Upload!
-    input: PreviewDatabaseCsvImportInput!
-  ): DatabaseCsvPreview!
-  previewDatabaseJsonImport(
-    file: Upload!
-    input: PreviewDatabaseJsonImportInput!
-  ): DatabaseJsonPreview!
-  previewDatabaseNotionImport(
-    file: Upload!
-    input: PreviewDatabaseJsonImportInput!
-  ): DatabaseJsonPreview!
-  previewWorkspaceImport(workspaceImportId: ID!): WorkspaceImportType!
-  """
-  Atomically promote an owned `database_row` content document into a standalone `content` document.
-  """
-  promoteDatabaseRowContentDocument(
-    input: PromoteDatabaseRowContentDocumentInput!
-  ): DatabaseRowRecord!
-  readAllNotifications: Boolean!
-  readNotification(id: String!): Boolean!
-  recolorWorkspaceTag(input: RecolorWorkspaceTagInput!): WorkspaceTag!
-  """
-  Regenerate single-use MFA recovery codes after verifying a live TOTP code.
-  """
-  regenerateMfaRecoveryCodes(code: String!): TotpRecoveryCodesPayload!
-  releaseDeletedBlobs(workspaceId: String!): Boolean!
-  removeAvatar: RemoveAvatar!
-  """
-  Rename a registered Passkey / WebAuthn credential owned by the caller.
-  """
-  renamePasskey(id: ID!, label: String!): PasskeyCredentialType!
-  renameWorkspaceTag(input: RenameWorkspaceTagInput!): WorkspaceTag!
-  reopenComment(commentId: String!): CommentType!
-  reorderDatabaseFields(
-    input: ReorderDatabaseFieldsInput!
-  ): [DatabaseFieldType!]!
-  reorderDatabaseViews(input: ReorderDatabaseViewsInput!): [DatabaseViewType!]!
-  """
-  Report that the client builder has successfully applied a builtin template.
-  """
-  reportTemplateBuilderApplied(input: ReportBuilderAppliedInput!): Boolean!
-  """
-  Report that the client has trashed a builtin template document.
-  """
-  reportTemplateBuilderTrashed(slug: String!, workspaceId: String!): Boolean!
-  resetDatabaseViewUserState(input: ResetDatabaseViewUserStateInput!): Boolean!
-  resolveCalendarConflict(
-    baseVersion: JSON
-    eventId: String!
-    resolution: ConflictResolution!
-  ): CalendarEventType!
-  resolveComment(commentId: String, input: CommentResolveInput): Boolean!
-  restoreDatabase(input: DatabaseLifecycleInput!): DatabaseRecord!
-  restoreWorkspaceTag(input: WorkspaceTagLifecycleInput!): WorkspaceTag!
-  resumeTaskRecurrence(input: TaskRecurrenceControlInput!): TaskRecurrence!
-  retryContextDocuments(input: RetryContextDocumentsInput!): ContextDocuments!
-  retryDocumentReview(input: DocumentReviewRunInput!): DocumentReview!
-  retryTaskHandover(input: TaskHandoverRunInput!): TaskHandover!
-  retryTaskMaintenance(input: TaskMaintenanceRunInput!): TaskMaintenance!
-  retryTaskPreparationRun(runId: ID!): TaskPreparationRun!
-  """
-  Re-authorize failed content work or a successful Extract's pending Git work.
-  """
-  retryWorkspaceContentOperation(
-    operationId: UUID!
-  ): WorkspaceContentOperationType!
-  """
-  Retry addresses the existing actor-bound receipt; no allocation input or
-  new result identity is accepted through this recovery command.
-  """
-  retryWorkspaceCreation(
-    input: RetryWorkspaceCreationInput!
-  ): WorkspaceCreationResultType
-  retryWorkspaceImportCleanup(workspaceImportId: ID!): WorkspaceImportType!
-  """
-  Revoke one active session owned by the caller (fails closed on foreign session IDs).
-  """
-  revokeActiveSession(sessionId: ID!): Boolean!
-  revokeMember(userId: String!, workspaceId: String!): Boolean!
-  """
-  Revoke all other active sessions owned by the caller, preserving the current session.
-  """
-  revokeOtherSessions: Int!
-  revokeUserAccessToken(id: String!): Boolean!
-  revokeWorkspaceInviteLink(workspaceId: String!): Boolean!
-  saveAssistantSetup(
-    expectedUserId: ID!
-    input: SaveAssistantSetupInput!
-  ): UserPreferencesType!
-  saveDatabaseCsvMappingTemplate(
-    input: SaveDatabaseCsvMappingTemplateInput!
-  ): DatabaseCsvMappingTemplate!
-  saveDatabaseViewUserState(
-    input: SaveDatabaseViewUserStateInput!
-  ): DatabaseViewType!
-  """
-  Synchronously schedule a native meeting with optional immediate protocol
-  creation and optional recurring advance protocol schedule (MSA10-05).
-  """
-  scheduleMeeting(input: ScheduleMeetingInput!): ScheduleMeetingResult!
-  sendChangeEmail(callbackUrl: String!, email: String): Boolean!
-  sendChangePasswordEmail(callbackUrl: String, email: String): Boolean!
-  sendSetPasswordEmail(callbackUrl: String, email: String): Boolean!
-  sendVerifyChangeEmail(
-    callbackUrl: String!
-    email: String!
-    token: String!
-  ): Boolean!
-  sendVerifyEmail(callbackUrl: String!): Boolean!
-  setBlob(blob: Upload!, workspaceId: String!): String!
-  setDatabaseRowReminder(
-    input: SetDatabaseRowReminderInput!
-  ): DatabaseRowReminder!
-  setDocumentWorkspaceTags(input: SetDocumentWorkspaceTagsInput!): [ID!]!
-  """
-  Toggle overview-only publication for a live workspace or folder overview.
-  """
-  setOverviewPublication(
-    folderId: String
-    published: Boolean!
-    workspaceId: String!
-  ): WorkspaceOverviewMutationResult!
-  """
-  Set per-workspace template override (enable/disable, provisioning_mode).
-  """
-  setWorkspaceTemplateOverride(
-    input: SetWorkspaceTemplateOverrideInput!
-  ): Boolean!
-  skipTaskRecurrence(input: SkipTaskRecurrenceInput!): TaskRecurrence!
-  startDocumentReview(input: StartDocumentReviewInput!): DocumentReview!
-  startTaskHandover(input: StartTaskHandoverInput!): TaskHandover!
-  startTaskMaintenance(input: StartTaskMaintenanceInput!): TaskMaintenance!
-  stopContextDocuments(input: StopContextDocumentsInput!): ContextDocuments!
-  stopDocumentReview(input: DocumentReviewRunInput!): DocumentReview!
-  stopProjectSetup(input: StopProjectSetupInput!): ProjectSetup!
-  stopTaskHandover(input: TaskHandoverRunInput!): TaskHandover!
-  stopTaskMaintenance(input: TaskMaintenanceRunInput!): TaskMaintenance!
-  stopTaskPreparationRun(runId: ID!): TaskPreparationRun!
-  stopWorkspaceCreation(
-    input: StopWorkspaceCreationInput!
-  ): WorkspaceCreationResultType
-  trashDatabase(input: DatabaseLifecycleInput!): DatabaseRecord!
-  """
-  Preflight an Undo as a new correlated counter-operation.
-  """
-  undoWorkspaceContentOperation(
-    idempotencyId: UUID!
-    originOperationId: UUID!
-  ): WorkspaceContentPreflightType!
-  unlinkCalendarAccount(accountId: String!): Boolean!
-  updateCalendarAccount(
-    accountId: String
-    input: UpdateCalendarAccountInput
-    refreshIntervalMinutes: Int
-  ): CalendarAccountObjectType
-  """
-  Update anonymized external calendar free/busy sharing on a self-owned account.
-  """
-  updateCalendarAccountFreeBusy(
-    accountId: ID!
-    shareFreeBusy: Boolean!
-  ): CalendarAccountObjectType!
-  updateCalendarEventInstance(
-    input: UpdateCalendarEventInstanceInput!
-  ): UpdateCalendarEventInstanceResult!
-  updateCalendarEventRsvp(
-    eventId: String!
-    status: CalendarRsvpStatus!
-  ): CalendarEventType!
-  updateCalendarReminderStatus(
-    delivered: Boolean!
-    reminderId: String!
-    workspaceId: String!
-  ): CalendarReminderStatusResult!
-  updateComment(
-    body: JSON
-    commentId: String
-    input: CommentUpdateInput
-  ): Boolean!
-  updateCopilotSession(options: UpdateChatSessionInput!): String!
-  updateDatabase(input: UpdateDatabaseInput!): DatabaseRecord!
-  updateDatabaseCellValue(
-    input: UpdateDatabaseCellValueInput!
-  ): DatabaseCellValueType!
-  updateDatabaseField(input: UpdateDatabaseFieldInput!): DatabaseFieldType!
-  updateDatabaseRowPosition(
-    input: UpdateDatabaseRowPositionInput!
-  ): DatabaseRowRecord!
-  updateDatabaseRowTemplate(
-    input: UpdateDatabaseRowTemplateInput!
-  ): DatabaseRowTemplateBinding!
-  updateDatabaseRowTitle(
-    input: UpdateDatabaseRowTitleInput!
-  ): DatabaseCellValueType!
-  updateDatabaseView(input: UpdateDatabaseViewInput!): DatabaseViewType!
-  updateDocumentCustomProperties(
-    input: UpdateDocumentCustomPropertiesInput!
-  ): DocumentCustomProperties!
-  """
-  Update an existing workspace event tag.
-  """
-  updateEventTag(
-    input: UpdateEventTagInput!
-    tagId: String!
-  ): CalendarEventTagType!
-  updatePreferences(input: UpdateUserPreferencesInput!): UserPreferencesType!
-  updateProfile(input: UpdateUserInput!): UserType!
-  updateReply(input: ReplyUpdateInput!): Boolean!
-  updateTaskRecurrence(input: UpdateTaskRecurrenceInput!): TaskRecurrence!
-  updateWorkspace(input: UpdateWorkspaceInput!): WorkspaceType!
-  """
-  Update workspace-level calendar settings (writeback target + default reminder).
-
-  Requires SettingsUpdate permission on the workspace.
-  """
-  updateWorkspaceCalendarSettings(
-    input: UpdateWorkspaceCalendarSettingsInput!
-  ): WorkspaceCalendarSettingsType!
-  updateWorkspaceCalendars(
-    input: UpdateWorkspaceCalendarsInput!
-  ): WorkspaceCalendarObjectType!
-  """
-  Update a workspace-native calendar event.
-
-  scope=All edits the master; scope=This creates an EXDATE + override row.
-  Returns `FORBIDDEN` for external events (INV-CAL-NATIVE-02).
-  """
-  updateWorkspaceEvent(
-    eventId: String!
-    input: UpdateWorkspaceEventInput!
-    instanceStart: DateTime
-    scope: NativeEventScope!
-    workspaceId: String!
-  ): CalendarEventType!
-  updateWorkspaceTagDescription(
-    input: UpdateWorkspaceTagDescriptionInput!
-  ): WorkspaceTag!
-  uploadAvatar(avatar: Upload!): UserType!
-  uploadCommentAttachment(
-    attachment: Upload!
-    docId: String!
-    workspaceId: String!
-  ): String!
-  upsertCalendarEvent(input: CalendarEventInput!): CalendarEventType!
-  upsertDatabaseViewUserState(
-    input: UpsertDatabaseViewUserStateInput!
-  ): DatabaseViewUserStateType!
-  verifyEmail(token: String!): Boolean!
-  """
-  Build and persist one server-authoritative XWS preflight.
-  """
-  workspaceContentPreflight(
-    input: WorkspaceContentPreflightInput!
-  ): WorkspaceContentPreflightType!
-  """
-  Read retained builtin bindings, optionally repairing assigned native sources.
-  Passive callers retain read-only behavior; explicit recovery requires document
-  creation permission and never overrides detached source ownership.
-  """
-  workspaceTemplateReconcileSlugs(
-    locale: String!
-    provisionSources: Boolean
-    workspaceId: String!
-  ): [BuiltinReconcileEntryType!]!
-}
-
 """
 A workspace link with the relationship label, used by
 `myOrganizationUnitWorkspaces`.
@@ -13019,175 +12585,6 @@ input QueryChatHistoriesInput {
   skip: Int
   withMessages: Boolean
   withPrompt: Boolean
-}
-
-type QueryRoot {
-  """
-  List all active (non-revoked, unexpired) sessions owned by the authenticated caller.
-  """
-  activeSessions: [ActiveSessionType!]!
-  aggregate(
-    language: String
-    query: String!
-    workspaceId: String!
-  ): SearchAggregateType!
-  calendarAccounts: [CalendarAccountType!]!
-  calendarCaldavProviders: [String!]!
-  """
-  Resolve one calendar event inside an explicitly authorized workspace.
-
-  Event blocks store only the stable event/workspace identifiers.  A
-  dedicated lookup keeps their rendering independent from whichever date
-  range the Journal currently has in its client cache.
-  """
-  calendarEvent(eventId: String!, workspaceId: String!): CalendarEventType
-  """
-  List all event tags for the workspace.
-  """
-  calendarEventTags(workspaceId: String!): [CalendarEventTagType!]!
-  calendarEvents(
-    from: DateTime!
-    to: DateTime!
-    workspaceId: String!
-  ): [CalendarEventType!]!
-  """
-  Returns true per-user busy periods for workspace members.
-  Caller must hold workspace read and member-list access, and every
-  requested user must be an active member of that workspace.
-  """
-  calendarFreeBusy(
-    from: DateTime!
-    to: DateTime!
-    userIds: [String!]!
-    workspaceId: String!
-  ): [UserFreeBusy!]!
-  calendarProviders: [String!]!
-  """
-  Returns privacy-hardened per-member availability across the current
-  workspace, other active Myoxus workspaces (anonymized), and opted-in
-  external calendar accounts (anonymized), plus deterministic slot
-  suggestions in the same read-only pass.
-  """
-  calendarSchedulingAvailability(
-    input: CalendarSchedulingAvailabilityInput!
-  ): CalendarSchedulingAvailabilityResult!
-  """
-  Public, cache-free projection of the server-owned Browser Web update policy.
-
-  A malformed or unavailable value fails closed with a stable transport code;
-  persistence details are intentionally kept out of the client-visible error.
-  """
-  clientUpdateControl: ClientUpdateControlV1!
-  commentEditHistory(
-    commentId: String!
-    docId: String!
-    skip: Int
-    take: Int
-    workspaceId: String!
-  ): [CommentEditHistoryType!]!
-  commentReplies(
-    docId: String!
-    parentCommentId: String!
-    skip: Int
-    take: Int
-    workspaceId: String!
-  ): [CommentType!]!
-  commentThreads(
-    docId: String!
-    filter: CommentThreadFilter
-    skip: Int
-    take: Int
-    workspaceId: String!
-  ): [CommentType!]!
-  currentUser: UserType
-  exportWorkspaceCalendarIcs(
-    from: DateTime!
-    to: DateTime!
-    workspaceId: String!
-  ): String!
-  getInviteInfo(inviteId: String!): InvitationType!
-  oauthProviders: [OAuthProviderType!]!
-  """
-  Plan persisted editor-local Database migration without product writes.
-  """
-  previewLegacyDatabaseMigration(
-    input: LegacyDatabaseMigrationInput!
-  ): LegacyDatabaseMigrationPlanObjectType!
-  publicUserById(id: String!): PublicUserType
-  revealedAccessTokens: [RevealedAccessToken!]!
-    @deprecated(reason: "use currentUser.revealedAccessTokens")
-  """
-  Complexity 50: FTS query + optional semantic search + per-doc ACL filtering.
-  """
-  search(
-    language: String
-    query: String!
-    skip: Int
-    sortBy: SearchSortBy
-    sortDirection: SortDirection
-    take: Int
-    useSemanticSearch: Boolean
-    workspaceId: String!
-  ): [SearchDocType!]!
-  searchDocs(
-    language: String
-    query: String!
-    skip: Int
-    sortBy: SearchSortBy
-    sortDirection: SortDirection
-    take: Int
-    useSemanticSearch: Boolean
-    workspaceId: String!
-  ): [SearchDocType!]!
-  """
-  Complexity 30: loads user count, feature/config state, and OAuth checks
-  plus 2 more for gitSync and journal config.
-  """
-  serverConfig: ServerConfigType!
-  """
-  Search server users by name or email (privacy-scoped — no email/admin field exposure).
-
-  Permission: caller must be admin OR must hold `WorkspaceRole::Admin` (or higher)
-  on at least one workspace (`WorkspaceAction::UsersManage`).
-  """
-  serverUsers(search: String!, skip: Int, take: Int): [ServerUserSearchResult!]!
-  user(email: String!): UserOrLimitedUser
-  """
-  Complexity 10 * child: permission check + workspace fetch; child fields may trigger
-  additional DB queries.
-  """
-  workspace(docId: String, id: String!): WorkspaceType
-  workspaceCalendarSeries(workspaceId: String!): [CalendarEventType!]!
-  """
-  Get workspace calendar settings (writeback target, default reminder).
-
-  Returns `None` when no settings have been saved yet (defaults apply).
-  """
-  workspaceCalendarSettings(workspaceId: String!): WorkspaceCalendarSettingsType
-  workspaceCalendars(workspaceId: String!): [WorkspaceCalendarType!]!
-  """
-  Actor-scoped, redacted durable XWS status.
-  """
-  workspaceContentOperation(operationId: UUID!): WorkspaceContentOperationType!
-  """
-  Resolve an old XWS route only when the actor can currently read the
-  canonical target. Denied and missing targets both return `null`.
-  """
-  workspaceContentRedirect(
-    input: WorkspaceContentRedirectInput!
-  ): WorkspaceContentRedirectType
-  workspaceImport(workspaceImportId: ID!): WorkspaceImportType!
-  workspaceLinkedFolder(
-    folderId: String!
-    includeChildren: Boolean!
-    workspaceId: UUID!
-  ): WorkspaceLinkedFolder
-  workspaceRolePermissions(id: String!): WorkspaceRolePermissions!
-  """
-  Complexity 20 * child: lists all workspaces for a user; each returned workspace
-  may have expensive sub-field resolvers.
-  """
-  workspaces: [WorkspaceType!]!
 }
 
 type QueryTooLongDataType {

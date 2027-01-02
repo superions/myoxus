@@ -72,8 +72,8 @@ pub struct CapturedContentDocument {
   pub payload: Vec<u8>,
   pub editor_kind: DocEditorKind,
   pub package_bytes: Option<Vec<u8>>,
-  pub word_doc_extension: Option<&'static str>,
-  pub word_doc_package_size_bytes: u64,
+  pub text_doc_extension: Option<&'static str>,
+  pub text_doc_package_size_bytes: u64,
   pub placement: DocumentOrganizerPlacement,
   pub preferred_path: String,
 }
@@ -101,10 +101,10 @@ pub struct CapturedWorkspaceExport {
   /// outside `ExportScope::Folder` (for `myoxus://` links; never unreadable docs).
   pub out_of_scope_authorized: Vec<AuthorizedMarkdownDocument>,
   pub referenced_blob_keys: BTreeSet<String>,
-  /// Internal image blob keys owned by `WordDocument` records. Kept strictly
+  /// Internal image blob keys owned by `TextDocument` records. Kept strictly
   /// separate from `referenced_blob_keys` so they never emit as loose assets
   /// or leak into `.myoxus-recovery/sources.zip`.
-  pub word_doc_blob_keys: BTreeSet<String>,
+  pub text_doc_blob_keys: BTreeSet<String>,
   pub blob_metadata: BTreeMap<String, BlobMetadata>,
   pub blob_bytes: BTreeMap<String, Vec<u8>>,
   /// Every in-scope content + overview document ID that must be re-verified
@@ -121,7 +121,7 @@ pub struct WorkspaceExportCapture {
   pub(crate) metadata: Arc<DocumentMetadataService>,
   pub(crate) tags: Arc<dyn WorkspaceTagRepository>,
   pub(crate) blobs: Arc<BlobService>,
-  pub(crate) word_docs: Option<Arc<crate::word_doc::WordDocService>>,
+  pub(crate) text_docs: Option<Arc<crate::text_doc::TextDocService>>,
 }
 
 impl WorkspaceExportCapture {
@@ -140,20 +140,20 @@ impl WorkspaceExportCapture {
       metadata,
       tags,
       blobs,
-      word_docs: None,
+      text_docs: None,
     }
   }
 
-  /// Attach the authoritative `WordDocService` used by Wave 2 `.docx` workspace
+  /// Attach the authoritative `TextDocService` used by Wave 2 `.docx` workspace
   /// export flows (`WD-04c`).
-  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
-    self.word_docs = Some(word_docs);
+  pub fn with_text_docs(mut self, text_docs: Arc<crate::text_doc::TextDocService>) -> Self {
+    self.text_docs = Some(text_docs);
     self
   }
 
-  /// Access the attached `WordDocService` when configured.
-  pub fn word_docs(&self) -> Option<&Arc<crate::word_doc::WordDocService>> {
-    self.word_docs.as_ref()
+  /// Access the attached `TextDocService` when configured.
+  pub fn text_docs(&self) -> Option<&Arc<crate::text_doc::TextDocService>> {
+    self.text_docs.as_ref()
   }
 
   /// Assert workspace-level permissions required for export.
@@ -412,17 +412,17 @@ impl WorkspaceExportCapture {
     // Capture Yjs payloads & metadata for every in-scope content document.
     let mut captured_docs = Vec::with_capacity(in_scope_docs.len());
     let mut referenced_blob_keys = BTreeSet::new();
-    let mut word_doc_blob_keys = BTreeSet::new();
-    let mut word_doc_bytes_total: u64 = 0;
+    let mut text_doc_blob_keys = BTreeSet::new();
+    let mut text_doc_bytes_total: u64 = 0;
     for document in in_scope_docs {
       let mut payload = Vec::new();
       let mut package_bytes = None;
-      let mut word_doc_extension = None;
-      let mut word_doc_package_size_bytes = 0u64;
+      let mut text_doc_extension = None;
+      let mut text_doc_package_size_bytes = 0u64;
 
-      if document.editor_kind == DocEditorKind::WordDocument {
-        let Some(word_docs) = self.word_docs.as_ref() else {
-          return Err(WorkspaceExportError::MissingContent("WordDocService".into()));
+      if document.editor_kind == DocEditorKind::TextDocument {
+        let Some(text_docs) = self.text_docs.as_ref() else {
+          return Err(WorkspaceExportError::MissingContent("TextDocService".into()));
         };
         let source = crate::permission::DocResource {
           user_id: actor_id,
@@ -431,32 +431,32 @@ impl WorkspaceExportCapture {
         };
         if blob_policy == BlobLoadPolicy::None {
           // Preview mode: inspect metadata only — zero package or blob downloads.
-          let record = word_docs
-            .read_record(&source, crate::word_doc::WordDocPackageSelection::Current)
+          let record = text_docs
+            .read_record(&source, crate::text_doc::TextDocPackageSelection::Current)
             .await
             .map_err(WorkspaceExportError::Authorization)?;
-          word_doc_extension = Some(record.selected_package.package_flavor.extension());
-          word_doc_package_size_bytes = record.selected_package.package_bytes;
+          text_doc_extension = Some(record.selected_package.package_flavor.extension());
+          text_doc_package_size_bytes = record.selected_package.package_bytes;
         } else {
           // Export mode: return exact active package bytes when `edited = false`,
           // or materialized `.docx` when `edited = true`. Keep mail-merge
           // handling fail-closed (`discard_unusable_mail_merge = false`), matching
           // selection ZIP export.
-          let (record, bytes) = word_docs
-            .export_package_bytes(&source, crate::word_doc::WordDocPackageSelection::Current, false, None)
+          let (record, bytes) = text_docs
+            .export_package_bytes(&source, crate::text_doc::TextDocPackageSelection::Current, false, None)
             .await
-            .map_err(|err| map_word_doc_export_error(err, document.id))?;
-          word_doc_extension = Some(record.selected_package.package_flavor.extension());
-          word_doc_package_size_bytes = bytes.len() as u64;
+            .map_err(|err| map_text_doc_export_error(err, document.id))?;
+          text_doc_extension = Some(record.selected_package.package_flavor.extension());
+          text_doc_package_size_bytes = bytes.len() as u64;
           package_bytes = Some(bytes);
         }
-        word_doc_bytes_total = word_doc_bytes_total
-          .checked_add(word_doc_package_size_bytes)
+        text_doc_bytes_total = text_doc_bytes_total
+          .checked_add(text_doc_package_size_bytes)
           .ok_or(WorkspaceExportError::OutputLimit)?;
-        if word_doc_bytes_total > MAX_EXPORT_UNCOMPRESSED_BYTES as u64 {
+        if text_doc_bytes_total > MAX_EXPORT_UNCOMPRESSED_BYTES as u64 {
           return Err(WorkspaceExportError::OutputLimit);
         }
-        // Track WordDoc internal image blob keys in `word_doc_blob_keys` (never
+        // Track TextDoc internal image blob keys in `text_doc_blob_keys` (never
         // `referenced_blob_keys`) so they stay excluded from loose assets and
         // `.myoxus-recovery/sources.zip`. Normalize workspace-qualified keys
         // returned by `yjs::document_blob_keys` strictly for `workspace_id`.
@@ -468,7 +468,7 @@ impl WorkspaceExportCapture {
             if let Some(relative_key) = qualified.strip_prefix(&ws_prefix)
               && !relative_key.is_empty()
             {
-              word_doc_blob_keys.insert(relative_key.to_owned());
+              text_doc_blob_keys.insert(relative_key.to_owned());
             }
           }
         }
@@ -503,8 +503,8 @@ impl WorkspaceExportCapture {
         .get(&document.id)
         .cloned()
         .unwrap_or_default();
-      let preferred_path = if document.editor_kind == DocEditorKind::WordDocument {
-        let ext = word_doc_extension.unwrap_or("docx");
+      let preferred_path = if document.editor_kind == DocEditorKind::TextDocument {
+        let ext = text_doc_extension.unwrap_or("docx");
         let stem = super::paths::strip_office_extension(&document.title, ext);
         let filename = format!("{}.{}", super::paths::portable_segment(stem), ext);
         if placement.organizer_entry_id.is_some() {
@@ -553,8 +553,8 @@ impl WorkspaceExportCapture {
         payload,
         editor_kind: document.editor_kind,
         package_bytes,
-        word_doc_extension,
-        word_doc_package_size_bytes,
+        text_doc_extension,
+        text_doc_package_size_bytes,
         placement,
         preferred_path,
       });
@@ -580,7 +580,7 @@ impl WorkspaceExportCapture {
       });
     }
 
-    // Validate referenced blob existence and combined export budget (WordDocs + blobs).
+    // Validate referenced blob existence and combined export budget (TextDocs + blobs).
     let mut referenced_bytes_total: u64 = 0;
     for key in &referenced_blob_keys {
       let Some(meta) = blob_metadata.get(key) else {
@@ -590,7 +590,7 @@ impl WorkspaceExportCapture {
         .checked_add(meta.size)
         .ok_or(WorkspaceExportError::OutputLimit)?;
       if referenced_bytes_total
-        .checked_add(word_doc_bytes_total)
+        .checked_add(text_doc_bytes_total)
         .is_none_or(|total| total > MAX_EXPORT_UNCOMPRESSED_BYTES as u64)
       {
         return Err(WorkspaceExportError::OutputLimit);
@@ -599,12 +599,12 @@ impl WorkspaceExportCapture {
     if blob_policy == BlobLoadPolicy::AllWorkspace {
       let exportable_blob_bytes = blob_metadata
         .iter()
-        .filter(|(key, _)| !word_doc_blob_keys.contains(*key) || referenced_blob_keys.contains(*key))
+        .filter(|(key, _)| !text_doc_blob_keys.contains(*key) || referenced_blob_keys.contains(*key))
         .try_fold(0_u64, |total, (_, blob)| {
           total.checked_add(blob.size).ok_or(WorkspaceExportError::OutputLimit)
         })?;
       if exportable_blob_bytes
-        .checked_add(word_doc_bytes_total)
+        .checked_add(text_doc_bytes_total)
         .is_none_or(|total| total > MAX_EXPORT_UNCOMPRESSED_BYTES as u64)
       {
         return Err(WorkspaceExportError::OutputLimit);
@@ -629,7 +629,7 @@ impl WorkspaceExportCapture {
       }
       BlobLoadPolicy::AllWorkspace => {
         for (key, meta) in &blob_metadata {
-          if word_doc_blob_keys.contains(key) && !referenced_blob_keys.contains(key) {
+          if text_doc_blob_keys.contains(key) && !referenced_blob_keys.contains(key) {
             continue;
           }
           let bytes = self.blobs.get_blob(workspace_id, key).await?.data.to_vec();
@@ -651,7 +651,7 @@ impl WorkspaceExportCapture {
       overviews: captured_overviews,
       out_of_scope_authorized,
       referenced_blob_keys,
-      word_doc_blob_keys,
+      text_doc_blob_keys,
       blob_metadata,
       blob_bytes,
       in_scope_acl_doc_ids,
@@ -659,16 +659,16 @@ impl WorkspaceExportCapture {
   }
 }
 
-fn map_word_doc_export_error(err: crate::word_doc::WordDocServiceError, doc_id: Uuid) -> WorkspaceExportError {
+fn map_text_doc_export_error(err: crate::text_doc::TextDocServiceError, doc_id: Uuid) -> WorkspaceExportError {
   match err {
-    crate::word_doc::WordDocServiceError::Auth(auth_err) => WorkspaceExportError::Authorization(auth_err),
-    crate::word_doc::WordDocServiceError::Materialize(crate::word_doc::WordDocMaterializeError::ExceedsMaxBytes) => {
+    crate::text_doc::TextDocServiceError::Auth(auth_err) => WorkspaceExportError::Authorization(auth_err),
+    crate::text_doc::TextDocServiceError::Materialize(crate::text_doc::TextDocMaterializeError::ExceedsMaxBytes) => {
       WorkspaceExportError::OutputLimit
     }
-    crate::word_doc::WordDocServiceError::Materialize(err) => {
+    crate::text_doc::TextDocServiceError::Materialize(err) => {
       WorkspaceExportError::MissingContent(format!("word document {doc_id}: {err}"))
     }
-    crate::word_doc::WordDocServiceError::Import(err) => {
+    crate::text_doc::TextDocServiceError::Import(err) => {
       WorkspaceExportError::MissingContent(format!("word document {doc_id}: {err}"))
     }
   }

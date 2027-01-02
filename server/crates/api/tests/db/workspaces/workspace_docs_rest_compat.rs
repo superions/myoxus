@@ -1426,7 +1426,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
       doc::preview::{DocumentPreviewSourceService, PreviewSourceRequest},
       document_metadata::DocumentMetadataService,
       organizer::{CreateOrganizerFolder, CreateOrganizerLink, OrganizerLinkType, OrganizerService},
-      word_doc::{BlankWordDocOptions, WordDocPackageSelection, craft_docx},
+      text_doc::{BlankTextDocOptions, TextDocPackageSelection, craft_docx},
       workspace_export::{
         ObsidianVaultExportService, OkfBundleExportRequest, OkfBundleExportService, WorkspaceExportProvenance,
         WorkspaceExportProvenancePort,
@@ -1473,7 +1473,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         state.blob_service(),
         Arc::new(EmptyProvenance),
       )
-      .with_word_docs(word_docs.clone()),
+      .with_text_docs(word_docs.clone()),
     );
     let okf_service = Arc::new(
       OkfBundleExportService::new(
@@ -1485,7 +1485,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         state.blob_service(),
         overview_store,
       )
-      .with_word_docs(word_docs.clone()),
+      .with_text_docs(word_docs.clone()),
     );
     let state = state.with_okf_bundle_export_service(okf_service.clone());
     let app = myoxus_api::build_router_for_integration_tests(state.clone());
@@ -1515,7 +1515,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         .create_blank(
           workspace_id,
           owner_id,
-          BlankWordDocOptions {
+          BlankTextDocOptions {
             title: "Annual Report.docx".into(),
             folder_id: None,
             locale: Some("de-DE".into()),
@@ -1568,7 +1568,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         .load_full_doc(workspace_id, word_doc_id)
         .await
         .expect("load word doc yjs");
-      let ydoc = myoxus_application::word_doc::text_extract::decode_word_doc_yjs(&current_yjs).expect("decode word yjs");
+      let ydoc = myoxus_application::text_doc::text_extract::decode_text_doc_yjs(&current_yjs).expect("decode word yjs");
       let delta = {
         use yrs::{Any, Map, MapPrelim, OffsetKind, Out, ReadTxn, StateVector, Text, Transact};
         let _ = OffsetKind::Utf16;
@@ -1633,7 +1633,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         copilot_doc.markdown
       );
 
-      // 2. Hover preview returns `DocEditorKind::WordDocument` with non-empty excerpt.
+      // 2. Hover preview returns `DocEditorKind::TextDocument` with non-empty excerpt.
       let identities = state
         .doc()
         .preview_source_identities(workspace_id, &[word_doc_id])
@@ -1660,7 +1660,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         })
         .await
         .expect("preview prepare");
-      assert_eq!(preview_src.editor_kind, DocEditorKind::WordDocument);
+      assert_eq!(preview_src.editor_kind, DocEditorKind::TextDocument);
       assert!(!preview_src.empty);
       assert!(!preview_src.ir.document.blocks.is_empty());
 
@@ -1708,7 +1708,7 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         doc_id: word_doc_id,
       };
       let wd_record = word_docs
-        .read_record(&source_ref, WordDocPackageSelection::Current)
+        .read_record(&source_ref, TextDocPackageSelection::Current)
         .await
         .expect("read word doc record");
       let okf_preview = okf_service
@@ -1798,9 +1798,9 @@ fn wd04c_word_doc_search_copilot_preview_obsidian_okf_selection_contract() {
         .unwrap();
       assert_eq!(job_count, 0);
 
-      // 6. Git-Sync CLI exclusion SQL predicate excludes `document_word_docs`.
+      // 6. Git-Sync CLI exclusion SQL predicate excludes `document_text_docs`.
       let excluded_hits: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM docs WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT blocked AND doc_kind = 'content' AND NOT EXISTS (SELECT 1 FROM document_word_docs wd WHERE wd.doc_id = docs.id)",
+        "SELECT count(*) FROM docs WHERE workspace_id = $1 AND deleted_at IS NULL AND NOT blocked AND doc_kind = 'content' AND NOT EXISTS (SELECT 1 FROM document_text_docs wd WHERE wd.doc_id = docs.id)",
       )
       .bind(workspace_id)
       .fetch_one(&pool)

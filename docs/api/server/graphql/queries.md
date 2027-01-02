@@ -11,48 +11,47 @@ This page lists the compiled schema definitions for this section. Use the type l
 <!-- prettier-ignore -->
 | Field and return type | Arguments and description |
 | --- | --- |
-| `activeSessions`<br>\[[ActiveSessionType](./objects.md#activesessiontype)!\]! |  |
+| `activeSessions`<br>\[[ActiveSessionType](./objects.md#activesessiontype)!\]! | List all active (non-revoked, unexpired) sessions owned by the authenticated caller. |
 | `admin`<br>[AdminRoot](./objects.md#adminroot)! |  |
 | `aggregate`<br>[SearchAggregateType](./objects.md#searchaggregatetype)! | `language`: `String`<br>`query`: `String`!<br>`workspaceId`: `String`! |
 | `apiKeys`<br>[ApiKeyQueryRoot](./objects.md#apikeyqueryroot)! | MCP API key management queries. |
 | `applyDocUpdates`<br>`String`! | `docId`: `String`!<br>`op`: `String`!<br>`updates`: `String`!<br>`workspaceId`: `String`! |
-| `auth`<br>[QueryRoot](./objects.md#queryroot)! |  |
-| `availablePdfTemplates`<br>\[[PdfTemplatePublic](./objects.md#pdftemplatepublic)!\]! | `locale`: `String`<br>`workspaceId`: `ID`! |
+| `availablePdfTemplates`<br>\[[PdfTemplatePublic](./objects.md#pdftemplatepublic)!\]! | `locale`: `String`<br>`workspaceId`: `ID`!<br><br>List the PDF templates assigned to \`workspace\_id\`. Each row carries the workspace's per-assignment \`is\_default\` flag and the template's \`manifest.capabilities\` block as JSON. Permission: caller must be a member of the workspace. Soft-deleted templates are filtered out — a leftover assignment to a tombstoned template is silently dropped. |
 | `calendarAccounts`<br>\[[CalendarAccountType](./objects.md#calendaraccounttype)!\]! |  |
 | `calendarCalDAVProviders`<br>\[`String`!\]! |  |
-| `calendarEvent`<br>[CalendarEventType](./objects.md#calendareventtype) | `eventId`: `String`!<br>`workspaceId`: `String`!<br><br>Resolve a single workspace event by its stable local identifier. |
-| `calendarEventTags`<br>\[[CalendarEventTagType](./objects.md#calendareventtagtype)!\]! | `workspaceId`: `String`! |
+| `calendarEvent`<br>[CalendarEventType](./objects.md#calendareventtype) | `eventId`: `String`!<br>`workspaceId`: `String`!<br><br>Resolve one calendar event inside an explicitly authorized workspace. Event blocks store only the stable event/workspace identifiers. A dedicated lookup keeps their rendering independent from whichever date range the Journal currently has in its client cache. |
+| `calendarEventTags`<br>\[[CalendarEventTagType](./objects.md#calendareventtagtype)!\]! | `workspaceId`: `String`!<br><br>List all event tags for the workspace. |
 | `calendarEvents`<br>\[[CalendarEventType](./objects.md#calendareventtype)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`workspaceId`: `String`! |
-| `calendarFreeBusy`<br>\[[UserFreeBusy](./objects.md#userfreebusy)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`userIds`: \[`String`!\]!<br>`workspaceId`: `String`! |
+| `calendarFreeBusy`<br>\[[UserFreeBusy](./objects.md#userfreebusy)!\]! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`userIds`: \[`String`!\]!<br>`workspaceId`: `String`!<br><br>Returns true per-user busy periods for workspace members. Caller must hold workspace read and member-list access, and every requested user must be an active member of that workspace. |
 | `calendarProviders`<br>\[`String`!\]! |  |
-| `calendarSchedulingAvailability`<br>[CalendarSchedulingAvailabilityResult](./objects.md#calendarschedulingavailabilityresult)! | `input`: [CalendarSchedulingAvailabilityInput](./inputs.md#calendarschedulingavailabilityinput)!<br><br>Privacy-hardened per-member availability + deterministic slot suggestions (MSA10-03). |
-| `canCreateOrganizationProject`<br>[ProjectCreationDecisionEnum](./enums.md#projectcreationdecisionenum)! | `unitId`: `ID`<br><br>Caller-scoped: project-creation policy gate. \`unitId=null\` queries the root-policy. |
-| `canCreateWorkspaceInOrganizationUnit`<br>`Boolean`! | `unitId`: `ID`!<br><br>Caller-scoped: workspace-creation policy gate for a specific OU. |
-| `clientUpdateControl`<br>[ClientUpdateControlV1](./objects.md#clientupdatecontrolv1)! | Public, cache-free Browser Web update policy. |
+| `calendarSchedulingAvailability`<br>[CalendarSchedulingAvailabilityResult](./objects.md#calendarschedulingavailabilityresult)! | `input`: [CalendarSchedulingAvailabilityInput](./inputs.md#calendarschedulingavailabilityinput)!<br><br>Returns privacy-hardened per-member availability across the current workspace, other active Myoxus workspaces (anonymized), and opted-in external calendar accounts (anonymized), plus deterministic slot suggestions in the same read-only pass. |
+| `canCreateOrganizationProject`<br>[ProjectCreationDecisionEnum](./enums.md#projectcreationdecisionenum)! | `unitId`: `ID`<br><br>Run the project-creation policy gate without persisting anything. \`unit\_id=None\` queries the root-policy, \`Some(id)\` queries the unit-policy combined with manager-scope on that OU. |
+| `canCreateWorkspaceInOrganizationUnit`<br>`Boolean`! | `unitId`: `ID`!<br><br>Run the workspace-creation policy gate for an OU without persisting anything. Returns \`true\` iff the caller may create a new workspace owned by the given OU. |
+| `clientUpdateControl`<br>[ClientUpdateControlV1](./objects.md#clientupdatecontrolv1)! | Public, cache-free projection of the server-owned Browser Web update policy. A malformed or unavailable value fails closed with a stable transport code; persistence details are intentionally kept out of the client-visible error. |
 | `commentEditHistory`<br>\[[CommentEditHistoryType](./objects.md#commentedithistorytype)!\]! | `commentId`: `String`!<br>`docId`: `String`!<br>`skip`: `Int`<br>`take`: `Int`<br>`workspaceId`: `String`! |
 | `commentReplies`<br>\[[CommentType](./objects.md#commenttype)!\]! | `docId`: `String`!<br>`parentCommentId`: `String`!<br>`skip`: `Int`<br>`take`: `Int`<br>`workspaceId`: `String`! |
 | `commentThreads`<br>\[[CommentType](./objects.md#commenttype)!\]! | `docId`: `String`!<br>`filter`: [CommentThreadFilter](./enums.md#commentthreadfilter)<br>`skip`: `Int`<br>`take`: `Int`<br>`workspaceId`: `String`! |
 | `currentUser`<br>[UserType](./objects.md#usertype) |  |
-| `documentBrandingProfile`<br>[DocumentBrandingProfile](./objects.md#documentbrandingprofile)! | `workspaceId`: `ID`!<br><br>Workspace document-branding profile (audit fields stripped). Members-only. |
+| `documentBrandingProfile`<br>[DocumentBrandingProfile](./objects.md#documentbrandingprofile)! | `workspaceId`: `ID`!<br><br>Return the workspace's document-branding row. Returns a default-filled object when it has not yet been configured by an admin. Permission: caller must be a member of the workspace. |
 | `documentFieldCatalog`<br>[DocumentFieldCatalogType](./objects.md#documentfieldcatalogtype)! |  |
-| `documentFieldOutput`<br>\[`String`!\]! | `docId`: `ID`!<br>`fields`: [JSON](./scalars.md#json)!<br>`workspaceId`: `ID`! |
-| `documentFieldPresentations`<br>\[[DocumentFieldPresentationType](./objects.md#documentfieldpresentationtype)!\]! | `docId`: `ID`!<br>`fields`: [JSON](./scalars.md#json)!<br>`workspaceId`: `ID`! |
-| `documentHistoryRevision`<br>`String`! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>Read the committed content revision used to confirm a history restore. |
+| `documentFieldOutput`<br>\[`String`!\]! | `docId`: `ID`!<br>`fields`: [JSON](./scalars.md#json)!<br>`workspaceId`: `ID`!<br><br>Present one captured native excerpt for output, never canonical answers. The caller may have unsynchronized input edits; metadata always belongs to the authorized target document, not a supplied source or identity catalog. |
+| `documentFieldPresentations`<br>\[[DocumentFieldPresentationType](./objects.md#documentfieldpresentationtype)!\]! | `docId`: `ID`!<br>`fields`: [JSON](./scalars.md#json)!<br>`workspaceId`: `ID`!<br><br>Return per-occurrence display states without persisting presentation text. |
+| `documentHistoryRevision`<br>`String`! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>Decimal string avoids JavaScript integer rounding of an append sequence. |
 | `documentMetadata`<br>[DocumentMetadataType](./objects.md#documentmetadatatype)! | `docId`: `ID`!<br>`requestedProjectionMode`: [DocumentMetadataProjectionModeType](./enums.md#documentmetadataprojectionmodetype)<br>`workspaceId`: `ID`! |
 | `documentMetadataFieldDefinitions`<br>\[[DocumentMetadataFieldDefinitionType](./objects.md#documentmetadatafielddefinitiontype)!\]! |  |
 | `documentMetadataIndex`<br>\[[DocumentMetadataIndexRowType](./objects.md#documentmetadataindexrowtype)!\]! | `workspaceId`: `ID`! |
 | `documentMetadataValidation`<br>[DocumentMetadataValidationType](./objects.md#documentmetadatavalidationtype)! | `action`: [DocumentMetadataValidationActionType](./enums.md#documentmetadatavalidationactiontype)<br>`docId`: `ID`!<br>`workspaceId`: `ID`! |
 | `documentMetadataValueDefinitions`<br>\[[DocumentMetadataValueDefinitionType](./objects.md#documentmetadatavaluedefinitiontype)!\]! | `fieldKey`: `String`! |
 | `documentPdfExportHistory`<br>\[[PdfExportHistoryEntryType](./objects.md#pdfexporthistoryentrytype)!\]! | `docId`: `String`!<br>`limit`: `Int`<br>`workspaceId`: `String`!<br><br>List recent PDF export jobs for a document. Workspace-read protected. |
-| `documentReviewPlanning`<br>[DocumentReviewPlanningType](./objects.md#documentreviewplanningtype)! | `docId`: `ID`!<br>`workspaceId`: `ID`! |
+| `documentReviewPlanning`<br>[DocumentReviewPlanningType](./objects.md#documentreviewplanningtype)! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>Requested consent is distinct from current source/authority readiness. |
 | `documentStatusSchemas`<br>\[[DocumentStatusSchemaType](./objects.md#documentstatusschematype)!\]! |  |
 | `documentStatusValues`<br>\[[DocumentStatusValueType](./objects.md#documentstatusvaluetype)!\]! | `schemaKey`: `String`! |
 | `documentTypes`<br>\[[DocumentTypeDefinitionType](./objects.md#documenttypedefinitiontype)!\]! |  |
-| `documentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype) | `id`: `ID`!<br><br>Fetch one named document version by id. |
-| `documentVersionDiff`<br>[DocumentVersionDiffType](./objects.md#documentversiondifftype)! | `fromId`: `ID`!<br>`toId`: `ID`!<br><br>Compute a diff between two named document versions. |
-| `documentVersionPolicies`<br>\[[DocumentVersionPolicyType](./objects.md#documentversionpolicytype)!\]! | `workspaceId`: `ID`!<br><br>List global/workspace versioning policies selectable in workspace settings. |
-| `documentVersioningSettings`<br>[DocumentVersioningSettingsType](./objects.md#documentversioningsettingstype)! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>Fetch per-document versioning settings for the PDF export picker. |
-| `documentVersions`<br>\[[DocumentVersionType](./objects.md#documentversiontype)!\]! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>List user-visible named versions for a document. |
+| `documentVersion`<br>[DocumentVersionType](./objects.md#documentversiontype) | `id`: `ID`!<br><br>Fetch one named version by id. Authorization is checked against the version's workspace before the row is returned. |
+| `documentVersionDiff`<br>[DocumentVersionDiffType](./objects.md#documentversiondifftype)! | `fromId`: `ID`!<br>`toId`: `ID`!<br><br>Compute a read-only diff between two named versions of the same document. Both ids must point to the same workspace/document; the caller needs document Read permission before any snapshot content is returned. |
+| `documentVersionPolicies`<br>\[[DocumentVersionPolicyType](./objects.md#documentversionpolicytype)!\]! | `workspaceId`: `ID`!<br><br>List versioning policies that a workspace can select. The admin root exposes the full policy inventory for governance. This workspace-scoped query intentionally returns only global policies and policies bound to the requested workspace, after checking workspace read permission. Workspace settings can therefore render labels instead of treating \`versionPolicyId\` as an opaque UUID without depending on admin APIs. |
+| `documentVersioningSettings`<br>[DocumentVersioningSettingsType](./objects.md#documentversioningsettingstype)! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>Return per-document versioning settings. Missing rows are represented by repository defaults (\`enabled=false\`, \`retentionCount=10\`, \`autoVersionOn=\[\]\`) without writing to the database. |
+| `documentVersions`<br>\[[DocumentVersionType](./objects.md#documentversiontype)!\]! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>List named versions for a document. The caller must have workspace Read permission on the document's workspace; rows from other workspaces never leak through this resolver. |
 | `error`<br>[ErrorDataUnion](./unions.md#errordataunion)! | `name`: [ErrorNames](./enums.md#errornames)!<br><br>Return structured error metadata for a given error name (introspection/documentation). |
 | `exportWorkspaceCalendarIcs`<br>`String`! | `from`: [DateTime](./scalars.md#datetime)!<br>`to`: [DateTime](./scalars.md#datetime)!<br>`workspaceId`: `String`! |
 | `getInviteInfo`<br>[InvitationType](./objects.md#invitationtype)! | `inviteId`: `String`! |
@@ -60,19 +59,19 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `gitSyncSshHostKeys`<br>\[[GitSyncSshHostKeyType](./objects.md#gitsyncsshhostkeytype)!\]! | Admin-only: list persisted SSH host-key pins used by Git-Sync. |
 | `gitSyncStorageUsage`<br>[GitSyncStorageUsageType](./objects.md#gitsyncstorageusagetype)! | Admin-only: disk usage for the git sync mirror repository directory. |
 | `gitSyncTimezones`<br>\[`String`!\]! |  |
-| `listApiKeys`<br>\[[ApiKeyType](./objects.md#apikeytype)!\]! | List the current user's MCP API keys (root-level alias). |
+| `listApiKeys`<br>\[[ApiKeyType](./objects.md#apikeytype)!\]! | List all API keys for the current user. |
 | `managerSearchUsers`<br>\[[ManagerUserSearchResult](./objects.md#managerusersearchresult)!\]! | `limit`: `Int`<br>`query`: `String`!<br>`unitId`: `ID`! |
 | `myOrganizationAuditLog`<br>\[[AdminAuditLogEntryType](./objects.md#adminauditlogentrytype)!\]! | `skip`: `Int`<br>`take`: `Int`<br>`unitId`: `ID`!<br><br>Caller-scoped audit log for an OU managed by the current actor. Manager-only; filters on \`target\_unit\_id = unit\_id\`. See ORG-G-06. |
-| `myOrganizationUnitMembers`<br>\[[OrganizationUnitMemberType](./objects.md#organizationunitmembertype)!\]! | `unitId`: `ID`!<br><br>Caller-scoped: members of an OU the user manages (manager-only). |
-| `myOrganizationUnitWorkspaces`<br>\[[MyOrganizationUnitWorkspace](./objects.md#myorganizationunitworkspace)!\]! | Caller-scoped: workspaces accessible via the user's OU memberships. |
+| `myOrganizationUnitMembers`<br>\[[OrganizationUnitMemberType](./objects.md#organizationunitmembertype)!\]! | `unitId`: `ID`!<br><br>Caller-scoped: members of an OU the user manages. Refuses with \`ActionForbidden\` if the user is not a manager of \`unit\_id\`. Used by the Web frontend Workspace-Setting → Organisation tab to surface the OU's member roster without exposing the admin-only \`admin.organizationUnitMembers\` field. |
+| `myOrganizationUnitWorkspaces`<br>\[[MyOrganizationUnitWorkspace](./objects.md#myorganizationunitworkspace)!\]! | All OU↔workspace links accessible via the caller's OU memberships. Returns the union over \`list\_for\_unit\` for each of the user's OUs. |
 | `myOrganizationUnits`<br>\[[OrganizationUnitTypeOutput](./objects.md#organizationunittypeoutput)!\]! | Caller-scoped: organisation units in which the current session user is a member (any role). Used by manager-scope UIs in web/admin frontends. |
 | `oauthProviders`<br>\[[OAuthProviderType](./enums.md#oauthprovidertype)!\]! |  |
 | `pdfExportJob`<br>[PdfExportJobType](./objects.md#pdfexportjobtype)! | `jobId`: `String`!<br><br>Poll the status of a PDF export job. |
-| `pdfExportSettings`<br>[PdfExportSettings](./objects.md#pdfexportsettings)! | `workspaceId`: `ID`!<br><br>Per-workspace export-time defaults (default template, locale, paper size, color profile, image quality, ligatures). Members-only. |
+| `pdfExportSettings`<br>[PdfExportSettings](./objects.md#pdfexportsettings)! | `workspaceId`: `ID`!<br><br>Return the workspace's export-time defaults with a single round-trip. Permission: caller must be a member of the workspace. |
 | `pdfTemplatePreviewPdf`<br>`String`! | `locale`: `String`<br>`templateId`: `String`!<br>`workspaceId`: `String`<br><br>Render a template preview PDF with representative document content. Admins call this without \`workspaceId\`; workspace clients must pass \`workspaceId\`, which restricts access to templates assigned to that workspace. |
-| `personalWorkspaceThemeCatalog`<br>\[[PersonalWorkspaceThemeOptionType](./objects.md#personalworkspacethemeoptiontype)!\]! | `workspaceId`: `ID`!<br><br>Existing catalog themes selectable for the canonical personal workspace. |
-| `personalWorkspaceThemeSelection`<br>[PersonalWorkspaceThemeSelectionType](./objects.md#personalworkspacethemeselectiontype)! | `workspaceId`: `ID`!<br><br>Effective catalog-theme selection for the canonical personal workspace. |
-| `previewLegacyDatabaseMigration`<br>[LegacyDatabaseMigrationPlanObjectType](./objects.md#legacydatabasemigrationplanobjecttype)! | `input`: [LegacyDatabaseMigrationInput](./inputs.md#legacydatabasemigrationinput)! |
+| `personalWorkspaceThemeCatalog`<br>\[[PersonalWorkspaceThemeOptionType](./objects.md#personalworkspacethemeoptiontype)!\]! | `workspaceId`: `ID`!<br><br>List existing catalog themes selectable for the canonical personal workspace. |
+| `personalWorkspaceThemeSelection`<br>[PersonalWorkspaceThemeSelectionType](./objects.md#personalworkspacethemeselectiontype)! | `workspaceId`: `ID`!<br><br>Return the effective catalog-theme selection for the personal workspace. |
+| `previewLegacyDatabaseMigration`<br>[LegacyDatabaseMigrationPlanObjectType](./objects.md#legacydatabasemigrationplanobjecttype)! | `input`: [LegacyDatabaseMigrationInput](./inputs.md#legacydatabasemigrationinput)!<br><br>Plan persisted editor-local Database migration without product writes. |
 | `publicUserById`<br>[PublicUserType](./objects.md#publicusertype) | `id`: `String`! |
 | `queryWorkspaceEmbeddingStatus`<br>[ContextWorkspaceEmbeddingStatus](./objects.md#contextworkspaceembeddingstatus)! | `workspaceId`: `String`! |
 | `revealedAccessTokens`<br>\[[RevealedAccessToken](./objects.md#revealedaccesstoken)!\]! | **Deprecated:** use currentUser.revealedAccessTokens |
@@ -81,17 +80,17 @@ This page lists the compiled schema definitions for this section. Use the type l
 | `searchOrganizationUnits`<br>\[[OrganizationUnitSearchResult](./objects.md#organizationunitsearchresult)!\]! | `limit`: `Int`<br>`query`: `String`! |
 | `serverConfig`<br>[ServerConfigType](./objects.md#serverconfigtype)! |  |
 | `serverSetupStatus`<br>[ServerSetupStatusType](./objects.md#serversetupstatustype)! |  |
-| `serverUsers`<br>\[[ServerUserSearchResult](./objects.md#serverusersearchresult)!\]! | `search`: `String`!<br>`skip`: `Int`<br>`take`: `Int` |
+| `serverUsers`<br>\[[ServerUserSearchResult](./objects.md#serverusersearchresult)!\]! | `search`: `String`!<br>`skip`: `Int`<br>`take`: `Int`<br><br>Search server users by name or email (privacy-scoped — no email/admin field exposure). Permission: caller must be admin OR must hold \`WorkspaceRole::Admin\` (or higher) on at least one workspace (\`WorkspaceAction::UsersManage\`). |
 | `user`<br>[UserOrLimitedUser](./unions.md#userorlimiteduser) | `email`: `String`! |
 | `wordDocInfo`<br>[WordDocInfoType](./objects.md#worddocinfotype)! | `docId`: `ID`!<br>`workspaceId`: `ID`!<br><br>Read authoritative metadata and protection state for a native \`WordDocument\`. |
 | `workspace`<br>[WorkspaceType](./objects.md#workspacetype) | `docId`: `String`<br>`id`: `String`! |
-| `workspaceCalendarSeries`<br>\[[CalendarEventType](./objects.md#calendareventtype)!\]! | `workspaceId`: `String`!<br><br>Authored native series, independent of their current projected window. |
-| `workspaceCalendarSettings`<br>[WorkspaceCalendarSettingsType](./objects.md#workspacecalendarsettingstype) | `workspaceId`: `String`!<br><br>Get workspace calendar settings (writeback target + default reminder). |
+| `workspaceCalendarSeries`<br>\[[CalendarEventType](./objects.md#calendareventtype)!\]! | `workspaceId`: `String`! |
+| `workspaceCalendarSettings`<br>[WorkspaceCalendarSettingsType](./objects.md#workspacecalendarsettingstype) | `workspaceId`: `String`!<br><br>Get workspace calendar settings (writeback target, default reminder). Returns \`None\` when no settings have been saved yet (defaults apply). |
 | `workspaceCalendars`<br>\[[WorkspaceCalendarType](./objects.md#workspacecalendartype)!\]! | `workspaceId`: `String`! |
 | `workspaceContentOperation`<br>[WorkspaceContentOperationType](./objects.md#workspacecontentoperationtype)! | `operationId`: [UUID](./scalars.md#uuid)!<br><br>Actor-scoped, redacted durable XWS status. |
-| `workspaceContentRedirect`<br>[WorkspaceContentRedirectType](./objects.md#workspacecontentredirecttype) | `input`: [WorkspaceContentRedirectInput](./inputs.md#workspacecontentredirectinput)!<br><br>Resolve an old XWS route without exposing a target the actor cannot read. |
+| `workspaceContentRedirect`<br>[WorkspaceContentRedirectType](./objects.md#workspacecontentredirecttype) | `input`: [WorkspaceContentRedirectInput](./inputs.md#workspacecontentredirectinput)!<br><br>Resolve an old XWS route only when the actor can currently read the canonical target. Denied and missing targets both return \`null\`. |
 | `workspaceDocumentSettings`<br>[WorkspaceDocumentSettingsType](./objects.md#workspacedocumentsettingstype) | `workspaceId`: `ID`! |
-| `workspaceHistorySettings`<br>[WorkspaceHistorySettingsType](./objects.md#workspacehistorysettingstype)! | `workspaceId`: `ID`! |
+| `workspaceHistorySettings`<br>[WorkspaceHistorySettingsType](./objects.md#workspacehistorysettingstype)! | `workspaceId`: `ID`!<br><br>Return the effective workspace history policy. Reads never materialize a settings row and require ordinary workspace Read permission. |
 | `workspaceImport`<br>[WorkspaceImportType](./objects.md#workspaceimporttype)! | `workspaceImportId`: `ID`! |
 | `workspaceLinkedFolder`<br>[WorkspaceLinkedFolder](./objects.md#workspacelinkedfolder) | `folderId`: `String`!<br>`includeChildren`: `Boolean`!<br>`workspaceId`: [UUID](./scalars.md#uuid)! |
 | `workspaceRolePermissions`<br>[WorkspaceRolePermissions](./objects.md#workspacerolepermissions)! | `id`: `String`! |

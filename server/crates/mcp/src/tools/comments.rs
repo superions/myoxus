@@ -177,7 +177,7 @@ fn comment_json(comment: &Comment, profiles: &HashMap<Uuid, HistoricalUserProfil
   if let Some(external) = &comment.external_author {
     obj["externalAuthor"] = json!(external);
   }
-  if let Some(durable_id) = &comment.word_durable_id {
+  if let Some(durable_id) = &comment.text_doc_durable_id {
     obj["wordDurableId"] = json!(durable_id);
   }
   obj

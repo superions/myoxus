@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Authoritative `WordDocService` for native collaborative Text documents
-//! (`DocEditorKind::WordDocument`).
+//! Authoritative `TextDocService` for native collaborative Text documents
+//! (`DocEditorKind::TextDocument`).
 //!
 //! Enforces permission-first access control (before and after reads),
-//! `StorageObjectNamespace::WordDocPackages` isolation, safe zero-copy vs
+//! `StorageObjectNamespace::TextDocPackages` isolation, safe zero-copy vs
 //! materialized duplication/instantiation without comment or protection leaks,
 //! audited in-place password unlock in zeroized memory, and fail-closed
 //! `.docx` materialization.
@@ -18,26 +18,26 @@ use craft_docx::{Flavor, PasswordCheck, WriteOptions};
 use myoxus_domain::audit::{AuditActor, AuditCategory, AuditEvent, AuditTarget};
 use myoxus_domain::entities::DocKind;
 use myoxus_domain::permission::{DocAction, WorkspaceAction};
-use myoxus_domain::word_doc::{
-  WORD_DOC_MAX_PACKAGE_BYTES, WordDocPackageFlavor, WordDocPackageRef, WordDocProtectedFlags,
+use myoxus_domain::text_doc::{
+  TEXT_DOC_MAX_PACKAGE_BYTES, TextDocPackageFlavor, TextDocPackageRef, TextDocProtectedFlags,
 };
 use sha2::{Digest, Sha256};
 use tracing::instrument;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::comments::{build_doc_comment_content, extract_comment_plain_text, extract_imported_word_doc_comments};
-use super::comments_overlay::{OverlayCommentRecord, PostgresWordDocCommentsOverlay};
+use super::comments::{build_doc_comment_content, extract_comment_plain_text, extract_imported_text_doc_comments};
+use super::comments_overlay::{OverlayCommentRecord, PostgresTextDocCommentsOverlay};
 use super::import::{
-  WordDocImportDiagnostics, WordDocImportError, build_blank_word_document, clear_yjs_protection_settings,
-  doc_has_comment_anchors, prepare_word_doc_import, reset_core_props_for_instantiation, settings_has_password_hash,
+  TextDocImportDiagnostics, TextDocImportError, build_blank_text_document, clear_yjs_protection_settings,
+  doc_has_comment_anchors, prepare_text_doc_import, reset_core_props_for_instantiation, settings_has_password_hash,
   strip_all_protection, strip_digital_signatures, strip_document_comments,
 };
 use super::materialize::{
-  MaterializeWordDocOptions, MaterializedWordDoc, WordDocCommentsOverlay, WordDocMaterializeError,
-  materialize_word_doc_bytes, materialize_word_doc_to_model,
+  MaterializeTextDocOptions, MaterializedTextDoc, TextDocCommentsOverlay, TextDocMaterializeError,
+  materialize_text_doc_bytes, materialize_text_doc_to_model,
 };
-use super::yjs_seed::{WordDocSeed, seed_word_doc_yjs};
+use super::yjs_seed::{TextDocSeed, seed_text_doc_yjs};
 use crate::audit::AuditRecorder;
 use crate::auth::{AuthError, AuthResult, AuthStore};
 use crate::comment::{CommentStore, NewComment};
@@ -45,22 +45,22 @@ use crate::doc::{DocService, PageLifecycleCommit};
 use crate::docx::shared::{SharedOfficeLimits, inspect_ooxml_word_package, read_shared_ooxml_bounded};
 use crate::mime_policy::MimePolicyConfig;
 use crate::permission::{AccessController, DocResource, PermissionService, WorkspaceResource};
-use crate::ports::blob::{BlobKey, WordDocPackageStoragePort};
+use crate::ports::blob::{BlobKey, TextDocPackageStoragePort};
 use crate::ports::blob_service::{AttachmentBlobError, BlobService};
 use myoxus_domain::entities::ExternalCommentAuthor;
 
-/// Selects which package snapshot of a `WordDocument` to load.
+/// Selects which package snapshot of a `TextDocument` to load.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WordDocPackageSelection {
+pub enum TextDocPackageSelection {
   Current,
   Original,
   History(i64),
 }
 
-/// Persisted `document_word_docs` + selected `document_word_doc_packages` record
+/// Persisted `document_text_docs` + selected `document_text_doc_packages` record
 /// loaded consistently in one database statement.
 #[derive(Clone, Debug)]
-pub struct WordDocStoredRecord {
+pub struct TextDocStoredRecord {
   pub doc_id: Uuid,
   pub workspace_id: Uuid,
   pub title: String,
@@ -68,8 +68,8 @@ pub struct WordDocStoredRecord {
   pub original_package_id: Uuid,
   pub head_package_id: Uuid,
   pub edited: bool,
-  pub protected_flags: WordDocProtectedFlags,
-  pub selected_package: WordDocPackageRef,
+  pub protected_flags: TextDocProtectedFlags,
+  pub selected_package: TextDocPackageRef,
   pub sequence: i64,
   pub updated_at: DateTime<Utc>,
   pub has_postgres_comments: bool,
@@ -79,7 +79,7 @@ pub struct WordDocStoredRecord {
 
 /// Payload persisted atomically when clearing `w:documentProtection` in place.
 #[derive(Clone, Debug)]
-pub struct WordDocProtectionUnlockWrite {
+pub struct TextDocProtectionUnlockWrite {
   pub expected_head_package_id: Uuid,
   pub expected_sequence: i64,
   pub package_id: Uuid,
@@ -87,21 +87,21 @@ pub struct WordDocProtectionUnlockWrite {
   pub package_sha256: [u8; 32],
   pub package_bytes: u64,
   pub source_format: String,
-  pub package_flavor: WordDocPackageFlavor,
+  pub package_flavor: TextDocPackageFlavor,
   pub yjs_delta: Vec<u8>,
 }
 
 /// Committed result of an in-place protection password unlock.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WordDocProtectionUnlockCommit {
+pub struct TextDocProtectionUnlockCommit {
   pub doc_id: Uuid,
   pub head_package_id: Uuid,
   pub sequence: i64,
 }
 
-/// Options for creating a new blank `WordDocument`.
+/// Options for creating a new blank `TextDocument`.
 #[derive(Clone, Debug)]
-pub struct BlankWordDocOptions {
+pub struct BlankTextDocOptions {
   pub title: String,
   pub folder_id: Option<String>,
   pub locale: Option<String>,
@@ -110,8 +110,8 @@ pub struct BlankWordDocOptions {
   pub doc_kind: Option<DocKind>,
 }
 
-/// Request payload for uploading an Office word-processing file as a native `WordDocument`.
-pub struct UploadWordDocRequest {
+/// Request payload for uploading an Office word-processing file as a native `TextDocument`.
+pub struct UploadTextDocRequest {
   pub filename: String,
   pub declared_mime: String,
   pub bytes: Vec<u8>,
@@ -121,36 +121,36 @@ pub struct UploadWordDocRequest {
   pub doc_kind: Option<DocKind>,
 }
 
-/// Result returned when creating, uploading, promoting, duplicating, or instantiating a `WordDocument`.
+/// Result returned when creating, uploading, promoting, duplicating, or instantiating a `TextDocument`.
 #[derive(Clone, Debug)]
-pub struct CreatedWordDoc {
+pub struct CreatedTextDoc {
   pub commit: PageLifecycleCommit,
   pub package_id: Uuid,
   pub object_key: String,
-  pub package_flavor: WordDocPackageFlavor,
-  pub protected_flags: WordDocProtectedFlags,
-  pub diagnostics: WordDocImportDiagnostics,
+  pub package_flavor: TextDocPackageFlavor,
+  pub protected_flags: TextDocProtectedFlags,
+  pub diagnostics: TextDocImportDiagnostics,
 }
 
-/// Authoritative application service owning `WordDocument` creation, import,
+/// Authoritative application service owning `TextDocument` creation, import,
 /// promotion, duplication, "Edit copy", `.dotx` instantiation, audited in-place
 /// password unlock, and fail-closed materialization.
 #[derive(Clone)]
-pub struct WordDocService {
+pub struct TextDocService {
   documents: Arc<DocService>,
   permission: Arc<PermissionService>,
   blobs: Arc<BlobService>,
-  packages: Arc<dyn WordDocPackageStoragePort>,
+  packages: Arc<dyn TextDocPackageStoragePort>,
   audit: AuditRecorder,
   comments: Option<(Arc<dyn CommentStore>, Arc<dyn AuthStore>)>,
 }
 
-impl WordDocService {
+impl TextDocService {
   pub fn new(
     documents: Arc<DocService>,
     permission: Arc<PermissionService>,
     blobs: Arc<BlobService>,
-    packages: Arc<dyn WordDocPackageStoragePort>,
+    packages: Arc<dyn TextDocPackageStoragePort>,
     audit: AuditRecorder,
   ) -> Self {
     Self {
@@ -185,8 +185,8 @@ impl WordDocService {
     &self.blobs
   }
 
-  /// Access the underlying [`WordDocPackageStoragePort`].
-  pub fn packages(&self) -> &Arc<dyn WordDocPackageStoragePort> {
+  /// Access the underlying [`TextDocPackageStoragePort`].
+  pub fn packages(&self) -> &Arc<dyn TextDocPackageStoragePort> {
     &self.packages
   }
 
@@ -195,34 +195,34 @@ impl WordDocService {
     &self.audit
   }
 
-  /// Read a `WordDocument` record with permission-first and post-read ACL checks.
+  /// Read a `TextDocument` record with permission-first and post-read ACL checks.
   #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
   pub async fn read_record(
     &self,
     source: &DocResource,
-    selection: WordDocPackageSelection,
-  ) -> AuthResult<WordDocStoredRecord> {
+    selection: TextDocPackageSelection,
+  ) -> AuthResult<TextDocStoredRecord> {
     self.permission.assert(source, DocAction::Read).await?;
     let record = self
       .documents
       .load
-      .word_doc_record(source.workspace_id, source.doc_id, selection)
+      .text_doc_record(source.workspace_id, source.doc_id, selection)
       .await?;
     self.permission.assert(source, DocAction::Read).await?;
     Ok(record)
   }
 
-  /// Read verified package bytes from `StorageObjectNamespace::WordDocPackages`,
+  /// Read verified package bytes from `StorageObjectNamespace::TextDocPackages`,
   /// verifying SHA-256 integrity and size bounds.
   #[instrument(skip_all, fields(object_key = %package.object_key))]
-  pub async fn read_verified_package_bytes(&self, package: &WordDocPackageRef) -> AuthResult<Vec<u8>> {
+  pub async fn read_verified_package_bytes(&self, package: &TextDocPackageRef) -> AuthResult<Vec<u8>> {
     let bytes = self
       .packages
       .get_package(&package.object_key)
       .await
       .map_err(|e| AuthError::Storage(format!("failed to read word doc package: {e}")))?;
     if bytes.is_empty()
-      || (bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES
+      || (bytes.len() as u64) > TEXT_DOC_MAX_PACKAGE_BYTES
       || Sha256::digest(&bytes)[..] != package.package_sha256
     {
       return Err(AuthError::Storage(
@@ -281,7 +281,7 @@ impl WordDocService {
       let Ok(blob_key) = BlobKey::parse(rel_key) else {
         continue;
       };
-      let per_blob_cap = remaining.min(WORD_DOC_MAX_PACKAGE_BYTES);
+      let per_blob_cap = remaining.min(TEXT_DOC_MAX_PACKAGE_BYTES);
       match self
         .blobs
         .read_attachment_blob_bounded(workspace_id, &blob_key, per_blob_cap)
@@ -303,30 +303,30 @@ impl WordDocService {
     Ok(media)
   }
 
-  /// Create a blank native `WordDocument` configured with locale page size/margins,
+  /// Create a blank native `TextDocument` configured with locale page size/margins,
   /// active Server Document Branding font, and locale BCP-47 proofing language.
   #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
   pub async fn create_blank(
     &self,
     workspace_id: Uuid,
     actor_user_id: Uuid,
-    opts: BlankWordDocOptions,
-  ) -> AuthResult<CreatedWordDoc> {
+    opts: BlankTextDocOptions,
+  ) -> AuthResult<CreatedTextDoc> {
     self
       .create_blank_with_paragraphs(workspace_id, actor_user_id, opts, &[])
       .await
   }
 
-  /// Create a blank native `WordDocument` seeded atomically with optional initial
+  /// Create a blank native `TextDocument` seeded atomically with optional initial
   /// body paragraphs in one package write and one database commit.
   #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
   pub async fn create_blank_with_paragraphs(
     &self,
     workspace_id: Uuid,
     actor_user_id: Uuid,
-    opts: BlankWordDocOptions,
+    opts: BlankTextDocOptions,
     initial_paragraphs: &[String],
-  ) -> AuthResult<CreatedWordDoc> {
+  ) -> AuthResult<CreatedTextDoc> {
     let ws = WorkspaceResource {
       workspace_id,
       user_id: actor_user_id,
@@ -344,7 +344,7 @@ impl WordDocService {
         trimmed.to_string()
       }
     };
-    let mut doc = build_blank_word_document(
+    let mut doc = build_blank_text_document(
       &title,
       opts.locale.as_deref(),
       opts.body_font.as_deref(),
@@ -370,7 +370,7 @@ impl WordDocService {
     let docx_bytes = craft_docx::write_as_with_options(&doc, Flavor::Document, WriteOptions::default())
       .map_err(|e| AuthError::Storage(format!("failed to encode blank word document: {e}")))?;
     let seeded_yjs =
-      seed_word_doc_yjs(&doc).map_err(|e| AuthError::Storage(format!("failed to seed blank word document: {e}")))?;
+      seed_text_doc_yjs(&doc).map_err(|e| AuthError::Storage(format!("failed to seed blank word document: {e}")))?;
 
     let (object_key, package_sha256, package_bytes) = self
       .packages
@@ -379,14 +379,14 @@ impl WordDocService {
       .map_err(|e| AuthError::Storage(format!("failed to persist blank word doc package: {e}")))?;
     let package_id = Uuid::new_v4();
     let doc_id = Uuid::new_v4();
-    let seed = WordDocSeed {
+    let seed = TextDocSeed {
       package_id,
       object_key: object_key.clone(),
       package_sha256,
       package_bytes,
       source_format: "blank".to_string(),
-      package_flavor: WordDocPackageFlavor::Docx,
-      protected_flags: WordDocProtectedFlags::default(),
+      package_flavor: TextDocPackageFlavor::Docx,
+      protected_flags: TextDocProtectedFlags::default(),
       seeded_yjs,
       folder_id: opts.folder_id,
     };
@@ -394,16 +394,16 @@ impl WordDocService {
     match self
       .documents
       .page_lifecycle
-      .create_word_doc(workspace_id, doc_id, actor_user_id, &title, opts.doc_kind, seed)
+      .create_text_doc(workspace_id, doc_id, actor_user_id, &title, opts.doc_kind, seed)
       .await
     {
-      Ok(commit) => Ok(CreatedWordDoc {
+      Ok(commit) => Ok(CreatedTextDoc {
         commit,
         package_id,
         object_key,
-        package_flavor: WordDocPackageFlavor::Docx,
-        protected_flags: WordDocProtectedFlags::default(),
-        diagnostics: WordDocImportDiagnostics::default(),
+        package_flavor: TextDocPackageFlavor::Docx,
+        protected_flags: TextDocProtectedFlags::default(),
+        diagnostics: TextDocImportDiagnostics::default(),
       }),
       Err(err) => {
         let _ = self.packages.delete_package(&object_key).await;
@@ -413,16 +413,16 @@ impl WordDocService {
   }
 
   /// Upload and store an Office word-processing file (`<= 100 MiB`) as a native
-  /// `WordDocument` in `StorageObjectNamespace::WordDocPackages`, enforcing live
+  /// `TextDocument` in `StorageObjectNamespace::TextDocPackages`, enforcing live
   /// `MimePolicyConfig` both pre- and post-decryption.
   #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
   pub async fn upload(
     &self,
     workspace_id: Uuid,
     actor_user_id: Uuid,
-    req: UploadWordDocRequest,
+    req: UploadTextDocRequest,
     mime_policy: &MimePolicyConfig,
-  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+  ) -> Result<CreatedTextDoc, TextDocServiceError> {
     let ws = WorkspaceResource {
       workspace_id,
       user_id: actor_user_id,
@@ -439,7 +439,7 @@ impl WordDocService {
     let password = req.password;
     let policy = mime_policy.clone();
     let prepared = tokio::task::spawn_blocking(move || {
-      prepare_word_doc_import(
+      prepare_text_doc_import(
         &bytes,
         &filename,
         &declared_mime,
@@ -460,7 +460,7 @@ impl WordDocService {
 
     let package_id = Uuid::new_v4();
     let doc_id = Uuid::new_v4();
-    let seed = WordDocSeed {
+    let seed = TextDocSeed {
       package_id,
       object_key: object_key.clone(),
       package_sha256,
@@ -475,7 +475,7 @@ impl WordDocService {
     match self
       .documents
       .page_lifecycle
-      .create_word_doc(workspace_id, doc_id, actor_user_id, &prepared.title, req.doc_kind, seed)
+      .create_text_doc(workspace_id, doc_id, actor_user_id, &prepared.title, req.doc_kind, seed)
       .await
     {
       Ok(commit) => {
@@ -485,7 +485,7 @@ impl WordDocService {
         {
           tracing::warn!(error = %err, %workspace_id, %doc_id, "failed to ingest imported docx comments");
         }
-        Ok(CreatedWordDoc {
+        Ok(CreatedTextDoc {
           commit,
           package_id,
           object_key,
@@ -502,7 +502,7 @@ impl WordDocService {
   }
 
   /// Promote a workspace attachment stored in `blobs` into a standalone native
-  /// `WordDocument` backed by a fresh `word-doc-packages/{object_id}` object
+  /// `TextDocument` backed by a fresh `text-doc-packages/{object_id}` object
   /// (isolating it from `blobs` overwrite, soft-delete, hard-delete, and ACL leaks).
   #[instrument(skip_all, fields(%workspace_id, %actor_user_id))]
   #[allow(clippy::too_many_arguments)]
@@ -518,7 +518,7 @@ impl WordDocService {
     password: Option<Zeroizing<String>>,
     source_doc_id: Option<Uuid>,
     mime_policy: &MimePolicyConfig,
-  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+  ) -> Result<CreatedTextDoc, TextDocServiceError> {
     let ws = WorkspaceResource {
       workspace_id,
       user_id: actor_user_id,
@@ -540,16 +540,16 @@ impl WordDocService {
     let key = BlobKey::parse(blob_key).map_err(|_| AuthError::InvalidInput("invalid blob key".into()))?;
     let content = self
       .blobs
-      .read_attachment_blob_bounded(workspace_id, &key, WORD_DOC_MAX_PACKAGE_BYTES)
+      .read_attachment_blob_bounded(workspace_id, &key, TEXT_DOC_MAX_PACKAGE_BYTES)
       .await
       .map_err(|err| match err {
         AttachmentBlobError::DisallowedKey => {
-          WordDocServiceError::Auth(AuthError::InvalidInput("disallowed attachment blob key".into()))
+          TextDocServiceError::Auth(AuthError::InvalidInput("disallowed attachment blob key".into()))
         }
-        AttachmentBlobError::NotFound => WordDocServiceError::Auth(AuthError::NotFound("blob".into())),
-        AttachmentBlobError::Empty => WordDocServiceError::Import(WordDocImportError::Empty),
-        AttachmentBlobError::TooLarge => WordDocServiceError::Import(WordDocImportError::TooLarge),
-        AttachmentBlobError::Storage(e) => WordDocServiceError::Auth(e),
+        AttachmentBlobError::NotFound => TextDocServiceError::Auth(AuthError::NotFound("blob".into())),
+        AttachmentBlobError::Empty => TextDocServiceError::Import(TextDocImportError::Empty),
+        AttachmentBlobError::TooLarge => TextDocServiceError::Import(TextDocImportError::TooLarge),
+        AttachmentBlobError::Storage(e) => TextDocServiceError::Auth(e),
       })?;
 
     // Re-check permissions after reading blob bytes.
@@ -564,17 +564,17 @@ impl WordDocService {
     }
 
     if content.data.is_empty() {
-      return Err(WordDocImportError::Empty.into());
+      return Err(TextDocImportError::Empty.into());
     }
-    if (content.data.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
-      return Err(WordDocImportError::TooLarge.into());
+    if (content.data.len() as u64) > TEXT_DOC_MAX_PACKAGE_BYTES {
+      return Err(TextDocImportError::TooLarge.into());
     }
 
     self
       .upload(
         workspace_id,
         actor_user_id,
-        UploadWordDocRequest {
+        UploadTextDocRequest {
           filename: filename.to_string(),
           declared_mime: if declared_mime.trim().is_empty() {
             content.content_type.unwrap_or_default()
@@ -592,12 +592,12 @@ impl WordDocService {
       .await
   }
 
-  /// Duplicate an existing `WordDocument` within the same workspace without comments.
+  /// Duplicate an existing `TextDocument` within the same workspace without comments.
   ///
   /// Reuses `object_key` zero-copy ONLY when:
   /// `edited == false && package_flavor == Docx && protected_flags.is_empty() && !has_package_comments && !core_props_reset_needed`.
   /// Otherwise materializes a fresh clean `.docx` (stripping comments) into a new
-  /// `word-doc-packages/{object_id}` object.
+  /// `text-doc-packages/{object_id}` object.
   #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
   pub async fn duplicate(
     &self,
@@ -605,7 +605,7 @@ impl WordDocService {
     title: &str,
     folder_id: Option<String>,
     discard_unusable_mail_merge: bool,
-  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+  ) -> Result<CreatedTextDoc, TextDocServiceError> {
     self.permission.assert(source, DocAction::Duplicate).await?;
     let ws = WorkspaceResource {
       workspace_id: source.workspace_id,
@@ -616,7 +616,7 @@ impl WordDocService {
       self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
     }
 
-    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let record = self.read_record(source, TextDocPackageSelection::Current).await?;
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
     let target_title = {
       let trimmed = title.trim();
@@ -638,7 +638,7 @@ impl WordDocService {
       pkg_doc.core.title.trim() != target_title.trim() || record.doc_kind == DocKind::Template;
 
     let can_zero_copy = !record.edited
-      && record.selected_package.package_flavor == WordDocPackageFlavor::Docx
+      && record.selected_package.package_flavor == TextDocPackageFlavor::Docx
       && record.protected_flags.is_empty()
       && !has_package_comments
       && !core_props_reset_needed;
@@ -649,30 +649,30 @@ impl WordDocService {
     if can_zero_copy {
       // Re-check Duplicate permission after reading source artifacts.
       self.permission.assert(source, DocAction::Duplicate).await?;
-      let seeded_yjs = seed_word_doc_yjs(&pkg_doc).map_err(WordDocImportError::Seed)?;
-      let seed = WordDocSeed {
+      let seeded_yjs = seed_text_doc_yjs(&pkg_doc).map_err(TextDocImportError::Seed)?;
+      let seed = TextDocSeed {
         package_id,
         object_key: record.selected_package.object_key.clone(),
         package_sha256: record.selected_package.package_sha256,
         package_bytes: record.selected_package.package_bytes,
         source_format: record.selected_package.source_format.clone(),
-        package_flavor: WordDocPackageFlavor::Docx,
-        protected_flags: WordDocProtectedFlags::default(),
+        package_flavor: TextDocPackageFlavor::Docx,
+        protected_flags: TextDocProtectedFlags::default(),
         seeded_yjs,
         folder_id,
       };
       let commit = self
         .documents
         .page_lifecycle
-        .create_word_doc(source.workspace_id, doc_id, source.user_id, &target_title, None, seed)
+        .create_text_doc(source.workspace_id, doc_id, source.user_id, &target_title, None, seed)
         .await?;
-      return Ok(CreatedWordDoc {
+      return Ok(CreatedTextDoc {
         commit,
         package_id,
         object_key: record.selected_package.object_key,
-        package_flavor: WordDocPackageFlavor::Docx,
-        protected_flags: WordDocProtectedFlags::default(),
-        diagnostics: WordDocImportDiagnostics::default(),
+        package_flavor: TextDocPackageFlavor::Docx,
+        protected_flags: TextDocProtectedFlags::default(),
+        diagnostics: TextDocImportDiagnostics::default(),
       });
     }
 
@@ -685,16 +685,16 @@ impl WordDocService {
       let workspace_media = self
         .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
         .await?;
-      let mut opts = MaterializeWordDocOptions {
+      let mut opts = MaterializeTextDocOptions {
         doc_title: &target_title,
-        package_flavor: WordDocPackageFlavor::Docx,
+        package_flavor: TextDocPackageFlavor::Docx,
         discard_unusable_mail_merge,
         active_package_bytes: Some(&pkg_bytes),
         active_package_password: None,
         workspace_media,
         comments_overlay: None,
       };
-      let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      let (doc, _) = materialize_text_doc_to_model(&yjs_bytes, &mut opts)?;
       doc
     } else {
       let mut doc = pkg_doc;
@@ -717,14 +717,14 @@ impl WordDocService {
       reset_core_props_for_instantiation(&mut clean_doc, &target_title);
     }
 
-    let clean_flags = WordDocProtectedFlags {
+    let clean_flags = TextDocProtectedFlags {
       signed: false,
       write_protected: record.protected_flags.write_protected,
       edit_restriction: clean_doc
         .settings
         .protection
         .as_deref()
-        .and_then(myoxus_domain::word_doc::WordDocEditProtection::from_ooxml),
+        .and_then(myoxus_domain::text_doc::TextDocEditProtection::from_ooxml),
       protect_formatting: clean_doc.settings.protect_formatting,
       has_password_hash: settings_has_password_hash(&clean_doc.settings.protect_hash),
     };
@@ -745,8 +745,8 @@ impl WordDocService {
   }
 
   /// Create an unprotected, editable copy ("Edit copy") of a protected or signed
-  /// `WordDocument`, stripping `_xmlsignatures/*`, `w:writeProtection`,
-  /// `w:documentProtection`, and comments into a fresh `word-doc-packages/{object_id}`.
+  /// `TextDocument`, stripping `_xmlsignatures/*`, `w:writeProtection`,
+  /// `w:documentProtection`, and comments into a fresh `text-doc-packages/{object_id}`.
   #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
   pub async fn edit_copy(
     &self,
@@ -754,7 +754,7 @@ impl WordDocService {
     title: &str,
     folder_id: Option<String>,
     discard_unusable_mail_merge: bool,
-  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+  ) -> Result<CreatedTextDoc, TextDocServiceError> {
     self.permission.assert(source, DocAction::Duplicate).await?;
     let ws = WorkspaceResource {
       workspace_id: source.workspace_id,
@@ -765,7 +765,7 @@ impl WordDocService {
       self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
     }
 
-    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let record = self.read_record(source, TextDocPackageSelection::Current).await?;
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
     let target_title = {
       let trimmed = title.trim();
@@ -785,16 +785,16 @@ impl WordDocService {
       let workspace_media = self
         .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
         .await?;
-      let mut opts = MaterializeWordDocOptions {
+      let mut opts = MaterializeTextDocOptions {
         doc_title: &target_title,
-        package_flavor: WordDocPackageFlavor::Docx,
+        package_flavor: TextDocPackageFlavor::Docx,
         discard_unusable_mail_merge,
         active_package_bytes: Some(&pkg_bytes),
         active_package_password: None,
         workspace_media,
         comments_overlay: None,
       };
-      let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      let (doc, _) = materialize_text_doc_to_model(&yjs_bytes, &mut opts)?;
       doc
     } else {
       let mut doc = read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
@@ -817,7 +817,7 @@ impl WordDocService {
         folder_id,
         None,
         &clean_doc,
-        WordDocProtectedFlags::default(),
+        TextDocProtectedFlags::default(),
         "docx",
         discard_unusable_mail_merge,
       )
@@ -825,20 +825,20 @@ impl WordDocService {
   }
 
   /// Instantiate a fresh editable `.docx` `DocKind::Content` `Textdokument`
-  /// from a workspace `WordDocument` template (`WD-04d`), enforcing
+  /// from a workspace `TextDocument` template (`WD-04d`), enforcing
   /// `DocAction::Read` and `WorkspaceAction::CreateDoc` without requiring
   /// `OrganizeUpdate` (callers manage Organizer placement separately).
   ///
   /// Reuses the immutable `object_key` zero-copy **only** when the source is
   /// unedited, `.docx`, unprotected, free of comments/comment anchors, and has
   /// default `CoreProps` matching `title`; otherwise materializes a fresh clean
-  /// `.docx` into `WordDocPackages`.
+  /// `.docx` into `TextDocPackages`.
   #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
   pub async fn instantiate_workspace_template(
     &self,
     source: &DocResource,
     title: &str,
-  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+  ) -> Result<CreatedTextDoc, TextDocServiceError> {
     self.permission.assert(source, DocAction::Read).await?;
     let ws = WorkspaceResource {
       workspace_id: source.workspace_id,
@@ -846,7 +846,7 @@ impl WordDocService {
     };
     self.permission.assert(&ws, WorkspaceAction::CreateDoc).await?;
 
-    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let record = self.read_record(source, TextDocPackageSelection::Current).await?;
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
     let target_title = {
       let trimmed = title.trim();
@@ -882,16 +882,16 @@ impl WordDocService {
     let title_for_worker = target_title.clone();
     let (prepared_doc, can_zero_copy, zero_copy_seed) = tokio::task::spawn_blocking(move || {
       let mut doc = if is_edited {
-        let mut opts = MaterializeWordDocOptions {
+        let mut opts = MaterializeTextDocOptions {
           doc_title: &title_for_worker,
-          package_flavor: WordDocPackageFlavor::Docx,
+          package_flavor: TextDocPackageFlavor::Docx,
           discard_unusable_mail_merge: true,
           active_package_bytes: Some(&pkg_bytes),
           active_package_password: None,
           workspace_media,
           comments_overlay: None,
         };
-        let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+        let (doc, _) = materialize_text_doc_to_model(&yjs_bytes, &mut opts)?;
         doc
       } else {
         read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
@@ -913,15 +913,15 @@ impl WordDocService {
       let core_props_reset_needed = doc.core != expected_core;
 
       let can_zero_copy = !is_edited
-        && package_flavor == WordDocPackageFlavor::Docx
+        && package_flavor == TextDocPackageFlavor::Docx
         && !has_protection
         && !has_comments
         && !has_mail_merge
         && !core_props_reset_needed;
 
       if can_zero_copy {
-        let seeded_yjs = seed_word_doc_yjs(&doc).map_err(WordDocImportError::Seed)?;
-        return Ok::<_, WordDocServiceError>((None, true, Some(seeded_yjs)));
+        let seeded_yjs = seed_text_doc_yjs(&doc).map_err(TextDocImportError::Seed)?;
+        return Ok::<_, TextDocServiceError>((None, true, Some(seeded_yjs)));
       }
 
       strip_all_protection(&mut doc);
@@ -935,14 +935,14 @@ impl WordDocService {
     if can_zero_copy && let Some(seeded_yjs) = zero_copy_seed {
       let package_id = Uuid::new_v4();
       let doc_id = Uuid::new_v4();
-      let seed = WordDocSeed {
+      let seed = TextDocSeed {
         package_id,
         object_key: record.selected_package.object_key.clone(),
         package_sha256: record.selected_package.package_sha256,
         package_bytes: record.selected_package.package_bytes,
         source_format: "docx".to_string(),
-        package_flavor: WordDocPackageFlavor::Docx,
-        protected_flags: WordDocProtectedFlags::default(),
+        package_flavor: TextDocPackageFlavor::Docx,
+        protected_flags: TextDocProtectedFlags::default(),
         seeded_yjs,
         folder_id: None,
       };
@@ -951,7 +951,7 @@ impl WordDocService {
       let commit = self
         .documents
         .page_lifecycle
-        .create_word_doc(
+        .create_text_doc(
           source.workspace_id,
           doc_id,
           source.user_id,
@@ -960,13 +960,13 @@ impl WordDocService {
           seed,
         )
         .await?;
-      return Ok(CreatedWordDoc {
+      return Ok(CreatedTextDoc {
         commit,
         package_id,
         object_key: record.selected_package.object_key,
-        package_flavor: WordDocPackageFlavor::Docx,
-        protected_flags: WordDocProtectedFlags::default(),
-        diagnostics: WordDocImportDiagnostics::default(),
+        package_flavor: TextDocPackageFlavor::Docx,
+        protected_flags: TextDocProtectedFlags::default(),
+        diagnostics: TextDocImportDiagnostics::default(),
       });
     }
 
@@ -979,23 +979,23 @@ impl WordDocService {
         None,
         Some(DocKind::Content),
         &doc,
-        WordDocProtectedFlags::default(),
+        TextDocProtectedFlags::default(),
         "docx",
         true,
       )
       .await
   }
 
-  /// Instantiate a clean editable `.docx` `WordDocument` from an existing
-  /// workspace `.dotx` / `.dotm` or template `WordDocument`, resetting `CoreProps`
-  /// and stripping comments/protection into a fresh `word-doc-packages/{object_id}`.
+  /// Instantiate a clean editable `.docx` `TextDocument` from an existing
+  /// workspace `.dotx` / `.dotm` or template `TextDocument`, resetting `CoreProps`
+  /// and stripping comments/protection into a fresh `text-doc-packages/{object_id}`.
   #[instrument(skip_all, fields(workspace_id = %source.workspace_id, doc_id = %source.doc_id))]
   pub async fn instantiate_dotx(
     &self,
     source: &DocResource,
     title: &str,
     folder_id: Option<String>,
-  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+  ) -> Result<CreatedTextDoc, TextDocServiceError> {
     self.permission.assert(source, DocAction::Read).await?;
     let ws = WorkspaceResource {
       workspace_id: source.workspace_id,
@@ -1006,7 +1006,7 @@ impl WordDocService {
       self.permission.assert(&ws, WorkspaceAction::OrganizeUpdate).await?;
     }
 
-    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let record = self.read_record(source, TextDocPackageSelection::Current).await?;
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
     let target_title = {
       let trimmed = title.trim();
@@ -1026,16 +1026,16 @@ impl WordDocService {
       let workspace_media = self
         .load_workspace_media_for_yjs(source.workspace_id, &yjs_bytes)
         .await?;
-      let mut opts = MaterializeWordDocOptions {
+      let mut opts = MaterializeTextDocOptions {
         doc_title: &target_title,
-        package_flavor: WordDocPackageFlavor::Docx,
+        package_flavor: TextDocPackageFlavor::Docx,
         discard_unusable_mail_merge: true,
         active_package_bytes: Some(&pkg_bytes),
         active_package_password: None,
         workspace_media,
         comments_overlay: None,
       };
-      let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      let (doc, _) = materialize_text_doc_to_model(&yjs_bytes, &mut opts)?;
       doc
     } else {
       read_shared_ooxml_bounded(&pkg_bytes, None, SharedOfficeLimits::IMPORT)
@@ -1056,7 +1056,7 @@ impl WordDocService {
         folder_id,
         Some(DocKind::Content),
         &doc,
-        WordDocProtectedFlags::default(),
+        TextDocProtectedFlags::default(),
         "docx",
         true,
       )
@@ -1070,9 +1070,9 @@ impl WordDocService {
     &self,
     workspace_id: Uuid,
     actor_user_id: Uuid,
-    req: UploadWordDocRequest,
+    req: UploadTextDocRequest,
     mime_policy: &MimePolicyConfig,
-  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+  ) -> Result<CreatedTextDoc, TextDocServiceError> {
     let ws = WorkspaceResource {
       workspace_id,
       user_id: actor_user_id,
@@ -1089,7 +1089,7 @@ impl WordDocService {
     let password = req.password;
     let policy = mime_policy.clone();
     let prepared = tokio::task::spawn_blocking(move || {
-      prepare_word_doc_import(
+      prepare_text_doc_import(
         &bytes,
         &filename,
         &declared_mime,
@@ -1103,9 +1103,9 @@ impl WordDocService {
 
     if !matches!(
       prepared.package_flavor,
-      WordDocPackageFlavor::Dotx | WordDocPackageFlavor::Dotm
+      TextDocPackageFlavor::Dotx | TextDocPackageFlavor::Dotm
     ) {
-      return Err(WordDocImportError::Invalid.into());
+      return Err(TextDocImportError::Invalid.into());
     }
 
     let mut doc = prepared.document;
@@ -1121,7 +1121,7 @@ impl WordDocService {
         req.folder_id,
         Some(DocKind::Content),
         &doc,
-        WordDocProtectedFlags::default(),
+        TextDocProtectedFlags::default(),
         "docx",
         true,
       )
@@ -1132,7 +1132,7 @@ impl WordDocService {
   /// Restrict-Editing password in zeroized memory via `craft_docx::check_protection_password`.
   ///
   /// Requires `DocAction::Update`, preserves canonical lock order
-  /// (`workspace_storage_stats FOR UPDATE` before `document_word_docs`), clears
+  /// (`workspace_storage_stats FOR UPDATE` before `document_text_docs`), clears
   /// `protected_flags` + `Settings.protection` in SQL, head package, and live
   /// Yjs, and records a durable audit event via [`AuditRecorder`].
   #[instrument(skip_all)]
@@ -1140,10 +1140,10 @@ impl WordDocService {
     &self,
     source: &DocResource,
     password: Zeroizing<String>,
-  ) -> Result<WordDocProtectionUnlockCommit, WordDocServiceError> {
+  ) -> Result<TextDocProtectionUnlockCommit, TextDocServiceError> {
     self.permission.assert(source, DocAction::Update).await?;
 
-    let record = self.read_record(source, WordDocPackageSelection::Current).await?;
+    let record = self.read_record(source, TextDocPackageSelection::Current).await?;
     if record.protected_flags.signed || record.protected_flags.write_protected {
       return Err(AuthError::InvalidInput("WORD_DOC_CANNOT_UNLOCK_SIGNED_IN_PLACE".into()).into());
     }
@@ -1158,7 +1158,7 @@ impl WordDocService {
     match craft_docx::check_protection_password(&pkg_doc.settings.protect_hash, &password) {
       PasswordCheck::Correct | PasswordCheck::NoPassword => {}
       PasswordCheck::Incorrect => {
-        return Err(WordDocImportError::InvalidPassword.into());
+        return Err(TextDocImportError::InvalidPassword.into());
       }
       PasswordCheck::Unsupported => {
         return Err(AuthError::InvalidInput("WORD_DOC_UNSUPPORTED_PROTECTION_HASH".into()).into());
@@ -1175,7 +1175,7 @@ impl WordDocService {
       let workspace_media = self
         .load_workspace_media_for_yjs(source.workspace_id, &current_yjs)
         .await?;
-      let mut opts = MaterializeWordDocOptions {
+      let mut opts = MaterializeTextDocOptions {
         doc_title: &record.title,
         package_flavor: record.selected_package.package_flavor,
         discard_unusable_mail_merge: true,
@@ -1184,7 +1184,7 @@ impl WordDocService {
         workspace_media,
         comments_overlay: None,
       };
-      let (doc, _) = materialize_word_doc_to_model(&current_yjs, &mut opts)?;
+      let (doc, _) = materialize_text_doc_to_model(&current_yjs, &mut opts)?;
       doc
     } else {
       pkg_doc
@@ -1195,10 +1195,10 @@ impl WordDocService {
     unlocked_doc.settings.protect_hash.clear();
 
     let flavor = match record.selected_package.package_flavor {
-      WordDocPackageFlavor::Docx => Flavor::Document,
-      WordDocPackageFlavor::Docm => Flavor::MacroDocument,
-      WordDocPackageFlavor::Dotx => Flavor::Template,
-      WordDocPackageFlavor::Dotm => Flavor::MacroTemplate,
+      TextDocPackageFlavor::Docx => Flavor::Document,
+      TextDocPackageFlavor::Docm => Flavor::MacroDocument,
+      TextDocPackageFlavor::Dotx => Flavor::Template,
+      TextDocPackageFlavor::Dotm => Flavor::MacroTemplate,
     };
     let unlocked_bytes = craft_docx::write_as_with_options(
       &unlocked_doc,
@@ -1207,9 +1207,9 @@ impl WordDocService {
         discard_unusable_mail_merge: true,
       },
     )
-    .map_err(|e| WordDocImportError::Conversion(e.to_string()))?;
-    if unlocked_bytes.is_empty() || (unlocked_bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
-      return Err(WordDocImportError::TooLarge.into());
+    .map_err(|e| TextDocImportError::Conversion(e.to_string()))?;
+    if unlocked_bytes.is_empty() || (unlocked_bytes.len() as u64) > TEXT_DOC_MAX_PACKAGE_BYTES {
+      return Err(TextDocImportError::TooLarge.into());
     }
 
     let yjs_delta = clear_yjs_protection_settings(&current_yjs)?;
@@ -1223,7 +1223,7 @@ impl WordDocService {
       .await
       .map_err(|e| AuthError::Storage(format!("failed to store unlocked word package: {e}")))?;
 
-    let write = WordDocProtectionUnlockWrite {
+    let write = TextDocProtectionUnlockWrite {
       expected_head_package_id: record.head_package_id,
       expected_sequence: record.sequence,
       package_id: Uuid::new_v4(),
@@ -1238,7 +1238,7 @@ impl WordDocService {
     let commit = match self
       .documents
       .store()
-      .unlock_word_doc_protection(source.workspace_id, source.doc_id, source.user_id, write)
+      .unlock_text_doc_protection(source.workspace_id, source.doc_id, source.user_id, write)
       .await
     {
       Ok(commit) => commit,
@@ -1251,7 +1251,7 @@ impl WordDocService {
     self
       .audit
       .record(AuditEvent::mutation(
-        "word_doc.protection_unlocked",
+        "text_doc.protection_unlocked",
         AuditCategory::Document,
         Some(AuditTarget::entity(
           "document",
@@ -1271,7 +1271,7 @@ impl WordDocService {
     Ok(commit)
   }
 
-  /// Materialize the current or historical `WordDocument` bytes for download or
+  /// Materialize the current or historical `TextDocument` bytes for download or
   /// export. When `selection == Original` (or `Current && !edited`, or
   /// `History` with `history_is_original == true`), returns the exact active
   /// immutable package bytes with 100 % byte identity.
@@ -1279,17 +1279,17 @@ impl WordDocService {
   pub async fn export_package_bytes(
     &self,
     source: &DocResource,
-    selection: WordDocPackageSelection,
+    selection: TextDocPackageSelection,
     discard_unusable_mail_merge: bool,
-    comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
-  ) -> Result<(WordDocStoredRecord, Vec<u8>), WordDocServiceError> {
+    comments_overlay: Option<Box<dyn TextDocCommentsOverlay + Send>>,
+  ) -> Result<(TextDocStoredRecord, Vec<u8>), TextDocServiceError> {
     let record = self.read_record(source, selection).await?;
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
 
     let return_raw = match selection {
-      WordDocPackageSelection::Original => true,
-      WordDocPackageSelection::Current => !record.edited && self.comments.is_none(),
-      WordDocPackageSelection::History(_) => record.history_is_original,
+      TextDocPackageSelection::Original => true,
+      TextDocPackageSelection::Current => !record.edited && self.comments.is_none(),
+      TextDocPackageSelection::History(_) => record.history_is_original,
     };
     if return_raw {
       self.permission.assert(source, DocAction::Read).await?;
@@ -1299,7 +1299,7 @@ impl WordDocService {
     // For unedited `Current` docs with Postgres comment store attached, overlay
     // Postgres comments onto the raw package only when package comments or live
     // Postgres comments exist (preserving raw byte identity when neither exists).
-    if selection == WordDocPackageSelection::Current && !record.edited {
+    if selection == TextDocPackageSelection::Current && !record.edited {
       let (overlay, has_pg_comments) = match comments_overlay {
         Some(o) => (Some(o), true),
         None => match self.build_comments_overlay(source.doc_id, true).await? {
@@ -1315,17 +1315,17 @@ impl WordDocService {
           .map_err(|_| AuthError::Storage("failed to read stored word package".into()))?;
         let has_pkg_comments = !doc.comments.is_empty();
         if !has_pkg_comments && !has_pg_comments {
-          return Ok::<_, WordDocServiceError>(pkg_bytes);
+          return Ok::<_, TextDocServiceError>(pkg_bytes);
         }
         doc.core.title = title;
         if let Some(mut ov) = overlay {
           ov.apply(&mut doc)?;
         }
         let flavor = match pkg_flavor {
-          WordDocPackageFlavor::Docx => Flavor::Document,
-          WordDocPackageFlavor::Docm => Flavor::MacroDocument,
-          WordDocPackageFlavor::Dotx => Flavor::Template,
-          WordDocPackageFlavor::Dotm => Flavor::MacroTemplate,
+          TextDocPackageFlavor::Docx => Flavor::Document,
+          TextDocPackageFlavor::Docm => Flavor::MacroDocument,
+          TextDocPackageFlavor::Dotx => Flavor::Template,
+          TextDocPackageFlavor::Dotm => Flavor::MacroTemplate,
         };
         let encoded = craft_docx::write_as_with_options(
           &doc,
@@ -1336,11 +1336,11 @@ impl WordDocService {
         )
         .map_err(|err| match err {
           craft_docx::DocxError::MailMerge(reason) => {
-            WordDocServiceError::Materialize(WordDocMaterializeError::MailMerge(reason))
+            TextDocServiceError::Materialize(TextDocMaterializeError::MailMerge(reason))
           }
-          other => WordDocServiceError::Import(WordDocImportError::Conversion(other.to_string())),
+          other => TextDocServiceError::Import(TextDocImportError::Conversion(other.to_string())),
         })?;
-        Ok::<_, WordDocServiceError>(encoded)
+        Ok::<_, TextDocServiceError>(encoded)
       })
       .await
       .map_err(|_| AuthError::Storage("word document export worker failed".into()))??;
@@ -1356,11 +1356,11 @@ impl WordDocService {
     let mut comments_overlay = comments_overlay.or(auto_overlay);
 
     let yjs_bytes = match selection {
-      WordDocPackageSelection::History(_) => record
+      TextDocPackageSelection::History(_) => record
         .history_snapshot
         .clone()
         .ok_or_else(|| AuthError::NotFound("history snapshot".into()))?,
-      WordDocPackageSelection::Current | WordDocPackageSelection::Original => {
+      TextDocPackageSelection::Current | TextDocPackageSelection::Original => {
         self
           .documents
           .load
@@ -1374,11 +1374,11 @@ impl WordDocService {
     self.permission.assert(source, DocAction::Read).await?;
     let title = record.title.clone();
     let package_flavor = record.selected_package.package_flavor;
-    let materialized: MaterializedWordDoc = tokio::task::spawn_blocking(move || {
+    let materialized: MaterializedTextDoc = tokio::task::spawn_blocking(move || {
       let overlay = comments_overlay
         .as_deref_mut()
-        .map(|c| c as &mut dyn WordDocCommentsOverlay);
-      let mut opts = MaterializeWordDocOptions {
+        .map(|c| c as &mut dyn TextDocCommentsOverlay);
+      let mut opts = MaterializeTextDocOptions {
         doc_title: &title,
         package_flavor,
         discard_unusable_mail_merge,
@@ -1387,7 +1387,7 @@ impl WordDocService {
         workspace_media,
         comments_overlay: overlay,
       };
-      materialize_word_doc_bytes(&yjs_bytes, &mut opts)
+      materialize_text_doc_bytes(&yjs_bytes, &mut opts)
     })
     .await
     .map_err(|_| AuthError::Storage("word document export worker failed".into()))??;
@@ -1402,24 +1402,24 @@ impl WordDocService {
   pub async fn load_word_model(
     &self,
     source: &DocResource,
-    selection: WordDocPackageSelection,
-    comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
-  ) -> Result<(WordDocStoredRecord, craft_wordmodel::Document), WordDocServiceError> {
+    selection: TextDocPackageSelection,
+    comments_overlay: Option<Box<dyn TextDocCommentsOverlay + Send>>,
+  ) -> Result<(TextDocStoredRecord, craft_wordmodel::Document), TextDocServiceError> {
     let record = self.read_record(source, selection).await?;
     let load_raw = match selection {
-      WordDocPackageSelection::Original => true,
-      WordDocPackageSelection::Current => !record.edited,
-      WordDocPackageSelection::History(_) => record.history_is_original,
+      TextDocPackageSelection::Original => true,
+      TextDocPackageSelection::Current => !record.edited,
+      TextDocPackageSelection::History(_) => record.history_is_original,
     };
     let yjs_bytes = if load_raw {
       Vec::new()
     } else {
       match selection {
-        WordDocPackageSelection::History(_) => record
+        TextDocPackageSelection::History(_) => record
           .history_snapshot
           .clone()
           .ok_or_else(|| AuthError::NotFound("history snapshot".into()))?,
-        WordDocPackageSelection::Current | WordDocPackageSelection::Original => {
+        TextDocPackageSelection::Current | TextDocPackageSelection::Original => {
           self
             .documents
             .load
@@ -1434,7 +1434,7 @@ impl WordDocService {
     Ok((record, doc))
   }
 
-  /// Read a `WordDocument` record for a **pre-authorized public route** (`WD-04f`).
+  /// Read a `TextDocument` record for a **pre-authorized public route** (`WD-04f`).
   /// Callers MUST verify `PublicService::decide_document` before calling and again
   /// before releasing rendered bytes.
   #[instrument(skip_all, fields(%workspace_id, %doc_id))]
@@ -1442,11 +1442,11 @@ impl WordDocService {
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
-  ) -> AuthResult<WordDocStoredRecord> {
+  ) -> AuthResult<TextDocStoredRecord> {
     self
       .documents
       .load
-      .word_doc_record(workspace_id, doc_id, WordDocPackageSelection::Current)
+      .text_doc_record(workspace_id, doc_id, TextDocPackageSelection::Current)
       .await
   }
 
@@ -1458,9 +1458,9 @@ impl WordDocService {
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
-    record: &WordDocStoredRecord,
+    record: &TextDocStoredRecord,
     yjs_bytes: Vec<u8>,
-  ) -> Result<craft_wordmodel::Document, WordDocServiceError> {
+  ) -> Result<craft_wordmodel::Document, TextDocServiceError> {
     let pkg_bytes = self.read_verified_package_bytes(&record.selected_package).await?;
     let title = record.title.clone();
     let load_raw = !record.edited;
@@ -1482,7 +1482,7 @@ impl WordDocService {
     let workspace_media = self.load_workspace_media_for_yjs(workspace_id, &yjs_bytes).await?;
     let package_flavor = record.selected_package.package_flavor;
     let doc = tokio::task::spawn_blocking(move || {
-      let mut opts = MaterializeWordDocOptions {
+      let mut opts = MaterializeTextDocOptions {
         doc_title: &title,
         package_flavor,
         discard_unusable_mail_merge: true,
@@ -1491,11 +1491,11 @@ impl WordDocService {
         workspace_media,
         comments_overlay: None,
       };
-      let (mut doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
+      let (mut doc, _) = materialize_text_doc_to_model(&yjs_bytes, &mut opts)?;
       strip_document_comments(&mut doc);
       reset_core_props_for_instantiation(&mut doc, &title);
       doc.settings.remove_personal_info = true;
-      Ok::<_, WordDocMaterializeError>(doc)
+      Ok::<_, TextDocMaterializeError>(doc)
     })
     .await
     .map_err(|_| AuthError::Storage("public word document materialize worker failed".into()))??;
@@ -1509,11 +1509,11 @@ impl WordDocService {
   pub async fn load_word_model_from_snapshot(
     &self,
     source: &DocResource,
-    record: &WordDocStoredRecord,
+    record: &TextDocStoredRecord,
     load_raw: bool,
     yjs_bytes: Vec<u8>,
-    comments_overlay: Option<Box<dyn WordDocCommentsOverlay + Send>>,
-  ) -> Result<craft_wordmodel::Document, WordDocServiceError> {
+    comments_overlay: Option<Box<dyn TextDocCommentsOverlay + Send>>,
+  ) -> Result<craft_wordmodel::Document, TextDocServiceError> {
     let auto_overlay = if comments_overlay.is_none() {
       self
         .build_comments_overlay(source.doc_id, load_raw)
@@ -1554,8 +1554,8 @@ impl WordDocService {
     let doc = tokio::task::spawn_blocking(move || {
       let overlay = comments_overlay
         .as_deref_mut()
-        .map(|c| c as &mut dyn WordDocCommentsOverlay);
-      let mut opts = MaterializeWordDocOptions {
+        .map(|c| c as &mut dyn TextDocCommentsOverlay);
+      let mut opts = MaterializeTextDocOptions {
         doc_title: &title,
         package_flavor,
         discard_unusable_mail_merge: true,
@@ -1564,8 +1564,8 @@ impl WordDocService {
         workspace_media,
         comments_overlay: overlay,
       };
-      let (doc, _) = materialize_word_doc_to_model(&yjs_bytes, &mut opts)?;
-      Ok::<_, WordDocMaterializeError>(doc)
+      let (doc, _) = materialize_text_doc_to_model(&yjs_bytes, &mut opts)?;
+      Ok::<_, TextDocMaterializeError>(doc)
     })
     .await
     .map_err(|_| AuthError::Storage("word document materialize worker failed".into()))??;
@@ -1582,7 +1582,7 @@ impl WordDocService {
     let Some((comment_store, _)) = &self.comments else {
       return Ok(());
     };
-    let imported = extract_imported_word_doc_comments(doc);
+    let imported = extract_imported_text_doc_comments(doc);
     if imported.is_empty() {
       return Ok(());
     }
@@ -1590,7 +1590,7 @@ impl WordDocService {
       std::collections::HashMap::with_capacity(imported.len());
     for entry in imported {
       let parent_comment_id = entry
-        .parent_word_durable_id
+        .parent_text_doc_durable_id
         .as_deref()
         .and_then(|pid| durable_to_uuid.get(pid).copied());
       let now = entry
@@ -1613,7 +1613,7 @@ impl WordDocService {
           parent_comment_id,
           author_id: None,
           external_author: Some(external_author),
-          word_durable_id: Some(entry.word_durable_id.clone()),
+          text_doc_durable_id: Some(entry.text_doc_durable_id.clone()),
           body,
           now,
           notification_intents: Vec::new(),
@@ -1624,7 +1624,7 @@ impl WordDocService {
           .set_comment_resolved(created.id, true, actor_user_id, now)
           .await?;
       }
-      durable_to_uuid.insert(entry.word_durable_id, created.id);
+      durable_to_uuid.insert(entry.text_doc_durable_id, created.id);
     }
     Ok(())
   }
@@ -1633,7 +1633,7 @@ impl WordDocService {
     &self,
     doc_id: Uuid,
     for_raw_package: bool,
-  ) -> Result<Option<(Box<dyn WordDocCommentsOverlay + Send>, bool)>, AuthError> {
+  ) -> Result<Option<(Box<dyn TextDocCommentsOverlay + Send>, bool)>, AuthError> {
     let Some((comment_store, auth_store)) = self.comments.as_ref() else {
       return Ok(None);
     };
@@ -1664,9 +1664,9 @@ impl WordDocService {
     if all_comments.is_empty() {
       // Still return an empty overlay so deleted package comments stay suppressed.
       let overlay = if for_raw_package {
-        PostgresWordDocCommentsOverlay::for_raw_package(Vec::new())
+        PostgresTextDocCommentsOverlay::for_raw_package(Vec::new())
       } else {
-        PostgresWordDocCommentsOverlay::new(Vec::new())
+        PostgresTextDocCommentsOverlay::new(Vec::new())
       };
       return Ok(Some((Box::new(overlay), false)));
     }
@@ -1717,7 +1717,7 @@ impl WordDocService {
       records.push(OverlayCommentRecord {
         id: comment.id,
         parent_id: comment.parent_comment_id,
-        word_durable_id: comment.word_durable_id,
+        text_doc_durable_id: comment.text_doc_durable_id,
         author_name,
         author_initials,
         created_at_iso: comment.created_at.to_rfc3339(),
@@ -1727,9 +1727,9 @@ impl WordDocService {
       });
     }
     let overlay = if for_raw_package {
-      PostgresWordDocCommentsOverlay::for_raw_package(records)
+      PostgresTextDocCommentsOverlay::for_raw_package(records)
     } else {
-      PostgresWordDocCommentsOverlay::new(records)
+      PostgresTextDocCommentsOverlay::new(records)
     };
     Ok(Some((Box::new(overlay), true)))
   }
@@ -1743,10 +1743,10 @@ impl WordDocService {
     folder_id: Option<String>,
     doc_kind: Option<DocKind>,
     doc: &craft_wordmodel::Document,
-    mut protected_flags: WordDocProtectedFlags,
+    mut protected_flags: TextDocProtectedFlags,
     source_format: &str,
     discard_unusable_mail_merge: bool,
-  ) -> Result<CreatedWordDoc, WordDocServiceError> {
+  ) -> Result<CreatedTextDoc, TextDocServiceError> {
     let docx_bytes = craft_docx::write_as_with_options(
       doc,
       Flavor::Document,
@@ -1756,19 +1756,19 @@ impl WordDocService {
     )
     .map_err(|err| match err {
       craft_docx::DocxError::MailMerge(reason) => {
-        WordDocServiceError::Materialize(WordDocMaterializeError::MailMerge(reason))
+        TextDocServiceError::Materialize(TextDocMaterializeError::MailMerge(reason))
       }
-      other => WordDocServiceError::Import(WordDocImportError::Conversion(other.to_string())),
+      other => TextDocServiceError::Import(TextDocImportError::Conversion(other.to_string())),
     })?;
-    if docx_bytes.is_empty() || (docx_bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
-      return Err(WordDocImportError::TooLarge.into());
+    if docx_bytes.is_empty() || (docx_bytes.len() as u64) > TEXT_DOC_MAX_PACKAGE_BYTES {
+      return Err(TextDocImportError::TooLarge.into());
     }
     // Verify `write_protected` against the actual serialized `.docx` bytes so
     // SQL `protected_flags` and the persisted package can never diverge.
     if protected_flags.write_protected {
       protected_flags.write_protected = inspect_ooxml_word_package(&docx_bytes).is_some_and(|i| i.has_write_protection);
     }
-    let seeded_yjs = seed_word_doc_yjs(doc).map_err(WordDocImportError::Seed)?;
+    let seeded_yjs = seed_text_doc_yjs(doc).map_err(TextDocImportError::Seed)?;
 
     let (object_key, package_sha256, package_bytes) = self
       .packages
@@ -1778,13 +1778,13 @@ impl WordDocService {
 
     let package_id = Uuid::new_v4();
     let doc_id = Uuid::new_v4();
-    let seed = WordDocSeed {
+    let seed = TextDocSeed {
       package_id,
       object_key: object_key.clone(),
       package_sha256,
       package_bytes,
       source_format: source_format.to_string(),
-      package_flavor: WordDocPackageFlavor::Docx,
+      package_flavor: TextDocPackageFlavor::Docx,
       protected_flags: protected_flags.clone(),
       seeded_yjs,
       folder_id,
@@ -1793,16 +1793,16 @@ impl WordDocService {
     match self
       .documents
       .page_lifecycle
-      .create_word_doc(workspace_id, doc_id, actor_user_id, title, doc_kind, seed)
+      .create_text_doc(workspace_id, doc_id, actor_user_id, title, doc_kind, seed)
       .await
     {
-      Ok(commit) => Ok(CreatedWordDoc {
+      Ok(commit) => Ok(CreatedTextDoc {
         commit,
         package_id,
         object_key,
-        package_flavor: WordDocPackageFlavor::Docx,
+        package_flavor: TextDocPackageFlavor::Docx,
         protected_flags,
-        diagnostics: WordDocImportDiagnostics::default(),
+        diagnostics: TextDocImportDiagnostics::default(),
       }),
       Err(err) => {
         let _ = self.packages.delete_package(&object_key).await;
@@ -1812,13 +1812,13 @@ impl WordDocService {
   }
 }
 
-/// Top-level error returned by [`WordDocService`] flows.
+/// Top-level error returned by [`TextDocService`] flows.
 #[derive(Debug, thiserror::Error)]
-pub enum WordDocServiceError {
+pub enum TextDocServiceError {
   #[error(transparent)]
   Auth(#[from] AuthError),
   #[error(transparent)]
-  Import(#[from] WordDocImportError),
+  Import(#[from] TextDocImportError),
   #[error(transparent)]
-  Materialize(#[from] WordDocMaterializeError),
+  Materialize(#[from] TextDocMaterializeError),
 }

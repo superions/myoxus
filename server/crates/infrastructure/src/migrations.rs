@@ -266,7 +266,7 @@ async fn validate_final_invariants(
   }
 
   let required_relations: i64 = sqlx::query_scalar(
-    "SELECT count(*) FROM unnest(ARRAY['users','workspaces','workspace_effective_roles','docs','doc_updates','doc_snapshots','doc_preview_excerpts','blobs','search_content','workspace_' || 'databases','workspace_' || 'database_rows','workspace_' || 'database_cell_values','workspace_tag_identities','organization','organization_unit','git_sync_profiles','git_sync_scope_exclusions','git_sync_bootstrap_attempts','git_token_rotation','git_sync_history_capture_receipts','pdf_workspace_template_assignments','app_configs','page_registration_evidence','document_edit_capture_state','document_edit_capture_runtime','document_history_capture_request','workspace_revisions','workspace_content_publications','document_change_batches','document_change_batch_actors','calendar_mail_state','calendar_mail_receipts','calendar_reminder_mail_receipts','calendar_protocol_definitions','database_row_source_links','database_task_capture_receipts','workspace_starter_applications','sayiir_workflow_snapshots','sayiir_workflow_snapshot_history','sayiir_workflow_tasks','sayiir_workflow_signals','sayiir_workflow_claims','sayiir_workflow_events','scheduling_schedules','scheduling_occurrences','scheduling_pause_intervals','task_recurrence_series','task_recurrence_members','mcp_oauth_authorization_requests','mcp_oauth_grants','mcp_oauth_refresh_tokens','workspace_overview_documents','legacy_overview_migration_queue','document_workbooks','workbook_revisions','workbook_undo_revisions','workbook_import_receipts','workbook_command_receipts','doc_history_calc_embeds','document_word_docs','document_word_doc_packages','doc_history_blob_pins','user_mfa_totp','user_mfa_recovery_codes','user_webauthn_credentials','scim_tokens','scim_user_mappings','scim_group_mappings','audit_siem_watermark','template_slot_overrides']) name WHERE to_regclass('public.' || name) IS NOT NULL",
+    "SELECT count(*) FROM unnest(ARRAY['users','workspaces','workspace_effective_roles','docs','doc_updates','doc_snapshots','doc_preview_excerpts','blobs','search_content','workspace_' || 'databases','workspace_' || 'database_rows','workspace_' || 'database_cell_values','workspace_tag_identities','organization','organization_unit','git_sync_profiles','git_sync_scope_exclusions','git_sync_bootstrap_attempts','git_token_rotation','git_sync_history_capture_receipts','pdf_workspace_template_assignments','app_configs','page_registration_evidence','document_edit_capture_state','document_edit_capture_runtime','document_history_capture_request','workspace_revisions','workspace_content_publications','document_change_batches','document_change_batch_actors','calendar_mail_state','calendar_mail_receipts','calendar_reminder_mail_receipts','calendar_protocol_definitions','database_row_source_links','database_task_capture_receipts','workspace_starter_applications','sayiir_workflow_snapshots','sayiir_workflow_snapshot_history','sayiir_workflow_tasks','sayiir_workflow_signals','sayiir_workflow_claims','sayiir_workflow_events','scheduling_schedules','scheduling_occurrences','scheduling_pause_intervals','task_recurrence_series','task_recurrence_members','mcp_oauth_authorization_requests','mcp_oauth_grants','mcp_oauth_refresh_tokens','workspace_overview_documents','legacy_overview_migration_queue','document_workbooks','workbook_revisions','workbook_undo_revisions','workbook_import_receipts','workbook_command_receipts','doc_history_calc_embeds','document_text_docs','document_text_doc_packages','doc_history_blob_pins','user_mfa_totp','user_mfa_recovery_codes','user_webauthn_credentials','scim_tokens','scim_user_mappings','scim_group_mappings','audit_siem_watermark','template_slot_overrides']) name WHERE to_regclass('public.' || name) IS NOT NULL",
   )
   .fetch_one(&mut *connection)
   .await
@@ -362,17 +362,17 @@ async fn validate_final_invariants(
     });
   }
 
-  let word_doc_contracts: bool = sqlx::query_scalar(
-    "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'workspace_content_operation_staging_resource_kind_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%word_doc_package%') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'workspace_content_operation_compensations_target_kind_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%word_doc_package%')",
+  let text_doc_contracts: bool = sqlx::query_scalar(
+    "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'workspace_content_operation_staging_resource_kind_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%text_doc_package%') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'workspace_content_operation_compensations_target_kind_check' AND convalidated AND pg_get_constraintdef(oid) LIKE '%text_doc_package%') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'docs_editor_kind_check' AND convalidated) AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'docs_editor_kind_scope_check' AND convalidated) AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'document_workbooks_doc_id_editor_kind_fkey' AND convalidated) AND EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'document_text_docs_doc_id_editor_kind_fkey' AND convalidated)",
   )
   .fetch_one(&mut *connection)
   .await
   .map_err(MigrationRunError::Database)?;
-  if !word_doc_contracts {
+  if !text_doc_contracts {
     return Err(MigrationRunError::SchemaInvariant {
       class: class.label(),
       highest: highest.to_owned(),
-      invariant: "word document xws staging checks",
+      invariant: "docs editor_kind and text document contracts",
     });
   }
   Ok(())

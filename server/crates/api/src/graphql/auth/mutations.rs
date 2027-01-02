@@ -535,6 +535,10 @@ impl MutationRoot {
     workspace::create_invite_link(ctx, workspace_id, expire_time).await
   }
 
+  pub(crate) async fn revoke_invite_link(&self, ctx: &Context<'_>, workspace_id: String) -> Result<bool> {
+    workspace::revoke_workspace_invite_link(ctx, workspace_id).await
+  }
+
   pub(crate) async fn revoke_workspace_invite_link(&self, ctx: &Context<'_>, workspace_id: String) -> Result<bool> {
     workspace::revoke_workspace_invite_link(ctx, workspace_id).await
   }
@@ -780,6 +784,7 @@ impl MutationRoot {
     calendar::link_calendar_account(ctx, input).await
   }
 
+  #[graphql(name = "linkCalDAVAccount")]
   pub(crate) async fn link_caldav_account(
     &self,
     ctx: &Context<'_>,
@@ -1155,15 +1160,6 @@ impl MutationRoot {
     slug: String,
   ) -> Result<bool> {
     workspace::report_template_builder_trashed(ctx, workspace_id, slug).await
-  }
-
-  /// Set per-workspace template override (enable/disable, provisioning_mode).
-  pub(crate) async fn set_workspace_template_override(
-    &self,
-    ctx: &Context<'_>,
-    input: crate::graphql::template_registry::SetWorkspaceTemplateOverrideInput,
-  ) -> Result<bool> {
-    workspace::set_workspace_template_override(ctx, input).await
   }
 
   pub(crate) async fn create_database(
@@ -1932,5 +1928,11 @@ impl MutationRoot {
     input: database::PromoteDatabaseRowContentDocumentInput,
   ) -> Result<database::DatabaseRowRecordObjectType> {
     database::promote_database_row_content_document(ctx, input).await
+  }
+}
+
+impl Default for MutationRoot {
+  fn default() -> Self {
+    Self
   }
 }

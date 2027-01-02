@@ -916,11 +916,11 @@ pub struct AssignOrganizationUnitWorkspaceInput {
   pub relationship: OrganizationUnitWorkspaceRelationshipEnum,
 }
 
+#[derive(Default)]
 pub struct OrganizationMutationRoot;
 
 #[Object]
 impl OrganizationMutationRoot {
-  /// Update organisation metadata. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn update_organization(
     &self,
@@ -965,7 +965,6 @@ impl OrganizationMutationRoot {
     Ok(updated.into())
   }
 
-  /// Upsert a unit type (insert or update by id). Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn upsert_organization_unit_type(
     &self,
@@ -1036,7 +1035,6 @@ impl OrganizationMutationRoot {
     Ok(saved.into())
   }
 
-  /// Soft-disable a unit type. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn deactivate_organization_unit_type(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
     let (state, admin_id) = require_admin(ctx).await?;
@@ -1049,8 +1047,7 @@ impl OrganizationMutationRoot {
     Ok(true)
   }
 
-  /// Upsert an organisation unit (insert or update by id). Admin-only.
-  /// The repository enforces cycle detection for `parent_unit_id`.
+  // Invariant: repository enforces cycle detection for `parent_unit_id`.
   #[instrument(skip(self, ctx))]
   pub async fn upsert_organization_unit(
     &self,
@@ -1119,7 +1116,7 @@ impl OrganizationMutationRoot {
     Ok(saved.into())
   }
 
-  /// Set an OU's parent (`null` = root). Cycle detection enforced by repo.
+  // Invariant: cycle detection enforced by repository; `null` makes the OU a root.
   #[instrument(skip(self, ctx))]
   pub async fn set_organization_unit_parent(
     &self,
@@ -1143,7 +1140,6 @@ impl OrganizationMutationRoot {
     Ok(true)
   }
 
-  /// Soft-disable an OU. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn deactivate_organization_unit(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
     let (state, _) = require_admin(ctx).await?;
@@ -1158,7 +1154,6 @@ impl OrganizationMutationRoot {
     Ok(true)
   }
 
-  /// Set an OU status through the guarded lifecycle state machine.
   #[instrument(skip(self, ctx))]
   pub async fn set_organization_unit_status(
     &self,
@@ -1178,8 +1173,6 @@ impl OrganizationMutationRoot {
       .map_err(map_lifecycle_error)
   }
 
-  /// Preview all current permanent-deletion blockers and bind the confirmation
-  /// to the returned revision.
   #[instrument(skip(self, ctx))]
   pub async fn organization_unit_deletion_preview(
     &self,
@@ -1197,8 +1190,6 @@ impl OrganizationMutationRoot {
       .map_err(map_lifecycle_error)
   }
 
-  /// Permanently delete an inactive and unreferenced OU after exact name and
-  /// revision confirmation.
   #[instrument(skip(self, ctx, confirmed_name))]
   pub async fn delete_organization_unit_permanently(
     &self,
@@ -1223,7 +1214,6 @@ impl OrganizationMutationRoot {
     Ok(true)
   }
 
-  /// Update organisation policies. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn update_organization_policy(
     &self,
@@ -1277,17 +1267,15 @@ impl OrganizationMutationRoot {
     Ok(saved.into())
   }
 
-  /// Compatibility mutation. Manager authority can only be changed by editing an OU membership.
-  pub async fn set_user_manager_feature(&self, ctx: &Context<'_>, _user_id: ID, _enabled: bool) -> Result<bool> {
+  // Compatibility guard: Manager authority is managed exclusively via OU memberships.
+  #[allow(unused_variables)]
+  pub async fn set_user_manager_feature(&self, ctx: &Context<'_>, user_id: ID, enabled: bool) -> Result<bool> {
     require_admin(ctx).await?;
     Err(async_graphql::Error::new(
       "Manage the Manager role through organization unit memberships",
     ))
   }
 
-  /// Assign / update an OU member. Admin-only.
-  ///
-  /// The account-level Manager badge reflects active Manager memberships.
   #[instrument(skip(self, ctx))]
   pub async fn assign_organization_manager(
     &self,
@@ -1318,7 +1306,6 @@ impl OrganizationMutationRoot {
     Ok(commit.current.expect("upsert commit contains membership").into())
   }
 
-  /// Remove a user from an OU. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn unassign_organization_manager(&self, ctx: &Context<'_>, unit_id: ID, user_id: ID) -> Result<bool> {
     let (state, _) = require_admin(ctx).await?;
@@ -1344,9 +1331,8 @@ impl OrganizationMutationRoot {
     Ok(true)
   }
 
-  /// Set a workspace's OU relationship (owner/managed/linked). Setting Owner
-  /// atomically transfers OU ownership and demotes the previous owner OU to
-  /// Managed. Admin-only.
+  // Invariant: setting Owner atomically transfers OU ownership and demotes the
+  // previous owner OU to Managed.
   #[instrument(skip(self, ctx))]
   pub async fn assign_organization_unit_workspace(
     &self,
@@ -1366,7 +1352,6 @@ impl OrganizationMutationRoot {
     Ok(true)
   }
 
-  /// Remove an OU↔workspace link. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn unassign_organization_unit_workspace(
     &self,
@@ -1388,7 +1373,6 @@ impl OrganizationMutationRoot {
     Ok(true)
   }
 
-  /// Decide on a project request (Approve / Reject / Cancel). Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn decide_organization_project_request(
     &self,
@@ -2227,12 +2211,11 @@ fn summary_to_graphql(s: myoxus_application::organization::ImportSummary) -> Org
 }
 
 /// Admin-only Import/Export resolver root. Mounted on `AdminRoot`.
+#[derive(Default)]
 pub struct OrganizationImportExportRoot;
 
 #[Object]
 impl OrganizationImportExportRoot {
-  /// Full snapshot export — admin only. Returns the canonical JSON
-  /// document plus the five CSV files generated from it.
   #[instrument(skip(self, ctx))]
   pub async fn organization_export(&self, ctx: &Context<'_>) -> Result<OrganizationExportType> {
     let (state, _) = require_admin(ctx).await?;
@@ -2266,8 +2249,6 @@ impl OrganizationImportExportRoot {
     })
   }
 
-  /// Validate-only — admin only. Returns structured errors without
-  /// touching the DB. Clients render the report in a preview pane.
   #[instrument(skip(self, ctx, input))]
   pub async fn organization_import_dry_run(
     &self,
@@ -2294,9 +2275,8 @@ impl OrganizationImportExportRoot {
     })
   }
 
-  /// Apply the snapshot — admin only. Refuses to apply if `dry_run`
-  /// returns any error; in that case the response carries the errors
-  /// unchanged so the client can render them.
+  // Invariant: refuses to apply if `dry_run` returns any validation error,
+  // returning those errors unchanged without mutating the database.
   #[instrument(skip(self, ctx, input))]
   pub async fn organization_import_apply(
     &self,

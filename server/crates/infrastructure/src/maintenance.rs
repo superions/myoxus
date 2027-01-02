@@ -47,7 +47,7 @@ impl SqlxRetentionRepository {
           .map_err(|error| AuthError::Storage(error.to_string()))?;
         // Canonical lock order: lock `workspace_storage_stats(ws) FOR UPDATE`
         // BEFORE selecting/deleting `doc_histories` (whose `AFTER DELETE` trigger
-        // fires `release_word_doc_package`).
+        // fires `release_text_doc_package`).
         sqlx::query(
           "INSERT INTO workspace_storage_stats (workspace_id, snapshot_size, blob_size)
            SELECT id, 0, 0 FROM workspaces WHERE id = $1

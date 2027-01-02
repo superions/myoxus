@@ -765,9 +765,9 @@ async fn websocket_first_push_without_provenance_is_server_observed() {
 #[tokio::test]
 async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_after_unlock() {
   use myoxus_application::doc::DocService;
-  use myoxus_application::word_doc::{WordDocSeed, seed_word_doc_yjs};
+  use myoxus_application::text_doc::{TextDocSeed, seed_text_doc_yjs};
   use myoxus_application::workspace::WorkspaceService;
-  use myoxus_domain::word_doc::{WordDocEditProtection, WordDocPackageFlavor, WordDocProtectedFlags};
+  use myoxus_domain::text_doc::{TextDocEditProtection, TextDocPackageFlavor, TextDocProtectedFlags};
   use myoxus_infrastructure::{doc::SqlxDocStore, workspace::SqlxWorkspaceStore};
   use sha2::{Digest, Sha256};
   use std::sync::Arc;
@@ -787,7 +787,7 @@ async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_afte
   let doc_service = DocService::new(Arc::new(SqlxDocStore::new(pool.clone())));
   let doc_id = Uuid::new_v4();
   let seeded_yjs =
-    seed_word_doc_yjs(&craft_wordmodel::Document::from_text("WS protected body")).expect("seed word doc");
+    seed_text_doc_yjs(&craft_wordmodel::Document::from_text("WS protected body")).expect("seed word doc");
   let pkg = b"PK\x03\x04ws-prot-pkg";
   let delta = {
     let doc = Doc::with_options(Options {
@@ -826,21 +826,21 @@ async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_afte
 
   doc_service
     .page_lifecycle
-    .create_word_doc(
+    .create_text_doc(
       workspace_id,
       doc_id,
       user_id,
       "WS Protected Doc",
       None,
-      WordDocSeed {
+      TextDocSeed {
         package_id: Uuid::new_v4(),
-        object_key: format!("word-doc-packages/{}", Uuid::new_v4()),
+        object_key: format!("text-doc-packages/{}", Uuid::new_v4()),
         package_sha256: Sha256::digest(pkg).into(),
         package_bytes: pkg.len() as u64,
         source_format: "docx".into(),
-        package_flavor: WordDocPackageFlavor::Docx,
-        protected_flags: WordDocProtectedFlags {
-          edit_restriction: Some(WordDocEditProtection::ReadOnly),
+        package_flavor: TextDocPackageFlavor::Docx,
+        protected_flags: TextDocProtectedFlags {
+          edit_restriction: Some(TextDocEditProtection::ReadOnly),
           ..Default::default()
         },
         seeded_yjs,
@@ -904,7 +904,7 @@ async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_afte
   }
 
   // Clear protection in DB and verify the same socket immediately accepts a push.
-  sqlx::query("UPDATE document_word_docs SET protected_flags = '{}'::jsonb WHERE doc_id = $1")
+  sqlx::query("UPDATE document_text_docs SET protected_flags = '{}'::jsonb WHERE doc_id = $1")
     .bind(doc_id)
     .execute(&pool)
     .await
@@ -930,7 +930,7 @@ async fn websocket_protected_word_doc_bypasses_circuit_breaker_and_recovers_afte
     "push after unlock must be accepted: {accepted}"
   );
 
-  let edited: bool = sqlx::query_scalar("SELECT edited FROM document_word_docs WHERE doc_id = $1")
+  let edited: bool = sqlx::query_scalar("SELECT edited FROM document_text_docs WHERE doc_id = $1")
     .bind(doc_id)
     .fetch_one(&pool)
     .await

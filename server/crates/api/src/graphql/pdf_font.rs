@@ -173,12 +173,13 @@ fn map_validation_err(err: FontValidationError) -> async_graphql::Error {
   }
 }
 
+#[derive(Default)]
 pub struct PdfFontQueryRoot;
 
 #[Object]
 impl PdfFontQueryRoot {
-  /// List fonts in the font library, optionally filtered by license status.
-  /// Admin-only.
+  /// List fonts in the PDF export font library, optionally filtered by
+  /// license status. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_fonts(
     &self,
@@ -204,15 +205,15 @@ impl PdfFontQueryRoot {
   }
 }
 
+#[derive(Default)]
 pub struct PdfFontMutationRoot;
 
 #[Object]
 impl PdfFontMutationRoot {
-  /// Upload a new font to the library. The binary is validated (container,
-  /// `name` table, `OS/2` weight) before any blob is written and the license
-  /// is auto-detected from the `name` table when possible. Pass `license` to
-  /// override the auto-detected value (or to set one when no detection was
-  /// possible). Admin-only. New fonts start in `PENDING` status.
+  /// Upload a new font to the PDF export font library. Admin-only.
+  // Invariant: binary container, `name` table, and `OS/2` weight are validated
+  // before any blob is written; license is auto-detected from `name` unless
+  // explicitly overridden, and new fonts always start in `PENDING` status.
   #[instrument(skip_all)]
   pub async fn upload_pdf_font(&self, ctx: &Context<'_>, file: Upload, license: Option<String>) -> Result<PdfFontType> {
     let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
@@ -332,7 +333,7 @@ impl PdfFontMutationRoot {
     transition_status(ctx, id, PdfFontLicenseStatus::Approved, "pdf_font.approve", None).await
   }
 
-  /// Reject a font (mark it as not usable for PDF exports). Admin-only.
+  /// Reject a font for use in PDF exports. Admin-only.
   #[instrument(skip_all)]
   pub async fn reject_pdf_font(&self, ctx: &Context<'_>, id: ID, reason: String) -> Result<PdfFontType> {
     let reason = reason.trim().to_string();
@@ -344,8 +345,7 @@ impl PdfFontMutationRoot {
     transition_status(ctx, id, PdfFontLicenseStatus::Rejected, "pdf_font.reject", Some(reason)).await
   }
 
-  /// Delete a font from the library. Returns `true` when the row existed
-  /// and was removed, `false` when the id was unknown. Admin-only.
+  /// Delete a font from the library. Admin-only.
   #[instrument(skip_all)]
   pub async fn delete_pdf_font(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
     let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;

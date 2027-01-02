@@ -513,7 +513,7 @@ pub(crate) async fn project_document_for_user(
   let metadata_badges = document_metadata_badges(&metadata, &policy.definitions);
 
   if representation != DocumentRepresentation::RawYjs {
-    if doc_meta.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+    if doc_meta.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
       let okf_context = if include_okf {
         let tags = state
           .workspace_tag_service
@@ -548,7 +548,7 @@ pub(crate) async fn project_document_for_user(
       } else {
         None
       };
-      return project_word_document(
+      return project_text_document(
         state,
         workspace_id,
         doc_id,
@@ -748,10 +748,10 @@ pub(crate) async fn project_document_for_user(
   Ok(structured)
 }
 
-/// Honest bounded projection for native WordCraft Text documents (`read_doc`),
+/// Honest bounded projection for native text documents (`read_doc`),
 /// keeping `projection.source = "yjs"` for strict v1 contract compatibility.
 #[allow(clippy::too_many_arguments)]
-async fn project_word_document(
+async fn project_text_document(
   state: &McpToolState,
   workspace_id: Uuid,
   doc_id: Uuid,
@@ -769,7 +769,7 @@ async fn project_word_document(
     DOCUMENT_PROJECTION_SCHEMA, DocumentExportEnvelope, DocumentProjectionEnvelope, DocumentSelection,
     ProjectedDocument, ProjectionPage, ProjectionState, escape_html,
   };
-  use myoxus_application::word_doc::{edit::read_word_doc_blocks, text_extract::extract_word_doc_text_from_yjs};
+  use myoxus_application::text_doc::{edit::read_text_doc_blocks, text_extract::extract_text_doc_text_from_yjs};
   use myoxus_public_render::{Block, InlineText};
 
   let doc_state = state
@@ -782,7 +782,7 @@ async fn project_word_document(
       AuthError::NotFound(_) => (-32004, "Document not found".to_string()),
       _ => (
         -32002,
-        "MIX_MCP_DOCUMENT_PROJECTION_FAILED: word document load failed".to_string(),
+        "MIX_MCP_DOCUMENT_PROJECTION_FAILED: text document load failed".to_string(),
       ),
     })?;
   let snapshot = doc_state.payload;
@@ -790,10 +790,10 @@ async fn project_word_document(
 
   let projection = match representation {
     DocumentRepresentation::Structured => {
-      let view = read_word_doc_blocks(&snapshot).map_err(|err| {
+      let view = read_text_doc_blocks(&snapshot).map_err(|err| {
         (
           -32002,
-          format!("MIX_MCP_DOCUMENT_PROJECTION_FAILED: word document read failed: {err}"),
+          format!("MIX_MCP_DOCUMENT_PROJECTION_FAILED: text document read failed: {err}"),
         )
       })?;
       let page_size = limit.unwrap_or(50).clamp(1, 200);
@@ -886,7 +886,7 @@ async fn project_word_document(
           doc_id,
           title: doc_meta.title.clone(),
           metadata_badges,
-          editor_kind: Some(myoxus_domain::entities::DocEditorKind::WordDocument),
+          editor_kind: Some(myoxus_domain::entities::DocEditorKind::TextDocument),
           primary_mode: None,
           workbook_summary: None,
           presentation_summary: None,
@@ -906,10 +906,10 @@ async fn project_word_document(
       })
     }
     DocumentRepresentation::Markdown | DocumentRepresentation::PlainText | DocumentRepresentation::Html => {
-      let extracted = extract_word_doc_text_from_yjs(&snapshot).map_err(|err| {
+      let extracted = extract_text_doc_text_from_yjs(&snapshot).map_err(|err| {
         (
           -32002,
-          format!("MIX_MCP_DOCUMENT_PROJECTION_FAILED: word document extraction failed: {err}"),
+          format!("MIX_MCP_DOCUMENT_PROJECTION_FAILED: text document extraction failed: {err}"),
         )
       })?;
       match representation {
@@ -967,7 +967,7 @@ async fn project_word_document(
           assets: Vec::new(),
         }),
         DocumentRepresentation::Html => {
-          let mut html = String::from("<article data-myoxus-kind=\"word_document\">");
+          let mut html = String::from("<article data-myoxus-kind=\"text_document\">");
           if !doc_meta.title.trim().is_empty() {
             html.push_str(&format!("<h1>{}</h1>", escape_html(doc_meta.title.trim())));
           }
@@ -2699,7 +2699,7 @@ pub(super) fn map_mutation_error(error: AuthError) -> (i32, String) {
     ),
     AuthError::InvalidInput(code) if code == "MIX_WORD_DOC_COMMAND_REQUIRED" => (
       -32602,
-      "MIX_WORD_DOC_COMMAND_REQUIRED: Word documents cannot be edited with doc_patch or update_doc; use word_doc_edit (or word_doc_get and word_doc_read to inspect)".to_string(),
+      "MIX_WORD_DOC_COMMAND_REQUIRED: text documents cannot be edited with doc_patch or update_doc; use text_doc_edit (or text_doc_get and text_doc_read to inspect)".to_string(),
     ),
     AuthError::InvalidInput(code) if code.starts_with("MIX_") => (-32602, code),
     AuthError::NotFound(_) => (-32004, "MIX_MCP_DOCUMENT_NOT_FOUND: document not found".to_string()),

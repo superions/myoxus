@@ -139,16 +139,8 @@ impl SqlxDocStore {
           return Err(AuthError::Storage("automation page acknowledgement mismatch".into()));
         }
         let row = sqlx::query(
-          "SELECT d.*,
-                  CASE
-                    WHEN w.doc_id IS NOT NULL THEN 'workbook'
-                    WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-                    ELSE 'standard'
-                  END AS editor_kind,
-                  p.primary_mode
+          "SELECT d.*, p.primary_mode
            FROM docs d
-           LEFT JOIN document_workbooks w ON w.doc_id = d.id
-           LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
            LEFT JOIN document_presentation_state p ON p.doc_id = d.id
            WHERE d.id=$1 AND d.workspace_id=$2 AND d.deleted_at IS NULL AND NOT d.blocked AND NOT d.is_workspace_root
            FOR SHARE OF d",
@@ -228,16 +220,8 @@ impl SqlxDocStore {
       .is_some()
       {
         let row = sqlx::query(
-          "SELECT d.*,
-                  CASE
-                    WHEN w.doc_id IS NOT NULL THEN 'workbook'
-                    WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-                    ELSE 'standard'
-                  END AS editor_kind,
-                  p.primary_mode
+          "SELECT d.*, p.primary_mode
            FROM docs d
-           LEFT JOIN document_workbooks w ON w.doc_id = d.id
-           LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
            LEFT JOIN document_presentation_state p ON p.doc_id = d.id
            WHERE d.id=$1 AND d.workspace_id=$2 AND d.deleted_at IS NULL AND NOT d.blocked AND NOT d.is_workspace_root
            FOR SHARE OF d",
@@ -348,9 +332,9 @@ impl SqlxDocStore {
       } => Some(seed),
       _ => None,
     };
-    let word_doc = match &command {
+    let text_doc = match &command {
       PageLifecycleCommand::Create {
-        initial: InitialDocument::WordDocument(seed),
+        initial: InitialDocument::TextDocument(seed),
         ..
       } => Some(seed),
       _ => None,
@@ -386,11 +370,11 @@ impl SqlxDocStore {
       }
     }
     let creating_workbook = workbook.is_some();
-    let creating_word_doc = word_doc.is_some();
+    let creating_text_doc = text_doc.is_some();
     let mut organizer_id = None;
     if project.is_some()
       || workbook.is_some_and(|seed| seed.folder_id.is_some())
-      || word_doc.is_some_and(|seed| seed.folder_id.is_some())
+      || text_doc.is_some_and(|seed| seed.folder_id.is_some())
       || page_folder_id.is_some()
     {
       // Folder readiness is an ACK, not permission to use a later deleted
@@ -438,7 +422,7 @@ impl SqlxDocStore {
         source_purpose,
         ..
       } => {
-        let (derived_title, initial_leaf_update, workbook_seed, word_doc_seed) = match initial {
+        let (derived_title, initial_leaf_update, workbook_seed, text_doc_seed) = match initial {
           InitialDocument::Page(update) => {
             if folder_id.is_some()
               && (row_content.is_some() || project.is_some() || automation.is_some() || actor_user_id.is_none())
@@ -464,7 +448,7 @@ impl SqlxDocStore {
             }
             (title, seed.initial_signal(doc_id), Some(seed), None)
           }
-          InitialDocument::WordDocument(seed) => {
+          InitialDocument::TextDocument(seed) => {
             if folder_id.is_some()
               || row_content.is_some()
               || source_purpose.is_some()
@@ -509,6 +493,13 @@ impl SqlxDocStore {
           (None, None) => myoxus_domain::entities::DocKind::Content,
         };
         let initial_doc_kind = resolved_doc_kind.as_str();
+        let initial_editor_kind = if workbook_seed.is_some() {
+          "workbook"
+        } else if text_doc_seed.is_some() {
+          "text_document"
+        } else {
+          "standard"
+        };
         let row = sqlx::query(
           r#"
           WITH requested_language AS (
@@ -545,16 +536,16 @@ impl SqlxDocStore {
             LIMIT 1
           )
           INSERT INTO docs (
-            id, external_id, workspace_id, title, is_workspace_root, doc_kind,
+            id, external_id, workspace_id, title, is_workspace_root, doc_kind, editor_kind,
             created_by, updated_by, language_id, created_at, updated_at
           )
-          VALUES ($1, $1::text, $2, $3, false, $6, $4, $4,
+          VALUES ($1, $1::text, $2, $3, false, $6, $7, $4, $4,
                   CASE WHEN $6 IN ('content', 'template') THEN (SELECT id FROM preferred_language) ELSE NULL END,
                   $5, $5)
           RETURNING id, external_id, workspace_id, userspace_owner_id, title,
-                    meta, blocked, is_workspace_root, doc_kind, public_mode, default_role,
+                    meta, blocked, is_workspace_root, doc_kind, editor_kind, public_mode, default_role,
                     created_by, updated_by, created_at, updated_at, deleted_at,
-                    'standard'::text AS editor_kind, NULL::text AS primary_mode
+                    NULL::text AS primary_mode
           "#,
         )
         .bind(doc_id)
@@ -563,12 +554,11 @@ impl SqlxDocStore {
         .bind(actor_user_id)
         .bind(committed_at)
         .bind(initial_doc_kind)
+        .bind(initial_editor_kind)
         .fetch_one(&mut *tx)
         .await
         .map_err(Self::map_db_err)?;
         let external_id: String = row.get("external_id");
-        let is_workbook = workbook_seed.is_some();
-        let is_word_doc = word_doc_seed.is_some();
         if let Some(seed) = workbook_seed {
           self
             .insert_workbook_in_tx(&mut tx, workspace_id, doc_id, &seed, committed_at)
@@ -578,9 +568,9 @@ impl SqlxDocStore {
               Some(Self::place_workbook_in_tx(&mut tx, workspace_id, destination, folder, &external_id).await?);
           }
         }
-        if let Some(seed) = word_doc_seed {
+        if let Some(seed) = text_doc_seed {
           self
-            .insert_word_doc_in_tx(&mut tx, workspace_id, doc_id, &seed, committed_at)
+            .insert_text_doc_in_tx(&mut tx, workspace_id, doc_id, &seed, committed_at)
             .await?;
           if let (Some(destination), Some(folder)) = (organizer_id, seed.folder_id.as_deref()) {
             organizer =
@@ -612,12 +602,7 @@ impl SqlxDocStore {
           &root_state,
         )
         .await?;
-        let mut document = self.map_doc_row(row);
-        if is_workbook {
-          document.editor_kind = myoxus_domain::entities::DocEditorKind::Workbook;
-        } else if is_word_doc {
-          document.editor_kind = myoxus_domain::entities::DocEditorKind::WordDocument;
-        }
+        let document = self.map_doc_row(row);
         (document, Some(leaf), root)
       }
       PageLifecycleCommand::Rename {
@@ -649,10 +634,10 @@ impl SqlxDocStore {
         let external_id: String = previous.get("external_id");
         let previous_title: String = previous.get("title");
         Self::check_content_revision_in_tx(&mut tx, workspace_id, doc_id, expected_sequence).await?;
-        // A workbook or WordDocument title belongs to SQL and the workspace root.
-        // Renaming never mutates package bytes or flips `document_word_docs.edited`.
+        // A workbook or TextDocument title belongs to SQL and the workspace root.
+        // Renaming never mutates package bytes or flips `document_text_docs.edited`.
         let (derived_title, leaf) =
-          if Self::is_workbook_in_tx(&mut tx, doc_id).await? || Self::is_word_doc_in_tx(&mut tx, doc_id).await? {
+          if Self::is_workbook_in_tx(&mut tx, doc_id).await? || Self::is_text_doc_in_tx(&mut tx, doc_id).await? {
             (title, None)
           } else {
             let leaf_state = Self::load_full_doc_in_tx(&mut tx, workspace_id, doc_id).await?;
@@ -672,19 +657,11 @@ impl SqlxDocStore {
              UPDATE docs SET title = $3, updated_by = $4, updated_at = $5
              WHERE workspace_id = $1 AND id = $2 AND deleted_at IS NULL
              RETURNING id, external_id, workspace_id, userspace_owner_id, title,
-                       meta, blocked, is_workspace_root, doc_kind, public_mode, default_role,
+                       meta, blocked, is_workspace_root, doc_kind, editor_kind, public_mode, default_role,
                        created_by, updated_by, created_at, updated_at, deleted_at
            )
-           SELECT u.*,
-                  CASE
-                    WHEN w.doc_id IS NOT NULL THEN 'workbook'
-                    WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-                    ELSE 'standard'
-                  END AS editor_kind,
-                  p.primary_mode
+           SELECT u.*, p.primary_mode
            FROM updated u
-           LEFT JOIN document_workbooks w ON w.doc_id = u.id
-           LEFT JOIN document_word_docs wd ON wd.doc_id = u.id
            LEFT JOIN document_presentation_state p ON p.doc_id = u.id",
         )
         .bind(workspace_id)
@@ -758,19 +735,11 @@ impl SqlxDocStore {
                  updated_at = $5
              WHERE workspace_id = $1 AND id = $2
              RETURNING id, external_id, workspace_id, userspace_owner_id, title,
-                       meta, blocked, is_workspace_root, doc_kind, public_mode, default_role,
+                       meta, blocked, is_workspace_root, doc_kind, editor_kind, public_mode, default_role,
                        created_by, updated_by, created_at, updated_at, deleted_at
            )
-           SELECT u.*,
-                  CASE
-                    WHEN w.doc_id IS NOT NULL THEN 'workbook'
-                    WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-                    ELSE 'standard'
-                  END AS editor_kind,
-                  p.primary_mode
+           SELECT u.*, p.primary_mode
            FROM updated u
-           LEFT JOIN document_workbooks w ON w.doc_id = u.id
-           LEFT JOIN document_word_docs wd ON wd.doc_id = u.id
            LEFT JOIN document_presentation_state p ON p.doc_id = u.id",
         )
         .bind(workspace_id)
@@ -892,7 +861,7 @@ impl SqlxDocStore {
       .map_err(|error| AuthError::Storage(error.to_string()))?;
     }
     tx.commit().await.map_err(Self::map_db_err)?;
-    if (creating_workbook || creating_word_doc)
+    if (creating_workbook || creating_text_doc)
       && let Some(cache) = &self.quota_cache
     {
       cache.invalidate_usage(workspace_id).await;

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Private bounded preview cache and revision-key derivation for `WordDocument`
+//! Private bounded preview cache and revision-key derivation for `TextDocument`
 //! layout metadata and rendered PNG page previews.
 //!
 //! Security & isolation invariants:
@@ -17,12 +17,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use moka::sync::Cache;
-use myoxus_domain::word_doc::WordDocMarkupViewMode;
+use myoxus_domain::text_doc::TextDocMarkupViewMode;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-use super::layout::{WordDocLayoutMetrics, WordDocOutlineTarget, WordDocPageMetrics};
+use super::layout::{TextDocLayoutMetrics, TextDocOutlineTarget, TextDocPageMetrics};
 
 /// Maximum cached preview metadata entries per server instance.
 pub const DEFAULT_PREVIEW_META_CAPACITY: u64 = 1_024;
@@ -31,13 +31,13 @@ pub const DEFAULT_PREVIEW_PNG_MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Idle/write eviction TTL for preview entries (`15 minutes`).
 pub const DEFAULT_PREVIEW_CACHE_TTL: Duration = Duration::from_secs(15 * 60);
 
-/// Exact isolation key for private `WordDocument` preview metadata and page PNGs.
+/// Exact isolation key for private `TextDocument` preview metadata and page PNGs.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct WordDocPreviewCacheKey {
+pub struct TextDocPreviewCacheKey {
   pub workspace_id: Uuid,
   pub doc_id: Uuid,
   /// Hex-encoded SHA-256 of canonical `docs.title` (invalidates both meta
-  /// title and laid-out `{ TITLE }` fields when `renameWordDoc` runs without
+  /// title and laid-out `{ TITLE }` fields when `renameTextDoc` runs without
   /// touching Yjs or head package bytes).
   pub title_sha256: String,
   /// Hex-encoded SHA-256 of the authoritative merged Yjs document bytes.
@@ -45,7 +45,7 @@ pub struct WordDocPreviewCacheKey {
   /// Hex-encoded SHA-256 of the active head package when `edited = false`;
   /// `None` once the document has Yjs edits.
   pub head_package_sha256_if_unedited: Option<String>,
-  pub markup_mode: WordDocMarkupViewMode,
+  pub markup_mode: TextDocMarkupViewMode,
   pub show_comments: bool,
   /// Opaque revision tag for the comments overlay when `show_comments = true`;
   /// `None` when `show_comments = false`.
@@ -58,7 +58,7 @@ pub struct WordDocPreviewCacheKey {
   pub page_index: Option<usize>,
 }
 
-impl WordDocPreviewCacheKey {
+impl TextDocPreviewCacheKey {
   /// Build a cache key for `word-preview/meta`.
   #[allow(clippy::too_many_arguments)]
   pub fn for_meta(
@@ -67,7 +67,7 @@ impl WordDocPreviewCacheKey {
     title: &str,
     content_revision_sha256: String,
     head_package_sha256_if_unedited: Option<String>,
-    markup_mode: WordDocMarkupViewMode,
+    markup_mode: TextDocMarkupViewMode,
     show_comments: bool,
     comments_revision_if_shown: Option<String>,
     font_catalog_epoch: String,
@@ -136,18 +136,18 @@ impl WordDocPreviewCacheKey {
 /// JSON payload returned by `GET /api/workspaces/{ws}/docs/{guid}/word-preview/meta`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocPreviewMeta {
+pub struct TextDocPreviewMeta {
   pub title: String,
   pub page_count: usize,
-  pub pages: Vec<WordDocPageMetrics>,
-  pub outline: Vec<WordDocOutlineTarget>,
+  pub pages: Vec<TextDocPageMetrics>,
+  pub outline: Vec<TextDocOutlineTarget>,
   pub revision_key: String,
-  pub markup_mode: WordDocMarkupViewMode,
+  pub markup_mode: TextDocMarkupViewMode,
   pub show_comments: bool,
 }
 
-impl WordDocPreviewMeta {
-  pub fn from_layout(title: String, metrics: WordDocLayoutMetrics, key: &WordDocPreviewCacheKey) -> Self {
+impl TextDocPreviewMeta {
+  pub fn from_layout(title: String, metrics: TextDocLayoutMetrics, key: &TextDocPreviewCacheKey) -> Self {
     Self {
       title,
       page_count: metrics.page_count,
@@ -162,7 +162,7 @@ impl WordDocPreviewMeta {
 
 /// Cached PNG preview payload for a single laid-out page.
 #[derive(Debug, Clone)]
-pub struct WordDocRenderedPagePng {
+pub struct TextDocRenderedPagePng {
   pub png_bytes: Arc<Vec<u8>>,
   pub width_px: u32,
   pub height_px: u32,
@@ -170,14 +170,14 @@ pub struct WordDocRenderedPagePng {
   pub revision_key: String,
 }
 
-/// Bounded in-memory cache for private `WordDocument` preview metadata and page PNGs.
+/// Bounded in-memory cache for private `TextDocument` preview metadata and page PNGs.
 #[derive(Clone)]
-pub struct WordDocPreviewCache {
-  meta: Cache<WordDocPreviewCacheKey, Arc<WordDocPreviewMeta>>,
-  pages: Cache<WordDocPreviewCacheKey, Arc<WordDocRenderedPagePng>>,
+pub struct TextDocPreviewCache {
+  meta: Cache<TextDocPreviewCacheKey, Arc<TextDocPreviewMeta>>,
+  pages: Cache<TextDocPreviewCacheKey, Arc<TextDocRenderedPagePng>>,
 }
 
-impl Default for WordDocPreviewCache {
+impl Default for TextDocPreviewCache {
   fn default() -> Self {
     Self::new(
       DEFAULT_PREVIEW_META_CAPACITY,
@@ -187,7 +187,7 @@ impl Default for WordDocPreviewCache {
   }
 }
 
-impl WordDocPreviewCache {
+impl TextDocPreviewCache {
   /// Build a preview cache with explicit metadata entry count, PNG byte weight,
   /// and TTL limits.
   pub fn new(max_meta_entries: u64, max_png_bytes: u64, ttl: Duration) -> Self {
@@ -197,7 +197,7 @@ impl WordDocPreviewCache {
       .build();
     let pages = Cache::builder()
       .max_capacity(max_png_bytes)
-      .weigher(|_k: &WordDocPreviewCacheKey, v: &Arc<WordDocRenderedPagePng>| {
+      .weigher(|_k: &TextDocPreviewCacheKey, v: &Arc<TextDocRenderedPagePng>| {
         v.png_bytes.len().min(u32::MAX as usize).max(1) as u32
       })
       .time_to_live(ttl)
@@ -205,19 +205,19 @@ impl WordDocPreviewCache {
     Self { meta, pages }
   }
 
-  pub fn get_meta(&self, key: &WordDocPreviewCacheKey) -> Option<Arc<WordDocPreviewMeta>> {
+  pub fn get_meta(&self, key: &TextDocPreviewCacheKey) -> Option<Arc<TextDocPreviewMeta>> {
     self.meta.get(key)
   }
 
-  pub fn insert_meta(&self, key: WordDocPreviewCacheKey, value: Arc<WordDocPreviewMeta>) {
+  pub fn insert_meta(&self, key: TextDocPreviewCacheKey, value: Arc<TextDocPreviewMeta>) {
     self.meta.insert(key, value);
   }
 
-  pub fn get_page(&self, key: &WordDocPreviewCacheKey) -> Option<Arc<WordDocRenderedPagePng>> {
+  pub fn get_page(&self, key: &TextDocPreviewCacheKey) -> Option<Arc<TextDocRenderedPagePng>> {
     self.pages.get(key)
   }
 
-  pub fn insert_page(&self, key: WordDocPreviewCacheKey, value: Arc<WordDocRenderedPagePng>) {
+  pub fn insert_page(&self, key: TextDocPreviewCacheKey, value: Arc<TextDocRenderedPagePng>) {
     self.pages.insert(key, value);
   }
 }
@@ -231,14 +231,14 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 mod tests {
   use super::*;
 
-  fn base_key() -> WordDocPreviewCacheKey {
-    WordDocPreviewCacheKey::for_meta(
+  fn base_key() -> TextDocPreviewCacheKey {
+    TextDocPreviewCacheKey::for_meta(
       Uuid::from_u128(1),
       Uuid::from_u128(2),
       "Doc",
       "rev-a".into(),
       Some("pkg-a".into()),
-      WordDocMarkupViewMode::AllMarkup,
+      TextDocMarkupViewMode::AllMarkup,
       false,
       None,
       "fonts-v1".into(),
@@ -247,9 +247,9 @@ mod tests {
 
   #[test]
   fn preview_cache_isolates_every_security_and_rendering_dimension() {
-    let cache = WordDocPreviewCache::default();
+    let cache = TextDocPreviewCache::default();
     let key = base_key();
-    let meta = Arc::new(WordDocPreviewMeta {
+    let meta = Arc::new(TextDocPreviewMeta {
       title: "Doc".into(),
       page_count: 1,
       pages: vec![],
@@ -285,7 +285,7 @@ mod tests {
     assert!(cache.get_meta(&edited_key).is_none());
 
     let mut diff_markup = key.clone();
-    diff_markup.markup_mode = WordDocMarkupViewMode::NoMarkup;
+    diff_markup.markup_mode = TextDocMarkupViewMode::NoMarkup;
     assert!(cache.get_meta(&diff_markup).is_none());
 
     let mut diff_fonts = key.clone();
@@ -294,7 +294,7 @@ mod tests {
     assert_ne!(diff_fonts.revision_key(), key.revision_key());
 
     // Comments revision is normalized to None when show_comments=false and isolates when true.
-    let with_comments_a = WordDocPreviewCacheKey::for_meta(
+    let with_comments_a = TextDocPreviewCacheKey::for_meta(
       key.workspace_id,
       key.doc_id,
       "Doc",
@@ -305,7 +305,7 @@ mod tests {
       Some("c1".into()),
       key.font_catalog_epoch.clone(),
     );
-    let with_comments_b = WordDocPreviewCacheKey::for_meta(
+    let with_comments_b = TextDocPreviewCacheKey::for_meta(
       key.workspace_id,
       key.doc_id,
       "Doc",
@@ -322,7 +322,7 @@ mod tests {
     let p0_144 = key.for_page(0, 144.0);
     let p0_200 = key.for_page(0, 200.0);
     let p1_144 = key.for_page(1, 144.0);
-    let png = Arc::new(WordDocRenderedPagePng {
+    let png = Arc::new(TextDocRenderedPagePng {
       png_bytes: Arc::new(vec![0x89, b'P', b'N', b'G']),
       width_px: 100,
       height_px: 200,

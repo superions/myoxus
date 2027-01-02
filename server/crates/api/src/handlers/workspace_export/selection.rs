@@ -113,13 +113,13 @@ pub async fn export_selection(
         };
         (output.title, "pptx", output.bytes.into(), output.warnings)
       }
-      Source::WordDocument(id) if matches!(input.page_format, PageFormat::Pdf) => {
+      Source::TextDocument(id) if matches!(input.page_format, PageFormat::Pdf) => {
         let (bytes, title) = match crate::handlers::word_doc::render_word_pdf_authorized(
           &state,
           actor,
           workspace,
           id,
-          myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+          myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
           false,
         )
         .await
@@ -129,7 +129,7 @@ pub async fn export_selection(
         };
         (title, "pdf", bytes.into(), vec![])
       }
-      Source::WordDocument(id) => {
+      Source::TextDocument(id) => {
         let source = myoxus_application::permission::DocResource {
           user_id: actor,
           workspace_id: workspace,
@@ -139,7 +139,7 @@ pub async fn export_selection(
           .word_doc_service()
           .export_package_bytes(
             &source,
-            myoxus_application::word_doc::WordDocPackageSelection::Current,
+            myoxus_application::text_doc::TextDocPackageSelection::Current,
             false,
             None,
           )

@@ -325,7 +325,7 @@ async fn render_public_document(
   {
     return Err(StatusCode::NOT_FOUND);
   }
-  if allow.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+  if allow.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
     if allow
       .public_mode
       .as_deref()
@@ -402,7 +402,7 @@ async fn render_public_word_document(
     .pages
     .iter()
     .enumerate()
-    .map(|(idx, p)| myoxus_public_render::word_doc::PublicWordPage {
+    .map(|(idx, p)| myoxus_public_render::text_doc::PublicTextPage {
       page_index: idx,
       width_pt: p.width_pt,
       height_pt: p.height_pt,
@@ -412,14 +412,14 @@ async fn render_public_word_document(
   let outline = meta
     .outline
     .iter()
-    .map(|o| myoxus_public_render::word_doc::PublicWordOutlineItem {
+    .map(|o| myoxus_public_render::text_doc::PublicTextOutlineItem {
       title: o.title.clone(),
       level: o.level,
       page_index: o.page_index,
     })
     .collect();
   let metadata_badges = load_public_word_metadata_badges(state, workspace_id, doc_id).await;
-  let public_word = myoxus_public_render::word_doc::PublicWordDocument {
+  let public_word = myoxus_public_render::text_doc::PublicTextDocument {
     workspace_id,
     doc_id,
     title: meta.title.clone(),
@@ -430,7 +430,7 @@ async fn render_public_word_document(
   };
   let renderer = state.html_renderer().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
   let rendered =
-    myoxus_public_render::word_doc::render_word_document_html(&renderer, &public_word, &options).map_err(|err| {
+    myoxus_public_render::text_doc::render_text_document_html(&renderer, &public_word, &options).map_err(|err| {
       warn!(%workspace_id, %doc_id, error = %err, outcome = "error", "public word doc render failed");
       StatusCode::INTERNAL_SERVER_ERROR
     })?;
@@ -441,7 +441,7 @@ async fn render_public_word_document(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .allowed()
     .filter(|a| {
-      a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+      a.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
         && !a
           .public_mode
           .as_deref()
@@ -482,7 +482,7 @@ async fn load_public_word_metadata_badges(
 
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PublicWordPageSize {
+struct PublicTextPageSize {
   width_pt: f32,
   height_pt: f32,
 }
@@ -502,7 +502,7 @@ struct PublicWordOutlineEntry {
 struct PublicWordMetaResponse {
   title: String,
   page_count: usize,
-  pages: Vec<PublicWordPageSize>,
+  pages: Vec<PublicTextPageSize>,
   outline: Vec<PublicWordOutlineEntry>,
 }
 
@@ -526,7 +526,7 @@ async fn authorize_public_word_doc(
   if matches!(
     allow.doc_kind,
     Some(myoxus_domain::entities::DocKind::Overview | myoxus_domain::entities::DocKind::DatabaseRow)
-  ) || allow.editor_kind != myoxus_domain::entities::DocEditorKind::WordDocument
+  ) || allow.editor_kind != myoxus_domain::entities::DocEditorKind::TextDocument
     || allow
       .public_mode
       .as_deref()
@@ -543,8 +543,8 @@ async fn capture_public_word_snapshot(
   doc_id: Uuid,
 ) -> Result<
   (
-    myoxus_application::word_doc::WordDocPreviewCacheKey,
-    myoxus_application::word_doc::WordDocStoredRecord,
+    myoxus_application::text_doc::TextDocPreviewCacheKey,
+    myoxus_application::text_doc::TextDocStoredRecord,
     Vec<u8>,
   ),
   StatusCode,
@@ -560,16 +560,16 @@ async fn capture_public_word_snapshot(
     .load_full_doc(workspace_id, doc_id)
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-  let content_revision_sha256 = myoxus_application::word_doc::sha256_hex(&yjs_bytes);
+  let content_revision_sha256 = myoxus_application::text_doc::sha256_hex(&yjs_bytes);
   let head_package_sha256_if_unedited = (!record.edited).then(|| hex::encode(record.selected_package.package_sha256));
   let font_catalog_epoch = crate::handlers::docx::compute_word_doc_font_catalog_epoch(state).await;
-  let key = myoxus_application::word_doc::WordDocPreviewCacheKey::for_meta(
+  let key = myoxus_application::text_doc::TextDocPreviewCacheKey::for_meta(
     workspace_id,
     doc_id,
     &record.title,
     content_revision_sha256,
     head_package_sha256_if_unedited,
-    myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+    myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
     false,
     None,
     font_catalog_epoch,
@@ -582,7 +582,7 @@ async fn load_or_render_public_word_meta(
   service: &PublicService<PgPublicRepository>,
   workspace_id: Uuid,
   doc_id: Uuid,
-) -> Result<(std::sync::Arc<myoxus_application::word_doc::WordDocPreviewMeta>, bool), StatusCode> {
+) -> Result<(std::sync::Arc<myoxus_application::text_doc::TextDocPreviewMeta>, bool), StatusCode> {
   let (key, record, yjs_bytes) = capture_public_word_snapshot(state, workspace_id, doc_id).await?;
   if let Some(cached) = state.word_doc_preview_cache.get_meta(&key) {
     let allow = service
@@ -591,7 +591,7 @@ async fn load_or_render_public_word_meta(
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
       .allowed()
       .filter(|a| {
-        a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+        a.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
           && !a
             .public_mode
             .as_deref()
@@ -618,17 +618,17 @@ async fn load_or_render_public_word_meta(
       .await
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let metrics = tokio::task::spawn_blocking(move || {
-      let _ = myoxus_application::word_doc::register_approved_server_fonts(&fonts);
-      myoxus_application::word_doc::inspect_layout_metrics(
+      let _ = myoxus_application::text_doc::register_approved_server_fonts(&fonts);
+      myoxus_application::text_doc::inspect_layout_metrics(
         &wd_doc,
-        myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+        myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
         false,
       )
     })
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let meta = std::sync::Arc::new(myoxus_application::word_doc::WordDocPreviewMeta::from_layout(
+    let meta = std::sync::Arc::new(myoxus_application::text_doc::TextDocPreviewMeta::from_layout(
       title, metrics, &key_clone,
     ));
     if all_fonts_ok {
@@ -646,7 +646,7 @@ async fn load_or_render_public_word_meta(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .allowed()
     .filter(|a| {
-      a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+      a.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
         && !a
           .public_mode
           .as_deref()
@@ -699,7 +699,7 @@ pub(crate) async fn public_word_meta_handler(
     pages: meta
       .pages
       .iter()
-      .map(|p| PublicWordPageSize {
+      .map(|p| PublicTextPageSize {
         width_pt: p.width_pt,
         height_pt: p.height_pt,
       })
@@ -729,11 +729,11 @@ pub(crate) async fn public_word_page_handler(
     return Err(StatusCode::BAD_REQUEST);
   }
   let page_idx = page_index.parse::<usize>().map_err(|_| StatusCode::BAD_REQUEST)?;
-  if page_idx >= myoxus_application::word_doc::MAX_LAYOUT_PAGES {
+  if page_idx >= myoxus_application::text_doc::MAX_LAYOUT_PAGES {
     return Err(StatusCode::NOT_FOUND);
   }
   let (meta_key, record, yjs_bytes) = capture_public_word_snapshot(&state, ws_id, resolved_doc_id).await?;
-  let dpi = myoxus_application::word_doc::DEFAULT_PREVIEW_DPI;
+  let dpi = myoxus_application::text_doc::DEFAULT_PREVIEW_DPI;
   let page_key = meta_key.for_page(page_idx, dpi);
   if let Some(cached_png) = state.word_doc_preview_cache.get_page(&page_key) {
     let final_allow = service
@@ -742,7 +742,7 @@ pub(crate) async fn public_word_page_handler(
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
       .allowed()
       .filter(|a| {
-        a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+        a.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
           && !a
             .public_mode
             .as_deref()
@@ -775,12 +775,12 @@ pub(crate) async fn public_word_page_handler(
       .await
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let rendered = tokio::task::spawn_blocking(move || {
-      let _ = myoxus_application::word_doc::register_approved_server_fonts(&fonts);
-      myoxus_application::word_doc::render_page_png(
+      let _ = myoxus_application::text_doc::register_approved_server_fonts(&fonts);
+      myoxus_application::text_doc::render_page_png(
         &wd_doc,
         page_idx,
-        &myoxus_application::word_doc::WordDocPreviewOptions {
-          markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+        &myoxus_application::text_doc::TextDocPreviewOptions {
+          markup_mode: myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
           show_comments: false,
           dpi,
           dark_mode: false,
@@ -790,14 +790,14 @@ pub(crate) async fn public_word_page_handler(
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .map_err(|err| match err {
-      myoxus_application::word_doc::WordDocLayoutError::PageOutOfBounds { .. } => StatusCode::NOT_FOUND,
+      myoxus_application::text_doc::TextDocLayoutError::PageOutOfBounds { .. } => StatusCode::NOT_FOUND,
       _ => StatusCode::INTERNAL_SERVER_ERROR,
     })?;
     let png_bytes = rendered.png_bytes;
     if all_fonts_ok {
       state_clone.word_doc_preview_cache.insert_page(
         page_key_clone,
-        std::sync::Arc::new(myoxus_application::word_doc::WordDocRenderedPagePng {
+        std::sync::Arc::new(myoxus_application::text_doc::TextDocRenderedPagePng {
           png_bytes: std::sync::Arc::new(png_bytes.clone()),
           width_px: rendered.width_px,
           height_px: rendered.height_px,
@@ -818,7 +818,7 @@ pub(crate) async fn public_word_page_handler(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .allowed()
     .filter(|a| {
-      a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+      a.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
         && !a
           .public_mode
           .as_deref()
@@ -855,11 +855,11 @@ pub(crate) async fn public_word_pdf_handler(
       .await
       .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let pdf_bytes = tokio::task::spawn_blocking(move || {
-      let _ = myoxus_application::word_doc::register_approved_server_fonts(&fonts);
-      myoxus_application::word_doc::export_pdf_bytes(
+      let _ = myoxus_application::text_doc::register_approved_server_fonts(&fonts);
+      myoxus_application::text_doc::export_pdf_bytes(
         &wd_doc,
-        &myoxus_application::word_doc::WordDocPdfOptions {
-          markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+        &myoxus_application::text_doc::TextDocPdfOptions {
+          markup_mode: myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
           show_comments: false,
           title: Some(title_for_pdf),
           author: None,
@@ -882,7 +882,7 @@ pub(crate) async fn public_word_pdf_handler(
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .allowed()
     .filter(|a| {
-      a.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+      a.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
         && !a
           .public_mode
           .as_deref()
@@ -1190,7 +1190,7 @@ pub(crate) async fn legacy_share_redirect_handler(
     allow.doc_kind,
     Some(myoxus_domain::entities::DocKind::Overview | myoxus_domain::entities::DocKind::DatabaseRow)
   ) || allow.editor_kind == myoxus_domain::entities::DocEditorKind::Workbook
-    || (allow.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument
+    || (allow.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument
       && allow
         .public_mode
         .as_deref()

@@ -1,27 +1,27 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Concrete API live-broadcast adapter for `WordDocument` lifecycle and MCP
-//! edit commits (pre-wired in `WD-04b` for GraphQL/HTTP and Wave 2 `WD-13`).
+//! Concrete API live-broadcast adapter for text document lifecycle and MCP
+//! edit commits.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use myoxus_application::{
   doc::PageLifecycleCommit,
-  word_doc::{WordDocLivePublisher, WordDocPdfExportError},
+  text_doc::{TextDocLivePublisher, TextDocPdfExportError},
 };
 use uuid::Uuid;
 
 use crate::state::ApiState;
 
-/// Publish a committed `WordDocument` lifecycle delta sequence (leaf -> workspace
+/// Publish a committed text document lifecycle delta sequence (leaf -> workspace
 /// root -> organizer) to live Socket.IO peers and wake outbox/resource listeners.
 ///
 /// Failures in live fan-out are logged and never roll back an already committed
 /// database write; reconnecting peers pull the exact same persisted deltas.
 #[tracing::instrument(skip_all, fields(workspace_id = %workspace_id, actor_id = %actor_id))]
-pub(crate) async fn publish_word_doc_lifecycle_commit(
+pub(crate) async fn publish_text_doc_lifecycle_commit(
   state: &ApiState,
   workspace_id: Uuid,
   actor_id: Uuid,
@@ -42,7 +42,7 @@ pub(crate) async fn publish_word_doc_lifecycle_commit(
     {
       tracing::warn!(
         workspace_id = %workspace_id,
-        "WordDocument lifecycle committed with delayed live publication"
+        "TextDocument lifecycle committed with delayed live publication"
       );
       break;
     }
@@ -52,21 +52,21 @@ pub(crate) async fn publish_word_doc_lifecycle_commit(
 }
 
 /// Live WebSocket/outbox wakeup adapter injected into `McpToolState`.
-pub struct ApiWordDocLivePublisher {
+pub struct ApiTextDocLivePublisher {
   state: Arc<ApiState>,
 }
 
-impl ApiWordDocLivePublisher {
+impl ApiTextDocLivePublisher {
   pub fn new(state: Arc<ApiState>) -> Self {
     Self { state }
   }
 }
 
 #[async_trait]
-impl WordDocLivePublisher for ApiWordDocLivePublisher {
+impl TextDocLivePublisher for ApiTextDocLivePublisher {
   #[tracing::instrument(skip_all, fields(workspace_id = %workspace_id, actor_id = %actor_id))]
   async fn publish_lifecycle_commit(&self, workspace_id: Uuid, actor_id: Uuid, commit: &PageLifecycleCommit) {
-    publish_word_doc_lifecycle_commit(&self.state, workspace_id, actor_id, commit).await;
+    publish_text_doc_lifecycle_commit(&self.state, workspace_id, actor_id, commit).await;
   }
 
   #[tracing::instrument(skip_all, fields(workspace_id = %workspace_id, doc_id = %doc_id))]
@@ -82,9 +82,9 @@ impl WordDocLivePublisher for ApiWordDocLivePublisher {
     workspace_id: Uuid,
     actor_id: Uuid,
     doc_id: Uuid,
-    markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode,
+    markup_mode: myoxus_domain::text_doc::TextDocMarkupViewMode,
     show_comments: bool,
-  ) -> Result<(Vec<u8>, String), WordDocPdfExportError> {
+  ) -> Result<(Vec<u8>, String), TextDocPdfExportError> {
     crate::handlers::word_doc::render_word_pdf_authorized(
       &self.state,
       actor_id,
@@ -95,16 +95,16 @@ impl WordDocLivePublisher for ApiWordDocLivePublisher {
     )
     .await
     .map_err(|response| match response.status() {
-      axum::http::StatusCode::FORBIDDEN => WordDocPdfExportError::Forbidden,
-      axum::http::StatusCode::NOT_FOUND => WordDocPdfExportError::NotFound,
-      axum::http::StatusCode::PAYLOAD_TOO_LARGE => WordDocPdfExportError::TooLarge,
+      axum::http::StatusCode::FORBIDDEN => TextDocPdfExportError::Forbidden,
+      axum::http::StatusCode::NOT_FOUND => TextDocPdfExportError::NotFound,
+      axum::http::StatusCode::PAYLOAD_TOO_LARGE => TextDocPdfExportError::TooLarge,
       axum::http::StatusCode::UNPROCESSABLE_ENTITY | axum::http::StatusCode::BAD_REQUEST => {
-        WordDocPdfExportError::InvalidOrBlocked("Word PDF export blocked or invalid".to_string())
+        TextDocPdfExportError::InvalidOrBlocked("Text document PDF export blocked or invalid".to_string())
       }
       axum::http::StatusCode::SERVICE_UNAVAILABLE => {
-        WordDocPdfExportError::Unavailable("Word PDF export is unavailable on this server".to_string())
+        TextDocPdfExportError::Unavailable("Text document PDF export is unavailable on this server".to_string())
       }
-      status => WordDocPdfExportError::Internal(format!("Word PDF export failed ({status})")),
+      status => TextDocPdfExportError::Internal(format!("Text document PDF export failed ({status})")),
     })
   }
 }

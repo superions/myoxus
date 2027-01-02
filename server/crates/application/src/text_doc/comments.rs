@@ -15,16 +15,16 @@ use yrs::updates::decoder::DecodeLimits;
 use yrs::{Any, Doc, In, Map, MapPrelim, OffsetKind, Options, Out, ReadTxn, Text, Transact, Update};
 
 /// Maximum UTF-8 byte length accepted for `storyId` and `paraId`.
-pub const MAX_WORD_COMMENT_ID_BYTES: usize = 256;
+pub const MAX_TEXT_DOC_COMMENT_ID_BYTES: usize = 256;
 /// Maximum UTF-8 byte length accepted for an optional comment quote.
-pub const MAX_WORD_COMMENT_QUOTE_BYTES: usize = 8192;
+pub const MAX_TEXT_DOC_COMMENT_QUOTE_BYTES: usize = 8192;
 const MAX_DURABLE_ID_RETRIES: usize = 8;
 
 /// Extracted external `.docx` comment metadata ready for Postgres ingestion (`WD-10b`).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ImportedWordDocComment {
-  pub word_durable_id: String,
-  pub parent_word_durable_id: Option<String>,
+pub struct ImportedTextDocComment {
+  pub text_doc_durable_id: String,
+  pub parent_text_doc_durable_id: Option<String>,
   pub external_author: String,
   pub author_initials: Option<String>,
   pub date_utc: Option<String>,
@@ -42,9 +42,9 @@ const MAX_IMPORTED_COMMENT_AUTHOR_BYTES: usize = 512;
 /// Assign deterministic, collision-free 8-uppercase-hex Word durable IDs for
 /// every comment in `doc` (reusing valid `comment.durable_id` when present).
 ///
-/// Shared by `extract_imported_word_doc_comments`, `yjs_seed.rs`, and raw
+/// Shared by `extract_imported_text_doc_comments`, `yjs_seed.rs`, and raw
 /// package overlay remapping so durable IDs agree across every layer.
-pub fn assign_word_durable_ids(doc: &craft_wordmodel::Document) -> std::collections::BTreeMap<u32, String> {
+pub fn assign_text_doc_durable_ids(doc: &craft_wordmodel::Document) -> std::collections::BTreeMap<u32, String> {
   use std::collections::{BTreeMap, HashSet};
 
   let mut used_durable: HashSet<String> = HashSet::new();
@@ -91,14 +91,14 @@ fn truncate_utf8(input: &str, max_bytes: usize) -> String {
 }
 
 /// Extract imported `.docx` comment threads in topological order (parents before
-/// replies) with unique 8-hex `word_durable_id`s, ready for Postgres ingestion.
-pub fn extract_imported_word_doc_comments(doc: &craft_wordmodel::Document) -> Vec<ImportedWordDocComment> {
+/// replies) with unique 8-hex `text_doc_durable_id`s, ready for Postgres ingestion.
+pub fn extract_imported_text_doc_comments(doc: &craft_wordmodel::Document) -> Vec<ImportedTextDocComment> {
   use std::collections::HashSet;
 
   if doc.comments.is_empty() {
     return Vec::new();
   }
-  let id_to_durable = assign_word_durable_ids(doc);
+  let id_to_durable = assign_text_doc_durable_ids(doc);
 
   // Two-pass topological ordering (roots first, then replies whose parent is emitted).
   let mut ordered_ids: Vec<u32> = Vec::with_capacity(doc.comments.len());
@@ -134,13 +134,13 @@ pub fn extract_imported_word_doc_comments(doc: &craft_wordmodel::Document) -> Ve
     let Some(comment) = doc.comments.get(&cid) else {
       continue;
     };
-    let Some(word_durable_id) = id_to_durable.get(&cid).cloned() else {
+    let Some(text_doc_durable_id) = id_to_durable.get(&cid).cloned() else {
       continue;
     };
-    let parent_word_durable_id = comment
+    let parent_text_doc_durable_id = comment
       .parent
       .and_then(|pid| id_to_durable.get(&pid).cloned())
-      .filter(|pd| *pd != word_durable_id);
+      .filter(|pd| *pd != text_doc_durable_id);
     let author = {
       let trimmed = comment.author.trim();
       if trimmed.is_empty() {
@@ -170,9 +170,9 @@ pub fn extract_imported_word_doc_comments(doc: &craft_wordmodel::Document) -> Ve
       .unwrap_or_default();
     let body_text = truncate_utf8(&raw_body, MAX_IMPORTED_COMMENT_BODY_BYTES);
 
-    out.push(ImportedWordDocComment {
-      word_durable_id,
-      parent_word_durable_id,
+    out.push(ImportedTextDocComment {
+      text_doc_durable_id,
+      parent_text_doc_durable_id,
       external_author: author,
       author_initials: initials,
       date_utc,
@@ -318,10 +318,10 @@ fn collect_snapshot_text(node: &serde_json::Value, out: &mut Vec<String>) {
   }
 }
 
-/// Coordinates referencing a paragraph range inside a `WordDocument` Yjs snapshot.
+/// Coordinates referencing a paragraph range inside a `TextDocument` Yjs snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocCommentAnchorSpec {
+pub struct TextDocCommentAnchorSpec {
   pub story_id: String,
   pub para_id: String,
   pub start_rel_pos: usize,
@@ -332,7 +332,7 @@ pub struct WordDocCommentAnchorSpec {
 
 /// Typed validation error returned before inserting a Postgres comment row.
 #[derive(Debug, Error, PartialEq, Eq)]
-pub enum WordDocCommentAnchorError {
+pub enum TextDocCommentAnchorError {
   #[error("invalid Word comment anchor: {0}")]
   Invalid(String),
   #[error("Word document Yjs snapshot is unavailable or invalid: {0}")]
@@ -340,7 +340,7 @@ pub enum WordDocCommentAnchorError {
 }
 
 /// Generate a fresh 8-uppercase-hex Word durable identifier (`w14:paraId` / `w15:durableId`).
-pub fn generate_word_durable_id() -> String {
+pub fn generate_text_doc_durable_id() -> String {
   let raw = uuid::Uuid::new_v4().as_bytes()[..4]
     .iter()
     .fold(0u32, |acc, b| (acc << 8) | u32::from(*b));
@@ -351,30 +351,30 @@ pub fn generate_word_durable_id() -> String {
 
 /// Validate syntactic bounds on `(story_id, para_id, start_rel_pos, end_rel_pos, quote)`
 /// for both live Yjs-anchored and quote-only (signed/read-only) comment creation.
-pub fn validate_comment_anchor_spec(anchor: &WordDocCommentAnchorSpec) -> Result<(), WordDocCommentAnchorError> {
+pub fn validate_comment_anchor_spec(anchor: &TextDocCommentAnchorSpec) -> Result<(), TextDocCommentAnchorError> {
   let story_id = anchor.story_id.trim();
   let para_id = anchor.para_id.trim();
   if story_id.is_empty() || para_id.is_empty() {
-    return Err(WordDocCommentAnchorError::Invalid(
+    return Err(TextDocCommentAnchorError::Invalid(
       "storyId and paraId are required".to_owned(),
     ));
   }
-  if story_id.len() > MAX_WORD_COMMENT_ID_BYTES || para_id.len() > MAX_WORD_COMMENT_ID_BYTES {
-    return Err(WordDocCommentAnchorError::Invalid(
+  if story_id.len() > MAX_TEXT_DOC_COMMENT_ID_BYTES || para_id.len() > MAX_TEXT_DOC_COMMENT_ID_BYTES {
+    return Err(TextDocCommentAnchorError::Invalid(
       "storyId and paraId exceed maximum length".to_owned(),
     ));
   }
   if anchor.start_rel_pos > anchor.end_rel_pos {
-    return Err(WordDocCommentAnchorError::Invalid(
+    return Err(TextDocCommentAnchorError::Invalid(
       "startRelPos must not exceed endRelPos".to_owned(),
     ));
   }
   if anchor
     .quote
     .as_ref()
-    .is_some_and(|q| q.len() > MAX_WORD_COMMENT_QUOTE_BYTES)
+    .is_some_and(|q| q.len() > MAX_TEXT_DOC_COMMENT_QUOTE_BYTES)
   {
-    return Err(WordDocCommentAnchorError::Invalid(
+    return Err(TextDocCommentAnchorError::Invalid(
       "quote exceeds maximum length".to_owned(),
     ));
   }
@@ -386,19 +386,19 @@ pub fn validate_comment_anchor_spec(anchor: &WordDocCommentAnchorSpec) -> Result
 /// delta using a fresh random client ID and a collision-free durable ID.
 pub fn validate_and_build_comment_anchor_delta(
   snapshot_bytes: &[u8],
-  anchor: &WordDocCommentAnchorSpec,
-) -> Result<(String, Vec<u8>), WordDocCommentAnchorError> {
+  anchor: &TextDocCommentAnchorSpec,
+) -> Result<(String, Vec<u8>), TextDocCommentAnchorError> {
   validate_comment_anchor_spec(anchor)?;
   if snapshot_bytes.len() > WORD_DOC_MAX_UPDATE_BYTES {
-    return Err(WordDocCommentAnchorError::Snapshot(
+    return Err(TextDocCommentAnchorError::Snapshot(
       "snapshot exceeds maximum allowed size".to_owned(),
     ));
   }
 
   let start_u32 = u32::try_from(anchor.start_rel_pos)
-    .map_err(|_| WordDocCommentAnchorError::Invalid("startRelPos overflows u32".to_owned()))?;
+    .map_err(|_| TextDocCommentAnchorError::Invalid("startRelPos overflows u32".to_owned()))?;
   let span_u32 = u32::try_from(anchor.end_rel_pos - anchor.start_rel_pos)
-    .map_err(|_| WordDocCommentAnchorError::Invalid("anchor span overflows u32".to_owned()))?;
+    .map_err(|_| TextDocCommentAnchorError::Invalid("anchor span overflows u32".to_owned()))?;
 
   let doc = Doc::with_options(Options {
     offset_kind: OffsetKind::Utf16,
@@ -410,12 +410,12 @@ pub fn validate_and_build_comment_anchor_delta(
     snapshot_bytes,
     &DecodeLimits::default().with_reject_trailing_bytes(true),
   )
-  .map_err(|err| WordDocCommentAnchorError::Snapshot(err.to_string()))?;
+  .map_err(|err| TextDocCommentAnchorError::Snapshot(err.to_string()))?;
   {
     let mut txn = doc.transact_mut();
     txn
       .apply_update(update)
-      .map_err(|err| WordDocCommentAnchorError::Snapshot(err.to_string()))?;
+      .map_err(|err| TextDocCommentAnchorError::Snapshot(err.to_string()))?;
   }
 
   let sv = doc.transact().state_vector();
@@ -423,43 +423,43 @@ pub fn validate_and_build_comment_anchor_delta(
   let mut txn = doc.transact_mut();
 
   let Some(Out::YMap(stories)) = root.get(&txn, "stories") else {
-    return Err(WordDocCommentAnchorError::Snapshot("missing stories map".to_owned()));
+    return Err(TextDocCommentAnchorError::Snapshot("missing stories map".to_owned()));
   };
   let Some(Out::YMap(story)) = stories.get(&txn, story_id) else {
-    return Err(WordDocCommentAnchorError::Invalid(format!(
+    return Err(TextDocCommentAnchorError::Invalid(format!(
       "unknown storyId '{story_id}'"
     )));
   };
   let Some(Out::YMap(blocks)) = story.get(&txn, "blocks") else {
-    return Err(WordDocCommentAnchorError::Invalid(format!(
+    return Err(TextDocCommentAnchorError::Invalid(format!(
       "story '{story_id}' has no blocks map"
     )));
   };
   let Some(Out::YMap(para)) = blocks.get(&txn, para_id) else {
-    return Err(WordDocCommentAnchorError::Invalid(format!(
+    return Err(TextDocCommentAnchorError::Invalid(format!(
       "unknown paraId '{para_id}' in story '{story_id}'"
     )));
   };
   let Some(Out::YText(text)) = para.get(&txn, "text") else {
-    return Err(WordDocCommentAnchorError::Invalid(format!(
+    return Err(TextDocCommentAnchorError::Invalid(format!(
       "block '{para_id}' is not a text paragraph"
     )));
   };
   let text_len = usize::try_from(text.len(&txn)).unwrap_or(0);
   if anchor.end_rel_pos > text_len {
-    return Err(WordDocCommentAnchorError::Invalid(format!(
+    return Err(TextDocCommentAnchorError::Invalid(format!(
       "endRelPos {} exceeds paragraph length {}",
       anchor.end_rel_pos, text_len
     )));
   }
 
   let Some(Out::YMap(objects)) = root.get(&txn, "objects") else {
-    return Err(WordDocCommentAnchorError::Snapshot("missing objects map".to_owned()));
+    return Err(TextDocCommentAnchorError::Snapshot("missing objects map".to_owned()));
   };
 
   let mut selected: Option<(String, String, String, String)> = None;
   for _ in 0..MAX_DURABLE_ID_RETRIES {
-    let candidate = generate_word_durable_id();
+    let candidate = generate_text_doc_durable_id();
     let start_id = format!("cstart-{candidate}");
     let end_id = format!("cend-{candidate}");
     if !objects.contains_key(&txn, start_id.as_str()) && !objects.contains_key(&txn, end_id.as_str()) {
@@ -469,7 +469,7 @@ pub fn validate_and_build_comment_anchor_delta(
     }
   }
   let Some((durable_id, start_id, end_id, pair_id)) = selected else {
-    return Err(WordDocCommentAnchorError::Invalid(
+    return Err(TextDocCommentAnchorError::Invalid(
       "failed to allocate a unique Word comment durableId".to_owned(),
     ));
   };

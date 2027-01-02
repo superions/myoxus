@@ -52,9 +52,9 @@ pub struct WorkspaceContentCopyDocument {
   pub tag_ids: Vec<Uuid>,
 }
 
-/// Raw binary `WordDocument` package carried alongside a staged document (`WD-04e`).
+/// Raw binary `TextDocument` package carried alongside a staged document (`WD-04e`).
 #[derive(Debug, Clone)]
-pub struct WorkspaceContentCopyWordDocPackage {
+pub struct WorkspaceContentCopyTextDocPackage {
   pub source_format: String,
   pub package_flavor: String,
   pub protected_flags: serde_json::Value,
@@ -64,7 +64,7 @@ pub struct WorkspaceContentCopyWordDocPackage {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct WorkspaceContentStagedWordDocPackageMeta {
+pub(crate) struct WorkspaceContentStagedTextDocPackageMeta {
   pub(crate) source_format: String,
   pub(crate) package_flavor: String,
   pub(crate) protected_flags: serde_json::Value,
@@ -89,7 +89,7 @@ pub(crate) struct WorkspaceContentStagedDocument {
   pub(crate) metadata: Option<serde_json::Value>,
   pub(crate) tag_ids: Vec<Uuid>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
-  pub(crate) word_doc_package: Option<WorkspaceContentStagedWordDocPackageMeta>,
+  pub(crate) text_doc_package: Option<WorkspaceContentStagedTextDocPackageMeta>,
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -134,12 +134,12 @@ pub trait WorkspaceContentCopySourcePort: Send + Sync {
     Ok(self.reference_exists(resource).await?.then(|| resource.clone()))
   }
   async fn load_blob(&self, source: &WorkspaceContentResourceRef) -> AuthResult<WorkspaceContentCopyBlob>;
-  /// Load raw binary `.docx` package bytes for a `WordDocument` source (`WD-04e`).
-  async fn load_word_doc_package(
+  /// Load raw binary `.docx` package bytes for a `TextDocument` source (`WD-04e`).
+  async fn load_text_doc_package(
     &self,
     _actor_id: Uuid,
     _source: &WorkspaceContentResourceRef,
-  ) -> AuthResult<Option<WorkspaceContentCopyWordDocPackage>> {
+  ) -> AuthResult<Option<WorkspaceContentCopyTextDocPackage>> {
     Ok(None)
   }
 }
@@ -168,7 +168,7 @@ pub struct WorkspaceContentCopySourceService {
   metadata: DocumentMetadataService,
   tags: Option<Arc<WorkspaceTagService>>,
   reference_repository: Option<Arc<dyn WorkspaceContentRedirectRepository>>,
-  word_docs: Option<Arc<crate::word_doc::WordDocService>>,
+  text_docs: Option<Arc<crate::text_doc::TextDocService>>,
 }
 
 impl WorkspaceContentCopySourceService {
@@ -185,12 +185,12 @@ impl WorkspaceContentCopySourceService {
       metadata,
       tags: None,
       reference_repository: None,
-      word_docs: None,
+      text_docs: None,
     }
   }
 
-  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
-    self.word_docs = Some(word_docs);
+  pub fn with_text_docs(mut self, text_docs: Arc<crate::text_doc::TextDocService>) -> Self {
+    self.text_docs = Some(text_docs);
     self
   }
 
@@ -341,12 +341,12 @@ impl WorkspaceContentCopySourcePort for WorkspaceContentCopySourceService {
     }
   }
 
-  async fn load_word_doc_package(
+  async fn load_text_doc_package(
     &self,
     actor_id: Uuid,
     source: &WorkspaceContentResourceRef,
-  ) -> AuthResult<Option<WorkspaceContentCopyWordDocPackage>> {
-    let Some(word_docs) = &self.word_docs else {
+  ) -> AuthResult<Option<WorkspaceContentCopyTextDocPackage>> {
+    let Some(text_docs) = &self.text_docs else {
       return Ok(None);
     };
     let document_key = DocumentKey::parse(source.resource_id())
@@ -365,18 +365,18 @@ impl WorkspaceContentCopySourcePort for WorkspaceContentCopySourceService {
       workspace_id: source.workspace_id(),
       doc_id,
     };
-    let record = match word_docs
-      .read_record(&doc_res, crate::word_doc::WordDocPackageSelection::Current)
+    let record = match text_docs
+      .read_record(&doc_res, crate::text_doc::TextDocPackageSelection::Current)
       .await
     {
       Ok(record) => record,
       Err(AuthError::NotFound(_)) => return Ok(None),
       Err(err) => return Err(err),
     };
-    let bytes = word_docs.read_verified_package_bytes(&record.selected_package).await?;
+    let bytes = text_docs.read_verified_package_bytes(&record.selected_package).await?;
     let protected_flags = serde_json::to_value(&record.protected_flags)
       .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::DocumentSnapshotInvalid.as_str().to_string()))?;
-    Ok(Some(WorkspaceContentCopyWordDocPackage {
+    Ok(Some(WorkspaceContentCopyTextDocPackage {
       source_format: record.selected_package.source_format,
       package_flavor: record.selected_package.package_flavor.as_str().to_string(),
       protected_flags,
@@ -636,10 +636,10 @@ impl WorkspaceContentCopyExecutor {
           serde_json::Value::String(mapping.target.workspace_id().to_string()),
         );
       }
-      let word_doc_pkg = match super::diagnostics::in_phase(
+      let text_doc_pkg = match super::diagnostics::in_phase(
         record,
         "source_read",
-        self.source.load_word_doc_package(record.actor_id, &mapping.source),
+        self.source.load_text_doc_package(record.actor_id, &mapping.source),
       )
       .await
       {
@@ -651,7 +651,7 @@ impl WorkspaceContentCopyExecutor {
       };
       let doc_sequence = i32::try_from(staged.len())
         .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string()))?;
-      let word_doc_meta = if let Some(pkg) = word_doc_pkg {
+      let text_doc_meta = if let Some(pkg) = text_doc_pkg {
         let pkg_seq = doc_sequence.checked_add(1).ok_or_else(|| {
           AuthError::InvalidInput(WorkspaceContentErrorCode::StagingManifestInvalid.as_str().to_string())
         })?;
@@ -661,7 +661,7 @@ impl WorkspaceContentCopyExecutor {
         let prior_pkg = existing_by_resource
           .get(&(
             &mapping.target,
-            myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::WordDocPackage,
+            myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::TextDocPackage,
           ))
           .copied();
         let (pkg_entry, pkg_written) = match super::diagnostics::in_phase(
@@ -671,7 +671,7 @@ impl WorkspaceContentCopyExecutor {
             record.id,
             pkg_seq,
             mapping.target.clone(),
-            Some(myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::WordDocPackage),
+            Some(myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::TextDocPackage),
             COMPENSATION_DELETE_STAGED_OBJECT,
             prior_pkg,
             pkg.bytes,
@@ -692,7 +692,7 @@ impl WorkspaceContentCopyExecutor {
         staged_bytes = staged_bytes
           .checked_add(pkg_entry.size_bytes as u64)
           .ok_or_else(|| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().to_string()))?;
-        let meta = WorkspaceContentStagedWordDocPackageMeta {
+        let meta = WorkspaceContentStagedTextDocPackageMeta {
           source_format: pkg.source_format,
           package_flavor: pkg.package_flavor,
           protected_flags: pkg.protected_flags,
@@ -716,7 +716,7 @@ impl WorkspaceContentCopyExecutor {
         yjs_update_base64: STANDARD.encode(rewritten.full_state),
         metadata,
         tag_ids: source.tag_ids,
-        word_doc_package: word_doc_meta.as_ref().map(|(_, m)| m.clone()),
+        text_doc_package: text_doc_meta.as_ref().map(|(_, m)| m.clone()),
       };
       let staged_document = serde_json::to_vec(&staged_document)
         .map_err(|_| AuthError::Storage(WorkspaceContentErrorCode::DocumentSnapshotInvalid.as_str().to_string()))?;
@@ -753,7 +753,7 @@ impl WorkspaceContentCopyExecutor {
         .ok_or_else(|| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().to_string()))?;
       document_count += 1;
       staged.push(entry);
-      if let Some((pkg_entry, _)) = word_doc_meta {
+      if let Some((pkg_entry, _)) = text_doc_meta {
         staged.push(pkg_entry);
       }
     }

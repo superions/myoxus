@@ -15,9 +15,9 @@ use axum::{
 };
 use myoxus_application::{
   permission::{AccessController, DocResource},
-  word_doc::{
-    WordDocPackageSelection,
-    fields::{WordDocFieldRefreshError, refresh_word_doc_fields_with_options},
+  text_doc::{
+    TextDocPackageSelection,
+    fields::{TextDocFieldRefreshError, refresh_text_doc_fields_with_options},
     register_approved_server_fonts,
   },
 };
@@ -31,7 +31,7 @@ use crate::document_access::status_from_auth_error;
 use crate::handlers::docx::load_approved_word_doc_font_blobs;
 use crate::state::ApiState;
 
-fn map_field_refresh_error(err: WordDocFieldRefreshError) -> Response {
+fn map_field_refresh_error(err: TextDocFieldRefreshError) -> Response {
   tracing::warn!(error = %err, "word document field refresh failed");
   word_doc_error(
     StatusCode::UNPROCESSABLE_ENTITY,
@@ -93,12 +93,12 @@ pub async fn word_doc_fields_refresh_handler(
     let (fonts, _all_fonts_ok) = load_approved_word_doc_font_blobs(&state_clone).await;
     let (_record, doc) = state_clone
       .word_doc_service()
-      .load_word_model(&source, WordDocPackageSelection::Current, None)
+      .load_word_model(&source, TextDocPackageSelection::Current, None)
       .await
       .map_err(map_word_doc_service_error)?;
     let refreshed = tokio::task::spawn_blocking(move || {
       let _ = register_approved_server_fonts(&fonts);
-      refresh_word_doc_fields_with_options(&doc, markup_mode, show_comments)
+      refresh_text_doc_fields_with_options(&doc, markup_mode, show_comments)
     })
     .await
     .map_err(|_| {

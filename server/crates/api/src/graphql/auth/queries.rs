@@ -163,69 +163,12 @@ impl QueryRoot {
   }
 
   // Intentionally unauthenticated: client needs version, features, and OAuth providers before sign-in.
-  /// Complexity 30: loads user count, feature/config state, and OAuth checks
-  /// plus 2 more for gitSync and journal config.
+  // Complexity 30: loads user count, feature/config state, and OAuth checks
+  // plus 2 more for gitSync and journal config.
   #[graphql(complexity = 30)]
   #[instrument(skip_all)]
   pub(crate) async fn server_config(&self, ctx: &Context<'_>) -> Result<ServerConfigType> {
-    // INVARIANT: ApiState is always injected by graphql_handler via .data::<Arc<ApiState>>().
-    // If it were missing that would be a startup programming error, not a runtime data issue.
-    let state = ctx
-      .data::<Arc<ApiState>>()
-      .expect("ApiState missing from GraphQL context — check handler setup");
-
-    // P84-H-06 + H-18: Cache the entire serverConfig result via moka
-    // try_get_with() for stampede protection.  DB errors are never cached.
-    let metrics = state.query_cache.metrics_server_config.clone();
-
-    // Fast path: check if already cached.
-    if let Some(cached_json) = state.query_cache.server_config.get(&"global".to_string()).await {
-      metrics.record_hit();
-      debug!("server_config cache HIT");
-      return match serde_json::from_value::<ServerConfigType>(cached_json) {
-        Ok(config) => Ok(config),
-        Err(e) => {
-          warn!(error = %e, "server_config deserialization failed — rebuilding");
-          Self::build_server_config(state).await.map_err(|error| {
-            tracing::error!(error = %error, "server_config cache-hit rebuild failed");
-            async_graphql::Error::new("server configuration unavailable")
-          })
-        }
-      };
-    }
-    metrics.record_miss();
-
-    // Slow path: populate via try_get_with() for stampede protection. A
-    // capability-store failure is returned and never cached as a false
-    // "uninitialized/no provider" projection.
-    let state_clone = state.clone();
-    let cached_json: std::result::Result<serde_json::Value, Arc<crate::state::CacheLoadError>> = state
-      .query_cache
-      .server_config
-      .try_get_with("global".to_string(), async {
-        debug!("server_config cache MISS — querying DB");
-        let value = Self::build_server_config(&state_clone).await?;
-        serde_json::to_value(&value).map_err(|error| {
-          tracing::error!(error = %error, "server_config serialization failed");
-          crate::state::CacheLoadError("server configuration serialization failed".to_string())
-        })
-      })
-      .await;
-    let cached_json = cached_json.map_err(|error| {
-      tracing::error!(error = %error, "server_config cache load failed");
-      async_graphql::Error::new("server configuration unavailable")
-    })?;
-
-    match serde_json::from_value::<ServerConfigType>(cached_json) {
-      Ok(config) => Ok(config),
-      Err(e) => {
-        warn!(error = %e, "server_config deserialization failed — rebuilding");
-        Self::build_server_config(state).await.map_err(|error| {
-          tracing::error!(error = %error, "server_config rebuild failed");
-          async_graphql::Error::new("server configuration unavailable")
-        })
-      }
-    }
+    resolve_server_config(ctx).await
   }
 
   #[instrument(skip_all)]
@@ -394,8 +337,8 @@ impl QueryRoot {
     )
   }
 
-  /// Complexity 20 * child: lists all workspaces for a user; each returned workspace
-  /// may have expensive sub-field resolvers.
+  // Complexity 20 * child: lists all workspaces for a user; each returned workspace
+  // may have expensive sub-field resolvers.
   #[graphql(complexity = "20 * child_complexity")]
   #[instrument(skip_all)]
   pub(crate) async fn workspaces(&self, ctx: &Context<'_>) -> Result<Vec<WorkspaceType>> {
@@ -435,9 +378,10 @@ impl QueryRoot {
     super::map_workspace_import(record).map_err(|_| async_graphql::Error::new("workspace import projection is invalid"))
   }
 
-  /// Complexity 10 * child: permission check + workspace fetch; child fields may trigger
-  /// additional DB queries.
-  #[graphql(complexity = "10 * child_complexity")]
+  // Complexity 10 + child: O(1) permission check + single workspace fetch
+  // (additive, not multiplicative, so WorkspaceType child complexity budgets
+  // are never double-multiplied under `.limit_complexity(2000)`).
+  #[graphql(complexity = "10 + child_complexity")]
   #[instrument(skip_all)]
   pub(crate) async fn workspace(
     &self,
@@ -506,7 +450,7 @@ impl QueryRoot {
     })
   }
 
-  /// Complexity 50: FTS query + optional semantic search + per-doc ACL filtering.
+  // Complexity 50: FTS query + optional semantic search + per-doc ACL filtering.
   #[graphql(complexity = 50)]
   #[instrument(skip_all)]
   #[allow(clippy::too_many_arguments)]
@@ -614,6 +558,7 @@ impl QueryRoot {
     Ok(vec!["google".to_string(), "caldav".to_string()])
   }
 
+  #[graphql(name = "calendarCalDAVProviders")]
   #[instrument(skip_all)]
   pub(crate) async fn calendar_caldav_providers(&self, _ctx: &Context<'_>) -> Result<Vec<String>> {
     Ok(vec!["generic".to_string()])
@@ -1230,6 +1175,76 @@ impl QueryRoot {
       .await
       .map_err(map_gql_error)?;
     Ok(edits.into_iter().map(CommentEditHistoryType::from).collect())
+  }
+}
+
+impl Default for QueryRoot {
+  fn default() -> Self {
+    Self
+  }
+}
+
+/// Canonical cached `serverConfig` projection shared by top-level
+/// `ApiQueryRoot::serverConfig` and `AdminRoot::serverInfo`.
+#[instrument(skip_all)]
+pub(crate) async fn resolve_server_config(ctx: &Context<'_>) -> Result<ServerConfigType> {
+  // INVARIANT: ApiState is always injected by graphql_handler via .data::<Arc<ApiState>>().
+  // If it were missing that would be a startup programming error, not a runtime data issue.
+  let state = ctx
+    .data::<Arc<ApiState>>()
+    .expect("ApiState missing from GraphQL context — check handler setup");
+
+  // P84-H-06 + H-18: Cache the entire serverConfig result via moka
+  // try_get_with() for stampede protection.  DB errors are never cached.
+  let metrics = state.query_cache.metrics_server_config.clone();
+
+  // Fast path: check if already cached.
+  if let Some(cached_json) = state.query_cache.server_config.get(&"global".to_string()).await {
+    metrics.record_hit();
+    debug!("server_config cache HIT");
+    return match serde_json::from_value::<ServerConfigType>(cached_json) {
+      Ok(config) => Ok(config),
+      Err(e) => {
+        warn!(error = %e, "server_config deserialization failed — rebuilding");
+        QueryRoot::build_server_config(state).await.map_err(|error| {
+          tracing::error!(error = %error, "server_config cache-hit rebuild failed");
+          async_graphql::Error::new("server configuration unavailable")
+        })
+      }
+    };
+  }
+  metrics.record_miss();
+
+  // Slow path: populate via try_get_with() for stampede protection. A
+  // capability-store failure is returned and never cached as a false
+  // "uninitialized/no provider" projection.
+  let state_clone = state.clone();
+  let cached_json: std::result::Result<serde_json::Value, Arc<crate::state::CacheLoadError>> = state
+    .query_cache
+    .server_config
+    .try_get_with("global".to_string(), async {
+      debug!("server_config cache MISS — querying DB");
+      let value = QueryRoot::build_server_config(&state_clone).await?;
+      serde_json::to_value(&value).map_err(|error| {
+        tracing::error!(error = %error, "server_config serialization failed");
+        crate::state::CacheLoadError("server configuration serialization failed".to_string())
+      })
+    })
+    .await;
+  let cached_json = cached_json.map_err(|error| {
+    tracing::error!(error = %error, "server_config cache load failed");
+    async_graphql::Error::new("server configuration unavailable")
+  })?;
+
+  match serde_json::from_value::<ServerConfigType>(cached_json) {
+    Ok(config) => Ok(config),
+    Err(e) => {
+      warn!(error = %e, "server_config deserialization failed — rebuilding");
+      QueryRoot::build_server_config(state).await.map_err(|error| {
+        tracing::error!(error = %error, "server_config rebuild failed");
+        async_graphql::Error::new("server configuration unavailable")
+      })
+    }
   }
 }
 

@@ -41,7 +41,7 @@ use craft_wordmodel::{
   Block, Blocks, Cell, CoreProps, CustomProp, Document, NoteSeparators, Numbering, Paragraph, Part, PartKind, Row, Run,
   Settings, Source, Table, TextBody, free_id, para_block,
 };
-use myoxus_domain::word_doc::WordDocPackageFlavor;
+use myoxus_domain::text_doc::TextDocPackageFlavor;
 use serde_json::{Map, Value};
 use thiserror::Error;
 use tracing::warn;
@@ -69,7 +69,7 @@ const MAX_GROUP_NESTING_DEPTH: usize = 16;
 /// Postgres comments onto the materialized [`craft_wordmodel::Document`].
 ///
 /// Wave 1 callers pass `None`; Wave 2 (`WD-10b`) wires `comments_overlay.rs` here.
-pub trait WordDocCommentsOverlay {
+pub trait TextDocCommentsOverlay {
   /// Resolve a `commentStart`/`commentEnd` anchor carrying a `wordDurableId`:
   /// - `Some(Some(id))`: map this anchor to `id`.
   /// - `Some(None)`: suppress this anchor (e.g. deleted comment in Postgres).
@@ -78,15 +78,15 @@ pub trait WordDocCommentsOverlay {
     None
   }
 
-  fn apply(&mut self, doc: &mut Document) -> Result<(), WordDocMaterializeError>;
+  fn apply(&mut self, doc: &mut Document) -> Result<(), TextDocMaterializeError>;
 }
 
 /// Options controlling fail-closed `.docx` materialization.
-pub struct MaterializeWordDocOptions<'a> {
+pub struct MaterializeTextDocOptions<'a> {
   /// Authoritative document title (`docs.title`), written to `CoreProps.title`.
   pub doc_title: &'a str,
   /// Target OOXML package flavor (`.docx`, `.docm`, `.dotx`, `.dotm`).
-  pub package_flavor: WordDocPackageFlavor,
+  pub package_flavor: TextDocPackageFlavor,
   /// Explicit caller consent to drop unusable mail-merge settings on export.
   pub discard_unusable_mail_merge: bool,
   /// Active immutable package object bytes (`original_package_id` or `head_package_id`).
@@ -96,14 +96,14 @@ pub struct MaterializeWordDocOptions<'a> {
   /// Workspace-stored image/SVG blobs keyed by workspace `blobKey`.
   pub workspace_media: BTreeMap<String, Arc<Vec<u8>>>,
   /// Optional comments overlay hook (wired in Wave 2 `WD-10b`).
-  pub comments_overlay: Option<&'a mut dyn WordDocCommentsOverlay>,
+  pub comments_overlay: Option<&'a mut dyn TextDocCommentsOverlay>,
 }
 
-impl Default for MaterializeWordDocOptions<'_> {
+impl Default for MaterializeTextDocOptions<'_> {
   fn default() -> Self {
     Self {
       doc_title: "",
-      package_flavor: WordDocPackageFlavor::Docx,
+      package_flavor: TextDocPackageFlavor::Docx,
       discard_unusable_mail_merge: false,
       active_package_bytes: None,
       active_package_password: None,
@@ -115,7 +115,7 @@ impl Default for MaterializeWordDocOptions<'_> {
 
 /// Materialized Word document model and encoded OOXML package bytes.
 #[derive(Clone, Debug)]
-pub struct MaterializedWordDoc {
+pub struct MaterializedTextDoc {
   pub docx_bytes: Vec<u8>,
   pub document: Document,
   pub preserved_untouched_glossary: bool,
@@ -123,7 +123,7 @@ pub struct MaterializedWordDoc {
 
 /// Fail-closed materialization error.
 #[derive(Debug, Error)]
-pub enum WordDocMaterializeError {
+pub enum TextDocMaterializeError {
   #[error("word document Yjs payload exceeds maximum allowed size")]
   ExceedsMaxBytes,
   #[error("invalid word document Yjs payload: {0}")]
@@ -146,35 +146,35 @@ pub enum WordDocMaterializeError {
   CommentsOverlay(String),
 }
 
-fn map_flavor(flavor: WordDocPackageFlavor) -> Flavor {
+fn map_flavor(flavor: TextDocPackageFlavor) -> Flavor {
   match flavor {
-    WordDocPackageFlavor::Docx => Flavor::Document,
-    WordDocPackageFlavor::Docm => Flavor::MacroDocument,
-    WordDocPackageFlavor::Dotx => Flavor::Template,
-    WordDocPackageFlavor::Dotm => Flavor::MacroTemplate,
+    TextDocPackageFlavor::Docx => Flavor::Document,
+    TextDocPackageFlavor::Docm => Flavor::MacroDocument,
+    TextDocPackageFlavor::Dotx => Flavor::Template,
+    TextDocPackageFlavor::Dotm => Flavor::MacroTemplate,
   }
 }
 
-fn map_docx_error(err: DocxError) -> WordDocMaterializeError {
+fn map_docx_error(err: DocxError) -> TextDocMaterializeError {
   match err {
-    DocxError::MailMerge(reason) => WordDocMaterializeError::MailMerge(reason),
-    other => WordDocMaterializeError::DocxWrite(other.to_string()),
+    DocxError::MailMerge(reason) => TextDocMaterializeError::MailMerge(reason),
+    other => TextDocMaterializeError::DocxWrite(other.to_string()),
   }
 }
 
 /// Materialize `yjs_bytes` + optional active package into [`craft_wordmodel::Document`]
 /// and serialize via [`craft_docx::write_as_with_options`].
-pub fn materialize_word_doc_bytes(
+pub fn materialize_text_doc_bytes(
   yjs_bytes: &[u8],
-  opts: &mut MaterializeWordDocOptions<'_>,
-) -> Result<MaterializedWordDoc, WordDocMaterializeError> {
-  let (document, preserved_untouched_glossary) = materialize_word_doc_to_model(yjs_bytes, opts)?;
+  opts: &mut MaterializeTextDocOptions<'_>,
+) -> Result<MaterializedTextDoc, TextDocMaterializeError> {
+  let (document, preserved_untouched_glossary) = materialize_text_doc_to_model(yjs_bytes, opts)?;
   let flavor = map_flavor(opts.package_flavor);
   let write_opts = WriteOptions {
     discard_unusable_mail_merge: opts.discard_unusable_mail_merge,
   };
   let docx_bytes = craft_docx::write_as_with_options(&document, flavor, write_opts).map_err(map_docx_error)?;
-  Ok(MaterializedWordDoc {
+  Ok(MaterializedTextDoc {
     docx_bytes,
     document,
     preserved_untouched_glossary,
@@ -185,12 +185,12 @@ pub fn materialize_word_doc_bytes(
 /// without zip serialization (running `pairId` reconciliation, CRDT table normalization,
 /// `CoreProps.title`, privacy/protection/glossary/passthrough preservation, and optional
 /// comments overlay hook).
-pub fn materialize_word_doc_to_model(
+pub fn materialize_text_doc_to_model(
   yjs_bytes: &[u8],
-  opts: &mut MaterializeWordDocOptions<'_>,
-) -> Result<(Document, bool), WordDocMaterializeError> {
+  opts: &mut MaterializeTextDocOptions<'_>,
+) -> Result<(Document, bool), TextDocMaterializeError> {
   if yjs_bytes.len() > WORD_DOC_MAX_UPDATE_BYTES {
-    return Err(WordDocMaterializeError::ExceedsMaxBytes);
+    return Err(TextDocMaterializeError::ExceedsMaxBytes);
   }
 
   let ydoc = Doc::with_options(Options {
@@ -199,11 +199,11 @@ pub fn materialize_word_doc_to_model(
   });
   if !yjs_bytes.is_empty() {
     let update = Update::decode_v1_with_limits(yjs_bytes, &DecodeLimits::default().with_reject_trailing_bytes(true))
-      .map_err(|e| WordDocMaterializeError::InvalidYjs(e.to_string()))?;
+      .map_err(|e| TextDocMaterializeError::InvalidYjs(e.to_string()))?;
     let mut txn = ydoc.transact_mut();
     txn
       .apply_update(update)
-      .map_err(|e| WordDocMaterializeError::InvalidYjs(e.to_string()))?;
+      .map_err(|e| TextDocMaterializeError::InvalidYjs(e.to_string()))?;
   }
   validate_word_doc_doc(&ydoc)?;
 
@@ -216,7 +216,7 @@ pub fn materialize_word_doc_to_model(
         MAX_PACKAGE_TOTAL_BYTES,
         MAX_PACKAGE_XML_ELEMENTS,
       )
-      .map_err(|e| WordDocMaterializeError::PackageRead(e.to_string()))?;
+      .map_err(|e| TextDocMaterializeError::PackageRead(e.to_string()))?;
       Some(parsed)
     }
     None => None,
@@ -226,7 +226,7 @@ pub fn materialize_word_doc_to_model(
   let txn = ydoc.transact();
   let root = txn
     .get_map(WORD_DOC_ROOT_KEY)
-    .ok_or(WordDocMaterializeError::InvalidStructure(
+    .ok_or(TextDocMaterializeError::InvalidStructure(
       "missing myoxus:word-doc root",
     ))?;
 
@@ -237,15 +237,15 @@ pub fn materialize_word_doc_to_model(
 
   let stories_map = match root.get(&txn, root_keys::STORIES) {
     Some(Out::YMap(m)) => m,
-    _ => return Err(WordDocMaterializeError::InvalidStructure("missing stories map")),
+    _ => return Err(TextDocMaterializeError::InvalidStructure("missing stories map")),
   };
   let objects_map = match root.get(&txn, root_keys::OBJECTS) {
     Some(Out::YMap(m)) => m,
-    _ => return Err(WordDocMaterializeError::InvalidStructure("missing objects map")),
+    _ => return Err(TextDocMaterializeError::InvalidStructure("missing objects map")),
   };
   let meta_map = match root.get(&txn, root_keys::META) {
     Some(Out::YMap(m)) => m,
-    _ => return Err(WordDocMaterializeError::InvalidStructure("missing meta map")),
+    _ => return Err(TextDocMaterializeError::InvalidStructure("missing meta map")),
   };
 
   // 1. Collect all stories and assign deterministic non-colliding `u32` Part IDs to
@@ -253,7 +253,7 @@ pub fn materialize_word_doc_to_model(
   let mut story_refs: BTreeMap<String, yrs::MapRef> = BTreeMap::new();
   for (story_id, out) in stories_map.iter(&txn) {
     let Out::YMap(story_map) = out else {
-      return Err(WordDocMaterializeError::InvalidStructure("story entry must be a Y.Map"));
+      return Err(TextDocMaterializeError::InvalidStructure("story entry must be a Y.Map"));
     };
     story_refs.insert(story_id.to_string(), story_map);
   }
@@ -330,7 +330,7 @@ pub fn materialize_word_doc_to_model(
   for (story_id, &part_id) in &story_to_part_id {
     let story_map = story_refs
       .get(story_id)
-      .ok_or(WordDocMaterializeError::InvalidStructure("missing mapped story"))?;
+      .ok_or(TextDocMaterializeError::InvalidStructure("missing mapped story"))?;
     let kind = story_kind_from_map(story_map, &txn)?;
     let part_kind = match kind {
       StoryKindTag::Header => PartKind::Header,
@@ -595,7 +595,7 @@ enum StoryKindTag {
   Cell,
 }
 
-fn story_kind_from_map<T: ReadTxn>(story_map: &yrs::MapRef, txn: &T) -> Result<StoryKindTag, WordDocMaterializeError> {
+fn story_kind_from_map<T: ReadTxn>(story_map: &yrs::MapRef, txn: &T) -> Result<StoryKindTag, TextDocMaterializeError> {
   match story_map.get(txn, story_keys::KIND) {
     Some(Out::Any(Any::String(s))) => match s.as_ref() {
       "body" => Ok(StoryKindTag::Body),
@@ -605,16 +605,16 @@ fn story_kind_from_map<T: ReadTxn>(story_map: &yrs::MapRef, txn: &T) -> Result<S
       "endnote" => Ok(StoryKindTag::Endnote),
       "textbox" => Ok(StoryKindTag::Textbox),
       "cell" => Ok(StoryKindTag::Cell),
-      _ => Err(WordDocMaterializeError::InvalidStructure("unknown story kind")),
+      _ => Err(TextDocMaterializeError::InvalidStructure("unknown story kind")),
     },
-    _ => Err(WordDocMaterializeError::InvalidStructure("story missing kind")),
+    _ => Err(TextDocMaterializeError::InvalidStructure("story missing kind")),
   }
 }
 
 fn allocate_story_part_ids<T: ReadTxn>(
   stories: &BTreeMap<String, yrs::MapRef>,
   txn: &T,
-) -> Result<BTreeMap<String, u32>, WordDocMaterializeError> {
+) -> Result<BTreeMap<String, u32>, TextDocMaterializeError> {
   let mut mapping = BTreeMap::new();
   let mut used = HashSet::new();
   let mut unparsed = Vec::new();
@@ -646,7 +646,7 @@ fn allocate_story_part_ids<T: ReadTxn>(
   let mut largest = used.iter().copied().max();
   for story_id in unparsed {
     let next_id = free_id(largest, used.iter().copied(), 1)
-      .ok_or(WordDocMaterializeError::BoundsExceeded("exhausted story part IDs"))?;
+      .ok_or(TextDocMaterializeError::BoundsExceeded("exhausted story part IDs"))?;
     used.insert(next_id);
     largest = Some(largest.map_or(next_id, |m| m.max(next_id)));
     mapping.insert(story_id, next_id);
@@ -687,7 +687,7 @@ fn read_core_props<T: ReadTxn>(
   meta_map: &yrs::MapRef,
   txn: &T,
   pkg_doc: Option<&Document>,
-) -> Result<CoreProps, WordDocMaterializeError> {
+) -> Result<CoreProps, TextDocMaterializeError> {
   if let Some(out) = meta_map.get(txn, meta_keys::CORE_PROPS) {
     let val = yjs_out_to_json_value(out, txn);
     if !val.is_null() {
@@ -701,7 +701,7 @@ fn read_custom_props<T: ReadTxn>(
   meta_map: &yrs::MapRef,
   txn: &T,
   pkg_doc: Option<&Document>,
-) -> Result<Vec<CustomProp>, WordDocMaterializeError> {
+) -> Result<Vec<CustomProp>, TextDocMaterializeError> {
   if let Some(out) = meta_map.get(txn, meta_keys::CUSTOM_PROPS) {
     let val = yjs_out_to_json_value(out, txn);
     if !val.is_null() {
@@ -715,7 +715,7 @@ fn read_sources<T: ReadTxn>(
   meta_map: &yrs::MapRef,
   txn: &T,
   pkg_doc: Option<&Document>,
-) -> Result<Vec<Source>, WordDocMaterializeError> {
+) -> Result<Vec<Source>, TextDocMaterializeError> {
   if let Some(out) = meta_map.get(txn, meta_keys::SOURCES) {
     let val = yjs_out_to_json_value(out, txn);
     if !val.is_null() {
@@ -729,7 +729,7 @@ fn read_settings<T: ReadTxn>(
   meta_map: &yrs::MapRef,
   txn: &T,
   pkg_doc: Option<&Document>,
-) -> Result<Settings, WordDocMaterializeError> {
+) -> Result<Settings, TextDocMaterializeError> {
   let mut settings = if let Some(out) = meta_map.get(txn, meta_keys::SETTINGS) {
     let mut val = yjs_out_to_json_value(out, txn);
     if let Some(page_pic) = val.get_mut("pagePicture").and_then(Value::as_object_mut)
@@ -770,7 +770,7 @@ fn read_last_section<T: ReadTxn>(
   txn: &T,
   revisions: &mut RevisionRegistry,
   story_to_part_id: &BTreeMap<String, u32>,
-) -> Result<SectionProps, WordDocMaterializeError> {
+) -> Result<SectionProps, TextDocMaterializeError> {
   let Some(out) = meta_map.get(txn, meta_keys::LAST_SECTION) else {
     return Ok(SectionProps::default());
   };
@@ -852,7 +852,7 @@ fn read_styles<T: ReadTxn>(
   txn: &T,
   revisions: &mut RevisionRegistry,
   pkg_latent_styles: Option<&str>,
-) -> Result<StyleSheet, WordDocMaterializeError> {
+) -> Result<StyleSheet, TextDocMaterializeError> {
   let Some(out) = meta_map.get(txn, meta_keys::STYLES) else {
     let mut sheet = StyleSheet::builtin();
     if sheet.latent_styles.is_none() {
@@ -894,7 +894,7 @@ fn read_numbering<T: ReadTxn>(
   meta_map: &yrs::MapRef,
   txn: &T,
   revisions: &mut RevisionRegistry,
-) -> Result<Numbering, WordDocMaterializeError> {
+) -> Result<Numbering, TextDocMaterializeError> {
   let Some(out) = meta_map.get(txn, meta_keys::NUMBERING) else {
     return Ok(Numbering::default());
   };
@@ -956,7 +956,7 @@ fn read_note_separators<T: ReadTxn>(
   key: &str,
   txn: &T,
   revisions: &mut RevisionRegistry,
-) -> Result<NoteSeparators, WordDocMaterializeError> {
+) -> Result<NoteSeparators, TextDocMaterializeError> {
   let Some(out) = meta_map.get(txn, key) else {
     return Ok(NoteSeparators::default());
   };
@@ -1020,7 +1020,7 @@ fn read_text_body<T: ReadTxn>(
   story_map: &yrs::MapRef,
   txn: &T,
   story_to_part_id: &BTreeMap<String, u32>,
-) -> Result<TextBody, WordDocMaterializeError> {
+) -> Result<TextBody, TextDocMaterializeError> {
   let Some(out) = story_map.get(txn, story_keys::PART_BODY) else {
     return Ok(TextBody::default());
   };
@@ -1040,12 +1040,12 @@ fn read_text_body<T: ReadTxn>(
 fn read_raw_objects<T: ReadTxn>(
   objects_map: &yrs::MapRef,
   txn: &T,
-) -> Result<HashMap<String, Map<String, Value>>, WordDocMaterializeError> {
+) -> Result<HashMap<String, Map<String, Value>>, TextDocMaterializeError> {
   let mut out = HashMap::with_capacity(objects_map.len(txn) as usize);
   for (obj_id, obj_val) in objects_map.iter(txn) {
     let json = yjs_out_to_json_value(obj_val, txn);
     let Some(map) = json.as_object().cloned() else {
-      return Err(WordDocMaterializeError::InvalidStructure("object entry must be a map"));
+      return Err(TextDocMaterializeError::InvalidStructure("object entry must be a map"));
     };
     out.insert(obj_id.to_string(), map);
   }
@@ -1121,7 +1121,7 @@ struct MaterializeCtx<'a, 'b, 'o, T: ReadTxn> {
   workspace_media: &'a BTreeMap<String, Arc<Vec<u8>>>,
   svg_pointers: &'a SvgPointerTable,
   revisions: &'a mut RevisionRegistry,
-  comments_overlay: Option<&'b mut (dyn WordDocCommentsOverlay + 'o)>,
+  comments_overlay: Option<&'b mut (dyn TextDocCommentsOverlay + 'o)>,
   fallback_durable_to_id: HashMap<String, u32>,
   next_durable_comment_id: u32,
   media: BTreeMap<String, Arc<Vec<u8>>>,
@@ -1131,7 +1131,7 @@ struct MaterializeCtx<'a, 'b, 'o, T: ReadTxn> {
 }
 
 impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
-  fn prepare_all_stories(&mut self) -> Result<(), WordDocMaterializeError> {
+  fn prepare_all_stories(&mut self) -> Result<(), TextDocMaterializeError> {
     let mut visited_cells = HashSet::new();
     let top_stories: Vec<String> = self
       .story_refs
@@ -1178,9 +1178,9 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     visited_stories: &mut HashSet<String>,
     range_open_keyed: &mut HashMap<(MarkerPairKind, String), Vec<PendingMarker>>,
     range_open_unkeyed: &mut HashMap<(MarkerPairKind, String), Vec<PendingMarker>>,
-  ) -> Result<(), WordDocMaterializeError> {
+  ) -> Result<(), TextDocMaterializeError> {
     if !visited_stories.insert(story_id.to_string()) {
-      return Err(WordDocMaterializeError::InvalidStructure("cyclic story reference"));
+      return Err(TextDocMaterializeError::InvalidStructure("cyclic story reference"));
     }
 
     let ordered_blocks = self.ordered_story_blocks(story_id)?;
@@ -1202,7 +1202,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
         }
         BlockKindTag::Table => {
           if table_depth >= MAX_TABLE_DEPTH {
-            return Err(WordDocMaterializeError::BoundsExceeded("table nesting depth"));
+            return Err(TextDocMaterializeError::BoundsExceeded("table nesting depth"));
           }
           let plan = self.normalize_table_plan(story_id, &block_id, &block_map)?;
           let cell_stories: Vec<String> = plan
@@ -1260,9 +1260,9 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     range_open_unkeyed: &mut HashMap<(MarkerPairKind, String), Vec<PendingMarker>>,
     tree_open_keyed: &mut HashMap<(MarkerPairKind, String), Vec<PendingMarker>>,
     tree_open_unkeyed: &mut HashMap<MarkerPairKind, Vec<PendingMarker>>,
-  ) -> Result<(), WordDocMaterializeError> {
+  ) -> Result<(), TextDocMaterializeError> {
     let Some(Out::YText(text)) = block_map.get(self.txn, "text") else {
-      return Err(WordDocMaterializeError::InvalidStructure("para.text must be Y.Text"));
+      return Err(TextDocMaterializeError::InvalidStructure("para.text must be Y.Text"));
     };
 
     let mut embed_ordinal = 0usize;
@@ -1402,23 +1402,23 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     Ok(())
   }
 
-  fn ordered_story_blocks(&self, story_id: &str) -> Result<Vec<(String, yrs::MapRef)>, WordDocMaterializeError> {
+  fn ordered_story_blocks(&self, story_id: &str) -> Result<Vec<(String, yrs::MapRef)>, TextDocMaterializeError> {
     let story_map = self
       .story_refs
       .get(story_id)
-      .ok_or(WordDocMaterializeError::InvalidStructure("referenced story missing"))?;
+      .ok_or(TextDocMaterializeError::InvalidStructure("referenced story missing"))?;
     let Some(Out::YMap(blocks_map)) = story_map.get(self.txn, story_keys::BLOCKS) else {
-      return Err(WordDocMaterializeError::InvalidStructure("story missing blocks map"));
+      return Err(TextDocMaterializeError::InvalidStructure("story missing blocks map"));
     };
 
     let mut entries: Vec<(String, String, yrs::MapRef)> = Vec::new();
     for (block_id, block_out) in blocks_map.iter(self.txn) {
       let Out::YMap(block_map) = block_out else {
-        return Err(WordDocMaterializeError::InvalidStructure("block must be a Y.Map"));
+        return Err(TextDocMaterializeError::InvalidStructure("block must be a Y.Map"));
       };
       let order = match block_map.get(self.txn, "order") {
         Some(Out::Any(Any::String(ord))) => ord.to_string(),
-        _ => return Err(WordDocMaterializeError::InvalidStructure("block missing order")),
+        _ => return Err(TextDocMaterializeError::InvalidStructure("block missing order")),
       };
       entries.push((order, block_id.to_string(), block_map));
     }
@@ -1431,7 +1431,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     _parent_story_id: &str,
     _block_id: &str,
     block_map: &yrs::MapRef,
-  ) -> Result<NormalizedTablePlan, WordDocMaterializeError> {
+  ) -> Result<NormalizedTablePlan, TextDocMaterializeError> {
     let table_props = match block_map.get(self.txn, "props") {
       Some(out) => {
         let mut val = yjs_out_to_json_value(out, self.txn);
@@ -1452,22 +1452,22 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     };
 
     let Some(Out::YMap(grid_cols_map)) = block_map.get(self.txn, "gridCols") else {
-      return Err(WordDocMaterializeError::InvalidStructure("table missing gridCols"));
+      return Err(TextDocMaterializeError::InvalidStructure("table missing gridCols"));
     };
     if grid_cols_map.len(self.txn) as usize > MAX_COLS {
-      return Err(WordDocMaterializeError::BoundsExceeded("table columns exceed MAX_COLS"));
+      return Err(TextDocMaterializeError::BoundsExceeded("table columns exceed MAX_COLS"));
     }
 
     let mut cols: Vec<(String, String, f32)> = Vec::new();
     for (col_id, col_out) in grid_cols_map.iter(self.txn) {
       let col_val = yjs_out_to_json_value(col_out, self.txn);
       let Some(col_obj) = col_val.as_object() else {
-        return Err(WordDocMaterializeError::InvalidStructure("gridCol must be a map"));
+        return Err(TextDocMaterializeError::InvalidStructure("gridCol must be a map"));
       };
       let order = col_obj
         .get("order")
         .and_then(Value::as_str)
-        .ok_or(WordDocMaterializeError::InvalidStructure("gridCol missing order"))?
+        .ok_or(TextDocMaterializeError::InvalidStructure("gridCol missing order"))?
         .to_string();
       let width = col_obj
         .get("width")
@@ -1487,10 +1487,10 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     let grid_widths: Vec<f32> = cols.iter().map(|(_, _, w)| *w).collect();
 
     let Some(Out::YMap(rows_map)) = block_map.get(self.txn, "rows") else {
-      return Err(WordDocMaterializeError::InvalidStructure("table missing rows"));
+      return Err(TextDocMaterializeError::InvalidStructure("table missing rows"));
     };
     if rows_map.len(self.txn) as usize > MAX_ROWS {
-      return Err(WordDocMaterializeError::BoundsExceeded("table rows exceed MAX_ROWS"));
+      return Err(TextDocMaterializeError::BoundsExceeded("table rows exceed MAX_ROWS"));
     }
 
     struct RawRow {
@@ -1505,12 +1505,12 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     for (row_id, row_out) in rows_map.iter(self.txn) {
       let row_val = yjs_out_to_json_value(row_out, self.txn);
       let Some(row_obj) = row_val.as_object() else {
-        return Err(WordDocMaterializeError::InvalidStructure("row must be a map"));
+        return Err(TextDocMaterializeError::InvalidStructure("row must be a map"));
       };
       let order = row_obj
         .get("order")
         .and_then(Value::as_str)
-        .ok_or(WordDocMaterializeError::InvalidStructure("row missing order"))?
+        .ok_or(TextDocMaterializeError::InvalidStructure("row missing order"))?
         .to_string();
       let mut props = match row_obj.get("props") {
         Some(p) if !p.is_null() => {
@@ -1566,7 +1566,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
       .collect();
 
     let Some(Out::YMap(cells_map)) = block_map.get(self.txn, "cells") else {
-      return Err(WordDocMaterializeError::InvalidStructure("table missing cells"));
+      return Err(TextDocMaterializeError::InvalidStructure("table missing cells"));
     };
 
     struct CandidateCell {
@@ -1622,7 +1622,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
         continue;
       };
       if !self.story_refs.contains_key(story_id) {
-        return Err(WordDocMaterializeError::InvalidStructure(
+        return Err(TextDocMaterializeError::InvalidStructure(
           "cell references missing story",
         ));
       }
@@ -1821,7 +1821,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     }
   }
 
-  fn materialize_story(&mut self, story_id: &str, depth: usize) -> Result<Blocks, WordDocMaterializeError> {
+  fn materialize_story(&mut self, story_id: &str, depth: usize) -> Result<Blocks, TextDocMaterializeError> {
     let ordered = self.ordered_story_blocks(story_id)?;
     let mut blocks: Blocks = Vec::with_capacity(ordered.len());
     for (block_id, block_map) in ordered {
@@ -1846,7 +1846,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     story_id: &str,
     block_id: &str,
     block_map: &yrs::MapRef,
-  ) -> Result<Paragraph, WordDocMaterializeError> {
+  ) -> Result<Paragraph, TextDocMaterializeError> {
     let mut extra_mark_ins = None;
     let mut extra_mark_del = None;
     let props = match block_map.get(self.txn, "props") {
@@ -1901,7 +1901,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     };
 
     let Some(Out::YText(text_ref)) = block_map.get(self.txn, "text") else {
-      return Err(WordDocMaterializeError::InvalidStructure("para missing Y.Text"));
+      return Err(TextDocMaterializeError::InvalidStructure("para missing Y.Text"));
     };
 
     let mut text = String::new();
@@ -1980,15 +1980,15 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     parent_story_id: &str,
     block_id: &str,
     depth: usize,
-  ) -> Result<Option<Table>, WordDocMaterializeError> {
+  ) -> Result<Option<Table>, TextDocMaterializeError> {
     if depth >= MAX_TABLE_DEPTH {
-      return Err(WordDocMaterializeError::BoundsExceeded("table nesting depth"));
+      return Err(TextDocMaterializeError::BoundsExceeded("table nesting depth"));
     }
     let Some(plan) = self
       .normalized_tables
       .remove(&(parent_story_id.to_string(), block_id.to_string()))
     else {
-      return Err(WordDocMaterializeError::InvalidStructure(
+      return Err(TextDocMaterializeError::InvalidStructure(
         "missing normalized table plan",
       ));
     };
@@ -2041,14 +2041,14 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     &mut self,
     obj_id: &str,
     loc: &MarkerLoc,
-  ) -> Result<Option<InlineObject>, WordDocMaterializeError> {
+  ) -> Result<Option<InlineObject>, TextDocMaterializeError> {
     let Some(obj_map) = self.raw_objects.get(obj_id) else {
-      return Err(WordDocMaterializeError::InvalidStructure("missing referenced object"));
+      return Err(TextDocMaterializeError::InvalidStructure("missing referenced object"));
     };
     let obj_type = obj_map
       .get("type")
       .and_then(Value::as_str)
-      .ok_or(WordDocMaterializeError::InvalidStructure("object missing type"))?;
+      .ok_or(TextDocMaterializeError::InvalidStructure("object missing type"))?;
 
     if classify_paired_marker(obj_type).is_some() {
       let Some(decision) = self.marker_decisions.get(loc) else {
@@ -2071,14 +2071,14 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
     obj_map: &Map<String, Value>,
     decision: Option<&MarkerDecision>,
     group_depth: usize,
-  ) -> Result<InlineObject, WordDocMaterializeError> {
+  ) -> Result<InlineObject, TextDocMaterializeError> {
     if group_depth > MAX_GROUP_NESTING_DEPTH {
-      return Err(WordDocMaterializeError::BoundsExceeded("group nesting depth"));
+      return Err(TextDocMaterializeError::BoundsExceeded("group nesting depth"));
     }
     let obj_type = obj_map
       .get("type")
       .and_then(Value::as_str)
-      .ok_or(WordDocMaterializeError::InvalidStructure("object missing type"))?;
+      .ok_or(TextDocMaterializeError::InvalidStructure("object missing type"))?;
 
     match obj_type {
       "image" => {
@@ -2148,7 +2148,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
         } else {
           if opaque_ref.is_some() && self.pkg_doc.is_some() {
             warn!(
-              "word_doc::materialize: graphic opaqueRef not found in active package; falling back to empty graphic"
+              "text_doc::materialize: graphic opaqueRef not found in active package; falling back to empty graphic"
             );
           }
           Arc::new(Graphic {
@@ -2235,7 +2235,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
           .map(Vec::as_slice)
           .unwrap_or(&[]);
         if raw_children.len() > MAX_GROUP_CHILDREN {
-          return Err(WordDocMaterializeError::BoundsExceeded("group children exceed limit"));
+          return Err(TextDocMaterializeError::BoundsExceeded("group children exceed limit"));
         }
         let mut children = Vec::with_capacity(raw_children.len());
         for child_val in raw_children {
@@ -2339,7 +2339,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
         let mut control_val = obj_map
           .get("control")
           .cloned()
-          .ok_or(WordDocMaterializeError::InvalidStructure(
+          .ok_or(TextDocMaterializeError::InvalidStructure(
             "controlStart missing control",
           ))?;
         normalize_borders_in_value(&mut control_val);
@@ -2360,12 +2360,12 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
         let story_id = obj_map
           .get("storyId")
           .and_then(Value::as_str)
-          .ok_or(WordDocMaterializeError::InvalidStructure("noteRef missing storyId"))?;
+          .ok_or(TextDocMaterializeError::InvalidStructure("noteRef missing storyId"))?;
         let id = self
           .story_to_part_id
           .get(story_id)
           .copied()
-          .ok_or(WordDocMaterializeError::InvalidStructure(
+          .ok_or(TextDocMaterializeError::InvalidStructure(
             "noteRef references missing story",
           ))?;
         let custom = obj_map
@@ -2517,7 +2517,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
           .to_string();
         Ok(InlineObject::Opaque { format, xml, text })
       }
-      _ => Err(WordDocMaterializeError::InvalidStructure(
+      _ => Err(TextDocMaterializeError::InvalidStructure(
         "unsupported inline object type",
       )),
     }
@@ -2630,7 +2630,7 @@ impl<T: ReadTxn> MaterializeCtx<'_, '_, '_, T> {
         Err(_) => {
           warn!(
             svg_blob_key,
-            "word_doc::materialize: skipped unsafe workspace SVG blob; preserving raster fallback only"
+            "text_doc::materialize: skipped unsafe workspace SVG blob; preserving raster fallback only"
           );
         }
       }
@@ -2660,11 +2660,11 @@ enum BlockKindTag {
   Table,
 }
 
-fn block_kind<T: ReadTxn>(block_map: &yrs::MapRef, txn: &T) -> Result<BlockKindTag, WordDocMaterializeError> {
+fn block_kind<T: ReadTxn>(block_map: &yrs::MapRef, txn: &T) -> Result<BlockKindTag, TextDocMaterializeError> {
   match block_map.get(txn, "kind") {
     Some(Out::Any(Any::String(k))) if k.as_ref() == "para" => Ok(BlockKindTag::Para),
     Some(Out::Any(Any::String(k))) if k.as_ref() == "table" => Ok(BlockKindTag::Table),
-    _ => Err(WordDocMaterializeError::InvalidStructure("invalid block kind")),
+    _ => Err(TextDocMaterializeError::InvalidStructure("invalid block kind")),
   }
 }
 
@@ -2684,7 +2684,7 @@ fn classify_paired_marker(obj_type: &str) -> Option<(MarkerPairKind, MarkerEnd)>
   }
 }
 
-fn read_control_wrap(mut val: Value, revisions: &mut RevisionRegistry) -> Result<ControlWrap, WordDocMaterializeError> {
+fn read_control_wrap(mut val: Value, revisions: &mut RevisionRegistry) -> Result<ControlWrap, TextDocMaterializeError> {
   normalize_borders_in_value(&mut val);
   if let Some(open_arr) = val
     .as_object_mut()
@@ -2843,7 +2843,7 @@ mod tests {
   use std::path::PathBuf;
 
   use super::*;
-  use crate::word_doc::yjs_seed::seed_word_doc_yjs;
+  use crate::text_doc::yjs_seed::seed_text_doc_yjs;
   use craft_wordmodel::control::{ContentControl, ControlKind, ControlLock};
   use craft_wordmodel::numbering::{AbstractNum, Level, Num};
   use craft_wordmodel::props::{CharProps, NumChange, PropChange, Rgb, TextColor};
@@ -3159,16 +3159,16 @@ mod tests {
     // 1. Complex multi-page fidelity fixture roundtrip
     let complex_bytes = std::fs::read(complex_docx_path()).expect("read complex fixture");
     let complex_doc = craft_docx::read(&complex_bytes).expect("parse complex fixture");
-    let complex_seed = seed_word_doc_yjs(&complex_doc).expect("seed complex");
+    let complex_seed = seed_text_doc_yjs(&complex_doc).expect("seed complex");
 
-    let mut opts = MaterializeWordDocOptions {
+    let mut opts = MaterializeTextDocOptions {
       doc_title: "Canonical SQL Title",
-      package_flavor: WordDocPackageFlavor::Docx,
+      package_flavor: TextDocPackageFlavor::Docx,
       active_package_bytes: Some(&complex_bytes),
       ..Default::default()
     };
     let out =
-      materialize_word_doc_bytes(&complex_seed.initial_yjs_update, &mut opts).expect("materialize complex fixture");
+      materialize_text_doc_bytes(&complex_seed.initial_yjs_update, &mut opts).expect("materialize complex fixture");
     let reparsed = craft_docx::read_with_limits(
       &out.docx_bytes,
       None,
@@ -3184,15 +3184,15 @@ mod tests {
     //    embedded fonts, comments, revisions, numbering, paired markers, merged table
     let pkg_bytes = build_full_feature_package();
     let pkg_doc = craft_docx::read(&pkg_bytes).expect("read full feature package");
-    let seeded = seed_word_doc_yjs(&pkg_doc).expect("seed full feature package");
+    let seeded = seed_text_doc_yjs(&pkg_doc).expect("seed full feature package");
 
-    let mut docm_opts = MaterializeWordDocOptions {
+    let mut docm_opts = MaterializeTextDocOptions {
       doc_title: "Updated Single-Truth Title",
-      package_flavor: WordDocPackageFlavor::Docm,
+      package_flavor: TextDocPackageFlavor::Docm,
       active_package_bytes: Some(&pkg_bytes),
       ..Default::default()
     };
-    let docm_out = materialize_word_doc_bytes(&seeded.initial_yjs_update, &mut docm_opts).expect("materialize docm");
+    let docm_out = materialize_text_doc_bytes(&seeded.initial_yjs_update, &mut docm_opts).expect("materialize docm");
     assert!(docm_out.preserved_untouched_glossary);
 
     let re_docm = craft_docx::read(&docm_out.docx_bytes).expect("reparse docm");
@@ -3222,13 +3222,13 @@ mod tests {
     assert_eq!(table.rows[1].cells[0].props.vmerge, VMerge::Continue);
 
     // Stripping VBA when package_flavor is Docx
-    let mut docx_opts = MaterializeWordDocOptions {
+    let mut docx_opts = MaterializeTextDocOptions {
       doc_title: "Macro-Free Copy",
-      package_flavor: WordDocPackageFlavor::Docx,
+      package_flavor: TextDocPackageFlavor::Docx,
       active_package_bytes: Some(&pkg_bytes),
       ..Default::default()
     };
-    let docx_out = materialize_word_doc_bytes(&seeded.initial_yjs_update, &mut docx_opts).expect("materialize docx");
+    let docx_out = materialize_text_doc_bytes(&seeded.initial_yjs_update, &mut docx_opts).expect("materialize docx");
     let re_docx = craft_docx::read(&docx_out.docx_bytes).expect("reparse docx");
     assert!(!re_docx.passthrough.contains_key("word/vbaProject.bin"));
   }
@@ -3281,15 +3281,15 @@ mod tests {
 
     let pkg_bytes = craft_docx::write(&doc).expect("write private doc");
     let pkg_doc = craft_docx::read(&pkg_bytes).expect("read private doc");
-    let seeded = seed_word_doc_yjs(&pkg_doc).expect("seed");
+    let seeded = seed_text_doc_yjs(&pkg_doc).expect("seed");
 
-    let mut opts = MaterializeWordDocOptions {
+    let mut opts = MaterializeTextDocOptions {
       doc_title: "Redacted Title",
-      package_flavor: WordDocPackageFlavor::Docx,
+      package_flavor: TextDocPackageFlavor::Docx,
       active_package_bytes: Some(&pkg_bytes),
       ..Default::default()
     };
-    let out = materialize_word_doc_bytes(&seeded.initial_yjs_update, &mut opts).expect("materialize");
+    let out = materialize_text_doc_bytes(&seeded.initial_yjs_update, &mut opts).expect("materialize");
     let re = craft_docx::read(&out.docx_bytes).expect("reparse");
     assert_eq!(re.core.title, "Redacted Title");
     assert!(re.core.creator.is_empty());
@@ -3313,12 +3313,12 @@ mod tests {
       "wordcraft:settings.mailMerge.rels".into(),
       Arc::new(br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>"#.to_vec()),
     );
-    let mm_seed = seed_word_doc_yjs(&mm_doc).expect("seed mm");
+    let mm_seed = seed_text_doc_yjs(&mm_doc).expect("seed mm");
     // Simulate package bytes carrying unusable mail merge by passing a valid docx and injecting
     // unusable mail-merge into the model via comments_overlay or direct write_as_with_options test.
     struct InjectBrokenMailMerge;
-    impl WordDocCommentsOverlay for InjectBrokenMailMerge {
-      fn apply(&mut self, doc: &mut Document) -> Result<(), WordDocMaterializeError> {
+    impl TextDocCommentsOverlay for InjectBrokenMailMerge {
+      fn apply(&mut self, doc: &mut Document) -> Result<(), TextDocMaterializeError> {
         doc.passthrough.insert(
           "wordcraft:settings.orig".into(),
           Arc::new(
@@ -3336,23 +3336,23 @@ mod tests {
       }
     }
     let mut hook = InjectBrokenMailMerge;
-    let mut mm_opts = MaterializeWordDocOptions {
+    let mut mm_opts = MaterializeTextDocOptions {
       doc_title: "Mail Merge",
       comments_overlay: Some(&mut hook),
       ..Default::default()
     };
-    let err = materialize_word_doc_bytes(&mm_seed.initial_yjs_update, &mut mm_opts)
+    let err = materialize_text_doc_bytes(&mm_seed.initial_yjs_update, &mut mm_opts)
       .expect_err("unusable mail merge must fail without consent");
-    assert!(matches!(err, WordDocMaterializeError::MailMerge(_)));
+    assert!(matches!(err, TextDocMaterializeError::MailMerge(_)));
 
     let mut consent_hook = InjectBrokenMailMerge;
-    let mut consent_opts = MaterializeWordDocOptions {
+    let mut consent_opts = MaterializeTextDocOptions {
       doc_title: "Mail Merge",
       discard_unusable_mail_merge: true,
       comments_overlay: Some(&mut consent_hook),
       ..Default::default()
     };
-    let ok = materialize_word_doc_bytes(&mm_seed.initial_yjs_update, &mut consent_opts)
+    let ok = materialize_text_doc_bytes(&mm_seed.initial_yjs_update, &mut consent_opts)
       .expect("explicit consent drops unusable mail merge");
     assert!(!ok.docx_bytes.is_empty());
   }
@@ -3415,7 +3415,7 @@ mod tests {
           m.insert(
             &mut txn,
             k.as_str(),
-            crate::word_doc::yjs_schema::json_to_yrs_any(v).unwrap(),
+            crate::text_doc::yjs_schema::json_to_yrs_any(v).unwrap(),
           );
         }
       }
@@ -3447,19 +3447,19 @@ mod tests {
       ngc.insert(
         &mut txn,
         "nc0",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a0", "width": 100.0 })).unwrap(),
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a0", "width": 100.0 })).unwrap(),
       );
       let nrs = nested_tbl.insert(&mut txn, "rows", MapPrelim::default());
       nrs.insert(
         &mut txn,
         "nr0",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a0" })).unwrap(),
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a0" })).unwrap(),
       );
       let ncs = nested_tbl.insert(&mut txn, "cells", MapPrelim::default());
       ncs.insert(
         &mut txn,
         "nr0:nc0",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
           "rowId": "nr0",
           "startColId": "nc0",
           "endColId": "nc0",
@@ -3507,23 +3507,23 @@ mod tests {
       gc.insert(
         &mut txn,
         "c0",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a0", "width": 150.0 })).unwrap(),
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a0", "width": 150.0 })).unwrap(),
       );
       gc.insert(
         &mut txn,
         "c1",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a1", "width": 150.0 })).unwrap(),
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a1", "width": 150.0 })).unwrap(),
       );
       let rs = t0.insert(&mut txn, "rows", MapPrelim::default());
       rs.insert(
         &mut txn,
         "r0",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a0" })).unwrap(),
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a0" })).unwrap(),
       );
       rs.insert(
         &mut txn,
         "r1",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a1" })).unwrap(),
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({ "order": "a1" })).unwrap(),
       );
       let cs = t0.insert(&mut txn, "cells", MapPrelim::default());
       for (k, v) in [
@@ -3540,16 +3540,16 @@ mod tests {
           serde_json::json!({ "rowId": "r1", "startColId": "c0", "endColId": "c0", "vmerge": "continue", "storyId": "cell:r1c0" }),
         ),
       ] {
-        cs.insert(&mut txn, k, crate::word_doc::yjs_schema::json_to_yrs_any(&v).unwrap());
+        cs.insert(&mut txn, k, crate::text_doc::yjs_schema::json_to_yrs_any(&v).unwrap());
       }
     }
 
     let bytes = ydoc.transact().encode_state_as_update_v1(&yrs::StateVector::default());
-    let mut opts = MaterializeWordDocOptions {
+    let mut opts = MaterializeTextDocOptions {
       doc_title: "Normalized CRDT",
       ..Default::default()
     };
-    let out = materialize_word_doc_bytes(&bytes, &mut opts).expect("materialize normalized CRDT doc");
+    let out = materialize_text_doc_bytes(&bytes, &mut opts).expect("materialize normalized CRDT doc");
 
     // Verify paragraph kept only the valid bookmark pair with aligned name "valid"
     let p0 = out.document.body[0].as_para().expect("p0");
@@ -3596,7 +3596,7 @@ mod tests {
   }
 
   #[test]
-  fn para_props_num_alias_and_word_durable_id_comment_anchors_materialize_cleanly() {
+  fn para_props_num_alias_and_text_doc_durable_id_comment_anchors_materialize_cleanly() {
     let ydoc = Doc::with_options(Options {
       offset_kind: OffsetKind::Utf16,
       ..Default::default()
@@ -3610,7 +3610,7 @@ mod tests {
       meta.insert(
         &mut txn,
         meta_keys::NUMBERING,
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
           "abstracts": [{
             "id": 1,
             "name": "BulletList",
@@ -3655,7 +3655,7 @@ mod tests {
           m.insert(
             &mut txn,
             k.as_str(),
-            crate::word_doc::yjs_schema::json_to_yrs_any(v).unwrap(),
+            crate::text_doc::yjs_schema::json_to_yrs_any(v).unwrap(),
           );
         }
       }
@@ -3671,7 +3671,7 @@ mod tests {
       p0.insert(
         &mut txn,
         "props",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
           "num": { "num": 7, "level": 0 }
         }))
         .unwrap(),
@@ -3696,11 +3696,11 @@ mod tests {
 
     // 1. Without overlay: `para.props.num` -> `ParaProps::numbering`, and distinct `wordDurableId`
     //    anchors allocate distinct non-zero sequential IDs (never collapsing to 0).
-    let mut no_overlay_opts = MaterializeWordDocOptions {
+    let mut no_overlay_opts = MaterializeTextDocOptions {
       doc_title: "Durable Comments",
       ..Default::default()
     };
-    let no_overlay_out = materialize_word_doc_bytes(&bytes, &mut no_overlay_opts).expect("materialize without overlay");
+    let no_overlay_out = materialize_text_doc_bytes(&bytes, &mut no_overlay_opts).expect("materialize without overlay");
     let p0 = no_overlay_out.document.body[0].as_para().expect("p0");
     assert_eq!(
       p0.props.numbering,
@@ -3728,9 +3728,9 @@ mod tests {
       Some(craft_wordmodel::props::NumRef { num: 7, level: 0 })
     );
 
-    // 2. With active WordDocCommentsOverlay: remap 0A1B2C3D -> 42 and suppress deleted 0A1B2C3E
+    // 2. With active TextDocCommentsOverlay: remap 0A1B2C3D -> 42 and suppress deleted 0A1B2C3E
     struct OverlayHook;
-    impl WordDocCommentsOverlay for OverlayHook {
+    impl TextDocCommentsOverlay for OverlayHook {
       fn resolve_durable_id(&mut self, durable_id: &str) -> Option<Option<u32>> {
         match durable_id {
           "0A1B2C3D" => Some(Some(42)),
@@ -3738,7 +3738,7 @@ mod tests {
           _ => None,
         }
       }
-      fn apply(&mut self, doc: &mut Document) -> Result<(), WordDocMaterializeError> {
+      fn apply(&mut self, doc: &mut Document) -> Result<(), TextDocMaterializeError> {
         doc.parts.insert(
           99,
           Part {
@@ -3767,12 +3767,12 @@ mod tests {
       }
     }
     let mut overlay = OverlayHook;
-    let mut overlay_opts = MaterializeWordDocOptions {
+    let mut overlay_opts = MaterializeTextDocOptions {
       doc_title: "Overlay Comments",
       comments_overlay: Some(&mut overlay),
       ..Default::default()
     };
-    let overlay_out = materialize_word_doc_bytes(&bytes, &mut overlay_opts).expect("materialize with overlay");
+    let overlay_out = materialize_text_doc_bytes(&bytes, &mut overlay_opts).expect("materialize with overlay");
     let overlay_p0 = overlay_out.document.body[0].as_para().expect("overlay p0");
     assert_eq!(
       overlay_p0.objects,

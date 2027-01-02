@@ -11,8 +11,8 @@ use craft_docx::{Flavor, WriteOptions};
 use craft_wordmodel::para::{InlineObject, OBJ};
 use craft_wordmodel::section::SectionProps;
 use craft_wordmodel::{Block, CoreProps, Document, Paragraph, PartKind};
-use myoxus_domain::word_doc::{
-  WORD_DOC_MAX_PACKAGE_BYTES, WordDocEditProtection, WordDocPackageFlavor, WordDocProtectedFlags,
+use myoxus_domain::text_doc::{
+  TEXT_DOC_MAX_PACKAGE_BYTES, TextDocEditProtection, TextDocPackageFlavor, TextDocProtectedFlags,
 };
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -21,7 +21,7 @@ use yrs::{Doc, Map as _, OffsetKind, Options, Out, ReadTxn, Transact, Update};
 
 use super::revisions_write::yjs_out_to_json_value;
 use super::yjs_schema::{WORD_DOC_ROOT_KEY, json_to_yrs_any, meta_keys, root_keys};
-use super::yjs_seed::{SeededWordYjs, WordDocSeedError, seed_word_doc_yjs};
+use super::yjs_seed::{SeededTextDocYjs, TextDocSeedError, seed_text_doc_yjs};
 use crate::docx::shared::{
   SharedOfficeLimits, decode_shared_office_model, decrypt_ooxml_zeroized, inspect_ooxml_word_package,
   inspect_settings_xml_flags, read_shared_ooxml_bounded, resolve_server_document_fonts,
@@ -31,9 +31,9 @@ use crate::mime_policy::{
   MimePolicyConfig, MimePolicyDecision, detect_mime, evaluate_policy, is_macro_enabled_office_mime,
 };
 
-/// Supported Office word-processing upload formats for native `WordDocument`.
+/// Supported Office word-processing upload formats for native `TextDocument`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum WordDocImportFormat {
+pub enum TextDocImportFormat {
   Docx,
   Docm,
   Dotx,
@@ -44,8 +44,8 @@ pub enum WordDocImportFormat {
   Rtf,
 }
 
-impl WordDocImportFormat {
-  /// Stable source-format tag stored in `document_word_doc_packages.source_format`.
+impl TextDocImportFormat {
+  /// Stable source-format tag stored in `document_text_doc_packages.source_format`.
   #[must_use]
   pub const fn as_str(self) -> &'static str {
     match self {
@@ -122,7 +122,7 @@ impl WordDocImportFormat {
 /// Non-fatal diagnostics captured when importing an Office text document.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocImportDiagnostics {
+pub struct TextDocImportDiagnostics {
   /// Original document contained `w:mailMerge` settings.
   pub has_mail_merge: bool,
   /// Original document had `w:removePersonalInformation` enabled.
@@ -136,21 +136,21 @@ pub struct WordDocImportDiagnostics {
   pub converted_from_format: Option<String>,
 }
 
-/// Prepared native WordDocument upload ready for object storage and atomic lifecycle creation.
-pub struct PreparedWordDocImport {
+/// Prepared native TextDocument upload ready for object storage and atomic lifecycle creation.
+pub struct PreparedTextDocImport {
   pub title: String,
   pub stored_package_bytes: Vec<u8>,
   pub source_format: String,
-  pub package_flavor: WordDocPackageFlavor,
-  pub protected_flags: WordDocProtectedFlags,
-  pub diagnostics: WordDocImportDiagnostics,
+  pub package_flavor: TextDocPackageFlavor,
+  pub protected_flags: TextDocProtectedFlags,
+  pub diagnostics: TextDocImportDiagnostics,
   pub document: Document,
-  pub seeded_yjs: SeededWordYjs,
+  pub seeded_yjs: SeededTextDocYjs,
 }
 
-/// Typed error returned during native WordDocument import preparation.
+/// Typed error returned during native TextDocument import preparation.
 #[derive(Debug, Error)]
-pub enum WordDocImportError {
+pub enum TextDocImportError {
   #[error("word document upload is empty")]
   Empty,
   #[error("word document upload exceeds maximum size limit (100 MiB)")]
@@ -168,17 +168,17 @@ pub enum WordDocImportError {
   #[error("failed to convert Office document to Word package: {0}")]
   Conversion(String),
   #[error("failed to seed collaborative Word state: {0}")]
-  Seed(#[from] WordDocSeedError),
+  Seed(#[from] TextDocSeedError),
 }
 
-fn map_import_error(err: ImportError) -> WordDocImportError {
+fn map_import_error(err: ImportError) -> TextDocImportError {
   match err {
-    ImportError::Empty => WordDocImportError::Empty,
-    ImportError::TooLarge => WordDocImportError::TooLarge,
-    ImportError::PasswordRequired => WordDocImportError::PasswordRequired,
-    ImportError::InvalidPassword => WordDocImportError::InvalidPassword,
-    ImportError::Conversion => WordDocImportError::Conversion("document conversion failed".into()),
-    ImportError::Invalid | ImportError::Storage(_) => WordDocImportError::Invalid,
+    ImportError::Empty => TextDocImportError::Empty,
+    ImportError::TooLarge => TextDocImportError::TooLarge,
+    ImportError::PasswordRequired => TextDocImportError::PasswordRequired,
+    ImportError::InvalidPassword => TextDocImportError::InvalidPassword,
+    ImportError::Conversion => TextDocImportError::Conversion("document conversion failed".into()),
+    ImportError::Invalid | ImportError::Storage(_) => TextDocImportError::Invalid,
   }
 }
 
@@ -193,14 +193,14 @@ fn map_import_error(err: ImportError) -> WordDocImportError {
 /// macro-free MIME, `effective_mime` is upgraded to the matching macro-enabled
 /// MIME (`*.macroEnabled.12`) **before** evaluating policy so `Allow` on macro-free
 /// `.docx`/`.dotx` can never bypass macro policy.
-pub(crate) fn enforce_word_doc_mime_policy(
+pub(crate) fn enforce_text_doc_mime_policy(
   bytes: &[u8],
   filename: &str,
   declared_mime: &str,
   policy: &MimePolicyConfig,
   force_macro: bool,
   is_template: bool,
-) -> Result<(), WordDocImportError> {
+) -> Result<(), TextDocImportError> {
   let mut detection = detect_mime(bytes, filename, declared_mime);
   let is_macro = force_macro || is_macro_enabled_office_mime(&detection.effective_mime);
   if force_macro && !is_macro_enabled_office_mime(&detection.effective_mime) {
@@ -219,16 +219,16 @@ pub(crate) fn enforce_word_doc_mime_policy(
     MimePolicyDecision::Allow => Ok(()),
     MimePolicyDecision::Warn { reason } => {
       if is_macro {
-        Err(WordDocImportError::MacroNotAllowed(reason))
+        Err(TextDocImportError::MacroNotAllowed(reason))
       } else {
         Ok(())
       }
     }
     MimePolicyDecision::Deny { reason } => {
       if is_macro {
-        Err(WordDocImportError::MacroNotAllowed(reason))
+        Err(TextDocImportError::MacroNotAllowed(reason))
       } else {
-        Err(WordDocImportError::MimePolicyDenied(reason))
+        Err(TextDocImportError::MimePolicyDenied(reason))
       }
     }
   }
@@ -236,35 +236,35 @@ pub(crate) fn enforce_word_doc_mime_policy(
 
 /// Detect the incoming Word upload format by content magic/structure and verify
 /// any supplied filename extension matches (fail-closed).
-fn detect_incoming_format(bytes: &[u8], filename: &str) -> Result<(WordDocImportFormat, bool), WordDocImportError> {
+fn detect_incoming_format(bytes: &[u8], filename: &str) -> Result<(TextDocImportFormat, bool), TextDocImportError> {
   const OLE_CFB_MAGIC: &[u8; 8] = &[0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
   let base = filename.rsplit(['/', '\\']).next().unwrap_or(filename).trim();
-  let declared = WordDocImportFormat::from_filename(base);
+  let declared = TextDocImportFormat::from_filename(base);
   if declared.is_none() && base.contains('.') {
-    return Err(WordDocImportError::Invalid);
+    return Err(TextDocImportError::Invalid);
   }
 
   if bytes.starts_with(b"PK\x03\x04") {
     if let Some(inspection) = inspect_ooxml_word_package(bytes) {
       let detected = match inspection.flavor {
-        WordDocPackageFlavor::Docx => WordDocImportFormat::Docx,
-        WordDocPackageFlavor::Docm => WordDocImportFormat::Docm,
-        WordDocPackageFlavor::Dotx => WordDocImportFormat::Dotx,
-        WordDocPackageFlavor::Dotm => WordDocImportFormat::Dotm,
+        TextDocPackageFlavor::Docx => TextDocImportFormat::Docx,
+        TextDocPackageFlavor::Docm => TextDocImportFormat::Docm,
+        TextDocPackageFlavor::Dotx => TextDocImportFormat::Dotx,
+        TextDocPackageFlavor::Dotm => TextDocImportFormat::Dotm,
       };
       // Any OOXML extension matches an OOXML container (actual flavor & macro
       // gating are always decided by content inspection, never the filename).
       if let Some(ext) = declared
         && !ext.is_ooxml()
       {
-        return Err(WordDocImportError::Invalid);
+        return Err(TextDocImportError::Invalid);
       }
       return Ok((detected, false));
     }
     if matches!(OfficeImportFormat::detect(bytes, base), Some(OfficeImportFormat::Odt)) {
-      return Ok((WordDocImportFormat::Odt, false));
+      return Ok((TextDocImportFormat::Odt, false));
     }
-    return Err(WordDocImportError::Invalid);
+    return Err(TextDocImportError::Invalid);
   }
 
   if bytes.starts_with(OLE_CFB_MAGIC) {
@@ -272,31 +272,31 @@ fn detect_incoming_format(bytes: &[u8], filename: &str) -> Result<(WordDocImport
       // Encrypted OOXML container: require an OOXML extension or no extension.
       let format = match declared {
         Some(ext) if ext.is_ooxml() => ext,
-        None => WordDocImportFormat::Docx,
-        Some(_) => return Err(WordDocImportError::Invalid),
+        None => TextDocImportFormat::Docx,
+        Some(_) => return Err(TextDocImportError::Invalid),
       };
       return Ok((format, true));
     }
     if matches!(OfficeImportFormat::detect(bytes, base), Some(OfficeImportFormat::Doc)) {
-      return Ok((WordDocImportFormat::Doc, false));
+      return Ok((TextDocImportFormat::Doc, false));
     }
-    return Err(WordDocImportError::Invalid);
+    return Err(TextDocImportError::Invalid);
   }
 
   match OfficeImportFormat::detect(bytes, base) {
-    Some(OfficeImportFormat::Rtf) => Ok((WordDocImportFormat::Rtf, false)),
-    Some(OfficeImportFormat::Fodt) => Ok((WordDocImportFormat::Fodt, false)),
-    _ => Err(WordDocImportError::Invalid),
+    Some(OfficeImportFormat::Rtf) => Ok((TextDocImportFormat::Rtf, false)),
+    Some(OfficeImportFormat::Fodt) => Ok((TextDocImportFormat::Fodt, false)),
+    _ => Err(TextDocImportError::Invalid),
   }
 }
 
 /// Derive a clean display title from explicit title, `CoreProps.title`, filename,
 /// or `"Untitled"`.
-pub(crate) fn derive_word_doc_title(
+pub(crate) fn derive_text_doc_title(
   explicit_title: Option<&str>,
   core_title: &str,
   filename: &str,
-  format: WordDocImportFormat,
+  format: TextDocImportFormat,
 ) -> String {
   if let Some(explicit) = explicit_title.map(str::trim).filter(|s| !s.is_empty()) {
     return explicit.to_string();
@@ -313,36 +313,36 @@ pub(crate) fn derive_word_doc_title(
   "Untitled".to_string()
 }
 
-/// Prepare an untrusted Office text upload (`<= 100 MiB`) for native `WordDocument`
+/// Prepare an untrusted Office text upload (`<= 100 MiB`) for native `TextDocument`
 /// storage: enforces live `MimePolicyConfig` both pre- and post-decryption,
 /// inspects protection/signatures/mail-merge flags, converts legacy `.doc`/`.odt`/
 /// `.fodt`/`.rtf` into canonical `.docx`, and seeds `myoxus:word-doc` Yjs state.
 #[tracing::instrument(skip_all)]
-pub fn prepare_word_doc_import(
+pub fn prepare_text_doc_import(
   bytes: &[u8],
   filename: &str,
   declared_mime: &str,
   explicit_title: Option<&str>,
   password: Option<&str>,
   mime_policy: &MimePolicyConfig,
-) -> Result<PreparedWordDocImport, WordDocImportError> {
+) -> Result<PreparedTextDocImport, TextDocImportError> {
   if bytes.is_empty() {
-    return Err(WordDocImportError::Empty);
+    return Err(TextDocImportError::Empty);
   }
-  if (bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
-    return Err(WordDocImportError::TooLarge);
+  if (bytes.len() as u64) > TEXT_DOC_MAX_PACKAGE_BYTES {
+    return Err(TextDocImportError::TooLarge);
   }
 
   let (detected_format, is_encrypted_ooxml) = detect_incoming_format(bytes, filename)?;
 
   // Gate 1: pre-decryption MIME policy check (macro containers strictly require Allow).
-  enforce_word_doc_mime_policy(
+  enforce_text_doc_mime_policy(
     bytes,
     filename,
     declared_mime,
     mime_policy,
     detected_format.is_macro_enabled(),
-    matches!(detected_format, WordDocImportFormat::Dotx | WordDocImportFormat::Dotm),
+    matches!(detected_format, TextDocImportFormat::Dotx | TextDocImportFormat::Dotm),
   )?;
 
   if detected_format.is_ooxml() {
@@ -352,18 +352,18 @@ pub fn prepare_word_doc_import(
       None
     };
     let ooxml_bytes: &[u8] = decrypted_guard.as_deref().map_or(bytes, Vec::as_slice);
-    if ooxml_bytes.is_empty() || (ooxml_bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
-      return Err(WordDocImportError::TooLarge);
+    if ooxml_bytes.is_empty() || (ooxml_bytes.len() as u64) > TEXT_DOC_MAX_PACKAGE_BYTES {
+      return Err(TextDocImportError::TooLarge);
     }
 
-    let inspection = inspect_ooxml_word_package(ooxml_bytes).ok_or(WordDocImportError::Invalid)?;
+    let inspection = inspect_ooxml_word_package(ooxml_bytes).ok_or(TextDocImportError::Invalid)?;
     let mut package_flavor = inspection.flavor;
     let is_macro = inspection.has_vba_project || package_flavor.allows_macros();
 
     // Gate 2: post-decryption MIME policy check on decrypted package bytes so an
     // encrypted `.docm` renamed `.docx` can never smuggle `word/vbaProject.bin` past policy.
     if is_encrypted_ooxml {
-      enforce_word_doc_mime_policy(
+      enforce_text_doc_mime_policy(
         ooxml_bytes,
         filename,
         declared_mime,
@@ -373,7 +373,7 @@ pub fn prepare_word_doc_import(
       )?;
     } else if is_macro {
       // Defense in depth: re-verify strict Allow whenever content inspection found VBA/macro flavor.
-      enforce_word_doc_mime_policy(
+      enforce_text_doc_mime_policy(
         ooxml_bytes,
         filename,
         declared_mime,
@@ -391,11 +391,11 @@ pub fn prepare_word_doc_import(
       || doc.passthrough.contains_key("wordcraft:vbaProject.related");
     if parsed_has_vba {
       package_flavor = match package_flavor {
-        WordDocPackageFlavor::Docx => WordDocPackageFlavor::Docm,
-        WordDocPackageFlavor::Dotx => WordDocPackageFlavor::Dotm,
+        TextDocPackageFlavor::Docx => TextDocPackageFlavor::Docm,
+        TextDocPackageFlavor::Dotx => TextDocPackageFlavor::Dotm,
         other => other,
       };
-      enforce_word_doc_mime_policy(
+      enforce_text_doc_mime_policy(
         ooxml_bytes,
         filename,
         declared_mime,
@@ -418,18 +418,18 @@ pub fn prepare_word_doc_import(
       lower.contains("digital-signature") || lower.contains("_xmlsignatures/")
     });
 
-    let protected_flags = WordDocProtectedFlags {
+    let protected_flags = TextDocProtectedFlags {
       signed: inspection.has_digital_signature || passthrough_signed,
       write_protected: inspection.has_write_protection || settings_write_prot,
       edit_restriction: doc
         .settings
         .protection
         .as_deref()
-        .and_then(WordDocEditProtection::from_ooxml),
+        .and_then(TextDocEditProtection::from_ooxml),
       protect_formatting: doc.settings.protect_formatting,
       has_password_hash: settings_has_password_hash(&doc.settings.protect_hash),
     };
-    let diagnostics = WordDocImportDiagnostics {
+    let diagnostics = TextDocImportDiagnostics {
       has_mail_merge: inspection.has_mail_merge
         || settings_mail_merge
         || doc.passthrough.contains_key("wordcraft:settings.mailMerge.rels"),
@@ -438,10 +438,10 @@ pub fn prepare_word_doc_import(
       was_encrypted: is_encrypted_ooxml,
       converted_from_format: None,
     };
-    let title = derive_word_doc_title(explicit_title, &doc.core.title, filename, detected_format);
-    let seeded_yjs = seed_word_doc_yjs(&doc)?;
+    let title = derive_text_doc_title(explicit_title, &doc.core.title, filename, detected_format);
+    let seeded_yjs = seed_text_doc_yjs(&doc)?;
 
-    return Ok(PreparedWordDocImport {
+    return Ok(PreparedTextDocImport {
       title,
       stored_package_bytes: ooxml_bytes.to_vec(),
       source_format: package_flavor.as_str().to_string(),
@@ -457,21 +457,21 @@ pub fn prepare_word_doc_import(
   // vendored `craft-*` into `craft_wordmodel::Document` and written to a clean
   // canonical `.docx` package.
   let was_encrypted = match detected_format {
-    WordDocImportFormat::Odt => craft_odf::text::is_encrypted(bytes),
-    WordDocImportFormat::Doc => craft_doc_binary::is_encrypted(bytes),
+    TextDocImportFormat::Odt => craft_odf::text::is_encrypted(bytes),
+    TextDocImportFormat::Doc => craft_doc_binary::is_encrypted(bytes),
     _ => false,
   };
   let office_fmt = match detected_format {
-    WordDocImportFormat::Doc => OfficeImportFormat::Doc,
-    WordDocImportFormat::Odt => OfficeImportFormat::Odt,
-    WordDocImportFormat::Fodt => OfficeImportFormat::Fodt,
-    WordDocImportFormat::Rtf => OfficeImportFormat::Rtf,
-    _ => return Err(WordDocImportError::Invalid),
+    TextDocImportFormat::Doc => OfficeImportFormat::Doc,
+    TextDocImportFormat::Odt => OfficeImportFormat::Odt,
+    TextDocImportFormat::Fodt => OfficeImportFormat::Fodt,
+    TextDocImportFormat::Rtf => OfficeImportFormat::Rtf,
+    _ => return Err(TextDocImportError::Invalid),
   };
 
   let mut doc =
     decode_shared_office_model(bytes, office_fmt, password, SharedOfficeLimits::IMPORT).map_err(map_import_error)?;
-  let title = derive_word_doc_title(explicit_title, &doc.core.title, filename, detected_format);
+  let title = derive_text_doc_title(explicit_title, &doc.core.title, filename, detected_format);
   doc.core.title = title.clone();
   doc.ensure_nonempty();
 
@@ -482,36 +482,36 @@ pub fn prepare_word_doc_import(
       discard_unusable_mail_merge: true,
     },
   )
-  .map_err(|e| WordDocImportError::Conversion(e.to_string()))?;
-  if docx_bytes.is_empty() || (docx_bytes.len() as u64) > WORD_DOC_MAX_PACKAGE_BYTES {
-    return Err(WordDocImportError::TooLarge);
+  .map_err(|e| TextDocImportError::Conversion(e.to_string()))?;
+  if docx_bytes.is_empty() || (docx_bytes.len() as u64) > TEXT_DOC_MAX_PACKAGE_BYTES {
+    return Err(TextDocImportError::TooLarge);
   }
 
-  let protected_flags = WordDocProtectedFlags {
+  let protected_flags = TextDocProtectedFlags {
     signed: false,
     write_protected: false,
     edit_restriction: doc
       .settings
       .protection
       .as_deref()
-      .and_then(WordDocEditProtection::from_ooxml),
+      .and_then(TextDocEditProtection::from_ooxml),
     protect_formatting: doc.settings.protect_formatting,
     has_password_hash: settings_has_password_hash(&doc.settings.protect_hash),
   };
-  let diagnostics = WordDocImportDiagnostics {
+  let diagnostics = TextDocImportDiagnostics {
     has_mail_merge: false,
     remove_personal_info: doc.settings.remove_personal_info,
     remove_date_time: doc.settings.remove_date_time,
     was_encrypted,
     converted_from_format: Some(detected_format.as_str().to_string()),
   };
-  let seeded_yjs = seed_word_doc_yjs(&doc)?;
+  let seeded_yjs = seed_text_doc_yjs(&doc)?;
 
-  Ok(PreparedWordDocImport {
+  Ok(PreparedTextDocImport {
     title,
     stored_package_bytes: docx_bytes,
     source_format: detected_format.as_str().to_string(),
-    package_flavor: WordDocPackageFlavor::Docx,
+    package_flavor: TextDocPackageFlavor::Docx,
     protected_flags,
     diagnostics,
     document: doc,
@@ -599,7 +599,7 @@ pub(crate) fn resolve_blank_locale_defaults(locale: Option<&str>) -> (String, bo
 /// locale (A4 `210×297 mm` + `2.5 cm` margins for `de`/`fr`/`es`/metric;
 /// US Letter `8.5×11 in` + `1 in` margins for `en-US`), active Server Document
 /// Branding fonts, and locale BCP-47 proofing language.
-pub fn build_blank_word_document(
+pub fn build_blank_text_document(
   title: &str,
   locale: Option<&str>,
   body_font: Option<&str>,
@@ -862,18 +862,18 @@ pub fn reset_core_props_for_instantiation(doc: &mut Document, target_title: &str
 
 /// Build a minimal Yjs v1 delta over `current_yjs` clearing `protection`,
 /// `protectFormatting`, and `protectHash` inside `myoxus:word-doc.meta.settings`.
-pub fn clear_yjs_protection_settings(current_yjs: &[u8]) -> Result<Vec<u8>, WordDocImportError> {
+pub fn clear_yjs_protection_settings(current_yjs: &[u8]) -> Result<Vec<u8>, TextDocImportError> {
   let ydoc = Doc::with_options(Options {
     offset_kind: OffsetKind::Utf16,
     ..Default::default()
   });
   if !current_yjs.is_empty() {
     let update = Update::decode_v1_with_limits(current_yjs, &DecodeLimits::default().with_reject_trailing_bytes(true))
-      .map_err(|e| WordDocImportError::Conversion(format!("invalid current word Yjs: {e}")))?;
+      .map_err(|e| TextDocImportError::Conversion(format!("invalid current word Yjs: {e}")))?;
     let mut txn = ydoc.transact_mut();
     txn
       .apply_update(update)
-      .map_err(|e| WordDocImportError::Conversion(format!("failed to apply current word Yjs: {e}")))?;
+      .map_err(|e| TextDocImportError::Conversion(format!("failed to apply current word Yjs: {e}")))?;
   }
 
   let before_sv = ydoc.transact().state_vector();
@@ -881,10 +881,10 @@ pub fn clear_yjs_protection_settings(current_yjs: &[u8]) -> Result<Vec<u8>, Word
   {
     let mut txn = ydoc.transact_mut();
     let Some(root) = txn.get_map(WORD_DOC_ROOT_KEY) else {
-      return Err(WordDocImportError::Conversion("missing myoxus:word-doc root".into()));
+      return Err(TextDocImportError::Conversion("missing myoxus:word-doc root".into()));
     };
     let Some(Out::YMap(meta_map)) = root.get(&txn, root_keys::META) else {
-      return Err(WordDocImportError::Conversion(
+      return Err(TextDocImportError::Conversion(
         "missing myoxus:word-doc meta map".into(),
       ));
     };
@@ -901,7 +901,7 @@ pub fn clear_yjs_protection_settings(current_yjs: &[u8]) -> Result<Vec<u8>, Word
       }
       if changed {
         let any = json_to_yrs_any(&settings_json)
-          .map_err(|e| WordDocImportError::Conversion(format!("failed to encode unlocked settings: {e}")))?;
+          .map_err(|e| TextDocImportError::Conversion(format!("failed to encode unlocked settings: {e}")))?;
         meta_map.insert(&mut txn, meta_keys::SETTINGS, any);
       }
     }
@@ -943,7 +943,7 @@ mod tests {
   }
 
   fn make_sample_docx(flavor: Flavor) -> Vec<u8> {
-    let mut doc = build_blank_word_document("Quarterly Report", Some("de-DE"), Some("Inter"), Some("Inter"));
+    let mut doc = build_blank_text_document("Quarterly Report", Some("de-DE"), Some("Inter"), Some("Inter"));
     doc.body = vec![craft_wordmodel::para_block(Paragraph::with_text(
       "Hello WordCraft Studio",
       Default::default(),
@@ -976,7 +976,7 @@ mod tests {
 
   #[test]
   fn blank_document_uses_locale_paper_size_margins_and_branding_font() {
-    let de = build_blank_word_document("Bericht", Some("de"), Some("Source Serif 4"), Some("Inter"));
+    let de = build_blank_text_document("Bericht", Some("de"), Some("Source Serif 4"), Some("Inter"));
     assert_eq!(de.core.title, "Bericht");
     assert!((de.last_section.page_w - 595.28).abs() < 0.01);
     assert!((de.last_section.page_h - 841.89).abs() < 0.01);
@@ -985,7 +985,7 @@ mod tests {
     assert_eq!(de.settings.major_font, "Inter");
     assert_eq!(de.styles.default_chr.lang.as_deref(), Some("de-DE"));
 
-    let us = build_blank_word_document("Report", Some("en-US"), None, None);
+    let us = build_blank_text_document("Report", Some("en-US"), None, None);
     assert!((us.last_section.page_w - 612.0).abs() < 0.01);
     assert!((us.last_section.page_h - 792.0).abs() < 0.01);
     assert!((us.last_section.margin_left - 72.0).abs() < 0.01);
@@ -1000,15 +1000,15 @@ mod tests {
 
     // Default warn-mode policy MUST reject macro packages (requires strict Allow).
     let warn_policy = warn_default_policy();
-    let err = prepare_word_doc_import(&docm_with_vba, "macros.docm", "", None, None, &warn_policy)
+    let err = prepare_text_doc_import(&docm_with_vba, "macros.docm", "", None, None, &warn_policy)
       .err()
       .expect("macro package must be rejected in warn mode");
-    assert!(matches!(err, WordDocImportError::MacroNotAllowed(_)));
+    assert!(matches!(err, TextDocImportError::MacroNotAllowed(_)));
 
     // Encrypted .docm renamed to .docx MUST be caught AFTER decryption and rejected.
     let encrypted_smuggled =
       craft_docx::encrypt_with_spin_count(&docm_with_vba, "secret123", 100).expect("encrypt docm");
-    let smuggled_err = prepare_word_doc_import(
+    let smuggled_err = prepare_text_doc_import(
       &encrypted_smuggled,
       "innocent.docx",
       "",
@@ -1018,14 +1018,14 @@ mod tests {
     )
     .err()
     .expect("encrypted smuggled docm must be rejected after decryption");
-    assert!(matches!(smuggled_err, WordDocImportError::MacroNotAllowed(_)));
+    assert!(matches!(smuggled_err, TextDocImportError::MacroNotAllowed(_)));
 
     // When admin explicitly allowlists macroEnabled.12, both plain and encrypted succeed.
     let mut allowed = strict_default_policy();
     allowed
       .allowlist
       .push("application/vnd.ms-word.document.macroEnabled.12".into());
-    let ok = prepare_word_doc_import(
+    let ok = prepare_text_doc_import(
       &encrypted_smuggled,
       "innocent.docx",
       "",
@@ -1034,7 +1034,7 @@ mod tests {
       &allowed,
     )
     .expect("explicitly allowlisted encrypted docm succeeds");
-    assert_eq!(ok.package_flavor, WordDocPackageFlavor::Docm);
+    assert_eq!(ok.package_flavor, TextDocPackageFlavor::Docm);
     assert!(ok.diagnostics.was_encrypted);
   }
 
@@ -1044,25 +1044,25 @@ mod tests {
     let enc = craft_docx::encrypt_with_spin_count(&plain, "topsecret", 100).expect("encrypt");
     let policy = strict_default_policy();
 
-    let missing = prepare_word_doc_import(&enc, "locked.docx", "", None, None, &policy)
+    let missing = prepare_text_doc_import(&enc, "locked.docx", "", None, None, &policy)
       .err()
       .expect("missing password");
-    assert!(matches!(missing, WordDocImportError::PasswordRequired));
+    assert!(matches!(missing, TextDocImportError::PasswordRequired));
 
-    let wrong = prepare_word_doc_import(&enc, "locked.docx", "", None, Some("nope"), &policy)
+    let wrong = prepare_text_doc_import(&enc, "locked.docx", "", None, Some("nope"), &policy)
       .err()
       .expect("wrong password");
-    assert!(matches!(wrong, WordDocImportError::InvalidPassword));
+    assert!(matches!(wrong, TextDocImportError::InvalidPassword));
 
-    let ok = prepare_word_doc_import(&enc, "locked.docx", "", None, Some("topsecret"), &policy)
+    let ok = prepare_text_doc_import(&enc, "locked.docx", "", None, Some("topsecret"), &policy)
       .expect("correct password decrypts cleanly");
-    assert_eq!(ok.package_flavor, WordDocPackageFlavor::Docx);
+    assert_eq!(ok.package_flavor, TextDocPackageFlavor::Docx);
     assert!(ok.diagnostics.was_encrypted);
   }
 
   #[test]
   fn detects_signatures_write_protection_and_strips_cleanly_for_edit_copy() {
-    let mut doc = build_blank_word_document("Signed Contract", Some("en-US"), None, None);
+    let mut doc = build_blank_text_document("Signed Contract", Some("en-US"), None, None);
     doc.settings.protection = Some("readOnly".into());
     doc.settings.protect_formatting = true;
     doc.settings.protect_hash = craft_docx::protection_hash("unlock-pass", 100).expect("hash");
@@ -1118,11 +1118,11 @@ mod tests {
     );
 
     let policy = strict_default_policy();
-    let prepared = prepare_word_doc_import(&signed_bytes, "signed.docx", "", None, None, &policy).expect("import");
+    let prepared = prepare_text_doc_import(&signed_bytes, "signed.docx", "", None, None, &policy).expect("import");
     assert!(prepared.protected_flags.signed);
     assert_eq!(
       prepared.protected_flags.edit_restriction,
-      Some(WordDocEditProtection::ReadOnly)
+      Some(TextDocEditProtection::ReadOnly)
     );
     assert!(prepared.protected_flags.protect_formatting);
     assert!(prepared.protected_flags.has_password_hash);
@@ -1134,7 +1134,7 @@ mod tests {
     let clean_bytes =
       craft_docx::write_as_with_options(&copy_doc, Flavor::Document, WriteOptions::default()).expect("write copy");
     let reimported =
-      prepare_word_doc_import(&clean_bytes, "copy.docx", "", None, None, &policy).expect("reimport clean copy");
+      prepare_text_doc_import(&clean_bytes, "copy.docx", "", None, None, &policy).expect("reimport clean copy");
     assert!(reimported.protected_flags.is_empty());
     assert!(reimported.document.comments.is_empty());
     assert_eq!(
@@ -1156,8 +1156,8 @@ mod tests {
     let policy = strict_default_policy();
     let rtf = br"{\rtf1\ansi Hello from RTF!}";
     let from_rtf =
-      prepare_word_doc_import(rtf, "memo.rtf", "application/rtf", None, None, &policy).expect("RTF import succeeds");
-    assert_eq!(from_rtf.package_flavor, WordDocPackageFlavor::Docx);
+      prepare_text_doc_import(rtf, "memo.rtf", "application/rtf", None, None, &policy).expect("RTF import succeeds");
+    assert_eq!(from_rtf.package_flavor, TextDocPackageFlavor::Docx);
     assert_eq!(from_rtf.source_format, "rtf");
     assert_eq!(from_rtf.diagnostics.converted_from_format.as_deref(), Some("rtf"));
     assert_eq!(from_rtf.title, "memo");
@@ -1184,10 +1184,10 @@ mod tests {
         ("word/macros.bin", b"FAKE_VBA"),
       ],
     );
-    let err = prepare_word_doc_import(&smuggled_rel, "clean.docx", "", None, None, &warn_policy)
+    let err = prepare_text_doc_import(&smuggled_rel, "clean.docx", "", None, None, &warn_policy)
       .err()
       .expect("arbitrary-named VBA rel must be rejected");
-    assert!(matches!(err, WordDocImportError::MacroNotAllowed(_)));
+    assert!(matches!(err, TextDocImportError::MacroNotAllowed(_)));
 
     // 2. Oversized (>256 KiB) `[Content_Types].xml` must fail closed (never fall through to docx).
     let padded_ct = format!(
@@ -1195,7 +1195,7 @@ mod tests {
       "x".repeat(260 * 1024)
     );
     let oversized_ct = inject_zip_entries(&base_docx, &[("[Content_Types].xml", padded_ct.as_bytes())]);
-    assert!(prepare_word_doc_import(&oversized_ct, "padded.docx", "", None, None, &warn_policy).is_err());
+    assert!(prepare_text_doc_import(&oversized_ct, "padded.docx", "", None, None, &warn_policy).is_err());
 
     // 3. Duplicate case-variant `[Content_Types].xml` fails closed.
     let mut dup_zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
@@ -1215,7 +1215,7 @@ mod tests {
       dup_zip.write_all(body).unwrap();
     }
     let dup_bytes = dup_zip.finish().unwrap().into_inner();
-    assert!(prepare_word_doc_import(&dup_bytes, "dup.docx", "", None, None, &warn_policy).is_err());
+    assert!(prepare_text_doc_import(&dup_bytes, "dup.docx", "", None, None, &warn_policy).is_err());
   }
 
   #[test]
@@ -1229,30 +1229,30 @@ mod tests {
       utf16_bytes.extend_from_slice(&u.to_le_bytes());
     }
     let utf16_dotx = inject_zip_entries(&dotx, &[("[Content_Types].xml", &utf16_bytes)]);
-    let prepared = prepare_word_doc_import(&utf16_dotx, "letter.dotx", "", None, None, &policy)
+    let prepared = prepare_text_doc_import(&utf16_dotx, "letter.dotx", "", None, None, &policy)
       .expect("UTF-16LE dotx parses cleanly");
-    assert_eq!(prepared.package_flavor, WordDocPackageFlavor::Dotx);
+    assert_eq!(prepared.package_flavor, TextDocPackageFlavor::Dotx);
 
     // 2. `w:writeProtection` detected (and XML comment ignored) + stripped cleanly.
     let base_docx = make_sample_docx(Flavor::Document);
     let commented_settings = br#"<?xml version="1.0" encoding="UTF-8"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><!-- <w:writeProtection w:recommended="1"/> --></w:settings>"#;
     let commented_docx = inject_zip_entries(&base_docx, &[("word/settings.xml", commented_settings)]);
-    let c_prep = prepare_word_doc_import(&commented_docx, "comment.docx", "", None, None, &policy).unwrap();
+    let c_prep = prepare_text_doc_import(&commented_docx, "comment.docx", "", None, None, &policy).unwrap();
     assert!(!c_prep.protected_flags.write_protected);
 
     let wp_settings = br#"<?xml version="1.0" encoding="UTF-8"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:writeProtection w:recommended="1"/></w:settings>"#;
     let wp_docx = inject_zip_entries(&base_docx, &[("word/settings.xml", wp_settings)]);
-    let mut wp_prep = prepare_word_doc_import(&wp_docx, "wp.docx", "", None, None, &policy).unwrap();
+    let mut wp_prep = prepare_text_doc_import(&wp_docx, "wp.docx", "", None, None, &policy).unwrap();
     assert!(wp_prep.protected_flags.write_protected);
     strip_all_protection(&mut wp_prep.document);
     let wp_stripped_bytes =
       craft_docx::write_as_with_options(&wp_prep.document, Flavor::Document, WriteOptions::default()).unwrap();
-    let wp_reimported = prepare_word_doc_import(&wp_stripped_bytes, "wp-clean.docx", "", None, None, &policy).unwrap();
+    let wp_reimported = prepare_text_doc_import(&wp_stripped_bytes, "wp-clean.docx", "", None, None, &policy).unwrap();
     assert!(!wp_reimported.protected_flags.write_protected);
 
     // 3. Transitive signature removal outside `_xmlsignatures/` when `P` precedes `R`
     //    plus 3-column `wordcraft:vbaProject.related` signature pruning.
-    let mut sig_doc = build_blank_word_document("Sig", Some("en"), None, None);
+    let mut sig_doc = build_blank_text_document("Sig", Some("en"), None, None);
     sig_doc.passthrough.insert(
       "wordcraft:unmodelled.roots".into(),
       Arc::new(
@@ -1288,7 +1288,7 @@ mod tests {
     assert!(!sig_doc.passthrough.contains_key("wordcraft:vbaProject.related"));
 
     // 4. `clear_yjs_protection_settings` returns empty Vec (not `[0, 0]`) on unprotected doc.
-    let unprotected_yjs = seed_word_doc_yjs(&sig_doc).unwrap();
+    let unprotected_yjs = seed_text_doc_yjs(&sig_doc).unwrap();
     let noop_delta = clear_yjs_protection_settings(&unprotected_yjs.initial_yjs_update).unwrap();
     assert!(noop_delta.is_empty());
 

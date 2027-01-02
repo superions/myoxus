@@ -29,7 +29,7 @@ use crate::workspace_tags::PgWorkspaceTagRepository;
 use super::move_publication::{load_full_move_doc, lock_reuse_target, materialize_operation_tag, parse_move_uuid};
 use super::operation_control::{
   PgWorkspaceContentOperationRepository, RECORD_COLUMNS, RECORD_SELECT, apply_operation_memberships,
-  cleanup_operation_blob_keys, cleanup_operation_word_doc_package_in_tx, ensure_system_document, map_record,
+  cleanup_operation_blob_keys, cleanup_operation_text_doc_package_in_tx, ensure_system_document, map_record,
   materialize_operation_blobs, operation_publication_receipt, parse_target_uuid,
   persist_materialization_cleanup_failure, port_error_kind, publication_database_error, publication_failure,
   publication_tag_error, publish_operation_blob_catalog, publish_operation_overviews,
@@ -124,12 +124,12 @@ impl PgWorkspaceContentCopyPublicationRepository {
       }
     };
 
-    let mut written_word_doc_packages: Vec<WrittenWordDocPackage> = Vec::new();
-    let mut extra_word_doc_bytes: u64 = 0;
-    let mut validated_word_docs = Vec::new();
-    // Pre-validate every WordDocPackage entry before materializing any blob or package object.
+    let mut written_text_doc_packages: Vec<WrittenTextDocPackage> = Vec::new();
+    let mut extra_text_doc_bytes: u64 = 0;
+    let mut validated_text_docs = Vec::new();
+    // Pre-validate every TextDocPackage entry before materializing any blob or package object.
     for object in &batch.objects {
-      let WorkspaceContentPublicationObject::WordDocPackage {
+      let WorkspaceContentPublicationObject::TextDocPackage {
         resource,
         internal_doc_id,
         source_format,
@@ -154,7 +154,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
             batch.operation.id,
             target_workspace_id,
             &newly_written_blob_keys,
-            &written_word_doc_packages,
+            &written_text_doc_packages,
           )
           .await
           .is_err()
@@ -168,7 +168,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
       };
       if !protected_flags.is_object()
         || bytes.is_empty()
-        || (bytes.len() as u64) > myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES
+        || (bytes.len() as u64) > myoxus_domain::text_doc::TEXT_DOC_MAX_PACKAGE_BYTES
       {
         if cleanup_copy_artifacts_on_abort(
           &self.pool,
@@ -176,7 +176,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
           batch.operation.id,
           target_workspace_id,
           &newly_written_blob_keys,
-          &written_word_doc_packages,
+          &written_text_doc_packages,
         )
         .await
         .is_err()
@@ -196,10 +196,10 @@ impl PgWorkspaceContentCopyPublicationRepository {
       }
       let size_i64 = i64::try_from(bytes.len())
         .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().into()))?;
-      extra_word_doc_bytes = extra_word_doc_bytes
+      extra_text_doc_bytes = extra_text_doc_bytes
         .checked_add(bytes.len() as u64)
         .ok_or_else(|| AuthError::InvalidInput(WorkspaceContentErrorCode::BlobSizeLimit.as_str().into()))?;
-      validated_word_docs.push((
+      validated_text_docs.push((
         resource,
         *internal_doc_id,
         source_format,
@@ -229,7 +229,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
         sha_bytes,
         size_i64,
       ),
-    ) in (2_000_000_i64..).zip(validated_word_docs)
+    ) in (2_000_000_i64..).zip(validated_text_docs)
     {
       let package_id = Uuid::new_v5(
         &batch.operation.id,
@@ -240,7 +240,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
         )
         .as_bytes(),
       );
-      let object_key = format!("word-doc-packages/{package_id}");
+      let object_key = format!("text-doc-packages/{package_id}");
 
       use myoxus_application::workspace_content_operation::WorkspaceContentOperationRepository;
       if let Err(err) = PgWorkspaceContentOperationRepository::new(self.pool.clone(), self.database_templates.clone())
@@ -248,7 +248,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
           myoxus_application::workspace_content_operation::WorkspaceContentCompensationIntent {
             operation_id: batch.operation.id,
             sequence: intent_seq,
-            kind: "delete_operation_word_doc_package".into(),
+            kind: "delete_operation_text_doc_package".into(),
             target: WorkspaceContentResourceRef::new(
               target_workspace_id,
               WorkspaceContentResourceKind::Document,
@@ -256,7 +256,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
             )
             .map_err(|_| AuthError::InvalidInput(WorkspaceContentErrorCode::MappingPlanInvalid.as_str().into()))?,
             target_kind_override: Some(
-              myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::WordDocPackage,
+              myoxus_domain::workspace_content_operation::WorkspaceContentStagingKind::TextDocPackage,
             ),
           },
         )
@@ -268,7 +268,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
           batch.operation.id,
           target_workspace_id,
           &newly_written_blob_keys,
-          &written_word_doc_packages,
+          &written_text_doc_packages,
         )
         .await
         .is_err()
@@ -288,7 +288,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
               batch.operation.id,
               target_workspace_id,
               &newly_written_blob_keys,
-              &written_word_doc_packages,
+              &written_text_doc_packages,
             )
             .await
             .is_err()
@@ -309,7 +309,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
             batch.operation.id,
             target_workspace_id,
             &newly_written_blob_keys,
-            &written_word_doc_packages,
+            &written_text_doc_packages,
           )
           .await
           .is_err()
@@ -330,7 +330,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
           })
           .await
       {
-        written_word_doc_packages.push((
+        written_text_doc_packages.push((
           object_key,
           resource.resource_id().to_string(),
           internal_doc_id,
@@ -348,7 +348,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
           batch.operation.id,
           target_workspace_id,
           &newly_written_blob_keys,
-          &written_word_doc_packages,
+          &written_text_doc_packages,
         )
         .await
         .is_err()
@@ -357,7 +357,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
         }
         return Err(super::operation_control::publication_storage(error));
       }
-      written_word_doc_packages.push((
+      written_text_doc_packages.push((
         object_key,
         resource.resource_id().to_string(),
         internal_doc_id,
@@ -429,7 +429,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
         &mut tx,
         target_workspace_id,
         &blob_proofs,
-        extra_word_doc_bytes,
+        extra_text_doc_bytes,
         self.default_workspace_quota_mb,
       )
       .await?;
@@ -486,6 +486,14 @@ impl PgWorkspaceContentCopyPublicationRepository {
             WorkspaceContentErrorCode::DocumentMetadataInvalid.as_str().to_string(),
           ));
         }
+        let copied_editor_kind = if written_text_doc_packages
+          .iter()
+          .any(|(_, _, doc_id, ..)| doc_id == internal_doc_id)
+        {
+          myoxus_domain::entities::DocEditorKind::TextDocument
+        } else {
+          myoxus_domain::entities::DocEditorKind::Standard
+        };
         let copied_doc_kind = insert_copy_document(
           &mut tx,
           target_workspace_id,
@@ -495,6 +503,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
           title,
           yjs_update,
           &projection,
+          copied_editor_kind,
         )
         .await?;
         copied_pages.push((
@@ -506,7 +515,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
         doc_updates.push((*internal_doc_id, 1_i64));
       }
 
-      if !written_word_doc_packages.is_empty() {
+      if !written_text_doc_packages.is_empty() {
         for (
           object_key,
           _doc_key,
@@ -518,10 +527,10 @@ impl PgWorkspaceContentCopyPublicationRepository {
           package_flavor,
           protected_flags,
           edited,
-        ) in &written_word_doc_packages
+        ) in &written_text_doc_packages
         {
           sqlx::query(
-            "INSERT INTO document_word_docs (
+            "INSERT INTO document_text_docs (
                doc_id, original_package_id, head_package_id, edited, protected_flags, created_at, updated_at
              ) VALUES ($1, $2, $2, $3, $4, now(), now())",
           )
@@ -533,7 +542,7 @@ impl PgWorkspaceContentCopyPublicationRepository {
           .await
           .map_err(PgWorkspaceContentOperationRepository::storage)?;
           sqlx::query(
-            "INSERT INTO document_word_doc_packages (
+            "INSERT INTO document_text_doc_packages (
                doc_id, package_id, object_key, package_sha256, package_bytes, source_format, package_flavor, created_at
              ) VALUES ($1, $2, $3, $4, $5, $6, $7, now())",
           )
@@ -812,7 +821,7 @@ envelope, bundle, .. } = object
           batch.operation.id,
           target_workspace_id,
           &newly_written_blob_keys,
-          &written_word_doc_packages,
+          &written_text_doc_packages,
         )
         .await
         {
@@ -918,7 +927,7 @@ impl WorkspaceContentCopyPublicationPort for PgWorkspaceContentCopyPublicationRe
 }
 
 #[allow(clippy::type_complexity)]
-type WrittenWordDocPackage = (
+type WrittenTextDocPackage = (
   String,
   String,
   Uuid,
@@ -937,13 +946,13 @@ async fn cleanup_copy_artifacts_on_abort(
   operation_id: Uuid,
   target_workspace_id: Uuid,
   newly_written_blob_keys: &BTreeSet<String>,
-  written_word_doc_packages: &[WrittenWordDocPackage],
+  written_text_doc_packages: &[WrittenTextDocPackage],
 ) -> AuthResult<()> {
   let mut first_err: Option<AuthError> = None;
   if let Err(err) = cleanup_operation_blob_keys(pool, storage, operation_id, newly_written_blob_keys).await {
     first_err = Some(err);
   }
-  if !written_word_doc_packages.is_empty() {
+  if !written_text_doc_packages.is_empty() {
     let mut tx = pool
       .begin()
       .await
@@ -953,8 +962,8 @@ async fn cleanup_copy_artifacts_on_abort(
       .fetch_optional(&mut *tx)
       .await
       .map_err(PgWorkspaceContentOperationRepository::storage)?;
-    for (object_key, _, _, _, _, _, _, _, _, _) in written_word_doc_packages {
-      if let Err(err) = cleanup_operation_word_doc_package_in_tx(
+    for (object_key, _, _, _, _, _, _, _, _, _) in written_text_doc_packages {
+      if let Err(err) = cleanup_operation_text_doc_package_in_tx(
         &mut tx,
         storage,
         operation_id,
@@ -991,6 +1000,7 @@ pub(super) async fn insert_copy_document(
   title: &str,
   yjs_update: &[u8],
   projection: &DocumentMetadataProjection,
+  copied_editor_kind: myoxus_domain::entities::DocEditorKind,
 ) -> AuthResult<myoxus_domain::entities::DocKind> {
   let field = |key: &str| {
     projection
@@ -1028,7 +1038,7 @@ pub(super) async fn insert_copy_document(
   sqlx::query(
     r#"
     INSERT INTO docs (
-      id, external_id, workspace_id, title, is_workspace_root, doc_kind, default_role,
+      id, external_id, workspace_id, title, is_workspace_root, doc_kind, editor_kind, default_role,
       created_by, updated_by, created_at, updated_at,
       status_id, document_type_id, classification_id, retention_policy_id,
       language_id, responsible_user_id, document_number, review_due_at,
@@ -1038,7 +1048,7 @@ pub(super) async fn insert_copy_document(
       retention_policy_source, language_source, responsible_source
     )
     VALUES (
-      $1, $2, $3, $4, false, $23, 'viewer',
+      $1, $2, $3, $4, false, $23, $24, 'viewer',
       $5, $5, now(), now(),
       $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, 1,
       now(), $5,
@@ -1069,6 +1079,7 @@ pub(super) async fn insert_copy_document(
   .bind(metadata_source(field("language")))
   .bind(metadata_source(field("responsible")))
   .bind(copied_doc_kind.as_str())
+  .bind(copied_editor_kind.as_str())
   .execute(&mut **tx)
   .await
   .map_err(PgWorkspaceContentOperationRepository::storage)?;

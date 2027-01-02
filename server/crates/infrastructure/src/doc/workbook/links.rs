@@ -26,8 +26,7 @@ impl SqlxDocStore {
     sqlx::query(
       "SELECT id FROM docs WHERE workspace_id=$1 AND id=$2 AND deleted_at IS NULL
       AND NOT blocked AND NOT is_workspace_root AND doc_kind='content'
-      AND NOT EXISTS(SELECT 1 FROM document_workbooks WHERE doc_id=$2)
-      AND NOT EXISTS(SELECT 1 FROM document_word_docs WHERE doc_id=$2) FOR SHARE",
+      AND editor_kind='standard' FOR SHARE",
     )
     .bind(page.workspace_id)
     .bind(page.doc_id)
@@ -118,8 +117,7 @@ impl SqlxDocStore {
        CROSS JOIN LATERAL jsonb_array_elements(sheet->'anchors') link
        WHERE d.workspace_id=$1 AND d.id=$2 AND d.deleted_at IS NULL AND NOT d.blocked AND d.doc_kind='content'
          AND p.deleted_at IS NULL AND NOT p.blocked AND NOT p.is_workspace_root AND p.doc_kind='content'
-         AND NOT EXISTS(SELECT 1 FROM document_workbooks WHERE doc_id=p.id)
-         AND NOT EXISTS(SELECT 1 FROM document_word_docs WHERE doc_id=p.id)
+         AND p.editor_kind='standard'
          AND GREATEST(COALESCE((SELECT last_sequence FROM doc_snapshots WHERE doc_id=p.id),0),
                       COALESCE((SELECT MAX(sequence) FROM doc_updates WHERE doc_id=p.id),0))=$4
          AND d.external_id=$6 AND link->>'id'=$5 AND link->'area'->>'sheet_id'=sheet->>'id'",
@@ -222,8 +220,7 @@ impl SqlxDocStore {
          AND NOT p.blocked
          AND NOT p.is_workspace_root
          AND p.doc_kind = 'content'
-         AND NOT EXISTS (SELECT 1 FROM document_workbooks WHERE doc_id = p.id)
-         AND NOT EXISTS (SELECT 1 FROM document_word_docs WHERE doc_id = p.id)",
+         AND p.editor_kind = 'standard'",
     )
     .bind(page.workspace_id)
     .bind(page.doc_id)

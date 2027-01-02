@@ -725,13 +725,13 @@ impl SearchIndexerService {
       let plain_text = crate::xlsx::view::extract_workbook_search_text(source.doc_id, revision).await?;
       return Ok((title, plain_text, false, current.revision));
     }
-    if let Some(word_doc) = crate::word_doc::text_extract::decode_if_word_doc_yjs(&current.payload).map_err(|e| {
+    if let Some(text_doc) = crate::text_doc::text_extract::decode_if_text_doc_yjs(&current.payload).map_err(|e| {
       AuthError::Storage(format!(
         "failed to decode word document {} for search indexing: {e}",
         source.doc_id
       ))
     })? {
-      let extracted = crate::word_doc::text_extract::extract_word_doc_text_from_doc(&word_doc).map_err(|e| {
+      let extracted = crate::text_doc::text_extract::extract_text_doc_text_from_doc(&text_doc).map_err(|e| {
         AuthError::Storage(format!(
           "failed to extract search text for word document {}: {e}",
           source.doc_id

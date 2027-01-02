@@ -198,7 +198,7 @@ impl DocumentPublicationService {
     }
     match metadata.editor_kind {
       myoxus_domain::entities::DocEditorKind::Standard => {}
-      myoxus_domain::entities::DocEditorKind::WordDocument => {
+      myoxus_domain::entities::DocEditorKind::TextDocument => {
         if matches!(mode, Some(PublicDocumentMode::Edgeless)) {
           return Err(DocumentPublicationError::Authorization(
             crate::auth::AuthError::InvalidInput("Word documents can only be published in Page mode.".into()),

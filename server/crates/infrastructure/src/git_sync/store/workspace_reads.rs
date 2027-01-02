@@ -58,7 +58,7 @@ impl SqlxGitSyncStore {
        ) u ON u.doc_id = d.id
        WHERE d.workspace_id = $1
          AND {predicate}
-         AND NOT EXISTS (SELECT 1 FROM document_word_docs wd WHERE wd.doc_id = d.id)
+         AND d.editor_kind <> 'text_document'
        ORDER BY d.created_at ASC"
     );
     let rows = sqlx::query(sqlx::AssertSqlSafe(query))

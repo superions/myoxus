@@ -176,13 +176,13 @@ pub async fn resolve_export_assets_with_ports(
   })
 }
 
-type EncodedWordDocument = (Document, ExportFonts, String, BTreeMap<&'static str, usize>);
+type EncodedOoxmlDocument = (Document, ExportFonts, String, BTreeMap<&'static str, usize>);
 
-fn encode_word_document(
+fn encode_ooxml_document(
   source: ExportSource,
   fonts: ExportFonts,
   target: OfficeExportFormat,
-) -> Result<EncodedWordDocument, ImportError> {
+) -> Result<EncodedOoxmlDocument, ImportError> {
   let mut encoder = Encoder {
     source: source.ir,
     references: source.references,
@@ -451,7 +451,7 @@ fn encode_word_document(
 }
 
 pub fn encode_export(source: ExportSource, fonts: ExportFonts) -> Result<ExportedDocx, ImportError> {
-  let (mut document, fonts, title, warnings) = encode_word_document(source, fonts, OfficeExportFormat::Docx)?;
+  let (mut document, fonts, title, warnings) = encode_ooxml_document(source, fonts, OfficeExportFormat::Docx)?;
   embed_theme_fonts(&mut document, &fonts.assets)?;
   let bytes = wordcraft_docx::write(&document).map_err(|_| ImportError::Conversion)?;
   if bytes.len() as u64 > myoxus_workspace_import::WorkspaceImportLimits::default().max_document_bytes {
@@ -471,7 +471,7 @@ pub fn encode_export(source: ExportSource, fonts: ExportFonts) -> Result<Exporte
 /// package via the shared `wordcraft_doc` -> `craft_wordmodel` -> `craft_odf`
 /// pipeline, preserving SVG and Mermaid figures directly as `Pictures/*.svg`.
 pub fn encode_odt_export(source: ExportSource, fonts: ExportFonts) -> Result<ExportedOfficeFile, ImportError> {
-  let (document, fonts, title, mut warnings) = encode_word_document(source, fonts, OfficeExportFormat::Odt)?;
+  let (document, fonts, title, mut warnings) = encode_ooxml_document(source, fonts, OfficeExportFormat::Odt)?;
   let used_fonts = collect_used_fonts(&document);
   let omitted_fonts = fonts
     .assets

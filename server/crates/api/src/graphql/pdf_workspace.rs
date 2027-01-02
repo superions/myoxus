@@ -529,13 +529,12 @@ async fn brand_asset_or_default(
   })
 }
 
+#[derive(Default)]
 pub struct PdfWorkspaceAdminQueryRoot;
 
 #[Object]
 impl PdfWorkspaceAdminQueryRoot {
-  /// List every template assigned to `workspace_id`, ordered by `assigned_at`.
-  /// Admin-only — workspace members must use `availablePdfTemplates` instead,
-  /// which strips audit metadata and joins template details.
+  /// List all PDF template assignments for a workspace. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_workspace_assignments(
     &self,
@@ -549,9 +548,8 @@ impl PdfWorkspaceAdminQueryRoot {
     Ok(rows.into_iter().map(Into::into).collect())
   }
 
-  /// List every workspace that currently has `template_id` assigned.
-  /// Admin-only. Used by the template detail view to surface "this template
-  /// is currently used by N workspaces — unassign before delete".
+  /// List every workspace that currently has `templateId` assigned.
+  /// Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_template_assigned_workspaces(
     &self,
@@ -607,17 +605,12 @@ async fn validate_document_color_policy(
   Ok(palette_key.to_owned())
 }
 
+#[derive(Default)]
 pub struct PdfWorkspaceAdminMutationRoot;
 
 #[Object]
 impl PdfWorkspaceAdminMutationRoot {
-  /// Grant `workspace_id` access to `template_id`. Idempotent: a no-op if the
-  /// assignment already exists. Admin-only; emits a `pdf_workspace.assign`
-  /// audit event.
-  ///
-  /// The new assignment is created with `is_default = false`. To make it the
-  /// workspace's pre-selected default, call `setWorkspaceDefaultPdfTemplate`
-  /// next.
+  /// Grant a workspace access to a PDF template. Admin-only.
   #[instrument(skip_all)]
   pub async fn assign_pdf_template_to_workspace(
     &self,
@@ -664,17 +657,9 @@ impl PdfWorkspaceAdminMutationRoot {
     Ok(row.into())
   }
 
-  /// Revoke `workspace_id`'s access to `template_id`. Returns `true` if the
-  /// assignment existed and was removed, `false` if no row matched.
-  ///
-  /// **Refused** when the assignment is the workspace's current default —
-  /// the caller must first set a different default (or unset it) via
-  /// `setWorkspaceDefaultPdfTemplate`. This guard keeps the
-  /// `pdf_export_settings.default_template_id` consistent with the assignment
-  /// table.
-  ///
-  /// Admin-only; emits a `pdf_workspace.unassign` audit event when a row is
-  /// actually removed.
+  /// Revoke a workspace's access to a PDF template. Admin-only.
+  // Invariant: refused while the assignment is the workspace's current default
+  // so `pdf_export_settings.default_template_id` stays consistent.
   #[instrument(skip_all)]
   pub async fn unassign_pdf_template_from_workspace(
     &self,
@@ -702,16 +687,10 @@ impl PdfWorkspaceAdminMutationRoot {
     Ok(true)
   }
 
-  /// Atomically designate `template_id` as `workspace_id`'s default PDF
-  /// template. Both the partial-unique-indexed assignment row and the
-  /// `pdf_export_settings.default_template_id` owner are updated.
-  ///
-  /// The assignment must already exist — call
-  /// `assignPdfTemplateToWorkspace` first. If no brand-asset row exists for
-  /// the workspace yet, the effective settings are captured in its override.
-  /// Assignment, settings and the authenticated audit commit together.
-  ///
-  /// Admin-only; emits a `pdf_workspace.set_default` audit event.
+  /// Set a workspace's default PDF template. Admin-only.
+  // Invariant: assignment must already exist; atomically updates both the
+  // partial-unique assignment flag and `pdf_export_settings.default_template_id`
+  // together with the audit record.
   #[instrument(skip_all)]
   pub async fn set_workspace_default_pdf_template(
     &self,
@@ -845,16 +824,13 @@ fn read_upload_capped(ctx: &Context<'_>, upload: Upload, max_bytes: u64) -> Resu
   Ok(data)
 }
 
+#[derive(Default)]
 pub struct PdfWorkspaceBrandAdminQueryRoot;
 
 #[Object]
 impl PdfWorkspaceBrandAdminQueryRoot {
-  /// Return the workspace's document-branding profile including audit
-  /// metadata (`updated_at`, `updated_by`). Admin-only — the workspace-facing
-  /// projection is `documentBrandingProfile`.
-  ///
-  /// When no row has been configured yet, a default-filled row is returned
-  /// so the admin UI can display the form without a separate "create" step.
+  /// Document-branding profile (including audit fields) for one workspace.
+  /// Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn document_branding_profile(
     &self,
@@ -868,9 +844,8 @@ impl PdfWorkspaceBrandAdminQueryRoot {
     Ok(asset.into())
   }
 
-  /// Return the document-safe color palettes for the workspace's effective
-  /// theme. This is deliberately a server query: clients must not duplicate
-  /// theme-token-to-document-palette rules.
+  /// Document-safe color palettes for the workspace's effective theme.
+  /// Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn document_brand_color_palettes(
     &self,
@@ -906,9 +881,7 @@ impl PdfWorkspaceBrandAdminQueryRoot {
     )
   }
 
-  /// Return the workspace's PDF export settings. These settings are not
-  /// document branding; they control renderer defaults such as paper size,
-  /// locale, ICC profile, image quality, ligatures and the default template.
+  /// PDF export settings for one workspace. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn pdf_export_settings(&self, ctx: &Context<'_>, workspace_id: ID) -> Result<PdfExportSettings> {
     let (state, admin_id) = require_admin(ctx).await?;
@@ -922,17 +895,15 @@ impl PdfWorkspaceBrandAdminQueryRoot {
   }
 }
 
+#[derive(Default)]
 pub struct PdfWorkspaceBrandAdminMutationRoot;
 
 #[Object]
 impl PdfWorkspaceBrandAdminMutationRoot {
-  /// Upload a logo for `workspace_id` in slot `kind`. Accepts PNG or SVG
-  /// payloads up to `pdf_export.max_brand_asset_size_mb`. SVG inputs are
-  /// re-serialised through usvg, which strips `<script>`, on-* event
-  /// handlers, `xlink:href` JS-schemes, and `<foreignObject>` HTML.
-  ///
-  /// New bytes have an operation-owned key; committed previous bytes remain
-  /// readable for captured exports. Metadata and audit commit together. Admin-only.
+  /// Upload a document-branding logo (PNG or SVG). Admin-only.
+  // Invariant: SVG inputs are re-serialised through `usvg` to strip scripts,
+  // event handlers, JS `xlink:href`, and `<foreignObject>`. New bytes use an
+  // operation-owned key so previously captured exports remain readable.
   #[instrument(skip_all)]
   pub async fn upload_document_brand_logo(
     &self,
@@ -1007,8 +978,7 @@ impl PdfWorkspaceBrandAdminMutationRoot {
     Ok(brand.into())
   }
 
-  /// Remove a logo from `workspace_id`'s `kind` slot. Idempotent — calling
-  /// twice is a no-op for the second call. Admin-only.
+  /// Clear a document-branding logo slot. Admin-only.
   #[instrument(skip_all)]
   pub async fn delete_document_brand_logo(
     &self,
@@ -1038,9 +1008,8 @@ impl PdfWorkspaceBrandAdminMutationRoot {
     Ok(brand.into())
   }
 
-  /// Remove all workspace-owned document-branding overrides so the workspace
-  /// inherits the global document-branding profile again. PDF export settings
-  /// are a separate owner and are intentionally preserved.
+  /// Reset workspace document branding to global inheritance. Admin-only.
+  // Invariant: PDF export settings are a separate owner and stay untouched.
   #[instrument(skip_all)]
   pub async fn reset_workspace_document_branding(
     &self,
@@ -1070,8 +1039,7 @@ impl PdfWorkspaceBrandAdminMutationRoot {
     Ok(after.into())
   }
 
-  /// Update document-facing footer text. Organisation identity is global and
-  /// is not mutated through workspace document branding.
+  /// Update document-facing branding text. Admin-only.
   #[instrument(skip_all)]
   pub async fn update_document_branding_text(
     &self,
@@ -1096,10 +1064,9 @@ impl PdfWorkspaceBrandAdminMutationRoot {
     Ok(brand_asset_or_default(&brand_repo, ws, admin_id).await?.into())
   }
 
-  /// Update the document colour pair. Custom document colours are an atomic
-  /// primary/accent pair in the DB model: callers either provide both
-  /// `#RRGGBB` literals or clear both. Accepting half a pair would silently
-  /// downgrade the profile back to the theme palette in the repository layer.
+  /// Update document branding colors. Admin-only.
+  // Invariant: custom primary/accent colors are an atomic pair in the DB model;
+  // callers must provide both `#RRGGBB` literals or clear both.
   #[instrument(skip_all)]
   pub async fn update_document_branding_colors(
     &self,
@@ -1142,10 +1109,7 @@ impl PdfWorkspaceBrandAdminMutationRoot {
     Ok(brand_asset_or_default(&brand_repo, ws, admin_id).await?.into())
   }
 
-  /// Select a document-safe colour policy resolved by the server from the
-  /// effective theme. Use `updateDocumentBrandingColors` only for explicit
-  /// custom colours; palette and plain choices stay referenced by key so theme
-  /// changes can update document previews without duplicated colour literals.
+  /// Select a server-owned document colour policy. Admin-only.
   #[instrument(skip_all)]
   pub async fn set_document_branding_color_policy(
     &self,
@@ -1177,11 +1141,10 @@ impl PdfWorkspaceBrandAdminMutationRoot {
     Ok(after.into())
   }
 
-  /// Update the workspace's per-export defaults (paper size, locale, color
-  /// profile, image quality, ligatures). Each argument is optional; `null`
-  /// preserves the prior value. Renderer-controlled enums are validated
-  /// before persistence. `ligatures_enabled` is the
-  /// only argument that toggles a non-null column. Admin-only.
+  /// Update workspace-default render parameters. Admin-only.
+  // Invariant: each optional argument preserves the prior value when `null`;
+  // renderer-controlled enums are validated before persistence and
+  // `ligatures_enabled` is the only toggle for a non-null column.
   #[instrument(skip_all)]
   #[allow(clippy::too_many_arguments)]
   pub async fn update_pdf_export_settings(

@@ -136,9 +136,9 @@ pub struct OkfPlannedLayout {
   pub subfolder_order: Vec<String>,
   /// Maps each in-scope content `doc_id` to its bundle-relative `.md` path.
   pub doc_paths: HashMap<Uuid, String>,
-  /// Maps each in-scope `WordDocument` `doc_id` to its bundle-relative
+  /// Maps each in-scope `TextDocument` `doc_id` to its bundle-relative
   /// `assets/documents/.../<slug>.<ext>` path.
-  pub word_doc_paths: HashMap<Uuid, String>,
+  pub text_doc_paths: HashMap<Uuid, String>,
   /// Maps each referenced `blob_key` to its bundle-relative `assets/...` path.
   pub asset_paths: HashMap<String, String>,
 }
@@ -153,9 +153,9 @@ pub struct OkfDocPathInput {
   pub parent_folder_id: Option<String>,
 }
 
-/// Input descriptor for one `WordDocument` emitted under `assets/documents/...`.
+/// Input descriptor for one `TextDocument` emitted under `assets/documents/...`.
 #[derive(Debug, Clone)]
-pub struct OkfWordDocPathInput {
+pub struct OkfTextDocPathInput {
   pub doc_id: Uuid,
   pub external_id: String,
   pub title: String,
@@ -289,19 +289,19 @@ pub fn plan_okf_bundle_paths(
     folder_dirs,
     subfolder_order,
     doc_paths,
-    word_doc_paths: HashMap::new(),
+    text_doc_paths: HashMap::new(),
     asset_paths,
   })
 }
 
 /// Allocate collision-free `assets/documents/<folder>/<slug>.<ext>` paths for
-/// native `WordDocument` entries inside an already-planned [`OkfPlannedLayout`].
-pub fn plan_okf_word_doc_paths(
+/// native `TextDocument` entries inside an already-planned [`OkfPlannedLayout`].
+pub fn plan_okf_text_doc_paths(
   layout: &mut OkfPlannedLayout,
-  word_docs: &[OkfWordDocPathInput],
+  text_docs: &[OkfTextDocPathInput],
 ) -> Result<(), WorkspaceExportError> {
   let mut used: HashSet<String> = layout.asset_paths.values().map(|p| p.to_ascii_lowercase()).collect();
-  let mut ordered: Vec<&OkfWordDocPathInput> = word_docs.iter().collect();
+  let mut ordered: Vec<&OkfTextDocPathInput> = text_docs.iter().collect();
   ordered.sort_by(|a, b| {
     let dir_a = a
       .parent_folder_id
@@ -350,7 +350,7 @@ pub fn plan_okf_word_doc_paths(
     if !is_safe_relative_path(&candidate) {
       return Err(WorkspaceExportError::Projection);
     }
-    layout.word_doc_paths.insert(doc.doc_id, candidate);
+    layout.text_doc_paths.insert(doc.doc_id, candidate);
   }
   Ok(())
 }

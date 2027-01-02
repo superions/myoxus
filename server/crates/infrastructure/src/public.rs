@@ -31,7 +31,7 @@ impl PgPublicRepository {
 fn parse_public_editor_kind(raw: &str) -> myoxus_domain::entities::DocEditorKind {
   match raw {
     "workbook" => myoxus_domain::entities::DocEditorKind::Workbook,
-    "word_document" => myoxus_domain::entities::DocEditorKind::WordDocument,
+    "text_document" => myoxus_domain::entities::DocEditorKind::TextDocument,
     _ => myoxus_domain::entities::DocEditorKind::Standard,
   }
 }
@@ -111,12 +111,7 @@ impl PublicRepository for PgPublicRepository {
   async fn decide_document(&self, workspace_id: Uuid, doc_id: Uuid) -> PublicResult<PublicAclDecision> {
     let row = sqlx::query(
       r#"
-      SELECT d.title, d.public_mode, d.blocked, d.deleted_at, d.doc_kind,
-             CASE
-               WHEN wb.doc_id IS NOT NULL THEN 'workbook'
-               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-               ELSE 'standard'
-             END AS editor_kind,
+      SELECT d.title, d.public_mode, d.blocked, d.deleted_at, d.doc_kind, d.editor_kind,
              w.name AS workspace_title, w.description AS workspace_description,
              w.public AS workspace_public, w.enable_sharing, w.deleted_at AS workspace_deleted_at,
              EXISTS (
@@ -128,8 +123,6 @@ impl PublicRepository for PgPublicRepository {
              ) AS has_live_overview_binding
       FROM docs d
       JOIN workspaces w ON w.id = d.workspace_id
-      LEFT JOIN document_workbooks wb ON wb.doc_id = d.id
-      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       WHERE d.workspace_id = $1 AND d.id = $2
         AND w.lifecycle_state = 'active'
       "#,
@@ -188,16 +181,9 @@ impl PublicRepository for PgPublicRepository {
   async fn list_public_workspace_docs(&self, workspace_id: Uuid) -> PublicResult<Vec<PublicWorkspaceDoc>> {
     let rows = sqlx::query(
       r#"
-      SELECT d.id, d.external_id, d.title, d.public_mode, d.created_at, d.updated_at,
-             CASE
-               WHEN wb.doc_id IS NOT NULL THEN 'workbook'
-               WHEN wd.doc_id IS NOT NULL THEN 'word_document'
-               ELSE 'standard'
-             END AS editor_kind
+      SELECT d.id, d.external_id, d.title, d.public_mode, d.created_at, d.updated_at, d.editor_kind
       FROM docs d
       JOIN workspaces w ON w.id = d.workspace_id
-      LEFT JOIN document_workbooks wb ON wb.doc_id = d.id
-      LEFT JOIN document_word_docs wd ON wd.doc_id = d.id
       WHERE d.workspace_id = $1
         AND d.public_mode IS NOT NULL
         AND d.deleted_at IS NULL

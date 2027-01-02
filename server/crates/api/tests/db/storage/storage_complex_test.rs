@@ -1789,10 +1789,10 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
       BlobWriteRequest, MultipartCompleteRequest, MultipartCreateRequest, MultipartCreateResponse,
       MultipartPartUrlRequest, MultipartPartUrlResponse, PortResult,
     },
-    word_doc::{WordDocSeed, WordYjsSeedOptions, seed_word_doc_yjs_with_options},
+    text_doc::{TextDocSeed, TextDocYjsSeedOptions, seed_text_doc_yjs_with_options},
     workspace::WorkspaceService,
   };
-  use myoxus_domain::word_doc::{WordDocPackageFlavor, WordDocProtectedFlags};
+  use myoxus_domain::text_doc::{TextDocPackageFlavor, TextDocProtectedFlags};
   use myoxus_infrastructure::blob::{SqlxBlobGcRepository, SqlxBlobReferenceInventory};
   use sha2::{Digest, Sha256};
   use std::collections::BTreeMap;
@@ -1890,8 +1890,8 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
   let svg_rel = format!("word-pin-svg-{tag}.svg");
   let img_full = format!("{ws_id}/{img_rel}");
   let svg_full = format!("{ws_id}/{svg_rel}");
-  let pkg_key = format!("word-doc-packages/{}", uuid::Uuid::new_v4());
-  let orphan_pkg_key = format!("word-doc-packages/{}", uuid::Uuid::new_v4());
+  let pkg_key = format!("text-doc-packages/{}", uuid::Uuid::new_v4());
+  let orphan_pkg_key = format!("text-doc-packages/{}", uuid::Uuid::new_v4());
 
   // Build WordDocument Yjs referencing both an image blobKey and an svgImages blobKey.
   let mut word_doc = craft_wordmodel::Document::new();
@@ -1916,29 +1916,29 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
     }],
     ..craft_wordmodel::Paragraph::new()
   })];
-  let seed_opts = WordYjsSeedOptions {
+  let seed_opts = TextDocYjsSeedOptions {
     media_blob_keys: BTreeMap::from([("word/media/img1.png".to_string(), img_rel.clone())]),
     svg_blob_keys: BTreeMap::from([("word/media/svg1.svg".to_string(), svg_rel.clone())]),
   };
-  let seeded_yjs = seed_word_doc_yjs_with_options(&word_doc, &seed_opts).expect("seed word doc yjs");
+  let seeded_yjs = seed_text_doc_yjs_with_options(&word_doc, &seed_opts).expect("seed word doc yjs");
   let doc_id = uuid::Uuid::new_v4();
   let pkg_bytes = b"PK\x03\x04word-gc-pkg";
   let created = doc_service
     .page_lifecycle
-    .create_word_doc(
+    .create_text_doc(
       ws_id,
       doc_id,
       user_id,
       "GC Word Doc",
       None,
-      WordDocSeed {
+      TextDocSeed {
         package_id: uuid::Uuid::new_v4(),
         object_key: pkg_key.clone(),
         package_sha256: Sha256::digest(pkg_bytes).into(),
         package_bytes: pkg_bytes.len() as u64,
         source_format: "docx".into(),
-        package_flavor: WordDocPackageFlavor::Docx,
-        protected_flags: WordDocProtectedFlags::default(),
+        package_flavor: TextDocPackageFlavor::Docx,
+        protected_flags: TextDocProtectedFlags::default(),
         seeded_yjs,
         folder_id: None,
       },
@@ -1976,7 +1976,7 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
     .await
     .expect("capture history snapshot");
 
-  // Clear live document_blob_usage so ONLY doc_history_blob_pins + document_word_doc_packages protect assets.
+  // Clear live document_blob_usage so ONLY doc_history_blob_pins + document_text_doc_packages protect assets.
   sqlx::query(
     "INSERT INTO document_blob_usage (workspace_id, doc_id, keys, dirty)
      VALUES ($1, $2, ARRAY[]::text[], false)
@@ -1996,14 +1996,14 @@ async fn word_doc_packages_and_history_blob_pins_gc_protection_and_release() {
   assert_eq!(
     snapshot.classify_key(&pkg_key, "copilot/"),
     (
-      StorageObjectNamespace::WordDocPackages,
+      StorageObjectNamespace::TextDocPackages,
       StorageKeyReferenceStatus::Referenced
     )
   );
   assert_eq!(
     snapshot.classify_key(&orphan_pkg_key, "copilot/"),
     (
-      StorageObjectNamespace::WordDocPackages,
+      StorageObjectNamespace::TextDocPackages,
       StorageKeyReferenceStatus::Unreferenced
     )
   );
@@ -2207,21 +2207,21 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     mime_policy::{MimePolicyConfig, MimeValidationMode},
     permission::{DocResource, PermissionService},
     ports::{BlobStoragePort, BlobWriteRequest},
-    word_doc::{
-      BlankWordDocOptions, UploadWordDocRequest, WordDocImportError, WordDocPackageSelection, WordDocService,
-      WordDocServiceError, build_blank_word_document, craft_docx,
+    text_doc::{
+      BlankTextDocOptions, TextDocImportError, TextDocPackageSelection, TextDocService, TextDocServiceError,
+      UploadTextDocRequest, build_blank_text_document, craft_docx,
     },
     workspace::WorkspaceService,
   };
-  use myoxus_domain::word_doc::{WordDocEditProtection, WordDocPackageFlavor};
-  use myoxus_infrastructure::{audit::PgAuditLogStore, storage::WordDocPackageStore};
+  use myoxus_domain::text_doc::{TextDocEditProtection, TextDocPackageFlavor};
+  use myoxus_infrastructure::{audit::PgAuditLogStore, storage::TextDocPackageStore};
   use std::io::Write;
   use zeroize::Zeroizing;
 
   let pool = helpers::setup_pool().await;
   let temp_root = tempfile::tempdir().expect("tempdir for word doc service test");
   let adapter = Arc::new(StorageAdapter::new_fs(temp_root.path().to_str().unwrap()).expect("fs storage"));
-  let pkg_store = Arc::new(WordDocPackageStore::new(adapter.operator()));
+  let pkg_store = Arc::new(TextDocPackageStore::new(adapter.operator()));
 
   let auth_store = Arc::new(SqlxAuthStore::from_pool(pool.clone()));
   let (user_id, _) = helpers::seed_user(&pool, &auth_store, "word-doc-svc").await;
@@ -2243,7 +2243,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     "test-sign-key".to_string(),
   ));
   let audit = AuditRecorder::new(Arc::new(PgAuditLogStore::new(pool.clone())));
-  let service = WordDocService::new(doc_service.clone(), permission, blob_service.clone(), pkg_store, audit);
+  let service = TextDocService::new(doc_service.clone(), permission, blob_service.clone(), pkg_store, audit);
 
   let warn_policy = MimePolicyConfig {
     allowlist: vec![
@@ -2263,7 +2263,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .create_blank(
       ws_id,
       user_id,
-      BlankWordDocOptions {
+      BlankTextDocOptions {
         title: "Quartalsbericht".into(),
         folder_id: None,
         locale: Some("de-DE".into()),
@@ -2275,8 +2275,8 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .await
     .expect("create blank word doc");
   created_doc_ids.push(blank.commit.document.id);
-  assert!(blank.object_key.starts_with("word-doc-packages/"));
-  assert_eq!(blank.package_flavor, WordDocPackageFlavor::Docx);
+  assert!(blank.object_key.starts_with("text-doc-packages/"));
+  assert_eq!(blank.package_flavor, TextDocPackageFlavor::Docx);
 
   let snap_after_blank: i64 =
     sqlx::query_scalar("SELECT snapshot_size FROM workspace_storage_stats WHERE workspace_id = $1")
@@ -2314,10 +2314,10 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
   created_doc_ids.push(dup_renamed.commit.document.id);
   assert_ne!(dup_renamed.object_key, blank.object_key);
 
-  // 3. Attachment promotion: copies from `blobs` into fresh `word-doc-packages/{id}`;
+  // 3. Attachment promotion: copies from `blobs` into fresh `text-doc-packages/{id}`;
   //    deleting the source blob leaves the promoted WordDocument intact & readable.
   let (_, blank_pkg_bytes) = service
-    .export_package_bytes(&blank_src, WordDocPackageSelection::Original, false, None)
+    .export_package_bytes(&blank_src, TextDocPackageSelection::Original, false, None)
     .await
     .expect("read blank package bytes");
   let src_blob_key = format!("promote-src-{}.docx", uuid::Uuid::new_v4().simple());
@@ -2357,7 +2357,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .await
     .expect("promote blob to native WordDocument");
   created_doc_ids.push(promoted.commit.document.id);
-  assert!(promoted.object_key.starts_with("word-doc-packages/"));
+  assert!(promoted.object_key.starts_with("text-doc-packages/"));
   assert_ne!(promoted.object_key, blank.object_key);
 
   // Delete source attachment blob and confirm promoted WordDocument remains readable.
@@ -2373,14 +2373,14 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     doc_id: promoted.commit.document.id,
   };
   let (_, promoted_bytes) = service
-    .export_package_bytes(&promoted_src, WordDocPackageSelection::Current, false, None)
+    .export_package_bytes(&promoted_src, TextDocPackageSelection::Current, false, None)
     .await
     .expect("promoted doc stays readable after source blob deletion");
   assert_eq!(promoted_bytes, blank_pkg_bytes);
 
   // 4. Upload protected document (readOnly + password hash) -> wrong password fails,
   //    Edit Copy strips protection & comments, in-place password unlock succeeds & audits.
-  let mut prot_doc = build_blank_word_document("Protected Spec", Some("en-US"), None, None);
+  let mut prot_doc = build_blank_text_document("Protected Spec", Some("en-US"), None, None);
   prot_doc.settings.protection = Some("readOnly".into());
   prot_doc.settings.protect_formatting = true;
   prot_doc.settings.protect_hash = craft_docx::protection_hash("open-sesame", 100).expect("hash");
@@ -2429,7 +2429,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .upload(
       ws_id,
       user_id,
-      UploadWordDocRequest {
+      UploadTextDocRequest {
         filename: "signed.docx".into(),
         declared_mime: String::new(),
         bytes: signed_bytes,
@@ -2447,7 +2447,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
   assert!(signed.protected_flags.write_protected);
   assert_eq!(
     signed.protected_flags.edit_restriction,
-    Some(WordDocEditProtection::ReadOnly)
+    Some(TextDocEditProtection::ReadOnly)
   );
 
   let signed_src = DocResource {
@@ -2467,10 +2467,10 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     doc_id: edited_copy.commit.document.id,
   };
   let (_, edited_copy_bytes) = service
-    .export_package_bytes(&edited_copy_src, WordDocPackageSelection::Original, false, None)
+    .export_package_bytes(&edited_copy_src, TextDocPackageSelection::Original, false, None)
     .await
     .expect("export edit copy bytes");
-  let reimported_copy = myoxus_application::word_doc::prepare_word_doc_import(
+  let reimported_copy = myoxus_application::text_doc::prepare_text_doc_import(
     &edited_copy_bytes,
     "copy.docx",
     "",
@@ -2486,7 +2486,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .upload(
       ws_id,
       user_id,
-      UploadWordDocRequest {
+      UploadTextDocRequest {
         filename: "protected.docx".into(),
         declared_mime: String::new(),
         bytes: prot_bytes,
@@ -2512,7 +2512,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .expect_err("wrong protection password must fail");
   assert!(matches!(
     wrong_err,
-    WordDocServiceError::Import(WordDocImportError::InvalidPassword)
+    TextDocServiceError::Import(TextDocImportError::InvalidPassword)
   ));
 
   let unlock_commit = service
@@ -2521,7 +2521,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .expect("correct protection password unlocks in place");
   assert_eq!(unlock_commit.doc_id, prot_uploaded.commit.document.id);
   let unlocked_rec = service
-    .read_record(&prot_src, WordDocPackageSelection::Current)
+    .read_record(&prot_src, TextDocPackageSelection::Current)
     .await
     .expect("read unlocked record");
   assert!(unlocked_rec.protected_flags.is_empty());
@@ -2538,7 +2538,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
   assert_eq!(audit_count, 1);
 
   // 5. `.dotx` instantiation produces clean `Docx` with reset CoreProps.
-  let mut tmpl_doc = build_blank_word_document("Template Title", Some("de-DE"), None, None);
+  let mut tmpl_doc = build_blank_text_document("Template Title", Some("de-DE"), None, None);
   tmpl_doc.core.creator = "Template Author".into();
   let dotx_bytes = craft_docx::write_as_with_options(
     &tmpl_doc,
@@ -2550,7 +2550,7 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .instantiate_dotx_bytes(
       ws_id,
       user_id,
-      UploadWordDocRequest {
+      UploadTextDocRequest {
         filename: "letter.dotx".into(),
         declared_mime: String::new(),
         bytes: dotx_bytes,
@@ -2564,14 +2564,14 @@ async fn word_doc_service_lifecycle_isolation_duplicate_edit_copy_dotx_and_unloc
     .await
     .expect("instantiate dotx bytes");
   created_doc_ids.push(instantiated.commit.document.id);
-  assert_eq!(instantiated.package_flavor, WordDocPackageFlavor::Docx);
+  assert_eq!(instantiated.package_flavor, TextDocPackageFlavor::Docx);
   let inst_src = DocResource {
     user_id,
     workspace_id: ws_id,
     doc_id: instantiated.commit.document.id,
   };
   let (_, inst_model) = service
-    .load_word_model(&inst_src, WordDocPackageSelection::Current, None)
+    .load_word_model(&inst_src, TextDocPackageSelection::Current, None)
     .await
     .expect("load instantiated model");
   assert_eq!(inst_model.core.title, "New Letter");

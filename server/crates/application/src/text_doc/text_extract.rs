@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Pure-Yjs text, heading, markdown, and excerpt extraction for `WordDocument`.
+//! Pure-Yjs text, heading, markdown, and excerpt extraction for `TextDocument`.
 //!
 //! Strictly operates on `&yrs::Doc` / `&[u8]` with zero dependency on
-//! `WordDocService`, `BlobService`, or active `.docx` package objects so Search,
+//! `TextDocService`, `BlobService`, or active `.docx` package objects so Search,
 //! Copilot/RAG, and hover previews remain fast, isolated, and fail-closed.
 
 use std::collections::{BTreeMap, HashMap};
@@ -15,12 +15,12 @@ use yjs::word_doc_guard::{
 use yrs::updates::decoder::DecodeLimits;
 use yrs::{Any, Doc, Map, OffsetKind, Options, Out, ReadTxn, Transact, Update};
 
-use super::materialize::WordDocMaterializeError;
+use super::materialize::TextDocMaterializeError;
 use super::yjs_schema::{BODY_STORY_ID, meta_keys, root_keys, story_keys};
 
 /// Extracted plain-text projection derived strictly from `myoxus:word-doc` Yjs state.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct WordDocExtractedText {
+pub struct TextDocExtractedText {
   /// Full searchable text across body, headers/footers, footnotes, endnotes, text boxes, and tables.
   pub plain_text: String,
   /// Final body text (excluding deleted tracked-change runs) formatted with Markdown `#` headings.
@@ -36,8 +36,8 @@ pub struct WordDocExtractedText {
 }
 
 /// Returns `true` when `yjs_bytes` decodes cleanly as a `myoxus:word-doc` snapshot.
-pub fn is_word_doc_yjs(yjs_bytes: &[u8]) -> bool {
-  decode_if_word_doc_yjs(yjs_bytes).is_ok_and(|doc| doc.is_some())
+pub fn is_text_doc_yjs(yjs_bytes: &[u8]) -> bool {
+  decode_if_text_doc_yjs(yjs_bytes).is_ok_and(|doc| doc.is_some())
 }
 
 /// Decode `yjs_bytes` once and return `Ok(Some(doc))` when it carries a `myoxus:word-doc`
@@ -45,20 +45,20 @@ pub fn is_word_doc_yjs(yjs_bytes: &[u8]) -> bool {
 /// `WORD_DOC_MAX_UPDATE_BYTES` (allowing callers with known non-Word documents to keep
 /// their own size policies while avoiding double decoding).
 ///
-/// Callers that already know a document is a `WordDocument` should call
-/// [`extract_word_doc_text_from_yjs`] directly so `ExceedsMaxBytes` fails closed.
-pub fn decode_if_word_doc_yjs(yjs_bytes: &[u8]) -> Result<Option<Doc>, WordDocMaterializeError> {
+/// Callers that already know a document is a `TextDocument` should call
+/// [`extract_text_doc_text_from_yjs`] directly so `ExceedsMaxBytes` fails closed.
+pub fn decode_if_text_doc_yjs(yjs_bytes: &[u8]) -> Result<Option<Doc>, TextDocMaterializeError> {
   if yjs_bytes.is_empty() || yjs_bytes.len() > WORD_DOC_MAX_UPDATE_BYTES {
     return Ok(None);
   }
-  let doc = decode_word_doc_yjs(yjs_bytes)?;
+  let doc = decode_text_doc_yjs(yjs_bytes)?;
   Ok(has_word_doc_root(&doc).then_some(doc))
 }
 
 /// Decode a `myoxus:word-doc` Yjs v1 snapshot with UTF-16 offset semantics and strict limits.
-pub fn decode_word_doc_yjs(yjs_bytes: &[u8]) -> Result<Doc, WordDocMaterializeError> {
+pub fn decode_text_doc_yjs(yjs_bytes: &[u8]) -> Result<Doc, TextDocMaterializeError> {
   if yjs_bytes.len() > WORD_DOC_MAX_UPDATE_BYTES {
-    return Err(WordDocMaterializeError::ExceedsMaxBytes);
+    return Err(TextDocMaterializeError::ExceedsMaxBytes);
   }
   let doc = Doc::with_options(Options {
     offset_kind: OffsetKind::Utf16,
@@ -66,26 +66,26 @@ pub fn decode_word_doc_yjs(yjs_bytes: &[u8]) -> Result<Doc, WordDocMaterializeEr
   });
   if !yjs_bytes.is_empty() {
     let update = Update::decode_v1_with_limits(yjs_bytes, &DecodeLimits::default().with_reject_trailing_bytes(true))
-      .map_err(|err| WordDocMaterializeError::InvalidYjs(err.to_string()))?;
+      .map_err(|err| TextDocMaterializeError::InvalidYjs(err.to_string()))?;
     let mut txn = doc.transact_mut();
     txn
       .apply_update(update)
-      .map_err(|err| WordDocMaterializeError::InvalidYjs(err.to_string()))?;
+      .map_err(|err| TextDocMaterializeError::InvalidYjs(err.to_string()))?;
   }
   Ok(doc)
 }
 
 /// Extract searchable plain text, headings, markdown, and excerpt from a `myoxus:word-doc` Yjs snapshot.
-pub fn extract_word_doc_text_from_yjs(yjs_bytes: &[u8]) -> Result<WordDocExtractedText, WordDocMaterializeError> {
+pub fn extract_text_doc_text_from_yjs(yjs_bytes: &[u8]) -> Result<TextDocExtractedText, TextDocMaterializeError> {
   if yjs_bytes.is_empty() {
-    return Ok(WordDocExtractedText::default());
+    return Ok(TextDocExtractedText::default());
   }
-  let doc = decode_word_doc_yjs(yjs_bytes)?;
-  extract_word_doc_text_from_doc(&doc)
+  let doc = decode_text_doc_yjs(yjs_bytes)?;
+  extract_text_doc_text_from_doc(&doc)
 }
 
 /// Extract searchable plain text, headings, markdown, and excerpt from an open `yrs::Doc`.
-pub fn extract_word_doc_text_from_doc(doc: &Doc) -> Result<WordDocExtractedText, WordDocMaterializeError> {
+pub fn extract_text_doc_text_from_doc(doc: &Doc) -> Result<TextDocExtractedText, TextDocMaterializeError> {
   let extracted = extract_word_doc_blocks_from_doc(doc)?;
   let heading_levels = collect_body_heading_levels(doc);
 
@@ -118,7 +118,7 @@ pub fn extract_word_doc_text_from_doc(doc: &Doc) -> Result<WordDocExtractedText,
 
   let excerpt = bounded_excerpt(&extracted.body_final_text, DEFAULT_EXCERPT_CHARS);
 
-  Ok(WordDocExtractedText {
+  Ok(TextDocExtractedText {
     plain_text: extracted.all_stories_plain_text,
     markdown: markdown_lines.join("\n\n"),
     headings,
@@ -129,19 +129,19 @@ pub fn extract_word_doc_text_from_doc(doc: &Doc) -> Result<WordDocExtractedText,
 }
 
 /// Extract a bounded plain-text preview excerpt from a `myoxus:word-doc` Yjs snapshot.
-pub fn extract_word_doc_excerpt_from_yjs(
+pub fn extract_text_doc_excerpt_from_yjs(
   yjs_bytes: &[u8],
   max_chars: usize,
-) -> Result<String, WordDocMaterializeError> {
+) -> Result<String, TextDocMaterializeError> {
   if yjs_bytes.is_empty() || max_chars == 0 {
     return Ok(String::new());
   }
-  let doc = decode_word_doc_yjs(yjs_bytes)?;
-  extract_word_doc_excerpt_from_doc(&doc, max_chars)
+  let doc = decode_text_doc_yjs(yjs_bytes)?;
+  extract_text_doc_excerpt_from_doc(&doc, max_chars)
 }
 
 /// Extract a bounded plain-text preview excerpt from an open `yrs::Doc`.
-pub fn extract_word_doc_excerpt_from_doc(doc: &Doc, max_chars: usize) -> Result<String, WordDocMaterializeError> {
+pub fn extract_text_doc_excerpt_from_doc(doc: &Doc, max_chars: usize) -> Result<String, TextDocMaterializeError> {
   if max_chars == 0 {
     return Ok(String::new());
   }
@@ -379,8 +379,8 @@ mod tests {
 
     let mut doc = Document::default();
     doc.body = vec![para_block(heading), para_block(body)];
-    let seeded = crate::word_doc::seed_word_doc_yjs(&doc).expect("seed");
-    let extracted = extract_word_doc_text_from_yjs(&seeded.initial_yjs_update).expect("extract");
+    let seeded = crate::text_doc::seed_text_doc_yjs(&doc).expect("seed");
+    let extracted = extract_text_doc_text_from_yjs(&seeded.initial_yjs_update).expect("extract");
 
     assert_eq!(extracted.headings, vec!["Quarterly Review"]);
     assert!(extracted.plain_text.contains("Quarterly Review"));
@@ -388,7 +388,7 @@ mod tests {
     assert!(extracted.markdown.starts_with("# Quarterly Review\n\n"));
     assert_eq!(extracted.word_count, 11);
 
-    let short = extract_word_doc_excerpt_from_yjs(&seeded.initial_yjs_update, 20).expect("excerpt");
+    let short = extract_text_doc_excerpt_from_yjs(&seeded.initial_yjs_update, 20).expect("excerpt");
     assert!(short.ends_with('…'));
     assert!(short.chars().count() <= 20);
 

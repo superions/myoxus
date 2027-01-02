@@ -192,13 +192,13 @@ impl DocLoadStore for SqlxDocStore {
   }
 
   #[instrument(skip_all)]
-  async fn word_doc_record(
+  async fn text_doc_record(
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
-    selection: myoxus_application::word_doc::WordDocPackageSelection,
-  ) -> AuthResult<Option<myoxus_application::word_doc::WordDocStoredRecord>> {
-    self.load_word_doc_record(workspace_id, doc_id, selection).await
+    selection: myoxus_application::text_doc::TextDocPackageSelection,
+  ) -> AuthResult<Option<myoxus_application::text_doc::TextDocStoredRecord>> {
+    self.load_text_doc_record(workspace_id, doc_id, selection).await
   }
 
   /// Stream snapshot and tail from one repeatable-read database view.

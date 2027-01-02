@@ -10,7 +10,7 @@ use crate::helpers;
 use myoxus_application::auth::AuthError;
 use myoxus_application::doc::{
   DocLoadCancellation, DocLoadStore, DocService, DocSpaceKind, DocUpdateStore, DocUpdateWrite, DocWriteTarget,
-  WordDocWriteMode,
+  TextDocWriteMode,
 };
 use myoxus_domain::document_key::DocumentKey;
 use myoxus_infrastructure::doc::SqlxDocStore;
@@ -516,7 +516,7 @@ async fn inv_sync_concurrent_writes_monotonic_sequence() {
         client_capabilities: None,
         initial_provenance: None,
         validated_external_update: None,
-        word_doc_write_mode: WordDocWriteMode::BodyMutate,
+        text_doc_write_mode: TextDocWriteMode::BodyMutate,
         expected_revision: None,
       })
       .await
@@ -736,9 +736,9 @@ async fn inv_p101_merge_preserves_create_date_through_pipeline() {
 #[tokio::test]
 async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision() {
   use myoxus_application::doc::{DocUpdatePersistenceOutcome, canonical_yjs_revision};
-  use myoxus_application::word_doc::{WordDocSeed, seed_word_doc_yjs};
+  use myoxus_application::text_doc::{TextDocSeed, seed_text_doc_yjs};
   use myoxus_application::workspace::WorkspaceService;
-  use myoxus_domain::word_doc::{WordDocEditProtection, WordDocPackageFlavor, WordDocProtectedFlags};
+  use myoxus_domain::text_doc::{TextDocEditProtection, TextDocPackageFlavor, TextDocProtectedFlags};
   use myoxus_infrastructure::workspace::SqlxWorkspaceStore;
   use sha2::{Digest, Sha256};
   use std::collections::HashMap;
@@ -762,27 +762,27 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let doc_service = DocService::new(store.clone());
 
   let word_model = craft_wordmodel::Document::from_text("Protected base");
-  let seeded_yjs = seed_word_doc_yjs(&word_model).expect("seed word doc");
+  let seeded_yjs = seed_text_doc_yjs(&word_model).expect("seed word doc");
   let pkg = b"PK\x03\x04wd-03c-prot";
 
   let create_word_doc =
-    |doc_id: Uuid, flags: WordDocProtectedFlags, yjs_seed: myoxus_application::word_doc::SeededWordYjs| {
+    |doc_id: Uuid, flags: TextDocProtectedFlags, yjs_seed: myoxus_application::text_doc::SeededTextDocYjs| {
       let page_lifecycle = doc_service.page_lifecycle.clone();
       async move {
         page_lifecycle
-          .create_word_doc(
+          .create_text_doc(
             ws_id,
             doc_id,
             user_id,
             "Protected Word Doc",
             None,
-            WordDocSeed {
+            TextDocSeed {
               package_id: Uuid::new_v4(),
-              object_key: format!("word-doc-packages/{}", Uuid::new_v4()),
+              object_key: format!("text-doc-packages/{}", Uuid::new_v4()),
               package_sha256: Sha256::digest(pkg).into(),
               package_bytes: pkg.len() as u64,
               source_format: "docx".into(),
-              package_flavor: WordDocPackageFlavor::Docx,
+              package_flavor: TextDocPackageFlavor::Docx,
               protected_flags: flags,
               seeded_yjs: yjs_seed,
               folder_id: None,
@@ -933,7 +933,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
     doc.transact().encode_state_as_update_v1(&sv)
   };
 
-  let push_word = |target: DocWriteTarget, payload: Vec<u8>, mode: WordDocWriteMode, expected_rev: Option<String>| {
+  let push_word = |target: DocWriteTarget, payload: Vec<u8>, mode: TextDocWriteMode, expected_rev: Option<String>| {
     let store = store.clone();
     async move {
       store
@@ -949,7 +949,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
           client_capabilities: None,
           initial_provenance: None,
           validated_external_update: None,
-          word_doc_write_mode: mode,
+          text_doc_write_mode: mode,
           expected_revision: expected_rev,
         })
         .await
@@ -957,31 +957,31 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   };
 
   let doc_id = Uuid::new_v4();
-  create_word_doc(doc_id, WordDocProtectedFlags::default(), seeded_yjs.clone()).await;
+  create_word_doc(doc_id, TextDocProtectedFlags::default(), seeded_yjs.clone()).await;
   let base_bytes = doc_service.load_full_doc(ws_id, doc_id).await.expect("load base doc");
   let body_delta = body_delta_from(&base_bytes, " edit");
   let comment_delta = comment_anchor_delta_from(&base_bytes, "d1");
 
   // 1. Read-only / comments protection matrix on BodyMutate & CommentAnchor.
   for ro_flags in [
-    WordDocProtectedFlags {
+    TextDocProtectedFlags {
       signed: true,
       ..Default::default()
     },
-    WordDocProtectedFlags {
+    TextDocProtectedFlags {
       write_protected: true,
       ..Default::default()
     },
-    WordDocProtectedFlags {
-      edit_restriction: Some(WordDocEditProtection::ReadOnly),
+    TextDocProtectedFlags {
+      edit_restriction: Some(TextDocEditProtection::ReadOnly),
       ..Default::default()
     },
-    WordDocProtectedFlags {
-      edit_restriction: Some(WordDocEditProtection::Forms),
+    TextDocProtectedFlags {
+      edit_restriction: Some(TextDocEditProtection::Forms),
       ..Default::default()
     },
   ] {
-    sqlx::query("UPDATE document_word_docs SET protected_flags = $2 WHERE doc_id = $1")
+    sqlx::query("UPDATE document_text_docs SET protected_flags = $2 WHERE doc_id = $1")
       .bind(doc_id)
       .bind(serde_json::to_value(&ro_flags).expect("serialize flags"))
       .execute(&pool)
@@ -991,7 +991,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
     let body_err = push_word(
       DocWriteTarget::Internal(doc_id),
       body_delta.clone(),
-      WordDocWriteMode::BodyMutate,
+      TextDocWriteMode::BodyMutate,
       None,
     )
     .await
@@ -1004,7 +1004,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
     let anchor_err = push_word(
       DocWriteTarget::Internal(doc_id),
       comment_delta.clone(),
-      WordDocWriteMode::CommentAnchor,
+      TextDocWriteMode::CommentAnchor,
       None,
     )
     .await
@@ -1017,11 +1017,11 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
 
   // 2. Comments-only mode: BodyMutate blocked, External CommentAnchor blocked, non-anchor CommentAnchor blocked,
   //    noop CommentAnchor keeps edited=false, real CommentAnchor flips edited=true & emits outbox broadcast.
-  sqlx::query("UPDATE document_word_docs SET protected_flags = $2 WHERE doc_id = $1")
+  sqlx::query("UPDATE document_text_docs SET protected_flags = $2 WHERE doc_id = $1")
     .bind(doc_id)
     .bind(
-      serde_json::to_value(&WordDocProtectedFlags {
-        edit_restriction: Some(WordDocEditProtection::Comments),
+      serde_json::to_value(&TextDocProtectedFlags {
+        edit_restriction: Some(TextDocEditProtection::Comments),
         ..Default::default()
       })
       .expect("serialize comments flags"),
@@ -1033,7 +1033,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let body_comments_err = push_word(
     DocWriteTarget::Internal(doc_id),
     body_delta.clone(),
-    WordDocWriteMode::BodyMutate,
+    TextDocWriteMode::BodyMutate,
     None,
   )
   .await
@@ -1046,7 +1046,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let ext_anchor_err = push_word(
     DocWriteTarget::External(DocumentKey::parse(doc_id.to_string()).unwrap()),
     comment_delta.clone(),
-    WordDocWriteMode::CommentAnchor,
+    TextDocWriteMode::CommentAnchor,
     None,
   )
   .await
@@ -1056,7 +1056,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let non_anchor_err = push_word(
     DocWriteTarget::Internal(doc_id),
     body_delta.clone(),
-    WordDocWriteMode::CommentAnchor,
+    TextDocWriteMode::CommentAnchor,
     None,
   )
   .await
@@ -1066,13 +1066,13 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let noop_res = push_word(
     DocWriteTarget::Internal(doc_id),
     vec![0, 0],
-    WordDocWriteMode::CommentAnchor,
+    TextDocWriteMode::CommentAnchor,
     None,
   )
   .await
   .expect("noop CommentAnchor returns CrdtNoop");
   assert!(matches!(noop_res.outcome, DocUpdatePersistenceOutcome::CrdtNoop));
-  let edited_after_noop: bool = sqlx::query_scalar("SELECT edited FROM document_word_docs WHERE doc_id = $1")
+  let edited_after_noop: bool = sqlx::query_scalar("SELECT edited FROM document_text_docs WHERE doc_id = $1")
     .bind(doc_id)
     .fetch_one(&pool)
     .await
@@ -1095,13 +1095,13 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let anchor_res = push_word(
     DocWriteTarget::Internal(doc_id),
     comment_delta.clone(),
-    WordDocWriteMode::CommentAnchor,
+    TextDocWriteMode::CommentAnchor,
     None,
   )
   .await
   .expect("valid CommentAnchor under comments protection");
   assert!(matches!(anchor_res.outcome, DocUpdatePersistenceOutcome::Persisted));
-  let edited_after_anchor: bool = sqlx::query_scalar("SELECT edited FROM document_word_docs WHERE doc_id = $1")
+  let edited_after_anchor: bool = sqlx::query_scalar("SELECT edited FROM document_text_docs WHERE doc_id = $1")
     .bind(doc_id)
     .fetch_one(&pool)
     .await
@@ -1124,12 +1124,12 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   // 3. TrackedChanges mode: rejects unattributed BodyMutate, accepts attributed BodyMutate, accepts CommentAnchor.
   let mut tc_model = craft_wordmodel::Document::from_text("Tracked base");
   tc_model.settings.track_changes = true;
-  let tc_seeded_yjs = seed_word_doc_yjs(&tc_model).expect("seed tracked word doc");
+  let tc_seeded_yjs = seed_text_doc_yjs(&tc_model).expect("seed tracked word doc");
   let tc_doc_id = Uuid::new_v4();
   create_word_doc(
     tc_doc_id,
-    WordDocProtectedFlags {
-      edit_restriction: Some(WordDocEditProtection::TrackedChanges),
+    TextDocProtectedFlags {
+      edit_restriction: Some(TextDocEditProtection::TrackedChanges),
       ..Default::default()
     },
     tc_seeded_yjs,
@@ -1143,7 +1143,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let tc_err = push_word(
     DocWriteTarget::Internal(tc_doc_id),
     tc_invalid,
-    WordDocWriteMode::BodyMutate,
+    TextDocWriteMode::BodyMutate,
     None,
   )
   .await
@@ -1153,7 +1153,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let tc_ok = push_word(
     DocWriteTarget::Internal(tc_doc_id),
     tc_valid,
-    WordDocWriteMode::BodyMutate,
+    TextDocWriteMode::BodyMutate,
     None,
   )
   .await
@@ -1163,7 +1163,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let tc_anchor_ok = push_word(
     DocWriteTarget::Internal(tc_doc_id),
     tc_anchor,
-    WordDocWriteMode::CommentAnchor,
+    TextDocWriteMode::CommentAnchor,
     None,
   )
   .await
@@ -1171,7 +1171,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   assert!(matches!(tc_anchor_ok.outcome, DocUpdatePersistenceOutcome::Persisted));
 
   // 4. expected_revision enforcement -> MIX_DOCUMENT_MUTATION_CONFLICT on mismatch, Accepted on match.
-  sqlx::query("UPDATE document_word_docs SET protected_flags = '{}'::jsonb WHERE doc_id = $1")
+  sqlx::query("UPDATE document_text_docs SET protected_flags = '{}'::jsonb WHERE doc_id = $1")
     .bind(doc_id)
     .execute(&pool)
     .await
@@ -1186,7 +1186,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let conflict_err = push_word(
     DocWriteTarget::Internal(doc_id),
     next_body_delta.clone(),
-    WordDocWriteMode::BodyMutate,
+    TextDocWriteMode::BodyMutate,
     Some("stale-revision-0000".into()),
   )
   .await
@@ -1199,7 +1199,7 @@ async fn word_doc_protection_modes_comment_anchor_outbox_and_expected_revision()
   let rev_ok = push_word(
     DocWriteTarget::Internal(doc_id),
     next_body_delta,
-    WordDocWriteMode::BodyMutate,
+    TextDocWriteMode::BodyMutate,
     Some(current_rev),
   )
   .await

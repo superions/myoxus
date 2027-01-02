@@ -72,7 +72,7 @@ async fn comment_repository_supports_root_reply_update_resolve_and_list() {
       parent_comment_id: None,
       author_id: Some(author_id),
       external_author: None,
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"root"}),
       resolved: false,
       created_at: now,
@@ -92,7 +92,7 @@ async fn comment_repository_supports_root_reply_update_resolve_and_list() {
       parent_comment_id: Some(root.id),
       author_id: Some(author_id),
       external_author: None,
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"reply"}),
       resolved: false,
       created_at: now + Duration::seconds(1),
@@ -144,7 +144,7 @@ async fn comment_repository_rejects_cross_doc_parent_and_hides_soft_deleted_comm
       parent_comment_id: None,
       author_id: Some(author_id),
       external_author: None,
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"foreign root"}),
       resolved: false,
       created_at: now,
@@ -164,7 +164,7 @@ async fn comment_repository_rejects_cross_doc_parent_and_hides_soft_deleted_comm
       parent_comment_id: Some(foreign_parent.id),
       author_id: Some(author_id),
       external_author: None,
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"invalid reply"}),
       resolved: false,
       created_at: now,
@@ -187,7 +187,7 @@ async fn comment_repository_rejects_cross_doc_parent_and_hides_soft_deleted_comm
       parent_comment_id: None,
       author_id: Some(author_id),
       external_author: None,
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"to be deleted"}),
       resolved: false,
       created_at: now,
@@ -232,7 +232,7 @@ async fn comment_application_store_persists_audit_fields_for_update_resolve_dele
       parent_comment_id: None,
       author_id: Some(author_id),
       external_author: None,
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"audit"}),
       now,
       notification_intents: Vec::new(),
@@ -286,7 +286,7 @@ async fn comment_application_store_persists_audit_fields_for_update_resolve_dele
 }
 
 #[tokio::test]
-async fn comment_external_author_and_word_durable_id_enforce_constraints() {
+async fn comment_external_author_and_text_doc_durable_id_enforce_constraints() {
   use myoxus_domain::entities::ExternalCommentAuthor;
 
   let pool = setup_pool().await;
@@ -308,7 +308,7 @@ async fn comment_external_author_and_word_durable_id_enforce_constraints() {
       parent_comment_id: None,
       author_id: None,
       external_author: Some(ext.clone()),
-      word_durable_id: Some("0A1B2C3D".to_owned()),
+      text_doc_durable_id: Some("0A1B2C3D".to_owned()),
       body: json!({"snapshot":{"text":"hi"},"preview":"hi"}),
       now,
       notification_intents: Vec::new(),
@@ -318,10 +318,10 @@ async fn comment_external_author_and_word_durable_id_enforce_constraints() {
   .expect("create external author comment");
   assert_eq!(created.author_id, None);
   assert_eq!(created.external_author, Some(ext.clone()));
-  assert_eq!(created.word_durable_id.as_deref(), Some("0A1B2C3D"));
+  assert_eq!(created.text_doc_durable_id.as_deref(), Some("0A1B2C3D"));
   assert_eq!(created.compat_author_id(), ext.compat_uuid());
 
-  // Duplicate (doc_id, word_durable_id) must fail unique index.
+  // Duplicate (doc_id, text_doc_durable_id) must fail unique index.
   let dup = ApplicationCommentStore::create_comment(
     &repo,
     myoxus_application::comment::NewComment {
@@ -330,14 +330,14 @@ async fn comment_external_author_and_word_durable_id_enforce_constraints() {
       parent_comment_id: None,
       author_id: None,
       external_author: Some(ext.clone()),
-      word_durable_id: Some("0A1B2C3D".to_owned()),
+      text_doc_durable_id: Some("0A1B2C3D".to_owned()),
       body: json!({"text":"dup"}),
       now,
       notification_intents: Vec::new(),
     },
   )
   .await;
-  assert!(dup.is_err(), "duplicate (doc_id, word_durable_id) must fail");
+  assert!(dup.is_err(), "duplicate (doc_id, text_doc_durable_id) must fail");
 
   // Neither author_id nor external_author must fail CHECK constraint.
   let neither = ApplicationCommentStore::create_comment(
@@ -348,7 +348,7 @@ async fn comment_external_author_and_word_durable_id_enforce_constraints() {
       parent_comment_id: None,
       author_id: None,
       external_author: None,
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"neither"}),
       now,
       notification_intents: Vec::new(),
@@ -366,7 +366,7 @@ async fn comment_external_author_and_word_durable_id_enforce_constraints() {
       parent_comment_id: None,
       author_id: Some(author_id),
       external_author: Some(ext),
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"both"}),
       now,
       notification_intents: Vec::new(),
@@ -391,7 +391,7 @@ async fn comment_application_store_persists_selection_anchor() {
       parent_comment_id: None,
       author_id: Some(author_id),
       external_author: None,
-      word_durable_id: None,
+      text_doc_durable_id: None,
       body: json!({"text":"anchor comment"}),
       now,
       notification_intents: Vec::new(),

@@ -995,9 +995,9 @@ impl PgWorkspaceContentMovePublicationRepository {
         .await
         .map_err(PgWorkspaceContentOperationRepository::storage)?;
 
-        // WD-04e Step (b): compute target net-new unique WordDocument package
+        // WD-04e Step (b): compute target net-new unique TextDocument package
         // bytes excluding `moved_docs` so quota enforcement accounts for newly
-        // arriving `word-doc-packages/*` objects without double-counting shared keys.
+        // arriving `text-doc-packages/*` objects without double-counting shared keys.
         let extra_doc_bytes: i64 = if moved_docs.is_empty() {
           0
         } else {
@@ -1005,11 +1005,11 @@ impl PgWorkspaceContentMovePublicationRepository {
             "SELECT COALESCE(SUM(pkg.package_bytes), 0)::BIGINT
              FROM (
                SELECT p.object_key, MAX(p.package_bytes) AS package_bytes
-               FROM document_word_doc_packages p
+               FROM document_text_doc_packages p
                WHERE p.doc_id = ANY($1)
                  AND NOT EXISTS (
                    SELECT 1
-                   FROM document_word_doc_packages p2
+                   FROM document_text_doc_packages p2
                    JOIN docs d2 ON d2.id = p2.doc_id
                    WHERE d2.workspace_id = $2
                      AND d2.id <> ALL($1)
@@ -1029,7 +1029,7 @@ impl PgWorkspaceContentMovePublicationRepository {
         // Remap `doc_history_blob_pins` strictly from per-history lineage decisions
         // (preserving `Decision::Keep` pins, remapping `Decision::Remap` pins, and
         // dropping `Decision::Omit`/`Decision::Unavailable` pins without mutating
-        // immutable `document_word_doc_packages` or `doc_histories.snapshot` rows).
+        // immutable `document_text_doc_packages` or `doc_histories.snapshot` rows).
         if !moved_docs.is_empty() {
           use myoxus_application::workspace_content_operation::WorkspaceContentReferenceDecision as Decision;
           for lineage in &batch.revision_manifest.history_reference_lineage {

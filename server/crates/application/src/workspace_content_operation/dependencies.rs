@@ -77,8 +77,8 @@ const CANONICAL_TRANSFER: &[&str] = &[
   "document_version_label_counter",
   "document_version_relation",
   "document_versioning_settings",
-  "document_word_doc_packages",
-  "document_word_docs",
+  "document_text_doc_packages",
+  "document_text_docs",
   "document_workbooks",
   "workbook_command_receipts",
   "workbook_revisions",
@@ -339,9 +339,9 @@ mod tests {
     );
     for (relation, expected) in [
       ("docs", WorkspaceContentDependencyClass::CanonicalTransfer),
-      ("document_word_docs", WorkspaceContentDependencyClass::CanonicalTransfer),
+      ("document_text_docs", WorkspaceContentDependencyClass::CanonicalTransfer),
       (
-        "document_word_doc_packages",
+        "document_text_doc_packages",
         WorkspaceContentDependencyClass::CanonicalTransfer,
       ),
       (

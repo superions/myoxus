@@ -1,3 +1,5 @@
+#![recursion_limit = "256"]
+
 //! Myoxus API crate — Axum HTTP layer and GraphQL schema.
 //!
 //! This crate assembles the complete Axum [`Router`], GraphQL schema
@@ -55,9 +57,9 @@ pub mod search;
 pub mod startup_checks;
 pub mod state;
 pub mod telemetry_worker;
+pub mod text_doc_mcp;
 pub mod transcription_runtime;
 pub mod websocket;
-pub mod word_doc_mcp;
 pub mod workbook_mcp;
 pub mod workspace_automation_worker;
 pub mod workspace_content_coordination;
@@ -78,8 +80,8 @@ static GRAPHQL_SCHEMA: OnceLock<ApiSchema> = OnceLock::new();
 fn get_or_init_schema() -> &'static ApiSchema {
   GRAPHQL_SCHEMA.get_or_init(|| {
     Schema::build(
-      crate::graphql::ApiQueryRoot,
-      crate::graphql::ApiMutationRoot,
+      crate::graphql::ApiQueryRoot::default(),
+      crate::graphql::ApiMutationRoot::default(),
       EmptySubscription,
     )
     .limit_depth(32) // Prevent deeply nested query attacks (P84-C)
@@ -526,8 +528,8 @@ fn build_mcp_tool_state(
     workbook_publisher: Some(Arc::new(crate::workbook_mcp::ApiWorkbookLivePublisher::new(
       state_arc.clone(),
     ))),
-    word_doc_service: Some(state.word_doc_service()),
-    word_doc_publisher: Some(Arc::new(crate::word_doc_mcp::ApiWordDocLivePublisher::new(
+    text_doc_service: Some(state.word_doc_service()),
+    text_doc_publisher: Some(Arc::new(crate::text_doc_mcp::ApiTextDocLivePublisher::new(
       state_arc.clone(),
     ))),
     phase4_services: Some(crate::mcp_phase4::build_phase4_services(state)),

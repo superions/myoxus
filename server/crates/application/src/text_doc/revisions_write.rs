@@ -10,7 +10,7 @@ use craft_wordmodel::{Revision, RevisionKind};
 use serde_json::{Map, Value};
 use yrs::{Any, Array as _, Map as YMap, Out, ReadTxn};
 
-use super::yjs_schema::WordDocRevisionMeta;
+use super::yjs_schema::TextDocRevisionMeta;
 
 /// Deterministic mapping from `myoxus:word-doc.revisions` string `revId` keys
 /// to dense `u32` indices into `craft_wordmodel::Document::revisions`.
@@ -30,7 +30,7 @@ impl RevisionRegistry {
     let mut parsed: BTreeMap<String, Revision> = BTreeMap::new();
     for (rev_id, out) in map.iter(txn) {
       let val = yjs_out_to_json_value(out, txn);
-      if let Ok(meta) = serde_json::from_value::<WordDocRevisionMeta>(val.clone()) {
+      if let Ok(meta) = serde_json::from_value::<TextDocRevisionMeta>(val.clone()) {
         parsed.insert(
           rev_id.to_string(),
           Revision {
@@ -388,7 +388,7 @@ mod tests {
       rev_map.insert(
         &mut txn,
         "rev-ins-1",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
           "kind": "insert",
           "author": "Alice",
           "date": "2026-12-30T10:00:00Z",
@@ -400,7 +400,7 @@ mod tests {
       rev_map.insert(
         &mut txn,
         "rev-del-1",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
           "kind": "delete",
           "author": "Bob",
           "date": "2026-12-30T10:05:00Z"
@@ -410,7 +410,7 @@ mod tests {
       rev_map.insert(
         &mut txn,
         "rev-fmt-1",
-        crate::word_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
+        crate::text_doc::yjs_schema::json_to_yrs_any(&serde_json::json!({
           "kind": "format",
           "author": "Carol",
           "date": "2026-12-30T10:06:00Z"

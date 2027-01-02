@@ -2597,10 +2597,10 @@ async fn binding_shape_source_blob_gc_protection_and_conflict_supersession_invar
 async fn list_document_projections_excludes_word_documents() {
   use myoxus_application::{
     doc::DocService,
-    word_doc::{WordDocSeed, seed_word_doc_yjs},
+    text_doc::{TextDocSeed, seed_text_doc_yjs},
     workspace::WorkspaceService,
   };
-  use myoxus_domain::word_doc::{WordDocPackageFlavor, WordDocProtectedFlags};
+  use myoxus_domain::text_doc::{TextDocPackageFlavor, TextDocProtectedFlags};
   use myoxus_infrastructure::{doc::SqlxDocStore, workspace::SqlxWorkspaceStore};
   use sha2::{Digest, Sha256};
 
@@ -2625,23 +2625,23 @@ async fn list_document_projections_excludes_word_documents() {
   let word_doc_id = Uuid::new_v4();
   let pkg = b"PK\x03\x04gitsync-excluded-word-doc";
   let seeded_yjs =
-    seed_word_doc_yjs(&craft_wordmodel::Document::from_text("Excluded from GitSync")).expect("seed word doc yjs");
+    seed_text_doc_yjs(&craft_wordmodel::Document::from_text("Excluded from GitSync")).expect("seed word doc yjs");
   doc_service
     .page_lifecycle
-    .create_word_doc(
+    .create_text_doc(
       ws_id,
       word_doc_id,
       admin_id,
       "Native Word Doc",
       None,
-      WordDocSeed {
+      TextDocSeed {
         package_id: Uuid::new_v4(),
-        object_key: format!("word-doc-packages/{}", Uuid::new_v4()),
+        object_key: format!("text-doc-packages/{}", Uuid::new_v4()),
         package_sha256: Sha256::digest(pkg).into(),
         package_bytes: pkg.len() as u64,
         source_format: "docx".into(),
-        package_flavor: WordDocPackageFlavor::Docx,
-        protected_flags: WordDocProtectedFlags::default(),
+        package_flavor: TextDocPackageFlavor::Docx,
+        protected_flags: TextDocProtectedFlags::default(),
         seeded_yjs,
         folder_id: None,
       },

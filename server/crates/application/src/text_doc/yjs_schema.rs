@@ -67,7 +67,7 @@ pub const CELL_STORY_PREFIX: &str = "cell:";
 /// Story kind strings inside `stories[storyId].kind`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum WordDocStoryKind {
+pub enum TextDocStoryKind {
   Body,
   Header,
   Footer,
@@ -77,7 +77,7 @@ pub enum WordDocStoryKind {
   Cell,
 }
 
-impl WordDocStoryKind {
+impl TextDocStoryKind {
   #[must_use]
   pub const fn as_str(self) -> &'static str {
     match self {
@@ -95,14 +95,14 @@ impl WordDocStoryKind {
 /// Vertical merge state stored on each table cell in `myoxus:word-doc`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
-pub enum WordDocVMerge {
+pub enum TextDocVMerge {
   #[default]
   None,
   Restart,
   Continue,
 }
 
-impl WordDocVMerge {
+impl TextDocVMerge {
   #[must_use]
   pub const fn as_str(self) -> &'static str {
     match self {
@@ -113,7 +113,7 @@ impl WordDocVMerge {
   }
 }
 
-impl From<craft_wordmodel::props::VMerge> for WordDocVMerge {
+impl From<craft_wordmodel::props::VMerge> for TextDocVMerge {
   fn from(value: craft_wordmodel::props::VMerge) -> Self {
     match value {
       craft_wordmodel::props::VMerge::None => Self::None,
@@ -126,7 +126,7 @@ impl From<craft_wordmodel::props::VMerge> for WordDocVMerge {
 /// Revision metadata stored in `myoxus:word-doc.revisions[revId]`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocRevisionMeta {
+pub struct TextDocRevisionMeta {
   pub kind: craft_wordmodel::RevisionKind,
   pub author: String,
   pub date: String,
@@ -139,14 +139,14 @@ pub struct WordDocRevisionMeta {
 /// Break embed payload inside `para.text` (`Y.Text`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocBreakEmbed {
+pub struct TextDocBreakEmbed {
   pub kind: String,
   pub break_type: String,
 }
 
 /// Schema conversion error.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
-pub enum WordDocSchemaError {
+pub enum TextDocSchemaError {
   #[error("failed to serialize word-doc schema payload: {0}")]
   Serialize(String),
   #[error("unsupported numeric value in word-doc schema payload")]
@@ -155,24 +155,24 @@ pub enum WordDocSchemaError {
 
 /// Deterministic content-addressed SHA-256 reference (`"sha256:<hex>"`) for
 /// preserved `craft_wordmodel::graphic::Graphic` payloads stored in the active package.
-pub fn compute_graphic_opaque_ref(graphic: &craft_wordmodel::graphic::Graphic) -> Result<String, WordDocSchemaError> {
-  let bytes = serde_json::to_vec(graphic).map_err(|e| WordDocSchemaError::Serialize(e.to_string()))?;
+pub fn compute_graphic_opaque_ref(graphic: &craft_wordmodel::graphic::Graphic) -> Result<String, TextDocSchemaError> {
+  let bytes = serde_json::to_vec(graphic).map_err(|e| TextDocSchemaError::Serialize(e.to_string()))?;
   Ok(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))))
 }
 
 /// Deterministic content-addressed SHA-256 reference (`"sha256:<hex>"`) for
 /// preserved `craft_wordmodel::graphic::Embedded` (OLE / signature line) payloads.
-pub fn compute_embedded_ole_ref(embedded: &craft_wordmodel::graphic::Embedded) -> Result<String, WordDocSchemaError> {
-  let bytes = serde_json::to_vec(embedded).map_err(|e| WordDocSchemaError::Serialize(e.to_string()))?;
+pub fn compute_embedded_ole_ref(embedded: &craft_wordmodel::graphic::Embedded) -> Result<String, TextDocSchemaError> {
+  let bytes = serde_json::to_vec(embedded).map_err(|e| TextDocSchemaError::Serialize(e.to_string()))?;
   Ok(format!("sha256:{}", hex::encode(Sha256::digest(&bytes))))
 }
 
 /// Convert a [`serde_json::Value`] into [`yrs::Any`].
-pub fn json_to_yrs_any(value: &serde_json::Value) -> Result<Any, WordDocSchemaError> {
+pub fn json_to_yrs_any(value: &serde_json::Value) -> Result<Any, TextDocSchemaError> {
   match value {
     serde_json::Value::Null => Ok(Any::Null),
     serde_json::Value::Bool(v) => Ok(Any::Bool(*v)),
-    serde_json::Value::Number(v) => v.as_f64().map(Any::from).ok_or(WordDocSchemaError::UnsupportedNumber),
+    serde_json::Value::Number(v) => v.as_f64().map(Any::from).ok_or(TextDocSchemaError::UnsupportedNumber),
     serde_json::Value::String(v) => Ok(Any::String(v.clone().into())),
     serde_json::Value::Array(items) => items
       .iter()
@@ -188,7 +188,7 @@ pub fn json_to_yrs_any(value: &serde_json::Value) -> Result<Any, WordDocSchemaEr
 }
 
 /// Convert a [`serde_json::Value::Object`] into `yrs::types::Attrs` (`HashMap<Arc<str>, Any>`).
-pub fn json_object_to_attrs(value: &serde_json::Value) -> Result<HashMap<Arc<str>, Any>, WordDocSchemaError> {
+pub fn json_object_to_attrs(value: &serde_json::Value) -> Result<HashMap<Arc<str>, Any>, TextDocSchemaError> {
   let Some(obj) = value.as_object() else {
     return Ok(HashMap::new());
   };

@@ -16,8 +16,8 @@ use crate::auth::{AuthError, AuthResult};
 use crate::doc::compaction::DocCompactionService;
 use crate::doc::{
   DocCachePort, DocRevisionCheckedUpdateOutcome, DocSpaceKind, DocStore, DocSyncConnectionContext,
-  DocUpdatePersistenceResult, DocUpdateWrite, DocWriteTarget, InitialDocumentProvenance, ValidatedExternalYjsUpdate,
-  WordDocWriteMode,
+  DocUpdatePersistenceResult, DocUpdateWrite, DocWriteTarget, InitialDocumentProvenance, TextDocWriteMode,
+  ValidatedExternalYjsUpdate,
 };
 use crate::metrics::{MetricsCategory, MetricsService};
 
@@ -350,7 +350,7 @@ impl DocWriteService {
         client_capabilities,
         initial_provenance,
         validated_external_update,
-        word_doc_write_mode: WordDocWriteMode::BodyMutate,
+        text_doc_write_mode: TextDocWriteMode::BodyMutate,
         expected_revision: None,
       })
       .await?;

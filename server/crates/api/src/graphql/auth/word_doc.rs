@@ -12,15 +12,15 @@ use chrono::{DateTime, Utc};
 use myoxus_application::{
   auth::{AuthError, UserPreferenceDefaults},
   permission::{AccessController, DocResource, WorkspaceResource},
-  word_doc::{
-    BlankWordDocOptions, WordDocImportError, WordDocMaterializeError, WordDocPackageSelection, WordDocServiceError,
-    WordDocStoredRecord,
+  text_doc::{
+    BlankTextDocOptions, TextDocImportError, TextDocMaterializeError, TextDocPackageSelection, TextDocServiceError,
+    TextDocStoredRecord,
   },
 };
 use myoxus_domain::{
   entities::DocEditorKind,
   permission::{DocAction, WorkspaceAction},
-  word_doc::{WordDocEditProtection, WordDocPackageFlavor, WordDocProtectedFlags},
+  text_doc::{TextDocEditProtection, TextDocPackageFlavor, TextDocProtectedFlags},
 };
 use tracing::instrument;
 use uuid::Uuid;
@@ -29,7 +29,7 @@ use crate::{
   graphql::utils::{map_gql_error, require_session, resolve_doc_id},
   handlers::docx::resolve_workspace_word_fonts,
   state::ApiState,
-  word_doc_mcp::publish_word_doc_lifecycle_commit,
+  text_doc_mcp::publish_text_doc_lifecycle_commit,
 };
 
 /// OOXML package flavor stored for a native `WordDocument`.
@@ -42,13 +42,13 @@ pub enum WordDocPackageFlavorType {
   Dotm,
 }
 
-impl From<WordDocPackageFlavor> for WordDocPackageFlavorType {
-  fn from(value: WordDocPackageFlavor) -> Self {
+impl From<TextDocPackageFlavor> for WordDocPackageFlavorType {
+  fn from(value: TextDocPackageFlavor) -> Self {
     match value {
-      WordDocPackageFlavor::Docx => Self::Docx,
-      WordDocPackageFlavor::Docm => Self::Docm,
-      WordDocPackageFlavor::Dotx => Self::Dotx,
-      WordDocPackageFlavor::Dotm => Self::Dotm,
+      TextDocPackageFlavor::Docx => Self::Docx,
+      TextDocPackageFlavor::Docm => Self::Docm,
+      TextDocPackageFlavor::Dotx => Self::Dotx,
+      TextDocPackageFlavor::Dotm => Self::Dotm,
     }
   }
 }
@@ -64,14 +64,14 @@ pub enum WordDocEditProtectionType {
   FormattingOnly,
 }
 
-impl From<WordDocEditProtection> for WordDocEditProtectionType {
-  fn from(value: WordDocEditProtection) -> Self {
+impl From<TextDocEditProtection> for WordDocEditProtectionType {
+  fn from(value: TextDocEditProtection) -> Self {
     match value {
-      WordDocEditProtection::ReadOnly => Self::ReadOnly,
-      WordDocEditProtection::Comments => Self::Comments,
-      WordDocEditProtection::TrackedChanges => Self::TrackedChanges,
-      WordDocEditProtection::Forms => Self::Forms,
-      WordDocEditProtection::FormattingOnly => Self::FormattingOnly,
+      TextDocEditProtection::ReadOnly => Self::ReadOnly,
+      TextDocEditProtection::Comments => Self::Comments,
+      TextDocEditProtection::TrackedChanges => Self::TrackedChanges,
+      TextDocEditProtection::Forms => Self::Forms,
+      TextDocEditProtection::FormattingOnly => Self::FormattingOnly,
     }
   }
 }
@@ -92,8 +92,8 @@ pub struct WordDocProtectedFlagsType {
   pub can_unlock_in_place: bool,
 }
 
-impl From<WordDocProtectedFlags> for WordDocProtectedFlagsType {
-  fn from(flags: WordDocProtectedFlags) -> Self {
+impl From<TextDocProtectedFlags> for WordDocProtectedFlagsType {
+  fn from(flags: TextDocProtectedFlags) -> Self {
     let is_protected = !flags.is_empty();
     let can_unlock_in_place = is_protected && !flags.signed && !flags.write_protected;
     Self {
@@ -128,7 +128,7 @@ pub struct WordDocInfoType {
 
 impl WordDocInfoType {
   fn from_record(
-    record: WordDocStoredRecord,
+    record: TextDocStoredRecord,
     external_id: String,
     created_at: DateTime<Utc>,
     original_package_bytes: u64,
@@ -232,22 +232,22 @@ fn parse_workspace_id(raw: &ID) -> Result<Uuid> {
   Uuid::parse_str(raw.as_str()).map_err(|_| map_gql_error(AuthError::InvalidInput("invalid workspace_id".into())))
 }
 
-fn map_word_doc_gql_error(err: WordDocServiceError) -> Error {
+fn map_word_doc_gql_error(err: TextDocServiceError) -> Error {
   match err {
-    WordDocServiceError::Auth(auth_err) => map_gql_error(auth_err),
-    WordDocServiceError::Import(import_err) => match import_err {
-      WordDocImportError::InvalidPassword => map_gql_error(AuthError::InvalidInput("WORD_DOC_INVALID_PASSWORD".into())),
-      WordDocImportError::PasswordRequired => {
+    TextDocServiceError::Auth(auth_err) => map_gql_error(auth_err),
+    TextDocServiceError::Import(import_err) => match import_err {
+      TextDocImportError::InvalidPassword => map_gql_error(AuthError::InvalidInput("WORD_DOC_INVALID_PASSWORD".into())),
+      TextDocImportError::PasswordRequired => {
         map_gql_error(AuthError::InvalidInput("WORD_DOC_PASSWORD_REQUIRED".into()))
       }
-      WordDocImportError::TooLarge => map_gql_error(AuthError::InvalidInput("WORD_DOC_TOO_LARGE".into())),
-      WordDocImportError::MacroNotAllowed(_) | WordDocImportError::MimePolicyDenied(_) => {
+      TextDocImportError::TooLarge => map_gql_error(AuthError::InvalidInput("WORD_DOC_TOO_LARGE".into())),
+      TextDocImportError::MacroNotAllowed(_) | TextDocImportError::MimePolicyDenied(_) => {
         map_gql_error(AuthError::InvalidInput("WORD_DOC_MIME_BLOCKED".into()))
       }
       _ => map_gql_error(AuthError::InvalidInput("WORD_DOC_IMPORT_FAILED".into())),
     },
-    WordDocServiceError::Materialize(mat_err) => match mat_err {
-      WordDocMaterializeError::MailMerge(_) => {
+    TextDocServiceError::Materialize(mat_err) => match mat_err {
+      TextDocMaterializeError::MailMerge(_) => {
         map_gql_error(AuthError::InvalidInput("WORD_DOC_MAIL_MERGE_CONSENT_REQUIRED".into()))
       }
       _ => map_gql_error(AuthError::Storage("word document materialization failed".into())),
@@ -293,14 +293,14 @@ pub async fn word_doc_info(ctx: &Context<'_>, workspace_id: ID, doc_id: ID) -> R
   };
   let service = state.word_doc_service();
   let record = service
-    .read_record(&source, WordDocPackageSelection::Current)
+    .read_record(&source, TextDocPackageSelection::Current)
     .await
     .map_err(map_gql_error)?;
   let original_package_bytes = if record.original_package_id == record.head_package_id {
     record.selected_package.package_bytes
   } else {
     service
-      .read_record(&source, WordDocPackageSelection::Original)
+      .read_record(&source, TextDocPackageSelection::Original)
       .await
       .map_err(map_gql_error)?
       .selected_package
@@ -344,7 +344,7 @@ pub async fn create_word_doc(ctx: &Context<'_>, input: CreateWordDocInput) -> Re
     .create_blank(
       workspace_uuid,
       snapshot.user.id,
-      BlankWordDocOptions {
+      BlankTextDocOptions {
         title,
         folder_id,
         locale: Some(locale),
@@ -356,7 +356,7 @@ pub async fn create_word_doc(ctx: &Context<'_>, input: CreateWordDocInput) -> Re
     .await
     .map_err(map_gql_error)?;
 
-  publish_word_doc_lifecycle_commit(&state, workspace_uuid, snapshot.user.id, &created.commit).await;
+  publish_text_doc_lifecycle_commit(&state, workspace_uuid, snapshot.user.id, &created.commit).await;
 
   Ok(WordDocMutationResultType {
     doc_id: created.commit.document.external_id,
@@ -398,7 +398,7 @@ pub async fn rename_word_doc(ctx: &Context<'_>, input: RenameWordDocInput) -> Re
   if meta.blocked {
     return Err(map_gql_error(AuthError::ActionForbidden));
   }
-  if meta.editor_kind != DocEditorKind::WordDocument {
+  if meta.editor_kind != DocEditorKind::TextDocument {
     return Err(map_gql_error(AuthError::InvalidInput(
       "WORD_DOC_NOT_A_WORD_DOCUMENT".into(),
     )));
@@ -415,7 +415,7 @@ pub async fn rename_word_doc(ctx: &Context<'_>, input: RenameWordDocInput) -> Re
     .await
     .map_err(map_gql_error)?;
 
-  publish_word_doc_lifecycle_commit(&state, workspace_uuid, snapshot.user.id, &commit).await;
+  publish_text_doc_lifecycle_commit(&state, workspace_uuid, snapshot.user.id, &commit).await;
 
   Ok(RenameWordDocResultType {
     doc_id: commit.document.external_id,
@@ -454,7 +454,7 @@ pub async fn duplicate_word_doc(ctx: &Context<'_>, input: DuplicateWordDocInput)
   }
   .map_err(map_word_doc_gql_error)?;
 
-  publish_word_doc_lifecycle_commit(&state, workspace_uuid, snapshot.user.id, &created.commit).await;
+  publish_text_doc_lifecycle_commit(&state, workspace_uuid, snapshot.user.id, &created.commit).await;
 
   Ok(WordDocMutationResultType {
     doc_id: created.commit.document.external_id,
@@ -491,7 +491,7 @@ pub async fn instantiate_word_doc_template(
     .await
     .map_err(map_word_doc_gql_error)?;
 
-  publish_word_doc_lifecycle_commit(&state, workspace_uuid, snapshot.user.id, &created.commit).await;
+  publish_text_doc_lifecycle_commit(&state, workspace_uuid, snapshot.user.id, &created.commit).await;
 
   Ok(WordDocMutationResultType {
     doc_id: created.commit.document.external_id,
@@ -551,6 +551,6 @@ pub async fn unlock_word_doc_protection(
 
   Ok(UnlockWordDocProtectionResultType {
     doc_id: external_id,
-    protected_flags: WordDocProtectedFlags::default().into(),
+    protected_flags: TextDocProtectedFlags::default().into(),
   })
 }

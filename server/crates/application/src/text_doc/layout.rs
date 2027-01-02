@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
-use myoxus_domain::word_doc::WordDocMarkupViewMode;
+use myoxus_domain::text_doc::TextDocMarkupViewMode;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tracing::warn;
@@ -144,12 +144,12 @@ fn ensure_baseline_server_fonts() {
               }
             }
             Err(err) => {
-              warn!(file = filename, error = %err, "word_doc::layout: skipping invalid baseline server font");
+              warn!(file = filename, error = %err, "text_doc::layout: skipping invalid baseline server font");
             }
           },
           Ok(_) => {}
           Err(err) => {
-            warn!(file = filename, error = %err, "word_doc::layout: baseline server font unreadable");
+            warn!(file = filename, error = %err, "text_doc::layout: baseline server font unreadable");
           }
         }
       }
@@ -179,7 +179,7 @@ pub fn register_approved_server_fonts(font_blobs: &[Vec<u8>]) -> usize {
         added = added.saturating_add(db.add_font(bytes.clone()));
       }
       Err(err) => {
-        warn!(error = %err, "word_doc::layout: skipping unapproved server font");
+        warn!(error = %err, "text_doc::layout: skipping unapproved server font");
       }
     }
   }
@@ -189,7 +189,7 @@ pub fn register_approved_server_fonts(font_blobs: &[Vec<u8>]) -> usize {
 /// Page orientation derived from laid-out physical page dimensions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum WordDocOrientation {
+pub enum TextDocOrientation {
   Portrait,
   Landscape,
 }
@@ -197,7 +197,7 @@ pub enum WordDocOrientation {
 /// Physical dimensions and orientation for a single laid-out page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocPageMetrics {
+pub struct TextDocPageMetrics {
   pub page_index: usize,
   pub page_number: usize,
   /// Physical page width in points (`1/72 in`), excluding any comment-balloon strip.
@@ -206,13 +206,13 @@ pub struct WordDocPageMetrics {
   pub height_pt: f32,
   /// Width of the comment-balloon markup strip (`0.0` when `show_comments` is false or unused).
   pub markup_width_pt: f32,
-  pub orientation: WordDocOrientation,
+  pub orientation: TextDocOrientation,
 }
 
 /// Heading outline entry resolved to its laid-out page target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocOutlineTarget {
+pub struct TextDocOutlineTarget {
   /// Heading outline level (`1..=9`).
   pub level: u8,
   pub title: String,
@@ -223,26 +223,26 @@ pub struct WordDocOutlineTarget {
 /// Laid-out document metrics returned by [`inspect_layout_metrics`].
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WordDocLayoutMetrics {
+pub struct TextDocLayoutMetrics {
   pub page_count: usize,
-  pub pages: Vec<WordDocPageMetrics>,
-  pub outline: Vec<WordDocOutlineTarget>,
+  pub pages: Vec<TextDocPageMetrics>,
+  pub outline: Vec<TextDocOutlineTarget>,
 }
 
 /// Options for rendering an on-demand PNG page preview.
 #[derive(Debug, Clone, PartialEq)]
-pub struct WordDocPreviewOptions {
-  pub markup_mode: WordDocMarkupViewMode,
+pub struct TextDocPreviewOptions {
+  pub markup_mode: TextDocMarkupViewMode,
   pub show_comments: bool,
   /// Render DPI (`36.0..=300.0`, default `144.0`).
   pub dpi: f32,
   pub dark_mode: bool,
 }
 
-impl Default for WordDocPreviewOptions {
+impl Default for TextDocPreviewOptions {
   fn default() -> Self {
     Self {
-      markup_mode: WordDocMarkupViewMode::NoMarkup,
+      markup_mode: TextDocMarkupViewMode::NoMarkup,
       show_comments: false,
       dpi: DEFAULT_PREVIEW_DPI,
       dark_mode: false,
@@ -252,7 +252,7 @@ impl Default for WordDocPreviewOptions {
 
 /// Rendered PNG preview bytes and geometry for a single page.
 #[derive(Debug, Clone, PartialEq)]
-pub struct WordDocRenderedPage {
+pub struct TextDocRenderedPage {
   pub page_index: usize,
   pub width_px: u32,
   pub height_px: u32,
@@ -263,18 +263,18 @@ pub struct WordDocRenderedPage {
 
 /// Options for selectable native WordCraft PDF export.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct WordDocPdfOptions {
-  pub markup_mode: WordDocMarkupViewMode,
+pub struct TextDocPdfOptions {
+  pub markup_mode: TextDocMarkupViewMode,
   pub show_comments: bool,
   pub title: Option<String>,
   pub author: Option<String>,
   pub tagged: bool,
 }
 
-impl Default for WordDocPdfOptions {
+impl Default for TextDocPdfOptions {
   fn default() -> Self {
     Self {
-      markup_mode: WordDocMarkupViewMode::NoMarkup,
+      markup_mode: TextDocMarkupViewMode::NoMarkup,
       show_comments: false,
       title: None,
       author: None,
@@ -285,7 +285,7 @@ impl Default for WordDocPdfOptions {
 
 /// Fail-closed layout, preview rendering, and PDF export errors.
 #[derive(Debug, Error, PartialEq)]
-pub enum WordDocLayoutError {
+pub enum TextDocLayoutError {
   #[error("failed to bridge shared document model for layout: {0}")]
   ConversionFailed(String),
   #[error("document page count {pages} exceeds cap of {max_pages}")]
@@ -356,28 +356,28 @@ impl Default for LayoutBudgets {
 /// outline targets) for `&craft_wordmodel::Document`.
 pub fn inspect_layout_metrics(
   doc: &craft_wordmodel::Document,
-  markup_mode: WordDocMarkupViewMode,
+  markup_mode: TextDocMarkupViewMode,
   show_comments: bool,
-) -> Result<WordDocLayoutMetrics, WordDocLayoutError> {
+) -> Result<TextDocLayoutMetrics, TextDocLayoutError> {
   inspect_layout_metrics_with_budgets(doc, markup_mode, show_comments, LayoutBudgets::default())
 }
 
 fn inspect_layout_metrics_with_budgets(
   doc: &craft_wordmodel::Document,
-  markup_mode: WordDocMarkupViewMode,
+  markup_mode: TextDocMarkupViewMode,
   show_comments: bool,
   budgets: LayoutBudgets,
-) -> Result<WordDocLayoutMetrics, WordDocLayoutError> {
+) -> Result<TextDocLayoutMetrics, TextDocLayoutError> {
   ensure_baseline_server_fonts();
   let (wd_doc, layout) = prepare_and_layout(doc, markup_mode, show_comments, budgets)?;
-  let pages: Vec<WordDocPageMetrics> = layout
+  let pages: Vec<TextDocPageMetrics> = layout
     .pages
     .iter()
     .enumerate()
     .map(|(page_index, page)| page_metrics(page_index, page))
     .collect();
   let outline = extract_outline_targets(&wd_doc, &layout, markup_mode);
-  Ok(WordDocLayoutMetrics {
+  Ok(TextDocLayoutMetrics {
     page_count: pages.len(),
     pages,
     outline,
@@ -388,19 +388,19 @@ fn inspect_layout_metrics_with_budgets(
 pub fn render_page_png(
   doc: &craft_wordmodel::Document,
   page_index: usize,
-  opts: &WordDocPreviewOptions,
-) -> Result<WordDocRenderedPage, WordDocLayoutError> {
+  opts: &TextDocPreviewOptions,
+) -> Result<TextDocRenderedPage, TextDocLayoutError> {
   render_page_png_with_budgets(doc, page_index, opts, LayoutBudgets::default())
 }
 
 fn render_page_png_with_budgets(
   doc: &craft_wordmodel::Document,
   page_index: usize,
-  opts: &WordDocPreviewOptions,
+  opts: &TextDocPreviewOptions,
   budgets: LayoutBudgets,
-) -> Result<WordDocRenderedPage, WordDocLayoutError> {
+) -> Result<TextDocRenderedPage, TextDocLayoutError> {
   if !opts.dpi.is_finite() || opts.dpi < MIN_PREVIEW_DPI || opts.dpi > MAX_PREVIEW_DPI {
-    return Err(WordDocLayoutError::DpiOutOfRange {
+    return Err(TextDocLayoutError::DpiOutOfRange {
       dpi: opts.dpi,
       min_dpi: MIN_PREVIEW_DPI,
       max_dpi: MAX_PREVIEW_DPI,
@@ -411,7 +411,7 @@ fn render_page_png_with_budgets(
   let (wd_doc, layout) = prepare_and_layout(doc, opts.markup_mode, opts.show_comments, budgets)?;
   let page_count = layout.pages.len();
   let Some(page) = layout.pages.get(page_index) else {
-    return Err(WordDocLayoutError::PageOutOfBounds { page_index, page_count });
+    return Err(TextDocLayoutError::PageOutOfBounds { page_index, page_count });
   };
 
   let scale = opts.dpi / 72.0;
@@ -434,7 +434,7 @@ fn render_page_png_with_budgets(
     } else {
       0
     };
-    return Err(WordDocLayoutError::PixelBudgetExceeded {
+    return Err(TextDocLayoutError::PixelBudgetExceeded {
       width_px,
       height_px,
       pixels: u64::from(width_px).saturating_mul(u64::from(height_px)),
@@ -445,7 +445,7 @@ fn render_page_png_with_budgets(
   let height_px = height_px_f as u32;
   let pixels = u64::from(width_px).saturating_mul(u64::from(height_px));
   if pixels > MAX_PREVIEW_PIXELS {
-    return Err(WordDocLayoutError::PixelBudgetExceeded {
+    return Err(TextDocLayoutError::PixelBudgetExceeded {
       width_px,
       height_px,
       pixels,
@@ -461,18 +461,18 @@ fn render_page_png_with_budgets(
   };
   let rendered = render_page(&wd_doc, page, scale, &render_opts);
   if rendered.width == 0 || rendered.height == 0 {
-    return Err(WordDocLayoutError::RenderFailed(
+    return Err(TextDocLayoutError::RenderFailed(
       "rasterizer returned an empty surface".to_owned(),
     ));
   }
   let png_bytes = rendered.to_png();
   if png_bytes.is_empty() {
-    return Err(WordDocLayoutError::RenderFailed(
+    return Err(TextDocLayoutError::RenderFailed(
       "PNG encoder returned empty output".to_owned(),
     ));
   }
   let metrics = page_metrics(page_index, page);
-  Ok(WordDocRenderedPage {
+  Ok(TextDocRenderedPage {
     page_index,
     width_px: rendered.width,
     height_px: rendered.height,
@@ -483,47 +483,47 @@ fn render_page_png_with_budgets(
 }
 
 /// Export selectable PDF bytes for `&craft_wordmodel::Document`, honoring
-/// [`WordDocMarkupViewMode`] and `show_comments`.
+/// [`TextDocMarkupViewMode`] and `show_comments`.
 pub fn export_pdf_bytes(
   doc: &craft_wordmodel::Document,
-  opts: &WordDocPdfOptions,
-) -> Result<Vec<u8>, WordDocLayoutError> {
+  opts: &TextDocPdfOptions,
+) -> Result<Vec<u8>, TextDocLayoutError> {
   export_pdf_bytes_with_budgets(doc, opts, LayoutBudgets::default())
 }
 
 fn export_pdf_bytes_with_budgets(
   doc: &craft_wordmodel::Document,
-  opts: &WordDocPdfOptions,
+  opts: &TextDocPdfOptions,
   budgets: LayoutBudgets,
-) -> Result<Vec<u8>, WordDocLayoutError> {
+) -> Result<Vec<u8>, TextDocLayoutError> {
   ensure_baseline_server_fonts();
   let (wd_doc, layout) = prepare_and_layout(doc, opts.markup_mode, opts.show_comments, budgets)?;
   let pdf_opts = pdf_options_for(opts);
   wordcraft_pdf::export_layout(&wd_doc, &layout, &pdf_opts)
-    .map_err(|err| WordDocLayoutError::PdfExportFailed(err.to_string()))
+    .map_err(|err| TextDocLayoutError::PdfExportFailed(err.to_string()))
 }
 
 /// Prepare and lay out `&craft_wordmodel::Document` with approved server fonts
 /// and standard safety budgets for sibling modules (e.g. dynamic field / TOC refresh).
 pub(crate) fn layout_for_fields(
   doc: &craft_wordmodel::Document,
-  markup_mode: WordDocMarkupViewMode,
+  markup_mode: TextDocMarkupViewMode,
   show_comments: bool,
-) -> Result<(Document, DocLayout), WordDocLayoutError> {
+) -> Result<(Document, DocLayout), TextDocLayoutError> {
   ensure_baseline_server_fonts();
   prepare_and_layout(doc, markup_mode, show_comments, LayoutBudgets::default())
 }
 
 fn prepare_and_layout(
   doc: &craft_wordmodel::Document,
-  markup_mode: WordDocMarkupViewMode,
+  markup_mode: TextDocMarkupViewMode,
   show_comments: bool,
   budgets: LayoutBudgets,
-) -> Result<(Document, DocLayout), WordDocLayoutError> {
+) -> Result<(Document, DocLayout), TextDocLayoutError> {
   let mut wd_doc = wordcraft_docx::from_shared_model(doc.clone())
-    .map_err(|err| WordDocLayoutError::ConversionFailed(err.to_string()))?;
+    .map_err(|err| TextDocLayoutError::ConversionFailed(err.to_string()))?;
 
-  if markup_mode == WordDocMarkupViewMode::Original {
+  if markup_mode == TextDocMarkupViewMode::Original {
     revert_revisions_for_original_view(&mut wd_doc);
   }
   let pre_work = enforce_document_budgets(&wd_doc, budgets)?;
@@ -540,24 +540,24 @@ fn prepare_and_layout(
   let layout =
     wordcraft_layout::layout_with_limits(&wd_doc, &mut cache, &layout_opts, limits).map_err(|err| match err {
       LayoutLimitError::PageCapExceeded { pages, max_pages } => {
-        WordDocLayoutError::PageCapExceeded { pages, max_pages }
+        TextDocLayoutError::PageCapExceeded { pages, max_pages }
       }
-      LayoutLimitError::WorkBudgetExceeded { units, max_units } => WordDocLayoutError::WorkBudgetExceeded {
+      LayoutLimitError::WorkBudgetExceeded { units, max_units } => TextDocLayoutError::WorkBudgetExceeded {
         reason: format!("in-layout work {units} exceeds cap {max_units}"),
       },
       LayoutLimitError::TimeBudgetExceeded { elapsed_ms, max_ms } => {
-        WordDocLayoutError::TimeBudgetExceeded { elapsed_ms, max_ms }
+        TextDocLayoutError::TimeBudgetExceeded { elapsed_ms, max_ms }
       }
     })?;
   let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
   if elapsed_ms > budgets.max_time_ms {
-    return Err(WordDocLayoutError::TimeBudgetExceeded {
+    return Err(TextDocLayoutError::TimeBudgetExceeded {
       elapsed_ms,
       max_ms: budgets.max_time_ms,
     });
   }
   if layout.pages.len() > budgets.max_pages {
-    return Err(WordDocLayoutError::PageCapExceeded {
+    return Err(TextDocLayoutError::PageCapExceeded {
       pages: layout.pages.len(),
       max_pages: budgets.max_pages,
     });
@@ -565,27 +565,27 @@ fn prepare_and_layout(
   Ok((wd_doc, layout))
 }
 
-fn layout_options_for(markup_mode: WordDocMarkupViewMode, show_comments: bool) -> LayoutOptions {
+fn layout_options_for(markup_mode: TextDocMarkupViewMode, show_comments: bool) -> LayoutOptions {
   match markup_mode {
-    WordDocMarkupViewMode::AllMarkup => LayoutOptions {
+    TextDocMarkupViewMode::AllMarkup => LayoutOptions {
       hide_deleted: false,
       comment_balloons: show_comments,
       output_page_refs: true,
       ..Default::default()
     },
-    WordDocMarkupViewMode::SimpleMarkup => LayoutOptions {
+    TextDocMarkupViewMode::SimpleMarkup => LayoutOptions {
       hide_deleted: true,
       comment_balloons: show_comments,
       output_page_refs: true,
       ..Default::default()
     },
-    WordDocMarkupViewMode::NoMarkup => LayoutOptions {
+    TextDocMarkupViewMode::NoMarkup => LayoutOptions {
       hide_deleted: true,
       comment_balloons: show_comments,
       output_page_refs: true,
       ..Default::default()
     },
-    WordDocMarkupViewMode::Original => LayoutOptions {
+    TextDocMarkupViewMode::Original => LayoutOptions {
       hide_deleted: false,
       comment_balloons: show_comments,
       output_page_refs: true,
@@ -594,13 +594,13 @@ fn layout_options_for(markup_mode: WordDocMarkupViewMode, show_comments: bool) -
   }
 }
 
-fn markup_options_for(markup_mode: WordDocMarkupViewMode, show_comments: bool) -> MarkupOptions {
+fn markup_options_for(markup_mode: TextDocMarkupViewMode, show_comments: bool) -> MarkupOptions {
   match markup_mode {
-    WordDocMarkupViewMode::AllMarkup => MarkupOptions {
+    TextDocMarkupViewMode::AllMarkup => MarkupOptions {
       comments: show_comments,
       ..Default::default()
     },
-    WordDocMarkupViewMode::SimpleMarkup => MarkupOptions {
+    TextDocMarkupViewMode::SimpleMarkup => MarkupOptions {
       comments: show_comments,
       insertions_deletions: true,
       formatting: false,
@@ -611,21 +611,21 @@ fn markup_options_for(markup_mode: WordDocMarkupViewMode, show_comments: bool) -
       changed_lines: ChangeBar::Outside,
       ..Default::default()
     },
-    WordDocMarkupViewMode::NoMarkup | WordDocMarkupViewMode::Original => MarkupOptions {
+    TextDocMarkupViewMode::NoMarkup | TextDocMarkupViewMode::Original => MarkupOptions {
       comments: show_comments,
       ..Default::default()
     },
   }
 }
 
-fn display_options_for(markup_mode: WordDocMarkupViewMode, show_comments: bool) -> DisplayOptions {
+fn display_options_for(markup_mode: TextDocMarkupViewMode, show_comments: bool) -> DisplayOptions {
   DisplayOptions {
     marks: false,
     dim_header: false,
     dim_body: false,
     markup: matches!(
       markup_mode,
-      WordDocMarkupViewMode::AllMarkup | WordDocMarkupViewMode::SimpleMarkup
+      TextDocMarkupViewMode::AllMarkup | TextDocMarkupViewMode::SimpleMarkup
     ),
     placeholders: false,
     revisions: markup_options_for(markup_mode, show_comments),
@@ -633,14 +633,14 @@ fn display_options_for(markup_mode: WordDocMarkupViewMode, show_comments: bool) 
   }
 }
 
-fn pdf_options_for(opts: &WordDocPdfOptions) -> PdfOptions {
+fn pdf_options_for(opts: &TextDocPdfOptions) -> PdfOptions {
   PdfOptions {
     title: opts.title.clone(),
     author: opts.author.clone(),
     tagged: opts.tagged,
     include_markup: matches!(
       opts.markup_mode,
-      WordDocMarkupViewMode::AllMarkup | WordDocMarkupViewMode::SimpleMarkup
+      TextDocMarkupViewMode::AllMarkup | TextDocMarkupViewMode::SimpleMarkup
     ),
     comments: opts.show_comments,
     revisions: markup_options_for(opts.markup_mode, opts.show_comments),
@@ -648,7 +648,7 @@ fn pdf_options_for(opts: &WordDocPdfOptions) -> PdfOptions {
   }
 }
 
-fn page_metrics(page_index: usize, page: &Page) -> WordDocPageMetrics {
+fn page_metrics(page_index: usize, page: &Page) -> TextDocPageMetrics {
   let markup_width_pt = if page.markup.is_finite() && page.markup > 0.0 {
     page.markup
   } else {
@@ -661,11 +661,11 @@ fn page_metrics(page_index: usize, page: &Page) -> WordDocPageMetrics {
   };
   let height_pt = page.h.max(1.0);
   let orientation = if width_pt > height_pt {
-    WordDocOrientation::Landscape
+    TextDocOrientation::Landscape
   } else {
-    WordDocOrientation::Portrait
+    TextDocOrientation::Portrait
   };
-  WordDocPageMetrics {
+  TextDocPageMetrics {
     page_index,
     page_number: page_index + 1,
     width_pt,
@@ -678,11 +678,11 @@ fn page_metrics(page_index: usize, page: &Page) -> WordDocPageMetrics {
 fn extract_outline_targets(
   doc: &Document,
   layout: &DocLayout,
-  markup_mode: WordDocMarkupViewMode,
-) -> Vec<WordDocOutlineTarget> {
+  markup_mode: TextDocMarkupViewMode,
+) -> Vec<TextDocOutlineTarget> {
   let hide_deleted = matches!(
     markup_mode,
-    WordDocMarkupViewMode::NoMarkup | WordDocMarkupViewMode::SimpleMarkup
+    TextDocMarkupViewMode::NoMarkup | TextDocMarkupViewMode::SimpleMarkup
   );
   let mut out = Vec::new();
   for (page_index, page) in layout.pages.iter().enumerate() {
@@ -737,7 +737,7 @@ fn extract_outline_targets(
       if title.is_empty() {
         continue;
       }
-      out.push(WordDocOutlineTarget {
+      out.push(TextDocOutlineTarget {
         level: level.min(8) + 1,
         title,
         page_index,
@@ -751,7 +751,7 @@ fn extract_outline_targets(
   out
 }
 
-fn validate_section_geometry(sect: &SectionProps) -> Result<(), WordDocLayoutError> {
+fn validate_section_geometry(sect: &SectionProps) -> Result<(), TextDocLayoutError> {
   let w = sect.page_w;
   let h = sect.page_h;
   if !w.is_finite()
@@ -759,7 +759,7 @@ fn validate_section_geometry(sect: &SectionProps) -> Result<(), WordDocLayoutErr
     || !(MIN_PAGE_SIDE_PT..=MAX_PAGE_SIDE_PT).contains(&w)
     || !(MIN_PAGE_SIDE_PT..=MAX_PAGE_SIDE_PT).contains(&h)
   {
-    return Err(WordDocLayoutError::PageSizeOutOfBounds {
+    return Err(TextDocLayoutError::PageSizeOutOfBounds {
       width_pt: w,
       height_pt: h,
     });
@@ -774,7 +774,7 @@ fn validate_section_geometry(sect: &SectionProps) -> Result<(), WordDocLayoutErr
     sect.footer,
   ];
   if margins.iter().any(|m| !m.is_finite() || *m < 0.0) {
-    return Err(WordDocLayoutError::PageSizeOutOfBounds {
+    return Err(TextDocLayoutError::PageSizeOutOfBounds {
       width_pt: w,
       height_pt: h,
     });
@@ -782,7 +782,7 @@ fn validate_section_geometry(sect: &SectionProps) -> Result<(), WordDocLayoutErr
   let content_w = w - sect.margin_left - sect.margin_right - sect.gutter;
   let content_h = h - sect.margin_top - sect.margin_bottom;
   if content_w < MIN_CONTENT_SPAN_PT || content_h < MIN_CONTENT_SPAN_PT {
-    return Err(WordDocLayoutError::PageSizeOutOfBounds {
+    return Err(TextDocLayoutError::PageSizeOutOfBounds {
       width_pt: w,
       height_pt: h,
     });
@@ -799,12 +799,12 @@ struct BudgetCounters {
   freeform_paths: usize,
 }
 
-fn enforce_document_budgets(doc: &Document, budgets: LayoutBudgets) -> Result<usize, WordDocLayoutError> {
+fn enforce_document_budgets(doc: &Document, budgets: LayoutBudgets) -> Result<usize, TextDocLayoutError> {
   validate_section_geometry(&doc.last_section)?;
   if let Some(wm) = &doc.settings.watermark
     && wm.text.chars().count() > WATERMARK_MAX_CHARS * 4
   {
-    return Err(WordDocLayoutError::GeometryCapExceeded(
+    return Err(TextDocLayoutError::GeometryCapExceeded(
       "watermark text exceeds cap".to_owned(),
     ));
   }
@@ -813,7 +813,7 @@ fn enforce_document_budgets(doc: &Document, budgets: LayoutBudgets) -> Result<us
     .saturating_add(3)
     .saturating_add(3);
   if total_stories > budgets.max_stories {
-    return Err(WordDocLayoutError::WorkBudgetExceeded {
+    return Err(TextDocLayoutError::WorkBudgetExceeded {
       reason: format!("story count {total_stories} exceeds cap {}", budgets.max_stories),
     });
   }
@@ -839,10 +839,10 @@ fn enforce_document_budgets(doc: &Document, budgets: LayoutBudgets) -> Result<us
   Ok(counters.work_units)
 }
 
-fn add_work(counters: &mut BudgetCounters, units: usize, budgets: LayoutBudgets) -> Result<(), WordDocLayoutError> {
+fn add_work(counters: &mut BudgetCounters, units: usize, budgets: LayoutBudgets) -> Result<(), TextDocLayoutError> {
   counters.work_units = counters.work_units.saturating_add(units);
   if counters.work_units > budgets.max_work_units {
-    return Err(WordDocLayoutError::WorkBudgetExceeded {
+    return Err(TextDocLayoutError::WorkBudgetExceeded {
       reason: format!(
         "estimated layout work {} exceeds cap {}",
         counters.work_units, budgets.max_work_units
@@ -857,16 +857,16 @@ fn check_blocks(
   budgets: LayoutBudgets,
   counters: &mut BudgetCounters,
   table_depth: usize,
-) -> Result<(), WordDocLayoutError> {
+) -> Result<(), TextDocLayoutError> {
   if table_depth > 18 {
-    return Err(WordDocLayoutError::WorkBudgetExceeded {
+    return Err(TextDocLayoutError::WorkBudgetExceeded {
       reason: format!("table nesting depth {table_depth} exceeds cap 18"),
     });
   }
   for block in blocks {
     counters.blocks = counters.blocks.saturating_add(1);
     if counters.blocks > budgets.max_total_blocks {
-      return Err(WordDocLayoutError::WorkBudgetExceeded {
+      return Err(TextDocLayoutError::WorkBudgetExceeded {
         reason: format!(
           "block count {} exceeds cap {}",
           counters.blocks, budgets.max_total_blocks
@@ -880,7 +880,7 @@ fn check_blocks(
         }
         counters.text_bytes = counters.text_bytes.saturating_add(p.text.len());
         if counters.text_bytes > budgets.max_text_bytes {
-          return Err(WordDocLayoutError::WorkBudgetExceeded {
+          return Err(TextDocLayoutError::WorkBudgetExceeded {
             reason: format!(
               "cumulative text bytes {} exceeds cap {}",
               counters.text_bytes, budgets.max_text_bytes
@@ -911,9 +911,9 @@ fn check_blocks(
   Ok(())
 }
 
-fn check_stroke_width(stroke_width: f32, context: &str) -> Result<(), WordDocLayoutError> {
+fn check_stroke_width(stroke_width: f32, context: &str) -> Result<(), TextDocLayoutError> {
   if !stroke_width.is_finite() || stroke_width < 0.0 || stroke_width > 2000.0 {
-    return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+    return Err(TextDocLayoutError::GeometryCapExceeded(format!(
       "{context} stroke width out of bounds"
     )));
   }
@@ -924,10 +924,10 @@ fn check_line_dash(
   dash: &LineDash,
   budgets: LayoutBudgets,
   counters: &mut BudgetCounters,
-) -> Result<(), WordDocLayoutError> {
+) -> Result<(), TextDocLayoutError> {
   if let LineDash::Custom(stops) = dash {
     if stops.len() > budgets.max_dash_elements {
-      return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+      return Err(TextDocLayoutError::GeometryCapExceeded(format!(
         "custom dash elements {} exceeds cap {}",
         stops.len(),
         budgets.max_dash_elements
@@ -942,10 +942,10 @@ fn check_fill(
   fill: Option<&Fill>,
   budgets: LayoutBudgets,
   counters: &mut BudgetCounters,
-) -> Result<(), WordDocLayoutError> {
+) -> Result<(), TextDocLayoutError> {
   if let Some(Fill::Gradient(grad)) = fill {
     if grad.stops.len() > budgets.max_gradient_stops {
-      return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+      return Err(TextDocLayoutError::GeometryCapExceeded(format!(
         "gradient stops {} exceeds cap {}",
         grad.stops.len(),
         budgets.max_gradient_stops
@@ -960,12 +960,12 @@ fn check_char_props(
   props: &CharProps,
   budgets: LayoutBudgets,
   counters: &mut BudgetCounters,
-) -> Result<(), WordDocLayoutError> {
+) -> Result<(), TextDocLayoutError> {
   if let Some(effects) = props.text_effects.as_deref()
     && let Some(TextFill::Gradient { stops, .. }) = effects.fill.as_ref()
   {
     if stops.len() > budgets.max_gradient_stops {
-      return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+      return Err(TextDocLayoutError::GeometryCapExceeded(format!(
         "text gradient stops {} exceeds cap {}",
         stops.len(),
         budgets.max_gradient_stops
@@ -981,9 +981,9 @@ fn check_inline_object(
   budgets: LayoutBudgets,
   counters: &mut BudgetCounters,
   group_depth: usize,
-) -> Result<(), WordDocLayoutError> {
+) -> Result<(), TextDocLayoutError> {
   if group_depth > budgets.max_group_depth {
-    return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+    return Err(TextDocLayoutError::GeometryCapExceeded(format!(
       "group/clip nesting depth {group_depth} exceeds cap {}",
       budgets.max_group_depth
     )));
@@ -1002,7 +1002,7 @@ fn check_inline_object(
       check_line_dash(&extra.dash, budgets, counters)?;
       if let Some(ff) = freeform {
         if ff.paths.len() > budgets.max_freeform_paths_per_object {
-          return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+          return Err(TextDocLayoutError::GeometryCapExceeded(format!(
             "freeform path count {} exceeds cap {}",
             ff.paths.len(),
             budgets.max_freeform_paths_per_object
@@ -1010,7 +1010,7 @@ fn check_inline_object(
         }
         counters.freeform_paths = counters.freeform_paths.saturating_add(ff.paths.len());
         if counters.freeform_paths > budgets.max_total_freeform_paths {
-          return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+          return Err(TextDocLayoutError::GeometryCapExceeded(format!(
             "cumulative freeform path count {} exceeds cap {}",
             counters.freeform_paths, budgets.max_total_freeform_paths
           )));
@@ -1063,16 +1063,16 @@ fn record_curve_segments(
   segs: usize,
   budgets: LayoutBudgets,
   counters: &mut BudgetCounters,
-) -> Result<(), WordDocLayoutError> {
+) -> Result<(), TextDocLayoutError> {
   if segs > budgets.max_curve_segments_per_object {
-    return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+    return Err(TextDocLayoutError::GeometryCapExceeded(format!(
       "object curve/point count {segs} exceeds cap {}",
       budgets.max_curve_segments_per_object
     )));
   }
   counters.curve_segments = counters.curve_segments.saturating_add(segs);
   if counters.curve_segments > budgets.max_total_curve_segments {
-    return Err(WordDocLayoutError::GeometryCapExceeded(format!(
+    return Err(TextDocLayoutError::GeometryCapExceeded(format!(
       "cumulative curve/point count {} exceeds cap {}",
       counters.curve_segments, budgets.max_total_curve_segments
     )));
@@ -1569,7 +1569,7 @@ mod tests {
     let unknown_family = "ExternalSubsetNeverLoaded";
     let doc = complex_multipage_document(unknown_family);
 
-    let metrics = inspect_layout_metrics(&doc, WordDocMarkupViewMode::NoMarkup, false)
+    let metrics = inspect_layout_metrics(&doc, TextDocMarkupViewMode::NoMarkup, false)
       .expect("complex multi-page doc must lay out cleanly via central server font fallback");
     assert!(
       metrics.page_count >= 2,
@@ -1599,7 +1599,7 @@ mod tests {
     assert!(!FontDb::global().has_family(unknown_family));
     assert!(!FontDb::global().has_family("IBM Plex Mono"));
 
-    let png0 = render_page_png(&doc, 0, &WordDocPreviewOptions::default()).expect("render page 0");
+    let png0 = render_page_png(&doc, 0, &TextDocPreviewOptions::default()).expect("render page 0");
     assert_eq!(&png0.png_bytes[..8], b"\x89PNG\r\n\x1a\n");
     assert!(png0.width_px > 500 && png0.height_px > 500);
     let img0 = image::load_from_memory(&png0.png_bytes).unwrap().to_rgba8();
@@ -1608,21 +1608,21 @@ mod tests {
       "rendered PNG must contain non-white painted content"
     );
 
-    let comment_metrics = inspect_layout_metrics(&doc, WordDocMarkupViewMode::NoMarkup, true).unwrap();
+    let comment_metrics = inspect_layout_metrics(&doc, TextDocMarkupViewMode::NoMarkup, true).unwrap();
     assert!(
       comment_metrics.pages[0].markup_width_pt > 0.0,
       "show_comments=true should reserve markup balloon strip"
     );
 
     for (mode, show_comments) in [
-      (WordDocMarkupViewMode::AllMarkup, true),
-      (WordDocMarkupViewMode::SimpleMarkup, false),
-      (WordDocMarkupViewMode::NoMarkup, false),
-      (WordDocMarkupViewMode::Original, false),
+      (TextDocMarkupViewMode::AllMarkup, true),
+      (TextDocMarkupViewMode::SimpleMarkup, false),
+      (TextDocMarkupViewMode::NoMarkup, false),
+      (TextDocMarkupViewMode::Original, false),
     ] {
       let pdf = export_pdf_bytes(
         &doc,
-        &WordDocPdfOptions {
+        &TextDocPdfOptions {
           markup_mode: mode,
           show_comments,
           title: Some("WordCraft Export".to_owned()),
@@ -1642,7 +1642,7 @@ mod tests {
 
       let extracted = pdf_extract::extract_text_from_mem(&pdf).expect("extract selectable PDF text");
       match mode {
-        WordDocMarkupViewMode::Original => {
+        TextDocMarkupViewMode::Original => {
           assert!(
             extracted.contains("DeletedClause"),
             "Original view must preserve deleted text: {extracted}"
@@ -1652,7 +1652,7 @@ mod tests {
             "Original view must revert inserted text: {extracted}"
           );
         }
-        WordDocMarkupViewMode::NoMarkup | WordDocMarkupViewMode::SimpleMarkup => {
+        TextDocMarkupViewMode::NoMarkup | TextDocMarkupViewMode::SimpleMarkup => {
           assert!(
             extracted.contains("InsertedClause"),
             "{mode:?} must keep inserted text: {extracted}"
@@ -1662,7 +1662,7 @@ mod tests {
             "{mode:?} must omit deleted text: {extracted}"
           );
         }
-        WordDocMarkupViewMode::AllMarkup => {
+        TextDocMarkupViewMode::AllMarkup => {
           assert!(
             extracted.contains("InsertedClause"),
             "AllMarkup must keep inserted text: {extracted}"
@@ -1689,27 +1689,27 @@ mod tests {
       render_page_png(
         &base_doc,
         0,
-        &WordDocPreviewOptions {
+        &TextDocPreviewOptions {
           dpi: 600.0,
           ..Default::default()
         }
       ),
-      Err(WordDocLayoutError::DpiOutOfRange { .. })
+      Err(TextDocLayoutError::DpiOutOfRange { .. })
     ));
     assert!(matches!(
       render_page_png(
         &base_doc,
         0,
-        &WordDocPreviewOptions {
+        &TextDocPreviewOptions {
           dpi: f32::NAN,
           ..Default::default()
         }
       ),
-      Err(WordDocLayoutError::DpiOutOfRange { .. })
+      Err(TextDocLayoutError::DpiOutOfRange { .. })
     ));
     assert!(matches!(
-      render_page_png(&base_doc, 99, &WordDocPreviewOptions::default()),
-      Err(WordDocLayoutError::PageOutOfBounds { .. })
+      render_page_png(&base_doc, 99, &TextDocPreviewOptions::default()),
+      Err(TextDocLayoutError::PageOutOfBounds { .. })
     ));
 
     let mut big_page_doc = base_doc.clone();
@@ -1719,28 +1719,28 @@ mod tests {
       render_page_png(
         &big_page_doc,
         0,
-        &WordDocPreviewOptions {
+        &TextDocPreviewOptions {
           dpi: MAX_PREVIEW_DPI,
           ..Default::default()
         }
       ),
-      Err(WordDocLayoutError::PixelBudgetExceeded { .. })
+      Err(TextDocLayoutError::PixelBudgetExceeded { .. })
     ));
 
     // 2. Hostile page dimensions fail closed
     let mut absurd_page_doc = base_doc.clone();
     absurd_page_doc.last_section.page_w = 10_000.0;
     assert!(matches!(
-      inspect_layout_metrics(&absurd_page_doc, WordDocMarkupViewMode::NoMarkup, false),
-      Err(WordDocLayoutError::PageSizeOutOfBounds { .. })
+      inspect_layout_metrics(&absurd_page_doc, TextDocMarkupViewMode::NoMarkup, false),
+      Err(TextDocLayoutError::PageSizeOutOfBounds { .. })
     ));
 
     let mut zero_span_doc = base_doc.clone();
     zero_span_doc.last_section.margin_top = 400.0;
     zero_span_doc.last_section.margin_bottom = 400.0;
     assert!(matches!(
-      inspect_layout_metrics(&zero_span_doc, WordDocMarkupViewMode::NoMarkup, false),
-      Err(WordDocLayoutError::PageSizeOutOfBounds { .. })
+      inspect_layout_metrics(&zero_span_doc, TextDocMarkupViewMode::NoMarkup, false),
+      Err(TextDocLayoutError::PageSizeOutOfBounds { .. })
     ));
 
     // 3. Hostile curve segment count fails closed
@@ -1776,8 +1776,8 @@ mod tests {
     .unwrap();
     curve_bomb.body = vec![para_block(p)];
     assert!(matches!(
-      inspect_layout_metrics(&curve_bomb, WordDocMarkupViewMode::NoMarkup, false),
-      Err(WordDocLayoutError::GeometryCapExceeded(_))
+      inspect_layout_metrics(&curve_bomb, TextDocMarkupViewMode::NoMarkup, false),
+      Err(TextDocLayoutError::GeometryCapExceeded(_))
     ));
 
     // 4. Page cap & work/time budget enforcement
@@ -1792,14 +1792,14 @@ mod tests {
     assert!(matches!(
       inspect_layout_metrics_with_budgets(
         &multi_page,
-        WordDocMarkupViewMode::NoMarkup,
+        TextDocMarkupViewMode::NoMarkup,
         false,
         LayoutBudgets {
           max_pages: 3,
           ..LayoutBudgets::default()
         }
       ),
-      Err(WordDocLayoutError::PageCapExceeded { pages, max_pages: 3 }) if pages <= 4
+      Err(TextDocLayoutError::PageCapExceeded { pages, max_pages: 3 }) if pages <= 4
     ));
 
     // Adversarial 20,000-page-break paragraph aborts early inside wordcraft_layout rather than paginating 20k pages.
@@ -1809,7 +1809,7 @@ mod tests {
     let started = Instant::now();
     let bomb_err = inspect_layout_metrics_with_budgets(
       &break_bomb,
-      WordDocMarkupViewMode::NoMarkup,
+      TextDocMarkupViewMode::NoMarkup,
       false,
       LayoutBudgets {
         max_pages: 32,
@@ -1818,7 +1818,7 @@ mod tests {
     );
     let bomb_elapsed = started.elapsed();
     assert!(
-      matches!(bomb_err, Err(WordDocLayoutError::PageCapExceeded { pages, max_pages: 32 }) if pages <= 33),
+      matches!(bomb_err, Err(TextDocLayoutError::PageCapExceeded { pages, max_pages: 32 }) if pages <= 33),
       "expected early in-layout abort at <=33 pages, got {bomb_err:?}"
     );
     assert!(
@@ -1828,26 +1828,26 @@ mod tests {
     assert!(matches!(
       inspect_layout_metrics_with_budgets(
         &multi_page,
-        WordDocMarkupViewMode::NoMarkup,
+        TextDocMarkupViewMode::NoMarkup,
         false,
         LayoutBudgets {
           max_work_units: 2,
           ..LayoutBudgets::default()
         }
       ),
-      Err(WordDocLayoutError::WorkBudgetExceeded { .. })
+      Err(TextDocLayoutError::WorkBudgetExceeded { .. })
     ));
     assert!(matches!(
       inspect_layout_metrics_with_budgets(
         &multi_page,
-        WordDocMarkupViewMode::NoMarkup,
+        TextDocMarkupViewMode::NoMarkup,
         false,
         LayoutBudgets {
           max_time_ms: 0,
           ..LayoutBudgets::default()
         }
       ),
-      Err(WordDocLayoutError::TimeBudgetExceeded { .. })
+      Err(TextDocLayoutError::TimeBudgetExceeded { .. })
     ));
 
     // 5. Hostile / garbage .odttf bytes in passthrough are completely ignored (never parsed)
@@ -1855,7 +1855,7 @@ mod tests {
     let mut untouched_doc = base_doc;
     let hostile_bytes = b"wOF2-HOSTILE-GARBAGE-NEVER-PARSED";
     attach_passive_odttf(&mut untouched_doc, "HostilePassiveFont", hostile_bytes);
-    let metrics = inspect_layout_metrics(&untouched_doc, WordDocMarkupViewMode::NoMarkup, false)
+    let metrics = inspect_layout_metrics(&untouched_doc, TextDocMarkupViewMode::NoMarkup, false)
       .expect("passive .odttf bytes must be ignored without parsing");
     assert_eq!(metrics.page_count, 1);
     assert_eq!(
@@ -1893,8 +1893,8 @@ mod tests {
       .unwrap();
     dash_bomb.body = vec![para_block(dash_p)];
     assert!(matches!(
-      inspect_layout_metrics(&dash_bomb, WordDocMarkupViewMode::NoMarkup, false),
-      Err(WordDocLayoutError::GeometryCapExceeded(_))
+      inspect_layout_metrics(&dash_bomb, TextDocMarkupViewMode::NoMarkup, false),
+      Err(TextDocLayoutError::GeometryCapExceeded(_))
     ));
 
     let mut empty_paths_bomb = craft_wordmodel::Document::default();
@@ -1933,8 +1933,8 @@ mod tests {
       .unwrap();
     empty_paths_bomb.body = vec![para_block(paths_p)];
     assert!(matches!(
-      inspect_layout_metrics(&empty_paths_bomb, WordDocMarkupViewMode::NoMarkup, false),
-      Err(WordDocLayoutError::GeometryCapExceeded(_))
+      inspect_layout_metrics(&empty_paths_bomb, TextDocMarkupViewMode::NoMarkup, false),
+      Err(TextDocLayoutError::GeometryCapExceeded(_))
     ));
 
     let mut grad_bomb = craft_wordmodel::Document::default();
@@ -1976,8 +1976,8 @@ mod tests {
       .unwrap();
     grad_bomb.body = vec![para_block(grad_p)];
     assert!(matches!(
-      inspect_layout_metrics(&grad_bomb, WordDocMarkupViewMode::NoMarkup, false),
-      Err(WordDocLayoutError::GeometryCapExceeded(_))
+      inspect_layout_metrics(&grad_bomb, TextDocMarkupViewMode::NoMarkup, false),
+      Err(TextDocLayoutError::GeometryCapExceeded(_))
     ));
 
     let mut graphic_shape_bomb = craft_wordmodel::Document::default();
@@ -2008,8 +2008,8 @@ mod tests {
       .unwrap();
     graphic_shape_bomb.body = vec![para_block(g_p)];
     assert!(matches!(
-      inspect_layout_metrics(&graphic_shape_bomb, WordDocMarkupViewMode::NoMarkup, false),
-      Err(WordDocLayoutError::GeometryCapExceeded(_))
+      inspect_layout_metrics(&graphic_shape_bomb, TextDocMarkupViewMode::NoMarkup, false),
+      Err(TextDocLayoutError::GeometryCapExceeded(_))
     ));
   }
 
@@ -2069,7 +2069,7 @@ mod tests {
     let p2 = Paragraph::with_text("OmegaMerged", CharProps::default()).styled("CustomBody");
     doc.body = vec![para_block(p0), para_block(p1), para_block(p2)];
 
-    let (reverted_wd, _) = prepare_and_layout(&doc, WordDocMarkupViewMode::Original, false, LayoutBudgets::default())
+    let (reverted_wd, _) = prepare_and_layout(&doc, TextDocMarkupViewMode::Original, false, LayoutBudgets::default())
       .expect("Original layout must succeed");
 
     // Style changes reverted & cleared
@@ -2093,8 +2093,8 @@ mod tests {
     // PDF text check: Original joins without InsertedMiddle; NoMarkup preserves InsertedMiddle.
     let orig_pdf = export_pdf_bytes(
       &doc,
-      &WordDocPdfOptions {
-        markup_mode: WordDocMarkupViewMode::Original,
+      &TextDocPdfOptions {
+        markup_mode: TextDocMarkupViewMode::Original,
         ..Default::default()
       },
     )
@@ -2111,8 +2111,8 @@ mod tests {
 
     let nomark_pdf = export_pdf_bytes(
       &doc,
-      &WordDocPdfOptions {
-        markup_mode: WordDocMarkupViewMode::NoMarkup,
+      &TextDocPdfOptions {
+        markup_mode: TextDocMarkupViewMode::NoMarkup,
         ..Default::default()
       },
     )

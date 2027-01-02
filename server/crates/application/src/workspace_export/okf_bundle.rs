@@ -35,7 +35,7 @@ use uuid::Uuid;
 use super::archive::{FinishedZipTempFile, StreamingZipBuilder};
 use super::capture::{BlobLoadPolicy, CapturedWorkspaceExport, WorkspaceExportCapture};
 use super::paths::{
-  OkfDocPathInput, OkfPlannedLayout, OkfWordDocPathInput, plan_okf_bundle_paths, plan_okf_word_doc_paths,
+  OkfDocPathInput, OkfPlannedLayout, OkfTextDocPathInput, plan_okf_bundle_paths, plan_okf_text_doc_paths,
 };
 use super::{ExportScope, WorkspaceExportError};
 use crate::auth::AuthStore;
@@ -210,9 +210,9 @@ impl OkfBundleExportService {
     self
   }
 
-  /// Attach the authoritative `WordDocService` for native `.docx` OKF bundle export (`WD-04c`).
-  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
-    self.capture = self.capture.with_word_docs(word_docs);
+  /// Attach the authoritative `TextDocService` for native `.docx` OKF bundle export (`WD-04c`).
+  pub fn with_text_docs(mut self, text_docs: Arc<crate::text_doc::TextDocService>) -> Self {
+    self.capture = self.capture.with_text_docs(text_docs);
     self
   }
 
@@ -248,13 +248,13 @@ impl OkfBundleExportService {
           .checked_add(usize::try_from(meta.size).unwrap_or(usize::MAX))
           .ok_or(WorkspaceExportError::OutputLimit)
       })?;
-    let word_doc_bytes: usize = captured
+    let text_doc_bytes: usize = captured
       .documents
       .iter()
-      .filter(|doc| doc.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument)
+      .filter(|doc| doc.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument)
       .try_fold(0_usize, |acc, doc| {
         acc
-          .checked_add(usize::try_from(doc.word_doc_package_size_bytes).unwrap_or(usize::MAX))
+          .checked_add(usize::try_from(doc.text_doc_package_size_bytes).unwrap_or(usize::MAX))
           .ok_or(WorkspaceExportError::OutputLimit)
       })?;
     let markdown_bytes: usize = built.markdown_files.values().try_fold(0_usize, |acc, content| {
@@ -262,7 +262,7 @@ impl OkfBundleExportService {
     })?;
     let estimated_uncompressed_bytes = markdown_bytes
       .checked_add(asset_bytes)
-      .and_then(|total| total.checked_add(word_doc_bytes))
+      .and_then(|total| total.checked_add(text_doc_bytes))
       .ok_or(WorkspaceExportError::OutputLimit)?;
     if estimated_uncompressed_bytes > super::MAX_EXPORT_UNCOMPRESSED_BYTES {
       return Err(WorkspaceExportError::OutputLimit);
@@ -288,7 +288,7 @@ impl OkfBundleExportService {
       document_count: captured.documents.len(),
       overview_count: captured.overviews.len(),
       folder_count: built.folder_count,
-      asset_count: captured.referenced_blob_keys.len() + built.layout.word_doc_paths.len(),
+      asset_count: captured.referenced_blob_keys.len() + built.layout.text_doc_paths.len(),
       external_link_count,
       include_log: request.include_log,
       include_lifecycle_fallback: request.include_lifecycle_fallback,
@@ -335,10 +335,10 @@ impl OkfBundleExportService {
         .ok_or_else(|| WorkspaceExportError::MissingContent(format!("blob {blob_key}")))?;
       zip_builder.add_file(asset_path, bytes)?;
     }
-    let mut sorted_word_docs: Vec<_> = built.layout.word_doc_paths.iter().collect();
-    sorted_word_docs.sort_by(|a, b| a.1.cmp(b.1));
+    let mut sorted_text_docs: Vec<_> = built.layout.text_doc_paths.iter().collect();
+    sorted_text_docs.sort_by(|a, b| a.1.cmp(b.1));
     let docs_by_id: HashMap<Uuid, &_> = captured.documents.iter().map(|doc| (doc.id, doc)).collect();
-    for (doc_id, asset_path) in sorted_word_docs {
+    for (doc_id, asset_path) in sorted_text_docs {
       let bytes = docs_by_id
         .get(doc_id)
         .and_then(|doc| doc.package_bytes.as_deref())
@@ -360,7 +360,7 @@ impl OkfBundleExportService {
       document_count: captured.documents.len(),
       overview_count: captured.overviews.len(),
       folder_count: built.folder_count,
-      asset_count: captured.referenced_blob_keys.len() + built.layout.word_doc_paths.len(),
+      asset_count: captured.referenced_blob_keys.len() + built.layout.text_doc_paths.len(),
       include_log: request.include_log,
       validation: built.validation,
     };
@@ -391,12 +391,12 @@ impl OkfBundleExportService {
     let markdown_docs: Vec<_> = captured
       .documents
       .iter()
-      .filter(|doc| doc.editor_kind != myoxus_domain::entities::DocEditorKind::WordDocument)
+      .filter(|doc| doc.editor_kind != myoxus_domain::entities::DocEditorKind::TextDocument)
       .collect();
-    let word_docs: Vec<_> = captured
+    let text_docs: Vec<_> = captured
       .documents
       .iter()
-      .filter(|doc| doc.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument)
+      .filter(|doc| doc.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument)
       .collect();
 
     let doc_path_inputs: Vec<OkfDocPathInput> = markdown_docs
@@ -428,7 +428,7 @@ impl OkfBundleExportService {
       &captured.blob_metadata,
     )?;
 
-    let word_doc_inputs: Vec<OkfWordDocPathInput> = word_docs
+    let text_doc_inputs: Vec<OkfTextDocPathInput> = text_docs
       .iter()
       .map(|doc| {
         let parent_folder_id = doc
@@ -440,16 +440,16 @@ impl OkfBundleExportService {
               || captured.folders.iter().any(|folder| folder.organizer_id == **fid)
           })
           .cloned();
-        OkfWordDocPathInput {
+        OkfTextDocPathInput {
           doc_id: doc.id,
           external_id: doc.external_id.clone(),
           title: doc.title.clone(),
-          extension: doc.word_doc_extension.unwrap_or("docx"),
+          extension: doc.text_doc_extension.unwrap_or("docx"),
           parent_folder_id,
         }
       })
       .collect();
-    plan_okf_word_doc_paths(&mut layout, &word_doc_inputs)?;
+    plan_okf_text_doc_paths(&mut layout, &text_doc_inputs)?;
 
     // Build `MarkdownBatchReferenceInventory::new_myoxus_uri` over in-scope
     // concept documents + authorized out-of-scope documents, plus include
@@ -711,7 +711,7 @@ impl OkfBundleExportService {
         });
       }
 
-      // Direct child concept documents + WordDocument assets sorted by planned path.
+      // Direct child concept documents + TextDocument assets sorted by planned path.
       let mut child_docs: Vec<_> = captured
         .documents
         .iter()
@@ -735,13 +735,13 @@ impl OkfBundleExportService {
         let path_a = layout
           .doc_paths
           .get(&a.id)
-          .or_else(|| layout.word_doc_paths.get(&a.id))
+          .or_else(|| layout.text_doc_paths.get(&a.id))
           .map(String::as_str)
           .unwrap_or("");
         let path_b = layout
           .doc_paths
           .get(&b.id)
-          .or_else(|| layout.word_doc_paths.get(&b.id))
+          .or_else(|| layout.text_doc_paths.get(&b.id))
           .map(String::as_str)
           .unwrap_or("");
         path_a.cmp(path_b)
@@ -750,7 +750,7 @@ impl OkfBundleExportService {
         let Some(target_path) = layout
           .doc_paths
           .get(&doc.id)
-          .or_else(|| layout.word_doc_paths.get(&doc.id))
+          .or_else(|| layout.text_doc_paths.get(&doc.id))
         else {
           continue;
         };
@@ -830,7 +830,7 @@ impl OkfBundleExportService {
 
     // 6. Validate the generated bundle via `myoxus_okf::validate_bundle`.
     let mut asset_paths: Vec<String> = layout.asset_paths.values().cloned().collect();
-    asset_paths.extend(layout.word_doc_paths.values().cloned());
+    asset_paths.extend(layout.text_doc_paths.values().cloned());
     let bundle_input = OkfBundleInput {
       markdown_files: markdown_files
         .iter()

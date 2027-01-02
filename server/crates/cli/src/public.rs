@@ -323,7 +323,7 @@ async fn export_public_into_staging(
         doc.workspace_id
       );
     }
-    if doc.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+    if doc.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
       if doc.public_mode.eq_ignore_ascii_case("edgeless") {
         bail!(
           "word document {} in workspace {} cannot be exported in Edgeless mode",
@@ -340,11 +340,11 @@ async fn export_public_into_staging(
         myoxus_infrastructure::auth::SqlxAuthStore::from_pool(services.pool.clone()),
       )));
       let word_blobs = Arc::new(export_blob_service(&services.pool, &args.storage_root)?);
-      let word_docs = myoxus_application::word_doc::WordDocService::new(
+      let word_docs = myoxus_application::text_doc::TextDocService::new(
         Arc::new(services.doc.clone()),
         permissions,
         word_blobs,
-        Arc::new(myoxus_infrastructure::storage::WordDocPackageStore::new(
+        Arc::new(myoxus_infrastructure::storage::TextDocPackageStore::new(
           adapter.operator(),
         )),
         services.audit.clone(),
@@ -360,37 +360,37 @@ async fn export_public_into_staging(
       let approved_fonts = load_approved_cli_font_blobs(&services.pool, &args.storage_root).await;
       let doc_title_for_pdf = doc.title.clone();
       let (metrics, rendered_pages, pdf_bytes) = tokio::task::spawn_blocking(move || {
-        let _ = myoxus_application::word_doc::register_approved_server_fonts(&approved_fonts);
-        let metrics = myoxus_application::word_doc::inspect_layout_metrics(
+        let _ = myoxus_application::text_doc::register_approved_server_fonts(&approved_fonts);
+        let metrics = myoxus_application::text_doc::inspect_layout_metrics(
           &wd_doc,
-          myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+          myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
           false,
         )?;
         let mut pages = Vec::with_capacity(metrics.pages.len());
         for idx in 0..metrics.pages.len() {
-          let rendered = myoxus_application::word_doc::render_page_png(
+          let rendered = myoxus_application::text_doc::render_page_png(
             &wd_doc,
             idx,
-            &myoxus_application::word_doc::WordDocPreviewOptions {
-              markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+            &myoxus_application::text_doc::TextDocPreviewOptions {
+              markup_mode: myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
               show_comments: false,
-              dpi: myoxus_application::word_doc::DEFAULT_PREVIEW_DPI,
+              dpi: myoxus_application::text_doc::DEFAULT_PREVIEW_DPI,
               dark_mode: false,
             },
           )?;
           pages.push(rendered.png_bytes);
         }
-        let pdf_bytes = myoxus_application::word_doc::export_pdf_bytes(
+        let pdf_bytes = myoxus_application::text_doc::export_pdf_bytes(
           &wd_doc,
-          &myoxus_application::word_doc::WordDocPdfOptions {
-            markup_mode: myoxus_domain::word_doc::WordDocMarkupViewMode::NoMarkup,
+          &myoxus_application::text_doc::TextDocPdfOptions {
+            markup_mode: myoxus_domain::text_doc::TextDocMarkupViewMode::NoMarkup,
             show_comments: false,
             title: Some(doc_title_for_pdf),
             author: None,
             tagged: true,
           },
         )?;
-        Ok::<_, myoxus_application::word_doc::WordDocLayoutError>((metrics, pages, pdf_bytes))
+        Ok::<_, myoxus_application::text_doc::TextDocLayoutError>((metrics, pages, pdf_bytes))
       })
       .await
       .map_err(|err| anyhow!("public word export worker failed for {}: {err}", doc.doc_id))?
@@ -420,7 +420,7 @@ async fn export_public_into_staging(
           size_bytes,
           cache_control: myoxus_application::public::PUBLIC_REVOCABLE_CACHE_CONTROL.to_string(),
         });
-        pages.push(myoxus_public_render::word_doc::PublicWordPage {
+        pages.push(myoxus_public_render::text_doc::PublicTextPage {
           page_index: idx,
           width_pt: p.width_pt,
           height_pt: p.height_pt,
@@ -442,13 +442,13 @@ async fn export_public_into_staging(
       let outline = metrics
         .outline
         .into_iter()
-        .map(|o| myoxus_public_render::word_doc::PublicWordOutlineItem {
+        .map(|o| myoxus_public_render::text_doc::PublicTextOutlineItem {
           title: o.title,
           level: o.level,
           page_index: o.page_index,
         })
         .collect();
-      let public_word = myoxus_public_render::word_doc::PublicWordDocument {
+      let public_word = myoxus_public_render::text_doc::PublicTextDocument {
         workspace_id: doc.workspace_id,
         doc_id: doc.doc_id,
         title: doc.title.clone(),
@@ -458,7 +458,7 @@ async fn export_public_into_staging(
         pdf_url: "./document.pdf".to_string(),
       };
       let canonical_route = public_document_path(doc.workspace_id, &doc.route_key);
-      let rendered = myoxus_public_render::word_doc::render_word_document_html(
+      let rendered = myoxus_public_render::text_doc::render_text_document_html(
         renderer,
         &public_word,
         &html_options(

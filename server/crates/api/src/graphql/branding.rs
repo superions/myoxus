@@ -235,10 +235,12 @@ pub struct ColorSchemaValuePatchInput {
   pub value: String,
 }
 
+#[derive(Default)]
 pub struct BrandingAdminQueryRoot;
 
 #[Object]
 impl BrandingAdminQueryRoot {
+  /// Server-owned theme/font/branding catalog. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn theme_catalog(&self, ctx: &Context<'_>) -> Result<ThemeCatalogType> {
     let state = require_admin_state(ctx).await?;
@@ -257,6 +259,8 @@ impl BrandingAdminQueryRoot {
     })
   }
 
+  /// Effective theme profile for global scope or a workspace override.
+  /// Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn effective_theme_profile(&self, ctx: &Context<'_>, workspace_id: Option<ID>) -> Result<ThemeProfileType> {
     let state = require_admin_state(ctx).await?;
@@ -268,6 +272,9 @@ impl BrandingAdminQueryRoot {
     Ok(profile.into())
   }
 
+  /// Global app/server brand assets for shell, auth, setup and favicon usage.
+  /// Admin-only authoring surface; public runtime projection is exposed
+  /// separately so unauthenticated shells do not depend on AdminRoot.
   #[instrument(skip(self, ctx))]
   pub async fn app_server_branding(&self, ctx: &Context<'_>) -> Result<AppServerBrandingType> {
     let state = require_admin_state(ctx).await?;
@@ -278,6 +285,8 @@ impl BrandingAdminQueryRoot {
     Ok(branding.into())
   }
 
+  /// Global organisation identity. This is intentionally not workspace
+  /// overrideable; document branding may consume it but must not redefine it.
   #[instrument(skip(self, ctx))]
   pub async fn organization_identity(&self, ctx: &Context<'_>) -> Result<OrganizationIdentityType> {
     let state = require_admin_state(ctx).await?;
@@ -289,10 +298,13 @@ impl BrandingAdminQueryRoot {
   }
 }
 
+#[derive(Default)]
 pub struct BrandingAdminMutationRoot;
 
 #[Object]
 impl BrandingAdminMutationRoot {
+  /// Set the global or workspace-specific effective theme.
+  /// Admin-only and backed by `theme_profiles`, not `app_configs`.
   #[instrument(skip(self, ctx))]
   pub async fn set_theme_profile(&self, ctx: &Context<'_>, input: SetThemeProfileInput) -> Result<ThemeProfileType> {
     let (state, actor_id) = require_admin_actor(ctx).await?;
@@ -317,6 +329,8 @@ impl BrandingAdminMutationRoot {
     Ok(profile.into())
   }
 
+  /// Update typography styles through the typed Theme DB model.
+  /// Admin-only and clone-on-write for locked system presets.
   #[instrument(skip(self, ctx, input), fields(style_count = input.styles.len()))]
   pub async fn set_typography_styles(
     &self,
@@ -349,6 +363,8 @@ impl BrandingAdminMutationRoot {
     Ok(profile.into())
   }
 
+  /// Update color schema values through the typed Theme DB model.
+  /// Admin-only and clone-on-write for locked system presets.
   #[instrument(skip(self, ctx, input), fields(color_count = input.colors.len()))]
   pub async fn set_color_schema_values(
     &self,
@@ -373,6 +389,8 @@ impl BrandingAdminMutationRoot {
     Ok(profile.into())
   }
 
+  /// Remove the workspace-specific theme profile so the workspace inherits
+  /// the current global profile again. Admin-only.
   #[instrument(skip(self, ctx))]
   pub async fn reset_workspace_theme_profile(
     &self,
@@ -394,6 +412,8 @@ impl BrandingAdminMutationRoot {
     Ok(profile.into())
   }
 
+  /// Update global organisation identity. This is not workspace-overridable
+  /// and does not own the product/server display name.
   #[instrument(skip(self, ctx, input))]
   pub async fn update_organization_identity(
     &self,
@@ -410,6 +430,8 @@ impl BrandingAdminMutationRoot {
     Ok(identity.into())
   }
 
+  /// Update global app/server brand asset references. Binary upload remains
+  /// the REST transport; this mutation only selects already-persisted assets.
   #[instrument(skip(self, ctx, input))]
   pub async fn update_app_server_branding(
     &self,

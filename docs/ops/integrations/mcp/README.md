@@ -378,8 +378,8 @@ The active Rust `TOOL_REGISTRY` exposes **288 tools** (133 read, 155 write) acro
 | **Git Sync & OKF** | 11 | 7R / 4W | `read:docs`, `read:workspaces`, `write:docs`, `write:workspaces` |
 | **Metadata & Tags** | 21 | 9R / 12W | `read:docs`, `write:docs` |
 | **Templates & PDF Export** | 11 | 5R / 6W | `read:docs`, `read:templates`, `write:docs` |
+| **Text Doc** | 5 | 3R / 2W | `read:docs`, `write:docs` |
 | **Users & Organization** | 25 | 10R / 15W | `read:organization`, `read:users`, `read:workspaces`, `write:organization`, `write:users` |
-| **Word Doc** | 5 | 3R / 2W | `read:docs`, `write:docs` |
 | **Workbooks & /calc** | 14 | 9R / 5W | `read:docs`, `write:docs` |
 | **Workspace Automations** | 9 | 5R / 4W | `read:automations`, `write:automations` |
 | **Workspaces & Branding** | 33 | 17R / 16W | `read:docs`, `read:workspaces`, `write:docs`, `write:workspaces` |
@@ -467,17 +467,17 @@ The active Rust `TOOL_REGISTRY` exposes **288 tools** (133 read, 155 write) acro
 
 </details>
 <details>
+<summary><strong>Text Doc</strong> (5 tools)</summary>
+
+- **Read (3):** `text_doc_export`, `text_doc_get`, `text_doc_read`
+- **Write (2):** `text_doc_create`, `text_doc_edit`
+
+</details>
+<details>
 <summary><strong>Users & Organization</strong> (25 tools)</summary>
 
 - **Read (10):** `organization_get`, `organization_unit_delete_preview`, `organization_unit_get`, `organization_unit_list`, `organization_unit_member_list`, `organization_unit_type_list`, `user_get`, `user_list`, `user_organization_memberships`, `user_preferences_get`
 - **Write (15):** `organization_unit_create`, `organization_unit_delete_permanent`, `organization_unit_member_add`, `organization_unit_member_remove`, `organization_unit_member_set_role`, `organization_unit_move`, `organization_unit_set_status`, `organization_unit_update`, `user_create`, `user_delete`, `user_enable`, `user_reset_link`, `user_set_admin`, `user_suspend`, `user_update`
-
-</details>
-<details>
-<summary><strong>Word Doc</strong> (5 tools)</summary>
-
-- **Read (3):** `word_doc_export`, `word_doc_get`, `word_doc_read`
-- **Write (2):** `word_doc_create`, `word_doc_edit`
 
 </details>
 <details>

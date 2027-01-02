@@ -340,8 +340,8 @@ pub struct PreparedDocumentTemplateInstantiation {
   source_external_id: String,
   destination: DocumentTemplateDestination,
   content: PreparedDocumentTemplateContent,
-  /// Set when instantiating a `DocEditorKind::WordDocument` template (`WD-04d`).
-  word_doc_source_id: Option<Uuid>,
+  /// Set when instantiating a `DocEditorKind::TextDocument` template (`WD-04d`).
+  text_doc_source_id: Option<Uuid>,
 }
 
 impl PreparedDocumentTemplateInstantiation {
@@ -365,7 +365,7 @@ impl PreparedDocumentTemplateInstantiation {
   /// document after template substitution (reusable by assistants for
   /// `myoxus:event`, `myoxus:embed-synced-doc`, or task cards).
   pub fn with_prepend_blocks(mut self, blocks: Vec<yjs::DocumentFragmentBlock>) -> Result<Self, DocumentTemplateError> {
-    if self.word_doc_source_id.is_some() {
+    if self.text_doc_source_id.is_some() {
       return Err(DocumentTemplateError::Content);
     }
     yjs::validate_prepend_blocks(&blocks).map_err(|_| DocumentTemplateError::InvalidVariables)?;
@@ -376,7 +376,7 @@ impl PreparedDocumentTemplateInstantiation {
   /// Return `true` when the prepared template snapshot already contains a live
   /// `myoxus:event` block (optionally matching a specific `event_id`).
   pub fn has_event_block(&self, event_id: Option<&str>) -> Result<bool, DocumentTemplateError> {
-    if self.word_doc_source_id.is_some() {
+    if self.text_doc_source_id.is_some() {
       return Ok(false);
     }
     yjs::snapshot_has_event_block(&self.content.snapshot, event_id).map_err(|_| DocumentTemplateError::Content)
@@ -689,7 +689,7 @@ pub struct DocumentTemplateService {
   organization_context: Option<Arc<OrganizationTemplateContextService>>,
   workspace_context: Option<WorkspaceService>,
   account: Option<Arc<dyn DocumentTemplateAccount>>,
-  word_docs: Option<Arc<crate::word_doc::WordDocService>>,
+  text_docs: Option<Arc<crate::text_doc::TextDocService>>,
 }
 
 pub struct PreparedRegistryDocumentTemplate {
@@ -733,7 +733,7 @@ impl DocumentTemplateService {
       organization_context: None,
       workspace_context: None,
       account: None,
-      word_docs: None,
+      text_docs: None,
     }
   }
 
@@ -777,15 +777,15 @@ impl DocumentTemplateService {
     self
   }
 
-  /// Attach the authoritative `WordDocService` for `WordDocument` template flows (`WD-04d`).
-  pub fn with_word_docs(mut self, word_docs: Arc<crate::word_doc::WordDocService>) -> Self {
-    self.word_docs = Some(word_docs);
+  /// Attach the authoritative `TextDocService` for `TextDocument` template flows (`WD-04d`).
+  pub fn with_text_docs(mut self, text_docs: Arc<crate::text_doc::TextDocService>) -> Self {
+    self.text_docs = Some(text_docs);
     self
   }
 
-  /// Access the attached `WordDocService` when configured.
-  pub fn word_docs(&self) -> Option<&Arc<crate::word_doc::WordDocService>> {
-    self.word_docs.as_ref()
+  /// Access the attached `TextDocService` when configured.
+  pub fn text_docs(&self) -> Option<&Arc<crate::text_doc::TextDocService>> {
+    self.text_docs.as_ref()
   }
 
   /// Resolve only requested template facts. Creation values are committed
@@ -1410,8 +1410,8 @@ impl DocumentTemplateService {
     self.assert_workspace_create(actor_id, workspace_id).await?;
     let destination = placement.resolve_destination(workspace_id, selector).await?;
 
-    if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
-      if self.word_docs.is_none() {
+    if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
+      if self.text_docs.is_none() {
         return Err(DocumentTemplateError::MutationUnavailable);
       }
       // Enforce per-document read ACL before loading snapshot or probing blobs.
@@ -1443,7 +1443,7 @@ impl DocumentTemplateService {
         .await
         .map_err(|_| DocumentTemplateError::Content)?;
       self
-        .assert_word_doc_template_assets(actor_id, workspace_id, &source_snapshot)
+        .assert_text_doc_template_assets(actor_id, workspace_id, &source_snapshot)
         .await?;
       return Ok(PreparedDocumentTemplateInstantiation {
         source_external_id: source_external_id.to_string(),
@@ -1460,7 +1460,7 @@ impl DocumentTemplateService {
           prepend_blocks: Vec::new(),
           literal_title: None,
         },
-        word_doc_source_id: Some(doc_id),
+        text_doc_source_id: Some(doc_id),
       });
     }
 
@@ -1487,7 +1487,7 @@ impl DocumentTemplateService {
       source_external_id: source_external_id.to_string(),
       destination,
       content,
-      word_doc_source_id: None,
+      text_doc_source_id: None,
     })
   }
 
@@ -1553,7 +1553,7 @@ impl DocumentTemplateService {
           .get_candidate(workspace_id, *doc_id)
           .await?
           .ok_or(DocumentTemplateError::NotFound)?;
-        if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+        if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
           return Err(DocumentTemplateError::Content);
         }
         let snapshot = self
@@ -1658,7 +1658,7 @@ impl DocumentTemplateService {
       source_external_id,
       destination,
       content,
-      word_doc_source_id: None,
+      text_doc_source_id: None,
     })
   }
 
@@ -1690,7 +1690,7 @@ impl DocumentTemplateService {
           .get_candidate(workspace_id, *doc_id)
           .await?
           .ok_or(DocumentTemplateError::NotFound)?;
-        if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::WordDocument {
+        if candidate.editor_kind == myoxus_domain::entities::DocEditorKind::TextDocument {
           return Err(DocumentTemplateError::Content);
         }
         let snapshot = self
@@ -2137,7 +2137,7 @@ impl DocumentTemplateService {
           source_external_id: document.source_revision_id.to_string(),
           destination,
           content: prepared.content,
-          word_doc_source_id: None,
+          text_doc_source_id: None,
         },
         Some(ReservedDocumentInstantiation {
           doc_id: reserved.doc_id,
@@ -2351,19 +2351,19 @@ impl DocumentTemplateService {
     Ok(())
   }
 
-  /// Fail-closed WordDocument asset check decoding via `decode_word_doc_yjs`
+  /// Fail-closed TextDocument asset check decoding via `decode_text_doc_yjs`
   /// directly so oversized (`> WORD_DOC_MAX_UPDATE_BYTES`) snapshots reject cleanly.
-  async fn assert_word_doc_template_assets(
+  async fn assert_text_doc_template_assets(
     &self,
     actor_id: Uuid,
     workspace_id: Uuid,
     source_snapshot: &[u8],
   ) -> Result<(), DocumentTemplateError> {
     let assets = self.assets.as_ref().ok_or(DocumentTemplateError::MutationUnavailable)?;
-    let word_doc = crate::word_doc::text_extract::decode_word_doc_yjs(source_snapshot)
+    let text_doc = crate::text_doc::text_extract::decode_text_doc_yjs(source_snapshot)
       .map_err(|_| DocumentTemplateError::Content)?;
     let qualified_keys =
-      yjs::document_blob_keys_from_doc(workspace_id, &word_doc).map_err(|_| DocumentTemplateError::Content)?;
+      yjs::document_blob_keys_from_doc(workspace_id, &text_doc).map_err(|_| DocumentTemplateError::Content)?;
     if !qualified_keys.is_empty() {
       self
         .permission
@@ -2394,12 +2394,12 @@ impl DocumentTemplateService {
     source_snapshot: &[u8],
   ) -> Result<(), DocumentTemplateError> {
     let assets = self.assets.as_ref().ok_or(DocumentTemplateError::MutationUnavailable)?;
-    if crate::word_doc::text_extract::decode_if_word_doc_yjs(source_snapshot)
+    if crate::text_doc::text_extract::decode_if_text_doc_yjs(source_snapshot)
       .map_err(|_| DocumentTemplateError::Content)?
       .is_some()
     {
       return self
-        .assert_word_doc_template_assets(actor_id, workspace_id, source_snapshot)
+        .assert_text_doc_template_assets(actor_id, workspace_id, source_snapshot)
         .await;
     }
     let referenced_assets =
@@ -2680,7 +2680,7 @@ impl DocumentTemplateService {
 
   /// Read-only native body inspection; Database owns binding and source ACL checks.
   pub(crate) fn row_body_inputs(snapshot: &[u8]) -> Result<Vec<String>, DocumentTemplateError> {
-    if crate::word_doc::text_extract::decode_if_word_doc_yjs(snapshot)
+    if crate::text_doc::text_extract::decode_if_text_doc_yjs(snapshot)
       .map_err(|_| DocumentTemplateError::Content)?
       .is_some()
     {
@@ -2707,7 +2707,7 @@ impl DocumentTemplateService {
     snapshot: Vec<u8>,
     inputs: &std::collections::BTreeMap<String, String>,
   ) -> Result<PreparedDocumentTemplateContent, DocumentTemplateError> {
-    if crate::word_doc::text_extract::decode_if_word_doc_yjs(&snapshot)
+    if crate::text_doc::text_extract::decode_if_text_doc_yjs(&snapshot)
       .map_err(|_| DocumentTemplateError::Content)?
       .is_some()
     {
@@ -2981,13 +2981,13 @@ impl DocumentTemplateService {
     reserved: Option<ReservedDocumentInstantiation>,
     reserved_doc_id: Option<Uuid>,
   ) -> Result<InstantiatedDocumentTemplate, DocumentTemplateError> {
-    if let Some(source_doc_id) = prepared.word_doc_source_id {
+    if let Some(source_doc_id) = prepared.text_doc_source_id {
       // Fail closed for Project Starters / Workspace Automation reserved targets.
       if reserved.is_some() || reserved_doc_id.is_some() {
         return Err(DocumentTemplateError::Content);
       }
-      let word_docs = self
-        .word_docs
+      let text_docs = self
+        .text_docs
         .as_ref()
         .ok_or(DocumentTemplateError::MutationUnavailable)?;
       let metadata = self
@@ -3004,11 +3004,11 @@ impl DocumentTemplateService {
         workspace_id,
         doc_id: source_doc_id,
       };
-      let created = word_docs
+      let created = text_docs
         .instantiate_workspace_template(&source, &prepared.content.authored_title)
         .await
         .map_err(|err| match err {
-          crate::word_doc::WordDocServiceError::Auth(auth_err) => map_auth_error(auth_err),
+          crate::text_doc::TextDocServiceError::Auth(auth_err) => map_auth_error(auth_err),
           _ => DocumentTemplateError::Content,
         })?;
       let doc_id = created.commit.document.id;
@@ -3397,7 +3397,7 @@ impl DocumentTemplateService {
     candidate: DocumentTemplateCandidate,
   ) -> Result<DocumentTemplateSummary, DocumentTemplateError> {
     let mut required_variables = BTreeSet::new();
-    if candidate.editor_kind != myoxus_domain::entities::DocEditorKind::WordDocument {
+    if candidate.editor_kind != myoxus_domain::entities::DocEditorKind::TextDocument {
       collect_required_template_variables(&candidate.title, &mut required_variables);
       let snapshot = self
         .docs

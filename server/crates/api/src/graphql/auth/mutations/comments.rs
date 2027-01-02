@@ -8,9 +8,9 @@ use uuid::Uuid;
 use myoxus_application::auth::AuthError;
 use myoxus_application::comment::SelectionAnchor as SelectionAnchorModel;
 use myoxus_application::permission::{AccessController, DocResource, WorkspaceResource};
-use myoxus_application::word_doc::WordDocPackageSelection;
-use myoxus_application::word_doc::comments::{
-  WordDocCommentAnchorError, WordDocCommentAnchorSpec, generate_word_durable_id,
+use myoxus_application::text_doc::TextDocPackageSelection;
+use myoxus_application::text_doc::comments::{
+  TextDocCommentAnchorError, TextDocCommentAnchorSpec, generate_text_doc_durable_id,
   validate_and_build_comment_anchor_delta, validate_comment_anchor_spec,
 };
 use myoxus_domain::permission::{DocAction, WorkspaceAction};
@@ -119,7 +119,7 @@ pub(super) async fn create_comment(
     updated_at: comment.updated_at,
     user,
     external_author: comment.external_author.map(Into::into),
-    word_durable_id: comment.word_durable_id,
+    word_durable_id: comment.text_doc_durable_id,
     replies: Vec::new(),
   })
 }
@@ -151,7 +151,7 @@ pub(super) async fn create_word_doc_comment(
 
   let record = state
     .word_doc_service()
-    .read_record(&source, WordDocPackageSelection::Current)
+    .read_record(&source, TextDocPackageSelection::Current)
     .await
     .map_err(map_gql_error)?;
   if input.anchor.start_rel_pos < 0 || input.anchor.end_rel_pos < input.anchor.start_rel_pos {
@@ -159,7 +159,7 @@ pub(super) async fn create_word_doc_comment(
       "invalid Word comment anchor offsets".to_string(),
     )));
   }
-  let anchor_spec = WordDocCommentAnchorSpec {
+  let anchor_spec = TextDocCommentAnchorSpec {
     story_id: input.anchor.story_id.trim().to_owned(),
     para_id: input.anchor.para_id.trim().to_owned(),
     start_rel_pos: usize::try_from(input.anchor.start_rel_pos)
@@ -203,13 +203,13 @@ pub(super) async fn create_word_doc_comment(
         .await
         .map_err(|_| map_gql_error(AuthError::Storage("comment anchor worker failed".to_string())))?
         .map_err(|err| match err {
-          WordDocCommentAnchorError::Invalid(msg) | WordDocCommentAnchorError::Snapshot(msg) => {
+          TextDocCommentAnchorError::Invalid(msg) | TextDocCommentAnchorError::Snapshot(msg) => {
             map_gql_error(AuthError::InvalidInput(msg))
           }
         })?;
     (id, Some(delta))
   } else {
-    (generate_word_durable_id(), None)
+    (generate_text_doc_durable_id(), None)
   };
 
   let mut created_comment = None;
@@ -217,7 +217,7 @@ pub(super) async fn create_word_doc_comment(
   for attempt in 0..4 {
     match state
       .comment()
-      .create_word_doc_comment(
+      .create_text_doc_comment(
         snapshot.user.id,
         workspace_uuid,
         doc_uuid,
@@ -230,8 +230,10 @@ pub(super) async fn create_word_doc_comment(
         created_comment = Some(comment);
         break;
       }
-      Err(err) if !allow_yjs_anchor && attempt < 3 && err.to_string().contains("comments_doc_word_durable_id_uidx") => {
-        active_durable_id = generate_word_durable_id();
+      Err(err)
+        if !allow_yjs_anchor && attempt < 3 && err.to_string().contains("comments_doc_text_doc_durable_id_uidx") =>
+      {
+        active_durable_id = generate_text_doc_durable_id();
       }
       Err(err) => return Err(map_gql_error(err)),
     }
@@ -253,7 +255,7 @@ pub(super) async fn create_word_doc_comment(
   });
   if let Err(err) = state
     .comment()
-    .set_initial_word_doc_comment_anchor(snapshot.user.id, workspace_uuid, doc_uuid, comment.id, anchor_json)
+    .set_initial_text_doc_comment_anchor(snapshot.user.id, workspace_uuid, doc_uuid, comment.id, anchor_json)
     .await
   {
     let _ = state.comment().delete_comment(snapshot.user.id, comment.id).await;
@@ -263,7 +265,7 @@ pub(super) async fn create_word_doc_comment(
   if let Some(delta) = yjs_delta {
     if let Err(err) = state
       .doc()
-      .push_word_doc_comment_anchor(snapshot.user.id, workspace_uuid, doc_uuid, delta)
+      .push_text_doc_comment_anchor(snapshot.user.id, workspace_uuid, doc_uuid, delta)
       .await
     {
       let _ = state.comment().delete_comment(snapshot.user.id, comment.id).await;
@@ -315,7 +317,7 @@ pub(super) async fn create_word_doc_comment(
     updated_at: comment.updated_at,
     user,
     external_author: comment.external_author.map(Into::into),
-    word_durable_id: comment.word_durable_id,
+    word_durable_id: comment.text_doc_durable_id,
     replies: Vec::new(),
   })
 }
@@ -425,7 +427,7 @@ pub(super) async fn create_reply(ctx: &Context<'_>, input: ReplyCreateInput) -> 
     updated_at: reply.updated_at,
     user,
     external_author: reply.external_author.map(Into::into),
-    word_durable_id: reply.word_durable_id,
+    word_durable_id: reply.text_doc_durable_id,
   })
 }
 

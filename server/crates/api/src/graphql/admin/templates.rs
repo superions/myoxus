@@ -1037,3 +1037,426 @@ pub(super) async fn set_workspace_template_override(
   );
   Ok(true)
 }
+
+// Merged into `AdminRoot` via `MergedObject`.
+#[derive(Default)]
+pub(super) struct AdminTemplatesRoot;
+
+#[async_graphql::Object]
+impl AdminTemplatesRoot {
+  /// List every editable template slot diagnostic for `mail` or standard `html` pages. Admin-only.
+  #[graphql(name = "templateSlotOverrides")]
+  async fn template_slot_overrides(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+  ) -> Result<Vec<crate::graphql::template_slot_overrides::TemplateSlotDiagnosticType>> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .template_slot_overrides(ctx, scope)
+      .await
+  }
+
+  /// Fetch system default, effective merged, and raw override UTF-8 contents for one editable slot. Admin-only.
+  #[graphql(name = "templateSlotContent")]
+  async fn template_slot_content(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+    slot_path: String,
+  ) -> Result<crate::graphql::template_slot_overrides::TemplateSlotContentType> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .template_slot_content(ctx, scope, slot_path)
+      .await
+  }
+
+  /// Strictly validate and persist a single Mail or Standard HTML sparse slot override
+  /// (auto-deleting when equivalent to the system default). Admin-only.
+  #[graphql(name = "upsertTemplateSlotOverride")]
+  async fn upsert_template_slot_override(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+    slot_path: String,
+    content: String,
+  ) -> Result<crate::graphql::template_slot_overrides::TemplateSlotDiagnosticType> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .upsert_template_slot_override(ctx, scope, slot_path, content)
+      .await
+  }
+
+  /// Transactionally import a sparse `.zip` archive of Mail or Standard HTML slot overrides. Admin-only.
+  #[graphql(name = "importTemplateSlotOverridesZip")]
+  async fn import_template_slot_overrides_zip(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+    file: Upload,
+  ) -> Result<crate::graphql::template_slot_overrides::TemplateSlotZipImportResultType> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .import_template_slot_overrides_zip(ctx, scope, file)
+      .await
+  }
+
+  /// Reset one Mail or Standard HTML template slot override back to the release system default. Admin-only.
+  #[graphql(name = "resetTemplateSlotOverride")]
+  async fn reset_template_slot_override(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+    slot_path: String,
+  ) -> Result<crate::graphql::template_slot_overrides::TemplateSlotDiagnosticType> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .reset_template_slot_override(ctx, scope, slot_path)
+      .await
+  }
+
+  /// Reset all Mail or Standard HTML template slot overrides for a scope back to system defaults. Admin-only.
+  #[graphql(name = "resetAllTemplateSlotOverrides")]
+  async fn reset_all_template_slot_overrides(
+    &self,
+    ctx: &Context<'_>,
+    scope: crate::graphql::template_slot_overrides::TemplateSlotScopeGql,
+  ) -> Result<i32> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .reset_all_template_slot_overrides(ctx, scope)
+      .await
+  }
+
+  /// Compile and render a live deterministic sample preview for an editable Mail slot without persisting. Admin-only.
+  #[graphql(name = "previewMailTemplateSlot")]
+  async fn preview_mail_template_slot(
+    &self,
+    ctx: &Context<'_>,
+    slot_path: String,
+    draft_content: Option<String>,
+    locale: Option<String>,
+  ) -> Result<crate::graphql::template_slot_overrides::MailTemplateSlotPreviewType> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .preview_mail_template_slot(ctx, slot_path, draft_content, locale)
+      .await
+  }
+
+  /// Render a draft or effective Mail template slot and send a live test email to the current admin. Admin-only.
+  #[graphql(name = "sendMailTemplateSlotTest")]
+  async fn send_mail_template_slot_test(
+    &self,
+    ctx: &Context<'_>,
+    slot_path: String,
+    draft_content: Option<String>,
+    locale: Option<String>,
+  ) -> Result<bool> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .send_mail_template_slot_test(ctx, slot_path, draft_content, locale)
+      .await
+  }
+
+  /// Compile and render a live deterministic sample preview for a standard HTML slot without persisting. Admin-only.
+  #[graphql(name = "previewHtmlTemplateSlot")]
+  async fn preview_html_template_slot(
+    &self,
+    ctx: &Context<'_>,
+    slot_path: String,
+    draft_content: Option<String>,
+    locale: Option<String>,
+  ) -> Result<crate::graphql::template_slot_overrides::HtmlTemplateSlotPreviewType> {
+    super::helpers::ensure_admin(ctx).await?;
+    crate::graphql::template_slot_overrides::TemplateSlotOverridesRoot
+      .preview_html_template_slot(ctx, slot_path, draft_content, locale)
+      .await
+  }
+
+  /// Read native workspace templates without importing or materializing sources.
+  #[graphql(name = "workspaceTemplateSources")]
+  async fn workspace_template_sources(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: ID,
+    #[graphql(default = 0)] skip: i32,
+    #[graphql(default = 50)] take: i32,
+  ) -> Result<crate::graphql::template_registry::WorkspaceTemplateSourcePageType> {
+    self::workspace_template_sources(ctx, workspace_id, skip, take).await
+  }
+
+  /// List template catalog entries (replaces `templateRegistry { templateCatalog(...) }`).
+  #[graphql(name = "templateCatalog")]
+  async fn template_catalog(
+    &self,
+    ctx: &Context<'_>,
+    #[graphql(default = 0)] skip: i64,
+    #[graphql(default = 20)] take: i64,
+    status: Option<crate::graphql::template_registry::TemplateStatusType>,
+    kind: Option<String>,
+  ) -> Result<Vec<crate::graphql::template_registry::TemplateCatalogEntryType>> {
+    self::template_catalog(ctx, skip, take, status, kind).await
+  }
+
+  /// Count template catalog entries (replaces `templateRegistry { templateCatalogCount(...) }`).
+  #[graphql(name = "templateCatalogCount")]
+  async fn template_catalog_count(
+    &self,
+    ctx: &Context<'_>,
+    status: Option<crate::graphql::template_registry::TemplateStatusType>,
+    kind: Option<String>,
+  ) -> Result<i64> {
+    self::template_catalog_count(ctx, status, kind).await
+  }
+
+  /// List revisions for a template (replaces `templateRegistry { templateRevisions(...) }`).
+  #[graphql(name = "templateRevisions")]
+  async fn template_revisions(
+    &self,
+    ctx: &Context<'_>,
+    template_id: ID,
+    #[graphql(default = 0)] skip: i64,
+    #[graphql(default = 20)] take: i64,
+  ) -> Result<Vec<crate::graphql::template_registry::TemplateRevisionType>> {
+    self::template_revisions(ctx, template_id, skip, take).await
+  }
+
+  /// List template assignments for a workspace (replaces `templateRegistry { templateAssignments(...) }`).
+  #[graphql(name = "templateAssignments")]
+  async fn template_assignments(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    #[graphql(default = 0)] skip: i64,
+    #[graphql(default = 20)] take: i64,
+  ) -> Result<Vec<crate::graphql::template_registry::WorkspaceTemplatePolicyType>> {
+    self::template_assignments(ctx, workspace_id, skip, take).await
+  }
+
+  /// List template instances for a workspace (replaces `templateRegistry { workspaceTemplateInstances(...) }`).
+  #[graphql(name = "workspaceTemplateInstances")]
+  async fn workspace_template_instances(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+  ) -> Result<Vec<crate::graphql::template_registry::WorkspaceTemplateInstanceType>> {
+    self::workspace_template_instances(ctx, workspace_id).await
+  }
+
+  /// List template jobs (replaces `templateRegistry { templateJobs(...) }`).
+  #[graphql(name = "templateJobs")]
+  async fn template_jobs(
+    &self,
+    ctx: &Context<'_>,
+    #[graphql(default = 0)] skip: i64,
+    #[graphql(default = 40)] take: i64,
+  ) -> Result<Vec<crate::graphql::template_registry::TemplateJobType>> {
+    self::template_jobs(ctx, skip, take).await
+  }
+
+  /// List all template default policies (admin only).
+  ///
+  /// Returns every configured template default policy. Used by the
+  /// Default-Policies admin tab (P125-TPL-A-06).
+  #[graphql(name = "templateDefaultPolicies")]
+  #[instrument(skip(self, ctx))]
+  async fn template_default_policies(
+    &self,
+    ctx: &Context<'_>,
+  ) -> Result<Vec<crate::graphql::template_registry::TemplateDefaultPolicyType>> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    let Some(service) = crate::graphql::template_registry::optional_template_registry(state).await else {
+      return Ok(vec![]);
+    };
+    let policies = service
+      .list_default_policies()
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+    info!(count = policies.len(), "template default policies listed via GraphQL");
+    Ok(policies.into_iter().map(|p| p.into()).collect())
+  }
+
+  /// Import a template bundle (replaces `templateRegistry { importTemplate(...) }`).
+  #[graphql(name = "importTemplate")]
+  async fn import_template(
+    &self,
+    ctx: &Context<'_>,
+    file: Upload,
+  ) -> Result<crate::graphql::template_registry::TemplateImportResultType> {
+    self::import_template(ctx, file).await
+  }
+
+  /// Publish a template revision (replaces `templateRegistry { publishRevision(...) }`).
+  #[graphql(name = "publishRevision")]
+  async fn publish_revision(
+    &self,
+    ctx: &Context<'_>,
+    revision_id: ID,
+  ) -> Result<crate::graphql::template_registry::TemplateRevisionType> {
+    self::publish_revision(ctx, revision_id).await
+  }
+
+  /// Assign a template to a workspace (replaces `templateRegistry { assignTemplateToWorkspace(...) }`).
+  #[graphql(name = "assignTemplateToWorkspace")]
+  async fn assign_template_to_workspace(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    template_id: ID,
+    selection_mode: crate::graphql::template_registry::SelectionModeType,
+    selected_revision_id: Option<ID>,
+    provisioning_mode: crate::graphql::template_registry::ProvisioningModeType,
+  ) -> Result<crate::graphql::template_registry::WorkspaceTemplatePolicyType> {
+    self::assign_template_to_workspace(
+      ctx,
+      workspace_id,
+      template_id,
+      selection_mode,
+      selected_revision_id,
+      provisioning_mode,
+    )
+    .await
+  }
+
+  /// Apply a selected usable revision to an existing manual-update assignment.
+  #[graphql(name = "applyTemplateManualUpdate")]
+  async fn apply_template_manual_update(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    template_id: ID,
+    revision_id: ID,
+  ) -> Result<crate::graphql::template_registry::WorkspaceTemplateInstanceType> {
+    self::apply_template_manual_update(ctx, workspace_id, template_id, revision_id).await
+  }
+
+  /// Remove a template assignment (replaces `templateRegistry { removeTemplateAssignment(...) }`).
+  #[graphql(name = "removeTemplateAssignment")]
+  async fn remove_template_assignment(&self, ctx: &Context<'_>, policy_id: ID) -> Result<bool> {
+    self::remove_template_assignment(ctx, policy_id).await
+  }
+
+  /// Trigger template reconcile for a workspace (replaces `templateRegistry { triggerReconcile(...) }`).
+  #[graphql(name = "triggerReconcile")]
+  async fn trigger_reconcile(&self, ctx: &Context<'_>, workspace_id: String) -> Result<bool> {
+    self::trigger_reconcile(ctx, workspace_id).await
+  }
+
+  /// Retire a template assignment (replaces `templateRegistry { retireTemplateAssignment(...) }`).
+  #[graphql(name = "retireTemplateAssignment")]
+  async fn retire_template_assignment(&self, ctx: &Context<'_>, policy_id: ID) -> Result<bool> {
+    self::retire_template_assignment(ctx, policy_id).await
+  }
+
+  /// Archive a template (replaces `templateRegistry { archiveTemplate(...) }`).
+  #[graphql(name = "archiveTemplate")]
+  async fn archive_template(
+    &self,
+    ctx: &Context<'_>,
+    template_id: ID,
+  ) -> Result<crate::graphql::template_registry::TemplateCatalogEntryType> {
+    self::archive_template(ctx, template_id).await
+  }
+
+  /// Disable a template (replaces `templateRegistry { disableTemplate(...) }`).
+  #[graphql(name = "disableTemplate")]
+  async fn disable_template(
+    &self,
+    ctx: &Context<'_>,
+    template_id: ID,
+  ) -> Result<crate::graphql::template_registry::TemplateCatalogEntryType> {
+    self::disable_template(ctx, template_id).await
+  }
+
+  /// Enable a template (replaces `templateRegistry { enableTemplate(...) }`).
+  #[graphql(name = "enableTemplate")]
+  async fn enable_template(
+    &self,
+    ctx: &Context<'_>,
+    template_id: ID,
+  ) -> Result<crate::graphql::template_registry::TemplateCatalogEntryType> {
+    self::enable_template(ctx, template_id).await
+  }
+
+  /// Export a revision's metadata (replaces `templateRegistry { exportRevision(...) }`).
+  #[graphql(name = "exportRevision")]
+  async fn export_revision(
+    &self,
+    ctx: &Context<'_>,
+    revision_id: ID,
+  ) -> Result<crate::graphql::template_registry::TemplateRevisionType> {
+    self::export_revision(ctx, revision_id).await
+  }
+
+  /// Trigger drift scan for a workspace (replaces `templateRegistry { triggerDriftScan(...) }`).
+  #[graphql(name = "triggerDriftScan")]
+  async fn trigger_drift_scan(&self, ctx: &Context<'_>, workspace_id: String) -> Result<bool> {
+    self::trigger_drift_scan(ctx, workspace_id).await
+  }
+
+  /// Bump the builder_version of a builtin template slug.
+  ///
+  /// The shared owner commits one increment and attempts a reconcile hint.
+  /// Returns the current version and target count, not delivery acknowledgements.
+  #[graphql(name = "bumpBuilderVersion")]
+  async fn bump_builder_version(
+    &self,
+    ctx: &Context<'_>,
+    slug: String,
+  ) -> Result<crate::graphql::template_registry::BumpBuilderVersionResult> {
+    self::bump_builder_version(ctx, slug).await
+  }
+
+  /// Set a template default policy (admin only).
+  ///
+  /// Creates or updates the template catalog policy that drives
+  /// automatic seeding of new workspaces.
+  #[graphql(name = "setTemplateDefaultPolicy")]
+  async fn set_template_default_policy(
+    &self,
+    ctx: &Context<'_>,
+    input: crate::graphql::template_registry::SetTemplateDefaultPolicyInput,
+  ) -> Result<bool> {
+    self::set_template_default_policy(ctx, input).await
+  }
+
+  /// Set a per-workspace builtin-template override from the admin surface.
+  ///
+  /// The workspace-facing mutation is intentionally not used by the
+  /// adminfrontend: operator actions must run through the AdminRoot auth
+  /// contract and must not depend on the admin user being a member of the
+  /// target workspace.
+  #[graphql(name = "setWorkspaceTemplateOverride")]
+  async fn set_workspace_template_override(
+    &self,
+    ctx: &Context<'_>,
+    input: crate::graphql::template_registry::SetWorkspaceTemplateOverrideInput,
+  ) -> Result<bool> {
+    self::set_workspace_template_override(ctx, input).await
+  }
+
+  /// Update category/tags of a builtin template (admin only).
+  ///
+  /// Title/description/slug are locked for builtins — only category and tags
+  /// are writable (§6.4 of the design doc).
+  #[graphql(name = "updateBuiltinTemplateMetadata")]
+  #[instrument(skip(self, ctx))]
+  async fn update_builtin_template_metadata(
+    &self,
+    ctx: &Context<'_>,
+    template_id: ID,
+    category: Option<String>,
+    tags: Option<Vec<String>>,
+  ) -> Result<crate::graphql::template_registry::TemplateCatalogEntryType> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    let user_id = super::helpers::ensure_admin_user_id(ctx).await?;
+    let service = crate::graphql::template_registry::require_template_registry(state).await?;
+    let tid = Uuid::parse_str(template_id.as_str()).map_err(|_| "invalid template_id")?;
+    let entry = service
+      .update_builtin_metadata(tid, category, tags, Some(user_id))
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+    Ok(self::catalog_entry_type_with_kind(service, entry).await)
+  }
+}

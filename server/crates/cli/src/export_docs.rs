@@ -1170,7 +1170,7 @@ async fn load_scoped_document_rows(
      FROM docs
      WHERE workspace_id = $1
        AND {predicate}
-       AND NOT EXISTS (SELECT 1 FROM document_word_docs wd WHERE wd.doc_id = docs.id)
+       AND docs.editor_kind <> 'text_document'
      ORDER BY id"
   );
   let rows = sqlx::query(sqlx::AssertSqlSafe(query))

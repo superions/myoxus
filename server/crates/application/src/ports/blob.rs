@@ -116,8 +116,8 @@ pub enum StorageObjectNamespace {
   PdfTemplates,
   /// Template registry bundles, previews, and derived `.../layouts/*.webp` previews (`template-registry/...`).
   TemplateRegistry,
-  /// Immutable WordDocument packages (`word-doc-packages/{object_id}`).
-  WordDocPackages,
+  /// Immutable TextDocument packages (`text-doc-packages/{object_id}`).
+  TextDocPackages,
   /// Unrecognized prefix — fail-closed (never classified as orphan or deleted by GC).
   Unknown,
 }
@@ -176,8 +176,8 @@ impl StorageObjectNamespace {
     if key.starts_with("template-registry/") {
       return Self::TemplateRegistry;
     }
-    if key.starts_with("word-doc-packages/") {
-      return Self::WordDocPackages;
+    if key.starts_with("text-doc-packages/") {
+      return Self::TextDocPackages;
     }
     if let Some((first, rest)) = key.split_once('/')
       && !rest.is_empty()
@@ -208,7 +208,7 @@ impl StorageObjectNamespace {
       Self::PdfIcc => "pdf_icc",
       Self::PdfTemplates => "pdf_templates",
       Self::TemplateRegistry => "template_registry",
-      Self::WordDocPackages => "word_doc_packages",
+      Self::TextDocPackages => "text_doc_packages",
       Self::Unknown => "unknown",
     }
   }
@@ -329,7 +329,7 @@ impl GlobalBlobReferenceSnapshot {
       | StorageObjectNamespace::PdfFonts
       | StorageObjectNamespace::PdfIcc
       | StorageObjectNamespace::PdfTemplates
-      | StorageObjectNamespace::WordDocPackages => {
+      | StorageObjectNamespace::TextDocPackages => {
         if self.live_storage_keys.contains(key) {
           StorageKeyReferenceStatus::Referenced
         } else {
@@ -414,29 +414,29 @@ impl BlobKey {
   }
 }
 
-/// Typed object-storage port for immutable `WordDocument` packages stored under
-/// `StorageObjectNamespace::WordDocPackages` (`word-doc-packages/{object_id}`).
+/// Typed object-storage port for immutable `TextDocument` packages stored under
+/// `StorageObjectNamespace::TextDocPackages` (`text-doc-packages/{object_id}`).
 #[async_trait]
-pub trait WordDocPackageStoragePort: Send + Sync {
-  /// Store an immutable Word package under a fresh `word-doc-packages/{object_id}`
+pub trait TextDocPackageStoragePort: Send + Sync {
+  /// Store an immutable Word package under a fresh `text-doc-packages/{object_id}`
   /// key, returning `(object_key, sha256, package_bytes)`.
   async fn put_package(
     &self,
     bytes: &[u8],
   ) -> Result<(String, [u8; 32], u64), myoxus_domain::repositories::RepositoryError>;
-  /// Download an immutable Word package by its `word-doc-packages/{object_id}` key.
+  /// Download an immutable Word package by its `text-doc-packages/{object_id}` key.
   async fn get_package(&self, object_key: &str) -> Result<Vec<u8>, myoxus_domain::repositories::RepositoryError>;
   /// Delete an unreferenced Word package object idempotently.
   async fn delete_package(&self, object_key: &str) -> Result<(), myoxus_domain::repositories::RepositoryError>;
 }
 
-/// In-memory [`WordDocPackageStoragePort`] implementation for isolated unit tests.
+/// In-memory [`TextDocPackageStoragePort`] implementation for isolated unit tests.
 #[derive(Debug, Default)]
-pub struct InMemoryWordDocPackageStore {
+pub struct InMemoryTextDocPackageStore {
   objects: std::sync::Mutex<std::collections::HashMap<String, Vec<u8>>>,
 }
 
-impl InMemoryWordDocPackageStore {
+impl InMemoryTextDocPackageStore {
   pub fn new() -> Self {
     Self::default()
   }
@@ -456,24 +456,24 @@ impl InMemoryWordDocPackageStore {
 }
 
 #[async_trait]
-impl WordDocPackageStoragePort for InMemoryWordDocPackageStore {
+impl TextDocPackageStoragePort for InMemoryTextDocPackageStore {
   async fn put_package(
     &self,
     bytes: &[u8],
   ) -> Result<(String, [u8; 32], u64), myoxus_domain::repositories::RepositoryError> {
     use myoxus_domain::repositories::RepositoryError;
-    use myoxus_domain::word_doc::WORD_DOC_MAX_PACKAGE_BYTES;
+    use myoxus_domain::text_doc::TEXT_DOC_MAX_PACKAGE_BYTES;
     use sha2::{Digest, Sha256};
 
     let size = u64::try_from(bytes.len())
       .map_err(|_| RepositoryError::Validation("word document package exceeds byte limit".into()))?;
-    if size == 0 || size > WORD_DOC_MAX_PACKAGE_BYTES {
+    if size == 0 || size > TEXT_DOC_MAX_PACKAGE_BYTES {
       return Err(RepositoryError::Validation(
         "word document package size must be between 1 and 104857600 bytes".into(),
       ));
     }
     let sha256: [u8; 32] = Sha256::digest(bytes).into();
-    let key = format!("word-doc-packages/{}", Uuid::new_v4());
+    let key = format!("text-doc-packages/{}", Uuid::new_v4());
     let mut guard = self
       .objects
       .lock()
@@ -491,7 +491,7 @@ impl WordDocPackageStoragePort for InMemoryWordDocPackageStore {
     guard
       .get(object_key)
       .cloned()
-      .ok_or(RepositoryError::NotFound("word_doc_package"))
+      .ok_or(RepositoryError::NotFound("text_doc_package"))
   }
 
   async fn delete_package(&self, object_key: &str) -> Result<(), myoxus_domain::repositories::RepositoryError> {
@@ -938,8 +938,8 @@ mod tests {
       StorageObjectNamespace::TemplateRegistry
     );
     assert_eq!(
-      StorageObjectNamespace::classify("word-doc-packages/00000000-0000-0000-0000-000000000001", "copilot/"),
-      StorageObjectNamespace::WordDocPackages
+      StorageObjectNamespace::classify("text-doc-packages/00000000-0000-0000-0000-000000000001", "copilot/"),
+      StorageObjectNamespace::TextDocPackages
     );
     assert_eq!(
       StorageObjectNamespace::classify("custom-untracked/file.bin", "copilot/"),

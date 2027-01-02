@@ -87,16 +87,16 @@ impl DocLoadService {
     Ok(revision)
   }
 
-  /// Read one `WordDocument` metadata + selected package reference consistently.
-  pub(crate) async fn word_doc_record(
+  /// Read one `TextDocument` metadata + selected package reference consistently.
+  pub(crate) async fn text_doc_record(
     &self,
     workspace_id: Uuid,
     doc_id: Uuid,
-    selection: crate::word_doc::WordDocPackageSelection,
-  ) -> AuthResult<crate::word_doc::WordDocStoredRecord> {
+    selection: crate::text_doc::TextDocPackageSelection,
+  ) -> AuthResult<crate::text_doc::TextDocStoredRecord> {
     self
       .store
-      .word_doc_record(workspace_id, doc_id, selection)
+      .text_doc_record(workspace_id, doc_id, selection)
       .await?
       .ok_or_else(|| AuthError::NotFound("word document".into()))
   }

@@ -41,17 +41,17 @@ use myoxus_application::{
   document_metadata_policy::DocumentMetadataAction,
   mime_policy::MimePolicyConfig,
   permission::{AccessController, DocResource, WorkspaceResource},
-  word_doc::{
-    DEFAULT_PREVIEW_DPI, MAX_PREVIEW_DPI, MIN_PREVIEW_DPI, UploadWordDocRequest, WordDocImportDiagnostics,
-    WordDocImportError, WordDocLayoutError, WordDocMaterializeError, WordDocPackageSelection, WordDocPdfOptions,
-    WordDocPreviewCacheKey, WordDocPreviewMeta, WordDocPreviewOptions, WordDocRenderedPagePng, WordDocServiceError,
+  text_doc::{
+    DEFAULT_PREVIEW_DPI, MAX_PREVIEW_DPI, MIN_PREVIEW_DPI, TextDocImportDiagnostics, TextDocImportError,
+    TextDocLayoutError, TextDocMaterializeError, TextDocPackageSelection, TextDocPdfOptions, TextDocPreviewCacheKey,
+    TextDocPreviewMeta, TextDocPreviewOptions, TextDocRenderedPagePng, TextDocServiceError, UploadTextDocRequest,
     export_pdf_bytes, inspect_layout_metrics, register_approved_server_fonts, render_page_png, sha256_hex,
   },
 };
 use myoxus_domain::{
   audit::{AuditActor, AuditCategory, AuditEvent, AuditTarget},
   permission::{DocAction, WorkspaceAction},
-  word_doc::{WORD_DOC_MAX_PACKAGE_BYTES, WordDocMarkupViewMode, WordDocPackageFlavor, WordDocProtectedFlags},
+  text_doc::{TEXT_DOC_MAX_PACKAGE_BYTES, TextDocMarkupViewMode, TextDocPackageFlavor, TextDocProtectedFlags},
 };
 use myoxus_infrastructure::mime_policy_config::{MimePolicyFallback, resolve_mime_policy_config};
 use serde::{Deserialize, Serialize};
@@ -65,7 +65,7 @@ use crate::{
   },
   handlers::rpc::parse_document_key_or_pseudo_not_found,
   state::ApiState,
-  word_doc_mcp::publish_word_doc_lifecycle_commit,
+  text_doc_mcp::publish_text_doc_lifecycle_commit,
 };
 
 /// Maximum HTTP body size for `/docs/import/word-doc` (`100 MiB + 1 KiB` multipart overhead).
@@ -213,65 +213,65 @@ async fn effective_mime_policy(state: &ApiState) -> MimePolicyConfig {
   resolve_mime_policy_config(&effective.overrides.overrides, &fallback)
 }
 
-pub(crate) fn map_word_doc_service_error(err: WordDocServiceError) -> Response {
+pub(crate) fn map_word_doc_service_error(err: TextDocServiceError) -> Response {
   match err {
-    WordDocServiceError::Import(import_err) => match import_err {
-      WordDocImportError::TooLarge => word_doc_error(
+    TextDocServiceError::Import(import_err) => match import_err {
+      TextDocImportError::TooLarge => word_doc_error(
         StatusCode::PAYLOAD_TOO_LARGE,
         "word_doc_too_large",
         "The Office document exceeds the 100 MiB size limit.",
       ),
-      WordDocImportError::Empty => word_doc_error(
+      TextDocImportError::Empty => word_doc_error(
         StatusCode::UNPROCESSABLE_ENTITY,
         "empty_word_doc",
         "The uploaded Office document is empty.",
       ),
-      WordDocImportError::MacroNotAllowed(_) | WordDocImportError::MimePolicyDenied(_) => word_doc_error(
+      TextDocImportError::MacroNotAllowed(_) | TextDocImportError::MimePolicyDenied(_) => word_doc_error(
         StatusCode::UNPROCESSABLE_ENTITY,
         "mime_policy_blocked",
         "This document is blocked by the server MIME or macro security policy.",
       ),
-      WordDocImportError::PasswordRequired => word_doc_error(
+      TextDocImportError::PasswordRequired => word_doc_error(
         StatusCode::UNPROCESSABLE_ENTITY,
         "password_required",
         "This document is encrypted and requires a password.",
       ),
-      WordDocImportError::InvalidPassword => word_doc_error(
+      TextDocImportError::InvalidPassword => word_doc_error(
         StatusCode::UNPROCESSABLE_ENTITY,
         "invalid_password",
         "The supplied password is incorrect.",
       ),
-      WordDocImportError::Invalid | WordDocImportError::Conversion(_) | WordDocImportError::Seed(_) => word_doc_error(
+      TextDocImportError::Invalid | TextDocImportError::Conversion(_) | TextDocImportError::Seed(_) => word_doc_error(
         StatusCode::UNPROCESSABLE_ENTITY,
         "unreadable_word_doc",
         "This file could not be read as a valid Word document.",
       ),
     },
-    WordDocServiceError::Materialize(mat_err) => match mat_err {
-      WordDocMaterializeError::MailMerge(_) => word_doc_error(
+    TextDocServiceError::Materialize(mat_err) => match mat_err {
+      TextDocMaterializeError::MailMerge(_) => word_doc_error(
         StatusCode::CONFLICT,
         "mail_merge_consent_required",
         "This document contains mail-merge links. Pass discardMailMerge=true to confirm exporting without external mail-merge connections.",
       ),
-      WordDocMaterializeError::ExceedsMaxBytes => word_doc_error(
+      TextDocMaterializeError::ExceedsMaxBytes => word_doc_error(
         StatusCode::PAYLOAD_TOO_LARGE,
         "word_doc_too_large",
         "The Word document exceeds the maximum allowed size.",
       ),
-      WordDocMaterializeError::InvalidYjs(_)
-      | WordDocMaterializeError::Guard(_)
-      | WordDocMaterializeError::PackageRead(_)
-      | WordDocMaterializeError::DocxWrite(_)
-      | WordDocMaterializeError::BoundsExceeded(_)
-      | WordDocMaterializeError::InvalidStructure(_)
-      | WordDocMaterializeError::CommentsOverlay(_)
-      | WordDocMaterializeError::Json(_) => word_doc_error(
+      TextDocMaterializeError::InvalidYjs(_)
+      | TextDocMaterializeError::Guard(_)
+      | TextDocMaterializeError::PackageRead(_)
+      | TextDocMaterializeError::DocxWrite(_)
+      | TextDocMaterializeError::BoundsExceeded(_)
+      | TextDocMaterializeError::InvalidStructure(_)
+      | TextDocMaterializeError::CommentsOverlay(_)
+      | TextDocMaterializeError::Json(_) => word_doc_error(
         StatusCode::UNPROCESSABLE_ENTITY,
         "materialize_failed",
         "The Word document could not be materialized.",
       ),
     },
-    WordDocServiceError::Auth(auth_err) => map_auth_error(auth_err),
+    TextDocServiceError::Auth(auth_err) => map_auth_error(auth_err),
   }
 }
 
@@ -296,27 +296,27 @@ fn map_auth_error(auth_err: AuthError) -> Response {
   }
 }
 
-fn map_layout_error(err: WordDocLayoutError) -> Response {
+fn map_layout_error(err: TextDocLayoutError) -> Response {
   match err {
-    WordDocLayoutError::PageOutOfBounds { .. } => word_doc_error(
+    TextDocLayoutError::PageOutOfBounds { .. } => word_doc_error(
       StatusCode::NOT_FOUND,
       "page_out_of_bounds",
       "The requested page index is out of range.",
     ),
-    WordDocLayoutError::DpiOutOfRange { .. } => word_doc_error(
+    TextDocLayoutError::DpiOutOfRange { .. } => word_doc_error(
       StatusCode::BAD_REQUEST,
       "invalid_dpi",
       "Requested preview DPI is outside the allowed bounds.",
     ),
-    WordDocLayoutError::ConversionFailed(_)
-    | WordDocLayoutError::PageCapExceeded { .. }
-    | WordDocLayoutError::WorkBudgetExceeded { .. }
-    | WordDocLayoutError::TimeBudgetExceeded { .. }
-    | WordDocLayoutError::PageSizeOutOfBounds { .. }
-    | WordDocLayoutError::GeometryCapExceeded(_)
-    | WordDocLayoutError::PixelBudgetExceeded { .. }
-    | WordDocLayoutError::RenderFailed(_)
-    | WordDocLayoutError::PdfExportFailed(_) => word_doc_error(
+    TextDocLayoutError::ConversionFailed(_)
+    | TextDocLayoutError::PageCapExceeded { .. }
+    | TextDocLayoutError::WorkBudgetExceeded { .. }
+    | TextDocLayoutError::TimeBudgetExceeded { .. }
+    | TextDocLayoutError::PageSizeOutOfBounds { .. }
+    | TextDocLayoutError::GeometryCapExceeded(_)
+    | TextDocLayoutError::PixelBudgetExceeded { .. }
+    | TextDocLayoutError::RenderFailed(_)
+    | TextDocLayoutError::PdfExportFailed(_) => word_doc_error(
       StatusCode::UNPROCESSABLE_ENTITY,
       "layout_failed",
       "The Word document could not be laid out or rendered within server limits.",
@@ -399,11 +399,11 @@ struct WordDocImportResponse {
   id: String,
   title: String,
   package_flavor: &'static str,
-  protected_flags: WordDocProtectedFlags,
-  diagnostics: WordDocImportDiagnostics,
+  protected_flags: TextDocProtectedFlags,
+  diagnostics: TextDocImportDiagnostics,
 }
 
-fn created_word_doc_response(created: myoxus_application::word_doc::CreatedWordDoc) -> Response {
+fn created_word_doc_response(created: myoxus_application::text_doc::CreatedTextDoc) -> Response {
   let body = WordDocImportResponse {
     id: created.commit.document.external_id,
     title: created.commit.document.title,
@@ -511,7 +511,7 @@ pub async fn import_word_doc_handler(
         Some("file") if file.is_none() => {
           let filename = field.file_name().unwrap_or("").to_string();
           let content_type = field.content_type().unwrap_or("").to_string();
-          match read_capped_multipart_bytes(field, WORD_DOC_MAX_PACKAGE_BYTES as usize).await {
+          match read_capped_multipart_bytes(field, TEXT_DOC_MAX_PACKAGE_BYTES as usize).await {
             Ok(bytes) => file = Some((filename, content_type, bytes)),
             Err(MultipartReadError::TooLarge) => {
               return Err(word_doc_error(
@@ -650,7 +650,7 @@ pub async fn import_word_doc_handler(
   // release the permit while CPU-bound import work is still running.
   let task = tokio::spawn(async move {
     let _permit = import_permit;
-    let request = UploadWordDocRequest {
+    let request = UploadTextDocRequest {
       filename,
       declared_mime,
       bytes,
@@ -670,7 +670,7 @@ pub async fn import_word_doc_handler(
 
   match tokio::time::timeout(IMPORT_TIMEOUT, task).await {
     Ok(Ok(Ok(created))) => {
-      publish_word_doc_lifecycle_commit(&state, workspace_id, actor_id, &created.commit).await;
+      publish_text_doc_lifecycle_commit(&state, workspace_id, actor_id, &created.commit).await;
       created_word_doc_response(created)
     }
     Ok(Ok(Err(err))) => map_word_doc_service_error(err),
@@ -707,7 +707,7 @@ pub struct WordDocFromBlobRequest {
 /// `POST /api/workspaces/{workspace_id}/docs/import/word-doc/from-blob`
 ///
 /// Promotes an existing workspace attachment blob into a standalone native
-/// `WordDocument` stored under `StorageObjectNamespace::WordDocPackages`.
+/// `WordDocument` stored under `StorageObjectNamespace::TextDocPackages`.
 #[tracing::instrument(skip_all)]
 pub async fn import_word_doc_from_blob_handler(
   State(state): State<ApiState>,
@@ -846,7 +846,7 @@ pub async fn import_word_doc_from_blob_handler(
 
   match tokio::time::timeout(IMPORT_TIMEOUT, task).await {
     Ok(Ok(Ok(created))) => {
-      publish_word_doc_lifecycle_commit(&state, workspace_id, actor_id, &created.commit).await;
+      publish_text_doc_lifecycle_commit(&state, workspace_id, actor_id, &created.commit).await;
       created_word_doc_response(created)
     }
     Ok(Ok(Err(err))) => map_word_doc_service_error(err),
@@ -877,12 +877,12 @@ pub struct ExportWordDocQuery {
 fn parse_package_selection(
   selection: Option<&str>,
   history_id: Option<i64>,
-) -> Result<WordDocPackageSelection, Response> {
+) -> Result<TextDocPackageSelection, Response> {
   match selection.map(str::trim).filter(|s| !s.is_empty()) {
-    None | Some("current") => Ok(WordDocPackageSelection::Current),
-    Some("original") => Ok(WordDocPackageSelection::Original),
+    None | Some("current") => Ok(TextDocPackageSelection::Current),
+    Some("original") => Ok(TextDocPackageSelection::Original),
     Some("history") => match history_id {
-      Some(id) if id > 0 => Ok(WordDocPackageSelection::History(id)),
+      Some(id) if id > 0 => Ok(TextDocPackageSelection::History(id)),
       _ => Err(word_doc_error(
         StatusCode::BAD_REQUEST,
         "invalid_history_id",
@@ -897,18 +897,18 @@ fn parse_package_selection(
   }
 }
 
-fn flavor_mime_and_ext(flavor: WordDocPackageFlavor) -> (&'static str, &'static str) {
+fn flavor_mime_and_ext(flavor: TextDocPackageFlavor) -> (&'static str, &'static str) {
   match flavor {
-    WordDocPackageFlavor::Docx => (
+    TextDocPackageFlavor::Docx => (
       "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       "docx",
     ),
-    WordDocPackageFlavor::Docm => ("application/vnd.ms-word.document.macroEnabled.12", "docm"),
-    WordDocPackageFlavor::Dotx => (
+    TextDocPackageFlavor::Docm => ("application/vnd.ms-word.document.macroEnabled.12", "docm"),
+    TextDocPackageFlavor::Dotx => (
       "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
       "dotx",
     ),
-    WordDocPackageFlavor::Dotm => ("application/vnd.ms-word.template.macroEnabled.12", "dotm"),
+    TextDocPackageFlavor::Dotm => ("application/vnd.ms-word.template.macroEnabled.12", "dotm"),
   }
 }
 
@@ -1025,14 +1025,14 @@ pub struct WordRenderQuery {
   dpi: Option<f32>,
 }
 
-fn parse_markup_mode(raw: Option<&str>) -> Result<WordDocMarkupViewMode, Response> {
+fn parse_markup_mode(raw: Option<&str>) -> Result<TextDocMarkupViewMode, Response> {
   match raw.map(str::trim).filter(|s| !s.is_empty()) {
-    None => Ok(WordDocMarkupViewMode::AllMarkup),
+    None => Ok(TextDocMarkupViewMode::AllMarkup),
     Some(value) => match value.to_ascii_lowercase().as_str() {
-      "all" | "all_markup" | "allmarkup" | "all-markup" => Ok(WordDocMarkupViewMode::AllMarkup),
-      "simple" | "simple_markup" | "simplemarkup" | "simple-markup" => Ok(WordDocMarkupViewMode::SimpleMarkup),
-      "no_markup" | "nomarkup" | "no-markup" => Ok(WordDocMarkupViewMode::NoMarkup),
-      "original" => Ok(WordDocMarkupViewMode::Original),
+      "all" | "all_markup" | "allmarkup" | "all-markup" => Ok(TextDocMarkupViewMode::AllMarkup),
+      "simple" | "simple_markup" | "simplemarkup" | "simple-markup" => Ok(TextDocMarkupViewMode::SimpleMarkup),
+      "no_markup" | "nomarkup" | "no-markup" => Ok(TextDocMarkupViewMode::NoMarkup),
+      "original" => Ok(TextDocMarkupViewMode::Original),
       _ => Err(word_doc_error(
         StatusCode::BAD_REQUEST,
         "invalid_markup_mode",
@@ -1057,7 +1057,7 @@ pub(crate) async fn render_word_pdf_authorized(
   actor_id: Uuid,
   workspace_id: Uuid,
   doc_id: Uuid,
-  markup_mode: WordDocMarkupViewMode,
+  markup_mode: TextDocMarkupViewMode,
   show_comments: bool,
 ) -> Result<(Vec<u8>, String), Response> {
   // Verify the document is an existing WordDocument before metadata validation.
@@ -1067,7 +1067,7 @@ pub(crate) async fn render_word_pdf_authorized(
     doc_id,
   };
   let service = state.word_doc_service();
-  if let Err(err) = service.read_record(&source, WordDocPackageSelection::Current).await {
+  if let Err(err) = service.read_record(&source, TextDocPackageSelection::Current).await {
     return Err(map_auth_error(err));
   }
 
@@ -1138,11 +1138,11 @@ pub(crate) async fn render_word_pdf_authorized(
     let _permit = export_permit;
     let (approved_fonts, _all_fonts_ok) = load_approved_word_doc_font_blobs(&state_clone).await;
     let (record, doc) = service
-      .load_word_model(&source_for_task, WordDocPackageSelection::Current, None)
+      .load_word_model(&source_for_task, TextDocPackageSelection::Current, None)
       .await
       .map_err(map_word_doc_service_error)?;
     let title = record.title.clone();
-    let pdf_opts = WordDocPdfOptions {
+    let pdf_opts = TextDocPdfOptions {
       markup_mode,
       show_comments,
       title: Some(title.clone()),
@@ -1270,8 +1270,8 @@ pub async fn export_word_pdf_handler(
 }
 
 struct PreviewSnapshot {
-  key: WordDocPreviewCacheKey,
-  record: myoxus_application::word_doc::WordDocStoredRecord,
+  key: TextDocPreviewCacheKey,
+  record: myoxus_application::text_doc::TextDocStoredRecord,
   yjs_bytes: Vec<u8>,
 }
 
@@ -1281,12 +1281,12 @@ struct PreviewSnapshot {
 async fn capture_preview_snapshot(
   state: &ApiState,
   source: &DocResource,
-  markup_mode: WordDocMarkupViewMode,
+  markup_mode: TextDocMarkupViewMode,
   show_comments: bool,
 ) -> Result<PreviewSnapshot, Response> {
   let service = state.word_doc_service();
   let record = service
-    .read_record(source, WordDocPackageSelection::Current)
+    .read_record(source, TextDocPackageSelection::Current)
     .await
     .map_err(map_auth_error)?;
   let yjs_bytes = state
@@ -1310,7 +1310,7 @@ async fn capture_preview_snapshot(
   let font_catalog_epoch = compute_word_doc_font_catalog_epoch(state).await;
   // Comments overlay revision key (WD-10b will populate live Postgres revision when shown).
   let comments_revision_if_shown = show_comments.then(|| "0".to_string());
-  let key = WordDocPreviewCacheKey::for_meta(
+  let key = TextDocPreviewCacheKey::for_meta(
     source.workspace_id,
     source.doc_id,
     &record.title,
@@ -1420,7 +1420,7 @@ pub async fn word_preview_meta_handler(
     })?
     .map_err(map_layout_error)?;
     Ok((
-      Arc::new(WordDocPreviewMeta::from_layout(title, metrics, &key_for_task)),
+      Arc::new(TextDocPreviewMeta::from_layout(title, metrics, &key_for_task)),
       all_fonts_ok,
     ))
   });
@@ -1553,7 +1553,7 @@ pub async fn word_preview_page_handler(
       .load_word_model_from_snapshot(&source_for_task, &record, load_raw, yjs_bytes, None)
       .await
       .map_err(map_word_doc_service_error)?;
-    let preview_opts = WordDocPreviewOptions {
+    let preview_opts = TextDocPreviewOptions {
       markup_mode,
       show_comments,
       dpi,
@@ -1574,7 +1574,7 @@ pub async fn word_preview_page_handler(
     .map_err(map_layout_error)?;
 
     Ok((
-      Arc::new(WordDocRenderedPagePng {
+      Arc::new(TextDocRenderedPagePng {
         png_bytes: Arc::new(rendered.png_bytes),
         width_px: rendered.width_px,
         height_px: rendered.height_px,
@@ -1616,7 +1616,7 @@ pub async fn word_preview_page_handler(
   page_png_response(&page)
 }
 
-fn page_png_response(page: &WordDocRenderedPagePng) -> Response {
+fn page_png_response(page: &TextDocRenderedPagePng) -> Response {
   (
     [
       (header::CONTENT_TYPE, "image/png".to_string()),

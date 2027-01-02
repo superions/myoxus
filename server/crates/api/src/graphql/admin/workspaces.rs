@@ -737,3 +737,338 @@ pub(super) async fn trigger_full_reindex(ctx: &Context<'_>) -> Result<bool> {
   info!(%run_id, "global search reindex triggered via admin panel");
   Ok(true)
 }
+
+// Merged into `AdminRoot` via `MergedObject`.
+#[derive(Default)]
+pub(super) struct AdminWorkspacesRoot;
+
+#[async_graphql::Object]
+impl AdminWorkspacesRoot {
+  /// List workspaces with full admin metadata (replaces flat-root `adminWorkspaces`).
+  #[graphql(name = "adminWorkspaces")]
+  async fn admin_workspaces(
+    &self,
+    ctx: &Context<'_>,
+    filter: crate::graphql::workspace_types::ListWorkspaceInput,
+  ) -> Result<Vec<AdminWorkspaceType>> {
+    self::admin_workspaces(ctx, filter).await
+  }
+
+  /// Count workspaces matching filter (replaces flat-root `adminWorkspacesCount`).
+  #[graphql(name = "adminWorkspacesCount")]
+  async fn admin_workspaces_count(
+    &self,
+    ctx: &Context<'_>,
+    filter: crate::graphql::workspace_types::ListWorkspaceInput,
+  ) -> Result<i64> {
+    self::admin_workspaces_count(ctx, filter).await
+  }
+
+  /// Get a single workspace by ID with full admin metadata (replaces flat-root `adminWorkspace`).
+  #[graphql(name = "adminWorkspace")]
+  async fn admin_workspace(&self, ctx: &Context<'_>, id: String) -> Result<Option<AdminWorkspaceType>> {
+    let state = ctx
+      .data::<Arc<crate::state::ApiState>>()
+      .map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    let workspace_id = uuid::Uuid::parse_str(&id).map_err(|_| async_graphql::Error::new("invalid workspace id"))?;
+    let Some(ws) = state
+      .admin()
+      .get_workspace(workspace_id)
+      .await
+      .map_err(|e| async_graphql::Error::new(e.to_string()))?
+    else {
+      return Ok(None);
+    };
+    Ok(Some(crate::graphql::build_admin_workspace_compat(state, ws).await?))
+  }
+
+  /// List orphaned workspaces (owner deleted) (replaces flat-root `orphanedWorkspaces`).
+  #[graphql(name = "orphanedWorkspaces")]
+  async fn orphaned_workspaces(
+    &self,
+    ctx: &Context<'_>,
+    skip: Option<i32>,
+    take: Option<i32>,
+  ) -> Result<Vec<AdminWorkspaceType>> {
+    self::orphaned_workspaces(ctx, skip, take).await
+  }
+
+  /// Count orphaned workspaces (replaces flat-root `orphanedWorkspacesCount`).
+  #[graphql(name = "orphanedWorkspacesCount")]
+  async fn orphaned_workspaces_count(&self, ctx: &Context<'_>) -> Result<i32> {
+    let state = ctx
+      .data::<Arc<crate::state::ApiState>>()
+      .map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    let count = state
+      .workspace()
+      .count_orphaned()
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+    Ok(count as i32)
+  }
+
+  /// List all shared/published docs (replaces flat-root `adminAllSharedLinks`).
+  #[graphql(name = "adminAllSharedLinks")]
+  async fn admin_all_shared_links(
+    &self,
+    ctx: &Context<'_>,
+    pagination: crate::graphql::auth::PaginationInputType,
+    filter: Option<crate::graphql::AdminAllSharedLinksFilterInput>,
+  ) -> Result<crate::graphql::PaginatedAdminAllSharedLinkType> {
+    super::shared_links::admin_all_shared_links(ctx, pagination, filter).await
+  }
+
+  /// Storage quota config (replaces flat-root `storageQuotaConfig`).
+  #[graphql(name = "storageQuotaConfig")]
+  async fn storage_quota_config(
+    &self,
+    ctx: &Context<'_>,
+  ) -> Result<crate::graphql::workspace_types::StorageQuotaConfigType> {
+    let state = ctx
+      .data::<Arc<crate::state::ApiState>>()
+      .map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    Ok(crate::graphql::workspace_types::StorageQuotaConfigType {
+      default_workspace_quota_mb: state.config.storage.default_workspace_quota_mb as i32,
+    })
+  }
+
+  /// Full quota breakdown for a single workspace (admin inspector).
+  ///
+  /// Returns the raw values at every level of the 4-level priority hierarchy
+  /// alongside the resolved effective quota and current usage.  Returns `null`
+  /// if the workspace does not exist or the DB is unavailable.
+  #[graphql(name = "adminWorkspaceQuotaDetails")]
+  async fn admin_workspace_quota_details(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: async_graphql::ID,
+  ) -> Result<Option<crate::graphql::workspace_types::WorkspaceQuotaDetailsType>> {
+    self::admin_workspace_quota_details(ctx, workspace_id).await
+  }
+
+  /// Redacted operator projection for one XWS operation discovered through
+  /// the audit stream.
+  #[graphql(name = "workspaceContentOperationStatus")]
+  #[instrument(skip(self, ctx))]
+  async fn workspace_content_operation_status(
+    &self,
+    ctx: &Context<'_>,
+    operation_id: Uuid,
+  ) -> Result<crate::graphql::auth::WorkspaceContentOperationType> {
+    super::helpers::ensure_admin(ctx).await?;
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    let service = state
+      .workspace_content_control_service()
+      .ok_or_else(|| async_graphql::Error::new("workspace content operations are unavailable"))?;
+    let projection = service
+      .operator_status(operation_id)
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+    Ok(crate::graphql::auth::WorkspaceContentOperationType::from_projection(
+      projection,
+    ))
+  }
+
+  /// Resume the durable semantic step for an operator-reviewed
+  /// `cleanup_required` operation.
+  #[graphql(name = "resumeWorkspaceContentCleanup")]
+  #[instrument(skip(self, ctx))]
+  async fn resume_workspace_content_cleanup(
+    &self,
+    ctx: &Context<'_>,
+    operation_id: Uuid,
+  ) -> Result<crate::graphql::auth::WorkspaceContentOperationType> {
+    let operator_id = super::helpers::ensure_admin_user_id(ctx).await?;
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    state
+      .workspace_content_control_service()
+      .ok_or_else(|| async_graphql::Error::new("workspace content operations are unavailable"))?
+      .resume_cleanup(operation_id, operator_id)
+      .await
+      .map(|record| crate::graphql::auth::WorkspaceContentOperationType::from_record(record, None))
+      .map_err(crate::graphql::utils::map_gql_error)
+  }
+
+  /// Retry removal of operation-owned staging after a cancelled operation.
+  #[graphql(name = "cleanupCancelledWorkspaceContentOperation")]
+  #[instrument(skip(self, ctx))]
+  async fn cleanup_cancelled_workspace_content_operation(
+    &self,
+    ctx: &Context<'_>,
+    operation_id: Uuid,
+  ) -> Result<crate::graphql::auth::WorkspaceContentOperationType> {
+    let operator_id = super::helpers::ensure_admin_user_id(ctx).await?;
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    state
+      .workspace_content_control_service()
+      .ok_or_else(|| async_graphql::Error::new("workspace content operations are unavailable"))?
+      .cleanup_cancelled(operation_id, operator_id)
+      .await
+      .map(|record| crate::graphql::auth::WorkspaceContentOperationType::from_record(record, None))
+      .map_err(crate::graphql::utils::map_gql_error)
+  }
+
+  /// Search workspaces by name (substring, case-insensitive).
+  ///
+  /// Powers the admin workspace-picker (`P-AR-0-S03`). When `ouId` is set,
+  /// only workspaces linked to that OU are returned. When `excludeUnitId` is
+  /// set, workspaces already linked to that OU are removed so add-pickers
+  /// cannot offer duplicate links. `ouId` and `excludeUnitId` are mutually
+  /// exclusive. `limit` is clamped to `[1, 50]` (default 20).
+  ///
+  /// Returns `id`, `name`, `ownerUserId`, `ownerEmail` (snapshot), and the
+  /// full set of `linkedOuIds`.
+  #[graphql(name = "adminSearchWorkspaces")]
+  async fn admin_search_workspaces(
+    &self,
+    ctx: &Context<'_>,
+    query: String,
+    ou_id: Option<ID>,
+    exclude_unit_id: Option<ID>,
+    limit: Option<i32>,
+  ) -> Result<Vec<WorkspaceSearchResult>> {
+    self::admin_search_workspaces(ctx, query, ou_id, exclude_unit_id, limit).await
+  }
+
+  /// Add a user to a workspace directly with `Accepted` status (admin bypass — no invite flow).
+  ///
+  /// Owner changes remain a separate operation.
+  #[graphql(name = "addWorkspaceMember")]
+  async fn add_workspace_member(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: ID,
+    user_id: ID,
+    role: Option<String>,
+  ) -> Result<crate::graphql::auth::WorkspaceMemberType> {
+    self::add_workspace_member(ctx, workspace_id, user_id, role).await
+  }
+
+  /// Change a workspace member role from the admin surface.
+  ///
+  /// This is deliberately workspace-centric: the admin frontend only knows the
+  /// workspace currently displayed in the drawer.
+  #[graphql(name = "adminUpdateWorkspaceMemberRole")]
+  async fn admin_update_workspace_member_role(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: ID,
+    user_id: ID,
+    role: crate::graphql::auth::WorkspaceRole,
+  ) -> Result<bool> {
+    self::admin_update_workspace_member_role(ctx, workspace_id, user_id, role).await
+  }
+
+  /// Remove a workspace member from the admin surface.
+  ///
+  /// Owners must be reassigned before they can disappear.
+  #[graphql(name = "adminRemoveWorkspaceMember")]
+  async fn admin_remove_workspace_member(&self, ctx: &Context<'_>, workspace_id: ID, user_id: ID) -> Result<bool> {
+    self::admin_remove_workspace_member(ctx, workspace_id, user_id).await
+  }
+
+  /// Reassign workspace ownership to another user (admin-only).
+  #[graphql(name = "reassignWorkspaceOwner")]
+  #[instrument(skip(self, ctx))]
+  async fn reassign_workspace_owner(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    new_owner_id: String,
+  ) -> Result<bool> {
+    let state = ctx.data::<Arc<ApiState>>().map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    let ws_id = Uuid::parse_str(&workspace_id).map_err(|_| async_graphql::Error::new("invalid workspace id"))?;
+    let owner_id = Uuid::parse_str(&new_owner_id).map_err(|_| async_graphql::Error::new("invalid user id"))?;
+    state
+      .workspace()
+      .reassign_owner(ws_id, owner_id)
+      .await
+      .map_err(crate::graphql::utils::map_gql_error)?;
+    info!(workspace_id = %ws_id, new_owner_id = %owner_id, "workspace owner reassigned via admin panel");
+    Ok(true)
+  }
+
+  /// Delete a workspace.
+  async fn delete_workspace(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
+    self::delete_workspace(ctx, id).await
+  }
+
+  /// Update workspace metadata (replaces flat-root `adminUpdateWorkspace`).
+  ///
+  /// P112-QUOTA-C-05: Supports `storageQuotaMb` (primary, MB units) +
+  /// `clearStorageQuota` flag with tri-state semantics that correctly handles
+  /// clearing the override back to NULL.  The deprecated `storageQuotaBytes`
+  /// field remains functional for backwards compatibility.
+  ///
+  /// A-04: Delegates persistence to the workspace service (Application layer)
+  /// instead of executing raw SQL in the API resolver.
+  #[graphql(name = "adminUpdateWorkspace")]
+  async fn admin_update_workspace(
+    &self,
+    ctx: &Context<'_>,
+    input: crate::graphql::workspace_types::AdminUpdateWorkspaceInput,
+  ) -> Result<AdminWorkspaceType> {
+    self::admin_update_workspace(ctx, input).await
+  }
+
+  /// Add a feature to a workspace (replaces flat-root `addWorkspaceFeature`).
+  #[graphql(name = "addWorkspaceFeature")]
+  async fn add_workspace_feature(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    feature: crate::graphql::auth::FeatureType,
+  ) -> Result<bool> {
+    self::add_workspace_feature(ctx, workspace_id, feature).await
+  }
+
+  /// Remove a feature from a workspace (replaces flat-root `removeWorkspaceFeature`).
+  #[graphql(name = "removeWorkspaceFeature")]
+  async fn remove_workspace_feature(
+    &self,
+    ctx: &Context<'_>,
+    workspace_id: String,
+    feature: crate::graphql::auth::FeatureType,
+  ) -> Result<bool> {
+    self::remove_workspace_feature(ctx, workspace_id, feature).await
+  }
+
+  /// Trigger search reindex for a workspace (replaces flat-root `triggerWorkspaceReindex`).
+  #[graphql(name = "triggerWorkspaceReindex")]
+  async fn trigger_workspace_reindex(&self, ctx: &Context<'_>, workspace_id: ID) -> Result<bool> {
+    self::trigger_workspace_reindex(ctx, workspace_id).await
+  }
+
+  /// Trigger a full search reindex (replaces flat-root `triggerFullReindex`).
+  #[graphql(name = "triggerFullReindex")]
+  async fn trigger_full_reindex(&self, ctx: &Context<'_>) -> Result<bool> {
+    self::trigger_full_reindex(ctx).await
+  }
+
+  /// Clean up search embeddings for deleted (trashed) documents.
+  ///
+  /// Removes stale entries from `search_content` for docs whose `deleted_at`
+  /// is set in the `docs` table.
+  #[graphql(name = "triggerCleanupTrashedDocEmbeddings")]
+  #[instrument(skip(self, ctx), level = "debug")]
+  async fn trigger_cleanup_trashed_doc_embeddings(&self, ctx: &Context<'_>) -> Result<i32> {
+    let state = ctx
+      .data::<Arc<crate::state::ApiState>>()
+      .map_err(|_| "ApiState missing")?;
+    super::helpers::ensure_admin(ctx).await?;
+    let search = state
+      .search_repository()
+      .ok_or_else(|| async_graphql::Error::new("search repository not configured"))?;
+    let deleted = search
+      .cleanup_trashed_documents()
+      .await
+      .map_err(|error| async_graphql::Error::new(format!("failed to clean search content: {error}")))?;
+
+    info!(deleted, "cleaned up trashed document search content");
+    Ok(deleted as i32)
+  }
+}

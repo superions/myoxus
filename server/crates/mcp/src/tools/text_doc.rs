@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026-present Daniel Scharf and Myoxus contributors
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Thin MCP adapters for native WordCraft Text documents (`WD-13`).
+//! Thin MCP adapters for native text documents.
 //!
 //! All Yjs CRDT logic, protection enforcement, package storage, and audited PDF
-//! rendering live in `myoxus-application::word_doc` and `myoxus-api`.
+//! rendering live in `myoxus-application::text_doc` and `myoxus-api`.
 
 use std::sync::Arc;
 
@@ -13,19 +13,19 @@ use myoxus_application::{
   auth::AuthError,
   doc::{DocUpdatePersistenceOutcome, canonical_yjs_revision},
   permission::DocResource,
-  word_doc::{
-    BlankWordDocOptions, WordDocMaterializeError, WordDocPackageSelection, WordDocPdfExportError, WordDocService,
-    WordDocServiceError,
+  text_doc::{
+    BlankTextDocOptions, TextDocMaterializeError, TextDocPackageSelection, TextDocPdfExportError, TextDocService,
+    TextDocServiceError,
     edit::{
-      MAX_WORD_DOC_CREATE_PARAGRAPHS, MAX_WORD_DOC_EDIT_OPS, MAX_WORD_DOC_EDIT_TEXT_BYTES, WordDocEditError,
-      WordDocEditOp, build_word_doc_edit_delta, read_word_doc_blocks,
+      MAX_TEXT_DOC_CREATE_PARAGRAPHS, MAX_TEXT_DOC_EDIT_OPS, MAX_TEXT_DOC_EDIT_TEXT_BYTES, TextDocEditError,
+      TextDocEditOp, build_text_doc_edit_delta, read_text_doc_blocks,
     },
   },
 };
 use myoxus_domain::{
   entities::{DocEditorKind, DocKind},
   permission::{DocAction, WorkspaceAction},
-  word_doc::{WordDocMarkupViewMode, WordDocPackageFlavor, WordDocProtectedFlags},
+  text_doc::{TextDocMarkupViewMode, TextDocPackageFlavor, TextDocProtectedFlags},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -46,11 +46,11 @@ type HandlerError = (i32, String);
 
 const MAX_INLINE_EXPORT_BYTES: usize = 2 * 1024 * 1024;
 
-fn word_doc_service(state: &McpToolState) -> Result<&Arc<WordDocService>, HandlerError> {
-  state.word_doc_service.as_ref().ok_or_else(|| {
+fn text_doc_service(state: &McpToolState) -> Result<&Arc<TextDocService>, HandlerError> {
+  state.text_doc_service.as_ref().ok_or_else(|| {
     (
       -32002,
-      "Word document service is not configured on this server".to_string(),
+      "Text document service is not configured on this server".to_string(),
     )
   })
 }
@@ -96,7 +96,7 @@ fn parse_optional_bool(params: &Value, key: &str, default: bool) -> Result<bool,
   }
 }
 
-fn map_word_doc_auth_error(error: AuthError) -> HandlerError {
+fn map_text_doc_auth_error(error: AuthError) -> HandlerError {
   match error {
     AuthError::ActionForbidden
     | AuthError::AuthenticationRequired
@@ -109,30 +109,30 @@ fn map_word_doc_auth_error(error: AuthError) -> HandlerError {
       "WORD_DOC_PROTECTED_READ_ONLY: document protection blocks body edits".to_string(),
     ),
     AuthError::InvalidInput(code) => (-32602, code),
-    other => (-32002, format!("Word document operation failed: {other}")),
+    other => (-32002, format!("Text document operation failed: {other}")),
   }
 }
 
-fn map_word_doc_service_error(error: WordDocServiceError) -> HandlerError {
+fn map_text_doc_service_error(error: TextDocServiceError) -> HandlerError {
   match error {
-    WordDocServiceError::Auth(auth_err) => map_word_doc_auth_error(auth_err),
-    WordDocServiceError::Materialize(WordDocMaterializeError::ExceedsMaxBytes) => {
-      (-32009, "RESULT_TOO_LARGE: Word document exceeds size limit".to_string())
+    TextDocServiceError::Auth(auth_err) => map_text_doc_auth_error(auth_err),
+    TextDocServiceError::Materialize(TextDocMaterializeError::ExceedsMaxBytes) => {
+      (-32009, "RESULT_TOO_LARGE: text document exceeds size limit".to_string())
     }
-    WordDocServiceError::Materialize(err) => (-32602, format!("Word document materialization failed: {err}")),
-    WordDocServiceError::Import(err) => (-32602, format!("Word document import error: {err}")),
+    TextDocServiceError::Materialize(err) => (-32602, format!("Text document materialization failed: {err}")),
+    TextDocServiceError::Import(err) => (-32602, format!("Text document import error: {err}")),
   }
 }
 
-fn map_edit_error(error: WordDocEditError) -> HandlerError {
+fn map_edit_error(error: TextDocEditError) -> HandlerError {
   match error {
-    WordDocEditError::NotFound(msg) => (-32004, msg),
-    WordDocEditError::InvalidInput(msg) => (-32602, msg),
-    WordDocEditError::Guard(err) => (-32602, format!("Word document structural guard rejected edit: {err}")),
+    TextDocEditError::NotFound(msg) => (-32004, msg),
+    TextDocEditError::InvalidInput(msg) => (-32602, msg),
+    TextDocEditError::Guard(err) => (-32602, format!("Text document structural guard rejected edit: {err}")),
   }
 }
 
-fn protected_flags_json(flags: &WordDocProtectedFlags) -> Value {
+fn protected_flags_json(flags: &TextDocProtectedFlags) -> Value {
   json!({
     "signed": flags.signed,
     "writeProtected": flags.write_protected,
@@ -143,12 +143,12 @@ fn protected_flags_json(flags: &WordDocProtectedFlags) -> Value {
   })
 }
 
-fn package_mime_type(flavor: WordDocPackageFlavor) -> &'static str {
+fn package_mime_type(flavor: TextDocPackageFlavor) -> &'static str {
   match flavor {
-    WordDocPackageFlavor::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    WordDocPackageFlavor::Docm => "application/vnd.ms-word.document.macroEnabled.12",
-    WordDocPackageFlavor::Dotx => "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
-    WordDocPackageFlavor::Dotm => "application/vnd.ms-word.template.macroEnabled.12",
+    TextDocPackageFlavor::Docx => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    TextDocPackageFlavor::Docm => "application/vnd.ms-word.document.macroEnabled.12",
+    TextDocPackageFlavor::Dotx => "application/vnd.openxmlformats-officedocument.wordprocessingml.template",
+    TextDocPackageFlavor::Dotm => "application/vnd.ms-word.template.macroEnabled.12",
   }
 }
 
@@ -192,7 +192,7 @@ fn mark_replay_flag(mut response: Value) -> Value {
   response
 }
 
-async fn resolve_word_doc(
+async fn resolve_text_doc(
   state: &McpToolState,
   user_id: Uuid,
   workspace_id: Uuid,
@@ -203,10 +203,10 @@ async fn resolve_word_doc(
   let resolved = resolve_external_document_for_mcp(&state.doc_service, workspace_id, external_id).await?;
   assert_doc_permission(state, user_id, workspace_id, resolved.internal_id, action).await?;
   let meta = resolve_doc_in_workspace(&state.doc_service, workspace_id, resolved.internal_id).await?;
-  if meta.editor_kind != DocEditorKind::WordDocument {
+  if meta.editor_kind != DocEditorKind::TextDocument {
     return Err((
       -32602,
-      "MIX_WORD_DOC_NOT_A_WORD_DOCUMENT: target document is not a Word document".to_string(),
+      "MIX_TEXT_DOC_NOT_A_TEXT_DOCUMENT: target document is not a text document".to_string(),
     ));
   }
   let resource = DocResource {
@@ -217,14 +217,14 @@ async fn resolve_word_doc(
   Ok((resolved, meta, resource))
 }
 
-fn parse_edit_ops(params: &Value) -> Result<Vec<WordDocEditOp>, HandlerError> {
+fn parse_edit_ops(params: &Value) -> Result<Vec<TextDocEditOp>, HandlerError> {
   let Some(items) = params.get("operations").and_then(Value::as_array) else {
     return Err((-32602, "operations must be a non-empty array".to_string()));
   };
-  if items.is_empty() || items.len() > MAX_WORD_DOC_EDIT_OPS {
+  if items.is_empty() || items.len() > MAX_TEXT_DOC_EDIT_OPS {
     return Err((
       -32602,
-      format!("operations must contain between 1 and {MAX_WORD_DOC_EDIT_OPS} items"),
+      format!("operations must contain between 1 and {MAX_TEXT_DOC_EDIT_OPS} items"),
     ));
   }
   let mut ops = Vec::with_capacity(items.len());
@@ -242,7 +242,7 @@ fn parse_edit_ops(params: &Value) -> Result<Vec<WordDocEditOp>, HandlerError> {
           .ok_or_else(|| (-32602, "insert_paragraph.text must be a string".to_string()))?
           .to_string();
         let after_block_id = parse_optional_string(item, "after_block_id")?;
-        WordDocEditOp::InsertParagraph { text, after_block_id }
+        TextDocEditOp::InsertParagraph { text, after_block_id }
       }
       "append_text" => {
         validate_allowed_keys(item, &["action", "block_id", "text"])?;
@@ -252,7 +252,7 @@ fn parse_edit_ops(params: &Value) -> Result<Vec<WordDocEditOp>, HandlerError> {
           .and_then(Value::as_str)
           .ok_or_else(|| (-32602, "append_text.text must be a string".to_string()))?
           .to_string();
-        WordDocEditOp::AppendText { block_id, text }
+        TextDocEditOp::AppendText { block_id, text }
       }
       "replace_paragraph_text" => {
         validate_allowed_keys(item, &["action", "block_id", "text"])?;
@@ -262,12 +262,12 @@ fn parse_edit_ops(params: &Value) -> Result<Vec<WordDocEditOp>, HandlerError> {
           .and_then(Value::as_str)
           .ok_or_else(|| (-32602, "replace_paragraph_text.text must be a string".to_string()))?
           .to_string();
-        WordDocEditOp::ReplaceParagraphText { block_id, text }
+        TextDocEditOp::ReplaceParagraphText { block_id, text }
       }
       "delete_paragraph" => {
         validate_allowed_keys(item, &["action", "block_id"])?;
         let block_id = required_string(item, "block_id")?;
-        WordDocEditOp::DeleteParagraph { block_id }
+        TextDocEditOp::DeleteParagraph { block_id }
       }
       "set_heading_level" => {
         validate_allowed_keys(item, &["action", "block_id", "level"])?;
@@ -282,16 +282,16 @@ fn parse_edit_ops(params: &Value) -> Result<Vec<WordDocEditOp>, HandlerError> {
             Some(n as u8)
           }
         };
-        WordDocEditOp::SetHeadingLevel { block_id, level }
+        TextDocEditOp::SetHeadingLevel { block_id, level }
       }
-      other => return Err((-32602, format!("Unknown word_doc_edit action: {other}"))),
+      other => return Err((-32602, format!("Unknown text_doc_edit action: {other}"))),
     };
     ops.push(op);
   }
   Ok(ops)
 }
 
-// ─── 1. word_doc_create ───────────────────────────────────────────────────────
+// ─── 1. text_doc_create ───────────────────────────────────────────────────────
 
 pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToolState) -> Result<Value, HandlerError> {
   require_mcp_scope(auth, "write:docs")?;
@@ -317,10 +317,10 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
   let paragraphs: Vec<String> = match params.get("paragraphs") {
     None | Some(Value::Null) => Vec::new(),
     Some(Value::Array(arr)) => {
-      if arr.len() > MAX_WORD_DOC_CREATE_PARAGRAPHS {
+      if arr.len() > MAX_TEXT_DOC_CREATE_PARAGRAPHS {
         return Err((
           -32602,
-          format!("paragraphs exceeds maximum of {MAX_WORD_DOC_CREATE_PARAGRAPHS}"),
+          format!("paragraphs exceeds maximum of {MAX_TEXT_DOC_CREATE_PARAGRAPHS}"),
         ));
       }
       let mut out = Vec::with_capacity(arr.len());
@@ -333,10 +333,10 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
           return Err((-32602, "paragraph exceeds maximum of 262144 characters".to_string()));
         }
         total_bytes = total_bytes.saturating_add(text.len());
-        if total_bytes > MAX_WORD_DOC_EDIT_TEXT_BYTES {
+        if total_bytes > MAX_TEXT_DOC_EDIT_TEXT_BYTES {
           return Err((
             -32602,
-            format!("paragraphs total text exceeds {MAX_WORD_DOC_EDIT_TEXT_BYTES} bytes"),
+            format!("paragraphs total text exceeds {MAX_TEXT_DOC_EDIT_TEXT_BYTES} bytes"),
           ));
         }
         out.push(text.to_string());
@@ -351,7 +351,7 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
   if folder_id.is_some() {
     assert_workspace_permission(state, auth.user_id, workspace_id, WorkspaceAction::OrganizeUpdate).await?;
   }
-  let service = word_doc_service(state)?;
+  let service = text_doc_service(state)?;
 
   let semantic = json!({
     "workspace_id": workspace_id.to_string(),
@@ -360,7 +360,7 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
     "locale": locale,
     "paragraphs": paragraphs,
   });
-  let guard = match begin_mcp_idempotency_with_payload("word_doc_create", params, Some(&semantic), auth, state).await? {
+  let guard = match begin_mcp_idempotency_with_payload("text_doc_create", params, Some(&semantic), auth, state).await? {
     Ok(guard) => guard,
     Err(replay) => return Ok(mark_replay_flag(replay)),
   };
@@ -369,7 +369,7 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
     .create_blank_with_paragraphs(
       workspace_id,
       auth.user_id,
-      BlankWordDocOptions {
+      BlankTextDocOptions {
         title: title.clone(),
         doc_kind: Some(DocKind::Content),
         folder_id,
@@ -386,7 +386,7 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
       if let McpIdempotencyGuard::Pending { row_id, .. } = guard {
         let _ = state.idempotency.abort(row_id).await;
       }
-      return Err(map_word_doc_auth_error(err));
+      return Err(map_text_doc_auth_error(err));
     }
   };
 
@@ -398,15 +398,15 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
     .load
     .load_full_doc(workspace_id, doc_id)
     .await
-    .map_err(map_word_doc_auth_error)?;
+    .map_err(map_text_doc_auth_error)?;
   let revision = canonical_yjs_revision(&latest).map_err(|err| {
     (
       -32002,
-      format!("Failed to compute canonical Word document revision: {err}"),
+      format!("Failed to compute canonical text document revision: {err}"),
     )
   })?;
 
-  if let Some(publisher) = &state.word_doc_publisher {
+  if let Some(publisher) = &state.text_doc_publisher {
     publisher
       .publish_lifecycle_commit(workspace_id, auth.user_id, &created.commit)
       .await;
@@ -418,7 +418,7 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
       "workspaceId": workspace_id.to_string(),
       "externalId": external_id,
       "title": created.commit.document.title,
-      "editorKind": "word_document",
+      "editorKind": DocEditorKind::TextDocument.as_str(),
       "revision": revision,
       "packageId": created.package_id.to_string(),
       "packageFlavor": created.package_flavor.extension(),
@@ -428,7 +428,7 @@ pub(super) async fn create(params: &Value, auth: &McpAuthContext, state: &McpToo
   finish_or_abort_mcp_write(guard, state, auth, Ok(response)).await
 }
 
-// ─── 2. word_doc_get ──────────────────────────────────────────────────────────
+// ─── 2. text_doc_get ──────────────────────────────────────────────────────────
 
 pub(super) async fn get(params: &Value, auth: &McpAuthContext, state: &McpToolState) -> Result<Value, HandlerError> {
   require_mcp_scope(auth, "read:docs")?;
@@ -437,31 +437,31 @@ pub(super) async fn get(params: &Value, auth: &McpAuthContext, state: &McpToolSt
   let external_id = required_string(params, "external_id")?;
 
   let (resolved, _meta, doc_res) =
-    resolve_word_doc(state, auth.user_id, workspace_id, &external_id, DocAction::Read).await?;
-  let service = word_doc_service(state)?;
+    resolve_text_doc(state, auth.user_id, workspace_id, &external_id, DocAction::Read).await?;
+  let service = text_doc_service(state)?;
   let record = service
-    .read_record(&doc_res, WordDocPackageSelection::Current)
+    .read_record(&doc_res, TextDocPackageSelection::Current)
     .await
-    .map_err(map_word_doc_auth_error)?;
+    .map_err(map_text_doc_auth_error)?;
   let snapshot = state
     .doc_service
     .load
     .load_full_doc(workspace_id, doc_res.doc_id)
     .await
-    .map_err(map_word_doc_auth_error)?;
+    .map_err(map_text_doc_auth_error)?;
   let revision = canonical_yjs_revision(&snapshot).map_err(|err| {
     (
       -32002,
-      format!("Failed to compute canonical Word document revision: {err}"),
+      format!("Failed to compute canonical text document revision: {err}"),
     )
   })?;
-  let view = read_word_doc_blocks(&snapshot).map_err(map_edit_error)?;
+  let view = read_text_doc_blocks(&snapshot).map_err(map_edit_error)?;
 
   Ok(mcp_json_response(json!({
     "workspaceId": workspace_id.to_string(),
     "externalId": resolved.external_id,
     "title": record.title,
-    "editorKind": "word_document",
+    "editorKind": DocEditorKind::TextDocument.as_str(),
     "revision": revision,
     "edited": record.edited,
     "sourceFormat": record.selected_package.source_format,
@@ -474,7 +474,7 @@ pub(super) async fn get(params: &Value, auth: &McpAuthContext, state: &McpToolSt
   })))
 }
 
-// ─── 3. word_doc_read ─────────────────────────────────────────────────────────
+// ─── 3. text_doc_read ─────────────────────────────────────────────────────────
 
 pub(super) async fn read(params: &Value, auth: &McpAuthContext, state: &McpToolState) -> Result<Value, HandlerError> {
   require_mcp_scope(auth, "read:docs")?;
@@ -505,22 +505,22 @@ pub(super) async fn read(params: &Value, auth: &McpAuthContext, state: &McpToolS
   };
 
   let (resolved, meta, doc_res) =
-    resolve_word_doc(state, auth.user_id, workspace_id, &external_id, DocAction::Read).await?;
+    resolve_text_doc(state, auth.user_id, workspace_id, &external_id, DocAction::Read).await?;
   let snapshot = state
     .doc_service
     .load
     .load_full_doc(workspace_id, doc_res.doc_id)
     .await
-    .map_err(map_word_doc_auth_error)?;
+    .map_err(map_text_doc_auth_error)?;
   let revision = canonical_yjs_revision(&snapshot).map_err(|err| {
     (
       -32002,
-      format!("Failed to compute canonical Word document revision: {err}"),
+      format!("Failed to compute canonical text document revision: {err}"),
     )
   })?;
 
   let payload = if format == "blocks" {
-    let view = read_word_doc_blocks(&snapshot).map_err(map_edit_error)?;
+    let view = read_text_doc_blocks(&snapshot).map_err(map_edit_error)?;
     let page: Vec<_> = view.blocks.into_iter().skip(offset).take(limit).collect();
     let end = offset.saturating_add(page.len());
     let truncated = end < view.total_blocks;
@@ -540,7 +540,7 @@ pub(super) async fn read(params: &Value, auth: &McpAuthContext, state: &McpToolS
       "wordCount": view.word_count,
     })
   } else {
-    let view = read_word_doc_blocks(&snapshot).map_err(map_edit_error)?;
+    let view = read_text_doc_blocks(&snapshot).map_err(map_edit_error)?;
     let raw = if format == "markdown" {
       let mut lines = Vec::new();
       for block in &view.blocks {
@@ -600,13 +600,13 @@ pub(super) async fn read(params: &Value, auth: &McpAuthContext, state: &McpToolS
   if serde_json::to_vec(&payload).map_or(true, |bytes| bytes.len() > state.document_export_max_bytes) {
     return Err((
       -32009,
-      "RESULT_TOO_LARGE: Word document read output exceeds configured limit; use a smaller limit".to_string(),
+      "RESULT_TOO_LARGE: text document read output exceeds configured limit; use a smaller limit".to_string(),
     ));
   }
   Ok(mcp_json_response(payload))
 }
 
-// ─── 4. word_doc_edit ─────────────────────────────────────────────────────────
+// ─── 4. text_doc_edit ─────────────────────────────────────────────────────────
 
 pub(super) async fn edit(params: &Value, auth: &McpAuthContext, state: &McpToolState) -> Result<Value, HandlerError> {
   require_mcp_scope(auth, "write:docs")?;
@@ -630,7 +630,7 @@ pub(super) async fn edit(params: &Value, auth: &McpAuthContext, state: &McpToolS
   let ops = parse_edit_ops(params)?;
 
   let (resolved, _meta, doc_res) =
-    resolve_word_doc(state, auth.user_id, workspace_id, &external_id, DocAction::Update).await?;
+    resolve_text_doc(state, auth.user_id, workspace_id, &external_id, DocAction::Update).await?;
 
   let semantic = json!({
     "workspace_id": workspace_id.to_string(),
@@ -638,7 +638,7 @@ pub(super) async fn edit(params: &Value, auth: &McpAuthContext, state: &McpToolS
     "expected_revision": expected_revision,
     "operations": params.get("operations"),
   });
-  let guard = match begin_mcp_idempotency_with_payload("word_doc_edit", params, Some(&semantic), auth, state).await? {
+  let guard = match begin_mcp_idempotency_with_payload("text_doc_edit", params, Some(&semantic), auth, state).await? {
     Ok(guard) => guard,
     Err(replay) => return Ok(mark_replay_flag(replay)),
   };
@@ -649,11 +649,11 @@ pub(super) async fn edit(params: &Value, auth: &McpAuthContext, state: &McpToolS
       .load
       .load_full_doc(workspace_id, doc_res.doc_id)
       .await
-      .map_err(map_word_doc_auth_error)?;
+      .map_err(map_text_doc_auth_error)?;
     let current_rev = canonical_yjs_revision(&current).map_err(|err| {
       (
         -32002,
-        format!("Failed to compute canonical Word document revision: {err}"),
+        format!("Failed to compute canonical text document revision: {err}"),
       )
     })?;
     if current_rev != expected_revision {
@@ -665,10 +665,10 @@ pub(super) async fn edit(params: &Value, auth: &McpAuthContext, state: &McpToolS
       ));
     }
 
-    let (delta, affected_block_ids) = build_word_doc_edit_delta(&current, &ops).map_err(map_edit_error)?;
+    let (delta, affected_block_ids) = build_text_doc_edit_delta(&current, &ops).map_err(map_edit_error)?;
     let write_res = state
       .doc_service
-      .push_word_doc_body_update(
+      .push_text_doc_body_update(
         workspace_id,
         auth.user_id,
         doc_res.doc_id,
@@ -676,18 +676,18 @@ pub(super) async fn edit(params: &Value, auth: &McpAuthContext, state: &McpToolS
         delta,
       )
       .await
-      .map_err(map_word_doc_auth_error)?;
+      .map_err(map_text_doc_auth_error)?;
     let noop = matches!(write_res.outcome, DocUpdatePersistenceOutcome::CrdtNoop);
     let updated = state
       .doc_service
       .load
       .load_full_doc(workspace_id, doc_res.doc_id)
       .await
-      .map_err(map_word_doc_auth_error)?;
+      .map_err(map_text_doc_auth_error)?;
     let new_rev = canonical_yjs_revision(&updated).map_err(|err| {
       (
         -32002,
-        format!("Failed to compute canonical Word document revision: {err}"),
+        format!("Failed to compute canonical text document revision: {err}"),
       )
     })?;
     Ok((new_rev, affected_block_ids, noop))
@@ -704,7 +704,7 @@ pub(super) async fn edit(params: &Value, auth: &McpAuthContext, state: &McpToolS
     }
   };
 
-  if !noop && let Some(publisher) = &state.word_doc_publisher {
+  if !noop && let Some(publisher) = &state.text_doc_publisher {
     publisher.wake_workspace_doc(workspace_id, doc_res.doc_id).await;
   }
 
@@ -722,7 +722,7 @@ pub(super) async fn edit(params: &Value, auth: &McpAuthContext, state: &McpToolS
   finish_or_abort_mcp_write(guard, state, auth, Ok(response)).await
 }
 
-// ─── 5. word_doc_export ───────────────────────────────────────────────────────
+// ─── 5. text_doc_export ───────────────────────────────────────────────────────
 
 pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToolState) -> Result<Value, HandlerError> {
   require_mcp_scope(auth, "read:docs")?;
@@ -748,7 +748,7 @@ pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToo
   let inline_base64 = parse_optional_bool(params, "inline_base64", false)?;
 
   let (resolved, _meta, doc_res) =
-    resolve_word_doc(state, auth.user_id, workspace_id, &external_id, DocAction::Read).await?;
+    resolve_text_doc(state, auth.user_id, workspace_id, &external_id, DocAction::Read).await?;
 
   let encoded_id = percent_encoding::utf8_percent_encode(&resolved.external_id, percent_encoding::NON_ALPHANUMERIC);
   let (bytes, filename, mime_type, download_path) = if format == "docx" {
@@ -763,10 +763,10 @@ pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToo
     let selection_name = parse_optional_string(params, "selection")?.unwrap_or_else(|| "current".to_string());
     let history_id = parse_optional_i64(params, "history_id")?;
     let (selection, query) = match (selection_name.as_str(), history_id) {
-      ("current", None) => (WordDocPackageSelection::Current, String::new()),
-      ("original", None) => (WordDocPackageSelection::Original, "?selection=original".to_string()),
+      ("current", None) => (TextDocPackageSelection::Current, String::new()),
+      ("original", None) => (TextDocPackageSelection::Original, "?selection=original".to_string()),
       ("history", Some(h)) if h > 0 => (
-        WordDocPackageSelection::History(h),
+        TextDocPackageSelection::History(h),
         format!("?selection=history&historyId={h}"),
       ),
       _ => {
@@ -776,11 +776,11 @@ pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToo
         ));
       }
     };
-    let service = word_doc_service(state)?;
+    let service = text_doc_service(state)?;
     let (record, bytes) = service
       .export_package_bytes(&doc_res, selection, false, None)
       .await
-      .map_err(map_word_doc_service_error)?;
+      .map_err(map_text_doc_service_error)?;
     let flavor = record.selected_package.package_flavor;
     let ext = flavor.extension();
     let filename = format!("{}.{ext}", safe_filename_stem(&record.title));
@@ -796,9 +796,9 @@ pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToo
     }
     // Match HTTP GET /export/word-pdf default (`AllMarkup`) so downloadUrl serves identical bytes.
     let markup_mode = match parse_optional_string(params, "markup_mode")?.as_deref() {
-      None | Some("all_markup") => WordDocMarkupViewMode::AllMarkup,
-      Some("no_markup") => WordDocMarkupViewMode::NoMarkup,
-      Some("original") => WordDocMarkupViewMode::Original,
+      None | Some("all_markup") => TextDocMarkupViewMode::AllMarkup,
+      Some("no_markup") => TextDocMarkupViewMode::NoMarkup,
+      Some("original") => TextDocMarkupViewMode::Original,
       Some(_) => {
         return Err((
           -32602,
@@ -807,21 +807,24 @@ pub(super) async fn export(params: &Value, auth: &McpAuthContext, state: &McpToo
       }
     };
     let show_comments = parse_optional_bool(params, "show_comments", false)?;
-    let publisher = state.word_doc_publisher.as_ref().ok_or_else(|| {
+    let publisher = state.text_doc_publisher.as_ref().ok_or_else(|| {
       (
         -32002,
-        "Word document PDF export adapter is not configured on this server".to_string(),
+        "Text document PDF export adapter is not configured on this server".to_string(),
       )
     })?;
     let (bytes, title) = publisher
       .export_audited_pdf(workspace_id, auth.user_id, doc_res.doc_id, markup_mode, show_comments)
       .await
       .map_err(|err| match err {
-        WordDocPdfExportError::Forbidden => (-32003, "Permission denied".to_string()),
-        WordDocPdfExportError::NotFound => (-32004, "Document not found".to_string()),
-        WordDocPdfExportError::TooLarge => (-32009, "RESULT_TOO_LARGE: Word PDF exceeds size limit".to_string()),
-        WordDocPdfExportError::InvalidOrBlocked(msg) => (-32602, msg),
-        WordDocPdfExportError::Unavailable(msg) | WordDocPdfExportError::Internal(msg) => (-32002, msg),
+        TextDocPdfExportError::Forbidden => (-32003, "Permission denied".to_string()),
+        TextDocPdfExportError::NotFound => (-32004, "Document not found".to_string()),
+        TextDocPdfExportError::TooLarge => (
+          -32009,
+          "RESULT_TOO_LARGE: text document PDF exceeds size limit".to_string(),
+        ),
+        TextDocPdfExportError::InvalidOrBlocked(msg) => (-32602, msg),
+        TextDocPdfExportError::Unavailable(msg) | TextDocPdfExportError::Internal(msg) => (-32002, msg),
       })?;
     let filename = format!("{}.pdf", safe_filename_stem(&title));
     let path = format!(

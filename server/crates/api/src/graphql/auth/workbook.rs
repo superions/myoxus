@@ -6,32 +6,16 @@ use myoxus_application::{
   permission::{AccessController, DocResource},
   xlsx::{Language, SheetVisibility, WorkbookService, view as v},
 };
-use myoxus_domain::{entities::DocEditorKind, permission::DocAction, workbook::CellRange};
+use myoxus_domain::{permission::DocAction, workbook::CellRange};
 use std::sync::Arc;
 use uuid::Uuid;
 
 use super::WorkspaceDocType;
+use super::document::DocumentEditorKind;
 use crate::{
   graphql::utils::{map_gql_error, require_session},
   state::ApiState,
 };
-
-#[derive(Clone, Copy, PartialEq, Eq, Enum)]
-pub enum DocumentEditorKind {
-  Standard,
-  Workbook,
-  WordDocument,
-}
-
-impl From<DocEditorKind> for DocumentEditorKind {
-  fn from(value: DocEditorKind) -> Self {
-    match value {
-      DocEditorKind::Standard => Self::Standard,
-      DocEditorKind::Workbook => Self::Workbook,
-      DocEditorKind::WordDocument => Self::WordDocument,
-    }
-  }
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Enum)]
 enum WorkbookValueKind {

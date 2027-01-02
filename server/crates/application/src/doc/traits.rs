@@ -208,7 +208,7 @@ pub enum PageLifecycleCommand {
     /// `source_purpose` (`template`/`guide`) or defaults to `content`.
     doc_kind: Option<DocKind>,
     /// Optional Organizer folder ID for atomic placement of `InitialDocument::Page`
-    /// inside the creation transaction (`Workbook`/`WordDocument` carry their own seed `folder_id`).
+    /// inside the creation transaction (`Workbook`/`TextDocument` carry their own seed `folder_id`).
     folder_id: Option<String>,
     /// Registry source classification is committed before the page is discoverable.
     source_purpose: Option<crate::template_registry::bundle::TemplatePurpose>,
@@ -470,17 +470,17 @@ pub trait DocUpdateStore: Send + Sync {
     Err(AuthError::Storage("accepted Project placement unavailable".into()))
   }
 
-  /// Permanently clear `w:documentProtection` on a `WordDocument` under
+  /// Permanently clear `w:documentProtection` on a `TextDocument` under
   /// canonical lock order (`workspace_storage_stats FOR UPDATE` before
-  /// `document_word_docs`), advancing `head_package_id`, flipping `edited = true`,
+  /// `document_text_docs`), advancing `head_package_id`, flipping `edited = true`,
   /// clearing `protected_flags`, and appending the unlocked Yjs delta + broadcast outbox.
-  async fn unlock_word_doc_protection(
+  async fn unlock_text_doc_protection(
     &self,
     _workspace_id: Uuid,
     _doc_id: Uuid,
     _actor_user_id: Uuid,
-    _write: crate::word_doc::WordDocProtectionUnlockWrite,
-  ) -> AuthResult<crate::word_doc::WordDocProtectionUnlockCommit> {
+    _write: crate::text_doc::TextDocProtectionUnlockWrite,
+  ) -> AuthResult<crate::text_doc::TextDocProtectionUnlockCommit> {
     Err(AuthError::Storage("word document protection unlock unavailable".into()))
   }
 
@@ -687,13 +687,13 @@ pub trait DocLoadStore: Send + Sync {
     Err(AuthError::Storage("workbook storage unavailable".into()))
   }
 
-  /// Read one `WordDocument` metadata + selected package reference consistently.
-  async fn word_doc_record(
+  /// Read one `TextDocument` metadata + selected package reference consistently.
+  async fn text_doc_record(
     &self,
     _workspace_id: Uuid,
     _doc_id: Uuid,
-    _selection: crate::word_doc::WordDocPackageSelection,
-  ) -> AuthResult<Option<crate::word_doc::WordDocStoredRecord>> {
+    _selection: crate::text_doc::TextDocPackageSelection,
+  ) -> AuthResult<Option<crate::text_doc::TextDocStoredRecord>> {
     Err(AuthError::Storage("word document storage unavailable".into()))
   }
 

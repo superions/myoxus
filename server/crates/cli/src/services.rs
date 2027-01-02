@@ -1119,11 +1119,11 @@ impl Services {
       pool.clone(),
       database_starter_catalog.clone(),
     ));
-    let word_docs = Arc::new(myoxus_application::word_doc::WordDocService::new(
+    let word_docs = Arc::new(myoxus_application::text_doc::TextDocService::new(
       Arc::new(doc_service.clone()),
       permission_service.clone(),
       template_assets.clone(),
-      Arc::new(myoxus_infrastructure::storage::WordDocPackageStore::new(
+      Arc::new(myoxus_infrastructure::storage::TextDocPackageStore::new(
         template_storage_adapter.operator(),
       )),
       audit_recorder.clone(),
@@ -1165,7 +1165,7 @@ impl Services {
           ..Default::default()
         },
       }))
-      .with_word_docs(word_docs),
+      .with_text_docs(word_docs),
     );
     let sources = feature_sources.clone();
     let templates = database_starter_catalog.clone();
@@ -1519,11 +1519,11 @@ impl Services {
     let permissions = Arc::new(PermissionService::new(Arc::new(SqlxAuthStore::from_pool(
       self.pool.clone(),
     ))));
-    let word_docs = Arc::new(myoxus_application::word_doc::WordDocService::new(
+    let word_docs = Arc::new(myoxus_application::text_doc::TextDocService::new(
       Arc::new(self.doc.clone()),
       permissions.clone(),
       blobs.clone(),
-      Arc::new(myoxus_infrastructure::storage::WordDocPackageStore::new(
+      Arc::new(myoxus_infrastructure::storage::TextDocPackageStore::new(
         adapter.operator(),
       )),
       self.audit.clone(),
@@ -1538,7 +1538,7 @@ impl Services {
         blobs,
         Arc::new(PgWorkspaceImportRepository::new(self.pool.clone())),
       )
-      .with_word_docs(word_docs),
+      .with_text_docs(word_docs),
     ))
   }
 
@@ -1558,11 +1558,11 @@ impl Services {
     ));
     let auth_store = Arc::new(SqlxAuthStore::from_pool(self.pool.clone()));
     let permissions = Arc::new(PermissionService::new(auth_store.clone()));
-    let word_docs = Arc::new(myoxus_application::word_doc::WordDocService::new(
+    let word_docs = Arc::new(myoxus_application::text_doc::TextDocService::new(
       Arc::new(self.doc.clone()),
       permissions.clone(),
       blobs.clone(),
-      Arc::new(myoxus_infrastructure::storage::WordDocPackageStore::new(
+      Arc::new(myoxus_infrastructure::storage::TextDocPackageStore::new(
         adapter.operator(),
       )),
       self.audit.clone(),
@@ -1581,7 +1581,7 @@ impl Services {
         myoxus_infrastructure::document_version::PgDocumentVersionRepository::new(self.pool.clone()),
       ))
       .with_auth_store(auth_store)
-      .with_word_docs(word_docs),
+      .with_text_docs(word_docs),
     ))
   }
 }

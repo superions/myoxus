@@ -17,10 +17,10 @@ use axum::{
 };
 use myoxus_application::{
   permission::{AccessController, DocResource},
-  word_doc::{
-    WordDocPackageSelection,
+  text_doc::{
+    TextDocPackageSelection,
     media::{
-      WordDocMediaError, WordDocMediaPayload, render_preserved_graphic_preview, resolve_package_media,
+      TextDocMediaError, TextDocMediaPayload, render_preserved_graphic_preview, resolve_package_media,
       validate_graphic_id, validate_media_key,
     },
     register_approved_server_fonts,
@@ -32,7 +32,7 @@ use super::{PREVIEW_TIMEOUT, authorize_word_doc_route, map_auth_error, map_word_
 use crate::handlers::docx::load_approved_word_doc_font_blobs;
 use crate::state::ApiState;
 
-fn media_response(payload: WordDocMediaPayload) -> Response {
+fn media_response(payload: TextDocMediaPayload) -> Response {
   let mut headers = HeaderMap::new();
   if let Ok(ct) = payload.content_type.parse() {
     headers.insert(header::CONTENT_TYPE, ct);
@@ -54,11 +54,11 @@ fn media_response(payload: WordDocMediaPayload) -> Response {
   (StatusCode::OK, headers, payload.bytes).into_response()
 }
 
-fn map_media_error(err: WordDocMediaError) -> Response {
+fn map_media_error(err: TextDocMediaError) -> Response {
   match err {
-    WordDocMediaError::NotFound => word_doc_error(StatusCode::NOT_FOUND, "media_not_found", "Media item not found."),
-    WordDocMediaError::Invalid(msg) => word_doc_error(StatusCode::BAD_REQUEST, "invalid_media", &msg),
-    WordDocMediaError::Render(_) => word_doc_error(
+    TextDocMediaError::NotFound => word_doc_error(StatusCode::NOT_FOUND, "media_not_found", "Media item not found."),
+    TextDocMediaError::Invalid(msg) => word_doc_error(StatusCode::BAD_REQUEST, "invalid_media", &msg),
+    TextDocMediaError::Render(_) => word_doc_error(
       StatusCode::INTERNAL_SERVER_ERROR,
       "media_render_failed",
       "Failed to render preserved graphic preview.",
@@ -105,7 +105,7 @@ pub async fn word_doc_media_handler(
     let _permit = permit;
     let service = state_clone.word_doc_service();
     let record = service
-      .read_record(&source, WordDocPackageSelection::Current)
+      .read_record(&source, TextDocPackageSelection::Current)
       .await
       .map_err(map_auth_error)?;
     let pkg_bytes = service
@@ -188,7 +188,7 @@ pub async fn word_doc_graphic_preview_handler(
     let (fonts, _all_fonts_ok) = load_approved_word_doc_font_blobs(&state_clone).await;
     let (_record, doc) = state_clone
       .word_doc_service()
-      .load_word_model(&source, WordDocPackageSelection::Current, None)
+      .load_word_model(&source, TextDocPackageSelection::Current, None)
       .await
       .map_err(map_word_doc_service_error)?;
     let rendered = tokio::task::spawn_blocking(move || {

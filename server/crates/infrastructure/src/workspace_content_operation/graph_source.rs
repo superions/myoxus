@@ -1481,9 +1481,7 @@ async fn load_graph_resource(
     match resource.kind() {
       WorkspaceContentResourceKind::Document => {
         let row = sqlx::query(
-          "SELECT id, title, public_mode, updated_at,
-                  EXISTS(SELECT 1 FROM document_workbooks w WHERE w.doc_id=docs.id) AS workbook,
-                  EXISTS(SELECT 1 FROM document_word_docs wd WHERE wd.doc_id=docs.id) AS word_doc,
+          "SELECT id, title, public_mode, updated_at, editor_kind,
                   GREATEST(
                     COALESCE((SELECT last_sequence FROM doc_snapshots WHERE doc_id = docs.id), 0),
                     COALESCE((SELECT max(sequence) FROM doc_updates WHERE doc_id = docs.id), 0)
@@ -1500,8 +1498,8 @@ async fn load_graph_resource(
           return Ok(None);
         };
         // A Yjs-only copy or move would strand a workbook's private package.
-        // WordDocuments travel with their immutable package and history pins (`WD-04e`).
-        if row.get::<bool, _>("workbook") {
+        // TextDocuments travel with their immutable package and history pins (`WD-04e`).
+        if row.get::<String, _>("editor_kind") == "workbook" {
           return Err(AuthError::InvalidInput(
             WorkspaceContentErrorCode::SelectedResourceUnsupported.as_str().into(),
           ));
